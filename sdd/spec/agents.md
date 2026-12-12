@@ -2349,7 +2349,9 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 3. Live Vibe questionnaires use user-message tint and the active accent edge. Only the actual question is bold and right-aligned; previews and instructions retain regular weight. Choices have clearer borders, darker backgrounds, and left-aligned text. Hide generated headers and recommendation markers without changing answer values. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebQuestionnaire --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyQuestionnaireInputLayout) -->
 4. Custom answer keeps one non-interactive reference per original choice, preserving any line breaks. The focused field uses the selected accent. In both views the active timer is on the left and actions are on the right. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::[data-codeflare-questionnaire] --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyQuestionnaireInputLayout) -->
 
-**Constraints:** Embedded questionnaires only; preserve ordinary extension inputs, standalone Pi Web, and saved history.
+5. Vibe review consent uses the same question, choice and footer styling, keeps its exact target readable, and cancels without choosing an action at expiry. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebQuestionnaire --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyQuestionnaireInputLayout) --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (repeats after cancellation and stays silent after marking complete) -->
+
+**Constraints:** Embedded questionnaires and review consent only; preserve ordinary extension inputs, standalone Pi Web, and saved history.
 
 **Priority:** P1
 

@@ -263,6 +263,7 @@ Check centering without an active [repository restore notice](#repository-restor
 - In the custom-answer view, verify one read-only reference per choice, including multiline choices, and the selected accent on the focused field.
 - Repeat with separate tagged localized select and input cases, as in [verifyQuestionnaireInputLayout](../../scripts/ci/smoke-pi-web-system-rows.mjs). Only the actual question is bold; previews and instructions remain regular.
 - After answering a direct questionnaire and one from a nested tool call, verify each question and final answer appears once, live and after reload and resume ([REQ-AGENT-297 AC6](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays)).
+- Review consent uses the same active card, with the exact repository and branch in regular-weight text. Its existing deadline auto-cancels without marking completion or launching review.
 - Let an unanswered questionnaire reach the five-minute deadline. Verify the default is labeled **Automatic answer**, live and after reopening.
 - Submit a multi-select with no choices. Verify **No options selected** appears once, live and after reopening.
 - Enter a custom draft without submitting, then cancel the questionnaire. Verify the cancelled questionnaire leaves no answer summary at all, live or after reopening. The draft must not appear as an answer.

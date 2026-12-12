@@ -274,6 +274,7 @@
 
 :host(extension-dialog-card) [data-codeflare-questionnaire] h2 {
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 :host(extension-dialog-card) [data-codeflare-questionnaire] .codeflare-question-text {

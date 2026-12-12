@@ -772,6 +772,43 @@ try {
           throw Error(kind + ' input must use the chat type and focused accent');
         }
       }
+      const target = 'codeflare-inference-mesh:dependabot/github_actions/develop/github/codeql-action/init-4.39.4';
+      const reviewTitle = 'Review completion is missing for ' + target + '.\\nReason: no saved completion.';
+      for (const [id, path, title, labels, styled] of [
+        ['review-consent', '/api/pi-web/questionnaire-fixture/', reviewTitle, ['Mark review complete', 'Launch review'], true],
+        ['review-recovery', '/api/pi-web/questionnaire-fixture/', reviewTitle, ['Launch review'], true],
+        ['ordinary-select', '/api/pi-web/questionnaire-fixture/', 'Choose an action', ['Mark review complete', 'Launch review'], false],
+        ['standalone-review', '/', reviewTitle, ['Mark review complete', 'Launch review'], false],
+      ]) {
+        history.replaceState(null, '', path);
+        view.style.width = '390px';
+        view.pendingDialogs = [{ dialogId: id, kind: 'select', title, options: labels, timeoutAt: dialog.timeoutAt }];
+        await view.updateComplete;
+        const consent = viewport.querySelector('extension-dialog-card.open-dialog-card');
+        await consent.updateComplete;
+        applyTheme(consent);
+        const shadow = consent.shadowRoot;
+        if (!shadow.adoptedStyleSheets.includes(sheet)) shadow.adoptedStyleSheets = [...shadow.adoptedStyleSheets, sheet];
+        const surface = shadow.querySelector('.open-card');
+        const choices = [...shadow.querySelectorAll('.option-button')];
+        if (choices.map(button => button.textContent.trim()).join('|') !== labels.join('|')) {
+          throw Error(id + ' changed the available consent actions');
+        }
+        if (!styled) {
+          if (shadow.querySelector('.codeflare-question-text, .dialog-footer .countdown')) throw Error(id + ' must keep its stock presentation');
+          continue;
+        }
+        const prompt = shadow.querySelector('.codeflare-question-text');
+        const context = shadow.querySelector('.codeflare-question-support');
+        const style = getComputedStyle(surface);
+        if (prompt?.textContent !== 'How should Pi handle the missing review?' || !context?.textContent.includes(target)
+            || !context.textContent.includes('Reason: no saved completion.') || Number(getComputedStyle(prompt).fontWeight) < 700
+            || getComputedStyle(context).fontWeight !== '400' || style.textAlign !== 'right' || style.borderRightWidth !== '4px'
+            || choices.some(button => getComputedStyle(button).textAlign !== 'left') || surface.scrollWidth > surface.clientWidth) {
+          throw Error(id + ' must use the shared questionnaire styling and keep the exact review context readable');
+        }
+        checkTimer(shadow);
+      }
     } finally {
       view.remove();
       history.replaceState(null, '', url);
