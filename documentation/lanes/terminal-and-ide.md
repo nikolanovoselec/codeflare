@@ -319,7 +319,18 @@ Check centering without an active [repository restore notice](#repository-restor
 - At 1440 CSS px in a fresh browser profile, verify the Files pane is closed. Use **Expand workspace panel**, choose Files, and preview a file beside empty Chat. The open pane uses the normal frame height ([REQ-AGENT-305](../../sdd/spec/agents.md#req-agent-305-side-by-side-files-in-vibe)).
 - In empty Vibe, open the model and reasoning pickers and submit `/model`, `/login`, and `/advisor`. Each picker expands the frame without clipping or a second click.
 - For [Vibe Todo and composer fit](../../sdd/spec/agents.md#req-agent-320-vibe-todo-access-and-composer-fit), **Todo** is highlighted when any task is pending or in progress.
-- Type a nonempty unsent draft, then click **Todo**. Verify the original text remains before the appended prompt and nothing is sent. Check both prompts: “update, consolidate and list todo tasks” and, with no open tasks, “create todos from open tasks and pending issues”.
+<a id="vibe-todo-popup-acceptance"></a>
+
+- Type an unsent draft, then open **Todo**. Verify only the current branch's tasks, statuses and open blockers appear. Opening preserves the draft and starts no turn.
+- A fresh conversation shows **No open tasks**. An unsuccessful read shows **Tasks unavailable**, without actions.
+- With open tasks, **+ New Task** appends `create a new todo task: `, including the trailing space. Without open tasks, it appends `create todos from open work and unfinished tasks`.
+- **Update Tasks** appears only with open tasks and appends `update, consolidate and list todo tasks`. Both actions close the popup and focus the editor without sending.
+- On desktop and tablet, confirm the popup anchors above Todo and the uncovered draft stays clickable. Compare its theme, accent and typography with Attachment Sources.
+- On a phone, confirm expanded Chat anchors above the editor and compact Chat above Todo. While the popup fits, opening leaves the centered frame and keyboard unchanged.
+- On a physical phone, start with compact Chat and confirm Todo fits without moving the frame. Repeat with the keyboard already open.
+- In a short phone viewport, open a long task list with open tasks and scroll the popup by touch to reach both actions. Verify the popup stays within 260 CSS px or the available space, whichever is smaller.
+- If shortening the viewport causes Todo to temporarily expand compact Chat, dismiss Todo and confirm the same compact layout returns. Otherwise mark expansion unexercised.
+- With a hardware keyboard or on desktop, press Escape with the popup open. Verify it closes and focus returns to Todo.
 - Hover over Todo, Loop, or Goal for an explanation.
 - On a narrow screen, verify that a long provider/model label truncates from the left.
 - Beside Reasoning, use **Loop** to pause or resume. An active **Goal** pauses; a paused or otherwise resumable goal resumes ([REQ-AGENT-316](../../sdd/spec/agents.md#req-agent-316-vibe-loop-and-goal-composer-controls)).

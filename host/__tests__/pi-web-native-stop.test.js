@@ -159,7 +159,7 @@ test('REQ-AGENT-317: publishes committed Todo state on tool results and resumes 
   assert.equal(f.workflow().todo, 'none', 'foreign task result cannot publish');
   f.emit('tool_result', { toolName: 'todo', parentToolCallId: 'fixture-codemode' });
   assert.equal(f.workflow().todo, 'active');
-  assert.ok(!JSON.stringify(f.workflow()).includes('private todo'));
+  assert.ok(!JSON.stringify(f.workflow()).includes('private description'));
   f.resume();
   assert.equal(f.workflow().todo, 'active');
   f.commitTodoEntry(entry('completed'));
@@ -174,6 +174,27 @@ test('REQ-AGENT-317: publishes committed Todo state on tool results and resumes 
   assert.equal(f.workflow().todo, 'none', 'latest committed snapshot wins over a tool result');
   f.resume();
   assert.equal(f.workflow().todo, 'none', 'resume does not reactivate completed work');
+});
+
+test('Vibe Todo private receipt projects only committed current-branch task fields', async t => {
+  const entry = tasks => ({ type: 'custom', customType: 'rpiv-todo-state', data: { tasks, nextId: 4 } });
+  const tasks = [{ id: 1, subject: 'Ship <review>', status: 'pending', blockedBy: [2], description: 'private description' },
+    { id: 2, subject: 'Review', status: 'in_progress', owner: 'private owner', metadata: { private: true } },
+    { id: 3, subject: 'Removed', status: 'deleted' }];
+  const f = await fixture(t, { surface: 'chat', branch: [entry(tasks)] });
+  const first = f.workflow().todoView;
+  assert.ok(first?.revision);
+  assert.deepEqual(first.tasks, [
+    { id: 1, subject: 'Ship <review>', status: 'pending', blockedBy: [2] },
+    { id: 2, subject: 'Review', status: 'in_progress', blockedBy: [] },
+  ]);
+  f.emit('session_tree', {});
+  assert.notEqual(f.workflow().todoView.revision, first.revision, 'same task view on another branch still invalidates');
+  assert.equal(f.workflow().todo, 'active');
+  f.commitTodoEntry(entry([{ ...tasks[0], subject: 'x'.repeat(65_536) }]));
+  f.emit('tool_result', { toolName: 'todo' });
+  assert.equal(f.workflow().todo, 'active', 'oversized list must not affect the flag');
+  assert.equal(f.workflow().todoView.tasks, null, 'oversized list is unavailable, not truncated or empty');
 });
 
 test('REQ-AGENT-297: nested questionnaire records only the final submitted answers in the current Chat', async t => {

@@ -1812,7 +1812,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 1. The keyboard-operable Todo (`text-box-edit-outline`) button sits immediately before Loop and Goal. <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
 2. A pending or in-progress task activates Todo. <!-- @test: host/__tests__/pi-web-native-stop.test.js (REQ-AGENT-317: publishes committed Todo state on tool results and resumes from the same branch) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
-3. Todo adds `update, consolidate and list todo tasks` when active or `create todos from open tasks and pending issues` otherwise, without submitting or replacing a draft. <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+3. Todo opens the [current conversation task popup](#req-agent-332-vibe-todo-popup). <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateWorkflowButtons --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
 4. Todo, Loop, and Goal each show explanatory hover help. <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
 5. A narrow composer clips the beginning of the provider/model label when needed, preserving the model suffix and workflow controls. <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
 
@@ -1823,6 +1823,32 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 **Dependencies:** [REQ-AGENT-316](#req-agent-316-vibe-loop-and-goal-composer-controls), [REQ-AGENT-317](#req-agent-317-native-workflow-state-for-vibe-chat)
 
 **Verification:** Automated: [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs)
+
+**Status:** Planned
+
+---
+
+### REQ-AGENT-332: Vibe Todo popup
+
+**Intent:** Read and act on the current conversation's tasks without interrupting the draft.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Opening shows current-branch tasks, statuses and open blockers, distinguishable from loading, empty and unavailable states. It leaves the draft unchanged and does not send or focus the editor. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::mountTodoPopup --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+2. **+ New Task** appends `create a new todo task: ` when tasks are open, or `create todos from open work and unfinished tasks` otherwise. **Update Tasks**, shown only with open tasks, appends `update, consolidate and list todo tasks`. Actions dismiss and focus without submitting. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::mountTodoPopup --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+3. Desktop, tablet and compact phones anchor above Todo; desktop and tablet leave the draft reachable. Expanded phones anchor above the editor. The popup uses stock scrolling within 260 CSS px or available space, whichever is smaller. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::mountTodoPopup --> <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebTodoPopup --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+4. Compact Chat stays centered if the popup fits and restores its size after any temporary expansion. Escape dismisses the popup and returns focus to Todo. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebTodoPopup --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-todo-popup-acceptance -->
+5. The popup reuses Vibe type, theme and live accent. Pair visible statuses with existing static status marks. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.codeflare-todo-row --> <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::composer-todo --> <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::mountTodoPopup --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+
+**Constraints:** Embedded Vibe only. Unconfirmed or unavailable lists offer no actions.
+
+**Priority:** P2
+
+**Dependencies:** [REQ-AGENT-320](#req-agent-320-vibe-todo-access-and-composer-fit), [REQ-AGENT-317](#req-agent-317-native-workflow-state-for-vibe-chat), [REQ-AGENT-310](#req-agent-310-empty-vibe-picker-sizing)
+
+**Verification:** Automated: [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Vibe Todo phone keyboard and compact layout](../../documentation/lanes/terminal-and-ide.md#vibe-todo-popup-acceptance)
 
 **Status:** Planned
 
@@ -1839,9 +1865,10 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 1. Loop reports paused, enabled (including while waiting), or unavailable for the current Pi session without requiring a command. <!-- @impl: scripts/patch-pi-todo-loop-default-pause.mjs::patchTodoLoopDefaultPause --> <!-- @test: host/__tests__/pi-todo-loop-default-pause.test.js (REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed sessions) -->
 2. Goal reports the canonical current-branch state on startup, reload, branch changes, and committed transitions, using the native resumability rule. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::preparePiGoalSources --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-293/294: reports only canonical Goal workflow state) -->
 3. The existing Chat connection supplies initial and changed states only for the confirmed current attachment. Loss or invalidation of the writer receipt revokes the snapshot. <!-- @impl: host/src/pi-web-runtime.ts::createPiWebRuntime --> <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @impl: image/pi-web/handoff-extension.ts::publishWorkflow --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (REQ-AGENT-317: confines the attention upgrade to the current owner and generation) --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyWorkflowState) -->
-4. Todo state reports only whether the current session branch has open tasks. It reflects restored Todo snapshots and committed Todo mutations, without publishing task data. <!-- @impl: image/pi-web/handoff-extension.ts::readTodoState --> <!-- @test: host/__tests__/pi-web-native-stop.test.js (REQ-AGENT-317: publishes committed Todo state on tool results and resumes from the same branch) --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyWorkflowState) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (REQ-AGENT-272: scopes workflow snapshots to the current Chat document and connection) -->
+4. Broadcast Todo state reports only whether the current session branch has open tasks. It reflects restored Todo snapshots and committed Todo mutations, without publishing task data. <!-- @impl: image/pi-web/handoff-extension.ts::readTodoState --> <!-- @test: host/__tests__/pi-web-native-stop.test.js (REQ-AGENT-317: publishes committed Todo state on tool results and resumes from the same branch) --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyWorkflowState) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (REQ-AGENT-272: scopes workflow snapshots to the current Chat document and connection) -->
+5. Opening Todo requests a bounded current-branch view containing only task IDs, titles, statuses, and dependencies. Respond only to the requesting authorized attachment. Branch and writer changes invalidate old rows; deleted tasks and private details are excluded. <!-- @impl: image/pi-web/handoff-extension.ts::readTodoState --> <!-- @impl: host/src/pi-web-runtime.ts::workflowState --> <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @impl: web-ui/src/components/PiWebChat.tsx::PiWebChat --> <!-- @test: host/__tests__/pi-web-native-stop.test.js (Vibe Todo private receipt projects only committed current-branch task fields) --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyWorkflowState) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (delivers Todo replies only to the current document and open request) -->
 
-**Constraints:** Observation does not open or select a writer, expose workflow content, or alter continuation policy.
+**Constraints:** Observation does not open or select a writer or alter continuation policy. Broadcasts never include task content.
 
 **Priority:** P2
 

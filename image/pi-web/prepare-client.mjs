@@ -246,6 +246,24 @@ function patchPiWebMessageActions(source) {
   ]);
 }
 
+function patchPiWebTodoPopup(source) {
+  const editor = 'bC=L([C(`prompt-editor`)],bC);';
+  const position = 'function O8(e,t={},n){let r=e.getBoundingClientRect()';
+  const observe = 'o.observe(n),o.observe(t),this.cleanups.push(()=>{o.disconnect()})';
+  return replaceReviewed(source, [
+    [editor, editor + `bC.prototype.codeflareTodoPopup=function(popup){
+      if(!this.codeflareTodoController&&!popup)return;
+      this.codeflareTodoController??=new E8(this,()=>this.codeflareTodo);
+      this.codeflareTodo=popup;
+      // Close synchronously before focusing the draft; opening uses the normal host lifecycle.
+      if(!popup)this.codeflareTodoController.close();
+      this.requestUpdate();
+    };`],
+    [position, 'function O8(e,t={},n){let r=(t.positionReference?.()??e).getBoundingClientRect()'],
+    [observe, 'o.observe(n),o.observe(t),r?.referenceElement&&o.observe(r.referenceElement),this.cleanups.push(()=>{o.disconnect()})'],
+  ]);
+}
+
 function patchPiWebFilesChevron(source) {
   // While the pane is closed, the derived split state stays false on resize.
   // The tabs still need the raw desktop breakpoint to render the expand button.
@@ -491,7 +509,7 @@ const updateHistory = 'updated(e){const handoff=this.codeflarePendingHandoff;';
 const notifyHistory = updateHistory + 'if(e.has(`historyReady`)||e.has(`sessionId`))this.dispatchEvent(new Event(`codeflare-transcript-readiness`,{bubbles:!0,composed:!0}));';
 const chromePatched = [patchPiWebModelPicker, patchPiWebUserText, patchPiWebDialogDismissal,
   patchPiWebManualAnswerHandoff, patchPiWebFilesChevron, patchPiWebStartupDiscovery, patchPiWebStartupReads,
-  patchPiWebSnapshotRecovery, patchPiWebReviewTriage, patchPiWebQuestionnaire, patchPiWebActivityPresentation, patchPiWebNavigationDiagnostics, patchPiWebMessageActions].reduce((asset, patch) => patch(asset), source);
+  patchPiWebSnapshotRecovery, patchPiWebReviewTriage, patchPiWebQuestionnaire, patchPiWebActivityPresentation, patchPiWebNavigationDiagnostics, patchPiWebMessageActions, patchPiWebTodoPopup].reduce((asset, patch) => patch(asset), source);
 const patched = replaceReviewed(chromePatched, [[readiness, reflectedReadiness], [updateHistory, notifyHistory]]);
 function patchPiWebStartupDocument(documentSource) {
   const entrypoints = assetNames.filter(name => /^index-[\w-]+\.js$/.test(name));

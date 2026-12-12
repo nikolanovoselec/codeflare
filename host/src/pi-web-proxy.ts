@@ -152,17 +152,24 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
     for (const client of wss.clients) client.terminate();
   });
 
-  const attentionClients = new Map<WebSocket, { attachment: string | undefined; sent?: string }>();
+  type AttentionView = { attachment: string | undefined; sent?: string; todo?: { requestId: string; revision: string | null } };
+  const attentionClients = new Map<WebSocket, AttentionView>();
   function updateWorkflowState(only?: WebSocket): void {
     if (!attentionClients.size) return;
     const attachment = runtime.attachment;
     const state = runtime.workflowState(attachment);
-    const snapshot = state && JSON.stringify({ type: 'workflow-state', ...state });
-    const deliver = (client: WebSocket, view: { attachment: string | undefined; sent?: string }) => {
+    const snapshot = state && JSON.stringify({ type: 'workflow-state', ...state.flags });
+    const deliver = (client: WebSocket, view: AttentionView) => {
       if (client.readyState !== WebSocket.OPEN) return;
       if (view.attachment !== attachment || (!snapshot && view.sent) || client.bufferedAmount > maxBody) {
         client.terminate();
-      } else if (snapshot && snapshot !== view.sent) {
+        return;
+      }
+      if (view.todo && view.todo.revision !== (state?.todoView?.revision ?? null)) {
+        client.send(JSON.stringify({ type: 'todo-invalidated', requestId: view.todo.requestId }));
+        view.todo = undefined;
+      }
+      if (snapshot && snapshot !== view.sent) {
         view.sent = snapshot;
         client.send(snapshot);
       }
@@ -692,6 +699,21 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
           if (binary || Buffer.byteLength(frame.toString()) > 256) { client.close(1008); return; }
           try {
             const message = JSON.parse(frame.toString());
+            if (message && (message.type === 'todo-open' || message.type === 'todo-close') && Object.keys(message).length === 2
+              && typeof message.requestId === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(message.requestId)) {
+              const view = attentionClients.get(client);
+              if (!view || client.readyState !== WebSocket.OPEN) return;
+              if (message.type === 'todo-close') {
+                if (view.todo?.requestId === message.requestId) view.todo = undefined;
+                return;
+              }
+              if (client.bufferedAmount > maxBody) { client.terminate(); return; }
+              const todo = runtime.workflowState(attachment)?.todoView;
+              const revision = todo?.revision ?? null;
+              view.todo = { requestId: message.requestId, revision };
+              client.send(JSON.stringify({ type: 'todo-list', requestId: message.requestId, revision, tasks: todo?.tasks ?? null }));
+              return;
+            }
             if (!message || typeof message.eventId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(message.eventId)) return;
             const fields = Object.keys(message).length;
             if (message.type === 'agent-event-displayed' && fields === 2) session.confirmAgentEventDisplay(message.eventId, client);

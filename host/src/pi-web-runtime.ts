@@ -29,16 +29,19 @@ type WorkflowState = {
   goal: 'active' | 'resumable' | 'none' | 'unavailable';
 };
 const maxWorkflowReport = 4096;
+const maxTodoViewBytes = 64 * 1024;
+type TodoTask = { id: number; subject: string; status: 'pending' | 'in_progress' | 'completed'; blockedBy: number[] };
+type TodoView = { revision: string; tasks: TodoTask[] | null };
 const workflowFile = 'chat-workflow.json';
 
-function readWorkflowEvidence(path: string): (NativeReceipt & Partial<WorkflowState>) | undefined {
+function readWorkflowEvidence(path: string, limit = maxWorkflowReport): (NativeReceipt & Partial<WorkflowState> & { todoView?: TodoView }) | undefined {
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const info = fstatSync(fd);
-    if (!info.isFile() || (info.mode & 0o077) !== 0 || info.size > maxWorkflowReport) return;
-    const bytes = Buffer.alloc(maxWorkflowReport + 1);
+    if (!info.isFile() || (info.mode & 0o077) !== 0 || info.size > limit) return;
+    const bytes = Buffer.alloc(limit + 1);
     const count = readSync(fd, bytes, 0, bytes.length, 0);
-    if (count > maxWorkflowReport) return;
+    if (count > limit) return;
     return JSON.parse(bytes.toString('utf8', 0, count));
   } finally { closeSync(fd); }
 }
@@ -203,19 +206,30 @@ export function createPiWebRuntime(options: {
     validate(value);
     return value;
   }
-  function workflowState(scope: string | undefined): WorkflowState | undefined {
+  function workflowState(scope: string | undefined): { flags: WorkflowState; todoView?: TodoView } | undefined {
     if (!scope || scope !== attachment || !chatReady || closed || retiring || !wrapperWatch || !services.running()
       || !chatWriter || !binding || !handoff.permits('chat', 'read')) return;
     try {
       if (chatWriter.id !== binding.id || chatWriter.path !== binding.path || !processMatches(chatWriter)) return;
       const observed = readWorkflowEvidence(join(runtimeDir, 'chat.json'));
       if (!observed || observed.released || !sameNativeWriter(observed, chatWriter)) return;
-      const report = readWorkflowEvidence(join(runtimeDir, workflowFile));
+      const report = readWorkflowEvidence(join(runtimeDir, workflowFile), maxWorkflowReport + maxTodoViewBytes);
       if (!report || !sameNativeWriter(report, chatWriter)) return;
       const { loop, goal, todo = 'unavailable' } = report;
       if ((loop === 'enabled' || loop === 'paused' || loop === 'unavailable')
         && (goal === 'active' || goal === 'resumable' || goal === 'none' || goal === 'unavailable')
-        && (todo === 'active' || todo === 'none' || todo === 'unavailable')) return { loop, goal, todo };
+        && (todo === 'active' || todo === 'none' || todo === 'unavailable')) {
+        const view = report.todoView;
+        let todoView: TodoView | undefined;
+        if (view && typeof view.revision === 'string' && /^[a-f0-9-]{36}$/.test(view.revision)) {
+          const tasks = Array.isArray(view.tasks) && Buffer.byteLength(JSON.stringify(view.tasks)) <= maxTodoViewBytes
+            && view.tasks.every(task => task && Object.keys(task).length === 4 && Number.isSafeInteger(task.id)
+              && typeof task.subject === 'string' && ['pending', 'in_progress', 'completed'].includes(task.status)
+              && Array.isArray(task.blockedBy) && task.blockedBy.every(Number.isSafeInteger)) ? view.tasks : null;
+          todoView = { revision: view.revision, tasks };
+        }
+        return { flags: { loop, goal, todo }, todoView };
+      }
     } catch { /* Invalid evidence can never supply workflow state. */ }
   }
   function publish(status: PiSwitchStatus): void {
