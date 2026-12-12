@@ -543,6 +543,44 @@ describe('Pi Hermes startup (actual entrypoint helper)', () => {
     assert.equal(readFileSync(checkpoint, 'utf8'), 'Untouched checkpoint');
   });
 
+  it('REQ-MEM-043: restored-adapter refusal preserves ordinary sync for the exact never-opened generation', t => {
+    const fx = fixture(t);
+    const saved = restoredMarkdown(fx);
+    const signed = readFileSync(new URL('../__fixtures__/pi-hermes-curation-v197.ts.txt', import.meta.url));
+    const adapter = join(fx.home, adapterPath);
+    put(adapter, signed);
+    const script = [
+      'set -euo pipefail',
+      ...['configure_pi_hermes_memory', 'prepare_pi_hermes_persistence', 'persist_pi_hermes_memory',
+        'configure_pi_packages_and_review_inventory', 'complete_managed_curation_startup'].map(functionSource),
+      'relay_managed_pi_extensions() { :; }',
+      'restore_startup_repositories() { :; }',
+      'release_agent_pty_after_fast_start_updates() { :; }',
+      'restore_pi_hermes_masters() { exit 91; }',
+      'transfer_pi_hermes_memory() { exit 92; }',
+      'STEP1_RESULT=0',
+      'RCLONE_CONFIG_RESULT=1',
+      'complete_managed_curation_startup',
+      'persist_pi_hermes_memory',
+      'CODEFLARE_HERMES_GENERATION=2',
+      'if persist_pi_hermes_memory; then exit 93; fi',
+      'CODEFLARE_HERMES_GENERATION=1',
+      'printf "%s\\n" "direct:$SESSION_ID" > "$CODEFLARE_RUNTIME_ROOT/sync/hermes-ready"',
+      'if persist_pi_hermes_memory; then exit 94; fi',
+      'rm "$CODEFLARE_RUNTIME_ROOT/sync/hermes-ready"',
+    ].join('\n');
+    succeeds(spawnSync('bash', ['-c', script], { encoding: 'utf8', timeout: 5000,
+      env: { ...process.env, HOME: fx.home, USER_HOME: fx.home, SESSION_MODE: 'advanced', SESSION_ID: sessionId,
+        CODEFLARE_RUNTIME_ROOT: fx.runtime, CODEFLARE_HERMES_PERSISTENCE: 'new', CODEFLARE_HERMES_CONSOLIDATION: 'active',
+        CODEFLARE_HERMES_GENERATION: '1', REMOTE_CURATION_ACTIVE: 'true', PI_WARM_EXTENSIONS_DIR: imageAdapterDir } }));
+    const settings = JSON.parse(readFileSync(join(fx.home, '.pi/agent/settings.json'), 'utf8'));
+    assert.ok(settings.extensions.includes(`-${adapter}`));
+    assert.equal(readFileSync(join(fx.runtime, 'sync/hermes-disabled-at-startup'), 'utf8'), `${sessionId}:1\n`);
+    assert.equal(existsSync(join(fx.runtime, 'sync/hermes-ready')), false);
+    assert.deepEqual(readFileSync(adapter), signed);
+    assertSaved(saved);
+  });
+
   it('REQ-MEM-035 AC3 / REQ-MEM-040 AC2: restored facts and regenerated Hermes settings exist at foreground release', t => {
     const fx = fixture(t);
     const script = [

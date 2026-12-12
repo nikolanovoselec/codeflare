@@ -1034,7 +1034,7 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 - One stable workspace scope for facts, not one index per clone.
 - Missing or incompatible upstream code neither claims successful activation nor triggers runtime dependency installation.
 - Deferred admission leaves Hermes unavailable without preventing ordinary Advanced startup (see [Hermes retention](#req-mem-042-retain-ten-recent-session-memory-stores)).
-- Preserve existing task, historical capture and graph ownership.
+- Preserve existing task, historical capture and graph ownership. Managed Hermes does not promote generated custom messages to user input. <!-- @impl: entrypoint.sh::configure_pi_hermes_memory --> <!-- @test: host/__tests__/pi-hermes-native.test.js (REQ-MEM-035: AC1/AC5 real foreground review and correction persist facts without primary memory writes; helper stays read-isolated) -->
 - No SQLite backups, new memory service, local embedding model or user-data deletion on bootstrap conflict.
 - Previously uploaded cache cleanup requires its own exact-key authorization.
 - Capture is asynchronous and R2 sync is periodic; uncaptured or unsynchronized changes are not guaranteed after abrupt termination.
@@ -1218,8 +1218,8 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 
 **Acceptance Criteria:**
 
-1. A new container opens the direct store only with the current image-matching adapter. An older or incompatible signed adapter is refused without modifying facts or adapter bytes. <!-- @impl: src/container/index.ts::admitHermesStore --> <!-- @impl: entrypoint.sh::configure_pi_hermes_memory --> <!-- @test: host/__tests__/pi-hermes-startup.test.js (REQ-MEM-043: the current image refuses previous signed adapters without changing stored facts) -->
-2. A refused admission does not load the legacy foreground bridge or fall back to shared-master writes. <!-- @impl: entrypoint.sh::configure_pi_packages_and_review_inventory --> <!-- @test: host/__tests__/pi-settings-packages.test.js (REQ-MEM-043: never loads the old bridge for a refused Hermes admission) -->
+1. A new container opens the direct store only with the current image-matching adapter. An older or incompatible signed adapter is refused without modifying facts or adapter bytes. <!-- @impl: src/container/index.ts::admitHermesStore --> <!-- @impl: entrypoint.sh::configure_pi_hermes_memory --> <!-- @test: host/__tests__/pi-hermes-startup.test.js (REQ-MEM-043: the current image refuses previous signed adapters without changing stored facts) --> <!-- @test: src/__tests__/container/session-stop.test.ts (admits only a matching restored adapter identity (%s)) -->
+2. A refused admission does not load the legacy foreground bridge or fall back to shared-master writes. Verified never-opened startup does not prevent ordinary workspace sync or certify a Hermes save. <!-- @impl: entrypoint.sh::persist_pi_hermes_memory --> <!-- @test: host/__tests__/pi-hermes-startup.test.js (REQ-MEM-043: restored-adapter refusal preserves ordinary sync for the exact never-opened generation) --> <!-- @impl: entrypoint.sh::configure_pi_packages_and_review_inventory --> <!-- @test: host/__tests__/pi-settings-packages.test.js (REQ-MEM-043: never loads the old bridge for a refused Hermes admission) -->
 
 **Constraints:** No legacy checkpoint import, SQLite migration tooling, or changes to running sessions.
 
@@ -1227,7 +1227,7 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 
 **Dependencies:** [REQ-MEM-041](#req-mem-041-session-isolated-hermes-markdown)
 
-**Verification:** Automated: [pi-hermes-startup.test.js](../../host/__tests__/pi-hermes-startup.test.js)
+**Verification:** Automated: [Worker admission](../../src/__tests__/container/session-stop.test.ts), [startup and sync](../../host/__tests__/pi-hermes-startup.test.js), [settings](../../host/__tests__/pi-settings-packages.test.js).
 
 **Status:** Implemented
 
@@ -1268,7 +1268,7 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 1. Managed startup enables chunked manual consolidation and disables automatic consolidation. <!-- @impl: entrypoint.sh::configure_pi_hermes_memory --> <!-- @test: host/__tests__/pi-hermes-startup.test.js (Pi Hermes startup (actual entrypoint helper)) -->
 2. After successful memory restore and before foreground loading, startup regenerates Hermes settings for admitted Advanced Pi sessions from managed policy without applying custom Hermes overrides or changing unrelated Pi preferences. <!-- @impl: entrypoint.sh::configure_pi_hermes_memory --> <!-- @impl: entrypoint.sh::complete_managed_curation_startup --> <!-- @test: host/__tests__/pi-hermes-startup.test.js (REQ-MEM-035: AC3 regenerates managed Hermes settings without changing Pi preferences) --> <!-- @test: host/__tests__/pi-hermes-startup.test.js (REQ-MEM-035 AC3 / REQ-MEM-040 AC2: restored facts and regenerated Hermes settings exist at foreground release) -->
 
-**Constraints:** Preparation leaves malformed settings and filesystem ownership conflicts untouched. In the isolated layout, manual consolidation is scoped to the current session’s working store. See the [legacy adapter exception](#req-mem-041-session-isolated-hermes-checkpoints). Codeflare does not schedule automatic consolidation in interactive Pi.
+**Constraints:** Preparation leaves malformed settings and filesystem ownership conflicts untouched. In the isolated layout, manual consolidation is scoped to the current session’s working store. Codeflare does not schedule automatic consolidation in interactive Pi.
 
 **Priority:** P0
 

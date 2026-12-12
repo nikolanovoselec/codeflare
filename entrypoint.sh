@@ -1105,6 +1105,12 @@ persist_pi_hermes_memory() {
     [ "${CODEFLARE_HERMES_PERSISTENCE:-}" != deferred ] || return 0
     local layout
     local ready="$CODEFLARE_RUNTIME_ROOT/sync/hermes-ready"
+    # The generation never opened a Hermes store. Ordinary sync may succeed;
+    # the Host still reports the separate Hermes final-sync receipt as disabled.
+    if [ ! -e "$ready" ] && [ -n "${CODEFLARE_HERMES_GENERATION:-}" ] &&
+        [ "$(cat "$CODEFLARE_RUNTIME_ROOT/sync/hermes-disabled-at-startup" 2>/dev/null)" = "$SESSION_ID:$CODEFLARE_HERMES_GENERATION" ]; then
+        return 0
+    fi
     [ -f "$ready" ] && read -r layout < "$ready" || return 1
     case "${CODEFLARE_HERMES_PERSISTENCE:-}:$layout" in
         "new:direct:$SESSION_ID"|"existing:direct:$SESSION_ID")
@@ -6066,17 +6072,12 @@ complete_managed_curation_startup() {
     # release and --resync so Pi never loads a missing companion; protected filters keep the image
     # file outside R2. Copy failure logs a warning without aborting PID 1.
     relay_managed_pi_extensions || true
-    # Curation and baked seed delivery can alter the actual Review inventory
-    # after early dependency warm-up; reselect only once delivery is settled.
-    configure_pi_packages_and_review_inventory || \
-        echo "[entrypoint] WARNING: Pi Review settings unavailable; Review is not ready"
-    printf '[startup-timing] managed-inventory elapsed_seconds=%s\n' "$((SECONDS - phase_start))" >&2
-    phase_start=$SECONDS
-
     # Verify and open Hermes only after ordinary restore and policy verification.
+    local hermes_settings_disposition="${CODEFLARE_HERMES_PERSISTENCE:-}"
     if [ "${SESSION_MODE:-default}" = "advanced" ]; then
         if [ "${STEP1_RESULT:-1}" -ne 0 ] || ! prepare_pi_hermes_persistence; then
             configure_pi_hermes_memory "$USER_HOME" disable || true
+            hermes_settings_disposition=deferred
             if [ "${CODEFLARE_HERMES_PERSISTENCE:-}" = deferred ]; then
                 echo "[entrypoint] Hermes memory persistence deferred"
             else
@@ -6086,6 +6087,11 @@ complete_managed_curation_startup() {
     fi
 
     printf '[startup-timing] hermes-prepare elapsed_seconds=%s\n' "$((SECONDS - phase_start))" >&2
+    phase_start=$SECONDS
+    # Select the settled seed inventory and keep a refused adapter out of Pi.
+    CODEFLARE_HERMES_PERSISTENCE="$hermes_settings_disposition" configure_pi_packages_and_review_inventory || \
+        echo "[entrypoint] WARNING: Pi Review settings unavailable; Review is not ready"
+    printf '[startup-timing] managed-inventory elapsed_seconds=%s\n' "$((SECONDS - phase_start))" >&2
     phase_start=$SECONDS
 
     # The terminal server has been polling this flag before spawning tab 1. Run
