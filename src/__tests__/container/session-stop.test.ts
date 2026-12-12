@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Env } from '../../types';
 import { SETUP_KEYS } from '../../lib/kv-keys';
+import { AGENTS_SEEDED_CONFIGS } from '../../lib/agent-seed.generated';
 import { CONTAINER_POLL_BUDGET_MS } from '../../container/container-metrics';
 import { createMockKV } from '../helpers/mock-kv';
 import { createMockSessionD1 } from '../helpers/mock-session-d1';
@@ -139,11 +140,14 @@ async function fixture(initial: 'stopped' | 'starting' | 'running' | 'stopping' 
   let rejectHermesHost = false;
   let useR2Egress = false;
   let piModeReply: Response | undefined;
-  async function coordinator() {
+  async function coordinator(asBucketOwner = false) {
     // Lifecycle proof survives reconstruction; operational identity remains absent.
     let ready: Promise<unknown> = Promise.resolve();
     const ctx = {
-      id: { toString: () => `${ref.bucket}-${ref.sessionId}` },
+      id: asBucketOwner ? {
+        equals: (candidate: { toString(): string }) => candidate.toString() === `bucket-owner:${ref.bucket}`,
+        toString: () => `bucket-owner:${ref.bucket}`,
+      } : { toString: () => `${ref.bucket}-${ref.sessionId}` },
       exports: Object.fromEntries(['LlmInterceptor', 'GitHubInterceptor', 'CloudflareBrowserInterceptor', 'McpPortalInterceptor', 'EgressController'].map(name =>
         [name, ({ props }: { props: object }) => name === 'EgressController' && useR2Egress
           ? new EgressController({ props } as unknown as ExecutionContext, env)
@@ -212,6 +216,7 @@ async function fixture(initial: 'stopped' | 'starting' | 'running' | 'stopping' 
         running = false; // positive destruction confirmation, including idempotent repeat
       } finally { draining = false; }
     });
+    if (asBucketOwner) storage.set('bucketOwnerEmail', 'owner@example.test');
     const instance = new SessionContainer(ctx as unknown as DurableObjectState<Env>, env);
     await ready;
     return instance;
@@ -327,6 +332,36 @@ it('records ordinary Code for the launched generation without replacing the save
   expect(f.launchEnv()?.CODEFLARE_PI_SURFACE).toBeUndefined();
   expect(await f.read()).toMatchObject({ lifecycleState: 'running', lifecycleGeneration: 7,
     piSurface: 'chat', effectivePiSurface: 'terminal' });
+});
+
+describe('REQ-MEM-043: remote Curation Hermes admission', () => {
+  it.each([false, true])('admits only a matching restored adapter identity (%s)', async matches => {
+    const f = await fixture('starting');
+    Object.assign(f.env, { R2_ACCESS_KEY_ID: 'fixture-key', R2_SECRET_ACCESS_KEY: 'fixture-secret' });
+    const key = '.pi/agent/extensions/hermes-memory-runtime.ts';
+    const currentAdapter = AGENTS_SEEDED_CONFIGS.find(file => file.key === key && file.modes.includes('advanced'));
+    if (!currentAdapter) throw new Error('Current managed Hermes adapter missing');
+    const requests: string[] = [];
+    const upstream = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+      const request = new Request(input);
+      const url = new URL(request.url);
+      requests.push(`${request.method} ${url.pathname}${url.search}`);
+      if (request.method === 'GET' && url.pathname === `/${ref.bucket}/${key}`) {
+        return new Response(matches ? currentAdapter.content : 'older signed adapter bytes');
+      }
+      if (request.method === 'GET' && url.searchParams.get('prefix') === 'Vault/Memory/Sessions/') {
+        return new Response('<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>');
+      }
+      throw new Error('Unexpected Hermes R2 request');
+    });
+    try {
+      const owner = await f.coordinator(true);
+      const result = await owner.admitHermesStore(ref.bucket, ref, true, Date.now() + CONTAINER_POLL_BUDGET_MS);
+      expect(result).toBe(matches ? 'new' : 'deferred');
+      expect(requests.some(url => url.includes('list-type='))).toBe(matches);
+      expect(requests.some(url => url.startsWith('DELETE '))).toBe(false);
+    } finally { upstream.mockRestore(); }
+  });
 });
 
 describe('REQ-GITHUB-006: expiring OAuth App tokens at native Start', () => {

@@ -1,6 +1,6 @@
 import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { createRequire } from "node:module";
+import { DatabaseSync } from "node:sqlite";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -135,10 +135,8 @@ export default async function hermesMemoryRuntime(pi: ExtensionAPI): Promise<voi
         // Dynamic file-URL imports key Jiti on the supplied path. Resolve the
         // profile's node_modules symlink so the image and runtime share the key.
         const entry = realpathSync(join(agentDir, "npm", "node_modules", "pi-hermes-memory", "src", "index.ts"));
-        // Qualify the installed binding before upstream can enter its optional
-        // ABI-repair path. Missing/incompatible images must not install at runtime.
-        const Database = createRequire(entry)("better-sqlite3");
-        const probe = new Database(":memory:");
+        // Fail closed on an incompatible runtime before registering the store.
+        const probe = new DatabaseSync(":memory:");
         probe.close();
         const upstream = await import(pathToFileURL(entry).href);
         if (typeof upstream.default !== "function") throw new Error("stock Hermes entrypoint is unavailable");

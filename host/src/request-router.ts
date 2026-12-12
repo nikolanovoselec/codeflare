@@ -1037,10 +1037,15 @@ export function createRequestHandler(deps: RequestRouterDeps): (req: http.Incomi
         // The Host binds before restore, and the daemon starts after it. A
         // disabled launch can be acknowledged even when no sync can run.
         const readStartup = (file: string) => fs.promises.readFile(`${SYNC_RUNTIME_DIR}/${file}`, 'utf8').catch(() => '');
+        // A malformed or unreadable ready entry is not proof of absence.
+        const readinessAbsent = () => fs.promises.lstat(`${SYNC_RUNTIME_DIR}/hermes-ready`).then(
+          () => false, (error: NodeJS.ErrnoException) => error.code === 'ENOENT',
+        );
         let readyToSave = false;
         while (!req.aborted && !res.destroyed && finalSync.now() < startedAt + HERMES_SAVE_READINESS_TIMEOUT_MS) {
           const opened = await readStartup('hermes-ready') === `direct:${sessionId}\n`;
-          if (!opened && await readStartup('hermes-disabled-at-startup') === `${sessionId}:${generation}\n`) {
+          if (!opened && await readStartup('hermes-disabled-at-startup') === `${sessionId}:${generation}\n`
+              && await readinessAbsent()) {
             res.writeHead(409, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
             res.end(JSON.stringify({ synced: false, reason: 'hermes-disabled-at-startup', generation: Number(generation) }));
             return;
