@@ -4854,55 +4854,61 @@ CA_TRUST_EOF
         local preserve_native=false
         if [ "${ENTERPRISE_PI_PERSONAL_PROVIDERS:-false}" = true ] && [ "${ENTERPRISE_PI_DEFAULT_SOURCE:-managed}" = pi-native ] \
             && [ "${CODEFLARE_OPERATOR_SESSION:-}" != true ]; then preserve_native=true; fi
-        node - "$file" <<'NODE' | jq -Rsj --argjson routes "$routes" --argjson preserve_native "$preserve_native" "$@" '
-            def trim: gsub("^\\s+|\\s+$"; "");
-            def exact_gateway_id:
-                if type != "string" then null
-                else trim
-                    | if test("^codeflare-gateway\\s*/[^/*?\\[\\]:]+(:[^/*?\\[\\]:]+)?$"; "i") then
-                        ascii_downcase | split("/")[1] | split(":")[0] | trim
-                      else null end
-                end;
-            def reconcile_scope:
-                if $routes == null or (.enabledModels | type) != "array" or .enabledModels == [] then .
-                else
-                    ($routes | map(ascii_downcase)) as $ids
-                    | (.enabledModels | map(select(
-                        exact_gateway_id as $id | $id == null or ($ids | index($id)) != null
-                    ))) as $kept
-                    | (if $kept == [] and $routes != [] and $preserve_native
-                        and (.defaultProvider | type) == "string" and .defaultProvider != "" and .defaultProvider != "codeflare-gateway"
-                        and (.defaultModel | type) == "string" and .defaultModel != ""
-                       then [.defaultProvider + "/" + .defaultModel] else $kept end) as $retained
-                    | ($kept | map(exact_gateway_id)) as $existing
-                    | ($retained + [$routes[] | select(ascii_downcase as $id | ($existing | index($id)) == null)
-                        | "codeflare-gateway/" + .]) as $scoped
-                    | if $scoped == [] then del(.enabledModels) else .enabledModels = $scoped end
-                end;
-            fromjson as $original
-            | ($original | reconcile_scope | ('"$filter"')) as $updated
-            | if $updated == $original then . else ($updated | tojson) + "\n" end'
+        node - "$file" "$routes" "$preserve_native" <<'NODE' | jq -Rsj "$@" '
+            fromjson as $data
+            | ($data.settings | ('"$filter"')) as $updated
+            | if $updated == ($data.original | fromjson) then $data.original else ($updated | tojson) + "\n" end'
 const fs = require('node:fs');
 try {
-  const bytes = fs.readFileSync(process.argv[2]);
-  const settings = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes));
+  const original = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(fs.readFileSync(process.argv[2]));
+  const settings = JSON.parse(original);
   if (!settings || typeof settings !== 'object' || Array.isArray(settings)) process.exit(1);
-  process.stdout.write(bytes);
+  const routes = JSON.parse(process.argv[3]);
+  const scope = settings.enabledModels;
+  if (routes !== null && Array.isArray(scope) && scope.length > 0) {
+    const ids = new Set(routes.map(id => id.toLowerCase()));
+    const existing = new Set();
+    const kept = scope.filter(pattern => {
+      if (typeof pattern !== 'string' || /[?*\[\]]/.test(pattern)) return true;
+      const match = /^([^/]+)\/([^/:]+)(?::[^/:]+)?$/.exec(pattern.trim());
+      if (!match || match[1].trim().toLowerCase() !== 'codeflare-gateway') return true;
+      const id = match[2].trim().toLowerCase();
+      if (!ids.has(id)) return false;
+      existing.add(id);
+      return true;
+    });
+    // Let Pi resolve its saved native default exactly in the normal unscoped
+    // path. Inserting a scope pattern could fuzzy-match a different model.
+    const nativeFallback = kept.length === 0 && routes.length > 0 && process.argv[4] === 'true'
+      && typeof settings.defaultProvider === 'string' && settings.defaultProvider !== '' && settings.defaultProvider !== 'codeflare-gateway'
+      && typeof settings.defaultModel === 'string' && settings.defaultModel !== '';
+    if (!nativeFallback) {
+      for (const id of routes) if (!existing.has(id.toLowerCase())) kept.push(`codeflare-gateway/${id}`);
+    }
+    if (kept.length) settings.enabledModels = kept;
+    else delete settings.enabledModels;
+  }
+  process.stdout.write(JSON.stringify({ original, settings }));
 } catch { process.exit(1); }
 NODE
     }
     clear_enterprise_pi_configuration() {
-        local file tmp
+        local file tmp routes="${2:-null}"
         file="$USER_HOME/.pi/agent/models.json"
         if [ -f "$file" ]; then
-            tmp=$(mktemp "${file}.XXXXXX") || return 0
-            jq 'del(.providers["codeflare-gateway"])' "$file" > "$tmp" 2>/dev/null && mv "$tmp" "$file" || rm -f "$tmp"
+            if ! { tmp=$(mktemp "${file}.XXXXXX") &&
+                jq 'del(.providers["codeflare-gateway"])' "$file" > "$tmp" 2>/dev/null && mv "$tmp" "$file"; }; then
+                [ -z "${tmp:-}" ] || rm -f "$tmp"
+                routes=null
+            fi
+        elif [ -e "$file" ] || [ -L "$file" ]; then
+            routes=null
         fi
         [ "${1:-0}" = 0 ] || return 0
         file="$USER_HOME/.pi/agent/settings.json"
         if [ -f "$file" ]; then
             tmp=$(mktemp "${file}.XXXXXX") || return 0
-            transform_enterprise_pi_settings "$file" "${2:-null}" 'if .defaultProvider == "codeflare-gateway" then del(.defaultProvider,.defaultModel,.defaultThinkingLevel) else . end' > "$tmp" 2>/dev/null && mv "$tmp" "$file" || rm -f "$tmp"
+            transform_enterprise_pi_settings "$file" "$routes" 'if .defaultProvider == "codeflare-gateway" then del(.defaultProvider,.defaultModel,.defaultThinkingLevel) else . end' > "$tmp" 2>/dev/null && mv "$tmp" "$file" || rm -f "$tmp"
         fi
     }
     # End managed Pi cleanup.

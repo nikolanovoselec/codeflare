@@ -93,9 +93,9 @@ function runBlock(catalogJson, defaultRoute, contextWindowsJson, reasoningLevels
 
 describe('REQ-ENTERPRISE-058: complete enterprise Pi startup publication', () => {
   it('removes exact stale Gateway scope entries when the authorized catalog changes', t => {
-    const retained = [' Codeflare-Gateway / BEDROCK_OPUS:high ', `codeflare-gateway/${nativeHandle}`,
+    const retained = [' Codeflare-Gateway / \uFEFFBEDROCK_OPUS:high ', `codeflare-gateway/${nativeHandle}`,
       'codeflare-gateway/*', 'openai/example', 'unrelated-provider/unrelated:low'];
-    const saved = { theme: 'dark', enabledModels: [' codeflare-gateway / Development:high ', ...retained,
+    const saved = { theme: 'dark', enabledModels: ['\uFEFF codeflare-gateway / Development:high ', ...retained,
       'codeflare-gateway/cf-native-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:medium'] };
     for (const options of [{}, { personalProviders: true, piDefaultSource: 'managed' },
       { personalProviders: true, piDefaultSource: 'pi-native' }]) {
@@ -409,6 +409,24 @@ describe('entrypoint enterprise Pi models.json build (REQ-ENTERPRISE-005 / REQ-E
     assert.equal(readFileSync(join(dir, '.bashrc'), 'utf8'), 'keep-me\n');
   });
 
+  it('preserves the restored scope when authoritative empty catalog cleanup cannot publish', t => {
+    const dir = mkdtempSync(join(tmpdir(), 'ent-pi-empty-failure-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const agentDir = join(dir, '.pi/agent');
+    mkdirSync(agentDir, { recursive: true });
+    const models = { providers: { 'codeflare-gateway': { models: [{ id: 'Development' }] } } };
+    const scope = ['codeflare-gateway/Development:high', 'openai/example'];
+    writeFileSync(join(agentDir, 'models.json'), JSON.stringify(models));
+    writeFileSync(join(agentDir, 'settings.json'), JSON.stringify({ enabledModels: scope }));
+    const script = ['set -euo pipefail', `USER_HOME='${dir}'`,
+      'mv() { if [[ "${*: -1}" == */models.json ]]; then return 1; fi; command mv "$@"; }',
+      extractPiCleanup(entrypoint), extractEmptyCatalogBody()].join('\n');
+    const res = spawnSync('bash', ['-c', script], { encoding: 'utf8' });
+    assert.equal(res.status, 0, res.stderr);
+    assert.deepEqual(JSON.parse(readFileSync(join(agentDir, 'models.json'), 'utf8')), models);
+    assert.deepEqual(JSON.parse(readFileSync(join(agentDir, 'settings.json'), 'utf8')).enabledModels, scope);
+  });
+
   it('REQ-ENTERPRISE-058 AC3: malformed raw catalog without a default fails before cleanup and leaves restored state untouched', (t) => {
     const home = mkdtempSync(join(tmpdir(), 'ent-pi-malformed-'));
     t.after(() => rmSync(home, { recursive: true, force: true }));
@@ -500,22 +518,40 @@ describe('REQ-ENTERPRISE-088: personal Pi startup authority', () => {
 
 
 describe('REQ-ENTERPRISE-089: authorized saved Pi defaults', () => {
-  it('starts on the saved native model after migrating a retired-only Gateway scope', t => {
-    const fixture = enterpriseStartup({ personalProviders: true, piDefaultSource: 'pi-native',
-      settings: { defaultProvider: 'unrelated-provider', defaultModel: 'unrelated',
-        enabledModels: ['codeflare-gateway/Development:high'] } });
-    t.after(fixture.cleanup);
-    assert.equal(fixture.result.status, 0, fixture.result.stderr);
+  function selectedNativeStartupModel(fixture) {
     const root = process.env.OPERATOR_INFERENCE_TEST_SDK_ROOT ?? '/opt/codeflare/npm-tools/node_modules/@earendil-works/pi-coding-agent';
-    const launch = spawnSync(process.execPath, [join(root, 'dist/cli.js'), '--mode', 'rpc', '--no-session', '--no-extensions'], {
+    const launch = spawnSync(process.execPath, [join(root, 'dist/cli.js'), '--offline', '--mode', 'rpc', '--no-session', '--no-extensions'], {
       cwd: fixture.home, env: { PATH: process.env.PATH, HOME: fixture.home }, encoding: 'utf8', timeout: 8000,
       input: '{"type":"get_state"}\n',
     });
     assert.equal(launch.status, 0, launch.stderr);
     const response = launch.stdout.split('\n').filter(line => line.startsWith('{')).map(line => JSON.parse(line))
       .find(row => row.type === 'response' && row.command === 'get_state');
-    assert.equal(response?.data?.model?.provider, 'unrelated-provider');
-    assert.equal(response?.data?.model?.id, 'unrelated');
+    assert.ok(response?.data?.model);
+    return [response.data.model.provider, response.data.model.id];
+  }
+
+  it('starts on the saved native model after migrating a retired-only Gateway scope', t => {
+    const fixture = enterpriseStartup({ personalProviders: true, piDefaultSource: 'pi-native',
+      settings: { defaultProvider: 'unrelated-provider', defaultModel: 'unrelated',
+        enabledModels: ['codeflare-gateway/Development:high'] } });
+    t.after(fixture.cleanup);
+    assert.equal(fixture.result.status, 0, fixture.result.stderr);
+    assert.deepEqual(selectedNativeStartupModel(fixture), ['unrelated-provider', 'unrelated']);
+  });
+
+  it('does not pin a fuzzy native neighbor when the saved native model is unavailable', t => {
+    const saved = { defaultProvider: 'unrelated-provider', defaultModel: 'unrelat' };
+    const create = settings => {
+      const fixture = enterpriseStartup({ personalProviders: true, piDefaultSource: 'pi-native', settings });
+      t.after(fixture.cleanup);
+      assert.equal(fixture.result.status, 0, fixture.result.stderr);
+      return fixture;
+    };
+    const baseline = create(saved);
+    const migrated = create({ ...saved, enabledModels: ['codeflare-gateway/Development:high'] });
+    assert.deepEqual(selectedNativeStartupModel(migrated), selectedNativeStartupModel(baseline));
+    assert.equal(migrated.readSettings().enabledModels, undefined);
   });
 
   it('removes a previous Gateway startup pin when permitted native becomes the default', t => {
