@@ -93,9 +93,9 @@ function runBlock(catalogJson, defaultRoute, contextWindowsJson, reasoningLevels
 
 describe('REQ-ENTERPRISE-058: complete enterprise Pi startup publication', () => {
   it('removes exact stale Gateway scope entries when the authorized catalog changes', t => {
-    const retained = ['Codeflare-Gateway/BEDROCK_OPUS:high', `codeflare-gateway/${nativeHandle}`,
+    const retained = [' Codeflare-Gateway / BEDROCK_OPUS:high ', `codeflare-gateway/${nativeHandle}`,
       'codeflare-gateway/*', 'openai/example', 'unrelated-provider/unrelated:low'];
-    const saved = { theme: 'dark', enabledModels: ['codeflare-gateway/Development', ...retained,
+    const saved = { theme: 'dark', enabledModels: [' codeflare-gateway / Development:high ', ...retained,
       'codeflare-gateway/cf-native-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:medium'] };
     for (const options of [{}, { personalProviders: true, piDefaultSource: 'managed' },
       { personalProviders: true, piDefaultSource: 'pi-native' }]) {
@@ -121,6 +121,19 @@ describe('REQ-ENTERPRISE-058: complete enterprise Pi startup publication', () =>
         ]);
       }
     }
+  });
+
+  it('preserves the restored scope when managed startup extension publication fails', t => {
+    const settings = { defaultProvider: 'openai', defaultModel: 'example',
+      enabledModels: ['openai/example', 'codeflare-gateway/Development:high'] };
+    const fixture = enterpriseStartup({ personalProviders: true, settings,
+      shellSetup: 'ln() { case "${*: -1}" in */codeflare-enterprise-startup.ts) return 1;; esac; command ln "$@"; }' });
+    t.after(fixture.cleanup);
+    assert.equal(fixture.result.status, 0, fixture.result.stderr);
+    assert.match(fixture.result.stdout, /managed Pi routes unavailable/);
+    assert.deepEqual(fixture.readSettings(), settings);
+    assert.equal(fixture.readModels().providers['codeflare-gateway'], undefined);
+    assert.equal(existsSync(join(fixture.home, 'enterprise-pi-startup.json')), false);
   });
 
   it('does not narrow an unscoped model picker to Gateway routes', t => {
@@ -487,6 +500,24 @@ describe('REQ-ENTERPRISE-088: personal Pi startup authority', () => {
 
 
 describe('REQ-ENTERPRISE-089: authorized saved Pi defaults', () => {
+  it('starts on the saved native model after migrating a retired-only Gateway scope', t => {
+    const fixture = enterpriseStartup({ personalProviders: true, piDefaultSource: 'pi-native',
+      settings: { defaultProvider: 'unrelated-provider', defaultModel: 'unrelated',
+        enabledModels: ['codeflare-gateway/Development:high'] } });
+    t.after(fixture.cleanup);
+    assert.equal(fixture.result.status, 0, fixture.result.stderr);
+    const root = process.env.OPERATOR_INFERENCE_TEST_SDK_ROOT ?? '/opt/codeflare/npm-tools/node_modules/@earendil-works/pi-coding-agent';
+    const launch = spawnSync(process.execPath, [join(root, 'dist/cli.js'), '--mode', 'rpc', '--no-session', '--no-extensions'], {
+      cwd: fixture.home, env: { PATH: process.env.PATH, HOME: fixture.home }, encoding: 'utf8', timeout: 8000,
+      input: '{"type":"get_state"}\n',
+    });
+    assert.equal(launch.status, 0, launch.stderr);
+    const response = launch.stdout.split('\n').filter(line => line.startsWith('{')).map(line => JSON.parse(line))
+      .find(row => row.type === 'response' && row.command === 'get_state');
+    assert.equal(response?.data?.model?.provider, 'unrelated-provider');
+    assert.equal(response?.data?.model?.id, 'unrelated');
+  });
+
   it('removes a previous Gateway startup pin when permitted native becomes the default', t => {
     const auth = { openai: { type: 'api_key', key: 'native-owner-fixture' } };
     const personal = { 'openai/gpt-6.1-sol': 'high' };

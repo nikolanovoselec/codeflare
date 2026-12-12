@@ -4851,11 +4851,18 @@ CA_TRUST_EOF
     transform_enterprise_pi_settings() {
         local file="$1" routes="$2" filter="$3"
         shift 3
-        node - "$file" <<'NODE' | jq -Rsj --argjson routes "$routes" "$@" '
+        local preserve_native=false
+        if [ "${ENTERPRISE_PI_PERSONAL_PROVIDERS:-false}" = true ] && [ "${ENTERPRISE_PI_DEFAULT_SOURCE:-managed}" = pi-native ] \
+            && [ "${CODEFLARE_OPERATOR_SESSION:-}" != true ]; then preserve_native=true; fi
+        node - "$file" <<'NODE' | jq -Rsj --argjson routes "$routes" --argjson preserve_native "$preserve_native" "$@" '
+            def trim: gsub("^\\s+|\\s+$"; "");
             def exact_gateway_id:
-                if type == "string" and test("^codeflare-gateway/[^/*?\\[\\]:]+(:[^/*?\\[\\]:]+)?$"; "i") then
-                    ascii_downcase | split("/")[1] | split(":")[0]
-                else null end;
+                if type != "string" then null
+                else trim
+                    | if test("^codeflare-gateway\\s*/[^/*?\\[\\]:]+(:[^/*?\\[\\]:]+)?$"; "i") then
+                        ascii_downcase | split("/")[1] | split(":")[0] | trim
+                      else null end
+                end;
             def reconcile_scope:
                 if $routes == null or (.enabledModels | type) != "array" or .enabledModels == [] then .
                 else
@@ -4863,8 +4870,12 @@ CA_TRUST_EOF
                     | (.enabledModels | map(select(
                         exact_gateway_id as $id | $id == null or ($ids | index($id)) != null
                     ))) as $kept
+                    | (if $kept == [] and $routes != [] and $preserve_native
+                        and (.defaultProvider | type) == "string" and .defaultProvider != "" and .defaultProvider != "codeflare-gateway"
+                        and (.defaultModel | type) == "string" and .defaultModel != ""
+                       then [.defaultProvider + "/" + .defaultModel] else $kept end) as $retained
                     | ($kept | map(exact_gateway_id)) as $existing
-                    | ($kept + [$routes[] | select(ascii_downcase as $id | ($existing | index($id)) == null)
+                    | ($retained + [$routes[] | select(ascii_downcase as $id | ($existing | index($id)) == null)
                         | "codeflare-gateway/" + .]) as $scoped
                     | if $scoped == [] then del(.enabledModels) else .enabledModels = $scoped end
                 end;
@@ -5225,6 +5236,13 @@ COPILOT_BYOK_EOF
             fi
         fi
     fi
+    if [ "$PI_GATEWAY_CONFIG_OK" = 1 ] && [ "$PI_PERSONAL_MANAGED_STARTUP" = 1 ]; then
+        PI_STARTUP_EXTENSION="$USER_HOME/.pi/agent/extensions/codeflare-enterprise-startup.ts"
+        mkdir -p "$(dirname "$PI_STARTUP_EXTENSION")" \
+            && { [ "$(readlink -- "$PI_STARTUP_EXTENSION")" = /opt/codeflare/pi-web/enterprise-pi-startup.ts ] \
+                || ln -sT /opt/codeflare/pi-web/enterprise-pi-startup.ts "$PI_STARTUP_EXTENSION"; } \
+            && printf '%s\n' "$PI_SETTINGS_CFG" > "$CODEFLARE_RUNTIME_ROOT/enterprise-pi-startup.json" || PI_GATEWAY_CONFIG_OK=0
+    fi
     if [ "$PI_GATEWAY_CONFIG_OK" = "1" ]; then
         if ! mv "$PI_MODELS_STAGE" "$PI_MODELS_JSON"; then
             PI_GATEWAY_CONFIG_OK=0
@@ -5237,16 +5255,12 @@ COPILOT_BYOK_EOF
         fi
     fi
     rm -f "$PI_MODELS_STAGE" "$PI_SETTINGS_STAGE"
-    if [ "$PI_GATEWAY_CONFIG_OK" = 1 ] && [ "$PI_PERSONAL_MANAGED_STARTUP" = 1 ]; then
-        PI_STARTUP_EXTENSION="$USER_HOME/.pi/agent/extensions/codeflare-enterprise-startup.ts"
-        mkdir -p "$(dirname "$PI_STARTUP_EXTENSION")" \
-            && { [ "$(readlink -- "$PI_STARTUP_EXTENSION")" = /opt/codeflare/pi-web/enterprise-pi-startup.ts ] \
-                || ln -sT /opt/codeflare/pi-web/enterprise-pi-startup.ts "$PI_STARTUP_EXTENSION"; } \
-            && printf '%s\n' "$PI_SETTINGS_CFG" > "$CODEFLARE_RUNTIME_ROOT/enterprise-pi-startup.json" || PI_GATEWAY_CONFIG_OK=0
-    fi
     if [ "$PI_GATEWAY_CONFIG_OK" = "1" ]; then
         echo "[entrypoint] Enterprise Mode: Pi configuration applied (requested default source=${ENTERPRISE_PI_DEFAULT_SOURCE:-managed}, catalog=$ENTERPRISE_ROUTE_CATALOG)"
     else
+        if [ "$PI_PERSONAL_MANAGED_STARTUP" = 1 ]; then
+            rm -f "$CODEFLARE_RUNTIME_ROOT/enterprise-pi-startup.json" || true
+        fi
         # Never clean up settings when the initial check found no regular file.
         clear_enterprise_pi_configuration "$PI_SETTINGS_CREATE"
         echo "[entrypoint] WARNING: could not apply Pi enterprise gateway config; managed Pi routes unavailable — container stays up"
