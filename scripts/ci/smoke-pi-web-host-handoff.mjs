@@ -844,6 +844,14 @@ export default function (pi) {
         await assert.rejects(once(connect(activeApp.replace(/[^/]+$/, randomUUID())), 'open'), /409/);
         const client = connect();
         assert.deepEqual(await workflowFrame(client), { type: 'workflow-state', loop: 'paused', goal: 'none', todo: 'active' });
+        const response = workflowFrame(client);
+        client.send(JSON.stringify({ type: 'todo-open', requestId: 'fixture-open' }));
+        const view = await response;
+        assert.equal(view.type, 'todo-list');
+        assert.equal(view.requestId, 'fixture-open');
+        assert.ok(view.revision);
+        assert.deepEqual(view.tasks, [{ id: 1, subject: 'private fixture task', status: 'pending', blockedBy: [] }]);
+        client.send(JSON.stringify({ type: 'todo-close', requestId: 'fixture-open' }));
         const changed = workflowFrame(client);
         await api(`${ref}/commands/run`, 200, { cwd, text: '/codeflare-workflow-fixture' });
         assert.deepEqual(await changed, { type: 'workflow-state', loop: 'paused', goal: 'active', todo: 'active' });

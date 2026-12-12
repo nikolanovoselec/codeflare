@@ -128,6 +128,134 @@ function brandComposer({ lifetimeSignal }) {
 
 // Material Design Icons 7.4.47: text-box-edit-outline, repeat and flag-checkered.
 // Unmodified Pictogrammers paths distributed under LICENSE.mdi (Apache-2.0).
+function mountTodoPopup({ anchor, editor, current, page, lifetimeSignal }) {
+  const element = (tag, className, text) => {
+    const node = document.createElement(tag);
+    node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
+  const dispatch = (name, detail) => document.dispatchEvent(new CustomEvent(`codeflare-todo-${name}`, { detail }));
+  const phone = window.matchMedia('(max-width: 640px)');
+  let popup;
+  const close = () => {
+    if (!popup) return;
+    const { owner, panel, requestId, observer } = popup;
+    popup = undefined;
+    observer?.disconnect();
+    anchor.setAttribute('aria-expanded', 'false');
+    owner.codeflareTodoPopup(undefined);
+    panel.remove();
+    dispatch('close', { requestId });
+    dispatch('fit', { expanded: false });
+  };
+  const request = () => {
+    popup.requestId = crypto.randomUUID();
+    dispatch('open', { requestId: popup.requestId });
+  };
+  const render = tasks => {
+    if (!popup) return;
+    const { panel, owner } = popup;
+    const active = tasks?.filter(task => task.status !== 'completed') ?? [];
+    const activeIds = new Set(active.map(task => task.id));
+    const heading = element('div', 'ui-menu-group');
+    const title = element('div', 'codeflare-todo-row');
+    title.append(element('strong', 'codeflare-todo-title', 'Tasks'));
+    if (tasks) title.append(element('span', 'codeflare-todo-detail', `${active.length} open · ${tasks.length - active.length} done`));
+    const dismiss = element('button', 'ui-button ui-button--icon codeflare-todo-dismiss', '×');
+    dismiss.type = 'button';
+    dismiss.setAttribute('aria-label', 'Close Tasks');
+    dismiss.addEventListener('click', () => { close(); anchor.focus(); });
+    title.append(dismiss);
+    heading.append(title);
+    const list = element('div', 'ui-menu-group');
+    if (!tasks?.length) list.append(element('div', 'codeflare-todo-row', tasks === undefined ? 'Loading tasks…' : tasks === null ? 'Tasks unavailable' : 'No open tasks'));
+    else for (const task of [...active, ...tasks.filter(task => task.status === 'completed')]) {
+      const blockers = task.blockedBy.filter(id => activeIds.has(id));
+      const row = element('div', 'codeflare-todo-row');
+      const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      icon.setAttribute('viewBox', '0 0 24 24');
+      icon.setAttribute('aria-hidden', 'true');
+      const path = document.createElementNS(icon.namespaceURI, 'path');
+      // MDI check/circle-outline (LICENSE.mdi); the active mark is the stock dot silhouette.
+      path.setAttribute('d', task.status === 'completed' ? 'M21,7L9,19L3.5,13.5L4.91,12.09L9,16.17L19.59,5.59L21,7Z'
+        : task.status === 'in_progress' ? 'M12 8a4 4 0 1 1 0 8a4 4 0 0 1 0-8Z'
+          : 'M12,20A8,8 0 0,1 4,12A8,8 0 0,1 12,4A8,8 0 0,1 20,12A8,8 0 0,1 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2Z');
+      icon.append(path);
+      const text = element('span', 'codeflare-todo-text');
+      text.append(element('span', '', task.subject), element('span', 'codeflare-todo-detail',
+        `#${task.id}${blockers.length ? ` · Waiting for ${blockers.map(id => `#${id}`).join(', ')}` : ''}`));
+      const status = task.status === 'completed' ? 'Complete' : blockers.length ? 'Blocked' : task.status === 'in_progress' ? 'In progress' : 'Pending';
+      row.append(icon, text, element('span', 'codeflare-todo-detail', status));
+      list.append(row);
+    }
+    panel.replaceChildren(heading, list);
+    if (tasks) {
+      const actions = element('div', 'ui-toolbar ui-toolbar--primary ui-toolbar--borderless codeflare-todo-actions');
+      const action = (label, text, primary = false) => {
+        const button = element('button', `ui-button ui-button--action${primary ? ' ui-button--primary' : ''}`, label);
+        button.type = 'button';
+        button.addEventListener('click', () => {
+          if (popup?.panel !== panel || !panel.contains(button) || !current() || !owner.view) return;
+          const view = owner.view;
+          const end = view.state.doc.length;
+          const insert = end ? `\n${text}` : text;
+          close();
+          view.dispatch({ changes: { from: end, insert }, selection: { anchor: end + insert.length } });
+          view.focus();
+        });
+        return button;
+      };
+      if (active.length) actions.append(action('Update Tasks', 'update, consolidate and list todo tasks'));
+      actions.append(action('+ New Task', active.length ? 'create a new todo task: ' : 'create todos from open work and unfinished tasks', true));
+      panel.append(actions);
+    }
+  };
+  const fit = () => {
+    if (!popup || !page.hasAttribute('data-codeflare-chat-compact')) return;
+    const { panel } = popup;
+    const actions = panel.querySelector('.codeflare-todo-actions');
+    if (panel.matches(':popover-open') && actions && actions.offsetHeight > panel.clientHeight) dispatch('fit', { expanded: true });
+  };
+  const listener = { signal: lifetimeSignal };
+  document.addEventListener('codeflare-todo-list', event => {
+    if (event.detail?.requestId !== popup?.requestId || !popup) return;
+    render(event.detail.tasks);
+    requestAnimationFrame(fit);
+  }, listener);
+  document.addEventListener('codeflare-todo-invalidated', event => {
+    if (!popup || event.detail?.requestId !== popup.requestId) return;
+    if (event.detail.revoked) { close(); return; }
+    render(undefined);
+    request();
+  }, listener);
+  anchor.setAttribute('aria-haspopup', 'dialog');
+  anchor.setAttribute('aria-expanded', 'false');
+  lifetimeSignal.addEventListener('abort', close, { once: true });
+  return { close, toggle() {
+    if (popup) { close(); return; }
+    const owner = editor();
+    const reference = owner?.shadowRoot?.querySelector('.editor-input');
+    if (!owner?.codeflareTodoPopup || !reference) return;
+    const panel = element('div', 'ui-popup-panel ui-menu ui-menu--grouped');
+    panel.setAttribute('data-ui-context', 'composer-todo');
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-label', 'Tasks');
+    popup = { owner, panel, requestId: '' };
+    render(undefined);
+    owner.shadowRoot.append(panel);
+    anchor.setAttribute('aria-expanded', 'true');
+    popup.observer = new ResizeObserver(fit);
+    popup.observer.observe(panel);
+    owner.codeflareTodoPopup({ anchor, panel, onClose: close, options: {
+      placement: 'above-start', maxHeight: 260, gap: 6, padding: 8, referenceElement: reference,
+      get width() { return phone.matches ? reference.clientWidth : 338; },
+      positionReference: () => phone.matches && !page.hasAttribute('data-codeflare-chat-compact') ? reference : anchor,
+    } });
+    request();
+  } };
+}
+
 function activateWorkflowButtons({ lifetimeSignal, selection }) {
   const base = new URL(location.href);
   const boundId = base.searchParams.get('session');
@@ -137,7 +265,7 @@ function activateWorkflowButtons({ lifetimeSignal, selection }) {
   if (!shell) return;
   const page = document.documentElement;
   const controls = [
-    { label: 'Todo', tooltip: 'Create and track To-Do tasks', state: 'data-codeflare-todo-state', active: 'active', empty: 'none',
+    { label: 'Todo', tooltip: 'View tasks for this conversation', state: 'data-codeflare-todo-state', active: 'active', empty: 'none',
       path: 'M10 21H5C3.89 21 3 20.11 3 19V5C3 3.89 3.89 3 5 3H19C20.11 3 21 3.89 21 5V10.33C20.7 10.21 20.37 10.14 20.04 10.14C19.67 10.14 19.32 10.22 19 10.37V5H5V19H10.11L10 19.11V21M7 9H17V7H7V9M7 17H12.11L14 15.12V15H7V17M7 13H16.12L17 12.12V11H7V13M21.7 13.58L20.42 12.3C20.21 12.09 19.86 12.09 19.65 12.3L18.65 13.3L20.7 15.35L21.7 14.35C21.91 14.14 21.91 13.79 21.7 13.58M12 22H14.06L20.11 15.93L18.06 13.88L12 19.94V22Z' },
     { label: 'Loop', tooltip: 'Enable loop for active To-Do tasks', state: 'data-codeflare-loop-state', active: 'enabled', resume: 'paused',
       path: 'M17,17H7V14L3,18L7,22V19H19V13H17M7,7H17V10L21,6L17,2V5H5V11H7V7Z' },
@@ -145,6 +273,7 @@ function activateWorkflowButtons({ lifetimeSignal, selection }) {
       path: 'M14.4,6H20V16H13L12.6,14H7V21H5V4H14L14.4,6M14,14H16V12H18V10H16V8H14V10L13,8V6H11V8H9V6H7V8H9V10H7V12H9V10H11V12H13V10L14,12V14M11,10V8H13V10H11M14,10H16V12H14V10Z' },
   ];
   let editor;
+  let todoPopup;
   const error = document.createElement('span');
   error.className = 'codeflare-workflow-error';
   error.setAttribute('role', 'alert');
@@ -164,6 +293,7 @@ function activateWorkflowButtons({ lifetimeSignal, selection }) {
       const available = active || (!!control.empty && state === control.empty) || (!!control.resume && state === control.resume);
       control.button.disabled = blocked() || !available || (prefill && !editor?.view) || !!control.pending;
       control.button.setAttribute('aria-pressed', String(active));
+      if (control.label === 'Todo' && control.button.disabled) todoPopup?.close();
     }
   };
   for (const control of controls) {
@@ -185,13 +315,8 @@ function activateWorkflowButtons({ lifetimeSignal, selection }) {
       error.textContent = '';
       const state = page.getAttribute(control.state);
       if (control.label === 'Todo') {
-        const view = editor?.view;
-        if (!view || (state !== 'active' && state !== 'none')) return;
-        const end = view.state.doc.length;
-        const prompt = state === 'active' ? 'update, consolidate and list todo tasks' : 'create todos from open tasks and pending issues';
-        const insert = end ? `\n${prompt}` : prompt;
-        view.dispatch({ changes: { from: end, insert }, selection: { anchor: end + insert.length } });
-        view.focus();
+        todoPopup ??= mountTodoPopup({ anchor: button, editor: () => editor, current, page, lifetimeSignal });
+        todoPopup.toggle();
         return;
       }
       if (state === control.empty) {
@@ -237,6 +362,7 @@ function activateWorkflowButtons({ lifetimeSignal, selection }) {
   const attach = () => {
     const next = shell.querySelector('prompt-editor');
     if (editor !== next) {
+      todoPopup?.close();
       editorObserver.disconnect();
       editor = next;
       if (editor?.shadowRoot) editorObserver.observe(editor.shadowRoot, { childList: true, subtree: true });

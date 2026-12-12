@@ -508,6 +508,45 @@
   opacity: .28;
 }
 
+/* Todo uses the embedded composer menu surface, spacing and controls. */
+:host(prompt-editor) [data-ui-context="composer-todo"] {
+  font: 14px/20px var(--pi-font, system-ui, sans-serif);
+}
+
+:host(prompt-editor) .codeflare-todo-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: var(--ui-control-padding, 6px 10px);
+  overflow-wrap: anywhere;
+}
+
+:host(prompt-editor) .codeflare-todo-title { font-weight: 600; }
+:host(prompt-editor) .codeflare-todo-dismiss { margin-inline-start: auto; }
+:host(prompt-editor) .codeflare-todo-text { display: grid; flex: 1; min-inline-size: 0; }
+:host(prompt-editor) .codeflare-todo-detail { font-size: 12px; color: var(--pi-muted); }
+:host(prompt-editor) .codeflare-todo-row > svg { flex: 0 0 16px; height: 16px; fill: currentColor; align-self: center; }
+:host(prompt-editor) .codeflare-todo-actions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 4px 10px;
+  border-block-start: 1px solid var(--pi-border-muted);
+}
+:host(prompt-editor) .codeflare-todo-actions > .ui-button { border-inline-start: 1px solid var(--pi-border); }
+:host(prompt-editor) .codeflare-todo-actions > .ui-button--primary {
+  color: var(--pi-text);
+  border-color: var(--codeflare-prompt-focus, var(--pi-accent));
+}
+:host(prompt-editor) :is(.codeflare-todo-actions > .ui-button, .codeflare-todo-dismiss):focus-visible {
+  outline-color: var(--codeflare-prompt-focus, var(--pi-accent));
+}
+:host(prompt-editor) .codeflare-workflow-button[aria-expanded="true"] {
+  background-color: color-mix(in srgb, var(--codeflare-prompt-focus, var(--pi-accent)) 25%, transparent);
+  color: var(--pi-text);
+}
+:host(prompt-editor) .codeflare-workflow-button[aria-expanded="true"] svg { opacity: 1; }
+
 :host(prompt-editor) .codeflare-workflow-error:not(:empty) {
   display: block;
   padding: 4px 8px;

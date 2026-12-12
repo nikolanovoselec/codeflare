@@ -2310,7 +2310,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     const todo = ${workflowButton('Todo')};
     return !!todo && !!loop && !!goal && thinking?.nextElementSibling === todo && todo.nextElementSibling === loop && loop.nextElementSibling === goal
       && todo.disabled && loop.disabled && goal.disabled
-      && todo.title === 'Create and track To-Do tasks' && loop.title === 'Enable loop for active To-Do tasks'
+      && todo.title === 'View tasks for this conversation' && loop.title === 'Enable loop for active To-Do tasks'
       && goal.title === 'Create a goal for the agent to work against';
   })()`), Boolean);
   progress.step = 'composer workflow controls';
@@ -2407,20 +2407,72 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     await send('Input.dispatchKeyEvent', { type: 'keyUp', ...enter });
   };
   const inputOffset = sessionWrites.length;
-  for (const [state, text] of [['active', 'update, consolidate and list todo tasks'], ['none', 'create todos from open tasks and pending issues']]) {
-    await page(`document.documentElement.dataset.codeflareTodoState = ${JSON.stringify(state)};`);
-    await until('Todo reflects confirmed open work', () => page(`!${workflowButton('Todo')}?.disabled && ${workflowButton('Todo')}?.getAttribute('aria-pressed') === '${state === 'active'}'`), Boolean);
+  const todoPanel = `(${workflowEditor})?.shadowRoot?.querySelector('[data-ui-context="composer-todo"]')`;
+  await page(`(() => {
+    document.addEventListener('codeflare-todo-open', event => {
+      document.dispatchEvent(new CustomEvent('codeflare-todo-list', { detail: {
+        requestId: event.detail.requestId, revision: 'fixture',
+        tasks: document.documentElement.dataset.codeflareTodoState === 'active' ? [
+          { id: 2, subject: 'Review <scope>', status: 'in_progress', blockedBy: [] },
+          { id: 3, subject: 'Deploy', status: 'pending', blockedBy: [2] },
+          { id: 1, subject: 'Open PR', status: 'completed', blockedBy: [] },
+        ] : []
+      } }));
+    });
+  })()`);
+  for (const [state, label, text] of [
+    ['active', '+ New Task', 'create a new todo task: '],
+    ['active', 'Update Tasks', 'update, consolidate and list todo tasks'],
+    ['none', '+ New Task', 'create todos from open work and unfinished tasks'],
+  ]) {
+    await page(`document.documentElement.dataset.codeflareTodoState = ${JSON.stringify(state)};
+      (${workflowEditor}).replaceText('Keep my task note');`);
     await press(workflowButton('Todo'));
-    await until('Todo inserts a focused draft without submission', () => page(`(() => {
-      const view = (${workflowEditor})?.view;
-      return view?.hasFocus && view.state.doc.toString() === ${JSON.stringify(text)};
+    await until('Todo opens a stock popup without editing the draft', () => page(`(() => {
+      const popup = ${todoPanel};
+      return popup?.matches(':popover-open') && (${workflowEditor}).view.state.doc.toString() === 'Keep my task note';
     })()`), Boolean);
-    await page(`(${workflowEditor}).replaceText('');`);
+    const action = `[...(${todoPanel}).querySelectorAll('button')].find(button => button.textContent.trim() === ${JSON.stringify(label)})`;
+    if (state === 'active') {
+      const rendered = await page(`(${todoPanel}).textContent`);
+      assert.match(rendered, /Review <scope>/);
+      assert.match(rendered, /Blocked/);
+    } else assert.equal(await page(`(${todoPanel}).textContent.includes('Update Tasks')`), false);
+    await press(action);
+    const draft = `Keep my task note\n${text}`;
+    await until('Todo action appends, closes and focuses without sending', () => page(`(() => {
+      const view = (${workflowEditor}).view;
+      return !(${todoPanel})?.matches(':popover-open') && view.hasFocus && view.state.doc.toString() === ${JSON.stringify(draft)}
+        && view.state.selection.main.head === ${draft.length};
+    })()`), Boolean);
   }
-  await page(`(${workflowEditor}).replaceText('Keep my task note'); ${workflowButton('Todo')}.click();`);
-  assert.equal(await page(`(${workflowEditor}).view.state.doc.toString()`), 'Keep my task note\ncreate todos from open tasks and pending issues');
   await page(`(${workflowEditor}).replaceText('');`);
-  assert.deepEqual(sessionWrites.slice(inputOffset), [], 'Todo prefill never submits a prompt');
+  assert.deepEqual(sessionWrites.slice(inputOffset), [], 'Todo popover never submits a prompt');
+  try {
+    for (const width of [1198, 820, 390]) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height: 650, deviceScaleFactor: 1, mobile: false });
+      await page(`document.documentElement.dataset.codeflareTodoState = 'active';`);
+      await press(workflowButton('Todo'));
+      await until(`Todo uses bounded stock typography and anchor at ${width}px`, () => page(`(() => {
+        const popup = ${todoPanel};
+        if (!popup?.matches(':popover-open')) return false;
+        const bounds = popup.getBoundingClientRect();
+        const trigger = (${workflowButton('Todo')}).getBoundingClientRect();
+        const title = [...popup.querySelectorAll('*')].find(el => el.textContent === 'Review <scope>');
+        const style = title && getComputedStyle(title);
+        const actions = [...popup.querySelectorAll('button')].filter(el => ['+ New Task','Update Tasks'].includes(el.textContent.trim()));
+        popup.scrollTop = popup.scrollHeight;
+        return bounds.width > 0 && bounds.height > 0 && bounds.height <= 260 && bounds.left >= 0 && bounds.right <= innerWidth
+          && bounds.bottom <= trigger.top && (${width} <= 640 || Math.abs(trigger.top - bounds.bottom - 6) <= 1)
+          && getComputedStyle(popup).borderRadius === '6px' && style?.fontSize === '14px' && style.fontWeight === '400'
+          && actions.length === 2 && actions.every(action => action.getBoundingClientRect().height >= 44);
+      })()`), Boolean);
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' });
+      await until('Escape dismisses Todo and restores trigger focus', () => page(`!(${todoPanel})?.matches(':popover-open') &&
+        (${workflowEditor}).shadowRoot.activeElement === (${workflowButton('Todo')})`), Boolean);
+    }
+  } finally { await send('Emulation.clearDeviceMetricsOverride'); await afterRender(); }
   const goalDraft = '/goal execute open tasks without scope expansion, update and close finished tasks as you progress';
   await press(workflowButton('Goal'));
   await until('Goal prefill keeps focus and puts the cursor after the command', () => page(`(() => {
