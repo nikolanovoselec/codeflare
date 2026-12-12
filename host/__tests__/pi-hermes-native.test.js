@@ -178,7 +178,12 @@ test('REQ-MEM-035 AC4: cold startup defers indexing until first search and warm 
         message: { role: 'user', content: f.facts.excluded, timestamp: Date.now() } },
     ].map(row => JSON.stringify(row)).join('\n') + '\n');
     const before = ['USER.md', 'MEMORY.md', 'failures.md'].map(name => readFileSync(join(f.memory, name)));
+    const legacy = join(f.agent, 'workspace/MEMORY.md');
+    const legacyFact = 'LegacyWorkspaceImportCanary must not enter this session.';
+    put(legacy, legacyFact);
     const cold = await f.run('cold');
+    assert.equal(readFileSync(legacy, 'utf8'), legacyFact);
+    assert.equal(cold.legacyMatches, 0);
     assert.equal(cold.databaseOpenedAtStartup, false);
     assert.equal(cold.providerRequests, 0);
     assert.equal(cold.matches, 4);

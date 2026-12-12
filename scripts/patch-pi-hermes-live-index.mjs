@@ -39,6 +39,14 @@ for (const file of ['hermes-live-index.mjs', 'hermes-live-index-worker.mjs']) {
   additions[target] = readFileSync(new URL(file, import.meta.url), 'utf8');
 }
 let main = files['src/index.ts'];
+// Only the admitted session's working Markdown may seed its project store.
+main = change(main, 'import { migrateLegacyProjectMemoryDirs } from "./project-memory-migration.js";\n', '');
+main = change(main, `  // Keep project memory available for users upgrading from the old
+  // ~/.pi/agent/<project>/ layout. This is non-destructive: legacy folders
+  // remain in place while entries are copied/merged into projects-memory/.
+  if (!lazy) migrateLegacyProjectMemoryDirs(agentRoot, config.projectsMemoryDir);
+`, '');
+main = change(main, '    if (lazy) migrateLegacyProjectMemoryDirs(agentRoot, config.projectsMemoryDir);\n', '');
 main = change(main, 'indexSessionFromFile, pruneEphemeralReviewSessions', 'isLiveIndexIncomplete, pruneEphemeralReviewSessions');
 main = change(main, main.split('\n').find(line => line.startsWith('import { scheduleLiveSessionIndex,')),
   'import { createLiveIndex } from "./handlers/codeflare-live-index.mjs";');

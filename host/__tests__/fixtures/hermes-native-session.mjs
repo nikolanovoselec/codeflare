@@ -672,6 +672,8 @@ async function run() {
       'the default adapter keeps an in-process child from acquiring the foreground package');
   }
   const result = await verifySearch(f, { corrected: scenario === 'recall' });
+  const legacyMatches = scenario === 'cold'
+    ? (await f.search({ query: 'LegacyWorkspaceImportCanary', target: 'project' })).details.count : undefined;
   const db = openDatabase();
   try {
     const excluded = db.prepare('SELECT count(*) AS count FROM messages WHERE content LIKE ?').get(`%${facts.excluded}%`);
@@ -692,7 +694,7 @@ async function run() {
   } finally { db.close(); }
   assert.equal(requests.length, 0);
   const ownerRegistered = scenario === 'managed' && existsSync(join(home, '.cache/pi-hermes-memory/owners', `${process.pid}.json`));
-  return { ...result, databaseOpenedAtStartup, providerRequests: requests.length, reusedNativeDatabase: scenario === 'warm', recalledCorrection: scenario === 'recall', ownerRegistered };
+  return { ...result, legacyMatches, databaseOpenedAtStartup, providerRequests: requests.length, reusedNativeDatabase: scenario === 'warm', recalledCorrection: scenario === 'recall', ownerRegistered };
 }
 
 try {
