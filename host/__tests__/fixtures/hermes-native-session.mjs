@@ -1,8 +1,8 @@
 // Isolated CI worker. Import only public SDK entry points and the Codeflare
 // helper seam. Never import upstream's private stores/handlers or Pi's loader.
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
@@ -31,6 +31,7 @@ function readMarkdownWhileSaving(key) {
 const text = message => typeof message.content === 'string' ? message.content
   : (message.content ?? []).map(part => part.type === 'text' ? part.text : '').join('\n');
 const wireText = body => body.messages.map(text).join('\n');
+const generatedCanary = 'Generated notification canary: prefer fictional units.';
 const permissionBoundary = 'HERMES_PERMISSION_BOUNDARY: analysis only; no deployment authorization.';
 async function until(predicate, description) {
   for (let i = 0; i < 300; i++) {
@@ -40,15 +41,9 @@ async function until(predicate, description) {
   assert.fail(`Timed out waiting for ${description}`);
 }
 
-// Fail before invoking stock if CI ignored better-sqlite3's install script or
-// supplied the wrong ABI. This also prevents upstream's ABI-repair path from
-// trying a runtime npm rebuild. The real binding must execute a SQL query.
-const requireStock = createRequire(join(deps, 'pi-hermes-memory/package.json'));
-const Database = requireStock('better-sqlite3');
-const native = new Database(':memory:');
+const native = new DatabaseSync(':memory:');
 assert.equal(native.prepare('SELECT 6 * 7 AS answer').get().answer, 42);
 native.close();
-const legacySkills = scenario === 'skills-v196' || scenario === 'skills-v197';
 const skills = scenario.startsWith('skills-');
 const sdkRoot = join(deps, '@earendil-works/pi-coding-agent');
 const sdk = await import(pathToFileURL(join(sdkRoot, 'dist/index.js')).href);
@@ -99,6 +94,7 @@ globalThis.fetch = async (input, init) => {
       // stock background review enabled without inventing a memory operation.
       if (scenario === 'context') return completion(JSON.stringify({ operations: [] }));
       assert.ok(['capture', 'web-capture'].includes(scenario));
+      assert.ok(!wireText(body).includes(generatedCanary), 'generated notification is not user input to memory review');
       for (const key of ['user', 'global', 'workspace', 'lesson']) assert.ok(lastUser.includes(facts[key]), `review payload contains ${key} evidence`);
       assert.equal(body.tools?.length ?? 0, 0, 'direct review is a side-channel completion, not primary tool dispatch');
       return completion(JSON.stringify({ operations: [
@@ -156,9 +152,7 @@ function assertNoSizeWarnings() {
 async function start({ parentSession, context = false, managed = false, web = false,
   sessionCwd = managed ? join(cwd, 'unrelated-clone') : cwd } = {}) {
   let loader, queryResult;
-  const additionalExtensionPaths = managed ? [legacySkills
-    ? join(repo, 'image/pi-web/hermes-legacy-foreground.ts')
-    : skills ? join(agentDir, 'extensions/hermes-memory-runtime.ts')
+  const additionalExtensionPaths = managed ? [skills ? join(agentDir, 'extensions/hermes-memory-runtime.ts')
     : join(repo, 'preseed/agents/pi/extensions/hermes-memory-runtime.ts')] : [];
   if (skills) additionalExtensionPaths.push(join(agentDir, 'extensions/capability.ts'));
   if (context) {
@@ -267,8 +261,8 @@ async function start({ parentSession, context = false, managed = false, web = fa
 const databasePath = join(memoryDir, 'sessions.db');
 function openDatabase() {
   assert.ok(existsSync(databasePath), 'eager initialization produced the native database');
-  const db = new Database(databasePath, { fileMustExist: true });
-  assert.equal(db.pragma('quick_check', { simple: true }), 'ok');
+  const db = new DatabaseSync(databasePath, { timeout: 5000 });
+  assert.equal(db.prepare('PRAGMA quick_check').get().quick_check, 'ok');
   return db;
 }
 async function promptText(f, prompt) {
@@ -310,18 +304,12 @@ async function run() {
       assert.deepEqual(helper.session.getAllTools().map(tool => tool.name)
         .filter(name => /^(?:skill_manage$|memory_|session_search$)/.test(name)), [], 'helpers have no Hermes skill or fact tools');
     }
-    const f = await start({ managed: true, web, ...(!legacySkills ? { sessionCwd: join(cwd, web ? 'web-repo' : 'classic-repo') } : {}) });
+    const f = await start({ managed: true, web, sessionCwd: join(cwd, web ? 'web-repo' : 'classic-repo') });
     assert.ok(f.session.getActiveToolNames().includes('skill_manage'), 'managed foreground exposes native skill management');
     const tool = f.session.getAllTools().find(tool => tool.name === 'skill_manage');
     assert.match(tool.parameters.properties.scope.description, /Both .*global.*project.*owner-wide library/);
     assert.match(tool.description, /Both inputs save to the same owner-wide library/);
     assert.ok(tool.promptGuidelines.some(line => line.includes('Both inputs save owner-wide')));
-    if (legacySkills) {
-      const workspace = await f.search({ target: 'project', query: facts.workspace.split(' ')[0] });
-      assert.ok(workspace.details.output.includes(facts.workspace), 'foreground retains the admitted workspace from another checkout');
-      const unrelated = await f.search({ query: facts.excluded.split(' ')[0] });
-      assert.equal(unrelated.details.count, 0, 'unrelated checkout facts stay out of the foreground workspace');
-    }
     const root = join(agentDir, 'pi-hermes-memory/skills');
     const name = 'calibration-ledger';
     const id = `global:${name}`;
@@ -510,9 +498,10 @@ async function run() {
     void complete.catch(() => {});
     const overlap = openDatabase();
     try {
-      const count = overlap.prepare('SELECT COUNT(*) FROM messages WHERE session_id = ?').pluck();
+      const rows = overlap.prepare('SELECT COUNT(*) AS count FROM messages WHERE session_id = ?');
+      const count = () => rows.get(header.id).count;
       writer.postMessage({ input, database: databasePath, sessionId: header.id });
-      await until(() => count.get(header.id) > 0 && count.get(header.id) < 6000, 'a rebuild to publish its first batch');
+      await until(() => count() > 0 && count() < 6000, 'a rebuild to publish its first batch');
       for (let i = 0; i < 10; i++) {
         const token = `ForegroundQuartz${i}`;
         const fact = `${token} remains writable during transcript indexing.`;
@@ -521,10 +510,10 @@ async function run() {
         assert.equal(saved.details.warning, undefined, JSON.stringify(saved.details));
         assert.ok((await f.search({ query: token, target: 'project' })).details.output?.includes(fact),
           'the foreground save must be searchable, not just written to Markdown');
-        if (i === 0) assert.ok(count.get(header.id) < 6000, 'the first fact becomes searchable before the final batch');
+        if (i === 0) assert.ok(count() < 6000, 'the first fact becomes searchable before the final batch');
       }
       await complete;
-      assert.equal(count.get(header.id), 6000);
+      assert.equal(count(), 6000);
     } finally { overlap.close(); await writer.terminate(); }
     return { searchableBeforeShutdown: true };
   }
@@ -533,7 +522,9 @@ async function run() {
     if (web) process.env.CODEFLARE_PI_WEB_DAEMON = '1';
     const f = await start({ managed: true, web });
     for (const name of ['memory_search', 'memory_add', 'memory_replace']) assert.ok(f.session.getActiveToolNames().includes(name));
+    await f.session.sendCustomMessage({ customType: 'subagent-notification', content: generatedCanary, display: false });
     await promptText(f, `For this observatory work: ${facts.user}`);
+    assert.ok(wireText(requests.at(-1)).includes(generatedCanary), 'the ordinary foreground request receives the generated notification');
     await promptText(f, `The calibration reference is: ${facts.global}`);
     await promptText(f, `The current shared workspace uses: ${facts.workspace} Prior import finding: ${facts.lesson}`);
     await until(() => Object.keys(paths).every(key => readMarkdownWhileSaving(key)?.includes(facts[key])),
@@ -681,6 +672,8 @@ async function run() {
       'the default adapter keeps an in-process child from acquiring the foreground package');
   }
   const result = await verifySearch(f, { corrected: scenario === 'recall' });
+  const legacyMatches = scenario === 'cold'
+    ? (await f.search({ query: 'LegacyWorkspaceImportCanary', target: 'project' })).details.count : undefined;
   const db = openDatabase();
   try {
     const excluded = db.prepare('SELECT count(*) AS count FROM messages WHERE content LIKE ?').get(`%${facts.excluded}%`);
@@ -688,6 +681,32 @@ async function run() {
     const rows = db.prepare('SELECT target, project, content FROM memories').all();
     for (const key of ['global', 'workspace', 'lesson']) assert.ok(rows.some(row => row.content.includes(facts[key])));
     if (scenario === 'cold') {
+      assert.equal(readFileSync(paths.workspace, 'utf8'), facts.workspace);
+      assert.ok(!rows.some(row => row.content.includes('LegacyWorkspaceImportCanary')));
+
+      const legacyDir = join(agentDir, 'legacy-pilot');
+      const legacyFile = join(legacyDir, 'MEMORY.md');
+      const legacyFact = 'LegacyRepairCanary is outside the admitted root.';
+      mkdirSync(legacyDir);
+      writeFileSync(legacyFile, legacyFact);
+      const repairFact = 'AdmittedRepairCanary is inside the admitted root.';
+      const repairDir = join(work, 'Projects/admitted-pilot');
+      const repairFile = join(repairDir, 'MEMORY.md');
+      mkdirSync(repairDir);
+      writeFileSync(repairFile, repairFact);
+      const countRows = db.prepare('SELECT COUNT(*) AS count FROM memories WHERE instr(content, ?) > 0');
+      await f.session.prompt('/memory-sync-markdown');
+      assert.equal(countRows.get('AdmittedRepairCanary').count, 1);
+      assert.equal(countRows.get('LegacyRepairCanary').count, 0);
+      assert.equal((await f.search({ query: 'AdmittedRepairCanary' })).details.count, 1);
+      assert.equal((await f.search({ query: 'LegacyRepairCanary' })).details.count, 0);
+      assert.equal(readFileSync(legacyFile, 'utf8'), legacyFact);
+      rmSync(repairDir, { recursive: true });
+      await f.session.prompt('/memory-sync-markdown');
+      assert.equal(countRows.get('AdmittedRepairCanary').count, 0);
+      assert.equal(countRows.get('LegacyRepairCanary').count, 0);
+      assert.equal((await f.search({ query: 'AdmittedRepairCanary' })).details.count, 0);
+
       // A fixture-owned marker proves reopening reuses the existing native
       // database rather than rebuilding a lookalike with the same facts.
       db.exec('CREATE TABLE hermes_native_warm_marker (value TEXT NOT NULL)');
@@ -701,7 +720,7 @@ async function run() {
   } finally { db.close(); }
   assert.equal(requests.length, 0);
   const ownerRegistered = scenario === 'managed' && existsSync(join(home, '.cache/pi-hermes-memory/owners', `${process.pid}.json`));
-  return { ...result, databaseOpenedAtStartup, providerRequests: requests.length, reusedNativeDatabase: scenario === 'warm', recalledCorrection: scenario === 'recall', ownerRegistered };
+  return { ...result, legacyMatches, databaseOpenedAtStartup, providerRequests: requests.length, reusedNativeDatabase: scenario === 'warm', recalledCorrection: scenario === 'recall', ownerRegistered };
 }
 
 try {

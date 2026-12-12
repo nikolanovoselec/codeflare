@@ -1105,6 +1105,13 @@ persist_pi_hermes_memory() {
     [ "${CODEFLARE_HERMES_PERSISTENCE:-}" != deferred ] || return 0
     local layout
     local ready="$CODEFLARE_RUNTIME_ROOT/sync/hermes-ready"
+    # The generation never opened a Hermes store. Ordinary sync may succeed;
+    # the Host still reports the separate Hermes final-sync receipt as disabled.
+    if [ ! -e "$ready" ] && [ ! -L "$ready" ] && [ -n "${CODEFLARE_HERMES_GENERATION:-}" ] &&
+        cmp -s <(printf '%s:%s\n' "$SESSION_ID" "$CODEFLARE_HERMES_GENERATION") \
+            "$CODEFLARE_RUNTIME_ROOT/sync/hermes-disabled-at-startup"; then
+        return 0
+    fi
     [ -f "$ready" ] && read -r layout < "$ready" || return 1
     case "${CODEFLARE_HERMES_PERSISTENCE:-}:$layout" in
         "new:direct:$SESSION_ID"|"existing:direct:$SESSION_ID")
@@ -3563,7 +3570,7 @@ NODE
 }
 
 # REQ-MEM-035/041: prepare the admitted native store after restore and before
-# foreground Pi. Only the exact published legacy adapters retain their old layouts.
+# foreground Pi. The current image opens only the direct layout.
 configure_pi_hermes_memory() {
     [ "${SESSION_MODE:-default}" = "advanced" ] || return 0
     local memory_home="${1:-$USER_HOME}"
@@ -3720,6 +3727,7 @@ def write_config(global_dir):
     config.update({'memoryDir': str(global_dir), 'projectsMemoryDir': 'hermes-project-memory',
         'memoryMode': 'policy-only', 'lazyInitialization': True, 'skillsEnabled': True,
         'standingInstructionsEnabled': False, 'reviewRecentMessages': 20,
+        'userMessageCustomTypes': [],
         'flushRecentMessages': 20, 'sessionIndexExclude': ['*']})
     atomic(config_path, config, agent)
 
@@ -3727,14 +3735,6 @@ def adapter_layout():
     adapter = agent / 'extensions/hermes-memory-runtime.ts'
     direct_directory(adapter.parent)
     data = read(adapter).encode()
-    if persistence == 'legacy' and remote == 'true':
-        published = {
-            '022e0ccae29f5235e4931829802e5656432111efe83f4c0c07b2cf22f1ca6a75': 'v196',
-            'd6e0420a7a73120a48a457f38bce4a941a4c658fb7799ed89f8785f875735395': 'v197',
-        }
-        layout = published.get(hashlib.sha256(data).hexdigest())
-        if layout:
-            return layout
     if persistence in ('new', 'existing') and data == read(image_adapter).encode():
         return 'direct'
     raise ValueError('Hermes adapter is not compatible with the admission')
@@ -4115,7 +4115,7 @@ const required = [
   'npm:pi-evaluate@0.1.5',
   'npm:pi-smart-compact@10.9.0',
   // The Advanced-only Codeflare adapter owns foreground initialization.
-  { source: 'npm:pi-hermes-memory@0.11.0', extensions: [] },
+  { source: 'npm:pi-hermes-memory@0.13.0', extensions: [] },
   'npm:@narumitw/pi-goal@0.55.13',
   'npm:@narumitw/pi-plan-mode@0.62.0',
   // The managed terminal adapter initializes the native UI once.
@@ -4207,15 +4207,15 @@ const nativeMcpPaths = new Set(['builtin:mcp', '+builtin:mcp', '-builtin:mcp']);
 const obsoleteHermesExclusion = process.env.SESSION_MODE === 'advanced'
   ? `-${require('path').join(reviewDir, 'hermes-memory-runtime.ts')}` : undefined;
 const legacyHermesBridge = '/opt/codeflare/pi-web/hermes-legacy-foreground.ts';
-const legacyHermes = obsoleteHermesExclusion && process.env.CODEFLARE_HERMES_PERSISTENCE === 'legacy'
-  ? [obsoleteHermesExclusion, legacyHermesBridge] : [];
+const hermesExclusions = obsoleteHermesExclusion && ['legacy', 'deferred'].includes(process.env.CODEFLARE_HERMES_PERSISTENCE)
+  ? [obsoleteHermesExclusion] : [];
 const extensions = Array.isArray(settings.extensions)
   ? settings.extensions.filter(item => !managedReviewPaths.includes(item) && !nativeMcpPaths.has(item)
     && item !== obsoleteHermesExclusion && item !== legacyHermesBridge
     && !(typeof item === 'string' && managedMcpIdentity(item.replace(/^[+!-]/, '')))) : [];
 try {
   fs.writeFileSync(path, JSON.stringify({ tuiMode: 'regular', ...settings, quietStartup: 'header', packages: [...byName.values()],
-    extensions: [...extensions, '-builtin:mcp', ...reviewExclusions, ...legacyHermes] }, null, 2) + '\n', { flag: settingsMissing ? 'wx' : 'w' });
+    extensions: [...extensions, '-builtin:mcp', ...reviewExclusions, ...hermesExclusions] }, null, 2) + '\n', { flag: settingsMissing ? 'wx' : 'w' });
 } catch { process.exit(1); }
 NODE
 }
@@ -6073,17 +6073,12 @@ complete_managed_curation_startup() {
     # release and --resync so Pi never loads a missing companion; protected filters keep the image
     # file outside R2. Copy failure logs a warning without aborting PID 1.
     relay_managed_pi_extensions || true
-    # Curation and baked seed delivery can alter the actual Review inventory
-    # after early dependency warm-up; reselect only once delivery is settled.
-    configure_pi_packages_and_review_inventory || \
-        echo "[entrypoint] WARNING: Pi Review settings unavailable; Review is not ready"
-    printf '[startup-timing] managed-inventory elapsed_seconds=%s\n' "$((SECONDS - phase_start))" >&2
-    phase_start=$SECONDS
-
     # Verify and open Hermes only after ordinary restore and policy verification.
+    local hermes_settings_disposition="${CODEFLARE_HERMES_PERSISTENCE:-}"
     if [ "${SESSION_MODE:-default}" = "advanced" ]; then
         if [ "${STEP1_RESULT:-1}" -ne 0 ] || ! prepare_pi_hermes_persistence; then
             configure_pi_hermes_memory "$USER_HOME" disable || true
+            hermes_settings_disposition=deferred
             if [ "${CODEFLARE_HERMES_PERSISTENCE:-}" = deferred ]; then
                 echo "[entrypoint] Hermes memory persistence deferred"
             else
@@ -6093,6 +6088,11 @@ complete_managed_curation_startup() {
     fi
 
     printf '[startup-timing] hermes-prepare elapsed_seconds=%s\n' "$((SECONDS - phase_start))" >&2
+    phase_start=$SECONDS
+    # Select the settled seed inventory and keep a refused adapter out of Pi.
+    CODEFLARE_HERMES_PERSISTENCE="$hermes_settings_disposition" configure_pi_packages_and_review_inventory || \
+        echo "[entrypoint] WARNING: Pi Review settings unavailable; Review is not ready"
+    printf '[startup-timing] managed-inventory elapsed_seconds=%s\n' "$((SECONDS - phase_start))" >&2
     phase_start=$SECONDS
 
     # The terminal server has been polling this flag before spawning tab 1. Run

@@ -227,7 +227,7 @@ describe('managed curation entrypoint behavior', () => {
     assert.equal(run.result.status, 0, run.result.stderr);
     const stages = run.result.stderr.split('\n').filter(line => line.startsWith('[startup-timing]'));
     assert.deepEqual(stages.map(line => line.match(/^\[startup-timing\] ([a-z0-9-]+) elapsed_seconds=[0-9]+$/)?.[1]),
-      ['r2-restore', 'post-restore-config', 'managed-inventory', 'hermes-prepare', 'workspace-release']);
+      ['r2-restore', 'post-restore-config', 'hermes-prepare', 'managed-inventory', 'workspace-release']);
   });
 
   it('REQ-STOR-004 AC3/AC4 / REQ-STOR-031: baseline observes real post-restore Pi settings and managed content', (t) => {

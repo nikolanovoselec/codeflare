@@ -4,6 +4,10 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-12: Cut over to Hermes Memory 0.13.0
+
+- Managed Hermes uses Node’s SQLite and FTS5 with the existing off-thread transcript worker. The current image admits only the matching signed adapter; it does not migrate older stores or promote generated custom messages to user input.
+
 ## 2026-12-12: Match Vibe review consent to questionnaires
 
 - [Review consent](agents.md#req-agent-327-vibe-active-questionnaire-input) uses the questionnaire layout in Vibe. Its timeout still cancels without choosing either review action.

@@ -1,6 +1,7 @@
 // Exercise the exact image transform and the shipped Hermes SQLite search index.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { DatabaseSync } from 'node:sqlite';
 import { appendFileSync, cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -33,12 +34,10 @@ function fixture(t) {
   const pkg = join(tmp, 'pi-hermes-memory');
   cpSync(join(installed, 'src'), join(pkg, 'src'), { recursive: true });
   cpSync(join(installed, 'package.json'), join(pkg, 'package.json'));
-  const require = createRequire(join(installed, 'package.json'));
   const sdk = join(dirname(installed), '@earendil-works/pi-coding-agent');
   mkdirSync(join(pkg, 'node_modules/@earendil-works'), { recursive: true });
   symlinkSync(sdk, join(pkg, 'node_modules/@earendil-works/pi-coding-agent'), 'dir');
-  symlinkSync(dirname(require.resolve('better-sqlite3/package.json')), join(pkg, 'node_modules/better-sqlite3'), 'dir');
-  return { tmp, pkg, require, prepare: () => spawnSync(process.execPath, [patch, pkg], { encoding: 'utf8' }) };
+  return { tmp, pkg, prepare: () => spawnSync(process.execPath, [patch, pkg], { encoding: 'utf8' }) };
 }
 
 const verifier = join(repo, 'scripts/verify-pi-lockstep.mjs');
@@ -115,28 +114,35 @@ test('REQ-MEM-046: live transcript search reads appended bytes without blocking 
   assert.equal(prepared.status, 0, prepared.stderr);
   const input = join(f.tmp, 'transcript.jsonl');
   const database = join(f.tmp, 'sessions.db');
-  writeFileSync(input, header + message('original'));
+  writeFileSync(input, header + message('original', 'original policy-only marker') + line({
+    type: 'custom_message', id: 'generated', timestamp: ts, customType: 'subagent-notification',
+    content: 'machinegeneratedcanary', display: false,
+  }));
   const noise = line({ type: 'custom', data: 'x'.repeat(35000) }).repeat(1050);
   appendFileSync(input, noise);
-  const Database = f.require('better-sqlite3');
-  const db = new Database(database);
+  const db = new DatabaseSync(database, { timeout: 5000 });
   t.after(() => db.close());
   const schema = readFileSync(join(f.pkg, 'src/store/schema.ts'), 'utf8');
   db.exec(schema.split('export const SCHEMA_SQL = `')[1].split('`;')[0]);
-  db.pragma('journal_mode = WAL');
+  db.exec('PRAGMA journal_mode = WAL');
   const worker = new Worker(join(f.pkg, 'src/handlers/codeflare-live-index-worker.mjs'));
   t.after(() => worker.terminate());
   const run = () => new Promise((ok, fail) => {
     worker.once('message', response => response.error ? fail(new Error(response.error)) : ok(response));
     worker.postMessage({ input, database, sessionId: 'fixture' });
   });
-  const search = term => db.prepare('SELECT messages.id FROM message_fts JOIN messages ON messages.rowid=message_fts.rowid WHERE message_fts MATCH ?').pluck().all(term);
+  const search = term => db.prepare('SELECT messages.id FROM message_fts JOIN messages ON messages.rowid=message_fts.rowid WHERE message_fts MATCH ?').all(term).map(row => row.id);
+  const sdkRequire = createRequire(join(dirname(installed), '@earendil-works/pi-coding-agent/dist/index.js'));
+  const jiti = sdkRequire('jiti').createJiti(import.meta.url, { fsCache: false });
+  const { searchSessions } = await jiti.import(join(f.pkg, 'src/store/session-search.ts'));
   let tickWhileIndexing = false;
   const baseline = run();
   setImmediate(() => { tickWhileIndexing = true; });
   assert.ok((await baseline).bytesRead >= 35 * 1024 * 1024);
   assert.ok(tickWhileIndexing);
   assert.deepEqual(search('original'), ['original']);
+  assert.deepEqual(searchSessions({ getDb: () => db }, 'unmatched OR policy-only').map(row => row.content), ['original policy-only marker']);
+  assert.deepEqual(search('machinegeneratedcanary'), []);
   const next = message('appended', 'appended résumé');
   appendFileSync(input, next.slice(0, -1));
   await run();
@@ -225,16 +231,15 @@ test('REQ-MEM-046: an interrupted rebuild stays hidden through backfill and reco
   mkdirSync(join(sessions, 'project'), { recursive: true });
   const input = join(sessions, 'project/transcript.jsonl');
   const database = join(f.tmp, 'sessions.db');
-  const Database = f.require('better-sqlite3');
-  const db = new Database(database);
+  const db = new DatabaseSync(database, { timeout: 5000 });
   t.after(() => db.close());
   db.exec(readFileSync(join(f.pkg, 'src/store/schema.ts'), 'utf8').split('export const SCHEMA_SQL = `')[1].split('`;')[0]);
-  db.pragma('journal_mode = WAL');
+  db.exec('PRAGMA journal_mode = WAL');
   const sdkRequire = createRequire(join(dirname(installed), '@earendil-works/pi-coding-agent/dist/index.js'));
   const jiti = sdkRequire('jiti').createJiti(import.meta.url, { fsCache: false });
   const { searchSessions } = await jiti.import(join(f.pkg, 'src/store/session-search.ts'));
   const { indexChangedSessions } = await jiti.import(join(f.pkg, 'src/store/session-indexer.ts'));
-  const manager = { getDb: () => db, withCorruptionRecovery: operation => operation() };
+  const manager = { getDb: () => db, withCorruptionRecovery: operation => operation(), userMessageCustomTypes: [], sessionProjectionKey: '[]' };
   const search = term => searchSessions(manager, term).map(row => row.content);
   const createWorker = () => {
     const worker = new Worker(join(f.pkg, 'src/handlers/codeflare-live-index-worker.mjs'));
@@ -275,11 +280,10 @@ test('REQ-MEM-046: foreground memory writes can finish before a message-heavy tr
   const n = 3500;
   const transcript = header + Array.from({ length: n }, (_, i) => message(`msg${i}`, `searchable marker ${i} ` + 'alpha bravo charlie delta echo foxtrot golf hotel '.repeat(24))).join('');
   writeFileSync(input, transcript);
-  const Database = f.require('better-sqlite3');
-  const db = new Database(database, { timeout: 100 });
+  const db = new DatabaseSync(database, { timeout: 100 });
   t.after(() => db.close());
   db.exec(readFileSync(join(f.pkg, 'src/store/schema.ts'), 'utf8').split('export const SCHEMA_SQL = `')[1].split('`;')[0]);
-  db.pragma('journal_mode = WAL');
+  db.exec('PRAGMA journal_mode = WAL');
 
   // Park only at the worker's first existing yield. Polling for partial rows
   // races the worker's next write transaction and can starve the fixture's INSERT.
@@ -312,17 +316,17 @@ test('REQ-MEM-046: foreground memory writes can finish before a message-heavy tr
   worker.postMessage({ input, database, sessionId: 'fixture' });
   try {
     assert.equal(await Promise.race([parked, complete]), 'parked');
-    const rows = db.prepare('SELECT COUNT(*) FROM messages').pluck().get();
+    const rows = db.prepare('SELECT COUNT(*) AS count FROM messages').get().count;
     assert.ok(rows > 0 && rows < n, 'the transcript rebuild is still in progress');
     db.prepare(`INSERT INTO memories (target, content, created, last_referenced) VALUES ('memory', ?, ?, ?)`)
       .run('foreground fact', ts, ts);
-    assert.equal(db.prepare('SELECT COUNT(*) FROM session_files WHERE size >= 0').pluck().get(), 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM session_files WHERE size >= 0').get().count, 0);
   } finally {
     port1.postMessage('continue');
   }
   await complete;
-  assert.equal(db.prepare('SELECT COUNT(*) FROM messages').pluck().get(), n);
-  assert.equal(db.prepare('SELECT content FROM memories').pluck().get(), 'foreground fact');
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM messages').get().count, n);
+  assert.equal(db.prepare('SELECT content FROM memories').get().content, 'foreground fact');
   assert.equal(readFileSync(input, 'utf8'), transcript);
 });
 
@@ -332,10 +336,10 @@ test('a worker that exits during shutdown is replaced before the final transcrip
   assert.equal(prepared.status, 0, prepared.stderr);
   const input = join(f.tmp, 'transcript.jsonl');
   const database = join(f.tmp, 'sessions.db');
-  const db = new (f.require('better-sqlite3'))(database);
+  const db = new DatabaseSync(database, { timeout: 5000 });
   t.after(() => db.close());
   db.exec(readFileSync(join(f.pkg, 'src/store/schema.ts'), 'utf8').split('export const SCHEMA_SQL = `')[1].split('`;')[0]);
-  db.pragma('journal_mode = WAL');
+  db.exec('PRAGMA journal_mode = WAL');
   writeFileSync(input, header + message('first'));
   const handlers = join(f.pkg, 'src/handlers');
   const worker = join(handlers, 'codeflare-live-index-worker.mjs');
@@ -364,7 +368,7 @@ test('a worker that exits during shutdown is replaced before the final transcrip
     writeFileSync(release, '');
     await closed;
     assert.deepEqual(errors, []);
-    assert.deepEqual(db.prepare('SELECT id FROM messages ORDER BY rowid').pluck().all(), ['first', 'final']);
+    assert.deepEqual(db.prepare('SELECT id FROM messages ORDER BY rowid').all().map(row => row.id), ['first', 'final']);
   } finally {
     writeFileSync(release, '');
     await index.close();
