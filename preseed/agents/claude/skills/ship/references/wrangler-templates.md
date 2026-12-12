@@ -142,7 +142,7 @@ Non-sensitive config goes in `[vars]`:
 ENVIRONMENT = "production"
 ```
 
-Sensitive values go in GitHub Secrets and are accessed via `wrangler-action`. For Workers-specific secrets, use interactive mode (never echo values):
+Supply GitHub Actions secrets through the approved workflow’s environment for its lockfile-pinned Wrangler. For Workers-specific secrets, use interactive mode (never echo values):
 
 ```bash
 ./node_modules/.bin/wrangler secret put SECRET_NAME

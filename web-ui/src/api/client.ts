@@ -442,7 +442,7 @@ export function retryBucketMigration(haltedAt: string): Promise<{ success: true 
 }
 
 const ContainerSyncHealthSchema = z.object({
-  container: z.object({ syncStatus: z.enum(['pending', 'syncing', 'success', 'failed', 'skipped']).optional() }),
+  container: z.object({ syncStatus: z.enum(['pending', 'syncing', 'success', 'failed', 'skipped', 'timeout']).optional() }),
 });
 
 export async function getContainerSyncStatus(sessionId: string, signal: AbortSignal) {

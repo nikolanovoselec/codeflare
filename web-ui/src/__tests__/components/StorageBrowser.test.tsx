@@ -1136,7 +1136,7 @@ describe('StorageBrowser / REQ-STOR-016 AC1/AC2 (file browser drawer/bottom-shee
       expect(mockSyncNow).toHaveBeenCalledTimes(1);
     });
 
-    it.each(['success', 'failed'])('REQ-STOR-015 AC6: detects live sync despite idle metrics and unlocks on %s after an unavailable read', async (outcome) => {
+    it.each(['success', 'failed', 'timeout'])('REQ-STOR-015 AC6: detects live sync despite idle metrics and unlocks on %s after an unavailable read', async (outcome) => {
       vi.useFakeTimers();
       mockSessionMetrics = () => ({ running: 'success' });
       mockReadSyncStatus.mockResolvedValueOnce('success').mockResolvedValueOnce('syncing')
@@ -1159,20 +1159,43 @@ describe('StorageBrowser / REQ-STOR-016 AC1/AC2 (file browser drawer/bottom-shee
       expect(mockSyncNow).toHaveBeenCalledTimes(1);
     });
 
-    it('REQ-STOR-015 AC6: reopening Storage does not lock on a settled historical sync sample', async () => {
+    it('REQ-STOR-015 AC6: releases a confirmed sync lock when its workload stops', async () => {
       vi.useFakeTimers();
-      const [active, setActive] = createSignal(true);
-      mockSessionMetrics = () => ({ running: 'syncing' });
-      render(() => <StorageBrowser active={active()} />);
+      const [metrics, setMetrics] = createSignal<Record<string, string>>({ running: 'syncing' });
+      mockSessionMetrics = metrics;
+      mockReadSyncStatus.mockResolvedValue('syncing');
+      render(() => <StorageBrowser />);
       await vi.advanceTimersByTimeAsync(0);
       const button = screen.getByTestId('storage-sync-now-btn');
+      expect(button).toBeDisabled();
+      mockStoppedSessionIds = ['running'];
+      setMetrics({ running: 'syncing' });
       expect(button).toBeEnabled();
-      setActive(false);
-      await vi.advanceTimersByTimeAsync(2000);
-      setActive(true);
-      expect(button).toBeEnabled();
+      button.click();
+      expect(mockSyncNow).toHaveBeenCalledTimes(1);
+    });
+
+    it('REQ-STOR-015 AC6: reopening Storage does not lock on a settled historical sync sample', async () => {
+      vi.useFakeTimers();
+      const [hidden, setHidden] = createSignal(false);
+      mockSessionMetrics = () => ({ running: 'syncing' });
+      mockReadSyncStatus.mockResolvedValueOnce('syncing').mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValue('success');
+      render(() => <StorageBrowser hidden={hidden()} />);
       await vi.advanceTimersByTimeAsync(0);
-      await fireEvent.click(button);
+      const button = screen.getByTestId('storage-sync-now-btn');
+      expect(button).toBeDisabled();
+      setHidden(true);
+      expect(screen.getByTestId('storage-browser')).not.toBeVisible();
+      await vi.advanceTimersByTimeAsync(2000);
+      setHidden(false);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(button).toBeDisabled(); // No settlement observed; the first read on return was unavailable.
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(button).toBeEnabled();
+      setHidden(true);
+      setHidden(false);
+      expect(button).toBeEnabled();
+      button.click();
       expect(mockSyncNow).toHaveBeenCalledTimes(1);
     });
 

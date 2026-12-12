@@ -1024,7 +1024,8 @@ const Dashboard: Component<DashboardProps> = (props) => {
                 <div class="storage-skeleton-message">Setting up your storage...</div>
               </div>
             }>
-              <Show when={storageStore.previewFile} fallback={<StorageBrowser verifyPolicy={storagePolicy.verify} active={storageVisible()} />}>
+              <StorageBrowser verifyPolicy={storagePolicy.verify} active={storageVisible()} hidden={!!storageStore.previewFile} />
+              <Show when={storageStore.previewFile}>
                 <FilePreview file={storageStore.previewFile} onBack={handlePreviewBack} onDownload={handlePreviewDownload} downloadsDisabled={storageStore.downloadsDisabled} />
               </Show>
             </Show>

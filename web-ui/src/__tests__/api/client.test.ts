@@ -15,6 +15,7 @@ import {
   deleteSession,
   updateSession,
   getStartupStatus,
+  getContainerSyncStatus,
   startSession,
   stopSession,
   getTerminalWebSocketUrl,
@@ -41,6 +42,11 @@ import {
 describe('API Client', () => {
   beforeEach(() => {
     vi.resetAllMocks();
+  });
+
+  it('REQ-STOR-015 AC6: accepts the daemon timeout on the live health wire', async () => {
+    mockFetch.mockResolvedValueOnce(Response.json({ success: true, container: { syncStatus: 'timeout' } }));
+    await expect(getContainerSyncStatus('abcdef1234567890abcdef12', new AbortController().signal)).resolves.toBe('timeout');
   });
 
   it('REQ-AGENT-049: carries the authoritative upgrade target through ancillary status parsing', async () => {

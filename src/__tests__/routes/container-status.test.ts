@@ -95,6 +95,18 @@ describe('Container Status Routes', () => {
       expect(await response.json()).toMatchObject({ success: true, container: { syncStatus: 'syncing' } });
     });
 
+    it('reports deferred health as unavailable when the private-port deadline expires', async () => {
+      const app = createStatusApp();
+      vi.spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.abort(new DOMException('Deadline expired', 'TimeoutError')));
+      testState.container!.fetch.mockImplementation(async (request: Request) => {
+        request.signal.throwIfAborted();
+        return Response.json({ status: 'healthy', syncStatus: 'success' });
+      });
+      const response = await app.request(`/container/health${sessionQuery}&inventory=defer`);
+      expect(response.status).toBe(500);
+      expect(await response.json()).toMatchObject({ success: false });
+    });
+
     it('returns 500 when health check fails', async () => {
       const app = createStatusApp();
       testState.container!.fetch.mockResolvedValue(

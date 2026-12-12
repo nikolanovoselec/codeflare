@@ -70,7 +70,7 @@ const StorageToolbar: Component<StorageToolbarProps> = (props) => {
           const status = await getContainerSyncStatus(id, signal);
           if (signal.aborted) return;
           if (status === 'syncing') syncing.add(key);
-          else if (status === 'success' || status === 'failed' || status === 'skipped') syncing.delete(key);
+          else if (status === 'success' || status === 'failed' || status === 'skipped' || status === 'timeout') syncing.delete(key);
           publish();
         } catch { /* An unknown observation neither starts nor settles a confirmed sync. */ }
       }));
