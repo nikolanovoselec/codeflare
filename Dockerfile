@@ -670,7 +670,7 @@ RUN if node /opt/codeflare/scripts/coding-agent-selection.mjs has "$CODEFLARE_CO
 COPY preseed/agents/pi/package.json preseed/agents/pi/package-lock.json /opt/codeflare/pi-agent/npm/
 COPY scripts/patch-pi-hermes-live-index.mjs scripts/hermes-live-index.mjs scripts/hermes-live-index-worker.mjs scripts/patch-pi-smart-compact-repair.mjs /opt/codeflare/scripts/
 COPY scripts/verify-pi-lockstep.mjs scripts/patch-pi-goal-review-control.mjs scripts/patch-pi-plan-mode-tool-policy.mjs scripts/patch-pi-todo-loop-default-pause.mjs scripts/patch-pi-native-model-display.mjs scripts/patch-pi-subagents-notifications.mjs scripts/patch-rpiv-host-peers.mjs scripts/patch-rpiv-advisor-picker.mjs scripts/patch-rpiv-question-timeout.mjs scripts/rpiv-question-timeout.mjs /opt/codeflare/scripts/
-# better-sqlite3 / bufferutil / utf-8-validate are native (node-gyp) modules. Their
+# bufferutil / utf-8-validate are native (node-gyp) modules. Their
 # prebuilt-binary fetch is best-effort and falls back to a source compile, which needs
 # make + a C/C++ toolchain. stage-1 ships python3 but not make/gcc/g++ (those live only
 # in the discarded builder), so a prebuilt-fetch miss fails with "not found: make".
@@ -717,20 +717,17 @@ RUN cd /opt/codeflare/pi-agent/npm && \
     npm cache clean --force && \
     rm -rf /root/.npm /var/lib/apt/lists/*
 
-# REQ-MEM-035: qualify Hermes's actual native binding on the shipped Node ABI.
-# better-sqlite3 13 includes prebuilds; no runtime installation is needed.
+# REQ-MEM-035: qualify SQLite and FTS5 on the shipped Node runtime.
 RUN cd /opt/codeflare/pi-agent/npm && node <<'NODE'
 const assert = require('node:assert/strict');
-const { createRequire } = require('node:module');
-const hermes = createRequire(require.resolve('pi-hermes-memory/package.json'));
-const Database = hermes('better-sqlite3');
-const db = new Database(':memory:');
+const { DatabaseSync } = require('node:sqlite');
+const db = new DatabaseSync(':memory:');
 try {
   db.exec('CREATE VIRTUAL TABLE facts USING fts5(content)');
-  db.prepare('INSERT INTO facts (content) VALUES (?)').run('Hermes native memory qualification');
-  assert.equal(db.prepare('SELECT content FROM facts WHERE facts MATCH ?').pluck().get('Hermes'), 'Hermes native memory qualification');
-  console.log('Hermes SQLite ready', { node: process.version, abi: process.versions.modules, napi: process.versions.napi, binding: hermes.resolve('better-sqlite3'), version: hermes('better-sqlite3/package.json').version });
+  db.prepare('INSERT INTO facts (content) VALUES (?)').run('Hermes memory qualification');
+  assert.equal(db.prepare('SELECT content FROM facts WHERE facts MATCH ?').get('Hermes').content, 'Hermes memory qualification');
 } finally { db.close(); }
+console.log('Hermes SQLite ready', { node: process.version });
 NODE
 
 # Validate both lock-installed context-mode v2 copies against the plugin pin,
@@ -990,7 +987,7 @@ COPY scripts/merge-pi-mcp-portals.mjs /opt/codeflare/merge-pi-mcp-portals.mjs
 #   this build-only profile so it does not register the same tools twice.
 # - An empty build-only store exercises the admitted Hermes import through its
 #   managed adapter, not as a second top-level extension.
-COPY --chmod=0444 image/pi-web/handoff-extension.ts image/pi-web/enterprise-pi-startup.ts image/pi-web/classic-session-state.mjs image/pi-web/hermes-legacy-foreground.ts /opt/codeflare/pi-web/
+COPY --chmod=0444 image/pi-web/handoff-extension.ts image/pi-web/enterprise-pi-startup.ts image/pi-web/classic-session-state.mjs /opt/codeflare/pi-web/
 RUN --network=none mkdir -p /opt/codeflare/jiti-warm-tmp /home/user/.pi/agent && \
     ln -s /opt/codeflare/pi-agent/npm /home/user/.pi/agent/npm && \
     cp -r /opt/codeflare/pi-agent/extensions /home/user/.pi/agent/extensions && \
