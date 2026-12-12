@@ -92,6 +92,46 @@ function runBlock(catalogJson, defaultRoute, contextWindowsJson, reasoningLevels
 }
 
 describe('REQ-ENTERPRISE-058: complete enterprise Pi startup publication', () => {
+  it('removes exact stale Gateway scope entries when the authorized catalog changes', t => {
+    const retained = ['Codeflare-Gateway/BEDROCK_OPUS:high', `codeflare-gateway/${nativeHandle}`,
+      'codeflare-gateway/*', 'openai/example', 'unrelated-provider/unrelated:low'];
+    const saved = { theme: 'dark', enabledModels: ['codeflare-gateway/Development', ...retained,
+      'codeflare-gateway/cf-native-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:medium'] };
+    for (const options of [{}, { personalProviders: true, piDefaultSource: 'managed' },
+      { personalProviders: true, piDefaultSource: 'pi-native' }]) {
+      const fixture = enterpriseStartup({ ...options, settings: saved });
+      t.after(fixture.cleanup);
+      assert.equal(fixture.result.status, 0, fixture.result.stderr);
+      assert.deepEqual(fixture.readModels().providers['codeflare-gateway'].models.map(model => model.id), authorizedRoutes);
+      assert.deepEqual(fixture.readSettings().enabledModels, retained);
+      assert.equal(fixture.readSettings().theme, 'dark');
+    }
+  });
+
+  it('automatically scopes every authorized Gateway route alongside existing personal selections', t => {
+    for (const options of [{}, { personalProviders: true, piDefaultSource: 'managed' },
+      { personalProviders: true, piDefaultSource: 'pi-native' }]) {
+      for (const enabledModels of [['openai/example'], ['codeflare-gateway/Development']]) {
+        const fixture = enterpriseStartup({ ...options, settings: { enabledModels } });
+        t.after(fixture.cleanup);
+        assert.equal(fixture.result.status, 0, fixture.result.stderr);
+        assert.deepEqual(fixture.readSettings().enabledModels, [
+          ...enabledModels.filter(model => model === 'openai/example'),
+          ...authorizedRoutes.map(id => `codeflare-gateway/${id}`),
+        ]);
+      }
+    }
+  });
+
+  it('does not narrow an unscoped model picker to Gateway routes', t => {
+    for (const settings of [{}, { enabledModels: [] }]) {
+      const fixture = enterpriseStartup({ personalProviders: true, settings });
+      t.after(fixture.cleanup);
+      assert.equal(fixture.result.status, 0, fixture.result.stderr);
+      assert.deepEqual(fixture.readSettings(), settings);
+    }
+  });
+
   it('REQ-AGENT-223 AC6: Enterprise startup and fallback cleanup preserve malformed local settings', t => {
     for (const settingsBytes of ['{"defaultProvider":"codeflare-gateway"} {}', '  \n', '{"theme": NaN}', Buffer.from('{"theme":"\xff"}', 'latin1')]) {
       for (const options of [{}, { personalProviders: true, piDefaultSource: 'pi-native' }, { levels: { bedrock_opus: [] } }]) {
@@ -341,7 +381,7 @@ describe('entrypoint enterprise Pi models.json build (REQ-ENTERPRISE-005 / REQ-E
     const script = [
       'set -euo pipefail', `USER_HOME='${dir}'`, 'mkdir -p "$USER_HOME/.pi/agent"',
       `printf '%s' '{"providers":{"codeflare-gateway":{"models":[]},"other":{"models":[]}}}' > "$USER_HOME/.pi/agent/models.json"`,
-      `printf '%s' '{"defaultProvider":"codeflare-gateway","defaultModel":"stale","defaultThinkingLevel":"high","packages":["keep"]}' > "$USER_HOME/.pi/agent/settings.json"`,
+      `printf '%s' '{"defaultProvider":"codeflare-gateway","defaultModel":"stale","defaultThinkingLevel":"high","packages":["keep"],"enabledModels":["codeflare-gateway/Development","openai/example"]}' > "$USER_HOME/.pi/agent/settings.json"`,
       `printf '%s\\n' '# enterprise-copilot-byok' 'export COPILOT_MODEL="stale"' '# end-enterprise-copilot-byok' 'keep-me' > "$USER_HOME/.bashrc"`,
       extractPiCleanup(entrypoint),
       extractEmptyCatalogBody(),
@@ -352,7 +392,7 @@ describe('entrypoint enterprise Pi models.json build (REQ-ENTERPRISE-005 / REQ-E
     const settings = JSON.parse(readFileSync(join(agentDir, 'settings.json'), 'utf8'));
     assert.equal('codeflare-gateway' in models.providers, false);
     assert.ok(models.providers.other);
-    assert.deepEqual(settings, { packages: ['keep'] });
+    assert.deepEqual(settings, { packages: ['keep'], enabledModels: ['openai/example'] });
     assert.equal(readFileSync(join(dir, '.bashrc'), 'utf8'), 'keep-me\n');
   });
 

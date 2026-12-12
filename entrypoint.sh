@@ -4849,9 +4849,28 @@ CA_TRUST_EOF
     # jq accepts multiple JSON values and syntax Pi's parser rejects. Give it
     # only the exact bytes already validated as one settings object.
     transform_enterprise_pi_settings() {
-        local file="$1"
-        shift
-        node - "$file" <<'NODE' | jq "$@"
+        local file="$1" routes="$2" filter="$3"
+        shift 3
+        node - "$file" <<'NODE' | jq -Rsj --argjson routes "$routes" "$@" '
+            def exact_gateway_id:
+                if type == "string" and test("^codeflare-gateway/[^/*?\\[\\]:]+(:[^/*?\\[\\]:]+)?$"; "i") then
+                    ascii_downcase | split("/")[1] | split(":")[0]
+                else null end;
+            def reconcile_scope:
+                if $routes == null or (.enabledModels | type) != "array" or .enabledModels == [] then .
+                else
+                    ($routes | map(ascii_downcase)) as $ids
+                    | (.enabledModels | map(select(
+                        exact_gateway_id as $id | $id == null or ($ids | index($id)) != null
+                    ))) as $kept
+                    | ($kept | map(exact_gateway_id)) as $existing
+                    | ($kept + [$routes[] | select(ascii_downcase as $id | ($existing | index($id)) == null)
+                        | "codeflare-gateway/" + .]) as $scoped
+                    | if $scoped == [] then del(.enabledModels) else .enabledModels = $scoped end
+                end;
+            fromjson as $original
+            | ($original | reconcile_scope | ('"$filter"')) as $updated
+            | if $updated == $original then . else ($updated | tojson) + "\n" end'
 const fs = require('node:fs');
 try {
   const bytes = fs.readFileSync(process.argv[2]);
@@ -4872,7 +4891,7 @@ NODE
         file="$USER_HOME/.pi/agent/settings.json"
         if [ -f "$file" ]; then
             tmp=$(mktemp "${file}.XXXXXX") || return 0
-            transform_enterprise_pi_settings "$file" 'if .defaultProvider == "codeflare-gateway" then del(.defaultProvider,.defaultModel,.defaultThinkingLevel) else . end' > "$tmp" 2>/dev/null && mv "$tmp" "$file" || rm -f "$tmp"
+            transform_enterprise_pi_settings "$file" "${2:-null}" 'if .defaultProvider == "codeflare-gateway" then del(.defaultProvider,.defaultModel,.defaultThinkingLevel) else . end' > "$tmp" 2>/dev/null && mv "$tmp" "$file" || rm -f "$tmp"
         fi
     }
     # End managed Pi cleanup.
@@ -4908,7 +4927,7 @@ NODE
         EMPTY_TMP=$(mktemp)
         sed '/^# enterprise-copilot-byok$/,/^# end-enterprise-copilot-byok$/d' "$BASHRC_FILE" > "$EMPTY_TMP"
         mv "$EMPTY_TMP" "$BASHRC_FILE"
-        clear_enterprise_pi_configuration
+        clear_enterprise_pi_configuration 0 '[]'
         unset COPILOT_PROVIDER_BASE_URL COPILOT_PROVIDER_API_KEY COPILOT_MODEL COPILOT_PROVIDER_MAX_PROMPT_TOKENS COPILOT_PROVIDER_MAX_OUTPUT_TOKENS
         echo "[entrypoint] Enterprise Mode: authoritative empty model catalog applied"
     elif [ "$ENTERPRISE_CATALOG_COUNT" -gt 0 ]; then
@@ -5186,11 +5205,11 @@ COPILOT_BYOK_EOF
                 && [ "${CODEFLARE_OPERATOR_SESSION:-}" != "true" ]; then
                 # Retain saved native defaults, but remove a previous managed pin
                 # so Pi's normal native selection can honor the new default source.
-                transform_enterprise_pi_settings "$PI_SETTINGS_JSON" 'if .defaultProvider == "codeflare-gateway" then del(.defaultProvider,.defaultModel,.defaultThinkingLevel) else . end' > "$PI_SETTINGS_STAGE" 2>/dev/null || PI_GATEWAY_CONFIG_OK=0
+                transform_enterprise_pi_settings "$PI_SETTINGS_JSON" "$ENTERPRISE_ROUTE_CATALOG" 'if .defaultProvider == "codeflare-gateway" then del(.defaultProvider,.defaultModel,.defaultThinkingLevel) else . end' > "$PI_SETTINGS_STAGE" 2>/dev/null || PI_GATEWAY_CONFIG_OK=0
             elif [ "$PI_PERSONAL_MANAGED_STARTUP" = 1 ]; then
-                transform_enterprise_pi_settings "$PI_SETTINGS_JSON" '.' > /dev/null 2>&1 || PI_GATEWAY_CONFIG_OK=0
+                transform_enterprise_pi_settings "$PI_SETTINGS_JSON" "$ENTERPRISE_ROUTE_CATALOG" '.' > "$PI_SETTINGS_STAGE" 2>/dev/null || PI_GATEWAY_CONFIG_OK=0
             else
-                transform_enterprise_pi_settings "$PI_SETTINGS_JSON" --argjson cfg "$PI_SETTINGS_CFG" 'del(.defaultThinkingLevel) * $cfg' > "$PI_SETTINGS_STAGE" 2>/dev/null || PI_GATEWAY_CONFIG_OK=0
+                transform_enterprise_pi_settings "$PI_SETTINGS_JSON" "$ENTERPRISE_ROUTE_CATALOG" 'del(.defaultThinkingLevel) * $cfg' --argjson cfg "$PI_SETTINGS_CFG" > "$PI_SETTINGS_STAGE" 2>/dev/null || PI_GATEWAY_CONFIG_OK=0
             fi
         elif [ -e "$PI_SETTINGS_JSON" ] || [ -L "$PI_SETTINGS_JSON" ]; then
             PI_GATEWAY_CONFIG_OK=0
@@ -5213,7 +5232,7 @@ COPILOT_BYOK_EOF
             # The stage is adjacent. A hard link publishes the complete file
             # atomically without replacing a settings entry that appeared meanwhile.
             ln -T -- "$PI_SETTINGS_STAGE" "$PI_SETTINGS_JSON" 2>/dev/null || PI_GATEWAY_CONFIG_OK=0
-        elif [ "$PI_PERSONAL_MANAGED_STARTUP" = 0 ]; then
+        elif [ "$PI_PERSONAL_MANAGED_STARTUP" = 0 ] || ! cmp -s "$PI_SETTINGS_STAGE" "$PI_SETTINGS_JSON"; then
             mv "$PI_SETTINGS_STAGE" "$PI_SETTINGS_JSON" || PI_GATEWAY_CONFIG_OK=0
         fi
     fi
