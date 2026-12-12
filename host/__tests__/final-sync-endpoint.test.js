@@ -17,7 +17,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { spawn, spawnSync } from 'node:child_process';
 import http from 'node:http';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const runtimeFixture = mkdtempSync('/tmp/codeflare-final-sync-');
@@ -276,11 +276,15 @@ function cleanupSyncFixtures() {
 }
 
 describe('REQ-SESSION-043: authenticated final sync observes the launch outcome', () => {
-  for (const { name, marker, ready, daemon = ready, runtime = true, diskBlocked, diskBlockedDuringReadiness,
+  for (const { name, marker, ready, ambiguousReady, daemon = ready, runtime = true, diskBlocked, diskBlockedDuringReadiness,
     diskBlockedDuringDrain, diskBlockedAfterDispatch, pendingSync, transcriptUnconfirmed, restoreUnavailable, advancedOutsideEnterprise, legacyCase, status, reason } of [
     { name: 'disabled after request', marker: 'sessionaaa1:7\n', status: 409, reason: 'hermes-disabled-at-startup' },
     { name: 'disabled without merge runtime', marker: 'sessionaaa1:7\n', runtime: false, status: 409, reason: 'hermes-disabled-at-startup' },
     { name: 'disabled with blocked disk', marker: 'sessionaaa1:7\n', diskBlocked: true, status: 409, reason: 'hermes-disabled-at-startup' },
+    ...['malformed', 'dangling', 'directory'].map(ambiguousReady => ({
+      name: `disabled marker with ${ambiguousReady} readiness is not proof`,
+      marker: 'sessionaaa1:7\n', ambiguousReady, status: 503, reason: 'hermes-save-not-started',
+    })),
     { name: 'wrong generation', marker: 'sessionaaa1:6\n', status: 503, reason: 'hermes-save-not-started' },
     { name: 'no startup outcome', status: 503, reason: 'hermes-save-not-started' },
     { name: 'opened without a ready daemon', ready: true, daemon: false, status: 503, reason: 'hermes-save-not-started' },
@@ -368,6 +372,9 @@ describe('REQ-SESSION-043: authenticated final sync observes the launch outcome'
             if (now === TRIGGER) {
               if (marker) writeFileSync(disabledPath, marker);
               if (ready) writeFileSync(readyPath, 'direct:sessionaaa1\n');
+              if (ambiguousReady === 'malformed') writeFileSync(readyPath, 'invalid\n');
+              if (ambiguousReady === 'dangling') symlinkSync('missing-ready-target', readyPath);
+              if (ambiguousReady === 'directory') mkdirSync(readyPath);
               if (diskBlockedDuringReadiness) writeFileSync(diskPath, 'blocked');
             }
             if (daemon && now === TRIGGER + 1_000) writeFileSync(PID_FILE, String(process.pid));
@@ -395,7 +402,8 @@ describe('REQ-SESSION-043: authenticated final sync observes the launch outcome'
         if (reason === 'hermes-save-not-started') assert.ok(now < TRIGGER + 120_000, 'refuse before the Worker aborts');
       });
     } finally {
-      for (const file of [disabledPath, readyPath, diskPath, PID_FILE, restorePath, legacyMarker]) rmSync(file, { force: true });
+      rmSync(readyPath, { force: true, recursive: true });
+      for (const file of [disabledPath, diskPath, PID_FILE, restorePath, legacyMarker]) rmSync(file, { force: true });
       if (legacyHome) rmSync(legacyHome, { recursive: true, force: true });
       for (const [key, value] of Object.entries(old)) {
         if (value === undefined) delete process.env[key];
