@@ -1059,7 +1059,10 @@ describe('Structured AI routing', () => {
     const handle = `cf-native-${reviewNativeTarget.id}`;
     const view = mount({ ...saved, nativeTargets: [{ ...reviewNativeTarget, enabled: true,
       verification: { method: 'administrator', checkedAt: '2026-09-09T12:00:00.000Z', current: true },
-    }], groupRouting: [{ ...saved.groupRouting[0], routes: [handle, 'development'], defaultRoute: handle, reasoning: 'high' }],
+    }], groupRouting: [
+      { ...saved.groupRouting[0], routes: [handle, 'development'], defaultRoute: handle, reasoning: 'high' },
+      { ...saved.groupRouting[1], routes: ['general_usage', 'research', handle, 'development'], defaultRoute: 'general_usage' },
+    ],
       fallbackRouting: { enabled: true, routes: [handle, 'development', 'general_usage'], defaultRoute: handle, reasoning: 'high' },
     });
     await openNative(view);
@@ -1071,18 +1074,19 @@ describe('Structured AI routing', () => {
     await fireEvent.click(await view.findByRole('checkbox', { name: 'developers Dynamic Route - general_usage route' }));
     expect(formValues(view.container).groupRouting[0]).toMatchObject({ routes: [handle, 'development', 'general_usage'], defaultRoute: handle });
     for (const policy of ['developers', 'Fallback']) {
-      expect(view.getByLabelText(`${policy} default route`)).toHaveValue('development');
+      expect(view.getByLabelText(`${policy} default route`)).toHaveValue('');
       expect(view.getByLabelText(`${policy} default reasoning`)).toBeDisabled();
     }
     await section(view, 'Connection');
-    api.catalog.mockResolvedValueOnce({ ...catalog, routes: ['development', 'research'], providers: [] });
+    api.catalog.mockResolvedValueOnce({ ...catalog, routes: ['development'], providers: [] });
     await fireEvent.click(view.getByRole('button', { name: 'Check connection' }));
-    await view.findByText('Connected · 2 routes readable');
+    await view.findByText('Connected · 1 routes readable');
     await openRoute(view, 'general_usage');
     await fireEvent.click(view.getByRole('button', { name: 'Remove general_usage stale route' }));
     await fireEvent.click(view.getByRole('button', { name: 'Confirm remove general_usage' }));
     expect(formValues(view.container).groupRouting[0]).toMatchObject({ routes: [handle, 'development'], defaultRoute: handle, reasoning: 'high' });
     expect(formValues(view.container).fallbackRouting).toMatchObject({ routes: [handle, 'development'], defaultRoute: handle, reasoning: 'high' });
+    expect(formValues(view.container).groupRouting[1]).toMatchObject({ routes: [handle, 'development'], defaultRoute: 'development' });
     await section(view, 'Connection');
     await fireEvent.input(view.getByLabelText('AI Gateway URL'), { target: { value: current.gatewayUrl } });
     await fireEvent.click(view.getByRole('button', { name: 'Check connection' }));
@@ -1091,6 +1095,33 @@ describe('Structured AI routing', () => {
     for (const policy of ['developers', 'Fallback']) {
       expect(view.getByLabelText(`${policy} default route`)).toHaveValue(handle);
       expect(view.getByLabelText(`${policy} default reasoning`)).toHaveValue('high');
+    }
+  });
+
+  it('REQ-ENTERPRISE-057: explicitly selects the sole eligible replacement for an unavailable Native default', async () => {
+    const saved = checkedCurrent();
+    const handle = `cf-native-${reviewNativeTarget.id}`;
+    const policy = { routes: [handle, 'development'], defaultRoute: handle, reasoning: 'off' };
+    const view = mount({ ...saved, nativeTargets: [{ ...reviewNativeTarget, enabled: true,
+      verification: { method: 'administrator', checkedAt: '2026-09-09T12:00:00.000Z', current: true },
+    }], groupRouting: [{ ...policy, accessGroup: 'developers' }], fallbackRouting: { ...policy, enabled: true } });
+    await openNative(view);
+    await section(view, 'Connection');
+    await fireEvent.input(view.getByLabelText('AI Gateway URL'), { target: { value: `${current.gatewayUrl}-replacement` } });
+    api.catalog.mockResolvedValueOnce({ ...catalog, providers: [] });
+    await fireEvent.click(view.getByRole('button', { name: 'Check connection' }));
+    await openGroup(view, 'developers');
+    await view.findByRole('checkbox', { name: 'developers Dynamic Route - development route' });
+    for (const label of ['developers', 'Fallback']) {
+      const picker = view.getByLabelText(`${label} default route`);
+      expect(picker).toHaveValue('');
+      expect(within(picker).getByRole('option', { name: 'Current Native default unavailable' })).toBeVisible();
+      expect(view.getByLabelText(`${label} default reasoning`)).toBeDisabled();
+      const submitted = () => label === 'developers' ? formValues(view.container).groupRouting[0] : formValues(view.container).fallbackRouting;
+      expect(submitted().defaultRoute).toBe(handle);
+      await fireEvent.change(picker, { target: { value: 'development' } });
+      expect(submitted()).toMatchObject({ defaultRoute: 'development', routes: [handle, 'development'] });
+      expect(view.getByLabelText(`${label} default reasoning`)).toBeEnabled();
     }
   });
 

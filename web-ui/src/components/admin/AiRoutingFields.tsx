@@ -117,9 +117,11 @@ const PolicyFields: Component<PolicyFieldsProps> = (props) => {
     </Show>
   </fieldset>
   <div class="admin-route-controls">
-    <label class="admin-form-field"><span>Default route</span><select aria-label={`${props.label} default route`} value={props.policy.defaultRoute} disabled={!props.policy.routes.length} onChange={(event) => props.onDefault(event.currentTarget.value)}>
-      <Show when={!props.policy.routes.length}><option value="">Select an available route</option></Show>
-      <For each={props.policy.routes}>{(route) => <option value={route} selected={route === props.policy.defaultRoute}>{optionLabel(route)}</option>}</For>
+    <label class="admin-form-field"><span>Default route</span><select aria-label={`${props.label} default route`} value={props.nativeDefaultUnavailable ? '' : props.policy.defaultRoute} disabled={!props.policy.routes.length} onChange={(event) => props.onDefault(event.currentTarget.value)}>
+      <Show when={props.nativeDefaultUnavailable} fallback={<Show when={!props.policy.routes.length}><option value="">Select an available route</option></Show>}>
+        <option value="" disabled selected>Current Native default unavailable</option>
+      </Show>
+      <For each={props.policy.routes}>{(route) => <option value={route} selected={!props.nativeDefaultUnavailable && route === props.policy.defaultRoute}>{optionLabel(route)}</option>}</For>
     </select><small>The managed route default for this policy; unchanged by the Pi default source.</small></label>
     <label class="admin-form-field"><span>Default reasoning</span><select aria-label={`${props.label} default reasoning`} aria-describedby={`${encodeURIComponent(props.label)}-reasoning-help`} value={props.policy.reasoning} disabled={props.nativeDefaultUnavailable || !props.policy.defaultRoute || (props.levels.length === 1 && props.levels[0] !== 'off')} onChange={(event) => props.onReasoning(event.currentTarget.value as PiReasoningLevel)}>
       <For each={props.levels.length ? props.levels : props.policy.defaultRoute ? LEVELS : []}>{(level) => <option value={level} selected={level === props.policy.reasoning}>{level === 'off' && props.levels.length === 0 ? 'Off (preference)' : levelLabel(level)}</option>}</For>
@@ -640,9 +642,12 @@ const AiRoutingFields: Component<Props> = (props) => {
   const confirmRemove = (name: string) => {
     setRoutes((items) => items.filter((route) => route.name !== name));
     const removed = new Set([name]);
-    const removeRoute = <T extends Pick<GroupDraft, 'routes' | 'defaultRoute' | 'reasoning'>>(policy: T): T => connectionDraft()
-      ? withoutRoutes(policy, removed)
-      : normalizedPolicy({ ...policy, routes: policy.routes.filter((route) => route !== name) });
+    const removeRoute = <T extends Pick<GroupDraft, 'routes' | 'defaultRoute' | 'reasoning'>>(policy: T): T => {
+      const remaining = { ...policy, routes: policy.routes.filter((route) => route !== name) };
+      if (!connectionDraft()) return normalizedPolicy(remaining);
+      if (policy.defaultRoute !== name) return withoutRoutes(policy, removed);
+      return policyForEdit({ ...remaining, defaultRoute: '', reasoning: 'off' });
+    };
     setGroups((items) => items.map(removeRoute));
     setFallbackPolicy(removeRoute);
     setPendingRemoval(undefined);
