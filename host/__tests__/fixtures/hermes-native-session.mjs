@@ -694,12 +694,17 @@ async function run() {
       const repairFile = join(repairDir, 'MEMORY.md');
       mkdirSync(repairDir);
       writeFileSync(repairFile, repairFact);
+      const countRows = db.prepare('SELECT COUNT(*) AS count FROM memories WHERE instr(content, ?) > 0');
       await f.session.prompt('/memory-sync-markdown');
+      assert.equal(countRows.get('AdmittedRepairCanary').count, 1);
+      assert.equal(countRows.get('LegacyRepairCanary').count, 0);
       assert.equal((await f.search({ query: 'AdmittedRepairCanary' })).details.count, 1);
       assert.equal((await f.search({ query: 'LegacyRepairCanary' })).details.count, 0);
       assert.equal(readFileSync(legacyFile, 'utf8'), legacyFact);
       rmSync(repairDir, { recursive: true });
       await f.session.prompt('/memory-sync-markdown');
+      assert.equal(countRows.get('AdmittedRepairCanary').count, 0);
+      assert.equal(countRows.get('LegacyRepairCanary').count, 0);
       assert.equal((await f.search({ query: 'AdmittedRepairCanary' })).details.count, 0);
 
       // A fixture-owned marker proves reopening reuses the existing native
