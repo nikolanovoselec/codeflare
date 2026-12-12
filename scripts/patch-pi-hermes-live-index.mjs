@@ -9,6 +9,7 @@ if (!pkg || JSON.parse(readFileSync(join(pkg, 'package.json'), 'utf8')).version 
   throw new Error('Unsupported Hermes version: review the live index patch before updating the pin');
 }
 const reviewed = {
+  'src/handlers/sync-markdown-memories.ts': 'dca297e7467d4b9bd22ba9b570ca5cc62185053008139e957af34b30dacde91f',
   'src/index.ts': 'b684f8cc536f60fc2c77210ed6b837d750fd0da1de87b34629ad00acd554c2cd',
   'src/store/session-parser.ts': 'e83f2894585f395b6e692f96bab97639e79a90015251dec2ed43af0b916e7c80',
   'src/store/session-indexer.ts': '158a56fbb96218af1326c183a2f58d5ffb3875a7d830a899d7633afb9f7c64e7',
@@ -242,7 +243,29 @@ const memoryStore = change(files['src/store/sqlite-memory-store.ts'],
 
   try {
     // Corruption errors`);
+// Repair may enumerate admitted project files and prune orphan rows, never read the agent-root fallback.
+let syncMarkdown = change(files['src/handlers/sync-markdown-memories.ts'], `  const resolvedAgentRoot = path.resolve(agentRoot);
+  const resolvedGlobalDir = path.resolve(globalDir);
+  const globalDirName = path.dirname(resolvedGlobalDir) === resolvedAgentRoot
+    ? path.basename(resolvedGlobalDir)
+    : null;
+  if (fs.existsSync(agentRoot)) {
+    for (const name of fs.readdirSync(agentRoot)) {
+      if ((globalDirName && name === globalDirName) || name === projectsMemoryDir || name === 'skills' || name.startsWith('.')) continue;
+      if (projects.has(name)) continue;
+      if (!isSafeProjectName(name, resolvedAgentRoot)) continue;
+      const memoryFile = resolveAuthoritativeMemoryFile(resolvedAgentRoot, name);
+      if (memoryFile) {
+        projects.set(name, memoryFile);
+      }
+    }
+  }
+
+`, '');
+syncMarkdown = change(syncMarkdown, 'scanProjectDirs(agentRoot: string, globalDir: string,', 'scanProjectDirs(agentRoot: string,');
+syncMarkdown = change(syncMarkdown, 'scanProjectDirs(agentRoot, globalDir, projectsMemoryDir)', 'scanProjectDirs(agentRoot, projectsMemoryDir)');
 for (const [file, source] of Object.entries(additions)) writeFileSync(join(pkg, file), source, { flag: 'wx' });
+writeFileSync(join(pkg, 'src/handlers/sync-markdown-memories.ts'), syncMarkdown);
 writeFileSync(join(pkg, 'src/index.ts'), main);
 writeFileSync(join(pkg, 'src/store/session-parser.ts'), parser);
 writeFileSync(join(pkg, 'src/store/session-indexer.ts'), indexer);

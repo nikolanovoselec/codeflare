@@ -2,7 +2,7 @@
 // helper seam. Never import upstream's private stores/handlers or Pi's loader.
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
@@ -681,6 +681,27 @@ async function run() {
     const rows = db.prepare('SELECT target, project, content FROM memories').all();
     for (const key of ['global', 'workspace', 'lesson']) assert.ok(rows.some(row => row.content.includes(facts[key])));
     if (scenario === 'cold') {
+      assert.equal(readFileSync(paths.workspace, 'utf8'), facts.workspace);
+      assert.ok(!rows.some(row => row.content.includes('LegacyWorkspaceImportCanary')));
+
+      const legacyDir = join(agentDir, 'legacy-pilot');
+      const legacyFile = join(legacyDir, 'MEMORY.md');
+      const legacyFact = 'LegacyRepairCanary is outside the admitted root.';
+      mkdirSync(legacyDir);
+      writeFileSync(legacyFile, legacyFact);
+      const repairFact = 'AdmittedRepairCanary is inside the admitted root.';
+      const repairDir = join(work, 'Projects/admitted-pilot');
+      const repairFile = join(repairDir, 'MEMORY.md');
+      mkdirSync(repairDir);
+      writeFileSync(repairFile, repairFact);
+      await f.session.prompt('/memory-sync-markdown');
+      assert.equal((await f.search({ query: 'AdmittedRepairCanary' })).details.count, 1);
+      assert.equal((await f.search({ query: 'LegacyRepairCanary' })).details.count, 0);
+      assert.equal(readFileSync(legacyFile, 'utf8'), legacyFact);
+      rmSync(repairDir, { recursive: true });
+      await f.session.prompt('/memory-sync-markdown');
+      assert.equal((await f.search({ query: 'AdmittedRepairCanary' })).details.count, 0);
+
       // A fixture-owned marker proves reopening reuses the existing native
       // database rather than rebuilding a lookalike with the same facts.
       db.exec('CREATE TABLE hermes_native_warm_marker (value TEXT NOT NULL)');
