@@ -478,12 +478,13 @@ async function normalizeAiReasoningConfiguration(env: Env, values: Configuration
 export async function readNativeTargetViews(
   env: Env,
   reasoningConfiguration: ReasoningConfiguration,
+  inventory: 'live' | 'stored' = 'live',
 ): Promise<Array<Record<string, unknown>>> {
   const storedNativeTargets = await env.KV.get(SETUP_KEYS.NATIVE_AI_TARGETS);
   let nativeTargets;
   try { nativeTargets = parseNativeAiTargets(storedNativeTargets); }
   catch { return []; }
-  if (nativeTargets.targets.length === 0) return [];
+  if (nativeTargets.targets.length === 0 || inventory === 'stored') return nativeTargets.targets.map((target) => sanitizeNativeTarget(target));
   const gateway = await resolveGatewayConnection(env);
   let currentProviders: Awaited<ReturnType<typeof listNativeProviderConfigs>> = [];
   let customProviders = new Set<string>();
@@ -517,6 +518,7 @@ async function readCurrentConfigurationValues(
   env: Env,
   section: ConfigurationSection,
   mode: AdministrationMode,
+  nativeInventory: 'live' | 'stored' = 'live',
 ): Promise<ConfigurationValues> {
   switch (section) {
     case 'access': {
@@ -559,7 +561,7 @@ async function readCurrentConfigurationValues(
         gatewayUrl: (await env.KV.get(SETUP_KEYS.AIG_GATEWAY_URL)) || env.AIG_GATEWAY_URL || '',
         gatewayId: (await env.KV.get(SETUP_KEYS.AIG_GATEWAY_ID)) || env.AIG_GATEWAY_ID || '',
         dynamicRoutes: parseJson(await env.KV.get(SETUP_KEYS.DYNAMIC_ROUTES), []),
-        nativeTargets: await readNativeTargetViews(env, reasoningConfiguration),
+        nativeTargets: await readNativeTargetViews(env, reasoningConfiguration, nativeInventory),
         defaultRoute,
         routeContextWindows: routeSettings.contextWindows,
         routeReasoningProfiles: Object.fromEntries(Object.entries(reasoningConfiguration.routeAssignments).map(([route, assignment]) => [route, assignment.activeProfile.id])),
@@ -858,7 +860,9 @@ export async function buildConfigurationPreview(
   currentRevision: number,
   values: ConfigurationValues,
 ): Promise<ConfigurationPreview> {
-  const saved = await readCurrentConfigurationValues(env, section, mode);
+  const emptyNativeSubmission = section === 'aiRouting' && values.nativeTargets !== undefined
+    && parseNativeAiTargets(values.nativeTargets).targets.length === 0;
+  const saved = await readCurrentConfigurationValues(env, section, mode, emptyNativeSubmission ? 'stored' : 'live');
   const current = section === 'aiRouting' ? aiRoutingComparison(saved) : saved;
   const proposed = section === 'aiRouting' ? aiRoutingComparison(values) : values;
   const secretFields = new Set(SECRET_FIELDS[section] ?? []);

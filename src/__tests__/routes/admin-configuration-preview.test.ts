@@ -782,11 +782,15 @@ describe('POST /admin/configuration-previews (REQ-SETUP-018)', () => {
       const envelope = { section: 'aiRouting', baseRevision: 0 };
       const preview = await post(app, { ...envelope, values });
       expect(preview.status).toBe(200);
-      const review = await preview.json() as { warnings: { code: string }[] };
+      const review = await preview.json() as { warnings: { code: string }[]; changes: unknown[] };
+      expect(review.changes).toContainEqual({ field: 'nativeTargets', before: [expect.objectContaining({ id, label: 'Old Bedrock' })], after: [] });
+      expect(JSON.stringify(review)).not.toContain('old-binding');
+      expect(fetcher).not.toHaveBeenCalled();
       const saved = await app.request('/admin/configuration-runs', { method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ ...envelope, values, confirmedWarnings: review.warnings.map(({ code }) => code) }) });
       expect(saved.status).toBe(200);
       const events = (await saved.text()).trim().split('\n').map((line) => JSON.parse(line));
+      expect(fetcher).not.toHaveBeenCalled();
       expect(events.at(-1).run).toMatchObject({ state: 'succeeded', resultingRevision: 1 });
       expect(await kv.get(SETUP_KEYS.NATIVE_AI_TARGETS, 'json')).toEqual({ schemaVersion: 1, targets: [] });
       expect(await kv.get(SETUP_KEYS.GROUP_ROUTING, 'json')).toMatchObject({ developers: { routes: [], defaultRoute: '', reasoning: 'off' } });

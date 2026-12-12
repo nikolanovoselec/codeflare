@@ -1059,7 +1059,9 @@ describe('Structured AI routing', () => {
     const handle = `cf-native-${reviewNativeTarget.id}`;
     const view = mount({ ...saved, nativeTargets: [{ ...reviewNativeTarget, enabled: true,
       verification: { method: 'administrator', checkedAt: '2026-09-09T12:00:00.000Z', current: true },
-    }], groupRouting: [{ ...saved.groupRouting[0], routes: [handle, 'development'], defaultRoute: handle }] });
+    }], groupRouting: [{ ...saved.groupRouting[0], routes: [handle, 'development'], defaultRoute: handle, reasoning: 'high' }],
+      fallbackRouting: { enabled: true, routes: [handle, 'development', 'general_usage'], defaultRoute: handle, reasoning: 'high' },
+    });
     await openNative(view);
     await section(view, 'Connection');
     await fireEvent.input(view.getByLabelText('AI Gateway URL'), { target: { value: `${current.gatewayUrl}-replacement` } });
@@ -1068,12 +1070,28 @@ describe('Structured AI routing', () => {
     await openGroup(view, 'developers');
     await fireEvent.click(await view.findByRole('checkbox', { name: 'developers Dynamic Route - general_usage route' }));
     expect(formValues(view.container).groupRouting[0]).toMatchObject({ routes: [handle, 'development', 'general_usage'], defaultRoute: handle });
+    for (const policy of ['developers', 'Fallback']) {
+      expect(view.getByLabelText(`${policy} default route`)).toHaveValue('development');
+      expect(view.getByLabelText(`${policy} default reasoning`)).toBeDisabled();
+    }
+    await section(view, 'Connection');
+    api.catalog.mockResolvedValueOnce({ ...catalog, routes: ['development', 'research'], providers: [] });
+    await fireEvent.click(view.getByRole('button', { name: 'Check connection' }));
+    await view.findByText('Connected · 2 routes readable');
+    await openRoute(view, 'general_usage');
+    await fireEvent.click(view.getByRole('button', { name: 'Remove general_usage stale route' }));
+    await fireEvent.click(view.getByRole('button', { name: 'Confirm remove general_usage' }));
+    expect(formValues(view.container).groupRouting[0]).toMatchObject({ routes: [handle, 'development'], defaultRoute: handle, reasoning: 'high' });
+    expect(formValues(view.container).fallbackRouting).toMatchObject({ routes: [handle, 'development'], defaultRoute: handle, reasoning: 'high' });
     await section(view, 'Connection');
     await fireEvent.input(view.getByLabelText('AI Gateway URL'), { target: { value: current.gatewayUrl } });
     await fireEvent.click(view.getByRole('button', { name: 'Check connection' }));
     await openGroup(view, 'developers');
     expect(await view.findByRole('checkbox', { name: 'developers Native Route - AWS Bedrock - Saved draft route' })).toBeChecked();
-    expect(formValues(view.container).groupRouting[0].defaultRoute).toBe(handle);
+    for (const policy of ['developers', 'Fallback']) {
+      expect(view.getByLabelText(`${policy} default route`)).toHaveValue(handle);
+      expect(view.getByLabelText(`${policy} default reasoning`)).toHaveValue('high');
+    }
   });
 
   it('REQ-ENTERPRISE-055: omits an untouched missing Native target from a Dynamic-only save on the saved connection', async () => {
@@ -1086,9 +1104,28 @@ describe('Structured AI routing', () => {
     await fireEvent.click(await view.findByRole('checkbox', { name: 'developers Dynamic Route - development route' }));
     expect(formValues(view.container)).not.toHaveProperty('nativeTargets');
     expect(formValues(view.container).groupRouting[0].routes).toEqual(['general_usage']);
+    const personal = view.getByRole('checkbox', { name: 'developers allow Pi built-in providers and models' });
+    await fireEvent.click(personal);
+    expect(formValues(view.container).nativeTargets).toEqual([expect.objectContaining({ id: reviewNativeTarget.id })]);
+    await fireEvent.click(personal);
     await openNative(view);
     await fireEvent.click(view.getByRole('button', { name: 'Remove Saved draft' }));
     expect(formValues(view.container).nativeTargets).toEqual([]);
+  });
+
+  it.each(['group', 'fallback'] as const)('REQ-ENTERPRISE-055: does not omit Native targets referenced by an unavailable %s policy', async (scope) => {
+    const saved = checkedCurrent();
+    const handle = `cf-native-${reviewNativeTarget.id}`;
+    const policy = { routes: [handle, 'development'], defaultRoute: handle, reasoning: 'off' };
+    api.catalog.mockResolvedValueOnce({ ...catalog, providers: [] });
+    const view = mount({ ...saved, nativeTargets: [reviewNativeTarget],
+      ...(scope === 'group' && { groupRouting: [{ ...policy, accessGroup: 'developers' }] }),
+      ...(scope === 'fallback' && { fallbackRouting: { ...policy, enabled: true } }),
+    });
+    await openNative(view);
+    await openGroup(view, 'developers');
+    await fireEvent.click(await view.findByRole('checkbox', { name: 'developers Dynamic Route - general_usage route' }));
+    expect(formValues(view.container).nativeTargets).toEqual([expect.objectContaining({ id: reviewNativeTarget.id })]);
   });
 
   it.each(['provider', 'model', 'node'] as const)('REQ-ENTERPRISE-038: drift-before-Verify reconciles saved %s identity for Save without per-leg evidence', async (drift) => {

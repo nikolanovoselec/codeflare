@@ -90,6 +90,7 @@ interface PolicyFieldsProps {
   options: PolicyOption[];
   policy: Pick<GroupDraft, 'routes' | 'defaultRoute' | 'reasoning' | 'allowPersonalPiProviders' | 'piDefaultSource'>;
   levels: PiReasoningLevel[];
+  nativeDefaultUnavailable?: boolean;
   onPersonalProviders: (enabled: boolean) => void;
   onSource: (source: PiDefaultSource) => void;
   onToggle: (route: string) => void;
@@ -120,9 +121,9 @@ const PolicyFields: Component<PolicyFieldsProps> = (props) => {
       <Show when={!props.policy.routes.length}><option value="">Select an available route</option></Show>
       <For each={props.policy.routes}>{(route) => <option value={route} selected={route === props.policy.defaultRoute}>{optionLabel(route)}</option>}</For>
     </select><small>The managed route default for this policy; unchanged by the Pi default source.</small></label>
-    <label class="admin-form-field"><span>Default reasoning</span><select aria-label={`${props.label} default reasoning`} aria-describedby={`${encodeURIComponent(props.label)}-reasoning-help`} value={props.policy.reasoning} disabled={!props.policy.defaultRoute || (props.levels.length === 1 && props.levels[0] !== 'off')} onChange={(event) => props.onReasoning(event.currentTarget.value as PiReasoningLevel)}>
+    <label class="admin-form-field"><span>Default reasoning</span><select aria-label={`${props.label} default reasoning`} aria-describedby={`${encodeURIComponent(props.label)}-reasoning-help`} value={props.policy.reasoning} disabled={props.nativeDefaultUnavailable || !props.policy.defaultRoute || (props.levels.length === 1 && props.levels[0] !== 'off')} onChange={(event) => props.onReasoning(event.currentTarget.value as PiReasoningLevel)}>
       <For each={props.levels.length ? props.levels : props.policy.defaultRoute ? LEVELS : []}>{(level) => <option value={level} selected={level === props.policy.reasoning}>{level === 'off' && props.levels.length === 0 ? 'Off (preference)' : levelLabel(level)}</option>}</For>
-    </select><small id={`${encodeURIComponent(props.label)}-reasoning-help`}>{!props.policy.defaultRoute ? 'Choose an available route first.' : props.levels.length === 0 ? 'All seven preferences use Provider default: no explicit override is sent. Reasoning remains provider-controlled; Off is not guaranteed or verified.' : props.levels.length === 1 ? `This profile supports only ${levelLabel(props.levels[0])}.` : `Only options supported by this route's Pi compatibility profile are available.${props.levels.includes('off') ? '' : ' Off is not supported.'}`}</small></label>
+    </select><small id={`${encodeURIComponent(props.label)}-reasoning-help`}>{props.nativeDefaultUnavailable ? 'Choose an available default route explicitly before changing reasoning.' : !props.policy.defaultRoute ? 'Choose an available route first.' : props.levels.length === 0 ? 'All seven preferences use Provider default: no explicit override is sent. Reasoning remains provider-controlled; Off is not guaranteed or verified.' : props.levels.length === 1 ? `This profile supports only ${levelLabel(props.levels[0])}.` : `Only options supported by this route's Pi compatibility profile are available.${props.levels.includes('off') ? '' : ' Off is not supported.'}`}</small></label>
   </div>
 </div>;
 };
@@ -613,6 +614,10 @@ const AiRoutingFields: Component<Props> = (props) => {
     const routes = policy.routes.filter((name) => clean.routes.includes(name) || nativeHandles.has(name));
     return routes.includes(policy.defaultRoute) ? { ...policy, routes } : { ...clean, routes };
   };
+  const nativeDefaultUnavailable = (policy: Pick<GroupDraft, 'defaultRoute'>) => connectionDraft() && Boolean(policy.defaultRoute)
+    && nativeTargets().some((target) => nativeHandle(target) === policy.defaultRoute && !nativeReady(target));
+  const editPolicyReasoning = <T extends Pick<GroupDraft, 'routes' | 'defaultRoute' | 'reasoning'>>(policy: T, reasoning: PiReasoningLevel): T =>
+    nativeDefaultUnavailable(policy) ? policy : { ...policyForEdit(policy), reasoning };
   const togglePolicyRoute = <T extends Pick<GroupDraft, 'routes' | 'defaultRoute' | 'reasoning'>>(policy: T, name: string): T => {
     if (!eligibleNames().includes(name)) return policy;
     const clean = policyForEdit(policy);
@@ -634,8 +639,12 @@ const AiRoutingFields: Component<Props> = (props) => {
   };
   const confirmRemove = (name: string) => {
     setRoutes((items) => items.filter((route) => route.name !== name));
-    setGroups((items) => items.map((group) => normalizedPolicy({ ...group, routes: group.routes.filter((route) => route !== name) })));
-    setFallbackPolicy((policy) => normalizedPolicy({ ...policy, routes: policy.routes.filter((route) => route !== name) }));
+    const removed = new Set([name]);
+    const removeRoute = <T extends Pick<GroupDraft, 'routes' | 'defaultRoute' | 'reasoning'>>(policy: T): T => connectionDraft()
+      ? withoutRoutes(policy, removed)
+      : normalizedPolicy({ ...policy, routes: policy.routes.filter((route) => route !== name) });
+    setGroups((items) => items.map(removeRoute));
+    setFallbackPolicy(removeRoute);
     setPendingRemoval(undefined);
   };
   const removeNativeTarget = (index: number) => {
@@ -668,9 +677,19 @@ const AiRoutingFields: Component<Props> = (props) => {
     if (connectionDraft() || !nativeTargets().some(nativeProviderMissing) || Object.keys(nativeChecks()).length > 0
       || JSON.stringify(nativeSubmission()) !== JSON.stringify(initialDraft().nativeTargets)) return false;
     const handles = new Set(nativeTargets().map(nativeHandle).filter(Boolean));
-    const fallback = submittedFallback();
-    return !submittedGroups().some((group) => group.routes.some((name) => handles.has(name)))
-      && (!fallback.enabled || !fallback.routes.some((name) => handles.has(name)));
+    const referencesNative = (policy: Pick<GroupDraft, 'routes' | 'defaultRoute'>) =>
+      handles.has(policy.defaultRoute) || policy.routes.some((name) => handles.has(name));
+    const saved = initialDraft();
+    const fallback = fallbackPolicy();
+    const policies = groups();
+    const groupPreferences = (items: GroupDraft[]) => items.filter(personalPolicy)
+      .map(({ accessGroup, piDefaultSource, allowPersonalPiProviders }) => [accessGroup, piDefaultSource, allowPersonalPiProviders === true]);
+    const fallbackPreferences = (policy: FallbackRouting) => policy.enabled && personalPolicy(policy)
+      ? [policy.piDefaultSource, policy.allowPersonalPiProviders === true] : [];
+    return !saved.groups.some(referencesNative) && !policies.some(referencesNative)
+      && !(saved.fallback.enabled && referencesNative(saved.fallback)) && !(fallbackEnabled() && referencesNative(fallback))
+      && JSON.stringify(groupPreferences(saved.groups)) === JSON.stringify(groupPreferences(policies))
+      && JSON.stringify(fallbackPreferences(saved.fallback)) === JSON.stringify(fallbackPreferences(submittedFallback()));
   };
   const submittedNames = () => {
     if (!connectionDraft()) return activeNames().filter((name) => gatewayRoutes().includes(name));
@@ -863,15 +882,15 @@ const AiRoutingFields: Component<Props> = (props) => {
       <For each={groups()}>{(group) => <section class="admin-access-policy">
         <div class="admin-policy-heading"><button type="button" class="admin-policy-toggle" aria-label={`${group.accessGroup} policy`} aria-expanded={expandedGroup() === group.accessGroup} onClick={() => setExpandedGroup(expandedGroup() === group.accessGroup ? undefined : group.accessGroup)}><strong>{group.accessGroup}</strong><span>{normalizedPolicy(group).routes.length} available routes</span></button><button type="button" class="admin-link-button admin-danger-link" aria-label={`Remove ${group.accessGroup} policy`} onClick={() => setGroups((items) => items.filter((item) => item.accessGroup !== group.accessGroup))}>Remove policy</button></div>
         <div hidden={expandedGroup() !== group.accessGroup}>
-          <Show when={group.routes.some((name) => !eligibleNames().includes(name))}><p class="admin-route-scope-warning">Unconfirmed or unavailable routes are inactive and will not be included when you Save.</p></Show>
-          <PolicyFields onSource={source => setGroups(items => items.map(item => item.accessGroup === group.accessGroup ? { ...item, piDefaultSource: source } : item))} onPersonalProviders={enabled => setGroups(items => items.map(item => item.accessGroup === group.accessGroup ? personalPermission(item, enabled) : item))} label={group.accessGroup} options={eligiblePolicyOptions()} policy={normalizedPolicy(group)} levels={supportedLevels(normalizedPolicy(group).defaultRoute)} onToggle={(name) => setGroups((items) => items.map((item) => item.accessGroup === group.accessGroup ? togglePolicyRoute(item, name) : item))} onDefault={(name) => setGroups((items) => items.map((item) => item.accessGroup === group.accessGroup ? { ...policyForEdit(item), defaultRoute: name, reasoning: preferredLevel(name) } : item))} onReasoning={(level) => setGroups((items) => items.map((item) => item.accessGroup === group.accessGroup ? { ...policyForEdit(item), defaultRoute: normalizedPolicy(item).defaultRoute, reasoning: level } : item))} />
+          <Show when={group.routes.some((name) => !eligibleNames().includes(name))}><p class="admin-route-scope-warning">{connectionDraft() ? 'Unavailable routes cannot be selected. Retained references are still checked during Review.' : 'Unconfirmed or unavailable routes are inactive and will not be included when you Save.'}</p></Show>
+          <PolicyFields onSource={source => setGroups(items => items.map(item => item.accessGroup === group.accessGroup ? { ...item, piDefaultSource: source } : item))} onPersonalProviders={enabled => setGroups(items => items.map(item => item.accessGroup === group.accessGroup ? personalPermission(item, enabled) : item))} label={group.accessGroup} options={eligiblePolicyOptions()} policy={normalizedPolicy(group)} levels={supportedLevels(normalizedPolicy(group).defaultRoute)} nativeDefaultUnavailable={nativeDefaultUnavailable(group)} onToggle={(name) => setGroups((items) => items.map((item) => item.accessGroup === group.accessGroup ? togglePolicyRoute(item, name) : item))} onDefault={(name) => setGroups((items) => items.map((item) => item.accessGroup === group.accessGroup ? { ...policyForEdit(item), defaultRoute: name, reasoning: preferredLevel(name) } : item))} onReasoning={(level) => setGroups((items) => items.map((item) => item.accessGroup === group.accessGroup ? editPolicyReasoning(item, level) : item))} />
         </div>
       </section>}</For>
       <Show when={groups().length > 1}><div class="admin-policy-copy"><label class="admin-form-field"><span>Copy from group</span><select aria-label="Policy source" value={applyGroupSource()} onChange={(event) => setApplyGroupSource(event.currentTarget.value)}><For each={groups()}>{(group) => <option value={group.accessGroup}>{group.accessGroup}</option>}</For></select></label><button type="button" class="admin-secondary-button" onClick={() => setApplyGroupsOpen(true)}>Apply to all groups</button></div></Show>
       <Show when={applyGroupsOpen()}><div class="admin-confirmation" role="alert"><strong>Copy one group policy</strong><p>{applyGroupSource()} will be copied to {groups().map((group) => group.accessGroup).join(', ')}.</p><button type="button" class="admin-secondary-button" onClick={() => setApplyGroupsOpen(false)}>Cancel</button><button type="button" class="admin-primary-button" onClick={copyGroupToAll}>Confirm group changes</button></div></Show>
       <section class="admin-fallback-policy" aria-labelledby="fallback-heading"><h3 id="fallback-heading">Users without a group policy</h3><p>Fallback access is for users without a matching configured group, including manually added users. When disabled, those users get no routes.</p>
         <label class="admin-toggle-field"><input type="checkbox" aria-label="Enable fallback access" checked={fallbackEnabled()} onChange={(event) => setFallbackEnabled(event.currentTarget.checked)} /><span>Enable fallback access</span></label>
-        <Show when={fallbackEnabled()} fallback={<p class="admin-status-text">No fallback access</p>}><PolicyFields onSource={source => setFallbackPolicy(policy => ({ ...policy, piDefaultSource: source }))} onPersonalProviders={enabled => setFallbackPolicy(policy => personalPermission(policy, enabled))} label="Fallback" options={eligiblePolicyOptions()} policy={normalizedFallback()} levels={supportedLevels(normalizedFallback().defaultRoute)} onToggle={(name) => setFallbackPolicy((policy) => togglePolicyRoute(policy, name))} onDefault={(name) => setFallbackPolicy((policy) => ({ ...policyForEdit(policy), defaultRoute: name, reasoning: preferredLevel(name) }))} onReasoning={(level) => setFallbackPolicy((policy) => ({ ...policyForEdit(policy), defaultRoute: normalizedPolicy(policy).defaultRoute, reasoning: level }))} /></Show>
+        <Show when={fallbackEnabled()} fallback={<p class="admin-status-text">No fallback access</p>}><PolicyFields onSource={source => setFallbackPolicy(policy => ({ ...policy, piDefaultSource: source }))} onPersonalProviders={enabled => setFallbackPolicy(policy => personalPermission(policy, enabled))} label="Fallback" options={eligiblePolicyOptions()} policy={normalizedFallback()} levels={supportedLevels(normalizedFallback().defaultRoute)} nativeDefaultUnavailable={nativeDefaultUnavailable(fallbackPolicy())} onToggle={(name) => setFallbackPolicy((policy) => togglePolicyRoute(policy, name))} onDefault={(name) => setFallbackPolicy((policy) => ({ ...policyForEdit(policy), defaultRoute: name, reasoning: preferredLevel(name) }))} onReasoning={(level) => setFallbackPolicy((policy) => editPolicyReasoning(policy, level))} /></Show>
       </section>
     </section>
     <Show when={pendingProfileName()}><div class="admin-unsaved-banner" role="status"><strong>{pendingProfileName()} is a draft</strong><span>Verify or confirm it, assign a group, then confirm Save to keep the profile and assignment.</span></div></Show>
