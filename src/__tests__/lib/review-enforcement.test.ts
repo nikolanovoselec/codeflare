@@ -1152,11 +1152,12 @@ describe('Pi marker-or-dialog review ingress', () => {
     ['PR host mismatch', 'fork/repo', 'github.com', false],
     ['PR base mismatch', 'fork/repo', 'github.com', false],
     ['missing PR URL', 'fork/repo', 'github.com', false],
+    ['cancelled consent', 'fork/repo', 'github.com', true],
   ] as const)('recovers pinned push CI only with a matching PR head repository (%s)', async (scenario, headRepository, gitHost, matches) => {
     const { PR_LOOKUP_FAILED } = await import('../../../preseed/agents/pi/extensions/review-enforcement');
     const input = fixture();
     let offline = true;
-    const app = await harness(input, ['Launch review'], {
+    const app = await harness(input, [scenario === 'cancelled consent' ? undefined : 'Launch review'], {
       queryRepository: async () => offline && scenario === 'repository outage' ? undefined : { gitHost, repository: 'owner/repo' },
       queryPr: async () => offline && scenario !== 'repository outage' ? PR_LOOKUP_FAILED : { ...input.pr,
         url: scenario === 'missing PR URL' ? undefined : `https://${scenario === 'PR host mismatch' ? 'github.example.test' : gitHost}/${scenario === 'PR base mismatch' ? 'other/repo' : 'owner/repo'}/pull/42`,
@@ -1171,6 +1172,11 @@ describe('Pi marker-or-dialog review ingress', () => {
     offline = false;
     await app.emit('session_start');
     expect(app.prompts[0]?.options).toEqual(matches ? ['Launch review'] : ['Mark review complete', 'Launch review']);
+    if (scenario === 'cancelled consent') {
+      expect(readCompletion(input.identity, { root: join(input.home, '.codeflare/review-state/v1') }).status).toBe('missing');
+      expect(app.sent).toEqual([]);
+      return;
+    }
     expect(app.sent).toHaveLength(1);
     expect(app.sent[0]).toMatchObject({ customType: 'pr-boundary-launch-plan', details: { head: input.head } });
     expect(app.sent[0]?.details?.ciEvent).toBe(matches ? 'push' : undefined);

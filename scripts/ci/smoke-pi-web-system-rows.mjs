@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Script } from 'node:vm';
 import { FixtureTimeout, startStockFixture } from './smoke-pi-web-startup.mjs';
@@ -40,7 +40,16 @@ const reviewConsentTitle = 'Review completion is missing for codeflare-inference
 const reviewConsentChoices = [['Mark review complete', 'Launch review'], ['Launch review']];
 
 async function verifyReviewConsentExpiry() {
-  const { PiSessionService } = await import(new URL('../server/sessions/piSessionService.js', client));
+  const previousSdk = process.env.PI_WEB_PI_PACKAGE_DIR;
+  const { PiSessionService } = await (async () => {
+    process.env.PI_WEB_PI_PACKAGE_DIR = fileURLToPath(new URL('../../preseed/agents/pi/node_modules/@earendil-works/pi-coding-agent/', import.meta.url));
+    try {
+      return await import(new URL('../server/sessions/piSessionService.js', client));
+    } finally {
+      if (previousSdk === undefined) delete process.env.PI_WEB_PI_PACKAGE_DIR;
+      else process.env.PI_WEB_PI_PACKAGE_DIR = previousSdk;
+    }
+  })();
   const { ExtensionDialogWaiters } = await import(new URL('../server/sessions/extensionDialogWaiters.js', client));
   const sessionId = 'review-consent-fixture';
   for (const options of reviewConsentChoices) {
@@ -840,9 +849,10 @@ try {
         checkTimer(shadow);
         view.style.width = '1280px';
         await frame();
-        const headingRight = prompt.parentElement.getBoundingClientRect().right;
+        const reviewHeading = prompt.parentElement;
+        const headingRight = reviewHeading.getBoundingClientRect().right;
         const choiceRight = choices[0].getBoundingClientRect().right;
-        if (Math.abs(headingRight - choiceRight) > 2) {
+        if (getComputedStyle(reviewHeading).textAlign !== 'right' || Math.abs(headingRight - choiceRight) > 2) {
           throw Error(id + ' heading must reach the right-aligned choice column in a wide pane');
         }
       }
