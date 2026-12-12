@@ -1066,6 +1066,7 @@ describe('Structured AI routing', () => {
     }], groupRouting: [
       { ...saved.groupRouting[0], routes: [handle, 'development'], defaultRoute: handle, reasoning: 'high' },
       { ...saved.groupRouting[1], routes: ['general_usage', 'gone', 'research', handle, 'development', 'planning'], defaultRoute: 'general_usage' },
+      { accessGroup: 'research-team', routes: ['research', 'planning'], defaultRoute: 'research', reasoning: 'high' },
     ],
       fallbackRouting: { enabled: true, routes: [handle, 'development', 'general_usage'], defaultRoute: handle, reasoning: 'high' },
     });
@@ -1103,8 +1104,18 @@ describe('Structured AI routing', () => {
     expect(supportPolicy()).toMatchObject({ routes: survivors, defaultRoute: 'development', reasoning: 'high' });
     await fireEvent.change(view.getByLabelText('support default route'), { target: { value: 'planning' } });
     expect(supportPolicy()).toMatchObject({ routes: survivors, defaultRoute: 'planning' });
+    await fireEvent.click(view.getByRole('checkbox', { name: 'support Dynamic Route - development route' }));
+    expect(supportPolicy()).toMatchObject({ routes: ['research', handle, 'planning'], defaultRoute: 'planning' });
+    await openGroup(view, 'research-team');
+    expect(view.getByLabelText('research-team default route')).toHaveValue('');
+    expect(view.getByLabelText('research-team default reasoning')).toBeDisabled();
+    expect(formValues(view.container).groupRouting[2]).toMatchObject({ defaultRoute: 'research', reasoning: 'high' });
     release(researchInventory);
-    expect(await view.findByRole('checkbox', { name: 'support Dynamic Route - research route' })).toBeChecked();
+    await waitFor(() => expect(view.getByLabelText('research-team default route')).toHaveValue('research'));
+    expect(view.getByLabelText('research-team default reasoning')).toHaveValue('high');
+    expect(view.getByLabelText('research-team default reasoning')).toBeEnabled();
+    await openGroup(view, 'support');
+    expect(view.getByRole('checkbox', { name: 'support Dynamic Route - research route' })).toBeChecked();
     await section(view, 'Connection');
     await fireEvent.input(view.getByLabelText('AI Gateway URL'), { target: { value: current.gatewayUrl } });
     await fireEvent.click(view.getByRole('button', { name: 'Check connection' }));
@@ -1166,17 +1177,19 @@ describe('Structured AI routing', () => {
     await openGroup(view, 'developers');
     await view.findByRole('checkbox', { name: 'developers Native Route - AWS Bedrock - Saved draft route' });
     for (const label of ['developers', 'Fallback']) {
-      const picker = view.getByLabelText(`${label} default route`);
+      const picker = () => view.getByLabelText(`${label} default route`);
       const submitted = () => label === 'developers' ? formValues(view.container).groupRouting[0] : formValues(view.container).fallbackRouting;
       expect(submitted()).toMatchObject({ routes: [handle], defaultRoute: '' });
-      const dynamic = await view.findByRole('checkbox', { name: `${label} Dynamic Route - development route` });
-      await fireEvent.click(dynamic);
+      const dynamic = () => view.findByRole('checkbox', { name: `${label} Dynamic Route - development route` });
+      await fireEvent.click(await dynamic());
       expect(submitted()).toMatchObject({ routes: [handle, 'development'], defaultRoute: '', reasoning: 'off' });
-      expect(picker).toHaveValue('');
+      expect(picker()).toHaveValue('');
       expect(view.getByLabelText(`${label} default reasoning`)).toBeDisabled();
-      await fireEvent.click(dynamic);
+      await fireEvent.click(await dynamic());
       expect(submitted()).toMatchObject({ routes: [handle], defaultRoute: '', reasoning: 'off' });
-      await fireEvent.change(picker, { target: { value: handle } });
+      expect(picker()).toHaveValue('');
+      expect(view.getByLabelText(`${label} default reasoning`)).toBeDisabled();
+      await fireEvent.change(picker(), { target: { value: handle } });
       expect(submitted().defaultRoute).toBe(handle);
       expect(view.getByLabelText(`${label} default reasoning`)).toBeEnabled();
     }

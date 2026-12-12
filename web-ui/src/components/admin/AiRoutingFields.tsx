@@ -608,35 +608,30 @@ const AiRoutingFields: Component<Props> = (props) => {
     if (verifiedAssignment(route)) return !validContext(route) ? { label: 'Set context window', state: 'unclear' } : route.assignment.verification?.method === 'administrator' ? { label: 'Administrator-confirmed', state: 'passed' } : route.assignment.verification?.scope === 'observed-path' ? { label: 'Compatible · backup untested', state: 'passed' } : { label: 'Verified', state: 'passed' };
     return { label: 'Needs confirmation · inactive', state: 'unclear' };
   };
-  const policyForEdit = <T extends Pick<GroupDraft, 'routes' | 'defaultRoute' | 'reasoning'>>(policy: T): T => {
-    const clean = normalizedPolicy(policy);
-    if (!connectionDraft()) return clean;
-    // Keep unavailable Native selections in the unsaved connection draft.
-    const nativeHandles = new Set(nativeTargets().map(nativeHandle).filter(Boolean));
-    const routes = policy.routes.filter((name) => clean.routes.includes(name) || nativeHandles.has(name));
-    return routes.includes(policy.defaultRoute) ? { ...policy, routes } : { ...clean, routes };
-  };
   const defaultPlaceholder = (policy: Pick<GroupDraft, 'routes' | 'defaultRoute'>) => {
     if (!connectionDraft()) return;
     if (!policy.defaultRoute) return policy.routes.length ? 'Select an available route' : undefined;
-    if (nativeTargets().some((target) => nativeHandle(target) === policy.defaultRoute && !nativeReady(target))) return 'Current Native default unavailable';
+    if (!eligibleNames().includes(policy.defaultRoute)) {
+      return nativeTargets().some((target) => nativeHandle(target) === policy.defaultRoute)
+        ? 'Current Native default unavailable' : 'Current Dynamic default unavailable';
+    }
   };
-  const policyForDefaultEdit = <T extends Pick<GroupDraft, 'routes' | 'defaultRoute' | 'reasoning'>>(policy: T): T =>
+  const policyForEdit = <T extends Pick<GroupDraft, 'routes' | 'defaultRoute' | 'reasoning'>>(policy: T): T =>
     connectionDraft() ? policy : normalizedPolicy(policy);
   const editPolicyDefault = <T extends Pick<GroupDraft, 'routes' | 'defaultRoute' | 'reasoning'>>(policy: T, name: string): T =>
-    ({ ...policyForDefaultEdit(policy), defaultRoute: name, reasoning: preferredLevel(name) });
+    ({ ...policyForEdit(policy), defaultRoute: name, reasoning: preferredLevel(name) });
   const editPolicyReasoning = <T extends Pick<GroupDraft, 'routes' | 'defaultRoute' | 'reasoning'>>(policy: T, reasoning: PiReasoningLevel): T =>
-    defaultPlaceholder(policy) ? policy : { ...policyForDefaultEdit(policy), reasoning };
+    defaultPlaceholder(policy) ? policy : { ...policyForEdit(policy), reasoning };
   const keepBlankDefault = (policy: Pick<GroupDraft, 'defaultRoute'>) => connectionDraft() && !policy.defaultRoute;
   const withoutDraftRoutes = <T extends Pick<GroupDraft, 'routes' | 'defaultRoute' | 'reasoning'>>(policy: T, removed: ReadonlySet<string>): T =>
     keepBlankDefault(policy) ? { ...policy, routes: policy.routes.filter((name) => !removed.has(name)), reasoning: 'off' } : withoutRoutes(policy, removed);
   const togglePolicyRoute = <T extends Pick<GroupDraft, 'routes' | 'defaultRoute' | 'reasoning'>>(policy: T, name: string): T => {
-    if (!eligibleNames().includes(name)) return policy;
-    const keepBlank = keepBlankDefault(policy);
-    const clean = keepBlank ? policy : policyForEdit(policy);
+    const eligible = eligibleNames();
+    if (!eligible.includes(name)) return policy;
+    const clean = policyForEdit(policy);
     const selected = clean.routes.includes(name) ? clean.routes.filter((route) => route !== name) : [...clean.routes, name];
-    if (keepBlank) return { ...clean, routes: selected, reasoning: 'off' };
-    const defaultRoute = selected.includes(clean.defaultRoute) ? clean.defaultRoute : selected[0] ?? '';
+    if (keepBlankDefault(clean)) return { ...clean, routes: selected, reasoning: 'off' };
+    const defaultRoute = selected.includes(clean.defaultRoute) ? clean.defaultRoute : selected.find((route) => eligible.includes(route)) ?? '';
     return { ...clean, routes: selected, defaultRoute, reasoning: defaultRoute === clean.defaultRoute ? clean.reasoning : preferredLevel(defaultRoute) };
   };
   const addGroupPolicy = () => {
