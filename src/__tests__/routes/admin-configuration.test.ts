@@ -230,6 +230,37 @@ describe('GET /admin/configuration (REQ-SETUP-017)', () => {
     expect(JSON.stringify(body)).not.toContain('private-provider-binding');
   });
 
+  it('keeps a saved native target visible when the gateway no longer has its provider binding', async () => {
+    const { app, kv } = createApp({ ENTERPRISE_MODE: 'active',
+      AIG_GATEWAY_URL: 'https://gateway.ai.cloudflare.com/v1/0123456789abcdef0123456789abcdef/replacement',
+      AIG_TOKEN: 'deployment-token',
+    });
+    const target = createNativeTarget({
+      id: '6af8fc3b-5352-4d52-ac55-0c342673960d', label: 'Old Bedrock', model: 'eu.anthropic.claude-sonnet-5',
+      contextWindow: 200000, provider: 'aws-bedrock', providerConfigId: 'private-provider-binding',
+      profileRef: getBuiltInProfileRef('bedrock-anthropic-compat'), enabled: false,
+    });
+    const stored = serializeNativeAiTargets({ schemaVersion: 1, targets: [target] });
+    await kv.put(SETUP_KEYS.NATIVE_AI_TARGETS, stored);
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = new URL(new Request(input, init).url);
+      if (!url.pathname.endsWith('/replacement/provider_configs') && !url.pathname.endsWith('/custom-providers')) {
+        throw new Error('Unexpected management request');
+      }
+      return Response.json({ success: true, result: [], result_info: { page: 1, count: 0, per_page: 100, total_count: 0 } });
+    });
+    try {
+      const response = await app.request('/admin/configuration');
+      expect(response.status).toBe(200);
+      const body = await response.json() as any;
+      expect(body.sections.aiRouting.nativeTargets).toEqual([
+        expect.objectContaining({ id: target.id, provider: 'aws-bedrock', label: target.label, enabled: false }),
+      ]);
+      expect(JSON.stringify(body)).not.toContain('private-provider-binding');
+      expect(await kv.get(SETUP_KEYS.NATIVE_AI_TARGETS)).toBe(stored);
+    } finally { fetcher.mockRestore(); }
+  });
+
   it('keeps configuration available when persisted native targets are malformed', async () => {
     const { app, kv } = createApp({
       ENTERPRISE_MODE: 'active',

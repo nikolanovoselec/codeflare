@@ -488,18 +488,15 @@ export async function readNativeTargetViews(
   let currentProviders: Awaited<ReturnType<typeof listNativeProviderConfigs>> = [];
   let customProviders = new Set<string>();
   let customProviderCatalogReady = false;
-  let providerCatalogReady = false;
   try {
     const coordinates = gatewayCoordinates(gateway);
     if (coordinates && gateway.token) {
       currentProviders = await listNativeProviderConfigs(coordinates.accountId, coordinates.gatewayId, gateway.token);
-      providerCatalogReady = true;
       try { customProviders = await listCustomProviderSlugs(coordinates.accountId, gateway.token); customProviderCatalogReady = true; }
       catch { /* Custom targets remain stale. */ }
     }
   } catch { /* Provider status is reported as stale without hiding saved targets. */ }
-  return nativeTargets.targets.filter((target) => !providerCatalogReady || currentProviders.some((provider) =>
-    provider.provider === target.provider && provider.id === target.providerConfigId)).map((target) => {
+  return nativeTargets.targets.map((target) => {
     let current = false;
     try {
       const selected = selectNativeProviderConfig(currentProviders, target.provider);

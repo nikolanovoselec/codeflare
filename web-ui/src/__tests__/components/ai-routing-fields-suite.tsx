@@ -1000,6 +1000,42 @@ describe('Structured AI routing', () => {
     await fireEvent.click(view.getByRole('button', { name: 'Remove Saved target' }));
     expect(formValues(view.container).nativeTargets).toEqual([]);
   });
+  it.each(['ready', 'unavailable'] as const)('REQ-ENTERPRISE-056/318: removes a saved target after checking a replacement gateway with %s provider inventory', async (providerCatalogStatus) => {
+    const saved = checkedCurrent();
+    const id = '11111111-1111-4111-8111-111111111111';
+    const handle = `cf-native-${id}`;
+    const view = mount({ ...saved, nativeTargets: [{ id, label: 'Old Bedrock', provider: 'aws-bedrock', model: 'eu.anthropic.claude-sonnet-5',
+      contextWindow: 200000, profileRef: { id: 'bedrock-anthropic-compat', revision: 1, hash: hash('c') }, enabled: true,
+      verification: { method: 'administrator', checkedAt: '2026-09-09T12:00:00.000Z', current: true },
+    }], groupRouting: [{ ...saved.groupRouting[0], routes: [handle, 'development'], defaultRoute: handle },
+      { ...saved.groupRouting[1], routes: [handle], defaultRoute: handle }],
+      fallbackRouting: { enabled: true, routes: [handle], defaultRoute: handle, reasoning: 'off' },
+    });
+    await openNative(view);
+    await section(view, 'Connection');
+    await fireEvent.input(view.getByLabelText('AI Gateway URL'), { target: { value: 'https://gateway.ai.cloudflare.com/v1/account/replacement' } });
+    api.catalog.mockResolvedValueOnce({ ...catalog, providerCatalogStatus, providers: [] });
+    await fireEvent.click(view.getByRole('button', { name: 'Check connection' }));
+    await openNative(view);
+    const article = view.getByRole('article', { name: 'Old Bedrock native target' });
+    expect(article).toBeVisible();
+    if (providerCatalogStatus === 'ready') {
+      expect(within(article).getByText('Provider not configured')).toBeVisible();
+      await openGroup(view, 'developers');
+      expect(view.queryByRole('checkbox', { name: 'developers Native Route - AWS Bedrock - Old Bedrock route' })).toBeNull();
+      await openNative(view);
+    }
+    expect(formValues(view.container).nativeTargets).toEqual([expect.objectContaining({ id })]);
+    await fireEvent.click(within(article).getByRole('button', { name: 'Remove Old Bedrock' }));
+    expect(formValues(view.container)).toMatchObject({
+      nativeTargets: [], dynamicRoutes: ['development'],
+      groupRouting: [
+        { accessGroup: 'developers', routes: ['development'], defaultRoute: 'development' },
+        { accessGroup: 'support', routes: [], defaultRoute: '', reasoning: 'off' },
+      ],
+      fallbackRouting: { enabled: false }, defaultRoute: { route: 'development' },
+    });
+  });
   it.each(['provider', 'model', 'node'] as const)('REQ-ENTERPRISE-038: drift-before-Verify reconciles saved %s identity for Save without per-leg evidence', async (drift) => {
     const fresh = singleInventory('development');
     if (drift === 'provider') fresh.legs[0].provider = 'openai';

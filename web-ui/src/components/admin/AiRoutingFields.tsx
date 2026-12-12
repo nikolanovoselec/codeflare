@@ -249,7 +249,9 @@ const AiRoutingFields: Component<Props> = (props) => {
   const selectableProviders = createMemo(() => configuredProviders().filter((provider) => provider.supported));
   const providerLabel = (provider: string) => provider === 'aws-bedrock' ? 'AWS Bedrock'
     : configuredProviders().find((candidate) => candidate.provider === provider)?.label ?? provider;
-  const nativeReady = (target: NativeDraft) => target.enabled && target.verification?.current === true && Boolean(target.handle || target.id)
+  const nativeProviderMissing = (target: NativeDraft) => connectionReady() && catalog().providerCatalogStatus === 'ready'
+    && !configuredProviders().some((provider) => provider.provider === target.provider);
+  const nativeReady = (target: NativeDraft) => !nativeProviderMissing(target) && target.enabled && target.verification?.current === true && Boolean(target.handle || target.id)
     && Number.isSafeInteger(target.contextWindow) && target.contextWindow > 16384 && target.contextWindow <= NATIVE_CONTEXT_WINDOW_MAX;
   const preparedProfileId = (provider: string) => provider === 'aws-bedrock' ? 'bedrock-anthropic-compat'
     : provider === 'google-ai-studio' ? 'native-google-ai-studio-compat'
@@ -367,25 +369,27 @@ const AiRoutingFields: Component<Props> = (props) => {
       return undefined;
     }
   };
-  // REQ-ENTERPRISE-034/099/044/052: only server-applied removals change retained
-  // draft references. A missing route/provider in a read is not deletion proof.
+  const withoutRoutes = <T extends Pick<GroupDraft, 'routes' | 'defaultRoute' | 'reasoning'>>(policy: T, removedNames: ReadonlySet<string>): T => {
+    const routes = policy.routes.filter((name) => !removedNames.has(name));
+    if (routes.length === policy.routes.length && !removedNames.has(policy.defaultRoute)) return policy;
+    const defaultRoute = routes.includes(policy.defaultRoute) ? policy.defaultRoute : routes[0] ?? '';
+    return { ...policy, routes, defaultRoute, reasoning: defaultRoute === policy.defaultRoute ? policy.reasoning : preferredLevel(defaultRoute) };
+  };
+  const withoutFallbackRoutes = (policy: FallbackRouting, removedNames: ReadonlySet<string>): FallbackRouting => {
+    if (!policy.enabled) return policy;
+    const next = withoutRoutes(policy, removedNames);
+    return policy.routes.length > 0 && next.routes.length === 0 && !personalPolicy(next) ? { enabled: false } : next;
+  };
+  // REQ-ENTERPRISE-034/099/044/052: only server-applied removals rebase the saved
+  // draft baseline. A missing route/provider in a read is not deletion proof.
   const reconcileSavedDraft = (result: ReasoningCatalogReconciliation) => {
     if (result.status !== 'applied') return;
     const removedRoutes = new Set(result.removedDynamicRoutes);
     const removedIds = new Set(result.removedNativeTargetIds);
     const removedNames = new Set([...removedRoutes, ...result.removedNativeTargetIds.map((id) => `cf-native-${id}`),
       ...nativeTargets().filter((target) => target.id && removedIds.has(target.id)).map(nativeHandle)]);
-    const prunePolicy = <T extends Pick<GroupDraft, 'routes' | 'defaultRoute' | 'reasoning'>>(policy: T): T => {
-      const routes = policy.routes.filter((name) => !removedNames.has(name));
-      if (routes.length === policy.routes.length && !removedNames.has(policy.defaultRoute)) return policy;
-      const defaultRoute = routes.includes(policy.defaultRoute) ? policy.defaultRoute : routes[0] ?? '';
-      return { ...policy, routes, defaultRoute, reasoning: defaultRoute === policy.defaultRoute ? policy.reasoning : preferredLevel(defaultRoute) };
-    };
-    const pruneFallback = (policy: FallbackRouting): FallbackRouting => {
-      if (!policy.enabled) return policy;
-      const next = prunePolicy(policy);
-      return policy.routes.length > 0 && next.routes.length === 0 && !personalPolicy(next) ? { enabled: false } : next;
-    };
+    const prunePolicy = <T extends Pick<GroupDraft, 'routes' | 'defaultRoute' | 'reasoning'>>(policy: T) => withoutRoutes(policy, removedNames);
+    const pruneFallback = (policy: FallbackRouting) => withoutFallbackRoutes(policy, removedNames);
     batch(() => {
       for (const name of removedRoutes) { removedSavedRoutes.add(name); initialRouteDraftKeys.delete(name); }
       storedRoutes = storedRoutes.filter((name) => !removedRoutes.has(name));
@@ -625,6 +629,24 @@ const AiRoutingFields: Component<Props> = (props) => {
     setFallbackPolicy((policy) => normalizedPolicy({ ...policy, routes: policy.routes.filter((route) => route !== name) }));
     setPendingRemoval(undefined);
   };
+  const removeNativeTarget = (index: number) => {
+    const target = nativeTargets()[index];
+    if (!target || target.busy) return;
+    const handle = nativeHandle(target);
+    batch(() => {
+      if (target.id) setNativeChecks((checks) => Object.fromEntries(Object.entries(checks).filter(([id]) => id !== target.id)));
+      setNativeTargets((items) => items.filter((_, at) => at !== index));
+      if (handle) {
+        const removed = new Set([handle]);
+        setGroups((items) => items.map((policy) => withoutRoutes(policy, removed)));
+        const nextFallback = withoutFallbackRoutes(fallbackEnabled() ? { enabled: true, ...fallbackPolicy() } : { enabled: false }, removed);
+        setFallbackPolicy((policy) => withoutRoutes(policy, removed));
+        setFallbackEnabled(nextFallback.enabled);
+      }
+      setExpandedNative(undefined);
+      setNativeProfileEditor(undefined);
+    });
+  };
   const serializedConfiguration = createMemo<ReasoningConfiguration>(() => ({ schemaVersion: 1, customProfileRevisions: customRevisions(), fallbackRouting: fallbackRouting(),
     routeAssignments: Object.fromEntries(routes().flatMap((route) => route.assignment.activeProfile ? [[route.name, { ...route.assignment, activeProfile: route.assignment.activeProfile,
     } satisfies ReasoningRouteAssignment]] : [])),
@@ -745,20 +767,18 @@ const AiRoutingFields: Component<Props> = (props) => {
           if (target().id) setNativeChecks((checks) => ({ ...checks, [target().id!]: null }));
           setNativeTargets((items) => items.map((item, at) => at === index ? { ...item, ...update, enabled: false, verification: undefined, discoveryResult: undefined, checkResult: undefined, error: undefined } : item));
         };
+        const providerMissing = () => nativeProviderMissing(target());
         const selectedProfile = () => findProfile(target().profileRef);
         const failedCheck = () => { const result = target().checkResult; return result?.assignable === false ? result : undefined; };
         const evidence = () => target().verification?.discovery ?? failedCheck()?.capabilitySummary;
         const title = () => `Native Route - ${providerLabel(target().provider)} - ${target().model || 'Add model'}`;
-        return <article class="admin-route-entry" aria-label={`${target().label || 'New'} native target`} hidden={catalog().providerCatalogStatus !== undefined && !configuredProviders().some((provider) => provider.provider === target().provider)}>
+        return <article class="admin-route-entry" aria-label={`${target().label || 'New'} native target`}>
           <div class="admin-native-target-heading">
             <button type="button" class="admin-route-toggle" aria-label={`Configure ${title()}`} aria-expanded={expandedNative() === index} aria-controls={`native-panel-${index}`} onClick={() => setExpandedNative(expandedNative() === index ? undefined : index)}>
               <span><strong>{title()}</strong><small>{target().label || 'New target'}</small></span>
-              <span class="admin-check-pill" data-state={nativeReady(target()) ? 'passed' : 'unclear'}>{nativeReady(target()) ? target().verification?.method === 'administrator' ? 'Administrator-confirmed' : 'Verified' : target().busy ? 'Checking…' : 'Not ready'}</span><span class="admin-route-chevron" aria-hidden="true">›</span>
+              <span class="admin-check-pill" data-state={nativeReady(target()) ? 'passed' : 'unclear'}>{nativeReady(target()) ? target().verification?.method === 'administrator' ? 'Administrator-confirmed' : 'Verified' : target().busy ? 'Checking…' : providerMissing() ? 'Provider not configured' : 'Not ready'}</span><span class="admin-route-chevron" aria-hidden="true">›</span>
             </button>
-            <button type="button" class="admin-link-button admin-danger-link" aria-label={`Remove ${target().label || title()}`} disabled={target().busy} onClick={() => {
-              if (target().id) setNativeChecks((checks) => Object.fromEntries(Object.entries(checks).filter(([id]) => id !== target().id)));
-              setNativeTargets((items) => items.filter((_, at) => at !== index)); setExpandedNative(undefined); setNativeProfileEditor(undefined);
-            }}>Remove</button>
+            <button type="button" class="admin-link-button admin-danger-link" aria-label={`Remove ${target().label || title()}`} disabled={target().busy} onClick={() => removeNativeTarget(index)}>Remove</button>
           </div>
           <div hidden={expandedNative() !== index} id={`native-panel-${index}`} class="admin-route-panel">
               <div class="admin-route-controls">
@@ -767,7 +787,7 @@ const AiRoutingFields: Component<Props> = (props) => {
                   if (provider === target().provider) return;
                   const next = newNativeIdentity(provider); const profile = nativePreparedProfileRef(next);
                   if (profile) clearProof({ ...next, profileRef: profile, rememberedRegion: undefined });
-                }}><For each={selectableProviders()}>{(provider) => <option value={provider.provider}>{provider.label}</option>}</For></select><small>Only uniquely selectable provider bindings are available.</small></label>
+                }}><Show when={!selectableProviders().some((provider) => provider.provider === target().provider)}><option value={target().provider} disabled>{providerLabel(target().provider)}</option></Show><For each={selectableProviders()}>{(provider) => <option value={provider.provider}>{provider.label}</option>}</For></select><small>Only uniquely selectable provider bindings are available.</small></label>
                 <Show when={target().transport && target().transport !== 'aig-legacy-compat'}><label class="admin-form-field"><span>AWS region</span><input aria-label={`Native target ${index + 1} region`} value={target().region ?? ''} disabled={target().busy} onInput={(event) => clearProof({ region: event.currentTarget.value })} /><small>Region used in the Bedrock Runtime path.</small></label></Show>
                 <label class="admin-form-field"><span>Label</span><input aria-label={`Native target ${index + 1} label`} value={target().label} disabled={target().busy} onInput={(event) => setNativeTargets((items) => items.map((item, at) => at === index ? { ...item, label: event.currentTarget.value } : item))} /></label>
                 <label class="admin-form-field"><span>Exact model identifier</span><input aria-label={`Native target ${index + 1} model`} list={`native-model-suggestions-${index}`} value={target().model} disabled={target().busy} onInput={(event) => {
@@ -784,7 +804,7 @@ const AiRoutingFields: Component<Props> = (props) => {
 
               </div>
               <Show when={!Number.isSafeInteger(target().contextWindow) || target().contextWindow <= 16384}><p class="admin-inline-error">Enter a whole-number context window greater than 16,384.</p></Show>
-              <Show when={target().provider === 'aws-bedrock'}><TargetCapabilityDiscovery label={`native target ${index + 1}`} disabled={!connectionReady() || checksBusy() || !target().model || !target().label || target().contextWindow <= 16384} busy={Boolean(target().verificationRequest && target().busy && discoveringTarget()?.startsWith('native-'))} onDiscover={() => void discoverNative(index)} /></Show>
+              <Show when={target().provider === 'aws-bedrock'}><TargetCapabilityDiscovery label={`native target ${index + 1}`} disabled={!connectionReady() || providerMissing() || checksBusy() || !target().model || !target().label || target().contextWindow <= 16384} busy={Boolean(target().verificationRequest && target().busy && discoveringTarget()?.startsWith('native-'))} onDiscover={() => void discoverNative(index)} /></Show>
               <TargetCheckResult ready={nativeReady(target())} busy={target().busy} failed={Boolean(target().error || target().checkResult?.assignable === false || target().discoveryResult?.assignable === false)}
                 title={target().busy ? 'Checking…' : nativeReady(target()) ? (target().verification?.method === 'administrator' ? 'Administrator-confirmed' : target().discoveryResult ? 'Ready for review' : 'Check passed · live-verified') : target().checkResult || target().discoveryResult ? 'Not ready for review' : 'Not verified'}>
                 <Show when={target().error}><p>{target().error}</p></Show>
@@ -795,7 +815,7 @@ const AiRoutingFields: Component<Props> = (props) => {
                   <Show when={result().diagnostics?.length}><ReasoningCheckDetails result={result()} /></Show>
                 </>}</Show>
                 <Show when={nativeReady(target())}><p>{target().verification?.method === 'administrator' ? 'Your administrator assessment, not an automated live check.' : 'Automated verification of this exact target and selected profile.'}</p></Show>
-                <Show when={!target().busy && !target().error && !target().discoveryResult && !target().checkResult && !nativeReady(target())}><p>{target().provider === 'aws-bedrock' ? 'Use Discover above. Results appear here.' : 'Choose a profile in Advanced below, then verify it. Results appear here.'}</p></Show>
+                <Show when={!target().busy && !target().error && !target().discoveryResult && !target().checkResult && !nativeReady(target()) && !providerMissing()}><p>{target().provider === 'aws-bedrock' ? 'Use Discover above. Results appear here.' : 'Choose a profile in Advanced below, then verify it. Results appear here.'}</p></Show>
               </TargetCheckResult>
               <details class="admin-route-reference" open={target().provider !== 'aws-bedrock'}><summary>Advanced: choose a profile</summary>
               <p class="admin-field-help">Choose a profile yourself instead of using automatic Discover. Verify Profile runs a live check; Mark as verified records your assessment without a live check. Results appear above.</p>
@@ -803,7 +823,7 @@ const AiRoutingFields: Component<Props> = (props) => {
                   const profile = assignableProfiles().find((candidate) => refKey(candidate) === event.currentTarget.value);
                   if (profile) clearProof({ profileRef: profileRefFromEntry(profile) });
                 }}><For each={profilesForTarget(target())}>{(profile) => <option value={refKey(profile)} selected={refKey(profile) === refKey(target().profileRef)}>{profileDisplayName(profile)}</option>}</For></select><small>{selectedProfile()?.supportedLevels.length ? `Pi levels: ${selectedProfile()!.supportedLevels.map(levelLabel).join(', ')}.` : 'All seven Pi preferences normalize to Provider default; no exact effort or Off state is claimed.'}</small></label>
-              <div class="admin-route-actions"><button type="button" class="admin-secondary-button" aria-label={`Discover Profile for native target ${index + 1}`} disabled={!connectionReady() || target().busy || !target().model || nativeProfileEditor() !== undefined} onClick={() => setNativeProfileEditor(index)}>Discover Profile</button><Show when={!target().transport || target().transport === 'aig-legacy-compat' || target().profileRef.id === BEDROCK_MESSAGES_DEFAULT_PROFILE || isGeneratedNativeProfileId(target().profileRef.id)}><button type="button" class="admin-secondary-button" disabled={!connectionReady() || target().busy || !target().label || !target().model || !selectedProfile() || target().contextWindow <= 16384} onClick={() => void verifyNativeTarget(index)}>{target().busy ? 'Verifying…' : 'Verify Profile'}</button></Show><Show when={selectedProfile()}><button type="button" class="admin-primary-button" disabled={!connectionReady() || target().busy || !target().label || !target().model || !selectedProfile() || target().contextWindow <= 16384} onClick={() => void verifyNativeTarget(index, true)}>Mark as verified</button></Show></div>
+              <div class="admin-route-actions"><button type="button" class="admin-secondary-button" aria-label={`Discover Profile for native target ${index + 1}`} disabled={!connectionReady() || providerMissing() || target().busy || !target().model || nativeProfileEditor() !== undefined} onClick={() => setNativeProfileEditor(index)}>Discover Profile</button><Show when={!target().transport || target().transport === 'aig-legacy-compat' || target().profileRef.id === BEDROCK_MESSAGES_DEFAULT_PROFILE || isGeneratedNativeProfileId(target().profileRef.id)}><button type="button" class="admin-secondary-button" disabled={!connectionReady() || providerMissing() || target().busy || !target().label || !target().model || !selectedProfile() || target().contextWindow <= 16384} onClick={() => void verifyNativeTarget(index)}>{target().busy ? 'Verifying…' : 'Verify Profile'}</button></Show><Show when={selectedProfile()}><button type="button" class="admin-primary-button" disabled={!connectionReady() || providerMissing() || target().busy || !target().label || !target().model || !selectedProfile() || target().contextWindow <= 16384} onClick={() => void verifyNativeTarget(index, true)}>Mark as verified</button></Show></div>
               <Show when={target().profileRef.id === BEDROCK_MESSAGES_DEFAULT_PROFILE}><p class="admin-field-help">Verify authorizes up to four billable requests on this exact model, at most 2,048 output tokens each and 90 seconds each. The two cache requests include a public prefix of approximately 60 KiB; cost depends on the configured provider. No retries or model substitutions. Tools and exact replay are required. Input-prefix caching and incremental streaming are reported separately; Gateway HIT is whole-response reuse only. Reasoning remains provider-controlled.</p></Show>
               <Show when={nativeProfileEditor() === index}><ReasoningProfileEditor route={`${target().provider}/${target().model}`} discoverCompatibility={() => discoverNativeCompatibility({ target: nativeSubmission()[index], ...(gatewayDraft() && { gateway: gatewayDraft()! }), maxCompletionTokens: DISCOVERY_COMPLETION_TOKENS })} onBusyChange={setProfileEditorBusy} existingRevisions={customRevisions()} onCancel={() => setNativeProfileEditor(undefined)} onSelectProfile={(ref) => { setNativeProfileEditor(undefined); clearProof({ profileRef: ref }); }} onSave={(revision) => { const ref = profileRef(revision); if (!ref) return; setNativeProfileEditor(undefined); setCustomRevisions((items) => [...items, revision]); clearProof({ profileRef: ref }); setPendingProfileName(String(revision.name ?? 'New profile')); }} /></Show>
               </details>
