@@ -154,7 +154,7 @@ function patchPiWebQuestionnaire(source) {
     [projection, projection + 'const questionnaire=codeflareQuestionnaireSummary(e);if(questionnaire)return [questionnaire];'],
     ...live, ['renderOpen(e){let t=', 'renderOpen(e){const codeflareQuestion=' + managed + '?codeflareQuestionParts(e):' + embedded + '?codeflareReviewConsentParts(e):null;let t='],
     [heading, namedHeading + references],
-    [card, card + ' ?data-codeflare-questionnaire=${' + styled + '}'],
+    [card, card + ' ?data-codeflare-questionnaire=${' + styled + '} ?data-codeflare-review-consent=${' + styled + '&&!(' + managed + ')}'],
     ['(e.options??[]).map(t=>l`', '(e.options??[]).map((t,index)=>l`'],
     [optionText, optionText.replace('>${t}', '>${' + managed + '&&index===0?codeflareQuestionnaireText(e,t,true):t}')],
     ['placeholder=${f5(e.placeholder)}', 'placeholder=${f5(' + managed + '&&!e.placeholder&&e.codeflareQuestionDisplay?.split(`,`)[3]>0?c9.t(`yourAnswer`):e.placeholder)}'],

@@ -1304,6 +1304,8 @@ describe('Pi marker-or-dialog review ingress', () => {
     const input = fixture();
     const app = await harness(input, [undefined, 'Mark review complete']);
     await app.emit('tool_result', boundary('git pull'));
+    expect(readCompletion(input.identity, { root: join(input.home, '.codeflare/review-state/v1') }).status).toBe('missing');
+    expect(app.sent).toHaveLength(0);
     await app.emit('tool_result', boundary('git pull'));
     await app.emit('tool_result', boundary('git pull'));
 

@@ -36,6 +36,36 @@ assert.equal(mains.length, 1, 'expected one pinned stock client entry');
 // sees the same title, presentation metadata, options and ISO deadline as Vibe.
 const { PendingExtensionDialogStore } = await import(new URL('../server/sessions/pendingExtensionDialogStore.js', client));
 const questionnaireStore = new PendingExtensionDialogStore();
+const reviewConsentTitle = 'Review completion is missing for codeflare-inference-mesh:dependabot/github_actions/develop/github/codeql-action/init-4.39.4.\nReason: no saved completion.';
+const reviewConsentChoices = [['Mark review complete', 'Launch review'], ['Launch review']];
+
+async function verifyReviewConsentExpiry() {
+  const { PiSessionService } = await import(new URL('../server/sessions/piSessionService.js', client));
+  const { ExtensionDialogWaiters } = await import(new URL('../server/sessions/extensionDialogWaiters.js', client));
+  const sessionId = 'review-consent-fixture';
+  for (const options of reviewConsentChoices) {
+    const events = [];
+    // Use the real daemon methods, store and timers without creating a Pi session.
+    const service = Object.assign(Object.create(PiSessionService.prototype), {
+      extensionDialogsTimeoutMs: 20,
+      pendingExtensionDialogStore: new PendingExtensionDialogStore(),
+      dialogWaiters: new ExtensionDialogWaiters(),
+      events: { publish: (id, event) => events.push({ id, event }) },
+      publishStatus() {},
+      publishStatusForSessionId() {},
+    });
+    const answer = await service.openExtensionDialog({ sessionId, isStreaming: true }, {
+      kind: 'select', title: reviewConsentTitle, options,
+    });
+    assert.equal(answer, undefined);
+    assert.deepEqual(service.pendingExtensionDialogStore.pendingDialogs(sessionId), []);
+    assert.deepEqual(events[1], { id: sessionId, event: {
+      type: 'dialog.closed', dialogId: events[0]?.event.dialog.dialogId, reason: 'timeout',
+    } });
+    assert.equal(events.length, 2);
+  }
+}
+await verifyReviewConsentExpiry();
 const questionnaireSession = 'questionnaire-fixture';
 const firstLabel = 'Weiter — jetzt (recommended)';
 const previewText = 'Authored [preview] (Recommended) stays.';
@@ -773,7 +803,7 @@ try {
         }
       }
       const target = 'codeflare-inference-mesh:dependabot/github_actions/develop/github/codeql-action/init-4.39.4';
-      const reviewTitle = 'Review completion is missing for ' + target + '.\\nReason: no saved completion.';
+      const reviewTitle = ${JSON.stringify(reviewConsentTitle)};
       for (const [id, path, title, labels, styled] of [
         ['review-consent', '/api/pi-web/questionnaire-fixture/', reviewTitle, ['Mark review complete', 'Launch review'], true],
         ['review-recovery', '/api/pi-web/questionnaire-fixture/', reviewTitle, ['Launch review'], true],
@@ -808,6 +838,13 @@ try {
           throw Error(id + ' must use the shared questionnaire styling and keep the exact review context readable');
         }
         checkTimer(shadow);
+        view.style.width = '1280px';
+        await frame();
+        const headingRight = prompt.parentElement.getBoundingClientRect().right;
+        const choiceRight = choices[0].getBoundingClientRect().right;
+        if (Math.abs(headingRight - choiceRight) > 2) {
+          throw Error(id + ' heading must reach the right-aligned choice column in a wide pane');
+        }
       }
     } finally {
       view.remove();

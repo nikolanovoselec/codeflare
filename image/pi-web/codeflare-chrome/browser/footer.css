@@ -277,6 +277,11 @@
   overflow-wrap: anywhere;
 }
 
+:host(extension-dialog-card) [data-codeflare-review-consent] h2 {
+  flex: 1 1 0;
+  margin-inline-end: 0;
+}
+
 :host(extension-dialog-card) [data-codeflare-questionnaire] .codeflare-question-text {
   font-weight: 700;
 }
