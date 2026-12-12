@@ -276,6 +276,7 @@ const StorageBrowser: Component<{ active?: boolean; onEntry?: () => Promise<bool
       <div class="storage-browser-header">
         <StorageBreadcrumbs currentPrefix={storageStore.currentPrefix} />
         <StorageToolbar
+          active={props.active !== false}
           // SEARCH UI DISABLED 2026-05-18 (REQ-STOR-015 + sync-v2 PR):
           // the search-toggle button was removed from StorageToolbar.
           // showSearch / setShowSearch / searchQuery / setSearchQuery /

@@ -21,6 +21,8 @@ let mockWorkspaceSyncEnabled = true;
 let mockActiveSessionId: string | null = 'test-session';
 let mockSessionSyncStatus: string | undefined;
 let mockSessionMetrics: (() => Record<string, string>) | undefined;
+let mockStoppedSessionIds: string[] = [];
+const mockReadStartupStatus = vi.fn();
 // REQ-STOR-015 AC6: Sync-now button disabled while a fan-out is in flight.
 // Default false; flip per test to assert disabled-state coupling.
 let mockSyncing = false;
@@ -134,7 +136,7 @@ vi.mock('../../stores/session', () => ({
       return mockActiveSessionId;
     },
     get sessions() {
-      if (mockSessionMetrics) return Object.keys(mockSessionMetrics()).map(id => ({ id, status: 'running' }));
+      if (mockSessionMetrics) return Object.keys(mockSessionMetrics()).map(id => ({ id, status: mockStoppedSessionIds.includes(id) ? 'stopped' : 'running' }));
       return mockActiveSessionId
         ? [{ id: mockActiveSessionId, status: 'running' }]
         : [];
@@ -142,6 +144,8 @@ vi.mock('../../stores/session', () => ({
     getMetricsForSession: (id: string) => ({ syncStatus: mockSessionMetrics ? mockSessionMetrics()[id] : mockSessionSyncStatus }),
   },
 }));
+
+vi.mock('../../api/client', () => ({ getStartupStatus: (...args: unknown[]) => mockReadStartupStatus(...args) }));
 
 vi.mock('../../api/storage', () => ({
   getDownloadUrl: (key: string) => `https://mock.test/storage/download?key=${encodeURIComponent(key)}`,
@@ -212,6 +216,8 @@ describe('StorageBrowser / REQ-STOR-016 AC1/AC2 (file browser drawer/bottom-shee
     mockWorkspaceSyncEnabled = true;
     mockActiveSessionId = 'test-session';
     mockSessionMetrics = undefined;
+    mockStoppedSessionIds = [];
+    mockReadStartupStatus.mockReset().mockResolvedValue({ details: { syncStatus: 'syncing' } });
     mockDownloadsDisabled = false;
   });
 
@@ -1125,6 +1131,33 @@ describe('StorageBrowser / REQ-STOR-016 AC1/AC2 (file browser drawer/bottom-shee
       expect(button).toBeDisabled();
       setMetrics({ first: 'success', last: 'failed' });
       expect(button).not.toBeDisabled();
+    });
+
+    it('REQ-STOR-015 AC6: a stopped session with stale syncing does not block a manual sync', async () => {
+      mockSessionMetrics = () => ({ stopped: 'syncing', running: 'success' });
+      mockStoppedSessionIds = ['stopped'];
+      render(() => <StorageBrowser />);
+      const button = screen.getByTestId('storage-sync-now-btn');
+      expect(button).toBeEnabled();
+      await fireEvent.click(button);
+      expect(mockSyncNow).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['success', 'failed'])('REQ-STOR-015 AC6: enables manual sync after a live cycle reports %s despite a stale projection', async (outcome) => {
+      const [metrics, setMetrics] = createSignal<Record<string, string>>({ running: 'success' });
+      mockSessionMetrics = metrics;
+      mockReadStartupStatus.mockResolvedValueOnce({ details: { syncStatus: 'syncing' } })
+        .mockResolvedValue({ details: { syncStatus: outcome } });
+      render(() => <StorageBrowser />);
+      const button = screen.getByTestId('storage-sync-now-btn');
+      expect(button).toBeEnabled();
+      setMetrics({ running: 'syncing' });
+      expect(button).toBeDisabled();
+      await waitFor(() => expect(button).toBeEnabled(), { timeout: 3500 });
+      setMetrics({ running: 'syncing' }); // The next batch read still returns the same sample.
+      expect(button).toBeEnabled();
+      await fireEvent.click(button);
+      expect(mockSyncNow).toHaveBeenCalledTimes(1);
     });
 
     it('shows a recovery notice and leaves the cloud button usable after sync failure', () => {

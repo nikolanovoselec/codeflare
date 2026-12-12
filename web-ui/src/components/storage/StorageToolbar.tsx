@@ -1,4 +1,5 @@
-import { Component, Show, Accessor } from 'solid-js';
+import { Component, Show, Accessor, createEffect, createSignal, onCleanup } from 'solid-js';
+import { getStartupStatus } from '../../api/client';
 import { storageStore } from '../../stores/storage';
 import { sessionStore } from '../../stores/session';
 import Icon from '../Icon';
@@ -22,6 +23,7 @@ import {
 } from '@mdi/js';
 
 interface StorageToolbarProps {
+  active: boolean;
   showHiddenItems: Accessor<boolean>;
   setShowHiddenItems: (v: boolean) => void;
   selectionModeEnabled: Accessor<boolean>;
@@ -32,11 +34,62 @@ interface StorageToolbarProps {
   onDownloadSelected: () => Promise<void>;
 }
 
+interface SyncCheck {
+  controller: AbortController;
+  active: boolean;
+  timer?: ReturnType<typeof setTimeout>;
+}
+
 const StorageToolbar: Component<StorageToolbarProps> = (props) => {
-  const authoritativeSessionSyncing = () => sessionStore.sessions.some(
-    (session) => sessionStore.getMetricsForSession(session.id)?.syncStatus === 'syncing',
-  );
-  const syncDisabled = () => storageStore.syncing || authoritativeSessionSyncing();
+  const [sessionSyncing, setSessionSyncing] = createSignal(false);
+  const checks = new Map<string, SyncCheck>();
+  const publish = () => setSessionSyncing(Array.from(checks.values()).some((check) => check.active));
+  const cancel = (check: SyncCheck) => {
+    check.controller.abort();
+    clearTimeout(check.timer);
+  };
+  onCleanup(() => { for (const check of checks.values()) cancel(check); });
+
+  createEffect(() => {
+    // Batch metrics are sampled, not a live lock. Only confirm sync for
+    // workload owners, and never re-arm a settled check for the same sample.
+    const candidates = new Map<string, string>();
+    if (props.active) for (const session of sessionStore.sessions) {
+      if ((session.lifecycle ?? session.status) === 'stopped') continue;
+      const metrics = sessionStore.getMetricsForSession(session.id);
+      if (metrics?.syncStatus === 'syncing') {
+        candidates.set(JSON.stringify([session.id, session.generation, metrics.updatedAt]), session.id);
+      }
+    }
+    for (const [key, check] of checks) {
+      if (!candidates.has(key)) {
+        cancel(check);
+        checks.delete(key);
+      }
+    }
+    for (const [key, id] of candidates) {
+      if (checks.has(key)) continue;
+      const check: SyncCheck = {
+        controller: new AbortController(), active: true,
+      };
+      checks.set(key, check);
+      const probe = async () => {
+        const { signal } = check.controller;
+        let syncing = false;
+        try {
+          const status = await getStartupStatus(id, AbortSignal.any([signal, AbortSignal.timeout(5000)]));
+          syncing = status.details?.syncStatus === 'syncing';
+        } catch { /* An unavailable probe cannot confirm a live sync lock. */ }
+        if (signal.aborted) return;
+        check.active = syncing;
+        publish();
+        if (syncing) check.timer = setTimeout(() => { void probe(); }, 2000);
+      };
+      void probe();
+    }
+    publish();
+  });
+  const syncDisabled = () => storageStore.syncing || sessionSyncing();
 
   const syncTooltip = () => {
     if (storageStore.syncing) {
@@ -45,6 +98,7 @@ const StorageToolbar: Component<StorageToolbarProps> = (props) => {
         ? `Syncing ${r.triggered} of ${r.total} session${r.total === 1 ? '' : 's'}...`
         : 'Syncing all running sessions...';
     }
+    if (sessionSyncing()) return 'A session sync is in progress';
     const r = storageStore.syncResult;
     if (r) {
       if (r.failed > 0) return `Sync errors: ${r.lastError ?? `${r.failed} failed`}`;
