@@ -1219,7 +1219,8 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 **Acceptance Criteria:**
 
 1. A new container opens the direct store only with the current image-matching adapter. An older or incompatible signed adapter is refused without modifying facts or adapter bytes. <!-- @impl: src/container/index.ts::admitHermesStore --> <!-- @impl: entrypoint.sh::configure_pi_hermes_memory --> <!-- @test: host/__tests__/pi-hermes-startup.test.js (REQ-MEM-043: the current image refuses previous signed adapters without changing stored facts) --> <!-- @test: src/__tests__/container/session-stop.test.ts (admits only a matching restored adapter identity (%s)) -->
-2. A refused admission does not load the legacy foreground bridge or fall back to shared-master writes. Verified never-opened startup does not prevent ordinary workspace sync or certify a Hermes save. <!-- @impl: entrypoint.sh::persist_pi_hermes_memory --> <!-- @test: host/__tests__/pi-hermes-startup.test.js (REQ-MEM-043: restored-adapter refusal preserves ordinary sync for the exact never-opened generation) --> <!-- @impl: entrypoint.sh::configure_pi_packages_and_review_inventory --> <!-- @test: host/__tests__/pi-settings-packages.test.js (REQ-MEM-043: never loads the old bridge for a refused Hermes admission) -->
+2. A refused admission does not load the legacy foreground bridge or fall back to shared-master writes. <!-- @impl: entrypoint.sh::configure_pi_packages_and_review_inventory --> <!-- @test: host/__tests__/pi-settings-packages.test.js (REQ-MEM-043: never loads the old bridge for a refused Hermes admission) -->
+3. An exact never-opened receipt for the active generation allows ordinary workspace sync without certifying a Hermes save. <!-- @impl: entrypoint.sh::persist_pi_hermes_memory --> <!-- @impl: host/src/request-router.ts::createRequestHandler --> <!-- @test: host/__tests__/pi-hermes-startup.test.js (REQ-MEM-043: restored-adapter refusal preserves ordinary sync for the exact never-opened generation) --> <!-- @test: host/__tests__/final-sync-endpoint.test.js (REQ-SESSION-043: authenticated final sync observes the launch outcome) -->
 
 **Constraints:** No legacy checkpoint import, SQLite migration tooling, or changes to running sessions.
 
@@ -1227,7 +1228,7 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 
 **Dependencies:** [REQ-MEM-041](#req-mem-041-session-isolated-hermes-markdown)
 
-**Verification:** Automated: [Worker admission](../../src/__tests__/container/session-stop.test.ts), [startup and sync](../../host/__tests__/pi-hermes-startup.test.js), [settings](../../host/__tests__/pi-settings-packages.test.js).
+**Verification:** Automated: [Worker admission](../../src/__tests__/container/session-stop.test.ts), [startup and sync](../../host/__tests__/pi-hermes-startup.test.js), [settings](../../host/__tests__/pi-settings-packages.test.js), [final receipt](../../host/__tests__/final-sync-endpoint.test.js)
 
 **Status:** Implemented
 

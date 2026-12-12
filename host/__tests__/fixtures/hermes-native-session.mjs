@@ -94,7 +94,7 @@ globalThis.fetch = async (input, init) => {
       // stock background review enabled without inventing a memory operation.
       if (scenario === 'context') return completion(JSON.stringify({ operations: [] }));
       assert.ok(['capture', 'web-capture'].includes(scenario));
-      assert.ok(!lastUser.includes(generatedCanary), 'generated notification is not user input to memory review');
+      assert.ok(!wireText(body).includes(generatedCanary), 'generated notification is not user input to memory review');
       for (const key of ['user', 'global', 'workspace', 'lesson']) assert.ok(lastUser.includes(facts[key]), `review payload contains ${key} evidence`);
       assert.equal(body.tools?.length ?? 0, 0, 'direct review is a side-channel completion, not primary tool dispatch');
       return completion(JSON.stringify({ operations: [
@@ -524,6 +524,7 @@ async function run() {
     for (const name of ['memory_search', 'memory_add', 'memory_replace']) assert.ok(f.session.getActiveToolNames().includes(name));
     await f.session.sendCustomMessage({ customType: 'subagent-notification', content: generatedCanary, display: false });
     await promptText(f, `For this observatory work: ${facts.user}`);
+    assert.ok(wireText(requests.at(-1)).includes(generatedCanary), 'the ordinary foreground request receives the generated notification');
     await promptText(f, `The calibration reference is: ${facts.global}`);
     await promptText(f, `The current shared workspace uses: ${facts.workspace} Prior import finding: ${facts.lesson}`);
     await until(() => Object.keys(paths).every(key => readMarkdownWhileSaving(key)?.includes(facts[key])),

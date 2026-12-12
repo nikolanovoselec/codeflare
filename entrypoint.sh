@@ -1107,8 +1107,9 @@ persist_pi_hermes_memory() {
     local ready="$CODEFLARE_RUNTIME_ROOT/sync/hermes-ready"
     # The generation never opened a Hermes store. Ordinary sync may succeed;
     # the Host still reports the separate Hermes final-sync receipt as disabled.
-    if [ ! -e "$ready" ] && [ -n "${CODEFLARE_HERMES_GENERATION:-}" ] &&
-        [ "$(cat "$CODEFLARE_RUNTIME_ROOT/sync/hermes-disabled-at-startup" 2>/dev/null)" = "$SESSION_ID:$CODEFLARE_HERMES_GENERATION" ]; then
+    if [ ! -e "$ready" ] && [ ! -L "$ready" ] && [ -n "${CODEFLARE_HERMES_GENERATION:-}" ] &&
+        cmp -s <(printf '%s:%s\n' "$SESSION_ID" "$CODEFLARE_HERMES_GENERATION") \
+            "$CODEFLARE_RUNTIME_ROOT/sync/hermes-disabled-at-startup"; then
         return 0
     fi
     [ -f "$ready" ] && read -r layout < "$ready" || return 1

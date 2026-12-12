@@ -568,6 +568,16 @@ describe('Pi Hermes startup (actual entrypoint helper)', () => {
       'printf "%s\\n" "direct:$SESSION_ID" > "$CODEFLARE_RUNTIME_ROOT/sync/hermes-ready"',
       'if persist_pi_hermes_memory; then exit 94; fi',
       'rm "$CODEFLARE_RUNTIME_ROOT/sync/hermes-ready"',
+      'ln -s missing "$CODEFLARE_RUNTIME_ROOT/sync/hermes-ready"',
+      'if persist_pi_hermes_memory; then exit 95; fi',
+      'rm "$CODEFLARE_RUNTIME_ROOT/sync/hermes-ready"',
+      'marker="$CODEFLARE_RUNTIME_ROOT/sync/hermes-disabled-at-startup"',
+      'printf "%s" "$SESSION_ID:1" > "$marker"',
+      'if persist_pi_hermes_memory; then exit 96; fi',
+      'printf "%s\\n\\n" "$SESSION_ID:1" > "$marker"',
+      'if persist_pi_hermes_memory; then exit 97; fi',
+      'rm "$marker"',
+      'if persist_pi_hermes_memory; then exit 98; fi',
     ].join('\n');
     succeeds(spawnSync('bash', ['-c', script], { encoding: 'utf8', timeout: 5000,
       env: { ...process.env, HOME: fx.home, USER_HOME: fx.home, SESSION_MODE: 'advanced', SESSION_ID: sessionId,
@@ -575,7 +585,6 @@ describe('Pi Hermes startup (actual entrypoint helper)', () => {
         CODEFLARE_HERMES_GENERATION: '1', REMOTE_CURATION_ACTIVE: 'true', PI_WARM_EXTENSIONS_DIR: imageAdapterDir } }));
     const settings = JSON.parse(readFileSync(join(fx.home, '.pi/agent/settings.json'), 'utf8'));
     assert.ok(settings.extensions.includes(`-${adapter}`));
-    assert.equal(readFileSync(join(fx.runtime, 'sync/hermes-disabled-at-startup'), 'utf8'), `${sessionId}:1\n`);
     assert.equal(existsSync(join(fx.runtime, 'sync/hermes-ready')), false);
     assert.deepEqual(readFileSync(adapter), signed);
     assertSaved(saved);
