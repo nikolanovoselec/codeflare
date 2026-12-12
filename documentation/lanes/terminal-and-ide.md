@@ -319,9 +319,15 @@ Check centering without an active [repository restore notice](#repository-restor
 - At 1440 CSS px in a fresh browser profile, verify the Files pane is closed. Use **Expand workspace panel**, choose Files, and preview a file beside empty Chat. The open pane uses the normal frame height ([REQ-AGENT-305](../../sdd/spec/agents.md#req-agent-305-side-by-side-files-in-vibe)).
 - In empty Vibe, open the model and reasoning pickers and submit `/model`, `/login`, and `/advisor`. Each picker expands the frame without clipping or a second click.
 - For [Vibe Todo and composer fit](../../sdd/spec/agents.md#req-agent-320-vibe-todo-access-and-composer-fit), **Todo** is highlighted when any task is pending or in progress.
-- Type an unsent draft and click **Todo**. Only tasks for the current conversation branch appear, with status and open blockers. Opening leaves the draft unchanged and does not summon the keyboard or start a turn. A new conversation shows **No open tasks**; a failed read shows **Tasks unavailable**, not an empty list.
-- **+ New Task** appends `create a new todo task: ` with open tasks (including the trailing space), or `create todos from open work and unfinished tasks` otherwise. **Update Tasks** is visible with open tasks and appends `update, consolidate and list todo tasks`. Each action closes the popup and focuses the draft without sending.
-- On desktop and tablet the stock popup anchors above **Todo**, leaving part of the editor clickable. On expanded phones it opens above the editor; on compact phones it opens above Todo. Confirm 260 CSS px maximum height, scrolling when constrained, and that compact Chat does not move when the popup fits. Dismiss a temporarily expanded popup and check that compact Chat returns. Compare its theme, accent and typography with Attachment Sources.
+<a id="vibe-todo-popup-acceptance"></a>
+
+- Type an unsent draft, then open **Todo**. Verify only the current branch's tasks, statuses and open blockers appear. Opening preserves the draft and starts no turn.
+- A fresh conversation shows **No open tasks**. An unsuccessful read shows **Tasks unavailable**, without actions.
+- With open tasks, **+ New Task** appends `create a new todo task: `, including the trailing space. Without open tasks, it appends `create todos from open work and unfinished tasks`.
+- **Update Tasks** appears only with open tasks and appends `update, consolidate and list todo tasks`. Both actions close the popup and focus the editor without sending.
+- On desktop and tablet, confirm the popup anchors above Todo and the uncovered draft stays clickable. Compare its theme, accent and typography with Attachment Sources.
+- On a phone, confirm expanded Chat anchors above the editor and compact Chat above Todo. While the popup fits, opening leaves the centered frame and keyboard unchanged.
+- On a physical phone, repeat with the keyboard already open and in a short viewport. Confirm actions stay reachable within the 260 CSS px cap and dismissal restores any temporarily expanded Chat.
 - Hover over Todo, Loop, or Goal for an explanation.
 - On a narrow screen, verify that a long provider/model label truncates from the left.
 - Beside Reasoning, use **Loop** to pause or resume. An active **Goal** pauses; a paused or otherwise resumable goal resumes ([REQ-AGENT-316](../../sdd/spec/agents.md#req-agent-316-vibe-loop-and-goal-composer-controls)).

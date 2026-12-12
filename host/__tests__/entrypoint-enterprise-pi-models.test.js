@@ -145,6 +145,29 @@ describe('REQ-ENTERPRISE-058: complete enterprise Pi startup publication', () =>
     }
   });
 
+  it('preserves the restored scope when the nonempty catalog destination is a directory', t => {
+    const settings = { enabledModels: ['codeflare-gateway/Development:high'] };
+    const fixture = enterpriseStartup({ settings, shellSetup: 'rm "$USER_HOME/.pi/agent/models.json"; mkdir "$USER_HOME/.pi/agent/models.json"' });
+    t.after(fixture.cleanup);
+    assert.equal(fixture.result.status, 0, fixture.result.stderr);
+    assert.doesNotMatch(fixture.result.stdout, /Pi configuration applied/);
+    assert.deepEqual(fixture.readSettings(), settings);
+  });
+
+  it('preserves scope and malformed multi-document models on nonempty and empty publication', t => {
+    const saved = '{"providers":{}} {"providers":{}}';
+    const settings = { enabledModels: ['codeflare-gateway/Development:high'] };
+    for (const empty of [false, true]) {
+      const fixture = enterpriseStartup({ settings, shellSetup: `printf '%s' '${saved}' > "$USER_HOME/.pi/agent/models.json"` +
+        (empty ? "\nENTERPRISE_ROUTE_CATALOG='[]'; ENTERPRISE_DEFAULT_ROUTE=''" : '') });
+      t.after(fixture.cleanup);
+      assert.equal(fixture.result.status, 0, fixture.result.stderr);
+      assert.doesNotMatch(fixture.result.stdout, /Pi configuration applied/);
+      assert.equal(readFileSync(fixture.modelsPath, 'utf8'), saved);
+      assert.deepEqual(fixture.readSettings(), settings);
+    }
+  });
+
   it('REQ-AGENT-223 AC6: Enterprise startup and fallback cleanup preserve malformed local settings', t => {
     for (const settingsBytes of ['{"defaultProvider":"codeflare-gateway"} {}', '  \n', '{"theme": NaN}', Buffer.from('{"theme":"\xff"}', 'latin1')]) {
       for (const options of [{}, { personalProviders: true, piDefaultSource: 'pi-native' }, { levels: { bedrock_opus: [] } }]) {
@@ -178,7 +201,7 @@ describe('REQ-ENTERPRISE-058: complete enterprise Pi startup publication', () =>
     `;
     const beforeModelsPublish = `
       mv() {
-        if [[ "$1" == "$USER_HOME/.pi/agent/models.json."* && "$2" == "$USER_HOME/.pi/agent/models.json" && ! -e "$USER_HOME/.pi/agent/settings.json" ]]; then
+        if [[ "\${*: -2:1}" == "$USER_HOME/.pi/agent/models.json."* && "\${*: -1}" == "$USER_HOME/.pi/agent/models.json" && ! -e "$USER_HOME/.pi/agent/settings.json" ]]; then
           printf '%s' '${bytes}' > "$USER_HOME/.pi/agent/settings.json"
         fi
         command mv "$@"

@@ -4892,12 +4892,20 @@ try {
 } catch { process.exit(1); }
 NODE
     }
+    publish_enterprise_pi_catalog() {
+        # jq can emit several objects with exit zero. Pi reads one JSON file.
+        node -e 'try {
+          const bytes = require("node:fs").readFileSync(process.argv[1]);
+          const value = JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes));
+          if (!value || typeof value !== "object" || Array.isArray(value)) process.exit(1);
+        } catch { process.exit(1); }' "$1" && mv -T -- "$1" "$2"
+    }
     clear_enterprise_pi_configuration() {
         local file tmp routes="${2:-null}"
         file="$USER_HOME/.pi/agent/models.json"
         if [ -f "$file" ]; then
             if ! { tmp=$(mktemp "${file}.XXXXXX") &&
-                jq 'del(.providers["codeflare-gateway"])' "$file" > "$tmp" 2>/dev/null && mv "$tmp" "$file"; }; then
+                jq 'del(.providers["codeflare-gateway"])' "$file" > "$tmp" 2>/dev/null && publish_enterprise_pi_catalog "$tmp" "$file"; }; then
                 [ -z "${tmp:-}" ] || rm -f "$tmp"
                 routes=null
             fi
@@ -5250,7 +5258,7 @@ COPILOT_BYOK_EOF
             && printf '%s\n' "$PI_SETTINGS_CFG" > "$CODEFLARE_RUNTIME_ROOT/enterprise-pi-startup.json" || PI_GATEWAY_CONFIG_OK=0
     fi
     if [ "$PI_GATEWAY_CONFIG_OK" = "1" ]; then
-        if ! mv "$PI_MODELS_STAGE" "$PI_MODELS_JSON"; then
+        if ! publish_enterprise_pi_catalog "$PI_MODELS_STAGE" "$PI_MODELS_JSON"; then
             PI_GATEWAY_CONFIG_OK=0
         elif [ "$PI_SETTINGS_CREATE" = 1 ]; then
             # The stage is adjacent. A hard link publishes the complete file
