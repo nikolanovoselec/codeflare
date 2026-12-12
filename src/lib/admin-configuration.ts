@@ -1026,27 +1026,29 @@ export async function executeConfigurationTask(
       let nativeTargetsJson: string | undefined;
       if (values.nativeTargets !== undefined) {
         const document = parseNativeAiTargets(values.nativeTargets);
-        const gateway = await resolveGatewayConnection(env);
-        const coordinates = gatewayCoordinates(gateway);
-        if (!coordinates || !gateway.token) throw new Error('Native targets require a connected account AI Gateway');
-        const [providerConfigs, customProviders] = await Promise.all([
-          listNativeProviderConfigs(coordinates.accountId, coordinates.gatewayId, gateway.token),
-          listCustomProviderSlugsForProviders(
-            coordinates.accountId,
-            gateway.token,
-            new Set(document.targets.map((target) => target.provider)),
-          ),
-        ]);
-        const reasoningConfiguration = values.reasoningConfiguration !== undefined
-          ? parseReasoningConfiguration(values.reasoningConfiguration) : await readReasoningConfiguration(env.KV);
-        for (const target of document.targets) if (target.enabled) {
-          const provider = selectNativeProviderConfig(providerConfigs, target.provider);
-          const alias = provider?.alias;
-          let profile;
-          try { profile = getProfileForRef(reasoningConfiguration, target.profileRef); } catch { throw new Error(`Native target ${target.label} profile is unavailable`); }
-          if (!provider || target.providerConfigId !== provider.id || target.providerConfigAlias !== alias
-            || customProviders.has(target.provider) !== Boolean(target.customProvider) || !nativeVerificationMatches(target, gateway, profile)) {
-            throw new Error(`Native target ${target.label} is no longer authorized`);
+        if (document.targets.length > 0) {
+          const gateway = await resolveGatewayConnection(env);
+          const coordinates = gatewayCoordinates(gateway);
+          if (!coordinates || !gateway.token) throw new Error('Native targets require a connected account AI Gateway');
+          const [providerConfigs, customProviders] = await Promise.all([
+            listNativeProviderConfigs(coordinates.accountId, coordinates.gatewayId, gateway.token),
+            listCustomProviderSlugsForProviders(
+              coordinates.accountId,
+              gateway.token,
+              new Set(document.targets.map((target) => target.provider)),
+            ),
+          ]);
+          const reasoningConfiguration = values.reasoningConfiguration !== undefined
+            ? parseReasoningConfiguration(values.reasoningConfiguration) : await readReasoningConfiguration(env.KV);
+          for (const target of document.targets) if (target.enabled) {
+            const provider = selectNativeProviderConfig(providerConfigs, target.provider);
+            const alias = provider?.alias;
+            let profile;
+            try { profile = getProfileForRef(reasoningConfiguration, target.profileRef); } catch { throw new Error(`Native target ${target.label} profile is unavailable`); }
+            if (!provider || target.providerConfigId !== provider.id || target.providerConfigAlias !== alias
+              || customProviders.has(target.provider) !== Boolean(target.customProvider) || !nativeVerificationMatches(target, gateway, profile)) {
+              throw new Error(`Native target ${target.label} is no longer authorized`);
+            }
           }
         }
         nativeTargetsJson = serializeNativeAiTargets(document);

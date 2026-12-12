@@ -11,6 +11,7 @@ import { getBuiltInProfileRef } from '../../lib/reasoning-profiles';
 import { parseReasoningConfiguration } from '../../lib/reasoning-configuration';
 import { encryptAndStore, getAndDecrypt, getOrImportKey } from '../../lib/kv-crypto';
 import { getCloudflareProvider } from '../../lib/cloudflare-token';
+import { createNativeTarget, nativeTargetHandle } from '../../lib/native-ai-targets';
 import { issueRouteCheck } from '../../lib/reasoning-verification';
 import { routingGatewayUrl, routingInventoryFixtures, verifiedRoutingConfiguration } from '../helpers/verified-routing';
 
@@ -759,6 +760,37 @@ describe('POST /admin/configuration-previews (REQ-SETUP-018)', () => {
     expect(await noOpSave.json()).toMatchObject({ code: 'configuration_no_changes' });
     expect(kv.put).not.toHaveBeenCalled();
     expect(kv.delete).not.toHaveBeenCalled();
+  });
+
+  it('REQ-ENTERPRISE-318: confirms last Native target removal when provider inventory is unavailable', async () => {
+    const { app, kv } = createApp({ ENTERPRISE_MODE: 'active', AIG_GATEWAY_URL: routingGatewayUrl, AIG_TOKEN: 'saved-token' });
+    const id = '11111111-1111-4111-8111-111111111111';
+    const target = createNativeTarget({ id, label: 'Old Bedrock', provider: 'aws-bedrock', providerConfigId: 'old-binding',
+      model: 'eu.anthropic.claude-sonnet-5', contextWindow: 200000, profileRef: getBuiltInProfileRef('bedrock-anthropic-compat'), enabled: false });
+    const document = { schemaVersion: 1, targets: [target] };
+    kv._set(SETUP_KEYS.NATIVE_AI_TARGETS, document);
+    const handle = nativeTargetHandle(id);
+    kv._set(SETUP_KEYS.GROUP_ROUTING, { developers: { routes: [handle], defaultRoute: handle, reasoning: 'off' } });
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 503 }));
+    try {
+      const values = {
+        gatewayUrl: routingGatewayUrl, replacementToken: '', dynamicRoutes: [], defaultRoute: { route: '', reasoning: 'off' },
+        routeContextWindows: {}, reasoningConfiguration: parseReasoningConfiguration(await kv.get(SETUP_KEYS.REASONING_CONFIGURATION)),
+        nativeTargets: [], fallbackRouting: { enabled: false },
+        groupRouting: [{ accessGroup: 'developers', routes: [], defaultRoute: '', reasoning: 'off' }],
+      };
+      const envelope = { section: 'aiRouting', baseRevision: 0 };
+      const preview = await post(app, { ...envelope, values });
+      expect(preview.status).toBe(200);
+      const review = await preview.json() as { warnings: { code: string }[] };
+      const saved = await app.request('/admin/configuration-runs', { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ...envelope, values, confirmedWarnings: review.warnings.map(({ code }) => code) }) });
+      expect(saved.status).toBe(200);
+      const events = (await saved.text()).trim().split('\n').map((line) => JSON.parse(line));
+      expect(events.at(-1).run).toMatchObject({ state: 'succeeded', resultingRevision: 1 });
+      expect(await kv.get(SETUP_KEYS.NATIVE_AI_TARGETS, 'json')).toEqual({ schemaVersion: 1, targets: [] });
+      expect(await kv.get(SETUP_KEYS.GROUP_ROUTING, 'json')).toMatchObject({ developers: { routes: [], defaultRoute: '', reasoning: 'off' } });
+    } finally { fetcher.mockRestore(); }
   });
 
   it('REQ-ENTERPRISE-069: compares stored policy objects with submitted ordered policies without inventing changes', async () => {

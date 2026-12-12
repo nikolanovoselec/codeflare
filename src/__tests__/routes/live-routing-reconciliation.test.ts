@@ -583,7 +583,10 @@ describe('live saved-connection routing reconciliation', () => {
     const fresh = await reload(f);
     expect(fresh.revision).toBe(7);
     expect(fresh.sections.aiRouting.dynamicRoutes).toEqual(['gone', 'live', nativeShapedDynamic]);
-    expect(fresh.sections.aiRouting.nativeTargets).toEqual([]);
+    expect(fresh.sections.aiRouting.nativeTargets).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: liveNativeId, verification: expect.objectContaining({ current: false }) }),
+      expect.objectContaining({ id: goneNativeId }),
+    ]));
     expect(new Map(f.kv._store)).toEqual(before);
   });
 
