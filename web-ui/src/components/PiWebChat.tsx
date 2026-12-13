@@ -642,6 +642,7 @@ export default function PiWebChat(props: PiWebChatProps) {
             todo = undefined;
             if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'todo-close', requestId }));
             unavailable(read);
+            setWorkflowSnapshot(undefined);
             return;
           }
           // Retire the dead read and its connection's state. The popup may

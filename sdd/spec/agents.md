@@ -1879,7 +1879,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 **Dependencies:** [REQ-AGENT-111](#req-agent-111-native-todo-loop-workflow-in-pi-sessions), [REQ-AGENT-272](#req-agent-272-pi-chat-and-terminal-transcript-handoff), [REQ-AGENT-293](#req-agent-293-managed-goal-alongside-todo-loop)
 
-**Verification:** Automated: [Loop](../../host/__tests__/pi-todo-loop-default-pause.test.js), [Goal](../../host/__tests__/pi-goal-review-control-patch.test.js), [Chat handoff](../../scripts/ci/smoke-pi-web-host-handoff.mjs)
+**Verification:** Automated: [Loop](../../host/__tests__/pi-todo-loop-default-pause.test.js), [Goal](../../host/__tests__/pi-goal-review-control-patch.test.js), [Chat handoff](../../scripts/ci/smoke-pi-web-host-handoff.mjs), [Chat wrapper](../../web-ui/src/__tests__/components/PiWebChat.test.tsx), [Packaged popup](../../scripts/ci/smoke-pi-web-system-rows.mjs)
 
 **Status:** Planned
 

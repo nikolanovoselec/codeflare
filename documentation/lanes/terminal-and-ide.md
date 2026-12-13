@@ -329,7 +329,8 @@ The [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks the
 
 - Type an unsent draft, then open **Todo**. Verify only the current branch's tasks, statuses and open blockers appear. Opening preserves the draft and starts no turn.
 - Switch away from a Chat with open tasks, return, and open **Todo**. Verify the current tasks appear and the draft stays unchanged.
-- The [controlled transport test](../../web-ui/src/__tests__/components/PiWebChat.test.tsx) withholds the reply. The popup discards the old read and reconnects once. A fresh snapshot allows a new current-branch read; without confirmation or a reply it shows **Tasks unavailable**.
+- The [controlled transport test](../../web-ui/src/__tests__/components/PiWebChat.test.tsx) withholds the reply and checks that Chat retires the old read, reconnects once and clears workflow flags when it cannot confirm the replacement view.
+- The [packaged Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) verifies that the same popup ignores retired replies, shows **Tasks unavailable**, and requests a fresh view after confirmation.
 - With no open tasks, including completed-only conversations, click inactive **Todo**. It skips the popup and appends `create todos from open work and unfinished tasks, delete completed tasks` without sending or deleting tasks. An unsuccessful popup read shows **Tasks unavailable**.
 - With open tasks, the header **+ New Task** icon appends `create a new todo task: `, including the trailing space.
 - The header **Update Tasks** icon appears only with open tasks and appends `update and consolidate tasks if necessary, delete completed tasks`. Both actions close the popup and focus the editor without sending.
@@ -564,7 +565,7 @@ For [REQ-GITHUB-002](../../sdd/spec/github.md#req-github-002-github-panel-and-re
 
 Repository search is disclosed on demand at every breakpoint. Opening the magnify toggle reveals and synchronously focuses the input; touch also scrolls it above the keyboard. Closing hides the input and clears the filter, so hidden search cannot silently narrow the list. <!-- @impl: web-ui/src/components/github/GitHubPanel.tsx::toggleSearch --> [REQ-GITHUB-011](../../sdd/spec/github.md#req-github-011-mobile-search-disclosure-with-autofocus). Pixel allocation and protected-deployment viewport checks retain their manual qualifiers; source descriptions do not establish device acceptance.
 
-The GitHub Browser appends the next page automatically near the end of the visible list, including when all rows fit. Search filters loaded pages only; clear the query to resume automatic continuation. After a temporary failure, **Retry loading more repositories** keeps existing rows and requests the same page. <!-- @impl: web-ui/src/components/github/RepoList.tsx::RepoList -->
+The GitHub Browser appends the next page automatically near the end of the visible list, including when all rows fit. Search filters loaded pages only; clear the query to resume automatic continuation. After a temporary failure, clear any active search to restore **Retry loading more repositories**. It keeps existing rows and requests the same page. <!-- @impl: web-ui/src/components/github/RepoList.tsx::RepoList -->
 
 On Dashboard return, the GitHub panel reuses its repository list and search. An unpaginated list may refresh quietly after five minutes; accumulated pages wait for explicit reload. Returning does not retry a failed continuation: use the same-page retry above. A changed connection discards the prior account's repositories. If the repository list reports `GITHUB_CREDENTIAL_REJECTED`, Dashboard return skips quiet list refresh. Vibe GitHub Details offers [reconnect](#vibe-drawer-acceptance). This policy applies only to file and repository listings, not session status, readiness, or quota polling. <!-- @impl: web-ui/src/stores/github.ts::loadStatus -->
 
@@ -1052,6 +1053,8 @@ For REQ-GITHUB-012 AC1/AC6/AC7, use browser-e2e against protected Integration af
 Use existing content where Storage is shorter than unfiltered GitHub but taller than GitHub after a repository search. Apply and clear GitHub search without resizing and verify that the larger allocation swaps between panels. Mark the reversal unverified if suitable content is unavailable; do not upload files or create repositories for the check.
 
 At mobile width in **Code**, switch to each face. Verify short content centers the active face. With an overflowing repository list and an overflowing Storage list, scroll each face to its last item and confirm that the list, not the page, scrolls within the viewport cap. Use existing content and mark unavailable short or overflowing cases unverified. Check that none of these layouts introduces page overflow.
+
+For [continuation](../../sdd/spec/github.md#req-github-009-github-repository-list-viewport-and-empty-states), use an existing account with another page. If the visible unfiltered list fits, verify it appends without scrolling. While a matching search is active, verify no new page is requested. Flip to Storage before the list end comes into view; verify no new request starts while GitHub is hidden. Return, clear any search and check that exposing the list end appends a page. Record redacted page-request observations and mark missing cases unexercised. Simulated intersection tests verify dispatch rules, not rendered geometry.
 
 <a id="specification-coverage"></a>
 ## Requirement and Source Map

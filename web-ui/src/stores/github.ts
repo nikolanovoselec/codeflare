@@ -176,7 +176,7 @@ export const githubStore = {
 
   // Fetch the next page and append (pagination via hasMore).
   async loadMore({ retry = false } = {}) {
-    if (!state.hasMore || !githubStore.connected || state.loadingMore || state.loading
+    if (!state.hasMore || !githubStore.connected || state.loadingMore || state.loading || state.searchQuery.trim()
       || (state.error && !(retry && state.continuationFailed))) return;
     // A continuation wins over a quiet page-one refresh.
     const generation = ++repoGeneration;

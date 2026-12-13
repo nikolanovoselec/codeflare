@@ -584,7 +584,17 @@ describe('GitHub Browser continuation', () => {
     vi.stubGlobal('IntersectionObserver', class {
       private target?: Element;
       constructor(private readonly callback: IntersectionObserverCallback) {}
-      observe(target: Element) { observers.set(target, this.callback); this.target = target; }
+      observe(target: Element) {
+        // jsdom does not lay out the panel. Simulate whether it currently has a box.
+        vi.spyOn(target, 'getClientRects').mockImplementation(() => {
+          for (let ancestor: Element | null = target; ancestor; ancestor = ancestor.parentElement) {
+            if (getComputedStyle(ancestor).display === 'none') return [] as unknown as DOMRectList;
+          }
+          return [new DOMRect(0, 0, 100, 1)] as unknown as DOMRectList;
+        });
+        observers.set(target, this.callback);
+        this.target = target;
+      }
       disconnect() { if (this.target) observers.delete(this.target); }
     });
   });
@@ -619,20 +629,30 @@ describe('GitHub Browser continuation', () => {
     expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
   });
 
-  it('REQ-GITHUB-009 AC7: a hidden short list queues no page and continues when shown', async () => {
+  it('REQ-GITHUB-009 AC7: a queued intersection cannot page after flipping to Storage', async () => {
     mockGetGithubRepos.mockResolvedValueOnce({ repos: [last], page: 2, hasMore: false });
-    const [visible, setVisible] = createSignal(false);
-    render(() => <div hidden={!visible()}><GitHubPanel /></div>);
+    const [showGithub, setShowGithub] = createSignal(true);
+    render(() => <>
+      <div style={{ display: showGithub() ? 'flex' : 'none' }}>
+        <GitHubPanel onFlip={() => setShowGithub(false)} />
+      </div>
+      <div style={{ display: showGithub() ? 'none' : 'flex' }}>
+        <button type="button" onClick={() => setShowGithub(true)}>Show GitHub</button>
+      </div>
+    </>);
     const list = await screen.findByTestId('github-repo-rows');
-    deliverIntersection(list, true); // A queued report cannot page a now-hidden panel.
+    fireEvent.click(screen.getByRole('button', { name: 'Show storage' }));
+    expect(list).not.toBeVisible();
+    deliverIntersection(list, true); // Delivery of a positive record sampled before the flip.
     expect(mockGetGithubRepos.mock.calls.map(([page]) => page)).toEqual([1]);
-    setVisible(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Show GitHub' }));
+    expect(list).toBeVisible();
     expect(list.scrollTop).toBe(0);
     deliverIntersection(list, true);
     await within(list).findByRole('link', { name: /last/ });
   });
 
-  it('REQ-GITHUB-002 AC2: narrowing to a short match never pages until the filter is cleared', async () => {
+  it('REQ-GITHUB-011: narrowing to a short match never pages until the filter is cleared', async () => {
     mockGetGithubRepos.mockReset().mockResolvedValueOnce({
       repos: [first, makeRepo()], page: 1, hasMore: true,
     }).mockResolvedValueOnce({ repos: [last], page: 2, hasMore: false });
@@ -653,17 +673,24 @@ describe('GitHub Browser continuation', () => {
     await within(list).findByRole('link', { name: /last/ });
   });
 
-  it('REQ-GITHUB-009: a failed append retains rows and retries the same page only on request', async () => {
+  it('REQ-GITHUB-009: a failed append retains rows and permits same-page retry only after clearing search', async () => {
     mockGetGithubRepos.mockRejectedValueOnce(new Error('Temporary outage'))
       .mockResolvedValueOnce({ repos: [last], page: 2, hasMore: false });
     render(() => <GitHubPanel />);
     const list = await screen.findByTestId('github-repo-rows');
     deliverIntersection(list, true);
-    const retry = await screen.findByRole('button', { name: 'Retry loading more repositories' });
+    const retry = () => screen.queryByRole('button', { name: 'Retry loading more repositories' });
+    await waitFor(() => expect(retry()).toBeVisible());
+    fireEvent.click(screen.getByTestId('github-search-toggle-btn'));
+    const search = screen.getByTestId('github-search-input');
+    fireEvent.input(search, { target: { value: 'first' } });
     expect(within(list).getByRole('link', { name: /first/ })).toBeVisible();
+    expect(retry()).not.toBeInTheDocument();
+    deliverIntersection(list, true);
+    fireEvent.input(search, { target: { value: '' } });
     deliverIntersection(list, true);
     expect(mockGetGithubRepos.mock.calls.map(([page]) => page)).toEqual([1, 2]);
-    fireEvent.click(retry);
+    fireEvent.click(retry()!);
     await within(list).findByRole('link', { name: /last/ });
     expect(mockGetGithubRepos.mock.calls.map(([page]) => page)).toEqual([1, 2, 2]);
   });

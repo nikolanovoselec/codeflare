@@ -165,6 +165,22 @@ describe('Dashboard GitHub listing freshness', () => {
     expect(githubStore.error).toBe('GitHub unavailable');
   });
 
+  it('REQ-GITHUB-009: continuation retry cannot fetch under a nonblank search', async () => {
+    repos.mockResolvedValueOnce({ repos: [repo('owner/first')], page: 1, hasMore: true })
+      .mockRejectedValueOnce(new Error('GitHub unavailable'))
+      .mockResolvedValueOnce({ repos: [repo('owner/second')], page: 2, hasMore: false });
+    await githubStore.loadStatus();
+    await githubStore.loadMore();
+    githubStore.setSearchQuery(' first ');
+    await githubStore.loadMore({ retry: true });
+    expect(githubStore.repos.map(row => row.full_name)).toEqual(['owner/first']);
+    expect(githubStore.error).toBe('GitHub unavailable');
+    githubStore.setSearchQuery('');
+    await githubStore.loadMore({ retry: true });
+    expect(githubStore.repos.map(row => row.full_name)).toEqual(['owner/first', 'owner/second']);
+    expect(repos.mock.calls.flat()).toEqual([1, 2, 2]);
+  });
+
   it('REQ-GITHUB-002 AC7: preserves loaded pages until manual reload or account change', async () => {
     repos.mockResolvedValueOnce({ repos: [repo('owner/first')], page: 1, hasMore: true })
       .mockResolvedValueOnce({ repos: [repo('owner/second')], page: 2, hasMore: false });

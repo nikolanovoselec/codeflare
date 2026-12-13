@@ -2751,7 +2751,9 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       && !popup.textContent.includes('Review <scope>') && ${workflowButton('Loop')}?.disabled && ${workflowButton('Goal')}?.disabled;
   })()`), Boolean);
   assert.equal(await page('window.fixtureTodoRequest'), retiredRequest, 'No reads before a fresh workflow snapshot');
-  await page(`document.documentElement.dataset.codeflareTodoState = 'none';`);
+  await page(`Object.assign(document.documentElement.dataset, {
+    codeflareTodoState: 'none', codeflareLoopState: 'enabled', codeflareGoalState: 'none',
+  });`);
   await until('Restored confirmation requests a new view after the old observation was cleared', () => page(`(() => {
     const popup = ${todoPanel};
     return popup === window.fixtureOpenTodo && popup?.matches(':popover-open') && popup.textContent.includes('0 open · 0 done')

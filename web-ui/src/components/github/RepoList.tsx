@@ -5,14 +5,15 @@ import ConnectCard from './ConnectCard';
 
 const RepoList: Component<{ vibeOnly?: boolean }> = (props) => {
   const blockingError = () => githubStore.error && !githubStore.continuationFailed;
-  const canContinue = () => githubStore.hasMore && !githubStore.searchQuery.trim()
+  const unfiltered = () => !githubStore.searchQuery.trim();
+  const canContinue = () => githubStore.hasMore && unfiltered()
     && !githubStore.loadingMore && !githubStore.continuationFailed;
   const observeEnd = (target: HTMLSpanElement) => {
     // Observe through both the inner scroller and the outer viewport. A
     // non-overflowing list needs no scroll to reach its end; hidden faces do not intersect.
     let observing = true;
     const observer = new IntersectionObserver(entries => {
-      if (observing && canContinue() && !target.closest('[hidden], [inert]')
+      if (observing && canContinue() && target.getClientRects().length > 0 && !target.closest('[hidden], [inert]')
         && entries.some(entry => entry.isIntersecting && entry.intersectionRatio >= 0.5)) void githubStore.loadMore();
     }, { threshold: 0.5 });
     observer.observe(target);
@@ -73,9 +74,11 @@ const RepoList: Component<{ vibeOnly?: boolean }> = (props) => {
       <Show when={githubStore.continuationFailed}>
         <div class="github-pagination-status">
           <p role="status">Couldn’t load more repositories.</p>
-          <button type="button" class="github-retry-btn" onClick={() => void githubStore.loadMore({ retry: true })}>
-            Retry loading more repositories
-          </button>
+          <Show when={unfiltered()}>
+            <button type="button" class="github-retry-btn" onClick={() => void githubStore.loadMore({ retry: true })}>
+              Retry loading more repositories
+            </button>
+          </Show>
         </div>
       </Show>
     </div>

@@ -246,8 +246,8 @@ describe('Vibe attention recovery', () => {
       }
       await vi.advanceTimersByTimeAsync(20_000);
       expect(clients).toHaveLength(2);
+      expect(workflowStates()).toEqual(result === 'new-branch' ? ['active', 'paused', 'none'] : [null, null, null]);
       if (result === 'no-snapshot') {
-        expect(workflowStates()).toEqual([null, null, null]);
         expect(list).not.toHaveBeenCalled();
       } else {
         expect(list.mock.calls.map(([event]) => event.detail.tasks)).toEqual([result === 'new-branch'
