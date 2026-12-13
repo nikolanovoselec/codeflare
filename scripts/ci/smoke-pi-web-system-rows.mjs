@@ -1865,6 +1865,7 @@ const questionnaireFixtureStatus = () => ({ sessionId: bound, persisted: true, i
   isBashRunning: false, pendingMessageCount: 0, tokens: { input: 100, output: 30, cacheRead: 0, cacheWrite: 0, total: 130 },
   cost: 0, pendingDialogs: [] });
 let questionnaireHttpCancel;
+let questionnaireAnswerRequests = 0;
 const questionnaireAnswers = [];
 const modelWrites = [];
 const workflowCommands = [];
@@ -2108,6 +2109,7 @@ const server = createServer(async (req, res) => {
     return;
   }
   if (reviewTriageFixture && req.method === 'POST' && scoped === `api/machines/local/sessions/${bound}/dialogs/answer`) {
+    questionnaireAnswerRequests++;
     try {
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
@@ -4296,6 +4298,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       async function verifyQuestionnaireHttpCancel() {
         const title = 'HTTP Cancel fixture question';
         const draft = 'synthetic unsent HTTP Cancel draft';
+        const answerRequestsBeforeCancel = questionnaireAnswerRequests;
         const service = createDialogService([], 0);
         Object.assign(service, { assertWritable() {}, sessionForStatusOrDialogClose: () => ({ sessionId: bound }),
           statusFromSession: questionnaireFixtureStatus });
@@ -4326,10 +4329,12 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
               () => page(`!(${openCard}) && !(${closed(dialog.dialogId)})`), Boolean);
             assert.equal(test.requests, 1);
             assert.equal(test.error, undefined);
-            assert.deepEqual(questionnaireAnswers, [], 'Cancel never submits an answer');
-            assert.equal(await page(`Array.from((${dialogs}).querySelectorAll('formatted-text.codeflare-questionnaire'))
-              .some(part => [${JSON.stringify(title)}, ${JSON.stringify(draft)}].some(text => part.shadowRoot?.textContent.includes(text)))`), false,
-              'No answer summary appears for the cancelled question or unsent draft');
+            assert.equal(questionnaireAnswerRequests, answerRequestsBeforeCancel, 'Cancel sends no answer POST');
+            assert.equal(await page(`Array.from((${dialogs}).querySelectorAll('formatted-text')).some(part => {
+              const text = part.shadowRoot?.textContent ?? part.textContent ?? '';
+              return text.includes(${JSON.stringify(draft)})
+                || (part.classList.contains('codeflare-questionnaire') && text.includes(${JSON.stringify(title)}));
+            })`), false, 'The unsent draft is absent from the transcript and the cancelled question has no answer summary');
           } finally {
             confirmation.resolve();
             questionnaireHttpCancel = undefined;
