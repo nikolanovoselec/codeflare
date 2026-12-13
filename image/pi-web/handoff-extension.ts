@@ -120,11 +120,14 @@ const globalInstances = globalThis as typeof globalThis & { [chatInstancesKey]?:
 const chatInstances = globalInstances[chatInstancesKey] ??= new WeakMap<object, string>();
 
 type TodoState = "active" | "none" | "unavailable";
+type TodoTask = { id: number; subject: string; status: "pending" | "in_progress" | "completed"; blockedBy: number[] };
+type TodoView = { revision: string; tasks: TodoTask[] | null };
+const maxTodoViewBytes = 64 * 1024;
 
 // RPIV Todo 2.15 persists every mutation, including nested tool calls, on
 // the current branch. Prefer its authoritative snapshot to legacy results.
-function readTodoState(pi: ExtensionAPI, context: ExtensionContext): TodoState {
-	let legacy: TodoState | undefined;
+function readTodoState(pi: ExtensionAPI, context: ExtensionContext): { state: TodoState; tasks: TodoTask[] | null } {
+	let legacy: { state: TodoState; tasks: TodoTask[] | null } | undefined;
 	const branch = context.sessionManager.getBranch();
 	for (let i = branch.length - 1; i >= 0; i--) {
 		const entry = branch[i];
@@ -132,9 +135,13 @@ function readTodoState(pi: ExtensionAPI, context: ExtensionContext): TodoState {
 		const result = entry?.type === "message" && entry.message.role === "toolResult" && entry.message.toolName === "todo";
 		const snapshot = (native ? entry.data : result ? entry.message.details : undefined) as
 			{ nextId?: unknown; tasks?: unknown } | undefined;
-		if (!snapshot || !Number.isSafeInteger(snapshot.nextId) || !Array.isArray(snapshot.tasks)) continue;
+		if (!snapshot || !Number.isSafeInteger(snapshot.nextId) || !Array.isArray(snapshot.tasks)) {
+			if (native) return { state: "unavailable", tasks: null };
+			continue;
+		}
 		let open = false;
 		let valid = true;
+		const tasks: TodoTask[] = [];
 		for (const task of snapshot.tasks) {
 			if (!task || !Number.isSafeInteger(task.id) || typeof task.subject !== "string"
 				|| !["pending", "in_progress", "completed", "deleted"].includes(task.status)
@@ -142,13 +149,18 @@ function readTodoState(pi: ExtensionAPI, context: ExtensionContext): TodoState {
 				|| (task.blockedBy !== undefined && !(Array.isArray(task.blockedBy) && task.blockedBy.every(Number.isSafeInteger)))
 				|| (task.metadata !== undefined && (!task.metadata || typeof task.metadata !== "object"))) { valid = false; break; }
 			if (task.status === "pending" || task.status === "in_progress") open = true;
+			if (task.status !== "deleted") tasks.push({ id: task.id, subject: task.subject, status: task.status, blockedBy: task.blockedBy ?? [] });
 		}
-		if (!valid) continue;
-		const state = open ? "active" : "none";
-		if (native) return state;
-		legacy ??= state;
+		if (!valid) {
+			if (native) return { state: "unavailable", tasks: null };
+			continue;
+		}
+		const value = { state: open ? "active" as const : "none" as const,
+			tasks: Buffer.byteLength(JSON.stringify(tasks)) <= maxTodoViewBytes ? tasks : null };
+		if (native) return value;
+		legacy ??= value;
 	}
-	return legacy ?? (pi.getAllTools().some(tool => tool.name === "todo") ? "none" : "unavailable");
+	return legacy ?? (pi.getAllTools().some(tool => tool.name === "todo") ? { state: "none", tasks: [] } : { state: "unavailable", tasks: null });
 }
 
 type WorkflowState = {
@@ -174,7 +186,7 @@ export default function (pi: ExtensionAPI) {
 	let instance: string = randomUUID();
 	const reportPath = join(stateDir, `${surface}.json`);
 	const workflowPath = join(stateDir, "chat-workflow.json");
-	const observedWorkflows = new WeakMap<object, Partial<WorkflowState>>();
+	const observedWorkflows = new WeakMap<object, Partial<WorkflowState> & { todoView?: TodoView }>();
 	let publishedWorkflow: string | undefined;
 	const home = process.env.HOME ?? "";
 	const agentDir = process.env.PI_CODING_AGENT_DIR || join(home, ".pi/agent");
@@ -389,7 +401,7 @@ export default function (pi: ExtensionAPI) {
 			const { id, cwd, path } = binding;
 			const state = observedWorkflows.get(ctx.sessionManager);
 			const report = JSON.stringify({ generation, pid: process.pid, startTime, instance, id, cwd, path,
-				loop: state?.loop ?? "unavailable", goal: state?.goal ?? "unavailable", todo: state?.todo ?? "unavailable" }) + "\n";
+				loop: state?.loop ?? "unavailable", goal: state?.goal ?? "unavailable", todo: state?.todo ?? "unavailable", todoView: state?.todoView }) + "\n";
 			if (report === publishedWorkflow) return;
 			atomicWrite(workflowPath, report);
 			publishedWorkflow = report;
@@ -426,14 +438,19 @@ export default function (pi: ExtensionAPI) {
 	if (advancedHandover) stopObserving.push(pi.events.on("codeflare:repository-cloned", repo => {
 		if (typeof repo === "string" && cloneOffers.size < 8) cloneOffers.add(repo);
 	}));
-	function updateTodo(context: ExtensionContext) {
+	function updateTodo(context: ExtensionContext, branchChanged = false) {
 		if (terminal) return;
 		try {
 			const session = context.sessionManager;
 			if (session !== ctx?.sessionManager) return;
 			const state = observedWorkflows.get(session) ?? {};
-			try { state.todo = readTodoState(pi, context); }
-			catch { state.todo = "unavailable"; }
+			let value: ReturnType<typeof readTodoState>;
+			try { value = readTodoState(pi, context); }
+			catch { value = { state: "unavailable", tasks: null }; }
+			state.todo = value.state;
+			if (branchChanged || !state.todoView || JSON.stringify(state.todoView.tasks) !== JSON.stringify(value.tasks)) {
+				state.todoView = { revision: randomUUID(), tasks: value.tasks };
+			}
 			observedWorkflows.set(session, state);
 			publishWorkflow();
 		} catch { /* Stale context cannot publish or interrupt native task changes. */ }
@@ -461,7 +478,7 @@ export default function (pi: ExtensionAPI) {
 			...(codeflareDialogIds.length && { codeflareDialogIds }) }); }
 		catch { /* Display history must not interrupt the tool result. */ }
 	});
-	pi.on("session_tree", (_event, context) => updateTodo(context));
+	pi.on("session_tree", (_event, context) => updateTodo(context, true));
 	pi.on("session_compact", (_event, context) => updateTodo(context));
 
 	function fenceEditor(context: ExtensionContext) {

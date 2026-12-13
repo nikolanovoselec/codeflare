@@ -97,6 +97,66 @@ describe('Vibe attention recovery', () => {
     }
   });
 
+  it('delivers Todo replies only to the current document and open request', () => {
+    const clients: AttentionSocket[] = [];
+    class AttentionSocket {
+      static OPEN = 1;
+      readyState = 1;
+      onmessage?: (event: { data: string }) => void;
+      onclose?: () => void;
+      send = vi.fn();
+      constructor() { clients.push(this); }
+      close() { this.readyState = 3; this.onclose?.(); }
+      receive(payload: object) { this.onmessage?.({ data: JSON.stringify(payload) }); }
+    }
+    vi.stubGlobal('WebSocket', AttentionSocket);
+    const view = render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active} />);
+    const load = (fireLoad = true) => {
+      const frame = chatFrame();
+      const doc = document.implementation.createHTMLDocument('Chat');
+      Object.defineProperty(doc, 'URL', { value: new URL(CHAT_URL, location.origin).href });
+      doc.body.append(doc.createElement('pi-web-app'));
+      Object.defineProperty(frame, 'contentDocument', { configurable: true, value: doc });
+      if (fireLoad) fireEvent.load(frame);
+      return doc;
+    };
+    const intent = (doc: Document, type: 'open' | 'close', requestId: string) =>
+      doc.dispatchEvent(new CustomEvent(`codeflare-todo-${type}`, { detail: { requestId } }));
+    try {
+      const socket = clients[0]!;
+      socket.receive({ type: 'workflow-state', loop: 'paused', goal: 'none', todo: 'active' });
+      const first = load();
+      const old = vi.fn();
+      first.addEventListener('codeflare-todo-list', old);
+      intent(first, 'open', 'first');
+      expect(socket.send).toHaveBeenLastCalledWith(JSON.stringify({ type: 'todo-open', requestId: 'first' }));
+      intent(first, 'close', 'first');
+      expect(socket.send).toHaveBeenLastCalledWith(JSON.stringify({ type: 'todo-close', requestId: 'first' }));
+      socket.receive({ type: 'todo-list', requestId: 'first', revision: 'r1', tasks: [] });
+      expect(old).not.toHaveBeenCalled();
+      intent(first, 'open', 'navigating');
+      expect(socket.send).toHaveBeenLastCalledWith(JSON.stringify({ type: 'todo-open', requestId: 'navigating' }));
+      const current = load(false);
+      const observed = vi.fn();
+      current.addEventListener('codeflare-todo-list', observed);
+      const lateReply = { type: 'todo-list', requestId: 'navigating', revision: 'r1',
+        tasks: [{ id: 1, subject: 'Stale task', status: 'pending', blockedBy: [] }] };
+      socket.receive(lateReply);
+      expect(old).not.toHaveBeenCalled();
+      expect(observed).not.toHaveBeenCalled();
+      fireEvent.load(chatFrame());
+      socket.receive(lateReply);
+      expect(old).not.toHaveBeenCalled();
+      expect(observed).not.toHaveBeenCalled();
+      intent(current, 'open', 'second');
+      socket.receive({ type: 'todo-list', requestId: 'first', revision: 'r1', tasks: [] });
+      expect(observed).not.toHaveBeenCalled();
+      socket.receive({ type: 'todo-list', requestId: 'second', revision: 'r2', tasks: null });
+      expect(observed).toHaveBeenCalledTimes(1);
+      expect(observed.mock.calls[0]?.[0].detail.tasks).toBeNull();
+    } finally { view.unmount(); vi.unstubAllGlobals(); }
+  });
+
   it('restores all workflow states when a backgrounded Chat exhausts reconnect attempts', async () => {
     vi.useFakeTimers();
     const clients: AttentionSocket[] = [];

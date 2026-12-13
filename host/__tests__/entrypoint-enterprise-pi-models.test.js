@@ -14,7 +14,7 @@
 // configured catalog shape. Revert the fix (def back) and this test fails.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, readlinkSync, writeFileSync, mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, readlinkSync, writeFileSync, mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
@@ -92,6 +92,132 @@ function runBlock(catalogJson, defaultRoute, contextWindowsJson, reasoningLevels
 }
 
 describe('REQ-ENTERPRISE-058: complete enterprise Pi startup publication', () => {
+  it('removes exact stale Gateway scope entries when the authorized catalog changes', t => {
+    const retained = [' Codeflare-Gateway / \uFEFFBEDROCK_OPUS:high ', `codeflare-gateway/${nativeHandle}`,
+      'codeflare-gateway/*', 'openai/example', 'unrelated-provider/unrelated:low'];
+    const saved = { theme: 'dark', enabledModels: ['\uFEFF codeflare-gateway / Development:high ', ...retained,
+      'codeflare-gateway/cf-native-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:medium'] };
+    for (const options of [{}, { personalProviders: true, piDefaultSource: 'managed' },
+      { personalProviders: true, piDefaultSource: 'pi-native' }]) {
+      const fixture = enterpriseStartup({ ...options, settings: saved });
+      t.after(fixture.cleanup);
+      assert.equal(fixture.result.status, 0, fixture.result.stderr);
+      assert.deepEqual(fixture.readModels().providers['codeflare-gateway'].models.map(model => model.id), authorizedRoutes);
+      assert.deepEqual(fixture.readSettings().enabledModels, retained);
+      assert.equal(fixture.readSettings().theme, 'dark');
+    }
+  });
+
+  it('automatically scopes every authorized Gateway route alongside existing personal selections', t => {
+    for (const options of [{}, { personalProviders: true, piDefaultSource: 'managed' },
+      { personalProviders: true, piDefaultSource: 'pi-native' }]) {
+      for (const enabledModels of [['openai/example'], ['codeflare-gateway/Development']]) {
+        const fixture = enterpriseStartup({ ...options, settings: { enabledModels } });
+        t.after(fixture.cleanup);
+        assert.equal(fixture.result.status, 0, fixture.result.stderr);
+        assert.deepEqual(fixture.readSettings().enabledModels, [
+          ...enabledModels.filter(model => model === 'openai/example'),
+          ...authorizedRoutes.map(id => `codeflare-gateway/${id}`),
+        ]);
+      }
+    }
+  });
+
+  it('preserves the restored scope when managed startup extension publication fails', t => {
+    const settings = { defaultProvider: 'openai', defaultModel: 'example',
+      enabledModels: ['openai/example', 'codeflare-gateway/Development:high'] };
+    const fixture = enterpriseStartup({ personalProviders: true, settings,
+      shellSetup: 'ln() { case "${*: -1}" in */codeflare-enterprise-startup.ts) return 1;; esac; command ln "$@"; }' });
+    t.after(fixture.cleanup);
+    assert.equal(fixture.result.status, 0, fixture.result.stderr);
+    assert.match(fixture.result.stdout, /managed Pi routes unavailable/);
+    assert.deepEqual(fixture.readSettings(), settings);
+    assert.equal(fixture.readModels().providers['codeflare-gateway'], undefined);
+    assert.equal(existsSync(join(fixture.home, 'enterprise-pi-startup.json')), false);
+  });
+
+  it('does not narrow an unscoped model picker to Gateway routes', t => {
+    for (const settings of [{}, { enabledModels: [] }]) {
+      const fixture = enterpriseStartup({ personalProviders: true, settings });
+      t.after(fixture.cleanup);
+      assert.equal(fixture.result.status, 0, fixture.result.stderr);
+      assert.deepEqual(fixture.readSettings(), settings);
+    }
+  });
+
+  it('preserves the restored scope when the nonempty catalog destination is a directory', t => {
+    const settings = { enabledModels: ['codeflare-gateway/Development:high'] };
+    const fixture = enterpriseStartup({ settings, shellSetup: 'rm "$USER_HOME/.pi/agent/models.json"; mkdir "$USER_HOME/.pi/agent/models.json"' });
+    t.after(fixture.cleanup);
+    assert.equal(fixture.result.status, 0, fixture.result.stderr);
+    assert.doesNotMatch(fixture.result.stdout, /Pi configuration applied/);
+    assert.deepEqual(fixture.readSettings(), settings);
+  });
+
+  it('preserves scope and malformed multi-document models on nonempty and empty publication', t => {
+    const saved = '{"providers":{}} {"providers":{}}';
+    const settings = { enabledModels: ['codeflare-gateway/Development:high'] };
+    for (const empty of [false, true]) {
+      const fixture = enterpriseStartup({ settings, shellSetup: `printf '%s' '${saved}' > "$USER_HOME/.pi/agent/models.json"` +
+        (empty ? "\nENTERPRISE_ROUTE_CATALOG='[]'; ENTERPRISE_DEFAULT_ROUTE=''" : '') });
+      t.after(fixture.cleanup);
+      assert.equal(fixture.result.status, 0, fixture.result.stderr);
+      assert.doesNotMatch(fixture.result.stdout, /Pi configuration applied/);
+      assert.equal(readFileSync(fixture.modelsPath, 'utf8'), saved);
+      assert.deepEqual(fixture.readSettings(), settings);
+    }
+  });
+
+  it('does not normalize an invalid restored catalog or report successful empty cleanup', t => {
+    const saved = '{"providers":{},"personal":NaN}';
+    const settings = { enabledModels: ['codeflare-gateway/Development:high'] };
+    for (const empty of [false, true]) {
+      const fixture = enterpriseStartup({ settings, shellSetup: `printf '%s' '${saved}' > "$USER_HOME/.pi/agent/models.json"` +
+        (empty ? "\nENTERPRISE_ROUTE_CATALOG='[]'; ENTERPRISE_DEFAULT_ROUTE=''" : '') });
+      t.after(fixture.cleanup);
+      assert.equal(fixture.result.status, 0, fixture.result.stderr);
+      assert.equal(readFileSync(fixture.modelsPath, 'utf8'), saved);
+      assert.deepEqual(fixture.readSettings(), settings);
+      assert.doesNotMatch(fixture.result.stdout, /Pi configuration applied|authoritative empty model catalog applied/);
+      if (empty) assert.match(fixture.result.stdout, /WARNING: authoritative empty Pi catalog cleanup incomplete/);
+    }
+  });
+
+  it('rejects malformed staged output from a valid restored Pi catalog', t => {
+    const saved = '{"providers":{"codeflare-gateway":{"models":[{"id":"Development"}]}}}';
+    const settings = { enabledModels: ['codeflare-gateway/Development:high'] };
+    for (const empty of [false, true]) {
+      const shellSetup = `
+        printf '%s' '${saved}' > "$USER_HOME/.pi/agent/models.json"
+        jq() {
+          case "\${*: -1}" in
+            *'$cfg.providers["codeflare-gateway"]'|'del(.providers["codeflare-gateway"])')
+              command jq "$@" && printf '%s\\n' '{}' ;;
+            *) command jq "$@" ;;
+          esac
+        }
+        ${empty ? "ENTERPRISE_ROUTE_CATALOG='[]'; ENTERPRISE_DEFAULT_ROUTE=''" : ''}
+      `;
+      const fixture = enterpriseStartup({ settings, shellSetup });
+      t.after(fixture.cleanup);
+      assert.equal(fixture.result.status, 0, fixture.result.stderr);
+      assert.equal(readFileSync(fixture.modelsPath, 'utf8'), saved);
+      assert.deepEqual(fixture.readSettings(), settings);
+      assert.doesNotMatch(fixture.result.stdout, /Pi configuration applied|authoritative empty model catalog applied/);
+    }
+  });
+
+  it('reports incomplete empty cleanup when only the saved Pi settings are invalid', t => {
+    const settingsBytes = '{"enabledModels":["codeflare-gateway/Development:high"]} {}';
+    const fixture = enterpriseStartup({ settingsBytes, shellSetup: "ENTERPRISE_ROUTE_CATALOG='[]'; ENTERPRISE_DEFAULT_ROUTE=''" });
+    t.after(fixture.cleanup);
+    assert.equal(fixture.result.status, 0, fixture.result.stderr);
+    assert.deepEqual(fixture.readModels().providers, { 'unrelated-provider': siblingProvider });
+    assert.equal(readFileSync(fixture.settingsPath, 'utf8'), settingsBytes);
+    assert.match(fixture.result.stdout, /WARNING: authoritative empty Pi catalog cleanup incomplete/);
+    assert.doesNotMatch(fixture.result.stdout, /authoritative empty model catalog applied/);
+  });
+
   it('REQ-AGENT-223 AC6: Enterprise startup and fallback cleanup preserve malformed local settings', t => {
     for (const settingsBytes of ['{"defaultProvider":"codeflare-gateway"} {}', '  \n', '{"theme": NaN}', Buffer.from('{"theme":"\xff"}', 'latin1')]) {
       for (const options of [{}, { personalProviders: true, piDefaultSource: 'pi-native' }, { levels: { bedrock_opus: [] } }]) {
@@ -113,6 +239,24 @@ describe('REQ-ENTERPRISE-058: complete enterprise Pi startup publication', () =>
     assert.doesNotMatch(fixture.result.stdout, /Pi configuration applied/);
   });
 
+  it('rejects a settings directory that replaces the regular file after staging', t => {
+    const fixture = enterpriseStartup({ shellSetup: `
+      mv() {
+        if [[ "\${*: -2:1}" == "$USER_HOME/.pi/agent/models.json."* && "\${*: -1}" == "$USER_HOME/.pi/agent/models.json" && -f "$USER_HOME/.pi/agent/settings.json" ]]; then
+          command mv "$USER_HOME/.pi/agent/settings.json" "$USER_HOME/.pi/agent/settings.saved"
+          mkdir "$USER_HOME/.pi/agent/settings.json"
+        fi
+        command mv "$@"
+      }
+    ` });
+    t.after(fixture.cleanup);
+    assert.equal(fixture.result.status, 0, fixture.result.stderr);
+    assert.deepEqual(readdirSync(fixture.settingsPath), []);
+    assert.equal(JSON.parse(readFileSync(join(fixture.agentDir, 'settings.saved'), 'utf8')).theme, 'dark');
+    assert.deepEqual(fixture.readModels().providers, { 'unrelated-provider': siblingProvider });
+    assert.doesNotMatch(fixture.result.stdout, /Pi configuration applied/);
+  });
+
   it('REQ-AGENT-223 AC6: Enterprise publication preserves a settings file that appears after staging', t => {
     const bytes = '{ "defaultProvider": "codeflare-gateway", "theme": "keep" }';
     const beforeOccupiedCheck = `
@@ -125,7 +269,7 @@ describe('REQ-ENTERPRISE-058: complete enterprise Pi startup publication', () =>
     `;
     const beforeModelsPublish = `
       mv() {
-        if [[ "$1" == "$USER_HOME/.pi/agent/models.json."* && "$2" == "$USER_HOME/.pi/agent/models.json" && ! -e "$USER_HOME/.pi/agent/settings.json" ]]; then
+        if [[ "\${*: -2:1}" == "$USER_HOME/.pi/agent/models.json."* && "\${*: -1}" == "$USER_HOME/.pi/agent/models.json" && ! -e "$USER_HOME/.pi/agent/settings.json" ]]; then
           printf '%s' '${bytes}' > "$USER_HOME/.pi/agent/settings.json"
         fi
         command mv "$@"
@@ -341,7 +485,7 @@ describe('entrypoint enterprise Pi models.json build (REQ-ENTERPRISE-005 / REQ-E
     const script = [
       'set -euo pipefail', `USER_HOME='${dir}'`, 'mkdir -p "$USER_HOME/.pi/agent"',
       `printf '%s' '{"providers":{"codeflare-gateway":{"models":[]},"other":{"models":[]}}}' > "$USER_HOME/.pi/agent/models.json"`,
-      `printf '%s' '{"defaultProvider":"codeflare-gateway","defaultModel":"stale","defaultThinkingLevel":"high","packages":["keep"]}' > "$USER_HOME/.pi/agent/settings.json"`,
+      `printf '%s' '{"defaultProvider":"codeflare-gateway","defaultModel":"stale","defaultThinkingLevel":"high","packages":["keep"],"enabledModels":["codeflare-gateway/Development","openai/example"]}' > "$USER_HOME/.pi/agent/settings.json"`,
       `printf '%s\\n' '# enterprise-copilot-byok' 'export COPILOT_MODEL="stale"' '# end-enterprise-copilot-byok' 'keep-me' > "$USER_HOME/.bashrc"`,
       extractPiCleanup(entrypoint),
       extractEmptyCatalogBody(),
@@ -352,8 +496,26 @@ describe('entrypoint enterprise Pi models.json build (REQ-ENTERPRISE-005 / REQ-E
     const settings = JSON.parse(readFileSync(join(agentDir, 'settings.json'), 'utf8'));
     assert.equal('codeflare-gateway' in models.providers, false);
     assert.ok(models.providers.other);
-    assert.deepEqual(settings, { packages: ['keep'] });
+    assert.deepEqual(settings, { packages: ['keep'], enabledModels: ['openai/example'] });
     assert.equal(readFileSync(join(dir, '.bashrc'), 'utf8'), 'keep-me\n');
+  });
+
+  it('preserves the restored scope when authoritative empty catalog cleanup cannot publish', t => {
+    const dir = mkdtempSync(join(tmpdir(), 'ent-pi-empty-failure-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const agentDir = join(dir, '.pi/agent');
+    mkdirSync(agentDir, { recursive: true });
+    const models = { providers: { 'codeflare-gateway': { models: [{ id: 'Development' }] } } };
+    const scope = ['codeflare-gateway/Development:high', 'openai/example'];
+    writeFileSync(join(agentDir, 'models.json'), JSON.stringify(models));
+    writeFileSync(join(agentDir, 'settings.json'), JSON.stringify({ enabledModels: scope }));
+    const script = ['set -euo pipefail', `USER_HOME='${dir}'`,
+      'mv() { if [[ "${*: -1}" == */models.json ]]; then return 1; fi; command mv "$@"; }',
+      extractPiCleanup(entrypoint), extractEmptyCatalogBody()].join('\n');
+    const res = spawnSync('bash', ['-c', script], { encoding: 'utf8' });
+    assert.equal(res.status, 0, res.stderr);
+    assert.deepEqual(JSON.parse(readFileSync(join(agentDir, 'models.json'), 'utf8')), models);
+    assert.deepEqual(JSON.parse(readFileSync(join(agentDir, 'settings.json'), 'utf8')).enabledModels, scope);
   });
 
   it('REQ-ENTERPRISE-058 AC3: malformed raw catalog without a default fails before cleanup and leaves restored state untouched', (t) => {
@@ -447,6 +609,42 @@ describe('REQ-ENTERPRISE-088: personal Pi startup authority', () => {
 
 
 describe('REQ-ENTERPRISE-089: authorized saved Pi defaults', () => {
+  function selectedNativeStartupModel(fixture) {
+    const root = process.env.OPERATOR_INFERENCE_TEST_SDK_ROOT ?? '/opt/codeflare/npm-tools/node_modules/@earendil-works/pi-coding-agent';
+    const launch = spawnSync(process.execPath, [join(root, 'dist/cli.js'), '--offline', '--mode', 'rpc', '--no-session', '--no-extensions'], {
+      cwd: fixture.home, env: { PATH: process.env.PATH, HOME: fixture.home }, encoding: 'utf8', timeout: 8000,
+      input: '{"type":"get_state"}\n',
+    });
+    assert.equal(launch.status, 0, launch.stderr);
+    const response = launch.stdout.split('\n').filter(line => line.startsWith('{')).map(line => JSON.parse(line))
+      .find(row => row.type === 'response' && row.command === 'get_state');
+    assert.ok(response?.data?.model);
+    return [response.data.model.provider, response.data.model.id];
+  }
+
+  it('starts on the saved native model after migrating a retired-only Gateway scope', t => {
+    const fixture = enterpriseStartup({ personalProviders: true, piDefaultSource: 'pi-native',
+      settings: { defaultProvider: 'unrelated-provider', defaultModel: 'unrelated',
+        enabledModels: ['codeflare-gateway/Development:high'] } });
+    t.after(fixture.cleanup);
+    assert.equal(fixture.result.status, 0, fixture.result.stderr);
+    assert.deepEqual(selectedNativeStartupModel(fixture), ['unrelated-provider', 'unrelated']);
+  });
+
+  it('does not pin a fuzzy native neighbor when the saved native model is unavailable', t => {
+    const saved = { defaultProvider: 'unrelated-provider', defaultModel: 'unrelat' };
+    const create = settings => {
+      const fixture = enterpriseStartup({ personalProviders: true, piDefaultSource: 'pi-native', settings });
+      t.after(fixture.cleanup);
+      assert.equal(fixture.result.status, 0, fixture.result.stderr);
+      return fixture;
+    };
+    const baseline = create(saved);
+    const migrated = create({ ...saved, enabledModels: ['codeflare-gateway/Development:high'] });
+    assert.deepEqual(selectedNativeStartupModel(migrated), selectedNativeStartupModel(baseline));
+    assert.equal(migrated.readSettings().enabledModels, undefined);
+  });
+
   it('removes a previous Gateway startup pin when permitted native becomes the default', t => {
     const auth = { openai: { type: 'api_key', key: 'native-owner-fixture' } };
     const personal = { 'openai/gpt-6.1-sol': 'high' };

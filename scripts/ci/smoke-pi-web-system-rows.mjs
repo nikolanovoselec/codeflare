@@ -581,7 +581,7 @@ try {
     const style = getComputedStyle(panel);
     if (!panel.checkVisibility() || style.backgroundColor !== expected || style.opacity !== '1'
         || getComputedStyle(foreground).opacity !== '1') {
-      throw Error(name + ': expected a visible 80%-opaque background with opaque content, got ' + style.backgroundColor);
+      throw Error(name + ': expected a visible 90%-opaque background with opaque content, got ' + style.backgroundColor);
     }
   };
   const applyTheme = element => {
@@ -594,11 +594,11 @@ try {
   applyTheme(autocomplete);
   const completions = autocomplete.shadowRoot.querySelector('.menu');
   if (!completions.matches(':popover-open')) completions.showPopover();
-  checkPopupSurface('Slash commands', completions, completions.querySelector('strong'), 'rgba(34, 34, 34, 0.8)');
+  checkPopupSurface('Slash commands', completions, completions.querySelector('strong'), 'rgba(34, 34, 34, 0.9)');
   completions.hidePopover();
   const attachments = editor.querySelector('#attach-source-panel');
   attachments.showPopover();
-  checkPopupSurface('Attachment sources', attachments, attachments.querySelector('button'), 'rgba(34, 34, 34, 0.8)');
+  checkPopupSurface('Attachment sources', attachments, attachments.querySelector('button'), 'rgba(34, 34, 34, 0.9)');
   attachments.hidePopover();
   for (const [tag, name] of [['model-picker', 'Model picker'], ['command-picker', 'Reasoning picker']]) {
     const picker = document.body.appendChild(document.createElement(tag));
@@ -608,7 +608,7 @@ try {
     const modal = picker.shadowRoot.querySelector('modal-surface');
     await modal.updateComplete;
     applyTheme(modal);
-    checkPopupSurface(name, modal.shadowRoot.querySelector('.surface'), picker.shadowRoot.querySelector('header'), 'rgba(24, 24, 24, 0.8)');
+    checkPopupSurface(name, modal.shadowRoot.querySelector('.surface'), picker.shadowRoot.querySelector('header'), 'rgba(24, 24, 24, 0.9)');
     picker.remove();
   }
   async function verifyQuestionnaireInputLayout() {
@@ -697,7 +697,7 @@ try {
       for (const [id, title, placeholder, color, position, codeflareQuestionId] of [
         ['title-only', titleOnly, undefined, '#181818', 'static'],
         ['localized-input', 'Wähle einen Namen.', 'Eigene Antwort', '#181818', 'static', '10000000-0000-4000-8000-000000000001'],
-        ['ordinary', 'Name this workspace', 'Workspace name', 'rgba(24, 24, 24, 0.8)', 'sticky'],
+        ['ordinary', 'Name this workspace', 'Workspace name', 'rgba(24, 24, 24, 0.9)', 'sticky'],
       ]) {
         view.pendingDialogs = [{ ...dialog, dialogId: id, title, placeholder, codeflareQuestionId }];
         await view.updateComplete;
@@ -1026,15 +1026,15 @@ try {
     gallery.show([{ src: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', alt: 'Preview fixture' }]);
     await gallery.updateComplete;
     const preview = gallery.shadowRoot.querySelector('dialog.image-zoom');
-    checkPopupSurface('Image preview', preview, preview.querySelector('img'), 'rgba(24, 24, 24, 0.8)');
+    checkPopupSurface('Image preview', preview, preview.querySelector('img'), 'rgba(24, 24, 24, 0.9)');
     gallery.remove();
     const { defineFilesCustomElements } = await import('/pi-web-plugins/files/pi-web-plugin.js');
     defineFilesCustomElements();
     const viewer = document.body.appendChild(document.createElement('pi-web-files-viewer'));
     await viewer.updateComplete;
     applyTheme(viewer);
-    if (getComputedStyle(viewer).backgroundColor !== 'rgba(24, 24, 24, 0.8)' || getComputedStyle(viewer).opacity !== '1') {
-      throw Error('File preview needs an 80%-opaque background without fading its contents');
+    if (getComputedStyle(viewer).backgroundColor !== 'rgba(24, 24, 24, 0.9)' || getComputedStyle(viewer).opacity !== '1') {
+      throw Error('File preview needs a 90%-opaque background without fading its contents');
     }
     viewer.remove();
   };
@@ -1088,8 +1088,8 @@ try {
     };
     for (const field of [single, textarea]) {
       const style = getComputedStyle(field);
-      if (alpha(style.backgroundColor) !== 204 || alpha(style.color) !== 255 || style.opacity !== '1') {
-        throw Error('Only the Secret field background may be 20% transparent');
+      if (Math.abs(alpha(style.backgroundColor) - 229.5) > 0.5 || alpha(style.color) !== 255 || style.opacity !== '1') {
+        throw Error('Only the Secret field background may be 10% transparent');
       }
     }
     if (getComputedStyle(formRoot.querySelector('button[aria-label="Show secret"]')).opacity !== '1') {
@@ -2310,7 +2310,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     const todo = ${workflowButton('Todo')};
     return !!todo && !!loop && !!goal && thinking?.nextElementSibling === todo && todo.nextElementSibling === loop && loop.nextElementSibling === goal
       && todo.disabled && loop.disabled && goal.disabled
-      && todo.title === 'Create and track To-Do tasks' && loop.title === 'Enable loop for active To-Do tasks'
+      && todo.title === 'View tasks for this conversation' && loop.title === 'Enable loop for active To-Do tasks'
       && goal.title === 'Create a goal for the agent to work against';
   })()`), Boolean);
   progress.step = 'composer workflow controls';
@@ -2407,20 +2407,186 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     await send('Input.dispatchKeyEvent', { type: 'keyUp', ...enter });
   };
   const inputOffset = sessionWrites.length;
-  for (const [state, text] of [['active', 'update, consolidate and list todo tasks'], ['none', 'create todos from open tasks and pending issues']]) {
-    await page(`document.documentElement.dataset.codeflareTodoState = ${JSON.stringify(state)};`);
-    await until('Todo reflects confirmed open work', () => page(`!${workflowButton('Todo')}?.disabled && ${workflowButton('Todo')}?.getAttribute('aria-pressed') === '${state === 'active'}'`), Boolean);
+  const todoPanel = `(${workflowEditor})?.shadowRoot?.querySelector('[data-ui-context="composer-todo"]')`;
+  await page(`(() => {
+    document.addEventListener('codeflare-todo-open', event => {
+      window.fixtureTodoRequest = event.detail.requestId;
+      if (window.fixtureTodoDelay) return;
+      document.dispatchEvent(new CustomEvent('codeflare-todo-list', { detail: {
+        requestId: event.detail.requestId, revision: 'fixture',
+        tasks: window.fixtureTodoUnavailable ? null : document.documentElement.dataset.codeflareTodoState === 'active' ? [
+          { id: 2, subject: 'Review <scope>', status: 'in_progress', blockedBy: [] },
+          { id: 3, subject: 'Deploy', status: 'pending', blockedBy: [2] },
+          { id: 1, subject: 'Open PR', status: 'completed', blockedBy: [] },
+          ...Array.from({ length: window.fixtureTodoLong ? 22 : 0 }, (_, i) =>
+            ({ id: i + 4, subject: 'Task ' + i, status: 'pending', blockedBy: [] })),
+        ] : []
+      } }));
+    });
+  })()`);
+  // Restore document tokens lost on reload and install the shadow-scoped surface rule.
+  await applyFixtureGraphite(page);
+  await page(`(() => {
+    const root = (${workflowEditor}).shadowRoot;
+    const theme = new CSSStyleSheet();
+    theme.replaceSync(${JSON.stringify(palette)});
+    root.adoptedStyleSheets = [...root.adoptedStyleSheets, theme];
+  })()`);
+  // Public icon identities: unmodified MDI 7.4.47 paths (Apache-2.0).
+  const expectedTodoIcons = {
+    "Review <scope>": "M10,16.5V7.5L16,12M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2Z",
+    "Deploy": "M13,16V8H15V16H13M9,16V8H11V16H9M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22A10,10 0 0,1 2,12A10,10 0 0,1 12,2M12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20A8,8 0 0,0 20,12A8,8 0 0,0 12,4Z",
+    "Open PR": "M12 2C6.5 2 2 6.5 2 12S6.5 22 12 22 22 17.5 22 12 17.5 2 12 2M12 20C7.59 20 4 16.41 4 12S7.59 4 12 4 20 7.59 20 12 16.41 20 12 20M16.59 7.58L10 14.17L7.41 11.59L6 13L10 17L18 9L16.59 7.58Z",
+    "Update Tasks": "M21,10.12H14.22L16.96,7.3C14.23,4.6 9.81,4.5 7.08,7.2C4.35,9.91 4.35,14.28 7.08,17C9.81,19.7 14.23,19.7 16.96,17C18.32,15.65 19,14.08 19,12.1H21C21,14.08 20.12,16.65 18.36,18.39C14.85,21.87 9.15,21.87 5.64,18.39C2.14,14.92 2.11,9.28 5.62,5.81C9.13,2.34 14.76,2.34 18.27,5.81L21,3V10.12M12.5,8V12.25L16,14.33L15.28,15.54L11,13V8H12.5Z",
+    "+ New Task": "M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z"
+  };
+  for (const [label, text] of [
+    ['+ New Task', 'create a new todo task: '],
+    ['Update Tasks', 'update, consolidate and list todo tasks'],
+  ]) {
+    await page(`document.documentElement.dataset.codeflareTodoState = 'active';
+      (${workflowEditor}).replaceText('Keep my task note');`);
     await press(workflowButton('Todo'));
-    await until('Todo inserts a focused draft without submission', () => page(`(() => {
-      const view = (${workflowEditor})?.view;
-      return view?.hasFocus && view.state.doc.toString() === ${JSON.stringify(text)};
+    await until('Todo opens a stock popup without editing the draft', () => page(`(() => {
+      const popup = ${todoPanel};
+      return popup?.matches(':popover-open') && !(${workflowEditor}).view.hasFocus
+        && (${workflowEditor}).view.state.doc.toString() === 'Keep my task note';
     })()`), Boolean);
-    await page(`(${workflowEditor}).replaceText('');`);
+    const action = `[...(${todoPanel}).querySelectorAll('button')].find(button => button.getAttribute('aria-label') === ${JSON.stringify(label)})`;
+    const rendered = await page(`(${todoPanel}).textContent`);
+    assert.match(rendered, /Review <scope>/);
+    assert.match(rendered, /Blocked/);
+    assert.match(rendered, /Complete/);
+    const appearance = await page(`(() => {
+      const popup = ${todoPanel};
+      const rows = [...popup.querySelectorAll('div')].filter(row => row.firstElementChild?.matches('svg') && row.querySelector('span span'));
+      const icons = Object.fromEntries(rows.map(row => [row.querySelector('span span').textContent, row.querySelector('svg path')?.getAttribute('d')]));
+      for (const button of popup.querySelectorAll('button')) icons[button.getAttribute('aria-label')] = button.querySelector('svg path')?.getAttribute('d');
+      const title = rows[0].querySelector('span span');
+      const details = title.nextElementSibling;
+      const opaque = element => {
+        for (let node = element; node && node !== popup; node = node.parentElement) {
+          if (getComputedStyle(node).opacity !== '1') return false;
+        }
+        return true;
+      };
+      const foreground = [...popup.querySelectorAll('strong, span, svg, svg path')];
+      return { icons, background: getComputedStyle(popup).backgroundColor, opacity: getComputedStyle(popup).opacity,
+        title: getComputedStyle(title).color, details: getComputedStyle(details).color, foregroundOpaque: foreground.every(opaque) };
+    })()`);
+    assert.deepEqual(appearance.icons, expectedTodoIcons);
+    assert.equal(appearance.background, 'rgba(34, 34, 34, 0.9)');
+    assert.equal(appearance.opacity, '1');
+    assert.equal(appearance.foregroundOpaque, true, 'Todo text and glyphs are opaque through their wrappers');
+    assert.equal(appearance.details, 'rgb(170, 170, 170)', 'secondary details use Graphite muted text');
+    assert.notEqual(appearance.details, appearance.title);
+    await press(action);
+    const draft = `Keep my task note\n${text}`;
+    await until('Todo action appends, closes and focuses without sending', () => page(`(() => {
+      const view = (${workflowEditor}).view;
+      return !(${todoPanel})?.matches(':popover-open') && view.hasFocus && view.state.doc.toString() === ${JSON.stringify(draft)}
+        && view.state.selection.main.head === ${draft.length};
+    })()`), Boolean);
   }
-  await page(`(${workflowEditor}).replaceText('Keep my task note'); ${workflowButton('Todo')}.click();`);
-  assert.equal(await page(`(${workflowEditor}).view.state.doc.toString()`), 'Keep my task note\ncreate todos from open tasks and pending issues');
+  const idleDraft = 'Keep my task note\ncreate todos from open work and unfinished tasks, delete completed tasks';
+  await page(`document.documentElement.dataset.codeflareTodoState = 'none';
+    window.fixtureTodoRequest = undefined; (${workflowEditor}).replaceText('Keep my task note');`);
+  await press(workflowButton('Todo'));
+  await until('Inactive Todo appends the draft without opening or reading tasks', () => page(`(() => {
+    const view = (${workflowEditor}).view;
+    return !(${todoPanel}) && window.fixtureTodoRequest === undefined && view.hasFocus
+      && view.state.doc.toString() === ${JSON.stringify(idleDraft)} && view.state.selection.main.head === ${idleDraft.length};
+  })()`), Boolean);
   await page(`(${workflowEditor}).replaceText('');`);
-  assert.deepEqual(sessionWrites.slice(inputOffset), [], 'Todo prefill never submits a prompt');
+  assert.deepEqual(sessionWrites.slice(inputOffset), [], 'Todo popover never submits a prompt');
+  await page(`document.documentElement.dataset.codeflareTodoState = 'active';`);
+  await press(workflowButton('Todo'));
+  await until('Todo shows tasks before branch invalidation', () => page(`(${todoPanel})?.textContent.includes('Review <scope>')`), Boolean);
+  await page(`(() => {
+    const requestId = window.fixtureTodoRequest;
+    window.fixtureTodoDelay = true;
+    document.dispatchEvent(new CustomEvent('codeflare-todo-invalidated', { detail: { requestId } }));
+    document.dispatchEvent(new CustomEvent('codeflare-todo-list', { detail: { requestId, revision: 'old',
+      tasks: [{ id: 2, subject: 'Late old row', status: 'in_progress', blockedBy: [] }] } }));
+  })()`);
+  await until('Invalidation clears old rows before refresh and ignores a delayed old reply', () => page(`(() => {
+    const popup = ${todoPanel};
+    return popup?.matches(':popover-open') && popup.textContent.includes('Loading tasks')
+      && !/Review <scope>|Late old row/.test(popup.textContent) && !popup.querySelector('button');
+  })()`), Boolean);
+  await page(`(() => {
+    document.dispatchEvent(new CustomEvent('codeflare-todo-list', { detail: { requestId: window.fixtureTodoRequest,
+      revision: 'new', tasks: [{ id: 5, subject: 'New branch row', status: 'pending', blockedBy: [] }] } }));
+    window.fixtureTodoDelay = false;
+  })()`);
+  await until('Open Todo replaces its list with the current branch only', () => page(`(() => {
+    const popup = ${todoPanel};
+    return popup?.textContent.includes('New branch row') && !/Review <scope>|Late old row/.test(popup.textContent);
+  })()`), Boolean);
+  const dismissTodo = async () => {
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' });
+    await until('Escape dismisses Todo and restores trigger focus', () => page(`!(${todoPanel})?.matches(':popover-open') &&
+      (${workflowEditor}).shadowRoot.activeElement === (${workflowButton('Todo')})`), Boolean);
+  };
+  await dismissTodo();
+  await page(`window.fixtureTodoUnavailable = true; (${workflowEditor}).replaceText('Keep this draft');`);
+  await press(workflowButton('Todo'));
+  await until('Unavailable Todo does not offer actions or alter draft', () => page(`(() => {
+    const popup = ${todoPanel};
+    const editor = ${workflowEditor};
+    return popup?.matches(':popover-open') && popup.textContent.includes('Tasks unavailable')
+      && !popup.querySelector('button') && editor.view.state.doc.toString() === 'Keep this draft'
+      && !editor.view.hasFocus;
+  })()`), Boolean);
+  await dismissTodo();
+  await page(`window.fixtureTodoUnavailable = false; (${workflowEditor}).replaceText('');`);
+  try {
+    for (const [width, height, compact] of [[1198, 650, false], [820, 650, false], [390, 650, false], [390, 650, true], [390, 330, true]]) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+      await page(`document.documentElement.toggleAttribute('data-codeflare-chat-compact', ${compact}); window.fixtureTodoLong = true;`);
+      await press(workflowButton('Todo'));
+      const point = await until(`Todo uses bounded scroll and the correct anchor at ${width}×${height}, compact=${compact}`, () => page(`(() => {
+        const popup = ${todoPanel};
+        if (!popup?.matches(':popover-open')) return null;
+        const bounds = popup.getBoundingClientRect();
+        const editor = ${workflowEditor};
+        const trigger = (${workflowButton('Todo')}).getBoundingClientRect();
+        const reference = ${width <= 640 && !compact} ? editor.shadowRoot.querySelector('.editor-input').getBoundingClientRect() : trigger;
+        const title = [...popup.querySelectorAll('span')].find(el => el.textContent === 'Review <scope>');
+        const style = title && getComputedStyle(title);
+        const clearance = reference.top - 6 - 8;
+        if (!(bounds.width > 0 && bounds.height > 0 && bounds.height <= Math.min(260, clearance) + 1
+          && (${height} >= 650 || clearance < 260 && Math.abs(bounds.height - clearance) <= 1)
+          && bounds.left >= 0 && bounds.right <= innerWidth && Math.abs(reference.top - bounds.bottom - 6) <= 1
+          && getComputedStyle(popup).borderRadius === '6px' && style?.fontSize === '14px' && style.fontWeight === '400'
+          && [...popup.querySelectorAll('span')].every(label => getComputedStyle(label).fontSize === style.fontSize)
+          && !popup.querySelector('[aria-label="Close Tasks"]')
+          && [...popup.querySelectorAll('button')].every(button => button.querySelector('svg') && button.title === button.getAttribute('aria-label')
+            && button.getBoundingClientRect().top < title.getBoundingClientRect().top)
+          && !editor.view.hasFocus && popup.scrollTop === 0 && popup.scrollHeight > popup.clientHeight)) return null;
+        return { x: Math.round(bounds.left + bounds.width / 2), y: Math.round(bounds.top + bounds.height / 2), deltaY: popup.scrollHeight };
+      })()`), Boolean);
+      await send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...point, deltaX: 0 });
+      await until('Real wheel input scrolls the Todo list', () => page(`(${todoPanel}).scrollTop > 0`), Boolean);
+      await send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...point, deltaY: -point.deltaY, deltaX: 0 });
+      await until('Returning to the top reaches both header actions', () => page(`(() => {
+        const popup = ${todoPanel};
+        const bounds = popup?.getBoundingClientRect();
+        const actions = [...popup.querySelectorAll('button')].filter(el => ['+ New Task','Update Tasks'].includes(el.getAttribute('aria-label')));
+        return popup.scrollTop === 0 && actions.length === 2 && actions.every(action => {
+          const box = action.getBoundingClientRect();
+          const hit = popup.getRootNode().elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+          return box.height >= 44 && box.top >= bounds.top && box.bottom <= bounds.bottom && action.contains(hit);
+        });
+      })()`), Boolean);
+      await dismissTodo();
+    }
+  } finally {
+    await page(`document.documentElement.removeAttribute('data-codeflare-chat-compact'); window.fixtureTodoLong = false;`);
+    await send('Emulation.clearDeviceMetricsOverride');
+    await afterRender();
+  }
   const goalDraft = '/goal execute open tasks without scope expansion, update and close finished tasks as you progress';
   await press(workflowButton('Goal'));
   await until('Goal prefill keeps focus and puts the cursor after the command', () => page(`(() => {
@@ -3001,7 +3167,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
               overlaid: textBox.bottom > box.top && textBox.right > box.left && textBox.left < box.right,
               compactSurface: Math.abs(parseFloat(surface.width) - 2 * parseFloat(surface.height)) <= 1,
               centeredGlyph: Math.abs(glyphBox.top + glyphBox.bottom - box.top - box.bottom) <= 2,
-              transparentBackground: pixel.getImageData(0, 0, 1, 1).data[3] === 204 && getComputedStyle(glyph).opacity === '1',
+              transparentBackground: Math.abs(pixel.getImageData(0, 0, 1, 1).data[3] - 229.5) <= 0.5 && getComputedStyle(glyph).opacity === '1',
               inset: box.left - frame.left, offsetDiff: frame.bottom - box.bottom - (reply.getBoundingClientRect().bottom - agent.getBoundingClientRect().bottom) };
           })()`);
           const before = await until(label + ' trigger is visible', placement,

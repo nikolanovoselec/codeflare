@@ -1812,7 +1812,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 1. The keyboard-operable Todo (`text-box-edit-outline`) button sits immediately before Loop and Goal. <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
 2. A pending or in-progress task activates Todo. <!-- @test: host/__tests__/pi-web-native-stop.test.js (REQ-AGENT-317: publishes committed Todo state on tool results and resumes from the same branch) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
-3. Todo adds `update, consolidate and list todo tasks` when active or `create todos from open tasks and pending issues` otherwise, without submitting or replacing a draft. <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+3. Active Todo opens the [task popup](#req-agent-332-vibe-todo-popup). Inactive Todo appends `create todos from open work and unfinished tasks, delete completed tasks` and focuses the draft without opening a popup, sending, or changing tasks. Unconfirmed Todo stays disabled. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateWorkflowButtons --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
 4. Todo, Loop, and Goal each show explanatory hover help. <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
 5. A narrow composer clips the beginning of the provider/model label when needed, preserving the model suffix and workflow controls. <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
 
@@ -1823,6 +1823,32 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 **Dependencies:** [REQ-AGENT-316](#req-agent-316-vibe-loop-and-goal-composer-controls), [REQ-AGENT-317](#req-agent-317-native-workflow-state-for-vibe-chat)
 
 **Verification:** Automated: [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs)
+
+**Status:** Planned
+
+---
+
+### REQ-AGENT-332: Vibe Todo popup
+
+**Intent:** Read and act on the current conversation's tasks without interrupting the draft.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Opening shows current-branch tasks, statuses and open blockers, distinguishable from loading, empty and unavailable states. It leaves the draft unchanged and does not send or focus the editor. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::mountTodoPopup --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+2. **+ New Task** appends `create a new todo task: ` when tasks are open. **Update Tasks**, shown only with open tasks, appends `update, consolidate and list todo tasks`. Actions dismiss and focus without submitting. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::mountTodoPopup --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+3. Desktop, tablet and compact phones anchor above Todo; desktop and tablet leave the draft reachable. Expanded phones anchor above the editor. The popup uses stock scrolling within 260 CSS px or available space, whichever is smaller. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::mountTodoPopup --> <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebTodoPopup --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+4. Compact Chat stays centered if the popup fits and restores its size after any temporary expansion. Escape dismisses the popup and returns focus to Todo. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebTodoPopup --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-todo-popup-acceptance -->
+5. The popup uses one text size with muted details. Statuses use `play-circle`, `pause-circle-outline`, and `check-circle-outline`. Header actions use labeled `update` and `plus` icon buttons styled like the composer controls, with no close button. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.codeflare-todo-row --> <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::composer-todo --> <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::mountTodoPopup --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+
+**Constraints:** Embedded Vibe only. Unconfirmed or unavailable lists offer no actions.
+
+**Priority:** P2
+
+**Dependencies:** [REQ-AGENT-320](#req-agent-320-vibe-todo-access-and-composer-fit), [REQ-AGENT-317](#req-agent-317-native-workflow-state-for-vibe-chat), [REQ-AGENT-310](#req-agent-310-empty-vibe-picker-sizing)
+
+**Verification:** Automated: [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Vibe Todo phone keyboard and compact layout](../../documentation/lanes/terminal-and-ide.md#vibe-todo-popup-acceptance)
 
 **Status:** Planned
 
@@ -1839,9 +1865,10 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 1. Loop reports paused, enabled (including while waiting), or unavailable for the current Pi session without requiring a command. <!-- @impl: scripts/patch-pi-todo-loop-default-pause.mjs::patchTodoLoopDefaultPause --> <!-- @test: host/__tests__/pi-todo-loop-default-pause.test.js (REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed sessions) -->
 2. Goal reports the canonical current-branch state on startup, reload, branch changes, and committed transitions, using the native resumability rule. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::preparePiGoalSources --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-293/294: reports only canonical Goal workflow state) -->
 3. The existing Chat connection supplies initial and changed states only for the confirmed current attachment. Loss or invalidation of the writer receipt revokes the snapshot. <!-- @impl: host/src/pi-web-runtime.ts::createPiWebRuntime --> <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @impl: image/pi-web/handoff-extension.ts::publishWorkflow --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (REQ-AGENT-317: confines the attention upgrade to the current owner and generation) --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyWorkflowState) -->
-4. Todo state reports only whether the current session branch has open tasks. It reflects restored Todo snapshots and committed Todo mutations, without publishing task data. <!-- @impl: image/pi-web/handoff-extension.ts::readTodoState --> <!-- @test: host/__tests__/pi-web-native-stop.test.js (REQ-AGENT-317: publishes committed Todo state on tool results and resumes from the same branch) --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyWorkflowState) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (REQ-AGENT-272: scopes workflow snapshots to the current Chat document and connection) -->
+4. Broadcast Todo state reports only whether the current session branch has open tasks. It reflects restored Todo snapshots and committed Todo mutations without publishing task data. An invalid newest native snapshot makes Todo unavailable. <!-- @test: host/__tests__/pi-web-native-stop.test.js (Vibe Todo is unavailable when the newest native snapshot is invalid) --> <!-- @impl: image/pi-web/handoff-extension.ts::readTodoState --> <!-- @test: host/__tests__/pi-web-native-stop.test.js (REQ-AGENT-317: publishes committed Todo state on tool results and resumes from the same branch) --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyWorkflowState) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (REQ-AGENT-272: scopes workflow snapshots to the current Chat document and connection) -->
+5. Opening Todo requests a bounded current-branch view containing only task IDs, titles, statuses, and dependencies. Respond only to the requesting authorized attachment. Branch, writer, and iframe document changes invalidate old rows; deleted tasks and private details are excluded. <!-- @impl: image/pi-web/handoff-extension.ts::readTodoState --> <!-- @impl: host/src/pi-web-runtime.ts::workflowState --> <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @impl: web-ui/src/components/PiWebChat.tsx::PiWebChat --> <!-- @test: host/__tests__/pi-web-native-stop.test.js (Vibe Todo private receipt projects only committed current-branch task fields) --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyWorkflowState) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (delivers Todo replies only to the current document and open request) -->
 
-**Constraints:** Observation does not open or select a writer, expose workflow content, or alter continuation policy.
+**Constraints:** Observation does not open or select a writer or alter continuation policy. Broadcasts never include task content.
 
 **Priority:** P2
 
@@ -2001,7 +2028,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 **Acceptance Criteria:**
 
 1. Private input saves only to the confirmed new file, without overwriting an existing file or including the value in chat, model input, responses, or logs. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyPrivateInputAndPaging) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyPrivateInputSaveAndHistoryReload) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-private-input-and-bounded-history -->
-2. Both Secret fields have 20%-transparent backgrounds and opaque text and controls. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.secret --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyPrivateInputField) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-private-input-and-bounded-history -->
+2. Both Secret fields have 10%-transparent backgrounds and opaque text and controls. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.secret --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyPrivateInputField) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-private-input-and-bounded-history -->
 3. Both Secret fields start masked. Show, Hide, and switching formats preserve the entered value; switching formats also remasks it. <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyPrivateInputField) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-private-input-and-bounded-history -->
 4. History pages obey the requested limit and meet without gaps or duplicates even within one turn. <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyPrivateInputAndPaging) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-private-input-and-bounded-history -->
 5. Reloading the same conversation restores the bounded tail and allows earlier pages to load in order. <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyPrivateInputSaveAndHistoryReload) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-private-input-and-bounded-history -->
@@ -2120,7 +2147,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 2. Prompts have a right edge; ordinary agent replies have a left edge. Both edges have the same width, square ends and full row height. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::article[data-speaker="user"] --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
 3. Changing the selected accent updates the prompt edge without reopening Vibe. Ordinary agent reply edges remain neutral gray. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::article[data-speaker="assistant"] --> <!-- @impl: web-ui/src/components/PiWebChat.tsx::updatePromptAccent --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-accent-preferences -->
 4. With Events hidden, visible user-side rows and ordinary agent replies have an 8 px gap at each transition, even across hidden system and Events rows. [REQ-AGENT-326](#req-agent-326-vibe-history-and-events-spacing) covers Events and user-side spacing. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::[data-codeflare-speaker-transition] --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
-5. History triggers overlay full-width text and scrollable tables at the existing speaker corners. Their background is 20% transparent and half as tall as it is wide; the glyph, focus indicator, and hit target are unchanged. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.message-frame--corner --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeHistoryMenus) -->
+5. History triggers overlay full-width text and scrollable tables at the existing speaker corners. Their background is 10% transparent and half as tall as it is wide; the glyph, focus indicator, and hit target are unchanged. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.message-frame--corner --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeHistoryMenus) -->
 6. The transcript scrolls without displaying a scrollbar. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::scrollbar-width --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
 7. Expanded Events and Live events retain their existing details styling and have no left accent. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::details.event-group --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeEventBars) -->
 
@@ -2307,11 +2334,11 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 **Acceptance Criteria:**
 
-1. In the Codeflare theme, slash completions, the attachment-source menu, and the model and reasoning dialogs use 20%-transparent backgrounds without fading their text or icons. <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::.attach-source-panel --> <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::modal-surface --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkPopupSurface) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+1. In the Codeflare theme, slash completions, the attachment-source menu, the Todo popup, and the model and reasoning dialogs use 10%-transparent backgrounds without fading their text or icons. <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::.attach-source-panel --> <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::modal-surface --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkPopupSurface) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
-2. In the Codeflare theme, file viewers and image preview windows use 20%-transparent backgrounds without fading the preview or controls. <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::dialog.image-zoom --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyPreviewSurfaces) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+2. In the Codeflare theme, file viewers and image preview windows use 10%-transparent backgrounds without fading the preview or controls. <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::dialog.image-zoom --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyPreviewSurfaces) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
-3. In the Codeflare theme, the file upload confirmation uses a 20%-transparent background without fading its contents. <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::dialog.upload-dialog --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+3. In the Codeflare theme, the file upload confirmation uses a 10%-transparent background without fading its contents. <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::dialog.upload-dialog --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
 4. An answered managed choice disappears immediately, including when opening a custom-answer field. When Chat records a matching final text answer, its card fades and collapses without a post-answer countdown. Reduced motion dismisses it immediately. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebDialogDismissal --> <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebQuestionnaire --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyQuestionnaireCollapse) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVisibleReviewTriage) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 

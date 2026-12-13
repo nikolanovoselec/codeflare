@@ -33,6 +33,27 @@ function parseWorkflowState(raw: string): WorkflowState | undefined {
   } catch { /* Invalid attention frames are ignored. */ }
 }
 
+type TodoTask = { id: number; subject: string; status: 'pending' | 'in_progress' | 'completed'; blockedBy: number[] };
+type TodoMessage = { type: 'todo-list'; requestId: string; revision: string | null; tasks: TodoTask[] | null }
+  | { type: 'todo-invalidated'; requestId: string };
+const todoRequestId = /^[A-Za-z0-9_-]{1,64}$/;
+
+function parseTodoMessage(raw: string): TodoMessage | undefined {
+  if (raw.length > 65_792) return;
+  try {
+    const value = JSON.parse(raw);
+    if (typeof value?.requestId !== 'string' || !todoRequestId.test(value.requestId)) return;
+    if (value.type === 'todo-invalidated' && Object.keys(value).length === 2) return value;
+    if (value.type !== 'todo-list' || Object.keys(value).length !== 4
+      || !(value.revision === null || typeof value.revision === 'string' && todoRequestId.test(value.revision))) return;
+    if (value.tasks !== null && (!Array.isArray(value.tasks) || !value.tasks.every((task: TodoTask) => task
+      && Object.keys(task).length === 4 && Number.isSafeInteger(task.id) && typeof task.subject === 'string'
+      && ['pending', 'in_progress', 'completed'].includes(task.status)
+      && Array.isArray(task.blockedBy) && task.blockedBy.every(Number.isSafeInteger)))) return;
+    return value;
+  } catch { /* Invalid frames never reach the editor. */ }
+}
+
 interface PiWebChatProps extends ConversationFeedback {
   sessionId: string;
   generation: number;
@@ -96,7 +117,7 @@ function focusStockStartupPrompt(frame: HTMLIFrameElement, doc: Document, src: s
   } catch { /* The normal Open already revealed Chat. Never retry focus. */ }
 }
 
-function StockChatFrame(props: ConversationFeedback & { src: string; workflowState?: WorkflowState; workflowBlocked: boolean; keyboardInset: number; startupQuestion?: boolean; onStartupReady?: PiWebChatProps['onStartupReady']; onStartupFailure?: (failed: boolean) => void; onPanelSize?: PiWebChatProps['onPanelSize'] }) {
+function StockChatFrame(props: ConversationFeedback & { src: string; workflowState?: WorkflowState; workflowBlocked: boolean; onTodoIntent: (source: string, frame: HTMLIFrameElement, doc: Document, type: 'todo-open' | 'todo-close', requestId: string) => void; keyboardInset: number; startupQuestion?: boolean; onStartupReady?: PiWebChatProps['onStartupReady']; onStartupFailure?: (failed: boolean) => void; onPanelSize?: PiWebChatProps['onPanelSize'] }) {
   // Pi Web 1.202611.5 prefers a saved browser theme to the gateway default.
   // Return to the Codeflare default once per origin, before the stock frame reads storage.
   try {
@@ -142,11 +163,13 @@ function StockChatFrame(props: ConversationFeedback & { src: string; workflowSta
   };
   const [compactHeight, setCompactHeight] = createSignal<number>();
   let expansionTimer: ReturnType<typeof setTimeout> | undefined;
+  let todoNeedsSpace = false;
   const compact = (height?: number, animate = false) => {
     if (height === compactHeight()) return;
     clearTimeout(expansionTimer);
     props.onPanelSize?.(height === undefined ? (animate ? { expanding: true } : undefined) : { compactHeight: height });
     setCompactHeight(height);
+    feedbackDocument()?.documentElement.toggleAttribute('data-codeflare-chat-compact', height !== undefined);
     if (animate) expansionTimer = setTimeout(() => props.onPanelSize?.(), 300);
   };
 
@@ -210,7 +233,7 @@ function StockChatFrame(props: ConversationFeedback & { src: string; workflowSta
       const picker = app.shadowRoot?.querySelector(
         'main.chat-view > :is(model-picker, command-picker), auth-dialog',
       );
-      if (complete || picker || app.isRenderedModalOpen?.() || chat.pendingDialogs?.length || chat.closedDialogs?.length
+      if (complete || picker || todoNeedsSpace || app.isRenderedModalOpen?.() || chat.pendingDialogs?.length || chat.closedDialogs?.length
         || suggestions?.querySelector('[data-ui-context="completions"]') || notifications?.querySelector('.notification-tray:not(.collapsed)')) {
         compact(undefined, complete);
         if (complete) stopCompactWatch?.();
@@ -307,6 +330,46 @@ function StockChatFrame(props: ConversationFeedback & { src: string; workflowSta
     } else clear();
     root.toggleAttribute('data-codeflare-workflow-blocked', blocked);
     onCleanup(clear);
+  });
+  createEffect(() => {
+    const doc = feedbackDocument();
+    const blocked = props.workflowBlocked;
+    const frame = loadedFrame;
+    if (!doc || frame?.contentDocument !== doc) return;
+    let pending: string | undefined;
+    const request = (event: Event) => {
+      if (blocked || loadedFrame?.contentDocument !== doc) return;
+      const requestId = (event as CustomEvent<{ requestId?: unknown }>).detail?.requestId;
+      if (typeof requestId !== 'string' || !todoRequestId.test(requestId)) return;
+      if (event.type === 'codeflare-todo-open') {
+        pending = requestId;
+        props.onTodoIntent(props.src, frame, doc, 'todo-open', requestId);
+      } else if (pending === requestId) {
+        pending = undefined;
+        props.onTodoIntent(props.src, frame, doc, 'todo-close', requestId);
+      }
+    };
+    const fit = (event: Event) => {
+      if (loadedFrame?.contentDocument !== doc) return;
+      const expanded = (event as CustomEvent<{ expanded?: unknown }>).detail?.expanded;
+      if (expanded === false || expanded === true && !blocked && pending) {
+        todoNeedsSpace = expanded;
+        sampleCompactHistory?.();
+      }
+    };
+    doc.addEventListener('codeflare-todo-fit', fit);
+    doc.addEventListener('codeflare-todo-open', request);
+    doc.addEventListener('codeflare-todo-close', request);
+    onCleanup(() => {
+      doc.removeEventListener('codeflare-todo-open', request);
+      doc.removeEventListener('codeflare-todo-fit', fit);
+      if (todoNeedsSpace) { todoNeedsSpace = false; sampleCompactHistory?.(); }
+      doc.removeEventListener('codeflare-todo-close', request);
+      if (pending) {
+        props.onTodoIntent(props.src, frame, doc, 'todo-close', pending);
+        doc.dispatchEvent(new CustomEvent('codeflare-todo-invalidated', { detail: { requestId: pending, revoked: true } }));
+      }
+    });
   });
   const loaded = (frame: HTMLIFrameElement) => {
     cancel();
@@ -511,6 +574,7 @@ export default function PiWebChat(props: PiWebChatProps) {
   });
   const [workflowSnapshot, setWorkflowSnapshot] = createSignal<{ source: string; state: WorkflowState }>();
   let chatSection: HTMLElement | undefined;
+  let todoIntent: ((frame: HTMLIFrameElement, doc: Document, type: 'todo-open' | 'todo-close', requestId: string) => void) | undefined;
   createEffect(() => {
     const source = attentionSource();
     if (!source) return;
@@ -519,6 +583,25 @@ export default function PiWebChat(props: PiWebChatProps) {
     let socket: WebSocket | undefined;
     let retry: ReturnType<typeof setTimeout> | undefined;
     let disposed = false;
+    let todo: { frame: HTMLIFrameElement; doc: Document; requestId: string } | undefined;
+    function revokeTodo() {
+      const revoked = todo;
+      todo = undefined;
+      revoked?.doc.dispatchEvent(new CustomEvent('codeflare-todo-invalidated', { detail: { requestId: revoked.requestId, revoked: true } }));
+    }
+    todoIntent = (frame, doc, type, requestId) => {
+      if (type === 'todo-close') {
+        if (todo?.doc !== doc || todo.requestId !== requestId) return;
+        todo = undefined;
+      } else {
+        if (socket?.readyState !== WebSocket.OPEN) {
+          doc.dispatchEvent(new CustomEvent('codeflare-todo-list', { detail: { requestId, revision: null, tasks: null } }));
+          return;
+        }
+        todo = { frame, doc, requestId };
+      }
+      if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type, requestId }));
+    };
     let attempts = 0;
     const active = () => document.visibilityState === 'visible' && document.hasFocus() && !!chatSection
       && !chatSection.closest('[inert]') && chatSection.getClientRects().length > 0
@@ -537,6 +620,7 @@ export default function PiWebChat(props: PiWebChatProps) {
       client.onopen = () => { attempts = 0; };
       client.onclose = () => {
         if (disposed || client !== socket) return;
+        revokeTodo();
         setWorkflowSnapshot(undefined);
         retry = setTimeout(connect, 3_000);
       };
@@ -544,6 +628,13 @@ export default function PiWebChat(props: PiWebChatProps) {
         if (disposed || client !== socket || client.readyState !== WebSocket.OPEN || typeof event.data !== 'string') return;
         const state = parseWorkflowState(event.data);
         if (state) { setWorkflowSnapshot({ source, state }); return; }
+        const todoMessage = parseTodoMessage(event.data);
+        if (todoMessage) {
+          if (todo?.requestId === todoMessage.requestId && todo.frame.isConnected && todo.frame.contentDocument === todo.doc) {
+            todo.doc.dispatchEvent(new CustomEvent(`codeflare-${todoMessage.type}`, { detail: todoMessage }));
+          }
+          return;
+        }
         const parsed = parseControlMessage(event.data);
         if (parsed.kind !== 'agent-event' || !parsed.message) return;
         const message = parsed.message;
@@ -577,6 +668,8 @@ export default function PiWebChat(props: PiWebChatProps) {
     connect();
     onCleanup(() => {
       disposed = true;
+      todoIntent = undefined;
+      revokeTodo();
       setWorkflowSnapshot(undefined);
       clearTimeout(retry);
       window.removeEventListener('online', recover);
@@ -620,6 +713,9 @@ export default function PiWebChat(props: PiWebChatProps) {
           {source => <StockChatFrame src={source.src} workflowState={workflowSnapshot()?.source === source.src ? workflowSnapshot()?.state : undefined}
             workflowBlocked={!!props.switchingTarget || props.status.surface !== 'chat'
               || !['active', 'complete', 'cancelled', 'failed'].includes(props.status.phase)}
+            onTodoIntent={(src, frame, doc, type, requestId) => {
+              if (src === attentionSource()) todoIntent?.(frame, doc, type, requestId);
+            }}
             conversationAction={props.conversationAction}
             onConversationChange={props.onConversationChange} keyboardInset={innerKeyboardInset()} startupQuestion={props.status.startupQuestion} onPanelSize={props.onPanelSize} onStartupReady={(...result) => {
             if (result[0]) source.budget.attempts = 0;
