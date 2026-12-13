@@ -226,8 +226,15 @@
 
 /* No trailing divider on the final row — it otherwise reads as a phantom
    line clipped by the panel's rounded bottom corner. */
-.github-repo-row:last-child {
+.github-repo-row:last-of-type {
   border-bottom: none;
+}
+
+.github-repo-end {
+  flex: none;
+  block-size: 1px;
+  margin-block-start: -1px;
+  transform: translateY(-26px); /* Begin loading inside the final row. */
 }
 
 .github-repo-icon {

@@ -327,7 +327,9 @@ The [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks the
 - For [Vibe Todo and composer fit](../../sdd/spec/agents.md#req-agent-320-vibe-todo-access-and-composer-fit), **Todo** is highlighted when any task is pending or in progress.
 <a id="vibe-todo-popup-acceptance"></a>
 
-- Type an unsent draft, then open **Todo**. Verify only the current branch's tasks, statuses and open blockers appear. Opening preserves the draft and starts no turn. If the task read goes unanswered after returning to a retained Chat, the same view reconnects once. A second unanswered read shows **Tasks unavailable**, without exposing stale tasks.
+- Type an unsent draft, then open **Todo**. Verify only the current branch's tasks, statuses and open blockers appear. Opening preserves the draft and starts no turn.
+- Switch away from a Chat with open tasks, return, and open **Todo**. Verify the current tasks appear and the draft stays unchanged.
+- The [controlled transport test](../../web-ui/src/__tests__/components/PiWebChat.test.tsx) withholds the reply. The popup discards the old read and reconnects once. A fresh snapshot allows a new current-branch read; without confirmation or a reply it shows **Tasks unavailable**.
 - With no open tasks, including completed-only conversations, click inactive **Todo**. It skips the popup and appends `create todos from open work and unfinished tasks, delete completed tasks` without sending or deleting tasks. An unsuccessful popup read shows **Tasks unavailable**.
 - With open tasks, the header **+ New Task** icon appends `create a new todo task: `, including the trailing space.
 - The header **Update Tasks** icon appears only with open tasks and appends `update and consolidate tasks if necessary, delete completed tasks`. Both actions close the popup and focus the editor without sending.
@@ -562,9 +564,9 @@ For [REQ-GITHUB-002](../../sdd/spec/github.md#req-github-002-github-panel-and-re
 
 Repository search is disclosed on demand at every breakpoint. Opening the magnify toggle reveals and synchronously focuses the input; touch also scrolls it above the keyboard. Closing hides the input and clears the filter, so hidden search cannot silently narrow the list. <!-- @impl: web-ui/src/components/github/GitHubPanel.tsx::toggleSearch --> [REQ-GITHUB-011](../../sdd/spec/github.md#req-github-011-mobile-search-disclosure-with-autofocus). Pixel allocation and protected-deployment viewport checks retain their manual qualifiers; source descriptions do not establish device acceptance.
 
-Scroll near the bottom of the GitHub repository list to append the next page. Search still filters the pages already loaded; clear a zero-match search to browse again. After a temporary failure, **Retry loading more repositories** keeps existing rows and requests the same page. <!-- @impl: web-ui/src/components/github/RepoList.tsx::RepoList -->
+The GitHub Browser appends the next page automatically near the end of the visible list, including when all rows fit. Search filters loaded pages only; clear the query to resume automatic continuation. After a temporary failure, **Retry loading more repositories** keeps existing rows and requests the same page. <!-- @impl: web-ui/src/components/github/RepoList.tsx::RepoList -->
 
-On Dashboard return, the GitHub panel reuses its repository list and search. An unpaginated list may refresh quietly after five minutes; accumulated pages wait for explicit reload. A changed connection discards the prior account's repositories. If the repository list reports `GITHUB_CREDENTIAL_REJECTED`, Dashboard return skips quiet list refresh. Vibe GitHub Details offers [reconnect](#vibe-drawer-acceptance). This policy applies only to file and repository listings, not session status, readiness, or quota polling. <!-- @impl: web-ui/src/stores/github.ts::loadStatus -->
+On Dashboard return, the GitHub panel reuses its repository list and search. An unpaginated list may refresh quietly after five minutes; accumulated pages wait for explicit reload. Returning does not retry a failed continuation: use the same-page retry above. A changed connection discards the prior account's repositories. If the repository list reports `GITHUB_CREDENTIAL_REJECTED`, Dashboard return skips quiet list refresh. Vibe GitHub Details offers [reconnect](#vibe-drawer-acceptance). This policy applies only to file and repository listings, not session status, readiness, or quota polling. <!-- @impl: web-ui/src/stores/github.ts::loadStatus -->
 
 In Vibe, the [GitHub and Storage drawer](../../sdd/spec/github.md#req-github-321-vibe-dashboard-browser-disclosure) starts closed. Open it from the summary column’s right edge on desktop and tablet, or below Storage Usage on mobile. The same control closes both browsers. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard -->
 
@@ -686,7 +688,7 @@ Reuse the protected Integration viewport checks in [REQ-GITHUB-012](../../sdd/sp
   - In mobile Code, activate each flip control by keyboard. Confirm focus lands on the incoming panel’s flip control in both directions ([REQ-GITHUB-010](../../sdd/spec/github.md#req-github-010-mobile-github-and-storage-face-switching), AC5). Repeat with reduced motion and confirm an instant swap.
   - With production styles on desktop and tablet, shorten each viewport until the right column is under 600 CSS px. Verify both browsers remain visible without flip controls.
 - On a supported touch device, tap the search toggle: observe the actual OS keyboard opening and the input remaining visible above it while typing.
-  - Hide search and confirm the filter clears; reopen and verify every repository is reachable by scrolling. DOM focus and mocked scroll calls alone do not establish keyboard or rendered geometry outcomes.
+  - Hide search and confirm the filter clears and all loaded rows are reachable. In the unfiltered list with pages remaining, approach the end and verify another page appends. Mocked scroll calls do not establish rendered geometry.
 
 ## Backend state and client connectivity
 

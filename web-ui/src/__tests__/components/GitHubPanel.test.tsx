@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, within } from '@solidjs/testing-library';
+import { createSignal } from 'solid-js';
 import { mdiConnection, mdiMagnify } from '@mdi/js';
 
 // API mocks (hoisted so the vi.mock factory can reference them).
@@ -571,6 +572,7 @@ describe('GitHubPanel Component', () => {
 describe('GitHub Browser continuation', () => {
   const first = makeRepo({ full_name: 'team/first', name: 'first', owner: 'team' });
   const last = makeRepo({ full_name: 'team/last', name: 'last', owner: 'team' });
+  const observers = new Map<Element, IntersectionObserverCallback>();
 
   beforeEach(() => {
     vi.resetAllMocks();
@@ -579,65 +581,99 @@ describe('GitHub Browser continuation', () => {
     window.history.replaceState({}, '', '/app/');
     mockGetGithubStatus.mockResolvedValue({ enabled: true, connected: true, login: 'octocat' });
     mockGetGithubRepos.mockResolvedValueOnce({ repos: [first], page: 1, hasMore: true });
+    vi.stubGlobal('IntersectionObserver', class {
+      private target?: Element;
+      constructor(private readonly callback: IntersectionObserverCallback) {}
+      observe(target: Element) { observers.set(target, this.callback); this.target = target; }
+      disconnect() { if (this.target) observers.delete(this.target); }
+    });
   });
-  afterEach(() => { cleanup(); _resetForTests(); });
+  afterEach(() => { cleanup(); _resetForTests(); vi.unstubAllGlobals(); observers.clear(); });
 
-  function scrollAt(list: HTMLElement, top: number) {
-    Object.defineProperties(list, { clientHeight: { configurable: true, value: 200 }, scrollHeight: { configurable: true, value: 600 } });
-    list.scrollTop = top;
-    fireEvent.scroll(list);
+  // Simulate the browser reporting intersection through the scroller and viewport clips.
+  function deliverIntersection(list: HTMLElement, visible: boolean) {
+    for (const [target, deliver] of observers) {
+      if (list.contains(target)) deliver([{ target, isIntersecting: visible, intersectionRatio: visible ? 1 : 0 } as IntersectionObserverEntry], {} as IntersectionObserver);
+    }
   }
 
-  it('REQ-GITHUB-002 AC2: scrolling after clearing zero matches appends organization rows without Load more', async () => {
+  it('REQ-GITHUB-009 AC7: appends at the visible list end without Load more', async () => {
     let deliver!: (value: { repos: (typeof last)[]; page: number; hasMore: boolean }) => void;
     mockGetGithubRepos.mockImplementationOnce(() => new Promise(resolve => { deliver = resolve; }));
     render(() => <GitHubPanel />);
-    const panel = await screen.findByTestId('github-panel');
-    const initialList = await within(panel).findByTestId('github-repo-rows');
-    scrollAt(initialList, 20);
+    const list = await screen.findByTestId('github-repo-rows');
+    deliverIntersection(list, false);
     expect(screen.queryByText('Loading more repositories…')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('github-search-toggle-btn'));
-    const search = screen.getByTestId('github-search-input');
-    fireEvent.input(search, { target: { value: 'no-matching-repository' } });
-    expect(within(panel).getByTestId('github-empty')).toHaveAttribute('data-empty-state', 'no-search-results');
-    expect(mockGetGithubRepos.mock.calls.map(([page]) => page)).toEqual([1]);
-    fireEvent.input(search, { target: { value: '' } });
-    const list = await within(panel).findByTestId('github-repo-rows');
-    scrollAt(list, 380);
-    scrollAt(list, 400);
+    list.scrollTop = 380;
+    deliverIntersection(list, true);
+    deliverIntersection(list, true);
     expect(screen.getByText('Loading more repositories…')).toBeVisible();
     expect(within(list).getByRole('link', { name: /first/ })).toBeVisible();
     deliver({ repos: [last], page: 2, hasMore: false });
     await within(list).findByRole('link', { name: /last/ });
     expect(within(list).getAllByTestId('github-repo-link').map(link => link.getAttribute('href')))
       .toEqual(['https://github.com/team/first', 'https://github.com/team/last']);
-    expect(list.scrollTop).toBe(400);
-    scrollAt(list, 400);
+    expect(list.scrollTop).toBe(380);
+    deliverIntersection(list, true);
     expect(mockGetGithubRepos.mock.calls.map(([page]) => page)).toEqual([1, 2]);
-    expect(within(panel).queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
   });
 
-  it('REQ-GITHUB-002 AC2: a failed scroll retains rows and retries the same page only on request', async () => {
+  it('REQ-GITHUB-009 AC7: a hidden short list queues no page and continues when shown', async () => {
+    mockGetGithubRepos.mockResolvedValueOnce({ repos: [last], page: 2, hasMore: false });
+    const [visible, setVisible] = createSignal(false);
+    render(() => <div hidden={!visible()}><GitHubPanel /></div>);
+    const list = await screen.findByTestId('github-repo-rows');
+    deliverIntersection(list, true); // A queued report cannot page a now-hidden panel.
+    expect(mockGetGithubRepos.mock.calls.map(([page]) => page)).toEqual([1]);
+    setVisible(true);
+    expect(list.scrollTop).toBe(0);
+    deliverIntersection(list, true);
+    await within(list).findByRole('link', { name: /last/ });
+  });
+
+  it('REQ-GITHUB-002 AC2: narrowing to a short match never pages until the filter is cleared', async () => {
+    mockGetGithubRepos.mockReset().mockResolvedValueOnce({
+      repos: [first, makeRepo()], page: 1, hasMore: true,
+    }).mockResolvedValueOnce({ repos: [last], page: 2, hasMore: false });
+    render(() => <GitHubPanel />);
+    const list = await screen.findByTestId('github-repo-rows');
+    const otherRow = () => within(list).queryByRole('link', { name: /last/ });
+    fireEvent.click(screen.getByTestId('github-search-toggle-btn'));
+    const search = screen.getByTestId('github-search-input');
+    list.scrollTop = 380;
+    fireEvent.input(search, { target: { value: 'first' } });
+    expect(within(list).getByRole('link', { name: /first/ })).toBeVisible();
+    expect(within(list).queryByRole('link', { name: /hello/ })).not.toBeInTheDocument();
+    deliverIntersection(list, true);
+    expect(otherRow()).not.toBeInTheDocument();
+    expect(mockGetGithubRepos.mock.calls.map(([page]) => page)).toEqual([1]);
+    fireEvent.input(search, { target: { value: '' } });
+    deliverIntersection(list, true);
+    await within(list).findByRole('link', { name: /last/ });
+  });
+
+  it('REQ-GITHUB-009: a failed append retains rows and retries the same page only on request', async () => {
     mockGetGithubRepos.mockRejectedValueOnce(new Error('Temporary outage'))
       .mockResolvedValueOnce({ repos: [last], page: 2, hasMore: false });
     render(() => <GitHubPanel />);
     const list = await screen.findByTestId('github-repo-rows');
-    scrollAt(list, 400);
+    deliverIntersection(list, true);
     const retry = await screen.findByRole('button', { name: 'Retry loading more repositories' });
     expect(within(list).getByRole('link', { name: /first/ })).toBeVisible();
-    scrollAt(list, 400);
+    deliverIntersection(list, true);
     expect(mockGetGithubRepos.mock.calls.map(([page]) => page)).toEqual([1, 2]);
     fireEvent.click(retry);
     await within(list).findByRole('link', { name: /last/ });
     expect(mockGetGithubRepos.mock.calls.map(([page]) => page)).toEqual([1, 2, 2]);
   });
 
-  it('REQ-GITHUB-002 AC2: a rejected continuation asks for reconnection instead of paging again', async () => {
+  it('REQ-GITHUB-009: a rejected continuation asks for reconnection instead of paging again', async () => {
     mockGetGithubRepos.mockRejectedValueOnce(Object.assign(new ApiError('GitHub repo list failed', 502, 'Bad Gateway'),
       { code: 'GITHUB_CREDENTIAL_REJECTED' }));
     render(() => <GitHubPanel />);
     const list = await screen.findByTestId('github-repo-rows');
-    scrollAt(list, 400);
+    deliverIntersection(list, true);
     expect(await screen.findByRole('button', { name: 'Reconnect GitHub' })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Retry loading more repositories' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /first/ })).not.toBeInTheDocument();

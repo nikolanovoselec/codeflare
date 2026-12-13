@@ -177,7 +177,7 @@ function mountTodoPopup({ anchor, editor, canAct, page, lifetimeSignal }) {
   };
   const request = () => {
     popup.requestId = crypto.randomUUID();
-    dispatch('open', { requestId: popup.requestId });
+    dispatch('open', { requestId: popup.requestId, allowReconnect: !popup.reconnected });
   };
   const render = tasks => {
     if (!popup) return;
@@ -266,6 +266,7 @@ function mountTodoPopup({ anchor, editor, canAct, page, lifetimeSignal }) {
   document.addEventListener('codeflare-todo-invalidated', event => {
     if (!popup || event.detail?.requestId !== popup.requestId) return;
     if (event.detail.revoked) {
+      if (event.detail.reconnecting) popup.reconnected = true;
       popup.requestId = '';
       popup.state = undefined;
       render(null);

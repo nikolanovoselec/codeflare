@@ -184,18 +184,16 @@ describe('Vibe attention recovery', () => {
     } finally { view.unmount(); vi.unstubAllGlobals(); }
   });
 
-  it.each([true, false])('REQ-AGENT-332: an unanswered Todo read on a retained Chat reconnects once (answers=%s)', async (answers) => {
+  it.each(['new-branch', 'no-snapshot', 'no-reply'] as const)('REQ-AGENT-317: a retained Todo view only restarts after fresh workflow confirmation (%s)', async (result) => {
     vi.useFakeTimers();
     const clients: AttentionSocket[] = [];
     class AttentionSocket {
       static OPEN = 1;
-      readyState = 0;
-      onopen?: () => void;
-      onclose?: () => void;
+      readyState = 1;
       onmessage?: (event: { data: string }) => void;
+      onclose?: () => void;
       sent: unknown[] = [];
       constructor() { clients.push(this); }
-      open() { this.readyState = 1; this.onopen?.(); }
       close() { this.readyState = 3; this.onclose?.(); }
       send(data: string) { this.sent.push(JSON.parse(data)); }
       receive(payload: object) { this.onmessage?.({ data: JSON.stringify(payload) }); }
@@ -205,8 +203,7 @@ describe('Vibe attention recovery', () => {
     const view = render(() => <div hidden={!visible()}><PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active} /></div>);
     try {
       const first = clients[0]!;
-      first.open();
-      first.receive({ type: 'workflow-state', loop: 'paused', goal: 'none', todo: 'active' });
+      first.receive({ type: 'workflow-state', loop: 'enabled', goal: 'active', todo: 'active' });
       const frame = chatFrame();
       const doc = document.implementation.createHTMLDocument('Chat');
       Object.defineProperty(doc, 'URL', { value: new URL(CHAT_URL, location.origin).href });
@@ -216,28 +213,46 @@ describe('Vibe attention recovery', () => {
       setVisible(false);
       await vi.advanceTimersByTimeAsync(60_000);
       setVisible(true);
+      const workflowStates = () => ['todo', 'loop', 'goal'].map(key => doc.documentElement.getAttribute(`data-codeflare-${key}-state`));
+      expect(workflowStates()).toEqual(['active', 'enabled', 'active']);
       const list = vi.fn();
+      const retired = vi.fn();
       doc.addEventListener('codeflare-todo-list', list);
-      const intent = { type: 'todo-open', requestId: 'returning-chat' };
-      doc.dispatchEvent(new CustomEvent('codeflare-todo-open', { detail: { requestId: intent.requestId } }));
-      expect(first.sent).toContainEqual(intent);
-      // A stale connection can remain OPEN without returning the on-demand read.
+      doc.addEventListener('codeflare-todo-invalidated', retired);
+      const open = (requestId: string, allowReconnect: boolean) =>
+        doc.dispatchEvent(new CustomEvent('codeflare-todo-open', { detail: { requestId, allowReconnect } }));
+      open('returning-chat', true);
+      expect(first.sent).toContainEqual({ type: 'todo-open', requestId: 'returning-chat' });
       await vi.advanceTimersByTimeAsync(5_000);
       const renewed = clients[1]!;
       expect(renewed).toBeDefined();
-      renewed.open();
-      renewed.receive({ type: 'workflow-state', loop: 'paused', goal: 'none', todo: 'active' });
-      expect(renewed.sent).toContainEqual(intent);
-      const reply = { type: 'todo-list', requestId: intent.requestId, revision: 'r1',
-        tasks: [{ id: 1, subject: 'Retained task', status: 'pending', blockedBy: [] }] };
+      expect(workflowStates()).toEqual([null, null, null]);
+      expect(retired.mock.lastCall?.[0].detail).toMatchObject({ requestId: 'returning-chat', revoked: true, reconnecting: true });
+      expect(renewed.sent).toEqual([]);
+      const reply = { type: 'todo-list', requestId: 'returning-chat', revision: 'r1',
+        tasks: [{ id: 1, subject: 'Retired branch task', status: 'pending', blockedBy: [] }] };
       first.receive(reply);
+      renewed.receive(reply);
       expect(list).not.toHaveBeenCalled();
-      if (answers) renewed.receive(reply);
+      if (result !== 'no-snapshot') {
+        renewed.receive({ type: 'workflow-state', loop: 'paused', goal: 'none', todo: 'active' });
+        expect(workflowStates()).toEqual(['active', 'paused', 'none']);
+        open('current-branch', false);
+        expect(renewed.sent).toContainEqual({ type: 'todo-open', requestId: 'current-branch' });
+        renewed.receive(reply);
+        expect(list).not.toHaveBeenCalled();
+        if (result === 'new-branch') renewed.receive({ ...reply, requestId: 'current-branch', revision: 'r2',
+          tasks: [{ id: 2, subject: 'Current branch task', status: 'pending', blockedBy: [] }] });
+      }
       await vi.advanceTimersByTimeAsync(20_000);
-      expect(list.mock.calls.map(([event]) => event.detail.tasks)).toEqual([answers ? reply.tasks : null]);
-      if (!answers) renewed.receive(reply);
-      expect(list).toHaveBeenCalledTimes(1);
       expect(clients).toHaveLength(2);
+      if (result === 'no-snapshot') {
+        expect(workflowStates()).toEqual([null, null, null]);
+        expect(list).not.toHaveBeenCalled();
+      } else {
+        expect(list.mock.calls.map(([event]) => event.detail.tasks)).toEqual([result === 'new-branch'
+          ? [{ id: 2, subject: 'Current branch task', status: 'pending', blockedBy: [] }] : null]);
+      }
     } finally { view.unmount(); vi.unstubAllGlobals(); vi.useRealTimers(); }
   });
 

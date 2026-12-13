@@ -2536,6 +2536,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   await page(`(() => {
     document.addEventListener('codeflare-todo-open', event => {
       window.fixtureTodoRequest = event.detail.requestId;
+      window.fixtureTodoAllowsReconnect = event.detail.allowReconnect;
       if (window.fixtureTodoDelay) return;
       window.fixtureTodoReply = {
         requestId: event.detail.requestId, revision: 'fixture',
@@ -2731,17 +2732,31 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       && popup.textContent.includes('0 open · 2 done') && popup.textContent.includes('Review <scope>')
       && popup.textContent.includes('Complete') && !/In progress|Deploy|Loading tasks/.test(popup.textContent);
   })()`), Boolean);
-  await page(`delete document.documentElement.dataset.codeflareTodoState`);
+  const retiredRequest = await page(`(() => {
+    const requestId = window.fixtureTodoRequest;
+    delete document.documentElement.dataset.codeflareTodoState;
+    delete document.documentElement.dataset.codeflareLoopState;
+    delete document.documentElement.dataset.codeflareGoalState;
+    document.dispatchEvent(new CustomEvent('codeflare-todo-invalidated', {
+      detail: { requestId, revoked: true, reconnecting: true },
+    }));
+    document.dispatchEvent(new CustomEvent('codeflare-todo-list', { detail: { requestId,
+      revision: 'retired-branch', tasks: [{ id: 1, subject: 'Retired branch task', status: 'pending', blockedBy: [] }] } }));
+    return requestId;
+  })()`);
   await until('Unavailable state keeps the same popup but removes confirmed rows', () => page(`(() => {
     const popup = ${todoPanel};
     return popup === window.fixtureOpenTodo && popup?.matches(':popover-open') && !popup.querySelector('button')
-      && popup.textContent.includes('Tasks unavailable') && !popup.textContent.includes('Review <scope>');
+      && popup.textContent.includes('Tasks unavailable') && !popup.textContent.includes('Retired branch task')
+      && !popup.textContent.includes('Review <scope>') && ${workflowButton('Loop')}?.disabled && ${workflowButton('Goal')}?.disabled;
   })()`), Boolean);
+  assert.equal(await page('window.fixtureTodoRequest'), retiredRequest, 'No reads before a fresh workflow snapshot');
   await page(`document.documentElement.dataset.codeflareTodoState = 'none';`);
   await until('Restored confirmation requests a new view after the old observation was cleared', () => page(`(() => {
     const popup = ${todoPanel};
     return popup === window.fixtureOpenTodo && popup?.matches(':popover-open') && popup.textContent.includes('0 open · 0 done')
-      && !popup.querySelector('button') && window.fixtureTodoRequest !== ${JSON.stringify(renewedTodoRequest)};
+      && !popup.querySelector('button') && window.fixtureTodoRequest !== ${JSON.stringify(retiredRequest)}
+      && window.fixtureTodoAllowsReconnect === false;
   })()`), Boolean);
   await page(`delete document.documentElement.dataset.codeflareTodoState`);
   await afterRender();

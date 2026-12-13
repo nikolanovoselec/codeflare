@@ -7,7 +7,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 ## 2026-12-13: Scroll GitHub repositories and recover unanswered Todo reads
 
 - The [GitHub Browser](github.md#req-github-002-github-panel-and-repository-listing) appends pages on scroll instead of offering Load more. Temporary failures keep the loaded rows available for retry.
-- The [Vibe Todo popup](agents.md#req-agent-332-vibe-todo-popup) reconnects once for an unanswered task read, then reports unavailability instead of remaining on Loading tasks.
+- The [Vibe Todo popup](agents.md#req-agent-332-vibe-todo-popup) retires an unanswered read and reconnects once. It reads the current branch only after fresh workflow confirmation, instead of reusing the old request or staying on Loading tasks.
 
 ## 2026-12-13: Open workspace images from Vibe Files
 
