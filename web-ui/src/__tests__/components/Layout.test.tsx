@@ -2220,13 +2220,16 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     }
   });
 
-  it.each(['Stop', 'Delete', 'Kill', 'Recovery Delete'] as const)('REQ-SESSION-006: dropdown %s returns to Dashboard before the request settles', async action => {
+  it.each([
+    ['Stop', 'running'], ['Delete', 'running'], ['Kill', 'running'],
+    ['Kill while stopping', 'stopping'], ['Kill while unreachable', 'unreachable'], ['Recovery Delete', 'running'],
+  ] as const)('REQ-SESSION-006: dropdown %s returns to Dashboard before the request settles', async (action, initialStatus) => {
     mockPhone = true;
     navigationRendering.realHeader = true;
     navigationRendering.realTerminalArea = true;
     const id = 'abcdef0123456789';
     const recovery = action === 'Recovery Delete';
-    const killing = action === 'Kill';
+    const killing = action.startsWith('Kill');
     const deleting = action === 'Delete' || recovery;
     mockSessions = [createMockSession({ id, workspace: 'terminal', agentType: 'bash', generation: 7, revision: 11 })];
     if (killing) vi.mocked(terminalStore.getConnectionState).mockReturnValue('connected');
@@ -2250,13 +2253,18 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       render(() => <Layout />);
       await waitFor(() => expect(mockActiveSessionId).toBe(id));
       const pane = killing ? await screen.findByTestId('workspace-content') : undefined;
+      if (initialStatus !== 'running') {
+        mockSessions = [{ ...mockSessions[0], status: initialStatus, lifecycle: initialStatus }];
+        bumpSessionStoreVersion();
+        expect(screen.getByTestId('workspace-content')).toBe(pane);
+      }
       if (recovery) {
         mockSessions = [{ ...mockSessions[0], lifecycle: 'stopped', revision: 12, status: 'stopped', shutdownPhase: 'memory-not-merged' }];
         bumpSessionStoreVersion();
       }
       fireEvent.click(screen.getByTestId('session-switcher'));
       fireEvent.click(within(screen.getByTestId('session-dropdown')).getByRole('button', { name: 'Session actions' }));
-      fireEvent.click(screen.getByRole('button', { name: deleting ? 'Delete' : action }));
+      fireEvent.click(screen.getByRole('button', { name: deleting ? 'Delete' : killing ? 'Kill' : action }));
       if (deleting) {
         expect(command).not.toHaveBeenCalled();
         expect(window.location.pathname).toBe(`/app/session/${id}`);

@@ -297,10 +297,12 @@ const Layout: Component<LayoutProps> = (props) => {
   const rememberOpenTerminal = (awaitingKillExit = false) => {
     const session = sessionStore.getActiveSession();
     const workspace = terminalWorkspaceStore.getActiveWorkspace();
-    if (!showTerminal() || workspace.kind !== 'session' || !session?.generation || session.status !== 'running'
-      || session.lifecycle === 'stopping' || sessionStore.isSessionInitializing(session.id)
-      || (isPiWebSession(session) && piWebStatus()?.surface !== 'terminal')
+    if (!showTerminal() || workspace.kind !== 'session' || !session?.generation || sessionStore.isSessionInitializing(session.id)
       || (resolveTerminalMode(session.terminalMode) !== 'herdr' && sessionStore.getTilingForSession(session.id)?.enabled)) return;
+    if (awaitingKillExit) {
+      if (!['running', 'unreachable', 'stopping'].includes(session.status) || showPiWebPanel()) return;
+    } else if (session.status !== 'running' || session.lifecycle === 'stopping'
+      || (isPiWebSession(session) && piWebStatus()?.surface !== 'terminal')) return;
     const pane = terminalWorkspaceStore.getVisiblePanes().find(row => row.source === 'session' && row.sessionId === session.id);
     if (!pane || terminalStore.getConnectionState(pane.sessionId, pane.terminalId) !== 'connected') return;
     terminalStore.setParked(pane.sessionId, pane.terminalId, true);
