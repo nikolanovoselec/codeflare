@@ -2209,6 +2209,18 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         workspace.style.setProperty('--chat-keyboard-inset', '48px');
         workspace.setAttribute('data-chat-keyboard', 'open');
         check(doc, 900, 400, 48);
+        // Expanded Chat can use the space below the same upper anchor. The stock popup remains inside the frame.
+        doc.querySelector('.repository-restore-notices').remove();
+        workspace.removeAttribute('data-chat-compact');
+        workspace.removeAttribute('data-chat-keyboard');
+        for (const width of [760, 390]) {
+          viewport.style.width = width + 'px';
+          const ceiling = doc.querySelector('.repository-restore-anchor--chat').getBoundingClientRect().bottom;
+          const frame = doc.querySelector('.pi-web-chat__frame').getBoundingClientRect();
+          if (frame.top < ceiling - 1 || frame.top > ceiling + 13 || frame.height < 270) {
+            throw Error('Short Chat frame must start just below the repository-restore anchor: ' + JSON.stringify({ width, ceiling, frame }));
+          }
+        }
       } finally {
         viewport.remove();
       }
@@ -2414,13 +2426,13 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       if (window.fixtureTodoDelay) return;
       document.dispatchEvent(new CustomEvent('codeflare-todo-list', { detail: {
         requestId: event.detail.requestId, revision: 'fixture',
-        tasks: window.fixtureTodoUnavailable ? null : document.documentElement.dataset.codeflareTodoState === 'active' ? [
+        tasks: window.fixtureTodoUnavailable ? null : document.documentElement.dataset.codeflareTodoState === 'none' ? [] : [
           { id: 2, subject: 'Review <scope>', status: 'in_progress', blockedBy: [] },
           { id: 3, subject: 'Deploy', status: 'pending', blockedBy: [2] },
           { id: 1, subject: 'Open PR', status: 'completed', blockedBy: [] },
           ...Array.from({ length: window.fixtureTodoLong ? 22 : 0 }, (_, i) =>
-            ({ id: i + 4, subject: 'Task ' + i, status: 'pending', blockedBy: [] })),
-        ] : []
+            ({ id: i + 4, subject: i === 4 ? 'The seventh task has a long title that must wrap across several lines' : 'Task ' + i, status: 'pending', blockedBy: [] })),
+        ].slice(0, window.fixtureTodoCount)
       } }));
     });
   })()`);
@@ -2434,15 +2446,15 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   })()`);
   // Public icon identities: unmodified MDI 7.4.47 paths (Apache-2.0).
   const expectedTodoIcons = {
-    "Review <scope>": "M10,16.5V7.5L16,12M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2Z",
-    "Deploy": "M13,16V8H15V16H13M9,16V8H11V16H9M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22A10,10 0 0,1 2,12A10,10 0 0,1 12,2M12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20A8,8 0 0,0 20,12A8,8 0 0,0 12,4Z",
-    "Open PR": "M12 2C6.5 2 2 6.5 2 12S6.5 22 12 22 22 17.5 22 12 17.5 2 12 2M12 20C7.59 20 4 16.41 4 12S7.59 4 12 4 20 7.59 20 12 16.41 20 12 20M16.59 7.58L10 14.17L7.41 11.59L6 13L10 17L18 9L16.59 7.58Z",
+    "Review <scope>": "M8,5.14V19.14L19,12.14L8,5.14Z",
+    "Deploy": "M14,19H18V5H14M6,19H10V5H6V19Z",
+    "Open PR": "M9,20.42L2.79,14.21L5.62,11.38L9,14.77L18.88,4.88L21.71,7.71L9,20.42Z",
     "Update Tasks": "M21,10.12H14.22L16.96,7.3C14.23,4.6 9.81,4.5 7.08,7.2C4.35,9.91 4.35,14.28 7.08,17C9.81,19.7 14.23,19.7 16.96,17C18.32,15.65 19,14.08 19,12.1H21C21,14.08 20.12,16.65 18.36,18.39C14.85,21.87 9.15,21.87 5.64,18.39C2.14,14.92 2.11,9.28 5.62,5.81C9.13,2.34 14.76,2.34 18.27,5.81L21,3V10.12M12.5,8V12.25L16,14.33L15.28,15.54L11,13V8H12.5Z",
     "+ New Task": "M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z"
   };
   for (const [label, text] of [
     ['+ New Task', 'create a new todo task: '],
-    ['Update Tasks', 'update, consolidate and list todo tasks'],
+    ['Update Tasks', 'update and consolidate tasks if necessary, delete completed tasks'],
   ]) {
     await page(`document.documentElement.dataset.codeflareTodoState = 'active';
       (${workflowEditor}).replaceText('Keep my task note');`);
@@ -2523,6 +2535,10 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     const popup = ${todoPanel};
     return popup?.textContent.includes('New branch row') && !/Review <scope>|Late old row/.test(popup.textContent);
   })()`), Boolean);
+  const clickAt = async (x, y) => {
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 });
+  };
   const dismissTodo = async () => {
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' });
@@ -2530,6 +2546,40 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       (${workflowEditor}).shadowRoot.activeElement === (${workflowButton('Todo')})`), Boolean);
   };
   await dismissTodo();
+  await page(`window.fixtureTodoCount = 2; (${workflowEditor}).replaceText('Keep this draft');`);
+  await press(workflowButton('Todo'));
+  await until('Two rows fit without scrolling or empty space', () => page(`(() => {
+    const popup = ${todoPanel};
+    const subjects = [...(popup?.querySelectorAll('span > span:first-child') ?? [])];
+    const list = subjects[0]?.parentElement.parentElement.parentElement;
+    return popup?.matches(':popover-open') && subjects.length === 2 && list.scrollHeight === list.clientHeight
+      && popup.getBoundingClientRect().bottom - list.lastElementChild.getBoundingClientRect().bottom < 12;
+  })()`), Boolean);
+  await page(`(() => {
+    window.fixtureOpenTodo = ${todoPanel};
+    document.documentElement.dataset.codeflareTodoState = 'none';
+    const requestId = window.fixtureTodoRequest;
+    window.fixtureTodoDelay = true;
+    document.dispatchEvent(new CustomEvent('codeflare-todo-invalidated', { detail: { requestId } }));
+    document.dispatchEvent(new CustomEvent('codeflare-todo-list', { detail: { requestId: window.fixtureTodoRequest, revision: 'idle', tasks: [] } }));
+    window.fixtureTodoDelay = false;
+  })()`);
+  await until('Becoming idle keeps the same popup open without stale rows or actions', () => page(`(() => {
+    const popup = ${todoPanel};
+    return popup === window.fixtureOpenTodo && popup?.matches(':popover-open')
+      && !popup.querySelector('button') && !popup.textContent.includes('Review <scope>');
+  })()`), Boolean);
+  await page(`delete document.documentElement.dataset.codeflareTodoState`);
+  await afterRender();
+  assert.equal(await page(`(${todoPanel}) === window.fixtureOpenTodo && (${todoPanel})?.matches(':popover-open')`), true);
+  const triggerPoint = await page(`(() => {
+    const box = (${workflowButton('Todo')}).getBoundingClientRect();
+    return [box.left + box.width / 2, box.top + box.height / 2];
+  })()`);
+  await clickAt(...triggerPoint);
+  await until('Clicking the open Todo trigger closes it without drafting', () => page(`!(${todoPanel}) &&
+    (${workflowEditor}).view.state.doc.toString() === 'Keep this draft'`), Boolean);
+  await page(`document.documentElement.dataset.codeflareTodoState = 'active'; window.fixtureTodoCount = undefined;`);
   await page(`window.fixtureTodoUnavailable = true; (${workflowEditor}).replaceText('Keep this draft');`);
   await press(workflowButton('Todo'));
   await until('Unavailable Todo does not offer actions or alter draft', () => page(`(() => {
@@ -2556,31 +2606,51 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         const title = [...popup.querySelectorAll('span')].find(el => el.textContent === 'Review <scope>');
         const style = title && getComputedStyle(title);
         const clearance = reference.top - 6 - 8;
-        if (!(bounds.width > 0 && bounds.height > 0 && bounds.height <= Math.min(260, clearance) + 1
-          && (${height} >= 650 || clearance < 260 && Math.abs(bounds.height - clearance) <= 1)
+        const subjects = [...popup.querySelectorAll('span > span:first-child')];
+        const rows = subjects.map(subject => subject.parentElement.parentElement);
+        const list = rows[0]?.parentElement;
+        const seventh = rows[6]?.getBoundingClientRect();
+        if (!seventh || !list) return null;
+        const listBox = list.getBoundingClientRect();
+        const natural = listBox.top - bounds.top + seventh.top - listBox.top + seventh.height / 2;
+        const titleBox = popup.querySelector('strong').getBoundingClientRect();
+        const actions = [...popup.querySelectorAll('button')];
+        const mid = box => box.top + box.height / 2;
+        if (!(bounds.width > 0 && Math.abs(bounds.height - Math.min(natural, clearance)) <= 2
+          && (${width} !== 1198 || Math.abs(bounds.bottom - (seventh.top + seventh.height / 2)) <= 2
+            && subjects[6].getBoundingClientRect().height > subjects[0].getBoundingClientRect().height)
           && bounds.left >= 0 && bounds.right <= innerWidth && Math.abs(reference.top - bounds.bottom - 6) <= 1
           && getComputedStyle(popup).borderRadius === '6px' && style?.fontSize === '14px' && style.fontWeight === '400'
           && [...popup.querySelectorAll('span')].every(label => getComputedStyle(label).fontSize === style.fontSize)
-          && !popup.querySelector('[aria-label="Close Tasks"]')
-          && [...popup.querySelectorAll('button')].every(button => button.querySelector('svg') && button.title === button.getAttribute('aria-label')
-            && button.getBoundingClientRect().top < title.getBoundingClientRect().top)
-          && !editor.view.hasFocus && popup.scrollTop === 0 && popup.scrollHeight > popup.clientHeight)) return null;
-        return { x: Math.round(bounds.left + bounds.width / 2), y: Math.round(bounds.top + bounds.height / 2), deltaY: popup.scrollHeight };
+          && !popup.querySelector('[aria-label="Close Tasks"]') && actions.length === 2
+          && actions.every(button => {
+            const box = button.getBoundingClientRect();
+            return button.querySelector('svg') && button.title === button.getAttribute('aria-label')
+              && Math.abs(mid(box) - mid(titleBox)) <= 1 && box.width === trigger.width && box.height === trigger.height;
+          }) && !editor.view.hasFocus && list.scrollTop === 0 && list.scrollHeight > list.clientHeight)) return null;
+        return { x: Math.round(listBox.left + listBox.width / 2), y: Math.round(listBox.top + listBox.height / 2), deltaY: list.scrollHeight };
       })()`), Boolean);
       await send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...point, deltaX: 0 });
-      await until('Real wheel input scrolls the Todo list', () => page(`(${todoPanel}).scrollTop > 0`), Boolean);
-      await send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...point, deltaY: -point.deltaY, deltaX: 0 });
-      await until('Returning to the top reaches both header actions', () => page(`(() => {
+      await until('Real wheel input scrolls only the list and keeps both actions in reach', () => page(`(() => {
         const popup = ${todoPanel};
-        const bounds = popup?.getBoundingClientRect();
-        const actions = [...popup.querySelectorAll('button')].filter(el => ['+ New Task','Update Tasks'].includes(el.getAttribute('aria-label')));
-        return popup.scrollTop === 0 && actions.length === 2 && actions.every(action => {
+        const bounds = popup.getBoundingClientRect();
+        const row = popup.querySelector('span > span:first-child').parentElement.parentElement;
+        const actions = [...popup.querySelectorAll('button')];
+        return popup.scrollTop === 0 && row.parentElement.scrollTop > 0 && actions.length === 2 && actions.every(action => {
           const box = action.getBoundingClientRect();
           const hit = popup.getRootNode().elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
           return box.height >= 44 && box.top >= bounds.top && box.bottom <= bounds.bottom && action.contains(hit);
         });
       })()`), Boolean);
-      await dismissTodo();
+      if (width === 1198) {
+        const outside = await page(`(() => {
+          const draft = (${workflowEditor}).shadowRoot.querySelector('.cm-content').getBoundingClientRect();
+          const popup = (${todoPanel}).getBoundingClientRect();
+          return [Math.max(draft.left + 6, popup.right + 8), draft.top + 6];
+        })()`);
+        await clickAt(...outside);
+        await until('Clicking the exposed draft dismisses Todo', () => page(`!(${todoPanel}) && (${workflowEditor}).view.hasFocus`), Boolean);
+      } else await dismissTodo();
     }
   } finally {
     await page(`document.documentElement.removeAttribute('data-codeflare-chat-compact'); window.fixtureTodoLong = false;`);
