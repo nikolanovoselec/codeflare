@@ -1762,13 +1762,15 @@ const privateTail = [
     isError: false, content: [{ type: 'text', text: 'Private input requested' }], details: { privateInput: privateRequest } },
 ].map(message => ({ ...message, timestamp: Date.parse(created) }));
 const catchUpMarker = 'Bounded tail caught up';
-const privateCatchUpTail = [...privateTail, { role: 'user', entryId: 'bounded-catch-up', timestamp: Date.parse(created),
-  content: [{ type: 'text', text: catchUpMarker }] }];
+const privateCatchUpMessage = { role: 'user', entryId: 'bounded-catch-up', timestamp: Date.parse(created),
+  content: [{ type: 'text', text: catchUpMarker }] };
 let privateSocketJoined = false;
 const acknowledgedPrivateOutcome = { role: 'custom', customType: 'private-input.outcome', entryId: 'private-test-outcome',
   display: true, content: 'Private input outcome acknowledged', details: { requestId: privateRequest.requestId, status: 'saved' } };
-const currentPrivateTail = () => [...(privateSocketJoined ? privateCatchUpTail : privateTail),
-  ...(notifiedPrivateInput ? [acknowledgedPrivateOutcome] : [])];
+// Catch-up appends a row without moving the overlapping snapshot entries.
+const currentPrivateTail = () => [...privateTail,
+  ...(notifiedPrivateInput ? [acknowledgedPrivateOutcome] : []),
+  ...(privateSocketJoined ? [privateCatchUpMessage] : [])];
 const { WebSocketServer } = stockRequire('ws');
 const triageSockets = new WebSocketServer({ noServer: true });
 const triageReport = { role: 'custom', customType: 'pr-boundary-triage-report', entryId: 'triage-report',
@@ -3819,11 +3821,20 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         return input?.type === 'password' && input.value === ''
           && input.closest('section').querySelector('.destination').textContent === ${JSON.stringify(destination)};
       })()`);
-      await page(`(${field}).value = 'synthetic-stale-draft'`);
-      privateStatusDestination = changedPrivateDestination;
-      await updateDestination(privateStatusDestination);
-      await until('changed destination clears the stale masked draft', () => emptyMaskedField(changedPrivateDestination), Boolean);
-      assert.deepEqual(privateOperations.slice(refreshOffset), ['status']);
+      await page(`(() => {
+        const field = ${field};
+        field.value = 'synthetic-stale-draft';
+        window.fixtureRetiredPrivateField = field;
+      })()`);
+      try {
+        privateStatusDestination = changedPrivateDestination;
+        await updateDestination(privateStatusDestination);
+        await until('changed destination shows an empty masked field', () => emptyMaskedField(changedPrivateDestination), Boolean);
+        assert.equal(await page(`window.fixtureRetiredPrivateField?.value === ''`), true, 'Destination change clears the retired field');
+        assert.deepEqual(privateOperations.slice(refreshOffset), ['status']);
+      } finally {
+        await page(`delete window.fixtureRetiredPrivateField`);
+      }
       privateStatusDestination = privateRequest.destination;
       await updateDestination(privateStatusDestination);
       await until('original destination is ready for the Save cases', () => emptyMaskedField(privateRequest.destination), Boolean);
