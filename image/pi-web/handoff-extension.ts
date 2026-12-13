@@ -479,7 +479,7 @@ export default function (pi: ExtensionAPI) {
 			...(codeflareDialogIds.length && { codeflareDialogIds }) }); }
 		catch { /* Display history must not interrupt the tool result. */ }
 	});
-	pi.on("session_tree", (_event, context) => updateTodo(context, true));
+	pi.on("session_tree", (event, context) => updateTodo(context, event.oldLeafId !== event.newLeafId));
 	pi.on("session_compact", (_event, context) => updateTodo(context));
 
 	function fenceEditor(context: ExtensionContext) {
