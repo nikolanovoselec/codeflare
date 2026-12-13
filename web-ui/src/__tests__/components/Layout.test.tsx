@@ -2220,34 +2220,47 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     }
   });
 
-  it.each(['Stop', 'Delete', 'Kill'] as const)('REQ-SESSION-006: dropdown %s returns to Dashboard before the request settles', async action => {
+  it.each(['Stop', 'Delete', 'Kill', 'Recovery Delete'] as const)('REQ-SESSION-006: dropdown %s returns to Dashboard before the request settles', async action => {
     mockPhone = true;
     navigationRendering.realHeader = true;
     navigationRendering.realTerminalArea = true;
     const id = 'abcdef0123456789';
-    mockSessions = [createMockSession({ id, status: 'running' })];
+    const recovery = action === 'Recovery Delete';
+    const killing = action === 'Kill';
+    const deleting = action === 'Delete' || recovery;
+    mockSessions = [createMockSession({ id, workspace: 'terminal', agentType: 'bash', generation: 7, revision: 11 })];
+    if (killing) vi.mocked(terminalStore.getConnectionState).mockReturnValue('connected');
     window.history.replaceState(null, '', `/app/session/${id}`);
     const { sessionStore } = await import('../../stores/session');
     let finish!: () => void;
     const pending = new Promise<void>(resolve => { finish = resolve; });
-    const command = vi.mocked(action === 'Stop' ? sessionStore.stopSession : action === 'Delete'
+    const command = vi.mocked(action === 'Stop' ? sessionStore.stopSession : deleting
       ? sessionStore.deleteSession : sessionStore.killSession);
     command.mockImplementationOnce(() => {
       expect(screen.queryByTestId('session-dropdown')).not.toBeInTheDocument();
       expect(screen.queryByTestId('session-context-menu')).not.toBeInTheDocument();
       expect(window.location.pathname).toBe('/app/');
+      if (killing) {
+        mockSessions = [{ ...mockSessions[0], status: 'stopping' }];
+        bumpSessionStoreVersion();
+      }
       return pending;
     });
     try {
       render(() => <Layout />);
       await waitFor(() => expect(mockActiveSessionId).toBe(id));
+      const pane = killing ? await screen.findByTestId('workspace-content') : undefined;
+      if (recovery) {
+        mockSessions = [{ ...mockSessions[0], lifecycle: 'stopped', revision: 12, status: 'stopped', shutdownPhase: 'memory-not-merged' }];
+        bumpSessionStoreVersion();
+      }
       fireEvent.click(screen.getByTestId('session-switcher'));
       fireEvent.click(within(screen.getByTestId('session-dropdown')).getByRole('button', { name: 'Session actions' }));
-      fireEvent.click(screen.getByRole('button', { name: action }));
-      if (action === 'Delete') {
+      fireEvent.click(screen.getByRole('button', { name: deleting ? 'Delete' : action }));
+      if (deleting) {
         expect(command).not.toHaveBeenCalled();
         expect(window.location.pathname).toBe(`/app/session/${id}`);
-        fireEvent.click(screen.getByRole('button', { name: 'Are you sure?' }));
+        fireEvent.click(screen.getByRole('button', { name: recovery ? 'Delete without consolidating memory?' : 'Are you sure?' }));
       }
       expect(screen.queryByTestId('session-dropdown')).not.toBeInTheDocument();
       expect(screen.queryByTestId('session-context-menu')).not.toBeInTheDocument();
@@ -2255,8 +2268,21 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       expect(screen.getByRole('region', { name: 'Session dashboard' })).toBeVisible();
       expect(mockActiveSessionId).toBeNull();
       expect(mockActiveWorkspace).toEqual({ kind: 'dashboard' });
-      expect(command).toHaveBeenCalledWith(id);
-    } finally { finish(); }
+      expect(command).toHaveBeenCalledWith(...(recovery ? [id, '7:12'] : [id]));
+      if (pane) {
+        expect(screen.getByTestId('workspace-content')).toBe(pane);
+        expect(pane).not.toBeVisible();
+        finish();
+        await pending;
+        expect(pane).toBeInTheDocument();
+        mockSessions = [{ ...mockSessions[0], status: 'stopped', lifecycle: 'stopped', revision: 12 }];
+        bumpSessionStoreVersion();
+        expect(pane).not.toBeInTheDocument();
+      }
+    } finally {
+      finish();
+      if (killing) vi.mocked(terminalStore.getConnectionState).mockReturnValue('disconnected');
+    }
   });
 
   describe('REQ-TERM-027 AC3: canonical session deep links', () => {

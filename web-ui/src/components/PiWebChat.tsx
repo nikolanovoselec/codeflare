@@ -311,6 +311,8 @@ function StockChatFrame(props: ConversationFeedback & { src: string; workflowSta
     onCleanup(() => doc.removeEventListener('codeflare-conversation-change', receive));
   });
   let loadedFrame: HTMLIFrameElement | undefined;
+  // Retire Todo on authority changes, not on equal block flags from fresh status snapshots.
+  const workflowBlocked = createMemo(() => props.workflowBlocked);
   createEffect(() => {
     const doc = feedbackDocument();
     const frame = loadedFrame;
@@ -330,7 +332,7 @@ function StockChatFrame(props: ConversationFeedback & { src: string; workflowSta
   createEffect(() => {
     const doc = feedbackDocument();
     const state = props.workflowState;
-    const blocked = props.workflowBlocked;
+    const blocked = workflowBlocked();
     if (!doc || loadedFrame?.contentDocument !== doc) return;
     const root = doc.documentElement;
     const clear = () => {
@@ -349,7 +351,7 @@ function StockChatFrame(props: ConversationFeedback & { src: string; workflowSta
   });
   createEffect(() => {
     const doc = feedbackDocument();
-    const blocked = props.workflowBlocked;
+    const blocked = workflowBlocked();
     const frame = loadedFrame;
     if (!doc || frame?.contentDocument !== doc) return;
     let pending: string | undefined;

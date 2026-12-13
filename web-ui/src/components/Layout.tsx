@@ -144,7 +144,7 @@ const Layout: Component<LayoutProps> = (props) => {
     chatRecovery.delete(id);
     setRetainedChats(entries => entries.filter(entry => entry.frame.id !== id));
   };
-  const [retainedTerminal, setRetainedTerminal] = createSignal<{ pane: VisibleTerminalPane; generation: number }>();
+  const [retainedTerminal, setRetainedTerminal] = createSignal<{ pane: VisibleTerminalPane; generation: number; awaitingKillExit: boolean }>();
   const clearRetainedTerminal = () => {
     const pane = retainedTerminal()?.pane;
     if (!pane) return;
@@ -283,14 +283,18 @@ const Layout: Component<LayoutProps> = (props) => {
     const retained = retainedTerminal();
     if (!retained) return;
     const session = sessionStore.sessions.find(row => row.id === retained.pane.sessionId);
-    if (!session || session.generation !== retained.generation || session.status !== 'running' || session.lifecycle === 'stopping'
+    if (!session || session.generation !== retained.generation) return;
+    // Kill publishes local stopping intent before the request settles. Keep
+    // the connected pane parked until the ordered catalog confirms exit.
+    if (retained.awaitingKillExit) return session.status !== 'stopped' ? retained.pane : undefined;
+    if (session.status !== 'running' || session.lifecycle === 'stopping'
       || (isPiWebSession(session) && piWebStatus()?.surface !== 'terminal')) return;
     return retained.pane;
   });
   createEffect(() => {
     if (!showTerminal() && retainedTerminal() && !parkedTerminalPane()) clearRetainedTerminal();
   });
-  const rememberOpenTerminal = () => {
+  const rememberOpenTerminal = (awaitingKillExit = false) => {
     const session = sessionStore.getActiveSession();
     const workspace = terminalWorkspaceStore.getActiveWorkspace();
     if (!showTerminal() || workspace.kind !== 'session' || !session?.generation || session.status !== 'running'
@@ -300,7 +304,7 @@ const Layout: Component<LayoutProps> = (props) => {
     const pane = terminalWorkspaceStore.getVisiblePanes().find(row => row.source === 'session' && row.sessionId === session.id);
     if (!pane || terminalStore.getConnectionState(pane.sessionId, pane.terminalId) !== 'connected') return;
     terminalStore.setParked(pane.sessionId, pane.terminalId, true);
-    setRetainedTerminal({ pane, generation: session.generation });
+    setRetainedTerminal({ pane, generation: session.generation, awaitingKillExit });
   };
   const piWebSwitchingTarget = () => piWeb()?.switchingTarget();
   const modeAvailable = () => canChoosePiSurface(sessionStore.preferences, sessionStore.allowedAgents);
@@ -1215,9 +1219,9 @@ const Layout: Component<LayoutProps> = (props) => {
     }
   };
 
-  const keepDashboardOwnership = (historyMode?: 'push' | 'replace') => batch(() => {
+  const keepDashboardOwnership = (historyMode?: 'push' | 'replace', awaitingKillExit = false) => batch(() => {
     rememberOpenChat();
-    rememberOpenTerminal();
+    rememberOpenTerminal(awaitingKillExit);
     setViewState('dashboard');
     terminalWorkspaceStore.setDashboardWorkspace();
     setShowTilingOverlay(false);
@@ -1681,7 +1685,7 @@ const Layout: Component<LayoutProps> = (props) => {
             onSelectSession={handleSelectSession}
             onStopSession={id => batch(() => { keepDashboardOwnership('replace'); void handleStopSession(id); })}
             onKillSession={id => batch(() => {
-              if (sessionStore.activeSessionId === id) keepDashboardOwnership('replace');
+              if (sessionStore.activeSessionId === id) keepDashboardOwnership('replace', true);
               void sessionStore.killSession(id);
             })}
             onDeleteSession={(id, discardMemory) => batch(() => {

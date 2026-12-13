@@ -203,7 +203,7 @@ Test-method and deployed-runtime evidence have distinct scope; see [Lifecycle ev
 
 **Constraints:**
 
-- Submitting Stop, Delete, or Kill for the current session from its dropdown dismisses the picker and returns to Dashboard immediately, without waiting for shutdown or changing the rules for workspace disposal. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (REQ-SESSION-006: dropdown %s returns to Dashboard before the request settles) -->
+- Submitting Stop, Delete, or Kill for the current session from its dropdown dismisses the action menu and picker and returns to Dashboard immediately, without waiting for shutdown or changing the rules for workspace disposal. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (REQ-SESSION-006: dropdown %s returns to Dashboard before the request settles) --> <!-- @impl: web-ui/src/components/SessionDropdown.tsx::SessionDropdown -->
 - Existing final agent-event drain, final sync, teardown ceilings and storage durability remain unchanged.
 
 **Priority:** P0
@@ -368,7 +368,7 @@ Test-method and deployed-runtime evidence have distinct scope; see [Lifecycle ev
 
 **Constraints:**
 
-- Preserve Rename, Stop, Kill, Delete ordering and behavior except for the [recovery-card Delete restriction](#req-session-043-queued-graceful-shutdown-and-memory-recovery). Kill uses the Material Design `file-excel-box` glyph. <!-- @impl: web-ui/src/components/SessionContextMenu.tsx::SessionContextMenu --> <!-- @test: web-ui/src/__tests__/components/SessionContextMenu.test.tsx (REQ-SESSION-038: optional KILL action) --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-SESSION-038: dashboard KILL remains accessible for %s without entering the session) -->
+- Preserve Rename, Stop, Kill, Delete ordering and behavior except for the [current-session Dashboard handoff](#req-session-006-user-can-start-stop-restart-and-delete-sessions) and the [recovery-card Delete restriction](#req-session-043-queued-graceful-shutdown-and-memory-recovery). Kill uses the Material Design `file-excel-box` glyph. <!-- @impl: web-ui/src/components/SessionContextMenu.tsx::SessionContextMenu --> <!-- @test: web-ui/src/__tests__/components/SessionContextMenu.test.tsx (REQ-SESSION-038: optional KILL action) --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-SESSION-038: dashboard KILL remains accessible for %s without entering the session) -->
 - Existing context-menu dismissal on action invocation remains unchanged. <!-- @impl: web-ui/src/components/SessionContextMenu.tsx::SessionContextMenu --> <!-- @test: web-ui/src/__tests__/components/SessionContextMenu.test.tsx (REQ-SESSION-038: optional KILL action) --> <!-- @test: web-ui/src/__tests__/components/SessionDropdown.test.tsx (REQ-SESSION-038: KILL in the existing session menu) -->
 - Existing Stop, Rename and idle-timeout behavior remains unchanged. <!-- @impl: web-ui/src/components/SessionContextMenu.tsx::SessionContextMenu --> <!-- @impl: src/container/container-lifecycle.ts::destroy --> <!-- @test: web-ui/src/__tests__/components/SessionContextMenu.test.tsx (REQ-SESSION-038: optional KILL action) --> <!-- @test: src/__tests__/container/session-kill.test.ts (REQ-SESSION-039 / REQ-SESSION-040: DO-owned native force termination) -->
 - No automatic recovery scheduler, idle-policy change or new user setting.

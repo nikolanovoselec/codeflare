@@ -110,7 +110,8 @@ describe('Vibe attention recovery', () => {
       receive(payload: object) { this.onmessage?.({ data: JSON.stringify(payload) }); }
     }
     vi.stubGlobal('WebSocket', AttentionSocket);
-    const view = render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active} />);
+    const [status, setStatus] = createSignal<typeof active | typeof waiting>(active);
+    const view = render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={status()} />);
     const load = (fireLoad = true) => {
       const frame = chatFrame();
       const doc = document.implementation.createHTMLDocument('Chat');
@@ -170,6 +171,16 @@ describe('Vibe attention recovery', () => {
       socket.receive({ type: 'todo-list', requestId: 'second', revision: 'r2', tasks: null });
       expect(observed).toHaveBeenCalledTimes(1);
       expect(observed.mock.calls[0]?.[0].detail.tasks).toBeNull();
+      const invalidated = vi.fn();
+      current.addEventListener('codeflare-todo-invalidated', invalidated);
+      setStatus({ ...active });
+      expect(chatFrame().contentDocument).toBe(current);
+      expect(invalidated).not.toHaveBeenCalled();
+      socket.receive({ type: 'todo-list', requestId: 'second', revision: 'r2', tasks: [{ id: 2, subject: 'Still current', status: 'pending', blockedBy: [] }] });
+      expect(observed.mock.lastCall?.[0].detail.tasks).toEqual([{ id: 2, subject: 'Still current', status: 'pending', blockedBy: [] }]);
+      setStatus(waiting);
+      expect(invalidated.mock.lastCall?.[0].detail).toEqual({ requestId: 'second', revoked: true });
+      expect(socket.send).toHaveBeenLastCalledWith(JSON.stringify({ type: 'todo-close', requestId: 'second' }));
     } finally { view.unmount(); vi.unstubAllGlobals(); }
   });
 
