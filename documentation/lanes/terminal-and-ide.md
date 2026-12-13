@@ -17,7 +17,7 @@ Browser terminal and editor client contracts, mobile compatibility, viewport own
 - [Scroll Stability](#scroll-stability)
 - [Transport Recovery](#transport-recovery)
 - [Behavioral Test Matrix](#behavioral-test-matrix)
-- [GitHub workspace acceptance](#github-workspace-acceptance)
+- [GitHub workspace acceptance](#github-workspace-manual-acceptance)
 - [Requirement and Source Map](#requirement-and-source-map)
 - [Terminal manual qualification](#terminal-manual-qualification)
 - [Related Documentation](#related-documentation)
@@ -565,7 +565,7 @@ For [REQ-GITHUB-002](../../sdd/spec/github.md#req-github-002-github-panel-and-re
 
 Repository search is disclosed on demand at every breakpoint. Opening the magnify toggle reveals and synchronously focuses the input; touch also scrolls it above the keyboard. Closing hides the input and clears the filter, so hidden search cannot silently narrow the list. <!-- @impl: web-ui/src/components/github/GitHubPanel.tsx::toggleSearch --> [REQ-GITHUB-011](../../sdd/spec/github.md#req-github-011-mobile-search-disclosure-with-autofocus). Pixel allocation and protected-deployment viewport checks retain their manual qualifiers; source descriptions do not establish device acceptance.
 
-The GitHub Browser appends the next page automatically near the end of the visible list, including when all rows fit. Search filters loaded pages only; clear the query to resume automatic continuation. After a temporary failure, clear any active search to restore **Retry loading more repositories**. It keeps existing rows and requests the same page. <!-- @impl: web-ui/src/components/github/RepoList.tsx::RepoList -->
+The GitHub Browser appends the next page near the end of the visible unfiltered list, even if all rows fit. Clearing search normally resumes continuation. After a failed append, clearing search instead restores **Retry loading more repositories**; only pressing it retries that page, and the loaded rows remain. First-page refresh and retry are unchanged. <!-- @impl: web-ui/src/components/github/RepoList.tsx::RepoList -->
 
 On Dashboard return, the GitHub panel reuses its repository list and search. An unpaginated list may refresh quietly after five minutes; accumulated pages wait for explicit reload. Returning does not retry a failed continuation: use the same-page retry above. A changed connection discards the prior account's repositories. If the repository list reports `GITHUB_CREDENTIAL_REJECTED`, Dashboard return skips quiet list refresh. Vibe GitHub Details offers [reconnect](#vibe-drawer-acceptance). This policy applies only to file and repository listings, not session status, readiness, or quota polling. <!-- @impl: web-ui/src/stores/github.ts::loadStatus -->
 
@@ -1055,6 +1055,8 @@ Use existing content where Storage is shorter than unfiltered GitHub but taller 
 At mobile width in **Code**, switch to each face. Verify short content centers the active face. With an overflowing repository list and an overflowing Storage list, scroll each face to its last item and confirm that the list, not the page, scrolls within the viewport cap. Use existing content and mark unavailable short or overflowing cases unverified. Check that none of these layouts introduces page overflow.
 
 For [continuation](../../sdd/spec/github.md#req-github-009-github-repository-list-viewport-and-empty-states), use an existing account with another page. If the visible unfiltered list fits, verify it appends without scrolling. While a matching search is active, verify no new page is requested. Flip to Storage before the list end comes into view; verify no new request starts while GitHub is hidden. Return, clear any search and check that exposing the list end appends a page. Record redacted page-request observations and mark missing cases unexercised. Simulated intersection tests verify dispatch rules, not rendered geometry.
+
+With an overflowing list and more pages, note the visible row and position before append. Verify old rows and scroll position stay in place as new rows arrive, without a **Load more** button.
 
 <a id="specification-coverage"></a>
 ## Requirement and Source Map

@@ -252,6 +252,18 @@ describe('Vibe attention recovery', () => {
       } else {
         expect(list.mock.calls.map(([event]) => event.detail.tasks)).toEqual([result === 'new-branch'
           ? [{ id: 2, subject: 'Current branch task', status: 'pending', blockedBy: [] }] : null]);
+        if (result === 'no-reply') {
+          expect(list.mock.lastCall?.[0].detail).toMatchObject({ requestId: 'current-branch', tasks: null, exhausted: true });
+          expect(renewed.sent).toEqual([
+            { type: 'todo-open', requestId: 'current-branch' },
+            { type: 'todo-close', requestId: 'current-branch', refreshWorkflow: true },
+          ]);
+          renewed.receive({ type: 'workflow-state', loop: 'paused', goal: 'none', todo: 'active' });
+          expect(workflowStates()).toEqual(['active', 'paused', 'none']);
+          renewed.receive({ ...reply, requestId: 'current-branch' });
+          expect(list).toHaveBeenCalledTimes(1);
+          expect(clients).toHaveLength(2);
+        }
       }
     } finally { view.unmount(); vi.unstubAllGlobals(); vi.useRealTimers(); }
   });

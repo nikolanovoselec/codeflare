@@ -152,7 +152,7 @@ describe('Dashboard GitHub listing freshness', () => {
     expect(githubStore.repos).toEqual([]);
   });
 
-  it('REQ-GITHUB-332: a failed continuation keeps already loaded pages on automatic retry', async () => {
+  it('REQ-GITHUB-332: initial-page retry does not replace loaded pages after a failed continuation', async () => {
     repos.mockResolvedValueOnce({ repos: [repo('owner/first')], page: 1, hasMore: true })
       .mockResolvedValueOnce({ repos: [repo('owner/second')], page: 2, hasMore: true })
       .mockRejectedValueOnce(new Error('GitHub unavailable'))

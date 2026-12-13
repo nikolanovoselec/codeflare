@@ -157,7 +157,7 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
   const todoDigest = (tasks: unknown[]) => createHash('sha256').update(JSON.stringify(tasks)).digest('hex');
   type AttentionView = { attachment: string | undefined; sent?: string; todo?: { requestId: string; revision: string | null; branchEpoch?: string; digest?: string } };
   const attentionClients = new Map<WebSocket, AttentionView>();
-  function updateWorkflowState(only?: WebSocket): void {
+  function updateWorkflowState(only?: WebSocket, refresh = false): void {
     if (!attentionClients.size) return;
     const attachment = runtime.attachment;
     const state = runtime.workflowState(attachment);
@@ -179,7 +179,7 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
           view.todo = undefined;
         }
       }
-      if (snapshot && snapshot !== view.sent) {
+      if (snapshot && (snapshot !== view.sent || refresh)) {
         view.sent = snapshot;
         client.send(snapshot);
       }
@@ -709,12 +709,15 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
           if (binary || Buffer.byteLength(frame.toString()) > 256) { client.close(1008); return; }
           try {
             const message = JSON.parse(frame.toString());
-            if (message && (message.type === 'todo-open' || message.type === 'todo-close') && Object.keys(message).length === 2
+            const refreshWorkflow = message?.type === 'todo-close' && message.refreshWorkflow === true;
+            if (message && (message.type === 'todo-open' || message.type === 'todo-close')
+              && Object.keys(message).length === (refreshWorkflow ? 3 : 2)
               && typeof message.requestId === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(message.requestId)) {
               const view = attentionClients.get(client);
               if (!view || client.readyState !== WebSocket.OPEN) return;
               if (message.type === 'todo-close') {
                 if (view.todo?.requestId === message.requestId) view.todo = undefined;
+                if (refreshWorkflow) updateWorkflowState(client, true);
                 return;
               }
               if (client.bufferedAmount > maxBody) { client.terminate(); return; }

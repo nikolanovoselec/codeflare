@@ -620,8 +620,10 @@ export default function PiWebChat(props: PiWebChatProps) {
         detail: { requestId: revoked.requestId, revoked: true, ...(reconnecting && { reconnecting }) },
       }));
     }
-    const unavailable = ({ doc, requestId }: TodoRead) =>
-      doc.dispatchEvent(new CustomEvent('codeflare-todo-list', { detail: { requestId, revision: null, tasks: null } }));
+    const unavailable = ({ doc, requestId }: TodoRead, exhausted = false) =>
+      doc.dispatchEvent(new CustomEvent('codeflare-todo-list', {
+        detail: { requestId, revision: null, tasks: null, ...(exhausted && { exhausted }) },
+      }));
     todoIntent = (frame, doc, type, requestId, allowReconnect) => {
       if (type === 'todo-close') {
         if (todo?.doc !== doc || todo.requestId !== requestId) return;
@@ -640,9 +642,11 @@ export default function PiWebChat(props: PiWebChatProps) {
           if (todo !== read || !currentDocument(read)) return;
           if (!allowReconnect) {
             todo = undefined;
-            if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'todo-close', requestId }));
-            unavailable(read);
+            unavailable(read, true);
             setWorkflowSnapshot(undefined);
+            if (socket?.readyState === WebSocket.OPEN) {
+              socket.send(JSON.stringify({ type: 'todo-close', requestId, refreshWorkflow: true }));
+            }
             return;
           }
           // Retire the dead read and its connection's state. The popup may

@@ -2760,6 +2760,31 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       && !popup.querySelector('button') && window.fixtureTodoRequest !== ${JSON.stringify(retiredRequest)}
       && window.fixtureTodoAllowsReconnect === false;
   })()`), Boolean);
+  const exhaustedRequest = await page(`(() => {
+    const requestId = window.fixtureTodoRequest;
+    document.dispatchEvent(new CustomEvent('codeflare-todo-list', { detail: {
+      requestId, revision: null, tasks: null, exhausted: true,
+    } }));
+    const root = document.documentElement;
+    delete root.dataset.codeflareTodoState;
+    delete root.dataset.codeflareLoopState;
+    delete root.dataset.codeflareGoalState;
+    return requestId;
+  })()`);
+  await until('Exhausted Todo stays open and workflow controls lose confirmation', () => page(`(() => {
+    const popup = ${todoPanel};
+    return popup === window.fixtureOpenTodo && popup?.matches(':popover-open') && popup.textContent.includes('Tasks unavailable')
+      && !popup.querySelector('button') && ${workflowButton('Loop')}?.disabled && ${workflowButton('Goal')}?.disabled;
+  })()`), Boolean);
+  await page(`Object.assign(document.documentElement.dataset, {
+    codeflareTodoState: 'active', codeflareLoopState: 'enabled', codeflareGoalState: 'none',
+  });`);
+  await until('Fresh workflow flags restore controls without renewing the exhausted Todo opening', () => page(`(() => {
+    const popup = ${todoPanel};
+    return popup === window.fixtureOpenTodo && popup?.matches(':popover-open') && popup.textContent.includes('Tasks unavailable')
+      && !popup.querySelector('button') && window.fixtureTodoRequest === ${JSON.stringify(exhaustedRequest)}
+      && !${workflowButton('Loop')}?.disabled && !${workflowButton('Goal')}?.disabled;
+  })()`), Boolean);
   await page(`delete document.documentElement.dataset.codeflareTodoState`);
   await afterRender();
   const triggerPoint = await page(`(() => {

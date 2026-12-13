@@ -887,7 +887,9 @@ export default function (pi) {
         const next = workflowFrame(client);
         client.send(JSON.stringify({ type: 'todo-open', requestId: 'fixture-task-change' }));
         assert.deepEqual(await next, { ...view, requestId: 'fixture-task-change', revision: changedView.revision, tasks: nextTasks });
-        client.send(JSON.stringify({ type: 'todo-close', requestId: 'fixture-task-change' }));
+        const reconfirmed = workflowFrame(client);
+        client.send(JSON.stringify({ type: 'todo-close', requestId: 'fixture-task-change', refreshWorkflow: true }));
+        assert.deepEqual(await reconfirmed, refreshedFlags, 'closing an exhausted read reconfirms unchanged flags on the same socket');
         const changed = workflowFrame(client);
         const inactiveChanged = workflowFrame(inactive);
         await api(`${ref}/commands/run`, 200, { cwd, text: '/codeflare-workflow-fixture' });

@@ -260,11 +260,15 @@ function mountTodoPopup({ anchor, editor, canAct, page, lifetimeSignal }) {
   };
   const listener = { signal: lifetimeSignal };
   document.addEventListener('codeflare-todo-list', event => {
-    if (event.detail?.requestId !== popup?.requestId || !popup) return;
+    if (!popup || !popup.requestId || event.detail?.requestId !== popup.requestId) return;
+    if (event.detail.exhausted === true) {
+      popup.requestId = '';
+      popup.exhausted = true;
+    }
     render(event.detail.tasks);
   }, listener);
   document.addEventListener('codeflare-todo-invalidated', event => {
-    if (!popup || event.detail?.requestId !== popup.requestId) return;
+    if (!popup || !popup.requestId || event.detail?.requestId !== popup.requestId) return;
     if (event.detail.revoked) {
       if (event.detail.reconnecting) popup.reconnected = true;
       popup.requestId = '';
@@ -279,7 +283,7 @@ function mountTodoPopup({ anchor, editor, canAct, page, lifetimeSignal }) {
   anchor.setAttribute('aria-expanded', 'false');
   lifetimeSignal.addEventListener('abort', close, { once: true });
   return { close, get open() { return !!popup; }, sync(state) {
-    if (!popup || popup.state === state) return;
+    if (!popup || popup.exhausted || popup.state === state) return;
     popup.state = state;
     if (state === 'active' || state === 'none') {
       if (popup.requestId) {
