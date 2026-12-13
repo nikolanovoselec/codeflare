@@ -1944,6 +1944,8 @@ const server = createServer(async (req, res) => {
       for await (const chunk of req) chunks.push(chunk);
       const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
       const { input } = body;
+      const waitingResponse = submit && (input?.secret === 'synthetic-unavailable' ? 'unavailable'
+        : input?.secret === 'synthetic-active' ? 'active' : undefined);
       const valid = !searchParams.size && req.headers.origin === `http://${req.headers.host}`
         && Object.keys(body).length === 5
         && body.revision === 'fixture-private-input' && body.scope === 'workspace'
@@ -1951,11 +1953,11 @@ const server = createServer(async (req, res) => {
         && input?.sessionId === bound && input.requestId === privateRequest.requestId
         && Object.keys(input).length === (submit ? 4 : 2)
         && (!submit || input.confirmedDestination === privateRequest.destination
-          && [privateFixtureValue, 'synthetic-unavailable'].includes(input.secret));
-      privateOperations.push(valid ? (submit ? input.secret === 'synthetic-unavailable' ? 'unavailable-submit' : 'submit' : notify ? 'notify' : 'status') : 'invalid');
+          && (input.secret === privateFixtureValue || waitingResponse));
+      privateOperations.push(valid ? (submit ? waitingResponse ? waitingResponse + '-submit' : 'submit' : notify ? 'notify' : 'status') : 'invalid');
       if (!valid) { res.writeHead(400).end(); return; }
-      if (submit && input.secret === 'synthetic-unavailable') {
-        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ record: privateRequest, unavailable: true }));
+      if (waitingResponse) {
+        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ record: privateRequest, [waitingResponse]: true }));
       } else if (submit) {
         savedPrivateInput = true;
         // Model the Host losing the upstream acknowledgement after commitment.
@@ -3795,17 +3797,22 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         return unchanged;
       })()`), true, 'Ordinary transcript reconciliation preserves the active masked form');
       assert.equal(privateOperations.length, refreshOffset);
-      milestone = 'recovering an unavailable Save';
-      await page(`(() => {
-        const field = ${field};
-        field.value = 'synthetic-unavailable';
-        field.form.querySelector('button[type="submit"]').click();
-      })()`);
-      await until('unavailable waiting request offers Check status', formState, view => view?.recovery);
-      assert.deepEqual(await page(`Array.from((${formRoot}).querySelectorAll('button:enabled'), b => b.textContent.trim())`), ['Check status']);
-      assert.equal(await page(`!!(${formRoot}).querySelector('.secret')`), false);
-      await page(`Array.from((${formRoot}).querySelectorAll('button')).find(b => b.textContent.trim() === 'Check status').click()`);
-      await until('confirmed waiting can accept a fresh entry', formState, view => view?.enabled);
+      for (const response of ['unavailable', 'active']) {
+        milestone = `recovering a ${response} waiting response`;
+        const offset = privateOperations.length;
+        await page(`(() => {
+          const field = ${field};
+          field.value = ${JSON.stringify('synthetic-' + response)};
+          field.form.querySelector('button[type="submit"]').click();
+        })()`);
+        await until('waiting request offers Check status', formState, view => view?.recovery);
+        assert.deepEqual(await page(`Array.from((${formRoot}).querySelectorAll('button:enabled'), b => b.textContent.trim())`), ['Check status']);
+        assert.equal(await page(`!!(${formRoot}).querySelector('.secret')`), false);
+        assert.deepEqual(privateOperations.slice(offset), [response + '-submit']);
+        await page(`Array.from((${formRoot}).querySelectorAll('button')).find(b => b.textContent.trim() === 'Check status').click()`);
+        await until('confirmed waiting can accept a fresh entry', formState, view => view?.enabled);
+        assert.deepEqual(privateOperations.slice(offset), [response + '-submit', 'status']);
+      }
       milestone = 'clicking Save';
       await until('stock transcript renderer submits Private input once', () => page(`(() => {
         if (window.fixturePrivateSaveClicked) return true;
@@ -3866,7 +3873,10 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       assert.equal(await page(`!!(${formRoot})`), false, 'Acknowledged input does not remount on transcript reload');
       await checkEarlier();
       assert.equal(privateOperations.filter(operation => operation === 'submit').length, 1, 'reload and recovery never resend the value');
-      assert.ok(privateOperations.every(operation => ['status', 'submit', 'unavailable-submit', 'notify'].includes(operation)));
+      for (const operation of ['unavailable-submit', 'active-submit']) {
+        assert.equal(privateOperations.filter(received => received === operation).length, 1, 'recovery never replays the prior value');
+      }
+      assert.ok(privateOperations.every(operation => ['status', 'submit', 'unavailable-submit', 'active-submit', 'notify'].includes(operation)));
     } catch {
       const view = await formState().catch(() => undefined);
       const visible = await messages().catch(() => []);

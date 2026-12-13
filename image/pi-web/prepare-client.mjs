@@ -517,7 +517,14 @@ function patchPiWebPrivateInputRenderer(source) {
       t.entry.details.privateInput[key]===this.request.entry.details?.privateInput?.[key])
     &&t.selection?.renderer&&t.selection.renderer===this.request.selection?.renderer
     &&!(\`error\` in t.selection)&&!(\`error\` in this.request.selection))`;
+  const adapter = 'let n=e.resolve.bind(e),i=e.id;return Object.freeze({id:e.id,target:`tool`';
+  const wrapRenderer = 'if(s===void 0||o.has(s))return s;let c=s.render.bind(s);return Object.freeze(';
+  const endWrapper = 'return t})})}})}if(e.target!==`custom-message`)';
   return replaceReviewed(source, [
+    [adapter, adapter.replace('return Object.freeze', 'const privateWrappers=new WeakMap;return Object.freeze')],
+    [wrapRenderer, wrapRenderer.replace('let c=', `const cache=${privateEntry}&&i===\`private-input\`&&e===\`request_private_input\`;
+      if(cache&&privateWrappers.has(s))return privateWrappers.get(s);let c=`).replace('return Object.freeze', 'const wrapped=Object.freeze')],
+    [endWrapper, 'return t})});if(cache)privateWrappers.set(s,wrapped);return wrapped}})}if(e.target!==`custom-message`)'],
     [rendererUpdate, `${rendererUpdate}const samePrivateRequest=${samePrivateRequest};`],
     [changedEntry, `(${changedEntry}&&!samePrivateRequest)`],
     [changedSelection, `(${changedSelection}&&!samePrivateRequest)`],
@@ -531,6 +538,8 @@ function patchPiWebPrivateInputRenderer(source) {
 
 function patchPiWebPrivateInputForm(source) {
   return replaceReviewed(source, [
+    ['f.unavailable === !0 || p.status === "writing"', `f.unavailable === !0 || p.status === "writing"
+      || location.pathname.startsWith('/api/pi-web/') && p.status === "waiting" && f.active === !0`],
     ['let e = this.record, t = e?.status === "waiting",', `const embedded = location.pathname.startsWith('/api/pi-web/');
     if (embedded && this.delivered && ["saved", "cancelled", "failed"].includes(this.record?.status)) return z;
     let e = this.record, t = e?.status === "waiting" && (!embedded || !this.needsStatus && (this.ready || this.busy && this.field())),`],
