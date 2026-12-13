@@ -329,8 +329,9 @@ Check centering without an active [repository restore notice](#repository-restor
 - On a phone, confirm expanded Chat anchors above the editor and compact Chat above Todo. While the popup fits, opening leaves the centered frame and keyboard unchanged.
 - On a physical phone, start with compact Chat and confirm Todo fits without moving the frame. Repeat with the keyboard already open.
 - With two tasks and enough room, verify the popup shows just two rows without scrolling. With seven or more, verify it shows six full rows plus half of the seventh, even when its title wraps.
-- On a short tablet or phone, the list may extend up to the repository-restore anchor below the workspace header. Scroll by touch and confirm the header actions stay visible.
-- Confirm refreshes, completion of the last open task, or temporarily unavailable task data do not dismiss the popup. Click outside or click **Todo** again to close without inserting text.
+- On a short tablet or phone with a repository restore in progress, open a long task list. Check the popup stays below the header and visible notice. Swipe the list; the workspace stays still and both header actions remain usable.
+- Keep Todo open through refresh and last-task completion. Stale rows clear while loading; only confirmed rows return. Actions disappear when data is unavailable or no task is open.
+- Click outside or click **Todo** again to close without inserting text. When task state is unconfirmed, Todo can dismiss an open popup but cannot open one or draft.
 - If shortening the viewport causes Todo to temporarily expand compact Chat, dismiss Todo and confirm the same compact layout returns. Otherwise mark expansion unexercised.
 - With a hardware keyboard or on desktop, press Escape with the popup open. Verify it closes and focus returns to Todo.
 - Hover over Todo, Loop, or Goal for an explanation.

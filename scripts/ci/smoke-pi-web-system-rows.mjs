@@ -2212,6 +2212,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         // Expanded Chat can use the space below the same upper anchor. The stock popup remains inside the frame.
         doc.querySelector('.repository-restore-notices').remove();
         workspace.removeAttribute('data-chat-compact');
+        workspace.style.removeProperty('--chat-compact-height');
         workspace.removeAttribute('data-chat-keyboard');
         for (const width of [760, 390]) {
           viewport.style.width = width + 'px';
@@ -2428,11 +2429,11 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         requestId: event.detail.requestId, revision: 'fixture',
         tasks: window.fixtureTodoUnavailable ? null : document.documentElement.dataset.codeflareTodoState === 'none' ? [] : [
           { id: 2, subject: 'Review <scope>', status: 'in_progress', blockedBy: [] },
-          { id: 3, subject: 'Deploy', status: 'pending', blockedBy: [2] },
+          { id: 3, subject: 'Deploy', status: 'in_progress', blockedBy: [2] },
           { id: 1, subject: 'Open PR', status: 'completed', blockedBy: [] },
           ...Array.from({ length: window.fixtureTodoLong ? 22 : 0 }, (_, i) =>
             ({ id: i + 4, subject: i === 4 ? 'The seventh task has a long title that must wrap across several lines' : 'Task ' + i, status: 'pending', blockedBy: [] })),
-        ].slice(0, window.fixtureTodoCount)
+        ].filter(task => window.fixtureTodoCount !== 2 || task.id !== 3).slice(0, window.fixtureTodoCount)
       } }));
     });
   })()`);
@@ -2557,21 +2558,32 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   })()`), Boolean);
   await page(`(() => {
     window.fixtureOpenTodo = ${todoPanel};
-    document.documentElement.dataset.codeflareTodoState = 'none';
-    const requestId = window.fixtureTodoRequest;
     window.fixtureTodoDelay = true;
-    document.dispatchEvent(new CustomEvent('codeflare-todo-invalidated', { detail: { requestId } }));
-    document.dispatchEvent(new CustomEvent('codeflare-todo-list', { detail: { requestId: window.fixtureTodoRequest, revision: 'idle', tasks: [] } }));
-    window.fixtureTodoDelay = false;
+    document.documentElement.dataset.codeflareTodoState = 'none';
   })()`);
-  await until('Becoming idle keeps the same popup open without stale rows or actions', () => page(`(() => {
+  await until('Last-task completion keeps the popup open while clearing the old view', () => page(`(() => {
     const popup = ${todoPanel};
-    return popup === window.fixtureOpenTodo && popup?.matches(':popover-open')
+    return popup === window.fixtureOpenTodo && popup?.matches(':popover-open') && popup.textContent.includes('Loading tasks…')
       && !popup.querySelector('button') && !popup.textContent.includes('Review <scope>');
   })()`), Boolean);
+  await page(`(() => {
+    document.dispatchEvent(new CustomEvent('codeflare-todo-list', { detail: { requestId: window.fixtureTodoRequest,
+      revision: 'idle', tasks: [{ id: 2, subject: 'Review <scope>', status: 'completed', blockedBy: [] },
+        { id: 1, subject: 'Open PR', status: 'completed', blockedBy: [] }] } }));
+    window.fixtureTodoDelay = false;
+  })()`);
+  await until('The same popup shows the confirmed completed row and hides actions', () => page(`(() => {
+    const popup = ${todoPanel};
+    return popup === window.fixtureOpenTodo && popup?.matches(':popover-open') && !popup.querySelector('button')
+      && popup.textContent.includes('0 open · 2 done') && popup.textContent.includes('Review <scope>')
+      && popup.textContent.includes('Complete') && !/In progress|Deploy|Loading tasks/.test(popup.textContent);
+  })()`), Boolean);
   await page(`delete document.documentElement.dataset.codeflareTodoState`);
-  await afterRender();
-  assert.equal(await page(`(${todoPanel}) === window.fixtureOpenTodo && (${todoPanel})?.matches(':popover-open')`), true);
+  await until('Unavailable state keeps the same popup but removes confirmed rows', () => page(`(() => {
+    const popup = ${todoPanel};
+    return popup === window.fixtureOpenTodo && popup?.matches(':popover-open') && !popup.querySelector('button')
+      && popup.textContent.includes('Tasks unavailable') && !popup.textContent.includes('Review <scope>');
+  })()`), Boolean);
   const triggerPoint = await page(`(() => {
     const box = (${workflowButton('Todo')}).getBoundingClientRect();
     return [box.left + box.width / 2, box.top + box.height / 2];
@@ -2614,6 +2626,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         const listBox = list.getBoundingClientRect();
         const natural = listBox.top - bounds.top + seventh.top - listBox.top + seventh.height / 2;
         const titleBox = popup.querySelector('strong').getBoundingClientRect();
+        const countBox = popup.querySelector('strong + span').getBoundingClientRect();
         const actions = [...popup.querySelectorAll('button')];
         const mid = box => box.top + box.height / 2;
         if (!(bounds.width > 0 && Math.abs(bounds.height - Math.min(natural, clearance)) <= 2
@@ -2622,6 +2635,13 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           && bounds.left >= 0 && bounds.right <= innerWidth && Math.abs(reference.top - bounds.bottom - 6) <= 1
           && getComputedStyle(popup).borderRadius === '6px' && style?.fontSize === '14px' && style.fontWeight === '400'
           && [...popup.querySelectorAll('span')].every(label => getComputedStyle(label).fontSize === style.fontSize)
+          && Math.abs(mid(countBox) - mid(titleBox)) <= 1
+          && rows.every((row, i) => {
+            const subjectTop = subjects[i].getBoundingClientRect().top;
+            const status = row.lastElementChild.getBoundingClientRect();
+            const icon = row.firstElementChild.getBoundingClientRect();
+            return Math.abs(status.top - subjectTop) <= 1 && Math.abs(mid(icon) - (subjectTop + 10)) <= 1;
+          })
           && !popup.querySelector('[aria-label="Close Tasks"]') && actions.length === 2
           && actions.every(button => {
             const box = button.getBoundingClientRect();
@@ -2656,6 +2676,69 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     await page(`document.documentElement.removeAttribute('data-codeflare-chat-compact'); window.fixtureTodoLong = false;`);
     await send('Emulation.clearDeviceMetricsOverride');
     await afterRender();
+  }
+  // Combine the stock popup and the deployed parent CSS with a visible restore notice.
+  await send('Emulation.setTouchEmulationEnabled', { enabled: true });
+  try {
+    for (const width of [760, 390]) {
+      await page(`(() => {
+        const viewport = document.createElement('iframe');
+        viewport.id = 'todo-restore-fixture';
+        viewport.style.cssText = 'position:fixed;left:0;top:0;z-index:10000;border:0;width:${width}px;height:400px';
+        viewport.srcdoc = ${JSON.stringify(compactCloneFixture)};
+        document.body.appendChild(viewport);
+      })()`);
+      const viewport = "document.querySelector('#todo-restore-fixture')";
+      await until('Restore fixture loads its workspace', () => page(`!!(${viewport})?.contentDocument?.querySelector('.repository-restore-notice')`), Boolean);
+      await page(`(() => {
+        const doc = (${viewport}).contentDocument;
+        const workspace = doc.querySelector('.layout-workspace--chat');
+        workspace.removeAttribute('data-chat-compact');
+        workspace.style.removeProperty('--chat-compact-height');
+        const frame = doc.querySelector('.pi-web-chat__frame');
+        frame.src = ${JSON.stringify(app(bound))};
+      })()`);
+      const frame = `(${viewport}).contentDocument.querySelector('.pi-web-chat__frame')`;
+      const doc = `(${frame}).contentDocument`;
+      const editor = `(${doc})?.querySelector('pi-web-app')?.shadowRoot?.querySelector('prompt-editor')`;
+      const trigger = `(${editor})?.shadowRoot?.querySelector('button[aria-label="Todo"]')`;
+      await until('Stock composer is ready under a visible restore notice', () => page(`!!(${trigger}) && !!(${editor}).view`), Boolean);
+      await page(`(() => {
+        const frame = ${frame}, doc = ${doc};
+        doc.addEventListener('codeflare-todo-fit', event => {
+          if (typeof event.detail.open === 'boolean') frame.toggleAttribute('data-codeflare-todo-open', event.detail.open);
+        });
+        doc.addEventListener('codeflare-todo-open', event => doc.dispatchEvent(new CustomEvent('codeflare-todo-list', { detail: {
+          requestId: event.detail.requestId, revision: 'restore', tasks: Array.from({ length: 10 }, (_, i) =>
+            ({ id: i + 1, subject: 'Restore fixture task ' + i, status: 'pending', blockedBy: [] }))
+        } })));
+        doc.documentElement.dataset.codeflareTodoState = 'active';
+      })()`);
+      await until('Todo can open in the restore fixture', () => page(`!(${trigger}).disabled`), Boolean);
+      await page(`(${trigger}).click()`);
+      await until('Todo fits below the restore notice with both header actions reachable', () => page(`(() => {
+        const frame = ${frame};
+        const panel = (${editor}).shadowRoot.querySelector('[data-ui-context="composer-todo"]');
+        if (!panel?.matches(':popover-open')) return false;
+        const toolbar = panel.getBoundingClientRect();
+        const outer = frame.getBoundingClientRect();
+        const notice = frame.ownerDocument.querySelector('.repository-restore-notice').getBoundingClientRect();
+        const header = frame.ownerDocument.querySelector('header').getBoundingClientRect();
+        const list = panel.lastElementChild;
+        const actions = [...panel.querySelectorAll('button')];
+        return notice.top >= header.bottom && outer.top + frame.clientTop + toolbar.top >= notice.bottom
+          && list.scrollHeight > list.clientHeight && actions.length === 2 && actions.every(action => {
+            const box = action.getBoundingClientRect();
+            const x = box.left + box.width / 2, y = box.top + box.height / 2;
+            return box.height >= 44 && action.contains(panel.getRootNode().elementFromPoint(x, y))
+              && frame.ownerDocument.elementFromPoint(outer.left + frame.clientLeft + x, outer.top + frame.clientTop + y) === frame;
+          });
+      })()`), Boolean);
+      await page(`(${viewport}).remove()`);
+    }
+  } finally {
+    await page(`document.querySelector('#todo-restore-fixture')?.remove()`);
+    await send('Emulation.setTouchEmulationEnabled', { enabled: false });
   }
   const goalDraft = '/goal execute open tasks without scope expansion, update and close finished tasks as you progress';
   await press(workflowButton('Goal'));

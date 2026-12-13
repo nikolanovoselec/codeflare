@@ -313,6 +313,22 @@ function StockChatFrame(props: ConversationFeedback & { src: string; workflowSta
   let loadedFrame: HTMLIFrameElement | undefined;
   createEffect(() => {
     const doc = feedbackDocument();
+    const frame = loadedFrame;
+    if (!doc || frame?.contentDocument !== doc) return;
+    const fit = (event: Event) => {
+      const open = (event as CustomEvent<{ open?: unknown }>).detail?.open;
+      if (typeof open === 'boolean' && frame.isConnected && frame.contentDocument === doc) {
+        frame.toggleAttribute('data-codeflare-todo-open', open);
+      }
+    };
+    doc.addEventListener('codeflare-todo-fit', fit);
+    onCleanup(() => {
+      doc.removeEventListener('codeflare-todo-fit', fit);
+      frame.removeAttribute('data-codeflare-todo-open');
+    });
+  });
+  createEffect(() => {
+    const doc = feedbackDocument();
     const state = props.workflowState;
     const blocked = props.workflowBlocked;
     if (!doc || loadedFrame?.contentDocument !== doc) return;

@@ -173,7 +173,7 @@ function mountTodoPopup({ anchor, editor, canAct, page, lifetimeSignal }) {
     owner.codeflareTodoPopup(undefined);
     panel.remove();
     if (requestId) dispatch('close', { requestId });
-    dispatch('fit', { expanded: false });
+    dispatch('fit', { open: false, expanded: false });
   };
   const request = () => {
     popup.requestId = crypto.randomUUID();
@@ -217,7 +217,7 @@ function mountTodoPopup({ anchor, editor, canAct, page, lifetimeSignal }) {
     else for (const task of [...active, ...tasks.filter(task => task.status === 'completed')]) {
       const blockers = task.blockedBy.filter(id => activeIds.has(id));
       const row = element('div', 'codeflare-todo-row');
-      const icon = workflowIcon(todoIcons[task.status]);
+      const icon = workflowIcon(todoIcons[task.status !== 'completed' && blockers.length ? 'pending' : task.status]);
       const text = element('span', 'codeflare-todo-text');
       text.append(element('span', '', task.subject), element('span', 'codeflare-todo-detail',
         `#${task.id}${blockers.length ? ` · Waiting for ${blockers.map(id => `#${id}`).join(', ')}` : ''}`));
@@ -288,6 +288,7 @@ function mountTodoPopup({ anchor, editor, canAct, page, lifetimeSignal }) {
     render(undefined);
     owner.shadowRoot.append(panel);
     anchor.setAttribute('aria-expanded', 'true');
+    dispatch('fit', { open: true });
     owner.codeflareTodoPopup({ anchor, panel, onClose: close, options: {
       placement: 'above-start', gap: 6, padding: 8, referenceElement: reference,
       get width() { return phone.matches ? reference.clientWidth : 338; },
