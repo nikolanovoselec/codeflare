@@ -155,7 +155,8 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
 
   // Keep only a digest per requester; task data stays in the validated writer view.
   const todoDigest = (tasks: unknown[]) => createHash('sha256').update(JSON.stringify(tasks)).digest('hex');
-  type AttentionView = { attachment: string | undefined; sent?: string; todo?: { requestId: string; revision: string | null; branchEpoch?: string; digest?: string } };
+  type AttentionView = { attachment: string | undefined; sent?: string; refreshPending?: boolean;
+    todo?: { requestId: string; revision: string | null; branchEpoch?: string; digest?: string } };
   const attentionClients = new Map<WebSocket, AttentionView>();
   function updateWorkflowState(only?: WebSocket, refresh = false): void {
     if (!attentionClients.size) return;
@@ -166,9 +167,15 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
     let nextDigest: string | undefined;
     const deliver = (client: WebSocket, view: AttentionView) => {
       if (client.readyState !== WebSocket.OPEN) return;
-      if (view.attachment !== attachment || (!snapshot && view.sent) || client.bufferedAmount > maxBody) {
+      if (view.attachment !== attachment || client.bufferedAmount > maxBody) {
         client.terminate();
         return;
+      }
+      if (!snapshot) {
+        // The requesting client already cleared its flags. A one-off refresh
+        // must not turn a missing read into a second popup-driven reconnect.
+        if (refresh) { view.refreshPending = true; return; }
+        if (view.sent) { client.terminate(); return; }
       }
       if (view.todo && (view.todo.revision !== (next?.revision ?? null) || view.todo.branchEpoch !== next?.branchEpoch)) {
         if (next?.tasks && next.branchEpoch && view.todo.branchEpoch === next.branchEpoch
@@ -179,8 +186,9 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
           view.todo = undefined;
         }
       }
-      if (snapshot && (snapshot !== view.sent || refresh)) {
+      if (snapshot && (snapshot !== view.sent || refresh || view.refreshPending)) {
         view.sent = snapshot;
+        view.refreshPending = false;
         client.send(snapshot);
       }
     };

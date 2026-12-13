@@ -7,7 +7,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 ## 2026-12-13: Auto-load GitHub repositories and recover unanswered Todo reads
 
 - The [GitHub Browser](github.md#req-github-009-github-repository-list-viewport-and-empty-states) appends pages when the visible unfiltered list reaches its end, even without scrolling. Temporary failures keep the loaded rows available for retry.
-- The [Vibe Todo recovery](agents.md#req-agent-317-native-workflow-state-for-vibe-chat) retires an unanswered read and reconnects once. It reads the current branch only after fresh workflow confirmation, instead of reusing the old request or staying on Loading tasks.
+- The [Vibe Todo recovery](agents.md#req-agent-317-native-workflow-state-for-vibe-chat) reconnects once after the first unanswered read and uses a new request only after fresh confirmation. If the replacement times out, the popup stays unavailable until dismissed, even if workflow controls recover.
 
 ## 2026-12-13: Open workspace images from Vibe Files
 

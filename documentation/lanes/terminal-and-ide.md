@@ -17,7 +17,7 @@ Browser terminal and editor client contracts, mobile compatibility, viewport own
 - [Scroll Stability](#scroll-stability)
 - [Transport Recovery](#transport-recovery)
 - [Behavioral Test Matrix](#behavioral-test-matrix)
-- [GitHub workspace acceptance](#github-workspace-manual-acceptance)
+- [GitHub workspace acceptance](#github-workspace-acceptance)
 - [Requirement and Source Map](#requirement-and-source-map)
 - [Terminal manual qualification](#terminal-manual-qualification)
 - [Related Documentation](#related-documentation)
@@ -329,8 +329,8 @@ The [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks the
 
 - Type an unsent draft, then open **Todo**. Verify only the current branch's tasks, statuses and open blockers appear. Opening preserves the draft and starts no turn.
 - Switch away from a Chat with open tasks, return, and open **Todo**. Verify the current tasks appear and the draft stays unchanged.
-- The [controlled transport test](../../web-ui/src/__tests__/components/PiWebChat.test.tsx) withholds the reply and checks that Chat retires the old read, reconnects once and clears workflow flags when it cannot confirm the replacement view.
-- The [packaged Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) verifies that the same popup ignores retired replies, shows **Tasks unavailable**, and requests a fresh view after confirmation.
+- The [controlled transport test](../../web-ui/src/__tests__/components/PiWebChat.test.tsx) verifies that the first unanswered read retires its request and reconnects once. If the replacement also times out, the socket can reconfirm workflow flags without another task read.
+- The [packaged Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks that fresh confirmation after the first timeout starts a new read. After exhaustion, the popup stays on **Tasks unavailable** until dismissed, even if the workflow controls recover.
 - With no open tasks, including completed-only conversations, click inactive **Todo**. It skips the popup and appends `create todos from open work and unfinished tasks, delete completed tasks` without sending or deleting tasks. An unsuccessful popup read shows **Tasks unavailable**.
 - With open tasks, the header **+ New Task** icon appends `create a new todo task: `, including the trailing space.
 - The header **Update Tasks** icon appears only with open tasks and appends `update and consolidate tasks if necessary, delete completed tasks`. Both actions close the popup and focus the editor without sending.
@@ -565,7 +565,7 @@ For [REQ-GITHUB-002](../../sdd/spec/github.md#req-github-002-github-panel-and-re
 
 Repository search is disclosed on demand at every breakpoint. Opening the magnify toggle reveals and synchronously focuses the input; touch also scrolls it above the keyboard. Closing hides the input and clears the filter, so hidden search cannot silently narrow the list. <!-- @impl: web-ui/src/components/github/GitHubPanel.tsx::toggleSearch --> [REQ-GITHUB-011](../../sdd/spec/github.md#req-github-011-mobile-search-disclosure-with-autofocus). Pixel allocation and protected-deployment viewport checks retain their manual qualifiers; source descriptions do not establish device acceptance.
 
-The GitHub Browser appends the next page near the end of the visible unfiltered list, even if all rows fit. Clearing search normally resumes continuation. After a failed append, clearing search instead restores **Retry loading more repositories**; only pressing it retries that page, and the loaded rows remain. First-page refresh and retry are unchanged. <!-- @impl: web-ui/src/components/github/RepoList.tsx::RepoList -->
+The GitHub Browser appends the next page near the end of the visible unfiltered list, even if all rows fit. Clearing search normally resumes continuation. After a temporary append failure, clearing search restores **Retry loading more repositories**. Press it to retry the same page without discarding loaded rows. [Credential failures](../../sdd/spec/github.md#req-github-009-github-repository-list-viewport-and-empty-states) use the existing connection flow. First-page refresh and retry are unchanged. <!-- @impl: web-ui/src/components/github/RepoList.tsx::RepoList -->
 
 On Dashboard return, the GitHub panel reuses its repository list and search. An unpaginated list may refresh quietly after five minutes; accumulated pages wait for explicit reload. Returning does not retry a failed continuation: use the same-page retry above. A changed connection discards the prior account's repositories. If the repository list reports `GITHUB_CREDENTIAL_REJECTED`, Dashboard return skips quiet list refresh. Vibe GitHub Details offers [reconnect](#vibe-drawer-acceptance). This policy applies only to file and repository listings, not session status, readiness, or quota polling. <!-- @impl: web-ui/src/stores/github.ts::loadStatus -->
 

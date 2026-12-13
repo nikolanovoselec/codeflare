@@ -127,11 +127,12 @@ it('confirmed dialog settlement cannot clear a later or unrelated attention even
   } finally { session.kill(); }
 });
 
-function attentionProxy(session) {
+function attentionProxy(session, workflow = {}) {
   const runtime = {
     generation: 7, attachment: 'current', ready: true, cwd: '/fixture', binding: { id: 'pi-session' },
     handoff: { permits: () => true, admit: () => () => {} },
     onRevokeAttachment() {}, onWorkflowChange() {}, workflowState() {}, async close() {},
+    ...workflow,
   };
   const proxy = createPiWebProxy({ sessionId: session.id, runtime, attentionSession: () => session, recordInput() {} });
   return { runtime, proxy, app: `/api/pi-web/${session.id}/g/7/a/current` };
@@ -150,6 +151,49 @@ async function listenOnLoopback(t, server) {
   return { host, origin, headers: { Origin: origin, 'X-Forwarded-Host': host,
     'X-Forwarded-Proto': 'http', 'X-Codeflare-Pi-Generation': '7' } };
 }
+
+it('REQ-AGENT-317 AC7: an exhausted Todo refresh waits on the same socket for confirmed flags', { timeout: 5000 }, async t => {
+  const session = new Session('workspace-1');
+  const flags = { loop: 'paused', goal: 'none', todo: 'active' };
+  const tasks = [{ id: 1, subject: 'Existing task', status: 'pending', blockedBy: [] }];
+  let evidence = { flags, todoView: { revision: 'r1', branchEpoch: 'b1', tasks } };
+  let workflowChanged;
+  const { proxy, app } = attentionProxy(session, {
+    onWorkflowChange: listener => { workflowChanged = listener; },
+    workflowState: () => evidence,
+  });
+  const server = http.createServer();
+  server.on('upgrade', proxy.upgrade);
+  const { host, headers } = await listenOnLoopback(t, server);
+  const socket = new WebSocket(`ws://${host}${app}/_attention`, { headers });
+  t.after(async () => { socket.terminate(); session.kill(); await proxy.close(); });
+  const read = () => once(socket, 'message', { signal: AbortSignal.timeout(2000) }).then(([data]) => JSON.parse(data));
+  const send = body => socket.send(JSON.stringify(body));
+  const frames = [];
+  socket.on('message', data => frames.push(JSON.parse(data)));
+  const confirmation = { type: 'workflow-state', ...flags };
+  assert.deepEqual(await read(), confirmation);
+  const list = read();
+  send({ type: 'todo-open', requestId: 'exhausted' });
+  const rows = { type: 'todo-list', requestId: 'exhausted', revision: 'r1', tasks };
+  assert.deepEqual(await list, rows);
+
+  evidence = undefined;
+  send({ type: 'todo-close', requestId: 'exhausted', refreshWorkflow: true });
+  const pong = once(socket, 'pong', { signal: AbortSignal.timeout(2000) });
+  socket.ping(); // Barrier: the close-and-refresh has been processed before evidence returns.
+  await pong;
+  assert.deepEqual(frames, [confirmation, rows], 'no stale flags or task details while evidence is missing');
+
+  const reconfirmed = read();
+  evidence = { flags, todoView: { revision: 'r2', branchEpoch: 'b2', tasks } };
+  workflowChanged();
+  assert.deepEqual(await reconfirmed, confirmation, 'unchanged flags reconfirm; retired task request stays closed');
+  const closed = once(socket, 'close', { signal: AbortSignal.timeout(2000) });
+  evidence = undefined;
+  workflowChanged();
+  await closed; // Ordinary writer-evidence loss still revokes the socket.
+});
 
 it('REQ-TERM-028 AC5: Host attention WebSocket handles dispositions, not PTY traffic, and refuses stale attachments', { timeout: 5000 }, async t => {
   const session = new Session('workspace-1');
