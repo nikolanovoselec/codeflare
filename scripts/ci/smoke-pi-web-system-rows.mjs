@@ -2591,6 +2591,11 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   await clickAt(...triggerPoint);
   await until('Clicking the open Todo trigger closes it without drafting', () => page(`!(${todoPanel}) &&
     (${workflowEditor}).view.state.doc.toString() === 'Keep this draft'`), Boolean);
+  const lastTodoRequest = await page('window.fixtureTodoRequest');
+  await clickAt(...triggerPoint);
+  await afterRender();
+  assert.equal(await page(`!(${todoPanel}) && window.fixtureTodoRequest === ${JSON.stringify(lastTodoRequest)}
+    && (${workflowEditor}).view.state.doc.toString() === 'Keep this draft'`), true, 'An unconfirmed trigger cannot reopen or draft');
   await page(`document.documentElement.dataset.codeflareTodoState = 'active'; window.fixtureTodoCount = undefined;`);
   await page(`window.fixtureTodoUnavailable = true; (${workflowEditor}).replaceText('Keep this draft');`);
   await press(workflowButton('Todo'));
@@ -2601,7 +2606,21 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       && !popup.querySelector('button') && editor.view.state.doc.toString() === 'Keep this draft'
       && !editor.view.hasFocus;
   })()`), Boolean);
+  await page(`delete document.documentElement.dataset.codeflareTodoState`);
+  await afterRender();
   await dismissTodo();
+  await afterRender();
+  assert.equal(await page(`(${workflowEditor}).shadowRoot.activeElement === (${workflowButton('Todo')})`), true,
+    'Escape leaves keyboard focus on Todo after state becomes unconfirmed');
+  const escapeTodoRequest = await page('window.fixtureTodoRequest');
+  await press(workflowButton('Todo'));
+  await afterRender();
+  assert.equal(await page(`!(${todoPanel}) && window.fixtureTodoRequest === ${JSON.stringify(escapeTodoRequest)}
+    && (${workflowEditor}).view.state.doc.toString() === 'Keep this draft'`), true,
+    'Enter on the focus-restored unconfirmed Todo cannot reopen or draft');
+  await page(`(${workflowButton('Todo')}).blur()`);
+  await until('Unconfirmed Todo disables after leaving restored focus', () => page(`(${workflowButton('Todo')}).disabled`), Boolean);
+  await page(`document.documentElement.dataset.codeflareTodoState = 'active';`);
   await page(`window.fixtureTodoUnavailable = false; (${workflowEditor}).replaceText('');`);
   try {
     for (const [width, height, compact] of [[1198, 650, false], [820, 650, false], [390, 650, false], [390, 650, true], [390, 330, true]]) {
@@ -2678,9 +2697,9 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     await afterRender();
   }
   // Combine the stock popup and the deployed parent CSS with a visible restore notice.
-  await send('Emulation.setTouchEmulationEnabled', { enabled: true });
   try {
-    for (const width of [760, 390]) {
+    for (const [width, touch] of [[760, true], [390, true], [620, false], [760, false]]) {
+      await send('Emulation.setTouchEmulationEnabled', { enabled: touch });
       await page(`(() => {
         const viewport = document.createElement('iframe');
         viewport.id = 'todo-restore-fixture';
@@ -2691,7 +2710,9 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       const viewport = "document.querySelector('#todo-restore-fixture')";
       await until('Restore fixture loads its workspace', () => page(`!!(${viewport})?.contentDocument?.querySelector('.repository-restore-notice')`), Boolean);
       await page(`(() => {
-        const doc = (${viewport}).contentDocument;
+        const host = ${viewport};
+        if (host.contentWindow.matchMedia('(pointer: coarse)').matches !== ${touch}) throw Error('Wrong restore fixture pointer mode');
+        const doc = host.contentDocument;
         const workspace = doc.querySelector('.layout-workspace--chat');
         workspace.removeAttribute('data-chat-compact');
         workspace.style.removeProperty('--chat-compact-height');
@@ -2715,24 +2736,47 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         doc.documentElement.dataset.codeflareTodoState = 'active';
       })()`);
       await until('Todo can open in the restore fixture', () => page(`!(${trigger}).disabled`), Boolean);
+      const noticeGeometry = `(() => {
+        const frame = ${frame};
+        const anchor = frame.ownerDocument.querySelector('.repository-restore-anchor--chat');
+        return [frame.getBoundingClientRect().top, anchor.getBoundingClientRect().height];
+      })()`;
+      const closedGeometry = await page(noticeGeometry);
       await page(`(${trigger}).click()`);
-      await until('Todo fits below the restore notice with both header actions reachable', () => page(`(() => {
+      const restoreView = () => page(`(() => {
         const frame = ${frame};
         const panel = (${editor}).shadowRoot.querySelector('[data-ui-context="composer-todo"]');
-        if (!panel?.matches(':popover-open')) return false;
+        if (!panel?.matches(':popover-open')) return null;
         const toolbar = panel.getBoundingClientRect();
         const outer = frame.getBoundingClientRect();
         const notice = frame.ownerDocument.querySelector('.repository-restore-notice').getBoundingClientRect();
         const header = frame.ownerDocument.querySelector('header').getBoundingClientRect();
         const list = panel.lastElementChild;
         const actions = [...panel.querySelectorAll('button')];
-        return notice.top >= header.bottom && outer.top + frame.clientTop + toolbar.top >= notice.bottom
+        const fits = notice.top >= header.bottom && outer.top + frame.clientTop + toolbar.top >= notice.bottom
           && list.scrollHeight > list.clientHeight && actions.length === 2 && actions.every(action => {
             const box = action.getBoundingClientRect();
             const x = box.left + box.width / 2, y = box.top + box.height / 2;
             return box.height >= 44 && action.contains(panel.getRootNode().elementFromPoint(x, y))
               && frame.ownerDocument.elementFromPoint(outer.left + frame.clientLeft + x, outer.top + frame.clientTop + y) === frame;
           });
+        if (!fits) return null;
+        const box = list.getBoundingClientRect();
+        const host = (${viewport}).getBoundingClientRect();
+        return { x: host.left + outer.left + frame.clientLeft + box.left + box.width / 2,
+          y: host.top + outer.top + frame.clientTop + box.top + box.height / 2,
+          scroll: list.scrollTop, top: outer.top, noticeTop: notice.top, popupTop: toolbar.top };
+      })()`);
+      const before = await until('Todo fits below the restore notice with both header actions reachable', restoreView, Boolean);
+      await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: before.x, y: before.y, deltaX: 0, deltaY: 400 });
+      await until('Scrolling moves only the list while both actions remain reachable', restoreView,
+        after => after && after.scroll > before.scroll && after.top === before.top
+          && after.noticeTop === before.noticeTop && after.popupTop === before.popupTop);
+      assert.ok((await page(noticeGeometry))[1] > closedGeometry[1], 'Opening Todo reserves flow space for the notice');
+      await page(`(${trigger}).click()`);
+      await until('Closing Todo restores pre-open notice geometry', () => page(`(() => {
+        return !(${editor}).shadowRoot.querySelector('[data-ui-context="composer-todo"]')
+          && (${noticeGeometry}).every((value, i) => Math.abs(value - ${JSON.stringify(closedGeometry)}[i]) <= 1);
       })()`), Boolean);
       await page(`(${viewport}).remove()`);
     }

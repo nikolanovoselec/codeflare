@@ -334,7 +334,13 @@ function activateWorkflowButtons({ lifetimeSignal, selection }) {
       const prefill = control.label === 'Todo' || state === control.empty;
       const available = active || (!!control.empty && state === control.empty) || (!!control.resume && state === control.resume);
       const todoOpen = control.label === 'Todo' && todoPopup?.open;
-      control.button.disabled = !todoOpen && (blocked() || !available || (prefill && !editor?.view) || !!control.pending);
+      const unavailable = !todoOpen && (blocked() || !available || (prefill && !editor?.view) || !!control.pending);
+      // Stock returns focus synchronously after Escape. Keep that focus until the user moves it.
+      const retainFocus = control.label === 'Todo' && session && !blocked() && !available
+        && control.button.getRootNode().activeElement === control.button;
+      control.button.disabled = unavailable && !retainFocus;
+      if (unavailable && retainFocus) control.button.setAttribute('aria-disabled', 'true');
+      else control.button.removeAttribute('aria-disabled');
       control.button.setAttribute('aria-pressed', String(active));
       if (control.label === 'Todo') {
         control.button.title = todoOpen ? 'Close tasks' : state === control.empty ? 'Draft a request to create and clean up tasks' : control.tooltip;
@@ -350,6 +356,7 @@ function activateWorkflowButtons({ lifetimeSignal, selection }) {
     button.setAttribute('aria-label', control.label);
     button.title = control.tooltip;
     button.append(workflowIcon(control.path));
+    if (control.label === 'Todo') button.addEventListener('blur', () => queueMicrotask(render));
     button.addEventListener('click', async () => {
       if (control.label === 'Todo' && todoPopup?.open) {
         todoPopup.close();
@@ -357,7 +364,7 @@ function activateWorkflowButtons({ lifetimeSignal, selection }) {
         return;
       }
       const session = current();
-      if (!session || blocked() || button.disabled || !button.isConnected) return;
+      if (!session || blocked() || button.disabled || button.getAttribute('aria-disabled') === 'true' || !button.isConnected) return;
       error.textContent = '';
       const state = page.getAttribute(control.state);
       if (control.label === 'Todo') {

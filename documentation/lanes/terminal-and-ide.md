@@ -331,7 +331,8 @@ Check centering without an active [repository restore notice](#repository-restor
 - With two tasks and enough room, verify the popup shows just two rows without scrolling. With seven or more, verify it shows six full rows plus half of the seventh, even when its title wraps.
 - On a short tablet or phone with a repository restore in progress, open a long task list. Check the popup stays below the header and visible notice. Swipe the list; the workspace stays still and both header actions remain usable.
 - Keep Todo open through refresh and last-task completion. Stale rows clear while loading; only confirmed rows return. Actions disappear when data is unavailable or no task is open.
-- Click outside or click **Todo** again to close without inserting text. When task state is unconfirmed, Todo can dismiss an open popup but cannot open one or draft.
+- In the [controlled Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs), make task state unavailable while Todo is open. The same popup shows **Tasks unavailable**, without old rows or actions.
+- Click outside or click **Todo** again to close without inserting text. While state is unconfirmed, click Todo again after closing: it must neither reopen nor edit the draft.
 - If shortening the viewport causes Todo to temporarily expand compact Chat, dismiss Todo and confirm the same compact layout returns. Otherwise mark expansion unexercised.
 - With a hardware keyboard or on desktop, press Escape with the popup open. Verify it closes and focus returns to Todo.
 - Hover over Todo, Loop, or Goal for an explanation.
@@ -339,7 +340,7 @@ Check centering without an active [repository restore notice](#repository-restor
 - Beside Reasoning, use **Loop** to pause or resume. An active **Goal** pauses; a paused or otherwise resumable goal resumes ([REQ-AGENT-316](../../sdd/spec/agents.md#req-agent-316-vibe-loop-and-goal-composer-controls)).
 - For REQ-AGENT-316 AC2, check that inactive icons dim like Reasoning. Active icons are neutral at the enabled Attach icon’s opacity, with the accent on the button background only. Verify these states follow Pi, including after a slash command. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.codeflare-workflow-button -->
 - With no current goal or only a completed goal, **Goal** focuses the composer. It prefills `/goal execute open tasks without scope expansion, update and close finished tasks as you progress` into an empty draft without sending, and leaves a nonempty draft unchanged.
-- During handoff or before the new conversation reports state, controls are disabled. Rejected commands are announced without changing their confirmed state.
+- During handoff or before the new conversation reports state, workflow actions are unavailable. An open Todo can still be dismissed, and Escape can leave focus on Todo without enabling it. Rejected commands are announced without changing their confirmed state.
 - With empty Vibe visibly compact and Sessions and Files closed, type `/codex` without submitting. Verify the frame expands to normal height and the suggestions are readable and selectable ([REQ-AGENT-310 AC2](../../sdd/spec/agents.md#req-agent-310-empty-vibe-picker-sizing)).
 - Close the suggestions without selecting a command. The same frame returns to compact height.
 - For [REQ-AGENT-310 AC3](../../sdd/spec/agents.md#req-agent-310-empty-vibe-picker-sizing), open a new Vibe conversation with disposable Pi settings. Start with compact Chat, Sessions and Files closed, and no notification tray header.

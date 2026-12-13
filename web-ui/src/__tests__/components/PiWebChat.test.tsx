@@ -122,10 +122,18 @@ describe('Vibe attention recovery', () => {
     };
     const intent = (doc: Document, type: 'open' | 'close', requestId: string) =>
       doc.dispatchEvent(new CustomEvent(`codeflare-todo-${type}`, { detail: { requestId } }));
+    const reportTodoOpen = (doc: Document, open: boolean) =>
+      doc.dispatchEvent(new CustomEvent('codeflare-todo-fit', { detail: { open } }));
+    const reservesNoticeSpace = () => chatFrame().matches('iframe[data-codeflare-todo-open]');
     try {
       const socket = clients[0]!;
       socket.receive({ type: 'workflow-state', loop: 'paused', goal: 'none', todo: 'active' });
       const first = load();
+      expect(reservesNoticeSpace()).toBe(false);
+      reportTodoOpen(first, true);
+      expect(reservesNoticeSpace()).toBe(true);
+      reportTodoOpen(first, false);
+      expect(reservesNoticeSpace()).toBe(false);
       const old = vi.fn();
       first.addEventListener('codeflare-todo-list', old);
       intent(first, 'open', 'first');
@@ -136,7 +144,10 @@ describe('Vibe attention recovery', () => {
       expect(old).not.toHaveBeenCalled();
       intent(first, 'open', 'navigating');
       expect(socket.send).toHaveBeenLastCalledWith(JSON.stringify({ type: 'todo-open', requestId: 'navigating' }));
+      reportTodoOpen(first, true);
       const current = load(false);
+      reportTodoOpen(first, false);
+      expect(reservesNoticeSpace()).toBe(true);
       const observed = vi.fn();
       current.addEventListener('codeflare-todo-list', observed);
       const lateReply = { type: 'todo-list', requestId: 'navigating', revision: 'r1',
@@ -145,6 +156,11 @@ describe('Vibe attention recovery', () => {
       expect(old).not.toHaveBeenCalled();
       expect(observed).not.toHaveBeenCalled();
       fireEvent.load(chatFrame());
+      expect(reservesNoticeSpace()).toBe(false);
+      reportTodoOpen(first, true);
+      expect(reservesNoticeSpace()).toBe(false);
+      reportTodoOpen(current, true);
+      expect(reservesNoticeSpace()).toBe(true);
       socket.receive(lateReply);
       expect(old).not.toHaveBeenCalled();
       expect(observed).not.toHaveBeenCalled();

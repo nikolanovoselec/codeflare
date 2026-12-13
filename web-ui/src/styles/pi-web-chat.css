@@ -207,14 +207,23 @@
     min-block-size: min-content;
   }
 
+  .layout-workspace--chat[data-chat-compact] .repository-restore-anchor--chat .repository-restore-notices:has(.repository-restore-notice) {
+    position: relative;
+    inset: auto;
+    inline-size: auto;
+    margin-inline: max(0.75rem, env(safe-area-inset-left)) max(0.75rem, env(safe-area-inset-right));
+    padding-block: 0.5rem;
+  }
+}
+
+@media (max-width: 760px), (max-height: 480px), (pointer: coarse) {
   /* An open Todo header sits at the top of its iframe on short screens.
      Keep a visible restore notice above the iframe, not on top of it. */
   .layout-workspace--chat:has(.pi-web-chat__frame[data-codeflare-todo-open]) > .repository-restore-anchor--chat:has(.repository-restore-notice) {
     min-block-size: min-content;
   }
 
-  .layout-workspace--chat:has(.pi-web-chat__frame[data-codeflare-todo-open]) .repository-restore-anchor--chat .repository-restore-notices:has(.repository-restore-notice),
-  .layout-workspace--chat[data-chat-compact] .repository-restore-anchor--chat .repository-restore-notices:has(.repository-restore-notice) {
+  .layout-workspace--chat:has(.pi-web-chat__frame[data-codeflare-todo-open]) .repository-restore-anchor--chat .repository-restore-notices:has(.repository-restore-notice) {
     position: relative;
     inset: auto;
     inline-size: auto;
