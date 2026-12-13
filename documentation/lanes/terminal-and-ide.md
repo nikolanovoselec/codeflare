@@ -268,6 +268,8 @@ Check centering without an active [repository restore notice](#repository-restor
 - Let an unanswered questionnaire reach the five-minute deadline. Verify the default is labeled **Automatic answer**, live and after reopening.
 - Submit a multi-select with no choices. Verify **No options selected** appears once, live and after reopening.
 - Enter a custom draft without submitting, then cancel the questionnaire. Verify the cancelled questionnaire leaves no answer summary at all, live or after reopening. The draft must not appear as an answer.
+
+The [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks the Cancel request and immediate visible result with HTTP confirmation alone. Use the reopening check above for persisted history; the HTTP fixture does not test live persistence.
 - Enable reduced motion, then repeat with a fresh questionnaire. Verify that neither opacity nor height animates and that the input still accepts focus.
 - Select a choice at the tail of a scrollable Vibe conversation. The answered card disappears immediately, before Chat records it.
 - In both open views, check the active timer on the left and Cancel and Send (where present) on the right.

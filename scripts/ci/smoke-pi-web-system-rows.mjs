@@ -1861,6 +1861,10 @@ async function savedQuestionnaireFixture(directory) {
   };
 }
 const stopRequests = [];
+const questionnaireFixtureStatus = () => ({ sessionId: bound, persisted: true, isStreaming: false, isCompacting: false,
+  isBashRunning: false, pendingMessageCount: 0, tokens: { input: 100, output: 30, cacheRead: 0, cacheWrite: 0, total: 130 },
+  cost: 0, pendingDialogs: [] });
+let questionnaireHttpCancel;
 const questionnaireAnswers = [];
 const modelWrites = [];
 const workflowCommands = [];
@@ -2080,6 +2084,29 @@ const server = createServer(async (req, res) => {
     res.end(JSON.stringify({ page, status, seq: includesReport ? 9 : 0, partial: null }));
     return;
   }
+  if (reviewTriageFixture && prefix === attachment && req.method === 'POST'
+      && scoped === `api/machines/local/sessions/${bound}/dialogs/cancel`) {
+    const fixture = questionnaireHttpCancel;
+    try {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      assert.ok(fixture);
+      fixture.requests++;
+      assert.deepEqual(body, { cwd, dialogId: fixture.dialog.dialogId });
+      await fixture.confirmation.promise;
+      const receipt = await fixture.cancel();
+      assert.equal(receipt.result, 'closed');
+      assert.equal(receipt.outcome.codeflareBrowserCancelled, true);
+      assert.equal(receipt.outcome.answer, undefined);
+      // Do not forward the service's close event: exercise only the HTTP receipt.
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(receipt));
+    } catch (error) {
+      if (fixture) fixture.error = String(error);
+      res.writeHead(400).end();
+    }
+    return;
+  }
   if (reviewTriageFixture && req.method === 'POST' && scoped === `api/machines/local/sessions/${bound}/dialogs/answer`) {
     try {
       const chunks = [];
@@ -2088,8 +2115,7 @@ const server = createServer(async (req, res) => {
       const reply = questionnaireStore.answer(questionnaireSession, dialogId, value);
       questionnaireAnswers.push({ dialogId, value: reply.outcome?.answer });
       res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ result: reply.status, outcome: reply.outcome,
-        sessionStatus: { sessionId: bound, persisted: true, isStreaming: false, isCompacting: false, isBashRunning: false,
-          pendingMessageCount: 0, tokens: { input: 100, output: 30, cacheRead: 0, cacheWrite: 0, total: 130 }, cost: 0, pendingDialogs: [] },
+        sessionStatus: questionnaireFixtureStatus(),
       }));
     } catch { res.writeHead(400).end(); }
     return;
@@ -4266,6 +4292,53 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         title: 'Ordinary input\n\nType your answer:', options: undefined, codeflareQuestionId: undefined, codeflareQuestionDisplay: undefined };
       await verifyClosedStatus('Untagged stock cancellation', { dialog: untagged },
         { dialogId: untagged.dialogId, reason: 'cancelled' }, 'Dismissed without an answer.');
+      await verifyQuestionnaireHttpCancel();
+      async function verifyQuestionnaireHttpCancel() {
+        const title = 'HTTP Cancel fixture question';
+        const draft = 'synthetic unsent HTTP Cancel draft';
+        const service = createDialogService([], 0);
+        Object.assign(service, { assertWritable() {}, sessionForStatusOrDialogClose: () => ({ sessionId: bound }),
+          statusFromSession: questionnaireFixtureStatus });
+        const previous = process.env.CODEFLARE_PI_WEB_DAEMON;
+        process.env.CODEFLARE_PI_WEB_DAEMON = '1';
+        try {
+          const dialog = service.pendingExtensionDialogStore.open({ sessionId: bound, kind: 'input',
+            title: '[cf-question:58131e15-5fde-4916-8075-858ed4c1a08a]' + title, runScoped: true });
+          const confirmation = Promise.withResolvers();
+          const test = questionnaireHttpCancel = { dialog, confirmation, requests: 0,
+            cancel: () => service.cancelDialog({ sessionId: bound, cwd }, dialog.dialogId) };
+          try {
+            sendFrame('dialog.opened', seq++, { dialog });
+            const input = `(${openCard})?.querySelector('input[name="dialog-answer"]')`;
+            await until('managed HTTP Cancel form opens', () => page(`Boolean(${input})`), Boolean);
+            await page(`(() => {
+              const field = ${input};
+              field.value = ${JSON.stringify(draft)};
+              field.dispatchEvent(new Event('input', { bubbles: true }));
+            })()`);
+            await press(`Array.from((${openCard}).querySelectorAll('button')).find(b => b.textContent.trim() === 'Cancel')`);
+            await until('Cancel sends the scoped HTTP request', () => test.requests, count => count === 1);
+            assert.equal(test.error, undefined);
+            assert.equal(await page(`(${input})?.value === ${JSON.stringify(draft)}`), true,
+              'While confirmation is held the form still shows the draft');
+            confirmation.resolve();
+            await until('HTTP confirmation retires the question without a countdown',
+              () => page(`!(${openCard}) && !(${closed(dialog.dialogId)})`), Boolean);
+            assert.equal(test.requests, 1);
+            assert.equal(test.error, undefined);
+            assert.deepEqual(questionnaireAnswers, [], 'Cancel never submits an answer');
+            assert.equal(await page(`Array.from((${dialogs}).querySelectorAll('formatted-text.codeflare-questionnaire'))
+              .some(part => [${JSON.stringify(title)}, ${JSON.stringify(draft)}].some(text => part.shadowRoot?.textContent.includes(text)))`), false,
+              'No answer summary appears for the cancelled question or unsent draft');
+          } finally {
+            confirmation.resolve();
+            questionnaireHttpCancel = undefined;
+          }
+        } finally {
+          if (previous === undefined) delete process.env.CODEFLARE_PI_WEB_DAEMON;
+          else process.env.CODEFLARE_PI_WEB_DAEMON = previous;
+        }
+      }
       const dialog = questionnaireDialogs.select;
       sendFrame('dialog.opened', seq, { dialog });
       const firstOption = `(${openCard})?.querySelector('.option-button')`;
