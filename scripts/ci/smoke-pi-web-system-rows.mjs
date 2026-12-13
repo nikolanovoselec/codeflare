@@ -39,7 +39,7 @@ const questionnaireStore = new PendingExtensionDialogStore();
 const reviewConsentTitle = 'Review completion is missing for codeflare-inference-mesh:dependabot/github_actions/develop/github/codeql-action/init-4.39.4.\nReason: no saved completion.';
 const reviewConsentChoices = [['Mark review complete', 'Launch review'], ['Launch review']];
 
-async function verifyReviewConsentExpiry() {
+async function loadDialogService() {
   const previousSdk = process.env.PI_WEB_PI_PACKAGE_DIR;
   const { PiSessionService } = await (async () => {
     process.env.PI_WEB_PI_PACKAGE_DIR = fileURLToPath(new URL('../../preseed/agents/pi/node_modules/@earendil-works/pi-coding-agent/', import.meta.url));
@@ -51,18 +51,21 @@ async function verifyReviewConsentExpiry() {
     }
   })();
   const { ExtensionDialogWaiters } = await import(new URL('../server/sessions/extensionDialogWaiters.js', client));
+  return (events, extensionDialogsTimeoutMs) => Object.assign(Object.create(PiSessionService.prototype), {
+    extensionDialogsTimeoutMs,
+    pendingExtensionDialogStore: new PendingExtensionDialogStore(),
+    dialogWaiters: new ExtensionDialogWaiters(),
+    events: { publish: (id, event) => events.push({ id, event }) },
+    publishStatus() {},
+    publishStatusForSessionId() {},
+  });
+}
+const createDialogService = await loadDialogService();
+async function verifyReviewConsentExpiry() {
   const sessionId = 'review-consent-fixture';
   for (const options of reviewConsentChoices) {
     const events = [];
-    // Use the real daemon methods, store and timers without creating a Pi session.
-    const service = Object.assign(Object.create(PiSessionService.prototype), {
-      extensionDialogsTimeoutMs: 20,
-      pendingExtensionDialogStore: new PendingExtensionDialogStore(),
-      dialogWaiters: new ExtensionDialogWaiters(),
-      events: { publish: (id, event) => events.push({ id, event }) },
-      publishStatus() {},
-      publishStatusForSessionId() {},
-    });
+    const service = createDialogService(events, 20);
     const answer = await service.openExtensionDialog({ sessionId, isStreaming: true }, {
       kind: 'select', title: reviewConsentTitle, options,
     });
@@ -123,6 +126,48 @@ async function produceQuestionnaireDialogs() {
     const multi = await run({ ...question, multiSelect: true }, { input: input('multi') });
     assert.ok(dialogs.multi.title.endsWith(multiInstruction));
     assert.deepEqual(multi.details.answers[0].selected, [firstLabel]);
+    const session = { sessionId: questionnaireSession, isStreaming: true };
+    const closed = {};
+    const startNative = (service, opts) => ({
+      select: (title, options, timeout) => service.openExtensionDialog(session, { kind: 'select', title, options }, opts ?? timeout),
+    });
+    const explicit = [];
+    const explicitService = createDialogService(explicit, 60_000);
+    Object.assign(explicitService, { assertWritable() {}, sessionForStatusOrDialogClose: () => session, statusFromSession() {} });
+    const cancelled = run(question, startNative(explicitService));
+    assert.equal(explicit[0]?.event.type, 'dialog.opened');
+    const receipt = await explicitService.cancelDialog({}, explicit[0].event.dialog.dialogId);
+    assert.equal((await cancelled).details.cancelled, true);
+    assert.equal(receipt.outcome.codeflareBrowserCancelled, true);
+    assert.equal(explicit[1].event.codeflareBrowserCancelled, true);
+    closed.explicit = explicit.map(row => row.event);
+
+    const nativeTimeout = [];
+    await run(question, startNative(createDialogService(nativeTimeout, 20), { timeout: 20 }));
+    assert.equal(nativeTimeout[1].event.reason, 'timeout');
+    closed.timeout = nativeTimeout.map(row => row.event);
+
+    const expired = [];
+    let fireDeadline;
+    const setTimer = globalThis.setTimeout;
+    let deadlineResult;
+    try {
+      globalThis.setTimeout = (callback, ms, ...args) => {
+        if (ms === 300_000 && !fireDeadline) fireDeadline = callback;
+        return setTimer(callback, ms, ...args);
+      };
+      deadlineResult = run(question, startNative(createDialogService(expired, 300_000)));
+    } finally { globalThis.setTimeout = setTimer; }
+    assert.ok(fireDeadline);
+    assert.equal(expired[0]?.event.type, 'dialog.opened');
+    fireDeadline();
+    const automatic = (await deadlineResult).details;
+    assert.equal(automatic.automatic, true);
+    assert.equal(automatic.answers[0].answer, firstLabel);
+    assert.equal(expired[1].event.reason, 'cancelled');
+    assert.equal(expired[1].event.codeflareBrowserCancelled, undefined);
+    closed.deadline = expired.map(row => row.event);
+    dialogs.closed = closed;
     return dialogs;
   } finally {
     if (previous === undefined) delete process.env.CODEFLARE_PI_WEB_DAEMON;
@@ -1004,18 +1049,6 @@ try {
       if (scroller.querySelector('.closed-dialog-card') || view.closedDialogs.length) {
         throw Error('The localized choice must retire before the follow-up input arrives');
       }
-      for (const [dialog, reason, shouldRemain] of [[managed.custom, 'cancelled', false],
-        [managed.select, 'cancelled', false], [managed.select, 'expired', true],
-        [{ dialogId: 'ordinary-cancel', kind: 'input', title: 'Ordinary input' }, 'cancelled', true]]) {
-        view.closedDialogs = [{ dialog, reason }];
-        await view.updateComplete;
-        await new Promise(requestAnimationFrame);
-        if (Boolean(scroller.querySelector('.closed-dialog-card')) !== shouldRemain) {
-          throw Error('Only explicit questionnaire cancellations disappear immediately');
-        }
-      }
-      view.closedDialogs = [];
-      await view.updateComplete;
       const managedCollapsed = await sample(managedExpanded, -1, 'Closing localized managed choices');
       view.pendingDialogs = [managed.custom];
       await view.updateComplete;
@@ -4210,9 +4243,29 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
             && heading.includes(${JSON.stringify(multiInstruction)}) === ${kind === 'multi'}
             && !heading.includes(${JSON.stringify(localizedSuffix)}) && Boolean((${openCard})?.querySelector('.dialog-footer .countdown'));
         })()`), Boolean);
-        sendFrame('dialog.closed', seq++, { dialogId: dialog.dialogId, reason: 'cancelled' });
+        sendFrame('dialog.closed', seq++, { dialogId: dialog.dialogId, reason: 'cancelled', codeflareBrowserCancelled: true });
         await until('the managed ' + kind + ' dialog closes', () => page(`!(${openCard}) && !(${dialogs}).querySelector('.closed-dialog-card')`), Boolean);
       }
+      const verifyClosedStatus = async (label, open, close, summary) => {
+        sendFrame('dialog.opened', seq++, { dialog: open.dialog });
+        await until(label + ' opens', () => page(`Boolean(${openCard})`), Boolean);
+        sendFrame('dialog.closed', seq++, close);
+        const card = closed(open.dialog.dialogId);
+        await until(label + ' shows the expected outcome', () => page(`!(${openCard}) && (${summary === undefined
+          ? `!(${card})` : `(${card})?.shadowRoot?.textContent.includes(${JSON.stringify(summary)})`})`), Boolean);
+        if (summary !== undefined) {
+          await press(`Array.from((${card}).shadowRoot.querySelectorAll('button')).find(b => b.textContent.trim() === 'Dismiss')`);
+          await until(label + ' is dismissed', () => page(`!(${card})`), Boolean);
+        }
+      };
+      const settlements = questionnaireDialogs.closed;
+      await verifyClosedStatus('Explicit managed Cancel', ...settlements.explicit);
+      await verifyClosedStatus('Native timeout', ...settlements.timeout, 'No answer was given before the dialog timed out.');
+      await verifyClosedStatus('Producer deadline', ...settlements.deadline, 'Dismissed without an answer.');
+      const untagged = { ...settlements.explicit[0].dialog, dialogId: 'untagged-lookalike', kind: 'input',
+        title: 'Ordinary input\n\nType your answer:', options: undefined, codeflareQuestionId: undefined, codeflareQuestionDisplay: undefined };
+      await verifyClosedStatus('Untagged stock cancellation', { dialog: untagged },
+        { dialogId: untagged.dialogId, reason: 'cancelled' }, 'Dismissed without an answer.');
       const dialog = questionnaireDialogs.select;
       sendFrame('dialog.opened', seq, { dialog });
       const firstOption = `(${openCard})?.querySelector('.option-button')`;

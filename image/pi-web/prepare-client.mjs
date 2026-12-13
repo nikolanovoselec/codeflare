@@ -100,7 +100,8 @@ function patchPiWebQuestionnaire(source) {
       return { question, references };
     }
     function codeflareRetireCancelledQuestionnaire(outcome) {
-      return ${embedded} && outcome.reason === 'cancelled' && ${isQuestionnaire('outcome.dialog')};
+      return ${embedded} && outcome.reason === 'cancelled' && outcome.codeflareBrowserCancelled === true
+        && Boolean(outcome.dialog.codeflareQuestionId) && ['select', 'input'].includes(outcome.dialog.kind);
     }
     function codeflareRetireAnsweredChoice(outcome) {
       return ${embedded} && outcome.reason === 'answered' && outcome.dialog.kind === 'select' && Boolean(outcome.dialog.codeflareQuestionId);
@@ -153,7 +154,26 @@ function patchPiWebQuestionnaire(source) {
   });
   const part = '.intentKey=${a} class="part" .contentRendering=${e.contentRendering}';
   const references = '\n          ${' + managed + '&&codeflareQuestion.references?l`<div class="codeflare-question-references">${codeflareQuestion.references.map(text=>l`<p dir="auto">${text}</p>`)}</div>`:null}';
+  // Carry positive server acknowledgement through both the event and HTTP paths.
+  const cancelProof = record => `...${record}.codeflareBrowserCancelled===!0?{codeflareBrowserCancelled:!0}:{},`;
+  const cancelDecoders = [
+    'type:`dialog.closed`,dialogId:$i(t,`dialogId`,128),reason:n,',
+    'dialogId:$i(t,`dialogId`,128),reason:n,...r===void 0?{}:{answer:r},askedAt:',
+  ];
   return replaceReviewed(source, [['function Pd(e){', summary + 'function Pd(e){'],
+    ...cancelDecoders.map(anchor => [anchor, anchor.replace('reason:n,', 'reason:n,' + cancelProof('t'))]),
+    ...['r', 'n', 'a'].map(record => {
+      const reason = `reason:${record}.reason,`;
+      const anchor = `${reason}...${record}.answer`;
+      return [anchor, anchor.replace(reason, reason + cancelProof(record))];
+    }),
+    ...['e', 't'].map(event => {
+      const call = `this.applyClosedDialog(${event}.dialogId,${event}.reason,${event}.answer)`;
+      return [call, call.slice(0, -1) + `,${event}.codeflareBrowserCancelled)`];
+    }),
+    ['applyClosedDialog(e,t,n){let r=', 'applyClosedDialog(e,t,n,codeflareBrowserCancelled){let r='],
+    ['{dialog:r,reason:t,...n===void 0?{}:{answer:n}}',
+      '{dialog:r,reason:t,...codeflareBrowserCancelled===!0?{codeflareBrowserCancelled:!0}:{},...n===void 0?{}:{answer:n}}'],
     [projection, projection + 'const questionnaire=codeflareQuestionnaireSummary(e);if(questionnaire)return [questionnaire];'],
     ...live, ['renderOpen(e){let t=', 'renderOpen(e){const codeflareQuestion=' + managed + '?codeflareQuestionParts(e):' + embedded + '?codeflareReviewConsentParts(e):null;let t='],
     [heading, namedHeading + references],
@@ -629,11 +649,28 @@ const dialogsPatched = replaceReviewed(dialogsSource, [[dialogOpen, String.raw` 
         const sessionId`], [dialogTitle, `            title: requireText(questionnaire ? input.title.slice(questionnaire[0].length) : input.title, "dialog title"),
             ...(questionnaire ? { codeflareQuestionId: questionnaire[1], ...(questionnaire[2] ? { codeflareQuestionDisplay: questionnaire[2] } : {}) } : {}),`]]);
 
+// Distinguish the existing browser Cancel route from stock signal/timeout
+// closures. The proof is server-owned and only emitted for managed Vibe forms.
+const dialogService = new URL('dist/server/sessions/piSessionService.js', root);
+const dialogServiceSource = readFileSync(dialogService, 'utf8');
+const cancel = '        const result = this.pendingExtensionDialogStore.cancel(session.sessionId, dialogId, "cancelled");';
+const cancelClosed = '        const { outcome } = result;\n        this.publishDialogClosed(session.sessionId, outcome);\n        this.dialogWaiters.settleWithCancelValue(dialogId);';
+const closeEvent = '            reason: outcome.reason,\n            ...(outcome.answer';
+const dialogServicePatched = replaceReviewed(dialogServiceSource, [
+  [cancel, `        const questionnaire = process.env.CODEFLARE_PI_WEB_DAEMON === '1' &&
+            this.pendingExtensionDialogStore.pendingDialogs(session.sessionId).some(dialog =>
+                dialog.dialogId === dialogId && dialog.codeflareQuestionId && (dialog.kind === 'select' || dialog.kind === 'input'));
+${cancel}`],
+  [cancelClosed, cancelClosed.replace('const { outcome } = result;', 'const outcome = questionnaire ? { ...result.outcome, codeflareBrowserCancelled: true } : result.outcome;')],
+  [closeEvent, closeEvent.replace('\n', '\n            ...(outcome.codeflareBrowserCancelled === true ? { codeflareBrowserCancelled: true } : {}),\n')],
+]);
+
 const privateInput = new URL('dist/pi-packages/private-input/browser/pi-web-plugin.js', root);
 const privateInputSource = readFileSync(privateInput, 'utf8');
 const privateInputPatched = patchPiWebPrivateInputForm(privateInputSource);
 
 for (const [file, original, updated] of [[path, source, patched], [index, documentSource, documentPatched],
-  [routes, routesSource, routesPatched], [gateway, gatewaySource, gatewayPatched], [transcript, transcriptSource, transcriptPatched], [dialogs, dialogsSource, dialogsPatched], [privateInput, privateInputSource, privateInputPatched]]) {
+  [routes, routesSource, routesPatched], [gateway, gatewaySource, gatewayPatched], [transcript, transcriptSource, transcriptPatched], [dialogs, dialogsSource, dialogsPatched],
+  [dialogService, dialogServiceSource, dialogServicePatched], [privateInput, privateInputSource, privateInputPatched]]) {
   if (updated !== original) writeFileSync(file, updated);
 }

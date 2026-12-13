@@ -37,6 +37,7 @@ try {
   const bundle = join(installed, assets, main);
   for (const file of ['dist/client/index.html', 'dist/server/sessions/sessionRoutes.js', 'dist/server/sessiond/sessionProxyRoutes.js',
     'dist/pi-packages/private-input/browser/pi-web-plugin.js', 'dist/server/sessions/transcriptMessages.js', 'dist/server/sessions/pendingExtensionDialogStore.js',
+    'dist/server/sessions/piSessionService.js',
     ...[entry, ...startupChunks.filter(name => name !== main)].map(name => `${assets}/${name}`)]) {
     mkdirSync(dirname(join(installed, file)), { recursive: true });
     copyFileSync(new URL(file, stock), join(installed, file));
