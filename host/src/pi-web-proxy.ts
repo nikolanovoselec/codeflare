@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocket, WebSocketServer } from 'ws';
@@ -152,22 +153,30 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
     for (const client of wss.clients) client.terminate();
   });
 
-  type AttentionView = { attachment: string | undefined; sent?: string; todo?: { requestId: string; revision: string | null } };
+  // Keep only a digest per requester; task data stays in the validated writer view.
+  const todoDigest = (tasks: unknown[]) => createHash('sha256').update(JSON.stringify(tasks)).digest('hex');
+  type AttentionView = { attachment: string | undefined; sent?: string; todo?: { requestId: string; revision: string | null; digest?: string } };
   const attentionClients = new Map<WebSocket, AttentionView>();
   function updateWorkflowState(only?: WebSocket): void {
     if (!attentionClients.size) return;
     const attachment = runtime.attachment;
     const state = runtime.workflowState(attachment);
     const snapshot = state && JSON.stringify({ type: 'workflow-state', ...state.flags });
+    const next = state?.todoView;
+    let nextDigest: string | undefined;
     const deliver = (client: WebSocket, view: AttentionView) => {
       if (client.readyState !== WebSocket.OPEN) return;
       if (view.attachment !== attachment || (!snapshot && view.sent) || client.bufferedAmount > maxBody) {
         client.terminate();
         return;
       }
-      if (view.todo && view.todo.revision !== (state?.todoView?.revision ?? null)) {
-        client.send(JSON.stringify({ type: 'todo-invalidated', requestId: view.todo.requestId }));
-        view.todo = undefined;
+      if (view.todo && view.todo.revision !== (next?.revision ?? null)) {
+        if (next?.tasks && view.todo.digest === (nextDigest ??= todoDigest(next.tasks))) {
+          view.todo.revision = next.revision;
+        } else {
+          client.send(JSON.stringify({ type: 'todo-invalidated', requestId: view.todo.requestId }));
+          view.todo = undefined;
+        }
       }
       if (snapshot && snapshot !== view.sent) {
         view.sent = snapshot;
@@ -710,7 +719,7 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
               if (client.bufferedAmount > maxBody) { client.terminate(); return; }
               const todo = runtime.workflowState(attachment)?.todoView;
               const revision = todo?.revision ?? null;
-              view.todo = { requestId: message.requestId, revision };
+              view.todo = { requestId: message.requestId, revision, digest: todo?.tasks ? todoDigest(todo.tasks) : undefined };
               client.send(JSON.stringify({ type: 'todo-list', requestId: message.requestId, revision, tasks: todo?.tasks ?? null }));
               return;
             }

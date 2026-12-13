@@ -182,6 +182,10 @@ function mountTodoPopup({ anchor, editor, canAct, page, lifetimeSignal }) {
   const render = tasks => {
     if (!popup) return;
     const { panel, owner, observer } = popup;
+    const actionsAvailable = Boolean(canAct());
+    const projection = JSON.stringify([tasks === undefined ? 'loading' : tasks, actionsAvailable]);
+    if (popup.projection === projection) return;
+    popup.projection = projection;
     observer.disconnect();
     const active = tasks?.filter(task => task.status !== 'completed') ?? [];
     const activeIds = new Set(active.map(task => task.id));
@@ -190,7 +194,7 @@ function mountTodoPopup({ anchor, editor, canAct, page, lifetimeSignal }) {
     title.append(element('strong', 'codeflare-todo-title', 'Tasks'));
     if (tasks) title.append(element('span', 'codeflare-todo-detail', `${active.length} open · ${tasks.length - active.length} done`));
     heading.append(title);
-    if (active.length && canAct()) {
+    if (active.length && actionsAvailable) {
       const actions = element('div', 'ui-toolbar ui-toolbar--primary ui-toolbar--borderless codeflare-todo-actions');
       const group = element('div', 'ui-toolbar-group ui-composer-settings');
       const action = (label, icon, text) => {

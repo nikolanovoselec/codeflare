@@ -856,10 +856,20 @@ export default function (pi) {
         assert.equal(view.requestId, 'fixture-open');
         assert.ok(view.revision);
         assert.deepEqual(view.tasks, [{ id: 1, subject: 'private fixture task', status: 'pending', blockedBy: [] }]);
-        const invalidated = workflowFrame(client);
+        // A flags change in the same receipt is a delivery barrier: any invalidation
+        // for its unchanged task projection would reach the requester first.
         const before = json(file);
+        const refreshed = workflowFrame(client);
+        const peerRefreshed = workflowFrame(inactive);
+        const refreshedFlags = { ...initialFlags, goal: 'resumable' };
+        writeFileSync(`${file}.tmp`, JSON.stringify({ ...before, goal: 'resumable',
+          todoView: { revision: randomUUID(), tasks: view.tasks } }), { mode: 0o600 });
+        renameSync(`${file}.tmp`, file);
+        assert.deepEqual(await refreshed, refreshedFlags, 'an identical confirmed projection does not invalidate the open list');
+        assert.deepEqual(await peerRefreshed, refreshedFlags);
+        const invalidated = workflowFrame(client);
         const nextTasks = [{ id: 2, subject: 'Different branch task', status: 'pending', blockedBy: [] }];
-        writeFileSync(`${file}.tmp`, JSON.stringify({ ...before, todoView: { revision: randomUUID(), tasks: nextTasks } }), { mode: 0o600 });
+        writeFileSync(`${file}.tmp`, JSON.stringify({ ...before, goal: 'resumable', todoView: { revision: randomUUID(), tasks: nextTasks } }), { mode: 0o600 });
         renameSync(`${file}.tmp`, file);
         assert.deepEqual(await invalidated, { type: 'todo-invalidated', requestId: 'fixture-open' });
         const next = workflowFrame(client);
@@ -876,7 +886,7 @@ export default function (pi) {
         const flags = { type: 'workflow-state', loop: 'paused', goal: 'active', todo: 'active' };
         assert.deepEqual(await changed, flags);
         assert.deepEqual(await inactiveChanged, flags);
-        assert.deepEqual(peerFrames, [initialFlags, flags], 'the unopened socket receives only workflow flags across the entire exchange');
+        assert.deepEqual(peerFrames, [initialFlags, refreshedFlags, flags], 'the unopened socket receives only workflow flags across the entire exchange');
         const report = json(file);
         for (const spoof of [{ instance: randomUUID() }, { id: 'foreign-transcript' }, { generation: generation - 1 }]) {
           const staleClient = connect();

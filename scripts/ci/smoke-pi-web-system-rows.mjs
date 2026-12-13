@@ -2425,7 +2425,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     document.addEventListener('codeflare-todo-open', event => {
       window.fixtureTodoRequest = event.detail.requestId;
       if (window.fixtureTodoDelay) return;
-      document.dispatchEvent(new CustomEvent('codeflare-todo-list', { detail: {
+      window.fixtureTodoReply = {
         requestId: event.detail.requestId, revision: 'fixture',
         tasks: window.fixtureTodoUnavailable ? null : document.documentElement.dataset.codeflareTodoState === 'none' ? [] : [
           { id: 2, subject: 'Review <scope>', status: 'in_progress', blockedBy: [] },
@@ -2434,7 +2434,8 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           ...Array.from({ length: window.fixtureTodoLong ? 22 : 0 }, (_, i) =>
             ({ id: i + 4, subject: i === 4 ? 'The seventh task has a long title that must wrap across several lines' : 'Task ' + i, status: 'pending', blockedBy: [] })),
         ].filter(task => window.fixtureTodoCount !== 2 || task.id !== 3).slice(0, window.fixtureTodoCount)
-      } }));
+      };
+      document.dispatchEvent(new CustomEvent('codeflare-todo-list', { detail: window.fixtureTodoReply }));
     });
   })()`);
   // Restore document tokens lost on reload and install the shadow-scoped surface rule.
@@ -2686,6 +2687,16 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         });
       })()`), Boolean);
       if (width === 1198) {
+        assert.equal(await page(`(() => {
+          const popup = ${todoPanel};
+          const list = popup.lastElementChild;
+          const first = list.firstElementChild;
+          const scroll = list.scrollTop;
+          document.dispatchEvent(new CustomEvent('codeflare-todo-list', { detail: {
+            ...window.fixtureTodoReply, revision: 'same-content-refresh'
+          } }));
+          return scroll > 0 && popup.lastElementChild === list && list.firstElementChild === first && list.scrollTop === scroll;
+        })()`), true, 'An unchanged task reply preserves the rendered rows and scroll offset');
         const outside = await page(`(() => {
           const draft = (${workflowEditor}).shadowRoot.querySelector('.cm-content').getBoundingClientRect();
           const popup = (${todoPanel}).getBoundingClientRect();
