@@ -1745,6 +1745,9 @@ let privateHistoryFixture = false;
 let earlierPage;
 const privateRequest = { requestId: '00000000-0000-4000-8000-000000000323', sessionId: bound,
   destination: `${cwd}/private-browser-fixture.txt`, purpose: 'Private browser fixture', status: 'waiting' };
+const changedPrivateDestination = `${cwd}/private-browser-updated.txt`;
+let privateStatusDestination = privateRequest.destination;
+let privateStillActive = false;
 const privateBackend = 'api/paired-plugin-backends/private-input/projects/fixture-project/workspaces/fixture-workspace';
 const privateOperations = [];
 let savedPrivateInput = false;
@@ -1762,6 +1765,10 @@ const catchUpMarker = 'Bounded tail caught up';
 const privateCatchUpTail = [...privateTail, { role: 'user', entryId: 'bounded-catch-up', timestamp: Date.parse(created),
   content: [{ type: 'text', text: catchUpMarker }] }];
 let privateSocketJoined = false;
+const acknowledgedPrivateOutcome = { role: 'custom', customType: 'private-input.outcome', entryId: 'private-test-outcome',
+  display: true, content: 'Private input outcome acknowledged', details: { requestId: privateRequest.requestId, status: 'saved' } };
+const currentPrivateTail = () => [...(privateSocketJoined ? privateCatchUpTail : privateTail),
+  ...(notifiedPrivateInput ? [acknowledgedPrivateOutcome] : [])];
 const { WebSocketServer } = stockRequire('ws');
 const triageSockets = new WebSocketServer({ noServer: true });
 const triageReport = { role: 'custom', customType: 'pr-boundary-triage-report', entryId: 'triage-report',
@@ -1957,6 +1964,7 @@ const server = createServer(async (req, res) => {
       privateOperations.push(valid ? (submit ? waitingResponse ? waitingResponse + '-submit' : 'submit' : notify ? 'notify' : 'status') : 'invalid');
       if (!valid) { res.writeHead(400).end(); return; }
       if (waitingResponse) {
+        privateStillActive = waitingResponse === 'active';
         res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ record: privateRequest, [waitingResponse]: true }));
       } else if (submit) {
         savedPrivateInput = true;
@@ -1967,9 +1975,10 @@ const server = createServer(async (req, res) => {
       } else {
         if (notify) notifiedPrivateInput = savedPrivateInput;
         res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
-          record: { ...privateRequest, status: savedPrivateInput ? 'saved' : 'waiting' },
-          active: false, ...(notify && { delivered: notifiedPrivateInput }),
+          record: { ...privateRequest, destination: privateStatusDestination, status: savedPrivateInput ? 'saved' : 'waiting' },
+          active: privateStillActive, ...(notify && { delivered: notifiedPrivateInput }),
         }));
+        privateStillActive = false;
       }
     } catch { privateOperations.push('invalid'); res.writeHead(400).end(); }
     return;
@@ -1984,7 +1993,7 @@ const server = createServer(async (req, res) => {
     if (res.destroyed) return;
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
       messages: [{ ...previousHistory, timestamp: Date.parse(created) }], start: 0,
-      total: (privateSocketJoined ? privateCatchUpTail : privateTail).length + 1,
+      total: currentPrivateTail().length + 1,
     }));
     return;
   }
@@ -2018,9 +2027,7 @@ const server = createServer(async (req, res) => {
     ] : [];
     const includesReport = messages.includes(triageReport);
     if (includesReport) reportSnapshots++;
-    const privateOutcome = { role: 'custom', customType: 'private-input.outcome', entryId: 'private-test-outcome',
-      display: true, content: 'Private input outcome acknowledged', details: { requestId: privateRequest.requestId, status: 'saved' } };
-    const tail = [...(privateSocketJoined ? privateCatchUpTail : privateTail), ...(notifiedPrivateInput ? [privateOutcome] : [])];
+    const tail = currentPrivateTail();
     const page = privateHistoryFixture && snapshot === bound && prefix === attachment ?
       { messages: tail, start: 1, total: tail.length + 1 } : { messages, start: 0, total: messages.length };
     res.end(JSON.stringify({ page, status, seq: includesReport ? 9 : 0, partial: null }));
@@ -3780,6 +3787,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         expected.remove();
         return match;
       })()`), Boolean);
+      milestone = 'reconciling equivalent private input';
       const refreshOffset = privateOperations.length;
       assert.equal(await page(`(async () => {
         const field = ${field};
@@ -3797,6 +3805,34 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         return unchanged;
       })()`), true, 'Ordinary transcript reconciliation preserves the active masked form');
       assert.equal(privateOperations.length, refreshOffset);
+      milestone = 'clearing a draft after a destination change';
+      const updateDestination = destination => page(`(() => {
+        const view = (${transcript}).host;
+        view.messages = view.messages.map(row => ({ ...row, parts: row.parts.map(part => {
+          const record = part.details?.privateInput;
+          return record ? { ...part, details: { ...part.details,
+            privateInput: { ...record, destination: ${JSON.stringify(destination)} } } } : part;
+        }) }));
+      })()`);
+      const emptyMaskedField = destination => page(`(() => {
+        const input = ${field};
+        return input?.type === 'password' && input.value === ''
+          && input.closest('section').querySelector('.destination').textContent === ${JSON.stringify(destination)};
+      })()`);
+      await page(`(${field}).value = 'synthetic-stale-draft'`);
+      privateStatusDestination = changedPrivateDestination;
+      await updateDestination(privateStatusDestination);
+      await until('changed destination clears the stale masked draft', () => emptyMaskedField(changedPrivateDestination), Boolean);
+      assert.deepEqual(privateOperations.slice(refreshOffset), ['status']);
+      privateStatusDestination = privateRequest.destination;
+      await updateDestination(privateStatusDestination);
+      await until('original destination is ready for the Save cases', () => emptyMaskedField(privateRequest.destination), Boolean);
+      const checkStatus = () => page(`Array.from((${formRoot}).querySelectorAll('button:enabled')).find(b => b.textContent.trim() === 'Check status').click()`);
+      const statusOnly = async () => {
+        await until('waiting request offers only Check status', formState, view => view?.recovery && !view.busy);
+        assert.deepEqual(await page(`Array.from((${formRoot}).querySelectorAll('button:enabled'), b => b.textContent.trim())`), ['Check status']);
+        assert.equal(await page(`!!(${formRoot}).querySelector('.secret')`), false);
+      };
       for (const response of ['unavailable', 'active']) {
         milestone = `recovering a ${response} waiting response`;
         const offset = privateOperations.length;
@@ -3805,13 +3841,19 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           field.value = ${JSON.stringify('synthetic-' + response)};
           field.form.querySelector('button[type="submit"]').click();
         })()`);
-        await until('waiting request offers Check status', formState, view => view?.recovery);
-        assert.deepEqual(await page(`Array.from((${formRoot}).querySelectorAll('button:enabled'), b => b.textContent.trim())`), ['Check status']);
-        assert.equal(await page(`!!(${formRoot}).querySelector('.secret')`), false);
-        assert.deepEqual(privateOperations.slice(offset), [response + '-submit']);
-        await page(`Array.from((${formRoot}).querySelectorAll('button')).find(b => b.textContent.trim() === 'Check status').click()`);
-        await until('confirmed waiting can accept a fresh entry', formState, view => view?.enabled);
-        assert.deepEqual(privateOperations.slice(offset), [response + '-submit', 'status']);
+        await statusOnly();
+        const expected = [response + '-submit'];
+        assert.deepEqual(privateOperations.slice(offset), expected);
+        await checkStatus();
+        expected.push('status');
+        if (response === 'active') {
+          await statusOnly();
+          assert.deepEqual(privateOperations.slice(offset), expected);
+          await checkStatus();
+          expected.push('status');
+        }
+        await until('inactive waiting allows empty masked entry', () => emptyMaskedField(privateRequest.destination), Boolean);
+        assert.deepEqual(privateOperations.slice(offset), expected);
       }
       milestone = 'clicking Save';
       await until('stock transcript renderer submits Private input once', () => page(`(() => {
@@ -3867,22 +3909,31 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
             && texts.lastIndexOf('Latest bounded page') === tail;
         });
       };
-      milestone = 'checking history before and after reload';
+      milestone = 'checking earlier history before reload';
       await checkEarlier();
       await reloadBoundedTail();
+      milestone = 'checking retained request and outcome after reload';
       assert.equal(await page(`!!(${formRoot})`), false, 'Acknowledged input does not remount on transcript reload');
+      assert.equal(await page(`(() => {
+        const rows = (${transcript}).host.messages;
+        return rows.some(row => row.parts.some(part => part.toolName === 'request_private_input'
+          && part.details?.privateInput?.requestId === ${JSON.stringify(privateRequest.requestId)}))
+          && rows.some(row => row.parts.some(part => part.customType === 'private-input.outcome'
+            && part.details?.requestId === ${JSON.stringify(privateRequest.requestId)} && part.details.status === 'saved'));
+      })()`), true, 'Reload retains the persisted request and outcome without the interactive card');
+      milestone = 'checking earlier history after reload';
       await checkEarlier();
       assert.equal(privateOperations.filter(operation => operation === 'submit').length, 1, 'reload and recovery never resend the value');
       for (const operation of ['unavailable-submit', 'active-submit']) {
         assert.equal(privateOperations.filter(received => received === operation).length, 1, 'recovery never replays the prior value');
       }
       assert.ok(privateOperations.every(operation => ['status', 'submit', 'unavailable-submit', 'active-submit', 'notify'].includes(operation)));
-    } catch {
+    } catch (cause) {
       const view = await formState().catch(() => undefined);
       const visible = await messages().catch(() => []);
       const history = { tail: visible.includes('Latest bounded page'), catchUp: visible.includes(catchUpMarker),
         earlier: visible.includes('Earlier bounded page'), earlierRequests: earlierPage?.requests ?? 0 };
-      throw Error(`Private input qualification failed while ${milestone}: operations=${JSON.stringify(privateOperations)}; form=${JSON.stringify(view)}; history=${JSON.stringify(history)}`);
+      throw Error(`Private input qualification failed while ${milestone}: operations=${JSON.stringify(privateOperations)}; form=${JSON.stringify(view)}; history=${JSON.stringify(history)}`, { cause });
     } finally {
       earlierPage?.resolve();
       earlierPage = undefined;
