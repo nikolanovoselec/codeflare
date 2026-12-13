@@ -99,6 +99,9 @@ function patchPiWebQuestionnaire(source) {
       }
       return { question, references };
     }
+    function codeflareRetireCancelledQuestionnaire(outcome) {
+      return ${embedded} && outcome.reason === 'cancelled' && ${isQuestionnaire('outcome.dialog')};
+    }
     function codeflareRetireAnsweredChoice(outcome) {
       return ${embedded} && outcome.reason === 'answered' && outcome.dialog.kind === 'select' && Boolean(outcome.dialog.codeflareQuestionId);
     }
@@ -163,7 +166,7 @@ function patchPiWebQuestionnaire(source) {
     [body, body.replace('renderOpenBody(e)', 'renderOpenBody(e,t)').replace('renderSelectBody(e)', 'renderSelectBody(e,t)').replace('renderInputBody(e)', 'renderInputBody(e,t)')],
     ['renderSelectBody(e){', 'renderSelectBody(e,t){'], ['renderInputBody(e){', 'renderInputBody(e,t){'],
     [selectFooter, selectFooter + footerCountdown], [inputFooter, inputFooter + footerCountdown],
-    ['Xy(this.closedDialogs,e=>e.dialog.dialogId,e=>l`', 'Xy(this.closedDialogs.filter(outcome=>!codeflareRetireAnsweredChoice(outcome)),e=>e.dialog.dialogId,e=>l`'],
+    ['Xy(this.closedDialogs,e=>e.dialog.dialogId,e=>l`', 'Xy(this.closedDialogs.filter(outcome=>!codeflareRetireAnsweredChoice(outcome)&&!codeflareRetireCancelledQuestionnaire(outcome)),e=>e.dialog.dialogId,e=>l`'],
     ['kind:n,title:$i(t,`title`,Tn),...A(`message`,ea(t,`message`,Tn)),',
       'kind:n,title:$i(t,`title`,Tn),...(typeof t.codeflareQuestionId===`string`&&/^[a-f0-9-]{36}$/.test(t.codeflareQuestionId)?{codeflareQuestionId:t.codeflareQuestionId,...(typeof t.codeflareQuestionDisplay===`string`&&/^(?:[0-9]{1,4},){4,9}[0-9]{1,4}$/.test(t.codeflareQuestionDisplay)?{codeflareQuestionDisplay:t.codeflareQuestionDisplay}:{})}:{}),...A(`message`,ea(t,`message`,Tn)),'],
     ['.outcome=${e}\n            .onDismiss=${this.onDismissClosedDialog}',
@@ -420,7 +423,7 @@ export function patchPiWebManualAnswerHandoff(source) {
     [`getOpenForm:e=>this.renderRoot.querySelector(e===\`dialog\`?\`${selector}\`:e===\`ask\`?\`.chat ask-user-card.open-question-card\`:\`.chat ask-user-card.open-question-card, ${selector}\`)`,
       `getOpenForm:e=>this.renderRoot.querySelector(e===\`dialog\`?\`.chat extension-dialog-card.open-dialog-card\`:e===\`ask\`?\`.chat ask-user-card.open-question-card\`:\`.chat ask-user-card.open-question-card, .chat extension-dialog-card.open-dialog-card\`)`],
     [before, `${methods}update(e){this.codeflarePendingHandoff=this.codeflareMeasureDialogHandoff(e);let t=e.get(\`messageStart\`),n=e.has(\`sessionId\`)`],
-    [after, 'super.update(e)}updated(e){const handoff=this.codeflarePendingHandoff;if(handoff)void this.codeflareAnimateDialogHandoff(handoff);if(e.has(`closedDialogs`))for(const outcome of this.closedDialogs)if(codeflareRetireAnsweredChoice(outcome))this.onDismissClosedDialog?.(outcome.dialog.dialogId);e.has(`loadingMore`)'],
+    [after, 'super.update(e)}updated(e){const handoff=this.codeflarePendingHandoff;if(handoff)void this.codeflareAnimateDialogHandoff(handoff);if(e.has(`closedDialogs`))for(const outcome of this.closedDialogs)if(codeflareRetireAnsweredChoice(outcome)||codeflareRetireCancelledQuestionnaire(outcome))this.onDismissClosedDialog?.(outcome.dialog.dialogId);e.has(`loadingMore`)'],
     [follow, follow.replace('openedForm:', 'openedForm:!handoff?.opening&&')],
   ]);
 }

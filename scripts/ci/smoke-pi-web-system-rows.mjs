@@ -1004,6 +1004,18 @@ try {
       if (scroller.querySelector('.closed-dialog-card') || view.closedDialogs.length) {
         throw Error('The localized choice must retire before the follow-up input arrives');
       }
+      for (const [dialog, reason, shouldRemain] of [[managed.custom, 'cancelled', false],
+        [managed.select, 'cancelled', false], [managed.select, 'expired', true],
+        [{ dialogId: 'ordinary-cancel', kind: 'input', title: 'Ordinary input' }, 'cancelled', true]]) {
+        view.closedDialogs = [{ dialog, reason }];
+        await view.updateComplete;
+        await new Promise(requestAnimationFrame);
+        if (Boolean(scroller.querySelector('.closed-dialog-card')) !== shouldRemain) {
+          throw Error('Only explicit questionnaire cancellations disappear immediately');
+        }
+      }
+      view.closedDialogs = [];
+      await view.updateComplete;
       const managedCollapsed = await sample(managedExpanded, -1, 'Closing localized managed choices');
       view.pendingDialogs = [managed.custom];
       await view.updateComplete;
@@ -2563,6 +2575,28 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 });
   };
+  const todoTogglePoint = await page(`(() => {
+    const box = (${workflowButton('Todo')}).getBoundingClientRect();
+    return [box.x + box.width / 2, box.y + box.height / 2];
+  })()`);
+  const requestBeforeToggle = await page('window.fixtureTodoRequest');
+  await clickAt(...todoTogglePoint);
+  await afterRender();
+  assert.equal(await page(`!(${todoPanel}) && window.fixtureTodoRequest === ${JSON.stringify(requestBeforeToggle)}`), true,
+    'Pointer activation of the open Todo trigger closes without issuing another read');
+  await clickAt(...todoTogglePoint);
+  await until('The next Todo click can open normally', () => page(`(${todoPanel})?.matches(':popover-open')`), Boolean);
+  const requestBeforeLightDismiss = await page('window.fixtureTodoRequest');
+  const [toggleX, toggleY] = todoTogglePoint;
+  await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: toggleX, y: toggleY, button: 'left', buttons: 1, clickCount: 1 });
+  // Exercise engines that light-dismiss before dispatching the trigger click.
+  await page(`(${todoPanel})?.hidePopover()`);
+  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: toggleX, y: toggleY, button: 'left', buttons: 0, clickCount: 1 });
+  await afterRender();
+  assert.equal(await page(`!(${todoPanel}) && window.fixtureTodoRequest === ${JSON.stringify(requestBeforeLightDismiss)}`), true,
+    'A trigger gesture that started while open must not reopen after native dismissal');
+  await clickAt(...todoTogglePoint);
+  await until('Todo can open again after native dismissal', () => page(`(${todoPanel})?.matches(':popover-open')`), Boolean);
   const dismissTodo = async () => {
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' });
@@ -4177,7 +4211,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
             && !heading.includes(${JSON.stringify(localizedSuffix)}) && Boolean((${openCard})?.querySelector('.dialog-footer .countdown'));
         })()`), Boolean);
         sendFrame('dialog.closed', seq++, { dialogId: dialog.dialogId, reason: 'cancelled' });
-        await until('the managed ' + kind + ' dialog closes', () => page(`!(${openCard})`), Boolean);
+        await until('the managed ' + kind + ' dialog closes', () => page(`!(${openCard}) && !(${dialogs}).querySelector('.closed-dialog-card')`), Boolean);
       }
       const dialog = questionnaireDialogs.select;
       sendFrame('dialog.opened', seq, { dialog });

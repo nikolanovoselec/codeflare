@@ -540,28 +540,34 @@ export default function PiWebChat(props: PiWebChatProps) {
   });
   onMount(() => {
     disableVirtualKeyboardOverlay();
-    const media = window.matchMedia?.('(width > 640px) and (pointer: coarse)');
-    const updateTablet = () => setTablet(media?.matches ?? false);
-    updateTablet();
-    media?.addEventListener?.('change', updateTablet);
-    onCleanup(() => media?.removeEventListener?.('change', updateTablet));
     const viewport = window.visualViewport;
     if (!viewport) return;
-    // Compare against the layout viewport that contains the frame. On mobile,
-    // innerHeight can shrink with the keyboard even when that layout does not.
-    const fitViewport = () => setKeyboardInset(viewport.scale === 1
-      ? Math.max(0, (document.documentElement.clientHeight || window.innerHeight) - viewport.height - viewport.offsetTop)
-      : 0);
+    // External mice and trackpads can become the primary pointer on tablets.
+    const media = window.matchMedia?.('(width > 640px) and (any-pointer: coarse)');
+    const workspace = chatSection?.closest('.layout-workspace');
+    // The fixed workspace can still extend below the keyboard when the browser
+    // reports a smaller document viewport. Fit the box that actually owns Chat.
+    const fitViewport = () => {
+      const layoutBottom = tablet() ? workspace?.getBoundingClientRect().bottom : undefined;
+      const bottom = layoutBottom && layoutBottom > 0 ? layoutBottom : document.documentElement.clientHeight || window.innerHeight;
+      setKeyboardInset(viewport.scale === 1 ? Math.max(0, bottom - viewport.height - viewport.offsetTop) : 0);
+    };
+    const updateTablet = () => { setTablet(media?.matches ?? false); fitViewport(); };
+    updateTablet();
+    media?.addEventListener?.('change', updateTablet);
+    const workspaceResize = workspace && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(fitViewport) : undefined;
+    if (workspace) workspaceResize?.observe(workspace);
     // A resumed document may not get a visualViewport event for the new size.
     const fitOnVisibilityReturn = () => { if (document.visibilityState === 'visible') fitViewport(); };
     const fitOnPageRestore = (event: PageTransitionEvent) => { if (event.persisted) fitOnVisibilityReturn(); };
-    fitViewport();
     viewport.addEventListener('resize', fitViewport);
     viewport.addEventListener('scroll', fitViewport);
     window.addEventListener('resize', fitViewport);
     document.addEventListener('visibilitychange', fitOnVisibilityReturn);
     window.addEventListener('pageshow', fitOnPageRestore);
     onCleanup(() => {
+      workspaceResize?.disconnect();
+      media?.removeEventListener?.('change', updateTablet);
       viewport.removeEventListener('resize', fitViewport);
       viewport.removeEventListener('scroll', fitViewport);
       window.removeEventListener('resize', fitViewport);

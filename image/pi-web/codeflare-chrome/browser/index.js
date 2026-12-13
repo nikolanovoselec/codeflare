@@ -374,9 +374,21 @@ function activateWorkflowButtons({ lifetimeSignal, selection }) {
     button.setAttribute('aria-label', control.label);
     button.title = control.tooltip;
     button.append(workflowIcon(control.path));
-    if (control.label === 'Todo') button.addEventListener('blur', () => queueMicrotask(render));
-    button.addEventListener('click', async () => {
-      if (control.label === 'Todo' && todoPopup?.open) {
+    let dismissOnClick = false;
+    if (control.label === 'Todo') {
+      button.addEventListener('blur', () => queueMicrotask(render));
+      // Native light-dismiss can close the popover between pointerdown and click.
+      // The gesture still means dismiss, not open a new observation.
+      button.addEventListener('pointerdown', event => {
+        if (event.isPrimary && event.button === 0) dismissOnClick = Boolean(todoPopup?.open);
+      }, { signal: lifetimeSignal });
+      button.addEventListener('pointercancel', () => { dismissOnClick = false; }, { signal: lifetimeSignal });
+    }
+    button.addEventListener('click', async event => {
+      const pointerDismiss = event.detail > 0 && dismissOnClick;
+      dismissOnClick = false;
+      if (control.label === 'Todo' && (todoPopup?.open || pointerDismiss)) {
+        if (!todoPopup) return;
         todoPopup.close();
         render();
         return;

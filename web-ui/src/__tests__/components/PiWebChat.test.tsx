@@ -835,6 +835,38 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
     } finally { vi.unstubAllGlobals(); }
   });
 
+  it('fits a touch tablet with a fine primary pointer to the actual workspace edge', () => {
+    const viewport = Object.assign(new EventTarget(), { height: 900, offsetTop: 0, scale: 1 });
+    const root = vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(900);
+    vi.stubGlobal('visualViewport', viewport);
+    vi.stubGlobal('matchMedia', (media: string) => Object.assign(new EventTarget(), {
+      matches: media.includes('any-pointer'),
+    }));
+    try {
+      let workspaceBottom = 900;
+      const [inset, setInset] = createSignal(0);
+      render(() => <div class="layout-workspace layout-workspace--chat" data-testid="tablet-workspace"
+        ref={el => { el.getBoundingClientRect = () => new DOMRect(0, 0, 800, workspaceBottom); }}
+        style={{ 'padding-block-end': `${inset()}px` }}>
+        <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active}
+          fitTabletKeyboard onKeyboardInset={setInset} />
+      </div>);
+      const workspace = screen.getByTestId('tablet-workspace');
+      const frame = chatFrame();
+      viewport.height = 600;
+      root.mockReturnValue(600);
+      viewport.dispatchEvent(new Event('resize'));
+      expect(workspace.style.paddingBlockEnd).toBe('300px');
+      workspaceBottom = 600;
+      window.dispatchEvent(new Event('resize'));
+      expect(workspace.style.paddingBlockEnd).toBe('0px');
+      workspaceBottom = viewport.height = 900;
+      viewport.dispatchEvent(new Event('resize'));
+      expect(workspace.style.paddingBlockEnd).toBe('0px');
+      expect(chatFrame()).toBe(frame);
+    } finally { root.mockRestore(); vi.unstubAllGlobals(); }
+  });
+
   it.each([false, true])('keeps an empty Chat usable when the visual viewport shrinks (tablet: %s)', async tablet => {
     const viewport = Object.assign(new EventTarget(), { height: window.innerHeight, offsetTop: 0, scale: 1 });
     vi.stubGlobal('visualViewport', viewport);

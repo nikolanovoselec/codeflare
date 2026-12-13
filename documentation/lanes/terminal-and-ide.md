@@ -262,6 +262,7 @@ Check centering without an active [repository restore notice](#repository-restor
 - Check the user-message tint, selected accent edge, regular question and supporting text, and distinct choice backgrounds. Generated headers and recommendation markers are hidden; authored text such as `[Draft]` and ordinary punctuation stays visible.
 - In the custom-answer view, verify one read-only reference per choice, including multiline choices, and the selected accent on the focused field.
 - Repeat with separate tagged localized select and input cases, as in [verifyQuestionnaireInputLayout](../../scripts/ci/smoke-pi-web-system-rows.mjs). Question text, previews, and instructions stay regular.
+- Cancel a questionnaire without answering. The card should disappear immediately, with no dismissal countdown or saved answer.
 - After answering a direct questionnaire and one from a nested tool call, verify each question and final answer appears once, live and after reload and resume ([REQ-AGENT-297 AC6](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays)).
 - Ordinary and launch-only review consent share the [questionnaire layout](../../sdd/spec/agents.md#req-agent-327-vibe-active-questionnaire-input). The exact target and reason stay readable in regular weight. Expiry cancels without recording an answer, marking completion, or launching review.
 - Let an unanswered questionnaire reach the five-minute deadline. Verify the default is labeled **Automatic answer**, live and after reopening.
@@ -362,7 +363,7 @@ Embedded Vibe has no theme picker. The [Chat wrapper tests](../../web-ui/src/__t
 
 #### Check tablet Chat keyboard fit
 
-For [REQ-AGENT-292](../../sdd/spec/agents.md#req-agent-292-tablet-chat-keyboard-fit), use Samsung Browser on a physical tablet. Run these checks without an active notice; use the [repository restore notice procedure](#repository-restore-notice) for that case. Record the keyboard-closed frame bounds, then focus the prompt. With the keyboard open, verify that the header stays attached. In populated Chat, verify that the top gutter halves without losing safe-area clearance and that history uses the available space up to the frame height cap.
+For [REQ-AGENT-292](../../sdd/spec/agents.md#req-agent-292-tablet-chat-keyboard-fit), use Samsung Browser on a physical tablet. Run these checks without an active notice; use the [repository restore notice procedure](#repository-restore-notice) for that case. Record the keyboard-closed frame bounds, then focus the prompt. With the keyboard open, verify that the header stays attached and that you can see the focused typing area without scrolling manually. If a mouse or trackpad is connected, repeat by tapping the same composer. In populated Chat, verify that the top gutter halves without losing safe-area clearance and that history uses the available space up to the frame height cap.
 
 For the empty-Chat comparison, keep the same ready, empty conversation with no dialog. In both viewports, keep a coarse pointer and a width above 640 CSS pixels, and confirm the workspace has `data-chat-keyboard="open"`. In browser inspection, compare the composer and status slots’ combined height with the effective compact measurement as described below. Both slot heights must be positive.
 
