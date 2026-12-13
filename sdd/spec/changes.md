@@ -4,6 +4,10 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-13: Open workspace images from Vibe Files
+
+- [Open ↗ in Files](agents.md#req-agent-305-side-by-side-files-in-vibe) displays a supported workspace image instead of an origin error. If the browser blocks a new tab, Vibe shows the image in its existing viewer.
+
 ## 2026-12-12: Keep manual sync available between cycles
 
 - [Sync now](storage.md#req-stor-015-explicit-sync-trigger-from-ui) becomes available after active syncs settle. A stopped session’s old sync status no longer disables the button.

@@ -1240,7 +1240,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 4. While the side pane is open, empty Chat uses the normal frame height so the preview is not squeezed to composer height. <!-- @impl: web-ui/src/components/PiWebChat.tsx::watchCompactHistory --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts only ready empty history and expands in place on the first message) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 5. In narrower workspaces, Chat and Files switch the main view instead of appearing side by side. <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
-6. In embedded Files, **Open** on an image displays the image even when a new tab cannot be opened. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebFilesImageOpen --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyFilesImageOpen) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+6. In embedded Vibe Files, **Open** displays a supported workspace image, using the existing image viewer if the browser blocks a new tab. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebFilesImageOpen --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyFilesImageOpen) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
 **Constraints:**
 
