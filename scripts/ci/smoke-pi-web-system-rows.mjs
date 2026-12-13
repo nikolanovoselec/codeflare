@@ -2557,11 +2557,29 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     return popup?.matches(':popover-open') && subjects.length === 2 && list.scrollHeight === list.clientHeight
       && popup.getBoundingClientRect().bottom - list.lastElementChild.getBoundingClientRect().bottom < 12;
   })()`), Boolean);
+  const liveTodoRequest = await page('window.fixtureTodoRequest');
   await page(`(() => {
     window.fixtureOpenTodo = ${todoPanel};
+    window.fixtureOpenTodoList = window.fixtureOpenTodo.lastElementChild;
     window.fixtureTodoDelay = true;
     document.documentElement.dataset.codeflareTodoState = 'none';
   })()`);
+  await afterRender();
+  assert.equal(await page(`window.fixtureOpenTodo.lastElementChild === window.fixtureOpenTodoList
+    && !window.fixtureOpenTodo.querySelector('button') && window.fixtureTodoRequest === ${JSON.stringify(liveTodoRequest)}`), true,
+    'Confirmed flags alone hide unavailable actions without replacing the list or request');
+  await page(`document.documentElement.dataset.codeflareTodoState = 'active';`);
+  await afterRender();
+  assert.equal(await page('window.fixtureTodoRequest'), liveTodoRequest, 'Confirmed flags alone do not request tasks');
+  const renewedTodoRequest = await page(`(() => {
+    document.dispatchEvent(new CustomEvent('codeflare-todo-invalidated', { detail: { requestId: window.fixtureTodoRequest } }));
+    const requestId = window.fixtureTodoRequest;
+    document.documentElement.dataset.codeflareTodoState = 'none';
+    return requestId;
+  })()`);
+  assert.notEqual(renewedTodoRequest, liveTodoRequest, 'Matching invalidation renews the request');
+  await afterRender();
+  assert.equal(await page('window.fixtureTodoRequest'), renewedTodoRequest, 'Changed flags do not replace the renewed request');
   await until('Last-task completion keeps the popup open while clearing the old view', () => page(`(() => {
     const popup = ${todoPanel};
     return popup === window.fixtureOpenTodo && popup?.matches(':popover-open') && popup.textContent.includes('Loading tasks…')
@@ -2585,6 +2603,14 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     return popup === window.fixtureOpenTodo && popup?.matches(':popover-open') && !popup.querySelector('button')
       && popup.textContent.includes('Tasks unavailable') && !popup.textContent.includes('Review <scope>');
   })()`), Boolean);
+  await page(`document.documentElement.dataset.codeflareTodoState = 'none';`);
+  await until('Restored confirmation requests a new view after the old observation was cleared', () => page(`(() => {
+    const popup = ${todoPanel};
+    return popup === window.fixtureOpenTodo && popup?.matches(':popover-open') && popup.textContent.includes('0 open · 0 done')
+      && !popup.querySelector('button') && window.fixtureTodoRequest !== ${JSON.stringify(renewedTodoRequest)};
+  })()`), Boolean);
+  await page(`delete document.documentElement.dataset.codeflareTodoState`);
+  await afterRender();
   const triggerPoint = await page(`(() => {
     const box = (${workflowButton('Todo')}).getBoundingClientRect();
     return [box.left + box.width / 2, box.top + box.height / 2];

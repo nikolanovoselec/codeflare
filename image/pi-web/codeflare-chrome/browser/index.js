@@ -182,19 +182,20 @@ function mountTodoPopup({ anchor, editor, canAct, page, lifetimeSignal }) {
   const render = tasks => {
     if (!popup) return;
     const { panel, owner, observer } = popup;
-    const actionsAvailable = Boolean(canAct());
-    const projection = JSON.stringify([tasks === undefined ? 'loading' : tasks, actionsAvailable]);
-    if (popup.projection === projection) return;
-    popup.projection = projection;
-    observer.disconnect();
     const active = tasks?.filter(task => task.status !== 'completed') ?? [];
-    const activeIds = new Set(active.map(task => task.id));
+    const actionsAvailable = active.length > 0 && Boolean(canAct());
+    const projection = tasks === undefined ? 'loading' : JSON.stringify(tasks);
+    const sameRows = popup.projection === projection;
+    if (sameRows && popup.actionsAvailable === actionsAvailable) return;
+    popup.tasks = tasks;
+    popup.projection = projection;
+    popup.actionsAvailable = actionsAvailable;
     const heading = element('div', 'codeflare-todo-header');
     const title = element('div', 'codeflare-todo-heading');
     title.append(element('strong', 'codeflare-todo-title', 'Tasks'));
     if (tasks) title.append(element('span', 'codeflare-todo-detail', `${active.length} open · ${tasks.length - active.length} done`));
     heading.append(title);
-    if (active.length && actionsAvailable) {
+    if (actionsAvailable) {
       const actions = element('div', 'ui-toolbar ui-toolbar--primary ui-toolbar--borderless codeflare-todo-actions');
       const group = element('div', 'ui-toolbar-group ui-composer-settings');
       const action = (label, icon, text) => {
@@ -216,6 +217,12 @@ function mountTodoPopup({ anchor, editor, canAct, page, lifetimeSignal }) {
       actions.append(group);
       heading.append(actions);
     }
+    if (sameRows) {
+      panel.firstElementChild.replaceWith(heading);
+      return;
+    }
+    observer.disconnect();
+    const activeIds = new Set(active.map(task => task.id));
     const list = element('div', 'codeflare-todo-list');
     if (!tasks?.length) list.append(element('div', 'codeflare-todo-row', tasks === undefined ? 'Loading tasks…' : tasks === null ? 'Tasks unavailable' : 'No open tasks'));
     else for (const task of [...active, ...tasks.filter(task => task.status === 'completed')]) {
@@ -273,13 +280,20 @@ function mountTodoPopup({ anchor, editor, canAct, page, lifetimeSignal }) {
   return { close, get open() { return !!popup; }, sync(state) {
     if (!popup || popup.state === state) return;
     popup.state = state;
-    const requestId = popup.requestId;
-    popup.requestId = '';
-    if (requestId) dispatch('close', { requestId });
     if (state === 'active' || state === 'none') {
-      render(undefined);
-      request();
-    } else render(null);
+      if (popup.requestId) {
+        // Flags can change the actions, but only matching invalidation renews a live request.
+        render(popup.tasks);
+      } else {
+        render(undefined);
+        request();
+      }
+    } else {
+      const requestId = popup.requestId;
+      popup.requestId = '';
+      if (requestId) dispatch('close', { requestId });
+      render(null);
+    }
   }, show() {
     const owner = editor();
     const reference = owner?.shadowRoot?.querySelector('.editor-input');
