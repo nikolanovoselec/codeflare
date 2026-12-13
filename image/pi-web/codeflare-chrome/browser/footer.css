@@ -283,7 +283,7 @@
 }
 
 :host(extension-dialog-card) [data-codeflare-questionnaire] .codeflare-question-text {
-  font-weight: 700;
+  font-weight: 400;
 }
 
 :host(extension-dialog-card) [data-codeflare-questionnaire] .codeflare-question-support {
@@ -591,6 +591,18 @@
 :host(prompt-editor) .attachment-file-preview {
   align-self: start;
   margin-block-start: 4px;
+}
+
+:host(pi-web-private-input) section {
+  background: var(--pi-chat-user-bg, color-mix(in srgb, var(--pi-accent) 6%, var(--pi-bg)));
+  border-right: 4px solid var(--codeflare-prompt-focus, var(--pi-accent));
+  text-align: right;
+}
+:host(pi-web-private-input) h3 { font-weight: 400; }
+:host(pi-web-private-input) .actions { justify-content: flex-end; }
+:host(pi-web-private-input) .secret:focus-visible {
+  outline: 1px solid var(--codeflare-prompt-focus, var(--pi-accent));
+  outline-offset: -1px;
 }
 
 /* Fade the Private input field background, never its text or controls. */

@@ -500,6 +500,39 @@ function patchPiWebSnapshotRecovery(source) {
   ]);
 }
 
+function patchPiWebPrivateInputRenderer(source) {
+  const rendererUpdate = 'let t=e.get(`request`),n=yS(t)!==yS(this.request);';
+  const sameEntry = 't?.entry!==this.request?.entry';
+  const controls = 'this.hasCustomView?l`<div class="controls"><button';
+  const tool = 'let r=l`<tool-execution-view class="part" .execution=${t}></tool-execution-view>`;';
+  const privateEntry = 'location.pathname.startsWith(`/api/pi-web/`)';
+  // Keep the original capability and abort signal for an equivalent transcript
+  // entry. Identity, renderer selection, scope and disconnect still fence it.
+  const samePrivateRequest = `(${privateEntry}&&t?.kind===\`tool\`&&this.request?.kind===\`tool\`
+    &&t.entry.toolName===\`request_private_input\`&&this.request.entry.toolName===t.entry.toolName
+    &&t.entry.toolCallId===this.request.entry.toolCallId&&t.entry.status===this.request.entry.status
+    &&t.entry.details?.privateInput?.requestId
+    &&JSON.stringify(t.entry.details.privateInput)===JSON.stringify(this.request.entry.details?.privateInput))`;
+  return replaceReviewed(source, [
+    [rendererUpdate, `${rendererUpdate}const samePrivateRequest=${samePrivateRequest};`],
+    [sameEntry, `(${sameEntry}&&!samePrivateRequest)`],
+    [controls, 'this.hasCustomView&&!(location.pathname.startsWith(`/api/pi-web/`)&&this.request?.entry.toolName===`request_private_input`)?l`<div class="controls"><button'],
+    [tool, `if(${privateEntry}&&t.toolName===\`request_private_input\`&&t.details?.privateInput?.requestId
+      &&e.messages?.some(row=>row.parts.some(part=>part.type===\`customMessage\`&&part.customType===\`private-input.outcome\`
+        &&part.details?.requestId===t.details.privateInput.requestId
+        &&[\`saved\`,\`cancelled\`,\`failed\`].includes(part.details.status))))return null;${tool}`],
+  ]);
+}
+
+function patchPiWebPrivateInputForm(source) {
+  return replaceReviewed(source, [
+    ['let e = this.record, t = e?.status === "waiting",', `const embedded = location.pathname.startsWith('/api/pi-web/');
+    if (embedded && this.delivered && this.record && i(this.record)) return z;
+    let e = this.record, t = e?.status === "waiting" && (!embedded || !this.needsStatus && (this.ready || this.busy && this.field())),`],
+    ['<h3>${e.purpose}</h3>', '<h3>${embedded && e.status !== "waiting" ? "Private input" : e.purpose}</h3>'],
+  ]);
+}
+
 const source = readFileSync(path, 'utf8');
 // Empty history can become ready without changing any rendered rows. Let the
 // embedding layout observe the stock Lit property without polling indefinitely.
@@ -509,7 +542,7 @@ const updateHistory = 'updated(e){const handoff=this.codeflarePendingHandoff;';
 const notifyHistory = updateHistory + 'if(e.has(`historyReady`)||e.has(`sessionId`))this.dispatchEvent(new Event(`codeflare-transcript-readiness`,{bubbles:!0,composed:!0}));';
 const chromePatched = [patchPiWebModelPicker, patchPiWebUserText, patchPiWebDialogDismissal,
   patchPiWebManualAnswerHandoff, patchPiWebFilesChevron, patchPiWebStartupDiscovery, patchPiWebStartupReads,
-  patchPiWebSnapshotRecovery, patchPiWebReviewTriage, patchPiWebQuestionnaire, patchPiWebActivityPresentation, patchPiWebNavigationDiagnostics, patchPiWebMessageActions, patchPiWebTodoPopup].reduce((asset, patch) => patch(asset), source);
+  patchPiWebSnapshotRecovery, patchPiWebReviewTriage, patchPiWebQuestionnaire, patchPiWebActivityPresentation, patchPiWebNavigationDiagnostics, patchPiWebMessageActions, patchPiWebTodoPopup, patchPiWebPrivateInputRenderer].reduce((asset, patch) => patch(asset), source);
 const patched = replaceReviewed(chromePatched, [[readiness, reflectedReadiness], [updateHistory, notifyHistory]]);
 function patchPiWebStartupDocument(documentSource) {
   const entrypoints = assetNames.filter(name => /^index-[\w-]+\.js$/.test(name));
@@ -575,7 +608,11 @@ const dialogsPatched = replaceReviewed(dialogsSource, [[dialogOpen, String.raw` 
         const sessionId`], [dialogTitle, `            title: requireText(questionnaire ? input.title.slice(questionnaire[0].length) : input.title, "dialog title"),
             ...(questionnaire ? { codeflareQuestionId: questionnaire[1], ...(questionnaire[2] ? { codeflareQuestionDisplay: questionnaire[2] } : {}) } : {}),`]]);
 
+const privateInput = new URL('dist/pi-packages/private-input/browser/pi-web-plugin.js', root);
+const privateInputSource = readFileSync(privateInput, 'utf8');
+const privateInputPatched = patchPiWebPrivateInputForm(privateInputSource);
+
 for (const [file, original, updated] of [[path, source, patched], [index, documentSource, documentPatched],
-  [routes, routesSource, routesPatched], [gateway, gatewaySource, gatewayPatched], [transcript, transcriptSource, transcriptPatched], [dialogs, dialogsSource, dialogsPatched]]) {
+  [routes, routesSource, routesPatched], [gateway, gatewaySource, gatewayPatched], [transcript, transcriptSource, transcriptPatched], [dialogs, dialogsSource, dialogsPatched], [privateInput, privateInputSource, privateInputPatched]]) {
   if (updated !== original) writeFileSync(file, updated);
 }

@@ -259,9 +259,9 @@ Check centering without an active [repository restore notice](#repository-restor
 - Open the upload confirmation without submitting, then cancel it. Its background should have alpha `0.9`, with fully opaque text and controls ([REQ-AGENT-297 AC3](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays)).
 - At the end of a long Vibe chat on mobile, choose **Type something**. Check that the choice card disappears without a countdown and the input opens without abrupt scroll jumps ([REQ-AGENT-297](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays)).
 - Check that the question fades in over one second while the custom-answer field stays legible and usable from the moment it opens.
-- Check the user-message tint, selected accent edge, bold question, regular supporting text, and distinct choice backgrounds. Generated headers and recommendation markers are hidden; authored text such as `[Draft]` and ordinary punctuation stays visible.
+- Check the user-message tint, selected accent edge, regular question and supporting text, and distinct choice backgrounds. Generated headers and recommendation markers are hidden; authored text such as `[Draft]` and ordinary punctuation stays visible.
 - In the custom-answer view, verify one read-only reference per choice, including multiline choices, and the selected accent on the focused field.
-- Repeat with separate tagged localized select and input cases, as in [verifyQuestionnaireInputLayout](../../scripts/ci/smoke-pi-web-system-rows.mjs). Only the actual question is bold; previews and instructions remain regular.
+- Repeat with separate tagged localized select and input cases, as in [verifyQuestionnaireInputLayout](../../scripts/ci/smoke-pi-web-system-rows.mjs). Question text, previews, and instructions stay regular.
 - After answering a direct questionnaire and one from a nested tool call, verify each question and final answer appears once, live and after reload and resume ([REQ-AGENT-297 AC6](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays)).
 - Ordinary and launch-only review consent share the [questionnaire layout](../../sdd/spec/agents.md#req-agent-327-vibe-active-questionnaire-input). The exact target and reason stay readable in regular weight. Expiry cancels without recording an answer, marking completion, or launching review.
 - Let an unanswered questionnaire reach the five-minute deadline. Verify the default is labeled **Automatic answer**, live and after reopening.
@@ -396,6 +396,8 @@ Clear the draft and repeat with `@` followed by a space and the same prefix. Bot
 #### Check Private input and bounded history
 
 For [Vibe Private input](../../sdd/spec/agents.md#req-agent-323-vibe-private-input-and-bounded-history), ask Pi for Private input at a nonexistent file in an existing directory in a disposable workspace. Do not put the value in your prompt; enter a known synthetic value only in the form. In both formats, verify default masking and **Show** and **Hide**. Switch formats while the value is revealed and verify it becomes masked without losing it. The field background is 10% transparent without fading the text or controls. Confirm the destination, save, and compare the file contents exactly to the synthetic input. Verify the value is absent from the conversation. If the result is uncertain, use **Check status** instead of resubmitting.
+
+While the same request is open, a transcript refresh must not restart it or clear the masked field. Once the outcome is acknowledged, the interactive form is removed; an uncertain result keeps its recovery controls instead.
 
 The manual procedure checks exact file contents and absence from the visible conversation. The [packaged Host fixture](../../scripts/ci/smoke-pi-web-host-handoff.mjs) also checks an existing-file collision and absence from model input, the Save response, the persisted transcript, and captured Host console output. It does not collect every upstream or browser log.
 

@@ -713,8 +713,8 @@ try {
         if (codeflareQuestionId) {
           const heading = shadow.querySelector('#extension-dialog-heading');
           const text = heading.querySelector('.codeflare-question-text');
-          if (text?.textContent !== title || Number(getComputedStyle(text).fontWeight) < 700) {
-            throw Error('Tagged localized input must bold the actual question');
+          if (text?.textContent !== title || getComputedStyle(text).fontWeight !== '400') {
+            throw Error('Tagged localized input must use regular question text');
           }
         }
       }
@@ -739,11 +739,11 @@ try {
       const questionText = heading.querySelector('.codeflare-question-text');
       const supportingText = heading.querySelector('.codeflare-question-support');
       if (questionText?.textContent !== '[Draft] Wähle einen Namen.'
-          || Number(getComputedStyle(questionText).fontWeight) < 700
+          || getComputedStyle(questionText).fontWeight !== '400'
           || !supportingText?.textContent.includes('Authored [preview] (Recommended) stays.')
           || getComputedStyle(supportingText).fontWeight !== '400'
           || options.some(option => getComputedStyle(option).textAlign !== 'left')) {
-        throw Error('Vibe select must bold the actual question and left-align choice text');
+        throw Error('Vibe select must use regular question text and left-align choice text');
       }
       const checkTimer = shadow => {
         const timer = shadow.querySelector('.dialog-footer .countdown');
@@ -790,12 +790,12 @@ try {
           const questionText = customTitle.querySelector('.codeflare-question-text');
           const choices = custom.shadowRoot.querySelector('.codeflare-question-references');
           if (questionText?.textContent !== '[Draft] Wähle einen Namen.'
-              || Number(getComputedStyle(questionText).fontWeight) < 700
+              || getComputedStyle(questionText).fontWeight !== '400'
               || !choices?.textContent.includes('1. Weiter — jetzt — Keep [draft] (private).')
               || choices?.children.length !== 2
               || choices.lastElementChild.textContent !== '2. Anders — Try another name.\\n\\nUse a short name.'
               || choices.querySelector('button, a, input, [tabindex]')) {
-            throw Error('Custom answer must preserve readable, non-interactive references below the bold question');
+            throw Error('Custom answer must preserve readable, non-interactive references below the question');
           }
         } else {
           const support = customTitle.querySelector('.codeflare-question-support');
@@ -1748,6 +1748,7 @@ const privateRequest = { requestId: '00000000-0000-4000-8000-000000000323', sess
 const privateBackend = 'api/paired-plugin-backends/private-input/projects/fixture-project/workspaces/fixture-workspace';
 const privateOperations = [];
 let savedPrivateInput = false;
+let notifiedPrivateInput = false;
 const privateFixtureValue = 'synthetic-browser-only';
 const previousHistory = { role: 'user', entryId: 'bounded-earlier', content: [{ type: 'text', text: 'Earlier bounded page' }] };
 const privateTail = [
@@ -1931,7 +1932,8 @@ const server = createServer(async (req, res) => {
   }
   if (privateHistoryFixture && /\/paired-plugin-backends\/private-input(?:\/|$)/.test(pathname)) {
     const submit = scoped === `${privateBackend}/submit`;
-    if (prefix !== attachment || req.method !== 'POST' || (!submit && scoped !== `${privateBackend}/status`)) {
+    const notify = scoped === `${privateBackend}/notify`;
+    if (prefix !== attachment || req.method !== 'POST' || (!submit && !notify && scoped !== `${privateBackend}/status`)) {
       privateOperations.push('invalid');
       req.resume();
       res.writeHead(400).end();
@@ -1949,7 +1951,7 @@ const server = createServer(async (req, res) => {
         && input?.sessionId === bound && input.requestId === privateRequest.requestId
         && Object.keys(input).length === (submit ? 4 : 2)
         && (!submit || input.confirmedDestination === privateRequest.destination && input.secret === privateFixtureValue);
-      privateOperations.push(valid ? (submit ? 'submit' : 'status') : 'invalid');
+      privateOperations.push(valid ? (submit ? 'submit' : notify ? 'notify' : 'status') : 'invalid');
       if (!valid) { res.writeHead(400).end(); return; }
       if (submit) {
         savedPrivateInput = true;
@@ -1957,9 +1959,13 @@ const server = createServer(async (req, res) => {
         // A complete 503 leaves browser transport retries out of this fixture.
         res.writeHead(503, { 'content-type': 'application/json' })
           .end(JSON.stringify({ error: 'Chat service unavailable' }));
-      } else res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
-        record: { ...privateRequest, status: savedPrivateInput ? 'saved' : 'waiting' }, active: false,
-      }));
+      } else {
+        if (notify) notifiedPrivateInput = savedPrivateInput;
+        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
+          record: { ...privateRequest, status: savedPrivateInput ? 'saved' : 'waiting' },
+          active: false, ...(notify && { delivered: notifiedPrivateInput }),
+        }));
+      }
     } catch { privateOperations.push('invalid'); res.writeHead(400).end(); }
     return;
   }
@@ -2007,7 +2013,9 @@ const server = createServer(async (req, res) => {
     ] : [];
     const includesReport = messages.includes(triageReport);
     if (includesReport) reportSnapshots++;
-    const tail = privateSocketJoined ? privateCatchUpTail : privateTail;
+    const privateOutcome = { role: 'custom', customType: 'private-input.outcome', entryId: 'private-test-outcome',
+      display: true, content: 'Private input outcome acknowledged', details: { requestId: privateRequest.requestId, status: 'saved' } };
+    const tail = [...(privateSocketJoined ? privateCatchUpTail : privateTail), ...(notifiedPrivateInput ? [privateOutcome] : [])];
     const page = privateHistoryFixture && snapshot === bound && prefix === attachment ?
       { messages: tail, start: 1, total: tail.length + 1 } : { messages, start: 0, total: messages.length };
     res.end(JSON.stringify({ page, status, seq: includesReport ? 9 : 0, partial: null }));
@@ -3718,7 +3726,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         && texts.includes(catchUpMarker) === caughtUp);
     const formState = () => page(`(() => {
       const form = ${formRoot};
-      return { mounted: !!form, busy: form?.querySelector('section')?.getAttribute('aria-busy') === 'true',
+      return { mounted: !!form, section: !!form?.querySelector('section'), busy: form?.querySelector('section')?.getAttribute('aria-busy') === 'true',
         enabled: !!(${field}), recovery: Array.from(form?.querySelectorAll('button:enabled') ?? [])
           .some(button => button.textContent.trim() === 'Check status'),
         saved: form?.querySelector('[role="status"]')?.textContent.trim() === 'File saved.' };
@@ -3752,6 +3760,28 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     privateHistoryFixture = true;
     try {
       await reloadBoundedTail();
+      await until('Private input matches the questionnaire edge and is ready', () => page(`(() => {
+        const field = ${field};
+        const section = field?.closest('section');
+        return section && getComputedStyle(section).borderRightWidth === '4px'
+          && getComputedStyle(section.querySelector('h3')).fontWeight === '400';
+      })()`), Boolean);
+      // A new transcript entry object for the same private request must not
+      // clear a draft or make another status request.
+      const refreshOffset = privateOperations.length;
+      assert.equal(await page(`(async () => {
+        const field = ${field};
+        const renderer = field?.getRootNode().host.getRootNode().host;
+        if (!renderer) return false;
+        field.value = 'synthetic-unsent';
+        renderer.request = { ...renderer.request, entry: { ...renderer.request.entry } };
+        await renderer.updateComplete;
+        await new Promise(requestAnimationFrame);
+        const unchanged = (${field}) === field && field.value === 'synthetic-unsent';
+        field.value = '';
+        return unchanged;
+      })()`), true, 'Ordinary transcript reconciliation preserves the active masked form');
+      assert.equal(privateOperations.length, refreshOffset);
       milestone = 'clicking Save';
       await until('stock transcript renderer submits Private input once', () => page(`(() => {
         if (window.fixturePrivateSaveClicked) return true;
@@ -3785,6 +3815,12 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       const recoveryOperations = privateOperations.slice(recoveryOffset);
       assert.ok(recoveryOperations.length > 0 && recoveryOperations.every(operation => operation === 'status'),
         'the recovery action issues only scoped, secret-free status requests');
+      await page(`(() => {
+        const button = [...(${formRoot})?.querySelectorAll('button:enabled') ?? []].find(b => b.textContent.trim() === 'Notify agent');
+        if (!button) throw Error('Expected notification recovery');
+        button.click();
+      })()`);
+      await until('Settled Private input is no longer visible in history', formState, view => !view.section);
       const earlier = `${transcript}?.querySelector('.history-load-button:not(:disabled)')`;
       const checkEarlier = async () => {
         await until('earlier page is requested', async () => {
@@ -3803,10 +3839,10 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       milestone = 'checking history before and after reload';
       await checkEarlier();
       await reloadBoundedTail();
-      await waitForSaved();
+      assert.equal(await page(`!!(${formRoot})`), false, 'Acknowledged input does not remount on transcript reload');
       await checkEarlier();
       assert.equal(privateOperations.filter(operation => operation === 'submit').length, 1, 'reload and recovery never resend the value');
-      assert.ok(privateOperations.every(operation => ['status', 'submit'].includes(operation)));
+      assert.ok(privateOperations.every(operation => ['status', 'submit', 'notify'].includes(operation)));
     } catch {
       const view = await formState().catch(() => undefined);
       const visible = await messages().catch(() => []);
