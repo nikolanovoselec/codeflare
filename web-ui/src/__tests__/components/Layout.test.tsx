@@ -2010,6 +2010,43 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     vi.useRealTimers();
   });
 
+  it('REQ-STOR-264: returning to Code cannot delete a previously selected hidden folder', async () => {
+    navigationRendering.realTerminalArea = navigationRendering.realDashboard = true;
+    mockPreferences = { defaultPiSurface: 'chat' };
+    appAuth.getUser.mockResolvedValue({ email: 'owner@example.com', role: 'user', authenticated: true, enterpriseMode: true });
+    const { _resetForTests } = await import('../../stores/storage');
+    _resetForTests();
+    const deletions: unknown[] = [];
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      if (String(input) === '/api/storage/browse') return Response.json({
+        objects: [{ key: 'visible.txt', size: 2, lastModified: '2026-01-01T00:00:00Z' }], prefixes: ['.hidden/'], isTruncated: false,
+      });
+      if (String(input) === '/api/storage/stats') return Response.json({ totalFiles: 2, totalFolders: 1, totalSizeBytes: 3 });
+      if (String(input) === '/api/storage/delete') {
+        deletions.push(JSON.parse(String(init?.body)));
+        return Response.json({ deleted: ['visible.txt'], errors: [] });
+      }
+      return Response.json({});
+    });
+    window.history.replaceState(null, '', '/app/');
+    try {
+      render(() => <App />);
+      await chooseDashboardMode('Code');
+      fireEvent.click(await screen.findByTitle('Show Hidden Items'));
+      fireEvent.click(screen.getByTitle('Selection mode'));
+      const folder = await screen.findByTestId('folder-.hidden');
+      fireEvent.click(folder);
+      expect(within(folder).getByRole('checkbox')).toBeChecked();
+      await chooseDashboardMode('Vibe');
+      await chooseDashboardMode('Code');
+      expect(screen.queryByTestId('folder-.hidden')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByTitle('Selection mode'));
+      fireEvent.click(await screen.findByText('visible.txt'));
+      fireEvent.click(screen.getByTitle('Delete selected'));
+      await waitFor(() => expect(deletions).toEqual([{ keys: ['visible.txt'] }]));
+    } finally { cleanup(); fetch.mockRestore(); _resetForTests(); }
+  });
+
   it.each(['blocked', 'retargeted', 'closed while allowed', 'closed while blocked', 'retry'] as const)('REQ-ENTERPRISE-019 AC2: reopening a cached preview checks the current policy before downloading (%s)', async outcome => {
     navigationRendering.realTerminalArea = navigationRendering.realDashboard = true;
     mockPreferences = { defaultPiSurface: 'chat' };

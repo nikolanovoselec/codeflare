@@ -39,7 +39,7 @@ function makeProps(items: Items): ComponentProps<typeof FileList> {
 }
 
 describe('Storage Browser row content', () => {
-  it('REQ-STOR-016 AC7: only known root paths get a purpose, without repeating the folder name', () => {
+  it('REQ-STOR-264 AC1: only known root paths get a purpose, without repeating the folder name', () => {
     const folders = [
       ['Documentation', 'Guides and reference'], ['Examples', 'Sample projects'],
       ['Temporary', 'Scratch space'], ['Uploads', 'Shared session files'], ['Vault', 'Persistent notes'],
@@ -74,7 +74,7 @@ describe('Storage Browser row content', () => {
     expect(getByTestId('folder-workspace')).toHaveTextContent(/^~\/Workspace\/workspace\s*1\s*\|\s*220 B$/);
   });
 
-  it('REQ-STOR-016 AC8: only an exact complete prefix shows count and size, including a confirmed empty folder', async () => {
+  it('REQ-STOR-264 AC2: only an exact complete prefix shows count and size, including a confirmed empty folder', async () => {
     const stats = {
       bucketName: 'owner', totalFiles: 6, totalFolders: 3, totalSizeBytes: 1024 ** 3,
       folderTotals: {
@@ -100,7 +100,7 @@ describe('Storage Browser row content', () => {
     ['backup.tar.gz', 'Archive', 1024 ** 2, '1 MB'], ['backup.zip', 'Archive', 1.25 * 1024 ** 2, '1.25 MB'],
     ['paper.pdf', 'PDF', 1024 ** 3, '1 GB'], ['hello.txt', 'Plain text', 1024 ** 4, '1 TB'],
     ['unknown.zzz', 'File', 12, '12 B'], ['LICENSE', 'File', 17, '17 B'],
-  ] as const)('REQ-STOR-016 AC9: %s shows name, type and size only, without an age or date', (name, type, size, label) => {
+  ] as const)('REQ-STOR-264 AC3: %s shows name, type and size only, without an age or date', (name, type, size, label) => {
     const { getByTestId } = render(() => <FileList {...makeProps({
       objects: [{ key: `folder/${name}`, size, lastModified: '2024-05-01T10:00:00Z' }], prefixes: [],
     })} />);

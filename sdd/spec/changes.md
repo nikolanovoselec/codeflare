@@ -6,8 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-13: Share one Dashboard and adjust Pi compaction defaults
 
-- Vibe and Code share the [same overview](github.md#req-github-323-responsive-vibe-dashboard-layout). Only Code adds the browsers. GitHub Latest opens the Code clone picker or keeps Vibe’s Pi shortcut. The in-session [switcher](terminal.md#req-term-013-multiview-selection-flow) keeps its own readable background.
-- GitHub reports repository sizes where available. [Storage stats](storage.md#req-stor-014-r2-storage-stats-caching) can include bounded folder totals from the existing scan. Unknown totals stay blank.
+- Vibe and Code share the [overview](github.md#req-github-323-responsive-vibe-dashboard-layout) and a readable in-session [switcher](terminal.md#req-term-013-multiview-selection-flow). Only Code adds the browsers and full GitHub Latest clone picker; Vibe keeps the Pi shortcut.
+- GitHub shows reported repository sizes when available, and [Storage stats](storage.md#req-stor-014-r2-storage-stats-caching) can include bounded folder totals from the existing scan. Unknown values stay blank.
 - Both Pi modes use [Smart Compact Auto](agents.md#req-agent-222-pi-smart-compact-defaults), preparing at 70% and becoming eligible for idle compaction at 75%.
 
 ## 2026-12-13: Auto-load GitHub repositories and recover unanswered Todo reads

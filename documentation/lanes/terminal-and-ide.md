@@ -468,7 +468,7 @@ For [Vibe provider sign-in](../../sdd/spec/agents.md#req-agent-304-vibe-provider
 - Reopen Vibe in a browser with saved navigation preferences. Its fixed tabs stay available. The stock browser smoke verifies the saved values are unchanged. The required Terminal plugin remains enabled.
 - Recovering an already-pending question after refresh is not required. For a [recoverable initial Chat service failure](../../sdd/spec/agents.md#req-agent-283-initial-chat-service-recovery), retry the same transcript only after the previous attempt is confirmed closed.
 
-Workspace attachments survive Stop and Resume only with [full Workspace Sync](storage-and-sync.md#rclone-sync-modes-req-stor-003) and a successful sync. For independent persistence, use **Dashboard → Storage → Uploads**, then **Sync now** to read the files in `~/Uploads` in the running session.
+Workspace attachments survive Stop and Resume only with [full Workspace Sync](storage-and-sync.md#rclone-sync-modes-req-stor-003) and a successful sync. For independent persistence, switch the Dashboard to **Code** and open **Storage Browser**. On a phone, choose **Show storage** if GitHub appears first. Upload the files to **Uploads**, then use **Sync now** to read them in `~/Uploads` in the running session.
 
 The [packaged Host handoff smoke](../../scripts/ci/smoke-pi-web-host-handoff.mjs) checks the 50 MB workspace batch limit and submits a synthetic JPEG above the old 1 MiB request ceiling to a fixture model. It does not verify browser picker transitions.
 
@@ -638,7 +638,7 @@ The [Layout regression](../../web-ui/src/__tests__/components/Layout.test.tsx) h
 
 For [REQ-GITHUB-330 AC4](../../sdd/spec/github.md#req-github-330-workspace-mode-clone-destinations), the automated newer-route case uses `history.pushState` to change the URL without switching away from the active clone. It then releases Start as failed, waits for that clone’s Dashboard card to become visible, and checks that the newer URL remains. No hosted fault fixture is established. Mark hosted failure cases unexercised unless an authorized fixture can preserve the active clone and observe Start settlement without reloading or switching sessions.
 
-For [REQ-GITHUB-335](../../sdd/spec/github.md#req-github-335-quiet-vibe-github-details-refresh), return after five minutes with a previously loaded list.
+For [REQ-GITHUB-335](../../sdd/spec/github.md#req-github-335-quiet-github-latest-refresh), return after five minutes with a previously loaded list.
 
 On return, hold `/api/github/repos?page=1` pending. Verify old shortcuts remain without loading text. Release a list with a differently named repository and valid `updated_at`; verify the new shortcut.
 
@@ -662,7 +662,7 @@ With up to three ordinary sessions, check the cards retain their natural height.
 
 With four ordinary sessions at desktop reference size, expect three 100 px cards and a 44 px peek. Confirm the hint and keyboard scroll target appear only on overflow, and the final card is reachable by keyboard and touch. Repeat after resize and with wrapping lifecycle information.
 
-- **Narrow tablet Code:** For [REQ-GITHUB-338](../../sdd/spec/github.md#req-github-338-storage-navigation-in-the-vibe-drawer), open Storage at 660 CSS px. Verify all Storage toolbar controls, including Upload and Refresh, fully fit.
+- **Narrow tablet Code:** For [REQ-GITHUB-338](../../sdd/spec/github.md#req-github-338-storage-navigation-in-code), open Storage at 660 CSS px. Verify all Storage toolbar controls, including Upload and Refresh, fully fit.
 - **Fitting Storage breadcrumb:** At 797 and 1440 CSS px, open a nested folder with a name that fits the rail. Verify the whole name is visible at the scroll end and all toolbar controls fit.
 - **Overflowing Storage breadcrumb:** At both widths, open a folder whose name exceeds the rail. Verify it reaches the end, you can scroll back to an ancestor, and all toolbar controls still fit.
 - **Full path:** Separately hover over the current crumb and compare its tooltip with the full folder path ([REQ-STOR-261](../../sdd/spec/storage.md#req-stor-261-storage-breadcrumb-navigation)).

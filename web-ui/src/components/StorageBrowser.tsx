@@ -46,6 +46,10 @@ const StorageBrowser: Component<StorageBrowserProps> = (props) => {
   let disposed = false;
   onCleanup(() => {
     disposed = true;
+    // Dashboard selection belongs to this Code view, not the cached listing.
+    if (!props.standalone && (storageStore.selectedKeys.length || storageStore.selectedPrefixes.length)) {
+      storageStore.clearSelection();
+    }
     storagePolicy.setActive(false);
   });
 

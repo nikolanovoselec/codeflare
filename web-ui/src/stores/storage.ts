@@ -195,11 +195,14 @@ async function pollSessionSyncCompletion(sessionIds: string[]): Promise<void> {
 const [state, setState] = createStore<StorageState>({ ...initialState });
 let nextUploadId = 0;
 
-// A read started before an acknowledged write cannot describe the new contents,
-// even if the post-write refresh fails. Keep the last known quota and bucket usage.
-function invalidateFolderTotals() {
+// Neither a confirmed write nor changed ancillary totals may be undone by an older read.
+function fenceStatsReads() {
   publishedStatsRead = statsReadSequence;
   statsRequest = undefined;
+}
+
+function invalidateFolderTotals() {
+  fenceStatsReads();
   setState(produce(s => { if (s.stats) delete s.stats.folderTotals; }));
 }
 
@@ -689,6 +692,8 @@ export function updateStatsFromBatch(stats: { totalFiles: number; totalFolders: 
   const prev = state.stats;
   if (prev && prev.totalFiles === stats.totalFiles && prev.totalFolders === stats.totalFolders
     && prev.totalSizeBytes === stats.totalSizeBytes) return;
+  // The first coarse result must not cancel pending bucket and quota hydration.
+  if (prev) fenceStatsReads();
   setState(produce(s => {
     s.stats = { ...s.stats, ...stats };
     delete s.stats.folderTotals;

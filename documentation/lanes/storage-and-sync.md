@@ -421,6 +421,10 @@ A pending managed-environment update does not block uploads or deletions of ordi
 
 Storage lists persisted R2 objects via the Worker, not live container files. Code mode includes **Storage Browser** below the Dashboard overview; Vibe retains **Storage Usage** without the browser. The standalone panel remains a desktop drawer or mobile bottom sheet.
 
+<a id="standalone-storage-placement"></a>
+
+**Check standalone Storage placement.** In an open session at 1024 CSS px wide, select **Storage** in the header and verify that the panel slides in from the right. Close it, narrow the viewport to 390 CSS px and reopen **Storage**. Verify that it opens from the bottom and spans the viewport width.
+
 **Dashboard rows.** The toolbar starts at `~/`. A folder's full home-relative path is its name, including at depth and for dotfolders. The root display mapping applies to descendants (`workspace/project/` → `~/Workspace/project`), but navigation and totals use the original R2 prefix. This is not a case-insensitive alias: the actual Linux workspace is `/home/user/workspace`. Overflowing paths reveal the end after two seconds. Only Documentation, Examples, Temporary, Uploads and Vault at the root carry purpose subtitles. The special-folder icon toggles its sync explanation. <!-- @impl: web-ui/src/components/storage/FileList.tsx::folderShortPath -->
 
 A folder shows `file count | size` only for an exact match in the validated totals. Blank means unknown or pending, including an always-visible root without matching data. `0 | 0 B` means a confirmed empty folder. No row starts a separate request. Files show their type below the name (`File` if unknown) and only size on the right. Sizes use powers of 1024 and up to two decimals. Rows start at 44 px and grow for wrapped text. On desktop and tablet the list scrolls above 264 px; on phones the active face including its heading and controls fits within 75% of the viewport height. These limits do not truncate the inventory. <!-- @impl: web-ui/src/components/storage/FileList.tsx::FileList --> <!-- @impl: web-ui/src/styles/storage-browser.css::.storage-drop-zone -->

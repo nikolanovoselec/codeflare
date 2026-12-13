@@ -11,7 +11,7 @@ describe('StatCards Component', () => {
     _resetForTests();
   });
 
-  it('REQ-STOR-016 AC10: usage shows the configured bucket label, totals and quota, not per-folder values', () => {
+  it('REQ-STOR-264 AC4: usage shows the configured bucket label, totals and quota, not per-folder values', () => {
     storageStore.setWorkerName('my-worker');
     const stats = {
       bucketName: 'my-worker-team-a', totalFiles: 42, totalFolders: 1, totalSizeBytes: 1280, maxStorageBytes: 1024 ** 3,

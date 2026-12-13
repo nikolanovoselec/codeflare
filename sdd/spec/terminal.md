@@ -749,7 +749,10 @@ None.
 - Resume for unmerged memory is unavailable while choosing MultiView panes. <!-- @impl: web-ui/src/components/SessionStatCard.tsx::SessionStatCard --> <!-- @test: web-ui/src/__tests__/components/Dashboard.shutdown.test.tsx (REQ-TERM-013: recovery Resume is disabled while selecting MultiView panes) -->
 - While choosing panes, switching a session to Vibe dismisses its open actions menu. VS Code rows retain session actions but cannot be activated. <!-- @impl: web-ui/src/components/SessionDropdown.tsx::SessionDropdown --> <!-- @impl: web-ui/src/components/SelectableSessionCard.tsx::SelectableSessionCard --> <!-- @test: web-ui/src/__tests__/components/Dashboard.shutdown.test.tsx (REQ-TERM-013: MultiView dismisses a row menu on switching to Vibe but preserves VS Code actions) -->
 - Capacity decisions must come from a shared viewport-capacity helper.
-- The switcher scrolls independently. Escape cancels Rename or the agent picker; dismissing the action menu discards confirmation without switching sessions. Follow [REQ-AGENT-297](agents.md#req-agent-297-readable-chat-overlays) for readability without changing Chat’s own overlays. <!-- @impl: web-ui/src/components/SessionDropdown.tsx::SessionDropdown --> <!-- @test: web-ui/src/__tests__/components/SessionDropdown.test.tsx (dismisses the nested confirmation before the switcher without changing sessions) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#req-term-013-manual-qualification -->
+- The switcher scrolls independently. <!-- @manual: documentation/lanes/terminal-and-ide.md#req-term-013-manual-qualification -->
+- Escape cancels Rename or the agent picker.
+- Dismissing the action menu discards confirmation without switching sessions. <!-- @impl: web-ui/src/components/SessionDropdown.tsx::SessionDropdown --> <!-- @test: web-ui/src/__tests__/components/SessionDropdown.test.tsx (dismisses the nested confirmation before the switcher without changing sessions) -->
+- Follow [REQ-AGENT-297](agents.md#req-agent-297-readable-chat-overlays) for readability without changing Chat’s own overlays.
 
 **Priority:** P1
 

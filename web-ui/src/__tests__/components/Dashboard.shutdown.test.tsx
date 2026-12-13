@@ -123,6 +123,8 @@ afterEach(() => {
   sessionStore.stopSessionListPolling();
   sessionStore.stopR2Polling();
   sessionStore.stopAllPolling();
+  // A guarded launch can retain an earlier case’s card ahead of the intended focus target.
+  sessionStore._resetStartupGuards();
   sessionStore.setActiveSession(null);
   vi.unstubAllGlobals();
   vi.useRealTimers();

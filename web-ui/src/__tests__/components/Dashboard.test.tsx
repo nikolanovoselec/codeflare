@@ -50,7 +50,7 @@ vi.mock('../../components/ScrambleText', () => ({
 }));
 
 vi.mock('../../components/StorageBrowser', () => ({
-  default: (props: { hidden?: boolean }) => <div data-testid="storage-browser" hidden={props.hidden} />
+  default: (props: { hidden?: boolean }) => <div data-testid="storage-browser" hidden={props.hidden}><button type="button">Refresh storage</button></div>
 }));
 
 const initialRepoPage = vi.hoisted(() => ({ page: 0, hasMore: false, loading: false, error: null as string | null, canRetryInitialRepos: false, repoErrorCode: undefined as string | undefined }));
@@ -677,6 +677,20 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     expect(within(screen.getByRole('group', { name: 'Account actions' })).getByRole('link', { name: /Usage/ })).toBeVisible();
   });
 
+  it('REQ-GITHUB-010: narrowing keeps the focused browser visible without taking overview focus', () => {
+    connectedGithub();
+    render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'terminal', onSelect: () => {} }} />);
+    const storage = screen.getByRole('button', { name: 'Refresh storage' });
+    const github = screen.getByRole('button', { name: 'Search repositories' });
+    for (const control of [storage, github, screen.getByTestId('dashboard-new-session')]) {
+      viewportMock.setViewport?.('desktop');
+      control.focus();
+      viewportMock.setViewport?.('mobile');
+      expect(control).toBeVisible();
+      expect(control).toHaveFocus();
+    }
+  });
+
   it('REQ-GITHUB-321: leaving Code restores browser focus without stealing overview focus or clearing search', async () => {
     connectedGithub();
     const [mode, setMode] = createSignal<'terminal' | 'chat'>('terminal');
@@ -834,6 +848,20 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     expect(defaultProps.onCreateSession).not.toHaveBeenCalled();
   });
 
+  it('REQ-GITHUB-327: appending older repositories preserves the open picker and its return target', async () => {
+    connectedGithub();
+    render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'terminal', onSelect: () => {} }} />);
+    const age = ageAction();
+    age.focus();
+    fireEvent.click(age);
+    const picker = await screen.findByRole('dialog', { name: 'Clone repository' });
+    githubFixture._setRepos([newestRepo, { ...newestRepo, name: 'older', full_name: 'team/older', updated_at: '2025-01-01T00:00:00Z' }]);
+    expect(latest().getByRole('link', { name: 'team/older' })).toBeVisible();
+    expect(picker).toBeVisible();
+    fireEvent.click(within(picker).getByRole('button', { name: 'Close clone picker' }));
+    expect(age).toHaveFocus();
+  });
+
   it.each(['none', 'non-Pi', 'mixed'] as const)('REQ-GITHUB-327: Code age opens the browser picker with policy-allowed targets (%s)', async targets => {
     connectedGithub();
     (sessionStore as any)._setAllowedAgents(['codex', 'pi']);
@@ -857,7 +885,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     expect(age).toHaveAttribute('aria-expanded', 'true');
     const picker = within(dialog);
     expect(picker.getByRole('button', { name: /^Codex/ })).toBeEnabled();
-    expect(picker.getByRole('button', { name: /^Pi / })).toBeEnabled();
+    expect(picker.getByRole('button', { name: /^Pi/ })).toBeEnabled();
     expect(picker.queryByRole('button', { name: /Claude Code|New Pi session|Test Session 2/ })).not.toBeInTheDocument();
     if (targets === 'none') expect(picker.queryByText('Clone into a running session')).not.toBeInTheDocument();
     else expect(picker.getByRole('button', { name: /^Test Session 1\s*Running in Codex$/ })).toBeEnabled();

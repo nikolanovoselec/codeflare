@@ -74,15 +74,17 @@ const Dashboard: Component<DashboardProps> = (props) => {
   const sessionCreateDisabled = () => props.launchingVibe || !sessionStore.r2Ready || isAtUsageQuota()
     || sessionStore.preseedUpgrading || (sessionStore.managedReleaseStatus === 'upgrading' && !sessionStore.preseedUpgradeFailed)
     || sessionStore.managedReleaseStatus === 'update_pending' || Boolean(migrationStatus());
+  const repoActivity = (repo: GithubRepo) => {
+    const pushed = repo.pushed_at ? Date.parse(repo.pushed_at) : NaN;
+    return Number.isFinite(pushed) ? pushed : Date.parse(repo.updated_at);
+  };
   const recentRepos = createMemo(() => githubStore.repos
-    .map(repo => {
-      const pushed = repo.pushed_at ? Date.parse(repo.pushed_at) : NaN;
-      const timestamp = Number.isFinite(pushed) ? pushed : Date.parse(repo.updated_at);
-      return { repo, timestamp };
-    })
+    .map(repo => ({ repo, timestamp: repoActivity(repo) }))
     .filter(item => Number.isFinite(item.timestamp))
     .sort((a, b) => b.timestamp - a.timestamp)
-    .slice(0, 3));
+    .slice(0, 3)
+    // Key the controls by the original repositories, not fresh ranking objects.
+    .map(item => item.repo));
   const offerClonePicker = () => !vibe() || sessionStore.sessions.some(session => isSessionCloneTarget(session) && isPiWebSession(session));
   const [repoClonePicker, setRepoClonePicker] = createSignal<{ repo: GithubRepo; anchor: HTMLButtonElement; vibeOnly: boolean }>();
   const [retryingRepos, setRetryingRepos] = createSignal(false);
@@ -102,7 +104,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
     const selected = repoClonePicker();
     if (selected && (selected.vibeOnly !== vibe() || !githubStore.enabled || !githubStore.connected
       || credentialRejected() || githubStore.repoErrorCode === 'NOT_CONNECTED'
-      || !recentRepos().some(({ repo }) => repo === selected.repo) || !selected.anchor.isConnected)) {
+      || !recentRepos().includes(selected.repo) || !selected.anchor.isConnected)) {
       setRepoClonePicker(undefined);
     }
   });
@@ -212,10 +214,12 @@ const Dashboard: Component<DashboardProps> = (props) => {
   createEffect(on(visibleSessions, sessions => {
     if (!pendingDelete || sessions.some(session => session.id === pendingDelete)) return;
     pendingDelete = undefined;
-    queueMicrotask(() => {
-      if (document.activeElement !== document.body) return;
-      const target = sessions.length ? sessionList()?.querySelector<HTMLButtonElement>('button:enabled') : undefined;
-      (target ?? newSessionBtnRef())?.focus();
+    // Resolve against the live list after the confirmation portal and removed card are gone.
+    requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (active?.isConnected && active !== document.body) return;
+      const target = sessionList()?.querySelector<HTMLButtonElement>('button:not([disabled])') ?? newSessionBtnRef();
+      if (target?.isConnected && !target.disabled) target.focus();
     });
   }));
   const managedUpgradePercent = createMemo(() => {
@@ -682,7 +686,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
                               <Match when={credentialRejected()}><ConnectCard compact reconnect /></Match>
                               <Match when={recentRepos().length}>
                                 <div class="stat-card__metrics">
-                                  <For each={recentRepos()}>{({ repo, timestamp }) => (
+                                  <For each={recentRepos()}>{repo => (
                                     <StatCardMetric label={
                                       <a class="stat-card__metric-label dashboard-github-card__repo" href={`https://github.com/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}`}
                                         target="_blank" rel="noopener noreferrer" aria-label={repo.full_name} title={repo.full_name}>
@@ -702,7 +706,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
                                           }
                                           try { await props.onCreateSession('pi', undefined, 'chat', true, repo.full_name); }
                                           catch { /* The session store reports launch errors. */ }
-                                        }}>{formatRepoAge(new Date(timestamp).toISOString(), 'compact')}</button>
+                                        }}>{formatRepoAge(new Date(repoActivity(repo)).toISOString(), 'compact')}</button>
                                     } />
                                   )}</For>
                                 </div>
@@ -746,11 +750,13 @@ const Dashboard: Component<DashboardProps> = (props) => {
                   data-layout={flipBrowsers() ? 'flip' : undefined}>
                   <Show when={githubStore.enabled}>
                     <div class="panel-flip-face panel-flip-face--github" ref={githubFaceRef}
+                      on:focusin={() => { if (!flipBrowsers() && githubStore.enabled) setPanelFace('github'); }}
                       data-active={effectiveFace() === 'github'} hidden={flipBrowsers() && effectiveFace() !== 'github'}>
                       <GitHubPanel connectReturnError={null} onFlip={flipBrowsers() ? () => flipTo('storage') : undefined} />
                     </div>
                   </Show>
                   <div class="panel-flip-face panel-flip-face--storage" ref={storageFaceRef}
+                    on:focusin={() => { if (!flipBrowsers() && githubStore.enabled) setPanelFace('storage'); }}
                     data-active={effectiveFace() === 'storage'} hidden={flipBrowsers() && effectiveFace() !== 'storage'}>
                     <div class="dashboard-browser-heading" data-testid="files-panel-header">
                       <h2 class="files-panel-title" data-testid="files-panel-title">Storage Browser</h2>

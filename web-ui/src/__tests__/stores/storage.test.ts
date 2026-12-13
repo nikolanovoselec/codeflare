@@ -995,6 +995,27 @@ describe('Storage Store', () => {
       expect(storageStore.stats).toEqual({ ...usage, totalSizeBytes: 141 });
     });
 
+    it('REQ-STOR-056 AC6: changed ancillary totals fence an older pending detailed response', async () => {
+      const pending = deferred<typeof details>();
+      mockGetStats.mockResolvedValueOnce(structuredClone(details)).mockReturnValueOnce(pending.promise);
+      await storageStore.fetchStats();
+      const read = storageStore.fetchStats();
+      updateStatsFromBatch({ totalFiles: 3, totalFolders: 1, totalSizeBytes: 141 });
+      pending.resolve(structuredClone(details));
+      await read;
+      expect(storageStore.stats).toEqual({ ...usage, totalSizeBytes: 141 });
+    });
+
+    it('REQ-STOR-056 AC6: initial ancillary totals allow pending bucket and quota hydration', async () => {
+      const pending = deferred<typeof details>();
+      mockGetStats.mockReturnValueOnce(pending.promise);
+      const read = storageStore.fetchStats();
+      updateStatsFromBatch({ totalFiles: 3, totalFolders: 1, totalSizeBytes: 120 });
+      pending.resolve(structuredClone(details));
+      await read;
+      expect(storageStore.stats).toEqual(details);
+    });
+
     it('REQ-STOR-056 AC6: legacy refresh removes old details even when bucket totals are identical', async () => {
       mockGetStats.mockResolvedValueOnce(structuredClone(details)).mockResolvedValueOnce({ ...usage });
       await storageStore.fetchStats();

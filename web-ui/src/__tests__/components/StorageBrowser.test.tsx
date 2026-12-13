@@ -230,7 +230,7 @@ describe('StorageBrowser / REQ-STOR-016 AC1/AC2 (file browser drawer/bottom-shee
   });
 
   describe('Rendering', () => {
-    it.each([true, false])('REQ-STOR-016 AC10: populated R2 with no sessions and disconnected GitHub (enabled=%s)', enabled => {
+    it.each([true, false])('REQ-STOR-264 AC4: populated R2 with no sessions and disconnected GitHub (enabled=%s)', enabled => {
       vi.spyOn(githubStore, 'enabled', 'get').mockReturnValue(enabled);
       vi.spyOn(githubStore, 'connected', 'get').mockReturnValue(false);
       mockActiveSessionId = null;
