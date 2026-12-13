@@ -225,8 +225,7 @@
 }
 
 /* No trailing divider on the final row — it otherwise reads as a phantom
-   line clipped by the panel's rounded bottom corner. The load-more button
-   (when present) carries its own border-top separator. */
+   line clipped by the panel's rounded bottom corner. */
 .github-repo-row:last-child {
   border-bottom: none;
 }
@@ -313,22 +312,13 @@
   color: var(--color-accent);
 }
 
-/* ── Load more ── */
-.github-load-more-btn {
-  width: 100%;
+.github-pagination-status {
+  flex-shrink: 0;
   padding: var(--space-2) var(--space-3);
-  border: none;
   border-top: 1px solid var(--color-border-subtle);
-  background: transparent;
-  color: var(--color-accent);
-  font-size: var(--text-sm);
-  font-weight: var(--font-medium);
-  cursor: pointer;
-}
-
-.github-load-more-btn:disabled {
   color: var(--color-text-secondary);
-  cursor: default;
+  font-size: var(--text-sm);
+  text-align: center;
 }
 
 /* ── States ── */

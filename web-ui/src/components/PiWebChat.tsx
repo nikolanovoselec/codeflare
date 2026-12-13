@@ -37,6 +37,7 @@ type TodoTask = { id: number; subject: string; status: 'pending' | 'in_progress'
 type TodoMessage = { type: 'todo-list'; requestId: string; revision: string | null; tasks: TodoTask[] | null }
   | { type: 'todo-invalidated'; requestId: string };
 const todoRequestId = /^[A-Za-z0-9_-]{1,64}$/;
+const todoReplyTimeoutMs = 5_000;
 
 function parseTodoMessage(raw: string): TodoMessage | undefined {
   if (raw.length > 65_792) return;
@@ -607,22 +608,47 @@ export default function PiWebChat(props: PiWebChatProps) {
     let socket: WebSocket | undefined;
     let retry: ReturnType<typeof setTimeout> | undefined;
     let disposed = false;
-    let todo: { frame: HTMLIFrameElement; doc: Document; requestId: string } | undefined;
+    type TodoRead = { frame: HTMLIFrameElement; doc: Document; requestId: string };
+    let todo: TodoRead | undefined;
+    let todoDeadline: ReturnType<typeof setTimeout> | undefined;
+    const currentDocument = ({ frame, doc }: TodoRead) => frame.isConnected && frame.contentDocument === doc;
     function revokeTodo() {
+      clearTimeout(todoDeadline);
       const revoked = todo;
       todo = undefined;
       revoked?.doc.dispatchEvent(new CustomEvent('codeflare-todo-invalidated', { detail: { requestId: revoked.requestId, revoked: true } }));
     }
+    const unavailable = ({ doc, requestId }: TodoRead) =>
+      doc.dispatchEvent(new CustomEvent('codeflare-todo-list', { detail: { requestId, revision: null, tasks: null } }));
     todoIntent = (frame, doc, type, requestId) => {
       if (type === 'todo-close') {
         if (todo?.doc !== doc || todo.requestId !== requestId) return;
+        clearTimeout(todoDeadline);
         todo = undefined;
       } else {
+        clearTimeout(todoDeadline);
+        const read = { frame, doc, requestId };
         if (socket?.readyState !== WebSocket.OPEN) {
-          doc.dispatchEvent(new CustomEvent('codeflare-todo-list', { detail: { requestId, revision: null, tasks: null } }));
+          todo = undefined;
+          unavailable(read);
           return;
         }
-        todo = { frame, doc, requestId };
+        todo = read;
+        todoDeadline = setTimeout(() => {
+          if (todo !== read || !currentDocument(read)) return;
+          // A retained connection can appear open without answering. Try the
+          // same attachment once on a fresh socket; discard its previous replies.
+          const stale = socket;
+          socket = undefined;
+          stale?.close();
+          todoDeadline = setTimeout(() => {
+            if (todo !== read) return;
+            todo = undefined;
+            if (currentDocument(read)) unavailable(read);
+          }, todoReplyTimeoutMs);
+          attempts = 0;
+          connect(read);
+        }, todoReplyTimeoutMs);
       }
       if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type, requestId }));
     };
@@ -630,7 +656,7 @@ export default function PiWebChat(props: PiWebChatProps) {
     const active = () => document.visibilityState === 'visible' && document.hasFocus() && !!chatSection
       && !chatSection.closest('[inert]') && chatSection.getClientRects().length > 0
       && getComputedStyle(chatSection).visibility === 'visible';
-    const connect = () => {
+    const connect = (resumeTodo?: TodoRead) => {
       if (disposed || ++attempts > 3) return;
       try { socket = new WebSocket(url); }
       catch { return; }
@@ -641,12 +667,18 @@ export default function PiWebChat(props: PiWebChatProps) {
       };
       const disposition = (eventId: string) => send({ type: 'agent-event-disposition', eventId,
         disposition: active() ? 'suppress' : 'display-request' });
-      client.onopen = () => { attempts = 0; };
+      client.onopen = () => {
+        if (disposed || client !== socket) return;
+        attempts = 0;
+        if (resumeTodo && todo === resumeTodo && currentDocument(resumeTodo)) {
+          send({ type: 'todo-open', requestId: resumeTodo.requestId });
+        }
+      };
       client.onclose = () => {
         if (disposed || client !== socket) return;
         revokeTodo();
         setWorkflowSnapshot(undefined);
-        retry = setTimeout(connect, 3_000);
+        retry = setTimeout(() => connect(), 3_000);
       };
       client.onmessage = async event => {
         if (disposed || client !== socket || client.readyState !== WebSocket.OPEN || typeof event.data !== 'string') return;
@@ -654,7 +686,8 @@ export default function PiWebChat(props: PiWebChatProps) {
         if (state) { setWorkflowSnapshot({ source, state }); return; }
         const todoMessage = parseTodoMessage(event.data);
         if (todoMessage) {
-          if (todo?.requestId === todoMessage.requestId && todo.frame.isConnected && todo.frame.contentDocument === todo.doc) {
+          if (todo?.requestId === todoMessage.requestId && currentDocument(todo)) {
+            clearTimeout(todoDeadline);
             todo.doc.dispatchEvent(new CustomEvent(`codeflare-${todoMessage.type}`, { detail: todoMessage }));
           }
           return;

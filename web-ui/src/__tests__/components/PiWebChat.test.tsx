@@ -184,6 +184,63 @@ describe('Vibe attention recovery', () => {
     } finally { view.unmount(); vi.unstubAllGlobals(); }
   });
 
+  it.each([true, false])('REQ-AGENT-332: an unanswered Todo read on a retained Chat reconnects once (answers=%s)', async (answers) => {
+    vi.useFakeTimers();
+    const clients: AttentionSocket[] = [];
+    class AttentionSocket {
+      static OPEN = 1;
+      readyState = 0;
+      onopen?: () => void;
+      onclose?: () => void;
+      onmessage?: (event: { data: string }) => void;
+      sent: unknown[] = [];
+      constructor() { clients.push(this); }
+      open() { this.readyState = 1; this.onopen?.(); }
+      close() { this.readyState = 3; this.onclose?.(); }
+      send(data: string) { this.sent.push(JSON.parse(data)); }
+      receive(payload: object) { this.onmessage?.({ data: JSON.stringify(payload) }); }
+    }
+    vi.stubGlobal('WebSocket', AttentionSocket);
+    const [visible, setVisible] = createSignal(true);
+    const view = render(() => <div hidden={!visible()}><PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active} /></div>);
+    try {
+      const first = clients[0]!;
+      first.open();
+      first.receive({ type: 'workflow-state', loop: 'paused', goal: 'none', todo: 'active' });
+      const frame = chatFrame();
+      const doc = document.implementation.createHTMLDocument('Chat');
+      Object.defineProperty(doc, 'URL', { value: new URL(CHAT_URL, location.origin).href });
+      doc.body.append(doc.createElement('pi-web-app'));
+      Object.defineProperty(frame, 'contentDocument', { configurable: true, value: doc });
+      fireEvent.load(frame);
+      setVisible(false);
+      await vi.advanceTimersByTimeAsync(60_000);
+      setVisible(true);
+      const list = vi.fn();
+      doc.addEventListener('codeflare-todo-list', list);
+      const intent = { type: 'todo-open', requestId: 'returning-chat' };
+      doc.dispatchEvent(new CustomEvent('codeflare-todo-open', { detail: { requestId: intent.requestId } }));
+      expect(first.sent).toContainEqual(intent);
+      // A stale connection can remain OPEN without returning the on-demand read.
+      await vi.advanceTimersByTimeAsync(5_000);
+      const renewed = clients[1]!;
+      expect(renewed).toBeDefined();
+      renewed.open();
+      renewed.receive({ type: 'workflow-state', loop: 'paused', goal: 'none', todo: 'active' });
+      expect(renewed.sent).toContainEqual(intent);
+      const reply = { type: 'todo-list', requestId: intent.requestId, revision: 'r1',
+        tasks: [{ id: 1, subject: 'Retained task', status: 'pending', blockedBy: [] }] };
+      first.receive(reply);
+      expect(list).not.toHaveBeenCalled();
+      if (answers) renewed.receive(reply);
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(list.mock.calls.map(([event]) => event.detail.tasks)).toEqual([answers ? reply.tasks : null]);
+      if (!answers) renewed.receive(reply);
+      expect(list).toHaveBeenCalledTimes(1);
+      expect(clients).toHaveLength(2);
+    } finally { view.unmount(); vi.unstubAllGlobals(); vi.useRealTimers(); }
+  });
+
   it('restores all workflow states when a backgrounded Chat exhausts reconnect attempts', async () => {
     vi.useFakeTimers();
     const clients: AttentionSocket[] = [];

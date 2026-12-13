@@ -568,34 +568,78 @@ describe('GitHubPanel Component', () => {
   });
 });
 
-it('REQ-GITHUB-002 AC2: clearing zero matches restores Load more and appends organization rows inside the same panel', async () => {
-  vi.clearAllMocks();
-  _resetForTests();
-  sessionStore.setEnterpriseMode(false);
-  window.history.replaceState({}, '', '/app/');
-  mockGetGithubStatus.mockResolvedValueOnce({ enabled: true, connected: true, login: 'octocat' });
-  mockGetGithubRepos.mockResolvedValueOnce({ repos: [makeRepo({ full_name: 'team/first', name: 'first', owner: 'team' })], page: 1, hasMore: true })
-    .mockResolvedValueOnce({ repos: [makeRepo({ full_name: 'team/last', name: 'last', owner: 'team' })], page: 2, hasMore: false });
-  try {
+describe('GitHub Browser continuation', () => {
+  const first = makeRepo({ full_name: 'team/first', name: 'first', owner: 'team' });
+  const last = makeRepo({ full_name: 'team/last', name: 'last', owner: 'team' });
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    _resetForTests();
+    sessionStore.setEnterpriseMode(false);
+    window.history.replaceState({}, '', '/app/');
+    mockGetGithubStatus.mockResolvedValue({ enabled: true, connected: true, login: 'octocat' });
+    mockGetGithubRepos.mockResolvedValueOnce({ repos: [first], page: 1, hasMore: true });
+  });
+  afterEach(() => { cleanup(); _resetForTests(); });
+
+  function scrollAt(list: HTMLElement, top: number) {
+    Object.defineProperties(list, { clientHeight: { configurable: true, value: 200 }, scrollHeight: { configurable: true, value: 600 } });
+    list.scrollTop = top;
+    fireEvent.scroll(list);
+  }
+
+  it('REQ-GITHUB-002 AC2: scrolling after clearing zero matches appends organization rows without Load more', async () => {
+    let deliver!: (value: { repos: (typeof last)[]; page: number; hasMore: boolean }) => void;
+    mockGetGithubRepos.mockImplementationOnce(() => new Promise(resolve => { deliver = resolve; }));
     render(() => <GitHubPanel />);
-    await screen.findByRole('button', { name: 'Load more' });
-    const panel = screen.getByTestId('github-panel');
+    const panel = await screen.findByTestId('github-panel');
+    const initialList = await within(panel).findByTestId('github-repo-rows');
+    scrollAt(initialList, 20);
+    expect(screen.queryByText('Loading more repositories…')).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId('github-search-toggle-btn'));
     const search = screen.getByTestId('github-search-input');
     fireEvent.input(search, { target: { value: 'no-matching-repository' } });
-    await waitFor(() => expect(within(panel).getByTestId('github-empty')).toHaveAttribute('data-empty-state', 'no-search-results'));
-    expect(within(panel).queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
+    expect(within(panel).getByTestId('github-empty')).toHaveAttribute('data-empty-state', 'no-search-results');
+    expect(mockGetGithubRepos.mock.calls.map(([page]) => page)).toEqual([1]);
     fireEvent.input(search, { target: { value: '' } });
-    fireEvent.click(await within(panel).findByRole('button', { name: 'Load more' }));
-    await waitFor(() => expect(within(panel).getAllByTestId('github-repo-row')).toHaveLength(2));
-    expect(mockGetGithubRepos.mock.calls.map(([page]) => page)).toEqual([1, 2]);
-    const scroll = within(panel).getByTestId('github-repo-rows');
-    expect(within(scroll).getAllByTestId('github-repo-link').map(link => link.getAttribute('href')))
+    const list = await within(panel).findByTestId('github-repo-rows');
+    scrollAt(list, 380);
+    scrollAt(list, 400);
+    expect(screen.getByText('Loading more repositories…')).toBeVisible();
+    expect(within(list).getByRole('link', { name: /first/ })).toBeVisible();
+    deliver({ repos: [last], page: 2, hasMore: false });
+    await within(list).findByRole('link', { name: /last/ });
+    expect(within(list).getAllByTestId('github-repo-link').map(link => link.getAttribute('href')))
       .toEqual(['https://github.com/team/first', 'https://github.com/team/last']);
-    expect(within(scroll).getAllByTestId('github-repo-row')).toEqual(screen.getAllByTestId('github-repo-row'));
+    expect(list.scrollTop).toBe(400);
+    scrollAt(list, 400);
+    expect(mockGetGithubRepos.mock.calls.map(([page]) => page)).toEqual([1, 2]);
     expect(within(panel).queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
-  } finally {
-    cleanup();
-    _resetForTests();
-  }
+  });
+
+  it('REQ-GITHUB-002 AC2: a failed scroll retains rows and retries the same page only on request', async () => {
+    mockGetGithubRepos.mockRejectedValueOnce(new Error('Temporary outage'))
+      .mockResolvedValueOnce({ repos: [last], page: 2, hasMore: false });
+    render(() => <GitHubPanel />);
+    const list = await screen.findByTestId('github-repo-rows');
+    scrollAt(list, 400);
+    const retry = await screen.findByRole('button', { name: 'Retry loading more repositories' });
+    expect(within(list).getByRole('link', { name: /first/ })).toBeVisible();
+    scrollAt(list, 400);
+    expect(mockGetGithubRepos.mock.calls.map(([page]) => page)).toEqual([1, 2]);
+    fireEvent.click(retry);
+    await within(list).findByRole('link', { name: /last/ });
+    expect(mockGetGithubRepos.mock.calls.map(([page]) => page)).toEqual([1, 2, 2]);
+  });
+
+  it('REQ-GITHUB-002 AC2: a rejected continuation asks for reconnection instead of paging again', async () => {
+    mockGetGithubRepos.mockRejectedValueOnce(Object.assign(new ApiError('GitHub repo list failed', 502, 'Bad Gateway'),
+      { code: 'GITHUB_CREDENTIAL_REJECTED' }));
+    render(() => <GitHubPanel />);
+    const list = await screen.findByTestId('github-repo-rows');
+    scrollAt(list, 400);
+    expect(await screen.findByRole('button', { name: 'Reconnect GitHub' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Retry loading more repositories' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /first/ })).not.toBeInTheDocument();
+  });
 });
