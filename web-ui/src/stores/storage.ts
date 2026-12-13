@@ -122,6 +122,7 @@ let syncResultClearTimer: number | null = null;
 let statsRequest: Promise<void> | undefined;
 let statsReadSequence = 0;
 let publishedStatsRead = 0;
+let staleTotalsThrough = 0;
 
 // REQ-STOR-015 AC6: after fan-out triggers SIGUSR1 on each daemon, poll
 // /api/container/startup-status until every triggered session has left
@@ -195,7 +196,7 @@ async function pollSessionSyncCompletion(sessionIds: string[]): Promise<void> {
 const [state, setState] = createStore<StorageState>({ ...initialState });
 let nextUploadId = 0;
 
-// Neither a confirmed write nor changed ancillary totals may be undone by an older read.
+// A hard invalidation rejects the entire pending response, including metadata.
 function fenceStatsReads() {
   publishedStatsRead = statsReadSequence;
   statsRequest = undefined;
@@ -569,6 +570,18 @@ export const storageStore = {
     const request: Promise<void> = Promise.resolve(storageApi.getStats()).then(stats => {
       if (sequence <= publishedStatsRead) return;
       publishedStatsRead = sequence;
+      if (sequence <= staleTotalsThrough) {
+        // Ancillary polling superseded the counts, but cannot supply the bucket or quota.
+        const current = state.stats;
+        if (sequence !== statsReadSequence || !current || !stats.bucketName
+          || (current.bucketName && current.bucketName !== stats.bucketName)) return;
+        setState('stats', {
+          ...current,
+          bucketName: stats.bucketName,
+          maxStorageBytes: current.maxStorageBytes === undefined ? stats.maxStorageBytes : current.maxStorageBytes,
+        });
+        return;
+      }
       // Replace the whole response: merging would retain another bucket's
       // details when the new response omits optional fields.
       setState(produce(s => {
@@ -692,8 +705,11 @@ export function updateStatsFromBatch(stats: { totalFiles: number; totalFolders: 
   const prev = state.stats;
   if (prev && prev.totalFiles === stats.totalFiles && prev.totalFolders === stats.totalFolders
     && prev.totalSizeBytes === stats.totalSizeBytes) return;
-  // The first coarse result must not cancel pending bucket and quota hydration.
-  if (prev) fenceStatsReads();
+  if (prev) {
+    // Keep an incomplete summary's in-flight hydration shared with overlapping entries.
+    if (!prev.bucketName || prev.maxStorageBytes === undefined) staleTotalsThrough = statsReadSequence;
+    else fenceStatsReads();
+  }
   setState(produce(s => {
     s.stats = { ...s.stats, ...stats };
     delete s.stats.folderTotals;

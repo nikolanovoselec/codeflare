@@ -1016,6 +1016,45 @@ describe('Storage Store', () => {
       expect(storageStore.stats).toEqual(details);
     });
 
+    it('REQ-STOR-056 AC3/AC6: changed totals keep initial bucket and quota hydration on one request', async () => {
+      const client = await vi.importActual<typeof import('../../api/storage')>('../../api/storage');
+      const response = deferred<Response>();
+      const requests: string[] = [];
+      const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(input => {
+        requests.push(String(input));
+        return response.promise;
+      });
+      const prior = mockGetStats.getMockImplementation();
+      mockGetStats.mockImplementation(client.getStats);
+      try {
+        updateStatsFromBatch({ totalFiles: 3, totalFolders: 1, totalSizeBytes: 120 });
+        const initial = storageStore.fetchStats();
+        const latest = { totalFiles: 4, totalFolders: 2, totalSizeBytes: 141 };
+        updateStatsFromBatch(latest);
+        const overlappingEntry = storageStore.fetchStats();
+        response.resolve(Response.json(details));
+        await Promise.all([initial, overlappingEntry]);
+        expect(storageStore.stats).toEqual({ ...latest, bucketName: 'owner-a', maxStorageBytes: 4096 });
+        expect(requests).toEqual(['/api/storage/stats']);
+      } finally {
+        fetch.mockRestore();
+        mockGetStats.mockReset();
+        if (prior) mockGetStats.mockImplementation(prior);
+      }
+    });
+
+    it('REQ-STOR-056 AC6: changed totals never hydrate a known bucket with another owner’s quota', async () => {
+      const pending = deferred<typeof details>();
+      mockGetStats.mockResolvedValueOnce({ ...usage, bucketName: 'owner-b', maxStorageBytes: undefined })
+        .mockReturnValueOnce(pending.promise);
+      await storageStore.fetchStats();
+      const read = storageStore.fetchStats();
+      updateStatsFromBatch({ totalFiles: 3, totalFolders: 1, totalSizeBytes: 141 });
+      pending.resolve(structuredClone(details));
+      await read;
+      expect(storageStore.stats).toEqual({ totalFiles: 3, totalFolders: 1, totalSizeBytes: 141, bucketName: 'owner-b' });
+    });
+
     it('REQ-STOR-056 AC6: legacy refresh removes old details even when bucket totals are identical', async () => {
       mockGetStats.mockResolvedValueOnce(structuredClone(details)).mockResolvedValueOnce({ ...usage });
       await storageStore.fetchStats();
