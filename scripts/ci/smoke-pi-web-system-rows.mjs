@@ -1950,10 +1950,13 @@ const server = createServer(async (req, res) => {
         && body.projectId === 'fixture-project' && body.workspaceId === 'fixture-workspace'
         && input?.sessionId === bound && input.requestId === privateRequest.requestId
         && Object.keys(input).length === (submit ? 4 : 2)
-        && (!submit || input.confirmedDestination === privateRequest.destination && input.secret === privateFixtureValue);
-      privateOperations.push(valid ? (submit ? 'submit' : notify ? 'notify' : 'status') : 'invalid');
+        && (!submit || input.confirmedDestination === privateRequest.destination
+          && [privateFixtureValue, 'synthetic-unavailable'].includes(input.secret));
+      privateOperations.push(valid ? (submit ? input.secret === 'synthetic-unavailable' ? 'unavailable-submit' : 'submit' : notify ? 'notify' : 'status') : 'invalid');
       if (!valid) { res.writeHead(400).end(); return; }
-      if (submit) {
+      if (submit && input.secret === 'synthetic-unavailable') {
+        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ record: privateRequest, unavailable: true }));
+      } else if (submit) {
         savedPrivateInput = true;
         // Model the Host losing the upstream acknowledgement after commitment.
         // A complete 503 leaves browser transport retries out of this fixture.
@@ -3760,28 +3763,49 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     privateHistoryFixture = true;
     try {
       await reloadBoundedTail();
-      await until('Private input matches the questionnaire edge and is ready', () => page(`(() => {
+      await until('Private input matches the questionnaire tint and accent', () => page(`(() => {
         const field = ${field};
         const section = field?.closest('section');
-        return section && getComputedStyle(section).borderRightWidth === '4px'
+        if (!section) return false;
+        const expected = document.createElement('span');
+        expected.style.background = 'var(--pi-chat-user-bg, color-mix(in srgb, var(--pi-accent) 6%, var(--pi-bg)))';
+        expected.style.color = 'var(--codeflare-prompt-focus, var(--pi-accent))';
+        section.append(expected);
+        const match = getComputedStyle(section).backgroundColor === getComputedStyle(expected).backgroundColor
+          && getComputedStyle(section).borderRightColor === getComputedStyle(expected).color
+          && getComputedStyle(section).borderRightWidth === '4px'
           && getComputedStyle(section.querySelector('h3')).fontWeight === '400';
+        expected.remove();
+        return match;
       })()`), Boolean);
-      // A new transcript entry object for the same private request must not
-      // clear a draft or make another status request.
       const refreshOffset = privateOperations.length;
       assert.equal(await page(`(async () => {
         const field = ${field};
-        const renderer = field?.getRootNode().host.getRootNode().host;
-        if (!renderer) return false;
+        const view = (${transcript}).host;
         field.value = 'synthetic-unsent';
-        renderer.request = { ...renderer.request, entry: { ...renderer.request.entry } };
-        await renderer.updateComplete;
+        view.messages = view.messages.map(row => ({ ...row, parts: row.parts.map(part => {
+          const record = part.details?.privateInput;
+          return record ? { ...part, details: { ...part.details,
+            privateInput: Object.fromEntries(Object.entries(record).reverse()) } } : part;
+        }) }));
+        await view.updateComplete;
         await new Promise(requestAnimationFrame);
-        const unchanged = (${field}) === field && field.value === 'synthetic-unsent';
+        const unchanged = (${field}) === field && field.type === 'password' && field.value === 'synthetic-unsent';
         field.value = '';
         return unchanged;
       })()`), true, 'Ordinary transcript reconciliation preserves the active masked form');
       assert.equal(privateOperations.length, refreshOffset);
+      milestone = 'recovering an unavailable Save';
+      await page(`(() => {
+        const field = ${field};
+        field.value = 'synthetic-unavailable';
+        field.form.querySelector('button[type="submit"]').click();
+      })()`);
+      await until('unavailable waiting request offers Check status', formState, view => view?.recovery);
+      assert.deepEqual(await page(`Array.from((${formRoot}).querySelectorAll('button:enabled'), b => b.textContent.trim())`), ['Check status']);
+      assert.equal(await page(`!!(${formRoot}).querySelector('.secret')`), false);
+      await page(`Array.from((${formRoot}).querySelectorAll('button')).find(b => b.textContent.trim() === 'Check status').click()`);
+      await until('confirmed waiting can accept a fresh entry', formState, view => view?.enabled);
       milestone = 'clicking Save';
       await until('stock transcript renderer submits Private input once', () => page(`(() => {
         if (window.fixturePrivateSaveClicked) return true;
@@ -3842,7 +3866,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       assert.equal(await page(`!!(${formRoot})`), false, 'Acknowledged input does not remount on transcript reload');
       await checkEarlier();
       assert.equal(privateOperations.filter(operation => operation === 'submit').length, 1, 'reload and recovery never resend the value');
-      assert.ok(privateOperations.every(operation => ['status', 'submit', 'notify'].includes(operation)));
+      assert.ok(privateOperations.every(operation => ['status', 'submit', 'unavailable-submit', 'notify'].includes(operation)));
     } catch {
       const view = await formState().catch(() => undefined);
       const visible = await messages().catch(() => []);

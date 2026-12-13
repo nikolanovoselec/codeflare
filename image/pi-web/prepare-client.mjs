@@ -502,7 +502,8 @@ function patchPiWebSnapshotRecovery(source) {
 
 function patchPiWebPrivateInputRenderer(source) {
   const rendererUpdate = 'let t=e.get(`request`),n=yS(t)!==yS(this.request);';
-  const sameEntry = 't?.entry!==this.request?.entry';
+  const changedEntry = 't?.entry!==this.request?.entry';
+  const changedSelection = 't.selection!==this.request.selection';
   const controls = 'this.hasCustomView?l`<div class="controls"><button';
   const tool = 'let r=l`<tool-execution-view class="part" .execution=${t}></tool-execution-view>`;';
   const privateEntry = 'location.pathname.startsWith(`/api/pi-web/`)';
@@ -512,10 +513,14 @@ function patchPiWebPrivateInputRenderer(source) {
     &&t.entry.toolName===\`request_private_input\`&&this.request.entry.toolName===t.entry.toolName
     &&t.entry.toolCallId===this.request.entry.toolCallId&&t.entry.status===this.request.entry.status
     &&t.entry.details?.privateInput?.requestId
-    &&JSON.stringify(t.entry.details.privateInput)===JSON.stringify(this.request.entry.details?.privateInput))`;
+    &&[\`requestId\`,\`sessionId\`,\`destination\`,\`purpose\`,\`status\`,\`failure\`].every(key=>
+      t.entry.details.privateInput[key]===this.request.entry.details?.privateInput?.[key])
+    &&t.selection?.renderer&&t.selection.renderer===this.request.selection?.renderer
+    &&!(\`error\` in t.selection)&&!(\`error\` in this.request.selection))`;
   return replaceReviewed(source, [
     [rendererUpdate, `${rendererUpdate}const samePrivateRequest=${samePrivateRequest};`],
-    [sameEntry, `(${sameEntry}&&!samePrivateRequest)`],
+    [changedEntry, `(${changedEntry}&&!samePrivateRequest)`],
+    [changedSelection, `(${changedSelection}&&!samePrivateRequest)`],
     [controls, 'this.hasCustomView&&!(location.pathname.startsWith(`/api/pi-web/`)&&this.request?.entry.toolName===`request_private_input`)?l`<div class="controls"><button'],
     [tool, `if(${privateEntry}&&t.toolName===\`request_private_input\`&&t.details?.privateInput?.requestId
       &&e.messages?.some(row=>row.parts.some(part=>part.type===\`customMessage\`&&part.customType===\`private-input.outcome\`
@@ -527,8 +532,12 @@ function patchPiWebPrivateInputRenderer(source) {
 function patchPiWebPrivateInputForm(source) {
   return replaceReviewed(source, [
     ['let e = this.record, t = e?.status === "waiting",', `const embedded = location.pathname.startsWith('/api/pi-web/');
-    if (embedded && this.delivered && this.record && i(this.record)) return z;
+    if (embedded && this.delivered && ["saved", "cancelled", "failed"].includes(this.record?.status)) return z;
     let e = this.record, t = e?.status === "waiting" && (!embedded || !this.needsStatus && (this.ready || this.busy && this.field())),`],
+    ['i = e !== void 0 && !t && !this.delivered;', 'i = e !== void 0 && e.status !== "waiting" && !this.delivered;'],
+    ['Se();\n\t\tlet n;', 'Se();\n\t\tlet n, codeflarePrivateRenderer;'],
+    ['return i === "request_private_input" ? {', 'return i === "request_private_input" ? (codeflarePrivateRenderer ??= {'],
+    ['} : a();', '}) : a();'],
     ['<h3>${e.purpose}</h3>', '<h3>${embedded && e.status !== "waiting" ? "Private input" : e.purpose}</h3>'],
   ]);
 }

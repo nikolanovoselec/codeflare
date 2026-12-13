@@ -2041,7 +2041,6 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 - Admit only Private input operations from the same origin for the ready attachment and its exact project, workspace and transcript. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy -->
 - An unusable acknowledgement after dispatch preserves handoff uncertainty. Check status after an uncertain Save; never retry the submission. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyPrivateInputReceipts) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyPrivateInputSaveAndHistoryReload) -->
-- Refreshing the same authorized request preserves its active form. Acknowledged outcomes retire the interactive card; uncertain outcomes remain recoverable. The form uses the questionnaire tint and accent edge. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebPrivateInputRenderer --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyPrivateInputSaveAndHistoryReload) -->
 - The Host owns admission; pinned Pi Web owns the [exclusive file write](https://github.com/jmfederico/pi-web/blob/v1.202612.1/pi-packages/private-input/destination.ts), [field visibility](https://github.com/jmfederico/pi-web/blob/v1.202612.1/pi-packages/private-input/browser/form.ts), [history restoration](https://github.com/jmfederico/pi-web/blob/v1.202612.1/src/client/src/controllers/sessionController.ts), and [page slicing](https://github.com/jmfederico/pi-web/blob/v1.202612.1/src/server/sessions/messagePaging.ts).
 
 **Priority:** P1
@@ -2051,6 +2050,28 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 **Verification:** Automated: [Packaged Host handoff](../../scripts/ci/smoke-pi-web-host-handoff.mjs), [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Check Private input and bounded history](../../documentation/lanes/terminal-and-ide.md#check-private-input-and-bounded-history)
 
 **Status:** Planned
+
+---
+
+### REQ-AGENT-333: Vibe Private Input presentation and lifetime
+
+**Intent:** Keep the embedded Private Input form stable and remove it when no further input is needed.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. The form shares the questionnaire tint and selected accent edge while keeping the Secret fields masked by default. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::pi-web-private-input --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyPrivateInputSaveAndHistoryReload) -->
+2. An equivalent transcript refresh preserves the same authorized form and its unsent masked draft. An unavailable Save for a waiting request offers only status recovery before entry can resume. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebPrivateInputRenderer --> <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebPrivateInputForm --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyPrivateInputSaveAndHistoryReload) -->
+3. An acknowledged terminal outcome removes the interactive card immediately and on reload without deleting transcript data. Unconfirmed outcomes keep their recovery actions. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebPrivateInputForm --> <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebPrivateInputRenderer --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyPrivateInputSaveAndHistoryReload) -->
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AGENT-323](#req-agent-323-vibe-private-input-and-bounded-history)
+
+**Verification:** Automated: [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs)
+
+**Status:** Implemented
 
 ---
 
@@ -2376,7 +2397,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 1. The active questionnaire answer field uses the opaque version of the active Chat theme’s base color at phone, tablet, and desktop sizes. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.dialog-input --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyQuestionnaireInputLayout) -->
 2. At constrained heights the question scrolls separately without overlapping the usable answer field, Cancel, or Send. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::[data-codeflare-questionnaire-input] --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyQuestionnaireInputLayout) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#questionnaire-focused-resize -->
 
-3. Live Vibe questionnaires use user-message tint and the active accent edge. Question text is regular weight and right-aligned; previews and instructions retain regular weight. Choices have clearer borders, darker backgrounds, and left-aligned text. Hide generated headers and recommendation markers without changing answer values. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebQuestionnaire --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyQuestionnaireInputLayout) -->
+3. Live Vibe questionnaires use user-message tint and the active accent edge. Question text is regular weight and right-aligned; previews and instructions retain regular weight. Choices have clearer borders, darker backgrounds, and left-aligned text. Hide generated headers and recommendation markers without changing answer values. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebQuestionnaire --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyQuestionnaireInputLayout) --> <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.codeflare-question-text -->
 4. Custom answer keeps one non-interactive reference per original choice, preserving any line breaks. The focused field uses the selected accent. In both views the active timer is on the left and actions are on the right. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::[data-codeflare-questionnaire] --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyQuestionnaireInputLayout) -->
 
 5. Vibe review consent shares the questionnaire layout for ordinary and launch-only prompts, with a readable exact target and reason. Expiry behavior is owned by [REQ-AGENT-171](#req-agent-171-user-scoped-review-completion-and-common-consent). <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebQuestionnaire --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyQuestionnaireInputLayout) -->

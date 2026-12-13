@@ -282,8 +282,12 @@
   margin-inline-end: 0;
 }
 
-:host(extension-dialog-card) [data-codeflare-questionnaire] .codeflare-question-text {
+:host(extension-dialog-card) [data-codeflare-questionnaire]:not([data-codeflare-review-consent]) .codeflare-question-text {
   font-weight: 400;
+}
+
+:host(extension-dialog-card) [data-codeflare-review-consent] .codeflare-question-text {
+  font-weight: 700;
 }
 
 :host(extension-dialog-card) [data-codeflare-questionnaire] .codeflare-question-support {
