@@ -228,6 +228,7 @@ vi.mock('../../stores/session', () => ({
     }),
     startSession: vi.fn(),
     stopSession: vi.fn(),
+    killSession: vi.fn(),
     deleteSession: vi.fn(),
     createSession: vi.fn(),
     createSessionWithClone: vi.fn(),
@@ -2219,7 +2220,8 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     }
   });
 
-  it.each(['Stop', 'Delete'] as const)('REQ-SESSION-006: dropdown %s returns to Dashboard before the request settles', async action => {
+  it.each(['Stop', 'Delete', 'Kill'] as const)('REQ-SESSION-006: dropdown %s returns to Dashboard before the request settles', async action => {
+    mockPhone = true;
     navigationRendering.realHeader = true;
     navigationRendering.realTerminalArea = true;
     const id = 'abcdef0123456789';
@@ -2228,15 +2230,27 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     const { sessionStore } = await import('../../stores/session');
     let finish!: () => void;
     const pending = new Promise<void>(resolve => { finish = resolve; });
-    const command = vi.mocked(action === 'Stop' ? sessionStore.stopSession : sessionStore.deleteSession);
-    command.mockReturnValueOnce(pending);
+    const command = vi.mocked(action === 'Stop' ? sessionStore.stopSession : action === 'Delete'
+      ? sessionStore.deleteSession : sessionStore.killSession);
+    command.mockImplementationOnce(() => {
+      expect(screen.queryByTestId('session-dropdown')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('session-context-menu')).not.toBeInTheDocument();
+      expect(window.location.pathname).toBe('/app/');
+      return pending;
+    });
     try {
       render(() => <Layout />);
       await waitFor(() => expect(mockActiveSessionId).toBe(id));
       fireEvent.click(screen.getByTestId('session-switcher'));
       fireEvent.click(within(screen.getByTestId('session-dropdown')).getByRole('button', { name: 'Session actions' }));
       fireEvent.click(screen.getByRole('button', { name: action }));
-      if (action === 'Delete') fireEvent.click(screen.getByRole('button', { name: 'Are you sure?' }));
+      if (action === 'Delete') {
+        expect(command).not.toHaveBeenCalled();
+        expect(window.location.pathname).toBe(`/app/session/${id}`);
+        fireEvent.click(screen.getByRole('button', { name: 'Are you sure?' }));
+      }
+      expect(screen.queryByTestId('session-dropdown')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('session-context-menu')).not.toBeInTheDocument();
       expect(window.location.pathname).toBe('/app/');
       expect(screen.getByRole('region', { name: 'Session dashboard' })).toBeVisible();
       expect(mockActiveSessionId).toBeNull();

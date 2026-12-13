@@ -35,6 +35,7 @@ interface SessionDropdownProps {
   activeSessionId: string | null;
   onSelectSession: (id: string) => void;
   onStopSession: (id: string) => void;
+  onKillSession?: (id: string) => void;
   onDeleteSession: (id: string, discardMemory?: string) => void;
   onCreateSession: (name: string, agentType?: AgentType, tabConfig?: TabConfig[]) => void;
   vibeLaunch?: VibeSessionLaunch;
@@ -171,6 +172,14 @@ const SessionDropdown: Component<SessionDropdownProps> = (props) => {
     setMenuState({ isOpen: false, position: { x: 0, y: 0 }, session: null });
   };
 
+  const submitSessionAction = (id: string, submit: () => void) => {
+    if (id === props.activeSessionId) {
+      handleMenuClose();
+      props.onClose();
+    }
+    submit();
+  };
+
   createEffect(() => {
     if (menuState().isOpen && !menuSession()) handleMenuClose();
   });
@@ -251,8 +260,8 @@ const SessionDropdown: Component<SessionDropdownProps> = (props) => {
                   disabled={disabled()}
                   modeDisabled={modeDisabled(session)}
                   onSelect={() => handleCardSelect(session)}
-                  onStop={() => props.onStopSession(session.id)}
-                  onDelete={() => props.onDeleteSession(session.id)}
+                  onStop={() => submitSessionAction(session.id, () => props.onStopSession(session.id))}
+                  onDelete={() => submitSessionAction(session.id, () => props.onDeleteSession(session.id))}
                   onMenuClick={handleMenuClick}
                 />
               );
@@ -278,15 +287,17 @@ const SessionDropdown: Component<SessionDropdownProps> = (props) => {
                 || (menuSession()?.workspace === 'vscode' && menuStatus() === 'error'))}
             canKill={isShutdownInProgress(menuSession()?.shutdownPhase)
               || ['starting', 'running', 'unreachable', 'stopping'].includes(menuStatus() ?? '')}
-            onKill={() => { if (menuSession()?.id === id) void sessionStore.killSession(id); }}
+            onKill={() => { if (menuSession()?.id === id) submitSessionAction(id, () => {
+              if (props.onKillSession) props.onKillSession(id); else void sessionStore.killSession(id);
+            }); }}
             stopLabel={menuStatus() === 'stopping' ? 'Retry Stop' : 'Stop'}
             sessionName={menuSession()?.name ?? ''}
-            onStop={() => { if (menuSession()?.id === id) props.onStopSession(id); }}
+            onStop={() => { if (menuSession()?.id === id) submitSessionAction(id, () => props.onStopSession(id)); }}
             canDelete={menuSession()?.shutdownPhase !== 'memory-not-merged' || !!recoveryDeleteToken()}
             discardMemory={recoveryDeleteToken()}
-            onDelete={token => { if (menuSession()?.id === id) {
+            onDelete={token => { if (menuSession()?.id === id) submitSessionAction(id, () => {
               if (token) props.onDeleteSession(id, token); else props.onDeleteSession(id);
-            } }}
+            }); }}
             onRename={name => { if (menuSession()?.id === id) void sessionStore.renameSession(id, name); }}
             onClose={handleMenuClose}
           />

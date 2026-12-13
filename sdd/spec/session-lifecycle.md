@@ -203,7 +203,7 @@ Test-method and deployed-runtime evidence have distinct scope; see [Lifecycle ev
 
 **Constraints:**
 
-- Confirming Stop or Delete from the in-session dropdown returns to the Dashboard immediately, without waiting for the request or disposing retained workspace state. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (REQ-SESSION-006: dropdown %s returns to Dashboard before the request settles) -->
+- Submitting Stop, Delete, or Kill for the current session from its dropdown dismisses the picker and returns to Dashboard immediately, without waiting for shutdown or changing the rules for workspace disposal. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (REQ-SESSION-006: dropdown %s returns to Dashboard before the request settles) -->
 - Existing final agent-event drain, final sync, teardown ceilings and storage durability remain unchanged.
 
 **Priority:** P0

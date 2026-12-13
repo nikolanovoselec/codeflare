@@ -1680,8 +1680,12 @@ const Layout: Component<LayoutProps> = (props) => {
             activeSessionId={sessionStore.activeSessionId}
             onSelectSession={handleSelectSession}
             onStopSession={id => batch(() => { keepDashboardOwnership('replace'); void handleStopSession(id); })}
+            onKillSession={id => batch(() => {
+              if (sessionStore.activeSessionId === id) keepDashboardOwnership('replace');
+              void sessionStore.killSession(id);
+            })}
             onDeleteSession={(id, discardMemory) => batch(() => {
-              if (discardMemory === undefined) keepDashboardOwnership('replace');
+              if (discardMemory === undefined || sessionStore.activeSessionId === id) keepDashboardOwnership('replace');
               void handleDeleteSession(id, discardMemory);
             })}
             onCreateSession={handleCreateSession}
