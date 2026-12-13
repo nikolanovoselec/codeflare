@@ -140,6 +140,19 @@ describe('settings', () => {
   });
 
   describe('applyAccentColor', () => {
+    it.each([
+      ['#00BAFF', '#075b99', '#fff'], ['#fff', '#ffffff', '#000'],
+      ['#2e166d', '#2e166d', '#fff'], ['#f00', '#ff0000', '#000'],
+    ])('keeps the Dashboard launch action readable for %s and restores the theme on reset', (accent, fill, ink) => {
+      const root = document.documentElement.style;
+      applyAccentColor(accent);
+      expect(root.getPropertyValue('--dashboard-action-fill')).toBe(fill);
+      expect(root.getPropertyValue('--dashboard-action-ink')).toBe(ink);
+      applyAccentColor();
+      expect(root.getPropertyValue('--dashboard-action-fill')).toBe('');
+      expect(root.getPropertyValue('--dashboard-action-ink')).toBe('');
+    });
+
     it('sets CSS custom properties for valid hex', () => {
       applyAccentColor('#ff0000');
       const root = document.documentElement.style;

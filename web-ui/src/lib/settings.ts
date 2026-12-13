@@ -71,12 +71,29 @@ export function accentContrast(hex: string): string {
   return yiq >= 128 ? '#160a06' : '#fafafa';
 }
 
+// The launch action uses the exact chosen fill, not the rounded HSL theme.
+// Compare the WCAG contrast of black and white against its relative luminance.
+function dashboardAction(hex: string) {
+  const digits = hex.replace(/^#/, '').toLowerCase();
+  const accent = digits.length === 3 ? digits.replace(/./g, '$&$&') : digits;
+  const fill = accent === '00baff' ? '#075b99' : `#${accent}`;
+  const channel = (offset: number) => {
+    const value = Number.parseInt(fill.slice(offset, offset + 2), 16) / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  };
+  const luminance = 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5);
+  return { fill, ink: (luminance + 0.05) / 0.05 >= 1.05 / (luminance + 0.05) ? '#000' : '#fff' };
+}
+
 /** Apply accent color to CSS custom properties, or reset to defaults */
 export function applyAccentColor(hexColor?: string): void {
   const root = document.documentElement.style;
   if (hexColor && isValidHex(hexColor)) {
     const hsl = hexToHSL(hexColor);
     if (hsl) {
+      const { fill, ink } = dashboardAction(hexColor);
+      root.setProperty('--dashboard-action-fill', fill);
+      root.setProperty('--dashboard-action-ink', ink);
       root.setProperty('--accent-hue', String(hsl.h));
       root.setProperty('--accent-s', `${hsl.s}%`);
       root.setProperty('--accent-l', `${hsl.l}%`);
@@ -84,6 +101,8 @@ export function applyAccentColor(hexColor?: string): void {
       return;
     }
   }
+  root.removeProperty('--dashboard-action-fill');
+  root.removeProperty('--dashboard-action-ink');
   root.removeProperty('--accent-hue');
   root.removeProperty('--accent-s');
   root.removeProperty('--accent-l');

@@ -1,4 +1,4 @@
-import { Component, Show, createSignal } from 'solid-js';
+import { Component, Show, createEffect, createSignal, on } from 'solid-js';
 import { Portal } from 'solid-js/web';
 import { mdiConnection, mdiGithub } from '@mdi/js';
 import Icon from '../Icon';
@@ -15,7 +15,7 @@ import { githubStore } from '../../stores/github';
 // pattern); picking a level connects with ?tier=. Enterprise uses an admin-
 // configured provider and receives the existing bare URL. An optional corporate
 // sign-in step comes before either flow; no OAuth state is minted until Connect.
-const ConnectCard: Component<{ compact?: boolean; connected?: boolean; reconnect?: boolean }> = props => {
+const ConnectCard: Component<{ compact?: boolean; connected?: boolean; reconnect?: boolean; dialogEpoch?: number }> = props => {
   const [dialogOpen, setDialogOpen] = createSignal(false);
   const [tier, setTier] = createSignal<ScopeTier>('recommended');
   const [btnRef, setBtnRef] = createSignal<HTMLButtonElement>();
@@ -33,6 +33,12 @@ const ConnectCard: Component<{ compact?: boolean; connected?: boolean; reconnect
 
   let signInDialog: HTMLDialogElement | undefined;
   let openedSignInUrl: string | undefined;
+  createEffect(on(() => props.dialogEpoch, () => {
+    setDialogOpen(false);
+    if (signInDialog?.open) signInDialog.close();
+    openedSignInUrl = undefined;
+  }, { defer: true }));
+
   const continueConnect = () => {
     if (directConnect()) {
       connect();
@@ -88,7 +94,7 @@ const ConnectCard: Component<{ compact?: boolean; connected?: boolean; reconnect
         {(url) => (
           <dialog ref={signInDialog} class="github-sign-in-dialog" aria-label="Corporate GitHub sign-in"
             on:keydown={event => {
-              // Leave native Escape dismissal intact without closing the Vibe drawer.
+              // Keep native Escape dismissal local to the corporate sign-in dialog.
               if (event.key === 'Escape') event.stopPropagation();
             }}
           >
@@ -112,11 +118,7 @@ const ConnectCard: Component<{ compact?: boolean; connected?: boolean; reconnect
           </dialog>
         )}
       </Show>
-      {/* Portal escapes .dashboard-panel's backdrop-filter, which otherwise
-          becomes the containing block for the dialog's position:fixed (mirrors
-          how Dashboard.tsx mounts CreateSessionDialog — the "+ New Session"
-          picker). Without it the popover/bottom-sheet positions against the
-          panel box instead of the viewport. */}
+      {/* Anchor the chooser to the viewport outside the scrolling browser. */}
       <Show when={!directConnect()}>
         <Portal>
           <TierChooserDialog

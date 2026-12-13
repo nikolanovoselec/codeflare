@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, within } from '@solidjs/testing-library';
 import { createSignal } from 'solid-js';
-import { mdiConnection, mdiMagnify } from '@mdi/js';
+import { mdiConnection, mdiGithub, mdiMagnify } from '@mdi/js';
 
 // API mocks (hoisted so the vi.mock factory can reference them).
 const mockGetGithubStatus = vi.hoisted(() => vi.fn());
@@ -26,7 +26,7 @@ vi.mock('../../lib/mobile', async (importOriginal) => {
 
 import { ApiError } from '../../api/fetch-helper';
 import GitHubPanel from '../../components/github/GitHubPanel';
-import { _resetForTests } from '../../stores/github';
+import { _resetForTests, githubStore } from '../../stores/github';
 import { sessionStore } from '../../stores/session';
 
 function makeRepo(overrides: Record<string, unknown> = {}) {
@@ -42,11 +42,13 @@ function makeRepo(overrides: Record<string, unknown> = {}) {
   };
 }
 
+const connectLabel = 'NOT CONNECTED CONNECT GITHUB';
+
 // REQ-GITHUB-007: Broaden the panel gate beyond enterprise
 
 describe('GitHubPanel Component', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
     _resetForTests();
     // Default every test to desktop; REQ-GITHUB-011 mobile tests opt in explicitly.
     mockIsTouchDevice.mockReturnValue(false);
@@ -80,10 +82,25 @@ describe('GitHubPanel Component', () => {
     mockGetGithubRepos.mockRejectedValueOnce(Object.assign(new ApiError('Connect GitHub', 409, 'Conflict'),
       { code: 'NOT_CONNECTED' }));
     render(() => <GitHubPanel />);
-    const connect = await screen.findByRole('button', { name: 'Connect GitHub' });
+    const connect = await screen.findByRole('button', { name: connectLabel });
     expect(screen.queryByRole('button', { name: 'Retry loading repositories' })).not.toBeInTheDocument();
     fireEvent.click(connect);
     expect(await screen.findByTestId('github-tier-dialog')).toBeVisible();
+  });
+
+  it('REQ-GITHUB-009: initial loading and timeout never imply an empty or disconnected account', async () => {
+    mockGetGithubStatus.mockResolvedValueOnce({ enabled: true, connected: true, login: 'octocat' });
+    let reject!: (error: Error) => void;
+    mockGetGithubRepos.mockReturnValueOnce(new Promise((_, fail) => { reject = fail; }));
+    render(() => <GitHubPanel />);
+    expect(await screen.findByText(/Loading repositories/)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Refresh repositories' })).toBeDisabled();
+    expect(screen.queryByTestId('github-empty')).not.toBeInTheDocument();
+    reject(new DOMException('Request timed out', 'TimeoutError'));
+    expect(await screen.findByRole('button', { name: 'Retry loading repositories' })).toBeEnabled();
+    expect(screen.queryByTestId('github-empty')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^(?:re)?connect github$|not connected/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'octocat' })).toBeVisible();
   });
 
   it('REQ-GITHUB-009: a temporary list failure can be retried', async () => {
@@ -102,18 +119,22 @@ describe('GitHubPanel Component', () => {
 
     render(() => <GitHubPanel />);
 
-    // Wait for the status load to resolve, then assert no panel is rendered.
-    await waitFor(() => expect(mockGetGithubStatus).toHaveBeenCalled());
+    await waitFor(() => expect(githubStore.statusLoaded).toBe(true));
     expect(screen.queryByTestId('github-panel')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /connect github/i })).not.toBeInTheDocument();
   });
 
-  it('renders the ConnectCard with a bare connect URL and opens the tier dialog on click when not connected', async () => {
+  it('REQ-GITHUB-002: disconnected GitHub Browser offers one compact two-strip Connect action with tier selection', async () => {
     mockGetGithubStatus.mockResolvedValueOnce({ enabled: true, connected: false });
 
     render(() => <GitHubPanel />);
 
-    await waitFor(() => expect(screen.getByTestId('github-connect-card')).toBeInTheDocument());
-    const btn = screen.getByTestId('github-connect-btn');
+    const btn = await screen.findByRole('button', { name: connectLabel });
+    expect(screen.getByRole('heading', { name: 'GitHub Browser' })).toBeVisible();
+    expect(screen.getAllByRole('button')).toEqual([btn]);
+    expect(within(btn).getByText('NOT CONNECTED')).toBeVisible();
+    expect(within(btn).getByText('CONNECT GITHUB')).toBeVisible();
+    expect(screen.queryByText(/Connect your GitHub account to browse/)).not.toBeInTheDocument();
     // The button carries the bare connect URL; the tier is chosen in the dialog it opens
     // (the "+ New Session" chooser pattern — popover on desktop, bottom sheet on mobile).
     expect(btn.getAttribute('data-href')).toBe('/api/github/connect');
@@ -127,6 +148,9 @@ describe('GitHubPanel Component', () => {
     }
     // No repo rows in the not-connected state.
     expect(screen.queryByTestId('github-repo-row')).not.toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(btn).toHaveFocus();
   });
 
   it('picking a tier in the dialog navigates to the connect URL carrying that tier', async () => {
@@ -138,15 +162,12 @@ describe('GitHubPanel Component', () => {
     const mockLocation = { href: '', search: '', pathname: '/app/' };
     Object.defineProperty(window, 'location', { value: mockLocation, writable: true });
 
-    render(() => <GitHubPanel />);
-    await waitFor(() => expect(screen.getByTestId('github-connect-btn')).toBeInTheDocument());
-    // Open the chooser, then pick a non-default tier.
-    fireEvent.click(screen.getByTestId('github-connect-btn'));
-    fireEvent.click(screen.getByTestId('github-tier-advanced'));
-
-    expect(mockLocation.href).toBe('/api/github/connect?tier=advanced');
-
-    Object.defineProperty(window, 'location', { value: originalLocation, writable: true });
+    try {
+      render(() => <GitHubPanel />);
+      fireEvent.click(await screen.findByRole('button', { name: connectLabel }));
+      fireEvent.click(screen.getByTestId('github-tier-advanced'));
+      expect(mockLocation.href).toBe('/api/github/connect?tier=advanced');
+    } finally { Object.defineProperty(window, 'location', { value: originalLocation, writable: true }); }
   });
 
   it('REQ-SETUP-030: connects directly from the GitHub panel when custom scopes are enabled', async () => {
@@ -156,7 +177,7 @@ describe('GitHubPanel Component', () => {
     Object.defineProperty(window, 'location', { value: mockLocation, writable: true });
     try {
       render(() => <GitHubPanel />);
-      fireEvent.click(await screen.findByTestId('github-connect-btn'));
+      fireEvent.click(await screen.findByRole('button', { name: connectLabel }));
       expect(screen.queryByTestId('github-tier-dialog')).not.toBeInTheDocument();
       expect(mockLocation.href).toBe('/api/github/connect');
     } finally { Object.defineProperty(window, 'location', { value: originalLocation, writable: true }); }
@@ -164,15 +185,14 @@ describe('GitHubPanel Component', () => {
 
   it('connects directly with a bare URL and never opens the tier dialog in enterprise mode', async () => {
     sessionStore.setEnterpriseMode(true);
+    const originalLocation = window.location;
     try {
       mockGetGithubStatus.mockResolvedValueOnce({ enabled: true, connected: false });
-      const originalLocation = window.location;
       const mockLocation = { href: '', search: '', pathname: '/app/' };
       Object.defineProperty(window, 'location', { value: mockLocation, writable: true });
 
       render(() => <GitHubPanel />);
-      await waitFor(() => expect(screen.getByTestId('github-connect-card')).toBeInTheDocument());
-      const btn = screen.getByTestId('github-connect-btn');
+      const btn = await screen.findByRole('button', { name: connectLabel });
       // Enterprise GitHub App permissions are fixed → bare URL, no tier param.
       expect(btn.getAttribute('data-href')).toBe('/api/github/connect');
       fireEvent.click(btn);
@@ -180,9 +200,8 @@ describe('GitHubPanel Component', () => {
       expect(screen.queryByTestId('github-tier-dialog')).not.toBeInTheDocument();
       expect(screen.queryByRole('dialog', { name: 'Corporate GitHub sign-in' })).not.toBeInTheDocument();
       expect(mockLocation.href).toBe('/api/github/connect');
-
-      Object.defineProperty(window, 'location', { value: originalLocation, writable: true });
     } finally {
+      Object.defineProperty(window, 'location', { value: originalLocation, writable: true });
       sessionStore.setEnterpriseMode(false);
     }
   });
@@ -204,14 +223,8 @@ describe('GitHubPanel Component', () => {
     });
     Object.defineProperty(window, 'location', { value: mockLocation, writable: true });
     try {
-      render(() => <div onKeyDown={event => {
-        // Match the Vibe drawer: an unhandled Escape hides the parent and cancels native dismissal.
-        if (event.key === 'Escape' && !event.defaultPrevented) {
-          event.preventDefault();
-          event.currentTarget.hidden = true;
-        }
-      }}><GitHubPanel /></div>);
-      const connect = await screen.findByRole('button', { name: connected ? 'Manage GitHub connection' : 'Connect GitHub' });
+      render(() => <GitHubPanel />);
+      const connect = await screen.findByRole('button', { name: connected ? 'Manage GitHub connection' : connectLabel });
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
       fireEvent.click(connect);
       const modal = screen.getByRole<HTMLDialogElement>('dialog', { name: 'Corporate GitHub sign-in' });
@@ -240,7 +253,7 @@ describe('GitHubPanel Component', () => {
           expect(mockDisconnectGithub).not.toHaveBeenCalled();
           expect(connect).toBeVisible();
         } else {
-          expect(await screen.findByRole('button', { name: 'Connect GitHub' })).toBeVisible();
+          expect(await screen.findByRole('button', { name: connectLabel })).toBeVisible();
           expect(mockDisconnectGithub).toHaveBeenCalled();
         }
         return;
@@ -291,25 +304,23 @@ describe('GitHubPanel Component', () => {
     await waitFor(() => expect(screen.getAllByTestId('github-repo-row')).toHaveLength(3));
   });
 
-  it('REQ-GITHUB-002: renders a private-variant badge element for a private repo', async () => {
+  it('REQ-GITHUB-002: preserves private visibility and update age below the repository name', async () => {
     mockGetGithubStatus.mockResolvedValueOnce({ enabled: true, connected: true, login: 'octocat' });
     mockGetGithubRepos.mockResolvedValueOnce({
-      repos: [makeRepo({ full_name: 'octocat/secret', name: 'secret', private: true, visibility: 'private' })],
+      repos: [makeRepo({ full_name: 'octocat/secret', name: 'secret', private: true, visibility: 'private',
+        updated_at: new Date().toISOString() })],
       page: 1,
       hasMore: false,
     });
 
     render(() => <GitHubPanel />);
 
-    await waitFor(() => expect(screen.getByTestId('github-repo-row')).toBeInTheDocument());
-    const row = screen.getByTestId('github-repo-row');
-    expect(row.getAttribute('data-private')).toBe('true');
-    const badge = screen.getByTestId('github-repo-badge');
-    expect(badge.classList.contains('github-repo-badge--private')).toBe(true);
-    expect(badge.classList.contains('github-repo-badge--public')).toBe(false);
+    const row = await screen.findByTestId('github-repo-row');
+    expect(row).toHaveTextContent(/secret\s*private\s*·\s*today/);
+    expect(row).not.toHaveTextContent(/public/);
   });
 
-  it('REQ-GITHUB-002: renders an enabled Clone button carrying repo + branch data', async () => {
+  it('REQ-GITHUB-002: closes the browser clone picker when the connected account changes', async () => {
     mockGetGithubStatus.mockResolvedValueOnce({ enabled: true, connected: true, login: 'octocat' });
     mockGetGithubRepos.mockResolvedValueOnce({
       repos: [makeRepo({ full_name: 'octocat/hello', default_branch: 'trunk' })],
@@ -319,11 +330,17 @@ describe('GitHubPanel Component', () => {
 
     render(() => <GitHubPanel />);
 
-    await waitFor(() => expect(screen.getByTestId('github-repo-clone-btn')).toBeInTheDocument());
-    const clone = screen.getByTestId('github-repo-clone-btn') as HTMLButtonElement;
-    expect(clone.disabled).toBe(false);
-    expect(clone.getAttribute('data-repo')).toBe('octocat/hello');
-    expect(clone.getAttribute('data-branch')).toBe('trunk');
+    const clone = await screen.findByRole('button', { name: /clone.*hello/i });
+    expect(clone).toBeEnabled();
+    fireEvent.click(clone);
+    expect(screen.getByRole('dialog', { name: 'Clone repository' })).toHaveTextContent('trunk');
+    mockGetGithubStatus.mockResolvedValueOnce({ enabled: true, connected: true, login: 'other' });
+    mockGetGithubRepos.mockResolvedValueOnce({ repos: [makeRepo()], page: 1, hasMore: false });
+    await githubStore.loadStatus();
+    expect(screen.getByRole('link', { name: 'other' })).toBeVisible();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /clone.*hello/i }));
+    expect(screen.getByRole('dialog', { name: 'Clone repository' })).toHaveTextContent('main');
   });
 
   it('REQ-GITHUB-002: search input filters the rendered row count', async () => {
@@ -364,7 +381,7 @@ describe('GitHubPanel Component', () => {
     // After disconnect the connected header is gone and the connect card returns.
     await waitFor(() => {
       expect(screen.queryByTestId('github-connected-header')).not.toBeInTheDocument();
-      expect(screen.getByTestId('github-connect-card')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: connectLabel })).toBeVisible();
     });
   });
 
@@ -381,14 +398,14 @@ describe('GitHubPanel Component', () => {
 
   it('refresh control reloads the repo list', async () => {
     mockGetGithubStatus.mockResolvedValueOnce({ enabled: true, connected: true, login: 'octocat' });
-    mockGetGithubRepos.mockResolvedValue({ repos: [makeRepo()], page: 1, hasMore: false });
-
+    mockGetGithubRepos.mockResolvedValueOnce({ repos: [makeRepo({ size: 1024 })], page: 1, hasMore: false })
+      .mockResolvedValueOnce({ repos: [makeRepo()], page: 1, hasMore: false });
     render(() => <GitHubPanel />);
-
-    await waitFor(() => expect(screen.getByTestId('github-refresh-btn')).toBeInTheDocument());
-    const before = mockGetGithubRepos.mock.calls.length;
-    fireEvent.click(screen.getByTestId('github-refresh-btn'));
-    await waitFor(() => expect(mockGetGithubRepos.mock.calls.length).toBeGreaterThan(before));
+    expect(await screen.findByText('1 MB')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh repositories' }));
+    const refreshed = await screen.findByTestId('github-repo-row');
+    expect(within(refreshed).getByRole('link', { name: 'octocat/hello' })).toBeVisible();
+    expect(refreshed).not.toHaveTextContent(/1 MB|0 B|\|/);
   });
 
   it('disconnect control is an icon button using the connection icon', async () => {
@@ -405,8 +422,12 @@ describe('GitHubPanel Component', () => {
 
     render(() => <GitHubPanel />);
 
-    const link = (await waitFor(() => screen.getByTestId('github-connected-login'))) as HTMLAnchorElement;
-    expect(link.tagName).toBe('A');
+    const link = await screen.findByRole('link', { name: 'octocat' });
+    expect(screen.getByRole('heading', { name: 'GitHub Browser' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Search repositories' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Refresh repositories' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Disconnect GitHub' })).toBeEnabled();
+    expect(screen.getByTestId('github-connected-header').querySelector(`path[d="${mdiGithub}"]`)).toBeNull();
     expect(link.getAttribute('href')).toBe('https://github.com/octocat');
     expect(link.getAttribute('target')).toBe('_blank');
     expect(link.getAttribute('rel')).toContain('noopener');
@@ -475,6 +496,22 @@ describe('GitHubPanel Component', () => {
 
     const empty = await waitFor(() => screen.getByTestId('github-empty'));
     expect(empty).toHaveAttribute('data-empty-state', 'no-search-results');
+  });
+
+  it.each(['clone', 'connect'])('REQ-GITHUB-010: flipping away dismisses the browser %s portal', async action => {
+    const connected = action === 'clone';
+    mockGetGithubStatus.mockResolvedValueOnce({ enabled: true, connected, login: connected ? 'octocat' : undefined });
+    mockGetGithubRepos.mockResolvedValueOnce({ repos: [makeRepo()], page: 1, hasMore: false });
+    const [active, setActive] = createSignal(true);
+    render(() => <div hidden={!active()}><GitHubPanel onFlip={() => setActive(false)} /></div>);
+    fireEvent.click(await screen.findByRole('button', { name: connected ? /clone.*hello/i : connectLabel }));
+    expect(screen.getByRole('dialog')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Show storage' }), { detail: 0 });
+    expect(screen.queryByRole('heading', { name: 'GitHub Browser' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    setActive(true);
+    expect(screen.getByRole('heading', { name: 'GitHub Browser' })).toBeVisible();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('REQ-GITHUB-010: renders the mobile flip control only when onFlip is provided, and fires it', async () => {
@@ -570,8 +607,8 @@ describe('GitHubPanel Component', () => {
 });
 
 describe('GitHub Browser continuation', () => {
-  const first = makeRepo({ full_name: 'team/first', name: 'first', owner: 'team' });
-  const last = makeRepo({ full_name: 'team/last', name: 'last', owner: 'team' });
+  const first = makeRepo({ full_name: 'team/first', name: 'first', owner: 'team', size: 0 });
+  const last = makeRepo({ full_name: 'team/last', name: 'last', owner: 'team', size: 1536 });
   const observers = new Map<Element, IntersectionObserverCallback>();
 
   beforeEach(() => {
@@ -624,6 +661,8 @@ describe('GitHub Browser continuation', () => {
     expect(within(list).getAllByTestId('github-repo-link').map(link => link.getAttribute('href')))
       .toEqual(['https://github.com/team/first', 'https://github.com/team/last']);
     expect(list.scrollTop).toBe(380);
+    expect(within(list).getByText('0 B')).toBeVisible();
+    expect(within(list).getByText('1.5 MB')).toBeVisible();
     deliverIntersection(list, true);
     expect(mockGetGithubRepos.mock.calls.map(([page]) => page)).toEqual([1, 2]);
     expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
@@ -681,6 +720,7 @@ describe('GitHub Browser continuation', () => {
     deliverIntersection(list, true);
     const retry = () => screen.queryByRole('button', { name: 'Retry loading more repositories' });
     await waitFor(() => expect(retry()).toBeVisible());
+    expect(within(list).getByText('0 B')).toBeVisible();
     fireEvent.click(screen.getByTestId('github-search-toggle-btn'));
     const search = screen.getByTestId('github-search-input');
     fireEvent.input(search, { target: { value: 'first' } });

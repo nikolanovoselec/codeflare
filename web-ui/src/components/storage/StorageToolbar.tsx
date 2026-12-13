@@ -171,7 +171,7 @@ const StorageToolbar: Component<StorageToolbarProps> = (props) => {
         onClick={(e) => {
           e.preventDefault();
           e.stopPropagation();
-          void storageStore.browse();
+          void storageStore.refresh();
         }}
       >
         <Icon path={mdiSync} size={16} class={storageStore.loading ? 'storage-sync-spinning' : ''} />

@@ -89,6 +89,7 @@ describe('SessionContextMenu', () => {
 
       fireEvent.click(screen.getByTestId('context-menu-rename'));
       const input = screen.getByTestId('context-menu-rename-input') as HTMLInputElement;
+      expect(input).toHaveFocus();
       fireEvent.input(input, { target: { value: 'Discarded edit' } });
       fireEvent.keyDown(input, { key: 'Escape' });
 

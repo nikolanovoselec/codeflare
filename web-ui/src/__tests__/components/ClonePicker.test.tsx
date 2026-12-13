@@ -94,6 +94,26 @@ describe('ClonePicker', () => {
     setCloneAttempt(REPO.full_name, undefined, 'chat');
   });
 
+  it('REQ-GITHUB-330: Code offers eligible non-Pi targets and only allowed new agents without a running Pi', () => {
+    sessionStoreState.allowedAgents = ['codex'];
+    const [sessions, setSessions] = createSignal([
+      { id: 'dev', name: 'Development', status: 'running', agentType: 'codex' },
+      { id: 'chat', name: 'Chat', status: 'stopped', agentType: 'pi' },
+    ]);
+    sessionStoreState.readSessions = sessions;
+    renderPicker();
+    const liveTarget = screen.getByRole('button', { name: /^Development.*Running in Codex/ });
+    expect(liveTarget).toHaveFocus();
+    const newTarget = screen.getByRole('button', { name: /^Codex/ });
+    expect(newTarget).toBeEnabled();
+    expect(screen.getAllByRole('button')).toEqual([
+      screen.getByRole('button', { name: 'Close clone picker' }), liveTarget, newTarget,
+    ]);
+    setSessions(rows => rows.map(row => ({ ...row, status: 'stopping' })));
+    expect(screen.queryByRole('button', { name: /^Development/ })).not.toBeInTheDocument();
+    expect(newTarget).toBeEnabled();
+  });
+
   it('Vibe offers only Pi destinations and never retries a non-Pi Code clone', async () => {
     sessionStoreState.enterpriseMode = true;
     sessionStoreState.allowedAgents = ['copilot', 'pi', 'bash'];
@@ -324,7 +344,7 @@ describe('ClonePicker', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
 
-  it.each(['cloned', 'exists', 'failed'] as const)('REQ-GITHUB-320 AC6: closes immediately and stays closed after a %s clone outcome', async outcome => {
+  it.each(['cloned', 'exists', 'tracking-unconfirmed', 'failed'] as const)('REQ-GITHUB-320 AC6: closes immediately and stays closed after a %s clone outcome', async outcome => {
     sessionStoreState.sessions = [{ id: 's1', name: 'Pi #1', status: 'running' }];
     let resolveClone!: (value: unknown) => void;
     const pending = new Promise(resolve => { resolveClone = resolve; });

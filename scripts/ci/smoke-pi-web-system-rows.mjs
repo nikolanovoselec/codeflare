@@ -28,6 +28,8 @@ const css = await readFile(new URL('footer.css', chromePlugin), 'utf8');
 const palette = await readFile(new URL('graphite.css', chromePlugin), 'utf8');
 const workspaceCss = await Promise.all(['layout', 'header', 'animations', 'pi-web-chat', 'dashboard', 'dashboard-card', 'storage-browser'].map(file =>
   readFile(new URL(`../../web-ui/src/styles/${file}.css`, import.meta.url), 'utf8')));
+const dashboardCss = await Promise.all(['design-tokens', 'stat-cards', 'session-stat-card', 'github-panel'].map(file =>
+  readFile(new URL(`../../web-ui/src/styles/${file}.css`, import.meta.url), 'utf8')));
 const assets = await readdir(new URL('assets/', client));
 const mains = assets.filter(name => /^main-[\w-]+\.js$/.test(name));
 assert.equal(mains.length, 1, 'expected one pinned stock client entry');
@@ -1310,7 +1312,7 @@ try {
     throw Error('the live SYSTEM entry did not render as a hidden row');
   }
   // Use the real workspace styles with the outer header and Chat shell boxes.
-  for (const width of [390, 640, 641, 660, 797, 1024, 1440]) {
+  for (const width of [390, 640, 641, 660, 797, 820, 1024, 1440]) {
     const viewport = document.createElement('iframe');
     viewport.style.cssText = 'position:fixed;left:-3000px;top:0;border:0;width:' + width + 'px;height:844px';
     viewport.srcdoc = ${JSON.stringify(compactCloneFixture).replaceAll('<', '\\u003c')};
@@ -1490,104 +1492,134 @@ try {
         profile.getBoundingClientRect().width !== menuWidth || label.textContent !== longEmail) {
       throw Error(width + ': a long Profile email must ellipsize in the viewport without widening the menu or losing its full text');
     }
-    if (width === 390 || width === 1024) {
-      const constrained = doc.createElement('div');
-      constrained.className = 'dashboard-container';
-      constrained.style.cssText = 'position:fixed;inset:0;height:350px;--dashboard-panel-margin:12px;--dashboard-left-width:340px;--dashboard-max-width:840px;--space-4:16px;--space-3:12px;--space-2:8px;animation:none';
-      constrained.innerHTML = '<div class="dashboard-panel-wrapper dashboard-panel-wrapper--summary"><div class="dashboard-panel"><div class="dashboard-panel-body dashboard-panel-body--disclosure"><div class="dashboard-panel-left dashboard-panel-left--compact"><div style="height:100px;flex:none">Tips</div><div class="dashboard-sessions-section"><div>Recent Sessions</div><div class="dashboard-session-list" style="--dashboard-session-limit:189px"></div></div><section style="height:240px;flex:none">GitHub and Storage</section></div></div></div></div>';
-      doc.body.appendChild(constrained);
-      const column = constrained.querySelector('.dashboard-panel-left');
-      const list = constrained.querySelector('.dashboard-session-list');
-      const scroller = width === 390 ? constrained.querySelector('.dashboard-panel-body') : column;
-      const summaries = column.querySelector('section');
-      for (let i = 0; i < 3; i++) list.insertAdjacentHTML('beforeend', '<button style="height:50px;flex:none">Session</button>');
-      if (list.scrollHeight !== list.clientHeight || list.clientHeight !== 166) {
-        throw Error(width + ': three full cards must fit without inner scrolling');
-      }
-      list.insertAdjacentHTML('beforeend', '<button style="height:50px;flex:none">Fourth session</button>');
-      list.insertAdjacentHTML('beforeend', '<button style="height:50px;flex:none">Fifth session</button>');
-      const fourth = list.children[3].getBoundingClientRect();
-      if (Math.abs(list.getBoundingClientRect().bottom - fourth.top - fourth.height * 0.3) > 1) {
-        throw Error(width + ': at rest the list must show three cards plus 30% of the fourth');
-      }
-      list.scrollTop = list.scrollHeight;
-      if (list.lastElementChild.getBoundingClientRect().bottom > list.getBoundingClientRect().bottom + 1) {
-        throw Error(width + ': the last card must be reachable by scrolling Recent Sessions');
-      }
-      const visibleSummaryHeight = () => {
-        const summary = summaries.getBoundingClientRect();
-        const viewport = scroller.getBoundingClientRect();
-        return Math.max(0, Math.min(summary.bottom, viewport.bottom) - Math.max(summary.top, viewport.top));
-      };
-      if (!['auto', 'scroll'].includes(win.getComputedStyle(scroller).overflowY)) {
-        throw Error(width + ': the summary must allow user scrolling');
-      }
-      const beforeScroll = visibleSummaryHeight();
-      scroller.scrollTop = scroller.scrollHeight;
-      if (visibleSummaryHeight() <= beforeScroll || summaries.getBoundingClientRect().bottom > scroller.getBoundingClientRect().bottom + 1) {
-        throw Error(width + ': scrolling the summary must reveal GitHub and Storage');
-      }
-      constrained.remove();
-    }
-    if (width > 640) {
-      const dashboard = doc.createElement('div');
-      dashboard.className = 'dashboard-container';
-      dashboard.style.cssText = 'position:fixed;inset:0;--dashboard-panel-margin:48px;--dashboard-max-width:960px;--dashboard-left-width:280px;--transition-base:150ms ease;--space-4:16px;--space-3:12px;--space-2:8px;animation:none';
-      dashboard.innerHTML = '<div class="dashboard-panel-wrapper dashboard-panel-wrapper--disclosure dashboard-panel-wrapper--summary"><div class="dashboard-panel" style="box-sizing:border-box"><div class="dashboard-panel-header">Codeflare</div><div class="dashboard-panel-body dashboard-panel-body--disclosure"><div class="dashboard-panel-left dashboard-panel-left--compact" style="box-sizing:border-box"><div class="tips-card"><div class="dashboard-card__text">Open a pull request and get reviewers to check your changes in parallel.</div></div><div class="dashboard-new-session-wrapper"><button class="dashboard-new-session-btn">+ New Session</button></div><section class="dashboard-stats-section" style="height:120px">GitHub Details</section></div><button class="dashboard-panel-pull">&gt;</button><div class="dashboard-panel-right" hidden><div class="panel-flip-face"><div class="storage-browser"><div class="storage-browser-header"><div class="storage-breadcrumbs">All Files</div><div class="storage-actions"></div></div><div style="height:900px"></div></div></div></div></div></div></div>';
-      const breadcrumbs = dashboard.querySelector('.storage-breadcrumbs');
-      if (width === 797 || width === 1440) {
-        breadcrumbs.insertAdjacentHTML('beforebegin', '<button class="storage-icon-btn" title="Go up">&uarr;</button>');
-        breadcrumbs.innerHTML = '<button class="breadcrumb-item">All Files</button><span class="breadcrumb-separator">&rsaquo;</span><button class="breadcrumb-item" aria-current="location">Projects</button>';
-      }
-      const actions = dashboard.querySelector('.storage-actions');
-      // Match StorageToolbar's normal action row, including its two separators.
-      for (const title of ['Sync now', '', 'Show Hidden Items', 'Selection mode', '', 'New Folder', 'Upload', 'Refresh']) {
-        actions.insertAdjacentHTML('beforeend', title ? '<button class="storage-icon-btn" title="' + title + '"></button>'
-          : '<div class="storage-toolbar-separator"></div>');
-      }
-      doc.body.appendChild(dashboard);
-      const wrapper = dashboard.querySelector('.dashboard-panel-wrapper');
-      const side = dashboard.querySelector('.dashboard-panel-right');
-      const button = dashboard.querySelector('.dashboard-new-session-btn');
-      const pull = dashboard.querySelector('.dashboard-panel-pull');
-      const panel = dashboard.querySelector('.dashboard-panel');
-      verifyCompactVibeSummary(dashboard, panel, button, pull);
-      const top = button.getBoundingClientRect().top;
-      const closedWidth = wrapper.getBoundingClientRect().width;
-      const summary = dashboard.querySelector('.dashboard-panel-left');
-      const summaryWidth = summary.getBoundingClientRect().width;
-      if (width >= 1024 && Math.abs(closedWidth - 390) > 1) throw Error(width + ': wide Vibe summary must retain its 390px cap');
-      for (const expanding of [true, false]) {
-        wrapper.classList.toggle('dashboard-panel-wrapper--summary', !expanding);
-        side.hidden = !expanding;
-        const start = performance.now();
-        do {
-          await new Promise(resolve => requestAnimationFrame(resolve));
-          if (Math.abs(button.getBoundingClientRect().top - top) > 1) {
-            throw Error(width + ': New Session moved vertically while ' + (expanding ? 'opening' : 'closing') + ' the side panel');
-          }
-        } while (performance.now() - start < 250);
-        if (expanding ? wrapper.getBoundingClientRect().width <= closedWidth || !dimensions(side)[0]
-          : Math.abs(wrapper.getBoundingClientRect().width - closedWidth) > 1 || dimensions(side).some(Boolean)) {
-          throw Error(width + ': unexpected settled side-panel layout');
-        }
-        const card = panel.getBoundingClientRect();
-        if (Math.abs(card.left + card.right - width) > 1 || Math.abs(pull.getBoundingClientRect().left - card.right) > 2 ||
-            Math.abs(summary.getBoundingClientRect().width - summaryWidth) > 1) {
-          throw Error(width + ': toggling the drawer must retain horizontal centering and the right-side chevron');
-        }
-        if (expanding) verifyStorageDrawerControls(side, breadcrumbs, width);
-      }
-    }
+    verifyResponsiveDashboard(doc, width, fullFrame);
     viewport.remove();
   }
-  function verifyStorageDrawerControls(side, breadcrumbs, width) {
+  function verifyResponsiveDashboard(doc, width, fullFrame) {
+    // Compare the Dashboard to the populated Chat frame at the same viewport.
+    const styles = doc.createElement('style');
+    styles.textContent = ${JSON.stringify(dashboardCss.join('\n')).replaceAll('<', '\\u003c')}
+      + ':where(.dashboard, .dashboard *) { box-sizing:border-box; margin:0; padding:0; font-family:inherit; scrollbar-width:thin;'
+      + 'animation:none !important; transition:none !important }';
+    doc.head.prepend(styles);
+    const metric = '<div class="stat-card__metric"><span class="stat-card__metric-label">Files</span><span class="stat-card__metric-value">12</span></div>';
+    const summary = title => '<section class="dashboard-stats-section"><h2>' + title + '</h2><div class="stat-card stat-card--three-metrics"><div class="stat-card__header">' + title
+      + '</div><div class="stat-card__metrics">' + metric.repeat(3) + '</div></div></section>';
+    const card = '<div class="stat-card session-stat-card"><div class="stat-card__header">Pi #1</div>'
+      + '<div class="session-stat-card__body">CPU 5% · Memory 2 GB · Disk 4 GB</div></div>';
+    doc.querySelector('.layout').innerHTML = '<div class="layout-middle"><main class="layout-main"><div class="dashboard dashboard-container"><div class="dashboard-panel-wrapper"><div class="dashboard-panel-header">Codeflare</div>'
+      + '<div class="dashboard-panel"><div class="dashboard-panel-body"><div class="dashboard-content"><div class="dashboard-shared">'
+      + '<div class="dashboard-launch"><div class="dashboard-new-session-wrapper"><button class="dashboard-new-session-btn">+ New Session</button></div>'
+      + '<div class="tips-card"><div class="dashboard-card__text">Open a pull request and ask for review.</div></div></div>'
+      + '<div class="dashboard-overview"><div class="dashboard-summaries">' + summary('GitHub Latest') + summary('Storage Usage')
+      + '</div></div></div></div></div></div></div></div></main></div>';
+    const find = selector => doc.querySelector(selector);
+    const box = element => element.getBoundingClientRect();
+    const near = (actual, expected, label) => {
+      if (Math.abs(actual - expected) > 1) throw Error(width + ': ' + label + ': expected ' + expected + ', got ' + actual);
+    };
+    const scrollToEnd = (scroller, last) => {
+      scroller.scrollTop = scroller.scrollHeight;
+      if (!['auto', 'scroll'].includes(doc.defaultView.getComputedStyle(scroller).overflowY) || !scroller.scrollTop
+          || box(last).top < box(scroller).top - 1 || box(last).bottom > box(scroller).bottom + 1) {
+        throw Error(width + ': cannot scroll to the last item in ' + scroller.className);
+      }
+      scroller.scrollTop = 0;
+    };
+    const panel = find('.dashboard-panel'), body = find('.dashboard-panel-body'), content = find('.dashboard-content');
+    const launch = find('.dashboard-launch'), overview = find('.dashboard-overview'), summaries = find('.dashboard-summaries');
+    const checkFrame = () => {
+      for (const edge of ['left', 'top', 'right', 'bottom']) near(box(panel)[edge], fullFrame[edge], 'Dashboard frame ' + edge);
+      near(box(content).width, Math.min(960, body.clientWidth - 32), 'content width');
+      near(box(content).left - box(body).left - body.clientLeft, (body.clientWidth - box(content).width) / 2, 'content centering');
+      near(box(overview).top - box(launch).bottom, 24, 'launch gap');
+      if (body.scrollWidth > body.clientWidth + 1) throw Error(width + ': Dashboard overflows horizontally');
+    };
+    checkFrame();
+    summaries.insertAdjacentHTML('beforebegin', '<section class="dashboard-sessions-section"><div class="dashboard-session-heading"><h2>Recent Sessions</h2></div><div class="dashboard-session-list"></div></section>');
+    const list = find('.dashboard-session-list');
+    for (const count of [1, 3, 4, 6]) {
+      list.innerHTML = card.repeat(count);
+      if (box(content).width >= 850) {
+        for (const row of list.children) near(box(row).height, 100, 'session card height');
+        if (count >= 4) near(box(list).bottom - box(list.children[3]).top, 44, 'fourth session preview');
+      }
+      if (count <= 3 && list.scrollHeight > list.clientHeight) throw Error(width + ': three sessions must fit without scrolling');
+    }
+    const [latest, usage] = summaries.children;
+    near(box(latest).width, box(usage).width, 'summary widths');
+    near(box(latest).height, box(usage).height, 'summary heights');
+    if (box(content).width >= 850) {
+      near(box(summaries).left - box(list).right, 24, 'overview column gap');
+      near(box(list).width, (box(content).width - 24) / 2, 'session viewport width');
+      near(box(list).height, box(summaries).bottom - box(latest.querySelector('.stat-card')).top, 'session viewport matches summary stack');
+      near(box(list).height, 368, 'session viewport height');
+      scrollToEnd(list, list.lastElementChild);
+    } else {
+      if (list.scrollHeight > list.clientHeight || box(summaries).top < box(list.lastElementChild).bottom) {
+        throw Error(width + ': narrow Dashboard must show every session before the summaries without a nested scroll');
+      }
+      if (body.scrollHeight > body.clientHeight) scrollToEnd(body, usage);
+    }
+
+    // Code appends a browser band without repositioning the shared overview.
+    const button = find('.dashboard-new-session-btn'), before = box(button), overviewTop = box(overview).top;
+    const phone = width <= 640;
+    content.insertAdjacentHTML('beforeend', '<div class="dashboard-browsers"' + (phone ? ' data-layout="flip"' : '') + '>'
+      + '<div class="panel-flip-face panel-flip-face--github" data-active="false"><div class="dashboard-browser-heading">GitHub Browser</div>'
+      + '<div class="github-panel"><div class="github-connected-header">@octocat</div><div class="github-repo-list"><div class="github-repo-rows">'
+      + '<div class="github-repo-row">Repository</div></div></div></div></div>'
+      + '<div class="panel-flip-face panel-flip-face--storage" data-active="true"><div class="dashboard-browser-heading">Storage Browser</div>'
+      + '<div class="storage-browser"><div class="storage-browser-header"><nav class="storage-breadcrumbs"><button class="breadcrumb-item">~/</button></nav>'
+      + '<div class="storage-actions"></div></div><div class="storage-drop-zone">' + '<div class="storage-item">File</div>'.repeat(20)
+      + '</div></div></div></div>');
+    const browsers = find('.dashboard-browsers'), [github, storage] = browsers.children;
+    const breadcrumbs = find('.storage-breadcrumbs');
+    if (width === 390 || width === 797 || width === 1440) {
+      breadcrumbs.insertAdjacentHTML('beforebegin', '<button class="storage-icon-btn" title="Go up">&uarr;</button>');
+      breadcrumbs.insertAdjacentHTML('beforeend', '<span class="breadcrumb-separator">/</span><button class="breadcrumb-item" aria-current="location">Projects</button>');
+    }
+    const actions = find('.storage-actions');
+    // Match StorageToolbar's normal action row, including its two separators.
+    for (const title of ['Sync now', '', 'Show Hidden Items', 'Selection mode', '', 'New Folder', 'Upload', 'Refresh']) {
+      actions.insertAdjacentHTML('beforeend', title ? '<button class="storage-icon-btn" title="' + title + '"></button>'
+        : '<div class="storage-toolbar-separator"></div>');
+    }
+    checkFrame();
+    near(box(button).top, before.top, 'New Session top in Code');
+    near(box(overview).top, overviewTop, 'overview top in Code');
+    near(box(browsers).top - box(overview).bottom, 24, 'browser band gap');
+    const files = find('.storage-drop-zone'), repos = find('.github-repo-rows');
+    near(box(files.firstElementChild).height, 44, 'Storage row height');
+    if (phone) {
+      if (box(github).height || box(storage).height > doc.defaultView.innerHeight * 0.75 + 1) {
+        throw Error(width + ': only the active browser should fit within 75% of the phone viewport');
+      }
+    } else {
+      const githubPanel = box(find('.github-panel')), storagePanel = box(find('.storage-browser'));
+      near(githubPanel.width, storagePanel.width, 'browser widths');
+      near(githubPanel.top, storagePanel.top, 'browser tops');
+      near(box(files).height, 264, 'Storage list cap');
+      near(box(repos.firstElementChild).height, 44, 'GitHub row height');
+      if (githubPanel.height >= storagePanel.height) throw Error(width + ': short GitHub browser must not stretch to Storage height');
+      repos.innerHTML = repos.innerHTML.repeat(10);
+      near(box(repos).height, 264, 'GitHub list cap');
+      scrollToEnd(repos, repos.lastElementChild);
+    }
+    scrollToEnd(files, files.lastElementChild);
+    scrollToEnd(body, storage);
+    verifyStorageBrowserControls(find('.storage-browser'), breadcrumbs, width);
+    browsers.remove();
+    near(box(button).top, before.top, 'New Session top on Vibe return');
+    near(box(overview).top, overviewTop, 'overview top on Vibe return');
+  }
+  function verifyStorageBrowserControls(side, breadcrumbs, width) {
     const fits = (hit, bounds) => hit.width > 0 && hit.height > 0 && hit.left >= bounds.left && hit.right <= bounds.right &&
       hit.top >= bounds.top && hit.bottom <= bounds.bottom;
     const verifyToolbar = () => {
-      const drawer = side.getBoundingClientRect();
+      const browser = side.getBoundingClientRect();
       for (const action of side.querySelectorAll('.storage-icon-btn')) {
-        if (!fits(action.getBoundingClientRect(), drawer)) throw Error(width + ': Storage drawer clips ' + action.title);
+        if (!fits(action.getBoundingClientRect(), browser)) throw Error(width + ': Storage browser clips ' + action.title);
       }
     };
     verifyToolbar();
@@ -1596,7 +1628,7 @@ try {
       breadcrumbs.scrollLeft = breadcrumbs.scrollWidth;
       const rail = breadcrumbs.getBoundingClientRect();
       if (!fits(rail, side.getBoundingClientRect()) || !fits(current.getBoundingClientRect(), rail)) {
-        throw Error(width + ': Storage drawer clips a short current-folder breadcrumb');
+        throw Error(width + ': Storage browser clips a short current-folder breadcrumb');
       }
       current.textContent = 'Long folder name '.repeat(12).trim();
       const end = breadcrumbs.scrollWidth - breadcrumbs.clientWidth;
@@ -1607,53 +1639,14 @@ try {
       if (!['auto', 'scroll'].includes(overflowX)) throw Error(width + ': Storage breadcrumb rail must allow user scrolling');
       if (!fits(longRail, side.getBoundingClientRect()) || longName.width <= longRail.width || end <= 0 ||
           Math.abs(breadcrumbs.scrollLeft - end) > 1 || Math.abs(longName.right - longRail.right) > 1) {
-        throw Error(width + ': Storage drawer cannot reveal the end of an overflowing folder name');
+        throw Error(width + ': Storage browser cannot reveal the end of an overflowing folder name');
       }
       verifyToolbar();
       breadcrumbs.scrollLeft = 0;
       const ancestor = breadcrumbs.querySelector('button');
       if (!fits(ancestor.getBoundingClientRect(), breadcrumbs.getBoundingClientRect())) {
-        throw Error(width + ': Storage drawer cannot scroll back to the ancestor breadcrumb');
+        throw Error(width + ': Storage browser cannot scroll back to the ancestor breadcrumb');
       }
-    }
-  }
-  function verifyCompactVibeSummary(dashboard, panel, button, pull) {
-    const bounds = dashboard.getBoundingClientRect();
-    const centered = () => {
-      const card = panel.getBoundingClientRect();
-      if (Math.abs(card.top + card.bottom - bounds.top - bounds.bottom) > 1 ||
-          Math.abs(card.left + card.right - bounds.left - bounds.right) > 1) {
-        throw Error('The Vibe dashboard must center its visible card on both axes');
-      }
-      if (Math.abs(pull.getBoundingClientRect().left - card.right) > 2) throw Error('The drawer chevron must stay on the right');
-      return card.height;
-    };
-    const emptyHeight = centered();
-    const summary = panel.querySelector('.dashboard-stats-section');
-    const newSession = button.parentElement;
-    const verifyGap = above => {
-      const gap = summary.getBoundingClientRect().top - above.getBoundingClientRect().bottom;
-      const rowGap = parseFloat(dashboard.ownerDocument.defaultView.getComputedStyle(summary.parentElement).rowGap);
-      if (!(Math.abs(gap - rowGap) <= 1)) throw Error('The space above GitHub Details must match the Vibe summary row gap');
-    };
-    verifyGap(newSession);
-    newSession.insertAdjacentHTML('afterend', '<div class="dashboard-sessions-section"><div class="dashboard-session-list" style="--dashboard-session-limit:189px;gap:8px"></div></div>');
-    const sessions = newSession.nextElementSibling;
-    const list = sessions.firstElementChild;
-    for (let i = 0; i < 3; i++) list.insertAdjacentHTML('beforeend', '<button style="height:50px;flex:none">Session</button>');
-    const threeHeight = centered();
-    if (threeHeight <= emptyHeight || list.scrollHeight !== list.clientHeight) throw Error('Three cards must grow the dashboard without inner scrolling');
-    verifyGap(sessions);
-    for (let i = 0; i < 3; i++) list.insertAdjacentHTML('beforeend', '<button style="height:50px;flex:none">Another session</button>');
-    const cappedHeight = centered();
-    verifyGap(sessions);
-    const fourth = list.children[3].getBoundingClientRect();
-    if (cappedHeight <= threeHeight || Math.abs(list.getBoundingClientRect().bottom - fourth.top - fourth.height * 0.3) > 1) {
-      throw Error('The compact Vibe dashboard must grow to three full cards and a preview of the fourth');
-    }
-    list.scrollTop = list.scrollHeight;
-    if (list.lastElementChild.getBoundingClientRect().bottom > list.getBoundingClientRect().bottom + 1) {
-      throw Error('The last session card must remain reachable inside the centered dashboard');
     }
   }
   async function verifyQuestionnaireCollapse() {

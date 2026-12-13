@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { render, screen, fireEvent, cleanup } from '@solidjs/testing-library';
 import { createSignal } from 'solid-js';
 import { mdiViewCompactOutline } from '@mdi/js';
@@ -19,7 +21,10 @@ vi.mock('../../components/SessionStatCard', () => ({
       {props.session.name}
       <button
         data-testid={`card-menu-${props.session.id}`}
-        onClick={(e: MouseEvent) => props.onMenuClick?.(e, props.session)}
+        onClick={(e: MouseEvent) => {
+          e.stopPropagation(); // Session actions do not activate the card.
+          props.onMenuClick?.(e, props.session);
+        }}
       >
         menu
       </button>
@@ -337,13 +342,39 @@ describe('SessionDropdown', () => {
     });
   });
 
-  describe('Session card background consistency', () => {
-    it('uses session-dropdown--no-blur class to avoid backdrop-filter affecting card backgrounds', () => {
-      render(() => <SessionDropdown {...defaultProps} />);
-      const dropdown = screen.getByTestId('session-dropdown');
-      // The dropdown should not have backdrop-filter so session cards
-      // look identical to the dashboard
-      expect(dropdown.className).toContain('session-dropdown--popover');
+  describe('REQ-TERM-013 AC7: switcher backing', () => {
+    it('dismisses the nested confirmation before the switcher without changing sessions', () => {
+      const actions: string[] = [];
+      render(() => <SessionSwitcher {...defaultProps} onSelectSession={id => actions.push(`select:${id}`)}
+        onDeleteSession={id => actions.push(`delete:${id}`)} />);
+      fireEvent.click(screen.getByTestId('session-switcher'));
+      fireEvent.click(screen.getByTestId('card-menu-s2'));
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+      expect(screen.getByRole('button', { name: 'Are you sure?' })).toBeVisible();
+      fireEvent.click(document.querySelector('.session-context-menu__backdrop')!);
+      expect(screen.queryByTestId('session-context-menu')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('card-menu-s2'));
+      expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled();
+      fireEvent.click(document.querySelector('.session-context-menu__backdrop')!);
+      fireEvent.click(document.querySelector('.session-dropdown__backdrop')!);
+      expect(screen.queryByTestId('session-dropdown')).not.toBeInTheDocument();
+      expect(actions).toEqual([]);
+    });
+
+    it.each([false, true])('renders a 90% opaque background without fading the picker (mobile: %s)', isMobileView => {
+      // Vitest strips CSS imports. Exercise the cascade; actual compositing is a browser check.
+      const style = document.createElement('style');
+      style.textContent = readFileSync(resolve('src/styles/session-dropdown.css'), 'utf8');
+      document.head.append(style);
+      try {
+        render(() => <SessionDropdown {...defaultProps} isMobileView={isMobileView} />);
+        const surface = getComputedStyle(screen.getByTestId('session-dropdown'));
+        expect(surface.backgroundColor).toMatch(/^rgba\(.+,\s*0\.9\)$/);
+        expect(Number(surface.opacity || '1')).toBe(1);
+        expect(surface.getPropertyValue('backdrop-filter') || 'none').toBe('none');
+      } finally {
+        style.remove();
+      }
     });
   });
 

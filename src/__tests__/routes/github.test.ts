@@ -827,6 +827,32 @@ describe('REQ-GITHUB-002 / REQ-GITHUB-007: GET /api/github/repos', () => {
     expect((await res.json() as Record<string, unknown>).code).toBe('NOT_CONNECTED');
   });
 
+  it('REQ-GITHUB-002: passes through only valid GitHub size in KB from the authenticated list page', async () => {
+    mockKV._set(KEY, { githubToken: 'owner-canary', githubTokenSource: 'oauth' } satisfies DeployKeys);
+    mockKV._set('deploy-github:another-bucket', { githubToken: 'other-canary', githubTokenSource: 'oauth' } satisfies DeployKeys);
+    const sizes = [1537, 0, undefined, null, -1, '12', false, 1.5, Number.MAX_SAFE_INTEGER + 1];
+    const summaries = sizes.map((_, i) => ({
+      name: `project-${i}`, full_name: `team/project-${i}`, owner: 'team', private: true, visibility: 'private',
+      default_branch: 'trunk', updated_at: '2026-01-01T00:00:00Z', pushed_at: '2026-01-02T00:00:00Z',
+    }));
+    mockFetch.mockResolvedValueOnce(ok(summaries.map((repo, i) => ({
+      ...repo, owner: { login: repo.owner }, ...(sizes[i] !== undefined && { size: sizes[i] }),
+      permissions: { admin: true }, description: 'private provider metadata',
+    }))));
+
+    const response = await createTestApp(ENT).request('/api/github/repos?page=2');
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      page: 2, hasMore: false,
+      repos: [{ ...summaries[0], size: 1537 }, { ...summaries[1], size: 0 }, ...summaries.slice(2)],
+    });
+    // The full provider request sequence excludes tree, detail and per-repository reads.
+    expect(mockFetch.mock.calls.map(([url, init]) => {
+      const target = new URL(url);
+      return [target.origin + target.pathname, target.searchParams.get('page'), new Headers(init.headers).get('authorization')];
+    })).toEqual([['https://api.github.com/user/repos', '2', 'Bearer owner-canary']]);
+  });
+
   it('REQ-GITHUB-002: proxies the user repos with the stored token and never returns the token', async () => {
     mockKV._set(KEY, { githubToken: 'gho_secret_tok', githubTokenSource: 'app' } satisfies DeployKeys);
     mockFetch.mockResolvedValueOnce(

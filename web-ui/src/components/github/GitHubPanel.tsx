@@ -1,4 +1,4 @@
-import { Component, Show, onMount, createSignal } from 'solid-js';
+import { Component, Show, createEffect, createSignal, on, onMount } from 'solid-js';
 import { mdiFlipVertical } from '@mdi/js';
 import { githubStore } from '../../stores/github';
 import { consumeGithubConnectReturn } from '../../lib/github-connect-return';
@@ -11,7 +11,6 @@ import IconButton from '../ui/IconButton';
 import '../../styles/github-panel.css';
 
 interface GitHubPanelProps {
-  vibeOnly?: boolean;
   /** When provided, renders a mobile-only flip control in the header that
       swaps this panel for the R2 storage panel. */
   onFlip?: () => void;
@@ -25,10 +24,15 @@ interface GitHubPanelProps {
 const GitHubPanel: Component<GitHubPanelProps> = (props) => {
   const [returnError, setReturnError] = createSignal<string | null>(null);
 
-  // REQ-GITHUB-011: the repository search is disclosed on demand on EVERY breakpoint
-  // — hidden behind a magnify toggle so the list keeps its full whole-row viewport,
-  // revealed (and focused) on tap/click, hidden again on a second tap. Only the
-  // on-screen-keyboard scroll-into-view is touch-specific.
+  // A hidden face keeps its list, scroll position and search, but its portals
+  // live outside that face. Invalidate those anchors without remounting rows.
+  const [dialogEpoch, setDialogEpoch] = createSignal(0);
+  const dismissDialogs = () => setDialogEpoch(epoch => epoch + 1);
+  createEffect(on(() => [githubStore.login, githubStore.source, !!props.onFlip], (current, previous) => {
+    if (previous && current.some((value, i) => value !== previous[i])) dismissDialogs();
+  }));
+
+  // REQ-GITHUB-011: search disclosure and focus are shared across breakpoints.
   const touch = isTouchDevice();
   const [searchOpen, setSearchOpen] = createSignal(Boolean(githubStore.searchQuery));
   let searchInput: HTMLInputElement | undefined;
@@ -62,20 +66,19 @@ const GitHubPanel: Component<GitHubPanelProps> = (props) => {
 
   return (
     <Show when={githubStore.enabled}>
-      <section class="github-panel" data-testid="github-panel">
-        <div class="github-panel-header">
-          <h2 class="github-panel-title">GitHub Browser</h2>
-          <Show when={props.onFlip}>
-            <IconButton
-              icon={mdiFlipVertical}
-              label="Show storage"
-              onClick={() => props.onFlip!()}
-              class="github-flip-btn"
-              testId="github-flip-btn"
-            />
-          </Show>
-        </div>
-
+      <div class="dashboard-browser-heading" data-testid="github-panel-header">
+        <h2 class="github-panel-title" data-testid="github-panel-title">GitHub Browser</h2>
+        <Show when={props.onFlip}>
+          <IconButton
+            icon={mdiFlipVertical}
+            label="Show storage"
+            onClick={() => { dismissDialogs(); props.onFlip!(); }}
+            class="github-flip-btn"
+            testId="github-flip-btn"
+          />
+        </Show>
+      </div>
+      <section class="github-panel" data-testid="github-panel" aria-label="GitHub Browser">
         <Show when={props.connectReturnError === undefined ? returnError() : props.connectReturnError}>{message => (
           <div class="github-return-error" data-testid="github-return-error" role="status" aria-live="polite">
             {message()}
@@ -84,16 +87,17 @@ const GitHubPanel: Component<GitHubPanelProps> = (props) => {
 
         <Show
           when={githubStore.connected}
-          fallback={<ConnectCard />}
+          fallback={<ConnectCard compact dialogEpoch={dialogEpoch()} />}
         >
           <ConnectedHeader
+            dialogEpoch={dialogEpoch()}
             onToggleSearch={toggleSearch}
             searchOpen={searchOpen()}
           />
           <Show when={searchOpen()}>
             <RepoSearch inputRef={(el) => (searchInput = el)} />
           </Show>
-          <RepoList vibeOnly={props.vibeOnly} />
+          <RepoList dialogEpoch={dialogEpoch()} />
         </Show>
       </section>
     </Show>

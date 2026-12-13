@@ -1,37 +1,32 @@
-/* ==========================================================================
-   Dashboard Card — Tips & Welcome card overrides on .stat-card base
-   ========================================================================== */
-
 .tips-card,
 .welcome-card {
+  min-width: 0;
   cursor: pointer;
   user-select: none;
   -webkit-user-select: none;
 }
 
-.dashboard-card__content {
+.dashboard-card__heading {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  align-items: center;
+  gap: var(--space-2);
+  margin-block: 2px var(--space-1);
+  font-weight: var(--font-semibold);
+  line-height: var(--leading-tight);
 }
 
-.dashboard-card__text {
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  line-height: 1.4;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
+.dashboard-card__heading svg { color: var(--color-text-secondary); }
 
-.dashboard-card__text--static {
-  font-size: var(--text-xs);
-  letter-spacing: 0.02em;
-  line-height: 1.4;
+.dashboard-card__content {
+  max-inline-size: 66ch;
   color: var(--color-text-secondary);
-  display: -webkit-box;
-  -webkit-line-clamp: 1;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+  font-size: var(--text-sm);
+  text-wrap: pretty;
+}
+
+.dashboard-card__text--static { display: block; }
+
+@media (max-width: 640px) {
+  .dashboard-card__heading { margin-block-start: 0; }
+  .dashboard-card__content { max-inline-size: none; text-wrap: wrap; }
 }

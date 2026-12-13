@@ -768,17 +768,22 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     }
   });
 
-  it('saves the mode from Dashboard without selecting a session', async () => {
-    const { sessionStore } = await import('../../stores/session');
-    navigationRendering.realTerminalArea = true;
-    render(() => <Layout />);
+  async function chooseDashboardMode(target: 'Vibe' | 'Code') {
+    const trigger = await screen.findByRole('button', { name: /^Workspace mode:/ });
     vi.mocked(sessionStore.updatePreferences).mockImplementationOnce(async preferences => {
       mockPreferences = { ...mockPreferences, ...preferences };
       bumpSessionStoreVersion();
     });
-    fireEvent.click(await screen.findByRole('button', { name: 'Workspace mode: Code Mode' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Vibe Mode' }));
-    expect(await screen.findByRole('button', { name: 'Workspace mode: Vibe Mode' })).toBeVisible();
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole('button', { name: `${target} Mode` }));
+    expect(await screen.findByRole('button', { name: `Workspace mode: ${target} Mode` })).toBeVisible();
+  }
+
+  it('saves the mode from Dashboard without selecting a session', async () => {
+    const { sessionStore } = await import('../../stores/session');
+    navigationRendering.realTerminalArea = true;
+    render(() => <Layout />);
+    await chooseDashboardMode('Vibe');
     expect(screen.getByRole('region', { name: 'Session dashboard' })).toBeVisible();
     expect(sessionStore.startSession).not.toHaveBeenCalled();
   });
@@ -1154,7 +1159,8 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
   });
 
   it.each(['generation replacement', 'page exit'])('reuses the open Chat frame on Dashboard return and discards it on %s', async invalidation => {
-    navigationRendering.realTerminalArea = true;
+    navigationRendering.realTerminalArea = navigationRendering.realDashboard = true;
+    mockPreferences = { defaultPiSurface: 'chat' };
     const id = 'abcdef0123456789';
     mockSessions = [createMockSession({ id, workspace: 'terminal', agentType: 'pi', generation: 7 })];
     window.history.replaceState(null, '', `/app/session/${id}`);
@@ -1176,9 +1182,24 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       expect(frame).toBeInTheDocument();
       expect(frame).not.toBeVisible();
       expect(screen.queryByRole('group', { name: 'Vibe Chat' })).not.toBeInTheDocument();
-      mockPreferences = { defaultPiSurface: 'terminal' };
-      bumpSessionStoreVersion();
-      fireEvent.click(await screen.findByRole('button', { name: 'Return to session' }));
+      const panel = await screen.findByTestId('dashboard-floating-panel');
+      const launch = within(panel).getByTestId('dashboard-new-session');
+      const select = within(panel).getByTestId(`session-stat-card-${id}-select`);
+      for (const target of ['Code', 'Vibe', 'Code'] as const) {
+        await chooseDashboardMode(target);
+        expect(screen.getByTestId('dashboard-floating-panel')).toBe(panel);
+        expect(screen.getByTestId('dashboard-new-session')).toBe(launch);
+        expect(screen.getByTestId(`session-stat-card-${id}-select`)).toBe(select);
+        if (target === 'Code') expect(within(panel).getByTestId('dashboard-panel-right')).toBeVisible();
+        else expect(screen.queryByTestId('dashboard-panel-right')).not.toBeInTheDocument();
+        expect(screen.getByTitle('Pi Chat')).toBe(frame);
+        expect(frame).not.toBeVisible();
+        expect(switches).toEqual([]);
+        expect(sessionStore.startSession).not.toHaveBeenCalled();
+        expect(sessionStore.createSession).not.toHaveBeenCalled();
+        expect(window.location.pathname).toBe('/app/');
+      }
+      fireEvent.click(select);
       expect(screen.getByTitle('Pi Chat')).toBe(frame);
       expect(frame).toBeVisible();
       expect(within(screen.getByRole('group', { name: 'Vibe Chat' })).getByTitle('Pi Chat')).toBe(frame);
@@ -2012,13 +2033,14 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     window.history.replaceState(null, '', '/app/');
     try {
       render(() => <App />);
-      fireEvent.click(await screen.findByRole('button', { name: /^Show (?:GitHub & )?Storage$/ }));
+      await chooseDashboardMode('Code');
       await waitFor(() => expect(appAuth.getUser).toHaveBeenCalledTimes(2));
       await storageStore.openPreview('example.txt');
       expect(await screen.findByTestId('file-preview-download')).toBeVisible();
-      fireEvent.click(screen.getByRole('button', { name: /^Hide (?:GitHub & )?Storage$/ }));
+      await chooseDashboardMode('Vibe');
+      expect(screen.queryByTestId('file-preview-download')).not.toBeInTheDocument();
       appAuth.getUser.mockReturnValueOnce(policy);
-      fireEvent.click(screen.getByRole('button', { name: /^Show (?:GitHub & )?Storage$/ }));
+      await chooseDashboardMode('Code');
       fireEvent.click(screen.getByTestId('file-preview-download'));
       expect(screen.queryByRole('alertdialog', { name: 'Downloads disabled' })).not.toBeInTheDocument();
       expect(requests.some(url => url.startsWith('/api/storage/download?'))).toBe(false);
@@ -2037,7 +2059,8 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
         await new Promise(resolve => setTimeout(resolve, 0));
         expect(screen.queryByRole('alertdialog', { name: 'Downloads disabled' })).not.toBeInTheDocument();
       } else if (outcome === 'closed while allowed' || outcome === 'closed while blocked') {
-        fireEvent.click(screen.getByRole('button', { name: /^Hide (?:GitHub & )?Storage$/ }));
+        await chooseDashboardMode('Vibe');
+        expect(screen.queryByTestId('file-preview-download')).not.toBeInTheDocument();
         publishPolicy({ ...profile, downloadsDisabled: outcome === 'closed while blocked' });
         await new Promise(resolve => setTimeout(resolve, 0));
         expect(screen.queryByTestId('downloads-disabled-popup')).not.toBeInTheDocument();
@@ -4160,6 +4183,83 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       } finally { finish(); await pending; }
     });
 
+    it('REQ-GITHUB-335: Latest shares pages with Code, ignores hidden continuation and clears stale account actions', async () => {
+      navigationRendering.realTerminalArea = navigationRendering.realDashboard = true;
+      mockPreferences = { defaultPiSurface: 'chat' };
+      const { githubStore, _resetForTests } = await import('../../stores/github');
+      _resetForTests();
+      let login = 'octocat';
+      const requests: string[] = [];
+      const first = { name: 'first', full_name: 'team/first', owner: 'team', private: true,
+        visibility: 'private', default_branch: 'main', updated_at: '2026-03-01T00:00:00Z' };
+      const next = { ...first, name: 'next', full_name: 'team/next', updated_at: '2026-03-02T00:00:00Z' };
+      let finish!: (response: Response) => void;
+      const newAccount = new Promise<Response>(resolve => { finish = resolve; });
+      vi.stubGlobal('fetch', async (input: string | URL | Request) => {
+        const url = new URL(input instanceof Request ? input.url : input, location.origin);
+        if (url.pathname.startsWith('/api/github/')) requests.push(url.pathname + url.search);
+        if (url.pathname === '/api/github/status') return Response.json({ enabled: true, connected: true, login, source: 'app' });
+        if (url.pathname === '/api/github/repos') {
+          if (login !== 'octocat') return newAccount;
+          const page = Number(url.searchParams.get('page'));
+          return Response.json({ repos: [page === 1 ? first : next], page, hasMore: page === 1 });
+        }
+        return Response.json({});
+      });
+      // Deliver even a queued intersection after leaving Code. No continuation
+      // may escape from the retired list, regardless of the old target's bounds.
+      let reachEnd: () => void = () => {};
+      vi.stubGlobal('IntersectionObserver', class {
+        constructor(private callback: IntersectionObserverCallback) {}
+        observe(target: Element) {
+          target.getClientRects = () => [new DOMRect(0, 0, 1, 1)] as unknown as DOMRectList;
+          reachEnd = () => this.callback([{ target, isIntersecting: true, intersectionRatio: 1 } as IntersectionObserverEntry], this as unknown as IntersectionObserver);
+        }
+        disconnect() {}
+        unobserve() {}
+      });
+      try {
+        render(() => <Layout />);
+        const summary = within(await screen.findByRole('region', { name: 'GitHub Latest' }));
+        expect(await summary.findByRole('link', { name: 'team/first' })).toBeVisible();
+        reachEnd();
+        const initial = ['/api/github/status', '/api/github/repos?page=1'];
+        expect(requests).toEqual(initial);
+        await chooseDashboardMode('Code');
+        expect(await screen.findByTestId('github-repo-row')).toBeVisible();
+        const stale = reachEnd;
+        await chooseDashboardMode('Vibe');
+        stale();
+        expect(requests).toEqual(initial);
+        await chooseDashboardMode('Code');
+        const browser = within(screen.getByRole('region', { name: 'Repositories' }));
+        reachEnd();
+        await waitFor(() => expect(browser.getAllByTestId('github-repo-row')).toHaveLength(2));
+        expect(await summary.findByRole('link', { name: 'team/next' })).toBeVisible();
+        await chooseDashboardMode('Vibe');
+        await chooseDashboardMode('Code');
+        expect(screen.getAllByTestId('github-repo-row')).toHaveLength(2);
+        expect(requests).toEqual([...initial, '/api/github/repos?page=2']);
+        fireEvent.click(summary.getByRole('button', { name: 'Clone into a session: team/next' }));
+        expect(screen.getByRole('dialog', { name: 'Clone repository' })).toBeVisible();
+        login = 'hubot';
+        const switching = githubStore.loadStatus();
+        expect(await summary.findByRole('link', { name: '@hubot' })).toBeVisible();
+        expect(summary.queryByRole('link', { name: /^team\// })).not.toBeInTheDocument();
+        expect(summary.getByRole('status')).toHaveTextContent('Loading repositories');
+        expect(screen.queryByRole('dialog', { name: 'Clone repository' })).not.toBeInTheDocument();
+        finish(Response.json({ repos: [], page: 1, hasMore: false }));
+        await switching;
+        expect(summary.getByText('NOTHING TO SHOW.')).toBeVisible();
+        expect(sessionStore.createSessionWithClone).not.toHaveBeenCalled();
+      } finally {
+        finish(Response.json({ repos: [], page: 1, hasMore: false }));
+        cleanup();
+        _resetForTests();
+        vi.unstubAllGlobals();
+      }
+    });
+
     it('REQ-GITHUB-327: the age control starts a fresh Vibe session with the selected clone target', async () => {
       navigationRendering.realTerminalArea = true;
       navigationRendering.realDashboard = true;
@@ -4171,7 +4271,6 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
         if (url === '/api/github/status') {
           return Response.json({ enabled: true, connected: true, login: 'octocat', source: 'app' });
         }
-        if (url === '/api/github/owned-repo-counts') return Response.json({ counts: null });
         if (url === '/api/github/repos?page=1') {
           return Response.json({ repos: [{
             name: 'newest', full_name: 'team/newest', owner: 'team', private: true,
@@ -4198,7 +4297,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       }
     });
 
-    it.each([['age', 'ready'], ['drawer', 'ready'], ['age', 'error'], ['drawer', 'stopped'], ['age', 'newer route'], ['age', 'back then forward']] as const)('navigates to the new Vibe clone from the %s picker (%s)', async (entry, outcome) => {
+    it.each([['age', 'ready'], ['keyboard', 'ready'], ['age', 'error'], ['keyboard', 'stopped'], ['age', 'newer route'], ['age', 'back then forward']] as const)('navigates to the new Vibe clone from the %s picker (%s)', async (entry, outcome) => {
       navigationRendering.realTerminalArea = true;
       navigationRendering.realDashboard = true;
       mockPreferences = { defaultPiSurface: 'chat' };
@@ -4211,7 +4310,6 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       resetGithub();
       vi.stubGlobal('fetch', async (url: string) => {
         if (url === '/api/github/status') return Response.json({ enabled: true, connected: true, login: 'octocat', source: 'app' });
-        if (url === '/api/github/owned-repo-counts') return Response.json({ counts: null });
         if (url === '/api/github/repos?page=1') return Response.json({ repos: [{
           name: 'newest', full_name: 'team/newest', owner: 'team', private: true,
           visibility: 'private', default_branch: 'main', updated_at: '2026-03-01T00:00:00Z',
@@ -4254,10 +4352,11 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       });
       try {
         render(() => verifiesProfile ? <App /> : <Layout />);
-        if (entry === 'drawer') {
-          fireEvent.click(await screen.findByRole('button', { name: 'Show GitHub & Storage' }));
-          fireEvent.click(await screen.findByRole('button', { name: 'Clone' }));
-        } else fireEvent.click(await screen.findByRole('button', { name: 'Clone into a session: team/newest' }));
+        const age = await screen.findByRole('button', { name: 'Clone into a session: team/newest' });
+        age.focus();
+        fireEvent.click(age, { detail: entry === 'keyboard' ? 0 : 1 });
+        expect(window.location.pathname).toBe('/app/');
+        expect(sessionStore.createSessionWithClone).not.toHaveBeenCalled();
         fireEvent.click(await screen.findByRole('button', { name: /^New Pi session/ }));
         await waitFor(() => expect(window.location.pathname).toBe(`/app/session/${id}`));
         await expectPendingStartup();

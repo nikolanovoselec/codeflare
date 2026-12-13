@@ -291,7 +291,7 @@ describe('entrypoint production helpers', () => {
     assert.equal(first.status, 0, first.stderr);
     const { smartCompact } = JSON.parse(readFileSync(settingsPath, 'utf8'));
     assert.deepEqual(smartCompact, {
-      mode: 'thorough', profile: 'balanced',
+      mode: 'auto', profile: 'balanced',
       profiles: {
         light: { summaryBudgetTokens: 10000, keepRecentTokens: 30000, minChunkTokens: 800, maxChunkTokens: 12000, singlePassMaxTokens: 40000, batchMaxTokens: 30000 },
         balanced: { summaryBudgetTokens: 6000, keepRecentTokens: 20000, minChunkTokens: 500, maxChunkTokens: 8000, singlePassMaxTokens: 30000, batchMaxTokens: 24000 },
@@ -301,7 +301,7 @@ describe('entrypoint production helpers', () => {
       summaryThinkingLevel: 'low', segmentationThinkingLevel: 'low',
       agentToolAccess: 'inherit', toolLoading: 'lazy', autoTrigger: true, showStatus: false,
       autoTriggerStrategy: 'background', autoTriggerTimeoutMs: 300000,
-      backupEnabled: false, backupDir: '', minContextPercent: 80, prepareContextPercent: 70,
+      backupEnabled: false, backupDir: '', minContextPercent: 75, prepareContextPercent: 70,
       maxContextTokens: 0, requireApproval: false, scrubSecrets: true, scrubPii: false,
       maxLlmCalls: 10, maxLlmInputTokens: 0, codexMaxCallMs: 0, maxLatencyMs: 0,
       pendingTtlMs: 300000, pendingFingerprintTtlMs: 0, focusWeighting: true,
@@ -315,6 +315,7 @@ describe('entrypoint production helpers', () => {
       telemetryChannel: 'stable', adaptiveDamageFeedback: true, onlineDamageMonitor: true, pinPaths: [],
     });
     for (const restored of [
+      { smartCompact: { mode: 'thorough', minContextPercent: 80, prepareContextPercent: 70 } },
       { smartCompact: { autoTrigger: false, maxContextTokens: 500000, summaryModel: 'user/model',
         profiles: { balanced: { maxChunkTokens: 999 } }, hindsightApiKeyEnv: 'USER_OVERRIDE', unknown: true } },
       { smartCompact: null },

@@ -79,9 +79,7 @@
   outline-offset: -2px;
 }
 
-/* Compact single-line rows (28px) are an intentional product choice — storage rows
-   are deliberately denser than the two-line GitHub repo rows. Do not "restore" the
-   52px GitHub-matching rhythm: a reviewer may flag the asymmetry, but it is wanted. */
+/* Keep the standalone drawer and sheet compact. */
 .storage-item {
   display: flex;
   align-items: center;
@@ -233,8 +231,9 @@
   color: var(--color-text-primary);
 }
 
-/* Right-side info for a special folder row (e.g. ~/Vault) — mirrors the
-   github-repo-updated meta so folders and repos share one visual language. */
+/* Standalone keeps the path as right-hand metadata. */
+.storage-folder-label { display: contents; }
+
 .storage-item-folder-meta {
   font-size: var(--text-xs);
   color: var(--color-text-secondary);
@@ -430,6 +429,9 @@
    Workspace container sync icon + tooltip
    ====================================== */
 .workspace-container-icon {
+  background: none;
+  padding: 0;
+  border: none;
   display: inline-flex;
   align-items: center;
   color: var(--color-text-secondary);
@@ -596,4 +598,131 @@
   font-size: var(--text-sm);
   padding: var(--space-4) 0;
   opacity: 0.7;
+}
+
+/* Dashboard: only the list scrolls. Its parent face owns the phone height cap. */
+.dashboard-browsers .storage-browser {
+  flex: 0 1 auto;
+  min-height: 0;
+  min-width: 0;
+  gap: 16px;
+  container: storage / inline-size;
+}
+
+.dashboard-browsers .storage-browser-header {
+  flex: none;
+  gap: 20px 4px;
+  padding: 0;
+  border: 0;
+}
+
+.dashboard-browsers .storage-breadcrumbs {
+  min-width: 2rem;
+  gap: 4px;
+  scrollbar-width: none;
+}
+
+/* At depth, wrap actions to the next line before losing the current crumb. */
+.dashboard-browsers .storage-icon-btn + .storage-breadcrumbs { min-width: 6rem; }
+.dashboard-browsers .breadcrumb-item {
+  padding: 0;
+  font: 600 .875rem/1.25rem system-ui, sans-serif;
+  color: var(--color-text-primary);
+}
+
+.dashboard-browsers .storage-actions {
+  margin-inline-start: auto;
+  max-width: 100%;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 20px 0;
+}
+
+.dashboard-browsers .storage-toolbar-separator { display: none; }
+.dashboard-browsers .storage-icon-btn {
+  border: none;
+  width: 44px;
+  height: 40px;
+  margin-block: -10px;
+}
+
+.dashboard-browsers .storage-action-btn { margin-inline-start: 4px; }
+.dashboard-browsers .storage-browser button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+
+@container storage (max-width: 310px) {
+  .dashboard-browsers .storage-icon-btn { width: 32px; }
+}
+
+.dashboard-browsers .storage-drop-zone {
+  flex: 0 1 auto;
+  max-height: 264px;
+  padding: 0;
+  margin-inline: calc(-1 * var(--dashboard-inset));
+  scrollbar-width: none;
+}
+
+.dashboard-browsers .storage-drop-zone:last-child { margin-block-end: -4px; }
+.dashboard-browsers[data-layout="flip"] .storage-drop-zone { max-height: none; }
+
+.dashboard-browsers .storage-item {
+  position: relative;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 4px var(--dashboard-inset);
+  gap: 8px;
+  border-radius: 0;
+  font-size: .875rem;
+  line-height: 1.25rem;
+}
+
+.dashboard-browsers .storage-item + .storage-item::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 1px;
+  background: rgb(255 255 255 / 9%);
+  pointer-events: none;
+}
+
+.dashboard-browsers .storage-item--folder { flex-wrap: wrap; }
+.dashboard-browsers .workspace-sync-tooltip { flex-basis: 100%; max-width: none; }
+.dashboard-browsers .workspace-container-icon { opacity: 1; padding: 4px; margin: -4px; }
+.dashboard-browsers .storage-folder-label,
+.dashboard-browsers .storage-item-name {
+  display: block;
+  min-width: 0;
+  flex: 1 1 4rem;
+  font: inherit;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.dashboard-browsers .storage-item-folder-meta {
+  display: block;
+  white-space: normal;
+  color: var(--color-text-primary);
+  font: inherit;
+}
+
+.dashboard-browsers .storage-item small,
+.dashboard-browsers .storage-folder-totals,
+.dashboard-browsers .storage-item-size {
+  font-size: .75rem;
+  line-height: 1rem;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.dashboard-browsers .storage-item small { display: block; }
+.dashboard-browsers .storage-item-size { width: auto; }
+.dashboard-browsers .storage-folder-totals {
+  display: grid;
+  grid-template-columns: minmax(3ch, auto) 1ch minmax(8ch, auto);
+  gap: 4px;
+  margin-inline-start: auto;
+  text-align: end;
+  white-space: nowrap;
 }

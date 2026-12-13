@@ -204,7 +204,13 @@ app.get('/ancillary-status', async (c) => {
   c.header('Cache-Control', 'no-store');
   c.header('Pragma', 'no-cache');
   return c.json({
-    maxSessions, storageStats: storageStats ?? undefined, usage,
+    maxSessions, usage,
+    // Never forward the KV envelope: folder names belong only on the stats endpoint.
+    storageStats: storageStats ? {
+      totalFiles: storageStats.totalFiles,
+      totalFolders: storageStats.totalFolders,
+      totalSizeBytes: storageStats.totalSizeBytes,
+    } : undefined,
     preseedNeedsUpgrade, preseedUpgradeTarget, managedReleaseStatus, managedReleaseProgress, managedReleaseBlockedReason,
     bucketMigrating, bucketMigrationPending, bucketMigrationPercent, bucketMigrationHaltedAt,
   });

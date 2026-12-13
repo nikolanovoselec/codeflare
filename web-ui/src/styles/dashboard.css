@@ -1,165 +1,259 @@
+/* Populated Chat and Dashboard share the frame geometry in pi-web-chat.css. */
 .dashboard-container {
+  --dashboard-inset: 16px;
+  --dashboard-border: 1px solid #555;
+  --color-text-primary: #e8e8e8;
+  --color-text-secondary: #bcbcbc;
   display: flex;
-  /* stretch (not center) so the panel fills the viewport height — the right-column
-     GitHub/Storage split then has the full column to divide, instead of collapsing to
-     the min-height floor and sitting centered with empty space above and below it. */
-  align-items: stretch;
-  justify-content: center;
-  padding: var(--dashboard-panel-margin);
-  width: 100%;
-  height: 100%;
-  box-sizing: border-box;
-  animation: dashboard-fade-in var(--dashboard-fade-duration) ease-out;
-}
-
-@keyframes dashboard-fade-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-.dashboard-panel-wrapper {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  max-width: var(--dashboard-max-width);
-  max-height: 100%;
-  min-height: min(520px, 100%);
-  z-index: 2;
-}
-
-.dashboard-panel {
-  width: 100%;
-  position: relative;
   flex: 1;
   min-height: 0;
-  display: flex;
-  flex-direction: column;
-  border-radius: 8px;
-  background: var(--glass-bg);
-  backdrop-filter: var(--glass-blur);
-  border: 1px solid var(--color-border-subtle);
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4), 0 2px 8px rgba(0, 0, 0, 0.3);
-  overflow: hidden;
+  min-width: 0;
+  font: var(--text-base)/var(--leading-normal) system-ui, sans-serif;
+  color: var(--color-text-primary);
 }
 
-.dashboard-panel--expanded {
-  max-width: 100vw;
-  height: 100vh;
-  border-radius: 0;
-  box-shadow: none;
-  border: none;
-}
-
-/* Dashboard (non-expanded) panel: a centered card, not a full-bleed sheet.
-   `flex: 0 0 auto` stops the column-flex wrapper from stretching the panel to the
-   full viewport height (the "brown panel extending down" bug); `margin: auto 0`
-   then centres the content-sized card vertically in the stretched wrapper. The card
-   hugs its content up to the viewport (`max-height: 100%`), past which the inner
-   regions scroll (session list / repo & file lists). The `--expanded` session view
-   is excluded so it keeps `flex: 1` + full height for the launch animation. On
-   tablet/desktop a fixed 80vh gives the GitHub/Storage split a definite height to
-   divide and keeps the dashboard off the screen edges; mobile stays content-sized.
-   (REQ-GITHUB-010) */
-.dashboard-panel:not(.dashboard-panel--expanded) {
-  flex: 0 0 auto;
-  max-height: 100%;
-  margin: auto 0;
-}
-
-@media (min-width: 600px) {
-  .dashboard-panel:not(.dashboard-panel--expanded) {
-    height: 80vh;
-  }
-}
-
-/* Integrated Panel Header */
 .dashboard-panel-header {
   display: flex;
   align-items: center;
-  padding: var(--space-3) var(--space-4);
-  background: transparent;
-  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-  border-bottom: 1px solid var(--glass-border);
-  gap: var(--space-4);
-  flex-shrink: 0;
+  height: var(--header-height);
+  padding-inline: var(--dashboard-inset);
+  gap: var(--space-2);
+  position: relative;
+  z-index: 1;
 }
 
-.dashboard-panel-header .header-logo { /* reuse existing header-logo styles */ }
-.dashboard-panel-header .header-spacer { flex: 1; }
-.dashboard-panel-header .header-actions { /* reuse existing header-actions styles */ }
+.dashboard-panel-header .header-logo { min-width: 0; flex-shrink: 1; gap: var(--space-2); }
+.dashboard-panel-header .header-logo-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  letter-spacing: normal;
+}
+.dashboard-panel-header .header-actions { gap: var(--space-1); }
 
-/* Panel Body - contains left/right columns */
+.dashboard-panel {
+  min-height: 0;
+  outline: var(--dashboard-border);
+  outline-offset: -1px;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+
 .dashboard-panel-body {
-  display: flex;
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
+  height: 100%;
+  overflow: auto;
+  overflow-anchor: none;
+  scrollbar-width: none;
+  padding: 24px var(--dashboard-inset) max(24px, env(safe-area-inset-bottom));
 }
 
-/* Left Column */
-.dashboard-panel-left {
-  width: var(--dashboard-left-width);
-  padding: var(--space-4);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  background: rgba(31, 31, 34, 0.9);
-  border-radius: 0;
-  border-right: 1px solid var(--glass-border);
-  overflow-y: auto;
-  overflow-x: hidden;
+.dashboard-content {
+  container: dashboard / inline-size;
+  max-width: var(--dashboard-max-width);
+  margin-inline: auto;
 }
 
-/* Right Column */
-.dashboard-panel-right {
-  flex: 1;
-  min-width: 0;
+.dashboard-shared,
+.dashboard-overview,
+.dashboard-summaries,
+.dashboard-browsers {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--dashboard-section-gap);
+}
+
+.dashboard-launch {
   display: flex;
-  flex-direction: column;
-  /* Anchoring split: GitHub pinned to the top, Storage to the bottom; any slack
-     when both panels are short falls in the middle. */
+  align-items: flex-start;
+  gap: var(--dashboard-section-gap);
+}
+
+.dashboard-new-session-wrapper {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+  max-width: 100%;
+}
+
+.dashboard-new-session-btn {
+  min-height: 44px;
+  padding-inline: var(--space-3);
+  border-radius: var(--radius-md);
+  font-weight: var(--font-semibold);
+  line-height: var(--leading-tight);
+  background: var(--dashboard-action-fill, #075b99);
+  color: var(--dashboard-action-ink, #fff);
+}
+
+.dashboard-new-session-btn:hover:not(:disabled) { text-decoration: underline; }
+.dashboard-new-session-btn:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+.dashboard-new-session-btn[style*="linear-gradient"] { color: var(--color-accent-contrast); }
+.dashboard-new-session-btn.dashboard-new-session-btn--limited {
+  background: var(--color-warning-muted);
+  color: var(--color-warning);
+}
+
+.dashboard-multiview-action {
+  flex: 0 0 44px;
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-accent);
+  cursor: pointer;
+  animation: dashboard-multiview-breathe 1.8s ease-in-out infinite;
+}
+
+.dashboard-multiview-action:hover {
+  color: var(--color-accent-hover);
+}
+
+.dashboard-multiview-action:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+@keyframes dashboard-multiview-breathe {
+  0%, 100% { opacity: 0.72; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.08); }
+}
+
+/* A separate square recovery action, never a percentage of the row. */
+.dashboard-new-session-wrapper .dashboard-recovery-btn {
+  flex: 0 0 44px;
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dashboard-recovery-btn:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.dashboard-recovery-message {
+  margin: var(--space-2) 0;
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.dashboard-status-unavailable {
+  color: var(--color-warning);
+}
+
+/* Dimensions come from the summaries, not the number of sessions. */
+.dashboard-overview h2,
+.dashboard-browser-heading h2 {
+  margin: 0;
+  font: var(--font-semibold) var(--text-lg)/var(--leading-tight) system-ui, sans-serif;
+  color: inherit;
+}
+
+.dashboard-session-heading,
+.dashboard-stats-section > h2,
+.dashboard-browser-heading { margin-block-end: 12px; }
+
+.dashboard-session-heading,
+.dashboard-browser-heading {
+  display: flex;
+  align-items: baseline;
   justify-content: space-between;
-  overflow: hidden;
-  background: rgba(5, 5, 8, 0.9);
+  gap: var(--space-2);
 }
 
-/* Panel flip (GitHub ↔ R2).
-   SPLIT (desktop/tablet, default): both faces are flex items sharing the full-height
-   column — `flex: 1 1 0` plus a JS-measured `max-height` (their natural content
-   height) so a short panel shrinks to its content and the taller one absorbs the
-   freed space; both-full → 50/50; the column's `justify-content: space-between` drops
-   remaining slack between them when both are short (GitHub anchored top, Storage
-   bottom). FLIP (mobile only): one face at a time with a flip control. */
-.panel-flip-face {
+.dashboard-session-heading small {
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+}
+
+.dashboard-session-list {
   display: flex;
   flex-direction: column;
-  flex: 1 1 0;
-  min-height: 0;
-  overflow: hidden;
+  gap: var(--space-2);
 }
 
-/* The real panels fill their face in split mode. */
-.panel-flip-face > .github-panel,
-.panel-flip-face > .storage-browser {
-  flex: 1;
-  min-height: 0;
+.dashboard-session-list:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+
+.dashboard-summaries,
+.dashboard-browsers {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--dashboard-inset);
 }
 
-/* Use the mobile workspace classification for the browser faces and controls. */
-.dashboard-panel-right[data-layout="flip"] .panel-flip-face {
-  display: none;
-}
-
-.dashboard-panel-right[data-layout="flip"] .panel-flip-face[data-active="true"] {
+.dashboard-summaries { grid-auto-rows: 1fr; }
+.dashboard-stats-section,
+.dashboard-stats-section .stat-cards {
   display: flex;
-  flex: 1;
-  min-height: 0;
+  flex-direction: column;
+  min-width: 0;
 }
+.dashboard-stats-section .stat-cards { flex: 1; }
+
+.dashboard-summaries .stat-card,
+.dashboard-browsers :is(.storage-browser, .github-panel, .storage-skeleton) {
+  padding: var(--dashboard-inset);
+  border: var(--dashboard-border);
+  border-radius: var(--radius-lg);
+  background: transparent;
+}
+
+.dashboard-summaries .stat-card {
+  flex: 1;
+  /* Two insets, outline, heading, gap and three lines at 36px pitch. */
+  min-block-size: calc(2 * var(--dashboard-inset) + 2px + 18px + 20px + 2 * 36px + 18px);
+  justify-content: center;
+  gap: 20px;
+}
+
+.dashboard-summaries .stat-card__header { min-height: 0; line-height: 18px; }
+.dashboard-summaries .stat-card__title,
+.dashboard-summaries .stat-card__metric-label,
+.dashboard-summaries .stat-card__metric-value {
+  font-size: var(--text-base);
+  line-height: 18px;
+  letter-spacing: normal;
+  text-transform: none;
+  color: inherit;
+}
+
+.dashboard-summaries .stat-card__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--font-semibold);
+}
+.dashboard-summaries .stat-card__metric-label { gap: var(--space-2); }
+.dashboard-summaries .stat-card svg { flex: none; width: 16px; height: 16px; color: var(--color-text-secondary); }
+.dashboard-summaries .stat-card__metric {
+  position: relative;
+  gap: var(--space-2);
+  padding: 10px 0 8px;
+}
+.dashboard-summaries .stat-card__metric:first-child { padding-top: 0; }
+.dashboard-summaries .stat-card__metric:last-child { padding-bottom: 0; }
+.dashboard-summaries .stat-card__metric + .stat-card__metric::before {
+  content: '';
+  position: absolute;
+  inset: 0 calc(-1 * var(--dashboard-inset)) auto;
+  height: 1px;
+  background: rgb(255 255 255 / 9%);
+  pointer-events: none;
+}
+.dashboard-summaries .stat-card__metric-value {
+  background: transparent;
+  padding: 0 6px;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+.dashboard-summaries .dashboard-github-card__age { color: var(--color-text-secondary); }
 
 .dashboard-github-card__link,
 .dashboard-github-card__repo,
@@ -238,235 +332,76 @@
   outline-offset: 2px;
 }
 
-.dashboard-panel-right[data-layout="flip"] .panel-flip-back-btn,
-.dashboard-panel-right[data-layout="flip"] .github-flip-btn {
-  display: flex;
+/* Only lists scroll within the band. Each panel keeps its natural height. */
+.dashboard-browsers {
+  align-items: start;
+  margin-block-start: var(--dashboard-section-gap);
 }
-
-.panel-flip-back-btn {
-  display: none;
-}
-
-/* Storage browser panel header — mirrors the GitHub panel header
-   (.github-panel-header / .github-panel-title) so that in enterprise mode the
-   stacked right-column panels share one visual treatment: an uppercase label
-   ("STORAGE") and a gray bottom border. Only rendered when the GitHub panel
-   (and its flip control) exists. The class stays `files-panel-*` rather than
-   `storage-panel-*`, which the modal StoragePanel already owns. */
-.files-panel-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-shrink: 0;
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--color-border-subtle);
-}
-
-.files-panel-title {
-  margin: 0;
-  font-size: var(--text-sm);
-  font-weight: var(--font-semibold);
-  color: var(--color-text-primary);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-}
-
-/* New Session Wrapper (for dialog positioning) */
-.dashboard-new-session-wrapper {
-  position: relative;
-  display: flex;
-  align-items: stretch;
-  gap: var(--space-2);
-}
-
-.dashboard-new-session-wrapper--with-multiview .dashboard-new-session-btn {
-  flex: 1 1 auto;
-}
-
-.dashboard-multiview-action {
-  flex: 0 0 44px;
-  min-width: 44px;
-  min-height: 44px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--color-accent);
-  cursor: pointer;
-  animation: dashboard-multiview-breathe 1.8s ease-in-out infinite;
-}
-
-.dashboard-multiview-action:hover {
-  color: var(--color-accent-hover);
-}
-
-.dashboard-multiview-action:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
-}
-
-@keyframes dashboard-multiview-breathe {
-  0%, 100% { opacity: 0.72; transform: scale(1); }
-  50% { opacity: 1; transform: scale(1.08); }
-}
-
-@keyframes dashboard-pull-bounce-x {
-  50% { transform: translateX(-4px); }
-}
-
-@keyframes dashboard-pull-bounce-y {
-  50% { transform: translateY(-4px); }
-}
-
-/* New Session Button */
-.dashboard-new-session-btn {
-  flex: 1 1 auto;
-  width: 100%;
-  padding: var(--space-3);
-  background: var(--color-accent);
-  color: var(--color-accent-contrast);
-  border: none;
-  border-radius: var(--radius-md);
-  font-size: var(--text-sm);
-  font-weight: 500;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  cursor: pointer;
-  transition: background 150ms ease;
-}
-
-.dashboard-new-session-btn:hover {
-  background: var(--color-accent-hover);
-}
-
-/* A separate square recovery action, never a percentage of the row. */
-.dashboard-new-session-wrapper .dashboard-recovery-btn {
-  flex: 0 0 44px;
+.dashboard-browsers > :only-child,
+.dashboard-summaries > :only-child { grid-column: 1 / -1; }
+.panel-flip-face { display: flex; flex-direction: column; min-width: 0; }
+.panel-flip-face[hidden],
+.dashboard-browsers[data-layout="flip"] .panel-flip-face[data-active="false"] { display: none; }
+.dashboard-browser-heading { flex: none; align-items: center; min-height: 1.25rem; }
+.dashboard-browser-heading .icon-button {
   width: 44px;
-  min-height: 44px;
-  padding: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  height: 44px;
+  border: 0;
+  color: var(--color-text-secondary);
 }
-
-.dashboard-recovery-btn:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
-}
-
-.dashboard-recovery-message {
-  margin: var(--space-2) 0;
-  font-size: var(--text-sm);
-  overflow-wrap: anywhere;
-}
-
-.dashboard-status-unavailable {
-  color: var(--color-warning);
-}
-
-/* Section Dividers */
-.dashboard-section-divider {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  color: var(--color-text-muted);
-  font-size: var(--text-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-}
-
-.dashboard-section-divider::after {
-  content: '';
-  flex: 1;
-  height: 1px;
-  background: var(--color-border-subtle);
-}
-
-/* Sessions Section */
-.dashboard-sessions-section {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
+.dashboard-browser-heading .icon-button:focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
+.panel-flip-face .file-preview {
+  height: auto;
+  max-height: 60dvh;
   min-height: 0;
-  overflow: hidden;
+  border: var(--dashboard-border);
+  border-radius: var(--radius-lg);
+  overflow: auto;
 }
-
-.dashboard-session-list {
-  flex: 1;
+.dashboard-browsers[data-layout="flip"] { grid-template-columns: minmax(0, 1fr); }
+.dashboard-browsers[data-layout="flip"] .panel-flip-face {
+  max-height: 75dvh;
   overflow-y: auto;
-  overflow-x: hidden;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
 }
+.dashboard-browsers[data-layout="flip"] .dashboard-browser-heading { min-height: 44px; }
 
-/* Stats Section */
-.dashboard-stats-section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  margin-top: auto;
-}
-
-@media (max-width: 599px) {
-  .dashboard-container {
-    padding: var(--space-3);
-  }
-
-  .dashboard-panel {
-    min-height: auto;
-  }
-
-  .dashboard-panel-body {
-    flex-direction: column;
-    overflow-y: auto;
-  }
-
-  .dashboard-panel-left {
-    width: 100%;
-    border-right: none;
-    border-bottom: 1px solid var(--glass-border);
-    flex-shrink: 0;
-  }
-
-  .dashboard-panel-right {
-    width: 100%;
-    /* Size the active face to its own content up to the shared viewport cap.
-       Overflow scrolls inside .github-repo-rows or .storage-drop-zone, while
-       flex:0 0 auto stops short content from stretching to fill the viewport.
-       Flipping recomputes the used height from the newly active face. */
-    flex: 0 0 auto;
-    min-height: 0;
-    max-height: 75vh;
-    overflow: hidden;
-  }
-
-  /* Mobile: one face at a time; flipping swaps GitHub ↔ R2 with an up→down flip. */
-  .panel-flip-face {
-    display: none;
-  }
-
-  .panel-flip-face[data-active="true"] {
-    display: flex;
-    flex-direction: column;
+@container dashboard (min-width: 850px) {
+  .dashboard-overview:has(.dashboard-sessions-section) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dashboard-sessions-section { display: flex; flex-direction: column; min-height: 0; }
+  .dashboard-session-list {
+    contain: size;
     flex: 1;
     min-height: 0;
-    transform-origin: top center;
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+  .dashboard-sessions-section + .dashboard-summaries {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .dashboard-browsers { gap: var(--dashboard-section-gap); }
+}
+
+@container dashboard (max-width: 465px) {
+  .dashboard-summaries { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 640px) {
+  .dashboard-panel { outline: none; border-radius: 0; }
+  .dashboard-panel-body { padding-block-start: var(--dashboard-inset); }
+  .dashboard-summaries { grid-template-columns: minmax(0, 1fr); }
+  .dashboard-launch { display: flow-root; }
+  .dashboard-new-session-wrapper {
+    float: inline-end;
+    margin-inline-start: var(--space-3);
+    max-width: calc(100% - var(--space-3));
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dashboard-browsers[data-layout="flip"] .panel-flip-face[data-active="true"] {
     animation: panel-flip-in 260ms ease;
-  }
-
-  .panel-flip-back-btn {
-    display: flex;
-  }
-
-  /* Match the GitHub panel header's narrow-breakpoint padding. */
-  .files-panel-header {
-    padding-left: var(--space-3);
-    padding-right: var(--space-3);
+    transform-origin: top center;
   }
 }
 
@@ -476,151 +411,5 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .panel-flip-face[data-active="true"],
-  .dashboard-multiview-action {
-    animation: none;
-  }
-}
-
-/* In-flow disclosure layout shared by the Dashboard's browser faces. */
-.dashboard-panel-body--disclosure > .dashboard-panel-left { flex-shrink: 0; }
-.dashboard-panel-body--disclosure > .dashboard-panel-right { --disclosure-offset: var(--space-4) 0; }
-.dashboard-panel-body--disclosure > .dashboard-panel-right[hidden] { display: none; }
-.dashboard-panel-body--disclosure .dashboard-stats-section + .dashboard-stats-section { margin-block-start: 0; }
-
-/* Scroll the summary column before taking any space from Recent Sessions. */
-.dashboard-panel-left--compact > :is(.dashboard-sessions-section, .dashboard-stats-section) {
-  flex: none;
-}
-
-.dashboard-panel-left--compact .dashboard-session-list {
-  flex: 0 0 auto;
-  max-block-size: var(--dashboard-session-limit, none);
-}
-
-.dashboard-panel-left--compact .dashboard-session-list > * {
-  flex-shrink: 0;
-}
-
-@supports (transition-behavior: allow-discrete) {
-  .dashboard-panel-body--disclosure > .dashboard-panel-right {
-    transition: translate var(--transition-base), opacity var(--transition-base), display var(--transition-base) allow-discrete;
-  }
-  .dashboard-panel-body--disclosure > .dashboard-panel-right[hidden] {
-    opacity: 0;
-    translate: var(--disclosure-offset);
-  }
-  @starting-style {
-    .dashboard-panel-body--disclosure > .dashboard-panel-right:not([hidden]) {
-      opacity: 0;
-      translate: var(--disclosure-offset);
-    }
-  }
-}
-.dashboard-panel-body--disclosure > .dashboard-panel-pull {
-  --dashboard-pull-bounce: dashboard-pull-bounce-x;
-  inline-size: 44px;
-  block-size: 44px;
-  border: 0;
-  background: transparent;
-}
-.dashboard-panel-body--disclosure > .dashboard-panel-pull:hover:not(:disabled) { background: transparent; }
-@media (prefers-reduced-motion: no-preference) {
-  .dashboard-panel-body--disclosure > .dashboard-panel-pull > svg {
-    animation: var(--dashboard-pull-bounce) 2.8s ease-in-out infinite;
-  }
-}
-.dashboard-panel-wrapper--summary .header-actions > .session-switcher-wrapper + .header-user-wrapper {
-  margin-inline-start: calc(-1 * var(--space-1));
-}
-@media (width > 640px) {
-  .dashboard-panel-wrapper--disclosure {
-    /* Leave 280px for the open browser column, even at the tablet breakpoint. */
-    --vibe-summary-width: min(390px, calc(100vw - 2 * var(--dashboard-panel-margin) - 280px));
-  }
-  .dashboard-panel-wrapper--summary { max-inline-size: var(--vibe-summary-width); }
-  .dashboard-panel-wrapper--disclosure > .dashboard-panel:not(.dashboard-panel--expanded) { height: auto; }
-  .dashboard-panel-wrapper--disclosure .dashboard-panel-left {
-    /* Keep the summary width unchanged when the drawer opens, excluding the panel borders. */
-    inline-size: calc(var(--vibe-summary-width) - 2px);
-    max-inline-size: 100%;
-  }
-  .dashboard-panel-left--compact > .dashboard-stats-section { margin-block-start: 0; }
-  /* Size the centered card from the summary; the open browsers share its
-     height without making the summary jump when the chevron is toggled. */
-  .dashboard-panel-wrapper--disclosure .dashboard-panel-right { contain: size; }
-  /* Let the toolbar wrap before it squeezes the scrollable path out of view. */
-  .dashboard-panel-wrapper--disclosure .dashboard-panel-right .storage-breadcrumbs { min-inline-size: 8rem; }
-  /* Keep the card above New Session the same height when its copy reflows. */
-  .dashboard-panel-body--disclosure > .dashboard-panel-left > :is(.tips-card, .welcome-card) { flex: none; }
-  .dashboard-panel-body--disclosure .dashboard-card__text { min-block-size: 2lh; }
-  .dashboard-panel-wrapper--disclosure > .dashboard-panel,
-  .dashboard-panel-wrapper--disclosure .dashboard-panel-body--disclosure { overflow: visible; }
-  .dashboard-panel-wrapper--disclosure .dashboard-panel-body--disclosure {
-    position: relative;
-    border-radius: 0 0 calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px);
-  }
-  .dashboard-panel-body--disclosure > .dashboard-panel-left { border-end-start-radius: inherit; }
-  .dashboard-panel-body--disclosure > .dashboard-panel-right,
-  .dashboard-panel-wrapper--summary .dashboard-panel-left { border-end-end-radius: inherit; }
-  .dashboard-panel-wrapper--disclosure .dashboard-panel-header > .header-logo { flex-shrink: 1; min-inline-size: 0; }
-  .dashboard-panel-wrapper--disclosure .header-logo-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .dashboard-panel-wrapper--disclosure .dashboard-panel-body--disclosure > .dashboard-panel-pull {
-    position: absolute;
-    inset-inline-start: 100%;
-    inset-block-start: 50%;
-    block-size: 150px;
-    translate: 0 -50%;
-  }
-}
-@media (width > 640px) and (prefers-reduced-motion: no-preference) {
-  .dashboard-panel-wrapper--disclosure { transition: max-inline-size 150ms ease-in-out; }
-  .dashboard-panel-wrapper--disclosure .dashboard-panel-left { transition: inline-size 150ms ease-in-out; }
-  .dashboard-panel-body--disclosure > .dashboard-panel-right { transition-timing-function: ease-in-out; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .dashboard-panel-body--disclosure > .dashboard-panel-right { transition: none; }
-}
-@media (max-width: 640px) {
-  .dashboard-panel-wrapper--disclosure { padding-block-end: calc(44px + var(--space-2)); }
-  .dashboard-panel-wrapper--disclosure > .dashboard-panel:not(.dashboard-panel--expanded) {
-    height: auto;
-    overflow: visible;
-  }
-  .dashboard-panel-body--disclosure { flex-direction: column; overflow-y: auto; }
-  .dashboard-panel-body--disclosure > .dashboard-panel-left {
-    inline-size: 100%;
-    border-inline-end: 0;
-  }
-  .dashboard-panel-body--disclosure > .dashboard-panel-pull {
-    --dashboard-pull-bounce: dashboard-pull-bounce-y;
-    position: absolute;
-    inset-block-end: calc(-44px - var(--space-2));
-    inset-inline: 0;
-    margin-inline: auto;
-    inline-size: 64px;
-    block-size: 44px;
-    max-block-size: none;
-    justify-content: center;
-    align-items: center;
-    padding: 0;
-    background: transparent;
-    color: #fff;
-  }
-  .dashboard-panel-body--disclosure > .dashboard-panel-pull:hover:not(:disabled) {
-    color: #fff;
-  }
-  .dashboard-panel-body--disclosure > .dashboard-panel-right {
-    --disclosure-offset: 0 var(--space-4);
-    flex: 0 0 auto;
-    max-block-size: 75vh;
-  }
-}
-
-/* Through 599px the existing mobile browser rule already animates the flip. */
-@media (599px < width <= 640px) and (prefers-reduced-motion: no-preference) {
-  .dashboard-panel-right[data-layout="flip"] .panel-flip-face[data-active="true"] {
-    transform-origin: top center;
-    animation: panel-flip-in 260ms ease;
-  }
+  .dashboard-multiview-action { animation: none; }
 }

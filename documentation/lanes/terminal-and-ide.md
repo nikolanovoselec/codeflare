@@ -560,7 +560,7 @@ Notification delivery coordinates event-specific suppression, a single local gra
 
 ## GitHub and Storage workspace
 
-In Code mode, the Dashboard right column shares space between GitHub and Storage: when space permits, GitHub anchors at the top and Storage at the bottom, with adaptive scrollable allocation rather than a fixed repository row limit. Only the mobile layout collapses to one content-sized, viewport-capped face. <!-- @impl: web-ui/src/components/Dashboard.tsx::flipBrowsers --> GitHub is the default when enabled; header controls flip to Storage and back, recomputing height. Disabled GitHub leaves Storage alone. <!-- @impl: web-ui/src/components/Dashboard.tsx::effectiveFace --> [REQ-GITHUB-009](../../sdd/spec/github.md#req-github-009-github-repository-list-viewport-and-empty-states), [REQ-GITHUB-010](../../sdd/spec/github.md#req-github-010-mobile-github-and-storage-face-switching), [REQ-GITHUB-012](../../sdd/spec/github.md#req-github-012-responsive-github-and-storage-panel-allocation).
+Code adds top-aligned GitHub and Storage browsers below the shared overview. Each list grows independently up to 264 CSS px on desktop and tablet. On mobile, one face fits its content up to 75% of viewport height. <!-- @impl: web-ui/src/components/Dashboard.tsx::flipBrowsers --> GitHub is the default when enabled; header controls flip to Storage and back, recomputing height. Disabled GitHub leaves Storage alone. <!-- @impl: web-ui/src/components/Dashboard.tsx::effectiveFace --> [REQ-GITHUB-009](../../sdd/spec/github.md#req-github-009-github-repository-list-viewport-and-empty-states), [REQ-GITHUB-010](../../sdd/spec/github.md#req-github-010-mobile-github-and-storage-face-switching), [REQ-GITHUB-012](../../sdd/spec/github.md#req-github-012-responsive-github-and-storage-panel-allocation).
 
 For [REQ-GITHUB-002](../../sdd/spec/github.md#req-github-002-github-panel-and-repository-listing) AC4, search, refresh, and direct disconnect use `IconButton`. The configured corporate sign-in plug uses a native button with the same icon-button styling. <!-- @impl: web-ui/src/components/github/ConnectedHeader.tsx::ConnectedHeader --> <!-- @impl: web-ui/src/components/ui/IconButton.tsx::IconButton --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (GitHubPanel Component) --> <!-- @test: web-ui/src/__tests__/components/IconButton.test.tsx (IconButton) -->
 
@@ -568,15 +568,15 @@ Repository search is disclosed on demand at every breakpoint. Opening the magnif
 
 The GitHub Browser appends the next page near the end of the visible unfiltered list, even if all rows fit. Clearing search normally resumes continuation. After a temporary append failure, clearing search restores **Retry loading more repositories**. Press it to retry the same page without discarding loaded rows. [Credential failures](../../sdd/spec/github.md#req-github-009-github-repository-list-viewport-and-empty-states) use the existing connection flow. First-page refresh and retry are unchanged. <!-- @impl: web-ui/src/components/github/RepoList.tsx::RepoList -->
 
-On Dashboard return, the GitHub panel reuses its repository list and search. An unpaginated list may refresh quietly after five minutes; accumulated pages wait for explicit reload. Returning does not retry a failed continuation: use the same-page retry above. A changed connection discards the prior account's repositories. If the repository list reports `GITHUB_CREDENTIAL_REJECTED`, Dashboard return skips quiet list refresh. Vibe GitHub Details offers [reconnect](#vibe-drawer-acceptance). This policy applies only to file and repository listings, not session status, readiness, or quota polling. <!-- @impl: web-ui/src/stores/github.ts::loadStatus -->
+On Dashboard return, the GitHub panel reuses its repository list and search. An unpaginated list may refresh quietly after five minutes; accumulated pages wait for explicit reload. Returning does not retry a failed continuation: use the same-page retry above. A changed connection discards the prior account's repositories. If the repository list reports `GITHUB_CREDENTIAL_REJECTED`, Dashboard return skips quiet list refresh. GitHub Latest offers [reconnect](#vibe-drawer-acceptance). This policy applies only to file and repository listings, not session status, readiness, or quota polling. <!-- @impl: web-ui/src/stores/github.ts::loadStatus -->
 
-In Vibe, the [GitHub and Storage drawer](../../sdd/spec/github.md#req-github-321-vibe-dashboard-browser-disclosure) starts closed. Open it from the summary column’s right edge on desktop and tablet, or below Storage Usage on mobile. The same control closes both browsers. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard -->
+In [Vibe](../../sdd/spec/github.md#req-github-321-vibe-dashboard-browser-disclosure), only GitHub Latest and Storage Usage appear alongside the launcher and recent sessions. Switch to Code for the browsers. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard -->
 
 ### Workspace header acceptance
 
 [REQ-AGENT-278](../../sdd/spec/agents.md#req-agent-278-narrow-workspace-header-fallback) covers dropdown placement and the second-row fallback. On both Dashboard and workspace, check that the dropdown sits immediately before Profile on desktop and tablet, whether it shows text or an icon.
 
-Try a tablet viewport such as 960px. In Vibe, open and close the Dashboard drawer to vary the header width without changing the viewport. Verify the label appears when it fits and the icon replaces it when it does not.
+Try a tablet viewport such as 960px. Resize the Dashboard through the tablet breakpoint in both modes. Verify the label appears when it fits and the icon replaces it when it does not.
 
 Open the dropdown and verify **Vibe Mode** and **Code Mode**, with an accent-filled background only on the active choice and no “(Current)” suffix. With forced colors active, confirm the checkmark still distinguishes the active choice. In a running Pi workspace, switch modes and confirm the menu shows pending progress. When the destination activates, the menu closes and focus returns to its trigger.
 
@@ -608,27 +608,29 @@ For [REQ-AUTH-016 AC5](../../sdd/spec/authentication.md#req-auth-016-header-user
 
 At 375px, verify Settings is reachable and the groups retain the one-slot gap. Continue narrowing after overflow is exhausted until the utilities move to a second row. Verify every remaining action is reachable and each icon target measures 44 × 44 CSS px. Mark wrapping unverified if the fallback never appears.
 
-### Vibe drawer acceptance
+<a id="vibe-drawer-acceptance"></a>
 
-In both Vibe and Code, measure the **+ New Session** button on desktop, tablet, and mobile. Verify its wrapper adds half the rendered button height as bottom padding. For the error-only case, use an authorized test setup with GitHub disabled and simulate a denied callback by opening `/app/?github=denied` in Vibe. Verify the denial is visible and the normal GitHub card is absent before measuring. If that setup is unavailable, record the case as unexercised.
+### Unified Dashboard acceptance
 
-Use an authorized account with GitHub enabled and select **Vibe**. Check [drawer disclosure](../../sdd/spec/github.md#req-github-321-vibe-dashboard-browser-disclosure) and [responsive layout](../../sdd/spec/github.md#req-github-323-responsive-vibe-dashboard-layout). On desktop and tablet, open the drawer and verify GitHub stacks above Storage beside the summary. Close it and verify that, with room to spare, the card is 390 CSS px wide, the full Codeflare label is readable, and GitHub Details sits directly above Storage Usage when present.
+At desktop, tablet and phone sizes, compare Vibe and Code from the top of the Dashboard. Check that the header, Tips or Welcome, **+ New Session**, recent sessions and summaries stay in place, with a 24 px gap below the launcher row. Long phone tips wrap under the button. Confirm white ink on deep blue and at least 4.5:1 action contrast for light and dark custom accents. With GitHub disabled, a denied callback still shows the error, not a GitHub card.
 
-At desktop and tablet widths, open and close the drawer with reduced motion off. Record the top edge of **+ New Session** before, during, and after both transitions. It stays vertically steady as closing reverses the opening motion ([REQ-GITHUB-331](../../sdd/spec/github.md#req-github-331-vibe-drawer-motion)).
+In Vibe, verify there is no grip or browser tab stop. On mobile, pull at both scroll edges: ordinary scrolling must not be intercepted and no browsers should appear. Switch to Code: the browsers follow the overview, with no change to the launch position. Switch back from a focused browser and check focus returns to the mode control.
 
-With GitHub enabled, check both a disconnected account and a `409 NOT_CONNECTED` list response. GitHub Details shows **NOT CONNECTED** and **CONNECT GITHUB** on two centered black strips. In a fixture with corporate sign-in configured, the button opens the corporate sign-in dialog ([REQ-GITHUB-332 AC7](../../sdd/spec/github.md#req-github-332-vibe-repository-list-recovery)).
+In both modes, check a centered Pi workspace frame with up to 960 px of content on larger screens, edge-to-edge on phones. Compare 16 px card padding, 20 px between heading and first label, 36 px summary rows, and faint full-width separators between adjacent items only.
 
-With a connected account, verify that clicking `@username` opens the profile in a new tab. For [Vibe repository shortcuts](../../sdd/spec/github.md#req-github-327-vibe-repository-shortcuts), use an authorized fixture with a settled owned-counts response of `{"counts":null}` and at least four loaded, accessible repositories with distinct activity timestamps. Shortcuts use `pushed_at` (any branch) when valid, otherwise `updated_at`, for both order and age. Confirm the loading notice is gone and no verified count is shown; a pending request or a verified public-only count does not qualify.
+With GitHub enabled, check both a disconnected account and a `409 NOT_CONNECTED` list response. GitHub Latest shows **NOT CONNECTED** and **CONNECT GITHUB** on two centered black strips. In a fixture with corporate sign-in configured, the button opens the corporate sign-in dialog ([REQ-GITHUB-332 AC7](../../sdd/spec/github.md#req-github-332-vibe-repository-list-recovery)).
+
+With a connected account, verify that clicking `@username` opens the profile in a new tab. For [Vibe repository shortcuts](../../sdd/spec/github.md#req-github-327-vibe-repository-shortcuts), use an authorized fixture with at least four loaded, accessible repositories with distinct activity timestamps. Shortcuts use `pushed_at` (any branch) when valid, otherwise `updated_at`, for both order and age. Verify the shortcuts appear without a request to `/api/github/owned-repo-counts`.
 
 Set the fixture clock to `2026-03-04T12:00:00Z`. Load four repos in this order: A updated at `11:58Z` but pushed March 1 at `12:00Z`; B updated at `07:00Z` with no push time; C updated March 2 at `12:00Z` with no push time; D updated March 1 but pushed at `11:48Z`. Times without a date are on March 4. Verify exactly D (`12m ago`), B (`5h ago`), and C (`2d ago`), in that order. Verify the repository icon, repo-name-only links, and age-only controls. Open a repo link and verify the intended GitHub page opens in a new tab without launching a session.
 
-Hover the GitHub card outside the age pills and verify that the card highlights. Move onto an enabled age pill: the pill highlights and the card returns to its normal surface and border. Move back onto the card to verify the card highlight returns. Tab to the pill and verify it has a visible focus outline.
+Hover an enabled age pill: only the pill highlights. Tab to it and confirm a visible focus outline. In Code, confirm the age opens the same clone picker as the browser action even without a running Pi session. Dismiss it without starting a session.
 
 With separate authorization, use a disposable Vibe workspace and a repository with a known default branch and a distinguishable nondefault branch. With no running session, hover an age label for **Clone into a session**, then click it and choose **Open**. While **Restoring repositories…** is still visible for that clone, verify the Chat composer accepts a harmless prompt. If the clone finishes before this can be observed, mark the ordering check unexercised.
 
-For [REQ-GITHUB-330](../../sdd/spec/github.md#req-github-330-workspace-mode-clone-destinations), use a Pi-enabled profile with disposable Pi and non-Pi sessions running. Verify both the Vibe age pill and GitHub Browser Clone offer only eligible running Pi sessions and exactly one new destination, **New Pi session**. Exercise the live and new targets separately. From each Vibe entry point, verify that the new clone opens Chat at `/app/session/<new-session-id>` before any Dashboard action. Then confirm the checkout in each selected session.
+For [REQ-GITHUB-330](../../sdd/spec/github.md#req-github-330-workspace-mode-clone-destinations), use a Pi-enabled profile with disposable Pi and non-Pi sessions running. Verify the Vibe age pill offers only eligible running Pi sessions and exactly one new destination, **New Pi session**. Exercise the live and new targets separately. From the Vibe picker, verify that the new clone opens Chat at `/app/session/<new-session-id>` before any Dashboard action. Then confirm the checkout in each selected session.
 
-In a separate authorized profile or fixture that excludes Pi, verify zero new-session choices at both Vibe entry points. In Code, confirm the browser offers enabled agents.
+In a separate authorized profile or fixture that excludes Pi, verify zero new-session choices in the Vibe picker. In Code, confirm the browser offers enabled agents.
 
 For [saved Code recovery](../../sdd/spec/github.md#req-github-322-clone-launch-recovery) (AC6), use a Pi-enabled profile and record the failed Code clone’s session identity. Verify Vibe does not offer its retry, then complete a **New Pi session** launch for the same repository. Return to Code and verify **Retry Start** targets the recorded session. Mark this case unexercised if the new Vibe launch does not complete.
 
@@ -636,59 +638,42 @@ The [Layout regression](../../web-ui/src/__tests__/components/Layout.test.tsx) h
 
 For [REQ-GITHUB-330 AC4](../../sdd/spec/github.md#req-github-330-workspace-mode-clone-destinations), the automated newer-route case uses `history.pushState` to change the URL without switching away from the active clone. It then releases Start as failed, waits for that clone’s Dashboard card to become visible, and checks that the newer URL remains. No hosted fault fixture is established. Mark hosted failure cases unexercised unless an authorized fixture can preserve the active clone and observe Start settlement without reloading or switching sessions.
 
-For [REQ-GITHUB-335](../../sdd/spec/github.md#req-github-335-quiet-vibe-github-details-refresh), return with verified counts. In an authorized fixture, hold the pending `/api/github/owned-repo-counts` response. Verify the old counts remain without loading text; release different counts and verify the update.
+For [REQ-GITHUB-335](../../sdd/spec/github.md#req-github-335-quiet-vibe-github-details-refresh), return after five minutes with a previously loaded list.
 
-For shortcuts, use a separate fixture with no cached counts. Return `{"counts":null}` and a first page with at least one valid `updated_at`. Confirm its shortcut is visible before leaving Dashboard, then let the five-minute freshness interval expire.
+On return, hold `/api/github/repos?page=1` pending. Verify old shortcuts remain without loading text. Release a list with a differently named repository and valid `updated_at`; verify the new shortcut.
 
-On return, keep owned counts unavailable and hold `/api/github/repos?page=1` pending. Verify old shortcuts remain without loading text. Release a list with a differently named repository and valid `updated_at`; verify the new shortcut.
+Compare the GitHub and Storage card bounds, surface color, border, corner radius, and padding in the same viewport, using Storage Usage as the reference. Repeat the comparison with a successfully loaded empty list. The black labels then read **NOTHING TO SHOW.** and **GO BUILD SOMETHING.** on two lines. Leave and return to Dashboard and check that both lines still appear once the empty list is confirmed.
 
-Compare the GitHub and Storage card bounds, surface color, border, corner radius, and padding in the same viewport, using Storage Usage as the reference. Repeat the comparison with a successfully loaded empty list and no positive owned count. The black labels then read **NOTHING TO SHOW.** and **GO BUILD SOMETHING.** on two lines. Leave and return to Dashboard and check that both lines still appear once the empty list is confirmed.
+For [REQ-GITHUB-332](../../sdd/spec/github.md#req-github-332-vibe-repository-list-recovery), use an authorized browser fixture with no loaded shortcuts. Return `503 GITHUB_REFRESH_UNAVAILABLE` on the first list request and an empty success on the next. Stay on Dashboard without reloading or clicking. Verify the centered **CONNECTION TO GITHUB** and **FAILED. RETRYING.** lines give way to the empty copy. Mark this browser check unexercised if the fixture is unavailable. In a separate case, start watching `/api/github/repos` in Network before returning `409 NOT_CONNECTED`. Verify the GitHub connection action appears. Keep Dashboard open for ten seconds after the response and confirm no automatic retry occurs before using the connection action.
 
-For [REQ-GITHUB-332](../../sdd/spec/github.md#req-github-332-vibe-repository-list-recovery), use an authorized browser fixture with unavailable counts and no loaded shortcuts. Return `503 GITHUB_REFRESH_UNAVAILABLE` on the first list request and an empty success on the next. Stay on Dashboard without reloading or clicking. Verify the centered **CONNECTION TO GITHUB** and **FAILED. RETRYING.** lines give way to the empty copy. Mark this browser check unexercised if the fixture is unavailable. In a separate case, start watching `/api/github/repos` in Network before returning `409 NOT_CONNECTED`. Verify the GitHub connection action appears. Keep Dashboard open for ten seconds after the response and confirm no automatic retry occurs before using the connection action.
-
-With no verified counts or shortcuts, return `502 GITHUB_CREDENTIAL_REJECTED` for the initial list. Expect **CLICK HERE TO** and **RECONNECT GITHUB** on two centered black strips, not empty-account copy. Stay on Dashboard for ten seconds and verify no timed list retry. Activate the button and verify it opens the existing GitHub connection flow.
+With no shortcuts, return `502 GITHUB_CREDENTIAL_REJECTED` for the initial list. Expect **CLICK HERE TO** and **RECONNECT GITHUB** on two centered black strips, not empty-account copy. Stay on Dashboard for ten seconds and verify no timed list retry. Activate the button and verify it opens the existing GitHub connection flow.
 
 After restore, check that the clone directory is the Git checkout root, its `origin` matches the selected `owner/repo`, and its checked-out branch matches the known default. A selected repo or a clone request alone does not pass. Record any case without the required fixture or authorization as unexercised.
 
-On mobile, test below 600 CSS px and again from 600 through 640 CSS px. Verify only one browser is visible. Flip in each direction using the keyboard. Verify the incoming face animates, focus moves to its flip control, and Tab cannot enter the inactive face. Escape closes the drawer and returns focus to its grip. Verify the closed browsers cannot receive focus.
+In mobile Code, below 600 CSS px and from 600 through 640 CSS px, verify the borderless flip beside the browser heading has a visible keyboard focus indicator. Flip both ways. Focus follows the destination control; Tab cannot reach the inactive face. Repeat with reduced motion and expect an instant swap.
 
-Repeat with `prefers-reduced-motion: reduce`: the drawer opens and closes without sliding, and the browsers still swap without flip animation. <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-panel-body--disclosure -->
-
-With the browsers open and closed, verify Profile stays icon-only and the email appears on a black label above the open action panel without widening it. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard -->
-
-On desktop and tablet, verify the transparent double chevron sits at the summary’s right edge when closed and the browsers’ far right edge when open. It points right when closed and left when open, and bounces slowly sideways. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-panel-pull -->
-
-In both states, verify the transparent hit area is 44 × 150 CSS px and that clicking inside it but outside the icon toggles the drawer. Only the chevron is visible, with no peeking trim. <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-panel-pull -->
-
-For [mobile Vibe disclosure](../../sdd/spec/github.md#req-github-325-mobile-vibe-browser-disclosure-gestures), verify the white double chevron on a transparent background below the column points down when closed and up when open, with a slow vertical bounce. Tap it in both states. Repeat on all sizes with reduced motion; the bounce stops. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-panel-pull -->
-
-In the installed mobile app, pull up at the bottom to open and down at the top to close. Verify scrolling away from those edges, horizontal swipes, a two-finger pull at an eligible edge, and a closed-panel pull down do not toggle the panel or intercept ordinary refresh.
+In both modes, verify Profile stays icon-only and the email appears on a black label above the open action panel without widening it. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard -->
 
 ### Recent Sessions acceptance
 
-For [REQ-GITHUB-334](../../sdd/spec/github.md#req-github-334-recent-sessions-in-the-vibe-summary), use the GitHub-enabled setup from [Vibe drawer acceptance](#vibe-drawer-acceptance). On tablet and desktop, verify the panel is centered on both axes. With no sessions, measure from the New Session wrapper to GitHub Details. With three sessions, measure from Recent Sessions instead. Both gaps must equal the summary column’s computed row gap.
+For [REQ-GITHUB-334](../../sdd/spec/github.md#req-github-334-recent-sessions-in-the-vibe-summary), use both modes with GitHub enabled. At 1440 × 844 check the session list aligns to the combined height of both summary cards and intervening heading and gap (468 × 368 px at default scale). With zero sessions the section is absent and both summaries remain.
 
-In a short desktop viewport with exactly three sessions, verify full-height cards. Try scrolling inside the list: the cards must not move relative to it. Scroll the outer summary separately to reveal GitHub and Storage.
+With up to three ordinary sessions, check the cards retain their natural height. On tablet and phone with under 850 px usable content width, scroll the whole overview to reach the summaries.
 
-With four or more sessions, start at the top of the list and verify three full cards and the top 30% of the fourth are visible. Scroll by touch and keyboard to reach the last card.
+With four ordinary sessions at desktop reference size, expect three 100 px cards and a 44 px peek. Confirm the hint and keyboard scroll target appear only on overflow, and the final card is reachable by keyboard and touch. Repeat after resize and with wrapping lifecycle information.
 
-- **Desktop and tablet Vibe:** Open the drawer. Verify summary height and list cap stay fixed, and the chevron moves to the right edge.
-- **Narrow tablet Vibe:** For [REQ-GITHUB-338](../../sdd/spec/github.md#req-github-338-storage-navigation-in-the-vibe-drawer), open the drawer at 660 CSS px. Verify all Storage toolbar controls, including Upload and Refresh, fully fit.
+- **Narrow tablet Code:** For [REQ-GITHUB-338](../../sdd/spec/github.md#req-github-338-storage-navigation-in-the-vibe-drawer), open Storage at 660 CSS px. Verify all Storage toolbar controls, including Upload and Refresh, fully fit.
 - **Fitting Storage breadcrumb:** At 797 and 1440 CSS px, open a nested folder with a name that fits the rail. Verify the whole name is visible at the scroll end and all toolbar controls fit.
 - **Overflowing Storage breadcrumb:** At both widths, open a folder whose name exceeds the rail. Verify it reaches the end, you can scroll back to an ancestor, and all toolbar controls still fit.
 - **Full path:** Separately hover over the current crumb and compare its tooltip with the full folder path ([REQ-STOR-261](../../sdd/spec/storage.md#req-stor-261-storage-breadcrumb-navigation)).
-- **Mobile Vibe:** Follow [Vibe drawer acceptance](#vibe-drawer-acceptance). Verify the compact cap applies with the drawer closed and is removed when it opens.
-- **Code:** Verify the standard right column is visible without opening a drawer and there is no Vibe chevron.
-
-The Chromium fixture checks the scroll layout with synthetic cards, a preset cap, and a replica of the Storage toolbar using production styles. The live check covers the Dashboard’s measurement of actual cards and touch and keyboard scrolling.
 
 ### GitHub workspace manual acceptance
 
 Reuse the protected Integration viewport checks in [REQ-GITHUB-012](../../sdd/spec/github.md#req-github-012-responsive-github-and-storage-panel-allocation) and the [Integration checklist](deployment.md#integration-acceptance-checklist), with an authorized connected test account. Record browser/device/version and viewport; these are methods, not executed results.
 
-- Select **Code**. At desktop/tablet sizes, confirm the stacked panels stay anchored, repository overflow scrolls and every fetched repository remains reachable.
+- Select **Code**. At desktop/tablet sizes, confirm the two panels align at the top, repository overflow scrolls and every fetched repository remains reachable.
   - In mobile Code, activate each flip control by keyboard. Confirm focus lands on the incoming panel’s flip control in both directions ([REQ-GITHUB-010](../../sdd/spec/github.md#req-github-010-mobile-github-and-storage-face-switching), AC5). Repeat with reduced motion and confirm an instant swap.
-  - With production styles on desktop and tablet, shorten each viewport until the right column is under 600 CSS px. Verify both browsers remain visible without flip controls.
+  - With production styles on desktop and tablet, shorten each viewport until the frame height is under 600 CSS px. Verify both browsers remain visible without flip controls.
 - On a supported touch device, tap the search toggle: observe the actual OS keyboard opening and the input remaining visible above it while typing.
   - Hide search and confirm the filter clears and all loaded rows are reachable. In the unfiltered list with pages remaining, approach the end and verify another page appends. Mocked scroll calls do not establish rendered geometry.
 
@@ -1049,11 +1034,11 @@ For REQ-GITHUB-002 AC6, use an approved connected account with an existing repos
 
 ### GitHub panel geometry acceptance
 
-For REQ-GITHUB-012 AC1/AC6/AC7, use browser-e2e against protected Integration after access and authentication approval. At desktop and tablet sizes, check both the **Code** split and the open **Vibe** drawer. GitHub stays at the top and Storage at the bottom. The shorter panel takes only the height it needs; the longer panel uses spare height and scrolls internally when needed.
+For REQ-GITHUB-012, check Code at desktop and tablet sizes. Both browsers align at the top. Each list ends after its last row and normal padding or scrolls internally after 264 CSS px. With long names, check that metadata, icons and clone controls remain aligned and accessible. The GitHub size is the provider estimate, not the size of a checkout.
 
-Use existing content where Storage is shorter than unfiltered GitHub but taller than GitHub after a repository search. Apply and clear GitHub search without resizing and verify that the larger allocation swaps between panels. Mark the reversal unverified if suitable content is unavailable; do not upload files or create repositories for the check.
+Filter GitHub to a short list and clear the search. Storage should retain its own height. Confirm all rows remain reachable.
 
-At mobile width in **Code**, switch to each face. Verify short content centers the active face. With an overflowing repository list and an overflowing Storage list, scroll each face to its last item and confirm that the list, not the page, scrolls within the viewport cap. Use existing content and mark unavailable short or overflowing cases unverified. Check that none of these layouts introduces page overflow.
+In mobile Code, flip between unequal lists. Check that each fits its content with no fixed minimum or extra spacer, follows the overview, and caps at 75% of viewport height including controls. Resize without switching faces and scroll both long lists to the end.
 
 For [continuation](../../sdd/spec/github.md#req-github-009-github-repository-list-viewport-and-empty-states), use an existing account with another page. If the visible unfiltered list fits, verify it appends without scrolling. While a matching search is active, verify no new page is requested. Flip to Storage before the list end comes into view; verify no new request starts while GitHub is hidden. Return, clear any search and check that exposing the list end appends a page. Record redacted page-request observations and mark missing cases unexercised. Simulated intersection tests verify dispatch rules, not rendered geometry.
 
@@ -1083,14 +1068,12 @@ Protected access, lifecycle/destruction, writes, inference, builds, graph public
 <a id="req-term-005-manual-qualification"></a>
 ### Herdr image and additional shells (REQ-TERM-005)
 
-
 AC1: Inspect the exact image's Container Image workflow steps “Verify packaged Herdr runtime”, “Scan image, generate SBOM, and prepare push tooling”, SBOM upload and provenance attestation. Match the installed version to image/herdr/provenance.json and the runtime digest, executable mode, license, managed config validation and disabled update settings to that image. Require successful scan, SBOM and provenance evidence for the same image, not an older successful run. Missing artifacts block qualification.
 
 AC6: In a fresh configured-agent Herdr session, use Herdr's own tab and pane actions (consult prefix+? Help for the installed bindings); in each new shell run `printf 'shell=%s\n' "$0"`. Pass only when both are plain Bash and neither repeats the configured agent. Preserve the original agent pane; a new agent launch fails.
 
 <a id="req-term-035-manual-qualification"></a>
 ### Mode-specific prewarm adoption (REQ-TERM-035)
-
 
 AC1: For fresh Classic and Herdr Terminal sessions, correlate host “Pre-warming tab 1 PTY” identity/PID with the Session adopted when the browser attaches. Pass only when attachment adopts that prewarmed outer Session, not a newly spawned PTY; keep private identifiers out of browser evidence.
 
@@ -1103,7 +1086,6 @@ For [REQ-TERM-035 AC7](../../sdd/spec/terminal.md#req-term-035-terminal-readines
 <a id="req-term-006-manual-qualification"></a>
 ### Herdr reconnect and shutdown (REQ-TERM-006)
 
-
 AC4: In a disposable Herdr session, create a tab and split pane and record shell PIDs with harmless `printf 'pid=%s\n' "$$"`. Disconnect the browser without stopping the container, reconnect, and repeat twice. Pass only if topology and the same live processes survive every client exit.
 
 AC5: With separate lifecycle/destruction permission, stop then delete that disposable session, inspecting the named runtime and descendant process state through authorized host access before teardown completes, and termination evidence afterward. Require runtime/descendant termination for both terminal-lifecycle cleanup and container shutdown; inaccessible post-destroy process state without independent exit evidence is blocked, not proof of no orphans. No Kill shortcut or unsynced work.
@@ -1111,12 +1093,10 @@ AC5: With separate lifecycle/destruction permission, stop then delete that dispo
 <a id="req-term-033-manual-qualification"></a>
 ### Structural replacement without output replay (REQ-TERM-033)
 
-
 AC3: Record a disposable Herdr session's workspaces/tabs/panes/layout/cwd/focus and any supported native agent session references. Emit a unique harmless pane-output sentinel, then complete normal sync and Stop. Only with replacement authorization, start its replacement from successfully synced state. Compare restored structural state; inspect every restored pane for the sentinel. Pass only when supported structure restores without prior pane output. Running shell/process survival is not promised; do not submit an old conversation or infer successful native resume from structure alone. Unavailable supported-reference evidence stays unverified.
 
 <a id="req-term-008-manual-qualification"></a>
 ### Batching feedback and disposal (REQ-TERM-008)
-
 
 AC1/4/5: Inspect `terminal-output.ts::scheduleWrite` and `flushWriteBuffer`: each compound session/terminal key has its own ordered write buffer and arms at most one pending 33-ms timer; arrivals join the buffer without postponing the armed tick. A tick clears its pending timer, writes complete queued units within the existing slice rule when the viewport permits, and rearms only for remaining output/frame assembly or read-hold. Compare the existing terminal-store raw-output and read-hold cases as bounded complementary evidence, not proof of exact scheduling or coalescing on their own; source/test inspection is not an executed timing result.
 
@@ -1127,12 +1107,16 @@ AC6: While harmless output is pending, leave the visible terminal so its client 
 <a id="req-term-013-manual-qualification"></a>
 ### MultiView selected-row presentation (REQ-TERM-013)
 
-
 AC6: On tablet or desktop in Code, use a browser workspace with no saved MultiView and two authorized running Code sessions that aren’t shutting down. Enter MultiView selection and toggle an initially unselected row on then off without launching. Pass only when its selected appearance uses the success visual variant, is distinct from the unselected row, and clears when deselected. Record the visible row states, not merely a DOM attribute. A selected attribute with the wrong visual variant fails.
+
+AC7: Check the **host session switcher** over Chat, terminal and IDE, with high-contrast content behind it. Repeat for the desktop and tablet popover and the phone sheet. This check is separate from [Chat’s own overlays](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays).
+
+1. After opening motion settles, inspect the painted layers from the workspace through the picker. Require one background at alpha 0.90 (10% transparent), including gaps and unused space behind the cards. Reject a second backing, backdrop blur or reduced group opacity. Ordinary text and icons stay opaque; current, hover, selected and disabled states remain distinguishable.
+2. With a long list, scroll to the last row without moving the workspace. Check the popover stays anchored below the trigger and the bottom sheet clears the phone safe area. Near the viewport edge, open **Session actions**. The menu must sit above the picker and workspace, remain reachable and retain its elevated background.
+3. Choose **Rename** and verify the name receives focus. Escape cancels the draft without closing the menu. Choose **Delete**, then dismiss outside the menu without confirming. The picker stays open; reopening the menu requires fresh confirmation. In Code, open **New Session** and press Escape without choosing an agent. Its dialog and the Delete confirmation must not inherit the picker transparency. Dismiss outside the picker and verify the same workspace remains usable.
 
 <a id="req-term-032-manual-qualification"></a>
 ### Classic OSC52 isolation and permission (REQ-TERM-032)
-
 
 AC5: In disposable Classic and Herdr Bash sessions with only harmless clipboard fixtures, set the clipboard to `clipboard-before`, then emit `printf '\033]52;c;Y2xpcGJvYXJkLWFmdGVy\007'`. Inspect using the browser's ordinary clipboard paste into a disposable field. Classic must leave `clipboard-before` unchanged and request no Herdr write; Herdr may write `clipboard-after` only as browser permission allows. Repeat with clipboard permission denied: denial must remain authoritative. Never log clipboard content or send a read/query sequence; personal clipboard data is excluded. Restore only the disposable fixture, not private clipboard history.
 
@@ -1153,12 +1137,10 @@ This browser procedure checks a hard line break. The [drag-copy test](../../web-
 <a id="req-term-036-manual-qualification"></a>
 ### Samsung single activation (REQ-TERM-036)
 
-
 AC6: In Samsung Internet Herdr, tap Pi input and a Herdr control with the keyboard closed, then repeat with it open. Use the existing Mobile platform checks “Tap activation” and “Herdr focus and history” observations; require exactly one addressed activation in all four combinations. Duplicate activation or activation of another pane fails; no inference request is needed merely to tap input.
 
 <a id="req-term-037-manual-qualification"></a>
 ### Packaged Help and Settings shortcuts (REQ-TERM-037)
-
 
 AC2/AC4: Inspect the exact image's “Verify packaged Herdr runtime” workflow evidence for pinned-binary `config check` and Help/Settings bindings. In the authorized browser session press Ctrl+B then ?, dismiss Help, then Ctrl+B then s. Pass only when Herdr opens Help and Settings respectively and browser bookmarks do not consume the prefix. Record unsupported OS-reserved combinations as outside browser control, not a promise to override the OS. Classic/unrelated-key handling stays unchanged.
 
@@ -1171,7 +1153,6 @@ AC3: On Samsung Internet, open a Herdr Pi session and explicitly select Fullscre
 
 <a id="req-mob-009-manual-qualification"></a>
 ### Chrome visibility-return focus ordering (REQ-MOB-009)
-
 
 AC1: On Android Chrome, open terminal input, background the browser, then return. With existing browser developer tools observe forceResetKeyboardState, overlay enable and input refocus order in terminal-mobile-input.ts::setupMobileInput; inspect keyboard/viewport state without copying terminal text. Pass only when signals reset and overlay enables before input refocus, with usable input and no stale keyboard gap. Cached geometry alone is not proof. Samsung must instead use its existing dashboard-bounce path; do not conflate the paths.
 

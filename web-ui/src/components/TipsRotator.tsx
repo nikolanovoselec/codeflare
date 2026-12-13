@@ -100,18 +100,18 @@ const TipsCard: Component = () => {
 
   return (
     <div
-      class="stat-card tips-card"
+      class="tips-card"
       data-testid="tips-card"
       onClick={advance}
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
     >
-      <div class="stat-card__header">
-        <Icon path={mdiLightbulbOutline} size={14} class="stat-card__icon" />
-        <span class="stat-card__title type-section-header">TIPS & TRICKS</span>
+      <div class="dashboard-card__heading">
+        <Icon path={mdiLightbulbOutline} size={16} aria-hidden="true" />
+        <span>Tips &amp; Tricks</span>
       </div>
       <div class="dashboard-card__content">
-        <span class="dashboard-card__text type-body">{displayText()}</span>
+        <span class="dashboard-card__text">{displayText()}</span>
       </div>
     </div>
   );
@@ -155,15 +155,15 @@ const WelcomeCard: Component<{ sessions?: SessionWithStatus[] }> = (props) => {
 
   return (
     <div
-      class="stat-card welcome-card"
+      class="welcome-card"
       data-testid="welcome-card"
       onClick={advance}
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
     >
-      <div class="stat-card__header">
-        <Icon path={mdiHandWaveOutline} size={14} class="stat-card__icon" />
-        <span class="stat-card__title type-section-header">WELCOME BACK</span>
+      <div class="dashboard-card__heading">
+        <Icon path={mdiHandWaveOutline} size={16} aria-hidden="true" />
+        <span>Welcome Back</span>
       </div>
       <div class="dashboard-card__content">
         {lastSessionTime() && (
@@ -171,7 +171,7 @@ const WelcomeCard: Component<{ sessions?: SessionWithStatus[] }> = (props) => {
             Last session {formatRelativeTime(lastSessionTime()!)}
           </span>
         )}
-        <span class="dashboard-card__text type-body">{displayQuote()}</span>
+        <span class="dashboard-card__text">{displayQuote()}</span>
       </div>
     </div>
   );

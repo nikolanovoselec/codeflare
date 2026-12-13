@@ -50,6 +50,19 @@ describe('REQ-SESSION-010 AC7: ancillary session polling owner', () => {
     });
   }
 
+  it('REQ-STOR-014 AC2: ancillary status publishes only the three bucket totals from a detailed cache', async () => {
+    const totals = { totalFiles: 4, totalFolders: 2, totalSizeBytes: 1024 };
+    kv._set('storage-stats:test-bucket', {
+      ...totals, maxStorageBytes: 4096, cachedAt: Date.now() - 90_000,
+      folderTotals: { 'private/': { count: 3, sizeBytes: 768 }, 'other/': { count: 1, sizeBytes: 256 } },
+    });
+    const response = await app().request('/sessions/ancillary-status');
+    expect(response.status).toBe(200);
+    const body = await response.json() as { storageStats: unknown };
+    expect(body.storageStats).toEqual(totals);
+    expect(JSON.stringify(body)).not.toContain('private/');
+  });
+
   // REQ-STOR-014 AC2: ancillary consumers reuse the actual cached storage value.
   it('returns cached storage and entitlement state outside the D1 hot path', async () => {
     const response = await app().request('/sessions/ancillary-status');

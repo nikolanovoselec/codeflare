@@ -3,7 +3,7 @@ import { githubStore } from '../../stores/github';
 import RepoRow from './RepoRow';
 import ConnectCard from './ConnectCard';
 
-const RepoList: Component<{ vibeOnly?: boolean }> = (props) => {
+const RepoList: Component<{ dialogEpoch: number }> = (props) => {
   const blockingError = () => githubStore.error && !githubStore.continuationFailed;
   const unfiltered = () => !githubStore.searchQuery.trim();
   const canContinue = () => githubStore.hasMore && unfiltered()
@@ -40,7 +40,8 @@ const RepoList: Component<{ vibeOnly?: boolean }> = (props) => {
             <p role="status">{githubStore.repoErrorCode === 'NOT_CONNECTED'
               ? 'Connect GitHub to load your repositories.'
               : 'GitHub rejected your connection. Reconnect to load your repositories.'}</p>
-            <ConnectCard reconnect={githubStore.repoErrorCode !== 'NOT_CONNECTED'} />
+            <ConnectCard compact={githubStore.repoErrorCode === 'NOT_CONNECTED'}
+              reconnect={githubStore.repoErrorCode !== 'NOT_CONNECTED'} dialogEpoch={props.dialogEpoch} />
           </Show>
         </div>
       </Show>
@@ -60,7 +61,7 @@ const RepoList: Component<{ vibeOnly?: boolean }> = (props) => {
       <Show when={!githubStore.loading && !blockingError() && githubStore.filteredRepos.length > 0}>
         <div class="github-repo-rows" data-testid="github-repo-rows" role="region" aria-label="Repositories" tabIndex={0}>
           <For each={githubStore.filteredRepos}>
-            {(repo) => <RepoRow repo={repo} vibeOnly={props.vibeOnly} />}
+            {(repo) => <RepoRow repo={repo} dialogEpoch={props.dialogEpoch} />}
           </For>
           <Show when={canContinue()}>
             <span class="github-repo-end" aria-hidden="true" ref={observeEnd} />

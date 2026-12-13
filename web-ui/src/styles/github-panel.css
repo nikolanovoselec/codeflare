@@ -1,27 +1,12 @@
-/* GitHub Panel Styles — mirrors storage-browser.css token conventions */
-
-.github-panel {
+/* The Dashboard owns the face, external heading, outline and panel padding. */
+.dashboard-browsers .github-panel {
   display: flex;
   flex-direction: column;
-  border-bottom: 1px solid var(--color-border-subtle);
-  flex-shrink: 0;
-}
-
-.github-panel-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--color-border-subtle);
-}
-
-.github-panel-title {
-  margin: 0;
-  font-size: var(--text-sm);
-  font-weight: var(--font-semibold);
-  color: var(--color-text-primary);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+  flex: 0 1 auto;
+  min-height: 0;
+  min-width: 0;
+  gap: 16px;
+  container: github / inline-size;
 }
 
 /* Non-blocking error returned from the OAuth round-trip */
@@ -121,47 +106,43 @@
 }
 .github-connected-sign-in { display: flex; }
 
-/* ── Connected header ── */
-.github-connected-header {
+/* Keep the account line compact without shrinking the toolbar hit areas. */
+.dashboard-browsers .github-connected-header {
   display: flex;
+  flex: none;
   align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-4);
-  border-bottom: 1px solid var(--color-border-subtle);
+  gap: 4px;
+  min-width: 0;
+  font: 600 .875rem/1.25rem system-ui, sans-serif;
 }
 
-.github-connected-icon {
-  color: var(--color-text-secondary);
-  flex-shrink: 0;
-}
-
-.github-connected-login {
+.dashboard-browsers .github-connected-login {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-sm);
-  font-weight: var(--font-medium);
+  overflow-wrap: anywhere;
   color: var(--color-text-primary);
+  text-decoration: none;
 }
 
-.github-connected-actions {
+.dashboard-browsers .github-connected-actions {
   display: flex;
+  flex: none;
   align-items: center;
-  gap: var(--space-2);
-  flex-shrink: 0;
 }
 
-/* The mobile panel-flip control is hidden on desktop (both panels stack). */
-.github-flip-btn {
-  display: none;
+.dashboard-browsers .github-connected-actions .icon-button {
+  width: 44px;
+  height: 40px;
+  margin-block: -10px;
+  border: 0;
 }
 
-/* ── Search ── */
-.github-search-bar {
-  padding: var(--space-2) var(--space-4);
-  border-bottom: 1px solid var(--color-border-subtle);
+@container github (max-width: 310px) {
+  .dashboard-browsers .github-connected-actions .icon-button { width: 32px; }
+}
+
+.dashboard-browsers .github-search-bar {
+  flex: none;
 }
 
 .github-search-input {
@@ -179,150 +160,133 @@
   border-color: var(--color-accent);
 }
 
-/* ── Repo list ── */
-/* The list wrapper must be a bounded flex column so the inner rows region can own
-   the scroll: it fills the panel's remaining height (flex: 1 + min-height: 0) and
-   lets `.github-repo-rows` overflow-scroll inside it. Without this the wrapper is a
-   plain block that grows to its content, the rows never get a bounded height, and
-   the list overflows the panel instead of scrolling (leaving a clipped row + the
-   panel border reading as a doubled line at the bottom). */
-.github-repo-list {
+/* Rows, not the toolbar or search, own scrolling. Keep the list content-sized
+   until the desktop cap or the phone face's remaining height is reached. */
+.dashboard-browsers .github-repo-list,
+.dashboard-browsers .github-repo-rows {
   display: flex;
   flex-direction: column;
-  flex: 1;
+  flex: 0 1 auto;
   min-height: 0;
 }
 
-/* The list flexes to fill its panel's measured allotment (the adaptive split in
-   Dashboard.tsx sets the panel max-height from the natural content) and scrolls
-   the overflow; there is no fixed row cap. */
-.github-repo-rows {
-  --repo-row-h: 52px;
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
+.dashboard-browsers .github-repo-rows {
+  max-height: 264px;
+  margin-inline: calc(-1 * var(--dashboard-inset));
   overflow-y: auto;
   scrollbar-width: none;
 }
 
-.github-repo-rows::-webkit-scrollbar {
-  display: none;
-}
+.dashboard-browsers[data-layout="flip"] .github-repo-rows { max-height: none; }
 
-.github-repo-row {
+/* The first 4px inset completes the 20px toolbar gap; trim the last so the
+   bottom line ends at normal panel padding, even for a single row. */
+.dashboard-browsers .github-repo-rows:last-child { margin-block-end: -4px; }
+
+.dashboard-browsers .github-repo-row {
+  position: relative;
   display: flex;
+  flex: none;
   align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-2) var(--space-4);
-  border-bottom: 1px solid var(--color-border-subtle);
-  /* Fixed, deterministic row height. flex-shrink: 0 keeps each row full-height
-     when the flex list scrolls past its measured allotment; the two text lines
-     are pinned (line-height below) so content never exceeds it. */
+  gap: 8px;
+  min-height: 44px;
   box-sizing: border-box;
-  height: var(--repo-row-h);
-  flex-shrink: 0;
+  padding: 4px var(--dashboard-inset);
+  font-size: .875rem;
+  line-height: 1.25rem;
 }
 
-/* No trailing divider on the final row — it otherwise reads as a phantom
-   line clipped by the panel's rounded bottom corner. */
-.github-repo-row:last-of-type {
-  border-bottom: none;
+.dashboard-browsers .github-repo-row + .github-repo-row::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 1px;
+  background: rgb(255 255 255 / 9%);
+  pointer-events: none;
 }
 
-.github-repo-end {
+.dashboard-browsers .github-repo-end {
   flex: none;
   block-size: 1px;
   margin-block-start: -1px;
-  transform: translateY(-26px); /* Begin loading inside the final row. */
+  transform: translateY(-22px); /* Begin loading inside the final row. */
 }
 
-.github-repo-icon {
+.dashboard-browsers .github-repo-icon {
   color: var(--color-text-secondary);
-  flex-shrink: 0;
+  flex: none;
 }
 
-.github-repo-main {
-  display: flex;
-  flex-direction: column;
+.dashboard-browsers .github-repo-main {
   min-width: 0;
   flex: 1;
-  text-decoration: none;
-  color: inherit;
+  overflow-wrap: anywhere;
 }
 
-.github-repo-main:hover .github-repo-name {
+.dashboard-browsers .github-repo-name {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  color: var(--color-text-primary);
+  text-decoration: none;
+}
+
+.dashboard-browsers :is(.github-repo-name, a.github-connected-login):hover {
   color: var(--color-accent);
   text-decoration: underline;
 }
 
-.github-repo-name {
-  font-size: var(--text-sm);
-  font-weight: var(--font-medium);
-  line-height: 1.3;
-  color: var(--color-text-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
+.dashboard-browsers .github-repo-updated,
+.dashboard-browsers .github-repo-actions {
+  display: block;
+  font-size: .75rem;
+  line-height: 1rem;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.dashboard-browsers .github-repo-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
   white-space: nowrap;
 }
 
-.github-repo-fullname {
-  font-size: var(--text-xs);
-  line-height: 1.3;
-  color: var(--color-text-secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+.dashboard-browsers .github-repo-actions > span[aria-hidden] { opacity: 0.55; }
 
-.github-repo-badge {
-  flex-shrink: 0;
-  padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius-sm);
-  font-size: var(--text-xs);
-  font-weight: var(--font-medium);
-  text-transform: lowercase;
-}
-
-.github-repo-badge--private {
-  background: hsla(var(--accent-hsl), 0.14);
-  color: var(--color-accent);
-}
-
-.github-repo-badge--public {
-  background: var(--color-bg-elevated);
-  color: var(--color-text-secondary);
-}
-
-.github-repo-updated {
-  flex-shrink: 0;
-  font-size: var(--text-xs);
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-}
-
-.github-repo-clone-btn {
-  flex-shrink: 0;
-  padding: var(--space-1) var(--space-3);
-  border: 1px solid var(--color-border-subtle);
+/* Extend the hit target into the gutter, not the glyph. */
+.dashboard-browsers .github-repo-clone-btn {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  width: 36px;
+  height: 44px;
+  margin-block: -4px;
+  margin-inline-end: -12px;
+  padding: 0;
+  padding-inline-end: 12px;
+  box-sizing: border-box;
+  border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--color-text-secondary);
-  font-size: var(--text-xs);
-  font-weight: var(--font-medium);
+  color: inherit;
   cursor: pointer;
-  transition: all var(--transition-fast);
 }
 
-.github-repo-clone-btn:hover {
-  border-color: var(--color-accent);
-  color: var(--color-accent);
+.dashboard-browsers .github-repo-clone-btn:hover {
+  background: var(--color-bg-muted);
+  color: var(--color-text-primary);
 }
 
-.github-pagination-status {
-  flex-shrink: 0;
-  padding: var(--space-2) var(--space-3);
-  border-top: 1px solid var(--color-border-subtle);
+.dashboard-browsers :is(.github-repo-rows, .github-repo-clone-btn, .github-connected-actions .icon-button):focus-visible {
+  outline: 2px solid var(--color-text-secondary);
+  outline-offset: -2px;
+}
+
+.dashboard-browsers .github-pagination-status {
+  flex: none;
+  padding-top: var(--space-2);
   color: var(--color-text-secondary);
   font-size: var(--text-sm);
   text-align: center;
@@ -374,6 +338,11 @@
   padding: var(--space-6);
   color: var(--color-text-secondary);
   font-size: var(--text-sm);
+}
+
+.dashboard-browsers :is(.github-empty, .github-error, .github-loading, .github-connect-card) {
+  padding: 0;
+  text-align: center;
 }
 
 /* ── Clone picker (anchored popover; mobile bottom sheet) ── */
@@ -558,25 +527,7 @@
   cursor: pointer;
 }
 
-/* ── Mobile: tighter padding so the panel stacks cleanly ── */
 @media (max-width: 599px) {
-  .github-panel-header,
-  .github-connected-header,
-  .github-search-bar,
-  .github-repo-row {
-    padding-left: var(--space-3);
-    padding-right: var(--space-3);
-  }
-
-  .github-repo-updated {
-    display: none;
-  }
-
-  /* Show the GitHub↔storage flip control on mobile. */
-  .github-flip-btn {
-    display: flex;
-  }
-
   /* Clone picker becomes a full-width bottom sheet */
   .clone-picker-backdrop {
     background: rgba(0, 0, 0, 0.4);

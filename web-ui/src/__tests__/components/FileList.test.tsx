@@ -38,6 +38,77 @@ function makeProps(items: Items): ComponentProps<typeof FileList> {
   };
 }
 
+describe('Storage Browser row content', () => {
+  it('REQ-STOR-016 AC7: only known root paths get a purpose, without repeating the folder name', () => {
+    const folders = [
+      ['Documentation', 'Guides and reference'], ['Examples', 'Sample projects'],
+      ['Temporary', 'Scratch space'], ['Uploads', 'Shared session files'], ['Vault', 'Persistent notes'],
+    ];
+    const { getByTestId } = render(() => <FileList {...makeProps({
+      objects: [], prefixes: [...folders.map(([name]) => `${name}/`), 'Other/', 'vault/'],
+    })} />);
+    for (const [name, purpose] of folders) {
+      const row = getByTestId(`folder-${name}`);
+      expect(row).toHaveTextContent(purpose);
+      expect(row.textContent?.split(name)).toHaveLength(2);
+      expect(row).toHaveTextContent(`~/${name}`);
+    }
+    expect(getByTestId('folder-Other')).toHaveTextContent(/^~\/Other$/);
+    expect(getByTestId('folder-vault')).toHaveTextContent(/^~\/vault$/);
+  });
+
+  it('REQ-STOR-016 AC6: canonical root mapping at depth never changes the R2 identity or implies a root purpose', async () => {
+    const stats = {
+      bucketName: 'owner', totalFiles: 3, totalFolders: 3, totalSizeBytes: 1500,
+      folderTotals: {
+        'workspace/': { count: 3, sizeBytes: 1500 }, 'workspace/Vault/': { count: 2, sizeBytes: 1280 },
+        'workspace/workspace/': { count: 1, sizeBytes: 220 },
+      },
+    };
+    vi.spyOn(storageApi, 'getStats').mockResolvedValueOnce(stats);
+    await storageStore.fetchStats();
+    const { getByTestId } = render(() => <FileList {...makeProps({
+      objects: [], prefixes: ['workspace/Vault/', 'workspace/workspace/'],
+    })} />);
+    expect(getByTestId('folder-Vault')).toHaveTextContent(/^~\/Workspace\/Vault\s*2\s*\|\s*1\.25 KB$/);
+    expect(getByTestId('folder-workspace')).toHaveTextContent(/^~\/Workspace\/workspace\s*1\s*\|\s*220 B$/);
+  });
+
+  it('REQ-STOR-016 AC8: only an exact complete prefix shows count and size, including a confirmed empty folder', async () => {
+    const stats = {
+      bucketName: 'owner', totalFiles: 6, totalFolders: 3, totalSizeBytes: 1024 ** 3,
+      folderTotals: {
+        'docs/': { count: 5, sizeBytes: 1024 ** 3 }, 'Docs/': { count: 1, sizeBytes: 0 },
+        'empty/': { count: 0, sizeBytes: 0 },
+      },
+    };
+    vi.spyOn(storageApi, 'getStats').mockResolvedValueOnce(stats);
+    const { getByTestId } = render(() => <FileList {...makeProps({
+      objects: [], prefixes: ['docs/', 'Docs/', 'doc/', 'empty/'],
+    })} />);
+    expect(getByTestId('folder-docs')).not.toHaveTextContent(/\||\d/);
+    await storageStore.fetchStats();
+    expect(getByTestId('folder-docs')).toHaveTextContent(/5\s*\|\s*1 GB$/);
+    expect(getByTestId('folder-Docs')).toHaveTextContent(/1\s*\|\s*0 B$/);
+    expect(getByTestId('folder-empty')).toHaveTextContent(/0\s*\|\s*0 B$/);
+    expect(getByTestId('folder-doc')).toHaveTextContent(/^~\/doc$/);
+  });
+
+  it.each([
+    ['notes.MD', 'Markdown', 0, '0 B'], ['manual.markdown', 'Markdown', 1023, '1023 B'],
+    ['cover.PNG', 'Picture', 1024, '1 KB'], ['photo.jpeg', 'Picture', 1500, '1.46 KB'],
+    ['backup.tar.gz', 'Archive', 1024 ** 2, '1 MB'], ['backup.zip', 'Archive', 1.25 * 1024 ** 2, '1.25 MB'],
+    ['paper.pdf', 'PDF', 1024 ** 3, '1 GB'], ['hello.txt', 'Plain text', 1024 ** 4, '1 TB'],
+    ['unknown.zzz', 'File', 12, '12 B'], ['LICENSE', 'File', 17, '17 B'],
+  ] as const)('REQ-STOR-016 AC9: %s shows name, type and size only, without an age or date', (name, type, size, label) => {
+    const { getByTestId } = render(() => <FileList {...makeProps({
+      objects: [{ key: `folder/${name}`, size, lastModified: '2024-05-01T10:00:00Z' }], prefixes: [],
+    })} />);
+    // The row copy, not its markup or spacing, is the contract.
+    expect(getByTestId(`file-${name}`).textContent?.replace(/\s/g, '')).toBe(`${name}${type}${label}`.replace(/\s/g, ''));
+  });
+});
+
 describe('FileList pagination', () => {
   it('REQ-STOR-018 AC2: requests the next page only at the scroll boundary', async () => {
     const pageOne = {

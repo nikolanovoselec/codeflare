@@ -1,11 +1,11 @@
 import { Component, Show } from 'solid-js';
-import { mdiGithub, mdiSync, mdiConnection, mdiMagnify } from '@mdi/js';
-import Icon from '../Icon';
+import { mdiSync, mdiConnection, mdiMagnify } from '@mdi/js';
 import ConnectCard from './ConnectCard';
 import IconButton from '../ui/IconButton';
 import { githubStore } from '../../stores/github';
 
 interface ConnectedHeaderProps {
+  dialogEpoch: number;
   /** REQ-GITHUB-011: when provided, a magnify control renders to the left of Refresh
       and toggles the search bar's visibility. Provided on every breakpoint now — the
       search bar is disclosed on demand on desktop too, not always shown. */
@@ -20,7 +20,6 @@ interface ConnectedHeaderProps {
 const ConnectedHeader: Component<ConnectedHeaderProps> = (props) => {
   return (
     <div class="github-connected-header" data-testid="github-connected-header">
-      <Icon path={mdiGithub} size={18} class="github-connected-icon" />
       <Show
         when={githubStore.login}
         fallback={
@@ -66,7 +65,7 @@ const ConnectedHeader: Component<ConnectedHeaderProps> = (props) => {
             onClick={() => void githubStore.disconnect()}
             testId="github-disconnect-btn"
           />
-        }><ConnectCard connected /></Show>
+        }><ConnectCard connected dialogEpoch={props.dialogEpoch} /></Show>
       </div>
     </div>
   );

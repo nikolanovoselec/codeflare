@@ -726,7 +726,7 @@ None.
 
 ### REQ-TERM-013: MultiView selection flow
 
-**Intent:** Users create or reopen MultiView from the existing session switcher using a selection mode that is clear on desktop and tablet and unavailable on mobile.
+**Intent:** Users can read and operate the in-session switcher over any workspace. They can create or reopen MultiView there on desktop and tablet, not on mobile.
 
 **Applies To:** User
 
@@ -738,6 +738,7 @@ None.
 4. The control launches MultiView when at least two sessions are selected. <!-- @impl: web-ui/src/components/SessionDropdown.tsx::SessionDropdown --> <!-- @test: web-ui/src/__tests__/components/SessionSwitcher.test.tsx (REQ-TERM-013: creates MultiView from selected session ids and delegates opening to Layout) -->
 5. Selecting beyond the viewport capacity is rejected without changing the existing selected set. <!-- @impl: web-ui/src/components/SessionDropdown.tsx::SessionDropdown --> <!-- @test: web-ui/src/__tests__/components/SessionDropdown.test.tsx (REQ-TERM-013: rejects selection beyond desktop capacity without changing selected sessions) -->
 6. Selected session rows expose a selected state using the success visual variant. <!-- @impl: web-ui/src/components/SelectableSessionCard.tsx::SelectableSessionCard --> <!-- @impl: web-ui/src/styles/session-dropdown.css::.session-dropdown__selectable-card--selected --> <!-- @manual -->
+7. Over Chat, terminal and IDE, the in-session popover and mobile sheet have one 90%-opaque background behind cards and gaps, without blur or fading ordinary text and icons. Nested menus, confirmations and dialogs retain their stronger backing. <!-- @impl: web-ui/src/styles/session-dropdown.css::.session-dropdown = rgba(31, 31, 34, 0.9) --> <!-- @test: web-ui/src/__tests__/components/SessionDropdown.test.tsx (REQ-TERM-013 AC7: switcher backing) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#req-term-013-manual-qualification -->
 
 **Constraints:**
 
@@ -748,6 +749,7 @@ None.
 - Resume for unmerged memory is unavailable while choosing MultiView panes. <!-- @impl: web-ui/src/components/SessionStatCard.tsx::SessionStatCard --> <!-- @test: web-ui/src/__tests__/components/Dashboard.shutdown.test.tsx (REQ-TERM-013: recovery Resume is disabled while selecting MultiView panes) -->
 - While choosing panes, switching a session to Vibe dismisses its open actions menu. VS Code rows retain session actions but cannot be activated. <!-- @impl: web-ui/src/components/SessionDropdown.tsx::SessionDropdown --> <!-- @impl: web-ui/src/components/SelectableSessionCard.tsx::SelectableSessionCard --> <!-- @test: web-ui/src/__tests__/components/Dashboard.shutdown.test.tsx (REQ-TERM-013: MultiView dismisses a row menu on switching to Vibe but preserves VS Code actions) -->
 - Capacity decisions must come from a shared viewport-capacity helper.
+- The switcher scrolls independently. Escape cancels Rename or the agent picker; dismissing the action menu discards confirmation without switching sessions. Follow [REQ-AGENT-297](agents.md#req-agent-297-readable-chat-overlays) for readability without changing Chat’s own overlays. <!-- @impl: web-ui/src/components/SessionDropdown.tsx::SessionDropdown --> <!-- @test: web-ui/src/__tests__/components/SessionDropdown.test.tsx (dismisses the nested confirmation before the switcher without changing sessions) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#req-term-013-manual-qualification -->
 
 **Priority:** P1
 

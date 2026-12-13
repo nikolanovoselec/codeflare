@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { validFolderTotals } from '../../../src/lib/storage-folder-totals';
 import { parseCapabilitySummary } from '../../../src/lib/ai-capability-discovery/contract';
 
 // REQ-ENTERPRISE-074: one strict shared decoder for current and historical evidence.
@@ -551,6 +552,10 @@ export const StorageStatsResponseSchema = z.object({
   totalSizeBytes: z.number(),
   bucketName: z.string().optional(),
   maxStorageBytes: z.number().nullable().optional(),
+  folderTotals: z.unknown().optional(),
+}).transform(({ folderTotals, ...stats }) => {
+  const valid = stats.bucketName && validFolderTotals(folderTotals, stats);
+  return { ...stats, ...(valid ? { folderTotals: valid } : {}) };
 });
 
 export const RecreateGettingStartedDocsResponseSchema = z.object({
@@ -669,6 +674,8 @@ const GithubRepoSchema = z.object({
   default_branch: z.string(),
   updated_at: z.string(),
   pushed_at: z.string().optional(),
+  // Optional GitHub KB metadata must not invalidate an otherwise usable page.
+  size: z.int().nonnegative().optional().catch(undefined),
 });
 
 // Paginated repo listing. Matches GET /api/github/repos?page=N.

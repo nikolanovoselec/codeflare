@@ -47,10 +47,10 @@ describe('TipsRotator (DashboardCard)', () => {
     expect(screen.getByTestId('tips-card')).toBeInTheDocument();
   });
 
-  it('renders TIPS & TRICKS header', () => {
+  it('renders Tips & Tricks header', () => {
     render(() => <DashboardCard />);
 
-    expect(screen.getByText('TIPS & TRICKS')).toBeInTheDocument();
+    expect(screen.getByText('Tips & Tricks')).toBeInTheDocument();
   });
 
   it('displays tip text content', () => {

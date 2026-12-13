@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@solidjs/testing-library';
+import { mdiSourcePull } from '@mdi/js';
 
 // RepoRow opens ClonePicker, which pulls in the api + session store. Mock both
 // so the row renders in isolation and the picker mounts on click.
@@ -25,12 +26,6 @@ vi.mock('../../stores/session', () => ({
   },
 }));
 
-vi.mock('../../components/Icon', () => ({
-  default: (props: { path: string; size?: number; class?: string }) => (
-    <span data-testid="mock-icon" data-path={props.path} class={props.class} />
-  ),
-}));
-
 import RepoRow from '../../components/github/RepoRow';
 
 const REPO = {
@@ -52,6 +47,43 @@ describe('RepoRow Clone button', () => {
 
   afterEach(() => {
     cleanup();
+  });
+
+  it('REQ-GITHUB-002: shows one short name with owner-qualified link identity and a separate source-pull action', () => {
+    const updated_at = new Date(Date.now() - 3 * 86_400_000).toISOString();
+    const repo = { ...REPO, updated_at, pushed_at: new Date().toISOString(), visibility: 'internal', private: true };
+    const { container } = render(() => <RepoRow repo={repo} />);
+    const link = screen.getByRole('link', { name: 'octocat/hello' });
+    expect(link).toHaveAttribute('title', 'octocat/hello');
+    expect(link).toHaveTextContent(/^hello$/);
+    expect(container.textContent?.match(/hello/g)).toHaveLength(1);
+    expect(container).toHaveTextContent(/internal\s*·\s*3d ago/);
+    expect(container).not.toHaveTextContent(/\||\d+\s*(?:B|KB|MB|GB|TB)\b/);
+    const trigger = screen.getByRole('button', { name: /clone.*hello/i });
+    expect(trigger).toBeEnabled();
+    expect(trigger).not.toHaveTextContent(/clone/i);
+    expect(trigger.querySelector('path')).toHaveAttribute('d', mdiSourcePull);
+    link.addEventListener('click', event => event.preventDefault(), { once: true });
+    fireEvent.click(link);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it.each([
+    [0, '0 B'], [1, '1 KB'], [1023, '1023 KB'], [1024, '1 MB'], [1287, '1.26 MB'],
+    [1536, '1.5 MB'], [1024 ** 2, '1 GB'], [1024 ** 3, '1 TB'],
+  ] as const)('REQ-GITHUB-002: formats %i KB reported by GitHub as %s before the clone action', (size, label) => {
+    const repo = { ...REPO, size };
+    const { container } = render(() => <RepoRow repo={repo} />);
+    const value = screen.getByText(label);
+    expect(value).toBeVisible();
+    expect(value).toHaveAttribute('title', expect.stringMatching(/GitHub/i));
+    const separator = screen.getByText('|');
+    expect(separator).toHaveAttribute('aria-hidden', 'true');
+    const clone = screen.getByRole('button', { name: /clone.*hello/i });
+    expect(value.compareDocumentPosition(separator) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(separator.compareDocumentPosition(clone) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(container).not.toHaveTextContent(/\bfiles?\b/i);
   });
 
   it('keeps a recent update labeled today in the repository browser', () => {
@@ -85,25 +117,15 @@ describe('RepoRow Clone button', () => {
     expect(trigger).toHaveFocus();
   });
 
-  it('renders an enabled Clone button carrying repo + branch data', () => {
+  it('REQ-GITHUB-004: opens the default branch without a branch picker', () => {
     render(() => <RepoRow repo={REPO} />);
-
-    const btn = screen.getByTestId('github-repo-clone-btn') as HTMLButtonElement;
-    expect(btn.disabled).toBe(false);
-    expect(btn.getAttribute('data-repo')).toBe('octocat/hello');
-    expect(btn.getAttribute('data-branch')).toBe('trunk');
-  });
-
-  it('opens the ClonePicker when the Clone button is clicked', () => {
-    render(() => <RepoRow repo={REPO} />);
-
-    expect(screen.queryByTestId('clone-picker')).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByTestId('github-repo-clone-btn'));
-
-    const picker = screen.getByTestId('clone-picker');
-    expect(picker).toBeInTheDocument();
-    expect(picker.getAttribute('data-repo')).toBe('octocat/hello');
+    const trigger = screen.getByRole('button', { name: /clone.*hello/i });
+    expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
+    fireEvent.click(trigger);
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('dialog', { name: 'Clone repository' })).toHaveTextContent('trunk');
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
   });
 
   it('toggles the picker closed on a second click', () => {

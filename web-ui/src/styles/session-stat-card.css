@@ -1,7 +1,4 @@
-/* ==========================================================================
-   SessionStatCard — thin overrides on top of stat-card base
-   Base styling (background, gradient, border, metrics) comes from stat-cards.css
-   ========================================================================== */
+/* SessionStatCard — shared controls, with Dashboard-only layout below. */
 
 .session-stat-card {
   cursor: pointer;
@@ -110,12 +107,7 @@
   color: var(--color-text-muted);
   cursor: pointer;
   transition: background var(--transition-fast), color var(--transition-fast);
-  opacity: 0.4;
   flex-shrink: 0;
-}
-
-.session-stat-card:hover .session-stat-card__menu-trigger {
-  opacity: 1;
 }
 
 .session-stat-card__menu-trigger:hover {
@@ -178,10 +170,6 @@
   .session-stat-card__timer--critical {
     animation: none !important;
   }
-}
-
-.dashboard-session-list > .session-stat-card {
-  flex-shrink: 0;
 }
 
 .session-stat-card__body {
@@ -247,11 +235,142 @@
   }
 }
 
-/* Mobile: menu trigger always visible */
 @media (max-width: 640px) {
   .session-stat-card__menu-trigger {
-    opacity: 1;
     width: 36px;
     height: 36px;
   }
+}
+
+/* Dashboard rows share the frame's background, not the floating switcher's.
+   Two 18px lines, a 20px gap, padding and border need 90px before wrapping. */
+.dashboard-session-list > .session-stat-card {
+  flex: none;
+  min-inline-size: 0;
+  min-block-size: 100px;
+  justify-content: center;
+  gap: 20px;
+  padding: 16px;
+  border: 1px solid #555;
+  border-radius: 8px;
+  background: transparent;
+  color: #e8e8e8;
+  font: var(--text-base)/1.125rem system-ui, sans-serif;
+  transition: border-color var(--transition-fast);
+}
+
+@container (width < 850px) {
+  .dashboard-session-list > .session-stat-card {
+    min-block-size: 90px;
+  }
+}
+
+.dashboard-session-list > .session-stat-card .session-stat-card__selector:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+
+/* Shift the ink down one pixel without changing padding or the line gap.
+   Tall hit areas straddle the title line rather than enlarging it. */
+.dashboard-session-list > .session-stat-card :is(.stat-card__header, .session-stat-card__body) {
+  margin-block: 1px -1px;
+  min-block-size: 0;
+}
+
+.dashboard-session-list > .session-stat-card .stat-card__header {
+  block-size: 1.125rem;
+  gap: 8px;
+  font-weight: var(--font-semibold);
+}
+
+.dashboard-session-list > .session-stat-card .session-stat-card__name {
+  font-size: inherit;
+  letter-spacing: normal;
+  text-transform: none;
+  color: inherit;
+}
+
+.dashboard-session-list > .session-stat-card .stat-card__icon {
+  color: #8bdcff;
+}
+
+.dashboard-session-list > .session-stat-card .stat-card__header svg {
+  width: 16px;
+  height: 16px;
+}
+
+.dashboard-session-list > .session-stat-card :is(.session-stat-card__timer, .session-stat-card__menu-trigger) {
+  width: 28px;
+  height: 32px;
+}
+
+/* Put the clock before the dot, except where Vault needs its adjacent dot. */
+.dashboard-session-list > .session-stat-card .session-stat-card__name + .session-stat-card__dot {
+  order: 1;
+}
+
+.dashboard-session-list > .session-stat-card .session-stat-card__menu-trigger {
+  order: 2;
+  color: #bcbcbc;
+}
+
+.dashboard-session-list > .session-stat-card .session-stat-card__dot--success {
+  background: #77d9a1;
+}
+
+.dashboard-session-list > .session-stat-card .session-stat-card__dot--default {
+  background: #7d8f97;
+}
+
+.dashboard-session-list > .session-stat-card .session-stat-card__timer--warning {
+  color: #ffd08c;
+}
+
+.dashboard-session-list > .session-stat-card .session-stat-card__timer-tooltip {
+  overflow-y: auto;
+  align-items: safe center;
+}
+
+.dashboard-session-list > .session-stat-card .session-stat-card__body {
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.dashboard-session-list > .session-stat-card .session-stat-card__body:empty {
+  display: none;
+}
+
+.dashboard-session-list > .session-stat-card .stat-card__metrics {
+  flex-flow: row wrap;
+  gap: 4px clamp(5px, 1.8vw, 16px);
+}
+
+.dashboard-session-list > .session-stat-card .stat-card__metric {
+  min-inline-size: 0;
+  padding: 0;
+  gap: 4px;
+}
+
+.dashboard-session-list > .session-stat-card :is(.stat-card__metric-label, .stat-card__metric-value) {
+  line-height: inherit;
+  letter-spacing: normal;
+  text-transform: none;
+  color: #bcbcbc;
+}
+
+.dashboard-session-list > .session-stat-card .stat-card__metric-value {
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+
+/* Lifecycle subtitles and Retry grow the row instead of covering readings. */
+.dashboard-session-list > .session-stat-card .session-stat-card__shutdown-notice {
+  position: static;
+  padding-inline: 0;
+}
+
+.dashboard-session-list > .session-stat-card .session-stat-card__retry {
+  margin: 0 -16px -16px;
 }

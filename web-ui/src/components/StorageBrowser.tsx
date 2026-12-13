@@ -11,7 +11,15 @@ import FileList from './storage/FileList';
 import UploadQueue from './storage/UploadQueue';
 import '../styles/storage-browser.css';
 
-const StorageBrowser: Component<{ active?: boolean; hidden?: boolean; onEntry?: () => Promise<boolean>; verifyPolicy?: () => boolean | Promise<boolean> }> = (props) => {
+interface StorageBrowserProps {
+  standalone?: boolean;
+  active?: boolean;
+  hidden?: boolean;
+  onEntry?: () => Promise<boolean>;
+  verifyPolicy?: () => boolean | Promise<boolean>;
+}
+
+const StorageBrowser: Component<StorageBrowserProps> = (props) => {
   const [isDragOver, setIsDragOver] = createSignal(false);
   // SEARCH UI DISABLED 2026-05-18 (sync-v2): the setter is unused at
   // runtime because the toolbar button that flipped it was removed.
@@ -275,7 +283,7 @@ const StorageBrowser: Component<{ active?: boolean; hidden?: boolean; onEntry?: 
   return (
     <div class="storage-browser" data-testid="storage-browser" hidden={props.hidden}>
       <div class="storage-browser-header">
-        <StorageBreadcrumbs currentPrefix={storageStore.currentPrefix} />
+        <StorageBreadcrumbs currentPrefix={storageStore.currentPrefix} standalone={props.standalone} />
         <StorageToolbar
           active={active()}
           // SEARCH UI DISABLED 2026-05-18 (REQ-STOR-015 + sync-v2 PR):
@@ -383,6 +391,8 @@ const StorageBrowser: Component<{ active?: boolean; hidden?: boolean; onEntry?: 
 
       <Show when={!storageStore.loading && !storageStore.error}>
         <FileList
+          active={active()}
+          standalone={props.standalone}
           displayedItems={displayedItems}
           isDragOver={isDragOver}
           selectionModeEnabled={selectionModeEnabled}

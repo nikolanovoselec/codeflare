@@ -385,6 +385,38 @@ it.each(['Dashboard', 'dropdown'] as const)('REQ-SESSION-244: %s discards Delete
   }
 });
 
+it('REQ-SESSION-043: confirmed recovery Delete restores focus to a remaining Dashboard card', async () => {
+  project('stopped', 12, 'memory-not-merged');
+  deleteResponse = Promise.resolve(Response.json({ id, success: true, deleted: true }));
+  await sessionStore.loadSessions();
+  const other: SessionWithStatus = {
+    id: otherId, name: 'Running workspace with a long title across multiple lines',
+    status: 'running', lifecycle: 'running', agentType: 'pi', createdAt: stamp, lastAccessedAt: stamp,
+  };
+  const dashboard = renderDashboard(other);
+  expect(retry()).toBeEnabled();
+  expect(resume()).toBeEnabled();
+  const actions = card().getByRole('button', { name: 'Session actions' });
+  actions.focus();
+  fireEvent.click(actions, { detail: 0 });
+  fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+  const confirm = screen.getByRole('button', { name: 'Delete without consolidating memory?' });
+  confirm.focus();
+  expect(operations).toEqual([]);
+  fireEvent.click(confirm, { detail: 0 });
+  await waitFor(() => expect(screen.queryByTestId(`session-stat-card-${id}`)).not.toBeInTheDocument());
+  expect(operations).toEqual([`DELETE ${sessionPath}?discardMemory=7%3A12`]);
+  expect(screen.queryByTestId('session-context-menu')).not.toBeInTheDocument();
+  const remaining = screen.getByTestId(`session-stat-card-${other.id}`);
+  await waitFor(() => expect(remaining.contains(document.activeElement)).toBe(true));
+  expect(document.activeElement).toBeVisible();
+  expect(dashboard.openTerminal).not.toHaveBeenCalled();
+  const select = within(remaining).getByRole('button', { name: `Activate session ${other.name}` });
+  select.focus();
+  fireEvent.click(select, { detail: 0 });
+  expect(dashboard.openTerminal).toHaveBeenCalledWith(other.id);
+});
+
 it('REQ-SESSION-043: an accepted Delete removes the card after a newer live read and no queued projection', async () => {
   vi.useFakeTimers();
   project('running', 10);

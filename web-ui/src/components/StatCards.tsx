@@ -4,24 +4,17 @@ import { mdiFileDocumentOutline, mdiFolderOutline, mdiHarddisk, mdiCloudOutline 
 import { StatCard, StatCardMetric } from './StatCard';
 import { storageStore } from '../stores/storage';
 import { formatSize } from '../lib/format';
-
-interface StorageStats {
-  totalFiles: number;
-  totalFolders: number;
-  totalSizeBytes: number;
-  bucketName?: string;
-  maxStorageBytes?: number | null;
-}
+import type { StorageStatsResponse } from '../api/storage';
 
 interface StatCardsProps {
-  stats: StorageStats | null;
+  stats: StorageStatsResponse | null;
 }
 
 function formatBucketLabel(bucketName?: string): string {
   if (!bucketName) return 'R2 Storage';
   const prefix = `${storageStore.workerName}-`;
   const label = bucketName.startsWith(prefix) ? bucketName.slice(prefix.length) : bucketName;
-  return label.toUpperCase();
+  return label.toUpperCase() || 'R2 Storage';
 }
 
 const StatCards: Component<StatCardsProps> = (props) => {
@@ -29,7 +22,11 @@ const StatCards: Component<StatCardsProps> = (props) => {
     <div class="stat-cards" data-testid="stat-cards">
       <Show
         when={props.stats}
-        fallback={
+        fallback={storageStore.statsError ? (
+          <StatCard icon={mdiCloudOutline} title="R2 Storage">
+            <span role="status">Storage usage unavailable.</span>
+          </StatCard>
+        ) : (
           <div class="stat-card stat-card--skeleton" data-testid="stat-card-skeleton-0">
             <div class="stat-card__header">
               <div class="stat-card__skeleton-icon" />
@@ -41,7 +38,7 @@ const StatCards: Component<StatCardsProps> = (props) => {
               <div class="stat-card__skeleton-value" />
             </div>
           </div>
-        }
+        )}
       >
         {(stats) => (
           <StatCard icon={mdiCloudOutline} testId="stat-card-storage"

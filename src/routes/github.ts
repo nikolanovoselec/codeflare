@@ -93,6 +93,7 @@ interface GithubRepoApiResponse {
   default_branch?: string;
   updated_at?: string;
   pushed_at?: string | null;
+  size?: unknown;
 }
 
 interface RepoSummary {
@@ -104,6 +105,8 @@ interface RepoSummary {
   default_branch: string;
   updated_at: string;
   pushed_at?: string;
+  /** Reported by GitHub in KB, not a checkout byte count. */
+  size?: number;
 }
 
 function toRepoSummary(repo: GithubRepoApiResponse): RepoSummary {
@@ -116,6 +119,7 @@ function toRepoSummary(repo: GithubRepoApiResponse): RepoSummary {
     default_branch: repo.default_branch ?? 'main',
     updated_at: repo.updated_at ?? '',
     ...(typeof repo.pushed_at === 'string' && { pushed_at: repo.pushed_at }),
+    ...(typeof repo.size === 'number' && Number.isSafeInteger(repo.size) && repo.size >= 0 && { size: repo.size }),
   };
 }
 

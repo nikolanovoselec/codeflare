@@ -6,24 +6,35 @@
   z-index: 49;
 }
 
-/* Desktop popover — background matches the dashboard panel so
-   SessionStatCard renders identically in both contexts.
-   No backdrop-filter: it creates a new stacking context that shifts
-   semi-transparent card backgrounds and breaks fixed-positioned children. */
+/* One backing across the cards and gaps. Leave the contents and the
+   independently positioned action menu and dialogs at full opacity. */
+.session-dropdown {
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  background: rgba(31, 31, 34, 0.9);
+  border: 1px solid var(--color-border-default);
+  box-shadow: var(--shadow-lg);
+  animation: fadeInUp 200ms ease-out;
+}
+
+/* Keep the current-session inset, hover border and MultiView outline. */
+.session-dropdown .session-dropdown__selectable-card > .session-stat-card {
+  background: transparent;
+}
+
+.session-dropdown .session-stat-card:hover {
+  border-color: var(--color-text-secondary);
+}
+
 .session-dropdown--popover {
   position: absolute;
   top: calc(100% + 8px);
   left: 0;
   width: calc(var(--dashboard-left-width, 280px) + 1px);
-  max-height: calc(100vh - 100px);
-  overflow-y: auto;
-  background: rgba(31, 31, 34, 1);
-  border: 1px solid var(--color-border-default);
+  max-height: calc(100dvh - 100px);
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-lg);
   padding: var(--space-4);
   z-index: 80;
-  animation: fadeInUp 200ms ease-out;
 }
 
 /* Mobile bottom sheet */
@@ -34,15 +45,11 @@
   left: 0;
   right: 0;
   min-width: auto;
-  max-height: 60vh;
-  overflow-y: auto;
-  background: rgba(31, 31, 34, 1);
-  border: 1px solid var(--color-border-default);
+  max-height: 60dvh;
   border-radius: var(--radius-xl) var(--radius-xl) 0 0;
-  box-shadow: var(--shadow-lg);
   padding: var(--space-3);
+  padding-bottom: calc(var(--space-3) + env(safe-area-inset-bottom));
   z-index: 200;
-  animation: fadeInUp 200ms ease-out;
 }
 
 .session-dropdown__list {
