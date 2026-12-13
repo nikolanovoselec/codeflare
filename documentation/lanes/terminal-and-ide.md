@@ -334,13 +334,13 @@ Check centering without an active [repository restore notice](#repository-restor
 - In the [controlled Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs), make task state unavailable while Todo is open. The same popup shows **Tasks unavailable**, without old rows or actions.
 - Click outside or click **Todo** again to close without inserting text. While state is unconfirmed, click Todo again after closing: it must neither reopen nor edit the draft.
 - If shortening the viewport causes Todo to temporarily expand compact Chat, dismiss Todo and confirm the same compact layout returns. Otherwise mark expansion unexercised.
-- With a hardware keyboard or on desktop, press Escape with the popup open. Verify it closes and focus returns to Todo.
+- Press Escape with Todo open. In the same live Chat, focus returns to Todo even if actions become unavailable. Enter must not reopen or edit the draft while actions are unavailable.
 - Hover over Todo, Loop, or Goal for an explanation.
 - On a narrow screen, verify that a long provider/model label truncates from the left.
 - Beside Reasoning, use **Loop** to pause or resume. An active **Goal** pauses; a paused or otherwise resumable goal resumes ([REQ-AGENT-316](../../sdd/spec/agents.md#req-agent-316-vibe-loop-and-goal-composer-controls)).
 - For REQ-AGENT-316 AC2, check that inactive icons dim like Reasoning. Active icons are neutral at the enabled Attach icon’s opacity, with the accent on the button background only. Verify these states follow Pi, including after a slash command. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.codeflare-workflow-button -->
 - With no current goal or only a completed goal, **Goal** focuses the composer. It prefills `/goal execute open tasks without scope expansion, update and close finished tasks as you progress` into an empty draft without sending, and leaves a nonempty draft unchanged.
-- During handoff or before the new conversation reports state, workflow actions are unavailable. An open Todo can still be dismissed, and Escape can leave focus on Todo without enabling it. Rejected commands are announced without changing their confirmed state.
+- During handoff or before the new conversation reports state, workflow actions are unavailable. Rejected commands are announced without changing their confirmed state.
 - With empty Vibe visibly compact and Sessions and Files closed, type `/codex` without submitting. Verify the frame expands to normal height and the suggestions are readable and selectable ([REQ-AGENT-310 AC2](../../sdd/spec/agents.md#req-agent-310-empty-vibe-picker-sizing)).
 - Close the suggestions without selecting a command. The same frame returns to compact height.
 - For [REQ-AGENT-310 AC3](../../sdd/spec/agents.md#req-agent-310-empty-vibe-picker-sizing), open a new Vibe conversation with disposable Pi settings. Start with compact Chat, Sessions and Files closed, and no notification tray header.

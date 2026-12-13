@@ -2596,32 +2596,36 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   await afterRender();
   assert.equal(await page(`!(${todoPanel}) && window.fixtureTodoRequest === ${JSON.stringify(lastTodoRequest)}
     && (${workflowEditor}).view.state.doc.toString() === 'Keep this draft'`), true, 'An unconfirmed trigger cannot reopen or draft');
-  await page(`document.documentElement.dataset.codeflareTodoState = 'active'; window.fixtureTodoCount = undefined;`);
-  await page(`window.fixtureTodoUnavailable = true; (${workflowEditor}).replaceText('Keep this draft');`);
-  await press(workflowButton('Todo'));
-  await until('Unavailable Todo does not offer actions or alter draft', () => page(`(() => {
-    const popup = ${todoPanel};
-    const editor = ${workflowEditor};
-    return popup?.matches(':popover-open') && popup.textContent.includes('Tasks unavailable')
-      && !popup.querySelector('button') && editor.view.state.doc.toString() === 'Keep this draft'
-      && !editor.view.hasFocus;
-  })()`), Boolean);
-  await page(`delete document.documentElement.dataset.codeflareTodoState`);
-  await afterRender();
-  await dismissTodo();
-  await afterRender();
-  assert.equal(await page(`(${workflowEditor}).shadowRoot.activeElement === (${workflowButton('Todo')})`), true,
-    'Escape leaves keyboard focus on Todo after state becomes unconfirmed');
-  const escapeTodoRequest = await page('window.fixtureTodoRequest');
-  await press(workflowButton('Todo'));
-  await afterRender();
-  assert.equal(await page(`!(${todoPanel}) && window.fixtureTodoRequest === ${JSON.stringify(escapeTodoRequest)}
-    && (${workflowEditor}).view.state.doc.toString() === 'Keep this draft'`), true,
-    'Enter on the focus-restored unconfirmed Todo cannot reopen or draft');
-  await page(`(${workflowButton('Todo')}).blur()`);
-  await until('Unconfirmed Todo disables after leaving restored focus', () => page(`(${workflowButton('Todo')}).disabled`), Boolean);
-  await page(`document.documentElement.dataset.codeflareTodoState = 'active';`);
-  await page(`window.fixtureTodoUnavailable = false; (${workflowEditor}).replaceText('');`);
+  for (const blocked of [false, true]) {
+    await page(`document.documentElement.dataset.codeflareTodoState = 'active'; window.fixtureTodoCount = undefined;`);
+    await page(`window.fixtureTodoUnavailable = true; (${workflowEditor}).replaceText('Keep this draft');`);
+    await press(workflowButton('Todo'));
+    await until('Unavailable Todo does not offer actions or alter draft', () => page(`(() => {
+      const popup = ${todoPanel};
+      const editor = ${workflowEditor};
+      return popup?.matches(':popover-open') && popup.textContent.includes('Tasks unavailable')
+        && !popup.querySelector('button') && editor.view.state.doc.toString() === 'Keep this draft'
+        && !editor.view.hasFocus;
+    })()`), Boolean);
+    await page(blocked
+      ? `document.documentElement.setAttribute('data-codeflare-workflow-blocked', '')`
+      : `delete document.documentElement.dataset.codeflareTodoState`);
+    await afterRender();
+    await dismissTodo();
+    await afterRender();
+    assert.equal(await page(`(${workflowEditor}).shadowRoot.activeElement === (${workflowButton('Todo')})`), true,
+      'Escape leaves keyboard focus on Todo after state becomes unconfirmed');
+    const escapeTodoRequest = await page('window.fixtureTodoRequest');
+    await press(workflowButton('Todo'));
+    await afterRender();
+    assert.equal(await page(`!(${todoPanel}) && window.fixtureTodoRequest === ${JSON.stringify(escapeTodoRequest)}
+      && (${workflowEditor}).view.state.doc.toString() === 'Keep this draft'`), true,
+      'Enter on the focus-restored unconfirmed Todo cannot reopen or draft');
+    await page(`(${workflowButton('Todo')}).blur()`);
+    await until('Unconfirmed Todo disables after leaving restored focus', () => page(`(${workflowButton('Todo')}).disabled`), Boolean);
+    await page(`document.documentElement.removeAttribute('data-codeflare-workflow-blocked');`);
+  }
+  await page(`document.documentElement.dataset.codeflareTodoState = 'active'; window.fixtureTodoUnavailable = false; (${workflowEditor}).replaceText('');`);
   try {
     for (const [width, height, compact] of [[1198, 650, false], [820, 650, false], [390, 650, false], [390, 650, true], [390, 330, true]]) {
       await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
@@ -2698,12 +2702,12 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   }
   // Combine the stock popup and the deployed parent CSS with a visible restore notice.
   try {
-    for (const [width, touch] of [[760, true], [390, true], [620, false], [760, false]]) {
+    for (const [width, height, touch] of [[760, 400, true], [390, 400, true], [620, 500, false], [760, 400, false]]) {
       await send('Emulation.setTouchEmulationEnabled', { enabled: touch });
       await page(`(() => {
         const viewport = document.createElement('iframe');
         viewport.id = 'todo-restore-fixture';
-        viewport.style.cssText = 'position:fixed;left:0;top:0;z-index:10000;border:0;width:${width}px;height:400px';
+        viewport.style.cssText = 'position:fixed;left:0;top:0;z-index:10000;border:0;width:${width}px;height:${height}px';
         viewport.srcdoc = ${JSON.stringify(compactCloneFixture)};
         document.body.appendChild(viewport);
       })()`);
@@ -2717,9 +2721,13 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         workspace.removeAttribute('data-chat-compact');
         workspace.style.removeProperty('--chat-compact-height');
         const frame = doc.querySelector('.pi-web-chat__frame');
+        const activeChat = doc.createElement('div');
+        activeChat.className = 'pi-web-chat--active';
+        frame.before(activeChat);
+        activeChat.appendChild(frame);
         frame.src = ${JSON.stringify(app(bound))};
       })()`);
-      const frame = `(${viewport}).contentDocument.querySelector('.pi-web-chat__frame')`;
+      const frame = `(${viewport}).contentDocument.querySelector('.pi-web-chat--active .pi-web-chat__frame')`;
       const doc = `(${frame}).contentDocument`;
       const editor = `(${doc})?.querySelector('pi-web-app')?.shadowRoot?.querySelector('prompt-editor')`;
       const trigger = `(${editor})?.shadowRoot?.querySelector('button[aria-label="Todo"]')`;
@@ -2742,6 +2750,14 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         return [frame.getBoundingClientRect().top, anchor.getBoundingClientRect().height];
       })()`;
       const closedGeometry = await page(noticeGeometry);
+      await page(`(() => {
+        const frame = ${frame};
+        const parked = frame.ownerDocument.createElement('div');
+        parked.style.display = 'none';
+        parked.innerHTML = '<iframe class="pi-web-chat__frame" data-codeflare-todo-open></iframe>';
+        frame.parentElement.after(parked);
+      })()`);
+      assert.deepEqual(await page(noticeGeometry), closedGeometry, 'An open Todo in parked Chat must not reserve notice space');
       await page(`(${trigger}).click()`);
       const restoreView = () => page(`(() => {
         const frame = ${frame};

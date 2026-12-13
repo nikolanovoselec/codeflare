@@ -336,7 +336,7 @@ function activateWorkflowButtons({ lifetimeSignal, selection }) {
       const todoOpen = control.label === 'Todo' && todoPopup?.open;
       const unavailable = !todoOpen && (blocked() || !available || (prefill && !editor?.view) || !!control.pending);
       // Stock returns focus synchronously after Escape. Keep that focus until the user moves it.
-      const retainFocus = control.label === 'Todo' && session && !blocked() && !available
+      const retainFocus = control.label === 'Todo' && session && unavailable
         && control.button.getRootNode().activeElement === control.button;
       control.button.disabled = unavailable && !retainFocus;
       if (unavailable && retainFocus) control.button.setAttribute('aria-disabled', 'true');

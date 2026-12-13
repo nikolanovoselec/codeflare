@@ -1759,7 +1759,7 @@ const Layout: Component<LayoutProps> = (props) => {
                 const retryBudget = frames.get(attachment) ?? { attempts: 0 };
                 frames.set(attachment, retryBudget);
                 const parked = untrack(() => retainedChats().find(entry => entry.frame === frame)?.status ?? shownChatStatus().status!);
-                return <div class="pi-web-chat" classList={{ 'layout-hidden-handoff-pane': preloading() }}
+                return <div class="pi-web-chat" classList={{ 'layout-hidden-handoff-pane': preloading(), 'pi-web-chat--active': selected() && !preloading() }}
                   style={{ display: selected() || showOutgoing() ? undefined : 'none', visibility: preloading() ? 'hidden' : undefined }}
                   inert={preloading() || showOutgoing()}>
                   <PiWebChat sessionId={frame.id} generation={frame.generation} status={selected() ? shownChatStatus().status! : showOutgoing() ? conversationChange()!.status : parked}
