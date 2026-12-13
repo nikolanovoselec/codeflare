@@ -202,15 +202,22 @@ test('Vibe Todo private receipt projects only committed current-branch task fiel
   const f = await fixture(t, { surface: 'chat', branch: [entry(tasks)] });
   const first = f.workflow().todoView;
   assert.ok(first?.revision);
+  assert.match(first.branchEpoch, /^[a-f0-9-]{36}$/);
   assert.deepEqual(first.tasks, [
     { id: 1, subject: 'Ship <review>', status: 'pending', blockedBy: [2] },
     { id: 2, subject: 'Review', status: 'in_progress', blockedBy: [] },
   ]);
+  f.emit('tool_result', { toolName: 'todo' });
+  assert.deepEqual(f.workflow().todoView, first, 'equal rows on the same branch keep their receipt');
   f.emit('session_tree', {});
+  const switched = f.workflow().todoView;
+  assert.notEqual(switched.branchEpoch, first.branchEpoch);
+  assert.deepEqual(switched.tasks, first.tasks);
   assert.notEqual(f.workflow().todoView.revision, first.revision, 'same task view on another branch still invalidates');
   assert.equal(f.workflow().todo, 'active');
   f.commitTodoEntry(entry([{ ...tasks[0], subject: 'x'.repeat(65_536) }]));
   f.emit('tool_result', { toolName: 'todo' });
+  assert.equal(f.workflow().todoView.branchEpoch, switched.branchEpoch, 'task changes do not change branch identity');
   assert.equal(f.workflow().todo, 'active', 'oversized list must not affect the flag');
   assert.equal(f.workflow().todoView.tasks, null, 'oversized list is unavailable, not truncated or empty');
 });

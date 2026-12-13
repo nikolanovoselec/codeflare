@@ -330,7 +330,8 @@ Check centering without an active [repository restore notice](#repository-restor
 - On a physical phone, start with compact Chat and confirm Todo fits without moving the frame. Repeat with the keyboard already open.
 - With two tasks and enough room, verify the popup shows just two rows without scrolling. With seven or more, verify it shows six full rows plus half of the seventh, even when its title wraps.
 - On a short tablet or phone with a repository restore in progress, open a long task list. Check the popup stays below the header and visible notice. Swipe the list; the workspace stays still and both header actions remain usable.
-- Keep Todo open through refresh and last-task completion. With a long list scrolled down, refresh without changing tasks: the rows and scroll offset stay steady. Stale rows clear while loading a changed view; only confirmed rows return. Actions disappear when data is unavailable or no task is open.
+- The [controlled Chromium smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs) replays an identical confirmed reply with a long list scrolled down in the same popup and document. The rows and scroll offset stay steady without a loading flash.
+- Keep Todo open through task changes and last-task completion. Stale rows clear while loading a changed view; only confirmed rows return. Actions disappear when task data is unavailable or no task is open.
 - In the [controlled Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs), make task state unavailable while Todo is open. The same popup shows **Tasks unavailable**, without old rows or actions.
 - Click outside or click **Todo** again to close without inserting text. While state is unconfirmed, click Todo again after closing: it must neither reopen nor edit the draft.
 - If shortening the viewport causes Todo to temporarily expand compact Chat, dismiss Todo and confirm the same compact layout returns. Otherwise mark expansion unexercised.

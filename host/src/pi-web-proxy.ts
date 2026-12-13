@@ -155,7 +155,7 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
 
   // Keep only a digest per requester; task data stays in the validated writer view.
   const todoDigest = (tasks: unknown[]) => createHash('sha256').update(JSON.stringify(tasks)).digest('hex');
-  type AttentionView = { attachment: string | undefined; sent?: string; todo?: { requestId: string; revision: string | null; digest?: string } };
+  type AttentionView = { attachment: string | undefined; sent?: string; todo?: { requestId: string; revision: string | null; branchEpoch?: string; digest?: string } };
   const attentionClients = new Map<WebSocket, AttentionView>();
   function updateWorkflowState(only?: WebSocket): void {
     if (!attentionClients.size) return;
@@ -170,8 +170,9 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
         client.terminate();
         return;
       }
-      if (view.todo && view.todo.revision !== (next?.revision ?? null)) {
-        if (next?.tasks && view.todo.digest === (nextDigest ??= todoDigest(next.tasks))) {
+      if (view.todo && (view.todo.revision !== (next?.revision ?? null) || view.todo.branchEpoch !== next?.branchEpoch)) {
+        if (next?.tasks && next.branchEpoch && view.todo.branchEpoch === next.branchEpoch
+          && view.todo.digest === (nextDigest ??= todoDigest(next.tasks))) {
           view.todo.revision = next.revision;
         } else {
           client.send(JSON.stringify({ type: 'todo-invalidated', requestId: view.todo.requestId }));
@@ -719,7 +720,8 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
               if (client.bufferedAmount > maxBody) { client.terminate(); return; }
               const todo = runtime.workflowState(attachment)?.todoView;
               const revision = todo?.revision ?? null;
-              view.todo = { requestId: message.requestId, revision, digest: todo?.tasks ? todoDigest(todo.tasks) : undefined };
+              view.todo = { requestId: message.requestId, revision, branchEpoch: todo?.branchEpoch,
+                digest: todo?.branchEpoch && todo.tasks ? todoDigest(todo.tasks) : undefined };
               client.send(JSON.stringify({ type: 'todo-list', requestId: message.requestId, revision, tasks: todo?.tasks ?? null }));
               return;
             }

@@ -121,7 +121,7 @@ const chatInstances = globalInstances[chatInstancesKey] ??= new WeakMap<object, 
 
 type TodoState = "active" | "none" | "unavailable";
 type TodoTask = { id: number; subject: string; status: "pending" | "in_progress" | "completed"; blockedBy: number[] };
-type TodoView = { revision: string; tasks: TodoTask[] | null };
+type TodoView = { revision: string; branchEpoch: string; tasks: TodoTask[] | null };
 const maxTodoViewBytes = 64 * 1024;
 
 // RPIV Todo 2.15 persists every mutation, including nested tool calls, on
@@ -449,7 +449,8 @@ export default function (pi: ExtensionAPI) {
 			catch { value = { state: "unavailable", tasks: null }; }
 			state.todo = value.state;
 			if (branchChanged || !state.todoView || JSON.stringify(state.todoView.tasks) !== JSON.stringify(value.tasks)) {
-				state.todoView = { revision: randomUUID(), tasks: value.tasks };
+				state.todoView = { revision: randomUUID(),
+					branchEpoch: branchChanged ? randomUUID() : state.todoView?.branchEpoch ?? randomUUID(), tasks: value.tasks };
 			}
 			observedWorkflows.set(session, state);
 			publishWorkflow();

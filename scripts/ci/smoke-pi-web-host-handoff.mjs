@@ -859,27 +859,35 @@ export default function (pi) {
         // A flags change in the same receipt is a delivery barrier: any invalidation
         // for its unchanged task projection would reach the requester first.
         const before = json(file);
+        assert.match(before.todoView.branchEpoch, /^[a-f0-9-]{36}$/);
+        assert.deepEqual(Object.keys(view).sort(), ['requestId', 'revision', 'tasks', 'type']);
         const refreshed = workflowFrame(client);
         const peerRefreshed = workflowFrame(inactive);
         const refreshedFlags = { ...initialFlags, goal: 'resumable' };
         writeFileSync(`${file}.tmp`, JSON.stringify({ ...before, goal: 'resumable',
-          todoView: { revision: randomUUID(), tasks: view.tasks } }), { mode: 0o600 });
+          todoView: { ...before.todoView, revision: randomUUID(), tasks: view.tasks } }), { mode: 0o600 });
         renameSync(`${file}.tmp`, file);
         assert.deepEqual(await refreshed, refreshedFlags, 'an identical confirmed projection does not invalidate the open list');
         assert.deepEqual(await peerRefreshed, refreshedFlags);
-        const invalidated = workflowFrame(client);
-        const nextTasks = [{ id: 2, subject: 'Different branch task', status: 'pending', blockedBy: [] }];
-        writeFileSync(`${file}.tmp`, JSON.stringify({ ...before, goal: 'resumable', todoView: { revision: randomUUID(), tasks: nextTasks } }), { mode: 0o600 });
+        const branchInvalidated = workflowFrame(client);
+        const branchView = { ...before.todoView, branchEpoch: randomUUID(), revision: randomUUID() };
+        writeFileSync(`${file}.tmp`, JSON.stringify({ ...before, goal: 'resumable', todoView: branchView }), { mode: 0o600 });
         renameSync(`${file}.tmp`, file);
-        assert.deepEqual(await invalidated, { type: 'todo-invalidated', requestId: 'fixture-open' });
-        const next = workflowFrame(client);
+        assert.deepEqual(await branchInvalidated, { type: 'todo-invalidated', requestId: 'fixture-open' },
+          'a branch switch invalidates even with identical rows');
+        const branchReply = workflowFrame(client);
         client.send(JSON.stringify({ type: 'todo-open', requestId: 'fixture-new-branch' }));
-        const replacement = await next;
-        assert.equal(replacement.type, 'todo-list');
-        assert.equal(replacement.requestId, 'fixture-new-branch');
-        assert.notEqual(replacement.revision, view.revision);
-        assert.deepEqual(replacement.tasks, nextTasks);
-        client.send(JSON.stringify({ type: 'todo-close', requestId: 'fixture-new-branch' }));
+        assert.deepEqual(await branchReply, { ...view, requestId: 'fixture-new-branch', revision: branchView.revision });
+        const invalidated = workflowFrame(client);
+        const nextTasks = [{ id: 2, subject: 'Updated branch task', status: 'pending', blockedBy: [] }];
+        const changedView = { ...branchView, revision: randomUUID(), tasks: nextTasks };
+        writeFileSync(`${file}.tmp`, JSON.stringify({ ...before, goal: 'resumable', todoView: changedView }), { mode: 0o600 });
+        renameSync(`${file}.tmp`, file);
+        assert.deepEqual(await invalidated, { type: 'todo-invalidated', requestId: 'fixture-new-branch' });
+        const next = workflowFrame(client);
+        client.send(JSON.stringify({ type: 'todo-open', requestId: 'fixture-task-change' }));
+        assert.deepEqual(await next, { ...view, requestId: 'fixture-task-change', revision: changedView.revision, tasks: nextTasks });
+        client.send(JSON.stringify({ type: 'todo-close', requestId: 'fixture-task-change' }));
         const changed = workflowFrame(client);
         const inactiveChanged = workflowFrame(inactive);
         await api(`${ref}/commands/run`, 200, { cwd, text: '/codeflare-workflow-fixture' });
