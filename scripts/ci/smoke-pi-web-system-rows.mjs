@@ -1766,6 +1766,10 @@ new Script('(async () => {\n' + fixtureModule + '\n})', { filename: 'stock-syste
 // not claim a writer was transferred (the packaged Host smoke covers that).
 const generation = 17;
 const attachment = '/api/pi-web/browserfixture/g/17/a/f3bbca20-f953-4113-b03d-3aa71a866b40/';
+const previewPath = `${attachment}api/machines/local/projects/fixture-project/workspaces/fixture-workspace/file/preview`;
+const previewUrl = `${previewPath}?path=launch-rail.png`;
+const previewBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAYAAAAECAIAAAAiZtkUAAAAFElEQVQI12PUnn6OARUwMWAA4oQAdHkBmPR/CGcAAAAASUVORK5CYII=', 'base64');
+const previewDestinations = [];
 const cwd = '/home/user/workspace';
 const [bound, savedPointer, savedKeyboard] = [
   'a0000000-0000-4000-8000-000000000001',
@@ -1943,6 +1947,19 @@ const server = createServer(async (req, res) => {
   const { pathname, searchParams } = new URL(req.url, 'http://fixture');
   const prefix = pathname.startsWith(attachment) ? attachment : undefined;
   const scoped = prefix ? pathname.slice(prefix.length) : undefined;
+  if (req.method === 'GET' && pathname === previewPath && searchParams.get('path') === 'launch-rail.png') {
+    const destination = req.headers['sec-fetch-dest'];
+    previewDestinations.push(destination);
+    // Exercise the product outcome from the report: raw navigation is not a
+    // usable image handoff. The authenticated image subresource still works.
+    if (destination !== 'image' || req.headers['sec-fetch-site'] !== 'same-origin') {
+      res.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Preview requires an image request in this fixture' }));
+      return;
+    }
+    res.writeHead(200, { 'content-type': 'image/png', 'content-security-policy': "sandbox; default-src 'none'",
+      'x-content-type-options': 'nosniff', 'cache-control': 'no-store' }).end(previewBytes);
+    return;
+  }
   if (req.method === 'POST' && scoped === '_intent') {
     req.resume();
     res.writeHead(unchangedIntent ? 204 : 202).end();
@@ -3248,6 +3265,63 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   const filesId = 'files:workspace.files';
   const filesContent = `${appRoot}?.querySelector('workspace-panel')?.shadowRoot?.querySelector('[data-fixture-files]')`;
   const chatSelected = `(${appRoot}?.querySelector('main')?.classList.contains('chat-view') && new URL(location.href).searchParams.get('view') === 'chat')`;
+  await runSeparately('embedded Files image Open', verifyFilesImageOpen);
+  async function verifyFilesImageOpen() {
+    const imageName = 'launch-rail.png';
+    await page(`(async () => {
+      const { defineFilesCustomElements } = await import('/pi-web-plugins/files/pi-web-plugin.js');
+      defineFilesCustomElements();
+      const viewer = document.createElement('pi-web-files-viewer');
+      viewer.id = 'fixture-files-image';
+      viewer.style.cssText = 'position:fixed;inset:0 auto auto 0;width: min(390px, 100vw);z-index:10000';
+      viewer.content = {
+        messages: { t: (key, vars) => ({ open: 'Open ↗', openTitle: 'Open in new window', download: 'Download',
+          downloadTitle: 'Download ' + vars?.name, metadata: 'image/png · fixture', unsupported: 'Preview unavailable' })[key] ?? key },
+        localization: { number: value => String(value), subscribe: () => () => {} },
+      };
+      viewer.selectedPath = ${JSON.stringify(imageName)};
+      viewer.file = { path: viewer.selectedPath, mediaType: 'image', binary: true, mimeType: 'image/png', size: ${previewBytes.length} };
+      viewer.previewUrlBuilder = (_project, _workspace, _path, options) => ${JSON.stringify(previewUrl)} + (options?.download ? '&download=1' : '');
+      document.body.append(viewer);
+      await viewer.updateComplete;
+    })()`);
+    const viewer = `document.querySelector('#fixture-files-image')`;
+    const open = `[...(${viewer}).shadowRoot.querySelectorAll('a,button')].find(control => control.textContent.trim() === 'Open ↗')`;
+    const targetIds = new Set((await cdp('Target.getTargets')).targetInfos.map(target => target.targetId));
+    let opened;
+    try {
+      const requestsBeforeOpen = previewDestinations.length;
+      await press(open);
+      opened = await until('Open creates an image window', async () => (await cdp('Target.getTargets')).targetInfos
+        .find(target => target.type === 'page' && !targetIds.has(target.targetId)), Boolean);
+      const { sessionId: popupId } = await cdp('Target.attachToTarget', { targetId: opened.targetId, flatten: true });
+      await until('Open displays the full image without an opener', async () => {
+        const { result } = await cdp('Runtime.evaluate', { returnByValue: true, expression: `(() => {
+          const image = document.querySelector('img');
+          return window.opener === null && image?.naturalWidth === 6 && image.naturalHeight === 4
+            && new URL(image.src).pathname === ${JSON.stringify(previewPath)};
+        })()` }, popupId);
+        return result.value;
+      }, Boolean);
+      assert.deepEqual(previewDestinations.slice(requestsBeforeOpen), ['image'], 'Open uses only a scoped image subresource');
+      await cdp('Target.closeTarget', { targetId: opened.targetId });
+      opened = undefined;
+      await cdp('Target.activateTarget', { targetId: target.targetId });
+      await page('window.fixtureOpenForImage = window.open; window.open = () => null');
+      await press(open);
+      await until('When browser window creation is blocked, the original Files view shows the image', () => page(`(() => {
+        const dialog = (${viewer}).shadowRoot.querySelector('pi-web-image-gallery-dialog')?.shadowRoot?.querySelector('dialog');
+        return dialog?.open && dialog.querySelector('img')?.naturalWidth === 6;
+      })()`), Boolean);
+      assert.equal(await page(`(${viewer}).shadowRoot.querySelector('a[download="launch-rail.png"]')?.textContent.trim()`), 'Download');
+    } finally {
+      if (opened) await cdp('Target.closeTarget', { targetId: opened.targetId });
+      await page(`(() => {
+        if (window.fixtureOpenForImage) { window.open = window.fixtureOpenForImage; delete window.fixtureOpenForImage; }
+        (${viewer})?.remove();
+      })()`);
+    }
+  }
   const expectFixedTabs = () => until('Chat and Files are directly available without a menu', () => page(`(() => {
     const button = ${hamburger};
     button?.focus();

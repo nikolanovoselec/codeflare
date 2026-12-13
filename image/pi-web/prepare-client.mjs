@@ -574,6 +574,57 @@ function patchPiWebPrivateInputForm(source) {
   ]);
 }
 
+export function patchPiWebFilesImageOpen(source) {
+  const header = 'renderViewerHeader(e,t,n){let r=';
+  const viewer = 'download:!0});return S`\n      <div class="viewer-header">';
+  const open = '${n?S`\n            <a\n              class="viewer-action"';
+  const method = String.raw`codeflareOpenImage(url, name, failure) {
+    // Keep the protected preview as an image subresource rather than handing
+    // its API address off as a document navigation. Never load file markup.
+    let opened;
+    try {
+      opened = window.open('', '_blank');
+      if (opened) {
+        opened.opener = null;
+        const doc = opened.document;
+        doc.title = name;
+        const viewport = doc.head.appendChild(doc.createElement('meta'));
+        viewport.name = 'viewport';
+        viewport.content = 'width=device-width, initial-scale=1';
+        const image = doc.createElement('img');
+        image.alt = name;
+        image.referrerPolicy = 'no-referrer';
+        image.style.cssText = 'display:block;max-width:100%;height:auto;margin:auto';
+        image.addEventListener('error', () => { doc.body.textContent = failure; }, { once: true });
+        doc.body.style.colorScheme = 'dark';
+        doc.body.replaceChildren(image);
+        image.src = url;
+        return;
+      }
+    } catch { opened?.close(); }
+    // Browser pop-up policies (including installed mobile apps) may prevent
+    // creating a usable tab. The stock gallery keeps the same scoped image in view.
+    const gallery = this.codeflareImageGallery ??= document.createElement('pi-web-image-gallery-dialog');
+    if (!gallery.isConnected) this.renderRoot.prepend(gallery);
+    gallery.show([{ src: url, alt: name }]);
+  }`;
+  const scopedViewer = String.raw`download:!0});
+    const scope = /^\/api\/pi-web\/[a-z0-9]+\/g\/[1-9][0-9]*\/a\/[a-f0-9-]{36}\//.exec(location.pathname)?.[0];
+    const embeddedImage = Boolean(scope && e.mediaType === 'image');
+    const preview = embeddedImage && URL.canParse(a, location.href) ? new URL(a, location.href) : null;
+    const imageUrl = preview?.origin === location.origin && preview.pathname.startsWith(scope)
+      && /^api\/machines\/local\/projects\/[^/]+\/workspaces\/[^/]+\/file\/preview$/.test(preview.pathname.slice(scope.length))
+      && !preview.searchParams.has('download') ? preview.href : undefined;
+    return S` + '`\n      <div class="viewer-header">';
+  const imageOpen = '${n&&embeddedImage?(imageUrl&&S`\n'
+    + '            <button type="button" class="viewer-action" title=${this.text.messages.t(`openTitle`)}\n'
+    + '              @click=${()=>this.codeflareOpenImage(imageUrl,r,this.text.messages.t(`previewFailed`,{path:e.path}))}>${this.text.messages.t(`open`)}</button>\n'
+    + '          `):n?S`\n            <a\n              class="viewer-action"';
+  const actionStyle = '      .viewer-action { padding: 3px 8px; font-size: 12px; }';
+  return replaceReviewed(source, [[header, method + header], [viewer, scopedViewer], [open, imageOpen],
+    [actionStyle, actionStyle + '\n      button.viewer-action { cursor: pointer; font-family: inherit; }']]);
+}
+
 const source = readFileSync(path, 'utf8');
 // Empty history can become ready without changing any rendered rows. Let the
 // embedding layout observe the stock Lit property without polling indefinitely.
@@ -665,12 +716,16 @@ ${cancel}`],
   [closeEvent, closeEvent.replace('\n', '\n            ...(outcome.codeflareBrowserCancelled === true ? { codeflareBrowserCancelled: true } : {}),\n')],
 ]);
 
+const files = new URL('dist/pi-web-plugins/files/browser/pi-web-plugin.js', root);
+const filesSource = readFileSync(files, 'utf8');
+const filesPatched = patchPiWebFilesImageOpen(filesSource);
+
 const privateInput = new URL('dist/pi-packages/private-input/browser/pi-web-plugin.js', root);
 const privateInputSource = readFileSync(privateInput, 'utf8');
 const privateInputPatched = patchPiWebPrivateInputForm(privateInputSource);
 
 for (const [file, original, updated] of [[path, source, patched], [index, documentSource, documentPatched],
   [routes, routesSource, routesPatched], [gateway, gatewaySource, gatewayPatched], [transcript, transcriptSource, transcriptPatched], [dialogs, dialogsSource, dialogsPatched],
-  [dialogService, dialogServiceSource, dialogServicePatched], [privateInput, privateInputSource, privateInputPatched]]) {
+  [dialogService, dialogServiceSource, dialogServicePatched], [files, filesSource, filesPatched], [privateInput, privateInputSource, privateInputPatched]]) {
   if (updated !== original) writeFileSync(file, updated);
 }
