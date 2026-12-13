@@ -329,8 +329,9 @@ The [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks the
 
 - Type an unsent draft, then open **Todo**. Verify only the current branch's tasks, statuses and open blockers appear. Opening preserves the draft and starts no turn.
 - Switch away from a Chat with open tasks, return, and open **Todo**. Verify the current tasks appear and the draft stays unchanged.
-- The [controlled transport test](../../web-ui/src/__tests__/components/PiWebChat.test.tsx) verifies that the first unanswered read retires its request and reconnects once. If the replacement also times out, the socket can reconfirm workflow flags without another task read.
-- The [packaged Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks that fresh confirmation after the first timeout starts a new read. After exhaustion, the popup stays on **Tasks unavailable** until dismissed, even if the workflow controls recover.
+- The [wrapper test](../../web-ui/src/__tests__/components/PiWebChat.test.tsx) simulates WebSocket messages and missing replies. It checks request retirement, the single reconnect, and how Chat receives fresh flags.
+- The [packaged Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) injects confirmation and exhaustion into the document. It checks that the popup requests a fresh view after the first timeout but stays unavailable after exhaustion, even when controls recover.
+- The [Host wire test](../../host/__tests__/session-wire-protocol.test.js) controls writer evidence over a real local WebSocket. It checks same-socket reconfirmation of unchanged flags and ordinary revocation while refresh is pending.
 - With no open tasks, including completed-only conversations, click inactive **Todo**. It skips the popup and appends `create todos from open work and unfinished tasks, delete completed tasks` without sending or deleting tasks. An unsuccessful popup read shows **Tasks unavailable**.
 - With open tasks, the header **+ New Task** icon appends `create a new todo task: `, including the trailing space.
 - The header **Update Tasks** icon appears only with open tasks and appends `update and consolidate tasks if necessary, delete completed tasks`. Both actions close the popup and focus the editor without sending.

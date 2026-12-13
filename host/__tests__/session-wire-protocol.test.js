@@ -152,7 +152,7 @@ async function listenOnLoopback(t, server) {
     'X-Forwarded-Proto': 'http', 'X-Codeflare-Pi-Generation': '7' } };
 }
 
-it('REQ-AGENT-317 AC7: an exhausted Todo refresh waits on the same socket for confirmed flags', { timeout: 5000 }, async t => {
+async function pendingTodoRefresh(t) {
   const session = new Session('workspace-1');
   const flags = { loop: 'paused', goal: 'none', todo: 'active' };
   const tasks = [{ id: 1, subject: 'Existing task', status: 'pending', blockedBy: [] }];
@@ -164,9 +164,12 @@ it('REQ-AGENT-317 AC7: an exhausted Todo refresh waits on the same socket for co
   });
   const server = http.createServer();
   server.on('upgrade', proxy.upgrade);
+  let socket;
+  // Upgraded sockets must close before listenOnLoopback awaits HTTP shutdown.
+  t.after(async () => { socket?.terminate(); session.kill(); await proxy.close(); });
   const { host, headers } = await listenOnLoopback(t, server);
-  const socket = new WebSocket(`ws://${host}${app}/_attention`, { headers });
-  t.after(async () => { socket.terminate(); session.kill(); await proxy.close(); });
+  socket = new WebSocket(`ws://${host}${app}/_attention`, { headers });
+  socket.on('error', () => {}); // The awaited frame reports failure; cleanup may also abort the upgrade.
   const read = () => once(socket, 'message', { signal: AbortSignal.timeout(2000) }).then(([data]) => JSON.parse(data));
   const send = body => socket.send(JSON.stringify(body));
   const frames = [];
@@ -185,14 +188,24 @@ it('REQ-AGENT-317 AC7: an exhausted Todo refresh waits on the same socket for co
   await pong;
   assert.deepEqual(frames, [confirmation, rows], 'no stale flags or task details while evidence is missing');
 
+  return { socket, read, confirmation, restoreEvidence() {
+    evidence = { flags, todoView: { revision: 'r2', branchEpoch: 'b2', tasks } };
+    workflowChanged();
+  }, workflowChanged };
+}
+
+it('REQ-AGENT-317 AC7: an exhausted Todo refresh waits on the same socket for confirmed flags', { timeout: 5000 }, async t => {
+  const { read, confirmation, restoreEvidence } = await pendingTodoRefresh(t);
   const reconfirmed = read();
-  evidence = { flags, todoView: { revision: 'r2', branchEpoch: 'b2', tasks } };
-  workflowChanged();
+  restoreEvidence();
   assert.deepEqual(await reconfirmed, confirmation, 'unchanged flags reconfirm; retired task request stays closed');
+});
+
+it('REQ-AGENT-317 AC7: ordinary writer evidence loss revokes a pending Todo refresh', { timeout: 5000 }, async t => {
+  const { socket, workflowChanged } = await pendingTodoRefresh(t);
   const closed = once(socket, 'close', { signal: AbortSignal.timeout(2000) });
-  evidence = undefined;
-  workflowChanged();
-  await closed; // Ordinary writer-evidence loss still revokes the socket.
+  workflowChanged(); // Authority notification while the reconfirmation is still pending.
+  await closed;
 });
 
 it('REQ-TERM-028 AC5: Host attention WebSocket handles dispositions, not PTY traffic, and refuses stale attachments', { timeout: 5000 }, async t => {
