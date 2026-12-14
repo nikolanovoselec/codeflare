@@ -732,7 +732,7 @@ None.
 
 **Acceptance Criteria:**
 
-1. Codeflare dropdowns and popups, including Operators, nested action menus and phone sheets, use a 90%-opaque background without backdrop blur or fading ordinary text, icons or controls. <!-- @impl: web-ui/src/styles/header.css::.operator-activity-panel --> <!-- @impl: web-ui/src/styles/session-context-menu.css::.session-context-menu --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkFloatingPanels) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#req-term-013-manual-qualification -->
+1. Codeflare dropdowns and popups, including Operators, nested action menus and phone sheets, use a 90%-opaque background without backdrop blur or fading ordinary text, icons or controls. <!-- @impl: web-ui/src/styles/design-tokens.css::--color-floating-panel = rgba(31, 31, 34, 0.9) --> <!-- @impl: web-ui/src/styles/header.css::.operator-activity-panel --> <!-- @impl: web-ui/src/styles/session-context-menu.css::.session-context-menu --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkFloatingPanels) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#req-term-013-manual-qualification -->
 
 **Constraints:** [REQ-AGENT-297](agents.md#req-agent-297-readable-chat-overlays) governs Chat’s own overlays.
 
@@ -740,7 +740,7 @@ None.
 
 **Dependencies:** None.
 
-**Verification:** Automated: [Floating panel rendering](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Desktop and phone panels](../../documentation/lanes/terminal-and-ide.md#req-term-013-manual-qualification)
+**Verification:** Manual: [Desktop and phone panels](../../documentation/lanes/terminal-and-ide.md#req-term-013-manual-qualification)
 
 **Status:** Implemented
 
