@@ -1,4 +1,4 @@
-import { Component, Show, on, onCleanup, createSignal, createMemo, createEffect } from 'solid-js';
+import { Component, type JSX, Show, on, onCleanup, createSignal, createMemo, createEffect } from 'solid-js';
 import { storageStore } from '../stores/storage';
 import { sessionStore } from '../stores/session';
 import { createStorageDownloadPolicy, downloadFile, type DownloadResult } from '../lib/download';
@@ -12,6 +12,7 @@ import UploadQueue from './storage/UploadQueue';
 import '../styles/storage-browser.css';
 
 interface StorageBrowserProps {
+  guide?: JSX.Element;
   standalone?: boolean;
   active?: boolean;
   hidden?: boolean;
@@ -286,6 +287,7 @@ const StorageBrowser: Component<StorageBrowserProps> = (props) => {
 
   return (
     <div class="storage-browser" data-testid="storage-browser" hidden={props.hidden}>
+      {props.guide}
       <div class="storage-browser-header">
         <StorageBreadcrumbs currentPrefix={storageStore.currentPrefix} standalone={props.standalone} />
         <StorageToolbar

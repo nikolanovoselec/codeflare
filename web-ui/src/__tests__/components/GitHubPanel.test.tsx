@@ -307,7 +307,7 @@ describe('GitHubPanel Component', () => {
     await waitFor(() => expect(screen.getAllByTestId('github-repo-row')).toHaveLength(3));
   });
 
-  it('REQ-GITHUB-002: preserves private visibility and update age below the repository name', async () => {
+  it('REQ-GITHUB-329: private rows show the repository name and clone metadata without an age', async () => {
     mockGetGithubStatus.mockResolvedValueOnce({ enabled: true, connected: true, login: 'octocat' });
     mockGetGithubRepos.mockResolvedValueOnce({
       repos: [makeRepo({ full_name: 'octocat/secret', name: 'secret', private: true, visibility: 'private',
@@ -319,8 +319,11 @@ describe('GitHubPanel Component', () => {
     render(() => <GitHubPanel />);
 
     const row = await screen.findByTestId('github-repo-row');
-    expect(row).toHaveTextContent(/secret\s*private\s*·\s*today/);
-    expect(row).not.toHaveTextContent(/public/);
+    expect(row).toHaveTextContent(/^secret\s*private$/);
+    const trigger = within(row).getByRole('button', { name: 'Clone octocat/secret' });
+    expect(trigger).toHaveTextContent(/^private$/);
+    fireEvent.click(within(trigger).getByText('private'));
+    expect(screen.getByRole('dialog', { name: 'Clone repository' })).toHaveTextContent('main');
   });
 
   it('REQ-GITHUB-002: closes the browser clone picker when the connected account changes', async () => {

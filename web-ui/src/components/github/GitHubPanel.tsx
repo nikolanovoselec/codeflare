@@ -1,4 +1,4 @@
-import { Component, Show, createEffect, createSignal, on, onMount } from 'solid-js';
+import { Component, type JSX, Show, createEffect, createSignal, on, onMount } from 'solid-js';
 import { mdiFlipVertical } from '@mdi/js';
 import { githubStore } from '../../stores/github';
 import { consumeGithubConnectReturn } from '../../lib/github-connect-return';
@@ -11,6 +11,7 @@ import IconButton from '../ui/IconButton';
 import '../../styles/github-panel.css';
 
 interface GitHubPanelProps {
+  guide?: JSX.Element;
   /** When provided, renders a mobile-only flip control in the header that
       swaps this panel for the R2 storage panel. */
   onFlip?: () => void;
@@ -79,6 +80,7 @@ const GitHubPanel: Component<GitHubPanelProps> = (props) => {
         </Show>
       </div>
       <section class="github-panel" data-testid="github-panel" aria-label="GitHub Browser">
+        {props.guide}
         <Show when={props.connectReturnError === undefined ? returnError() : props.connectReturnError}>{message => (
           <div class="github-return-error" data-testid="github-return-error" role="status" aria-live="polite">
             {message()}

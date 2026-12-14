@@ -179,8 +179,6 @@
 
 .dashboard-browsers[data-layout="flip"] .github-repo-rows { max-height: none; }
 
-/* The first 4px inset completes the 20px toolbar gap; trim the last so the
-   bottom line ends at normal panel padding, even for a single row. */
 .dashboard-browsers .github-repo-rows:last-child { margin-block-end: -4px; }
 
 .dashboard-browsers .github-repo-row {
@@ -191,7 +189,7 @@
   gap: 8px;
   min-height: 44px;
   box-sizing: border-box;
-  padding: 4px var(--dashboard-inset);
+  padding-inline: var(--dashboard-inset);
   font-size: .875rem;
   line-height: 1.25rem;
 }
@@ -215,71 +213,51 @@
 .dashboard-browsers .github-repo-icon {
   color: var(--color-text-secondary);
   flex: none;
-}
-
-.dashboard-browsers .github-repo-main {
-  min-width: 0;
-  flex: 1;
-  overflow-wrap: anywhere;
+  margin-inline-end: 4px;
 }
 
 .dashboard-browsers .github-repo-name {
-  display: block;
-  width: fit-content;
-  max-width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  align-content: center;
+  white-space: nowrap;
+  overflow: hidden;
+  /* Clip on the left; the inner LTR isolate keeps punctuation in name order. */
+  direction: rtl;
+  text-overflow: ellipsis;
   color: var(--color-text-primary);
   text-decoration: none;
 }
 
-.dashboard-browsers :is(.github-repo-name, a.github-connected-login):hover {
+.dashboard-browsers :is(.github-repo-name, a.github-connected-login, .github-repo-clone-btn):hover {
   color: var(--color-accent);
-  text-decoration: underline;
 }
 
-.dashboard-browsers .github-repo-updated,
-.dashboard-browsers .github-repo-actions {
-  display: block;
-  font-size: .75rem;
-  line-height: 1rem;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-
-.dashboard-browsers .github-repo-actions {
+.dashboard-browsers .github-repo-clone-btn {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 4px;
-  white-space: nowrap;
-}
-
-.dashboard-browsers .github-repo-actions > span[aria-hidden] { opacity: 0.55; }
-
-/* Extend the hit target into the gutter, not the glyph. */
-.dashboard-browsers .github-repo-clone-btn {
-  display: flex;
-  align-items: center;
   justify-content: flex-end;
-  width: 36px;
-  height: 44px;
-  margin-block: -4px;
-  margin-inline-end: -12px;
+  gap: 4px;
+  margin-inline-start: auto;
+  min-width: 44px;
+  min-height: 44px;
   padding: 0;
-  padding-inline-end: 12px;
-  box-sizing: border-box;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-}
-
-.dashboard-browsers .github-repo-clone-btn:hover {
-  background: var(--color-bg-muted);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  white-space: nowrap;
   color: var(--color-text-primary);
 }
 
-.dashboard-browsers :is(.github-repo-rows, .github-repo-clone-btn, .github-connected-actions .icon-button):focus-visible {
+.dashboard-browsers .github-repo-clone-btn > [aria-hidden] {
+  width: 1ch;
+  text-align: center;
+}
+
+.dashboard-browsers .github-repo-size { min-width: 8ch; }
+
+.dashboard-browsers :is(.github-repo-rows, .github-repo-name, .github-repo-clone-btn, .github-connected-actions .icon-button):focus-visible {
   outline: 2px solid var(--color-text-secondary);
   outline-offset: -2px;
 }

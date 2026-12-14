@@ -25,7 +25,9 @@ import DownloadsDisabledPopup from './DownloadsDisabledPopup';
 import CreateSessionDialog from './CreateSessionDialog';
 import SessionLimitPopup from './SessionLimitPopup';
 import ScrambleText from './ScrambleText';
-import DashboardCard from './TipsRotator';
+import TipsRotator from './TipsRotator';
+import DashboardGuide from './DashboardGuide';
+import { loadSettings, DASHBOARD_TIPS_CHANGED } from '../lib/settings';
 import { sessionStore, isAtUsageQuota } from '../stores/session';
 import { terminalWorkspaceStore } from '../stores/terminal-workspace';
 import { canOpenBrowserIde, orderedSessionCards, isSessionCloneTarget, isShutdownInProgress, recoveryDeleteFence, sessionCardStatus } from '../lib/session-presentation';
@@ -63,6 +65,12 @@ interface DashboardProps {
 }
 
 const Dashboard: Component<DashboardProps> = (props) => {
+  const [showTips, setShowTips] = createSignal(loadSettings().showTips !== false);
+  const syncTips = (event: Event) => {
+    if (event instanceof CustomEvent && typeof event.detail === 'boolean') setShowTips(event.detail);
+  };
+  window.addEventListener(DASHBOARD_TIPS_CHANGED, syncTips);
+  onCleanup(() => window.removeEventListener(DASHBOARD_TIPS_CHANGED, syncTips));
   const [collapseReady, setCollapseReady] = createSignal(false);
   const viewport = createTerminalViewportClass();
   const [panelFace, setPanelFace] = createSignal<'github' | 'storage'>('github');
@@ -501,6 +509,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
             <div class="dashboard-content">
               <div class="dashboard-shared" data-testid="dashboard-panel-left">
                 <div class="dashboard-launch">
+                  <Show when={showTips()}><TipsRotator /></Show>
                   <div class="dashboard-new-session-wrapper">
                     <Portal>
                       <CreateSessionDialog
@@ -585,7 +594,6 @@ const Dashboard: Component<DashboardProps> = (props) => {
                       </button>
                     </Show>
                   </div>
-                  <DashboardCard sessions={props.sessions} />
                 </div>
 
                 <Show when={recreateError()}>
@@ -615,26 +623,29 @@ const Dashboard: Component<DashboardProps> = (props) => {
                     <section class="dashboard-sessions-section">
                       <div class="dashboard-session-heading">
                         <h2>Recent Sessions</h2>
-                        <Show when={sessionOverflow()}><small>Scroll to see all</small></Show>
+                        <Show when={visibleSessions().length > 3}><small>Scroll to see more</small></Show>
                       </div>
-                      <div ref={el => {
-                        setSessionList(el);
-                        onCleanup(() => setSessionList(undefined));
-                      }} class="dashboard-session-list" data-testid="dashboard-session-list"
-                        role="region" aria-label="Recent Sessions" tabIndex={sessionOverflow() ? 0 : undefined}>
-                        <For each={visibleSessions()}>
-                          {(session) => (
-                            <SessionStatCard
-                              session={session}
-                              vaultAction={props.renderSessionVault?.(session)}
-                              isActive={false}
-                              onSelect={() => handleSessionSelect(session)}
-                              onStop={() => props.onStopSession(session.id)}
-                              onDelete={() => props.onDeleteSession(session.id)}
-                              onMenuClick={handleMenuClick}
-                            />
-                          )}
-                        </For>
+                      <div class="dashboard-session-frame">
+                        <Show when={showTips()}><DashboardGuide topic="sessions" /></Show>
+                        <div ref={el => {
+                          setSessionList(el);
+                          onCleanup(() => setSessionList(undefined));
+                        }} class="dashboard-session-list" data-testid="dashboard-session-list"
+                          role="region" aria-label="Recent Sessions" tabIndex={sessionOverflow() ? 0 : undefined}>
+                          <For each={visibleSessions()}>
+                            {(session) => (
+                              <SessionStatCard
+                                session={session}
+                                vaultAction={props.renderSessionVault?.(session)}
+                                isActive={false}
+                                onSelect={() => handleSessionSelect(session)}
+                                onStop={() => props.onStopSession(session.id)}
+                                onDelete={() => props.onDeleteSession(session.id)}
+                                onMenuClick={handleMenuClick}
+                              />
+                            )}
+                          </For>
+                        </div>
                       </div>
                       <Portal>
                         <Show when={menuState().isOpen && menuSession()?.id} keyed>
@@ -673,8 +684,13 @@ const Dashboard: Component<DashboardProps> = (props) => {
                         <Show when={githubReturnError()}>{message => (
                           <div class="github-return-error" role="status">{message()}</div>
                         )}</Show>
-                        <Show when={githubStore.connected && githubStore.repoErrorCode !== 'NOT_CONNECTED'} fallback={<div class="stat-card"><ConnectCard compact /></div>}>
-                          <StatCard icon={mdiGithub} title={
+                        <Show when={githubStore.connected && githubStore.repoErrorCode !== 'NOT_CONNECTED'} fallback={
+                          <div class="stat-card">
+                            <Show when={showTips()}><DashboardGuide topic="connect" /></Show>
+                            <ConnectCard compact />
+                          </div>
+                        }>
+                          <StatCard icon={mdiGithub} guide={showTips() && <DashboardGuide topic={credentialRejected() ? 'connect' : 'latest'} />} title={
                             <Show when={githubStore.login} fallback={<span class="stat-card__title type-section-header">GitHub</span>}>
                               {login => (
                                 <a class="stat-card__title type-section-header dashboard-github-card__link"
@@ -739,7 +755,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
                     </Show>
                     <section class="dashboard-stats-section">
                       <h2>Storage Usage</h2>
-                      <StatCards stats={storageStore.stats} />
+                      <StatCards stats={storageStore.stats} guide={showTips() && <DashboardGuide topic="usage" />} />
                     </section>
                   </div>
                 </div>
@@ -752,7 +768,9 @@ const Dashboard: Component<DashboardProps> = (props) => {
                     <div class="panel-flip-face panel-flip-face--github" ref={githubFaceRef}
                       on:focusin={() => { if (!flipBrowsers() && githubStore.enabled) setPanelFace('github'); }}
                       data-active={effectiveFace() === 'github'} hidden={flipBrowsers() && effectiveFace() !== 'github'}>
-                      <GitHubPanel connectReturnError={null} onFlip={flipBrowsers() ? () => flipTo('storage') : undefined} />
+                      <GitHubPanel connectReturnError={null}
+                        guide={showTips() && <DashboardGuide topic={githubStore.connected && !credentialRejected() && githubStore.repoErrorCode !== 'NOT_CONNECTED' ? 'github' : 'connect'} />}
+                        onFlip={flipBrowsers() ? () => flipTo('storage') : undefined} />
                     </div>
                   </Show>
                   <div class="panel-flip-face panel-flip-face--storage" ref={storageFaceRef}
@@ -791,7 +809,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
                         <div class="storage-skeleton-message">Setting up your storage...</div>
                       </div>
                     }>
-                      <StorageBrowser verifyPolicy={storagePolicy.verify} active={storageVisible()} hidden={!!storageStore.previewFile} />
+                      <StorageBrowser guide={showTips() && <DashboardGuide topic="storage" />} verifyPolicy={storagePolicy.verify} active={storageVisible()} hidden={!!storageStore.previewFile} />
                       <Show when={storageStore.previewFile}>
                         <FilePreview file={storageStore.previewFile} onBack={handlePreviewBack} onDownload={handlePreviewDownload} downloadsDisabled={storageStore.downloadsDisabled} />
                       </Show>

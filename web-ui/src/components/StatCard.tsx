@@ -3,6 +3,7 @@ import Icon from './Icon';
 import '../styles/stat-cards.css';
 
 interface StatCardProps {
+  guide?: JSX.Element;
   icon: string;
   title: JSX.Element;
   testId?: string;
@@ -10,6 +11,7 @@ interface StatCardProps {
 
 export const StatCard: ParentComponent<StatCardProps> = props => (
   <div class="stat-card stat-card--three-metrics" data-testid={props.testId}>
+    {props.guide}
     <div class="stat-card__header">
       <Icon path={props.icon} size={14} class="stat-card__icon" aria-hidden="true" />
       {props.title}

@@ -39,22 +39,14 @@ function makeProps(items: Items): ComponentProps<typeof FileList> {
 }
 
 describe('Storage Browser row content', () => {
-  it('REQ-STOR-264 AC1: only known root paths get a purpose, without repeating the folder name', () => {
-    const folders = [
-      ['Documentation', 'Guides and reference'], ['Examples', 'Sample projects'],
-      ['Temporary', 'Scratch space'], ['Uploads', 'Shared session files'], ['Vault', 'Persistent notes'],
-    ];
+  it('REQ-STOR-264 AC1: Dashboard folders show the home-relative path once without a purpose subtitle', () => {
+    const folders = ['Documentation', 'Examples', 'Temporary', 'Uploads', 'Vault', 'Other', 'vault'];
     const { getByTestId } = render(() => <FileList {...makeProps({
-      objects: [], prefixes: [...folders.map(([name]) => `${name}/`), 'Other/', 'vault/'],
+      objects: [], prefixes: folders.map(name => `${name}/`),
     })} />);
-    for (const [name, purpose] of folders) {
-      const row = getByTestId(`folder-${name}`);
-      expect(row).toHaveTextContent(purpose);
-      expect(row.textContent?.split(name)).toHaveLength(2);
-      expect(row).toHaveTextContent(`~/${name}`);
+    for (const name of folders) {
+      expect(getByTestId(`folder-${name}`).textContent?.trim()).toBe(`~/${name}`);
     }
-    expect(getByTestId('folder-Other')).toHaveTextContent(/^~\/Other$/);
-    expect(getByTestId('folder-vault')).toHaveTextContent(/^~\/vault$/);
   });
 
   it('REQ-STOR-016 AC6: canonical root mapping at depth never changes the R2 identity or implies a root purpose', async () => {
@@ -83,29 +75,40 @@ describe('Storage Browser row content', () => {
       },
     };
     vi.spyOn(storageApi, 'getStats').mockResolvedValueOnce(stats);
-    const { getByTestId } = render(() => <FileList {...makeProps({
+    const { getByTestId, getByTitle, queryByRole } = render(() => <FileList {...makeProps({
       objects: [], prefixes: ['docs/', 'Docs/', 'doc/', 'empty/'],
     })} />);
     expect(getByTestId('folder-docs')).not.toHaveTextContent(/\||\d/);
     await storageStore.fetchStats();
     expect(getByTestId('folder-docs')).toHaveTextContent(/5\s*\|\s*1 GB$/);
     expect(getByTestId('folder-Docs')).toHaveTextContent(/1\s*\|\s*0 B$/);
-    expect(getByTestId('folder-empty')).toHaveTextContent(/0\s*\|\s*0 B$/);
+    expect(getByTitle('5 files including subfolders; 1 GB stored')).toBeVisible();
+    expect(queryByRole('button')).not.toBeInTheDocument();
+    expect(getByTestId('folder-empty')).toHaveTextContent(/^~\/empty\s*0\s*\|\s*0 B$/);
     expect(getByTestId('folder-doc')).toHaveTextContent(/^~\/doc$/);
   });
 
   it.each([
-    ['notes.MD', 'Markdown', 0, '0 B'], ['manual.markdown', 'Markdown', 1023, '1023 B'],
-    ['cover.PNG', 'Picture', 1024, '1 KB'], ['photo.jpeg', 'Picture', 1500, '1.46 KB'],
-    ['backup.tar.gz', 'Archive', 1024 ** 2, '1 MB'], ['backup.zip', 'Archive', 1.25 * 1024 ** 2, '1.25 MB'],
-    ['paper.pdf', 'PDF', 1024 ** 3, '1 GB'], ['hello.txt', 'Plain text', 1024 ** 4, '1 TB'],
-    ['unknown.zzz', 'File', 12, '12 B'], ['LICENSE', 'File', 17, '17 B'],
-  ] as const)('REQ-STOR-264 AC3: %s shows name, type and size only, without an age or date', (name, type, size, label) => {
+    ['notes.MD', 0, '0 B'], ['manual.markdown', 1023, '1023 B'],
+    ['cover.PNG', 1024, '1 KB'], ['photo.jpeg', 1500, '1.46 KB'],
+    ['backup.tar.gz', 1024 ** 2, '1 MB'], ['backup.zip', 1.25 * 1024 ** 2, '1.25 MB'],
+    ['paper.pdf', 1024 ** 3, '1 GB'], ['hello.txt', 1024 ** 4, '1 TB'],
+    ['unknown.zzz', 12, '12 B'], ['LICENSE', 17, '17 B'],
+  ] as const)('REQ-STOR-264 AC3: %s shows only the file name and size on Dashboard', (name, size, label) => {
     const { getByTestId } = render(() => <FileList {...makeProps({
       objects: [{ key: `folder/${name}`, size, lastModified: '2024-05-01T10:00:00Z' }], prefixes: [],
     })} />);
     // The row copy, not its markup or spacing, is the contract.
-    expect(getByTestId(`file-${name}`).textContent?.replace(/\s/g, '')).toBe(`${name}${type}${label}`.replace(/\s/g, ''));
+    expect(getByTestId(`file-${name}`).textContent?.replace(/\s/g, '')).toBe(`${name}${label}`.replace(/\s/g, ''));
+  });
+
+  it('keeps standalone folder names, paths, one-decimal file sizes and modification times', () => {
+    const { getByTestId } = render(() => <FileList standalone {...makeProps({
+      objects: [{ key: 'photo.jpeg', size: 1500, lastModified: new Date().toISOString() }],
+      prefixes: ['Documentation/'],
+    })} />);
+    expect(getByTestId('folder-Documentation')).toHaveTextContent(/^Documentation\s*~\/Documentation$/);
+    expect(getByTestId('file-photo.jpeg')).toHaveTextContent(/^photo\.jpeg\s*1\.5 KB\s*just now$/);
   });
 });
 

@@ -189,7 +189,7 @@ const SessionStatCard: Component<SessionStatCardProps> = (props) => {
                   <Icon path={mdiChip} size={12} />
                   CPU
                 </span>
-                <span class="stat-card__metric-value">{metrics()?.cpu || '...'}</span>
+                <span class="stat-card__metric-value">{metrics()?.cpu?.replace(/^(\d+(?:\.\d+)?)%$/, '$1/100%') || '...'}</span>
               </div>
               <div class="stat-card__metric" data-testid={`session-stat-card-${props.session.id}-metric-mem`}>
                 <span class="stat-card__metric-label">

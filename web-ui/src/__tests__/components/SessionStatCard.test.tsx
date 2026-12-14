@@ -234,6 +234,14 @@ describe('SessionStatCard', () => {
       expect(screen.getByTestId('session-stat-card-s1-metric-cpu')).toBeInTheDocument();
     });
 
+    it.each([['0%', '0/100%'], ['18%', '18/100%'], ['124%', '124/100%'], ['...', '...']])(
+      'shows the CPU reference without clamping or inventing a reading for %s', (cpu, expected) => {
+        vi.mocked(sessionStore.getMetricsForSession).mockReturnValueOnce({ cpu, mem: '1G', hdd: '2G', bucketName: 'test', syncStatus: 'success' });
+        render(() => <SessionStatCard {...defaultProps} session={createSession({ id: 's1', status: 'running' })} />);
+        expect(screen.getByTestId('session-stat-card-s1-metric-cpu')).toHaveTextContent(expected);
+      },
+    );
+
     it('displays MEM metric', () => {
       render(() => <SessionStatCard {...defaultProps} session={createSession({ id: 's1', status: 'running' })} />);
       expect(screen.getByTestId('session-stat-card-s1-metric-mem')).toBeInTheDocument();

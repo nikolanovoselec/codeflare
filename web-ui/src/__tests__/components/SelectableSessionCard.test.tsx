@@ -51,7 +51,7 @@ describe('SelectableSessionCard', () => {
       />
     ));
 
-    expect(screen.getByTestId('session-stat-card-running-1-metric-cpu')).toHaveTextContent('15%');
+    expect(screen.getByTestId('session-stat-card-running-1-metric-cpu')).toHaveTextContent('15/100%');
     expect(screen.getByTestId('session-stat-card-running-1-metric-mem')).toHaveTextContent('1.2/3.0G');
     expect(screen.getByTestId('session-stat-card-running-1-metric-hdd')).toHaveTextContent('2.1G/10G');
 

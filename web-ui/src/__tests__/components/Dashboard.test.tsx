@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, within } from '@solidjs/testing-library';
 import { createRoot, createSignal } from 'solid-js';
 import { mdiReflectHorizontal, mdiViewCompactOutline, mdiXml } from '@mdi/js';
+import { loadSettings, saveSettings } from '../../lib/settings';
 import Dashboard from '../../components/Dashboard';
 import { createMigrationRetry, MigrationRetryNotice } from '../../components/MigrationRetryNotice';
 import { sessionStore } from '../../stores/session';
@@ -50,7 +51,7 @@ vi.mock('../../components/ScrambleText', () => ({
 }));
 
 vi.mock('../../components/StorageBrowser', () => ({
-  default: (props: { hidden?: boolean }) => <div data-testid="storage-browser" hidden={props.hidden}><button type="button">Refresh storage</button></div>
+  default: (props: { hidden?: boolean; guide?: import('solid-js').JSX.Element }) => <div data-testid="storage-browser" hidden={props.hidden}>{props.guide}<button type="button">Refresh storage</button></div>
 }));
 
 const initialRepoPage = vi.hoisted(() => ({ page: 0, hasMore: false, loading: false, error: null as string | null, canRetryInitialRepos: false, repoErrorCode: undefined as string | undefined }));
@@ -1462,13 +1463,40 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     expect(screen.getByTestId('header-user-dropdown-logout')).toBeInTheDocument();
   });
 
+  it('REQ-GITHUB-331: one preference controls the strip and all five guides without hiding actions', () => {
+    connectedGithub();
+    const saved = loadSettings();
+    const guides = [/Open or resume a session/i, /timestamp to clone/i, /how much space/i, /visibility or size/i, /file counts and sizes/i];
+    try {
+      saveSettings({ ...saved, showTips: false });
+      render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'terminal', onSelect: () => {} }} />);
+      const launch = screen.getByTestId('dashboard-new-session');
+      const checkHidden = () => {
+        expect(screen.queryByTestId('tips-card')).toBeNull();
+        expect(screen.queryByText(/Welcome Back/i)).toBeNull();
+        for (const guide of guides) expect(screen.queryByText(guide)).toBeNull();
+        expect(launch).toBeEnabled();
+        expect(screen.getByRole('button', { name: 'Search repositories' })).toBeVisible();
+        expect(screen.getByText('Refresh storage')).toBeVisible();
+      };
+      checkHidden();
+      saveSettings({ ...saved, showTips: true });
+      expect(screen.getByTestId('tips-card')).toBeVisible();
+      for (const guide of guides) expect(screen.getByText(guide)).toBeVisible();
+      saveSettings({ ...saved, showTips: false });
+      checkHidden();
+    } finally {
+      saveSettings(saved);
+    }
+  });
+
   it.each(['chat', 'terminal'] as const)('REQ-GITHUB-334: zero sessions omit the track without hiding launch, tips or populated summaries in %s', mode => {
     githubFixture._setEnabled(true);
     (storageStore as any)._setStats({ totalFiles: 17, totalFolders: 2, totalSizeBytes: 4096, bucketName: 'fixture', maxStorageBytes: null });
     render(() => <Dashboard {...defaultProps} sessions={[]} workspaceMode={{ value: mode, onSelect: () => {} }} />);
     expect(screen.queryByText('Recent Sessions')).not.toBeInTheDocument();
     expect(screen.queryByTestId('dashboard-session-list')).not.toBeInTheDocument();
-    expect(screen.queryByText('Scroll to see all')).not.toBeInTheDocument();
+    expect(screen.queryByText('Scroll to see more')).not.toBeInTheDocument();
     expect(screen.getByTestId('tips-card')).toBeVisible();
     expect(screen.getByTestId('dashboard-new-session')).toBeEnabled();
     expect(latest().getByRole('button', { name: 'NOT CONNECTED CONNECT GITHUB' })).toBeVisible();
@@ -1476,7 +1504,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     if (mode === 'terminal') expect(screen.getByTestId('storage-browser')).toBeVisible();
   });
 
-  it.each(['chat', 'terminal'] as const)('REQ-GITHUB-334: only actual Recent Sessions overflow adds a cue and keyboard stop in %s', async mode => {
+  it.each(['chat', 'terminal'] as const)('REQ-GITHUB-334: four visible sessions show the cue; only overflow adds a keyboard stop in %s', async mode => {
     connectedGithub();
     const rows = Array.from({ length: 12 }, (_, i) => ({ ...mockSessions[0]!, id: `row-${i}`, name: `Workspace ${i}` }));
     const [sessions, setSessions] = createSignal<SessionWithStatus[]>(rows.slice(0, 1));
@@ -1502,13 +1530,16 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
         resize.dispatchEvent(new Event('resize'));
         await waitFor(() => {
           expect(screen.getByTestId('dashboard-session-list')).toBe(list);
+          if (within(list).getAllByTestId('session-name').length > 3) {
+            expect(screen.getByText('Scroll to see more')).toBeVisible();
+          } else {
+            expect(screen.queryByText('Scroll to see more')).not.toBeInTheDocument();
+          }
           if (overflow) {
             expect(screen.getByRole('region', { name: 'Recent Sessions' })).toBe(list);
             expect(list.tabIndex).toBe(0);
-            expect(screen.getByText('Scroll to see all')).toBeVisible();
           } else {
             expect(list.tabIndex).toBeLessThan(0);
-            expect(screen.queryByText('Scroll to see all')).not.toBeInTheDocument();
           }
         });
       };

@@ -9,6 +9,7 @@ import { extname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Script } from 'node:vm';
+import { transform } from 'esbuild';
 import { FixtureTimeout, startStockFixture } from './smoke-pi-web-startup.mjs';
 import { patchQuestionnaireTimeout } from '../patch-rpiv-question-timeout.mjs';
 
@@ -31,6 +32,26 @@ const workspaceCss = await Promise.all(['layout', 'header', 'animations', 'pi-we
 const dashboardCss = await Promise.all(['design-tokens', 'typography', 'icon-button', 'stat-cards', 'session-stat-card', 'session-dropdown', 'create-session-dialog', 'github-panel',
   'operator-dropdown', 'session-limit-popup', 'session-context-menu', 'downloads-disabled-popup', 'terminal-tabs'].map(file =>
   readFile(new URL(`../../web-ui/src/styles/${file}.css`, import.meta.url), 'utf8')));
+// Exercise the real fitter in Chromium without depending on Node's TS loader.
+const { code: tipLayoutScript } = await transform(await readFile(new URL('../../web-ui/src/lib/tip-layout.ts', import.meta.url), 'utf8'), {
+  loader: 'ts', format: 'iife', globalName: 'tipLayout',
+});
+// Mirror index.css without importing the app shell into the stock renderer.
+const dashboardReset = ':where(.dashboard, .dashboard *) { box-sizing:border-box; margin:0; padding:0; font-family:inherit; scrollbar-width:thin;'
+  + 'animation:none !important; transition:none !important } :where(.dashboard button) { font-size:inherit; border:none; background:none; color:inherit }';
+// Use the same actionable cells for layout measurements and real pointer events.
+const dashboardRows = {
+  latest: '<div class="stat-card__metric"><a href="#repo" class="stat-card__metric-label dashboard-github-card__repo"><svg width="12" height="12"></svg><span>Example</span></a>'
+    + '<button class="stat-card__metric-value dashboard-github-card__age">20m ago</button></div>',
+  repo: '<div class="github-repo-row"><svg class="github-repo-icon" width="16" height="16"></svg>'
+    + '<a class="github-repo-name" href="#repo" aria-label="octocat/example"><bdi dir="ltr">example</bdi></a>'
+    + '<button class="github-repo-clone-btn" aria-label="Clone octocat/example"><span>public</span><span aria-hidden="true">|</span><span class="github-repo-size">0 B</span></button></div>',
+  folder: '<div class="storage-item storage-item--folder"><svg class="storage-item-icon" width="16" height="16"></svg>'
+    + '<span class="storage-item-folder-meta">~/Projects</span>'
+    + '<span class="storage-folder-totals"><span>3</span><span aria-hidden="true">|</span><span class="storage-item-size">1 MB</span></span></div>',
+  file: '<div class="storage-item storage-item--file"><svg class="storage-item-icon" width="16" height="16"></svg>'
+    + '<span class="storage-item-name">example.txt</span><span class="storage-item-size">2 KB</span></div>',
+};
 const assets = await readdir(new URL('assets/', client));
 const mains = assets.filter(name => /^main-[\w-]+\.js$/.test(name));
 assert.equal(mains.length, 1, 'expected one pinned stock client entry');
@@ -1524,9 +1545,7 @@ try {
   function verifyResponsiveDashboard(doc, width, fullFrame) {
     // Compare the Dashboard to the populated Chat frame at the same viewport.
     const styles = doc.createElement('style');
-    styles.textContent = ${JSON.stringify(dashboardCss.join('\n')).replaceAll('<', '\\u003c')}
-      + ':where(.dashboard, .dashboard *) { box-sizing:border-box; margin:0; padding:0; font-family:inherit; scrollbar-width:thin;'
-      + 'animation:none !important; transition:none !important }';
+    styles.textContent = ${JSON.stringify([dashboardReset, ...dashboardCss].join('\n')).replaceAll('<', '\\u003c')};
     doc.head.prepend(styles);
     function checkFloatingPanels() {
       for (const classes of ['operator-activity-panel operator-dropdown', 'header-user-dropdown', 'header-user-profile-actions',
@@ -1543,32 +1562,41 @@ try {
       }
     }
     checkFloatingPanels();
-    const shortTip = 'Your agent’s settings carry over across sessions and devices.';
-    const longTip = 'Ask your agent to make a to-do list so you can see what’s done and what’s next.';
-    const rotating = (first, last) => '<div class="dashboard-card__content"><span class="dashboard-card__rotation">'
-      + '<span aria-hidden="true">' + first + '</span><span aria-hidden="true">' + last + '</span>'
-      + '<span class="dashboard-card__text">' + first + '</span></span></div>';
+    verifyDashboardLayout(doc, width, fullFrame, false);
+    verifyDashboardLayout(doc, width, fullFrame, true);
+  }
+  function verifyDashboardLayout(doc, width, fullFrame, tips) {
+    const guide = text => tips ? '<div class="dashboard-guide">' + text + '</div>' : '';
+    const shortTip = 'Your agent settings carry over across devices and sessions.';
+    const longTip = 'Choose an idle timeout in Settings, from one hour up to twelve hours.';
+    const strip = '<button class="tips-card" aria-label="Next tip"><svg width="19" height="19"></svg>'
+      + '<span class="dashboard-card__content"><span class="dashboard-card__ruler"></span><span class="dashboard-card__text"></span></span>'
+      + '<svg width="18" height="18"></svg></button>';
     const metric = '<div class="stat-card__metric"><span class="stat-card__metric-label"><svg width="12" height="12"></svg>Files</span><span class="stat-card__metric-value">12</span></div>';
-    const summary = title => '<section class="dashboard-stats-section"><h2>' + title + '</h2><div class="stat-card stat-card--three-metrics"><div class="stat-card__header">'
-      + (title === 'GitHub Latest' ? '<a class="stat-card__title type-section-header dashboard-github-card__link">OctoCat</a>' : '<span class="stat-card__title type-section-header">Example</span>') + '</div><div class="stat-card__metrics">' + metric.repeat(3) + '</div></div></section>';
-    const readings = [['CPU', '15%'], ['MEM', '1.2/3.0G'], ['HDD', '2.1G/10G']]
+    const rows = ${JSON.stringify(dashboardRows).replaceAll('<', '\\u003c')};
+    const summary = (title, help, login, rows) => '<section class="dashboard-stats-section"><h2>' + title + '</h2><div class="stat-card stat-card--three-metrics">'
+      + guide(help) + '<div class="stat-card__header">' + login + '</div><div class="stat-card__metrics">' + rows.repeat(3) + '</div></div></section>';
+    const readings = [['CPU', '18/100%'], ['MEM', '1.2/3.0G'], ['HDD', '2.1G/10G']]
       .map(([label, value]) => metric.replace('Files', label).replace('>12<', '>' + value + '<')).join('');
     const card = '<div class="stat-card session-stat-card" data-status="running"><div class="stat-card__header"><span class="stat-card__title type-section-header session-stat-card__name">Pi #1 with a very long workspace title that must not move any controls</span><button class="session-stat-card__menu-trigger">⋮</button></div>'
       + '<div class="session-stat-card__body"><div class="stat-card__metrics">' + readings + '</div></div>'
       + '<div class="session-stat-card__details"><span>Transcript <strong>12.4 MB</strong></span><span>Repos <strong>3</strong></span></div></div>';
     doc.querySelector('.layout').innerHTML = '<div class="layout-middle"><main class="layout-main"><div class="dashboard dashboard-container"><div class="dashboard-panel-wrapper"><div class="dashboard-panel-header"><div class="header-logo">Codeflare</div><div class="header-spacer"></div><div class="header-actions"><button class="header-settings-button"><span style="width:20px">⚙</span></button></div></div>'
       + '<div class="dashboard-panel"><div class="dashboard-panel-body"><div class="dashboard-content"><div class="dashboard-shared">'
-      + '<div class="dashboard-launch"><div class="dashboard-new-session-wrapper"><button class="dashboard-new-session-btn">+ New Session</button></div>'
-      + '<div class="tips-card"><div class="dashboard-card__heading">Tips &amp; Tricks</div>' + rotating(shortTip, longTip) + '</div></div>'
-      + '<div class="dashboard-overview"><div class="dashboard-summaries">' + summary('GitHub Latest') + summary('Storage Usage')
+      + '<div class="dashboard-launch">' + (tips ? strip : '') + '<div class="dashboard-new-session-wrapper"><button class="dashboard-new-session-btn">+ New Session</button></div></div>'
+      + '<div class="dashboard-overview"><div class="dashboard-summaries">'
+      + summary('GitHub Latest', 'Select a name for GitHub or the timestamp to clone.', '<a class="stat-card__title type-section-header dashboard-github-card__link">OctoCat</a>', rows.latest)
+      + summary('Storage Usage', 'Check file and folder counts and how much space they use.', '<span class="stat-card__title type-section-header">Example</span>', metric)
       + '</div></div></div></div></div></div></div></div></main></div>';
     const find = selector => doc.querySelector(selector);
     const box = element => element.getBoundingClientRect();
     const near = (actual, expected, label) => {
       if (Math.abs(actual - expected) > 1) throw Error(width + ': ' + label + ': expected ' + expected + ', got ' + actual);
     };
-    const scrollToEnd = (scroller, last) => {
+    const scrollToEnd = (scroller, last, fixedGuide) => {
+      const guideTop = fixedGuide && box(fixedGuide).top;
       scroller.scrollTop = scroller.scrollHeight;
+      if (fixedGuide) near(box(fixedGuide).top, guideTop, 'guide stays above scrolling rows');
       if (!['auto', 'scroll'].includes(doc.defaultView.getComputedStyle(scroller).overflowY) || !scroller.scrollTop
           || box(last).top < box(scroller).top - 1 || box(last).bottom > box(scroller).bottom + 1) {
         throw Error(width + ': cannot scroll to the last item in ' + scroller.className);
@@ -1579,33 +1607,86 @@ try {
     const launch = find('.dashboard-launch'), overview = find('.dashboard-overview'), summaries = find('.dashboard-summaries');
     const button = find('.dashboard-new-session-btn'), phone = width <= 640;
     const textStyle = element => doc.defaultView.getComputedStyle(element);
-    function checkRotation(first, last) {
-      const message = find('.dashboard-card__text'), copy = find('.dashboard-card__content');
-      const heading = textStyle(find('.dashboard-card__heading'));
-      const reference = textStyle(summaries.querySelector('h2'));
-      if (heading.fontSize !== reference.fontSize || heading.fontWeight !== reference.fontWeight
-          || textStyle(message).fontSize !== textStyle(summaries.querySelector('.stat-card__metric-label')).fontSize) {
-        throw Error(width + ': Tips and Welcome must match Dashboard heading and body typography');
-      }
-      const top = box(button).top, next = box(overview).top;
-      if (phone) {
-        near(box(button).width, box(content).width, 'full-width launch');
-        near(top - box(copy).bottom, 16, 'Tips above launch');
-      } else {
-        near(box(button).right, box(content).right, 'launch on the right');
-        near(box(button).width, 162, 'compact launch width');
-        near(top + box(button).height / 2, box(launch).top + box(launch).height / 2, 'launch centered');
-      }
-      near(box(button).height, phone ? 52 : 44, 'launch height');
-      near(parseFloat(textStyle(button).fontSize), 16, 'launch label');
-      for (const value of [first, last.replace(/[^ ]/g, '█'), last, first]) {
-        message.textContent = value;
-        near(box(overview).top, next, 'stable overview during rotation');
-        near(box(button).top, top, 'stable button during rotation');
-        if ((value === first || value === last) && (message.scrollHeight > message.clientHeight + 1 || message.scrollWidth > message.clientWidth + 1)) {
-          throw Error(width + ': rotating copy clipped');
+    const wide = box(content).width >= 850;
+    ${tipLayoutScript}
+    function checkRotation() {
+      const copy = find('.dashboard-card__content'), ruler = find('.dashboard-card__ruler'), message = find('.dashboard-card__text');
+      const action = box(button), next = box(overview).top;
+      for (const value of [shortTip, longTip, shortTip]) {
+        const letters = Array.from(value);
+        ruler.replaceChildren(...letters.map(letter => {
+          const span = doc.createElement('span');
+          span.textContent = letter;
+          return span;
+        }));
+        const widths = Array.from(ruler.children, glyph => box(glyph).width);
+        const { breakAt, measure, scale } = tipLayout.fitTip(value, widths, box(copy).width);
+        message.style.width = measure + 'px';
+        message.style.setProperty('--tip-scale', String(scale));
+        message.replaceChildren(...letters.map((letter, i) => {
+          const slot = doc.createElement('span');
+          slot.className = 'dashboard-card__slot' + (i === breakAt ? ' dashboard-card__break' : '');
+          slot.style.width = widths[i] * scale + 'px';
+          return slot;
+        }));
+        for (const shuffle of [true, false]) {
+          for (const [i, slot] of Array.from(message.children).entries()) {
+            if (shuffle && letters[i] !== ' ') slot.innerHTML = '<svg width="100%" height="100%" viewBox="0 0 16 20" preserveAspectRatio="none"><text x="1" y="15" textLength="14" lengthAdjust="spacingAndGlyphs">█</text></svg>';
+            else {
+              const glyph = doc.createElement('span');
+              glyph.textContent = letters[i];
+              slot.replaceChildren(glyph);
+            }
+          }
+          near(box(overview).top, next, 'stable overview during rotation');
+          near(box(button).top, action.top, 'stable button during rotation');
+          near(box(button).left, action.left, 'stable button horizontal position');
+          const bounds = box(copy);
+          let end = bounds.left;
+          for (const [i, slot] of Array.from(message.children).entries()) {
+            if (letters[i] === ' ') continue;
+            const glyph = box(slot.firstElementChild);
+            near(glyph.left, box(slot).left, 'tip glyph origin');
+            near(glyph.width, box(slot).width, 'tip glyph fits final slot');
+            if (!glyph.width || !glyph.height || glyph.left < bounds.left - 1 || glyph.right > bounds.right + 1
+                || glyph.top < bounds.top - 1 || glyph.bottom > bounds.bottom + 1) throw Error(width + ': tip glyph outside two-line slot at ' + i);
+            end = Math.max(end, glyph.right);
+          }
+          if (end - bounds.left < box(message).width * 0.8) throw Error(width + ': tip underfills reserved measure');
         }
       }
+    }
+    function checkLaunch() {
+      const action = box(button);
+      near(action.height, 50, 'launch height');
+      near(parseFloat(textStyle(button).fontSize), 16, 'launch label');
+      if (phone) near(action.width, box(content).width, 'full-width launch');
+      else {
+        near(action.width, 162, 'compact launch width');
+        near(action.right, box(content).right, 'launch on the right');
+        near(action.top + action.height / 2, box(launch).top + box(launch).height / 2, 'launch centered');
+      }
+      if (!tips) {
+        near(box(launch).height, action.height, 'no space reserved for disabled tips');
+        return;
+      }
+      const tip = box(find('.tips-card')), message = find('.dashboard-card__text');
+      const [bulb, circles] = find('.tips-card').querySelectorAll(':scope > svg');
+      const copy = box(find('.dashboard-card__content'));
+      near(box(bulb).width, 19, 'bulb width');
+      near(box(circles).width, 18, 'next icon width');
+      near(copy.left - tip.left, 46, 'tip text inset');
+      near(copy.height, 40, 'two reserved tip lines');
+      if (copy.left <= box(bulb).right || copy.right >= box(circles).left) throw Error(width + ': tip text overlaps icons');
+      near(tip.left, box(content).left, 'strip at content edge');
+      near(tip.height, phone ? 64 : 50, 'strip height');
+      if (phone) {
+        near(tip.width, box(content).width, 'full-width strip');
+        near(action.top - tip.bottom, 12, 'strip above launch');
+      } else {
+        near(action.left - tip.right, 16, 'strip beside launch');
+      }
+      if (textStyle(message).fontSize !== '14px' || textStyle(message).lineHeight !== '20px') throw Error(width + ': tip typography');
     }
     const checkFrame = () => {
       for (const edge of ['left', 'top', 'right', 'bottom']) near(box(panel)[edge], fullFrame[edge], 'Dashboard frame ' + edge);
@@ -1618,7 +1699,18 @@ try {
       if (body.scrollWidth > body.clientWidth + 1) throw Error(width + ': Dashboard overflows horizontally');
     };
     checkFrame();
-    checkRotation(shortTip, longTip);
+    checkLaunch();
+    if (tips) checkRotation();
+    if (tips && width === 390) {
+      // A 320px phone minus its gutters, with enlarged system text.
+      launch.style.width = '288px';
+      doc.documentElement.style.fontSize = '20px';
+      near(box(find('.dashboard-card__content')).height, 50, 'two enlarged tip lines');
+      checkRotation();
+      doc.documentElement.style.removeProperty('font-size');
+      launch.style.removeProperty('width');
+      checkRotation();
+    }
     const agent = doc.createElement('div');
     agent.className = 'create-session-dialog create-session-dialog--agent';
     agent.style.boxSizing = 'border-box';
@@ -1648,27 +1740,38 @@ try {
       if (box(recovery).top < box(button).bottom) throw Error(width + ': recovery overlaps launch');
       recovery.remove();
     }
-    if (box(content).width >= 850) {
+    if (wide) {
       near(box(summaries.firstElementChild).top, box(summaries.lastElementChild).top, 'empty summary row');
       near(box(summaries.lastElementChild).left - box(summaries.firstElementChild).right, 24, 'empty summary gap');
     }
-    summaries.insertAdjacentHTML('beforebegin', '<section class="dashboard-sessions-section"><div class="dashboard-session-heading"><h2>Recent Sessions</h2></div><div class="dashboard-session-list"></div></section>');
-    const list = find('.dashboard-session-list');
+    summaries.insertAdjacentHTML('beforebegin', '<section class="dashboard-sessions-section"><div class="dashboard-session-heading"><h2>Recent Sessions</h2></div>'
+      + '<div class="dashboard-session-frame">' + guide('Open or resume a session. Use its menu for more actions.')
+      + '<div class="dashboard-session-list" role="region" aria-label="Recent Sessions"></div></div></section>');
+    const frame = find('.dashboard-session-frame'), list = find('.dashboard-session-list');
+    const sessionGuide = frame.querySelector('.dashboard-guide');
     for (const count of [1, 3, 4, 6]) {
       list.innerHTML = card.repeat(count);
-      if (textStyle(list).borderTopStyle !== 'solid' || textStyle(list.firstElementChild).borderLeftStyle !== 'none') throw Error(width + ': expected one session frame');
+      if (count === 4) {
+        find('.dashboard-session-heading').insertAdjacentHTML('beforeend', '<small>Scroll to see more</small>');
+        if (wide) list.tabIndex = 0;
+      }
+      if (textStyle(frame).borderTopStyle !== 'solid' || list.clientTop || textStyle(list.firstElementChild).borderLeftStyle !== 'none') throw Error(width + ': expected one session frame');
       for (const label of [list.querySelector('.session-stat-card__name'), find('.dashboard-github-card__link'), summaries.lastElementChild.querySelector('.stat-card__title')]) {
         if (textStyle(label).textTransform !== 'uppercase' || textStyle(label).fontWeight !== '400') throw Error(width + ': card title hierarchy');
       }
       if (textStyle(find('.dashboard-session-heading h2')).textTransform !== 'uppercase') throw Error(width + ': section title case');
-      if (box(content).width >= 850) {
-        near(box(list).top, box(summaries.querySelector('.stat-card')).top, 'session frame top');
-        near(box(list).bottom, box(summaries).bottom, 'session frame bottom');
+      if (wide) {
+        near(box(frame).top, box(summaries.querySelector('.stat-card')).top, 'session frame top');
+        near(box(frame).bottom, box(summaries).bottom, 'session frame bottom');
         near(box(summaries.lastElementChild).top - box(summaries.firstElementChild).bottom, 24, 'summary section gap');
         for (const row of list.children) near(box(row).height, 124, 'session row height');
-        if (count >= 4) near(box(list).top + list.clientTop + list.clientHeight - box(list.children[3]).top, 42, 'fourth session preview');
+        if (count >= 4) {
+          const preview = box(list).bottom - box(list.children[3]).top;
+          if (!tips) near(preview, 42, 'fourth session preview');
+          else if (preview <= 42 || preview >= 124) throw Error(width + ': expected a larger partial fourth session with guides, got ' + preview);
+        }
       }
-      if (count <= 3 && list.scrollHeight > list.clientHeight) throw Error(width + ': three sessions must fit without scrolling');
+      if ((list.scrollHeight > list.clientHeight) !== (wide && count >= 4)) throw Error(width + ': unexpected session overflow for ' + count);
     }
     function checkSessionCard(row) {
       const originalHeight = box(row).height;
@@ -1743,12 +1846,13 @@ try {
     const [latest, usage] = summaries.children;
     near(box(latest).width, box(usage).width, 'summary widths');
     near(box(latest).height, box(usage).height, 'summary heights');
-    if (box(content).width >= 850) {
-      near(box(summaries).left - box(list).right, 24, 'overview column gap');
-      near(box(list).width, (box(content).width - 24) / 2, 'session viewport width');
-      near(box(list).height, box(summaries).bottom - box(latest.querySelector('.stat-card')).top, 'session viewport matches summary stack');
-      near(box(list).height, 416, 'session viewport height');
-      scrollToEnd(list, list.lastElementChild);
+    if (sessionGuide && box(sessionGuide).bottom > box(list).top + 1) throw Error(width + ': guide overlaps session rows');
+    if (wide) {
+      near(box(summaries).left - box(frame).right, 24, 'overview column gap');
+      near(box(frame).width, (box(content).width - 24) / 2, 'session frame width');
+      near(box(frame).height, box(summaries).bottom - box(latest.querySelector('.stat-card')).top, 'session frame matches summary stack');
+      if (!tips) near(box(frame).height, 416, 'session frame height');
+      scrollToEnd(list, list.lastElementChild, sessionGuide);
     } else {
       if (list.scrollHeight > list.clientHeight || box(summaries).top < box(list.lastElementChild).bottom) {
         throw Error(width + ': narrow Dashboard must show every session before the summaries without a nested scroll');
@@ -1758,28 +1862,31 @@ try {
 
     // Code appends a browser band without repositioning the shared overview.
     const before = box(button), overviewTop = box(overview).top;
-    if (phone) {
-      near(box(usage).top - box(latest).bottom, 24, 'stacked summary gap');
-      near(box(list.children[1]).top - box(list.firstElementChild).bottom, 0, 'contiguous session rows');
-      const tile = latest.querySelector('.stat-card'), row = tile.querySelector('.stat-card__metric');
-      near(box(tile).top - box(latest.querySelector('h2')).bottom, 12, 'summary heading clearance');
-      near(box(row).left - box(tile).left, 17, 'summary border and inset');
-      near(parseFloat(textStyle(latest.querySelector('h2')).fontSize), 16, 'section type');
-      near(parseFloat(textStyle(find('.session-stat-card__name')).fontSize), 14, 'session name');
-      near(parseFloat(textStyle(list.querySelector('.stat-card__metric-value')).fontSize), 14, 'session metadata');
+    if (phone) near(box(usage).top - box(latest).bottom, 24, 'stacked summary gap');
+    near(box(list.children[1]).top - box(list.firstElementChild).bottom, 0, 'contiguous session rows');
+    for (const section of [latest, usage]) {
+      const tile = section.querySelector('.stat-card'), row = tile.querySelector('.stat-card__metric');
+      near(box(tile).top - box(section.querySelector('h2')).bottom, 12, 'summary heading clearance');
+      near(box(row.firstElementChild).left - box(tile).left, 17, 'summary border and inset');
       near(box(tile).right - box(row.lastElementChild).right + parseFloat(textStyle(row.lastElementChild).paddingRight), 17, 'aligned value inset');
-      near(parseFloat(textStyle(row.firstElementChild).fontSize), 14, 'summary label type');
-      near(parseFloat(textStyle(row.lastElementChild).fontSize), 13, 'summary value type');
-      near(box(row.nextElementSibling.firstElementChild).top - box(row.firstElementChild).top, 36, 'summary row pitch');
+      near(box(row.nextElementSibling.firstElementChild).top - box(row.firstElementChild).top, wide && !tips ? 45 : 36, 'summary row pitch');
     }
+    function checkBodyType(element) {
+      if (textStyle(element).fontSize !== '14px') throw Error(width + ': expected 14px for ' + element.className + ', got ' + textStyle(element).fontSize);
+    }
+    for (const element of overview.querySelectorAll('.stat-card__title, .stat-card__metric-label, .stat-card__metric-value')) checkBodyType(element);
     content.insertAdjacentHTML('beforeend', '<div class="dashboard-browsers"' + (phone ? ' data-layout="flip"' : '') + '>'
-      + '<div class="panel-flip-face panel-flip-face--github" data-active="false"><div class="dashboard-browser-heading"><h2>GitHub Browser</h2></div>'
-      + '<div class="github-panel"><div class="github-connected-header"><a class="github-connected-login">OctoCat</a></div><div class="github-repo-list"><div class="github-repo-rows">'
-      + '<div class="github-repo-row">Repository</div></div></div></div></div>'
+      + '<div class="panel-flip-face panel-flip-face--github" data-active="false"><div class="dashboard-browser-heading"><h2>GitHub Browser</h2>'
+      + (phone ? '<button class="icon-button">Flip</button>' : '') + '</div>'
+      + '<div class="github-panel">' + guide('Select visibility or size to clone into a new or running session.')
+      + '<div class="github-connected-header"><a class="github-connected-login">OctoCat</a><div class="github-connected-actions">'
+      + ['Search', 'Sync', 'Disconnect'].map(title => '<button class="icon-button" title="' + title + '"></button>').join('') + '</div></div>'
+      + '<div class="github-repo-list"><div class="github-repo-rows">' + rows.repo + '</div></div></div></div>'
       + '<div class="panel-flip-face panel-flip-face--storage" data-active="true"><div class="dashboard-browser-heading"><h2>Storage Browser</h2>'
       + (phone ? '<button class="icon-button">Flip</button>' : '') + '</div>'
-      + '<div class="storage-browser"><div class="storage-browser-header"><nav class="storage-breadcrumbs"><button class="breadcrumb-item">~/</button></nav>'
-      + '<div class="storage-actions"></div></div><div class="storage-drop-zone">' + '<div class="storage-item">File</div>'.repeat(20)
+      + '<div class="storage-browser">' + guide('Open a folder. See file counts and sizes on the right.')
+      + '<div class="storage-browser-header"><nav class="storage-breadcrumbs"><button class="breadcrumb-item">~/</button></nav>'
+      + '<div class="storage-actions"></div></div><div class="storage-drop-zone">' + rows.folder + rows.file.repeat(19)
       + '</div></div></div></div>');
     const browsers = find('.dashboard-browsers'), [github, storage] = browsers.children;
     const breadcrumbs = find('.storage-breadcrumbs');
@@ -1796,7 +1903,12 @@ try {
     checkFrame();
     near(box(button).top, before.top, 'New Session top in Code');
     near(box(overview).top, overviewTop, 'overview top in Code');
-    checkRotation(shortTip, longTip);
+    checkLaunch();
+    if (tips) checkRotation();
+    for (const title of content.querySelectorAll('h2')) {
+      const style = textStyle(title);
+      if (style.fontSize !== '16px' || style.fontWeight !== '600' || style.textTransform !== 'uppercase') throw Error(width + ': section typography for ' + title.textContent);
+    }
     const latestLogin = textStyle(find('.dashboard-github-card__link'));
     const browserLogin = textStyle(find('.github-connected-login'));
     for (const role of ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'color', 'textTransform', 'letterSpacing']) {
@@ -1811,8 +1923,46 @@ try {
       near(flip.height, 44, 'flip target height');
       if (flip.top < box(overview).bottom || flip.bottom > box(find('.storage-browser')).top + 1) throw Error(width + ': flip target overlaps a card');
     }
+    function checkGuide(owner) {
+      if (!tips) return;
+      const help = owner.querySelector(':scope > .dashboard-guide');
+      const range = doc.createRange();
+      range.selectNodeContents(help);
+      const text = range.getBoundingClientRect(), style = textStyle(help);
+      checkBodyType(help);
+      if (style.lineHeight !== '20px' || style.fontWeight !== '400' || style.backgroundImage !== 'none'
+          || !text.height || text.height > 41 || text.left < box(owner).left + 16 || text.bottom > box(help).bottom + 1) {
+        throw Error(width + ': guide must fit two lines inside ' + owner.className + ', got ' + text.height + 'px of text');
+      }
+      near(box(owner).right - text.right, 17, 'right-aligned guide inset');
+      const border = () => doc.defaultView.getComputedStyle(help, '::before').backgroundImage;
+      const original = border();
+      owner.style.setProperty('--dashboard-action-fill', '#cc6633');
+      const themed = border();
+      owner.style.removeProperty('--dashboard-action-fill');
+      if (original === themed || !themed.includes('rgb(204, 102, 51)') || !themed.includes('53.2%')) throw Error(width + ': guide border does not follow accent');
+    }
+    for (const owner of [frame, latest.querySelector('.stat-card'), usage.querySelector('.stat-card'), find('.storage-browser')]) checkGuide(owner);
+    function checkMetadata(group, storageCount) {
+      const [label, separator, size] = group.children;
+      for (const cell of group.children) checkBodyType(cell);
+      const unit = doc.createElement('span');
+      unit.style.cssText = 'position:absolute; width:1ch';
+      group.append(unit);
+      const ch = box(unit).width;
+      unit.remove();
+      near(box(separator).width, ch, 'metadata separator');
+      near(box(separator).left - box(label).right, 4, 'metadata left gap');
+      near(box(size).left - box(separator).right, 4, 'metadata right gap');
+      near(box(group.parentElement).right - box(size).right, 16, 'metadata right inset');
+      if (box(size).width < 8 * ch - 1 || (storageCount && box(label).width < 3 * ch - 1)) throw Error(width + ': narrow metadata columns');
+    }
     const files = find('.storage-drop-zone'), repos = find('.github-repo-rows');
-    near(box(files.firstElementChild).height, 44, 'Storage row height');
+    near(box(files.firstElementChild).height, 44, 'Storage folder height');
+    near(box(files.lastElementChild).height, 44, 'Storage file height');
+    for (const selector of ['.storage-item-folder-meta', '.storage-item-name', '.storage-item--file .storage-item-size']) checkBodyType(find(selector));
+    checkMetadata(find('.storage-folder-totals'), true);
+    near(box(files.lastElementChild).right - box(files.lastElementChild.lastElementChild).right, 16, 'file size inset');
     if (phone) {
       if (box(github).height || box(storage).height > doc.defaultView.innerHeight * 0.75 + 1) {
         throw Error(width + ': only the active browser should fit within 75% of the phone viewport');
@@ -1822,25 +1972,34 @@ try {
       near(githubPanel.width, storagePanel.width, 'browser widths');
       near(githubPanel.top, storagePanel.top, 'browser tops');
       near(box(files).height, 264, 'Storage list cap');
-      near(box(repos.firstElementChild).height, 44, 'GitHub row height');
       if (githubPanel.height >= storagePanel.height) throw Error(width + ': short GitHub browser must not stretch to Storage height');
-      repos.innerHTML = repos.innerHTML.repeat(10);
-      near(box(repos).height, 264, 'GitHub list cap');
-      scrollToEnd(repos, repos.lastElementChild);
     }
-    scrollToEnd(files, files.lastElementChild);
+    scrollToEnd(files, files.lastElementChild, storage.querySelector('.dashboard-guide'));
     scrollToEnd(body, storage);
     verifyStorageBrowserControls(find('.storage-browser'), breadcrumbs, width);
+    if (phone) {
+      storage.dataset.active = 'false';
+      github.dataset.active = 'true';
+      if (box(storage).height || !box(github).height) throw Error(width + ': cannot switch to GitHub');
+    }
+    checkGuide(find('.github-panel'));
+    const link = find('.github-repo-name'), clone = find('.github-repo-clone-btn');
+    near(box(repos.firstElementChild).height, 44, 'GitHub row height');
+    near(box(clone).height, 44, 'metadata hit target');
+    checkBodyType(link);
+    checkMetadata(clone, false);
+    if (link.scrollWidth > link.clientWidth + 1) throw Error(width + ': short repository name truncated');
+    link.firstElementChild.textContent = 'a-long-repository-name-'.repeat(5) + 'suffix';
+    if (link.scrollWidth <= link.clientWidth || textStyle(link).textOverflow !== 'ellipsis' || textStyle(link).direction !== 'rtl'
+        || box(link).right > box(clone).left || repos.scrollWidth > repos.clientWidth + 1) throw Error(width + ': repository suffix must fit beside clone');
+    repos.innerHTML += rows.repo.repeat(16);
+    if (!phone) near(box(repos).height, 264, 'GitHub list cap');
+    else if (box(github).height > doc.defaultView.innerHeight * 0.75 + 1) throw Error(width + ': GitHub exceeds phone height cap');
+    scrollToEnd(repos, repos.lastElementChild, github.querySelector('.dashboard-guide'));
     browsers.remove();
     near(box(button).top, before.top, 'New Session top on Vibe return');
     near(box(overview).top, overviewTop, 'overview top on Vibe return');
-    const welcome = find('.tips-card');
-    welcome.className = 'welcome-card';
-    const first = 'REAL ARTISTS SHIP. - STEVE JOBS, 1983';
-    const last = 'FIRST DO IT, THEN DO IT RIGHT, THEN DO IT BETTER. - ADDY OSMANI, 2015';
-    welcome.innerHTML = '<div class="dashboard-card__heading">Welcome Back</div>' + rotating(first, last);
-    find('.dashboard-card__content').insertAdjacentHTML('afterbegin', '<span class="dashboard-card__text--static">Last session 5 minutes ago</span>');
-    checkRotation(first, last);
+    checkLaunch();
   }
   function verifyStorageBrowserControls(side, breadcrumbs, width) {
     const fits = (hit, bounds) => hit.width > 0 && hit.height > 0 && hit.left >= bounds.left && hit.right <= bounds.right &&
@@ -2648,12 +2807,13 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   await verifyPassive('reload');
 
   async function verifyDashboardHover() {
-    const html = '<style>' + [...dashboardCss, ...workspaceCss].join('\n') + '</style>'
+    const html = '<!doctype html><style>' + [dashboardReset, ...dashboardCss, ...workspaceCss].join('\n') + '</style>'
       + '<div class="dashboard dashboard-container" style="display:block">'
       + '<button class="dashboard-new-session-btn">+ New Session</button>'
-      + '<div class="dashboard-browsers" style="display:block"><div class="storage-item">File</div><div class="github-repo-row">Repo</div></div>'
-      + '<div class="dashboard-summaries" style="display:block"><div class="stat-card"><div class="stat-card__metric">Latest</div></div>'
-      + '<div class="stat-card"><div class="stat-card__metric">Usage</div></div></div>'
+      + '<div class="dashboard-browsers" style="display:block">' + dashboardRows.file + dashboardRows.repo + '</div>'
+      + '<div class="dashboard-summaries" style="display:block"><div class="stat-card"><div class="stat-card__header"><a href="#profile" class="dashboard-github-card__link">OctoCat</a></div>'
+      + '<div class="stat-card__metrics">' + dashboardRows.latest + '</div></div>'
+      + '<div class="stat-card"><div class="stat-card__header">Example</div><div class="stat-card__metrics"><div class="stat-card__metric">Usage</div></div></div></div>'
       + '<div class="stat-card session-stat-card" data-status="running"><button class="session-stat-card__selector">Session</button></div></div>';
     await page(`new Promise(resolve => {
       const frame = document.createElement('iframe');
@@ -2664,24 +2824,35 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       document.body.append(frame);
     })`);
     try {
-      const rows = `document.getElementById('hover-check').contentDocument.querySelectorAll('.dashboard-new-session-btn, .storage-item, .github-repo-row, .stat-card__metric, .session-stat-card__selector')`;
-      for (let i = 0; i < 6; i++) {
+      for (const selector of ['.dashboard-new-session-btn', '.storage-item-name', '.github-repo-name', '.github-repo-clone-btn',
+        '.dashboard-github-card__link', '.dashboard-github-card__repo', '.dashboard-github-card__age',
+        '.stat-card:last-child .stat-card__header', '.stat-card:last-child .stat-card__metric', '.session-stat-card__selector']) {
+        const target = `document.getElementById('hover-check').contentDocument.querySelector(${JSON.stringify(selector)})`;
         const point = await page(`(() => {
-          const target = ${rows}[${i}];
-          target.scrollIntoView({block:'center', behavior:'instant'});
-          const rect = target.getBoundingClientRect();
-          return {x:rect.left + 12, y:rect.top + rect.height / 2};
+          const cell = ${target};
+          cell.scrollIntoView({block:'center', behavior:'instant'});
+          const rect = cell.getBoundingClientRect();
+          return {x:rect.left + rect.width / 2, y:rect.top + rect.height / 2};
         })()`);
         await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
-        await until('Dashboard hover target ' + i, () => page(`(() => {
-          const target = ${rows}[${i}];
+        await until('Dashboard hover ' + selector, () => page(`(() => {
+          const cell = ${target};
           const shade = 'rgba(63, 63, 70, 0.5)';
-          const card = target.closest('.session-stat-card');
-          if (!target.matches(':hover')) return false;
-          if (target.matches('.dashboard-new-session-btn')) return getComputedStyle(target).textDecorationLine === 'none';
-          if (!card) return getComputedStyle(target).backgroundColor === shade;
-          const style = getComputedStyle(card);
-          return style.backgroundImage.includes(shade) && style.backgroundColor === 'rgb(7, 91, 153)';
+          if (!cell.matches(':hover') || getComputedStyle(cell).textDecorationLine !== 'none') return false;
+          if (cell.matches('.dashboard-new-session-btn')) return true;
+          const card = cell.closest('.session-stat-card');
+          if (card) {
+            const style = getComputedStyle(card);
+            return style.backgroundImage.includes(shade) && style.backgroundColor === 'rgb(7, 91, 153)';
+          }
+          const row = cell.closest('.storage-item, .github-repo-row, .stat-card__metric, .stat-card__header');
+          if (cell !== row && getComputedStyle(cell).backgroundColor !== 'rgba(0, 0, 0, 0)') return false;
+          const tile = row.closest('.stat-card');
+          if (tile) {
+            const bounds = tile.getBoundingClientRect(), paint = row.getBoundingClientRect();
+            if (Math.abs(paint.left - bounds.left - tile.clientLeft) > 1 || Math.abs(paint.width - tile.clientWidth) > 1) return false;
+          }
+          return getComputedStyle(row).backgroundColor === shade;
         })()`), Boolean);
       }
     } finally { await page(`document.getElementById('hover-check').remove()`); }

@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@solidjs/testing-library';
-import { mdiSourcePull } from '@mdi/js';
 
 // RepoRow opens ClonePicker, which pulls in the api + session store. Mock both
 // so the row renders in isolation and the picker mounts on click.
@@ -49,20 +48,20 @@ describe('RepoRow Clone button', () => {
     cleanup();
   });
 
-  it('REQ-GITHUB-002: shows one short name with owner-qualified link identity and a separate source-pull action', () => {
-    const updated_at = new Date(Date.now() - 3 * 86_400_000).toISOString();
-    const repo = { ...REPO, updated_at, pushed_at: new Date().toISOString(), visibility: 'internal', private: true };
+  it('REQ-GITHUB-002 AC6: keeps the full repository link identity separate from cloning', () => {
+    const name = 'codeflare-workspace-documentation-tools-with-a-distinctive-suffix';
+    const full_name = `octocat/${name}`;
+    const repo = { ...REPO, name, full_name, visibility: 'internal', private: true };
     const { container } = render(() => <RepoRow repo={repo} />);
-    const link = screen.getByRole('link', { name: 'octocat/hello' });
-    expect(link).toHaveAttribute('title', 'octocat/hello');
-    expect(link).toHaveTextContent(/^hello$/);
-    expect(container.textContent?.match(/hello/g)).toHaveLength(1);
-    expect(container).toHaveTextContent(/internal\s*·\s*3d ago/);
-    expect(container).not.toHaveTextContent(/\||\d+\s*(?:B|KB|MB|GB|TB)\b/);
-    const trigger = screen.getByRole('button', { name: /clone.*hello/i });
+    const link = screen.getByRole('link', { name: full_name });
+    expect(link).toHaveAttribute('title', full_name);
+    expect(link).toHaveAttribute('href', `https://github.com/${full_name}`);
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link.textContent).toBe(name);
+    expect(container.textContent?.replace(/\s/g, '')).toBe(`${name}internal`);
+    const trigger = screen.getByRole('button', { name: `Clone ${full_name}` });
     expect(trigger).toBeEnabled();
-    expect(trigger).not.toHaveTextContent(/clone/i);
-    expect(trigger.querySelector('path')).toHaveAttribute('d', mdiSourcePull);
+    expect(trigger).toHaveAttribute('title', 'Clone into a session');
     link.addEventListener('click', event => event.preventDefault(), { once: true });
     fireEvent.click(link);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -72,24 +71,34 @@ describe('RepoRow Clone button', () => {
   it.each([
     [0, '0 B'], [1, '1 KB'], [1023, '1023 KB'], [1024, '1 MB'], [1287, '1.26 MB'],
     [1536, '1.5 MB'], [1024 ** 2, '1 GB'], [1024 ** 3, '1 TB'],
-  ] as const)('REQ-GITHUB-002: formats %i KB reported by GitHub as %s before the clone action', (size, label) => {
-    const repo = { ...REPO, size };
-    const { container } = render(() => <RepoRow repo={repo} />);
-    const value = screen.getByText(label);
-    expect(value).toBeVisible();
-    expect(value).toHaveAttribute('title', expect.stringMatching(/GitHub/i));
-    const separator = screen.getByText('|');
-    expect(separator).toHaveAttribute('aria-hidden', 'true');
-    const clone = screen.getByRole('button', { name: /clone.*hello/i });
-    expect(value.compareDocumentPosition(separator) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(separator.compareDocumentPosition(clone) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(container).not.toHaveTextContent(/\bfiles?\b/i);
+  ] as const)('REQ-GITHUB-329 AC2: shows visibility and %i KB as %s in the clone control', (size, label) => {
+    render(() => <RepoRow repo={{ ...REPO, size }} />);
+    const trigger = screen.getByRole('button', { name: 'Clone octocat/hello' });
+    expect(trigger.textContent?.replace(/\s/g, '')).toBe(`public|${label.replace(/\s/g, '')}`);
+    expect(trigger).toHaveAccessibleDescription(`public ${label}`);
+    expect(screen.getByText(label)).toBeVisible();
+    expect(screen.getByText(label)).toHaveAttribute('title', 'Repository size reported by GitHub');
+    expect(screen.getByText('|')).toHaveAttribute('aria-hidden', 'true');
   });
 
-  it('keeps a recent update labeled today in the repository browser', () => {
-    const updated_at = new Date(Date.now() - 2 * 60 * 60_000).toISOString();
-    render(() => <RepoRow repo={{ ...REPO, updated_at }} />);
-    expect(screen.getByText('today', { exact: true })).toBeVisible();
+  it('REQ-GITHUB-329 AC1: omits the update age and keeps visibility actionable without a size or separator', () => {
+    const updated_at = new Date().toISOString();
+    render(() => <RepoRow repo={{ ...REPO, updated_at, visibility: '', private: true }} />);
+    expect(screen.getByTestId('github-repo-row')).toHaveTextContent(/^hello\s*private$/);
+    expect(screen.queryByTitle(updated_at)).not.toBeInTheDocument();
+    const trigger = screen.getByRole('button', { name: 'Clone octocat/hello' });
+    expect(trigger).toHaveAccessibleDescription('private');
+    fireEvent.click(screen.getByText('private'));
+    expect(screen.getByRole('dialog', { name: 'Clone repository' })).toHaveTextContent('trunk');
+  });
+
+  it.each(['public', '|', '0 B'])('REQ-GITHUB-004: clicking %s opens the same clone picker', part => {
+    render(() => <RepoRow repo={{ ...REPO, size: 0 }} />);
+    fireEvent.click(screen.getByText(part));
+    expect(screen.getByRole('dialog', { name: 'Clone repository' })).toHaveTextContent('trunk');
+    expect(screen.getByTestId('clone-picker-agent-pi')).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Close clone picker' }));
+    expect(screen.getByTestId('github-repo-clone-btn')).toHaveFocus();
   });
 
   it('keeps keyboard focus in the clone dialog and returns it on Escape', () => {

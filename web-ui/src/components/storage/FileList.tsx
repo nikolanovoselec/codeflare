@@ -49,14 +49,6 @@ const formatLastModified = (raw: string): string => {
   return formatRelativeTime(d);
 };
 
-const rootPurposes: Record<string, string> = {
-  'Documentation/': 'Guides and reference',
-  'Examples/': 'Sample projects',
-  'Temporary/': 'Scratch space',
-  'Uploads/': 'Shared session files',
-  'Vault/': 'Persistent notes',
-};
-
 const shortContainerPath = (path: string): string => path.replace(/^\/home\/user\//, '~/');
 
 // Only the root has a display mapping. Navigation and totals always use the raw prefix.
@@ -87,7 +79,6 @@ const FileList: Component<FileListProps> = (props) => {
         {(prefix) => {
           const rawName = prefix.split('/').filter(Boolean).pop() || prefix;
           const special = getSpecialFolder(prefix);
-          const purpose = prefix.endsWith('/') ? rootPurposes[prefix] : undefined;
           let pathLabel: HTMLSpanElement | undefined;
           onMount(() => {
             const timer = setTimeout(() => {
@@ -142,19 +133,18 @@ const FileList: Component<FileListProps> = (props) => {
                   </button>
                 )}
               </Show>
-              <span class="storage-folder-label">
-                <span
-                  ref={pathLabel}
-                  class="storage-item-folder-meta"
-                  data-testid={special ? `special-folder-path-${special.id}` : `folder-path-${rawName}`}
-                >{folderShortPath(prefix)}</span>
-                <Show when={!props.standalone && purpose}><small>{purpose}</small></Show>
-              </span>
+              <span
+                ref={pathLabel}
+                class="storage-item-folder-meta"
+                data-testid={special ? `special-folder-path-${special.id}` : `folder-path-${rawName}`}
+              >{folderShortPath(prefix)}</span>
               <Show when={!props.standalone && prefix.endsWith('/') ? storageStore.stats?.folderTotals?.[prefix] : undefined}>
                 {(total) => (
                   <span class="storage-folder-totals"
                     title={`${total().count} files including subfolders; ${formatSize(total().sizeBytes)} stored`}>
-                    <span>{total().count}</span> <span>|</span> <span>{formatSize(total().sizeBytes)}</span>
+                    <span>{total().count}</span>
+                    <span aria-hidden="true">|</span>
+                    <span class="storage-item-size">{formatSize(total().sizeBytes)}</span>
                   </span>
                 )}
               </Show>
@@ -175,11 +165,11 @@ const FileList: Component<FileListProps> = (props) => {
 
       <For each={props.displayedItems().objects}>
         {(obj) => {
-          const icon = getFileIcon(getFileName(obj.key));
+          const name = getFileName(obj.key);
           return (
             <div
               class="storage-item storage-item--file"
-              data-testid={`file-${getFileName(obj.key)}`}
+              data-testid={`file-${name}`}
               classList={{ 'storage-item--selected': props.selectedKeySet().has(obj.key) }}
               draggable="true"
               onDragStart={(e) => props.handleFileDragStart(obj.key, e)}
@@ -196,7 +186,7 @@ const FileList: Component<FileListProps> = (props) => {
                 />
               </Show>
               <Show when={props.standalone} fallback={<Icon path={mdiFileDocumentOutline} size={16} class="storage-item-icon" />}>
-                <span class="storage-item-icon-dot" style={{ "background-color": icon.color }} />
+                <span class="storage-item-icon-dot" style={{ "background-color": getFileIcon(name).color }} />
               </Show>
               <span
                 class="storage-item-name"
@@ -210,10 +200,7 @@ const FileList: Component<FileListProps> = (props) => {
                     window.open(getViewUrl(obj.key), '_blank', 'noopener,noreferrer');
                   }
                 }}
-              >
-                {getFileName(obj.key)}
-                <Show when={!props.standalone}><small>{icon.label}</small></Show>
-              </span>
+              >{name}</span>
               <span class="storage-item-size">{formatSize(obj.size, props.standalone ? 1 : 2)}</span>
               <Show when={props.standalone}><span class="storage-item-modified">{formatLastModified(obj.lastModified)}</span></Show>
             </div>

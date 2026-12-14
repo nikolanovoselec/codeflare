@@ -161,13 +161,13 @@ it('REQ-SESSION-243: both surfaces swap resume details for progress and restore 
     expectMessageOnly(view);
     expect(view.queryByText('1.5 MB')).toBeNull();
     expect(view.getByRole('status', { name: 'Memory consolidation pending' })).toBeVisible();
-    expect(view.queryByText('23%')).toBeNull();
+    expect(view.queryByText('23/100%')).toBeNull();
   }
   polled = { status: 'stopped', lifecycle: 'stopped', generation: 7, revision: 12, transcriptBytes: 2048, restoreRepoCount: 0 };
   await sessionStore.refreshSessionStatuses();
   for (const view of cards()) {
     expect(view.queryByRole('status', { name: 'Memory consolidation pending' })).toBeNull();
-    for (const value of ['23%', '1.1/4G', '4/10G', 'Transcript', 'Repos']) expect(view.getByText(value)).toBeVisible();
+    for (const value of ['23/100%', '1.1/4G', '4/10G', 'Transcript', 'Repos']) expect(view.getByText(value)).toBeVisible();
     expect(view.getByText('2 KB')).toBeVisible();
     expect(view.getByText('0')).toBeVisible();
   }
@@ -517,9 +517,9 @@ it('REQ-SESSION-043: a failed Delete without a shutdown phase returns to idle po
   await vi.advanceTimersByTimeAsync(0);
   polled = { ...polled!, revision: 12, metrics: { cpu: '26%', mem: '1G', hdd: '3G' } };
   await vi.advanceTimersByTimeAsync(SESSION_POLL_TRANSITION_MS);
-  expect(card().queryByText('26%')).not.toBeInTheDocument();
+  expect(card().queryByText('26/100%')).not.toBeInTheDocument();
   await vi.advanceTimersByTimeAsync(SESSION_POLL_STABLE_MS - SESSION_POLL_TRANSITION_MS);
-  expect(card().getByText('26%')).toBeVisible();
+  expect(card().getByText('26/100%')).toBeVisible();
 });
 
 it('REQ-SESSION-043: refresh called after Delete acceptance does not join a pre-command read', async () => {
@@ -567,7 +567,7 @@ it.each(['poll', 'catalog'] as const)('REQ-SESSION-043: both cards hide the prev
     onCreateSession={() => {}} onClose={() => {}} isMobileView={false} />);
   const cards = () => screen.getAllByTestId(`session-stat-card-${id}`).map(node => within(node));
   expect(cards()).toHaveLength(2);
-  for (const view of cards()) expect(view.getByText('7%')).toBeVisible();
+  for (const view of cards()) expect(view.getByText('7/100%')).toBeVisible();
 
   project('stopping', 11);
   await sessionStore.refreshSessionStatuses();
@@ -578,7 +578,7 @@ it.each(['poll', 'catalog'] as const)('REQ-SESSION-043: both cards hide the prev
   const expectPlaceholders = () => {
     expect(cards()).toHaveLength(2);
     for (const view of cards()) {
-      for (const value of ['7%', '1.2G', '3.1G']) expect(view.queryByText(value)).not.toBeInTheDocument();
+      for (const value of ['7/100%', '1.2G', '3.1G']) expect(view.queryByText(value)).not.toBeInTheDocument();
       expect(view.getAllByText('...', { exact: true })).toHaveLength(3);
     }
   };
@@ -606,7 +606,7 @@ it.each(['poll', 'catalog'] as const)('REQ-SESSION-043: both cards hide the prev
   polled = { ...polled, revision: 14, metrics: { cpu: '21%', mem: '2.1G', hdd: '4.2G', updatedAt } };
   await sessionStore.refreshSessionStatuses();
   for (const view of cards()) {
-    for (const value of ['21%', '2.1G', '4.2G']) expect(view.getByText(value)).toBeVisible();
+    for (const value of ['21/100%', '2.1G', '4.2G']) expect(view.getByText(value)).toBeVisible();
   }
 });
 
@@ -663,11 +663,11 @@ it.each(['confirmed', 'omitted row', 'omitted metrics', 'failed', 'partial fallb
     for (const view of cards()) {
       expect(view.getByRole('status', { name: 'STOPPED' })).toBeVisible();
       if (outcome === 'confirmed') {
-        expect(view.getByText('21%')).toBeVisible();
-        expect(view.queryByText('7%')).not.toBeInTheDocument();
+        expect(view.getByText('21/100%')).toBeVisible();
+        expect(view.queryByText('7/100%')).not.toBeInTheDocument();
         expect(view.queryByText('Last known metrics')).not.toBeInTheDocument();
       } else {
-        for (const value of ['7%', '1.2G', '3.1G']) expect(view.getByText(value)).toBeVisible();
+        for (const value of ['7/100%', '1.2G', '3.1G']) expect(view.getByText(value)).toBeVisible();
         expect(view.queryByText('Last known metrics')).not.toBeInTheDocument();
       }
     }

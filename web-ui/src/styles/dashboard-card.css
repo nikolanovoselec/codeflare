@@ -1,48 +1,65 @@
-.tips-card,
-.welcome-card {
+.tips-card {
+  display: grid;
+  grid-template-columns: 19px minmax(0, 1fr) 18px;
+  align-items: center;
+  gap: 11px;
   flex: 1;
   min-width: 0;
+  min-height: 50px;
+  padding: 0 15px;
+  border: 1px solid #28424f;
+  border-radius: 7px;
+  background: #12252f;
+  color: var(--color-text-primary);
+  font: 400 var(--text-base)/1.25rem system-ui, sans-serif;
+  text-align: start;
   cursor: pointer;
+  touch-action: pan-y pinch-zoom;
   user-select: none;
   -webkit-user-select: none;
 }
 
-.dashboard-card__heading {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin-block-end: var(--space-1);
-}
+.tips-card > svg:first-child { color: #74d5ff; }
+.tips-card > svg:last-child { color: #bed4df; }
+.tips-card:hover { border-color: #54717f; }
+.tips-card:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 
-.dashboard-card__heading svg { color: var(--color-text-secondary); }
-
+/* The launch row always reserves two lines, even for one-line messages. */
 .dashboard-card__content {
-  max-inline-size: 66ch;
-  color: var(--color-text-secondary);
-  overflow-wrap: anywhere;
-}
-
-.dashboard-card__text--static { display: block; }
-
-/* Let the tallest eligible message reserve the row, not the scramble glyphs. */
-.dashboard-card__rotation {
-  display: grid;
   position: relative;
+  display: grid;
   grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  height: 2lh;
 }
 
-.dashboard-card__rotation > [aria-hidden] {
-  grid-area: 1 / 1;
-  visibility: hidden;
-}
-
-.dashboard-card__text {
+.dashboard-card__ruler {
   position: absolute;
-  inset: 0;
-  overflow: clip;
+  width: 100%;
+  overflow: hidden;
+  visibility: hidden;
+  white-space: pre;
 }
+
+.dashboard-card__ruler > span,
+.dashboard-card__slot {
+  display: inline-block;
+  vertical-align: top;
+  white-space: pre;
+}
+
+.dashboard-card__text { white-space: nowrap; }
+.dashboard-card__slot { height: 1lh; }
+.dashboard-card__slot > span {
+  display: inline-block;
+  transform-origin: left;
+  transform: scaleX(var(--tip-scale, 1));
+}
+.dashboard-card__break { display: block; height: 0; visibility: hidden; }
+
+/* SVG text fits each unresolved glyph to its slot instead of clipping it. */
+.dashboard-card__slot svg { display: block; fill: currentColor; font-size: 14px; }
 
 @media (max-width: 640px) {
-  .tips-card, .welcome-card { flex: none; }
-  .dashboard-card__content { max-inline-size: none; }
+  .tips-card { flex: none; width: 100%; min-height: 64px; }
 }

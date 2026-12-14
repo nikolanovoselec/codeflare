@@ -138,10 +138,13 @@ export const loadSettings = (): Settings => {
   }
 };
 
+export const DASHBOARD_TIPS_CHANGED = 'codeflare:dashboard-tips';
+
 export const saveSettings = (settings: Settings): void => {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
   } catch {
-    // Silently fail if localStorage is not available
+    // Apply this change to the current page even if storage is unavailable.
   }
+  window.dispatchEvent(new CustomEvent(DASHBOARD_TIPS_CHANGED, { detail: settings.showTips !== false }));
 };

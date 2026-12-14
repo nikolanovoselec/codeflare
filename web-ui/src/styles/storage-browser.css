@@ -232,8 +232,6 @@
 }
 
 /* Standalone keeps the path as right-hand metadata. */
-.storage-folder-label { display: contents; }
-
 .storage-item-folder-meta {
   font-size: var(--text-xs);
   color: var(--color-text-secondary);
@@ -689,40 +687,55 @@
 
 .dashboard-browsers .storage-item--folder { flex-wrap: wrap; }
 .dashboard-browsers .workspace-sync-tooltip { flex-basis: 100%; max-width: none; }
-.dashboard-browsers .workspace-container-icon { opacity: 1; padding: 4px; margin: -4px; }
-.dashboard-browsers .storage-folder-label,
+/* Use the left inset for the special-folder target without moving the label
+   or covering the selection checkbox. */
+.dashboard-browsers .storage-item-icon { margin-inline-end: 4px; }
+.dashboard-browsers .workspace-container-icon {
+  opacity: 1;
+  width: 44px;
+  height: 44px;
+  padding-inline-start: 16px;
+  margin: -4px -8px -4px -16px;
+}
+.dashboard-browsers .storage-item-checkbox + .workspace-container-icon {
+  margin-inline-start: -8px;
+  padding-inline-start: 8px;
+}
+.dashboard-browsers .storage-item-checkbox + .storage-item-icon { margin-inline-end: 12px; }
+
+.dashboard-browsers .storage-item-folder-meta,
 .dashboard-browsers .storage-item-name {
-  display: block;
-  min-width: 0;
-  flex: 1 1 4rem;
+  flex: 1;
   font: inherit;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-.dashboard-browsers .storage-item-folder-meta {
-  display: block;
-  white-space: normal;
   color: var(--color-text-primary);
-  font: inherit;
 }
 
-.dashboard-browsers .storage-item small,
+.dashboard-browsers .storage-item--file .storage-item-name {
+  min-height: 44px;
+  margin-block: -4px;
+  align-content: center;
+}
+
+.dashboard-browsers .storage-item--file .storage-item-name:hover { text-decoration: none; }
+
 .dashboard-browsers .storage-folder-totals,
 .dashboard-browsers .storage-item-size {
-  font-size: .75rem;
-  line-height: 1rem;
-  color: var(--color-text-secondary);
+  font: inherit;
   font-variant-numeric: tabular-nums;
-}
-
-.dashboard-browsers .storage-item small { display: block; }
-.dashboard-browsers .storage-item-size { width: auto; }
-.dashboard-browsers .storage-folder-totals {
-  display: grid;
-  grid-template-columns: minmax(3ch, auto) 1ch minmax(8ch, auto);
-  gap: 4px;
-  margin-inline-start: auto;
   text-align: end;
   white-space: nowrap;
+  color: var(--color-text-primary);
+}
+
+.dashboard-browsers .storage-item-size { width: auto; min-width: 8ch; }
+.dashboard-browsers .storage-folder-totals {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  margin-inline-start: auto;
+}
+.dashboard-browsers .storage-folder-totals > :first-child { min-width: 3ch; }
+.dashboard-browsers .storage-folder-totals > [aria-hidden] {
+  width: 1ch;
+  text-align: center;
 }
