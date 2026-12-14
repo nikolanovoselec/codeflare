@@ -265,8 +265,7 @@ function semanticFixture(t) {
   return { root, vault, graphDir, graph, manifest, note, command };
 }
 
-it('REQ-MEM-009: only complete semantic extraction updates the canonical graph before frozen hashes advance', t => {
-  const { root, vault, graphDir, graph, manifest, note, command } = semanticFixture(t);
+function substituteGraphEngine(root) {
   // Substitute the graph engine, not the merge, file or progress operations.
   writeFileSync(join(root, 'networkx.py'), `class DiGraph:
     def __init__(self, data=None): self.data = data or {'nodes': [], 'links': []}
@@ -281,6 +280,12 @@ def compose(a, b): return DiGraph({'nodes': a.data['nodes'] + b.data['nodes'], '
   writeFileSync(join(lib, 'build.py'), 'from networkx import DiGraph as build_from_json\n');
   writeFileSync(join(lib, 'cluster.py'), 'def cluster(g): return {}\n');
   writeFileSync(join(lib, 'export.py'), 'import json\ndef to_json(g, c, path): open(path,"w").write(json.dumps(g.data))\n');
+  return join(lib, 'export.py');
+}
+
+it('REQ-MEM-009: only complete semantic extraction updates the canonical graph before frozen hashes advance', t => {
+  const { root, vault, graphDir, graph, manifest, note, command } = semanticFixture(t);
+  const exporter = substituteGraphEngine(root);
   const scan = command('snapshot');
   assert.equal(scan.status, 0, scan.stderr);
   assert.equal(scan.stdout.trim(), note);
@@ -311,7 +316,6 @@ def compose(a, b): return DiGraph({'nodes': a.data['nodes'] + b.data['nodes'], '
   assert.equal(readFileSync(graph, 'utf8'), conflicting);
   assert.equal(existsSync(manifest), false);
   writeFileSync(graph, prior);
-  const exporter = join(lib, 'export.py');
   const goodExporter = readFileSync(exporter);
   writeFileSync(exporter, 'def to_json(g, c, path): open(path,"w").write("partial"); raise OSError()\n');
   assert.notEqual(command('accept', evidence('Notes/changed.md')).status, 0);
@@ -431,4 +435,73 @@ it('REQ-VAULT-016: an equivalent relative update preserves the absolute document
     [[changed.id, 'document', note]]);
   assert.deepEqual(JSON.parse(readFileSync(manifest, 'utf8')).files,
     { [changed.source_file]: createHash('sha256').update('second').digest('hex') });
+});
+
+const reference = { source: 'new', target: 'notes_other', relation: 'references', source_file: changed.source_file };
+const group = { id: 'group', nodes: ['new', 'notes_other'], relation: 'form', source_file: changed.source_file };
+for (const [scenario, damage] of [
+  ['valid staged evidence', null],
+  ['ordinary unknown edge source', ({ edge }) => { edge.source_file = 'Notes/missing.md'; }],
+  ['known source on wrong edge', ({ edge }) => { edge.source_file = 'Notes/other.md'; }],
+  ['missing edge source', ({ edge }) => { delete edge.source_file; }],
+  ['null edge source', ({ edge }) => { edge.source_file = null; }],
+  ['wrong secondary edge source', ({ edge }) => { edge.also_seen = [{ source_file: 'Notes/other.md' }]; }],
+  ['known source on wrong hyperedge', ({ hyper }) => { hyper.source_file = 'Notes/other.md'; }],
+  ['missing hyperedge source', ({ hyper }) => { delete hyper.source_file; }],
+  ['null hyperedge source', ({ hyper }) => { hyper.source_file = null; }],
+  ['wrong nested hyperedge source', ({ nested }) => { nested.source_file = 'Notes/other.md'; }],
+  ['unverified alternate source', ({ chunk, edge }) => {
+    chunk.edges[0].also_seen = [{ source_file: 'Notes/missing.md' }];
+    edge.source_file = 'Notes/missing.md';
+  }],
+  ['unverified shadow links', ({ chunk, edge }) => {
+    chunk.links = [{ ...edge, source_file: 'Notes/other.md' }];
+    edge.source_file = 'Notes/other.md';
+  }],
+  ['wrong archived capture', ({ archive }) => { archive.source_location = 'archive:wrong.md'; }],
+]) {
+  it(`REQ-VAULT-016: validate staged attribution before graph replacement or hash advancement: ${scenario}`, t => {
+    const { root, vault, graph, manifest, note, command } = semanticFixture(t);
+    const exporter = substituteGraphEngine(root);
+    assert.equal(command('commit').status, 0);
+    const progress = readFileSync(manifest, 'utf8');
+    const archive = { ...reference, source: captured.id, target: 'topic', source_file: captured.source_file,
+      source_location: captured.source_location };
+    const priorNodes = [captured, { ...concept, id: 'topic' }];
+    const prior = JSON.stringify({ nodes: priorNodes, links: [archive] });
+    writeFileSync(graph, prior);
+    writeFileSync(note, 'second');
+    writeFileSync(join(vault, 'Notes/other.md'), 'other');
+    assert.equal(command('snapshot').status, 0);
+    const nodes = [changed, { ...changed, id: 'notes_other', source_file: 'Notes/other.md' }];
+    const chunk = { nodes, edges: [{ ...reference }], hyperedges: [group] };
+    const staged = { nodes: [...priorNodes, ...nodes], links: [{ ...reference }, archive],
+      hyperedges: [{ ...group }], graph: { hyperedges: [{ ...group }] } };
+    damage?.({ chunk, edge: staged.links[0], hyper: staged.hyperedges[0], nested: staged.graph.hyperedges[0], archive });
+    writeFileSync(exporter, `def to_json(g, c, path): open(path, 'w').write(${JSON.stringify(JSON.stringify(staged))})\n`);
+    const result = command('accept', JSON.stringify(chunk));
+    if (!damage) {
+      assert.equal(result.status, 0, result.stderr);
+      assert.deepEqual(JSON.parse(readFileSync(graph, 'utf8')).links, staged.links);
+      assert.notEqual(readFileSync(manifest, 'utf8'), progress);
+      return;
+    }
+    assert.equal(result.status, 1, result.stderr || scenario);
+    assert.equal(readFileSync(graph, 'utf8'), prior);
+    assert.equal(readFileSync(manifest, 'utf8'), progress);
+  });
+}
+
+it('REQ-VAULT-016: a relation retains multiple legitimate sources across graph conversion', t => {
+  const { vault, graph, command } = semanticFixture(t);
+  const other = { ...changed, id: 'notes_other', label: 'Other', source_file: 'Notes/other.md' };
+  writeFileSync(join(vault, other.source_file), 'other');
+  assert.equal(command('snapshot').status, 0);
+  const edges = [changed, other].map(node => ({ ...reference, source_file: node.source_file,
+    confidence: 'EXTRACTED', confidence_score: 1, weight: 1 }));
+  const result = command('accept', JSON.stringify({ nodes: [changed, other], edges, hyperedges: [] }));
+  assert.equal(result.status, 0, result.stderr);
+  const saved = JSON.parse(readFileSync(graph, 'utf8'));
+  assert.deepEqual((saved.links ?? saved.edges).map(edge => edge.source_file).sort(),
+    [changed.source_file, other.source_file].sort());
 });

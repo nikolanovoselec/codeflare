@@ -35,18 +35,20 @@ def node_link_edges(blob: dict[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
+def _source_key(item):
+    source = item.get("source_file")
+    if isinstance(source, str) and Path(source).name == "Archive.md":
+        return source, item.get("source_location")
+    return (source,)
+
+
+def _relation_key(item):
+    return item.get("source"), item.get("target"), item.get("relation")
+
+
 def edge_evidence_key(item: dict[str, Any]) -> tuple[Any, ...]:
     """Keep normal edge identity stable and distinguish archived captures."""
-    key: tuple[Any, ...] = (
-        item.get("source"),
-        item.get("target"),
-        item.get("relation"),
-        item.get("source_file"),
-    )
-    source_file = item.get("source_file")
-    if isinstance(source_file, str) and Path(source_file).name == "Archive.md":
-        return (*key, item.get("source_location"))
-    return key
+    return (*_relation_key(item), *_source_key(item))
 
 
 def dedupe_node_link_edges(blob: dict[str, Any]) -> dict[str, Any]:
@@ -98,38 +100,56 @@ def _document_sources(vault: Path, *batches) -> dict[str, Path]:
     return {key: path for key, path in identities.items() if path is not None}
 
 
-def _source_records(blob):
-    """Include nested edge evidence and both Graphify hyperedge locations."""
-    if isinstance(blob, list):
-        for item in blob:
-            yield from _source_records(item)
-    elif isinstance(blob, dict):
-        if isinstance(blob.get("source_file"), str):
-            yield blob
-        for key in ("nodes", "links", "edges", "also_seen", "hyperedges", "graph"):
-            if key in blob:
-                yield from _source_records(blob[key])
+def _source_records(blob, *, canonical_only=False):
+    """Only top-level extraction records establish new source authority.
+
+    Graphify's export aliases and secondary observations must match that
+    evidence or the saved graph, never authorize themselves.
+    """
+    for node in blob.get("nodes", []):
+        yield ("node", node["id"], node.get("file_type")), node
+    for field in (("edges",) if canonical_only else ("edges", "links")):
+        for edge in blob.get(field, []):
+            identity = ("edge", *_relation_key(edge))
+            yield identity, edge
+            if not canonical_only:
+                for observation in edge.get("also_seen", []):
+                    yield identity, observation
+    for container in ((blob,) if canonical_only else (blob, blob.get("graph", {}))):
+        for group in container.get("hyperedges", []):
+            yield ("hyperedge", group["id"], group["relation"], frozenset(group["nodes"])), group
+
+
+def _attributions(vault, records):
+    for identity, item in records:
+        source, *location = _source_key(item)
+        if identity[0] == "node" and identity[2] in ("concept", None) and source in (None, ""):
+            # Graphify turns null concept sources into empty strings. Preserve
+            # untyped legacy nodes only if already present with that identity.
+            yield identity, None
+        elif isinstance(source, str) and source.strip():
+            yield identity, vault / source, *location
+        else:
+            raise ValueError("missing Vault evidence source")
 
 
 def _protect_sources(extraction, prior):
     # Graphify interprets backslashes as Windows separators, including on
     # edges it copies. Escape before conversion, never infer from a slash.
-    names = {item["source_file"] for item in _source_records(extraction)}
-    literal = {name for name in names if "\\" in name}
+    names = {item.get("source_file") for _, item in _source_records(extraction)}
+    literal = {name for name in names if name and "\\" in name}
     if not literal:
         return {}
-    names.update(item["source_file"] for item in _source_records(prior))
+    names.update(item.get("source_file") for _, item in _source_records(prior))
     marker = "%5C"
-    while any(marker in name for name in names):
+    while any(name and marker in name for name in names):
         marker = "%25" + marker
     escaped = {name: name.replace("\\", marker) for name in literal}
-    for item in _source_records(extraction):
-        name = item["source_file"]
+    for _, item in _source_records(extraction):
+        name = item.get("source_file")
         if name in escaped:
             item["source_file"] = escaped[name]
-    restore = {name: name for name in names}
-    restore.update((alias, name) for name, alias in escaped.items())
-    return restore
+    return {alias: name for name, alias in escaped.items()}
 
 
 def merge_semantic(extraction: dict[str, Any], graph: Path) -> None:
@@ -155,7 +175,9 @@ def merge_semantic(extraction: dict[str, Any], graph: Path) -> None:
     # Freeze coverage before Graphify normalizes paths or coalesces nodes.
     vault = graph.parent.parent
     documents = _document_sources(vault, prior_blob["nodes"], extraction["nodes"])
-    sources = _protect_sources(extraction, prior_blob)
+    allowed = set(_attributions(vault, _source_records(prior_blob)))
+    allowed.update(_attributions(vault, _source_records(extraction, canonical_only=True)))
+    aliases = _protect_sources(extraction, prior_blob)
     graph_new = build_from_json(extraction)
 
     if not graph_prior.is_directed():
@@ -172,14 +194,16 @@ def merge_semantic(extraction: dict[str, Any], graph: Path) -> None:
         staged = Path(temp) / graph.name
         to_json(graph_merged, communities, str(staged))
         persisted = json.loads(staged.read_text(encoding="utf-8"))
-        if sources:
-            for item in _source_records([persisted, extraction]):
-                name = item["source_file"]
-                if not name and item.get("file_type") == "concept":
-                    continue  # Graphify turns null concept sources into empty strings.
-                if name not in sources:
-                    raise ValueError("unresolved Vault source after graph conversion")
-                item["source_file"] = sources[name]
+        # Check both export and the in-place conversion before the evidence
+        # fold can hide a damaged record behind an intact duplicate.
+        for blob in (persisted, extraction):
+            if aliases:
+                for _, item in _source_records(blob):
+                    name = item.get("source_file")
+                    if name in aliases:
+                        item["source_file"] = aliases[name]
+            if any(key not in allowed for key in _attributions(vault, _source_records(blob))):
+                raise ValueError("misattributed Vault evidence after graph conversion")
         normalized = merge_node_link_evidence(persisted, prior_blob, extraction)
         if _document_sources(vault, normalized["nodes"]) != documents:
             raise ValueError("incomplete staged document evidence")
