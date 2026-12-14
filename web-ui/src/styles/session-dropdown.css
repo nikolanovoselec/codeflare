@@ -65,7 +65,8 @@
 }
 
 .session-dropdown__selectable-card + .session-dropdown__selectable-card {
-  box-shadow: inset 0 1px rgb(255 255 255 / 9%);
+  /* The card paints the divider above its fill, not behind it on the wrapper. */
+  --session-gap: 1px;
 }
 
 .session-dropdown__new-session {

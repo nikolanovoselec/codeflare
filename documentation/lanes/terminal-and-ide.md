@@ -80,6 +80,7 @@ When **VS Code** is the effective workspace, Dashboard **New Session** starts Pi
 
 - When the picker is available, choose Vibe or Code in the header before using a Dashboard card. The card menu retains lifecycle actions but has no Chat or Terminal override ([REQ-AGENT-276](../../sdd/spec/agents.md#req-agent-276-vibe-and-code-workspace-preference), AC5).
 - For [workspace startup](../../sdd/spec/terminal.md#req-term-050-workspace-startup-display), compare Code and Vibe on desktop and phone. Look for a frameless session heading, reported percentage and single-color bar above the bordered **Startup progress** and **Details** groups.
+- In both modes, check that startup uses the Dashboard’s JetBrains Mono without changing text sizes or weights.
 - Times and detail values align right. Check long values wrap, and **Open** stays reachable by scrolling on short screens.
 - For [REQ-TERM-049](../../sdd/spec/terminal.md#req-term-049-shared-workspace-startup-progress), check that **Syncing workspace** stays active through verification, then advances to **Preparing environment**.
 - Start Vibe, switch tabs during Chat bootstrap, and confirm `document.hidden` becomes true in the original tab. On return, the original startup screen should remain until Open reveals the same conversation.
@@ -234,7 +235,7 @@ Check centering without an active [repository restore notice](#repository-restor
 - For [Vibe text size](../../sdd/spec/agents.md#req-agent-322-vibe-text-size), check 14 CSS px in the header, tabs, notices, transcript, expanded events and Message Info, composer and footer. Include shell and compaction hints and notice sources and paths.
 - Attach a non-image file. Check that its filename is 14 CSS px and does not overlap the file-type badge.
 - Check that attachment errors and prompt-chip errors are 14 CSS px. The [packaged browser fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) shows how to render both states with disposable inputs.
-- Switch from Codeflare to a retained theme and back. Verify that JetBrains Mono loads from the app origin and remains the rendered font in messages, code, composer, menus, dialogs and the footer. Check that icon dimensions and text weights stay unchanged.
+- Switch from Codeflare to a retained theme and back. Verify JetBrains Mono loads from the app origin and stays in use for messages, code, composer, menus, dialogs and the footer. Check that icon dimensions and text weights stay unchanged.
 - Above the phone breakpoint, compare workspace widths of 760 and 761 CSS px at a height above 480 px. Expect 12 px gutters plus safe-area insets at 760 px and proportional sizing at 761 px.
 - With workspace width above 760 px, compare workspace heights of 480 and 481 CSS px. Expect gutters at 480 px and proportional sizing at 481 px. Both cases retain the size caps.
 - In the narrower header, verify Profile overflow actions and keyboard focus remain usable. Select Code and verify focus returns to the same mode trigger once Code attaches.
@@ -1169,7 +1170,7 @@ AC6: On tablet or desktop in Code, use a browser workspace with no saved MultiVi
 
 AC7 and [REQ-TERM-051](../../sdd/spec/terminal.md#req-term-051-session-switcher-cards): Check the **host session switcher** over Chat, terminal and IDE, with high-contrast content behind it. Repeat for the desktop and tablet popover and the phone sheet. This check is separate from [Chat’s own overlays](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays).
 
-After opening motion settles, inspect the painted layers from workspace to picker. Require one picker background at alpha 0.90 (10% transparent), visible through gaps and inactive cards. Reject a second backing, blur or reduced group opacity.
+After opening motion settles, inspect the painted layers from workspace to picker. Check exposed padding and inactive cards for a single picker background at alpha 0.90 (10% transparent). Exclude the opaque 3 px strips between accented rows. Reject a second backing, blur or reduced group opacity.
 
 Open Operators, Profile, workspace mode, session, clone and header popups. After motion settles, check each [floating panel](../../sdd/spec/terminal.md#req-term-052-floating-panel-presentation), including phone sheets, has a 90%-opaque background without blur or faded controls. In Profile inspect the action panel, not its wrapper.
 

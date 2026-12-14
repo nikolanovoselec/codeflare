@@ -1818,16 +1818,32 @@ try {
     }
     function checkDivider(first, second) {
       const divider = () => doc.defaultView.getComputedStyle(second, '::before');
-      for (const state of ['running', 'stopping', 'stopped']) {
-        first.dataset.status = state;
-        if ((divider().height === '3px') !== (state !== 'stopped')) throw Error(width + ': wrong session divider for ' + state);
+      const switcher = second.closest('.session-dropdown');
+      function checkOrdinary() {
+        const style = divider();
+        // Dashboard paints ordinary dividers on the preceding row, the picker on the following card.
+        const visibleLine = style.height === '1px' && style.backgroundColor === 'rgba(255, 255, 255, 0.09)';
+        if (switcher ? !visibleLine : style.height !== '0px') {
+          throw Error(width + ': missing ordinary divider for ' + first.dataset.status + ' then ' + second.dataset.status);
+        }
       }
+      for (const state of ['running', 'stopping']) {
+        first.dataset.status = state;
+        second.dataset.status = 'running';
+        if (divider().height !== '3px') throw Error(width + ': wrong session divider for ' + state);
+        second.dataset.status = 'stopped';
+        checkOrdinary();
+        first.dataset.status = 'stopped';
+        second.dataset.status = state;
+        checkOrdinary();
+      }
+      second.dataset.status = 'running';
       const notice = doc.createElement('div');
       notice.className = 'session-stat-card__shutdown-notice';
       first.append(notice);
       if (divider().height !== '3px') throw Error(width + ': missing dark gap during consolidation');
       first.classList.add('session-stat-card--recovery');
-      if (divider().height !== '0px') throw Error(width + ': recovery should use an ordinary divider');
+      checkOrdinary();
       first.classList.remove('session-stat-card--recovery');
       notice.remove();
       first.dataset.status = 'running';

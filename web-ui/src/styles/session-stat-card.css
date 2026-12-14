@@ -219,7 +219,10 @@
   > .session-stat-card:not(.session-stat-card--recovery):is([data-status="running"], [data-status="stopping"]),
   > .session-stat-card:not(.session-stat-card--recovery) > .session-stat-card__shutdown-notice
 ) {
-  & + & { --session-gap: 3px; }
+  & + & {
+    --session-gap: 3px;
+    --session-gap-color: var(--color-bg-base);
+  }
 }
 
 .session-stat-card::before {
@@ -227,7 +230,7 @@
   position: absolute;
   inset: 0 0 auto;
   height: var(--session-gap, 0px);
-  background: var(--color-bg-base);
+  background: var(--session-gap-color, rgb(255 255 255 / 9%));
   pointer-events: none;
 }
 
