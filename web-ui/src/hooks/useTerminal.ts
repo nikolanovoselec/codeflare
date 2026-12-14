@@ -58,7 +58,7 @@ function isAtBottom(t: Terminal): boolean {
   return t.buffer.active.viewportY >= t.buffer.active.baseY;
 }
 
-export function useTerminal(props: UseTerminalOptions): UseTerminalResult {
+export function useTerminal(props: UseTerminalOptions, transparentBase = false): UseTerminalResult {
   let containerEl: HTMLDivElement | undefined;
   let term: Terminal | undefined;
   let fitAddon: FitAddon | undefined;
@@ -145,12 +145,13 @@ export function useTerminal(props: UseTerminalOptions): UseTerminalResult {
       fontFamily: "'JetBrains Mono', 'Fira Code', 'SF Mono', Menlo, Monaco, 'Courier New', 'Noto Color Emoji', 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Sans Symbols 2', 'Segoe UI Symbol', 'Apple Symbols', monospace",
       fontSize: 14,
       lineHeight: 1.2,
+      allowTransparency: transparentBase,
       theme: {
-        background: termBg,
+        background: transparentBase ? '#00000000' : termBg,
         foreground: '#e4e4f0',
         cursor: '#e4e4f0',
         cursorAccent: '#1a2332',
-        selectionBackground: '#d9770644',
+        selectionBackground: transparentBase ? '#704219' : '#d9770644',
         selectionForeground: '#e4e4f0',
         black: termBlack,
         red: '#ef4444',

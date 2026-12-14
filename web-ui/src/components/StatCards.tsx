@@ -1,6 +1,6 @@
 import { Component, type JSX, Show } from 'solid-js';
 import Icon from './Icon';
-import { mdiFileDocumentOutline, mdiFolderOutline, mdiHarddisk, mdiServer } from '@mdi/js';
+import { mdiFileDocumentOutline, mdiFolderOutline, mdiHarddisk, mdiDatabase } from '@mdi/js';
 import { StatCard, StatCardMetric } from './StatCard';
 import { storageStore } from '../stores/storage';
 import { formatSize } from '../lib/format';
@@ -24,7 +24,7 @@ const StatCards: Component<StatCardsProps> = (props) => {
       <Show
         when={props.stats}
         fallback={storageStore.statsError ? (
-          <StatCard guide={props.guide} icon={mdiServer} title="R2 Storage">
+          <StatCard guide={props.guide} icon={mdiDatabase} title="R2 Storage">
             <span role="status">Storage usage unavailable.</span>
           </StatCard>
         ) : (
@@ -43,7 +43,7 @@ const StatCards: Component<StatCardsProps> = (props) => {
         )}
       >
         {(stats) => (
-          <StatCard guide={props.guide} icon={mdiServer} testId="stat-card-storage"
+          <StatCard guide={props.guide} icon={mdiDatabase} testId="stat-card-storage"
             title={<span class="stat-card__title type-section-header">{formatBucketLabel(stats().bucketName)}</span>}>
             <div class="stat-card__metrics">
               <StatCardMetric testId="stat-card-files"

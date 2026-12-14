@@ -95,7 +95,7 @@
   max-block-size: var(--chat-compact-height, min(1200px, 80cqb));
 }
 
-.layout-workspace--chat .pi-web-chat__frame {
+.layout-workspace--framed .pi-web-chat__frame {
   inline-size: 100%;
   block-size: 100%;
 }

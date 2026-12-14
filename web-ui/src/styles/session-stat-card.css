@@ -203,7 +203,7 @@
   color: var(--dashboard-action-ink, #fff);
   --session-muted: currentColor;
 
-  & :is(.stat-card__icon, .header-vault-button, .session-stat-card__shutdown-notice) { color: inherit; }
+  & :is(.stat-card__icon:not(.stat-card__icon--pi), .header-vault-button, .session-stat-card__shutdown-notice) { color: inherit; }
   & .session-stat-card__dot {
     outline: 1px solid currentColor;
     box-shadow: 0 0 0 2px #202024;
@@ -263,7 +263,7 @@
   color: inherit;
 }
 
-.session-stat-card .stat-card__icon { color: #8bdcff; }
+.session-stat-card .stat-card__icon:not(.stat-card__icon--pi) { color: #8bdcff; }
 .session-stat-card .stat-card__header svg,
 .session-stat-card .stat-card__metric-label svg { width: 16px; height: 16px; }
 .session-stat-card__name + .session-stat-card__dot { order: 1; }

@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, cleanup } from '@solidjs/testing-library';
-import { mdiServer } from '@mdi/js';
+import { mdiDatabase } from '@mdi/js';
 import StatCards from '../../components/StatCards';
 import * as storageApi from '../../api/storage';
 import { storageStore, _resetForTests } from '../../stores/storage';
@@ -21,7 +21,7 @@ describe('StatCards Component', () => {
     render(() => <StatCards stats={stats} />);
     const bucket = screen.getByText('team-a');
     expect(bucket).toBeVisible();
-    expect(bucket.parentElement?.querySelector(`svg[aria-hidden="true"] path[d="${mdiServer}"]`)).toBeInTheDocument();
+    expect(bucket.parentElement?.querySelector(`svg[aria-hidden="true"] path[d="${mdiDatabase}"]`)).toBeInTheDocument();
     expect(screen.getByTestId('stat-card-files')).toHaveTextContent('42');
     expect(screen.getByTestId('stat-card-folders')).toHaveTextContent('1');
     expect(screen.getByTestId('stat-card-size')).toHaveTextContent('1.25 KB / 1 GB');

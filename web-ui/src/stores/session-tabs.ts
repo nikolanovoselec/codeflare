@@ -151,9 +151,13 @@ export function initializeTerminalsForSession(sessionId: string): void {
     return;
   }
 
+  resetTerminalsForSession(sessionId);
+}
+
+export function resetTerminalsForSession(sessionId: string): void {
   setStateFn((s) => {
     s.terminalsPerSession[sessionId] = {
-      tabs: [{ id: '1', createdAt: new Date().toISOString() }],
+      tabs: [createTabOne()],
       activeTabId: '1',
       tabOrder: ['1'],
       tiling: { enabled: false, layout: 'tabbed' },

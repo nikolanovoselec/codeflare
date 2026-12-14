@@ -94,6 +94,35 @@ describe('ClonePicker', () => {
     setCloneAttempt(REPO.full_name, undefined, 'chat');
   });
 
+  it('REQ-GITHUB-004 AC1: fits the measured picker against its trigger on scroll and resize', () => {
+    const trigger = document.createElement('button');
+    let top = 520;
+    const rect = () => new DOMRect(370, top, 100, 32);
+    trigger.getBoundingClientRect = rect;
+    const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(160);
+    vi.stubGlobal('innerHeight', 600);
+    vi.stubGlobal('innerWidth', 800);
+    try {
+      render(() => <ClonePicker repo={REPO} anchorRef={trigger} onClose={() => {}} />);
+      const picker = screen.getByRole('dialog');
+      expect(picker.style.top).toBe('352px');
+      expect(picker.style.left).toBe('150px');
+      top = 345;
+      fireEvent.scroll(document);
+      expect(picker.style.top).toBe('385px');
+      height.mockReturnValue(225);
+      fireEvent.resize(window);
+      expect(picker.style.top).toBe('112px');
+      top = 8;
+      trigger.getBoundingClientRect = () => new DOMRect(0, top, 100, 32);
+      fireEvent.scroll(document);
+      expect(picker.style.left).toBe('8px');
+    } finally {
+      height.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('REQ-GITHUB-330: Code offers eligible non-Pi targets and only allowed new agents without a running Pi', () => {
     sessionStoreState.allowedAgents = ['codex'];
     const [sessions, setSessions] = createSignal([

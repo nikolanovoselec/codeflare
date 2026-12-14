@@ -1,4 +1,4 @@
-import { Component, For, Show, createSignal, createEffect, createMemo, onMount, onCleanup } from 'solid-js';
+import { Component, For, Show, createSignal, createMemo, onMount, onCleanup } from 'solid-js';
 import { mdiSourceBranch, mdiAlertCircleOutline, mdiClose } from '@mdi/js';
 import Icon from '../Icon';
 import { isPiWebSession } from '../../lib/pi-web-session';
@@ -17,7 +17,8 @@ interface ClonePickerProps {
   anchorRef?: HTMLElement;
 }
 
-const DIALOG_ESTIMATED_HEIGHT = 380;
+const PICKER_WIDTH = 320;
+const MAX_HEIGHT = 460;
 const GAP = 8;
 
 // Anchored popover (mobile: full-width bottom sheet) that picks a clone target
@@ -27,7 +28,7 @@ const ClonePicker: Component<ClonePickerProps> = (props) => {
   let dialogRef: HTMLDivElement | undefined;
   let closeButton: HTMLButtonElement | undefined;
   let disposed = false;
-  const [position, setPosition] = createSignal<{ top: number; left: number; width: number }>({ top: 0, left: 0, width: 320 });
+  const [position, setPosition] = createSignal({ top: 0, left: 0, available: MAX_HEIGHT });
   const [createFailed, setCreateFailed] = createSignal(false);
   const retrySurface = () => props.vibeOnly || (!cloneAttempt(props.repo.full_name) && cloneAttempt(props.repo.full_name, 'chat')) ? 'chat' as const : undefined;
   const attempt = () => cloneAttempt(props.repo.full_name, retrySurface());
@@ -43,32 +44,18 @@ const ClonePicker: Component<ClonePickerProps> = (props) => {
   const busy = () => cloneLaunchPending(props.repo.full_name);
 
   const updatePosition = () => {
-    if (!props.anchorRef) return;
+    if (!props.anchorRef || !dialogRef) return;
     const rect = props.anchorRef.getBoundingClientRect();
-    const viewportHeight = window.innerHeight;
-    const spaceBelow = viewportHeight - rect.bottom - GAP;
-    const spaceAbove = rect.top - GAP;
-
-    let top: number;
-    if (spaceBelow >= DIALOG_ESTIMATED_HEIGHT) {
-      top = rect.bottom + GAP;
-    } else if (spaceAbove >= DIALOG_ESTIMATED_HEIGHT) {
-      top = rect.top - GAP - DIALOG_ESTIMATED_HEIGHT;
-    } else if (spaceBelow >= spaceAbove) {
-      top = rect.bottom + GAP;
-    } else {
-      top = Math.max(GAP, rect.top - GAP - DIALOG_ESTIMATED_HEIGHT);
-    }
-
-    // Right-align the popover to the anchor; clamp to the viewport's left edge.
-    const width = 320;
-    const left = Math.max(GAP, rect.right - width);
-    setPosition({ top, left, width });
+    const below = Math.max(0, window.innerHeight - rect.bottom - 2 * GAP);
+    const above = Math.max(0, rect.top - 2 * GAP);
+    // Include content clipped by an earlier short viewport when choosing a side.
+    const height = Math.min(MAX_HEIGHT, dialogRef.offsetHeight + Math.max(0, dialogRef.scrollHeight - dialogRef.clientHeight));
+    const openAbove = height > below && above > below;
+    const available = Math.min(MAX_HEIGHT, openAbove ? above : below);
+    const top = openAbove ? rect.top - GAP - Math.min(height, available) : rect.bottom + GAP;
+    const left = Math.max(GAP, Math.min(rect.right, window.innerWidth - GAP) - PICKER_WIDTH);
+    setPosition({ top, left, available });
   };
-
-  createEffect(() => {
-    updatePosition();
-  });
 
   const handleClickOutside = (e: MouseEvent) => {
     if (dialogRef && !dialogRef.contains(e.target as Node)) {
@@ -96,6 +83,17 @@ const ClonePicker: Component<ClonePickerProps> = (props) => {
   };
 
   onMount(() => {
+    updatePosition();
+    const observer = new ResizeObserver(updatePosition);
+    if (dialogRef) observer.observe(dialogRef);
+    if (props.anchorRef) observer.observe(props.anchorRef);
+    window.addEventListener('resize', updatePosition);
+    document.addEventListener('scroll', updatePosition, true);
+    onCleanup(() => {
+      observer.disconnect();
+      window.removeEventListener('resize', updatePosition);
+      document.removeEventListener('scroll', updatePosition, true);
+    });
     document.addEventListener('mousedown', handleClickOutside);
     document.addEventListener('keydown', handleKeyDown, true);
     (choices().find(button => button !== closeButton) ?? closeButton)?.focus();
@@ -167,7 +165,8 @@ const ClonePicker: Component<ClonePickerProps> = (props) => {
         style={{
           top: `${position().top}px`,
           left: `${position().left}px`,
-          width: `${position().width}px`,
+          width: `${PICKER_WIDTH}px`,
+          '--picker-space': `${position().available}px`,
         }}
       >
         <div class="clone-picker-branch" data-testid="clone-picker-branch">

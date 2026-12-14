@@ -78,6 +78,7 @@ describe('SessionStatCard', () => {
       </>);
       // Intentional rendered glyph identity contract, not generic SVG presence.
       expect(screen.getByTestId('session-stat-card-pi-card').querySelector('.stat-card__icon path')).toHaveAttribute('d', mdiPi);
+      expect(screen.getByTestId('session-stat-card-pi-card').querySelector('.stat-card__icon svg')).toHaveAttribute('viewBox', '2 2 20 20');
       expect(screen.getByTestId('session-stat-card-claude-card').querySelector('.stat-card__icon path')).toHaveAttribute('d', mdiRobotOutline);
     });
 

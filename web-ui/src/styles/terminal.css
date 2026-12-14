@@ -111,6 +111,11 @@
           overscroll-behavior: contain;
         }
 
+        .terminal-container--pi .xterm-viewport,
+        .tiled-terminal-slot:has(.terminal-container--pi) {
+          background-color: transparent;
+        }
+
         /* Contain overflow from xterm helper elements */
         .xterm .xterm-helpers {
           overflow: hidden !important;

@@ -532,8 +532,11 @@ const Layout: Component<LayoutProps> = (props) => {
   // Share the populated Chat frame, never a retained conversation's compact height.
   const framedWorkspace = createMemo(() => {
     if (showOpenChatPanel()) return true;
-    if (!showTerminal() || showPiWebPanel()) return false;
+    if (!showTerminal()) return false;
     const session = sessionStore.getActiveSession();
+    if (showPiWebPanel()) {
+      return !isMobile() && !!session && (awaitingChatStart() || sessionStore.isSessionInitializing(session.id));
+    }
     return !!session && usesCodeFrame({
       phone: isMobile(), kind: terminalWorkspaceStore.getActiveWorkspace().kind,
       mode: resolveTerminalMode(session.terminalMode), tiled: !!sessionStore.getTilingForSession(session.id)?.enabled,
@@ -1327,13 +1330,13 @@ const Layout: Component<LayoutProps> = (props) => {
     const status = sessionCardStatus(session);
     if (status === 'stopped') {
       // A stopped workspace needs a full Start to restore saved files.
-      openSessionWorkspace(id, { shouldStart: true });
+      batch(() => openSessionWorkspace(id, { shouldStart: true }));
     } else if (status === 'initializing' || (status !== 'error' && isMountedLifecycle(status))) {
       openSessionWorkspace(id);
     }
   };
 
-  const handleStartSession = async (id: string) => {
+  const handleStartSession = (id: string) => batch(async () => {
     const session = sessionStore.sessions.find((candidate) => candidate.id === id);
     if (!session || shutdownBlocksSelection(session)) return;
     clearVibeStartWarning(id);
@@ -1344,7 +1347,7 @@ const Layout: Component<LayoutProps> = (props) => {
       keepDashboardOwnership('push');
     } else {
       sessionStore.setActiveSession(id);
-      terminalWorkspaceStore.setSingleSessionWorkspace(id, terminalIdForSession(session), session);
+      terminalWorkspaceStore.setSingleSessionWorkspace(id, '1', session);
       enterTerminalView();
       writeSessionHistoryPath(id, 'push');
     }
@@ -1355,7 +1358,7 @@ const Layout: Component<LayoutProps> = (props) => {
       clearStartup();
       logger.error('Failed to start session:', err);
     }
-  };
+  });
 
   const handleStopSession = async (id: string) => {
     forgetChat(id);

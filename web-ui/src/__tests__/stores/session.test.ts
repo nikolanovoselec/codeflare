@@ -2253,6 +2253,38 @@ describe('Session Store', () => {
     });
   });
 
+  it.each([false, true])('REQ-TERM-007 AC2: Resume resets only the stopped Classic session to tab one (tiled: %s)', async tiled => {
+    const id = `resume-code-${tiled}`;
+    const other = `live-code-${tiled}`;
+    const base = { workspace: 'terminal', terminalMode: 'classic', piSurface: 'terminal', agentType: 'pi',
+      generation: 3, revision: 1, createdAt: '2026-01-01', lastAccessedAt: '2026-01-01' } as const;
+    mockGetSessions.mockResolvedValue([
+      { ...base, id, name: 'Code', status: 'stopped', lifecycle: 'stopped' },
+      { ...base, id: other, name: 'Live', status: 'running', lifecycle: 'running' },
+    ]);
+    await sessionStore.loadSessions();
+    for (const key of [id, other]) {
+      sessionStore.initializeTerminalsForSession(key);
+      sessionStore.addTerminalTab(key);
+      if (tiled || key === other) sessionStore.setTilingLayout(key, '2-split');
+    }
+    let ready!: Parameters<typeof api.startSession>[2];
+    vi.mocked(api.startSession).mockImplementationOnce((_id, _publish, complete) => {
+      ready = complete;
+      return () => {};
+    });
+    const starting = sessionStore.startSession(id, 'terminal');
+    const primary = { tabs: [{ id: '1' }], activeTabId: '1', tabOrder: ['1'], tiling: { enabled: false, layout: 'tabbed' } };
+    expect(sessionStore.getTerminalsForSession(id)).toMatchObject(primary);
+    ready(4);
+    await starting;
+    sessionStore.dismissInitProgressForSession(id);
+    expect(sessionStore.getTerminalsForSession(id)).toMatchObject(primary);
+    const saved = JSON.parse(localStorage.getItem('codeflare:terminalsPerSession')!);
+    expect(saved[id]).toMatchObject(primary);
+    expect(saved[other]).toMatchObject({ activeTabId: '2', tabOrder: ['1', '2'], tiling: { enabled: true, layout: '2-split' } });
+  });
+
   describe('dismissInitProgressForSession', () => {
     it('should clear initialization state for session', async () => {
       // Load a stopped session first so the store knows about it

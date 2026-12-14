@@ -125,8 +125,9 @@ const SessionStatCard: Component<SessionStatCardProps> = (props) => {
         />
       </Show>
       <div class="stat-card__header">
-        <span class="stat-card__icon">
-          <Icon path={AGENT_ICON_MAP[props.session.agentType || ''] || mdiConsole} size={14} />
+        <span class="stat-card__icon" classList={{ 'stat-card__icon--pi': props.session.agentType === 'pi' }}>
+          <Icon path={AGENT_ICON_MAP[props.session.agentType || ''] || mdiConsole} size={16}
+            viewBox={props.session.agentType === 'pi' ? '2 2 20 20' : '0 0 24 24'} aria-hidden="true" />
         </span>
         <span class="stat-card__title type-section-header session-stat-card__name">{props.session.name}</span>
         <Show when={props.vaultAction} keyed>{action => (

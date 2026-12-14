@@ -697,11 +697,11 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     } finally { cleanup(); vi.unstubAllGlobals(); vi.mocked(sessionStore.updatePreferences).mockReset(); }
   });
 
-  it('keeps Code startup visible while the Host has not identified a writer', async () => {
+  it.each(['terminal', 'chat'] as const)('keeps Code startup visible while the Host has not identified a writer (Dashboard: %s)', async defaultPiSurface => {
     navigationRendering.realTerminalArea = true;
     const id = 'abcdef0123456789';
-    mockPreferences = { defaultPiSurface: 'terminal' };
-    mockSessions = [createMockSession({ id, agentType: 'pi', workspace: 'terminal', terminalMode: 'classic', status: 'stopped', generation: 1 })];
+    mockPreferences = { defaultPiSurface };
+    mockSessions = [createMockSession({ id, agentType: 'pi', workspace: 'terminal', terminalMode: 'classic', piSurface: defaultPiSurface === 'chat' ? 'terminal' : undefined, status: 'stopped', generation: 1 })];
     const starting = vi.mocked(sessionStore.startSession);
     const original = starting.getMockImplementation();
     starting.mockImplementation(async () => {
@@ -942,7 +942,11 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     }
   });
 
-  it('groups the existing header with the same Chat frame only after Open', async () => {
+  it.each([false, true])('fits the Vibe startup header and retains the same Chat frame through Open (phone: %s)', async phone => {
+    mockPhone = phone;
+    const style = document.createElement('style');
+    style.textContent = readFileSync('src/styles/pi-web-chat.css', 'utf8');
+    document.head.append(style);
     navigationRendering.realTerminalArea = true;
     navigationRendering.realHeader = true;
     const id = 'abcdef0123456789';
@@ -950,16 +954,21 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     vi.mocked(sessionStore.isSessionInitializing).mockImplementation(initializing);
     vi.mocked(sessionStore.getInitProgressForSession).mockReturnValue({ stage: 'ready', progress: 100, message: 'Container ready' });
     vi.mocked(sessionStore.dismissInitProgressForSession).mockImplementation(() => setInitializing(false));
-    mockSessions = [createMockSession({ id, workspace: 'terminal', agentType: 'pi', generation: 7 })];
+    mockSessions = [createMockSession({ id, workspace: 'terminal', agentType: 'pi', generation: 7, piSurface: 'chat' })];
     window.history.replaceState(null, '', `/app/session/${id}`);
     const workspaceNotice = vi.fn(() => new Promise<Response>(() => {}));
     vi.stubGlobal('fetch', async (url: string) => url.endsWith('/workspace-ready?generation=7') ? workspaceNotice() : Response.json(url.endsWith('/_switch?generation=7')
       ? { phase: 'active', surface: 'chat', chatUrl: `/api/pi-web/${id}/g/7/a/00000000-0000-4000-8000-000000000001/?view=chat` } : {}));
     try {
       render(() => <Layout />);
+      const header = screen.getByRole('banner');
+      const workspace = header.parentElement!;
+      const startupDisplay = phone ? 'contents' : 'flex';
+      expect(getComputedStyle(workspace).display).toBe(startupDisplay);
       const frame = await screen.findByTitle('Pi Chat');
       if (!(frame instanceof HTMLIFrameElement)) throw new Error('Expected the stock Chat frame');
-      const header = screen.getByRole('banner');
+      expect(getComputedStyle(workspace).display).toBe(startupDisplay);
+      if (!phone) expect(getComputedStyle(frame).inlineSize).toBe('100%');
       expect(frame).not.toBeVisible();
       expect(screen.queryByRole('group', { name: 'Vibe Chat' })).not.toBeInTheDocument();
       expect(workspaceNotice).not.toHaveBeenCalled();
@@ -972,6 +981,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       fireEvent.load(frame);
       await vi.advanceTimersByTimeAsync(5000);
       expect(workspaceNotice).toHaveBeenCalledOnce();
+      expect(getComputedStyle(workspace).display).toBe(startupDisplay);
       fireEvent.click(screen.getByRole('button', { name: 'Open' }));
       expect(workspaceNotice).toHaveBeenCalledOnce();
 
@@ -979,8 +989,10 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       expect(screen.getAllByRole('banner')).toEqual([header]);
       expect(panel.getByRole('banner')).toBe(header);
       expect(panel.getByTitle('Pi Chat')).toBe(frame);
+      expect(getComputedStyle(workspace).display).toBe('flex');
       expect(frame).toBeVisible();
     } finally {
+      style.remove();
       cleanup();
       vi.useRealTimers();
       vi.unstubAllGlobals();

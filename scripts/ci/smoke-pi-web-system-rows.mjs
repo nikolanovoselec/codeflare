@@ -1617,7 +1617,7 @@ try {
       + guide(help) + '<div class="stat-card__header"><svg class="stat-card__icon" width="14" height="14"></svg>' + login + '</div><div class="stat-card__metrics">' + rows.repeat(3) + '</div></div></section>';
     const readings = [['CPU', '18/100%'], ['MEM', '1.2/3.0G'], ['HDD', '2.1G/10G']]
       .map(([label, value]) => metric.replace('Files', label).replace('>12<', '>' + value + '<')).join('');
-    const card = '<div class="stat-card session-stat-card" data-status="running"><div class="stat-card__header"><span class="stat-card__title type-section-header session-stat-card__name">Pi #1 with a very long workspace title that must not move any controls</span><button class="session-stat-card__menu-trigger">⋮</button></div>'
+    const card = '<div class="stat-card session-stat-card" data-status="running"><div class="stat-card__header"><span class="stat-card__icon stat-card__icon--pi"><svg viewBox="2 2 20 20"></svg></span><span class="stat-card__title type-section-header session-stat-card__name">Pi #1 with a very long workspace title that must not move any controls</span><button class="session-stat-card__menu-trigger">⋮</button></div>'
       + '<div class="session-stat-card__body"><div class="stat-card__metrics">' + readings + '</div></div>'
       + '<div class="session-stat-card__details"><span>Transcript <strong>12.4 MB</strong></span><span>Repos <strong>3</strong></span></div></div>';
     doc.querySelector('.layout').innerHTML = '<div class="layout-middle"><main class="layout-main"><div class="dashboard dashboard-container"><div class="dashboard-panel-wrapper"><div class="dashboard-panel-header"><div class="header-logo header-navigation"><svg width="22" height="22" class="header-logo-icon"></svg><span class="header-logo-text header-logo-text--scramble">CODEFLARE</span></div><div class="header-spacer"></div><div class="header-actions"><button class="header-settings-button"><span style="width:20px">⚙</span></button></div></div>'
@@ -1937,6 +1937,11 @@ try {
     checkDivider(list.firstElementChild, list.children[1]);
     function checkSessionCard(row) {
       const originalHeight = box(row).height;
+      const piIcon = row.querySelector('.stat-card__icon svg');
+      const summaryIcon = summaries.querySelector('.stat-card__icon');
+      near(box(piIcon).width, box(summaryIcon).width, 'Pi and summary icon width');
+      near(box(piIcon).height, box(summaryIcon).height, 'Pi and summary icon height');
+      checkInk(piIcon, textStyle(summaryIcon).color);
       if (wide) {
         near(originalHeight, 124, 'wide card height');
         for (const detail of row.querySelectorAll('.session-stat-card__details strong')) {
@@ -1973,6 +1978,7 @@ try {
       if (textStyle(row).backgroundColor !== activeColor) throw Error(width + ': stopping lost its accent');
       row.dataset.status = 'stopped';
       if (textStyle(row).backgroundColor === activeColor) throw Error(width + ': no running accent');
+      checkInk(piIcon, textStyle(summaryIcon).color);
       checkInk(row.querySelector('.session-stat-card__name'), primary);
       for (const label of details.children) {
         checkInk(label, primary);

@@ -80,6 +80,8 @@ When **VS Code** is the effective workspace, Dashboard **New Session** starts Pi
 
 - When the picker is available, choose Vibe or Code in the header before using a Dashboard card. The card menu retains lifecycle actions but has no Chat or Terminal override ([REQ-AGENT-276](../../sdd/spec/agents.md#req-agent-276-vibe-and-code-workspace-preference), AC5).
 - For [workspace startup](../../sdd/spec/terminal.md#req-term-050-workspace-startup-display), compare Code and Vibe on desktop and phone. Look for a frameless session heading, reported percentage and single-color bar above the bordered **Startup progress** and **Details** groups.
+- With Dashboard set to Vibe, resume a stopped Code session that had Pi and Bash open. Repeat with a saved split. Only tab 1 should appear from the first startup frame through **Open**. Returning to a running session must keep its tabs and chosen split.
+- Compare Vibe Start and Resume with untiled Code. On desktop and tablet the header should already be centered at the same width and height above the loading area. Phones stay edge to edge. Compact Chat may recenter after **Open**.
 - In both modes, check that startup uses the Dashboard’s JetBrains Mono without changing text sizes or weights.
 - Times and detail values align right. Check long values wrap, and **Open** stays reachable by scrolling on short screens.
 - For [REQ-TERM-049](../../sdd/spec/terminal.md#req-term-049-shared-workspace-startup-progress), check that **Syncing workspace** stays active through verification, then advances to **Preparing environment**.
@@ -242,6 +244,7 @@ Check centering without an active [repository restore notice](#repository-restor
 - Confirm the composer and controls stay reachable without a second page scrollbar at rest, with the mobile keyboard open, and with browser zoom.
 - Switch from a populated Vibe conversation to [Code](../../sdd/spec/terminal.md#req-term-016-terminal-pane-reconnect-and-resize-authority). Compare header edges and the area below, including terminal tabs. Expect the same dimensions, never the compact Chat height. Phones stay edge to edge.
 - Return to the same running Chat from Dashboard without reloading it.
+- In Pi Code, look for the workspace gradient behind uncolored terminal cells. Check text, selection, cursor and message fills remain solid. A manual Bash tab keeps its normal background.
 - On tablet and desktop add a Classic tab and open the layout picker. Neither should expand Code.
 - Activate tiling, return to tabs, open MultiView and return to a single untiled session. Only active grids fill the workspace.
 - Check the terminal refits without font scaling, input reaches the focused pane, and passive refits preserve scroll position and resize ownership.
@@ -653,7 +656,7 @@ Compare the [Dashboard launcher](../../sdd/spec/github.md#req-github-331-dashboa
 
 At default scale, check the 64 px tip strip sits 12 px above a full-width, 50 px tall **+ New Session** button on phones. Above 640 CSS px, check the 50 px strip sits 16 px left of a 162 × 50 px button. Check vertical centering through small resizes, including 1023–1024 px, and space for two lines where needed. Repeat with tips off: verify the same button dimensions without an empty strip.
 
-In [Storage Browser](../../sdd/spec/storage.md#req-stor-261-storage-breadcrumb-navigation), check that only `~/` in the path uses the accent, even inside a folder. In [Storage Usage](../../sdd/spec/storage.md#req-stor-264-dashboard-storage-rows-and-bucket-usage), the server icon before the bucket name uses the same accent. The metric icons stay gray.
+In [Storage Browser](../../sdd/spec/storage.md#req-stor-261-storage-breadcrumb-navigation), check that only `~/` in the path uses the accent, even inside a folder. In [Storage Usage](../../sdd/spec/storage.md#req-stor-264-dashboard-storage-rows-and-bucket-usage), the MDI database icon before the bucket name uses the same accent. On Dashboard and in the session switcher, compare the Pi glyph beside the session name with both summary icons. Look for the same visible size and selected accent on running and stopped cards. The metric icons stay gray.
 
 Check white (`#E8E8E8`) headings, profile, bucket, session, repository, file and folder names, plus Files, Folders, Storage, Transcript and Repos labels. Check gray (`#BCBCBC`) resource metrics, values, counts, timestamps, browser metadata, tips and guides. Compare a stopped session in the switcher; running rows keep contrasting ink on their accent fill.
 

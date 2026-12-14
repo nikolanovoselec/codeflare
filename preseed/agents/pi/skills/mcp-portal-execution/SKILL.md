@@ -18,6 +18,29 @@ For a direct wrapper accepting `code`, this JSON envelope illustrates invocation
 
 Use sequential `await` for dependent operations. Define inputs inside the submitted function; external imports, SDK replay and approval hooks are not part of this contract. Inspect the first result before using any field. A method may return structured data or MCP content blocks such as `[{type: "text", text: "..."}]`. Parse a text block with `JSON.parse` only when JSON is expected. Plain text, multiple blocks, malformed data and tool errors need separate handling. Never interpret a missing field or failed parse as an empty list or a successful write.
 
+## Multiple content blocks
+
+Only use this pattern for a read whose contract promises **one JSON result per text block**. Replace the method name and arguments from discovery. Check the whole envelope and every block before returning any result:
+
+```javascript
+async () => {
+  const raw = await codemode['<actual sanitized read name>']({});
+  if (raw?.isError) throw new Error('Portal reported a tool error');
+  const blocks = Array.isArray(raw) ? raw : raw?.content;
+  if (!Array.isArray(blocks) || !blocks.length) throw new Error('Expected content blocks');
+  return blocks.map((block, index) => {
+    if (block?.type !== 'text' || typeof block.text !== 'string') throw new Error(`Unexpected block ${index}`);
+    const item = JSON.parse(block.text);
+    if (item?.success !== true || item.error || typeof item.id !== 'string' || !item.id) {
+      throw new Error(`Invalid or failed result at block ${index}`);
+    }
+    return item.id;
+  });
+}
+```
+
+Adapt the success and ID checks to the actual schema. For plain text, keep the blocks separate without parsing. For `structuredContent`, validate the documented structure directly. Never concatenate fragments speculatively, skip a failed block, or treat a partial list as proof of a write.
+
 ## Worked example: verify a Worker without changing it
 
 Each snippet is the **value of the named wrapper’s `code` string**. Use only a portal approved for the requested read. The names below are examples, not registrations to assume.

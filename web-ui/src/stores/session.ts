@@ -24,6 +24,7 @@ import {
   loadTerminalsFromStorage,
   saveTerminalsToStorage,
   registerTabsDeps,
+  resetTerminalsForSession,
   initializeTerminalsForSession,
   addTerminalTab,
   removeTerminalTab,
@@ -952,6 +953,12 @@ function startSession(id: string, surface?: PiSurface, freshChat = false): Promi
 
   startupCleanups.get(id)?.();
   startupCleanups.delete(id);
+  // Reset before startup can attach a saved secondary tab. Live returns and
+  // page reloads do not start a stopped workspace.
+  if (session && sessionCardStatus(session) === 'stopped' && session.workspace !== 'vscode'
+    && session.terminalMode !== 'herdr' && (getTerminalsForSession(id) || loadTerminalsFromStorage()[id])) {
+    resetTerminalsForSession(id);
+  }
   // The first D1 launch advances generation zero to one. The Ready receipt
   // below must confirm that same generation before Open can use this intent.
   const launch = freshChat && surface === 'chat' && state.activeSessionId === id

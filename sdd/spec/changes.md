@@ -4,6 +4,12 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-14: Resume Classic sessions with one tab
+
+- REQ-TERM-007: discard secondary tabs and tiling on Resume, not on live return or page reload.
+- REQ-AGENT-275 and REQ-TERM-016: frame the Vibe header during startup and show the gradient through the Pi terminal base.
+- REQ-GITHUB-004, REQ-STOR-264 and REQ-TERM-009: anchor the clone picker to the clicked control, use the database glyph for Storage Usage and match Pi’s icon to the summary accents and scale.
+
 ## 2026-12-14: Restore Pi’s working spinner
 
 - [REQ-AGENT-056 AC5](agents.md#req-agent-056-pi-terminal-ui-and-session-status): the Code prompt uses Pi’s default animated Braille spinner instead of a static dot.
