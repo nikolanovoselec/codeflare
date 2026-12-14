@@ -362,7 +362,6 @@ function stageVaultRequest(
   hashes: Record<string, string>,
   changedFiles: string[],
   requestId: string,
-  replacePointer = true,
   ownerSessionId?: string,
   createdAt?: number,
 ): VaultExtractRequest {
@@ -376,7 +375,6 @@ function stageVaultRequest(
     ...(typeof createdAt === "number" ? { createdAt } : {}),
   };
   writeJsonAtomic(vaultExecutionVarsPath(paths, requestId), request);
-  if (replacePointer) writeJsonAtomic(vaultActiveVarsPath(paths), { version: 1, requestId });
   return request;
 }
 
@@ -395,10 +393,23 @@ function cleanupVaultEvidence(requestId: string): void {
   }
 }
 
-function cleanupVaultRequest(paths: MemoryVaultPaths, active: ActiveVaultRequest, removePointer: boolean): void {
-  // Workers recheck this snapshot inside their attempt directory. Retire it
-  // before the final sweep so a delayed start cannot recreate private pages.
-  safeUnlink(active.executionPath);
+function cleanupVaultRequest(paths: MemoryVaultPaths, active: ActiveVaultRequest, removePointer = true): boolean {
+  // Workers recheck the frozen bytes before publication. A failed unlink is
+  // not retirement: atomically invalidate those bytes or keep ownership.
+  try {
+    unlinkSync(active.executionPath);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+      try {
+        writeJsonAtomic(active.executionPath, null);
+      } catch {
+        console.warn("Vault snapshot retirement failed; retaining the request for cleanup.");
+        return false;
+      }
+      console.warn("Vault snapshot removal failed; retired the snapshot by invalidating it.");
+      safeUnlink(active.executionPath); // Only inert data remains.
+    }
+  }
   cleanupVaultEvidence(active.request.requestId);
   if (removePointer) {
     const current = readActivePointer(vaultActiveVarsPath(paths));
@@ -410,6 +421,7 @@ function cleanupVaultRequest(paths: MemoryVaultPaths, active: ActiveVaultRequest
     safeUnlink(receipt);
     safeUnlink(`${receipt}.work`);
   }
+  return true;
 }
 
 function regularVaultFile(path: string): boolean {
@@ -522,7 +534,7 @@ function refreshPendingVaultRequest(
     successQualifies: reminder => vaultSuccessQualifies(paths, active.request, reminder),
   });
   if (facts.giveup || facts.stopped) {
-    cleanupVaultRequest(paths, active, true);
+    cleanupVaultRequest(paths, active);
     return;
   }
   if (facts.attemptCount === 0) {
@@ -536,7 +548,6 @@ function refreshPendingVaultRequest(
       current,
       absoluteChangedFiles(paths, current),
       active.request.requestId,
-      false,
       active.request.ownerSessionId,
       active.request.createdAt,
     );
@@ -569,7 +580,7 @@ function finalizeVaultSuccess(
     now: dependencies.now(),
     successQualifies: reminder => vaultSuccessQualifies(paths, active.request, reminder),
   });
-  if (facts.state !== "succeeded") return;
+  if (facts.giveup || facts.stopped || facts.state !== "succeeded") return;
 
   const promotion = promoteVaultManifest(
     stagedManifestPath(paths, active.request.requestId),
@@ -578,22 +589,41 @@ function finalizeVaultSuccess(
   );
   if (promotion === "promoted" || promotion === "already-promoted") {
     touchVaultMarker(paths);
-    cleanupVaultRequest(paths, active, true);
+    cleanupVaultRequest(paths, active);
     return;
   }
 
+  replaceVaultRequest(paths, dependencies, session, ctx, active);
+}
+
+// A corrupt stage and a stale foreign owner both require a complete scan.
+// Prepare the successor first but never publish it over a live predecessor.
+function replaceVaultRequest(
+  paths: MemoryVaultPaths,
+  dependencies: MemoryVaultDependencies,
+  session: string,
+  ctx: any,
+  active: ActiveVaultRequest | undefined,
+): boolean {
   let current: Record<string, string>;
   try { current = collectVaultFileHashes(paths.vaultRoot); } catch {
     warnIncompleteVaultScan(ctx);
-    return;
+    return false;
   }
   const changedFiles = absoluteChangedFiles(paths, current);
-  if (changedFiles.length > 0) {
-    stageVaultRequest(paths, current, changedFiles, dependencies.randomUUID(), true, session, dependencies.now());
-    cleanupVaultRequest(paths, active, false);
-  } else {
-    cleanupVaultRequest(paths, active, true);
+  if (!changedFiles.length) return !active || cleanupVaultRequest(paths, active);
+
+  const requestId = dependencies.randomUUID();
+  stageVaultRequest(paths, current, changedFiles, requestId, session, dependencies.now());
+  const pointer = vaultActiveVarsPath(paths);
+  if ((active && !cleanupVaultRequest(paths, active, false))
+    || readActivePointer(pointer)?.requestId !== active?.request.requestId) {
+    safeUnlink(vaultExecutionVarsPath(paths, requestId));
+    safeUnlink(stagedManifestPath(paths, requestId));
+    return false;
   }
+  writeJsonAtomic(pointer, { version: 1, requestId });
+  return true;
 }
 
 function detectNewVaultRequestWhenNoneExists(
@@ -609,17 +639,7 @@ function detectNewVaultRequestWhenNoneExists(
       && dependencies.now() - active.request.createdAt >= EXTRACTION_RUNNING_TTL_MS;
     if (!foreign || !stale) return true;
   }
-  let current: Record<string, string>;
-  try { current = collectVaultFileHashes(paths.vaultRoot); } catch {
-    warnIncompleteVaultScan(ctx);
-    return false;
-  }
-  const changedFiles = absoluteChangedFiles(paths, current);
-  if (changedFiles.length > 0) {
-    stageVaultRequest(paths, current, changedFiles, dependencies.randomUUID(), true, session, dependencies.now());
-  }
-  if (active) cleanupVaultRequest(paths, active, changedFiles.length === 0);
-  return true;
+  return replaceVaultRequest(paths, dependencies, session, ctx, active);
 }
 
 function dueItem(
@@ -652,7 +672,7 @@ function sendDueExtractionMessages(
   dependencies: MemoryVaultDependencies,
   entries: any[],
   memory: MemoryCaptureRequest | undefined,
-  vault: VaultExtractRequest | undefined,
+  vault: ActiveVaultRequest | undefined,
   queued: Set<string>,
   trim: Record<string, unknown> | undefined,
 ): void {
@@ -660,7 +680,7 @@ function sendDueExtractionMessages(
   const giveups: Array<Record<string, unknown>> = [];
   for (const item of [
     memory ? { request: memory, job: "memory-capture" as const } : undefined,
-    vault ? { request: vault, job: "vault-extract" as const } : undefined,
+    vault ? { request: vault.request, job: "vault-extract" as const } : undefined,
   ]) {
     if (!item) continue;
     const facts = extractionTranscriptFacts({
@@ -673,12 +693,13 @@ function sendDueExtractionMessages(
         : vaultSuccessQualifies(paths, item.request as VaultExtractRequest, reminder),
     });
     for (let reminder = 0; reminder < facts.launchCount; reminder++) queued.delete(`${item.job}:${item.request.requestId}:${reminder}`);
+    if (item.job === "vault-extract" && facts.stopped) continue;
     const due = extractionDue(facts);
     if (due.kind === "launch" && !queued.has(`${item.job}:${item.request.requestId}:${due.reminder}`)) {
       launches.push(dueItem(paths, item.request, item.job, due.reminder));
     }
     if (due.kind === "giveup") {
-      if (item.job === "vault-extract") cleanupVaultEvidence(item.request.requestId);
+      if (item.job === "vault-extract" && vault) cleanupVaultRequest(paths, vault);
       giveups.push({ requestId: item.request.requestId, jobType: item.job });
     }
   }
@@ -961,8 +982,8 @@ export function registerMemoryVault(pi: MemoryVaultPi, dependencies: MemoryVault
     // Reconcile at the existing completed-turn/settlement owner, without a new wakeup.
     reconcileEligibility(ctx);
     const memory = readActiveMemoryRequest(paths, session)?.request;
-    const activeVault = readActiveVaultRequest(paths)?.request;
-    const vault = !activeVault?.ownerSessionId || activeVault.ownerSessionId === session
+    const activeVault = readActiveVaultRequest(paths);
+    const vault = !activeVault?.request.ownerSessionId || activeVault.request.ownerSessionId === session
       ? activeVault
       : undefined;
     sendDueExtractionMessages(pi, paths, dependencies, entries, memory, vault, queuedLaunches, trimming.collect(ctx));

@@ -41,17 +41,25 @@ import {
   type MemoryVaultDependencies,
   type MemoryVaultPi,
 } from '../../../preseed/agents/pi/extensions/memory-vault';
+import { runVaultEvidence } from '../../../preseed/agents/pi/scripts/vault-extraction-evidence.mjs';
 import { readVaultManifest } from '../../../preseed/agents/pi/extensions/vault-manifest-fs';
 import { recallBlock } from '../../../preseed/agents/pi/extensions/post-compaction-recall-helpers';
 
 // Model an unreadable eligible file without relying on chmod under root.
 const readFailure = vi.hoisted(() => ({ path: '' }));
+const retirementFailure = vi.hoisted(() => ({ unlink: '', replace: '' }));
 const spoolFailure = vi.hoisted(() => ({ path: '' }));
 vi.mock('node:fs', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs')>();
   return { ...fs, readFileSync: (path: Parameters<typeof fs.readFileSync>[0], ...args: unknown[]) => {
     if (path === readFailure.path) throw Object.assign(new Error('fixture eligible-file read failed'), { code: 'EIO' });
     return Reflect.apply(fs.readFileSync, fs, [path, ...args]);
+  }, unlinkSync: (path: Parameters<typeof fs.unlinkSync>[0]) => {
+    if (path === retirementFailure.unlink) throw Object.assign(new Error('snapshot unlink failed'), { code: 'EIO' });
+    fs.unlinkSync(path);
+  }, renameSync: (...args: Parameters<typeof fs.renameSync>) => {
+    if (args[1] === retirementFailure.replace) throw Object.assign(new Error('snapshot replacement failed'), { code: 'EIO' });
+    fs.renameSync(...args);
   }, rmSync: (path: Parameters<typeof fs.rmSync>[0], ...args: unknown[]) => {
     if (path === spoolFailure.path) throw Object.assign(new Error('fixture spool cleanup failed'), { code: 'EIO' });
     return Reflect.apply(fs.rmSync, fs, [path, ...args]);
@@ -484,6 +492,8 @@ async function completeVaultCapture(harness: Harness): Promise<void> {
 
 afterEach(() => {
   readFailure.path = '';
+  retirementFailure.unlink = '';
+  retirementFailure.replace = '';
   delete process.env.CODEFLARE_MEMORY_MODEL;
   delete process.env.USER_TIMEZONE;
   delete (globalThis as Record<symbol, unknown>)[Symbol.for('@gotgenes/pi-subagents:service')];
@@ -1978,6 +1988,96 @@ def to_json(g, c, path, **kwargs):
     await harness.emit('agent_settled');
     expect(readFileSync(harness.paths.vaultManifestFile)).not.toEqual(committed);
     expect(existsSync(vaultPointerPath(harness))).toBe(false);
+  });
+
+  function expectDelayedWorkerRejected(harness: Harness, execution: string, requestId: string, reminder: number) {
+    const attempt = reminder === 0 ? requestId : `${requestId}.${reminder}`;
+    const output: string[] = [];
+    expect(() => runVaultEvidence(['start', harness.paths.vaultPromptFile, execution, attempt], {
+      vaultRoot: harness.paths.vaultRoot, tempRoot: harness.root,
+      emit: (page: string) => output.push(page), chunk: () => '',
+    })).toThrow(/ENOENT|snapshot/i);
+    expect(output).toEqual([]);
+    expect(existsSync(vaultEvidenceSpoolRoot(harness.root, requestId, reminder))).toBe(false);
+  }
+
+  it('REQ-VAULT-038: sixth delivery timeout retires the snapshot without a wakeup', async () => {
+    const harness = makeHarness();
+    await harness.emit('session_start');
+    const committed = readFileSync(harness.paths.vaultManifestFile);
+    writeFileSync(join(harness.paths.vaultRoot, 'Notes', 'private.md'), 'private'.repeat(9000));
+    await triggerVaultCheck(harness);
+    const execution = activeExecutionPath(harness, 'vault-extract');
+    await harness.emit('agent_settled');
+    for (let reminder = 0; reminder < 6; reminder++) {
+      const launch = latestLaunch(harness.pi, 'vault-extract');
+      expect(launch.reminder).toBe(reminder);
+      appendEntry(harness.sessionFile, toolCall(`timeout-${reminder}`, 'vault-extract', launch.request, '2026-07-14T09:00:00.000Z'));
+      await harness.emit('agent_settled');
+    }
+    const last = latestLaunch(harness.pi, 'vault-extract');
+    const notices = harness.pi.sent.filter(sent => sent.message.customType === 'background-extraction-giveup');
+    expect(notices).toMatchObject([{ message: { display: true, details: { items: [{ jobType: 'vault-extract', requestId: last.requestId }] } },
+      options: { triggerTurn: false } }]);
+    expect(readFileSync(harness.paths.vaultManifestFile)).toEqual(committed);
+    expectDelayedWorkerRejected(harness, execution, last.requestId, 5);
+    expect(existsSync(vaultPointerPath(harness))).toBe(false);
+  });
+
+  it('REQ-VAULT-038: failed revocation retains stopped work for cleanup without relaunch', async () => {
+    const harness = makeHarness();
+    await harness.emit('session_start');
+    const committed = readFileSync(harness.paths.vaultManifestFile);
+    writeFileSync(join(harness.paths.vaultRoot, 'Notes', 'stopped.md'), 'uncommitted');
+    await triggerVaultCheck(harness);
+    await harness.emit('agent_settled');
+    const launch = latestLaunch(harness.pi, 'vault-extract');
+    const execution = activeExecutionPath(harness, 'vault-extract');
+    retirementFailure.unlink = execution;
+    retirementFailure.replace = execution;
+    appendEntry(harness.sessionFile, toolCall('cancelled', 'vault-extract', launch.request), notification('cancelled', 'Cancelled'));
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await harness.emit('agent_settled');
+      expect(readJson(vaultPointerPath(harness)).requestId).toBe(launch.requestId);
+      expect(readJson(execution).requestId).toBe(launch.requestId);
+      expect(warning.mock.calls.flat().join(' ')).toMatch(/Vault.*retir/i);
+    } finally {
+      warning.mockRestore();
+      retirementFailure.unlink = '';
+      retirementFailure.replace = '';
+    }
+    await harness.emit('agent_settled');
+    expect(existsSync(vaultPointerPath(harness))).toBe(false);
+    expect(existsSync(execution)).toBe(false);
+    expect(deliveredItems(harness).filter(item => item.jobType === 'vault-extract')).toHaveLength(1);
+    expect(readFileSync(harness.paths.vaultManifestFile)).toEqual(committed);
+  });
+
+  it('REQ-VAULT-038: failed unlink cannot authorize evidence after replacement', async () => {
+    const harness = makeHarness();
+    await harness.emit('session_start');
+    const note = join(harness.paths.vaultRoot, 'Notes', 'private.md');
+    writeFileSync(note, 'private'.repeat(9000));
+    await triggerVaultCheck(harness);
+    await harness.emit('agent_settled');
+    const old = latestLaunch(harness.pi, 'vault-extract');
+    const execution = activeExecutionPath(harness, 'vault-extract');
+    writeFileSync(join(harness.paths.vaultRoot, 'graphify-out', `vault-extract-manifest.${old.requestId}.pending.json`), 'corrupt');
+    retirementFailure.unlink = execution;
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await completeVaultCapture(harness);
+      const replacement = latestLaunch(harness.pi, 'vault-extract');
+      expect(replacement.requestId).not.toBe(old.requestId);
+      expectDelayedWorkerRejected(harness, execution, old.requestId, 0);
+      expect(readJson(activeExecutionPath(harness, 'vault-extract'))).toMatchObject({ requestId: replacement.requestId, changedFiles: [note] });
+      await completeVaultCapture(harness);
+      expect(readVaultManifest(harness.paths.vaultManifestFile).files['Notes/private.md']).toBeTypeOf('string');
+      expect(existsSync(vaultPointerPath(harness))).toBe(false);
+    } finally {
+      warning.mockRestore();
+    }
   });
 
   it('rediscovers exhausted Vault work only at the next eligible cadence', async () => {

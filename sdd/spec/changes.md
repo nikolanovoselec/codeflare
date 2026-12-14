@@ -4,6 +4,10 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-15: Retire exhausted Vault requests immediately
+
+- REQ-VAULT-038: revoke the worker snapshot before the final sweep at GIVEUP or ownership transfer. Keep unconfirmed retirement retryable without launching another worker.
+
 ## 2026-12-15: Isolate Vault delivery attempts
 
 - REQ-VAULT-027 and REQ-VAULT-038: separate evidence, work chunks and receipts by attempt and retire abandoned pages even on audit failure.
