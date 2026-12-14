@@ -4,6 +4,10 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-14: Show background work in Vibe
+
+- The [composer badge](agents.md#req-agent-334-vibe-background-agent-activity) shows running and queued background agent counts when foreground activity clears. It does not change whether Pi accepts input or considers the session idle.
+
 ## 2026-12-14: Give shutdown messages both metric rows
 
 - On Dashboard and switcher cards, the [shutdown message](session-lifecycle.md#req-session-045-shutdown-card-presentation) replaces both rows without moving the header. [Resource readings](session-lifecycle.md#req-session-243-ordered-lifecycle-presentation-and-read-availability) continue updating in the background and return with [resume details](session-lifecycle.md#req-session-248-session-card-summaries) when the message clears.

@@ -1886,6 +1886,30 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 ---
 
+### REQ-AGENT-334: Vibe background agent activity
+
+**Intent:** Distinguish an idle parent waiting on background agents from a conversation with no work left.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Report running and queued background agent counts for the current Chat, including resumed work, until the agents settle. <!-- @impl: image/pi-web/handoff-extension.ts::observeAgents --> <!-- @test: host/__tests__/pi-web-native-stop.test.js (REQ-AGENT-334: Vibe counts only live background work through resume and settlement) -->
+2. The confirmed attachment carries only counts for this activity and clears them on disconnect or replacement. <!-- @impl: host/src/pi-web-runtime.ts::createPiWebRuntime --> <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyWorkflowState) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (REQ-AGENT-272: scopes workflow snapshots to the current Chat document and connection) -->
+3. Above the composer, show background counts only when the foreground activity badge is absent. <!-- @impl: image/pi-web/codeflare-chrome/browser/status-bars.js::activateStatusBars --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+
+**Constraints:** Presentation only. Preserve prompt availability, native idle and handoff decisions, and standalone Pi Web.
+
+**Priority:** P2
+
+**Dependencies:** [REQ-AGENT-317](#req-agent-317-native-workflow-state-for-vibe-chat)
+
+**Verification:** Automated: [Native activity](../../host/__tests__/pi-web-native-stop.test.js), [Host transport](../../scripts/ci/smoke-pi-web-host-handoff.mjs), [Chat wrapper](../../web-ui/src/__tests__/components/PiWebChat.test.tsx), [Packaged browser](../../scripts/ci/smoke-pi-web-system-rows.mjs)
+
+**Status:** Implemented
+
+---
+
 ### REQ-AGENT-290: Embedded mobile workspace context
 
 **Intent:** Remove redundant workspace context from the narrow Chat header.

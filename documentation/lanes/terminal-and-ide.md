@@ -46,6 +46,8 @@ Herdr image settings manage mobile layout, mouse capture, browser-owned clipboar
 
 Embedded Vibe gets a read-only `workflow-state` snapshot on its existing `_attention` connection. The Host checks the report against the confirmed native instance, transcript, generation, and current Chat attachment; reconnecting does not open a writer. The Todo, Loop, and Goal values contain no workflow text or process details. The Vibe parent reflects them only on the current same-origin Chat document and removes them on disconnect or attachment replacement. See [REQ-AGENT-317](../../sdd/spec/agents.md#req-agent-317-native-workflow-state-for-vibe-chat) and [REQ-AGENT-316](../../sdd/spec/agents.md#req-agent-316-vibe-loop-and-goal-composer-controls).
 
+When the parent is idle, Vibe shows [background agent activity](../../sdd/spec/agents.md#req-agent-334-vibe-background-agent-activity) above the composer, for example **2 agents working · 1 queued**. Foreground activity takes priority. The badge disappears when no background work remains, and you can still send messages while it is visible.
+
 ### Pi Chat handoff acceptance
 
 [REQ-AGENT-272](../../sdd/spec/agents.md#req-agent-272-pi-chat-and-terminal-transcript-handoff) treats Chat and Classic Terminal as alternate writers for one native transcript. Herdr stays on its native Terminal path; its Chat handoff is deferred. Browser VS Code owns its own Pi and is not part of the switch. These steps require an authorized disposable workspace and the packaged feature head; a passing stock transcript interoperability check alone is not full acceptance.

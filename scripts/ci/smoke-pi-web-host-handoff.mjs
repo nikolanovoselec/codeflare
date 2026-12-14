@@ -849,6 +849,16 @@ export default function (pi) {
         inactive.on('message', raw => peerFrames.push(JSON.parse(raw)));
         const initialFlags = { type: 'workflow-state', loop: 'paused', goal: 'none', todo: 'active' };
         assert.deepEqual(await workflowFrame(inactive), initialFlags);
+        const baseline = json(file);
+        for (const [activity, expected] of [
+          [{ running: 2, queued: 1, description: 'private' }, { running: 2, queued: 1 }],
+          [{ running: -1, queued: 1 }, {}],
+        ]) {
+          const frames = Promise.all([workflowFrame(client), workflowFrame(inactive)]);
+          writeFileSync(`${file}.tmp`, JSON.stringify({ ...baseline, ...activity }), { mode: 0o600 });
+          renameSync(`${file}.tmp`, file);
+          for (const frame of await frames) assert.deepEqual(frame, { ...initialFlags, ...expected });
+        }
         const response = workflowFrame(client);
         client.send(JSON.stringify({ type: 'todo-open', requestId: 'fixture-open' }));
         const view = await response;
@@ -896,7 +906,7 @@ export default function (pi) {
         const flags = { type: 'workflow-state', loop: 'paused', goal: 'active', todo: 'active' };
         assert.deepEqual(await changed, flags);
         assert.deepEqual(await inactiveChanged, flags);
-        assert.deepEqual(peerFrames, [initialFlags, refreshedFlags, flags], 'the unopened socket receives only workflow flags across the entire exchange');
+        assert.deepEqual(peerFrames, [initialFlags, { ...initialFlags, running: 2, queued: 1 }, initialFlags, refreshedFlags, flags], 'the unopened socket receives only workflow flags and counts');
         const report = json(file);
         for (const spoof of [{ instance: randomUUID() }, { id: 'foreign-transcript' }, { generation: generation - 1 }]) {
           const staleClient = connect();

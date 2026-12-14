@@ -188,6 +188,8 @@ export default function (pi: ExtensionAPI) {
 	const workflowPath = join(stateDir, "chat-workflow.json");
 	const observedWorkflows = new WeakMap<object, Partial<WorkflowState> & { todoView?: TodoView }>();
 	let publishedWorkflow: string | undefined;
+	let agents: { running: number; queued: number } | undefined;
+	let refreshAgents: (() => void) | undefined;
 	const home = process.env.HOME ?? "";
 	const agentDir = process.env.PI_CODING_AGENT_DIR || join(home, ".pi/agent");
 	const sessionId = process.env.SESSION_ID ?? "";
@@ -401,7 +403,7 @@ export default function (pi: ExtensionAPI) {
 			const { id, cwd, path } = binding;
 			const state = observedWorkflows.get(ctx.sessionManager);
 			const report = JSON.stringify({ generation, pid: process.pid, startTime, instance, id, cwd, path,
-				loop: state?.loop ?? "unavailable", goal: state?.goal ?? "unavailable", todo: state?.todo ?? "unavailable", todoView: state?.todoView }) + "\n";
+				loop: state?.loop ?? "unavailable", goal: state?.goal ?? "unavailable", todo: state?.todo ?? "unavailable", todoView: state?.todoView, ...agents }) + "\n";
 			if (report === publishedWorkflow) return;
 			atomicWrite(workflowPath, report);
 			publishedWorkflow = report;
@@ -435,6 +437,30 @@ export default function (pi: ExtensionAPI) {
 		});
 	}
 	const stopObserving = terminal ? [] : [observeWorkflow("loop"), observeWorkflow("goal")];
+	async function observeAgents(context: ExtensionContext) {
+		// Capture the root service at startup, before a child can publish its own.
+		const entry = "/opt/codeflare/pi-agent/npm/node_modules/@gotgenes/pi-subagents/src/service/service.ts";
+		const api = await import(entry).catch(() => undefined);
+		const service = api?.getSubagentsService?.();
+		if (!service || ctx !== context) return;
+		refreshAgents = () => {
+			if (ctx !== context) return;
+			let running = 0, queued = 0;
+			try {
+				for (const record of service.listAgents()) {
+					if (!record.isBackground) continue;
+					if (record.status === "running") running++;
+					if (record.status === "queued") queued++;
+				}
+				agents = running || queued ? { running, queued } : undefined;
+			} catch { agents = undefined; }
+			publishWorkflow();
+		};
+		for (const event of ["created", "started", "completed", "failed", "resuming", "resumed"]) {
+			stopObserving.push(pi.events.on(`subagents:${event}`, refreshAgents));
+		}
+		refreshAgents();
+	}
 	if (advancedHandover) stopObserving.push(pi.events.on("codeflare:repository-cloned", repo => {
 		if (typeof repo === "string" && cloneOffers.size < 8) cloneOffers.add(repo);
 	}));
@@ -458,6 +484,8 @@ export default function (pi: ExtensionAPI) {
 	}
 	pi.on("tool_result", (event, context) => {
 		if (event.toolName === "todo") updateTodo(context);
+		// A queued resume has no created event and only emits resuming on admission.
+		if (event.toolName === "subagent" && context.sessionManager === ctx?.sessionManager) refreshAgents?.();
 		// Direct tool results already persist. Nested calls have no transcript result.
 		if (terminal || context.sessionManager !== ctx?.sessionManager || event.toolName !== "ask_user_question"
 			|| !event.parentToolCallId || event.isError !== false) return;
@@ -548,7 +576,7 @@ export default function (pi: ExtensionAPI) {
 		});
 	}
 
-	pi.on("session_start", (event, context) => {
+	pi.on("session_start", async (event, context) => {
 		if (context.mode !== (terminal ? "tui" : "rpc") || claims.has(context.sessionManager)) return;
 		claims.add(context.sessionManager);
 		if (!terminal) {
@@ -567,6 +595,7 @@ export default function (pi: ExtensionAPI) {
 		everPersisted = event.reason === "resume" || (event.reason === "startup" && !!path && path === initialPath);
 		try { inspect(context); } catch { /* withhold until the identity can be inspected */ }
 		if (terminal && event.reason === "startup") restoreDraft(context);
+		if (!terminal) await observeAgents(context);
 	});
 	pi.on("resources_discover", () => {
 		if (!ctx || ready) return;

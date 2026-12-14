@@ -14,16 +14,28 @@ export function activateStatusBars({ lifetimeSignal }) {
     yearTimer = setTimeout(updateYear, tomorrow - now);
   };
   const sidebars = new Map();
-  let statusRoot;
+  // Reuse the stock live region and styling, never its execution state.
+  const agents = document.createElement('div');
+  agents.className = 'activity-dock codeflare-agents';
+  const dot = document.createElement('span');
+  dot.className = 'dot';
+  const caption = document.createElement('span');
+  caption.className = 'activity-text';
+  agents.append(dot, caption);
+  const attributes = { attributes: true, attributeFilter: ['data-codeflare-conversation-change', 'data-codeflare-agents'] };
+  let statusRoot, layoutRoot;
   const stock = new MutationObserver(update);
   function update() {
     const nextStatus = shell.querySelector('status-bar[slot="status"]')?.shadowRoot;
+    const nextLayout = shell.querySelector('conversation-layout')?.shadowRoot;
     const panels = [...shell.querySelectorAll('app-navigation-panel')]
       .map(panel => panel.shadowRoot).filter(Boolean);
-    if (statusRoot !== nextStatus || panels.length !== sidebars.size || panels.some(panel => !sidebars.has(panel))) {
+    if (layoutRoot !== nextLayout || statusRoot !== nextStatus || panels.length !== sidebars.size || panels.some(panel => !sidebars.has(panel))) {
       stock.disconnect();
       stock.observe(shell, { childList: true, subtree: true });
-      stock.observe(root, { attributes: true, attributeFilter: ['data-codeflare-conversation-change'] });
+      stock.observe(root, attributes);
+      layoutRoot = nextLayout;
+      if (layoutRoot) stock.observe(layoutRoot, { childList: true, subtree: true });
       statusRoot = nextStatus;
       if (statusRoot) stock.observe(statusRoot, { childList: true });
       for (const [panel, bar] of sidebars) if (!panels.includes(panel)) { bar.remove(); sidebars.delete(panel); }
@@ -39,6 +51,12 @@ export function activateStatusBars({ lifetimeSignal }) {
     const main = statusRoot?.querySelector('.bar');
     if (main && copyright.parentNode !== main) main.append(copyright);
     const action = root.getAttribute('data-codeflare-conversation-change');
+    const region = layoutRoot?.querySelector('.activity-region');
+    const activity = root.getAttribute('data-codeflare-agents');
+    if (region && activity && !action && !region.querySelector('.activity-dock:not(.codeflare-agents)')) {
+      if (caption.textContent !== activity) caption.textContent = activity;
+      if (agents.parentNode !== region) region.prepend(agents);
+    } else agents.remove();
     const label = action === 'new' ? 'Creating conversation…' : action === 'select' ? 'Opening conversation…' : '';
     for (const [panel, bar] of sidebars) {
       const list = panel.querySelector('.navigation-sections');
@@ -48,12 +66,13 @@ export function activateStatusBars({ lifetimeSignal }) {
     }
   }
   stock.observe(shell, { childList: true, subtree: true });
-  stock.observe(root, { attributes: true, attributeFilter: ['data-codeflare-conversation-change'] });
+  stock.observe(root, attributes);
   document.addEventListener('visibilitychange', updateYear, { signal: lifetimeSignal });
   lifetimeSignal.addEventListener('abort', () => {
     stock.disconnect();
     clearTimeout(yearTimer);
     copyright.remove();
+    agents.remove();
     for (const bar of sidebars.values()) bar.remove();
   }, { once: true });
   updateYear();

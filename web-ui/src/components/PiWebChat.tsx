@@ -16,6 +16,7 @@ type ConversationFeedback = {
 };
 
 type WorkflowState = {
+  agents?: string;
   todo: 'active' | 'none' | 'unavailable';
   loop: 'enabled' | 'paused' | 'unavailable';
   goal: 'active' | 'resumable' | 'none' | 'unavailable';
@@ -25,11 +26,18 @@ function parseWorkflowState(raw: string): WorkflowState | undefined {
   if (raw.length > 128) return;
   try {
     const message = JSON.parse(raw);
-    if (message?.type !== 'workflow-state' || Object.keys(message).some(key => !['type', 'loop', 'goal', 'todo'].includes(key))) return;
-    const { loop, goal, todo = 'unavailable' } = message;
+    if (message?.type !== 'workflow-state' || Object.keys(message).some(key => !['type', 'loop', 'goal', 'todo', 'running', 'queued'].includes(key))) return;
+    const { loop, goal, todo = 'unavailable', running, queued } = message;
+    let agents: string | undefined;
+    if (running !== undefined || queued !== undefined) {
+      if (![running, queued].every(n => Number.isSafeInteger(n) && n >= 0 && n <= 999999)) return;
+      const count = (n: number) => `${n} agent${n === 1 ? '' : 's'}`;
+      if (running) agents = `${count(running)} working${queued ? ` · ${queued} queued` : ''}`;
+      else if (queued) agents = `${count(queued)} queued`;
+    }
     if ((loop === 'enabled' || loop === 'paused' || loop === 'unavailable')
       && (goal === 'active' || goal === 'resumable' || goal === 'none' || goal === 'unavailable')
-      && (todo === 'active' || todo === 'none' || todo === 'unavailable')) return { loop, goal, todo };
+      && (todo === 'active' || todo === 'none' || todo === 'unavailable')) return { loop, goal, todo, agents };
   } catch { /* Invalid attention frames are ignored. */ }
 }
 
@@ -346,12 +354,14 @@ function StockChatFrame(props: ConversationFeedback & { onConnectionChange?: PiW
     if (!doc || loadedFrame?.contentDocument !== doc) return;
     const root = doc.documentElement;
     const clear = () => {
+      root.removeAttribute('data-codeflare-agents');
       root.removeAttribute('data-codeflare-todo-state');
       root.removeAttribute('data-codeflare-loop-state');
       root.removeAttribute('data-codeflare-goal-state');
       root.removeAttribute('data-codeflare-workflow-blocked');
     };
     if (state) {
+      if (state.agents && !blocked) root.setAttribute('data-codeflare-agents', state.agents);
       root.setAttribute('data-codeflare-todo-state', state.todo);
       root.setAttribute('data-codeflare-loop-state', state.loop);
       root.setAttribute('data-codeflare-goal-state', state.goal);

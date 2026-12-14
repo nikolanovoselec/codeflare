@@ -2597,6 +2597,24 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   await reload();
   await verifyPassive('reload');
 
+  const activityRoot = "document.querySelector('pi-web-app').shadowRoot.querySelector('conversation-layout').shadowRoot";
+  const agentBadge = () => page(`(() => {
+    const badge = ${activityRoot}.querySelector('.codeflare-agents');
+    return badge?.checkVisibility() ? badge.textContent : null;
+  })()`);
+  await page(`document.documentElement.dataset.codeflareAgents = '2 agents working · 1 queued'`);
+  await until('idle composer shows background work', agentBadge, text => text === '2 agents working · 1 queued');
+  await page(`window.savedActivity = ${activityRoot}.host.activity;
+    ${activityRoot}.host.activity = { phase: 'active', label: 'running tool', detail: 'bash' }`);
+  await until('foreground activity takes priority', () => page(`(() => {
+    const docks = ${activityRoot}.querySelectorAll('.activity-dock');
+    return docks.length === 1 && docks[0].textContent.includes('bash');
+  })()`), Boolean);
+  await page(`${activityRoot}.host.activity = window.savedActivity; delete window.savedActivity`);
+  await until('idle composer resumes background work', agentBadge, Boolean);
+  await page(`delete document.documentElement.dataset.codeflareAgents`);
+  await until('settled agents leave no badge', agentBadge, text => text === null);
+
   const workflowEditor = "document.querySelector('pi-web-app')?.shadowRoot?.querySelector('prompt-editor')";
   const workflowButtons = `((${workflowEditor})?.shadowRoot)`;
   const workflowButton = label => `${workflowButtons}?.querySelector('button[aria-label="${label}"]')`;

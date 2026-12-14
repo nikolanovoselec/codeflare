@@ -24,6 +24,8 @@ interface NativeReceipt extends PiTranscript {
   header: { type: 'session'; id: string; cwd: string; timestamp: string; version: number };
 }
 type WorkflowState = {
+  running?: number;
+  queued?: number;
   todo: 'active' | 'none' | 'unavailable';
   loop: 'enabled' | 'paused' | 'unavailable';
   goal: 'active' | 'resumable' | 'none' | 'unavailable';
@@ -229,7 +231,10 @@ export function createPiWebRuntime(options: {
           const branchEpoch = typeof view.branchEpoch === 'string' && /^[a-f0-9-]{36}$/.test(view.branchEpoch) ? view.branchEpoch : undefined;
           todoView = { revision: view.revision, branchEpoch, tasks };
         }
-        return { flags: { loop, goal, todo }, todoView };
+        const { running, queued } = report;
+        const validCount = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 && n <= 999999;
+        const agents = validCount(running) && validCount(queued) && (running || queued) ? { running, queued } : {};
+        return { flags: { loop, goal, todo, ...agents }, todoView };
       }
     } catch { /* Invalid evidence can never supply workflow state. */ }
   }

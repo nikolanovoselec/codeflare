@@ -4,6 +4,7 @@ import { registerHooks } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { questionnaireDisplay, withQuestionnaireDeadline } from '../../scripts/rpiv-question-timeout.mjs';
 
 const extensionUrl = new URL('../../image/pi-web/handoff-extension.ts', import.meta.url);
@@ -40,15 +41,23 @@ async function fixture(t, { ticket = 'terminal-ticket', surface = 'terminal', br
 
   const url = new URL(extensionUrl);
   url.searchParams.set('fixture', home);
+  const serviceUrl = pathToFileURL(join(home, 'fixture-agents.mjs'));
+  writeFileSync(serviceUrl, `export const agents = [];
+    export function getSubagentsService() { return { listAgents: () => agents }; }`);
+  const { agents } = await import(serviceUrl.href);
   const hooks = registerHooks({
     resolve(specifier, context, next) {
+      if (context.parentURL === url.href && specifier.endsWith('/@gotgenes/pi-subagents/src/service/service.ts')) {
+        return { url: serviceUrl.href, shortCircuit: true };
+      }
       if (context.parentURL === url.href && specifier === '@earendil-works/pi-coding-agent') {
         return { url: 'data:text/javascript,export class CustomEditor {}', shortCircuit: true };
       }
       return next(specifier, context);
     },
   });
-  const { default: install } = await import(url).finally(() => hooks.deregister());
+  t.after(() => hooks.deregister());
+  const { default: install } = await import(url);
 
   const owner = (phase, overrides = {}) => writeFileSync(join(dir, 'owner.json'), JSON.stringify({
     generation: 7, terminalTicket: ticket, surface, binding, phase,
@@ -112,19 +121,19 @@ async function fixture(t, { ticket = 'terminal-ticket', surface = 'terminal', br
     },
   };
   owner('active');
-  const start = (reason) => {
-    install({ on: (event, handler) => handlers.set(event, handler), events: { on: () => () => {} },
+  const start = async (reason) => {
+    install({ on: (event, handler) => handlers.set(event, handler), events: { on: (name, handler) => { handlers.set(name, handler); return () => handlers.delete(name); } },
       getAllTools: () => [{ name: 'todo' }], appendEntry: (type, data) => appendedEntries.push({ type, data }) });
-    emit('session_start', { reason });
+    await emit('session_start', { reason });
     emit('resources_discover');
   };
-  start('startup');
+  await start('startup');
   return {
-    owner, receipt, binding, emit, appendedEntries,
+    owner, receipt, binding, emit, appendedEntries, agents,
     workflow: () => JSON.parse(readFileSync(join(dir, 'chat-workflow.json'), 'utf8')),
     commitTodoEntry: (entry) => { branch = [...branch, entry]; },
     foreign: { ...context, sessionManager: { ...context.sessionManager } },
-    resume: () => { emit('session_shutdown', { reason: 'resume' }); start('resume'); },
+    resume: () => { emit('session_shutdown', { reason: 'resume' }); return start('resume'); },
     questionReceipt: () => JSON.parse(readFileSync(join(dir, 'terminal-startup-question.json'), 'utf8')),
     render: () => editor.render(80),
     flushFrame() {
@@ -149,6 +158,33 @@ async function fixture(t, { ticket = 'terminal-ticket', surface = 'terminal', br
   };
 }
 
+test('REQ-AGENT-334: Vibe counts only live background work through resume and settlement', async t => {
+  const f = await fixture(t, { surface: 'chat' });
+  const counts = () => [f.workflow().running, f.workflow().queued];
+  const first = { id: 'private-id', description: 'private prompt', status: 'running', isBackground: true };
+  const second = { status: 'queued', isBackground: true };
+  f.agents.push(first, second, { status: 'running', isBackground: false });
+  f.emit('subagents:created', second);
+  f.emit('subagents:started', first);
+  assert.deepEqual(counts(), [1, 1]);
+  assert.doesNotMatch(JSON.stringify(f.workflow()), /private-id|private prompt/);
+  first.status = 'completed';
+  f.emit('subagents:completed', first);
+  assert.deepEqual(counts(), [0, 1]);
+  second.status = 'stopped';
+  f.emit('subagents:failed', second);
+  assert.deepEqual(counts(), [undefined, undefined]);
+  first.status = 'queued';
+  f.emit('tool_result', { toolName: 'subagent' });
+  assert.deepEqual(counts(), [0, 1]);
+  first.status = 'running';
+  f.emit('subagents:resuming', first);
+  assert.deepEqual(counts(), [1, 0]);
+  first.status = 'completed';
+  f.emit('subagents:resumed', first);
+  assert.deepEqual(counts(), [undefined, undefined]);
+});
+
 test('REQ-AGENT-317: publishes committed Todo state on tool results and resumes from the same branch', async t => {
   const state = (...statuses) => ({ tasks: statuses.map((status, i) => ({ id: i + 1, subject: 'private todo', status })), nextId: statuses.length + 1 });
   const entry = (...statuses) => ({ type: 'custom', customType: 'rpiv-todo-state', data: state(...statuses) });
@@ -160,7 +196,7 @@ test('REQ-AGENT-317: publishes committed Todo state on tool results and resumes 
   f.emit('tool_result', { toolName: 'todo', parentToolCallId: 'fixture-codemode' });
   assert.equal(f.workflow().todo, 'active');
   assert.ok(!JSON.stringify(f.workflow()).includes('private description'));
-  f.resume();
+  await f.resume();
   assert.equal(f.workflow().todo, 'active');
   f.commitTodoEntry(entry('completed'));
   f.emit('tool_result', { toolName: 'todo' });
@@ -172,7 +208,7 @@ test('REQ-AGENT-317: publishes committed Todo state on tool results and resumes 
   f.commitTodoEntry({ type: 'message', message: { role: 'toolResult', toolName: 'todo', details: state('in_progress') } });
   f.emit('tool_result', { toolName: 'todo' });
   assert.equal(f.workflow().todo, 'none', 'latest committed snapshot wins over a tool result');
-  f.resume();
+  await f.resume();
   assert.equal(f.workflow().todo, 'none', 'resume does not reactivate completed work');
 });
 
@@ -189,7 +225,7 @@ test('Vibe Todo is unavailable when the newest native snapshot is invalid', asyn
   assert.notEqual(f.workflow().todoView.revision, previous);
   f.commitTodoEntry(entry({ tasks: [] }));
   f.emit('tool_result', { toolName: 'todo' });
-  f.resume();
+  await f.resume();
   assert.equal(f.workflow().todo, 'unavailable');
   assert.equal(f.workflow().todoView.tasks, null);
 });
