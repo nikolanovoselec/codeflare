@@ -1375,10 +1375,10 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     expect(screen.queryByTestId('splash-cursor')).not.toBeInTheDocument();
   });
 
-  it('renders integrated header with logo text "Codeflare"', () => {
+  it('REQ-GITHUB-323: renders the shuffling CODEFLARE title in uppercase', () => {
     render(() => <Dashboard {...defaultProps} />);
 
-    expect(screen.getByText('Codeflare')).toBeInTheDocument();
+    expect(screen.getByText('CODEFLARE')).toBeInTheDocument();
   });
 
   it('REQ-AUTH-017 AC5: Enterprise uses a local avatar without contacting Gravatar', () => {

@@ -397,7 +397,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
         <div class="dashboard-panel-header" classList={{ 'header-with-workspace-mode': !!props.workspaceMode }} ref={dashboardHeader}>
           <div class="header-logo" classList={{ 'header-navigation': !!props.workspaceMode }}>
             <Icon path={mdiXml} size={22} class="header-logo-icon" />
-            <ScrambleText text="Codeflare" class="header-logo-text header-logo-text--scramble" />
+            <ScrambleText text="CODEFLARE" class="header-logo-text header-logo-text--scramble" />
           </div>
           <div class="header-spacer" />
           <div class="header-actions" ref={headerActions}>

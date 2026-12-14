@@ -4,6 +4,10 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-14: Keep session boundaries visible during shutdown
+
+- [Recent Sessions](github.md#req-github-334-recent-sessions-in-the-vibe-summary) retains the row divider over empty space and the accent through shutdown. The [Dashboard](github.md#req-github-323-responsive-vibe-dashboard-layout) shuffles CODEFLARE at the GitHub Latest heading size.
+
 ## 2026-12-14: Isolate Vibe naming and defer Classic clone offers
 
 - [Vibe’s bundled naming extension](agents.md#req-agent-274-stock-pi-chat-controls) no longer receives the first prompt in Code, including after profile restoration.

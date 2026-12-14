@@ -1581,7 +1581,7 @@ try {
     const card = '<div class="stat-card session-stat-card" data-status="running"><div class="stat-card__header"><span class="stat-card__title type-section-header session-stat-card__name">Pi #1 with a very long workspace title that must not move any controls</span><button class="session-stat-card__menu-trigger">⋮</button></div>'
       + '<div class="session-stat-card__body"><div class="stat-card__metrics">' + readings + '</div></div>'
       + '<div class="session-stat-card__details"><span>Transcript <strong>12.4 MB</strong></span><span>Repos <strong>3</strong></span></div></div>';
-    doc.querySelector('.layout').innerHTML = '<div class="layout-middle"><main class="layout-main"><div class="dashboard dashboard-container"><div class="dashboard-panel-wrapper"><div class="dashboard-panel-header"><div class="header-logo">Codeflare</div><div class="header-spacer"></div><div class="header-actions"><button class="header-settings-button"><span style="width:20px">⚙</span></button></div></div>'
+    doc.querySelector('.layout').innerHTML = '<div class="layout-middle"><main class="layout-main"><div class="dashboard dashboard-container"><div class="dashboard-panel-wrapper"><div class="dashboard-panel-header"><div class="header-logo"><span class="header-logo-text header-logo-text--scramble">CODEFLARE</span></div><div class="header-spacer"></div><div class="header-actions"><button class="header-settings-button"><span style="width:20px">⚙</span></button></div></div>'
       + '<div class="dashboard-panel"><div class="dashboard-panel-body"><div class="dashboard-content"><div class="dashboard-shared">'
       + '<div class="dashboard-launch">' + (tips ? strip : '') + '<div class="dashboard-new-session-wrapper"><button class="dashboard-new-session-btn">+ New Session</button></div></div>'
       + '<div class="dashboard-overview"><div class="dashboard-summaries">'
@@ -1690,6 +1690,10 @@ try {
     }
     const checkFrame = () => {
       for (const edge of ['left', 'top', 'right', 'bottom']) near(box(panel)[edge], fullFrame[edge], 'Dashboard frame ' + edge);
+      const brand = textStyle(find('.dashboard-panel-header .header-logo-text'));
+      if (brand.fontSize !== textStyle(find('.dashboard-summaries h2')).fontSize || brand.textTransform !== 'uppercase') {
+        throw Error(width + ': shuffling title must match GitHub Latest size and case');
+      }
       near(box(find('.dashboard-panel-header .header-logo')).left, box(content).left, 'logo at content edge');
       near(box(find('.header-settings-button span')).right, box(content).right, 'settings at content edge');
       if (textStyle(panel).outlineStyle !== 'none') throw Error(width + ': unexpected outer frame');
@@ -1751,6 +1755,7 @@ try {
     const sessionGuide = frame.querySelector('.dashboard-guide');
     for (const count of [1, 3, 4, 6]) {
       list.innerHTML = card.repeat(count);
+      if (wide && count === 1) checkSessionCard(list.firstElementChild);
       if (count === 4) {
         find('.dashboard-session-heading').insertAdjacentHTML('beforeend', '<small>Scroll to see more</small>');
         checkBodyType(find('.dashboard-session-heading small'));
@@ -1797,6 +1802,8 @@ try {
       const menuTop = box(menu).top;
       if (box(values[2]).right - box(metrics).left < box(metrics).width * 0.9) throw Error(width + ': unused card width');
       const activeColor = textStyle(row).backgroundColor;
+      row.dataset.status = 'stopping';
+      if (textStyle(row).backgroundColor !== activeColor) throw Error(width + ': stopping lost its accent');
       row.dataset.status = 'stopped';
       if (textStyle(row).backgroundColor === activeColor) throw Error(width + ': no running accent');
       body.replaceWith(notice);
@@ -1806,6 +1813,11 @@ try {
         if (failed) {
           row.classList.add('session-stat-card--recovery');
           row.insertAdjacentHTML('beforeend', '<button class="session-stat-card__retry">Retry</button>');
+        }
+        const accented = textStyle(row).backgroundColor === activeColor;
+        if (accented === failed) throw Error(width + ': incorrect accent for ' + message);
+        if (row.parentElement === list && list.childElementCount === 1 && textStyle(row).boxShadow === 'none') {
+          throw Error(width + ': missing separator above empty session space during ' + message);
         }
         notice.innerHTML = message.split(' ').map(word => '<span>' + word + '</span>').join('');
         near(box(menu).left, menuLeft, 'menu stays aligned');

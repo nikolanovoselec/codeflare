@@ -195,10 +195,19 @@
   transition: border-color var(--transition-fast);
 }
 
-.stat-card.session-stat-card[data-status="running"] {
-  background: var(--dashboard-action-fill, #075b99);
+/* A stopped backend can still have an active consolidation phase. */
+.stat-card.session-stat-card:not(.session-stat-card--recovery):is(
+  [data-status="running"], [data-status="stopping"], :has(> .session-stat-card__shutdown-notice)
+) {
+  background-color: var(--dashboard-action-fill, #075b99);
   color: var(--dashboard-action-ink, #fff);
   --session-muted: currentColor;
+
+  & :is(.stat-card__icon, .header-vault-button, .session-stat-card__shutdown-notice) { color: inherit; }
+  & .session-stat-card__dot {
+    outline: 1px solid currentColor;
+    box-shadow: 0 0 0 2px #202024;
+  }
 }
 
 /* Layer the shade behind the content, not over the label or action buttons. */
@@ -206,18 +215,9 @@
   background-image: linear-gradient(var(--color-row-hover), var(--color-row-hover));
 }
 
-.session-stat-card[data-status="running"] :is(.stat-card__icon, .header-vault-button) {
-  color: inherit;
-}
-
 /* Timer color still conveys severity on a high-contrast backing. */
 .session-stat-card[data-status="running"] .session-stat-card__timer--warning { color: #ffd08c; background: #1f1f23; }
 .session-stat-card[data-status="running"] .session-stat-card__timer--critical { color: #ff8585; background: #1f1f23; }
-
-.session-stat-card[data-status="running"] .session-stat-card__dot {
-  outline: 1px solid currentColor;
-  box-shadow: 0 0 0 2px #202024;
-}
 
 .session-stat-card .session-stat-card__selector:focus-visible {
   outline: 2px solid currentColor;
@@ -309,8 +309,6 @@
   text-align: center;
   overflow-wrap: anywhere;
 }
-
-.session-stat-card[data-status="running"] .session-stat-card__shutdown-notice { color: inherit; }
 
 /* Trade the two gaps and bottom inset for the footer, keeping the header fixed. */
 .stat-card.session-stat-card--recovery {
