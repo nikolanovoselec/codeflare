@@ -204,6 +204,31 @@ Both extraction runtimes use `flock -w 300 /run/codeflare/locks/graphify-global.
 
 Startup, workspace readiness, tool discovery, ordinary tools, prompts, Markdown capture, archiving, clones and repository or branch switches neither probe nor publish graphs. A prompt can trigger a content-hash check and dispatch separate extraction work. A checkout change can update a path hint. Neither operation checks whether a graph exists.
 
+### Diagnose missing Vault sources
+
+For [REQ-VAULT-038](../../sdd/spec/vault.md#req-vault-038-bounded-pi-vault-extraction-evidence), Pi checks saved provenance in the first evidence call, not on startup or query. A missing graph permits initial extraction. Missing sources stop delivery before notes or the previous spool are consumed. To repeat only the check:
+
+```bash
+nice -n 19 python3 -IBS /home/user/.pi/agent/scripts/merge-vault-graph.py --audit /home/user/Vault/graphify-out/vault-graph.json
+```
+
+The standard-library audit reports counts and up to four sanitized ID samples per record type. Edges show endpoints. It detects missing attribution, not whether a supplied source is correct.
+
+Only concept nodes may lack a source. Relationships between concepts still require one.
+
+The semantic worker uses `/root/.local/share/uv/tools/graphifyy/bin/python` for the merge. The canonical absolute path must be free of symlinks. The merger takes the Vault root from the graph’s grandparent and rechecks provenance after acquiring the writer lock.
+
+### Recover a failed extraction
+
+1. Distinguish the page receipt from the post-merge chunk. Preparation consumes the spool. A `.work` file is never proof of publication. Do not rename it, manufacture a receipt or promote a pending manifest.
+2. Match each affected record to original Vault evidence or a trusted historical export. For archived captures verify location and path. Never infer sources from names or repository graphs.
+3. Obtain separate authorization for the exact graph digest and mappings. A normal retry cannot repair an invalid baseline. A reviewed migration must restore only verified source fields in memory under the semantic writer lock.
+4. Recheck the digest under lock, audit the candidate and compare IDs, relations and archived evidence. Publish only through a complete semantic extraction with verified export and atomic replacement.
+5. If proof is incomplete or the baseline changed, stop. The audit never applies mappings. Do not hand-edit the live graph, change node types to suppress errors, or delete unrelated history.
+6. After recovery, repeat the read-only audit. Let the Pi root redeliver the unchanged delta. Only the latest exact completed attempt with a valid post-merge chunk qualifies for manifest promotion.
+
+A retry starts with fresh evidence, never an abandoned receipt. A stop or cancellation retires the request. After six failures the next eligible hash check can rediscover uncommitted edits. See [Pi delivery](../../sdd/spec/vault.md#req-vault-027-pi-vault-extraction-has-a-bounded-lifecycle).
+
 ### Single-active-repo invariant
 
 1. On an explicit query, locate the checkout by its `.git` directory or worktree file. Neither the Vault nor a bare `graphify-out/` establishes checkout identity.

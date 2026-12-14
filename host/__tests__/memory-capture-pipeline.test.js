@@ -291,7 +291,7 @@ it('REQ-MEM-009: only complete semantic extraction updates the canonical graph b
   assert.equal(command('snapshot').status, 0);
   writeFileSync(note, 'later');
   mkdirSync(graphDir, { recursive: true });
-  const prior = JSON.stringify({ nodes: [{ id: 'prior' }], links: [] });
+  const prior = JSON.stringify({ nodes: [{ id: 'prior', file_type: 'concept', source_file: null }], links: [] });
   writeFileSync(graph, prior);
   const conflicting = JSON.stringify({ nodes: [{ id: 'doc', file_type: 'document', source_file: 'Notes/prior.md' }], links: [] });
   writeFileSync(graph, conflicting);

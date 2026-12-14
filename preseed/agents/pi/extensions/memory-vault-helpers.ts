@@ -193,7 +193,7 @@ export function isGraphifyExtractionChunk(value: unknown): boolean {
       || !nonEmptyString(node.label)
       || typeof node.file_type !== "string"
       || !GRAPHIFY_FILE_TYPES.has(node.file_type)
-      || !nullableString(node.source_file)
+      || (!nonEmptyString(node.source_file) && !(node.file_type === "concept" && node.source_file === null))
       || !nullableString(node.source_location)
       || !nullableString(node.source_url)
       || !nullableString(node.captured_at)
@@ -382,7 +382,11 @@ export function extractionTranscriptFacts(input: {
   let running = false;
   for (const call of calls) {
     const status = notifications.get(call.id);
-    if (isCompletedNotification(status) && input.successQualifies({ latest: call === calls.at(-1) })) succeeded = true;
+    // Vault retries share the request path. An earlier turn-limited completion
+    // must not authenticate a receipt written by a later, unfinished call.
+    const latest = call === calls.at(-1);
+    if (isCompletedNotification(status) && (input.job !== "vault-extract" || (latest && !pendingLaunch))
+      && input.successQualifies({ latest })) succeeded = true;
     if (status === undefined) {
       const timestamp = Date.parse(String(call.timestamp ?? ""));
       if (!Number.isFinite(timestamp) || input.now - timestamp < EXTRACTION_RUNNING_TTL_MS) running = true;
@@ -396,7 +400,7 @@ export function extractionTranscriptFacts(input: {
       : calls.length > 0
         ? "failed"
         : "missing";
-  const stopped = calls.some(call => /^(Stopped(?: \\(user request\\))?|Aborted|Cancelled|Canceled)$/i.test(notifications.get(call.id) ?? ""));
+  const stopped = calls.some(call => /^(Stopped(?: \(user request\))?|Aborted|Cancelled|Canceled)$/i.test(notifications.get(call.id) ?? ""));
   return { launchCount, giveup, attemptCount: calls.length, pendingLaunch, state, ...(stopped ? { stopped: true as const } : {}) };
 }
 

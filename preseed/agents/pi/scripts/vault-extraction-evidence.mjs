@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   closeSync, constants, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync,
@@ -112,6 +113,12 @@ export function runVaultEvidence(args, { vaultRoot, tempRoot, emit, chunk }) {
       || request.changedFiles.some((path) => path.includes('\0') || path.endsWith('/')
         || path !== normalize(path) || isVaultExcludedPath(vaultRoot, path))) {
       throw new Error('Invalid Vault extraction snapshot');
+    }
+    // Check inside the first worker call, never in the interactive Pi process.
+    if (request.changedFiles.length) {
+      const audit = spawnSync('nice', ['-n', '19', 'python3', '-IBS', join(import.meta.dirname, 'merge-vault-graph.py'),
+        '--audit', join(vaultRoot, 'graphify-out', 'vault-graph.json')], { encoding: 'utf8', timeout: 30_000, maxBuffer: 2048 });
+      if (audit.status !== 0) throw new Error(audit.stderr?.trim() || 'Vault graph audit did not complete');
     }
     const root = vaultEvidenceSpoolRoot(tempRoot, request.requestId);
     rmSync(root, { force: true, recursive: true });

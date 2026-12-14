@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """merge-vault-graph.py - REQ-MEM-009 cumulative vault-graph merge.
 
+Run merges with /root/.local/share/uv/tools/graphifyy/bin/python (NetworkX
+and Graphify). The read-only --audit mode needs only Python's standard library.
+Use the absolute, symlink-free <Vault>/graphify-out/vault-graph.json path.
 Only a complete semantic extraction updates the canonical Vault graph.
 Called inside a flock-guarded shell so concurrent vault writers cannot
 interleave with the load+merge+persist critical section.
@@ -12,6 +15,7 @@ import argparse
 from collections import Counter
 import json
 import os
+import re
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -124,12 +128,62 @@ def _edge_table(blob):
     return edges
 
 
+def _sourceless_concept(node):
+    return node.get("file_type") == "concept" and node.get("source_file") in (None, "")
+
+
+class MissingSources(ValueError):
+    """Safe to report: bounded counts and identifiers only."""
+
+
+def audit_sources(blob):
+    """Check raw records before deduplication can hide a missing attribution."""
+    counts = Counter()
+    examples = {}
+
+    def check(kind, item, *ids):
+        source = item.get("source_file")
+        if isinstance(source, str) and source.strip():
+            return
+        counts[kind] += 1
+        if counts[kind] <= 4:
+            # Never include labels, paths, text or terminal control characters.
+            key = "->".join(re.sub(r"[^A-Za-z0-9_.:-]", "_", x[:40]) if isinstance(x, str) else "?" for x in ids)
+            examples.setdefault(kind, []).append(key)
+
+    for node in blob["nodes"]:
+        if not _sourceless_concept(node):
+            check("node", node, node.get("id"))
+    for edge in _edge_table(blob):
+        endpoints = edge.get("source"), edge.get("target")
+        check("edge", edge, *endpoints)
+        for observation in edge.get("also_seen", []):
+            check("observation", observation, *endpoints)
+    for container in (blob, blob.get("graph", {})):
+        for group in container.get("hyperedges", []):
+            check("hyperedge", group, group.get("id"))
+    if counts:
+        summary = "; ".join(f"{kind}={count} [{', '.join(examples[kind])}]" for kind, count in counts.items())
+        raise MissingSources(f"Missing Vault evidence source: {summary}")
+
+
+def read_prior(graph: Path):
+    if graph.name != "vault-graph.json" or graph.resolve() != graph or graph.is_symlink():
+        raise ValueError("unsafe Vault graph path")
+    if not graph.exists():
+        return {"nodes": [], "links": []}
+    if not graph.is_file():
+        raise ValueError("invalid Vault graph")
+    prior = json.loads(graph.read_text(encoding="utf-8"))
+    audit_sources(prior)
+    return prior
+
+
 def _attributions(vault, blob):
     """Count complete associations, including which record owns each observation."""
     for node in blob["nodes"]:
         kind = node.get("file_type")
-        optional = kind in ("concept", None) and node.get("source_file") in (None, "")
-        yield "node", node["id"], kind, None if optional else _source_key(vault, node)
+        yield "node", node["id"], kind, None if _sourceless_concept(node) else _source_key(vault, node)
     for edge in _edge_table(blob):
         owner = edge_evidence_key(edge, vault)
         yield "edge", owner
@@ -172,20 +226,14 @@ def _cumulative_evidence(vault, prior, extraction):
 
 def merge_semantic(extraction: dict[str, Any], graph: Path) -> None:
     """The extraction caller holds the writer lock through atomic publication."""
-    if graph.resolve() != graph or graph.is_symlink():
-        raise ValueError("unsafe Vault graph path")
+    prior = read_prior(graph)  # Recheck under the writer lock, even after preflight.
     if not extraction.get("nodes"):
         raise ValueError("empty semantic extraction")
     import networkx as nx
     from graphify.cluster import cluster
     from graphify.export import to_json
 
-    prior: dict[str, Any] = {"nodes": [], "links": []}
-    if graph.exists():
-        if not graph.is_file():
-            raise ValueError("invalid Vault graph")
-        prior = json.loads(graph.read_text(encoding="utf-8"))
-
+    audit_sources(extraction)
     vault = graph.parent.parent
     evidence = _cumulative_evidence(vault, prior, extraction)
     expected = Counter(_attributions(vault, evidence))
@@ -207,11 +255,22 @@ def merge_semantic(extraction: dict[str, Any], graph: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("chunk", type=Path)
+    parser.add_argument("--audit", action="store_true", help="check saved sources without writing or loading Graphify")
+    parser.add_argument("chunk", type=Path, nargs="?")
     parser.add_argument("vault_graph", type=Path)
     args = parser.parse_args()
-    if args.vault_graph.name != "vault-graph.json":
-        parser.error("expected the canonical Vault graph")
+    if args.audit:
+        if args.chunk is not None:
+            parser.error("--audit takes only the Vault graph path")
+        try:
+            read_prior(args.vault_graph)
+        except MissingSources as error:
+            raise SystemExit(str(error)) from None
+        except (OSError, KeyError, TypeError, AttributeError, ValueError, RuntimeError):
+            raise SystemExit("Unreadable, unsafe or malformed Vault graph") from None
+        return
+    if args.chunk is None:
+        parser.error("merge requires a chunk and the canonical Vault graph")
     merge_semantic(json.loads(args.chunk.read_text(encoding="utf-8")), args.vault_graph)
 
 

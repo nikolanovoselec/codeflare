@@ -59,9 +59,21 @@ Use Pi's native Graphify tools only for requested graph queries. Only semantic V
 - **Never write into `graphify-out/`.** Semantic Vault extraction owns it.
 - **Never `cd` into the vault and `git init`.** Vault syncs via rclone bisync, not git. Adding `.git/` confuses the graphify-active-repo hook + bisync filters.
 
-## Vault-monitor hook
+## Pi extraction and recovery
 
-`memory-capture.sh` content-hash checks Vault on every resumed-tail capture and each crossed 20-real-user-prompt epoch. It writes a marker only when content changed. `vault-monitor-hook.sh` exits silently without that marker; when it emits `additionalContext`, spawn the background vault-extract agent per the directive. The agent's first step deletes the marker (dedup gate).
+The Pi root checks content hashes at the memory cadence, freezes the changed paths and stages the manifest. Follow its exact `vault-extract` request. Do not start a shell monitor, delete a marker or launch a second worker yourself.
+
+The first evidence call checks the saved graph before reading nonempty inputs. To diagnose missing attribution without merging, run only the read-only audit:
+
+```bash
+nice -n 19 python3 -IBS /home/user/.pi/agent/scripts/merge-vault-graph.py --audit /home/user/Vault/graphify-out/vault-graph.json
+```
+
+The audit uses only the standard library. The **merge** requires `/root/.local/share/uv/tools/graphifyy/bin/python` for NetworkX and Graphify. Use the absolute, symlink-free path above: the writer treats the graph's grandparent as the Vault. Only the semantic worker merges, at nice 19 under `/run/codeflare/locks/graphify-global.lock`.
+
+A failed audit reports counts and sample IDs, not a repair authorization. Only concepts can lack a source. Even an edge between two concepts needs evidence. Never infer a source from an ID, change the type to hide a missing source or drop records. Request separate approval for recovery from verified historical Vault evidence. If evidence is insufficient, leave the graph unchanged.
+
+A consumed page receipt and a `.work` file do not prove a merge. After failure or turn exhaustion, only the root can request another attempt. Start evidence delivery afresh; never rename abandoned work or promote a pending manifest. Respect stops and cancellations. After six failed calls, uncommitted changes remain eligible at the next normal hash check.
 
 ## Worker proxy boundary
 

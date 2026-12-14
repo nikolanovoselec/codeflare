@@ -1067,6 +1067,8 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 **Constraints:**
 
 - Runtime coordination uses only the existing active request pointer and request-specific execution snapshot; no queue, scheduler, service, endpoint, or distributed coordinator is introduced.
+- Retry failed or turn-limited work within the existing attempt cap, but never retry a stopped or cancelled request. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::refreshPendingVaultRequest --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-027: retires cancelled Vault work without retry or promotion: %s) -->
+- Only the latest exact attempt may qualify its receipt for manifest promotion. <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::extractionTranscriptFacts --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-027: turn exhaustion cannot authenticate an in-flight retry receipt) --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-027: a completed retry cannot promote a receipt from an aborted worker) -->
 - Expose the request-specific completion chunk only after a successful Vault merge, then clean it after promotion.
 - An empty changed-file snapshot is an explicit no-op without graph commands; it is not failed nonempty work.
 - Claude extraction behavior and acceptance criteria remain unchanged.
@@ -1093,6 +1095,8 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 2. Preparing a commit requires complete page delivery, a canonical graph covering every frozen input, and no provenance outside the frozen request. <!-- @impl: preseed/agents/pi/scripts/vault-extraction-evidence.mjs::runVaultEvidence --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-027: five Bash-sized pages losslessly deliver 226071 frozen bytes before commit) -->
 3. A retry removes unread pages of the abandoned attempt. <!-- @impl: preseed/agents/pi/scripts/vault-extraction-evidence.mjs::runVaultEvidence --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-027: five Bash-sized pages losslessly deliver 226071 frozen bytes before commit) -->
 4. A five-page native extraction publishes in one commit call and finishes without a seventh tool call. <!-- @manual: documentation/lanes/vault.md#qualify-five-page-native-pi-extraction -->
+5. Before delivering nonempty evidence, check saved provenance read-only and report missing sources by type with bounded IDs, not note text. <!-- @impl: preseed/agents/pi/scripts/vault-extraction-evidence.mjs::runVaultEvidence --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-038: audit precedes evidence and reports bounded legacy IDs without mutating state) -->
+6. Only concept nodes may omit source attribution in a canonical chunk. <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::isGraphifyExtractionChunk --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-038: only concepts may have null sources during prepare) -->
 
 **Constraints:**
 

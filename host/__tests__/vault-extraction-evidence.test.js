@@ -170,3 +170,56 @@ test('REQ-MEM-017: saved Markdown captures are evidence but archive and transien
   }
   assert.equal(decodePage(h.start([capture])).records[0].decoded, 'A saved capture');
 });
+
+test('REQ-VAULT-038: audit precedes evidence and reports bounded legacy IDs without mutating state', async t => {
+  const h = await fixture(t);
+  const file = join(h.vaultRoot, 'note.md');
+  writeFileSync(file, 'private note');
+  const spool = /^VAULT SPOOL (.+)$/m.exec(h.start([file]))[1];
+  const graph = join(h.vaultRoot, 'graphify-out', 'vault-graph.json');
+  const concept = { id: 'topic', file_type: 'concept', source_file: null };
+  const saved = JSON.stringify({
+    nodes: [concept, ...Array.from({ length: 60 }, (_, i) => ({ id: `code_${i}`, file_type: 'code', label: 'private label', source_file: null })),
+      { id: 'doc', file_type: 'document', source_file: ' ' }],
+    links: [{ source: 'topic', target: 'topic', relation: 'references', source_file: '', also_seen: [{ source_file: null }] }],
+    graph: { hyperedges: [{ id: 'group', source_file: 42 }] },
+  });
+  writeFileSync(graph, saved);
+  rmSync(file); // the audit must fail before attempting to open a frozen input
+  assert.throws(() => h.start([file]), error => {
+    assert.match(error.message, /node.*61.*code_0/);
+    assert.match(error.message, /edge.*1.*topic/);
+    assert.match(error.message, /observation.*1/);
+    assert.match(error.message, /hyperedge.*1.*group/);
+    assert.doesNotMatch(error.message, /private|code_59/);
+    assert.ok(error.message.length < 2048);
+    return true;
+  });
+  assert.equal(h.output(), '');
+  assert.equal(readFileSync(graph, 'utf8'), saved);
+  assert.ok(existsSync(spool));
+  assert.equal(existsSync(h.workChunk), false);
+  assert.match(h.start([]), /NO CHANGES/);
+  writeFileSync(graph, JSON.stringify({ nodes: [concept], links: [] }));
+  writeFileSync(file, 'verified');
+  assert.equal(decodePage(h.start([file])).records[0].decoded, 'verified');
+});
+
+test('REQ-VAULT-038: only concepts may have null sources during prepare', async t => {
+  const h = await fixture(t);
+  const file = join(h.vaultRoot, 'note.md');
+  writeFileSync(file, 'topic');
+  const first = h.start([file]);
+  const spool = /^VAULT SPOOL (.+)$/m.exec(first)[1];
+  const args = ['prepare', spool, decodePage(first).receipt];
+  const graph = JSON.parse(extractionChunk([file]));
+  const topic = { ...graph.nodes[0], id: 'topic', source_file: null };
+  for (const file_type of ['code', 'document']) {
+    const nodes = [...graph.nodes, { ...topic, file_type }];
+    assert.throws(() => h.run(args, JSON.stringify({ ...graph, nodes })), /canonical/);
+    assert.equal(existsSync(h.workChunk), false);
+  }
+  graph.nodes.push({ ...topic, file_type: 'concept' });
+  h.run(args, JSON.stringify(graph));
+  assert.deepEqual(JSON.parse(readFileSync(h.workChunk)), graph);
+});

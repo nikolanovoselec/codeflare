@@ -1835,6 +1835,66 @@ def to_json(g, c, path, **kwargs):
     expect(existsSync(vaultPointerPath(harness))).toBe(false);
   });
 
+  it.each(['Stopped (user request)', 'Cancelled'])('REQ-VAULT-027: retires cancelled Vault work without retry or promotion: %s', async status => {
+    const harness = makeHarness();
+    await harness.emit('session_start');
+    const committed = readFileSync(harness.paths.vaultManifestFile);
+    writeFileSync(join(harness.paths.vaultRoot, 'Notes', 'stop.md'), 'new');
+    await triggerVaultCheck(harness);
+    await harness.emit('agent_settled');
+    const launch = latestLaunch(harness.pi, 'vault-extract');
+    appendEntry(harness.sessionFile, toolCall('cancel', 'vault-extract', launch.request), notification('cancel', status));
+    await harness.emit('agent_settled');
+    await harness.emit('agent_settled');
+    expect(latestLaunch(harness.pi, 'vault-extract').reminder).toBe(0);
+    expect(existsSync(vaultPointerPath(harness))).toBe(false);
+    expect(readFileSync(harness.paths.vaultManifestFile)).toEqual(committed);
+  });
+
+  it('REQ-VAULT-027: a completed retry cannot promote a receipt from an aborted worker', async () => {
+    const harness = makeHarness();
+    await harness.emit('session_start');
+    const committed = readFileSync(harness.paths.vaultManifestFile);
+    const note = join(harness.paths.vaultRoot, 'Notes', 'interrupted.md');
+    writeFileSync(note, 'new');
+    await triggerVaultCheck(harness);
+    await harness.emit('agent_settled');
+    const first = latestLaunch(harness.pi, 'vault-extract');
+    writePostCommitChunk(harness, first.requestId, [note]);
+    appendEntry(harness.sessionFile, toolCall('limited', 'vault-extract', first.request),
+      notification('limited', 'Aborted (turn limit reached, output may be incomplete)'));
+    await harness.emit('agent_settled');
+    const retry = latestLaunch(harness.pi, 'vault-extract');
+    expect(retry.reminder).toBe(1);
+    appendEntry(harness.sessionFile, toolCall('retry', 'vault-extract', retry.request), notification('retry', 'Done'));
+    await harness.emit('agent_settled');
+    expect(readFileSync(harness.paths.vaultManifestFile)).toEqual(committed);
+    expect(latestLaunch(harness.pi, 'vault-extract').reminder).toBe(2);
+  });
+
+  it('REQ-VAULT-027: turn exhaustion cannot authenticate an in-flight retry receipt', async () => {
+    const harness = makeHarness();
+    await harness.emit('session_start');
+    const committed = readFileSync(harness.paths.vaultManifestFile);
+    const note = join(harness.paths.vaultRoot, 'Notes', 'retry.md');
+    writeFileSync(note, 'new');
+    await triggerVaultCheck(harness);
+    await harness.emit('agent_settled');
+    const first = latestLaunch(harness.pi, 'vault-extract');
+    appendEntry(harness.sessionFile, toolCall('limited', 'vault-extract', first.request), notification('limited', 'Wrapped up (turn limit)'));
+    await harness.emit('agent_settled');
+    const retry = latestLaunch(harness.pi, 'vault-extract');
+    expect(retry).toMatchObject({ reminder: 1, requestId: first.requestId, request: { max_turns: 7 } });
+    appendEntry(harness.sessionFile, toolCall('retry', 'vault-extract', retry.request));
+    writePostCommitChunk(harness, retry.requestId, [note]);
+    await harness.emit('agent_settled');
+    expect(readFileSync(harness.paths.vaultManifestFile)).toEqual(committed);
+    appendEntry(harness.sessionFile, notification('retry', 'Done'));
+    await harness.emit('agent_settled');
+    expect(readFileSync(harness.paths.vaultManifestFile)).not.toEqual(committed);
+    expect(existsSync(vaultPointerPath(harness))).toBe(false);
+  });
+
   it('rediscovers exhausted Vault work only at the next eligible cadence', async () => {
     const harness = makeHarness();
     await harness.emit('session_start');
@@ -1851,7 +1911,7 @@ def to_json(g, c, path, **kwargs):
   });
 
   it('requires a post-commit chunk before native completion can promote the manifest', async () => {
-    for (const status of ['Done', 'Wrapped up (after turn-budget warning)']) {
+    for (const status of ['Done', 'Wrapped up (after turn-budget warning)', 'Aborted (turn limit reached, output may be incomplete)']) {
       const harness = makeHarness();
       await harness.emit('session_start');
       const committedBefore = readFileSync(harness.paths.vaultManifestFile, 'utf8');

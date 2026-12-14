@@ -4,6 +4,11 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-14: Validate Vault sources before extraction
+
+- REQ-VAULT-038 and REQ-MEM-009: report missing saved sources before evidence delivery and recheck attribution under the merge lock.
+- REQ-VAULT-027: only the latest exact attempt can qualify a receipt; stop or cancellation retires the request without promotion.
+
 ## 2026-12-14: Resume Classic sessions with one tab
 
 - REQ-TERM-007: discard secondary tabs and tiling on Resume, not on live return or page reload.

@@ -168,3 +168,29 @@ test('REQ-MEM-009: the Pi-local merge-vault-graph.py is byte-identical to the Cl
     'Pi and Claude merge-vault-graph.py must stay byte-identical',
   );
 });
+
+test('REQ-MEM-009: a new record cannot mask invalid saved provenance after preflight', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-provenance-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const graph = path.join(dir, 'vault-graph.json');
+  const chunk = path.join(dir, 'chunk.json');
+  const code = { id: 'function_1', file_type: 'code', source_file: 'Notes/code.md' };
+  fs.writeFileSync(chunk, JSON.stringify({ nodes: [code], edges: [], hyperedges: [] }));
+  substituteGraphEngine(dir);
+  const run = (...args) => spawnSync('python3', ['-BS', SCRIPT, ...args], {
+    env: { ...process.env, PYTHONPATH: `${dir}:${path.join(dir, 'lib')}` }, encoding: 'utf8', timeout: 5000,
+  });
+  const audit = run('--audit', graph);
+  assert.equal(audit.status, 0, audit.stderr);
+  assert.equal(fs.existsSync(graph), false);
+  const prior = JSON.stringify({ nodes: [{ ...code, source_file: null }], links: [] });
+  fs.writeFileSync(graph, prior);
+  const result = run(chunk, graph);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /function_1/);
+  assert.equal(fs.readFileSync(graph, 'utf8'), prior);
+  const link = path.join(dir, 'alias');
+  fs.symlinkSync(dir, link);
+  assert.notEqual(run('--audit', path.join(link, 'vault-graph.json')).status, 0);
+  assert.notEqual(run('--audit', path.join(dir, 'graph.json')).status, 0);
+});

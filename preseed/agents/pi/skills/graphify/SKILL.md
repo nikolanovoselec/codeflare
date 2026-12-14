@@ -60,6 +60,8 @@ Vault graph:  /home/user/Vault/graphify-out/vault-graph.json
 
 Queries read the cumulative Vault graph, never a derived visualization or legacy global file. Repository graphs belong to their own checkout.
 
+For a failed Vault extraction, see [Pi extraction and recovery](../vault-operations/SKILL.md#pi-extraction-and-recovery). The read-only audit needs no Graphify imports. Merging requires `/root/.local/share/uv/tools/graphifyy/bin/python`, not system Python. Neither a query nor a repository refresh repairs the Vault.
+
 **The on-disk edge key is `links`, not `edges`.** Every graph graphify writes uses NetworkX node-link JSON in this shape:
 
 ```json

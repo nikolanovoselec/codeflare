@@ -517,7 +517,7 @@ function refreshPendingVaultRequest(
     now: dependencies.now(),
     successQualifies: () => vaultSuccessQualifies(paths, active.request),
   });
-  if (facts.giveup) {
+  if (facts.giveup || facts.stopped) {
     cleanupVaultRequest(paths, active, true);
     return;
   }
@@ -670,6 +670,15 @@ function sendDueExtractionMessages(
     for (let reminder = 0; reminder < facts.launchCount; reminder++) queued.delete(`${item.job}:${item.request.requestId}:${reminder}`);
     const due = extractionDue(facts);
     if (due.kind === "launch" && !queued.has(`${item.job}:${item.request.requestId}:${due.reminder}`)) {
+      // A worker can publish just before hitting the turn cap. A later Done
+      // must prove its own publication, not reuse that abandoned receipt.
+      if (item.job === "vault-extract" && due.reminder > 0 && item.request.changedFiles.length
+        && vaultSuccessQualifies(paths, item.request)) {
+        try { unlinkSync(requestChunkPath(paths, item.request.requestId)); } catch {
+          console.warn("Vault retry paused: could not retire the previous receipt.");
+          continue;
+        }
+      }
       launches.push(dueItem(paths, item.request, item.job, due.reminder));
     }
     if (due.kind === "giveup") {
