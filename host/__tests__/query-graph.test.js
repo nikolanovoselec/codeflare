@@ -45,8 +45,11 @@ for repo in (first, second, None):
   assert.equal(readdirSync(root).includes('.graphify'), false);
 });
 
-for (const phase of ['merge-graphs', 'query']) {
-  it(`REQ-VAULT-004: cancelling during ${phase} reaps the worker and removes the private join`, async t => {
+for (const phase of ['merge-graphs', 'query', 'deadline']) {
+  const title = phase === 'deadline'
+    ? 'REQ-VAULT-004: merge and query share one deadline and reap the timed-out worker'
+    : `REQ-VAULT-004: cancelling during ${phase} reaps the worker and removes the private join`;
+  it(title, async t => {
     const root = mkdtempSync(join(tmpdir(), 'graph-cancel-'));
     const repo = join(root, 'checkout');
     mkdirSync(join(repo, '.git'), { recursive: true });
@@ -61,12 +64,18 @@ import os, sys, time
 from pathlib import Path
 if 'merge-graphs' in sys.argv:
     Path(sys.argv[sys.argv.index('--out') + 1]).write_text('{}')
-if os.environ['HOLD'] in sys.argv:
+    if os.environ['HOLD'] == 'deadline':
+        (Path.home() / 'merged').touch()
+if os.environ['HOLD'] in sys.argv or ('query' in sys.argv and os.environ['HOLD'] == 'deadline'):
     print(os.getpid(), file=sys.stderr, flush=True)
-    time.sleep(10)
+    time.sleep(2 if os.environ['HOLD'] == 'deadline' else 10)
 `, { mode: 0o755 });
     const child = spawn('python3', ['-IB', '-c', `
-import runpy, sys
+import os, runpy, sys, time, subprocess
+from pathlib import Path
+# Advance the budget clock after the external merge, not subprocess wait timers.
+if os.environ['HOLD'] == 'deadline':
+    time.monotonic = lambda: 59 if (Path.home() / 'merged').exists() else 0
 sys.executable = sys.argv.pop(1)
 sys.argv.pop(0)
 runpy.run_path(sys.argv[0], run_name='__main__')
@@ -83,9 +92,16 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     const [ready] = await once(child.stderr, 'data', { signal: AbortSignal.timeout(4000) });
     assert.match(String(ready), /^[1-9]\d+\s*$/);
     pid = Number(ready);
-    assert.equal(readdirSync(root).length, 4, 'the two sources, worker and active scratch directory');
-    child.kill('SIGTERM');
-    await exited;
+    if (phase === 'deadline') {
+      const [code, signal] = await exited;
+      assert.equal(signal, null, 'the shared budget, not the harness timeout, must stop the query');
+      assert.notEqual(code, 0, 'a fresh second budget would allow the query to succeed');
+      rmSync(join(root, 'merged'));
+    } else {
+      assert.equal(readdirSync(root).length, 4, 'the two sources, worker and active scratch directory');
+      child.kill('SIGTERM');
+      await exited;
+    }
     assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
     pid = undefined;
     assert.deepEqual(readdirSync(root).sort(), ['Vault', 'checkout', 'worker']);

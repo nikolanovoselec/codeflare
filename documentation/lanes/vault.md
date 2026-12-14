@@ -206,9 +206,11 @@ Startup, workspace readiness, tool discovery, ordinary tools, prompts, Markdown 
 
 ### Single-active-repo invariant
 
-1. On an explicit query, resolve the current Git checkout or worktree. A `.git` directory or worktree file establishes checkout identity; the Vault and a bare `graphify-out/` directory do not. Claude MCP honors a request-local `project_path`, otherwise a valid checkout hint or the working directory. Pi prefers the current checkout over its hint. From the Vault or an alias of a Vault directory, Pi queries only the Vault.
-2. Pi native tools (`graphify_query`, `graphify_path`, `graphify_explain`) and Claude `mcp__graphify__*` tools read both sources when available. [The shared query helper](../../scripts/query_graph.py) joins them in a private temporary directory for that request and removes the view on exit, including cancellation. Queries take no writer lock, consult no legacy global graph or manifest, leave both inputs unchanged and never persist a third graph. <!-- @impl: scripts/query_graph.py::query_graph -->
-3. With one available source, query it directly. With neither, report no graph or no results. A graphless checkout never selects a different repository. The next query sees checkout changes, replacements and deletions without a rebuild or restart. A failed join is not permission to serve a previous view.
+1. On an explicit query, locate the checkout by its `.git` directory or worktree file. Neither the Vault nor a bare `graphify-out/` establishes checkout identity.
+2. Claude MCP honors a request-local `project_path`, otherwise a valid checkout hint or working directory. Pi prefers its checkout over the hint. Inside the Vault, including directory aliases, Pi uses only the Vault.
+3. Pi (`graphify_query`, `graphify_path`, `graphify_explain`) and Claude (`mcp__graphify__*`) use the [shared helper](../../scripts/query_graph.py) to join both available sources in a private directory. Queries never lock writers, alter inputs, consult a global graph or manifest, or persist a third graph. <!-- @impl: scripts/query_graph.py::query_graph -->
+4. Pi shares one deadline across merge and query, handling cancellation via SIGTERM. Claude MCP checks request cancellation while waiting for its merge worker. Both reap cancelled workers and remove temporary views without interrupting other requests. <!-- @impl: scripts/query_graph.py::_run_merge --> <!-- @impl: preseed/agents/claude/plugins/graphify/scripts/graphify-mcp-lazy.py::_call_tool -->
+5. Query a sole source directly. With neither, report no graph or no results. A graphless checkout never selects another repository. Each request sees replacements and deletions; a failed join never reuses a previous view.
 
 <a id="silverbullet-editor-req-vault-005"></a>
 ## Editor and Proxy Contract (REQ-VAULT-005)
@@ -918,7 +920,7 @@ Observe the native Claude tool trace: failure skips manifest advancement, the fr
 ### Active graph invariant review (REQ-VAULT-004)
 
 
-AC5: Compare existing authorized Pi and Claude observations against the [single-active-repo invariant](#single-active-repo-invariant). Check both sources together, each alone and neither. On a checkout or worktree switch, require path tracking only until the next explicit query. Compare results with the selected checkout, not another same-name clone. Confirm unchanged source bytes, removal of the temporary join and no persistent third graph. Do not build graphs to obtain evidence.
+REQ-VAULT-004 AC5 and REQ-VAULT-014 AC6: Compare existing authorized Pi and Claude answers against the [single-active-repo invariant](#single-active-repo-invariant). With both graphs available, require each answer to contain identifiable evidence from both the selected checkout and the Vault, not merely their paths. Check each source alone and neither. After a checkout or worktree switch, require path tracking only until the next explicit query. Reject evidence from another same-name clone. Confirm unchanged source bytes, removal of the temporary join and no persistent third graph. Do not build graphs to obtain evidence.
 
 <a id="req-vault-005-manual-qualification"></a>
 ### SilverBullet packaged binary identity (REQ-VAULT-005)

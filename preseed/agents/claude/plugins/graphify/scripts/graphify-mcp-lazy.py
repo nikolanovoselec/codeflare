@@ -6,6 +6,7 @@ import os
 from contextvars import ContextVar
 from functools import cache
 from pathlib import Path
+from time import monotonic
 
 if __name__ == "__main__":
     os.setpriority(os.PRIO_PROCESS, 0, 19)
@@ -14,6 +15,7 @@ if __name__ == "__main__":
 
 import graphify.serve as gs
 import networkx as nx
+from anyio.from_thread import check_cancelled
 
 SENTINEL_PATH = Path(os.environ.get(
     "GRAPHIFY_SENTINEL", Path.home() / ".cache/codeflare-hooks/graphify-active-cwd"
@@ -74,13 +76,15 @@ def _load_active_context(self, _resolved_path: str, *, pinned: bool = False):
 
 
 async def _call_tool(request, call_next, arguments):
+    deadline = monotonic() + 60
+
     # Upstream warms in an AnyIO worker, then selects synchronously. Context
     # propagation shares one lazy result across both loads, never across calls.
     @cache
     def load(contexts):
         repo = _resolve_active((arguments or {}).get("project_path"))
         query_graph = _query_helper()
-        with query_graph(repo, VAULT) as path:
+        with query_graph(repo, VAULT, deadline=deadline, check_cancelled=check_cancelled) as path:
             if path is None:
                 return nx.DiGraph(), {}
             # Load before temporary output is removed. Do not retain a distinct

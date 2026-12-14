@@ -4,6 +4,7 @@ import { it } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, symlinkSync, mkdirSync, mkdtempSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
 import { createInterface } from 'node:readline';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
@@ -63,7 +64,7 @@ function fixture() {
     dispose: () => rmSync(root, { recursive: true, force: true }) };
 }
 
-async function client(f, cwd = f.root) {
+async function client(f, cwd = f.root, mergeWorker = '') {
   // Audit graph reads and permit only the isolated temporary join. Neither
   // discovery nor queries can invoke a publisher. Keep stdout exclusively MCP.
   const audit = `
@@ -86,6 +87,8 @@ def audit(event, args):
     if event == 'open' and (args[0] in paths or '/graphify-out/' in str(args[0])):
         with open(os.environ['ACCESS_LOG'], 'a') as log:
             print(os.getpriority(os.PRIO_PROCESS, 0), args[0], file=log)
+if os.environ['TEST_MERGE_WORKER']:
+    sys.executable = os.environ['TEST_MERGE_WORKER']
 sys.addaudithook(audit)
 sys.argv = sys.argv[1:]
 runpy.run_path(sys.argv[0], run_name='__main__')
@@ -93,7 +96,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
   const child = spawn(python, ['-u', '-c', audit, wrapper, f.nominal], {
     cwd,
     env: { HOME: f.root, PYTHONPATH: '', PATH: '/usr/bin:/bin', LANG: 'C.UTF-8',
-      PYTHONDONTWRITEBYTECODE: '1', TMPDIR: f.scratch, IMAGE_QUERY_HELPER: helper,
+      PYTHONDONTWRITEBYTECODE: '1', TMPDIR: f.scratch, IMAGE_QUERY_HELPER: helper, TEST_MERGE_WORKER: mergeWorker,
       GRAPHIFY_NO_AUTO_REFRESH: '1', ACCESS_LOG: f.access,
       CODEFLARE_WORKSPACE: f.workspace, GRAPHIFY_SENTINEL: f.sentinel,
       GRAPHIFY_GLOBAL_GRAPH: f.globalGraph, GRAPHIFY_QUERY_LOG: join(f.root, 'query.log') },
@@ -147,6 +150,11 @@ runpy.run_path(sys.argv[0], run_name='__main__')
   } catch (error) { await close(); throw error; }
   return {
     close, request,
+    startTool(name) {
+      const id = ++sequence;
+      send({ id, method: 'tools/call', params: { name, arguments: {} } });
+      return () => send({ method: 'notifications/cancelled', params: { requestId: id } });
+    },
     async tool(name, args = {}, timeout = 15_000) {
       const result = await request('tools/call', { name, arguments: args }, timeout);
       const text = result.content.filter(item => item.type === 'text').map(item => item.text).join('\n');
@@ -300,4 +308,45 @@ it('REQ-AGENT-023: initialize and discovery leave graphs untouched; MCP joins on
     await expectTool(mcp, 'graph_stats', { project_path: empty.path }, /Nodes: 0\nEdges: 0\n/);
     assert.doesNotMatch(readFileSync(f.access, 'utf8'), /global-graph/);
   } finally { await mcp.close(); }
+});
+
+async function waitFor(predicate, message) {
+  const until = Date.now() + 4000;
+  while (!predicate()) {
+    if (Date.now() >= until) assert.fail(message);
+    await delay(25);
+  }
+}
+
+it('REQ-VAULT-004: cancelling a Claude MCP join reaps its child and removes scratch without stopping the server', async () => {
+  const f = fixture();
+  const selected = f.repo('selected');
+  f.publish(selected.graph, graph('Selected'));
+  f.publish(f.vaultGraph, graph('Vault'));
+  f.select(selected.path);
+  const worker = join(f.root, 'hold-merge');
+  const started = join(f.root, 'started');
+  writeFileSync(worker, `#!/bin/sh
+printf '%s' "$$" > "$HOME/starting"
+mv "$HOME/starting" "$HOME/started"
+exec sleep 15
+`, { mode: 0o755 });
+  let mcp, pid;
+  try {
+    mcp = await client(f, f.root, worker);
+    const cancel = mcp.startTool('graph_stats');
+    await waitFor(() => existsSync(started), 'merge did not start');
+    pid = Number(readFileSync(started, 'utf8'));
+    assert.ok(pid > 1);
+    assert.equal(readdirSync(f.scratch).length, 1);
+    cancel();
+    await waitFor(() => !existsSync(`/proc/${pid}`) && !readdirSync(f.scratch).length,
+      'cancelled MCP join left a worker or private view behind');
+    pid = undefined;
+    await expectTool(mcp, 'graph_stats', { project_path: f.vault }, /Nodes: 3\n/);
+  } finally {
+    if (pid > 1) { try { process.kill(pid, 'SIGKILL'); } catch { /* already reaped */ } }
+    if (mcp) await mcp.close();
+    f.dispose();
+  }
 });

@@ -245,7 +245,7 @@ print('{"type":"result","subtype":"success"}')
 });
 const vaultScripts = resolve(__dirname, '../../preseed/agents/claude/plugins/codeflare-vault/scripts');
 
-it('REQ-MEM-009: only complete semantic extraction updates the canonical graph before frozen hashes advance', t => {
+function semanticFixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'semantic-vault-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const vault = join(root, 'Vault');
@@ -257,6 +257,16 @@ it('REQ-MEM-009: only complete semantic extraction updates the canonical graph b
   const manifest = join(graphDir, 'vault-extract-manifest.json');
   const snapshot = join(root, 'snapshot');
 
+  const python = process.env.GRAPHIFY_TEST_PYTHON || '/root/.local/share/uv/tools/graphifyy/bin/python';
+  const command = (mode, input) => spawnSync(python, ['-B', join(vaultScripts, 'vault-manifest.py'), mode, vault, manifest,
+    ...(mode === 'commit' ? [] : [snapshot])], {
+    input, encoding: 'utf8', env: { ...process.env, PYTHONPATH: `${root}:${join(root, 'lib')}` }, timeout: 10000,
+  });
+  return { root, vault, graphDir, graph, manifest, note, command };
+}
+
+it('REQ-MEM-009: only complete semantic extraction updates the canonical graph before frozen hashes advance', t => {
+  const { root, graphDir, graph, manifest, note, command } = semanticFixture(t);
   // Substitute the graph engine, not the merge, file or progress operations.
   writeFileSync(join(root, 'networkx.py'), `class DiGraph:
     def __init__(self, data=None): self.data = data or {'nodes': [], 'links': []}
@@ -271,9 +281,6 @@ def compose(a, b): return DiGraph({'nodes': a.data['nodes'] + b.data['nodes'], '
   writeFileSync(join(lib, 'build.py'), 'from networkx import DiGraph as build_from_json\n');
   writeFileSync(join(lib, 'cluster.py'), 'def cluster(g): return {}\n');
   writeFileSync(join(lib, 'export.py'), 'import json\ndef to_json(g, c, path): open(path,"w").write(json.dumps(g.data))\n');
-  const command = (mode, input) => spawnSync('python3', ['-B', join(vaultScripts, 'vault-manifest.py'), mode, vault, manifest, snapshot], {
-    input, encoding: 'utf8', env: { ...process.env, PYTHONPATH: `${root}:${join(root, 'lib')}` },
-  });
   const scan = command('snapshot');
   assert.equal(scan.status, 0, scan.stderr);
   assert.equal(scan.stdout.trim(), note);
@@ -324,4 +331,54 @@ def to_json(g, c, path):
   assert.deepEqual(JSON.parse(readFileSync(manifest)).files, { 'Notes/changed.md': createHash('sha256').update('first').digest('hex') });
   assert.deepEqual(JSON.parse(readFileSync(graph)).nodes.map(node => node.id).sort(), ['doc', 'prior']);
   assert.deepEqual(readdirSync(graphDir).sort(), ['vault-extract-manifest.json', 'vault-graph.json']);
+});
+
+const captured = { id: 'saved', file_type: 'document', source_file: 'Raw/Sessions/Archive.md', source_location: 'archive:one.md', label: 'Saved' };
+const concept = { id: 'saved', file_type: 'concept', source_file: null, label: 'Topic' };
+const changed = { id: 'new', file_type: 'document', source_file: 'Notes/changed.md', label: 'Changed' };
+for (const [scenario, prior, incoming] of [
+  ['concept reuses archived document', [captured], [changed, concept]],
+  ['document reuses concept', [concept], [{ ...changed, id: concept.id }]],
+  ['concept precedes document', [], [concept, { ...changed, id: concept.id }]],
+  ['concept follows document', [], [{ ...changed, id: concept.id }, concept]],
+]) {
+  it(`REQ-MEM-009: preserve graph and progress on identity conflict: ${scenario}`, t => {
+    const { graphDir, graph, manifest, command } = semanticFixture(t);
+    mkdirSync(graphDir, { recursive: true });
+    const initial = JSON.stringify({ directed: true, multigraph: false, nodes: prior, links: [] });
+    const progress = JSON.stringify({ version: 1, files: {} });
+    writeFileSync(graph, initial);
+    writeFileSync(manifest, progress);
+    assert.equal(command('snapshot').status, 0);
+    assert.notEqual(command('accept', JSON.stringify({ nodes: incoming, edges: [], hyperedges: [] })).status, 0);
+    assert.equal(readFileSync(graph, 'utf8'), initial);
+    assert.equal(readFileSync(manifest, 'utf8'), progress);
+  });
+}
+
+it('REQ-VAULT-016: distinct POSIX source names must not share a document identity', t => {
+  const { vault, graph, manifest, command } = semanticFixture(t);
+  assert.equal(command('commit').status, 0);
+  const progress = readFileSync(manifest, 'utf8');
+  const prior = JSON.stringify({ directed: true, multigraph: false, nodes: [captured], links: [] });
+  writeFileSync(graph, prior);
+  const sources = ['Notes/a\\b.md', 'Notes/a/b.md'];
+  for (const source of sources) {
+    const file = join(vault, source);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, source);
+  }
+  const scan = command('snapshot');
+  assert.equal(scan.status, 0, scan.stderr);
+  assert.deepEqual(scan.stdout.trim().split('\n').sort(), sources.map(source => join(vault, source)).sort());
+  const nodes = sources.map((source_file, i) => ({ ...changed, label: `Source ${i}`, source_file }));
+  const accept = () => command('accept', JSON.stringify({ nodes, edges: [], hyperedges: [] }));
+  assert.notEqual(accept().status, 0);
+  assert.equal(readFileSync(graph, 'utf8'), prior);
+  assert.equal(readFileSync(manifest, 'utf8'), progress);
+  nodes[1].id = 'nested';
+  const accepted = accept();
+  assert.equal(accepted.status, 0, accepted.stderr);
+  assert.deepEqual(JSON.parse(readFileSync(graph, 'utf8')).nodes.map(n => n.source_file).sort(),
+    [captured.source_file, ...sources].sort());
 });

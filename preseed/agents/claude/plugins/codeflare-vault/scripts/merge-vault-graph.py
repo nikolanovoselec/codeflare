@@ -77,12 +77,25 @@ def merge_node_link_evidence(
     return dedupe_node_link_edges(merged)
 
 
-def _document_source(node, vault: Path) -> str:
-    """Compare absolute Pi and Vault-relative Claude paths after Graphify normalization."""
-    source = node.get("source_file")
-    if node.get("file_type") != "document" or not isinstance(source, str) or not source.strip():
-        raise ValueError("invalid document evidence")
-    return str(vault / source.replace("\\", "/"))
+def _document_sources(vault: Path, *batches) -> dict[str, Path]:
+    """Reserve document IDs across the saved graph and the entire incoming chunk."""
+    identities = {}
+    for nodes in batches:
+        for node in nodes:
+            key = node.get("id")
+            if not isinstance(key, str) or not key.strip():
+                raise ValueError("invalid node identity")
+            path = None
+            if node.get("file_type") == "document":
+                source = node.get("source_file")
+                if not isinstance(source, str) or not source.strip():
+                    raise ValueError("invalid document evidence")
+                # Absolute Pi and relative Claude names identify the same Vault
+                # file. A literal backslash is a filename character on POSIX.
+                path = vault / source
+            if identities.setdefault(key, path) != path:
+                raise ValueError("conflicting document identity")
+    return {key: path for key, path in identities.items() if path is not None}
 
 
 def merge_semantic(extraction: dict[str, Any], graph: Path) -> None:
@@ -107,21 +120,15 @@ def merge_semantic(extraction: dict[str, Any], graph: Path) -> None:
 
     # Freeze coverage before Graphify normalizes paths or coalesces nodes.
     vault = graph.parent.parent
-    documents = {}
-    for node in extraction["nodes"]:
-        if node.get("file_type") != "document":
-            continue
-        key = node.get("id")
-        if not isinstance(key, str) or not key.strip():
-            raise ValueError("invalid document identity")
-        source = _document_source(node, vault)
-        if documents.setdefault(key, source) != source:
-            raise ValueError("conflicting document identity")
-    for node in prior_blob.get("nodes", []):
-        key = node.get("id")
-        if key in documents and _document_source(node, vault) != documents[key]:
-            raise ValueError("conflicting prior document identity")
+    documents = _document_sources(vault, prior_blob["nodes"], extraction["nodes"])
+    # Graphify rewrites Windows separators in place. Restore the exact frozen
+    # spelling for these IDs only, before export and staged coverage checks.
+    literal_names = {node["id"]: node["source_file"] for node in extraction["nodes"]
+                     if node["id"] in documents and "\\" in node["source_file"]}
     graph_new = build_from_json(extraction)
+    for key, name in literal_names.items():
+        if key in graph_new and graph_new.nodes[key].get("source_file") == name.replace("\\", "/"):
+            graph_new.nodes[key]["source_file"] = name
 
     if not graph_prior.is_directed():
         graph_prior = graph_prior.to_directed()
@@ -138,9 +145,7 @@ def merge_semantic(extraction: dict[str, Any], graph: Path) -> None:
         to_json(graph_merged, communities, str(staged))
         persisted = json.loads(staged.read_text(encoding="utf-8"))
         normalized = merge_node_link_evidence(persisted, prior_blob, extraction)
-        delivered = {node["id"]: _document_source(node, vault)
-                     for node in normalized["nodes"] if node["id"] in documents}
-        if documents != delivered:
+        if _document_sources(vault, normalized["nodes"]) != documents:
             raise ValueError("incomplete staged document evidence")
         staged.write_text(json.dumps(normalized, ensure_ascii=False) + "\n", encoding="utf-8")
         os.replace(staged, graph)

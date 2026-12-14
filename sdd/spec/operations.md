@@ -1587,16 +1587,20 @@ CI/CD pipeline, testing strategy, deployment workflow, container sizing, and cos
 
 1. Context-mode preload scratch remains under the protected runtime temporary root. <!-- @impl: entrypoint.sh::configure_pi_jiti_runtime_cache --> <!-- @test: host/__tests__/entrypoint-context-mode-runtime.test.js (REQ-OPS-049 AC1: routes context-mode preload scratch through protected runtime TMPDIR) -->
 2. Claude semantic Vault updates acquire the protected writer lock. <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/vault-extract-prompt.md::graphify-global.lock --> <!-- @manual: Qualify both writers under contention and verify retryable timeouts. -->
-3. Pi semantic Vault extraction uses the same protected lock. Graph queries run independently of writers. <!-- @impl: preseed/agents/pi/extensions/graphify-helpers.ts::runGraphCommand --> <!-- @impl: preseed/agents/pi/prompts/vault-extract-prompt.md::graphify-global.lock --> <!-- @test: src/__tests__/lib/pi-read-only-graph.test.ts (REQ-VAULT-014: native queries run at lowest priority without refreshing or saving results) --> <!-- @manual: Qualify both writers under contention and verify retryable timeouts. -->
+3. Pi semantic Vault extraction uses the same protected lock. <!-- @impl: preseed/agents/pi/prompts/vault-extract-prompt.md::graphify-global.lock --> <!-- @manual: Qualify both writers under contention and verify retryable timeouts. -->
 4. Attached Claude CI monitoring creates no script, PID, or result-log artifact in disposable storage. <!-- @impl: preseed/agents/claude/skills/ci-monitoring/scripts/monitor-ci.mjs::monitorCi --> <!-- @manual -->
 
-**Constraints:** Coordination locks remain container-scoped and are not synced to R2; attached monitor state remains task-scoped.
+**Constraints:**
+
+- Coordination locks remain container-scoped and are not synced to R2.
+- [REQ-VAULT-014 AC4](vault.md#req-vault-014-graphify-active-repo-invariant-and-lock-serialisation) owns reader independence from the writer lock.
+- Attached monitor state remains task-scoped.
 
 **Priority:** P0
 
 **Dependencies:** [REQ-VAULT-004](vault.md#req-vault-004-unified-global-knowledge-graph), [REQ-AGENT-254](agents.md#req-agent-254-claude-ci-monitor-launch-policy)
 
-**Verification:** Automated: [entrypoint-context-mode-runtime.test.js](../../host/__tests__/entrypoint-context-mode-runtime.test.js), [pi-read-only-graph.test.ts](../../src/__tests__/lib/pi-read-only-graph.test.ts); Manual: [Writer contention](../../documentation/lanes/vault.md#req-vault-014-manual-qualification), [Attached monitor artifact acceptance](../../documentation/lanes/ci-cd.md#attached-monitor-artifact-acceptance)
+**Verification:** Automated: [entrypoint-context-mode-runtime.test.js](../../host/__tests__/entrypoint-context-mode-runtime.test.js); Manual: [Writer contention](../../documentation/lanes/vault.md#req-vault-014-manual-qualification), [Attached monitor artifact acceptance](../../documentation/lanes/ci-cd.md#attached-monitor-artifact-acceptance)
 
 **Status:** Implemented
 
