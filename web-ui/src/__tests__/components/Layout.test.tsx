@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, within } from '@solidjs/testing-library';
 import { createSignal, For, Show } from 'solid-js';
@@ -250,7 +251,7 @@ vi.mock('../../stores/session', () => ({
     cleanupTerminalsForSession: vi.fn(),
     reorderTerminalTabs: vi.fn(),
     setTilingLayout: vi.fn(),
-    getTilingForSession: vi.fn(() => mockTilingForSession),
+    getTilingForSession: vi.fn(() => { readSessionStoreVersion(); return mockTilingForSession; }),
     getTabOrder: vi.fn(() => mockTabOrder),
     renameSession: vi.fn(),
     loadPreferences: vi.fn(),
@@ -282,11 +283,12 @@ vi.mock('../../stores/terminal-workspace', () => ({
     getVisiblePanes: vi.fn(() => {
       readSessionStoreVersion();
       return navigationRendering.realTerminalArea
-        ? mockVisiblePanes.map(pane => ({ ...pane, id: `${pane.sessionId}:${pane.terminalId}`, source: 'session' }))
+        ? mockVisiblePanes.map(pane => ({ ...pane, id: `${pane.sessionId}:${pane.terminalId}`,
+          source: mockActiveWorkspace.kind === 'multiview' ? 'multiview' : 'session' }))
         : mockVisiblePanes;
     }),
     getFocusedPaneId: vi.fn(() => null),
-    getLayout: vi.fn(() => 'tabbed'),
+    getLayout: vi.fn(() => mockActiveWorkspace.kind === 'multiview' ? '2-split' : 'tabbed'),
     isTerminalSession: vi.fn((session: SessionWithStatus | undefined) => !!session && session.workspace !== 'vscode'),
     setDashboardWorkspace: vi.fn(() => { mockActiveWorkspace = { kind: 'dashboard' }; mockVisiblePanes = []; bumpSessionStoreVersion(); }),
     setSingleSessionWorkspace: vi.fn((sessionId: string, terminalId = '1') => {
@@ -3694,6 +3696,51 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       expect(sessionStore.dismissInitProgressForSession).toHaveBeenCalledWith('abcdef0123456789');
       expect(reconnectOnVisibilityReturn).not.toHaveBeenCalled();
       expect(reconnectDisconnectedTerminals).not.toHaveBeenCalled();
+    });
+
+    it('REQ-TERM-016: restores the single Code frame after tiling and MultiView', async () => {
+      navigationRendering.realTerminalArea = true;
+      mockSessions = ['sess1', 'sess2'].map(id => createMockSession({ id, terminalMode: 'classic' }));
+      mockActiveSessionId = 'sess1';
+      mockActiveWorkspace = { kind: 'session', sessionId: 'sess1' };
+      mockVisiblePanes = [{ sessionId: 'sess1', terminalId: '1' }];
+      mockTabOrder = ['1', '2'];
+      mockTerminalsForSession = { tabs: mockTabOrder.map(id => ({ id })), activeTabId: '1' };
+      const choose: typeof sessionStore.setTilingLayout = (_id, layout) => {
+        mockTilingForSession = { enabled: layout !== 'tabbed', layout };
+        bumpSessionStoreVersion();
+        return true;
+      };
+      vi.mocked(sessionStore.setTilingLayout).mockImplementationOnce(choose).mockImplementationOnce(choose);
+
+      // Exercise the real frame cascade on mounted Layout. Chromium measures its pixel bounds.
+      const style = document.createElement('style');
+      style.textContent = readFileSync('src/styles/pi-web-chat.css', 'utf8');
+      document.head.append(style);
+      try {
+        render(() => <Layout />);
+        const toggle = () => fireEvent.click(screen.getByRole('button', { name: 'Toggle terminal tiling layout' }));
+        const workspace = (await screen.findByTestId('header')).parentElement!;
+        const checkFrame = (framed: boolean) => {
+          expect(workspace).toContainElement(screen.getByRole('main'));
+          expect(getComputedStyle(workspace).display).toBe(framed ? 'flex' : 'contents');
+          expect(screen.getAllByText('Workspace')).toHaveLength(framed ? 1 : 2);
+        };
+        checkFrame(true);
+        toggle();
+        checkFrame(true);
+        fireEvent.click(screen.getByRole('menuitem', { name: '2 Split layout' }));
+        checkFrame(false);
+        toggle();
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Tabbed layout' }));
+        checkFrame(true);
+        (window as any).__headerProps.onOpenMultiView();
+        checkFrame(false);
+        (window as any).__headerProps.onSelectSession('sess1');
+        checkFrame(true);
+      } finally {
+        style.remove();
+      }
     });
 
     it('REQ-TERM-012: activates MultiView from the header callback', async () => {
