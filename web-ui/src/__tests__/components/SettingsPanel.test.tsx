@@ -138,6 +138,7 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
 
   beforeEach(() => {
     localStorageMock.clear();
+    localStorageMock.getItem.mockReset();
     vi.clearAllMocks();
     mockRecreateGettingStartedDocs.mockResolvedValue({
       success: true,
@@ -895,6 +896,7 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
     expect(toggle()).toHaveAttribute('aria-checked', 'true');
     fireEvent.click(screen.getByText('Show tips on dashboard'));
     expect(toggle()).toHaveAttribute('aria-checked', 'false');
+    expect(loadSettings().showTips).toBe(false);
     unmount();
     open();
     expect(toggle()).toHaveAttribute('aria-checked', 'false');

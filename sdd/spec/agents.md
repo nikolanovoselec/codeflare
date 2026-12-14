@@ -512,7 +512,10 @@ These compatibility anchors resolve dated changelog references to retired review
 5. In both modes, turning tips off immediately removes the strip and all guides, their space, accent borders, focus stops and timers. No Welcome replacement. Turning tips back on restores only the applicable tips and guides. <!-- @impl: web-ui/src/components/Dashboard.tsx::showTips --> <!-- @impl: web-ui/src/lib/settings.ts::saveSettings --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-331: one preference controls the strip and all five guides without hiding actions) --> <!-- @test: web-ui/src/__tests__/components/TipsRotator.test.tsx (REQ-GITHUB-331: exposes only the final message while glyphs resolve and stops rotation on unmount) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#dashboard-tips-acceptance -->
 6. Guide Recent Sessions (open/resume and menu), GitHub Latest (name and timestamp), Storage Usage (bucket totals), GitHub Browser (clone by visibility or size) and Storage Browser (navigation and totals) only where those sections appear. Guide disconnected users to connect GitHub. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @impl: web-ui/src/components/DashboardGuide.tsx::DashboardGuide --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-331: one preference controls the strip and all five guides without hiding actions) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#dashboard-tips-acceptance -->
 
-**Constraints:** The tip pool assumes an administrator-configured Enterprise environment; eligibility is device-based, not feature-based. The preference never hides New Session, headings, data, toolbars, browser switching, operational notices or errors.
+**Constraints:**
+
+- The tip pool assumes an administrator-configured Enterprise environment; eligibility is device-based, not feature-based.
+- The preference never hides New Session, headings, data, toolbars, browser switching, operational notices or errors.
 
 **Priority:** P2
 

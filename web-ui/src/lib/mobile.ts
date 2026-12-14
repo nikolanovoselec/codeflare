@@ -154,7 +154,7 @@ export function scrollFieldAboveKeyboard(el: HTMLElement): void {
   if (typeof window === 'undefined') return;
   let done = false;
   const reveal = () => {
-    if (done) return;
+    if (done || !el.isConnected || typeof window === 'undefined') return;
     done = true;
     const vp = window.visualViewport;
     const visibleBottom = vp ? vp.offsetTop + vp.height : window.innerHeight;

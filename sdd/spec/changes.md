@@ -7,8 +7,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 ## 2026-12-14: Make Dashboard guidance optional and compact the browser rows
 
 - **Show tips on dashboard** now controls the [rotating strip and five guides](agents.md#req-agent-300-dashboard-tip-rotation). Switching it off leaves [New Session](github.md#req-github-331-dashboard-launcher-across-modes) without a Welcome card.
-- [Recent Sessions](github.md#req-github-334-recent-sessions-in-the-vibe-summary) says **Scroll to see more** at four or more cards, even when they fit. Only a scrolling list adds a keyboard stop. [CPU readings](session-lifecycle.md#req-session-248-session-card-summaries) use a common reference, e.g. `18/100%`.
-- [GitHub Browser](github.md#req-github-329-repository-browser-row-metadata) opens the clone picker from visibility or size. GitHub Latest keeps its timestamps. [Storage Browser](storage.md#req-stor-264-dashboard-storage-rows-and-bucket-usage) drops subtitles but keeps informational totals. Both use [aligned, single-line rows](github.md#req-github-323-responsive-vibe-dashboard-layout).
+- [Recent Sessions](github.md#req-github-334-recent-sessions-in-the-vibe-summary) says **Scroll to see more** at four or more cards, but adds a keyboard stop only on overflow. [CPU readings](session-lifecycle.md#req-session-248-session-card-summaries) use a common reference, e.g. `18/100%`.
+- [GitHub Browser](github.md#req-github-329-repository-browser-row-metadata) opens the clone picker from visibility or size, while GitHub Latest keeps timestamps. [Storage Browser](storage.md#req-stor-264-dashboard-storage-rows-and-bucket-usage) drops subtitles but keeps informational totals; both browsers use [aligned, single-line rows](github.md#req-github-323-responsive-vibe-dashboard-layout).
 
 ## 2026-12-14: Give session readings and recovery more room
 

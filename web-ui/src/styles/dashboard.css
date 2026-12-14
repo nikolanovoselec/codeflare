@@ -181,7 +181,7 @@
 
 .dashboard-session-heading small {
   color: var(--color-text-secondary);
-  font-size: var(--text-sm);
+  font-size: var(--text-base);
   text-align: end;
 }
 

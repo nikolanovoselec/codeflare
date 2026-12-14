@@ -468,10 +468,13 @@ Record the exact build, requirement/AC, synthetic fixture identity, nonsecret di
 
 For [REQ-STOR-264](../../sdd/spec/storage.md#req-stor-264-dashboard-storage-rows-and-bucket-usage), open **Code → Storage Browser** on desktop and phone. Repeat with Dashboard tips off.
 
-1. Check root, nested and dotfolder paths. Each appears once, with no purpose subtitle. Confirm an overflowing path reveals its end after two seconds. Open a special folder’s explanation by keyboard and touch without entering the folder; dismiss it and verify folder navigation still works.
-2. Compare an exact folder total, a confirmed empty folder (`0 | 0 B`), and a pending or unmatched prefix (blank, no separator). Check [column alignment and hover](terminal-and-ide.md#github-panel-geometry-acceptance). Totals are not buttons or tab stops. Enter a folder; the usage card must still report the whole bucket.
-3. Compare a zero-byte file and a 1,500-byte file. Expect just the names and `0 B` and `1.46 KB` on single lines, without type, date or age. Check file opening separately from download.
-4. Check Sync now, hidden items, selection, New Folder, Upload and Refresh remain reachable. Select a disposable item and inspect the conditional delete and download controls without submitting. Leave Code and return; the previous selection must not be actionable. Check the [standalone panel](#standalone-storage-placement) separately: its file sizes and modification times are unchanged.
+1. Check root, nested and dotfolder paths. Each appears once, with no purpose subtitle. Confirm an overflowing path reveals its end after two seconds.
+2. Open a special folder’s explanation by keyboard and touch without entering the folder; dismiss it and verify folder navigation still works.
+3. Compare an exact folder total, a confirmed empty folder (`0 | 0 B`), and a pending or unmatched prefix (blank, no separator). Check [column alignment and hover](terminal-and-ide.md#github-panel-geometry-acceptance).
+4. Totals are not buttons or tab stops. Enter a folder; the usage card must still report the whole bucket.
+5. Compare a zero-byte file and a 1,500-byte file. Expect just the names and `0 B` and `1.46 KB` on single lines, without type, date or age. Check file opening separately from download.
+6. Check Sync now, hidden items, selection, New Folder, Upload and Refresh remain reachable. Select a disposable item and inspect the conditional delete and download controls without submitting.
+7. Leave Code and return; the previous selection must not be actionable. Check the [standalone panel](#standalone-storage-placement) separately: its file sizes and modification times are unchanged.
 
 ### REQ-STOR-004 startup restore acceptance
 

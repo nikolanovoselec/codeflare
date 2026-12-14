@@ -612,7 +612,8 @@ R2 persistence, rclone bisync, quotas, and file browser.
 
 **Constraints:**
 
-- Keep the [shared browser row alignment and hover](github.md#req-github-323-responsive-vibe-dashboard-layout) and all toolbar actions. Folder metadata does not change hidden-item or workspace-sync visibility, selection, preview, upload, download or delete permissions. <!-- @impl: web-ui/src/components/storage/StorageToolbar.tsx::StorageToolbar --> <!-- @manual: documentation/lanes/storage-and-sync.md#dashboard-storage-row-acceptance -->
+- Keep the [shared browser row alignment and hover](github.md#req-github-323-responsive-vibe-dashboard-layout) and all toolbar actions. <!-- @impl: web-ui/src/components/storage/StorageToolbar.tsx::StorageToolbar -->
+- Folder metadata does not change hidden-item or workspace-sync visibility, selection, preview, upload, download or delete permissions. <!-- @manual: documentation/lanes/storage-and-sync.md#dashboard-storage-row-acceptance -->
 - Retain [managed-resource checks](#req-enterprise-030-managed-resource-storage-enforcement) and [view-only policy verification](#req-enterprise-019-view-only-storage-download-disable).
 
 **Priority:** P1

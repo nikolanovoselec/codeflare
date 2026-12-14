@@ -1753,6 +1753,7 @@ try {
       list.innerHTML = card.repeat(count);
       if (count === 4) {
         find('.dashboard-session-heading').insertAdjacentHTML('beforeend', '<small>Scroll to see more</small>');
+        checkBodyType(find('.dashboard-session-heading small'));
         if (wide) list.tabIndex = 0;
       }
       if (textStyle(frame).borderTopStyle !== 'solid' || list.clientTop || textStyle(list.firstElementChild).borderLeftStyle !== 'none') throw Error(width + ': expected one session frame');
