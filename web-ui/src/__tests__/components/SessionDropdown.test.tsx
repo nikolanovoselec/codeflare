@@ -125,10 +125,11 @@ describe('SessionDropdown', () => {
         createSession({ id: '2', name: 'Starting', status: 'starting', lastActiveAt: early }),
         createSession({ id: '3', name: 'Recently stopped', status: 'stopped', lastActiveAt: late }),
         createSession({ id: '4', name: 'First run', status: 'running', lastStartedAt: early }),
+        createSession({ id: '5', name: 'Restarting', status: 'starting', lastActiveAt: early, lastStartedAt: '2026-01-02T13:00:00Z' }),
       ];
       render(() => <SessionDropdown {...defaultProps} activeSessionId="1" sessions={sessions} />);
       const cards = screen.getAllByTestId(/^session-stat-card-/);
-      ['First run', 'New run', 'Recently stopped', 'Starting'].forEach((name, index) => {
+      ['First run', 'New run', 'Restarting', 'Recently stopped', 'Starting'].forEach((name, index) => {
         expect(cards[index]).toHaveTextContent(name);
       });
     });

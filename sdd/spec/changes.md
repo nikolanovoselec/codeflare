@@ -6,8 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-14: Keep session cards stable through shutdown
 
-- [Recent Sessions](github.md#req-github-334-recent-sessions-in-the-vibe-summary) and the [switcher](terminal.md#req-term-013-multiview-selection-flow) highlight running work and show the earliest start first. Remaining sessions follow by recent activity.
-- [Card details](session-lifecycle.md#req-session-243-ordered-lifecycle-presentation-and-read-availability) show transcript size and resume repository count below resource readings. [Shutdown messages](session-lifecycle.md#req-session-045-shutdown-card-presentation) take their place, with Retry in the header.
+- [Recent Sessions](github.md#req-github-334-recent-sessions-in-the-vibe-summary) and the [switcher](terminal.md#req-term-051-session-switcher-cards) highlight running work and show the earliest start first. Remaining sessions follow by recent activity, including restarts still in progress.
+- [Card details](session-lifecycle.md#req-session-248-session-card-summaries) show transcript size and resume repository count below resource readings. [Shutdown messages](session-lifecycle.md#req-session-045-shutdown-card-presentation) take their place, with Retry in the header.
 
 ## 2026-12-14: Keep Dashboard actions and returning terminals steady
 

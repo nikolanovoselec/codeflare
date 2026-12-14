@@ -828,9 +828,14 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 3. With four ordinary sessions and both summaries at desktop reference size, show three full 100 px cards and 44 px of the fourth, with the final card reachable by scrolling. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @manual: documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) -->
 4. Center the workspace frame on desktop and tablet in both modes. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @manual: documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) -->
 5. Omit the session section when empty. Keep the launcher and both available summaries. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @manual: documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-334: zero sessions omit the track without hiding launch, tips or populated summaries in %s) -->
-6. Give running cards the selected action accent with contrasting controls and text. List them earliest start first, then other sessions by most recent activity. Keep device-local status dots separate. <!-- @impl: web-ui/src/styles/session-stat-card.css::.stat-card.session-stat-card --> <!-- @impl: web-ui/src/lib/session-presentation.ts::orderedSessionCards --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-334: running cards lead by start, then remaining cards by latest activity) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkSessionCard) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance -->
+6. Running cards use the selected action accent with contrasting text and controls, distinct from device-local status dots. <!-- @impl: web-ui/src/styles/session-stat-card.css::.stat-card.session-stat-card --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkSessionCard) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance -->
+7. List running sessions first by earliest start, then other sessions by most recent activity, including a restart newer than the previous stop. <!-- @impl: web-ui/src/lib/session-presentation.ts::orderedSessionCards --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-334: running cards lead by start, then remaining cards by latest activity) --> <!-- @test: web-ui/src/__tests__/components/SessionDropdown.test.tsx (REQ-SESSION-243: uses start order for live work and recent activity for the rest) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance -->
 
-**Constraints:** Allow taller rows for wrapped content. Preserve lifecycle actions and the clear background on inactive cards.
+**Constraints:**
+
+- Allow taller rows for wrapped content.
+- Preserve lifecycle actions.
+- Keep inactive card backgrounds clear.
 
 **Priority:** P1
 

@@ -739,7 +739,6 @@ None.
 5. Selecting beyond the viewport capacity is rejected without changing the existing selected set. <!-- @impl: web-ui/src/components/SessionDropdown.tsx::SessionDropdown --> <!-- @test: web-ui/src/__tests__/components/SessionDropdown.test.tsx (REQ-TERM-013: rejects selection beyond desktop capacity without changing selected sessions) -->
 6. Selected session rows expose a selected state using the success visual variant. <!-- @impl: web-ui/src/components/SelectableSessionCard.tsx::SelectableSessionCard --> <!-- @impl: web-ui/src/styles/session-dropdown.css::.session-dropdown__selectable-card--selected --> <!-- @manual -->
 7. Over Chat, terminal and IDE, the in-session popover and mobile sheet have one 90%-opaque background behind cards and gaps, without blur or fading ordinary text and icons. Nested menus, confirmations and dialogs retain their stronger backing. <!-- @impl: web-ui/src/styles/session-dropdown.css::.session-dropdown = rgba(31, 31, 34, 0.9) --> <!-- @test: web-ui/src/__tests__/components/SessionDropdown.test.tsx (REQ-TERM-013 AC7: switcher backing) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#req-term-013-manual-qualification -->
-8. Vibe and Code switchers share Dashboard card typography, responsive metrics, running accent and session order. The current workspace remains distinct from other running sessions. <!-- @impl: web-ui/src/components/SessionDropdown.tsx::SessionDropdown --> <!-- @impl: web-ui/src/lib/session-presentation.ts::orderedSessionCards --> <!-- @impl: web-ui/src/styles/session-stat-card.css::.session-stat-card--active --> <!-- @test: web-ui/src/__tests__/components/SessionDropdown.test.tsx (REQ-SESSION-243: uses start order for live work and recent activity for the rest) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkSessionCard) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#req-term-013-manual-qualification -->
 
 **Constraints:**
 
@@ -760,6 +759,30 @@ None.
 **Dependencies:** [REQ-TERM-012](#req-term-012-multiview-virtual-session-workspace)
 
 **Verification:** Automated: [SessionDropdown.test.tsx](../../web-ui/src/__tests__/components/SessionDropdown.test.tsx), [SessionSwitcher.test.tsx](../../web-ui/src/__tests__/components/SessionSwitcher.test.tsx), [MultiView recovery card](../../web-ui/src/__tests__/components/Dashboard.shutdown.test.tsx); Manual: [REQ-TERM-013 procedure](../../documentation/lanes/terminal-and-ide.md#req-term-013-manual-qualification)
+
+**Status:** Implemented
+
+---
+
+### REQ-TERM-051: Session switcher cards
+
+**Intent:** Help users recognize their current workspace in the same list they see on the Dashboard.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Vibe and Code switcher cards match Dashboard typography, responsive metrics and running accent. <!-- @impl: web-ui/src/components/SessionDropdown.tsx::SessionDropdown --> <!-- @impl: web-ui/src/styles/session-stat-card.css::.stat-card.session-stat-card --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkSessionCard) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#req-term-013-manual-qualification -->
+2. Both modes list sessions in Dashboard order. <!-- @impl: web-ui/src/lib/session-presentation.ts::orderedSessionCards --> <!-- @test: web-ui/src/__tests__/components/SessionDropdown.test.tsx (REQ-SESSION-243: uses start order for live work and recent activity for the rest) -->
+3. The current workspace remains visually distinct from other running sessions. <!-- @impl: web-ui/src/components/SessionStatCard.tsx::SessionStatCard --> <!-- @impl: web-ui/src/styles/session-stat-card.css::.session-stat-card--active --> <!-- @manual: documentation/lanes/terminal-and-ide.md#req-term-013-manual-qualification -->
+
+**Constraints:** None.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-GITHUB-334](github.md#req-github-334-recent-sessions-in-the-vibe-summary), [REQ-SESSION-248](session-lifecycle.md#req-session-248-session-card-summaries)
+
+**Verification:** Automated: [Switcher order](../../web-ui/src/__tests__/components/SessionDropdown.test.tsx), [card layout](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Switcher presentation](../../documentation/lanes/terminal-and-ide.md#req-term-013-manual-qualification)
 
 **Status:** Implemented
 

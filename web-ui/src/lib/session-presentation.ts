@@ -36,7 +36,11 @@ export function sessionCardStatus(session: SessionWithStatus): SessionWithStatus
 export function orderedSessionCards(sessions: readonly SessionWithStatus[]): SessionWithStatus[] {
   const timestamp = (value: string | undefined) => value ? Date.parse(value) : NaN;
   const started = (s: SessionWithStatus) => timestamp(s.lastStartedAt) || timestamp(s.createdAt) || 0;
-  const activity = (s: SessionWithStatus) => timestamp(s.lastActiveAt) || timestamp(s.lastAccessedAt) || started(s);
+  const activity = (s: SessionWithStatus) => {
+    // While restarting, lastActiveAt can still be the previous stop.
+    const lastActivity = timestamp(s.lastActiveAt) || timestamp(s.lastAccessedAt) || started(s);
+    return Math.max(lastActivity, timestamp(s.lastStartedAt) || 0);
+  };
   return sessions.filter(isSessionCardVisible).sort((a, b) => {
     const running = sessionCardStatus(a) === 'running';
     if (running !== (sessionCardStatus(b) === 'running')) return running ? -1 : 1;

@@ -610,8 +610,6 @@ Test-method and deployed-runtime evidence have distinct scope; see [Lifecycle ev
 5. Both cards update reported CPU, memory, and disk readings, including during consolidation. <!-- @impl: src/routes/session/lifecycle.ts::app --> <!-- @impl: web-ui/src/stores/session.ts::applyMetricsUpdate --> <!-- @test: src/__tests__/routes/session-shutdown.test.ts (REQ-SESSION-043: batch status serves new metrics during consolidation and the last sample after the Stop claim) --> <!-- @test: web-ui/src/__tests__/components/Dashboard.shutdown.test.tsx (REQ-SESSION-043: accepted %s advances both card surfaces without reload or manual refresh) --> <!-- @test: web-ui/src/__tests__/components/Dashboard.shutdown.test.tsx (REQ-SESSION-043: retains readings on both cards when a catalog batch follows a %s poll) -->
 6. Displayed metric rows use `...` for missing readings without an extra notice. Both cards display these rows during shutdown and recovery. <!-- @impl: web-ui/src/components/SessionStatCard.tsx::SessionStatCard --> <!-- @test: web-ui/src/__tests__/components/Dashboard.shutdown.test.tsx (REQ-SESSION-043: both cards use ordinary placeholders during %s) -->
 7. An earlier, lifecycle-ordered response can supply only last-known readings for the same generation, preserving omitted fields without replacing a later read’s sample. <!-- @impl: web-ui/src/stores/session.ts::applyMetricsUpdate --> <!-- @test: web-ui/src/__tests__/components/Dashboard.shutdown.test.tsx (REQ-SESSION-043: retains readings on both cards when a catalog batch follows a %s poll) -->
-8. Both cards spread CPU, MEM and HDD across the available width. Below them, show the last observed bound transcript size and the validated resume repository count, never repository names. Distinguish zero from unavailable. <!-- @impl: web-ui/src/components/SessionStatCard.tsx::SessionStatCard --> <!-- @impl: web-ui/src/styles/session-stat-card.css::.stat-card__metrics --> <!-- @impl: src/lib/clone-targets.ts::restoreTargets --> <!-- @test: web-ui/src/__tests__/components/Dashboard.shutdown.test.tsx (REQ-SESSION-243: both surfaces swap resume details for progress and restore them after Stop) --> <!-- @test: web-ui/src/__tests__/components/SessionStatCard.test.tsx (REQ-SESSION-243: distinguishes an empty transcript and zero repos from missing observations) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkSessionCard) -->
-9. The authenticated observation samples file metadata for the session’s bound Pi or Claude transcript. The catalog and status batch report the ordered size through Stop, without probing stopped workspaces. A new Start records its start time and resets the observation. <!-- @impl: host/src/metrics.ts::transcriptSize --> <!-- @impl: src/lib/session-repository.ts::project --> <!-- @impl: src/lib/session-repository.ts::start --> <!-- @impl: src/routes/session/crud.ts::toWorkspaceApiSession --> <!-- @impl: src/routes/session/lifecycle.ts::app --> <!-- @test: host/__tests__/request-router.test.js (REQ-SESSION-243: reports only bytes of the bound ${mode} ${agent} transcript) --> <!-- @test: src/__tests__/routes/session-public-d1.test.ts (REQ-SESSION-243: resume summaries follow the exact restore set and last accepted size through Stop) -->
 
 **Constraints:**
 
@@ -623,6 +621,33 @@ Test-method and deployed-runtime evidence have distinct scope; see [Lifecycle ev
 **Dependencies:** [REQ-SESSION-001](#req-session-001-session-creation-with-complete-d1-record), [REQ-SESSION-018](#req-session-018-d1-lifecycle-evidence-is-generation-fenced), [REQ-SESSION-010](#req-session-010-session-lifecycle-is-observable-from-one-d1-projection)
 
 **Verification:** Automated: [session-presentation.test.ts](../../web-ui/src/__tests__/lib/session-presentation.test.ts), [session.test.ts](../../web-ui/src/__tests__/stores/session.test.ts), [workspace-lifecycle.test.tsx](../../web-ui/src/__tests__/components/workspace-lifecycle.test.tsx), [SessionStatCard.test.tsx](../../web-ui/src/__tests__/components/SessionStatCard.test.tsx), [Dashboard.test.tsx](../../web-ui/src/__tests__/components/Dashboard.test.tsx), [card metrics](../../web-ui/src/__tests__/components/Dashboard.shutdown.test.tsx), [shutdown routes](../../src/__tests__/routes/session-shutdown.test.ts)
+
+**Status:** Implemented
+
+---
+
+### REQ-SESSION-248: Session card summaries
+
+**Intent:** Show resource use and what is available to resume on Dashboard and switcher cards.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Both surfaces distribute CPU, MEM and HDD across the available width, stacking labels above values on narrow cards. <!-- @impl: web-ui/src/styles/session-stat-card.css::.stat-card__metrics --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkSessionCard) -->
+2. Below the readings, show the last observed transcript size, distinguishing an empty file from an unavailable size. <!-- @impl: web-ui/src/components/SessionStatCard.tsx::SessionStatCard --> <!-- @test: web-ui/src/__tests__/components/SessionStatCard.test.tsx (REQ-SESSION-243: distinguishes an empty transcript and zero repos from missing observations) --> <!-- @test: web-ui/src/__tests__/components/Dashboard.shutdown.test.tsx (REQ-SESSION-243: both surfaces swap resume details for progress and restore them after Stop) -->
+3. Show only the count of validated resume repositories beside the size, distinguishing none from unknown. <!-- @impl: src/lib/clone-targets.ts::restoreTargets --> <!-- @impl: web-ui/src/components/SessionStatCard.tsx::SessionStatCard --> <!-- @test: src/__tests__/routes/session-public-d1.test.ts (REQ-SESSION-243: resume summaries follow the exact restore set and last accepted size through Stop) --> <!-- @test: web-ui/src/__tests__/components/SessionStatCard.test.tsx (REQ-SESSION-243: distinguishes an empty transcript and zero repos from missing observations) -->
+4. Authenticated observations sample only file metadata for the session’s bound Pi or Claude transcript. <!-- @impl: host/src/metrics.ts::transcriptSize --> <!-- @test: host/__tests__/request-router.test.js (REQ-SESSION-243: reports only bytes of the bound ${mode} ${agent} transcript) -->
+5. The catalog and status batch report the latest accepted size through Stop without probing stopped workspaces. <!-- @impl: src/lib/session-repository.ts::project --> <!-- @impl: src/routes/session/crud.ts::toWorkspaceApiSession --> <!-- @impl: src/routes/session/lifecycle.ts::app --> <!-- @test: src/__tests__/routes/session-public-d1.test.ts (REQ-SESSION-243: resume summaries follow the exact restore set and last accepted size through Stop) --> <!-- @test: src/__tests__/routes/session-public-d1.test.ts (REQ-SESSION-010 AC1: multi-session batch uses one owner-bound direct D1 read and no KV or container probe) -->
+6. A new Start records its start time with no transcript observation carried over from the previous generation. <!-- @impl: src/lib/session-repository.ts::start --> <!-- @test: src/__tests__/routes/session-public-d1.test.ts (REQ-SESSION-243: resume summaries follow the exact restore set and last accepted size through Stop) -->
+
+**Constraints:** Never display repository names on the cards.
+
+**Priority:** P0
+
+**Dependencies:** [REQ-SESSION-243](#req-session-243-ordered-lifecycle-presentation-and-read-availability)
+
+**Verification:** Automated: [Card layout](../../scripts/ci/smoke-pi-web-system-rows.mjs), [card details](../../web-ui/src/__tests__/components/SessionStatCard.test.tsx), [shutdown and recovery](../../web-ui/src/__tests__/components/Dashboard.shutdown.test.tsx), [Host observations](../../host/__tests__/request-router.test.js), [D1 session routes](../../src/__tests__/routes/session-public-d1.test.ts)
 
 **Status:** Implemented
 

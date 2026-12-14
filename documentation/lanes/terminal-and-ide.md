@@ -660,7 +660,7 @@ In both modes, verify Profile stays icon-only and the email appears on a black l
 
 For [REQ-GITHUB-334](../../sdd/spec/github.md#req-github-334-recent-sessions-in-the-vibe-summary), use both modes with GitHub enabled. At 1440 × 844 check the session list aligns to the combined height of both summary cards and intervening heading and gap (468 × 368 px at default scale). With zero sessions the section is absent and both summaries remain.
 
-Start two sessions and reopen the first. Verify both use the chosen action accent, the earlier start stays first and other sessions follow by most recent activity. Check a bright and a dark accent. CPU, MEM and HDD span the row, with labels above the values when space is tight. Confirm the [resume details](../../sdd/spec/session-lifecycle.md#req-session-243-ordered-lifecycle-presentation-and-read-availability) show size and count without repository names.
+Start two sessions and reopen the first. Verify both use the chosen action accent, the earlier start stays first and other sessions follow by most recent activity. Check a bright and a dark accent. CPU, MEM and HDD span the row, with labels above the values when space is tight. Confirm the [resume details](../../sdd/spec/session-lifecycle.md#req-session-248-session-card-summaries) show size and count without repository names.
 
 With up to three ordinary sessions, check the cards retain their natural height. On tablet and phone with under 850 px usable content width, scroll the whole overview to reach the summaries.
 
@@ -1113,10 +1113,16 @@ AC6: While harmless output is pending, leave the visible terminal so its client 
 
 AC6: On tablet or desktop in Code, use a browser workspace with no saved MultiView and two authorized running Code sessions that aren’t shutting down. Enter MultiView selection and toggle an initially unselected row on then off without launching. Pass only when its selected appearance uses the success visual variant, is distinct from the unselected row, and clears when deselected. Record the visible row states, not merely a DOM attribute. A selected attribute with the wrong visual variant fails.
 
-AC7–8: Check the **host session switcher** over Chat, terminal and IDE, with high-contrast content behind it. Repeat for the desktop and tablet popover and the phone sheet. This check is separate from [Chat’s own overlays](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays).
+AC7 and [REQ-TERM-051](../../sdd/spec/terminal.md#req-term-051-session-switcher-cards): Check the **host session switcher** over Chat, terminal and IDE, with high-contrast content behind it. Repeat for the desktop and tablet popover and the phone sheet. This check is separate from [Chat’s own overlays](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays).
 
-1. After opening motion settles, inspect the painted layers from the workspace through the picker. Require one picker background at alpha 0.90 (10% transparent), visible through gaps and inactive cards. Running cards keep the Dashboard accent. Reject a second picker backing, blur or reduced group opacity. Ordinary text and icons stay opaque; current, hover, selected and disabled states remain distinguishable.
-2. Compare with [Recent Sessions](#recent-sessions-acceptance) in both modes. Check names truncate before the controls, the current workspace has a distinct outline and the same metrics and order appear. With a long list, scroll to the last row without moving the workspace. Check the popover stays anchored below the trigger and the bottom sheet clears the phone safe area. Near the viewport edge, open **Session actions**. The menu must sit above the picker and workspace, remain reachable and retain its elevated background.
+After opening motion settles, inspect the painted layers from workspace to picker. Require one picker background at alpha 0.90 (10% transparent), visible through gaps and inactive cards. Reject a second backing, blur or reduced group opacity.
+
+Ordinary text and icons stay opaque. Running cards retain the Dashboard accent. Current, hover, selected and disabled states remain distinguishable.
+
+Compare both modes with [Recent Sessions](#recent-sessions-acceptance). Verify matching typography, metrics and order. Names truncate before the controls. The current workspace has a distinct outline even with multiple running sessions.
+
+1. Scroll a long list to the last row without moving the workspace. Check the popover stays anchored below the trigger and the bottom sheet clears the phone safe area.
+2. Near the viewport edge, open **Session actions**. The menu must sit above the picker and workspace, remain reachable and retain its elevated background.
 3. Choose **Rename** and verify the name receives focus. Escape cancels the draft without closing the menu. Choose **Delete**, then dismiss outside the menu without confirming. The picker stays open; reopening the menu requires fresh confirmation. In Code, open **New Session** and press Escape without choosing an agent. Its dialog and the Delete confirmation must not inherit the picker transparency. Dismiss outside the picker and verify the same workspace remains usable.
 
 <a id="req-term-032-manual-qualification"></a>
