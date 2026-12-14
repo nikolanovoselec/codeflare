@@ -7,7 +7,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 ## 2026-12-14: Align startup, hover and floating surfaces with the Dashboard
 
 - [Dashboard rows](github.md#req-github-323-responsive-vibe-dashboard-layout) use a half-opacity gray hover shade. [Shutdown messages](session-lifecycle.md#req-session-045-shutdown-card-presentation) sit directly on the card.
-- [Workspace startup](terminal.md#req-term-050-workspace-startup-display) separates progress and details without a surrounding modal. [Dropdowns and popups](terminal.md#req-term-013-multiview-selection-flow) share the switcher’s 90% backing.
+- [Workspace startup](terminal.md#req-term-050-workspace-startup-display) separates progress and details without a surrounding modal. [Dropdowns and popups](terminal.md#req-term-052-floating-panel-presentation) share the switcher’s 90% backing.
 
 ## 2026-12-14: Align session readings with GitHub Latest
 

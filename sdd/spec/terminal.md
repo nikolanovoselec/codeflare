@@ -724,6 +724,28 @@ None.
 
 ---
 
+### REQ-TERM-052: Floating panel presentation
+
+**Intent:** Keep controls readable while leaving the underlying workspace visible.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Codeflare dropdowns and popups, including Operators, nested action menus and phone sheets, use a 90%-opaque background without backdrop blur or fading ordinary text, icons or controls. <!-- @impl: web-ui/src/styles/header.css::.operator-activity-panel --> <!-- @impl: web-ui/src/styles/session-context-menu.css::.session-context-menu --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkFloatingPanels) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#req-term-013-manual-qualification -->
+
+**Constraints:** [REQ-AGENT-297](agents.md#req-agent-297-readable-chat-overlays) governs Chat’s own overlays.
+
+**Priority:** P1
+
+**Dependencies:** None.
+
+**Verification:** Automated: [Floating panel rendering](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Desktop and phone panels](../../documentation/lanes/terminal-and-ide.md#req-term-013-manual-qualification)
+
+**Status:** Implemented
+
+---
+
 ### REQ-TERM-013: MultiView selection flow
 
 **Intent:** Users can read and operate the in-session switcher over any workspace. They can create or reopen MultiView there on desktop and tablet, not on mobile.
@@ -738,7 +760,7 @@ None.
 4. The control launches MultiView when at least two sessions are selected. <!-- @impl: web-ui/src/components/SessionDropdown.tsx::SessionDropdown --> <!-- @test: web-ui/src/__tests__/components/SessionSwitcher.test.tsx (REQ-TERM-013: creates MultiView from selected session ids and delegates opening to Layout) -->
 5. Selecting beyond the viewport capacity is rejected without changing the existing selected set. <!-- @impl: web-ui/src/components/SessionDropdown.tsx::SessionDropdown --> <!-- @test: web-ui/src/__tests__/components/SessionDropdown.test.tsx (REQ-TERM-013: rejects selection beyond desktop capacity without changing selected sessions) -->
 6. Selected session rows expose a selected state using the success visual variant. <!-- @impl: web-ui/src/components/SelectableSessionCard.tsx::SelectableSessionCard --> <!-- @impl: web-ui/src/styles/session-dropdown.css::.session-dropdown__selectable-card--selected --> <!-- @manual -->
-7. Over Chat, terminal and IDE, the in-session popover and mobile sheet have one 90%-opaque background behind cards and gaps, without blur or fading ordinary text and icons. Use the same opacity for Codeflare dropdowns and popups, including Operators and nested action menus. <!-- @impl: web-ui/src/styles/header.css::.operator-activity-panel --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkFloatingPanels) --> <!-- @impl: web-ui/src/styles/session-dropdown.css::.session-dropdown = rgba(31, 31, 34, 0.9) --> <!-- @test: web-ui/src/__tests__/components/SessionDropdown.test.tsx (REQ-TERM-013 AC7: switcher backing) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#req-term-013-manual-qualification -->
+7. Over Chat, terminal and IDE, the in-session popover and mobile sheet use a single [REQ-TERM-052](#req-term-052-floating-panel-presentation) background behind both cards and gaps. <!-- @impl: web-ui/src/styles/session-dropdown.css::.session-dropdown = rgba(31, 31, 34, 0.9) --> <!-- @test: web-ui/src/__tests__/components/SessionDropdown.test.tsx (REQ-TERM-013 AC7: switcher backing) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#req-term-013-manual-qualification -->
 
 **Constraints:**
 
@@ -758,7 +780,7 @@ None.
 
 **Dependencies:** [REQ-TERM-012](#req-term-012-multiview-virtual-session-workspace)
 
-**Verification:** Automated: [Floating panel rendering](../../scripts/ci/smoke-pi-web-system-rows.mjs), [SessionDropdown.test.tsx](../../web-ui/src/__tests__/components/SessionDropdown.test.tsx), [SessionSwitcher.test.tsx](../../web-ui/src/__tests__/components/SessionSwitcher.test.tsx), [MultiView recovery card](../../web-ui/src/__tests__/components/Dashboard.shutdown.test.tsx); Manual: [REQ-TERM-013 procedure](../../documentation/lanes/terminal-and-ide.md#req-term-013-manual-qualification)
+**Verification:** Automated: [SessionDropdown.test.tsx](../../web-ui/src/__tests__/components/SessionDropdown.test.tsx), [SessionSwitcher.test.tsx](../../web-ui/src/__tests__/components/SessionSwitcher.test.tsx), [MultiView recovery card](../../web-ui/src/__tests__/components/Dashboard.shutdown.test.tsx); Manual: [REQ-TERM-013 procedure](../../documentation/lanes/terminal-and-ide.md#req-term-013-manual-qualification)
 
 **Status:** Implemented
 

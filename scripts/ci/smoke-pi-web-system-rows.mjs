@@ -1740,7 +1740,7 @@ try {
       near(box(row).left - box(tile).left, 17, 'summary border and inset');
       near(parseFloat(textStyle(latest.querySelector('h2')).fontSize), 16, 'section type');
       near(parseFloat(textStyle(find('.session-stat-card__name')).fontSize), 14, 'session name');
-      near(parseFloat(textStyle(list.querySelector('.stat-card__metric-value')).fontSize), 12, 'session metadata');
+      near(parseFloat(textStyle(list.querySelector('.stat-card__metric-value')).fontSize), 14, 'session metadata');
       near(box(tile).right - box(row.lastElementChild).right + parseFloat(textStyle(row.lastElementChild).paddingRight), 17, 'aligned value inset');
       near(parseFloat(textStyle(row.firstElementChild).fontSize), 14, 'summary label type');
       near(parseFloat(textStyle(row.lastElementChild).fontSize), 13, 'summary value type');

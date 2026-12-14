@@ -79,7 +79,8 @@ If the session temporarily disappears from the list, its warning reappears when 
 When **VS Code** is the effective workspace, Dashboard **New Session** starts Pi directly when Pi is allowed; otherwise it keeps the filtered agent picker ([REQ-IDE-048](../../sdd/spec/browser-ide.md#req-ide-048-default-workspace-and-dashboard-owned-vs-code-sessions)).
 
 - When the picker is available, choose Vibe or Code in the header before using a Dashboard card. The card menu retains lifecycle actions but has no Chat or Terminal override ([REQ-AGENT-276](../../sdd/spec/agents.md#req-agent-276-vibe-and-code-workspace-preference), AC5).
-- For [workspace startup](../../sdd/spec/terminal.md#req-term-050-workspace-startup-display), compare Code and Vibe on desktop and phone. Look for a frameless session heading, reported percentage and single-color bar above the bordered **Startup progress** and **Details** groups. Times and detail values align right. Check long values wrap, and **Open** stays reachable by scrolling on short screens.
+- For [workspace startup](../../sdd/spec/terminal.md#req-term-050-workspace-startup-display), compare Code and Vibe on desktop and phone. Look for a frameless session heading, reported percentage and single-color bar above the bordered **Startup progress** and **Details** groups.
+- Times and detail values align right. Check long values wrap, and **Open** stays reachable by scrolling on short screens.
 - For [REQ-TERM-049](../../sdd/spec/terminal.md#req-term-049-shared-workspace-startup-progress), check that **Syncing workspace** stays active through verification, then advances to **Preparing environment**.
 - Start Vibe, switch tabs during Chat bootstrap, and confirm `document.hidden` becomes true in the original tab. On return, the original startup screen should remain until Open reveals the same conversation.
 - Before starting Vibe in a disposable browser, set up capture on one clock for the initial iframe’s `load` event, frame identity and URL, tab visibility changes, and any frame replacement.
@@ -1126,7 +1127,7 @@ AC7 and [REQ-TERM-051](../../sdd/spec/terminal.md#req-term-051-session-switcher-
 
 After opening motion settles, inspect the painted layers from workspace to picker. Require one picker background at alpha 0.90 (10% transparent), visible through gaps and inactive cards. Reject a second backing, blur or reduced group opacity.
 
-Open Operators, Profile, workspace mode and the available session, clone and header popups individually. Check the same 90% backing on each floating panel after motion settles, including phone sheets. In Profile check the action panel, not the transparent wrapper.
+Open Operators, Profile, workspace mode, session, clone and header popups. After motion settles, check each [floating panel](../../sdd/spec/terminal.md#req-term-052-floating-panel-presentation), including phone sheets, has a 90%-opaque background without blur or faded controls. In Profile inspect the action panel, not its wrapper.
 
 Ordinary text and icons stay opaque. Running cards retain the Dashboard accent. Current, hover, selected and disabled states remain distinguishable.
 
@@ -1134,7 +1135,10 @@ Compare both modes with [Recent Sessions](#recent-sessions-acceptance). Verify m
 
 1. Scroll a long list to the last row without moving the workspace. Check the popover stays anchored below the trigger and the bottom sheet clears the phone safe area.
 2. Near the viewport edge, open **Session actions**. The menu must sit above the picker and workspace, remain reachable and use its own 90%-opaque background.
-3. Choose **Rename** and verify the name receives focus. Escape cancels the draft without closing the menu. Choose **Delete**, then dismiss outside the menu without confirming. The picker stays open; reopening the menu requires fresh confirmation. In Code, open **New Session** and press Escape without choosing an agent. The dialog and Delete menu each have their own 90%-opaque surface without fading the controls. Dismiss outside the picker and verify the same workspace remains usable.
+3. Choose **Rename** and verify the name receives focus. Escape cancels the draft without closing the menu.
+4. Choose **Delete**, then dismiss outside the menu without confirming. The picker stays open; reopening the menu requires fresh confirmation.
+5. In Code, open **New Session** and press Escape without choosing an agent. The dialog and Delete menu each have their own 90%-opaque surface without fading the controls.
+6. Dismiss outside the picker and verify the same workspace remains usable.
 
 <a id="req-term-032-manual-qualification"></a>
 ### Classic OSC52 isolation and permission (REQ-TERM-032)
