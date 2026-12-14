@@ -117,12 +117,17 @@
 }
 
 .dashboard-browsers .github-connected-login {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
   color: var(--color-text-primary);
   text-decoration: none;
 }
+
+.dashboard-browsers .github-connected-login svg { flex: none; color: var(--color-accent); }
 
 .dashboard-browsers .github-connected-actions {
   display: flex;

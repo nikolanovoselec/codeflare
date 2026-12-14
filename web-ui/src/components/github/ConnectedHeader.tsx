@@ -1,6 +1,7 @@
 import { Component, Show } from 'solid-js';
-import { mdiSync, mdiConnection, mdiMagnify } from '@mdi/js';
+import { mdiGithub, mdiSync, mdiConnection, mdiMagnify } from '@mdi/js';
 import ConnectCard from './ConnectCard';
+import Icon from '../Icon';
 import IconButton from '../ui/IconButton';
 import { githubStore } from '../../stores/github';
 
@@ -36,6 +37,7 @@ const ConnectedHeader: Component<ConnectedHeaderProps> = (props) => {
             target="_blank"
             rel="noopener noreferrer"
           >
+            <Icon path={mdiGithub} size={16} aria-hidden="true" />
             {login()}
           </a>
         )}

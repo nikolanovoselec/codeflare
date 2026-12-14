@@ -433,7 +433,8 @@ describe('GitHubPanel Component', () => {
     expect(screen.getByRole('button', { name: 'Search repositories' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Refresh repositories' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Disconnect GitHub' })).toBeEnabled();
-    expect(screen.getByTestId('github-connected-header').querySelector(`path[d="${mdiGithub}"]`)).toBeNull();
+    // The profile mark matches GitHub Latest and must not change the accessible link name.
+    expect(link.querySelector(`svg[aria-hidden="true"] path[d="${mdiGithub}"]`)).toBeInTheDocument();
     expect(link.getAttribute('href')).toBe('https://github.com/octocat');
     expect(link.getAttribute('target')).toBe('_blank');
     expect(link.getAttribute('rel')).toContain('noopener');

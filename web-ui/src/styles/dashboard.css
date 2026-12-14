@@ -24,7 +24,12 @@
 }
 
 .dashboard-panel-header .header-logo { min-width: 0; flex-shrink: 1; gap: var(--space-2); }
+.dashboard-panel-header .header-logo-icon { flex: none; }
 .dashboard-panel-header .header-logo-text {
+  /* Center the capitals on </> while leaving space for the shuffle's punctuation. */
+  text-box: trim-both cap alphabetic;
+  padding-block: 0.32em;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -320,6 +325,7 @@
 
 .dashboard-summaries .stat-card__metric-label { gap: var(--space-2); }
 .dashboard-summaries .stat-card svg { flex: none; width: 16px; height: 16px; color: var(--color-text-secondary); }
+.dashboard-summaries .stat-card__header .stat-card__icon { color: var(--color-accent); }
 .dashboard-summaries .stat-card__metric {
   position: relative;
   gap: var(--space-2);

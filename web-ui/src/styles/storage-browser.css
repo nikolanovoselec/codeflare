@@ -630,6 +630,8 @@
   color: var(--color-text-primary);
 }
 
+.dashboard-browsers .breadcrumb-home { color: var(--color-accent); }
+
 .dashboard-browsers .storage-actions {
   margin-inline-start: auto;
   max-width: 100%;

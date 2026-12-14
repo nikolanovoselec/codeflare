@@ -1559,8 +1559,8 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 **Constraints:**
 
-- Only a short segment of the gray (`#636363`) border uses the selected accent on text and icon triggers. <!-- @impl: web-ui/src/styles/header.css::.session-switcher[data-workspace-mode]::before --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyDashboardLayout) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#workspace-header-acceptance -->
-- The segment travels clockwise in Code and counterclockwise in Vibe every 9.6 seconds and remains static under reduced motion. <!-- @impl: web-ui/src/styles/header.css::mode-orbit --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyDashboardLayout) -->
+- Only the label letters carry the selected accent sweep; omit the border and leave the chevron and compact icon static. <!-- @impl: web-ui/src/styles/header.css::.session-switcher[data-workspace-mode] > span --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyDashboardLayout) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#workspace-header-acceptance -->
+- The sweep runs left to right in Code and right to left in Vibe every 9.6 seconds, with static text under reduced motion or forced colors. <!-- @impl: web-ui/src/styles/header.css::mode-sweep --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyDashboardLayout) -->
 
 **Priority:** P1
 

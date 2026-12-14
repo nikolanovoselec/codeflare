@@ -4,6 +4,12 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-14: Align the Dashboard title and refine header accents
+
+- REQ-GITHUB-321 and REQ-STOR-261: match the GitHub icons before both logins and accent the Storage home breadcrumb without recoloring folder names.
+- REQ-STOR-264: use the accent-colored MDI server icon for the Storage Usage bucket.
+- REQ-GITHUB-323 and REQ-AGENT-278: center CODEFLARE on the code icon and replace the orbiting border with a text-only sweep, leaving the chevron and compact icon stationary.
+
 ## 2026-12-14: Share populated workspace dimensions with Code
 
 - REQ-TERM-016 and REQ-AGENT-275: fit single Code sessions to the populated Vibe frame. Keep phones, MultiView and tiled tabs full screen.

@@ -612,6 +612,7 @@ R2 persistence, rclone bisync, quotas, and file browser.
 
 **Constraints:**
 
+- Show the [server icon](https://pictogrammers.com/library/mdi/icon/server/) in the selected accent before the Storage Usage bucket label. <!-- @impl: web-ui/src/components/StatCards.tsx::StatCards --> <!-- @impl: web-ui/src/styles/dashboard.css::.stat-card__icon --> <!-- @test: web-ui/src/__tests__/components/StatCards.test.tsx (REQ-STOR-264 AC4: usage shows the configured bucket label, totals and quota, not per-folder values) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyDashboardLayout) -->
 - Keep the [shared browser row alignment and hover](github.md#req-github-323-responsive-vibe-dashboard-layout) and all toolbar actions. <!-- @impl: web-ui/src/components/storage/StorageToolbar.tsx::StorageToolbar -->
 - Folder metadata does not change hidden-item or workspace-sync visibility, selection, preview, upload, download or delete permissions. <!-- @manual: documentation/lanes/storage-and-sync.md#dashboard-storage-row-acceptance -->
 - Retain [managed-resource checks](#req-enterprise-030-managed-resource-storage-enforcement) and [view-only policy verification](#req-enterprise-019-view-only-storage-download-disable).
@@ -639,7 +640,7 @@ R2 persistence, rclone bisync, quotas, and file browser.
 3. Users can scroll back to earlier path segments and navigate to an ancestor. <!-- @impl: web-ui/src/components/storage/StorageBreadcrumbs.tsx::StorageBreadcrumbs --> <!-- @impl: web-ui/src/styles/storage-browser.css::.storage-breadcrumbs --> <!-- @test: web-ui/src/__tests__/components/StorageBrowser.test.tsx (REQ-STOR-261: opening an overflowing directory scrolls to the end once at width %s) --> <!-- @test: web-ui/src/__tests__/components/StorageBrowser.test.tsx (REQ-STOR-261: the current folder exposes its full path on a focusable crumb and ancestors still navigate) --> <!-- @manual: Use the Storage breadcrumb browser acceptance procedure to observe the rendered rail. -->
 4. The Dashboard toolbar shows `~/` at root and at depth. Display canonical root casing without relabeling nested names. Keyboard and touch navigation target the original R2 ancestor prefix. <!-- @impl: web-ui/src/components/storage/StorageBreadcrumbs.tsx::StorageBreadcrumbs --> <!-- @impl: web-ui/src/styles/storage-browser.css::.storage-breadcrumbs --> <!-- @test: web-ui/src/__tests__/components/StorageBrowser.test.tsx (REQ-STOR-261 AC4: the toolbar shows home at root and keeps canonical segments and raw ancestor targets at depth) -->
 
-**Constraints:** None.
+**Constraints:** Only the `~/` breadcrumb carries the Dashboard accent, not folder names or separators. <!-- @impl: web-ui/src/styles/storage-browser.css::.breadcrumb-home --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyDashboardLayout) -->
 
 **Priority:** P2
 

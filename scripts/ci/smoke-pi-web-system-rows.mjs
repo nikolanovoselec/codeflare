@@ -41,7 +41,8 @@ const { code: presentationScript } = await transform(await readFile(new URL('../
 });
 // Mirror index.css without importing the app shell into the stock renderer.
 const dashboardReset = ':where(.dashboard, .dashboard *) { box-sizing:border-box; margin:0; padding:0; font-family:inherit; scrollbar-width:thin;'
-  + 'animation:none !important; transition:none !important } :where(.dashboard button) { font-size:inherit; border:none; background:none; color:inherit }';
+  + 'transition:none !important } :where(.dashboard *:not([data-workspace-mode], [data-workspace-mode] *)) { animation:none !important }'
+  + ':where(.dashboard button) { font-size:inherit; border:none; background:none; color:inherit }';
 // Use the same actionable cells for layout measurements and real pointer events.
 const dashboardRows = {
   latest: '<div class="stat-card__metric"><a href="#repo" class="stat-card__metric-label dashboard-github-card__repo"><svg width="12" height="12"></svg><span>Example</span></a>'
@@ -1613,13 +1614,13 @@ try {
     const metric = '<div class="stat-card__metric"><span class="stat-card__metric-label"><svg width="12" height="12"></svg>Files</span><span class="stat-card__metric-value">12</span></div>';
     const rows = ${JSON.stringify(dashboardRows).replaceAll('<', '\\u003c')};
     const summary = (title, help, login, rows) => '<section class="dashboard-stats-section"><h2>' + title + '</h2><div class="stat-card stat-card--three-metrics">'
-      + guide(help) + '<div class="stat-card__header">' + login + '</div><div class="stat-card__metrics">' + rows.repeat(3) + '</div></div></section>';
+      + guide(help) + '<div class="stat-card__header"><svg class="stat-card__icon" width="14" height="14"></svg>' + login + '</div><div class="stat-card__metrics">' + rows.repeat(3) + '</div></div></section>';
     const readings = [['CPU', '18/100%'], ['MEM', '1.2/3.0G'], ['HDD', '2.1G/10G']]
       .map(([label, value]) => metric.replace('Files', label).replace('>12<', '>' + value + '<')).join('');
     const card = '<div class="stat-card session-stat-card" data-status="running"><div class="stat-card__header"><span class="stat-card__title type-section-header session-stat-card__name">Pi #1 with a very long workspace title that must not move any controls</span><button class="session-stat-card__menu-trigger">⋮</button></div>'
       + '<div class="session-stat-card__body"><div class="stat-card__metrics">' + readings + '</div></div>'
       + '<div class="session-stat-card__details"><span>Transcript <strong>12.4 MB</strong></span><span>Repos <strong>3</strong></span></div></div>';
-    doc.querySelector('.layout').innerHTML = '<div class="layout-middle"><main class="layout-main"><div class="dashboard dashboard-container"><div class="dashboard-panel-wrapper"><div class="dashboard-panel-header"><div class="header-logo"><span class="header-logo-text header-logo-text--scramble">CODEFLARE</span></div><div class="header-spacer"></div><div class="header-actions"><button class="header-settings-button"><span style="width:20px">⚙</span></button></div></div>'
+    doc.querySelector('.layout').innerHTML = '<div class="layout-middle"><main class="layout-main"><div class="dashboard dashboard-container"><div class="dashboard-panel-wrapper"><div class="dashboard-panel-header"><div class="header-logo header-navigation"><svg width="22" height="22" class="header-logo-icon"></svg><span class="header-logo-text header-logo-text--scramble">CODEFLARE</span></div><div class="header-spacer"></div><div class="header-actions"><button class="header-settings-button"><span style="width:20px">⚙</span></button></div></div>'
       + '<div class="dashboard-panel"><div class="dashboard-panel-body"><div class="dashboard-content"><div class="dashboard-shared">'
       + '<div class="dashboard-launch">' + (tips ? strip : '') + '<div class="dashboard-new-session-wrapper"><button class="dashboard-new-session-btn">+ New Session</button></div></div>'
       + '<div class="dashboard-overview"><div class="dashboard-summaries">'
@@ -1748,7 +1749,15 @@ try {
       if (brand.fontSize !== textStyle(find('.dashboard-summaries h2')).fontSize || brand.textTransform !== 'uppercase') {
         throw Error(width + ': shuffling title must match GitHub Latest size and case');
       }
-      near(box(find('.dashboard-panel-header .header-logo')).left, box(content).left, 'logo at content edge');
+      // An empty inline block rests on the text baseline. Measure capitals, not line-height.
+      const cap = doc.createElement('span');
+      cap.style.cssText = 'display:inline-block;height:1cap;vertical-align:baseline';
+      find('.header-logo-text').append(cap);
+      const icon = box(find('.header-logo-icon'));
+      near(box(cap).top + box(cap).height / 2, icon.top + icon.height / 2, 'CODEFLARE capitals centered on code icon');
+      near(icon.width, 22, 'code icon not squeezed');
+      cap.remove();
+      near(icon.left, box(content).left, 'logo at content edge');
       near(box(find('.header-settings-button span')).right, box(content).right, 'settings at content edge');
       if (textStyle(panel).outlineStyle !== 'none') throw Error(width + ': unexpected outer frame');
       near(box(content).width, Math.min(960, body.clientWidth - 32), 'content width');
@@ -1760,20 +1769,39 @@ try {
     checkLaunch();
     const mode = doc.createElement('button');
     mode.className = 'session-switcher';
-    mode.textContent = 'Code Mode';
+    mode.innerHTML = '<span></span><svg width="18" height="18" fill="currentColor"></svg>';
+    const letters = mode.firstElementChild, chevron = mode.lastElementChild;
     find('.header-actions').prepend(mode);
-    for (const [surface, direction] of [['terminal', 'normal'], ['chat', 'reverse']]) {
+    const reduced = doc.defaultView.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    for (const [surface, title] of [['terminal', 'Code Mode'], ['chat', 'Vibe Mode']]) {
       mode.dataset.workspaceMode = surface;
-      mode.style.setProperty('--color-accent', '#cc6633');
-      const rim = doc.defaultView.getComputedStyle(mode, '::before');
-      if (!rim.backgroundImage.includes('rgb(99, 99, 99)') || !rim.backgroundImage.includes('rgb(204, 102, 51)')
-          || textStyle(mode).fontSize !== '16px' || textStyle(mode).fontWeight !== '600') throw Error(width + ': mode track, accent or label');
-      const reduced = doc.defaultView.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      if (textStyle(mode).textTransform !== 'uppercase' || rim.pointerEvents !== 'none'
-          || (reduced ? rim.animationName !== 'none' : rim.animationDirection !== direction || parseFloat(rim.animationDuration) < 8)) {
-        throw Error(width + ': incorrect mode border for ' + surface);
+      letters.textContent = title;
+      const label = textStyle(letters);
+      if (label.fontSize !== '16px' || label.fontWeight !== '600' || label.textTransform !== 'uppercase'
+          || doc.defaultView.getComputedStyle(mode, '::before').backgroundImage !== 'none'
+          || textStyle(chevron).fill !== textStyle(mode).color) throw Error(width + ': mode label, rim or chevron');
+      const motion = mode.getAnimations({ subtree: true });
+      if (reduced) {
+        if (motion.length || label.webkitTextFillColor !== label.color) throw Error(width + ': reduced motion needs static readable text');
+        continue;
       }
+      if (motion.length !== 1 || motion[0].effect.target !== letters || label.backgroundClip !== 'text'
+          || label.webkitTextFillColor !== 'rgba(0, 0, 0, 0)') throw Error(width + ': only mode letters should animate');
+      const gradient = label.backgroundImage;
+      mode.style.setProperty('--color-accent', surface === 'chat' ? '#38cc99' : '#ffcc33');
+      if (label.backgroundImage === gradient) throw Error(width + ': mode letters ignore accent');
+      const sweep = motion[0];
+      sweep.pause();
+      const sample = fraction => {
+        sweep.currentTime = fraction * sweep.effect.getTiming().duration;
+        return parseFloat(label.backgroundPositionX);
+      };
+      const start = sample(0.4), end = sample(0.6);
+      if (!(surface === 'chat' ? start < end : start > end)) throw Error(width + ': incorrect accent direction for ' + surface);
     }
+    letters.remove();
+    mode.classList.add('session-switcher--mobile');
+    if (mode.getAnimations({ subtree: true }).length) throw Error(width + ': compact selector must remain static');
     mode.remove();
     button.style.background = 'linear-gradient(to right, gold, orange)';
     button.textContent = 'UPGRADING\\n45/45';
@@ -2048,13 +2076,13 @@ try {
       + '<div class="panel-flip-face panel-flip-face--github" data-active="false"><div class="dashboard-browser-heading"><h2>GitHub Browser</h2>'
       + (phone ? '<button class="icon-button">Flip</button>' : '') + '</div>'
       + '<div class="github-panel">' + guide('Select visibility or size\\nto clone into a session.')
-      + '<div class="github-connected-header"><a class="github-connected-login">OctoCat</a><div class="github-connected-actions">'
+      + '<div class="github-connected-header"><a class="github-connected-login"><svg width="16" height="16" aria-hidden="true"></svg>OctoCat</a><div class="github-connected-actions">'
       + ['Search', 'Sync', 'Disconnect'].map(title => '<button class="icon-button" title="' + title + '"></button>').join('') + '</div></div>'
       + '<div class="github-repo-list"><div class="github-repo-rows">' + rows.repo + '</div></div></div></div>'
       + '<div class="panel-flip-face panel-flip-face--storage" data-active="true"><div class="dashboard-browser-heading"><h2>Storage Browser</h2>'
       + (phone ? '<button class="icon-button">Flip</button>' : '') + '</div>'
       + '<div class="storage-browser">' + guide('Open a folder to see\\nfile counts and sizes.')
-      + '<div class="storage-browser-header"><nav class="storage-breadcrumbs"><button class="breadcrumb-item">~/</button></nav>'
+      + '<div class="storage-browser-header"><nav class="storage-breadcrumbs"><button class="breadcrumb-item breadcrumb-home">~/</button></nav>'
       + '<div class="storage-actions"></div></div><div class="storage-drop-zone">' + rows.folder + rows.file.repeat(19)
       + '</div></div></div></div>');
     const browsers = find('.dashboard-browsers'), [github, storage] = browsers.children;
@@ -2062,6 +2090,15 @@ try {
     if (width === 390 || width === 797 || width === 1440) {
       breadcrumbs.insertAdjacentHTML('beforebegin', '<button class="storage-icon-btn" title="Go up">&uarr;</button>');
       breadcrumbs.insertAdjacentHTML('beforeend', '<span class="breadcrumb-separator">/</span><button class="breadcrumb-item" aria-current="location">Projects</button>');
+    }
+    const accent = 'rgb(246, 180, 39)';
+    content.style.setProperty('--color-accent', accent);
+    checkInk(breadcrumbs.firstElementChild, accent);
+    if (breadcrumbs.children.length > 1) checkInk(breadcrumbs.lastElementChild, primary);
+    for (const section of summaries.children) {
+      checkInk(section.querySelector('.stat-card__icon'), accent);
+      checkInk(section.querySelector('.stat-card__title'), primary);
+      checkInk(section.querySelector('.stat-card__metric-label svg'), secondary);
     }
     const actions = find('.storage-actions');
     // Match StorageToolbar's normal action row, including its two separators.
@@ -2167,6 +2204,14 @@ try {
       if (box(storage).height || !box(github).height) throw Error(width + ': cannot switch to GitHub');
     }
     checkGuide(find('.github-panel'));
+    const login = find('.github-connected-login'), mark = login.firstElementChild;
+    checkInk(mark, accent);
+    checkInk(login, primary);
+    const nameRange = doc.createRange();
+    nameRange.selectNodeContents(login.lastChild);
+    near(nameRange.getBoundingClientRect().left - box(mark).right, 8, 'GitHub icon before username');
+    near(box(mark).width, box(latest.querySelector('.stat-card__icon')).width, 'matching GitHub icon size');
+    content.style.removeProperty('--color-accent');
     const link = find('.github-repo-name'), clone = find('.github-repo-clone-btn');
     near(box(repos.firstElementChild).height, 44, 'GitHub row height');
     near(box(clone).height, 44, 'metadata hit target');

@@ -40,7 +40,7 @@ const StorageBreadcrumbs: Component<StorageBreadcrumbsProps> = (props) => {
       </Show>
       <nav ref={rail} class="storage-breadcrumbs" aria-label="Storage path" data-testid="storage-breadcrumbs">
         <Show when={!props.standalone}>
-          <button type="button" class="breadcrumb-item" title="Storage home"
+          <button type="button" class="breadcrumb-item breadcrumb-home" title="Storage home"
             aria-current={props.currentPrefix === '' ? 'location' : undefined}
             onClick={() => storageStore.navigateTo('')}>~/</button>
         </Show>

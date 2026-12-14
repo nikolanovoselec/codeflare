@@ -624,33 +624,27 @@
   padding-inline: var(--space-3);
 }
 
-.session-switcher[data-workspace-mode] { position: relative; }
 .session-switcher[data-workspace-mode].session-switcher--mobile { padding: 0; }
 
-@property --mode-angle {
-  syntax: '<angle>';
-  inherits: false;
-  initial-value: 0deg;
+/* The trigger's text span excludes the chevron, compact icon and hidden fit probe. */
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  @supports (background-clip: text) and (-webkit-text-fill-color: transparent) {
+    .session-switcher[data-workspace-mode] > span {
+      background-image: linear-gradient(90deg, currentColor 42%, var(--color-accent) 48% 52%, currentColor 58%);
+      background-size: 300% 100%;
+      background-clip: text;
+      -webkit-text-fill-color: transparent;
+      animation: mode-sweep 9.6s linear infinite;
+    }
+
+    .session-switcher[data-workspace-mode="chat"] > span { animation-direction: reverse; }
+  }
 }
 
-.session-switcher[data-workspace-mode]::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  padding: 2px;
-  pointer-events: none;
-  border-radius: inherit;
-  background: conic-gradient(from var(--mode-angle, 0deg), var(--color-accent) 0 18%, #636363 18% 100%);
-  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  mask-composite: exclude;
+@keyframes mode-sweep {
+  from { background-position: 100% 0; }
+  to { background-position: 0% 0; }
 }
-
-@media (prefers-reduced-motion: no-preference) {
-  .session-switcher[data-workspace-mode]::before { animation: mode-orbit 9.6s linear infinite; }
-  .session-switcher[data-workspace-mode="chat"]::before { animation-direction: reverse; }
-}
-
-@keyframes mode-orbit { to { --mode-angle: 1turn; } }
 
 .workspace-mode-label-measure {
   position: absolute;
