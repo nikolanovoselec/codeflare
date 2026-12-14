@@ -131,6 +131,12 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+function expectMessageOnly(view: ReturnType<typeof within>) {
+  for (const label of ['CPU', 'MEM', 'HDD', 'Transcript', 'Repos', '...']) {
+    expect(view.queryByText(label)).not.toBeInTheDocument();
+  }
+}
+
 it('REQ-SESSION-243: both surfaces swap resume details for progress and restore them after Stop', async () => {
   project('running', 10);
   catalog = { ...catalog!, transcriptBytes: 1572864, restoreRepoCount: 2, lastStartedAt: stamp };
@@ -152,15 +158,16 @@ it('REQ-SESSION-243: both surfaces swap resume details for progress and restore 
     metrics: { cpu: '23%', mem: '1.1/4G', hdd: '4/10G' } };
   await sessionStore.refreshSessionStatuses();
   for (const view of cards()) {
-    expect(view.getByText('1.5 MB')).toBeVisible();
-    expect(view.queryByText('Repos')).toBeNull();
+    expectMessageOnly(view);
+    expect(view.queryByText('1.5 MB')).toBeNull();
     expect(view.getByRole('status', { name: 'Memory consolidation pending' })).toBeVisible();
-    expect(view.getByText('23%')).toBeVisible();
+    expect(view.queryByText('23%')).toBeNull();
   }
   polled = { status: 'stopped', lifecycle: 'stopped', generation: 7, revision: 12, transcriptBytes: 2048, restoreRepoCount: 0 };
   await sessionStore.refreshSessionStatuses();
   for (const view of cards()) {
     expect(view.queryByRole('status', { name: 'Memory consolidation pending' })).toBeNull();
+    for (const value of ['23%', '1.1/4G', '4/10G', 'Transcript', 'Repos']) expect(view.getByText(value)).toBeVisible();
     expect(view.getByText('2 KB')).toBeVisible();
     expect(view.getByText('0')).toBeVisible();
   }
@@ -188,7 +195,7 @@ it.each(['Stop', 'Delete'] as const)('REQ-SESSION-043: accepted %s advances both
   for (const view of cards()) {
     const label = within(view.getByRole('status', { name: 'Memory consolidation pending' }));
     for (const word of ['Memory', 'consolidation', 'pending']) expect(label.getByText(word)).toBeVisible();
-    expect(view.getByText('2%')).toBeVisible();
+    expectMessageOnly(view);
     expect(view.queryByRole('button', { name: /activate session/i })).not.toBeInTheDocument();
     expect(view.getByRole('button', { name: 'Session actions' })).toBeEnabled();
   }
@@ -201,7 +208,7 @@ it.each(['Stop', 'Delete'] as const)('REQ-SESSION-043: accepted %s advances both
   for (const view of cards()) {
     const label = within(view.getByRole('status', { name: 'Consolidating memory' }));
     for (const word of ['Consolidating', 'memory']) expect(label.getByText(word)).toBeVisible();
-    for (const metric of ['7%', '1.2G', '3.1G']) expect(view.getByText(metric)).toBeVisible();
+    expectMessageOnly(view);
     expect(view.queryByRole('button', { name: /activate session|resume session/i })).not.toBeInTheDocument();
   }
   polled = { ...polled, revision: 13, shutdownPhase: 'finishing' };
@@ -212,7 +219,7 @@ it.each(['Stop', 'Delete'] as const)('REQ-SESSION-043: accepted %s advances both
     for (const word of ['Shutting', 'down']) expect(label.getByText(word, { exact: true })).toBeVisible();
     expect(view.queryByRole('status', { name: /consolidat/i })).not.toBeInTheDocument();
     expect(view.queryByText(/Last known metrics|Metrics unavailable/)).not.toBeInTheDocument();
-    for (const metric of ['7%', '1.2G', '3.1G']) expect(view.getByText(metric)).toBeVisible();
+    expectMessageOnly(view);
     expect(view.queryByRole('button', { name: /activate session|resume session/i })).not.toBeInTheDocument();
   }
   if (action === 'Stop') {
@@ -320,7 +327,7 @@ it.each(['stopped', 'memory-not-merged'] as const)('REQ-SESSION-043: both cards 
     await sessionStore.refreshSessionStatuses();
     for (const view of cards()) {
       expect(view.getByRole('status', { name: 'Memory consolidation failed' })).toBeVisible();
-      for (const metric of ['CPU', 'MEM', 'HDD']) expect(view.getByText(metric)).toBeVisible();
+      expectMessageOnly(view);
       expect(view.getByRole('button', { name: 'Retry' })).toBeEnabled();
       fireEvent.click(view.getByRole('button', { name: 'Session actions' }));
       fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
@@ -531,7 +538,7 @@ it('REQ-SESSION-043: refresh called after Delete acceptance does not join a pre-
   expect(card().getByRole('status', { name: 'Memory consolidation pending' })).toBeVisible();
 });
 
-it.each(['consolidating', 'memory-not-merged'] as const)('REQ-SESSION-043: both cards use ordinary placeholders during %s', async phase => {
+it.each(['consolidating', 'memory-not-merged'] as const)('REQ-SESSION-043: both cards hide placeholders during %s', async phase => {
   project(phase === 'consolidating' ? 'stopping' : 'stopped', 10, phase);
   await sessionStore.loadSessions();
   renderDashboard();
@@ -542,7 +549,7 @@ it.each(['consolidating', 'memory-not-merged'] as const)('REQ-SESSION-043: both 
   expect(cards).toHaveLength(2);
   for (const view of cards) {
     expect(view.getByRole('status', { name: phase === 'consolidating' ? 'Consolidating memory' : 'Memory consolidation failed' })).toBeVisible();
-    expect(view.getAllByText('...')).toHaveLength(3);
+    expectMessageOnly(view);
     expect(view.queryByText(/Last known metrics|Metrics unavailable/)).not.toBeInTheDocument();
   }
 });
@@ -628,9 +635,8 @@ it.each(['confirmed', 'omitted row', 'omitted metrics', 'failed', 'partial fallb
       if (outcome === 'failed') await within(observer.container).findByText('Saving workspace');
       else await within(observer.container).findByRole('status', { name: 'Consolidating memory' });
       if (outcome === 'partial fallback') {
-        for (const view of cards()) {
-          for (const value of ['15%', '1.2G', '3.1G']) expect(view.getByText(value)).toBeVisible();
-        }
+        for (const view of cards()) expectMessageOnly(view);
+        expect(sessionStore.getMetricsForSession(id)).toMatchObject({ cpu: '15%', mem: '1.2G', hdd: '3.1G' });
       }
       batchResponse = outcome === 'failed'
         ? Promise.resolve(Response.json({ error: 'Status unavailable' }, { status: 503 })) : undefined;
@@ -648,6 +654,12 @@ it.each(['confirmed', 'omitted row', 'omitted metrics', 'failed', 'partial fallb
     if (outcome === 'failed') expect(screen.getByText(unavailable)).toBeVisible();
     for (const view of cards()) {
       if (outcome === 'failed') expect(view.getByRole('status', { name: 'Consolidating memory' })).toBeVisible();
+      expectMessageOnly(view);
+    }
+    project('stopped', 11);
+    await sessionStore.refreshSessionStatuses();
+    expect(cards()).toHaveLength(2);
+    for (const view of cards()) {
       if (outcome === 'confirmed') {
         expect(view.getByText('21%')).toBeVisible();
         expect(view.queryByText('7%')).not.toBeInTheDocument();

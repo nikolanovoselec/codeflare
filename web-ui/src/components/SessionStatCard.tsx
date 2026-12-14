@@ -52,11 +52,9 @@ const SessionStatCard: Component<SessionStatCardProps> = (props) => {
     return current && shutdownLabels[current];
   };
   const shutdownInProgress = () => isShutdownInProgress(phase());
-  const showsShutdownSubtitle = () => !!shutdownLabel();
   const memoryNotMerged = () => phase() === 'memory-not-merged';
   const cardStatus = () => sessionCardStatus(props.session);
   const metrics = createMemo(() => {
-    if (phase() === 'queued' && props.session.status === 'stopped') return undefined;
     const sample = sessionStore.getMetricsForSession(props.session.id);
     return sample && sample.generation === props.session.generation ? sample : undefined;
   });
@@ -112,7 +110,7 @@ const SessionStatCard: Component<SessionStatCardProps> = (props) => {
 
   return (
     <div
-      class={`stat-card session-stat-card ${props.isActive ? 'session-stat-card--active' : ''} ${isSelectionEnabled() ? '' : 'session-stat-card--selection-disabled'} ${showsShutdownSubtitle() ? 'session-stat-card--shutting-down' : ''} ${memoryNotMerged() ? 'session-stat-card--recovery' : ''}`}
+      class={`stat-card session-stat-card ${props.isActive ? 'session-stat-card--active' : ''} ${isSelectionEnabled() ? '' : 'session-stat-card--selection-disabled'} ${memoryNotMerged() ? 'session-stat-card--recovery' : ''}`}
       data-testid={`session-stat-card-${props.session.id}`}
       data-status={cardStatus()}
       aria-current={props.isActive ? 'true' : undefined}
@@ -191,55 +189,52 @@ const SessionStatCard: Component<SessionStatCardProps> = (props) => {
         </button>
       </div>
 
-      <div class="session-stat-card__body">
-        <div class="stat-card__metrics">
-          <div class="stat-card__metric" data-testid={`session-stat-card-${props.session.id}-metric-cpu`}>
-            <span class="stat-card__metric-label">
-              <Icon path={mdiChip} size={12} />
-              CPU
-            </span>
-            <span class="stat-card__metric-value">{metrics()?.cpu || '...'}</span>
+      <Show when={shutdownLabel()} fallback={
+        <>
+          <div class="session-stat-card__body">
+            <div class="stat-card__metrics">
+              <div class="stat-card__metric" data-testid={`session-stat-card-${props.session.id}-metric-cpu`}>
+                <span class="stat-card__metric-label">
+                  <Icon path={mdiChip} size={12} />
+                  CPU
+                </span>
+                <span class="stat-card__metric-value">{metrics()?.cpu || '...'}</span>
+              </div>
+              <div class="stat-card__metric" data-testid={`session-stat-card-${props.session.id}-metric-mem`}>
+                <span class="stat-card__metric-label">
+                  <Icon path={mdiMemory} size={12} />
+                  MEM
+                </span>
+                <span class="stat-card__metric-value">{metrics()?.mem || '...'}</span>
+              </div>
+              <div class="stat-card__metric" data-testid={`session-stat-card-${props.session.id}-metric-hdd`}>
+                <span class="stat-card__metric-label">
+                  <Icon path={mdiHarddisk} size={12} />
+                  HDD
+                </span>
+                <span class="stat-card__metric-value">{metrics()?.hdd || '...'}</span>
+              </div>
+            </div>
+            <Show when={props.session.status === 'initializing'}>
+              <div class="progress-bar progress-bar-thin progress-bar-animated session-stat-card__progress">
+                <div
+                  class="progress-bar-fill"
+                  style={{ width: `${getProgress()}%` }}
+                  data-testid={`session-stat-card-${props.session.id}-progress`}
+                />
+              </div>
+            </Show>
           </div>
-          <div class="stat-card__metric" data-testid={`session-stat-card-${props.session.id}-metric-mem`}>
-            <span class="stat-card__metric-label">
-              <Icon path={mdiMemory} size={12} />
-              MEM
-            </span>
-            <span class="stat-card__metric-value">{metrics()?.mem || '...'}</span>
+          <div class="session-stat-card__details">
+            <span title="Last observed transcript size">Transcript <strong>{props.session.transcriptBytes === undefined ? '' : formatSize(props.session.transcriptBytes, 1)}</strong></span>
+            <span title="Repositories to restore on resume">Repos <strong>{props.session.restoreRepoCount}</strong></span>
           </div>
-          <div class="stat-card__metric" data-testid={`session-stat-card-${props.session.id}-metric-hdd`}>
-            <span class="stat-card__metric-label">
-              <Icon path={mdiHarddisk} size={12} />
-              HDD
-            </span>
-            <span class="stat-card__metric-value">{metrics()?.hdd || '...'}</span>
-          </div>
+        </>
+      }>{label => (
+        <div class="session-stat-card__shutdown-notice" role="status" aria-label={label()}>
+          <For each={label().split(' ')}>{word => <span>{word}</span>}</For>
         </div>
-        <Show when={!shutdownInProgress() && props.session.status === 'initializing'}>
-          <div class="progress-bar progress-bar-thin progress-bar-animated session-stat-card__progress">
-            <div
-              class="progress-bar-fill"
-              style={{ width: `${getProgress()}%` }}
-              data-testid={`session-stat-card-${props.session.id}-progress`}
-            />
-          </div>
-        </Show>
-      </div>
-      <div class="session-stat-card__details">
-        <Show when={props.session.transcriptBytes !== undefined || !shutdownLabel()}>
-          <span title="Last observed transcript size">
-            <Show when={!shutdownLabel()}>Transcript </Show>
-            <strong>{props.session.transcriptBytes === undefined ? '' : formatSize(props.session.transcriptBytes, 1)}</strong>
-          </span>
-        </Show>
-        <Show when={shutdownLabel()} fallback={
-          <span title="Repositories to restore on resume">Repos <strong>{props.session.restoreRepoCount}</strong></span>
-        }>{label => (
-          <div class="session-stat-card__shutdown-notice" role="status" aria-label={label()}>
-            <For each={label().split(' ')}>{word => <span>{word}</span>}</For>
-          </div>
-        )}</Show>
-      </div>
+      )}</Show>
     </div>
   );
 };

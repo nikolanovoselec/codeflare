@@ -174,7 +174,7 @@
   }
 }
 
-/* Three bands: identity, resources, then transcript size and repos or status.
+/* Three bands: identity, resources, then transcript size and repos.
    At default scale 18 + 18 + 18, two 8px gaps and 14px block padding fit 100px. */
 .stat-card.session-stat-card {
   container-type: inline-size;
@@ -280,10 +280,16 @@
 .session-stat-card__details > span { color: var(--session-muted); overflow-wrap: anywhere; }
 .session-stat-card__details strong { white-space: nowrap; }
 .session-stat-card__progress { margin-top: 4px; }
-.session-stat-card--shutting-down .stat-card__metrics { color: var(--session-muted); }
 
 .session-stat-card__shutdown-notice {
-  margin-inline: auto;
+  /* Match the two reading rows plus their gap; allow enlarged text to reflow. */
+  min-block-size: calc(2.25rem + var(--space-2));
+  align-self: stretch;
+  align-content: center;
+  align-items: center;
+  border-radius: var(--radius-sm);
+  font-size: clamp(1rem, 5cqi, 1.3125rem);
+  line-height: 1.1;
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
@@ -315,6 +321,7 @@
 /* The switcher can be narrow even on a wide screen. Keep all three readings
    aligned, stacking each label over its own value rather than wrapping groups. */
 @container (width < 23rem) {
+  .session-stat-card__shutdown-notice { min-block-size: calc(3.375rem + var(--space-2)); }
   .session-stat-card .stat-card__metric {
     flex-direction: column;
     align-items: center;
@@ -327,12 +334,14 @@
   .session-stat-card .stat-card__metric-value { max-inline-size: 100%; }
 }
 
-/* Reserve room for the shutdown notice alongside the file size. */
+/* Keep the same slot when resume details need additional lines. */
 @container (width < 20rem) {
+  .session-stat-card__shutdown-notice { min-block-size: calc(4.5rem + var(--space-2)); }
   .session-stat-card__details { min-block-size: 2.25rem; }
 }
 
 @container (width < 14rem) {
+  .session-stat-card__shutdown-notice { min-block-size: calc(5.625rem + var(--space-2)); }
   .session-stat-card .stat-card__header { gap: 4px; }
   .session-stat-card__details { min-block-size: 3.375rem; }
   .session-stat-card__details > span { display: flex; flex-direction: column; }
@@ -340,6 +349,7 @@
 }
 
 @container (width < 11rem) {
+  .session-stat-card__shutdown-notice { min-block-size: calc(6.75rem + var(--space-2)); }
   .session-stat-card .stat-card__header { block-size: auto; flex-wrap: wrap; }
   .session-stat-card .session-stat-card__name { flex-basis: 50%; }
   .session-stat-card .stat-card__metrics { flex-direction: column; gap: 0; }

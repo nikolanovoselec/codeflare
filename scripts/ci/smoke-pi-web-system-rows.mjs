@@ -1653,23 +1653,33 @@ try {
       const metrics = row.querySelector('.stat-card__metrics');
       const values = metrics.querySelectorAll('.stat-card__metric-value');
       const details = row.querySelector('.session-stat-card__details');
-      const original = details.innerHTML;
+      const body = metrics.parentElement;
+      const top = box(body).top;
+      const bottom = box(details).bottom;
+      const notice = doc.createElement('div');
+      notice.className = 'session-stat-card__shutdown-notice';
       const menu = row.querySelector('.session-stat-card__menu-trigger');
       const menuLeft = box(menu).left;
       if (box(values[2]).right - box(metrics).left < box(metrics).width * 0.9) throw Error(width + ': unused card width');
       const activeColor = textStyle(row).backgroundColor;
       row.dataset.status = 'stopped';
       if (textStyle(row).backgroundColor === activeColor) throw Error(width + ': no running accent');
-      for (const message of ['Memory consolidation pending', 'Consolidating memory', 'Shutting down', 'Memory consolidation failed']) {
+      body.replaceWith(notice);
+      details.remove();
+      for (const message of ['Memory consolidation pending', 'Consolidating memory', 'Final save unconfirmed', 'Shutting down', 'Memory consolidation failed']) {
         if (message.endsWith('failed')) menu.insertAdjacentHTML('beforebegin', '<div class="session-stat-card__retry"><button class="button">Retry</button></div>');
-        details.innerHTML = '<span><strong>12.4 MB</strong></span><div class="session-stat-card__shutdown-notice">' + message.split(' ').map(word => '<span>' + word + '</span>').join('') + '</div>';
+        notice.innerHTML = message.split(' ').map(word => '<span>' + word + '</span>').join('');
         near(box(menu).left, menuLeft, 'menu stays aligned');
         near(box(row).height, originalHeight, message + ' card height');
-        if (box(details).top < box(metrics).bottom - 1 || details.scrollWidth > details.clientWidth + 1
-            || box(details.lastElementChild).bottom > box(row).bottom) throw Error(width + ': clipped or overlapping ' + message);
+        near(box(notice).top, top, 'message replaces resources');
+        near(box(notice).bottom, bottom, 'message replaces resume details');
+        if (notice.scrollWidth > notice.clientWidth + 1 || notice.scrollHeight > notice.clientHeight + 1
+            || parseFloat(textStyle(notice).fontSize) < 16 || textStyle(notice).backgroundColor !== 'rgb(0, 0, 0)') {
+          throw Error(width + ': clipped or undersized ' + message);
+        }
       }
       row.querySelector('.session-stat-card__retry').remove();
-      details.innerHTML = original;
+      notice.replaceWith(body, details);
       row.dataset.status = 'running';
     }
     checkSessionCard(list.firstElementChild);
