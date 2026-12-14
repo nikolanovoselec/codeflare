@@ -247,9 +247,22 @@ export default function (pi: ExtensionAPI) {
 			: (await helpers.findLocalHandover(manager.getSessionDir(), saved.id))?.saved;
 		const action = helpers.decideTranscriptHandover(saved, local && { ...local, active });
 		if (action === "none" || context !== ctx) return;
-		const token = await helpers.requestHandoverMailbox<string>(runtime,
-			{ op: "offer-clone", repo, id: saved.id, blob: saved.blob, action, writer, comparedStamp, leaf });
-		if (!token || context !== ctx || offerAbort.signal.aborted) return;
+		const request = { op: "offer-clone", repo, id: saved.id, blob: saved.blob, action, writer, comparedStamp, leaf };
+		const deadline = Date.now() + 30_000;
+		let token: string | undefined;
+		let missed = 0;
+		while (Date.now() < deadline) {
+			const result = await helpers.requestHandoverMailbox<string | false | { pending: true }>(runtime, request);
+			if (context !== ctx || offerAbort.signal.aborted) return;
+			if (typeof result === "string") { token = result; break; }
+			if (result === false || (!result && ++missed >= 3)) break;
+			await new Promise(resolve => setTimeout(resolve, 250));
+		}
+		if (context !== ctx || offerAbort.signal.aborted) return;
+		if (!token) {
+			context.ui.notify("Pi transcript offer could not be verified; the clone is unchanged.", "warning");
+			return;
+		}
 		const yes = await helpers.confirmTranscriptHandover(context.ui, action, repo, offerAbort.signal)
 			&& (!active || manager.getLeafId() === leaf);
 		if (context !== ctx) return;

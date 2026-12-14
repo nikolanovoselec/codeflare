@@ -1056,7 +1056,7 @@ Retain only nonsecret observations and stop on failed permission or ownership ch
 
 ### Verify Git session handover resume
 
-Start a fresh Classic Code session by cloning a disposable repository whose tracked transcript is a strict subset of an unloaded local conversation with the same ID. Leave **Open** untouched: no clone dialog should interrupt startup. Select **Open** and confirm the terminal offers the local copy. Choose **Yes** and verify the later local messages remain, with no duplicate import or replay.
+Start a fresh Classic Code session by cloning a disposable repository whose tracked transcript is a strict subset of an unloaded local conversation with the same ID. Leave **Open** untouched: no clone dialog should interrupt startup. Select **Open** and confirm the terminal offers the local copy. Choose **Yes**. Verify the active terminal shows a message found only in the newer local history and accepts new input in that same conversation. Check that the local history remains intact with no duplicate import or replay.
 
 Use a disposable repository with one verified stock-trimmed root Pi transcript. In Advanced Vibe, Classic Code and Herdr Code, exercise agent clone, live panel clone and a new clone-created session. Include a successful `gh repo clone` with a forwarded separated-value Git option and confirm the actual checkout gets an offer. Failed clones, ordinary restores and clones without eligible transcripts must show no dialog. Use malformed retained blocks, invalid retained dates, and an invalid header date in separate same-ID commits. Verify no dialog and unchanged local bytes. An invalid date only on a discarded side branch must not suppress an otherwise valid offer.
 

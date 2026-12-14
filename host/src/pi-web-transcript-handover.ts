@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { isAbsolute, relative, sep } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import type { PiTranscript } from './pi-web-handoff.js';
 import type { PiWebRuntime } from './pi-web-runtime.js';
@@ -51,8 +52,10 @@ export function createPiWebTranscriptHandover(
   prepare: Prepare, failed: () => void,
 ) {
   const inbox = createCloneHandoverInbox(runtime.cwd);
+  // OPEN is a startup gate for this Host generation, not a per-writer gate.
   let terminalOpened = false;
   let baseline: { key: string; id: string; oldest?: string } | undefined;
+  let preparing: { key: string; result: Promise<Installer | false>; expires: number } | undefined;
   let offer: { token: string; source: Source; peer: number; expires: number; install: Installer } | undefined;
   return {
     enqueue: inbox.enqueue,
@@ -84,7 +87,28 @@ export function createPiWebTranscriptHandover(
           || typeof input.id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(input.id)
           || (input.leaf !== null && (typeof input.leaf !== 'string' || input.leaf.length > 128))
           || typeof input.comparedStamp !== 'string' || !/^(?:\d+:\d+:\d+:\d+:\d+)?$/.test(input.comparedStamp)) return;
-        const install = await prepare({ repo, blob: input.blob, id: input.id, action: input.action!, comparedStamp: input.comparedStamp, leaf: input.leaf }, source.id === input.id);
+        // A saved branch scan can outlast the socket. Only the same verified
+        // writer and comparison may collect it; never retry the consent step.
+        const clone = { repo, blob: input.blob, id: input.id, action: input.action!, comparedStamp: input.comparedStamp, leaf: input.leaf };
+        const key = JSON.stringify([peer, source, clone]);
+        const collecting = preparing?.key === key && preparing.expires > Date.now();
+        if (!preparing || !collecting) {
+          const result = prepare(clone, source.id === clone.id).catch(() => false as const);
+          preparing = { key, result, expires: Date.now() + 30_000 };
+          const expires = preparing.expires;
+          setTimeout(() => {
+            if (preparing?.expires === expires && preparing.key === key) preparing = undefined;
+          }, 30_000).unref();
+        }
+        const attempt = preparing;
+        const install = await Promise.race([attempt.result, delay(250, undefined, { ref: false })]);
+        if (preparing !== attempt || attempt.expires <= Date.now()) return false;
+        if (install === undefined) return { pending: true };
+        preparing = undefined;
+        if (!install) return false;
+        if (collecting) {
+          try { install.validate(); } catch { return false; }
+        }
         runtime.verifyNativeHandoverWriter(source, peer);
         const token = randomUUID();
         offer = { token, peer, source, expires: Date.now() + 305_000, install };

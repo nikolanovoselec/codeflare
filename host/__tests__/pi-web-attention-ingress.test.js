@@ -82,6 +82,7 @@ test('Git handover offers only to a current writer and consumes consent before t
     return 'terminal';
   };
   let prepared, installAfterRelease, installed = false;
+  const slow = Promise.withResolvers();
   const runtime = {
     cwd, verifyNativeHandoverWriter: verify, nativeHandoverOpening: () => ({ key: 'initial', capture: true }),
     async rebindNativeTranscript(source, install) {
@@ -91,6 +92,8 @@ test('Git handover offers only to a current writer and consumes consent before t
     },
   };
   const handover = createPiWebTranscriptHandover(runtime, async value => {
+    if (value.id === 'slow-local') await slow.promise;
+    if (value.id === 'changed-local') throw new Error('Local transcript changed');
     prepared = value;
     return Object.assign(() => { installed = true; return { path: '/saved.jsonl', id: value.id, cwd }; }, { validate() {} });
   }, () => assert.fail('Unexpected handover failure'));
@@ -121,6 +124,17 @@ test('Git handover offers only to a current writer and consumes consent before t
     assert.equal(await request({ ...candidate, op: 'resume-clone' }), null, 'an unsolicited replacement never stops the writer');
     assert.equal(await request({ ...candidate, repo: dir }), null);
     assert.equal(prepared, undefined);
+    assert.equal(await request({ ...candidate, id: 'changed-local' }), false, 'a stale comparison is a definitive rejection, not a lost reply');
+    const delayed = { ...candidate, id: 'slow-local' };
+    try {
+      assert.deepEqual(await request(delayed), { pending: true });
+      await new Promise(resolve => setTimeout(resolve, 1100));
+      assert.deepEqual(await request(delayed), { pending: true });
+    } finally { slow.resolve(); }
+    const ready = await request(delayed);
+    assert.match(ready, /^[a-f0-9-]{36}$/);
+    assert.equal(await request({ op: 'decline-clone', token: ready }), null);
+    assert.equal(await request({ op: 'resume-clone', token: ready }), null);
     const stale = await request(candidate);
     const previous = current;
     current = { ...current, instance: '22063fb2-5168-43b6-afa3-119e3a8179e9' };

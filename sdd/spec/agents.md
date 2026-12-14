@@ -2303,7 +2303,8 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 **Constraints:**
 
-- In Advanced Classic Code, defer clone offers until the primary terminal gains focus after [OPEN](terminal.md#req-term-046-visible-terminal-startup-connection). <!-- @impl: host/src/pi-web-transcript-handover.ts::createPiWebTranscriptHandover --> <!-- @test: host/__tests__/pi-web-attention-ingress.test.js (Git handover offers only to a current writer and consumes consent before the existing switch) -->
+- In Advanced Classic Code, defer clone offers until the primary terminal first gains focus after [OPEN](terminal.md#req-term-046-visible-terminal-startup-connection). <!-- @impl: host/src/pi-web-transcript-handover.ts::createPiWebTranscriptHandover --> <!-- @test: host/__tests__/pi-web-attention-ingress.test.js (Git handover offers only to a current writer and consumes consent before the existing switch) -->
+- Keep managed offers pending during slow comparisons and warn if verification fails, without retrying consent or switching. <!-- @impl: host/src/pi-web-transcript-handover.ts::createPiWebTranscriptHandover --> <!-- @impl: image/pi-web/handoff-extension.ts::offerNextClone --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualifyHistory) -->
 - Preserve owner scope, the writer fence and unrelated files and history in Advanced Vibe and Pi Code (Classic and Herdr).
 - Validate dates in the header and retained saved-branch records.
 - Invalid dates on discarded branches and missing parents from stock trim do not disqualify otherwise valid history.

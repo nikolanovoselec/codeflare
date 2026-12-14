@@ -36,6 +36,7 @@ try {
   writeFileSync(join(installed, 'package.json'), JSON.stringify({ ...manifest, version: candidate }));
   const bundle = join(installed, assets, main);
   for (const file of ['dist/client/index.html', 'dist/server/sessions/sessionRoutes.js', 'dist/server/sessiond/sessionProxyRoutes.js',
+    'dist/pi-packages/session-naming/extensions/index.js',
     'dist/pi-packages/private-input/browser/pi-web-plugin.js', 'dist/server/sessions/transcriptMessages.js', 'dist/server/sessions/pendingExtensionDialogStore.js',
     'dist/server/sessions/piSessionService.js', 'dist/pi-web-plugins/files/browser/pi-web-plugin.js',
     ...[entry, ...startupChunks.filter(name => name !== main)].map(name => `${assets}/${name}`)]) {
