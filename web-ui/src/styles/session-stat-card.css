@@ -303,7 +303,7 @@
   padding: 0;
   background: transparent;
   font-weight: var(--font-medium);
-  color: inherit;
+  color: var(--session-muted);
   overflow-wrap: anywhere;
 }
 
@@ -312,7 +312,6 @@
   display: flex;
   flex-wrap: wrap;
   column-gap: var(--space-3);
-  color: var(--session-muted);
   overflow-wrap: anywhere;
 }
 .session-stat-card__details > span:last-child { justify-content: flex-end; }

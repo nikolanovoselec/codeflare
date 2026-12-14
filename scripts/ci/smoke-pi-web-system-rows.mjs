@@ -27,7 +27,7 @@ const browserModules = new Map(installedBrowserModules.map(({ path, entry, paren
 ]));
 const css = await readFile(new URL('footer.css', chromePlugin), 'utf8');
 const palette = await readFile(new URL('graphite.css', chromePlugin), 'utf8');
-const workspaceCss = await Promise.all(['layout', 'header', 'animations', 'pi-web-chat', 'dashboard', 'dashboard-card', 'storage-browser'].map(file =>
+const workspaceCss = await Promise.all(['layout', 'header', 'animations', 'pi-web-chat', 'dashboard', 'dashboard-card', 'storage-browser', 'storage-panel'].map(file =>
   readFile(new URL(`../../web-ui/src/styles/${file}.css`, import.meta.url), 'utf8')));
 const dashboardCss = await Promise.all(['design-tokens', 'typography', 'icon-button', 'stat-cards', 'session-switcher', 'session-stat-card', 'session-dropdown', 'create-session-dialog', 'github-panel',
   'operator-dropdown', 'session-limit-popup', 'session-context-menu', 'downloads-disabled-popup', 'terminal-tabs'].map(file =>
@@ -35,6 +35,9 @@ const dashboardCss = await Promise.all(['design-tokens', 'typography', 'icon-but
 // Exercise the real fitter in Chromium without depending on Node's TS loader.
 const { code: tipLayoutScript } = await transform(await readFile(new URL('../../web-ui/src/lib/tip-layout.ts', import.meta.url), 'utf8'), {
   loader: 'ts', format: 'iife', globalName: 'tipLayout',
+});
+const { code: presentationScript } = await transform(await readFile(new URL('../../web-ui/src/lib/session-presentation.ts', import.meta.url), 'utf8'), {
+  loader: 'ts', format: 'iife', globalName: 'presentation',
 });
 // Mirror index.css without importing the app shell into the stock renderer.
 const dashboardReset = ':where(.dashboard, .dashboard *) { box-sizing:border-box; margin:0; padding:0; font-family:inherit; scrollbar-width:thin;'
@@ -203,7 +206,7 @@ const questionnaireDialogs = await produceQuestionnaireDialogs();
 
 const compactCloneFixture = '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">' +
   '<style>:root{--header-height:48px;--color-border-default:#3f3f46}' + workspaceCss.join('\n') + '</style>' +
-  '<div class="layout"><div class="layout-workspace layout-workspace--chat" data-chat-compact style="--chat-compact-height:200px"><header class="header">Codeflare</header>' +
+  '<div class="layout"><div class="layout-workspace layout-workspace--framed layout-workspace--chat" data-chat-compact style="--chat-compact-height:200px"><header class="header">Codeflare</header>' +
   '<div class="repository-restore-anchor repository-restore-anchor--chat"><section class="repository-restore-notices"><div class="repository-restore-notice"><div>Cloning repository…<br>Pi #1<br>octocat/hello</div><button type="button">Dismiss</button></div></section></div>' +
   '<div class="layout-middle"><iframe class="pi-web-chat__frame" title="Pi Chat"></iframe></div></div></div>';
 
@@ -1561,7 +1564,7 @@ try {
     function checkFloatingPanels() {
       for (const classes of ['operator-activity-panel operator-dropdown', 'header-user-dropdown', 'header-user-profile-actions',
         'header-timer-dropdown', 'create-session-dialog', 'clone-picker', 'session-context-menu', 'session-limit-popup',
-        'downloads-disabled-popup', 'terminal-tab-close-popup', 'operator-role-help']) {
+        'downloads-disabled-popup', 'terminal-tab-close-popup', 'operator-role-help', 'repository-restore-notice', 'storage-panel open']) {
         const popup = doc.body.appendChild(doc.createElement('div'));
         popup.className = classes;
         popup.style.animation = 'none';
@@ -1573,8 +1576,32 @@ try {
       }
     }
     checkFloatingPanels();
+    verifyCodeFrame(doc, width, fullFrame);
     verifyDashboardLayout(doc, width, fullFrame, false);
     verifyDashboardLayout(doc, width, fullFrame, true);
+  }
+  function verifyCodeFrame(doc, width, fullFrame) {
+    const layout = doc.querySelector('.layout');
+    layout.innerHTML = '<div class="layout-workspace"><header class="header" style="box-sizing:border-box">Codeflare</header>'
+      + '<div class="layout-middle"><main class="layout-main"><div class="terminal-tabs">Tab 1 · Tab 2</div>'
+      + '<div class="layout-terminal-container"></div></main></div></div>';
+    const workspace = layout.firstElementChild, header = workspace.firstElementChild;
+    const middle = workspace.querySelector('.layout-middle'), terminal = workspace.querySelector('.layout-terminal-container');
+    ${presentationScript}
+    const phone = doc.defaultView.matchMedia('(max-width: 640px)').matches;
+    for (const [kind, tiled, mode, grid] of [
+      ['session', false, 'classic', false], ['session', true, 'classic', true], ['session', false, 'classic', false],
+      ['multiview', false, 'classic', true], ['session', true, 'herdr', false],
+    ]) {
+      workspace.classList.toggle('layout-workspace--framed', presentation.usesCodeFrame({ phone, kind, mode, tiled }));
+      const area = middle.getBoundingClientRect(), head = header.getBoundingClientRect();
+      const expected = grid ? layout.getBoundingClientRect() : fullFrame;
+      if (area.left !== expected.left || area.right !== expected.right || area.bottom !== expected.bottom
+          || head.left !== area.left || head.right !== area.right || area.top !== head.bottom
+          || (grid ? head.top !== 0 : area.top !== expected.top)) throw Error(width + ': Code frame mismatch, grid=' + grid);
+      const pane = terminal.getBoundingClientRect();
+      if (pane.width !== area.width || pane.bottom !== area.bottom || pane.top <= area.top) throw Error(width + ': tabs must fit inside the Code frame');
+    }
   }
   function verifyDashboardLayout(doc, width, fullFrame, tips) {
     const guide = text => tips ? '<div class="dashboard-guide">' + text + '</div>' : '';
@@ -1619,6 +1646,10 @@ try {
     const button = find('.dashboard-new-session-btn'), phone = width <= 640;
     const textStyle = element => doc.defaultView.getComputedStyle(element);
     const wide = box(content).width >= 850;
+    const primary = 'rgb(232, 232, 232)', secondary = 'rgb(188, 188, 188)';
+    function checkInk(element, expected) {
+      if (textStyle(element).color !== expected) throw Error(width + ': incorrect text color on ' + element.className + ': ' + textStyle(element).color);
+    }
     ${tipLayoutScript}
     function checkRotation() {
       const copy = find('.dashboard-card__content'), ruler = find('.dashboard-card__ruler'), message = find('.dashboard-card__text');
@@ -1683,6 +1714,7 @@ try {
         return;
       }
       const tip = box(find('.tips-card')), message = find('.dashboard-card__text');
+      checkInk(message, secondary);
       const [bulb, circles] = find('.tips-card').querySelectorAll(':scope > svg');
       const copy = box(find('.dashboard-card__content'));
       near(box(bulb).width, 19, 'bulb width');
@@ -1701,7 +1733,17 @@ try {
       if (textStyle(message).fontSize !== '14px' || textStyle(message).lineHeight !== '20px') throw Error(width + ': tip typography');
     }
     const checkFrame = () => {
-      for (const edge of ['left', 'top', 'right', 'bottom']) near(box(panel)[edge], fullFrame[edge], 'Dashboard frame ' + edge);
+      for (const edge of phone ? ['left', 'right'] : ['left', 'top', 'right', 'bottom']) near(box(panel)[edge], fullFrame[edge], 'Dashboard frame ' + edge);
+      if (phone) {
+        const header = box(find('.dashboard-panel-header')), height = doc.defaultView.innerHeight;
+        near(header.bottom, box(panel).top, 'header stays attached');
+        if (body.scrollHeight > body.clientHeight) {
+          near(header.top, 0, 'overflow starts at top');
+          near(box(panel).bottom, height, 'overflow fills height');
+        } else {
+          near(header.top, height - box(content).bottom, 'center header and contents together');
+        }
+      }
       const brand = textStyle(find('.dashboard-panel-header .header-logo-text'));
       if (brand.fontSize !== textStyle(find('.dashboard-summaries h2')).fontSize || brand.textTransform !== 'uppercase') {
         throw Error(width + ': shuffling title must match GitHub Latest size and case');
@@ -1722,7 +1764,10 @@ try {
     find('.header-actions').prepend(mode);
     for (const [surface, direction] of [['terminal', 'normal'], ['chat', 'reverse']]) {
       mode.dataset.workspaceMode = surface;
+      mode.style.setProperty('--color-accent', '#cc6633');
       const rim = doc.defaultView.getComputedStyle(mode, '::before');
+      if (!rim.backgroundImage.includes('rgb(99, 99, 99)') || !rim.backgroundImage.includes('rgb(204, 102, 51)')
+          || textStyle(mode).fontSize !== '16px' || textStyle(mode).fontWeight !== '600') throw Error(width + ': mode track, accent or label');
       const reduced = doc.defaultView.matchMedia('(prefers-reduced-motion: reduce)').matches;
       if (textStyle(mode).textTransform !== 'uppercase' || rim.pointerEvents !== 'none'
           || (reduced ? rim.animationName !== 'none' : rim.animationDirection !== direction || parseFloat(rim.animationDuration) < 8)) {
@@ -1792,6 +1837,15 @@ try {
     const sessionGuide = frame.querySelector('.dashboard-guide');
     for (const count of [1, 3, 4, 6]) {
       list.innerHTML = card.repeat(count);
+      if (phone) {
+        checkFrame();
+        if (count === 1) {
+          const viewport = doc.defaultView.frameElement;
+          viewport.style.height = '1100px';
+          checkFrame();
+          viewport.style.height = '844px';
+        }
+      }
       if (wide && count === 1) checkSessionCard(list.firstElementChild);
       if (count === 4) {
         find('.dashboard-session-heading').insertAdjacentHTML('beforeend', '<small>Scroll to see more</small>');
@@ -1819,6 +1873,10 @@ try {
     function checkDivider(first, second) {
       const divider = () => doc.defaultView.getComputedStyle(second, '::before');
       const switcher = second.closest('.session-dropdown');
+      function checkAccent(state) {
+        const style = divider();
+        if (style.height !== '3px' || style.backgroundColor !== 'rgb(9, 9, 11)') throw Error(width + ': missing dark separator during ' + state);
+      }
       function checkOrdinary() {
         const style = divider();
         // Dashboard paints ordinary dividers on the preceding row, the picker on the following card.
@@ -1830,7 +1888,7 @@ try {
       for (const state of ['running', 'stopping']) {
         first.dataset.status = state;
         second.dataset.status = 'running';
-        if (divider().height !== '3px') throw Error(width + ': wrong session divider for ' + state);
+        checkAccent(state);
         second.dataset.status = 'stopped';
         checkOrdinary();
         first.dataset.status = 'stopped';
@@ -1841,7 +1899,7 @@ try {
       const notice = doc.createElement('div');
       notice.className = 'session-stat-card__shutdown-notice';
       first.append(notice);
-      if (divider().height !== '3px') throw Error(width + ': missing dark gap during consolidation');
+      checkAccent('consolidation');
       first.classList.add('session-stat-card--recovery');
       checkOrdinary();
       first.classList.remove('session-stat-card--recovery');
@@ -1887,6 +1945,15 @@ try {
       if (textStyle(row).backgroundColor !== activeColor) throw Error(width + ': stopping lost its accent');
       row.dataset.status = 'stopped';
       if (textStyle(row).backgroundColor === activeColor) throw Error(width + ': no running accent');
+      checkInk(row.querySelector('.session-stat-card__name'), primary);
+      for (const label of details.children) {
+        checkInk(label, primary);
+        checkInk(label.querySelector('strong'), secondary);
+      }
+      for (const value of values) {
+        checkInk(value.previousElementSibling, secondary);
+        checkInk(value, secondary);
+      }
       body.replaceWith(notice);
       details.remove();
       for (const message of ['Memory consolidation pending', 'Consolidating memory', 'Final save unconfirmed', 'Shutting down', 'Memory consolidation failed']) {
@@ -1957,12 +2024,16 @@ try {
       if (body.scrollHeight > body.clientHeight) scrollToEnd(body, usage);
     }
 
-    // Code appends a browser band without repositioning the shared overview.
+    // An overflowing phone and the larger shared frames stay put when Code adds browsers.
     const before = box(button), overviewTop = box(overview).top;
     if (phone) near(box(usage).top - box(latest).bottom, 24, 'stacked summary gap');
     near(box(list.children[1]).top - box(list.firstElementChild).bottom, 0, 'contiguous session rows');
     for (const section of [latest, usage]) {
       const tile = section.querySelector('.stat-card'), row = tile.querySelector('.stat-card__metric');
+      checkInk(section.querySelector('h2'), primary);
+      checkInk(tile.querySelector('.stat-card__title'), primary);
+      checkInk(row.firstElementChild, primary);
+      checkInk(row.lastElementChild, secondary);
       near(box(tile).top - box(section.querySelector('h2')).bottom, 12, 'summary heading clearance');
       near(box(row.firstElementChild).left - box(tile).left, 17, 'summary border and inset');
       near(box(tile).right - box(row.lastElementChild).right + parseFloat(textStyle(row.lastElementChild).paddingRight), 17, 'aligned value inset');
@@ -2028,6 +2099,7 @@ try {
       range.selectNodeContents(help);
       const text = range.getBoundingClientRect(), style = textStyle(help);
       checkBodyType(help);
+      checkInk(help, secondary);
       if (style.lineHeight !== '20px' || style.fontWeight !== '400' || style.backgroundImage !== 'none'
           || text.height < 30 || text.height > 41 || textStyle(owner).overflowX === 'hidden' || text.left < box(owner).left + 16 || text.bottom > box(help).bottom + 1) {
         throw Error(width + ': guide must fit two lines inside ' + owner.className + ', got ' + text.height + 'px of text');
@@ -2043,7 +2115,7 @@ try {
     for (const owner of [frame, latest.querySelector('.stat-card'), usage.querySelector('.stat-card'), find('.storage-browser')]) checkGuide(owner);
     function checkMetadata(group, storageCount) {
       const [label, separator, size] = group.children;
-      for (const cell of group.children) checkBodyType(cell);
+      for (const cell of group.children) { checkBodyType(cell); checkInk(cell, secondary); }
       const unit = doc.createElement('span');
       unit.style.cssText = 'position:absolute; width:1ch';
       group.append(unit);
@@ -2069,6 +2141,10 @@ try {
     near(box(files.firstElementChild).height, 44, 'Storage folder height');
     near(box(files.lastElementChild).height, 44, 'Storage file height');
     for (const selector of ['.storage-item-folder-meta', '.storage-item-name', '.storage-item--file .storage-item-size']) checkBodyType(find(selector));
+    checkInk(find('.github-repo-name'), primary);
+    checkInk(find('.storage-item-name'), primary);
+    checkInk(find('.storage-item-folder-meta'), primary);
+    checkInk(find('.storage-item--file .storage-item-size'), secondary);
     checkMetadata(find('.storage-folder-totals'), true);
     near(box(files.lastElementChild).right - box(files.lastElementChild.lastElementChild).right, 16, 'file size inset');
     if (phone) {

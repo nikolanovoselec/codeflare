@@ -19,7 +19,7 @@
 
 .pi-web-chat__frame,
 .dashboard-panel-wrapper > :is(.dashboard-panel-header, .dashboard-panel),
-.layout-workspace--chat > :is(header, .layout-middle, .repository-restore-anchor--chat) {
+.layout-workspace--framed > :is(header, .layout-middle, .repository-restore-anchor--chat) {
   box-sizing: border-box;
   inline-size: min(80%, 800px);
 }
@@ -35,7 +35,7 @@
 @container (max-width: 760px) or (max-height: 480px) {
   .pi-web-chat__frame,
   .dashboard-panel-wrapper > :is(.dashboard-panel-header, .dashboard-panel),
-  .layout-workspace--chat > :is(header, .layout-middle, .repository-restore-anchor--chat) {
+  .layout-workspace--framed > :is(header, .layout-middle, .repository-restore-anchor--chat) {
     inline-size: min(800px, max(0px, calc(100% - 24px - 2 * max(env(safe-area-inset-left), env(safe-area-inset-right)))));
   }
 
@@ -47,7 +47,7 @@
 @media (max-width: 640px) {
   .pi-web-chat__frame,
   .dashboard-panel-wrapper > :is(.dashboard-panel-header, .dashboard-panel),
-  .layout-workspace--chat > :is(header, .layout-middle, .repository-restore-anchor--chat) {
+  .layout-workspace--framed > :is(header, .layout-middle, .repository-restore-anchor--chat) {
     inline-size: 100%;
   }
 
@@ -58,13 +58,13 @@
   }
 }
 
-/* The Dashboard shares populated Chat geometry, never its compact or keyboard state. */
+/* Dashboard and untiled Code share populated Chat geometry, never its compact or keyboard state. */
 .layout-workspace {
   display: contents;
 }
 
 .dashboard-panel-wrapper,
-.layout-workspace--chat {
+.layout-workspace--framed {
   container: chat-workspace / size;
   display: flex;
   flex: 1;
@@ -75,22 +75,22 @@
 }
 
 .dashboard-panel-wrapper > .dashboard-panel-header,
-.layout-workspace--chat > header {
+.layout-workspace--framed > header {
   flex: none;
 }
 
 /* Split the height left after the header 1:8:1, centering the pair even
    when the content reaches its height cap. Leave menus outside the clip. */
 .dashboard-panel-wrapper::before,
-.layout-workspace--chat::before,
+.layout-workspace--framed::before,
 .dashboard-panel-wrapper::after,
-.layout-workspace--chat::after {
+.layout-workspace--framed::after {
   content: '';
   flex: 1 1 0;
 }
 
 .dashboard-panel-wrapper > .dashboard-panel,
-.layout-workspace--chat > .layout-middle {
+.layout-workspace--framed > .layout-middle {
   flex: 8 1 0;
   max-block-size: var(--chat-compact-height, min(1200px, 80cqb));
 }
@@ -103,21 +103,21 @@
 @container chat-workspace (min-width: 1440px) {
   /* Leave at least 1181px inside the bordered iframe for Pi Web's stock split. */
   .dashboard-panel-wrapper > :is(.dashboard-panel-header, .dashboard-panel),
-  .layout-workspace--chat > :is(header, .layout-middle, .repository-restore-anchor--chat) {
+  .layout-workspace--framed > :is(header, .layout-middle, .repository-restore-anchor--chat) {
     inline-size: 1200px;
   }
 }
 
 @container chat-workspace (max-width: 760px) or (max-height: 480px) {
   .dashboard-panel-wrapper::before,
-  .layout-workspace--chat::before,
+  .layout-workspace--framed::before,
   .dashboard-panel-wrapper::after,
-  .layout-workspace--chat::after {
+  .layout-workspace--framed::after {
     flex: 0 1 calc(12px + max(env(safe-area-inset-top), env(safe-area-inset-bottom)));
   }
 
   .dashboard-panel-wrapper > .dashboard-panel,
-  .layout-workspace--chat > .layout-middle {
+  .layout-workspace--framed > .layout-middle {
     max-block-size: var(--chat-compact-height, min(1200px, 100cqb));
   }
 }
@@ -167,9 +167,21 @@
 }
 
 @media (max-width: 640px) {
-  .dashboard-panel-wrapper,
   .layout-workspace--chat {
     justify-content: flex-start;
+  }
+
+  /* Shrink the panel only on overflow. Keep the header outside its scroll area. */
+  .dashboard-panel-wrapper > .dashboard-panel {
+    flex: 0 1 auto;
+    max-block-size: none;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .dashboard-panel-wrapper .dashboard-panel-body {
+    height: auto;
+    min-height: 0;
   }
 
   .dashboard-panel-wrapper > .dashboard-panel-header,
@@ -191,7 +203,6 @@
     outline-offset: -1px;
   }
 
-  .dashboard-panel-wrapper > .dashboard-panel,
   .layout-workspace--chat > .layout-middle {
     /* Only the compact frame centers in the space below the header. */
     margin-block: auto;

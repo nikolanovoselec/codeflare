@@ -640,8 +640,7 @@
   padding: 2px;
   pointer-events: none;
   border-radius: inherit;
-  --rim: color-mix(in srgb, var(--color-accent) 48%, transparent);
-  background: conic-gradient(from var(--mode-angle, 0deg), var(--rim) 0.7turn, var(--color-accent) 0.96turn, var(--rim));
+  background: conic-gradient(from var(--mode-angle, 0deg), var(--color-accent) 0 18%, #636363 18% 100%);
   mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   mask-composite: exclude;
 }

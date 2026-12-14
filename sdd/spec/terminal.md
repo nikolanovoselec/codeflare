@@ -733,7 +733,7 @@ None.
 
 **Acceptance Criteria:**
 
-1. Codeflare dropdowns and popups, including Operators, nested action menus and phone sheets, use a 90%-opaque background without backdrop blur or fading ordinary text, icons or controls. <!-- @impl: web-ui/src/styles/design-tokens.css::--color-floating-panel = rgba(31, 31, 34, 0.9) --> <!-- @impl: web-ui/src/styles/header.css::.operator-activity-panel --> <!-- @impl: web-ui/src/styles/session-context-menu.css::.session-context-menu --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkFloatingPanels) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#req-term-013-manual-qualification -->
+1. Codeflare dropdowns and popups, including Operators, nested action menus, repository clone and restore notifications, the in-session Storage drawer and phone sheets, use a 90%-opaque background without backdrop blur or fading ordinary text, icons or controls. <!-- @impl: web-ui/src/styles/layout.css::.repository-restore-notice --> <!-- @impl: web-ui/src/styles/storage-panel.css::.storage-panel --> <!-- @impl: web-ui/src/styles/design-tokens.css::--color-floating-panel = rgba(31, 31, 34, 0.9) --> <!-- @impl: web-ui/src/styles/header.css::.operator-activity-panel --> <!-- @impl: web-ui/src/styles/session-context-menu.css::.session-context-menu --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkFloatingPanels) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#req-term-013-manual-qualification -->
 
 **Constraints:** [REQ-AGENT-297](agents.md#req-agent-297-readable-chat-overlays) governs Chat’s own overlays.
 
@@ -947,6 +947,7 @@ None.
 
 **Constraints:**
 
+- Above 640 CSS px the single Code header and terminal area (including any tabs) match [populated Vibe geometry](agents.md#req-agent-287-empty-and-restored-vibe-layout). Fit the grid, not the font. Phones, active MultiView and active Classic tab tiling fill the workspace. Opening the layout picker or adding untiled tabs does not expand it. Return to the shared dimensions when neither grid is active. <!-- @impl: web-ui/src/lib/session-presentation.ts::usesCodeFrame --> <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @impl: web-ui/src/styles/pi-web-chat.css::.layout-workspace--framed --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyCodeFrame) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 - Passive refreshes, refits and visibility repaint do not displace an existing PTY resize owner. <!-- @test: web-ui/src/__tests__/hooks/useTerminal.test.ts (REQ-TERM-016: mobile return publishes the fitted grid before a tap (keyboard: %s)) --> <!-- @test: web-ui/src/__tests__/hooks/useTerminal.test.ts (REQ-TERM-016: sends resize authority only for eligible browser activity (%s)) --> <!-- @test: web-ui/src/__tests__/hooks/useTerminal.test.ts (forces a repaint and same-size PTY resize when a hidden page becomes visible) --> <!-- @test: host/__tests__/session-resize-authority.test.js (REQ-TERM-016: accepts resize frames only from the foreground WebSocket owner) -->
 - Deferred desktop terminal focus resumes only when the eligible pane and browser are foregrounded, subject to focus preservation. <!-- @test: web-ui/src/__tests__/hooks/useTerminal.test.ts (REQ-TERM-016: sends resize authority only for eligible browser activity (%s)) -->
 

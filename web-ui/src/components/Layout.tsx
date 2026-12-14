@@ -18,7 +18,7 @@ import { isStartingChatClone } from '../stores/clone-attempts';
 import { clearVibeStartWarning, getVibeStartWarning, withVibeStartWarning } from '../stores/vibe-start-warnings';
 import { terminalStore, reconnectDisconnectedTerminals, reconnectOnVisibilityReturn, scheduleDisconnect, cancelScheduledDisconnect } from '../stores/terminal';
 import { terminalWorkspaceStore } from '../stores/terminal-workspace';
-import { forceResetKeyboardState, enableVirtualKeyboardOverlay, isSamsungBrowser, cleanupDebugOverlay } from '../lib/mobile';
+import { forceResetKeyboardState, enableVirtualKeyboardOverlay, isMobile, isSamsungBrowser, cleanupDebugOverlay } from '../lib/mobile';
 import { logger } from '../lib/logger';
 import { loadSettings, applyAccentColor, loadSplashCursorEnabled, saveSplashCursorEnabled } from '../lib/settings';
 import { resolveTerminalMode, type TileLayout, type AgentType, type TabConfig, type SessionWithStatus, type PiSurface, type VisibleTerminalPane } from '../types';
@@ -30,7 +30,7 @@ import VaultButton, { type VaultButtonStatus } from './VaultButton';
 import { requestBrowserStoragePersistence } from '../lib/browser-storage-persistence';
 import { dashboardPath, parseSessionPath, sessionPath } from '../lib/session-path';
 import { createBrowserIdeWindowOpener } from '../lib/browser-ide-window';
-import { canOpenBrowserIde, isMountedLifecycle, isSessionCardVisible, isShutdownInProgress, isVibeSession, sessionCardStatus } from '../lib/session-presentation';
+import { canOpenBrowserIde, isMountedLifecycle, isSessionCardVisible, isShutdownInProgress, isVibeSession, sessionCardStatus, usesCodeFrame } from '../lib/session-presentation';
 import { SessionPresence, terminalIdForSession, type PresenceSource } from '../lib/session-presence';
 import { cloudflareRetryMessage, parseCloudflareReturn, type CloudflareReturnOutcome } from '../lib/cloudflare-oauth-return';
 
@@ -516,7 +516,6 @@ const Layout: Component<LayoutProps> = (props) => {
     const frame = shownChatStatus().frame;
     return frame && chatPanelSizes().get(frame);
   };
-  const activeChatCompactHeight = () => activeChatPanelSize()?.compactHeight;
   const reportChatPanelSize = (frame: ChatFrame, size?: ChatPanelSize) => setChatPanelSizes(current => {
     if (!size && !current.has(frame)) return current;
     const next = new Map(current);
@@ -528,6 +527,17 @@ const Layout: Component<LayoutProps> = (props) => {
     const id = piWebSid();
     return !!id && showTerminal() && showPiWebPanel() && displayedPi().surface === 'chat'
       && !!shownChatStatus().frame && !sessionStore.isSessionInitializing(id);
+  });
+  const activeChatCompactHeight = () => showOpenChatPanel() ? activeChatPanelSize()?.compactHeight : undefined;
+  // Share the populated Chat frame, never a retained conversation's compact height.
+  const framedWorkspace = createMemo(() => {
+    if (showOpenChatPanel()) return true;
+    if (!showTerminal() || showPiWebPanel()) return false;
+    const session = sessionStore.getActiveSession();
+    return !!session && usesCodeFrame({
+      phone: isMobile(), kind: terminalWorkspaceStore.getActiveWorkspace().kind,
+      mode: resolveTerminalMode(session.terminalMode), tiled: !!sessionStore.getTilingForSession(session.id)?.enabled,
+    });
   });
   const presenceSource = (session: SessionWithStatus): PresenceSource => {
     if (!isPiWebSession(session)) return 'terminal';
@@ -1673,7 +1683,10 @@ const Layout: Component<LayoutProps> = (props) => {
       </Show>
 
       <SessionPresence.Provider value={presenceSource}>
-      <div class="layout-workspace" classList={{ 'layout-workspace--chat': showOpenChatPanel() }}
+      <div class="layout-workspace" classList={{
+        'layout-workspace--framed': framedWorkspace(),
+        'layout-workspace--chat': showOpenChatPanel(),
+      }}
         data-chat-keyboard={visibleChatKeyboardInset() > 0 ? 'open' : undefined}
         data-chat-compact={activeChatCompactHeight() === undefined ? undefined : ''}
         style={{ '--chat-keyboard-inset': `${visibleChatKeyboardInset()}px`,

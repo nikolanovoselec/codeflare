@@ -240,7 +240,8 @@ Check centering without an active [repository restore notice](#repository-restor
 - With workspace width above 760 px, compare workspace heights of 480 and 481 CSS px. Expect gutters at 480 px and proportional sizing at 481 px. Both cases retain the size caps.
 - In the narrower header, verify Profile overflow actions and keyboard focus remain usable. Select Code and verify focus returns to the same mode trigger once Code attaches.
 - Confirm the composer and controls stay reachable without a second page scrollbar at rest, with the mobile keyboard open, and with browser zoom.
-- Confirm the regular Dashboard, startup, and Code/Terminal layouts are unchanged. On returning to the same running Chat from Dashboard, confirm it reappears in the panel without reloading.
+- Switch from a populated Vibe conversation to [Code](../../sdd/spec/terminal.md#req-term-016-terminal-pane-reconnect-and-resize-authority). Compare header edges and the area below, including terminal tabs. Expect the same dimensions, never the compact Chat height. Phones stay edge to edge. Return to the same running Chat from Dashboard without reloading it.
+- On tablet and desktop add a Classic tab and open the layout picker. Neither should expand Code. Activate tiling, return to tabs, open MultiView and return to a single untiled session. Only active grids fill the workspace. Check the terminal refits without font scaling, input reaches the focused pane, and passive refits preserve scroll position and resize ownership.
 - For [Vibe resume](../../sdd/spec/agents.md#req-agent-319-embedded-chat-skips-background-terminal-reads), background Vibe with DevTools Network open and return to it. First observe the bound Chat transcript refresh in Network. Then confirm there are no `terminal.list-runs` requests. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupReads -->
 - If [**Stop**](../../sdd/spec/agents.md#req-agent-318-chat-stop-failure-diagnostics) returns 503, record its UTC time, `cf-ray`, and any `X-Request-ID` and `Server-Timing` response headers. Do not replay an unconfirmed Stop.
 - If present, match `X-Request-ID` to `Pi Web Stop failed` in that Worker’s logs. If sampling omitted the warning, `pi-web-stop` (when present) gives the failure category, stage, and dispatch duration when known. <!-- @impl: src/routes/pi-web.ts::reportStopFailure -->
@@ -604,7 +605,7 @@ For [REQ-AGENT-303](../../sdd/spec/agents.md#req-agent-303-session-surfaces-afte
 
 At 390px verify the icon-only dropdown sits before Profile and opens the same choices. Separately, on desktop, narrow the Dashboard card until the text no longer fits; the icon should replace it, and the label should return when it fits again.
 
-Use an authorized running Enterprise workspace with the mode selector, VS Code, Vault, and the sleep countdown visible. Check uppercase mode labels in both headers and menus. The accent travels clockwise in Code and counterclockwise in Vibe in 9.6 seconds. Reduced motion keeps the border still.
+Use an authorized running Enterprise workspace with the mode selector, VS Code, Vault, and the sleep countdown visible. Check uppercase mode labels in both headers and menus. At default scale the text trigger uses 16 px at weight 600. On both icon and text triggers, only a short segment of the gray border takes the selected accent. It travels clockwise in Code and counterclockwise in Vibe in 9.6 seconds. Reduced motion keeps the border still.
 
 Narrow the viewport and verify VS Code, then Operators, then Vault enter Profile as needed. Check each moved action remains reachable. See [Operators](../../sdd/spec/operators.md#req-operator-040-owned-activity-control-presentation) and [Vault](../../sdd/spec/vault.md#req-vault-033-vault-button-availability-and-opening).
 
@@ -645,7 +646,9 @@ For [Dashboard tips](../../sdd/spec/agents.md#req-agent-300-dashboard-tip-rotati
 
 ### Unified Dashboard acceptance
 
-Compare the [Dashboard launcher](../../sdd/spec/github.md#req-github-331-dashboard-launcher-across-modes) in Vibe and Code at desktop, tablet and phone sizes. Check that the [shuffling **CODEFLARE** title](../../sdd/spec/github.md#req-github-323-responsive-vibe-dashboard-layout) matches **GITHUB LATEST** in size and case. The header, launcher, recent sessions and summaries should stay in place, with 24 px between launcher and overview. At default scale, check the 64 px tip strip sits 12 px above a full-width, 50 px tall **+ New Session** button on phones. Above 640 CSS px, check the 50 px strip sits 16 px left of a 162 × 50 px button. Check vertical centering through small resizes, including 1023–1024 px, and space for two lines where needed. Repeat with tips off: verify the same button dimensions without an empty strip.
+Compare the [Dashboard launcher](../../sdd/spec/github.md#req-github-331-dashboard-launcher-across-modes) in Vibe and Code at desktop, tablet and phone sizes. Check that the [shuffling **CODEFLARE** title](../../sdd/spec/github.md#req-github-323-responsive-vibe-dashboard-layout) matches **GITHUB LATEST** in size and case. Keep 24 px between launcher and overview. On phones with space to spare, check equal space above the header and below the final section. Add enough sessions for overflow: the header stays at the top and the last section remains reachable by scrolling. At default scale, check the 64 px tip strip sits 12 px above a full-width, 50 px tall **+ New Session** button on phones. Above 640 CSS px, check the 50 px strip sits 16 px left of a 162 × 50 px button. Check vertical centering through small resizes, including 1023–1024 px, and space for two lines where needed. Repeat with tips off: verify the same button dimensions without an empty strip.
+
+Check white (`#E8E8E8`) headings, profile, bucket, session, repository, file and folder names, plus Files, Folders, Storage, Transcript and Repos labels. Check gray (`#BCBCBC`) resource metrics, values, counts, timestamps, browser metadata, tips and guides. Compare a stopped session in the switcher; running rows keep contrasting ink on their accent fill.
 
 In Code, open the agent picker. Its right edge follows the launcher where space allows. Descriptions fit inside their rows, and its 90%-opaque background leaves text and icons opaque, including on the phone sheet.
 
@@ -653,7 +656,7 @@ Move the pointer across GitHub Latest, Storage Usage, both Code browsers and Rec
 
 Hover over **+ New Session**: the edge highlights without underlining the label. Tab to it and confirm the focus outline remains visible. Repeat the [rotation checks](#dashboard-tips-acceptance). Confirm white ink on deep blue and at least 4.5:1 action contrast for light and dark custom accents. With GitHub disabled, a denied callback still shows the error, not a GitHub card.
 
-In Vibe, verify there is no grip or browser tab stop. On mobile, pull at both scroll edges: ordinary scrolling must not be intercepted and no browsers should appear. Switch to Code: the browsers follow the overview, with no change to the launch position. Switch back from a focused browser and check focus returns to the mode control.
+In Vibe, verify there is no grip or browser tab stop. On mobile, pull at both scroll edges: ordinary scrolling must not be intercepted and no browsers should appear. Switch to Code: the browsers follow the overview. The launcher stays in place except when the whole phone stack recenters. Switch back from a focused browser and check focus returns to the mode control.
 
 In both modes, check a borderless Dashboard panel with up to 960 px of centered content, edge-to-edge on phones. The logo and Settings icon align with the outer card edges. At default scale check 16 px semibold uppercase headings and 14 px regular names, values and tips. Session names, account names and bucket titles are uppercase. Check 16 px summary insets, 12 px below titles, 24 px between stacked sections and 20 px between the summary header and first label. Summary rows have a 36 px pitch, increasing to 45 px only beside Recent Sessions with tips off. Thin separators appear only between adjacent rows.
 
@@ -1172,7 +1175,7 @@ AC7 and [REQ-TERM-051](../../sdd/spec/terminal.md#req-term-051-session-switcher-
 
 After opening motion settles, inspect the painted layers from workspace to picker. Check exposed padding and inactive cards for a single picker background at alpha 0.90 (10% transparent). Exclude the opaque 3 px strips between accented rows. Reject a second backing, blur or reduced group opacity.
 
-Open Operators, Profile, workspace mode, session, clone and header popups. After motion settles, check each [floating panel](../../sdd/spec/terminal.md#req-term-052-floating-panel-presentation), including phone sheets, has a 90%-opaque background without blur or faded controls. In Profile inspect the action panel, not its wrapper.
+Open Operators, Profile, workspace mode, session, clone and header popups. After motion settles, check each [floating panel](../../sdd/spec/terminal.md#req-term-052-floating-panel-presentation), including phone sheets, has a 90%-opaque background without blur or faded controls. In Profile inspect the action panel, not its wrapper. Check the same backing on clone and restore notices and on the Storage drawer and phone sheet opened in a running session. Check the panel itself, not the outside dimmer.
 
 Ordinary text and icons stay opaque. Running cards retain the Dashboard accent. Current, hover, selected and disabled states remain distinguishable.
 

@@ -4,6 +4,12 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-14: Share populated workspace dimensions with Code
+
+- REQ-TERM-016 and REQ-AGENT-275: fit single Code sessions to the populated Vibe frame. Keep phones, MultiView and tiled tabs full screen.
+- REQ-GITHUB-323 and REQ-GITHUB-331: center the complete phone Dashboard when it fits. Distinguish white labels from gray values and guides.
+- REQ-AGENT-278 and REQ-TERM-052: limit the selector accent to its traveling segment and apply the floating surface to repository notices and in-session Storage.
+
 ## 2026-12-14: Match Dashboard, Vibe and session switcher typography
 
 - REQ-AGENT-278, REQ-AGENT-322, REQ-GITHUB-323 and REQ-GITHUB-331: share JetBrains Mono, distinguish modes with an uppercase selector and opposite border motion, keep tips on two lines, restore the same border fade on every guide and align browser sizes and separators.

@@ -1,4 +1,4 @@
-import type { SessionWithStatus, ShutdownPhase } from '../types';
+import type { ActiveWorkspace, SessionWithStatus, ShutdownPhase, TerminalMode } from '../types';
 
 export type BackendLifecycle = 'stopped' | 'starting' | 'running' | 'unreachable' | 'stopping';
 
@@ -8,6 +8,16 @@ export function isVibeSession(session: Pick<SessionWithStatus, 'workspace' | 'ef
 
 export function isCodeSession(session: Pick<SessionWithStatus, 'workspace' | 'effectivePiSurface' | 'piSurface'>): boolean {
   return session.workspace !== 'vscode' && !isVibeSession(session);
+}
+
+/** Opening a picker or having several tabs does not activate a grid. */
+export function usesCodeFrame(view: {
+  phone: boolean;
+  kind: ActiveWorkspace['kind'];
+  mode: TerminalMode;
+  tiled: boolean;
+}): boolean {
+  return !view.phone && view.kind === 'session' && (view.mode === 'herdr' || !view.tiled);
 }
 
 export function isShutdownInProgress(phase: ShutdownPhase | undefined): boolean {

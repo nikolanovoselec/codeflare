@@ -247,7 +247,7 @@
   font-variant-numeric: tabular-nums;
   text-align: end;
   white-space: nowrap;
-  color: var(--color-text-primary);
+  color: var(--color-text-secondary);
 }
 
 .dashboard-browsers .github-repo-clone-btn > [aria-hidden] {

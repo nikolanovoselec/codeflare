@@ -10,7 +10,7 @@
   border: 1px solid #28424f;
   border-radius: 7px;
   background: #12252f;
-  color: var(--color-text-primary);
+  color: var(--color-text-secondary);
   font: 400 var(--text-base)/1.25rem var(--font-mono);
   text-align: start;
   cursor: pointer;
