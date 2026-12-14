@@ -12,7 +12,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, URL } from 'node:url';
 import { substituteGraphEngine } from '../../../host/__fixtures__/vault-graph-engine.mjs';
 import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';

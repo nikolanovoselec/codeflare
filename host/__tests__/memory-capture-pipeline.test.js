@@ -263,7 +263,7 @@ function semanticFixture(t) {
     ...(mode === 'commit' ? [] : [snapshot])], {
     input, encoding: 'utf8', env: { ...process.env, PYTHONPATH: `${root}:${join(root, 'lib')}` }, timeout: 10000,
   });
-  return { root, vault, graphDir, graph, manifest, note, command };
+  return { root, vault, graphDir, graph, manifest, note, command, python };
 }
 
 it('REQ-MEM-009: only complete semantic extraction updates the canonical graph before frozen hashes advance', t => {
@@ -343,6 +343,7 @@ const captured = { id: 'saved', file_type: 'document', source_file: 'Raw/Session
 const concept = { id: 'saved', file_type: 'concept', source_file: null, label: 'Topic' };
 const changed = { id: 'new', file_type: 'document', source_file: 'Notes/changed.md', label: 'Changed' };
 for (const [scenario, prior, incoming] of [
+  ['saved ID spans archive locations', [captured, { ...captured, source_location: 'archive:two.md' }], [changed]],
   ['concept reuses archived document', [captured], [changed, concept]],
   ['document reuses concept', [concept], [{ ...changed, id: concept.id }]],
   ['concept precedes document', [], [concept, { ...changed, id: concept.id }]],
@@ -361,6 +362,20 @@ for (const [scenario, prior, incoming] of [
     assert.equal(readFileSync(manifest, 'utf8'), progress);
   });
 }
+
+it('REQ-MEM-009: equivalent saved paths for one archived capture reserve one document ID', t => {
+  const { vault, graphDir, graph, manifest, command } = semanticFixture(t);
+  mkdirSync(graphDir, { recursive: true });
+  const absolute = { ...captured, source_file: join(vault, captured.source_file) };
+  writeFileSync(graph, JSON.stringify({ nodes: [captured, absolute], links: [] }));
+  assert.equal(command('snapshot').status, 0);
+  const result = command('accept', JSON.stringify({ nodes: [changed], edges: [], hyperedges: [] }));
+  assert.equal(result.status, 0, result.stderr);
+  const archived = JSON.parse(readFileSync(graph, 'utf8')).nodes.filter(node => node.id === captured.id);
+  assert.deepEqual(archived.map(node => [resolve(vault, node.source_file), node.source_location]),
+    [[absolute.source_file, captured.source_location]]);
+  assert.deepEqual(Object.keys(JSON.parse(readFileSync(manifest, 'utf8')).files), [changed.source_file]);
+});
 
 it('REQ-VAULT-016: distinct POSIX source names must not share a document identity', t => {
   const { vault, graph, manifest, command } = semanticFixture(t);
@@ -533,4 +548,42 @@ it('REQ-VAULT-016: successive merges preserve complete evidence across relations
     [[firstGroup.id, firstGroup.source_file], [nextGroup.id, nextGroup.source_file]]);
   assert.deepEqual(JSON.parse(readFileSync(manifest, 'utf8')).files, Object.fromEntries(
     [changed, other, later].map(doc => [doc.source_file, createHash('sha256').update(readFileSync(join(vault, doc.source_file))).digest('hex')])));
+});
+
+it('REQ-VAULT-016: successive Pi and Claude merges deduplicate equivalent relationship sources', t => {
+  const { root, vault, graph, manifest, note, command, python } = semanticFixture(t);
+  const other = { ...changed, id: 'notes_other', label: 'Other', source_file: 'Notes/other.md' };
+  writeFileSync(join(vault, other.source_file), 'other');
+  const nodes = [changed, other];
+  const edges = nodes.map(({ source_file }) => ({ ...reference, source_file, confidence: 'EXTRACTED', confidence_score: 1, weight: 1 }));
+  const hyperedges = nodes.map(({ source_file }) => ({ ...group, source_file, label: 'Group', confidence: 'EXTRACTED', confidence_score: 1 }));
+  const absolute = item => ({ ...item, source_file: join(vault, item.source_file) });
+  const chunk = join(root, 'pi.json');
+  writeFileSync(chunk, JSON.stringify({ nodes: nodes.map(absolute), edges: edges.map(absolute), hyperedges: hyperedges.map(absolute) }));
+  const pi = spawnSync(python, ['-B', resolve(__dirname, '../../preseed/agents/pi/scripts/merge-vault-graph.py'), chunk, graph],
+    { encoding: 'utf8', timeout: 10000 });
+  assert.equal(pi.status, 0, pi.stderr);
+  // Older graphs can contain observations on both spellings of the same edge.
+  const prior = JSON.parse(readFileSync(graph, 'utf8'));
+  const priorLinks = prior.links ?? prior.edges;
+  const observation = { source_file: other.source_file, source_location: 'L5' };
+  const additional = { ...observation, source_location: 'L6' };
+  priorLinks.find(edge => edge.source_file === note).also_seen = [absolute(observation)];
+  priorLinks.push({ ...edges[0], also_seen: [observation, additional] });
+  writeFileSync(graph, JSON.stringify(prior));
+  assert.equal(command('snapshot').status, 0);
+  writeFileSync(note, 'edit after snapshot');
+  const result = command('accept', JSON.stringify({ nodes, edges, hyperedges }));
+  assert.equal(result.status, 0, result.stderr);
+  const saved = JSON.parse(readFileSync(graph, 'utf8'));
+  const links = saved.links ?? saved.edges;
+  const sources = rows => rows.map(row => resolve(vault, row.source_file)).sort();
+  assert.deepEqual(sources(links), sources(nodes));
+  assert.deepEqual(sources(saved.hyperedges), sources(nodes));
+  assert.deepEqual(links.flatMap(edge => (edge.also_seen ?? []).map(item => [edge.source_file, item])),
+    [[note, absolute(observation)], [note, additional]]);
+  assert.deepEqual(JSON.parse(readFileSync(manifest, 'utf8')).files, {
+    [changed.source_file]: createHash('sha256').update('first').digest('hex'),
+    [other.source_file]: createHash('sha256').update('other').digest('hex'),
+  });
 });
