@@ -280,7 +280,7 @@ function isLiteralNoPushCreate(command: string, words: string[], executable: str
 
 async function managedPushHandoverBlock(event: any, ctx: ExtensionContext): Promise<string | undefined> {
   const invocations = shellInvocations(event, ctx.sessionManager.getCwd());
-  const dedicated = `${handoverWorkflow} Use a dedicated push of one branch to a named remote: git push origin HEAD:refs/heads/<branch>.`;
+  const dedicated = `${handoverWorkflow} Use a dedicated push of one branch to a named remote: git push origin HEAD:refs/heads/<branch>. No pipes, redirects, variables, or additional commands.`;
   for (const invocation of invocations) {
     for (const words of executableShellCommands(invocation.command, true)) {
       const token = shellCommandExecutable(words);

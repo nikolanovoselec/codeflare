@@ -68,6 +68,10 @@ Use the configured credential and the appropriate account purpose above for auth
 **Deploy:**
 Use the existing required workflow when the project deploys through CI. The examples below assume the project's pinned Wrangler is already installed and direct deployment is both authorized and permitted for the exact target. A blocked local build belongs in approved CI. Do not install an unpinned CLI or change invocation to bypass a guard. For a build-free static Workers site, see Ship's approved [direct deployment recovery](../ship/references/wrangler-templates.md#direct-deployment-recovery).
 
+A fresh clone may lack `node_modules`. If install policy skips `workerd` postinstall, that warning alone need not block an assets-only deploy with a working pinned Wrangler. Do not enable scripts to silence it. If the operation needs a missing binary, use the approved CI or recovery route.
+
+Verify the approved HTTPS hostname and intended content. A sandbox `502 EGRESS_FETCH_FAILED` on `workers.dev` can reflect an egress failure, not a failed deploy. If the approved hostname itself is unreachable, report live verification as unconfirmed rather than substituting another hostname.
+
 - `./node_modules/.bin/wrangler deploy` (deploy Worker to Cloudflare)
 - `./node_modules/.bin/wrangler pages deploy <dir>` (deploy Pages project)
 

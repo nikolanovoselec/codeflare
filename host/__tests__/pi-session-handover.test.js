@@ -130,6 +130,9 @@ exec '${gitBin}' "\${args[@]}"
   assert.equal(git(remote, 'for-each-ref'), '');
   assert.equal((await check('git push origin clean-policy:main', repo))?.block, undefined);
   git(repo, 'checkout', 'clean-policy');
+  const piped = await check('git push origin HEAD:refs/heads/main | tail -3', repo);
+  assert.equal(piped?.block, true);
+  assert.match(piped.reason, /No pipes, redirects, variables, or additional commands/);
   assert.equal((await check('cd project && git push origin HEAD:main'))?.block, true,
     'bare cd could be resolved by CDPATH even when the lexical checkout is eligible');
   assert.equal((await check('git -C project/../project push origin HEAD:main'))?.block, true,
