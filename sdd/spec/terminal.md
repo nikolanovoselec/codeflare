@@ -773,7 +773,7 @@ None.
 **Acceptance Criteria:**
 
 1. Vibe and Code switcher cards match Dashboard typography, responsive metrics and running accent. <!-- @impl: web-ui/src/components/SessionDropdown.tsx::SessionDropdown --> <!-- @impl: web-ui/src/styles/session-stat-card.css::.stat-card.session-stat-card --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkSessionCard) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#req-term-013-manual-qualification -->
-2. Both modes list sessions in Dashboard order. <!-- @impl: web-ui/src/lib/session-presentation.ts::orderedSessionCards --> <!-- @test: web-ui/src/__tests__/components/SessionDropdown.test.tsx (REQ-SESSION-243: uses start order for live work and recent activity for the rest) -->
+2. Both modes match Dashboard order: running sessions by earliest start, followed by all other sessions by most recent activity. <!-- @impl: web-ui/src/lib/session-presentation.ts::orderedSessionCards --> <!-- @test: web-ui/src/__tests__/components/SessionDropdown.test.tsx (REQ-SESSION-243: uses start order for live work and recent activity for the rest) -->
 3. The current workspace remains visually distinct from other running sessions. <!-- @impl: web-ui/src/components/SessionStatCard.tsx::SessionStatCard --> <!-- @impl: web-ui/src/styles/session-stat-card.css::.session-stat-card--active --> <!-- @manual: documentation/lanes/terminal-and-ide.md#req-term-013-manual-qualification -->
 
 **Constraints:** None.
