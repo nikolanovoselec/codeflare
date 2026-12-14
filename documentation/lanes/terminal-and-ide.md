@@ -653,7 +653,7 @@ Compare the [Dashboard launcher](../../sdd/spec/github.md#req-github-331-dashboa
 
 At default scale, check the 64 px tip strip sits 12 px above a full-width, 50 px tall **+ New Session** button on phones. Above 640 CSS px, check the 50 px strip sits 16 px left of a 162 × 50 px button. Check vertical centering through small resizes, including 1023–1024 px, and space for two lines where needed. Repeat with tips off: verify the same button dimensions without an empty strip.
 
-In Storage Browser, check that only `~/` in the path uses the accent, even inside a folder. In Storage Usage, the server icon before the bucket name uses the same accent. The metric icons stay gray.
+In [Storage Browser](../../sdd/spec/storage.md#req-stor-261-storage-breadcrumb-navigation), check that only `~/` in the path uses the accent, even inside a folder. In [Storage Usage](../../sdd/spec/storage.md#req-stor-264-dashboard-storage-rows-and-bucket-usage), the server icon before the bucket name uses the same accent. The metric icons stay gray.
 
 Check white (`#E8E8E8`) headings, profile, bucket, session, repository, file and folder names, plus Files, Folders, Storage, Transcript and Repos labels. Check gray (`#BCBCBC`) resource metrics, values, counts, timestamps, browser metadata, tips and guides. Compare a stopped session in the switcher; running rows keep contrasting ink on their accent fill.
 
