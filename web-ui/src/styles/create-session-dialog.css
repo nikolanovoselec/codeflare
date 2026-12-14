@@ -14,6 +14,32 @@
   scrollbar-width: none;
 }
 
+/* The access-tier chooser shares the base dialog. Only the Code agent picker
+   needs room for the full agent descriptions. */
+.create-session-dialog.create-session-dialog--agent {
+  width: 360px;
+  max-width: calc(100vw - 16px);
+  overscroll-behavior-y: contain;
+  animation: none;
+}
+
+/* The switcher's nested dialog keeps its elevated backing. */
+.create-session-dialog--agent:not(.session-switcher-wrapper *) {
+  background: rgba(31, 31, 34, 0.9);
+}
+
+.create-session-dialog--agent .csd-agent-info {
+  overflow-wrap: anywhere;
+}
+
+.create-session-dialog--agent .csd-agent-label {
+  flex-wrap: wrap;
+}
+
+.create-session-dialog--agent :is(.csd-section-header, .csd-agent-desc) {
+  color: var(--color-text-secondary);
+}
+
 @keyframes csd-slide-in {
   from {
     opacity: 0;
@@ -137,6 +163,11 @@
     overflow-y: auto;
   }
 
+  .create-session-dialog--agent {
+    max-height: 70dvh !important;
+    padding-bottom: calc(var(--space-2) + env(safe-area-inset-bottom));
+  }
+
   @keyframes csd-slide-up {
     from {
       opacity: 0;
@@ -154,5 +185,9 @@
     inset: 0;
     background: rgba(0, 0, 0, 0.4);
     z-index: 209;
+  }
+
+  .csd-backdrop--agent:not(.session-switcher-wrapper *) {
+    background: transparent;
   }
 }

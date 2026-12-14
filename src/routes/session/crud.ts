@@ -9,6 +9,7 @@ import { AgentTypeSchema, PiSurfaceSchema, resolveSessionWorkspace, resolveTermi
 import { isPiWebEligible } from '../../container/pi-web';
 import { getPreferencesKey, generateSessionId, sanitizeSessionName } from '../../lib/kv-keys';
 import { D1SessionRepository, type D1Session } from '../../lib/session-repository';
+import { savedTranscriptSizes } from '../../lib/saved-transcript-sizes';
 import { shutdownProjection } from '../../lib/session-shutdown';
 import { maybeQueueShutdown } from './shutdown';
 import type { SessionStopRequest } from '../../container/container-lifecycle';
@@ -123,8 +124,12 @@ const app = new Hono<{ Bindings: Env; Variables: AuthVariables }>();
  */
 app.get('/', async (c) => {
   const bucketName = c.get('bucketName');
-  const sessions = await new D1SessionRepository(c.env.USAGE_DB).listSessions(bucketName);
+  const repository = new D1SessionRepository(c.env.USAGE_DB);
+  const catalog = await repository.listSessions(bucketName);
+  const sizes = await savedTranscriptSizes(c.env, bucketName, catalog);
+  const sessions = sizes.size ? await repository.projectSavedSizes(bucketName, catalog, sizes).catch(() => catalog) : catalog;
   const sanitizedSessions = sessions.map(toWorkspaceApiSession);
+  c.header('Cache-Control', 'no-store');
 
   return c.json({ sessions: sanitizedSessions });
 });

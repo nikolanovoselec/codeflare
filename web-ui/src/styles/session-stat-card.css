@@ -174,7 +174,7 @@
   }
 }
 
-/* Three bands: identity, resources, then resume details OR a lifecycle message.
+/* Three bands: identity, resources, then transcript size and repos or status.
    At default scale 18 + 18 + 18, two 8px gaps and 14px block padding fit 100px. */
 .stat-card.session-stat-card {
   container-type: inline-size;
@@ -227,8 +227,9 @@
 
 .session-stat-card .session-stat-card__name {
   font: inherit;
+  font-weight: normal;
   letter-spacing: normal;
-  text-transform: none;
+  text-transform: uppercase;
   color: inherit;
 }
 
@@ -275,6 +276,7 @@
   overflow-wrap: anywhere;
 }
 
+.session-stat-card__details { align-items: center; }
 .session-stat-card__details > span { color: var(--session-muted); overflow-wrap: anywhere; }
 .session-stat-card__details strong { white-space: nowrap; }
 .session-stat-card__progress { margin-top: 4px; }
@@ -325,9 +327,14 @@
   .session-stat-card .stat-card__metric-value { max-inline-size: 100%; }
 }
 
+/* Reserve room for the shutdown notice alongside the file size. */
+@container (width < 20rem) {
+  .session-stat-card__details { min-block-size: 2.25rem; }
+}
+
 @container (width < 14rem) {
   .session-stat-card .stat-card__header { gap: 4px; }
-  .session-stat-card__details { min-block-size: 2.25rem; align-items: center; }
+  .session-stat-card__details { min-block-size: 3.375rem; }
   .session-stat-card__details > span { display: flex; flex-direction: column; }
   .session-stat-card__details > span:last-child { align-items: flex-end; }
 }

@@ -4,6 +4,13 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-14: Align Dashboard cards and keep saved state visible
+
+- The [Dashboard launcher](github.md#req-github-331-dashboard-launcher-across-modes) stays right of Tips above phone width. The picker sizes independently. Header and cards share a borderless grid, with uppercase section and card titles, including [Storage Usage](storage.md#req-stor-264-dashboard-storage-rows-and-bucket-usage).
+- [Recent Sessions](github.md#req-github-334-recent-sessions-in-the-vibe-summary) uses one frame matching the desktop summary stack. With no sessions the summaries share a row. [Presence](terminal.md#req-term-045-local-terminal-presence-presents-active-or-idle) includes the connected Pi Web conversation, not parked history.
+- [Transcript sizes](session-lifecycle.md#req-session-248-session-card-summaries) can recover from owner-bound saved metadata and stay visible through shutdown. Missing values stay blank, distinct from zero.
+- [Private Input](agents.md#req-agent-333-vibe-private-input-presentation-and-lifetime) waits for status before displaying replayed requests so a completed form cannot flash during reconciliation.
+
 ## 2026-12-14: Keep session cards stable through shutdown
 
 - [Recent Sessions](github.md#req-github-334-recent-sessions-in-the-vibe-summary) and the [switcher](terminal.md#req-term-051-session-switcher-cards) highlight running work and show the earliest start first. Remaining sessions follow by recent activity, including restarts still in progress.

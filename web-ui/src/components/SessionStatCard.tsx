@@ -1,26 +1,17 @@
-import { Component, For, Show, createMemo, createSignal, onCleanup, type JSX } from 'solid-js';
+import { Component, For, Show, createMemo, createSignal, onCleanup, useContext, type JSX } from 'solid-js';
 import { mdiConsole, mdiChip, mdiMemory, mdiHarddisk, mdiDotsVertical, mdiClockTimeEightOutline } from '@mdi/js';
 import Icon from './Icon';
 import Button from './ui/Button';
-import { resolveTerminalMode, type SessionWithStatus, type SessionStatus, type ShutdownPhase } from '../types';
+import type { SessionWithStatus, SessionStatus, ShutdownPhase } from '../types';
 import { sessionStore } from '../stores/session';
 import { terminalStore } from '../stores/terminal';
 import { AGENT_ICON_MAP } from '../lib/terminal-config';
 import { formatSize } from '../lib/format';
 import { getSleepTimerInfo } from '../lib/sleep-timer';
-import { isShutdownInProgress, sessionCardStatus, terminalPresentation, vscodePresentation, type BackendLifecycle } from '../lib/session-presentation';
+import { isShutdownInProgress, sessionCardIndicator, sessionCardStatus } from '../lib/session-presentation';
+import { SessionPresence, terminalIdForSession } from '../lib/session-presence';
 import '../styles/stat-cards.css';
 import '../styles/session-stat-card.css';
-
-const statusDotVariant: Record<SessionStatus, 'success' | 'warning' | 'error' | 'default' | 'idle'> = {
-  running: 'success',
-  stopped: 'default',
-  starting: 'warning',
-  unreachable: 'warning',
-  initializing: 'warning',
-  stopping: 'warning',
-  error: 'error',
-};
 
 const statusPulses: Record<SessionStatus, boolean> = {
   running: true,
@@ -69,36 +60,15 @@ const SessionStatCard: Component<SessionStatCardProps> = (props) => {
     const sample = sessionStore.getMetricsForSession(props.session.id);
     return sample && sample.generation === props.session.generation ? sample : undefined;
   });
-  const wsState = () => {
-    const terminalId = resolveTerminalMode(props.session.terminalMode) === 'herdr'
-      ? '1'
-      : sessionStore.getTerminalsForSession(props.session.id)?.activeTabId || '1';
-    return terminalStore.getConnectionState(props.session.id, terminalId);
+  const presenceSource = useContext(SessionPresence);
+  const connected = () => {
+    const source = presenceSource(props.session);
+    if (source !== 'terminal') return props.isActive && source === 'chat-connected';
+    // MultiView and Dashboard may own a connected socket without card selection.
+    return terminalStore.getConnectionState(props.session.id, terminalIdForSession(props.session)) === 'connected';
   };
-  const lifecyclePresentation = createMemo(() => {
-    const status = cardStatus();
-    const lifecycle = (status === 'initializing' || status === 'error' ? 'running' : status) as BackendLifecycle;
-    return props.session.workspace === 'vscode'
-      ? vscodePresentation({ lifecycle, editorReady: props.session.editorReady }, { transportReachable: true })
-      : terminalPresentation({ lifecycle, editorReady: props.session.editorReady }, { terminalConnected: wsState() === 'connected' });
-  });
-  const lifecycleLabel = () => {
-    const presentation = lifecyclePresentation();
-    return 'label' in presentation ? presentation.label : `Session ${cardStatus()}`;
-  };
-  const dotVariant = () => {
-    if (shutdownInProgress()) return 'warning';
-    if (memoryNotMerged()) return 'error';
-    if (props.session.workspace === 'vscode') {
-      if (cardStatus() === 'error' || props.session.editorReadyError === true) return 'error';
-      if (cardStatus() === 'running' || cardStatus() === 'unreachable') return props.session.editorReady === true ? 'success' : 'default';
-      return statusDotVariant[cardStatus()];
-    }
-    if (cardStatus() === 'running' && wsState() !== 'connected') {
-      return 'idle'; // Blue IDLE is local to this device's terminal socket.
-    }
-    return statusDotVariant[cardStatus()];
-  };
+  const indicator = createMemo(() => sessionCardIndicator(props.session, connected));
+  const dotVariant = () => indicator().variant;
   const isPulsing = () => !phase()
     && !(props.session.workspace === 'vscode' && dotVariant() === 'error')
     && statusPulses[cardStatus()];
@@ -168,9 +138,7 @@ const SessionStatCard: Component<SessionStatCardProps> = (props) => {
         <span
           class={`session-stat-card__dot session-stat-card__dot--${dotVariant()} ${isPulsing() ? 'session-stat-card__dot--pulse' : ''}`}
           role={phase() ? undefined : 'status'}
-          aria-label={phase() ? undefined : props.session.workspace === 'vscode'
-            ? `Session ${cardStatus()}`
-            : lifecycleLabel()}
+          aria-label={indicator().label}
         />
         <Show when={timerInfo()}>
           {(info) => (
@@ -258,12 +226,14 @@ const SessionStatCard: Component<SessionStatCardProps> = (props) => {
         </Show>
       </div>
       <div class="session-stat-card__details">
+        <Show when={props.session.transcriptBytes !== undefined || !shutdownLabel()}>
+          <span title="Last observed transcript size">
+            <Show when={!shutdownLabel()}>Transcript </Show>
+            <strong>{props.session.transcriptBytes === undefined ? '' : formatSize(props.session.transcriptBytes, 1)}</strong>
+          </span>
+        </Show>
         <Show when={shutdownLabel()} fallback={
-          <>
-            <span title="Last observed transcript size">Transcript <strong>{props.session.transcriptBytes === undefined
-              ? '—' : formatSize(props.session.transcriptBytes, 1)}</strong></span>
-            <span title="Repositories to restore on resume">Repos <strong>{props.session.restoreRepoCount ?? '—'}</strong></span>
-          </>
+          <span title="Repositories to restore on resume">Repos <strong>{props.session.restoreRepoCount}</strong></span>
         }>{label => (
           <div class="session-stat-card__shutdown-notice" role="status" aria-label={label()}>
             <For each={label().split(' ')}>{word => <span>{word}</span>}</For>

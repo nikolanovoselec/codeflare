@@ -13,6 +13,7 @@
   gap: var(--space-2);
   margin-block-end: var(--space-1);
   font-weight: var(--font-semibold);
+  text-transform: uppercase;
   line-height: var(--leading-tight);
 }
 

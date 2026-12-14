@@ -195,7 +195,7 @@ export function createMockSessionD1(kv: MockKV): D1Database {
             session.editorReady = args[10] === 1;
             session.editorReadyError = args[11] === 1;
             session.observationSequence = args[3];
-            session.transcriptBytes = args[13] ?? undefined;
+            session.transcriptBytes = args[13] ?? session.transcriptBytes;
             if (args[14] != null && `fixed:${session.mergedSnapshotId}` === args[14]) delete session.mergedSnapshotId;
           } else if (sql.includes('lifecycle_state=COALESCE')) {
             if (!['starting', 'running', 'unreachable'].includes(session.status) || session.terminationIntentId) return { success: true, meta: { changes: 0 } };

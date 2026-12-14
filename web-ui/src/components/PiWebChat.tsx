@@ -64,6 +64,7 @@ interface PiWebChatProps extends ConversationFeedback {
   progressInMenu?: boolean;
   switchingTarget?: PiWebStatus['target'];
   onStartupReady?: (ready: boolean, focusPrompt?: () => void) => void;
+  onConnectionChange?: (connected: boolean) => void;
   onFrameExhausted?: () => void;
   recoveryEnabled?: boolean;
   retryBudget?: { attempts: number };
@@ -72,7 +73,13 @@ interface PiWebChatProps extends ConversationFeedback {
   fitTabletKeyboard?: boolean;
 }
 
-type StockApp = Element & { isRenderedModalOpen?(): boolean };
+type ChatController = { hostUpdated(): void; hostDisconnected(): void };
+type StockApp = Element & {
+  isRenderedModalOpen?(): boolean;
+  state?: { selectedSession?: { id?: string }; conversationSync?: string };
+  addController?(controller: ChatController): void;
+  removeController?(controller: ChatController): void;
+};
 
 type StockHistory = HTMLElement & {
   sessionId?: string; historyReady?: boolean; messageTotal?: number; messages?: unknown[]; hasMore?: boolean;
@@ -118,7 +125,7 @@ function focusStockStartupPrompt(frame: HTMLIFrameElement, doc: Document, src: s
   } catch { /* The normal Open already revealed Chat. Never retry focus. */ }
 }
 
-function StockChatFrame(props: ConversationFeedback & { src: string; workflowState?: WorkflowState; workflowBlocked: boolean; onTodoIntent: (source: string, frame: HTMLIFrameElement, doc: Document, type: 'todo-open' | 'todo-close', requestId: string, allowReconnect?: boolean) => void; keyboardInset: number; startupQuestion?: boolean; onStartupReady?: PiWebChatProps['onStartupReady']; onStartupFailure?: (failed: boolean) => void; onPanelSize?: PiWebChatProps['onPanelSize'] }) {
+function StockChatFrame(props: ConversationFeedback & { onConnectionChange?: PiWebChatProps['onConnectionChange']; src: string; workflowState?: WorkflowState; workflowBlocked: boolean; onTodoIntent: (source: string, frame: HTMLIFrameElement, doc: Document, type: 'todo-open' | 'todo-close', requestId: string, allowReconnect?: boolean) => void; keyboardInset: number; startupQuestion?: boolean; onStartupReady?: PiWebChatProps['onStartupReady']; onStartupFailure?: (failed: boolean) => void; onPanelSize?: PiWebChatProps['onPanelSize'] }) {
   // Pi Web 1.202611.5 prefers a saved browser theme to the gateway default.
   // Return to the Codeflare default once per origin, before the stock frame reads storage.
   try {
@@ -147,6 +154,7 @@ function StockChatFrame(props: ConversationFeedback & { src: string; workflowSta
 
   let observer: MutationObserver | undefined;
   let stopHistorySignal: (() => void) | undefined;
+  let stopConnectionWatch: (() => void) | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let transcriptPoll: ReturnType<typeof setInterval> | undefined;
   let stopCompactWatch: (() => void) | undefined;
@@ -159,6 +167,7 @@ function StockChatFrame(props: ConversationFeedback & { src: string; workflowSta
   const cancel = () => {
     observer?.disconnect(); accentObserver?.disconnect(); clearTimeout(timer); clearInterval(transcriptPoll);
     stopHistorySignal?.(); stopHistorySignal = undefined;
+    stopConnectionWatch?.(); stopConnectionWatch = undefined;
     stopBootstrapWatch?.(); stopBootstrapWatch = undefined;
     stopCompactWatch?.();
   };
@@ -401,7 +410,7 @@ function StockChatFrame(props: ConversationFeedback & { src: string; workflowSta
     setFeedbackDocument(undefined);
     const source = new URL(props.src);
     const documentUrl = doc && new URL(doc.URL);
-    const app = doc?.querySelector('pi-web-app');
+    const app = doc?.querySelector<StockApp>('pi-web-app');
     if (!doc || documentUrl?.origin !== source.origin || documentUrl.pathname !== source.pathname || !app) {
       props.onStartupFailure?.(true);
       return;
@@ -429,6 +438,18 @@ function StockChatFrame(props: ConversationFeedback & { src: string; workflowSta
       if (!reportsTranscriptReadiness) return false;
       const chat = app.shadowRoot?.querySelector<StockHistory>('main.chat-view > conversation-layout > chat-view');
       return !expectedSession || chat?.sessionId !== expectedSession || chat.historyReady !== true;
+    };
+    // The pinned client marks a verified transcript `checked` only on an
+    // open conversation socket. Neither iframe load nor _attention proves this.
+    let readyForPresence = false;
+    const connection: ChatController = {
+      hostUpdated() {
+        if (frame.contentDocument !== doc || !frame.isConnected) return;
+        const state = app.state;
+        props.onConnectionChange?.(readyForPresence && !!expectedSession && state?.selectedSession?.id === expectedSession
+          && state.conversationSync === 'checked');
+      },
+      hostDisconnected() { props.onConnectionChange?.(false); },
     };
     if (bootstrapPending()) {
       // Stock can mount before it is usable. Charge only foreground time
@@ -480,7 +501,17 @@ function StockChatFrame(props: ConversationFeedback & { src: string; workflowSta
           observedChat = chat;
         }
       }
-      if (bootstrapPending()) {
+      // The app may upgrade after load. Subscribe once per stock document.
+      if (props.onConnectionChange && !stopConnectionWatch && app.addController && app.removeController) {
+        app.addController(connection);
+        stopConnectionWatch = () => {
+          app.removeController?.(connection);
+          connection.hostDisconnected();
+        };
+      }
+      readyForPresence = !bootstrapPending();
+      if (stopConnectionWatch) connection.hostUpdated();
+      if (!readyForPresence) {
         if (!reportsTranscriptReadiness || transcriptReady) props.onStartupReady?.(false);
         transcriptReady = false;
       } else {
@@ -771,7 +802,7 @@ export default function PiWebChat(props: PiWebChatProps) {
       <div class="pi-web-chat__space">
         <Show when={frame()} keyed
           fallback={<p role="status">{props.status.chatUrl ? 'Chat could not be opened.' : 'Preparing Chat…'}</p>}>
-          {source => <StockChatFrame src={source.src} workflowState={workflowSnapshot()?.source === source.src ? workflowSnapshot()?.state : undefined}
+          {source => <StockChatFrame src={source.src} onConnectionChange={props.onConnectionChange} workflowState={workflowSnapshot()?.source === source.src ? workflowSnapshot()?.state : undefined}
             workflowBlocked={!!props.switchingTarget || props.status.surface !== 'chat'
               || !['active', 'complete', 'cancelled', 'failed'].includes(props.status.phase)}
             onTodoIntent={(src, frame, doc, type, requestId, allowReconnect) => {

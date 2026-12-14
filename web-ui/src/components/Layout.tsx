@@ -1,4 +1,4 @@
-import { Component, batch, createSignal, createMemo, createEffect, createRoot, mapArray, on, onMount, onCleanup, For, Show, untrack } from 'solid-js';
+import { Component, batch, createSignal, createMemo, createEffect, createRoot, mapArray, on, onMount, onCleanup, For, Show, untrack, type Signal } from 'solid-js';
 import Header from './Header';
 import TerminalArea from './TerminalArea';
 import PiWebChat, { type ChatConversationAction, type ChatPanelSize } from './PiWebChat';
@@ -30,7 +30,8 @@ import VaultButton, { type VaultButtonStatus } from './VaultButton';
 import { requestBrowserStoragePersistence } from '../lib/browser-storage-persistence';
 import { dashboardPath, parseSessionPath, sessionPath } from '../lib/session-path';
 import { createBrowserIdeWindowOpener } from '../lib/browser-ide-window';
-import { canOpenBrowserIde, isMountedLifecycle, isSessionCardVisible, isShutdownInProgress, sessionCardStatus } from '../lib/session-presentation';
+import { canOpenBrowserIde, isMountedLifecycle, isSessionCardVisible, isShutdownInProgress, isVibeSession, sessionCardStatus } from '../lib/session-presentation';
+import { SessionPresence, terminalIdForSession, type PresenceSource } from '../lib/session-presence';
 import { cloudflareRetryMessage, parseCloudflareReturn, type CloudflareReturnOutcome } from '../lib/cloudflare-oauth-return';
 
 type ViewState = 'dashboard' | 'expanding' | 'terminal' | 'collapsing';
@@ -117,7 +118,10 @@ const Layout: Component<LayoutProps> = (props) => {
     setStartupSurface(selection);
     return () => setStartupSurface(current => current === selection ? undefined : current);
   };
-  type ChatFrame = { scope: ReturnType<typeof createPiWebSurface>; id: string; generation: number; url: string; requestId?: string };
+  type ChatFrame = {
+    scope: ReturnType<typeof createPiWebSurface>; id: string; generation: number; url: string; requestId?: string;
+    connection: Signal<boolean>;
+  };
   type RetainedChat = { frame: ChatFrame; status: PiWebStatus };
   type FreshChatStart = NonNullable<typeof sessionStore.freshChatStart>;
   let pageHiddenChatStart: FreshChatStart | undefined;
@@ -316,10 +320,6 @@ const Layout: Component<LayoutProps> = (props) => {
   };
   const awaitingChatStart = () => selectedStartupSurface() === 'chat';
   const expectedPiSurface = () => selectedStartupSurface() ?? piWebSession()?.effectivePiSurface ?? piWebSession()?.piSurface;
-  const terminalIdForSession = (session: Pick<SessionWithStatus, 'id' | 'terminalMode'>) =>
-    resolveTerminalMode(session.terminalMode) === 'herdr'
-      ? '1'
-      : sessionStore.getTerminalsForSession(session.id)?.activeTabId || '1';
 
   const tiledSlotCount = (layout: TileLayout) => {
     if (layout === '4-grid') return 4;
@@ -429,7 +429,7 @@ const Layout: Component<LayoutProps> = (props) => {
       const old = previous?.frame?.scope === scope ? previous.frame
         : retainedChats().find(entry => entry.frame.scope === scope)?.frame;
       const frame = old?.scope === scope && old.url === status.chatUrl && (!requestId || requestId === old.requestId)
-        ? old : { scope, id: active.id, generation: active.generation, url: status.chatUrl, requestId };
+        ? old : { scope, id: active.id, generation: active.generation, url: status.chatUrl, requestId, connection: createSignal(false) };
       return { frame, status };
     }
     if (previous?.frame?.scope === scope && displayedPi().surface === 'chat'
@@ -529,6 +529,21 @@ const Layout: Component<LayoutProps> = (props) => {
     return !!id && showTerminal() && showPiWebPanel() && displayedPi().surface === 'chat'
       && !!shownChatStatus().frame && !sessionStore.isSessionInitializing(id);
   });
+  const presenceSource = (session: SessionWithStatus): PresenceSource => {
+    if (!isPiWebSession(session)) return 'terminal';
+    if (showTerminal() && sessionStore.activeSessionId === session.id) {
+      const status = piWebStatus();
+      if (!showPiWebPanel() && status?.surface !== 'chat') return 'terminal';
+      const frame = shownChatStatus().frame;
+      if (!showOpenChatPanel() || handoffTarget() || conversationChange() || status?.surface !== 'chat'
+        || frame?.id !== session.id || frame.generation !== session.generation) return 'chat-disconnected';
+      const [connected] = frame.connection;
+      return connected() ? 'chat-connected' : 'chat-disconnected';
+    }
+    if (parkedTerminalPane()?.sessionId === session.id) return 'terminal';
+    const parkedChat = retainedChats().some(({ frame }) => frame.id === session.id && frame.generation === session.generation);
+    return parkedChat || isVibeSession(session) ? 'chat-disconnected' : 'terminal';
+  };
   const [chatKeyboardFit, setChatKeyboardFit] = createSignal<{ frame: ChatFrame; inset: number }>();
   const visibleChatKeyboardInset = () => {
     const fit = chatKeyboardFit();
@@ -1657,6 +1672,7 @@ const Layout: Component<LayoutProps> = (props) => {
         </div>
       </Show>
 
+      <SessionPresence.Provider value={presenceSource}>
       <div class="layout-workspace" classList={{ 'layout-workspace--chat': showOpenChatPanel() }}
         data-chat-keyboard={visibleChatKeyboardInset() > 0 ? 'open' : undefined}
         data-chat-compact={activeChatCompactHeight() === undefined ? undefined : ''}
@@ -1759,6 +1775,7 @@ const Layout: Component<LayoutProps> = (props) => {
                 </div>
               </Show>
               <For each={chatFrames()}>{frame => {
+                const [, setConnected] = frame.connection;
                 const selected = () => shownChatStatus().frame === frame;
                 const outgoing = () => conversationChange()?.frame;
                 const transferring = () => outgoing()?.scope === frame.scope && outgoing() !== shownChatStatus().frame;
@@ -1785,6 +1802,7 @@ const Layout: Component<LayoutProps> = (props) => {
                     fitTabletKeyboard={selected() && showOpenChatPanel()}
                     onKeyboardInset={inset => { if (selected()) setChatKeyboardFit(inset > 0 ? { frame, inset } : undefined); }}
                     recoveryEnabled={selected() && showTerminal()} retryBudget={retryBudget}
+                    onConnectionChange={setConnected}
                     onStartupReady={(ready, focus) => reportChatLoad(frame, ready, focus)}
                     onFrameExhausted={() => { if (selected()) setExhaustedChatFrame(frame); }}
                     problem={selected() ? piWebProblem() : undefined}
@@ -1824,6 +1842,7 @@ const Layout: Component<LayoutProps> = (props) => {
           )}</Show>
         </div>
       </div>
+      </SessionPresence.Provider>
 
       {/* Settings Panel - slides in from right */}
       <SettingsPanel isOpen={isSettingsOpen()} onClose={handleSettingsClose} currentUserEmail={props.userName} currentUserRole={props.userRole} enterpriseMode={props.enterpriseMode} mcpReturnOutcome={props.mcpReturnOutcome} cloudflareReturn={cloudflareReturn()} splashCursorPreference={splashCursorPreference} />

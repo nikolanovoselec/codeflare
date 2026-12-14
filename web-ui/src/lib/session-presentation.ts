@@ -72,7 +72,7 @@ export interface OrderedProjection {
 export interface TerminalPresentation {
   lifecycle: BackendLifecycle;
   label: string;
-  color: string;
+  color: 'green' | 'blue' | 'yellow' | 'gray';
   mounted: boolean;
   dispose: boolean;
   deadlineExpired?: boolean;
@@ -92,6 +92,27 @@ export function terminalPresentation(projection: OrderedProjection, local: { ter
     };
   }
   return { lifecycle: projection.lifecycle, label: projection.lifecycle.toUpperCase(), color: 'gray', mounted: false, dispose: true };
+}
+
+const terminalVariants = { green: 'success', blue: 'idle', yellow: 'warning', gray: 'default' } as const;
+
+/** Resolve the dot and its accessible name together. Shutdown has its own live subtitle. */
+export function sessionCardIndicator(session: SessionWithStatus, connected: () => boolean) {
+  if (session.shutdownPhase) {
+    return { label: undefined, variant: isShutdownInProgress(session.shutdownPhase) ? 'warning' : 'error' };
+  }
+  const status = sessionCardStatus(session);
+  if (session.workspace === 'vscode') {
+    const label = `Session ${status}`;
+    if (status === 'error' || session.editorReadyError) return { label, variant: 'error' };
+    if (status === 'running' || status === 'unreachable') return { label, variant: session.editorReady ? 'success' : 'default' };
+    return { label, variant: status === 'stopped' ? 'default' : 'warning' };
+  }
+  if (status === 'error' || status === 'initializing') {
+    return { label: status.toUpperCase(), variant: status === 'error' ? 'error' : 'warning' };
+  }
+  const { label, color } = terminalPresentation({ lifecycle: status }, { terminalConnected: status === 'running' && connected() });
+  return { label, variant: terminalVariants[color] };
 }
 
 export function vscodePresentation(projection: OrderedProjection, local: { transportReachable: boolean }) {

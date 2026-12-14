@@ -152,7 +152,8 @@ it('REQ-SESSION-243: both surfaces swap resume details for progress and restore 
     metrics: { cpu: '23%', mem: '1.1/4G', hdd: '4/10G' } };
   await sessionStore.refreshSessionStatuses();
   for (const view of cards()) {
-    expect(view.queryByText('Transcript')).toBeNull();
+    expect(view.getByText('1.5 MB')).toBeVisible();
+    expect(view.queryByText('Repos')).toBeNull();
     expect(view.getByRole('status', { name: 'Memory consolidation pending' })).toBeVisible();
     expect(view.getByText('23%')).toBeVisible();
   }

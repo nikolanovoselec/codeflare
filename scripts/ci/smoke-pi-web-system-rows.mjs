@@ -28,7 +28,7 @@ const css = await readFile(new URL('footer.css', chromePlugin), 'utf8');
 const palette = await readFile(new URL('graphite.css', chromePlugin), 'utf8');
 const workspaceCss = await Promise.all(['layout', 'header', 'animations', 'pi-web-chat', 'dashboard', 'dashboard-card', 'storage-browser'].map(file =>
   readFile(new URL(`../../web-ui/src/styles/${file}.css`, import.meta.url), 'utf8')));
-const dashboardCss = await Promise.all(['design-tokens', 'typography', 'icon-button', 'stat-cards', 'session-stat-card', 'session-dropdown', 'github-panel'].map(file =>
+const dashboardCss = await Promise.all(['design-tokens', 'typography', 'icon-button', 'stat-cards', 'session-stat-card', 'session-dropdown', 'create-session-dialog', 'github-panel'].map(file =>
   readFile(new URL(`../../web-ui/src/styles/${file}.css`, import.meta.url), 'utf8')));
 const assets = await readdir(new URL('assets/', client));
 const mains = assets.filter(name => /^main-[\w-]+\.js$/.test(name));
@@ -1143,6 +1143,31 @@ try {
       throw Error('The Secret field controls must stay opaque');
     }
     form.remove();
+    // A replayed waiting entry can arrive before its saved outcome. Observe
+    // the whole status round trip, not just the final settled DOM.
+    const priorUrl = location.href;
+    history.replaceState(null, '', '/api/pi-web/private-history-fixture/');
+    try {
+      for (const delivered of [true, false]) {
+        const replay = document.body.appendChild(document.createElement('pi-web-private-input'));
+        await replay.updateComplete;
+        const response = Promise.withResolvers();
+        const operations = [];
+        replay.context = { ...form.context, signal: new AbortController().signal,
+          backend: { forScope: () => ({ request: operation => { operations.push(operation); return response.promise; } }) } };
+        await replay.updateComplete;
+        await new Promise(requestAnimationFrame);
+        if (replay.shadowRoot.querySelector('section')) throw Error('Stale Private input flashed before status');
+        response.resolve({ record: { ...record, status: 'saved' }, delivered });
+        await new Promise(requestAnimationFrame);
+        const root = replay.shadowRoot;
+        if (operations.join() !== 'status' || root.querySelector('.secret') || (delivered
+            ? root.querySelector('section') : !root.textContent.includes('Notify agent'))) {
+          throw Error('Replayed Private input must stay closed or offer notification recovery only');
+        }
+        replay.remove();
+      }
+    } finally { history.replaceState(null, '', priorUrl); }
   }
   await verifyPrivateInputField();
   const dimensions = element => [element.getBoundingClientRect().width, element.getBoundingClientRect().height];
@@ -1312,7 +1337,7 @@ try {
     throw Error('the live SYSTEM entry did not render as a hidden row');
   }
   // Use the real workspace styles with the outer header and Chat shell boxes.
-  for (const width of [390, 640, 641, 660, 797, 820, 1024, 1440]) {
+  for (const width of [390, 640, 641, 660, 797, 820, 1023, 1024, 1440]) {
     const viewport = document.createElement('iframe');
     viewport.style.cssText = 'position:fixed;left:-3000px;top:0;border:0;width:' + width + 'px;height:844px';
     viewport.srcdoc = ${JSON.stringify(compactCloneFixture).replaceAll('<', '\\u003c')};
@@ -1509,13 +1534,13 @@ try {
       + '<span class="dashboard-card__text">' + first + '</span></span></div>';
     const metric = '<div class="stat-card__metric"><span class="stat-card__metric-label">Files</span><span class="stat-card__metric-value">12</span></div>';
     const summary = title => '<section class="dashboard-stats-section"><h2>' + title + '</h2><div class="stat-card stat-card--three-metrics"><div class="stat-card__header">'
-      + (title === 'GitHub Latest' ? '<a class="stat-card__title type-section-header dashboard-github-card__link">OctoCat</a>' : title) + '</div><div class="stat-card__metrics">' + metric.repeat(3) + '</div></div></section>';
+      + (title === 'GitHub Latest' ? '<a class="stat-card__title type-section-header dashboard-github-card__link">OctoCat</a>' : '<span class="stat-card__title type-section-header">Example</span>') + '</div><div class="stat-card__metrics">' + metric.repeat(3) + '</div></div></section>';
     const readings = [['CPU', '15%'], ['MEM', '1.2/3.0G'], ['HDD', '2.1G/10G']]
       .map(([label, value]) => metric.replace('Files', label).replace('12', value)).join('');
     const card = '<div class="stat-card session-stat-card" data-status="running"><div class="stat-card__header"><span class="stat-card__title type-section-header session-stat-card__name">Pi #1 with a very long workspace title that must not move any controls</span><button class="session-stat-card__menu-trigger">⋮</button></div>'
       + '<div class="session-stat-card__body"><div class="stat-card__metrics">' + readings + '</div></div>'
       + '<div class="session-stat-card__details"><span>Transcript <strong>12.4 MB</strong></span><span>Repos <strong>3</strong></span></div></div>';
-    doc.querySelector('.layout').innerHTML = '<div class="layout-middle"><main class="layout-main"><div class="dashboard dashboard-container"><div class="dashboard-panel-wrapper"><div class="dashboard-panel-header">Codeflare</div>'
+    doc.querySelector('.layout').innerHTML = '<div class="layout-middle"><main class="layout-main"><div class="dashboard dashboard-container"><div class="dashboard-panel-wrapper"><div class="dashboard-panel-header"><div class="header-logo">Codeflare</div><div class="header-spacer"></div><div class="header-actions"><button class="header-settings-button"><span style="width:20px">⚙</span></button></div></div>'
       + '<div class="dashboard-panel"><div class="dashboard-panel-body"><div class="dashboard-content"><div class="dashboard-shared">'
       + '<div class="dashboard-launch"><div class="dashboard-new-session-wrapper"><button class="dashboard-new-session-btn">+ New Session</button></div>'
       + '<div class="tips-card"><div class="dashboard-card__heading">Tips &amp; Tricks</div>' + rotating(shortTip, longTip) + '</div></div>'
@@ -1544,15 +1569,13 @@ try {
       if (phone) {
         near(box(button).width, box(content).width, 'full-width launch');
         near(top - box(copy).bottom, 16, 'Tips above launch');
-      } else if (width <= 1023) {
-        near(box(button).right, box(content).right, 'tablet launch on the right');
-        near(box(button).width, 176, 'tablet launch width');
-        near(top + box(button).height / 2, box(launch).top + box(launch).height / 2, 'tablet launch centered');
-      } else near(box(button).left, box(content).left, 'desktop launch on the left');
-      if (width <= 1023) {
-        near(box(button).height, 52, 'launch height');
-        near(parseFloat(textStyle(button).fontSize), 16, 'launch label');
+      } else {
+        near(box(button).right, box(content).right, 'launch on the right');
+        near(box(button).width, 162, 'compact launch width');
+        near(top + box(button).height / 2, box(launch).top + box(launch).height / 2, 'launch centered');
       }
+      near(box(button).height, phone ? 52 : 44, 'launch height');
+      near(parseFloat(textStyle(button).fontSize), 16, 'launch label');
       for (const value of [first, last.replace(/[^ ]/g, '█'), last, first]) {
         message.textContent = value;
         near(box(overview).top, next, 'stable overview during rotation');
@@ -1564,6 +1587,9 @@ try {
     }
     const checkFrame = () => {
       for (const edge of ['left', 'top', 'right', 'bottom']) near(box(panel)[edge], fullFrame[edge], 'Dashboard frame ' + edge);
+      near(box(find('.dashboard-panel-header .header-logo')).left, box(content).left, 'logo at content edge');
+      near(box(find('.header-settings-button span')).right, box(content).right, 'settings at content edge');
+      if (textStyle(panel).outlineStyle !== 'none') throw Error(width + ': unexpected outer frame');
       near(box(content).width, Math.min(960, body.clientWidth - 32), 'content width');
       near(box(content).left - box(body).left - body.clientLeft, (body.clientWidth - box(content).width) / 2, 'content centering');
       near(box(overview).top - box(launch).bottom, 24, 'launch gap');
@@ -1571,6 +1597,19 @@ try {
     };
     checkFrame();
     checkRotation(shortTip, longTip);
+    const agent = doc.createElement('div');
+    agent.className = 'create-session-dialog create-session-dialog--agent';
+    agent.style.boxSizing = 'border-box';
+    agent.innerHTML = '<div class="csd-section"><div class="csd-agents"><button class="csd-agent-btn"><span class="csd-agent-icon">π</span>'
+      + '<span class="csd-agent-info"><span class="csd-agent-label">Pi</span><span class="csd-agent-desc">Minimal, extensible coding harness</span></span></button></div></div>';
+    doc.body.append(agent);
+    const description = agent.querySelector('.csd-agent-desc');
+    if (box(agent).width > width || (!phone && box(agent).width <= box(button).width)
+        || description.scrollWidth > description.clientWidth + 1 || agent.scrollWidth > agent.clientWidth + 1
+        || textStyle(agent).backgroundColor !== 'rgba(31, 31, 34, 0.9)' || textStyle(agent).opacity !== '1') {
+      throw Error(width + ': agent picker width, text wrapping or backing');
+    }
+    agent.remove();
     if (phone) {
       const recovery = doc.createElement('button');
       recovery.className = 'dashboard-new-session-btn dashboard-recovery-btn';
@@ -1579,13 +1618,25 @@ try {
       if (box(recovery).top < box(button).bottom) throw Error(width + ': recovery overlaps launch');
       recovery.remove();
     }
+    if (box(content).width >= 850) {
+      near(box(summaries.firstElementChild).top, box(summaries.lastElementChild).top, 'empty summary row');
+      near(box(summaries.lastElementChild).left - box(summaries.firstElementChild).right, 24, 'empty summary gap');
+    }
     summaries.insertAdjacentHTML('beforebegin', '<section class="dashboard-sessions-section"><div class="dashboard-session-heading"><h2>Recent Sessions</h2></div><div class="dashboard-session-list"></div></section>');
     const list = find('.dashboard-session-list');
     for (const count of [1, 3, 4, 6]) {
       list.innerHTML = card.repeat(count);
+      if (textStyle(list).borderTopStyle !== 'solid' || textStyle(list.firstElementChild).borderLeftStyle !== 'none') throw Error(width + ': expected one session frame');
+      for (const label of [list.querySelector('.session-stat-card__name'), find('.dashboard-github-card__link'), summaries.lastElementChild.querySelector('.stat-card__title')]) {
+        if (textStyle(label).textTransform !== 'uppercase' || textStyle(label).fontWeight !== '400') throw Error(width + ': card title hierarchy');
+      }
+      if (textStyle(find('.dashboard-session-heading h2')).textTransform !== 'uppercase') throw Error(width + ': section title case');
       if (box(content).width >= 850) {
-        for (const row of list.children) near(box(row).height, 100, 'session card height');
-        if (count >= 4) near(box(list).bottom - box(list.children[3]).top, 44, 'fourth session preview');
+        near(box(list).top, box(summaries.querySelector('.stat-card')).top, 'session frame top');
+        near(box(list).bottom, box(summaries).bottom, 'session frame bottom');
+        near(box(summaries.lastElementChild).top - box(summaries.firstElementChild).bottom, 24, 'summary section gap');
+        for (const row of list.children) near(box(row).height, 112, 'session row height');
+        if (count >= 4) near(box(list).top + list.clientTop + list.clientHeight - box(list.children[3]).top, 42, 'fourth session preview');
       }
       if (count <= 3 && list.scrollHeight > list.clientHeight) throw Error(width + ': three sessions must fit without scrolling');
     }
@@ -1603,11 +1654,11 @@ try {
       if (textStyle(row).backgroundColor === activeColor) throw Error(width + ': no running accent');
       for (const message of ['Memory consolidation pending', 'Consolidating memory', 'Shutting down', 'Memory consolidation failed']) {
         if (message.endsWith('failed')) menu.insertAdjacentHTML('beforebegin', '<div class="session-stat-card__retry"><button class="button">Retry</button></div>');
-        details.innerHTML = '<div class="session-stat-card__shutdown-notice">' + message.split(' ').map(word => '<span>' + word + '</span>').join('') + '</div>';
+        details.innerHTML = '<span><strong>12.4 MB</strong></span><div class="session-stat-card__shutdown-notice">' + message.split(' ').map(word => '<span>' + word + '</span>').join('') + '</div>';
         near(box(menu).left, menuLeft, 'menu stays aligned');
         near(box(row).height, originalHeight, message + ' card height');
         if (box(details).top < box(metrics).bottom - 1 || details.scrollWidth > details.clientWidth + 1
-            || box(details.firstElementChild).bottom > box(row).bottom) throw Error(width + ': clipped or overlapping ' + message);
+            || box(details.lastElementChild).bottom > box(row).bottom) throw Error(width + ': clipped or overlapping ' + message);
       }
       row.querySelector('.session-stat-card__retry').remove();
       details.innerHTML = original;
@@ -1628,7 +1679,7 @@ try {
       near(box(summaries).left - box(list).right, 24, 'overview column gap');
       near(box(list).width, (box(content).width - 24) / 2, 'session viewport width');
       near(box(list).height, box(summaries).bottom - box(latest.querySelector('.stat-card')).top, 'session viewport matches summary stack');
-      near(box(list).height, 368, 'session viewport height');
+      near(box(list).height, 380, 'session viewport height');
       scrollToEnd(list, list.lastElementChild);
     } else {
       if (list.scrollHeight > list.clientHeight || box(summaries).top < box(list.lastElementChild).bottom) {
@@ -1641,7 +1692,7 @@ try {
     const before = box(button), overviewTop = box(overview).top;
     if (phone) {
       near(box(usage).top - box(latest).bottom, 24, 'stacked summary gap');
-      near(box(list.children[1]).top - box(list.firstElementChild).bottom, 8, 'session row gap');
+      near(box(list.children[1]).top - box(list.firstElementChild).bottom, 0, 'contiguous session rows');
       const tile = latest.querySelector('.stat-card'), row = tile.querySelector('.stat-card__metric');
       near(box(tile).top - box(latest.querySelector('h2')).bottom, 12, 'summary heading clearance');
       near(box(row).left - box(tile).left, 17, 'summary border and inset');

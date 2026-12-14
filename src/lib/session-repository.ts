@@ -145,9 +145,30 @@ export class D1SessionRepository implements SessionAuthority {
     return row ? fromRow(row) : null;
   }
 
+  private catalog(ownerKey: string) {
+    return this.db.prepare('SELECT * FROM runtime_sessions WHERE owner_key=?1 ORDER BY last_accessed_at DESC, session_id ASC').bind(ownerKey);
+  }
+
   async listSessions(ownerKey: string): Promise<D1Session[]> {
-    const result = await this.db.prepare('SELECT * FROM runtime_sessions WHERE owner_key=?1 ORDER BY last_accessed_at DESC, session_id ASC').bind(ownerKey).all<SessionRow>();
-    return result.results.map(fromRow);
+    return (await this.catalog(ownerKey).all<SessionRow>()).results.map(fromRow);
+  }
+
+  /** Fence the optional saved-size observation against Start, Delete, configuration
+   * changes and live metrics. Read the resulting catalog in the same transaction:
+   * the first list must outrank an earlier, concurrent batch-status response. */
+  async projectSavedSizes(ownerKey: string, sessions: D1Session[], sizes: Map<string, number>): Promise<D1Session[]> {
+    const updates: D1PreparedStatement[] = [];
+    for (const session of sessions) {
+      const bytes = sizes.get(session.sessionId);
+      if (session.ownerKey !== ownerKey || bytes === undefined || bytes === session.transcriptBytes) continue;
+      updates.push(this.db.prepare(`UPDATE runtime_sessions SET transcript_bytes=?5, response_revision=response_revision+1
+        WHERE owner_key=?1 AND session_id=?2 AND lifecycle_generation=?3 AND response_revision=?4
+          AND (lifecycle_state='stopped' OR (lifecycle_state='running' AND transcript_bytes IS NULL))`)
+        .bind(ownerKey, session.sessionId, session.lifecycleGeneration, session.responseRevision, bytes));
+    }
+    if (!updates.length) return sessions;
+    const result = await this.db.batch<SessionRow>([...updates, this.catalog(ownerKey)]);
+    return result[updates.length].results.map(fromRow);
   }
 
   async start(ownerKey: string, sessionId: string, transitionedAt: string, expectedGeneration?: number,
@@ -416,7 +437,7 @@ export class D1SessionRepository implements SessionAuthority {
       lifecycle_state=COALESCE(?5,lifecycle_state), last_input_at=COALESCE(?6,last_input_at),
       cpu=?7, memory=?8, disk=?9, sync_status=?10, editor_ready=?11,
       editor_ready_error=?12, metrics_observed_at=?13, observation_sequence=?4,
-      transcript_bytes=?14, response_revision=response_revision+1${projection.hermesRestoredSnapshot ? `,
+      transcript_bytes=COALESCE(?14,transcript_bytes), response_revision=response_revision+1${projection.hermesRestoredSnapshot ? `,
       hermes_merged_snapshot=CASE WHEN hermes_merged_snapshot=?15 THEN NULL ELSE hermes_merged_snapshot END` : ''}
       WHERE owner_key=?1 AND session_id=?2 AND lifecycle_generation=?3 AND ?4>observation_sequence
         AND lifecycle_state IN ('starting','running') AND unreachable_incident_id IS NULL

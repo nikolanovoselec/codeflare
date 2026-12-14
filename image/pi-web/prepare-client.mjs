@@ -564,6 +564,9 @@ function patchPiWebPrivateInputForm(source) {
     ['f.unavailable === !0 || p.status === "writing"', `f.unavailable === !0 || p.status === "writing"
       || location.pathname.startsWith('/api/pi-web/') && p.status === "waiting" && f.active === !0`],
     ['let e = this.record, t = e?.status === "waiting",', `const embedded = location.pathname.startsWith('/api/pi-web/');
+    // A replayed tool result starts as waiting even after Save. Do not paint
+    // its shell until the backend confirms the current state or offers recovery.
+    if (embedded && !this.ready && !this.notice && !this.needsStatus && !this.field()) return z;
     if (embedded && this.delivered && ["saved", "cancelled", "failed"].includes(this.record?.status)) return z;
     let e = this.record, t = e?.status === "waiting" && (!embedded || !this.needsStatus && (this.ready || this.busy && this.field())),`],
     ['i = e !== void 0 && !t && !this.delivered;', 'i = e !== void 0 && e.status !== "waiting" && !this.delivered;'],

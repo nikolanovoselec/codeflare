@@ -852,6 +852,94 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     } finally { vi.mocked(terminalStore.getConnectionState).mockReturnValue('disconnected'); }
   });
 
+  it('REQ-TERM-045 AC1/AC2: only the selected open Chat and current generation can supply live presence', async () => {
+    navigationRendering.realHeader = navigationRendering.realTerminalArea = navigationRendering.realDashboard = true;
+    const id = 'abcdef0123456789';
+    const other = 'fedcba9876543210';
+    mockSessions = [createMockSession({ id, name: 'Chat', workspace: 'terminal', agentType: 'pi', generation: 7 }),
+      createMockSession({ id: other, name: 'Shell', workspace: 'terminal', agentType: 'bash', generation: 7 })];
+    window.history.replaceState(null, '', `/app/session/${id}`);
+    // Even a connected native socket must not stand in for the displayed Chat.
+    const [oldSocket, setOldSocket] = createSignal(true);
+    vi.mocked(terminalStore.getConnectionState).mockImplementation(sid => sid === id && !oldSocket() ? 'disconnected' : 'connected');
+    const [initializing, setInitializing] = createSignal(true);
+    vi.mocked(sessionStore.isSessionInitializing).mockImplementation(initializing);
+    vi.mocked(sessionStore.getInitProgressForSession).mockReturnValue({ stage: 'ready', progress: 100, message: 'Container ready' });
+    vi.stubGlobal('fetch', async (url: string) => {
+      const generation = /_switch\?generation=(7|8)$/.exec(url)?.[1];
+      return Response.json(generation ? { phase: 'active', surface: 'chat',
+        chatUrl: `/api/pi-web/${id}/g/${generation}/a/00000000-0000-4000-8000-000000000001/?session=native&view=chat` } : {});
+    });
+    const toggle = () => fireEvent.click(screen.getByTestId('session-switcher'));
+    const expectPresence = (sid: string, label: 'ACTIVE' | 'IDLE') => {
+      const card = within(screen.getByTestId(`session-stat-card-${sid}`));
+      expect(card.getByRole('status', { name: label })).toHaveClass(`session-stat-card__dot--${label === 'ACTIVE' ? 'success' : 'idle'}`);
+    };
+    const load = (frame: HTMLIFrameElement) => {
+      const doc = document.implementation.createHTMLDocument();
+      Object.defineProperty(doc, 'URL', { value: frame.src });
+      doc.documentElement.setAttribute('data-codeflare-transcript-readiness', '');
+      const state = { selectedSession: { id: 'native' }, conversationSync: 'checked' };
+      type Controller = { hostUpdated(): void };
+      const controllers = new Set<Controller>();
+      const app = Object.assign(doc.createElement('pi-web-app'), { state,
+        addController: (value: Controller) => controllers.add(value), removeController: (value: Controller) => controllers.delete(value) });
+      doc.body.append(app);
+      const shell = app.attachShadow({ mode: 'open' });
+      shell.innerHTML = '<main class="chat-view"><conversation-layout><chat-view></chat-view></conversation-layout></main>';
+      Object.assign(shell.querySelector('chat-view')!, { sessionId: 'native', historyReady: true });
+      Object.defineProperty(frame, 'contentDocument', { value: doc });
+      fireEvent.load(frame);
+      return (sync: string, selectedId = 'native') => {
+        state.conversationSync = sync;
+        state.selectedSession.id = selectedId;
+        controllers.forEach(controller => controller.hostUpdated());
+      };
+    };
+    try {
+      render(() => <Layout />);
+      const frame = await screen.findByTitle('Pi Chat') as HTMLIFrameElement;
+      const update = load(frame);
+      toggle();
+      expect(frame).not.toBeVisible();
+      expectPresence(id, 'IDLE');
+      setInitializing(false);
+      expect(frame).toBeVisible();
+      expectPresence(id, 'ACTIVE');
+      expectPresence(other, 'ACTIVE');
+      update('stale');
+      expectPresence(id, 'IDLE');
+      update('checked', 'other-conversation');
+      expectPresence(id, 'IDLE');
+      setOldSocket(false);
+      update('checked');
+      expectPresence(id, 'ACTIVE');
+      setOldSocket(true);
+      toggle();
+      fireEvent.click(screen.getByRole('button', { name: 'Dashboard' }));
+      await screen.findByTestId(`session-stat-card-${id}`);
+      expect(frame).not.toBeVisible();
+      expectPresence(id, 'IDLE');
+      expectPresence(other, 'ACTIVE');
+      fireEvent.click(screen.getByRole('button', { name: 'Activate session Chat' }));
+      toggle();
+      expectPresence(id, 'ACTIVE');
+      mockSessions = [{ ...mockSessions[0], generation: 8 }, mockSessions[1]];
+      bumpSessionStoreVersion();
+      const next = await screen.findByTitle('Pi Chat') as HTMLIFrameElement;
+      expect(next).not.toBe(frame);
+      update('checked');
+      expectPresence(id, 'IDLE');
+      load(next);
+      expectPresence(id, 'ACTIVE');
+    } finally {
+      cleanup(); vi.unstubAllGlobals();
+      vi.mocked(terminalStore.getConnectionState).mockReturnValue('disconnected');
+      vi.mocked(sessionStore.isSessionInitializing).mockReturnValue(false);
+      vi.mocked(sessionStore.getInitProgressForSession).mockReturnValue(null);
+    }
+  });
+
   it('groups the existing header with the same Chat frame only after Open', async () => {
     navigationRendering.realTerminalArea = true;
     navigationRendering.realHeader = true;

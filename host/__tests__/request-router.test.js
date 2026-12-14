@@ -265,7 +265,7 @@ describe('request router seam (server.ts decomposition)', () => {
     assert.equal(typeof observed.body.observedAt, 'string');
   });
 
-  for (const [mode, agent] of [['classic', 'pi'], ['herdr', 'pi'], ['classic', 'claude']]) {
+  for (const [mode, agent] of [['classic', 'pi'], ['herdr', 'pi'], ['classic', 'claude'], ['herdr', 'claude']]) {
     it(`REQ-SESSION-243: reports only bytes of the bound ${mode} ${agent} transcript`, async t => {
       const home = mkdtempSync(join(realpathSync(tmpdir()), 'session-card-'));
       const cwd = join(home, 'workspace');
@@ -278,7 +278,11 @@ describe('request router seam (server.ts decomposition)', () => {
       const file = join(directory, agent === 'pi' ? `stamp_${id}.jsonl` : `${id}.jsonl`);
       mkdirSync(binding, { recursive: true });
       mkdirSync(directory, { recursive: true });
-      writeFileSync(join(binding, 'agent-session-id'), `${id}\n`);
+      const saved = mode === 'herdr' ? 'session.json' : 'agent-session-id';
+      const agent_session = { agent, source: `herdr:${agent}`, kind: agent === 'pi' ? 'path' : 'id', value: agent === 'pi' ? file : id };
+      writeFileSync(join(binding, saved), mode === 'classic' ? `${id}\n` : JSON.stringify({
+        version: 3, workspaces: [{ tabs: [{ panes: { 1: { agent_session } } }] }],
+      }));
       writeFileSync(file, 'private Ω');
       writeFileSync(join(directory, 'other.jsonl'), 'unrelated');
       const { deps } = makeDeps({ transcript: { home, cwd, mode, sessionId, agent } });
@@ -296,8 +300,22 @@ describe('request router seam (server.ts decomposition)', () => {
       rmSync(file);
       symlinkSync(join(directory, 'other.jsonl'), file);
       assert.equal((await read()).transcriptBytes, undefined);
-      writeFileSync(join(binding, 'agent-session-id'), '../other');
+      rmSync(file);
+      writeFileSync(file, 'restored');
+      writeFileSync(join(binding, saved), '../other');
       assert.equal((await read()).transcriptBytes, undefined);
+      if (mode === 'herdr' && agent === 'pi') {
+        // A managed writer parks its pane while retaining the explicit binding.
+        writeFileSync(join(binding, 'agent-session-id'), `${id}\n`);
+        assert.equal((await read()).transcriptBytes, Buffer.byteLength('restored'));
+        writeFileSync(file, '');
+        assert.equal((await read()).transcriptBytes, 0);
+        rmSync(file);
+        symlinkSync(join(directory, 'other.jsonl'), file);
+        assert.equal((await read()).transcriptBytes, undefined);
+        writeFileSync(join(binding, 'agent-session-id'), '../other');
+        assert.equal((await read()).transcriptBytes, undefined);
+      }
     });
   }
 

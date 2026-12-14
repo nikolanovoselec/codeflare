@@ -29,6 +29,7 @@ import fs from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import { createActivityTracker } from './activity-tracker.js';
 import { isPrewarmTimeoutReady, resolveHostTerminalConfig } from './terminal-mode.js';
+import { transcriptAgent } from './transcript-binding.js';
 import { getPrewarmConfig } from './prewarm-config.js';
 import { handlePrewarmOrphanExpiry } from './prewarm-readiness.js';
 import { createRequestHandler, type ProxyTarget } from './request-router.js';
@@ -375,13 +376,13 @@ const parsedTabConfig: TabConfigEntry[] = (() => {
   try { return JSON.parse(process.env.TAB_CONFIG ?? '[]') as TabConfigEntry[]; } catch { return []; }
 })();
 const prewarmConfig = getPrewarmConfig(parsedTabConfig);
-const primaryAgent = process.env.TAB_CONFIG ? prewarmConfig.command : 'claude';
+const primaryAgent = process.env.TAB_CONFIG ? transcriptAgent(parsedTabConfig) : 'claude';
 
 // Create HTTP server; all plain-HTTP branches live in request-router.ts.
 const server = http.createServer(createRequestHandler({
   piWeb,
   transcript: !headlessHermesRetry && !process.env.CODEFLARE_OPERATOR_SESSION && SESSION_WORKSPACE === 'terminal'
-    && (primaryAgent === 'pi' || primaryAgent === 'claude') ? {
+    && primaryAgent ? {
       home: process.env.HOME ?? '/home/user', cwd: WORKSPACE_DEFAULT, sessionId: piSessionId,
       mode: TERMINAL_MODE, agent: primaryAgent,
     } : undefined,
