@@ -16,15 +16,13 @@
   animation: fadeInUp 200ms ease-out;
 }
 
-.session-dropdown .session-stat-card:hover {
-  border-color: var(--color-text-secondary);
-}
-
 .session-dropdown--popover {
   position: absolute;
   top: calc(100% + 8px);
   left: 0;
-  width: calc(var(--dashboard-left-width, 280px) + 1px);
+  /* A 468px Dashboard column plus the popover border and padding. */
+  --session-column: calc((var(--dashboard-max-width) - var(--dashboard-section-gap)) / 2);
+  width: min(var(--session-column) + 2 * var(--space-4) + 2px, 100dvw - 96px);
   max-height: calc(100dvh - 100px);
   border-radius: var(--radius-lg);
   padding: var(--space-4);
@@ -46,10 +44,28 @@
   z-index: 200;
 }
 
-.session-dropdown__list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
+.session-dropdown__list:not(:empty) {
+  border: 1px solid #555;
+  border-radius: var(--radius-lg);
+}
+
+.session-dropdown__list .stat-card.session-stat-card {
+  border: none;
+  border-radius: 0;
+}
+
+.session-dropdown__selectable-card:first-child .session-stat-card {
+  border-start-start-radius: 7px;
+  border-start-end-radius: 7px;
+}
+
+.session-dropdown__selectable-card:last-child .session-stat-card {
+  border-end-start-radius: 7px;
+  border-end-end-radius: 7px;
+}
+
+.session-dropdown__selectable-card + .session-dropdown__selectable-card {
+  box-shadow: inset 0 1px rgb(255 255 255 / 9%);
 }
 
 .session-dropdown__new-session {
@@ -148,13 +164,9 @@
   display: block;
 }
 
-.session-dropdown__selectable-card {
-  border-radius: var(--radius-lg);
-}
-
-.session-dropdown__selectable-card--selected {
+.session-dropdown__selectable-card--selected .session-stat-card {
   outline: 2px solid var(--color-success);
-  outline-offset: 1px;
+  outline-offset: -4px;
 }
 
 .session-dropdown__selectable-card--disabled {

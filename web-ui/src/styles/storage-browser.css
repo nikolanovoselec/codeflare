@@ -604,6 +604,8 @@
   min-height: 0;
   min-width: 0;
   gap: 16px;
+  /* The guide paints over the outer border. Only the list clips its rows. */
+  overflow: visible;
   container: storage / inline-size;
 }
 
@@ -624,7 +626,7 @@
 .dashboard-browsers .storage-icon-btn + .storage-breadcrumbs { min-width: 6rem; }
 .dashboard-browsers .breadcrumb-item {
   padding: 0;
-  font: 600 .875rem/1.25rem system-ui, sans-serif;
+  font: 600 .875rem/1.25rem var(--font-mono);
   color: var(--color-text-primary);
 }
 
@@ -727,7 +729,7 @@
   color: var(--color-text-primary);
 }
 
-.dashboard-browsers .storage-item-size { width: auto; min-width: 8ch; }
+.dashboard-browsers .storage-item-size { width: auto; min-width: 10ch; }
 .dashboard-browsers .storage-folder-totals {
   display: flex;
   flex: none;

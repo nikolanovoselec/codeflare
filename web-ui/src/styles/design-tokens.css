@@ -251,7 +251,6 @@
   --glass-border: rgba(255, 255, 255, 0.08);
   --glass-border-hover: rgba(255, 255, 255, 0.12);
   --dashboard-fade-duration: 200ms;
-  --dashboard-left-width: 280px;
   --dashboard-panel-margin: 48px;
   --dashboard-expand-duration: 300ms;
   --dashboard-expand-easing: cubic-bezier(0.4, 0, 0.2, 1);

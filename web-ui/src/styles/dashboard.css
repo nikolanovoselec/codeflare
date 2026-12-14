@@ -8,7 +8,7 @@
   flex: 1;
   min-height: 0;
   min-width: 0;
-  font: var(--text-base)/var(--leading-normal) system-ui, sans-serif;
+  font: var(--text-base)/var(--leading-normal) var(--font-mono);
   color: var(--color-text-primary);
 }
 
@@ -95,7 +95,11 @@
 .dashboard-container :is(a, button),
 .dashboard-container :is(a, button):hover { text-decoration: none; }
 .dashboard-new-session-btn:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
-.dashboard-new-session-btn[style*="linear-gradient"] { color: var(--color-accent-contrast); }
+.dashboard-new-session-btn[style*="linear-gradient"] {
+  color: var(--color-accent-contrast);
+  white-space: pre;
+  text-align: center;
+}
 .dashboard-new-session-btn.dashboard-new-session-btn--limited {
   background: var(--color-warning-muted);
   color: var(--color-warning);
@@ -164,7 +168,7 @@
 .dashboard-overview h2,
 .dashboard-browser-heading h2 {
   text-transform: uppercase;
-  font: var(--font-semibold) var(--text-lg)/var(--leading-tight) system-ui, sans-serif;
+  font: var(--font-semibold) var(--text-lg)/var(--leading-tight) var(--font-mono);
   color: inherit;
 }
 
@@ -252,9 +256,9 @@
   align-items: center;
   justify-content: flex-end;
   text-align: end;
-  text-wrap: balance;
+  white-space: pre-line;
   padding: 12px var(--dashboard-inset);
-  font: var(--text-base)/20px system-ui, sans-serif;
+  font: var(--text-base)/20px var(--font-mono);
   overflow-wrap: anywhere;
 }
 
@@ -307,7 +311,7 @@
 /* The account link has the same type in the overview and browser toolbar. */
 .dashboard-summaries .dashboard-github-card__link,
 .dashboard-browsers .github-connected-login {
-  font: var(--text-base)/1.125rem system-ui, sans-serif;
+  font: var(--text-base)/1.125rem var(--font-mono);
   text-transform: uppercase;
   letter-spacing: normal;
   color: var(--color-text-primary);

@@ -600,7 +600,12 @@ export default {
     hideEmptySessionTitle(context);
     fixVibeNavigation(context);
     return { contributions: {
-      stylesheets: [{ id: 'footer', url: new URL('./footer.css', import.meta.url).href }],
+      stylesheets: [
+        { id: 'footer', url: new URL('./footer.css', import.meta.url).href },
+        ...(location.pathname.startsWith('/api/pi-web/')
+          ? [{ id: 'mono', url: new URL('/fonts/mono.css', import.meta.url).href }]
+          : []),
+      ],
     } };
   },
 };

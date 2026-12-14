@@ -613,6 +613,46 @@
 }
 @media (prefers-reduced-motion: reduce) { .operator-activity-panel { animation: none; } }
 
+/* Measure the exact text trigger, not its compact icon fallback. */
+.session-switcher[data-workspace-mode],
+.session-switcher.workspace-mode-label-measure {
+  font: var(--font-semibold) var(--text-lg)/var(--leading-tight) var(--font-mono);
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--color-text-primary);
+  min-block-size: 40px;
+  padding-inline: var(--space-3);
+}
+
+.session-switcher[data-workspace-mode] { position: relative; }
+.session-switcher[data-workspace-mode].session-switcher--mobile { padding: 0; }
+
+@property --mode-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+.session-switcher[data-workspace-mode]::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  padding: 2px;
+  pointer-events: none;
+  border-radius: inherit;
+  --rim: color-mix(in srgb, var(--color-accent) 48%, transparent);
+  background: conic-gradient(from var(--mode-angle), var(--rim) 0.7turn, var(--color-accent) 0.96turn, var(--rim));
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .session-switcher[data-workspace-mode]::before { animation: mode-orbit 9.6s linear infinite; }
+  .session-switcher[data-workspace-mode="chat"]::before { animation-direction: reverse; }
+}
+
+@keyframes mode-orbit { to { --mode-angle: 1turn; } }
+
 .workspace-mode-label-measure {
   position: absolute;
   inset-block-start: 0;
@@ -659,6 +699,7 @@
 }
 
 .workspace-mode-choice-label {
+  text-transform: uppercase;
   position: relative;
   white-space: nowrap;
 }

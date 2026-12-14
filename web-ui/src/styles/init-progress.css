@@ -4,7 +4,7 @@
   min-width: 0;
   margin: auto;
   color: #e8e8e8;
-  font: var(--text-base)/1.125rem system-ui, sans-serif;
+  font: var(--text-base)/1.125rem var(--font-mono);
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
@@ -25,14 +25,14 @@
 .init-progress h2,
 .init-progress h3 {
   margin: 0;
-  font: var(--font-bold) var(--text-base)/1.25rem system-ui, sans-serif;
+  font: var(--font-bold) var(--text-base)/1.25rem var(--font-mono);
   text-transform: uppercase;
 }
 
 .init-progress h2 span {
   display: block;
   margin-top: 4px;
-  font: 400 1.25rem/1.5rem system-ui, sans-serif;
+  font: 400 1.25rem/1.5rem var(--font-mono);
 }
 
 .init-progress h3 { margin: var(--space-6) 0 var(--space-3); }

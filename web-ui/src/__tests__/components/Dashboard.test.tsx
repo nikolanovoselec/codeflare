@@ -1491,7 +1491,11 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
       checkHidden();
       saveSettings({ ...saved, showTips: true });
       expect(screen.getByTestId('tips-card')).toBeVisible();
-      for (const guide of guides) expect(screen.getByText(guide)).toBeVisible();
+      for (const guide of guides) {
+        const tip = screen.getByText(guide);
+        expect(tip).toBeVisible();
+        expect(tip.textContent?.split('\n')).toEqual([expect.stringMatching(/\S/), expect.stringMatching(/\S/)]);
+      }
       saveSettings({ ...saved, showTips: false });
       checkHidden();
     } finally {
@@ -2115,7 +2119,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
 
     const button = screen.getByTestId('dashboard-new-session');
     expect(button).toBeDisabled();
-    expect(button.textContent).toBe('Upgrading 25 / 100');
+    expect(button.textContent).toBe('UPGRADING\n25/100');
     expect(button).toHaveAttribute('aria-label', 'Upgrading managed resources, 25 of 100 complete');
     expect(button.getAttribute('style')).toContain('linear-gradient');
     expect(button.getAttribute('style')).toContain('var(--color-accent) 0%');
@@ -2126,6 +2130,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     (sessionStore as any)._setManagedReleaseProgress({ phase: 'writing', completed: 100, total: 100 });
     render(() => <Dashboard {...defaultProps} />);
     const complete = screen.getByTestId('dashboard-new-session');
+    expect(complete.textContent).toBe('UPGRADING\n100/100');
     expect(complete.getAttribute('style')).toContain('var(--color-accent) 100%');
   });
 

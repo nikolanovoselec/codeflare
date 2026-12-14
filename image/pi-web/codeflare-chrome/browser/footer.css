@@ -1,3 +1,16 @@
+/* The embedding app supplies the font faces. Keep the same family through
+   palette changes, including in the editor and plugin shadow roots. */
+:root[data-codeflare-vibe-events] {
+  --pi-font: 'JetBrains Mono', monospace;
+  --pi-mono: var(--pi-font);
+  --pi-control-font-family: var(--pi-font);
+  font-family: var(--pi-font);
+}
+
+:host-context(html[data-codeflare-vibe-events]) :is(.cm-editor, .cm-scroller, code, pre, kbd, samp) {
+  font-family: var(--pi-mono);
+}
+
 :host(chat-view) .chat {
   scrollbar-width: none;
 }
@@ -219,7 +232,7 @@
   font-size: 12px;
 }
 
-/* Normalize text without changing icon sizes or the system typefaces. */
+/* Normalize text without changing icon sizes. */
 :host(app-context-bar) .context-chip,
 :host(app-mobile-main-tabs) :is(.ui-tab, .tab-badge),
 :host(workspace-panel) .ui-tab,

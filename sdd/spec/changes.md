@@ -4,6 +4,12 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-14: Match Dashboard, Vibe and session switcher typography
+
+- REQ-AGENT-278, REQ-AGENT-322, REQ-GITHUB-323 and REQ-GITHUB-331: share JetBrains Mono, distinguish modes with an uppercase selector and opposite border motion, keep tips on two lines, restore the same border fade on every guide and align browser sizes and separators.
+- REQ-SESSION-248, REQ-GITHUB-334 and REQ-TERM-051: match session rows and label spacing in the Dashboard and switcher. Separate consecutive accented sessions without reducing the fourth-row preview.
+- REQ-STOR-260: keep the managed upgrade count together below the label.
+
 ## 2026-12-14: Keep background graph work off the interactive Pi thread
 
 - REQ-AGENT-023, REQ-AGENT-024, REQ-AGENT-025, REQ-AGENT-091, REQ-AGENT-245, REQ-VAULT-004 and REQ-VAULT-014: Graphify is on demand. Startup, prompt assembly, ordinary tools and repository changes no longer inspect or reconcile graphs. Queries join the Vault and current checkout only for the lifetime of the request.

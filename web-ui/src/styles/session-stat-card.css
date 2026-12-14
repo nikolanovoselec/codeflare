@@ -191,7 +191,7 @@
   background: transparent;
   color: #e8e8e8;
   --session-muted: #bcbcbc;
-  font: var(--text-base)/1.125rem system-ui, sans-serif;
+  font: var(--text-base)/1.125rem var(--font-mono);
   transition: border-color var(--transition-fast);
 }
 
@@ -208,6 +208,27 @@
     outline: 1px solid currentColor;
     box-shadow: 0 0 0 2px #202024;
   }
+}
+
+/* The picker wraps each row for multiview. Paint the gap inside the second
+   row on both surfaces, without changing row pitch or the current outline. */
+.dashboard-session-list > .session-stat-card:not(.session-stat-card--recovery):is(
+  [data-status="running"], [data-status="stopping"], :has(> .session-stat-card__shutdown-notice)
+),
+.session-dropdown__selectable-card:has(
+  > .session-stat-card:not(.session-stat-card--recovery):is([data-status="running"], [data-status="stopping"]),
+  > .session-stat-card:not(.session-stat-card--recovery) > .session-stat-card__shutdown-notice
+) {
+  & + & { --session-gap: 3px; }
+}
+
+.session-stat-card::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--session-gap, 0px);
+  background: var(--color-bg-base);
+  pointer-events: none;
 }
 
 /* Layer the shade behind the content, not over the label or action buttons. */
@@ -264,7 +285,7 @@
 .session-stat-card .stat-card__metric {
   min-inline-size: 0;
   padding: 0;
-  gap: var(--space-1);
+  gap: var(--space-3);
 }
 
 .session-stat-card :is(.stat-card__metric-label, .stat-card__metric-value) {
@@ -284,7 +305,14 @@
 }
 
 .session-stat-card__details { align-items: center; }
-.session-stat-card__details > span { color: var(--session-muted); overflow-wrap: anywhere; }
+.session-stat-card__details > span {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-3);
+  color: var(--session-muted);
+  overflow-wrap: anywhere;
+}
+.session-stat-card__details > span:last-child { justify-content: flex-end; }
 .session-stat-card__details strong { white-space: nowrap; }
 .session-stat-card__progress { margin-top: 4px; }
 
@@ -344,9 +372,19 @@
   }
 }
 
+/* Keep column starts steady when a live sample replaces placeholders. */
+@container (width >= 26rem) {
+  .session-stat-card .stat-card__metrics {
+    display: grid;
+    /* Reserve nine value characters after the HDD icon, label and gap. */
+    grid-template-columns: 1fr 1fr calc(12ch + 20px + var(--space-3));
+  }
+  .session-stat-card .stat-card__metric { justify-content: flex-start; }
+}
+
 /* The switcher can be narrow even on a wide screen. Keep all three readings
    aligned, stacking each label over its own value rather than wrapping groups. */
-@container (width < 23rem) {
+@container (width < 25rem) {
   .session-stat-card__shutdown-notice { min-block-size: calc(3.375rem + var(--notice-space)); }
   .session-stat-card .stat-card__metric {
     flex-direction: column;
@@ -370,7 +408,7 @@
   .session-stat-card__shutdown-notice { min-block-size: calc(5.625rem + var(--notice-space)); }
   .session-stat-card .stat-card__header { gap: 4px; }
   .session-stat-card__details { min-block-size: 3.375rem; }
-  .session-stat-card__details > span { display: flex; flex-direction: column; }
+  .session-stat-card__details > span { flex-direction: column; }
   .session-stat-card__details > span:last-child { align-items: flex-end; }
 }
 

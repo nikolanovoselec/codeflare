@@ -29,7 +29,7 @@ const css = await readFile(new URL('footer.css', chromePlugin), 'utf8');
 const palette = await readFile(new URL('graphite.css', chromePlugin), 'utf8');
 const workspaceCss = await Promise.all(['layout', 'header', 'animations', 'pi-web-chat', 'dashboard', 'dashboard-card', 'storage-browser'].map(file =>
   readFile(new URL(`../../web-ui/src/styles/${file}.css`, import.meta.url), 'utf8')));
-const dashboardCss = await Promise.all(['design-tokens', 'typography', 'icon-button', 'stat-cards', 'session-stat-card', 'session-dropdown', 'create-session-dialog', 'github-panel',
+const dashboardCss = await Promise.all(['design-tokens', 'typography', 'icon-button', 'stat-cards', 'session-switcher', 'session-stat-card', 'session-dropdown', 'create-session-dialog', 'github-panel',
   'operator-dropdown', 'session-limit-popup', 'session-context-menu', 'downloads-disabled-popup', 'terminal-tabs'].map(file =>
   readFile(new URL(`../../web-ui/src/styles/${file}.css`, import.meta.url), 'utf8')));
 // Exercise the real fitter in Chromium without depending on Node's TS loader.
@@ -1539,6 +1539,17 @@ try {
         profile.getBoundingClientRect().width !== menuWidth || label.textContent !== longEmail) {
       throw Error(width + ': a long Profile email must ellipsize in the viewport without widening the menu or losing its full text');
     }
+    const fonts = doc.createElement('link');
+    fonts.rel = 'stylesheet';
+    fonts.href = '/fonts/mono.css';
+    await new Promise((resolve, reject) => {
+      fonts.onload = resolve;
+      fonts.onerror = reject;
+      doc.head.append(fonts);
+    });
+    for (const weight of [400, 600]) {
+      if (!(await doc.fonts.load(weight + ' 14px "JetBrains Mono"')).length) throw Error('Missing Dashboard font ' + weight);
+    }
     verifyResponsiveDashboard(doc, width, fullFrame);
     viewport.remove();
   }
@@ -1585,8 +1596,8 @@ try {
       + '<div class="dashboard-panel"><div class="dashboard-panel-body"><div class="dashboard-content"><div class="dashboard-shared">'
       + '<div class="dashboard-launch">' + (tips ? strip : '') + '<div class="dashboard-new-session-wrapper"><button class="dashboard-new-session-btn">+ New Session</button></div></div>'
       + '<div class="dashboard-overview"><div class="dashboard-summaries">'
-      + summary('GitHub Latest', 'Select a name for GitHub or the timestamp to clone.', '<a class="stat-card__title type-section-header dashboard-github-card__link">OctoCat</a>', rows.latest)
-      + summary('Storage Usage', 'Check file and folder counts and how much space they use.', '<span class="stat-card__title type-section-header">Example</span>', metric)
+      + summary('GitHub Latest', 'Open a repo by name.\\nUse its timestamp to clone.', '<a class="stat-card__title type-section-header dashboard-github-card__link">OctoCat</a>', rows.latest)
+      + summary('Storage Usage', 'Check file and folder counts\\nand how much space they use.', '<span class="stat-card__title type-section-header">Example</span>', metric)
       + '</div></div></div></div></div></div></div></div></main></div>';
     const find = selector => doc.querySelector(selector);
     const box = element => element.getBoundingClientRect();
@@ -1621,6 +1632,7 @@ try {
         }));
         const widths = Array.from(ruler.children, glyph => box(glyph).width);
         const { breakAt, measure, scale } = tipLayout.fitTip(value, widths, box(copy).width);
+        if (breakAt < 0) throw Error(width + ': expected a two-line tip');
         message.style.width = measure + 'px';
         message.style.setProperty('--tip-scale', String(scale));
         message.replaceChildren(...letters.map((letter, i) => {
@@ -1704,6 +1716,31 @@ try {
     };
     checkFrame();
     checkLaunch();
+    const mode = doc.createElement('button');
+    mode.className = 'session-switcher';
+    mode.textContent = 'Code Mode';
+    find('.header-actions').prepend(mode);
+    for (const [surface, direction] of [['terminal', 'normal'], ['chat', 'reverse']]) {
+      mode.dataset.workspaceMode = surface;
+      const rim = doc.defaultView.getComputedStyle(mode, '::before');
+      const reduced = doc.defaultView.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (textStyle(mode).textTransform !== 'uppercase' || rim.pointerEvents !== 'none'
+          || (reduced ? rim.animationName !== 'none' : rim.animationDirection !== direction || parseFloat(rim.animationDuration) < 8)) {
+        throw Error(width + ': incorrect mode border for ' + surface);
+      }
+    }
+    mode.remove();
+    button.style.background = 'linear-gradient(to right, gold, orange)';
+    button.textContent = 'UPGRADING\\n45/45';
+    const countRange = doc.createRange();
+    countRange.setStart(button.firstChild, 10);
+    countRange.setEnd(button.firstChild, 15);
+    const counter = countRange.getBoundingClientRect();
+    if (countRange.getClientRects().length !== 1 || counter.top < box(button).top + 20) throw Error(width + ': upgrade count needs its own line');
+    near(counter.left + counter.width / 2, box(button).left + box(button).width / 2, 'centered count');
+    checkLaunch();
+    button.style.removeProperty('background');
+    button.textContent = '+ New Session';
     if (tips) checkRotation();
     if (tips && width === 390) {
       // A 320px phone minus its gutters, with enlarged system text.
@@ -1749,7 +1786,7 @@ try {
       near(box(summaries.lastElementChild).left - box(summaries.firstElementChild).right, 24, 'empty summary gap');
     }
     summaries.insertAdjacentHTML('beforebegin', '<section class="dashboard-sessions-section"><div class="dashboard-session-heading"><h2>Recent Sessions</h2></div>'
-      + '<div class="dashboard-session-frame">' + guide('Open or resume a session. Use its menu for more actions.')
+      + '<div class="dashboard-session-frame">' + guide('Open or resume a session.\\nUse its menu for options.')
       + '<div class="dashboard-session-list" role="region" aria-label="Recent Sessions"></div></div></section>');
     const frame = find('.dashboard-session-frame'), list = find('.dashboard-session-list');
     const sessionGuide = frame.querySelector('.dashboard-guide');
@@ -1779,8 +1816,36 @@ try {
       }
       if ((list.scrollHeight > list.clientHeight) !== (wide && count >= 4)) throw Error(width + ': unexpected session overflow for ' + count);
     }
+    function checkDivider(first, second) {
+      const divider = () => doc.defaultView.getComputedStyle(second, '::before');
+      for (const state of ['running', 'stopping', 'stopped']) {
+        first.dataset.status = state;
+        if ((divider().height === '3px') !== (state !== 'stopped')) throw Error(width + ': wrong session divider for ' + state);
+      }
+      const notice = doc.createElement('div');
+      notice.className = 'session-stat-card__shutdown-notice';
+      first.append(notice);
+      if (divider().height !== '3px') throw Error(width + ': missing dark gap during consolidation');
+      first.classList.add('session-stat-card--recovery');
+      if (divider().height !== '0px') throw Error(width + ': recovery should use an ordinary divider');
+      first.classList.remove('session-stat-card--recovery');
+      notice.remove();
+      first.dataset.status = 'running';
+    }
+    checkDivider(list.firstElementChild, list.children[1]);
     function checkSessionCard(row) {
       const originalHeight = box(row).height;
+      if (wide) {
+        near(originalHeight, 124, 'wide card height');
+        for (const detail of row.querySelectorAll('.session-stat-card__details strong')) {
+          const label = doc.createRange();
+          label.selectNodeContents(detail.parentElement.firstChild);
+          near(box(detail).left - label.getBoundingClientRect().right, 12, 'resume detail gap');
+        }
+        for (const value of row.querySelectorAll('.stat-card__metric-value')) {
+          near(box(value).left - box(value.previousElementSibling).right, 12, 'label to value gap');
+        }
+      }
       const metrics = row.querySelector('.stat-card__metrics');
       const values = metrics.querySelectorAll('.stat-card__metric-value');
       const details = row.querySelector('.session-stat-card__details');
@@ -1852,9 +1917,12 @@ try {
     const picker = doc.createElement('div');
     picker.className = 'session-dropdown session-dropdown--' + (phone ? 'bottom-sheet' : 'popover');
     picker.style.cssText = 'position:fixed;top:0;bottom:auto;left:0;box-sizing:border-box';
-    picker.innerHTML = '<div class="session-dropdown__selectable-card">' + card + '</div>';
+    picker.innerHTML = '<div class="session-dropdown__list">' + ('<div class="session-dropdown__selectable-card">' + card + '</div>').repeat(2) + '</div>';
     doc.body.append(picker);
-    checkSessionCard(picker.querySelector('.session-stat-card'));
+    const [current, nextCard] = picker.querySelectorAll('.session-stat-card');
+    checkSessionCard(current);
+    checkDivider(current, nextCard);
+    if (wide) near(box(current).width, 466, 'full-width picker card inside one border');
     picker.remove();
     const [latest, usage] = summaries.children;
     near(box(latest).width, box(usage).width, 'summary widths');
@@ -1885,19 +1953,20 @@ try {
       near(box(row.nextElementSibling.firstElementChild).top - box(row.firstElementChild).top, wide && !tips ? 45 : 36, 'summary row pitch');
     }
     function checkBodyType(element) {
+      if (!textStyle(element).fontFamily.includes('JetBrains Mono')) throw Error(width + ': wrong Dashboard family for ' + element.className);
       if (textStyle(element).fontSize !== '14px') throw Error(width + ': expected 14px for ' + element.className + ', got ' + textStyle(element).fontSize);
     }
     for (const element of overview.querySelectorAll('.stat-card__title, .stat-card__metric-label, .stat-card__metric-value')) checkBodyType(element);
     content.insertAdjacentHTML('beforeend', '<div class="dashboard-browsers"' + (phone ? ' data-layout="flip"' : '') + '>'
       + '<div class="panel-flip-face panel-flip-face--github" data-active="false"><div class="dashboard-browser-heading"><h2>GitHub Browser</h2>'
       + (phone ? '<button class="icon-button">Flip</button>' : '') + '</div>'
-      + '<div class="github-panel">' + guide('Select visibility or size to clone into a new or running session.')
+      + '<div class="github-panel">' + guide('Select visibility or size\\nto clone into a session.')
       + '<div class="github-connected-header"><a class="github-connected-login">OctoCat</a><div class="github-connected-actions">'
       + ['Search', 'Sync', 'Disconnect'].map(title => '<button class="icon-button" title="' + title + '"></button>').join('') + '</div></div>'
       + '<div class="github-repo-list"><div class="github-repo-rows">' + rows.repo + '</div></div></div></div>'
       + '<div class="panel-flip-face panel-flip-face--storage" data-active="true"><div class="dashboard-browser-heading"><h2>Storage Browser</h2>'
       + (phone ? '<button class="icon-button">Flip</button>' : '') + '</div>'
-      + '<div class="storage-browser">' + guide('Open a folder. See file counts and sizes on the right.')
+      + '<div class="storage-browser">' + guide('Open a folder to see\\nfile counts and sizes.')
       + '<div class="storage-browser-header"><nav class="storage-breadcrumbs"><button class="breadcrumb-item">~/</button></nav>'
       + '<div class="storage-actions"></div></div><div class="storage-drop-zone">' + rows.folder + rows.file.repeat(19)
       + '</div></div></div></div>');
@@ -1944,7 +2013,7 @@ try {
       const text = range.getBoundingClientRect(), style = textStyle(help);
       checkBodyType(help);
       if (style.lineHeight !== '20px' || style.fontWeight !== '400' || style.backgroundImage !== 'none'
-          || !text.height || text.height > 41 || text.left < box(owner).left + 16 || text.bottom > box(help).bottom + 1) {
+          || text.height < 30 || text.height > 41 || textStyle(owner).overflowX === 'hidden' || text.left < box(owner).left + 16 || text.bottom > box(help).bottom + 1) {
         throw Error(width + ': guide must fit two lines inside ' + owner.className + ', got ' + text.height + 'px of text');
       }
       near(box(owner).right - text.right, 17, 'right-aligned guide inset');
@@ -1968,7 +2037,17 @@ try {
       near(box(separator).left - box(label).right, 4, 'metadata left gap');
       near(box(size).left - box(separator).right, 4, 'metadata right gap');
       near(box(group.parentElement).right - box(size).right, 16, 'metadata right inset');
-      if (box(size).width < 8 * ch - 1 || (storageCount && box(label).width < 3 * ch - 1)) throw Error(width + ': narrow metadata columns');
+      const right = box(size).right, offset = right - box(separator).left;
+      const initial = size.textContent;
+      for (const sample of ['0 B', '206.13 MB', '1023.99 GB']) {
+        size.textContent = sample;
+        const range = doc.createRange();
+        range.selectNodeContents(size);
+        near(range.getBoundingClientRect().right, right, 'flush size units');
+        near(right - box(separator).left, offset, 'stable separator across digit counts');
+      }
+      size.textContent = initial;
+      if (box(size).width < 10 * ch - 1 || (storageCount && box(label).width < 3 * ch - 1)) throw Error(width + ': narrow metadata columns');
     }
     const files = find('.storage-drop-zone'), repos = find('.github-repo-rows');
     near(box(files.firstElementChild).height, 44, 'Storage folder height');
@@ -2341,6 +2420,11 @@ const server = createServer(async (req, res) => {
   const { pathname, searchParams } = new URL(req.url, 'http://fixture');
   const prefix = pathname.startsWith(attachment) ? attachment : undefined;
   const scoped = prefix ? pathname.slice(prefix.length) : undefined;
+  if (['/fonts/mono.css', '/fonts/JetBrainsMono-Regular.ttf', '/fonts/JetBrainsMono-SemiBold.ttf', '/fonts/JetBrainsMono-Bold.ttf'].includes(pathname)) {
+    const bytes = await readFile(new URL('../../web-ui/public' + pathname, import.meta.url));
+    res.writeHead(200, { 'content-type': pathname.endsWith('.css') ? 'text/css' : 'font/ttf' }).end(bytes);
+    return;
+  }
   if (req.method === 'GET' && pathname === previewPath && searchParams.get('path') === 'launch-rail.png') {
     const destination = req.headers['sec-fetch-dest'];
     previewDestinations.push(destination);
@@ -3601,7 +3685,8 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     if (!copyright || !context) return false;
     const caption = getComputedStyle(copyright);
     const readout = getComputedStyle(context);
-    return caption.fontFamily === readout.fontFamily && caption.fontSize === readout.fontSize;
+    return caption.fontFamily.includes('JetBrains Mono') && caption.fontFamily === readout.fontFamily
+      && caption.fontSize === readout.fontSize && [...document.fonts].some(face => face.family.includes('JetBrains Mono') && face.status === 'loaded');
   })()`);
   await until('copyright typography matches the context readout', matchingStatusTypography, Boolean);
   await until('footer hides cumulative token totals but still shows context usage', () => page(`(() => {
@@ -5127,7 +5212,7 @@ async function verifyVibeComposerHint(page, send, until) {
     const attach = editor.shadowRoot.querySelector('[data-composer-action="attach"]').getBoundingClientRect();
     const bounds = content.getBoundingClientRect();
     return { copy, accessibleHint: content.getAttribute('aria-placeholder'), name: content.getAttribute('aria-label'),
-      size: style.fontSize, weight: style.fontWeight, color: style.color, clamp: style.webkitLineClamp,
+      family: contentStyle.fontFamily, size: style.fontSize, weight: style.fontWeight, color: style.color, clamp: style.webkitLineClamp,
       visible: content.checkVisibility() && style.visibility === 'visible' && style.display !== 'none'
         && style.opacity !== '0',
       width, height, neededHeight, textOverflows, availableHeight, clip, atRest: scroller.scrollTop === 0 && scroller.scrollLeft === 0,
@@ -5153,6 +5238,7 @@ async function verifyVibeComposerHint(page, send, until) {
   async function checkHint(label) {
     const result = await until(label + ': branded placeholder', probe, value => value?.accessibleHint === hint);
     assert.deepEqual([result.copy, result.accessibleHint, result.name], [hint, hint, 'Message Codeflare'], label + ': visible and accessible copy');
+    assert.match(result.family, /JetBrains Mono/, label + ': composer uses the shared font');
     assert.deepEqual([result.size, result.weight, result.color], ['14px', '400', 'rgb(146, 146, 146)'], label + ': dim regular 14px type');
     const bounds = await hintBounds(result.contentOrigin);
     assert.ok(!result.textOverflows, label + ': the full hint text must fit horizontally');

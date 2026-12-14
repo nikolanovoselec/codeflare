@@ -1,12 +1,13 @@
 import type { Component } from 'solid-js';
 
+// Explicit breaks keep short guides on two lines even on wide cards.
 const messages = {
-  sessions: 'Open or resume a session. Use its menu for more actions.',
-  latest: 'Select a name for GitHub or the timestamp to clone.',
-  usage: 'Check file and folder counts and how much space they use.',
-  github: 'Select visibility or size to clone into a new or running session.',
-  connect: 'Connect GitHub to browse and clone repositories.',
-  storage: 'Open a folder. See file counts and sizes on the right.',
+  sessions: 'Open or resume a session.\nUse its menu for options.',
+  latest: 'Open a repo by name.\nUse its timestamp to clone.',
+  usage: 'Check file and folder counts\nand how much space they use.',
+  github: 'Select visibility or size\nto clone into a session.',
+  connect: 'Connect GitHub to browse\nand clone repositories.',
+  storage: 'Open a folder to see\nfile counts and sizes.',
 };
 
 const DashboardGuide: Component<{ topic: keyof typeof messages }> = props => (

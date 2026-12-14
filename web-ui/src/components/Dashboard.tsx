@@ -245,7 +245,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
     if (sessionStore.managedReleaseStatus !== 'upgrading') return undefined;
     const progress = sessionStore.managedReleaseProgress;
     if (progress?.phase === 'finalizing') return 'Finalizing';
-    if (progress?.phase === 'writing') return `Upgrading ${progress.completed} / ${progress.total}`;
+    if (progress?.phase === 'writing') return `UPGRADING\n${progress.completed}/${progress.total}`;
     return 'Upgrading';
   });
   const managedUpgradeAriaLabel = createMemo(() => {

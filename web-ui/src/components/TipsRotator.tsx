@@ -68,7 +68,7 @@ export function filterTips(): Tip[] {
 
 const ROTATION_INTERVAL_MS = 15_000;
 
-// The ruler uses the same isolated system-font glyphs as the visible slots.
+// The ruler uses the same isolated glyphs as the visible slots.
 // Measure once per size change, never during a scramble frame.
 const letters = [...new Set(ALL_TIPS.map(tip => tip.text).join(''))];
 
