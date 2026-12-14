@@ -80,7 +80,8 @@ When **VS Code** is the effective workspace, Dashboard **New Session** starts Pi
 
 - When the picker is available, choose Vibe or Code in the header before using a Dashboard card. The card menu retains lifecycle actions but has no Chat or Terminal override ([REQ-AGENT-276](../../sdd/spec/agents.md#req-agent-276-vibe-and-code-workspace-preference), AC5).
 - For [workspace startup](../../sdd/spec/terminal.md#req-term-050-workspace-startup-display), compare Code and Vibe on desktop and phone. Look for a frameless session heading, reported percentage and single-color bar above the bordered **Startup progress** and **Details** groups.
-- With Dashboard set to Vibe, resume a stopped Code session that had Pi and Bash open. Repeat with a saved split. Only tab 1 should appear from the first startup frame through **Open**. Returning to a running session must keep its tabs and chosen split.
+- With Dashboard set to Vibe, resume a stopped Code session that had Pi and Bash open. Repeat with a saved split. Expect only tab 1 and no split from the first startup frame through **Open**.
+- Return to a running session. Verify its tabs and chosen split remain intact.
 - Compare Vibe Start and Resume with untiled Code. On desktop and tablet the header should already be centered at the same width and height above the loading area. Phones stay edge to edge. Compact Chat may recenter after **Open**.
 - In both modes, check that startup uses the Dashboard’s JetBrains Mono without changing text sizes or weights.
 - Times and detail values align right. Check long values wrap, and **Open** stays reachable by scrolling on short screens.

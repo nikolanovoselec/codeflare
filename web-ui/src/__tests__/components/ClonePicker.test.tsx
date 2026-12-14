@@ -113,6 +113,11 @@ describe('ClonePicker', () => {
       height.mockReturnValue(225);
       fireEvent.resize(window);
       expect(picker.style.top).toBe('112px');
+      top = 200;
+      height.mockReturnValue(400);
+      fireEvent.resize(window);
+      expect(picker.style.top).toBe('240px');
+      expect(picker.style.getPropertyValue('--picker-space')).toBe('352px');
       top = 8;
       trigger.getBoundingClientRect = () => new DOMRect(0, top, 100, 32);
       fireEvent.scroll(document);

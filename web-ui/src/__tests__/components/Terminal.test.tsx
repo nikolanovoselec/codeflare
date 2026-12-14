@@ -620,11 +620,13 @@ describe('Terminal Component', () => {
 
     it('focuses mobile input on click', () => {
       render(() => <Terminal {...defaultProps} />);
+      const mounted = vi.mocked(terminalStore.setTerminal).mock.calls[0][2];
+      vi.mocked(focusMobileTerminal).mockClear();
 
       const container = document.querySelector('.terminal-container')!;
       container.dispatchEvent(new MouseEvent('click', { bubbles: true }));
 
-      expect(focusMobileTerminal).toHaveBeenCalledWith(mockTerminalInstance);
+      expect(vi.mocked(focusMobileTerminal).mock.calls[0][0]).toBe(mounted);
     });
 
     it('should set user-select: none on terminal container for mobile', () => {

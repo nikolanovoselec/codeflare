@@ -942,6 +942,22 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     }
   });
 
+  it('REQ-TERM-007 AC2: Dashboard return keeps the running Classic split and active tab', async () => {
+    navigationRendering.realTerminalArea = true;
+    const id = 'abcdef0123456789';
+    mockSessions = [createMockSession({ id, workspace: 'terminal', terminalMode: 'classic', agentType: 'bash' })];
+    mockTabOrder = ['1', '2'];
+    mockTerminalsForSession = { tabs: mockTabOrder.map(id => ({ id })), activeTabId: '2' };
+    mockTilingForSession = { enabled: true, layout: '2-split' };
+    render(() => <Layout />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Return to session' }));
+    expect(await screen.findByTestId('workspace-content-1')).toBeVisible();
+    const second = screen.getByTestId('workspace-content-2');
+    expect(second).toBeVisible();
+    await waitFor(() => expect(second).toHaveAttribute('data-focused', 'true'));
+    expect(terminalWorkspaceStore.getVisiblePanes()[0].terminalId).toBe('2');
+  });
+
   it.each([false, true])('fits the Vibe startup header and retains the same Chat frame through Open (phone: %s)', async phone => {
     mockPhone = phone;
     const style = document.createElement('style');
@@ -957,14 +973,18 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     mockSessions = [createMockSession({ id, workspace: 'terminal', agentType: 'pi', generation: 7, piSurface: 'chat' })];
     window.history.replaceState(null, '', `/app/session/${id}`);
     const workspaceNotice = vi.fn(() => new Promise<Response>(() => {}));
-    vi.stubGlobal('fetch', async (url: string) => url.endsWith('/workspace-ready?generation=7') ? workspaceNotice() : Response.json(url.endsWith('/_switch?generation=7')
-      ? { phase: 'active', surface: 'chat', chatUrl: `/api/pi-web/${id}/g/7/a/00000000-0000-4000-8000-000000000001/?view=chat` } : {}));
+    let confirmSurface!: (response: Response) => void;
+    const pending = new Promise<Response>(resolve => { confirmSurface = resolve; });
+    vi.stubGlobal('fetch', async (url: string) => url.endsWith('/workspace-ready?generation=7') ? workspaceNotice()
+      : url.endsWith('/_switch?generation=7') ? pending : Response.json({}));
     try {
       render(() => <Layout />);
-      const header = screen.getByRole('banner');
+      const header = await screen.findByRole('banner');
       const workspace = header.parentElement!;
       const startupDisplay = phone ? 'contents' : 'flex';
       expect(getComputedStyle(workspace).display).toBe(startupDisplay);
+      confirmSurface(Response.json({ phase: 'active', surface: 'chat',
+        chatUrl: `/api/pi-web/${id}/g/7/a/00000000-0000-4000-8000-000000000001/?view=chat` }));
       const frame = await screen.findByTitle('Pi Chat');
       if (!(frame instanceof HTMLIFrameElement)) throw new Error('Expected the stock Chat frame');
       expect(getComputedStyle(workspace).display).toBe(startupDisplay);
