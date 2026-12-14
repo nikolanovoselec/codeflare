@@ -494,14 +494,15 @@ describe('useTerminal hook', () => {
     }
   });
 
-  it.each(['interaction', 'blur', 'hide', 'hidden sign-in', 'activation', 'blurred initialization', 'Herdr tap', 'focus before visibility', 'preserve focus on return'] as const)(
+  it.each(['interaction', 'blur', 'hide', 'hidden sign-in', 'activation', 'blurred initialization', 'awaiting OPEN', 'Herdr tap', 'focus before visibility', 'preserve focus on return'] as const)(
     'REQ-TERM-016: sends resize authority only for eligible browser activity (%s)', async scenario => {
       const { terminalStore: transport } = await vi.importActual<typeof import('../../stores/terminal')>('../../stores/terminal');
       const methods = ['connect', 'getConnectionState', 'claimResizeAuthority', 'clearPendingResizeAuthority',
         'resize', 'disposeLocalTerminal', 'setTerminal', 'startUrlDetection', 'stopUrlDetection'] as const;
       const previous = Object.fromEntries(methods.map(key => [key, terminalStore[key]]));
       Object.assign(terminalStore, Object.fromEntries(methods.map(key => [key, transport[key]])));
-      const [initializing, setInitializing] = createSignal(scenario === 'blurred initialization');
+      const [initializing, setInitializing] = createSignal(scenario === 'blurred initialization' || scenario === 'awaiting OPEN');
+      if (scenario === 'awaiting OPEN') vi.mocked(sessionStore.getInitProgressForSession).mockReturnValue({ stage: 'ready', progress: 100, message: 'Ready' });
       vi.mocked(sessionStore.isSessionInitializing).mockImplementation(initializing);
       const browserFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
       vi.mocked(isTouchDevice).mockReturnValue(scenario === 'Herdr tap');
@@ -556,7 +557,13 @@ describe('useTerminal hook', () => {
         await vi.advanceTimersByTimeAsync(0);
         expect(sent).toEqual(scenario === 'interaction' || scenario === 'Herdr tap' ? [focus, size] : [size]);
 
-        if (scenario === 'interaction') {
+        if (scenario === 'awaiting OPEN') {
+          sent.length = 0;
+          window.dispatchEvent(new Event('focus'));
+          expect(sent).not.toContain(focus);
+          setInitializing(false);
+          expect(sent).toContain(focus);
+        } else if (scenario === 'interaction') {
           sent.length = 0;
           observer!.callback([], observer!);
           expect(sent).toEqual([size]);
@@ -635,6 +642,7 @@ describe('useTerminal hook', () => {
         vi.stubGlobal('WebSocket', OriginalWebSocket);
         vi.useRealTimers();
         vi.mocked(sessionStore.isSessionInitializing).mockReturnValue(false);
+        if (scenario === 'awaiting OPEN') vi.mocked(sessionStore.getInitProgressForSession).mockReturnValue(null);
         vi.mocked(isTouchDevice).mockReturnValue(false);
       }
     },

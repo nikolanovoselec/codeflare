@@ -439,6 +439,8 @@ attachTerminalConnectionHandler(wss, {
   log,
   logWsEvent,
   readiness: () => ({ initFlagObserved, terminalServiceReady }),
+  // useTerminal claims focus only after OPEN, not on the prewarm attachment.
+  onTerminalFocus: id => { if (id === `${piSessionId}-1`) piHandover?.terminalOpened(); },
   primaryAttachment: (id, generation) => id === `${piSessionId}-1` && generation === piGeneration
     ? piWebRuntime?.codeAttachmentTicket() : undefined,
   keepalivePingMs: WS_KEEPALIVE_PING_MS,

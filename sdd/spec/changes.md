@@ -4,6 +4,11 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-14: Isolate Vibe naming and defer Classic clone offers
+
+- [Vibe’s bundled naming extension](agents.md#req-agent-274-stock-pi-chat-controls) no longer receives the first prompt in Code, including after profile restoration.
+- Classic Code waits for **Open** before offering [clone handover](agents.md#req-agent-331-resume-a-shared-pi-transcript-after-clone) and protects newer local history from replacement.
+
 ## 2026-12-14: Make Dashboard guidance optional and compact the browser rows
 
 - **Show tips on dashboard** now controls the [rotating strip and five guides](agents.md#req-agent-300-dashboard-tip-rotation). Switching it off leaves [New Session](github.md#req-github-331-dashboard-launcher-across-modes) without a Welcome card.

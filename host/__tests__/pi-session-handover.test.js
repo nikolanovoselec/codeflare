@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { importPiExtension } from './fixtures/pi-extension-module.mjs';
+import { prepareNativeHandover } from '../src/pi-web-transcript-handover.ts';
 import { createPiWebHandoff } from '../src/pi-web-handoff.ts';
 
 const { createHandoverBaseline, decideTranscriptHandover, confirmTranscriptHandover, readCloneHandover, buildImportedTranscript, findLocalHandover, prepareHandoverTarget, snapshotHandoverTarget, resumeAfterNativeTeardown } = await importPiExtension('session-handover');
@@ -361,6 +362,29 @@ test('REQ-AGENT-330: offers only one committed native transcript and reads the s
   assert.equal(saved?.id, repo.id);
   assert.equal(saved?.name, name);
   assert.deepEqual(saved?.branch.map(item => item.id), ['begin', 'foreign-workflow', 'shared']);
+  await t.test('REQ-AGENT-331: Classic resumes a newer local superset without importing the older clone', async () => {
+    const dir = join(root, 'sessions');
+    mkdirSync(dir);
+    const path = join(dir, name);
+    const local = [{ ...header, cwd: root }, ...rows.slice(1), { ...entry('later', 20), parentId: 'shared',
+      message: { role: 'user', content: 'Local work after sharing', timestamp: Date.parse(time(20)) } }];
+    const bytes = local.map(row => JSON.stringify(row)).join('\n') + '\n';
+    writeFileSync(path, bytes);
+    const comparedStamp = snapshotHandoverTarget(dir, saved.id).stamp;
+    const match = (await findLocalHandover(dir, saved.id)).saved;
+    const action = decideTranscriptHandover(saved, { ...match, active: false });
+    assert.equal(action, 'resume-local');
+    assert.equal(decideTranscriptHandover(saved, { ...match, active: true }), 'none');
+    const prepare = prepareNativeHandover(dir, root, resolve(import.meta.dirname, '../../preseed/agents/pi/extensions/session-handover.ts'));
+    const offer = { repo: root, blob: saved.blob, id: saved.id, action, comparedStamp, leaf: null };
+    await assert.rejects(prepare({ ...offer, action: 'replace-local' }, false), /changed/);
+    const resume = await prepare(offer, false);
+    assert.equal(await confirmTranscriptHandover({ select: async () => 'Yes' }, action, root), true);
+    resume.validate();
+    assert.deepEqual(resume(), { id: saved.id, path, cwd: root });
+    assert.equal(readFileSync(path, 'utf8'), bytes);
+    assert.deepEqual(readdirSync(dir), [name]);
+  });
   const imported = buildImportedTranscript(saved, '/receiving/workspace').trim().split('\n').map(JSON.parse);
   assert.deepEqual(imported[0], { ...header, cwd: '/receiving/workspace' });
   assert.deepEqual(imported.slice(1).map(item => [item.id, item.parentId]), [['begin', null], ['shared', 'begin']]);

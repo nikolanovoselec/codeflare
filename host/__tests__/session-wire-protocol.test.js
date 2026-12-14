@@ -212,9 +212,10 @@ it('REQ-TERM-028 AC5: Host attention WebSocket handles dispositions, not PTY tra
   const session = new Session('workspace-1');
   const { runtime, proxy, app } = attentionProxy(session);
   const terminalWss = new WebSocketServer({ noServer: true });
+  const opened = new Set();
   const sessionManager = { getOrCreate: () => session, clients: new Map(), sessions: new Map([[session.id, session]]) };
   attachTerminalConnectionHandler(terminalWss, {
-    sessionManager, log() {}, logWsEvent() {}, readiness: () => ({ terminalServiceReady: true }),
+    sessionManager, onTerminalFocus: id => opened.add(id), log() {}, logWsEvent() {}, readiness: () => ({ terminalServiceReady: true }),
     keepalivePingMs: 60_000, maxControlMsgLength: 512,
   });
   const target = { host: '127.0.0.1', port: 1 };
@@ -266,6 +267,10 @@ it('REQ-TERM-028 AC5: Host attention WebSocket handles dispositions, not PTY tra
   code.send('code-only keystroke');
   send(code, { type: 'resize', cols: 120, rows: 35 });
   await flush(code);
+  assert.equal(opened.size, 0, 'attachment and resize do not open the terminal');
+  send(code, { type: 'focus' });
+  await flush(code);
+  assert.ok(opened.has(session.id), 'the visible Code pane has given its post-OPEN focus signal');
   const eventOnCode = frame(code);
   const eventOnVibe = frame(vibe);
   session.enqueueAgentEvent('input-required');

@@ -656,6 +656,7 @@ None.
 
 - Before terminal-service admission, the Worker and Host refuse upgrades with retryable 1013 without assigning a PTY. <!-- @impl: src/routes/terminal.ts::handleWebSocketUpgrade --> <!-- @impl: host/src/terminal-ws.ts::attachTerminalConnectionHandler -->
 - Startup attachment uses [authenticated session and terminal identity](#req-term-002-websocket-connection-to-container-pty) and [browser visible-pane ownership](#req-term-011-visible-terminal-panes-own-websocket-connections). `mounting` is neither server-side pane selection nor OPEN.
+- [Classic clone offers](agents.md#req-agent-331-resume-a-shared-pi-transcript-after-clone) are not blocking startup questions; attachment and initial resize do not release them. <!-- @test: web-ui/src/__tests__/hooks/useTerminal.test.ts (REQ-TERM-016: sends resize authority only for eligible browser activity (%s)) --> <!-- @impl: host/src/terminal-ws.ts::attachTerminalConnectionHandler --> <!-- @impl: web-ui/src/hooks/useTerminal.ts::useTerminal --> <!-- @test: host/__tests__/session-wire-protocol.test.js (REQ-TERM-028 AC5: Host attention WebSocket handles dispositions, not PTY traffic, and refuses stale attachments) -->
 - The three-minute startup guard, bounded prewarm orphan window and MultiView visible-pane ownership remain unchanged.
 
 **Priority:** P0

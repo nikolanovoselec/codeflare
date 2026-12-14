@@ -389,9 +389,34 @@ async function verifyRestoredBundledWorkflows(settingsPath, firstSources) {
   await closeAndCheckReaping();
 }
 
+// A restored profile can already contain this bundled package before either writer starts.
+async function verifyNamingIsolation() {
+  const { default: naming } = await import(join(bundled, 'session-naming/extensions/index.js'));
+  const previous = process.env.CODEFLARE_PI_WEB_DAEMON;
+  const previousPid = process.env.CODEFLARE_PI_TERMINAL_PID;
+  try {
+    for (const [daemon, terminal] of [[false, true], [true, true], [false, false], [true, false]]) {
+      if (terminal) process.env.CODEFLARE_PI_TERMINAL_PID = String(process.pid);
+      else delete process.env.CODEFLARE_PI_TERMINAL_PID;
+      if (daemon) process.env.CODEFLARE_PI_WEB_DAEMON = '1';
+      else delete process.env.CODEFLARE_PI_WEB_DAEMON;
+      const handlers = new Map();
+      naming({ on: (event, handler) => handlers.set(event, handler) });
+      assert.equal(handlers.has('before_agent_start'), daemon && !terminal,
+        'REQ-AGENT-274: only the Vibe daemon may subscribe to first prompts for bundled naming');
+    }
+  } finally {
+    if (previous === undefined) delete process.env.CODEFLARE_PI_WEB_DAEMON;
+    else process.env.CODEFLARE_PI_WEB_DAEMON = previous;
+    if (previousPid === undefined) delete process.env.CODEFLARE_PI_TERMINAL_PID;
+    else process.env.CODEFLARE_PI_TERMINAL_PID = previousPid;
+  }
+}
+
 try {
   for (const dir of [cwd, runtimeDir, agentDir, localWorkflows]) mkdirSync(dir, { recursive: true, mode: 0o700 });
   writeFileSync(join(localWorkflows, 'package.json'), JSON.stringify({ name: 'smoke-user-workflows', version: '1.0.0' }));
+  await verifyNamingIsolation();
   const settingsPath = join(agentDir, 'settings.json');
   // Restored managed profiles can retain exact exclusions of retired non-client extensions.
   const managedExtensions = ['-builtin:mcp', '-extensions/mcp-portal-oauth.ts',

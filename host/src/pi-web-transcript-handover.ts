@@ -51,10 +51,12 @@ export function createPiWebTranscriptHandover(
   prepare: Prepare, failed: () => void,
 ) {
   const inbox = createCloneHandoverInbox(runtime.cwd);
+  let terminalOpened = false;
   let baseline: { key: string; id: string; oldest?: string } | undefined;
   let offer: { token: string; source: Source; peer: number; expires: number; install: Installer } | undefined;
   return {
     enqueue: inbox.enqueue,
+    terminalOpened() { terminalOpened = true; },
     async request(value: unknown, peer?: number): Promise<unknown> {
       if (peer === undefined || !value || typeof value !== 'object') return;
       const input = value as Partial<Clone> & { op?: unknown; writer?: unknown; openedOldest?: unknown; token?: unknown };
@@ -69,8 +71,12 @@ export function createPiWebTranscriptHandover(
           if (typeof oldest === 'string' && oldest.length <= 30 && Number.isFinite(Date.parse(oldest))
             && opening.capture) baseline.oldest = oldest;
         }
+        // Capture the opening baseline immediately. Withhold the entire reply so
+        // neither the queued path nor a direct native clone can start a dialog.
+        if (surface === 'terminal' && !terminalOpened) return;
         return { path: inbox.take(), oldest: baseline.oldest };
       }
+      if (surface === 'terminal' && !terminalOpened) return;
       if (input.op === 'offer-clone') {
         if (!['import', 'resume-local', 'replace-local'].includes(input.action ?? '')) return;
         const repo = inbox.repoPath(input.repo);
@@ -110,6 +116,14 @@ export function prepareNativeHandover(dir: string, cwd: string, modulePath: stri
     const handover = await import(pathToFileURL(modulePath).href);
     const saved = handover.readCloneHandover(repo);
     if (!saved || saved.id !== id || saved.blob !== blob) throw new Error('The approved Git transcript changed');
+    // A replacement must not discard an unloaded winner. Recheck the saved
+    // branch at the Host before authorizing a write, never by file or Git time.
+    if (!active && action === 'replace-local') {
+      const local = await handover.findLocalHandover(dir, id);
+      if (!local || handover.decideTranscriptHandover(saved, { ...local.saved, active: false }) !== action) {
+        throw new Error('Local Pi transcript selection changed');
+      }
+    }
     const install = handover.prepareHandoverTarget(saved, dir, cwd, action, comparedStamp, active ? leaf : undefined) as Installer;
     return Object.assign(() => install(), { validate() {
       if (handover.readCloneHandover(repo)?.blob !== blob) throw new Error('The approved Git transcript changed');

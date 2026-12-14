@@ -723,11 +723,19 @@ const files = new URL('dist/pi-web-plugins/files/browser/pi-web-plugin.js', root
 const filesSource = readFileSync(files, 'utf8');
 const filesPatched = patchPiWebFilesImageOpen(filesSource);
 
+// Stock registers this package in the shared user profile. Scope its entry
+// point, not the user's settings, so a restored Code profile stays isolated.
+const naming = new URL('dist/pi-packages/session-naming/extensions/index.js', root);
+const namingSource = readFileSync(naming, 'utf8');
+const namingEntry = 'export default function sessionNaming(pi) {';
+const namingPatched = replaceReviewed(namingSource, [[namingEntry,
+  `${namingEntry}\n    if (process.env.CODEFLARE_PI_WEB_DAEMON !== "1" || process.env.CODEFLARE_PI_TERMINAL_PID) return;`]]);
+
 const privateInput = new URL('dist/pi-packages/private-input/browser/pi-web-plugin.js', root);
 const privateInputSource = readFileSync(privateInput, 'utf8');
 const privateInputPatched = patchPiWebPrivateInputForm(privateInputSource);
 
-for (const [file, original, updated] of [[path, source, patched], [index, documentSource, documentPatched],
+for (const [file, original, updated] of [[naming, namingSource, namingPatched], [path, source, patched], [index, documentSource, documentPatched],
   [routes, routesSource, routesPatched], [gateway, gatewaySource, gatewayPatched], [transcript, transcriptSource, transcriptPatched], [dialogs, dialogsSource, dialogsPatched],
   [dialogService, dialogServiceSource, dialogServicePatched], [files, filesSource, filesPatched], [privateInput, privateInputSource, privateInputPatched]]) {
   if (updated !== original) writeFileSync(file, updated);

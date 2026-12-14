@@ -113,7 +113,9 @@ test('Git handover offers only to a current writer and consumes consent before t
     const stamp = '2026-12-09T08:00:00.000Z';
     const lateStamp = '2026-12-09T10:00:00.000Z';
     assert.equal(await request({ op: 'next-clone' }, { ...current, generation: 2 }), null);
-    assert.deepEqual(await request({ op: 'next-clone', openedOldest: stamp }), { path: repo, oldest: stamp });
+    assert.equal(await request({ op: 'next-clone', openedOldest: stamp }), null, 'prewarmed Terminal must not display a clone offer');
+    handover.terminalOpened();
+    assert.deepEqual(await request({ op: 'next-clone', openedOldest: lateStamp }), { path: repo, oldest: stamp });
     assert.deepEqual(await request({ op: 'next-clone', openedOldest: lateStamp }), { oldest: stamp });
     const candidate = { op: 'offer-clone', action: 'replace-local', id: 'pi-session', repo, blob: 'f'.repeat(40), comparedStamp: '1:2:3:4:5', leaf: 'local' };
     assert.equal(await request({ ...candidate, op: 'resume-clone' }), null, 'an unsolicited replacement never stops the writer');
