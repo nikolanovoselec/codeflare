@@ -34,6 +34,7 @@ import {
   isFirstMessage,
   isRealUserPrompt,
   isGraphifyExtractionChunk,
+  vaultAttemptId,
   vaultEvidenceSpoolRoot,
   isResumedSession,
   isSyntheticPrompt,
@@ -244,12 +245,8 @@ function stagedManifestPath(paths: MemoryVaultPaths, requestId: string): string 
   return join(paths.vaultRoot, "graphify-out", `vault-extract-manifest.${requestId}.pending.json`);
 }
 
-function requestChunkPath(paths: MemoryVaultPaths, requestId: string): string {
-  return join(paths.vaultRoot, "graphify-out", `.graphify_chunk_${requestId}.json`);
-}
-
-function requestWorkingChunkPath(paths: MemoryVaultPaths, requestId: string): string {
-  return `${requestChunkPath(paths, requestId)}.work`;
+function requestChunkPath(paths: MemoryVaultPaths, requestId: string, reminder: number): string {
+  return join(paths.vaultRoot, "graphify-out", `.graphify_chunk_${vaultAttemptId(requestId, reminder)}.json`);
 }
 
 function captureOutputPath(paths: MemoryVaultPaths, request: MemoryCaptureRequest): string {
@@ -388,11 +385,13 @@ function absoluteChangedFiles(paths: MemoryVaultPaths, hashes: Record<string, st
 }
 
 function cleanupVaultEvidence(requestId: string): void {
-  try {
-    rmSync(vaultEvidenceSpoolRoot(tmpdir(), requestId), { force: true, recursive: true });
-  } catch {
-    // Temporary filesystem trouble cannot block retirement or the next extraction.
-    console.warn("Could not remove temporary Vault extraction evidence.");
+  for (let reminder = 0; reminder <= 5; reminder++) {
+    try {
+      rmSync(vaultEvidenceSpoolRoot(tmpdir(), requestId, reminder), { force: true, recursive: true });
+    } catch {
+      // A cleanup error must not strand the other attempts or block retirement.
+      console.warn("Could not remove temporary Vault extraction evidence.");
+    }
   }
 }
 
@@ -404,8 +403,11 @@ function cleanupVaultRequest(paths: MemoryVaultPaths, active: ActiveVaultRequest
   }
   safeUnlink(active.executionPath);
   safeUnlink(stagedManifestPath(paths, active.request.requestId));
-  safeUnlink(requestChunkPath(paths, active.request.requestId));
-  safeUnlink(requestWorkingChunkPath(paths, active.request.requestId));
+  for (let reminder = 0; reminder <= 5; reminder++) {
+    const receipt = requestChunkPath(paths, active.request.requestId, reminder);
+    safeUnlink(receipt);
+    safeUnlink(`${receipt}.work`);
+  }
 }
 
 function regularVaultFile(path: string): boolean {
@@ -417,9 +419,9 @@ function memorySuccessQualifies(paths: MemoryVaultPaths, request: MemoryCaptureR
   try { return regularVaultFile(target) && readFileSync(target, "utf8").trim().length > 0; } catch { return false; }
 }
 
-function vaultSuccessQualifies(paths: MemoryVaultPaths, request: VaultExtractRequest): boolean {
+function vaultSuccessQualifies(paths: MemoryVaultPaths, request: VaultExtractRequest, reminder: number): boolean {
   if (!request.changedFiles.length) return true;
-  const path = requestChunkPath(paths, request.requestId);
+  const path = requestChunkPath(paths, request.requestId, reminder);
   if (!regularVaultFile(path)) return false;
   const chunk = readJson(path);
   if (!isGraphifyExtractionChunk(chunk)) return false;
@@ -515,7 +517,7 @@ function refreshPendingVaultRequest(
     requestId: active.request.requestId,
     job: "vault-extract",
     now: dependencies.now(),
-    successQualifies: () => vaultSuccessQualifies(paths, active.request),
+    successQualifies: reminder => vaultSuccessQualifies(paths, active.request, reminder),
   });
   if (facts.giveup || facts.stopped) {
     cleanupVaultRequest(paths, active, true);
@@ -563,7 +565,7 @@ function finalizeVaultSuccess(
     requestId: active.request.requestId,
     job: "vault-extract",
     now: dependencies.now(),
-    successQualifies: () => vaultSuccessQualifies(paths, active.request),
+    successQualifies: reminder => vaultSuccessQualifies(paths, active.request, reminder),
   });
   if (facts.state !== "succeeded") return;
 
@@ -633,6 +635,7 @@ function dueItem(
     reminder,
     request: buildPublicExtractionRequest({
       job,
+      reminder,
       requestId: request.requestId,
       promptFile: job === "memory-capture" ? paths.memoryPromptFile : paths.vaultPromptFile,
       varsFile,
@@ -663,22 +666,13 @@ function sendDueExtractionMessages(
       requestId: item.request.requestId,
       job: item.job,
       now: dependencies.now(),
-      successQualifies: () => item.job === "memory-capture"
+      successQualifies: reminder => item.job === "memory-capture"
         ? memorySuccessQualifies(paths, item.request as MemoryCaptureRequest)
-        : vaultSuccessQualifies(paths, item.request as VaultExtractRequest),
+        : vaultSuccessQualifies(paths, item.request as VaultExtractRequest, reminder),
     });
     for (let reminder = 0; reminder < facts.launchCount; reminder++) queued.delete(`${item.job}:${item.request.requestId}:${reminder}`);
     const due = extractionDue(facts);
     if (due.kind === "launch" && !queued.has(`${item.job}:${item.request.requestId}:${due.reminder}`)) {
-      // A worker can publish just before hitting the turn cap. A later Done
-      // must prove its own publication, not reuse that abandoned receipt.
-      if (item.job === "vault-extract" && due.reminder > 0 && item.request.changedFiles.length
-        && vaultSuccessQualifies(paths, item.request)) {
-        try { unlinkSync(requestChunkPath(paths, item.request.requestId)); } catch {
-          console.warn("Vault retry paused: could not retire the previous receipt.");
-          continue;
-        }
-      }
       launches.push(dueItem(paths, item.request, item.job, due.reminder));
     }
     if (due.kind === "giveup") {

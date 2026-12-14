@@ -9,9 +9,17 @@ export const MEMORY_CAPTURE_MAX_TOTAL_CHARS = 200000;
 export const MEMORY_CAPTURE_MAX_TURN_CHARS = 10000;
 export const EXTRACTION_RUNNING_TTL_MS = 30 * 60 * 1000;
 
-export function vaultEvidenceSpoolRoot(tempRoot: string, requestId: string): string {
-  if (!validRequestId(requestId)) throw new Error("Invalid Vault extraction request ID");
-  return join(tempRoot, `codeflare-vault-evidence-${requestId}`);
+// The original UUID belongs exclusively to the first delivery. Reminders
+// share its frozen snapshot but never its temporary files or receipt.
+export function vaultAttemptId(requestId: string, reminder: number): string {
+  if (!validRequestId(requestId) || !Number.isInteger(reminder) || reminder < 0 || reminder > 5) {
+    throw new Error("Invalid Vault extraction attempt");
+  }
+  return reminder === 0 ? requestId : `${requestId}.${reminder}`;
+}
+
+export function vaultEvidenceSpoolRoot(tempRoot: string, requestId: string, reminder = 0): string {
+  return join(tempRoot, `codeflare-vault-evidence-${vaultAttemptId(requestId, reminder)}`);
 }
 
 const UTF8_REPLACEMENT_CHARACTER = String.fromCharCode(0xfffd);
@@ -251,6 +259,7 @@ export function buildPublicExtractionRequest(input: {
   requestId: string;
   promptFile: string;
   varsFile: string;
+  reminder?: number;
   model?: string;
 }): PublicExtractionRequest {
   const model = input.model?.trim();
@@ -263,7 +272,7 @@ export function buildPublicExtractionRequest(input: {
       `VARS_FILE=${input.varsFile}`,
       ...(input.job === "memory-capture"
         ? ["VARS_FILE contains the transcript inline; there is no INPUT_FILE or separate transcript file."]
-        : []),
+        : [`VAULT_ATTEMPT_ID=${vaultAttemptId(input.requestId, input.reminder ?? 0)}`]),
       "Run the deployed Pi extraction contract end to end.",
     ].join("\n"),
     run_in_background: true,
@@ -347,17 +356,17 @@ export function extractionTranscriptFacts(input: {
   requestId: string;
   job: ExtractionJob | "transcript-trim";
   now: number;
-  successQualifies: (attempt?: { latest: boolean }) => boolean;
+  successQualifies: (reminder: number) => boolean;
 }): ExtractionTranscriptFacts {
-  const launchedRequests = input.entries.flatMap((entry) => launchItems(entry).filter((item) => (
+  const launches = input.entries.flatMap((entry) => launchItems(entry).filter((item) => (
     item?.requestId === input.requestId
       && item?.jobType === input.job
       && Number.isInteger(item?.reminder)
       && item.reminder >= 0
       && item.reminder <= 5
       && publicRequestMatches(item?.request, input.requestId, input.job)
-  )).map((item) => item.request));
-  const launchCount = launchedRequests.length;
+  )));
+  const launchCount = launches.length;
   const giveup = input.entries.some((entry) => giveupItems(entry).some((item) => (
     item?.requestId === input.requestId && item?.jobType === input.job
   )));
@@ -370,7 +379,7 @@ export function extractionTranscriptFacts(input: {
   }))).filter((call) => call.id
     && call.name === "subagent"
     && publicRequestMatches(call.arguments, input.requestId, input.job)
-    && launchedRequests.some((request) => JSON.stringify(call.arguments) === JSON.stringify(request)));
+    && launches.some((item) => JSON.stringify(call.arguments) === JSON.stringify(item.request)));
   const pendingLaunch = launchCount > calls.length;
   const notifications = new Map<string, string>();
   for (const entry of input.entries) {
@@ -382,11 +391,19 @@ export function extractionTranscriptFacts(input: {
   let running = false;
   for (const call of calls) {
     const status = notifications.get(call.id);
-    // Vault retries share the request path. An earlier turn-limited completion
-    // must not authenticate a receipt written by a later, unfinished call.
-    const latest = call === calls.at(-1);
-    if (isCompletedNotification(status) && (input.job !== "vault-extract" || (latest && !pendingLaunch))
-      && input.successQualifies({ latest })) succeeded = true;
+    if (isCompletedNotification(status)) {
+      const launch = launches.at(-1);
+      if (input.job === "vault-extract") {
+        if (call !== calls.at(-1) || pendingLaunch || launch.reminder !== calls.length - 1
+          || JSON.stringify(call.arguments) !== JSON.stringify(launch.request)) continue;
+        // Pre-upgrade launches shared one path. Only an unambiguous initial
+        // delivery can qualify without an explicit attempt identifier.
+        const markers = call.arguments.prompt.split(/\r?\n/).filter((line: string) => line.startsWith("VAULT_ATTEMPT_ID="));
+        const expected = `VAULT_ATTEMPT_ID=${vaultAttemptId(input.requestId, launch.reminder)}`;
+        if (markers.length === 0 ? launch.reminder !== 0 : markers.length !== 1 || markers[0] !== expected) continue;
+      }
+      if (input.successQualifies(launch.reminder)) succeeded = true;
+    }
     if (status === undefined) {
       const timestamp = Date.parse(String(call.timestamp ?? ""));
       if (!Number.isFinite(timestamp) || input.now - timestamp < EXTRACTION_RUNNING_TTL_MS) running = true;

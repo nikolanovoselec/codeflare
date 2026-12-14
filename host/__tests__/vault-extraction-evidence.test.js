@@ -171,11 +171,13 @@ test('REQ-MEM-017: saved Markdown captures are evidence but archive and transien
   assert.equal(decodePage(h.start([capture])).records[0].decoded, 'A saved capture');
 });
 
-test('REQ-VAULT-038: audit precedes evidence and reports bounded legacy IDs without mutating state', async t => {
+test('REQ-VAULT-038: failed audit retires unread pages and reports bounded IDs without changing the graph', async t => {
   const h = await fixture(t);
   const file = join(h.vaultRoot, 'note.md');
-  writeFileSync(file, 'private note');
-  const spool = /^VAULT SPOOL (.+)$/m.exec(h.start([file]))[1];
+  writeFileSync(file, 'private note'.repeat(5000));
+  const first = h.start([file]);
+  assert.equal(decodePage(first).total, 2);
+  const spool = /^VAULT SPOOL (.+)$/m.exec(first)[1];
   const graph = join(h.vaultRoot, 'graphify-out', 'vault-graph.json');
   const concept = { id: 'topic', file_type: 'concept', source_file: null };
   const saved = JSON.stringify({
@@ -186,7 +188,7 @@ test('REQ-VAULT-038: audit precedes evidence and reports bounded legacy IDs with
   });
   writeFileSync(graph, saved);
   rmSync(file); // the audit must fail before attempting to open a frozen input
-  assert.throws(() => h.start([file]), error => {
+  assert.throws(() => h.start([file], `${requestId}.1`), error => {
     assert.match(error.message, /node.*61.*code_0/);
     assert.match(error.message, /edge.*1.*topic/);
     assert.match(error.message, /observation.*1/);
@@ -197,7 +199,8 @@ test('REQ-VAULT-038: audit precedes evidence and reports bounded legacy IDs with
   });
   assert.equal(h.output(), '');
   assert.equal(readFileSync(graph, 'utf8'), saved);
-  assert.ok(existsSync(spool));
+  assert.equal(existsSync(spool), false);
+  assert.equal(existsSync(join(h.vaultRoot, 'graphify-out', `.graphify_chunk_${requestId}.1.json.work`)), false);
   assert.equal(existsSync(h.workChunk), false);
   assert.match(h.start([]), /NO CHANGES/);
   writeFileSync(graph, JSON.stringify({ nodes: [concept], links: [] }));
@@ -222,4 +225,25 @@ test('REQ-VAULT-038: only concepts may have null sources during prepare', async 
   graph.nodes.push({ ...topic, file_type: 'concept' });
   h.run(args, JSON.stringify(graph));
   assert.deepEqual(JSON.parse(readFileSync(h.workChunk)), graph);
+});
+
+test('REQ-VAULT-038: a late start cannot displace a retry spool or work chunk', async t => {
+  const h = await fixture(t);
+  const file = join(h.vaultRoot, 'note.md');
+  writeFileSync(file, 'same frozen inputs');
+  const retry = h.start([file], `${requestId}.1`);
+  const old = h.start([file]);
+  const prepare = (delivery, receipt, label) => {
+    const spool = /^VAULT SPOOL (.+)$/m.exec(delivery)[1];
+    const graph = JSON.parse(extractionChunk([file]));
+    graph.nodes[0].label = label;
+    h.run(['prepare', spool, receipt], JSON.stringify(graph));
+  };
+  assert.throws(() => h.start([file], `${requestId}.6`), /snapshot|attempt/i);
+  assert.throws(() => prepare(retry, decodePage(old).receipt, 'stale'), /receipt/i);
+  prepare(retry, decodePage(retry).receipt, 'current');
+  prepare(old, decodePage(old).receipt, 'late');
+  const current = join(h.vaultRoot, 'graphify-out', `.graphify_chunk_${requestId}.1.json.work`);
+  assert.equal(JSON.parse(readFileSync(current)).nodes[0].label, 'current');
+  assert.equal(JSON.parse(readFileSync(h.workChunk)).nodes[0].label, 'late');
 });

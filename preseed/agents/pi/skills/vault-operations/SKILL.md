@@ -73,7 +73,7 @@ The audit uses only the standard library. The **merge** requires `/root/.local/s
 
 A failed audit reports counts and sample IDs, not a repair authorization. Only concepts can lack a source. Even an edge between two concepts needs evidence. Never infer a source from an ID, change the type to hide a missing source or drop records. Request separate approval for recovery from verified historical Vault evidence. If evidence is insufficient, leave the graph unchanged.
 
-A consumed page receipt and a `.work` file do not prove a merge. After failure or turn exhaustion, only the root can request another attempt. Start evidence delivery afresh; never rename abandoned work or promote a pending manifest. Respect stops and cancellations. After six failed calls, uncommitted changes remain eligible at the next normal hash check.
+A consumed page receipt and a `.work` file do not prove a merge. After failure or turn exhaustion, only the root can request another attempt. Use its exact `VAULT_ATTEMPT_ID` for fresh evidence, work and receipt. Retry cleanup removes abandoned pages before the audit. Never rename abandoned work or promote a pending manifest. Respect stops and cancellations. After six failed calls, uncommitted changes remain eligible at the next normal hash check.
 
 ## Worker proxy boundary
 

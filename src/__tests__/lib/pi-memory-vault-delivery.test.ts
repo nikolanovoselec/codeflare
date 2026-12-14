@@ -1799,10 +1799,8 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
     await harness.emit('agent_settled');
     const launch = latestLaunch(harness.pi, 'vault-extract');
     const receipt = vaultChunkPath(harness, launch.requestId);
-    const work = `${receipt}.work`;
     const stage = join(vaultRoot, 'graphify-out', `vault-extract-manifest.${launch.requestId}.pending.json`);
     const frozen = readFileSync(stage);
-    writeFileSync(work, vaultChunk(launch.requestId, [note]));
     const exporter = substituteGraphEngine(harness.root);
     const good = readFileSync(exporter);
     writeFileSync(exporter, `import json
@@ -1813,10 +1811,15 @@ def to_json(g, c, path, **kwargs):
     const writer = fileURLToPath(new URL('../../../preseed/agents/pi/scripts/merge-vault-graph.py', import.meta.url));
     async function deliver(id: string) {
       const request = latestLaunch(harness.pi, 'vault-extract').request;
+      const attempt = request.prompt.match(/^VAULT_ATTEMPT_ID=(.+)$/m)?.[1];
+      if (!attempt) throw new Error('Vault worker was not given an attempt ID');
+      const target = vaultChunkPath(harness, attempt);
+      const work = `${target}.work`;
+      writeFileSync(work, vaultChunk(launch.requestId, [note]));
       const result = spawnSync('python3', ['-BS', writer, work, graph], {
         env: { ...process.env, PYTHONPATH: `${harness.root}:${join(harness.root, 'lib')}` }, encoding: 'utf8', timeout: 5000,
       });
-      if (result.status === 0) renameSync(work, receipt);
+      if (result.status === 0) renameSync(work, target);
       appendEntry(harness.sessionFile, toolCall(id, 'vault-extract', request),
         notification(id, result.status === 0 ? 'Done' : 'Failed'));
       await harness.emit('agent_settled');
@@ -1849,6 +1852,51 @@ def to_json(g, c, path, **kwargs):
     expect(latestLaunch(harness.pi, 'vault-extract').reminder).toBe(0);
     expect(existsSync(vaultPointerPath(harness))).toBe(false);
     expect(readFileSync(harness.paths.vaultManifestFile)).toEqual(committed);
+  });
+
+  it('REQ-VAULT-027: a late receipt cannot qualify a retry after reload', async () => {
+    const harness = makeHarness();
+    await harness.emit('session_start');
+    const note = join(harness.paths.vaultRoot, 'Notes', 'late.md');
+    const committed = readFileSync(harness.paths.vaultManifestFile);
+    writeFileSync(note, 'new');
+    await triggerVaultCheck(harness);
+    await harness.emit('agent_settled');
+    const first = latestLaunch(harness.pi, 'vault-extract');
+    const stage = join(harness.paths.vaultRoot, 'graphify-out', `vault-extract-manifest.${first.requestId}.pending.json`);
+    const frozen = readFileSync(stage);
+    appendEntry(harness.sessionFile, toolCall('expired', 'vault-extract', first.request, '2026-07-14T09:00:00.000Z'));
+    await harness.emit('agent_settled');
+    const retry = latestLaunch(harness.pi, 'vault-extract');
+    expect(retry).toMatchObject({ reminder: 1, requestId: first.requestId });
+    appendEntry(harness.sessionFile, toolCall('no-receipt', 'vault-extract', retry.request));
+    writePostCommitChunk(harness, first.requestId, [note]);
+    appendEntry(harness.sessionFile, notification('expired'), notification('no-receipt'));
+    const reloaded = new FakePi(harness.sessionFile);
+    registerMemoryVault(reloaded, { paths: harness.paths, now: () => NOW, randomUUID: () => UUIDS[3] });
+    await reloaded.emit('agent_settled', {}, harness.ctx);
+    expect(readFileSync(harness.paths.vaultManifestFile)).toEqual(committed);
+    expect(readFileSync(stage)).toEqual(frozen);
+    const next = latestLaunch(reloaded, 'vault-extract');
+    expect(next).toMatchObject({ reminder: 2, requestId: first.requestId });
+    const attempt = next.request.prompt.match(/^VAULT_ATTEMPT_ID=(.+)$/m)?.[1];
+    expect(attempt).toBe(`${first.requestId}.2`);
+    writePostCommitChunk(harness, attempt!, [note]);
+    appendEntry(harness.sessionFile, toolCall('valid', 'vault-extract', next.request), notification('valid'));
+    await reloaded.emit('agent_settled', {}, harness.ctx);
+    expect(readFileSync(harness.paths.vaultManifestFile)).toEqual(frozen);
+    expect(existsSync(vaultChunkPath(harness, first.requestId))).toBe(false);
+    expect(existsSync(vaultChunkPath(harness, attempt!))).toBe(false);
+  });
+
+  it('REQ-VAULT-027: a legacy retry cannot authenticate a shared receipt', () => {
+    const requestId = UUIDS[0];
+    const request = buildPublicExtractionRequest({ job: 'vault-extract', requestId, promptFile: '/prompt', varsFile: '/vars' });
+    const legacy = { ...request, prompt: request.prompt.replace(/^VAULT_ATTEMPT_ID=.*\n/m, '') };
+    const entries = [launchEntry(requestId, 'vault-extract', 0, legacy), toolCall('one', 'vault-extract', legacy), notification('one', 'Failed'),
+      launchEntry(requestId, 'vault-extract', 1, legacy), toolCall('two', 'vault-extract', legacy), notification('two')];
+    const facts = extractionTranscriptFacts({ entries, requestId, job: 'vault-extract', now: NOW, successQualifies: () => true });
+    expect(extractionDue(facts)).toEqual({ kind: 'launch', reminder: 2 });
   });
 
   it('REQ-VAULT-027: a completed retry cannot promote a receipt from an aborted worker', async () => {
@@ -1886,7 +1934,7 @@ def to_json(g, c, path, **kwargs):
     const retry = latestLaunch(harness.pi, 'vault-extract');
     expect(retry).toMatchObject({ reminder: 1, requestId: first.requestId, request: { max_turns: 7 } });
     appendEntry(harness.sessionFile, toolCall('retry', 'vault-extract', retry.request));
-    writePostCommitChunk(harness, retry.requestId, [note]);
+    writePostCommitChunk(harness, `${retry.requestId}.1`, [note]);
     await harness.emit('agent_settled');
     expect(readFileSync(harness.paths.vaultManifestFile)).toEqual(committed);
     appendEntry(harness.sessionFile, notification('retry', 'Done'));

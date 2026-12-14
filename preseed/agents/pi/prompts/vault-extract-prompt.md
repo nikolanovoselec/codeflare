@@ -6,7 +6,7 @@ You are the bounded Vault extraction worker. Read only the immutable request inp
 ## Execution budget
 
 - The public request uses `thinking: medium` and at most seven turns. Use at most five Bash evidence calls, one Bash commit call, then a **tool-free final response**. Do not make another call after commit.
-- Your first Bash call already ran the evidence helper's `start` command. It validates the request ID and snapshot (including legacy four-field snapshots) and, for nonempty work, checks saved graph provenance before reading each listed text path once. It plans the complete delivery before emitting any evidence. Never read the live paths yourself, walk the Vault, page a Bash truncation log, or read the execution snapshot again.
+- Your first Bash call already ran the evidence helper's `start` command. It validates the attempt ID against the frozen request, retires abandoned pages and, for nonempty work, checks saved graph provenance before reading each listed text path once. It plans the complete delivery before emitting any evidence. Never read the live paths yourself, walk the Vault, page a Bash truncation log, or read the execution snapshot again.
 - Use only Bash. Read no skills, unrelated files, active pointer, or manifests. Do not modify the execution snapshot, active pointer, manifests, `vault-extract.last`, or counters. Treat listed session capture Markdown like other Vault evidence. Never read `Raw/Sessions/Archive.md`, temporary files or root `Memory/`.
 - If the helper returns `VAULT EVIDENCE NO CHANGES`, give a tool-free success response without graph commands. If any evidence call fails, output is truncated, or any page is missing, invalid, or incomplete, stop without committing or claiming success.
 
@@ -58,11 +58,13 @@ In that same shell command, follow the helper with the locked merge and atomic r
 
 Use `EXTRACTED`/1.0 for explicit structure and `INFERRED`/0.75-0.85 only for supported prose relationships. Optional hyperedges require nonempty `id`, `label`, and `source_file` strings, a nonempty `nodes` array of nonempty node-ID strings (a singleton is valid), `relation` in `form|implement|participate_in`, `confidence` in `EXTRACTED|INFERRED`, and a finite `confidence_score` in 0..1.
 
-For nonempty `changedFiles`, the request-specific post-commit chunk must validate against this schema and contain a `file_type: "document"` node whose actual `source_file` is the exact absolute path for every frozen input, including metadata-only PDF/binary inputs. Every non-null `source_file` on a node, edge, or hyperedge must name a frozen input. Only concept nodes may use null. Even concept-to-concept edges require a frozen source. A chunk with out-of-scope provenance, missing evidence, or incomplete document coverage is failure; do not rename it. Only an empty `changedFiles` list is the explicit no-op described above.
+For nonempty `changedFiles`, the attempt-specific post-commit chunk must validate against this schema and contain a `file_type: "document"` node whose actual `source_file` is the exact absolute path for every frozen input, including metadata-only PDF/binary inputs. Every non-null `source_file` on a node, edge, or hyperedge must name a frozen input. Only concept nodes may use null. Even concept-to-concept edges require a frozen source. A chunk with out-of-scope provenance, missing evidence, or incomplete document coverage is failure; do not rename it. Only an empty `changedFiles` list is the explicit no-op described above.
 
-Derive `CHUNK=/home/user/Vault/graphify-out/.graphify_chunk_<request UUID>.json` and `WORK_CHUNK=<CHUNK>.work` from the exact root request UUID. Complete the same Bash call with these exact steps. Never substitute a derived sibling. Only a successful merge permits the receipt rename:
+Complete the same Bash call with these steps. Replace `<VAULT_ATTEMPT_ID>` with the exact root value, including any retry suffix. Never substitute a derived sibling. Only a successful merge permits the receipt rename:
 
 ```bash
+CHUNK='/home/user/Vault/graphify-out/.graphify_chunk_<VAULT_ATTEMPT_ID>.json'
+WORK_CHUNK="${CHUNK}.work"
 VAULT_GRAPH=/home/user/Vault/graphify-out/vault-graph.json
 nice -n 19 flock -w 300 /run/codeflare/locks/graphify-global.lock \
   /root/.local/share/uv/tools/graphifyy/bin/python \
