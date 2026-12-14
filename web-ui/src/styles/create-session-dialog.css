@@ -20,7 +20,10 @@
   width: 360px;
   max-width: calc(100vw - 16px);
   overscroll-behavior-y: contain;
-  animation: none;
+}
+
+@media (width > 640px) {
+  .create-session-dialog--agent { animation: none; }
 }
 
 /* The switcher's nested dialog keeps its elevated backing. */

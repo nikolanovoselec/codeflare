@@ -313,6 +313,37 @@ describe('REQ-SESSION-248: saved transcript metadata', () => {
     expect(result.sessions.map(session => session.transcriptBytes)).toEqual([undefined, undefined, 0]);
   });
 
+  it('REQ-SESSION-248: an older missing size takes priority over twenty sampled stopped sessions', async () => {
+    for (let n = 10; n < 30; n++) await saved(`session${n}`, 'pi', 'classic', 0);
+    await saved('session30');
+    vi.stubGlobal('fetch', async (input: Request) => {
+      const url = new URL(input.url);
+      if (url.searchParams.get('prefix') === prefix) return page([['stamp_older.jsonl', 123]]);
+      return url.pathname.includes('session30') ? new Response('older') : new Response(null, { status: 404 });
+    });
+    const result = await (await app(storage).request('/sessions')).json() as { sessions: { transcriptBytes?: number }[] };
+    expect(result.sessions.map(row => row.transcriptBytes)).toEqual([...Array(20).fill(0), 123]);
+  });
+
+  it('REQ-SESSION-248: unavailable bindings cannot permanently exclude older requests on reload', async () => {
+    for (let n = 10; n <= 30; n++) await saved(`session${n}`);
+    vi.stubGlobal('fetch', async (input: Request) => {
+      const url = new URL(input.url);
+      if (url.searchParams.get('prefix') === prefix) return page([['stamp_older.jsonl', 0]]);
+      return url.pathname.includes('session30') ? new Response('older') : new Response(null, { status: 404 });
+    });
+    const start = vi.spyOn(Math, 'random').mockReturnValue(0);
+    try {
+      const reload = async () => {
+        const result = await (await app(storage).request('/sessions')).json() as { sessions: { transcriptBytes?: number }[] };
+        return result.sessions.at(-1)?.transcriptBytes;
+      };
+      expect(await reload()).toBeUndefined();
+      start.mockReturnValue(0.99);
+      expect(await reload()).toBe(0);
+    } finally { start.mockRestore(); }
+  });
+
   it('REQ-SESSION-248: delayed storage cannot overwrite a restarted generation or a newer live observation', async () => {
     await saved('session01');
     vi.stubGlobal('fetch', async (input: Request) => {

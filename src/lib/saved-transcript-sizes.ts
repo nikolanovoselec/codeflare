@@ -43,7 +43,7 @@ async function collect(env: Env, owner: string, sources: TranscriptSource[], sig
     void response.body?.cancel().catch(() => undefined);
     if (response.status !== 404) throw new Error('Metadata unavailable');
   }
-  const text = async (response: Response, limit: number) => new TextDecoder('utf-8', { fatal: true }).decode(
+  const text = async (response: Response, limit: number) => new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(
     await readBoundedResponse(response, limit, 'Session metadata', signal));
   async function readBinding(key: string, limit: number) {
     const response = await object(key, 'GET');
@@ -99,17 +99,33 @@ async function collect(env: Env, owner: string, sources: TranscriptSource[], sig
 export async function savedTranscriptSizes(env: Env, owner: string, sessions: D1Session[]) {
   const sizes = new Map<string, number>();
   if (!env.R2_ACCESS_KEY_ID || !env.R2_SECRET_ACCESS_KEY) return sizes;
-  const sources: TranscriptSource[] = [];
+  const missing: TranscriptSource[] = [];
+  const sampled: TranscriptSource[] = [];
   for (const session of sessions) {
     if (session.ownerKey !== owner || session.workspace !== 'terminal'
       || !(session.lifecycleState === 'stopped' || (session.lifecycleState === 'running' && session.transcriptBytes === undefined))) continue;
     const type = session.agentType ?? 'claude-code';
     if (!session.tabConfig && type !== 'pi' && type !== 'claude-code') continue;
     const agent = transcriptAgent(session.tabConfig ?? getDefaultTabConfig(type, session.terminalMode));
-    if (agent) sources.push({ agent, home, cwd: `${home}/workspace`, mode: session.terminalMode, sessionId: session.sessionId });
-    if (sources.length === MAX_SESSIONS) break;
+    if (!agent) continue;
+    const queue = session.transcriptBytes === undefined ? missing : sampled;
+    queue.push({ agent, home, cwd: `${home}/workspace`, mode: session.terminalMode, sessionId: session.sessionId });
   }
-  if (!sources.length) return sizes;
+  if (!missing.length && !sampled.length) return sizes;
+  // Vary the start on each catalog read, including when all previous lookups
+  // failed. Give missing sizes priority but allow stopped sizes to refresh
+  // even when unavailable bindings would otherwise consume the entire budget.
+  const sources: TranscriptSource[] = [];
+  const missingStart = Math.floor(Math.random() * missing.length);
+  const sampledStart = Math.floor(Math.random() * sampled.length);
+  let m = 0, s = 0;
+  while (sources.length < MAX_SESSIONS && (m < missing.length || s < sampled.length)) {
+    if (s < sampled.length && (m === missing.length || sources.length % CONCURRENCY === CONCURRENCY - 1)) {
+      sources.push(sampled[(sampledStart + s++) % sampled.length]);
+    } else {
+      sources.push(missing[(missingStart + m++) % missing.length]);
+    }
+  }
   const signal = AbortSignal.timeout(BUDGET_MS);
   await Promise.race([
     collect(env, owner, sources, signal, sizes).catch(() => undefined),

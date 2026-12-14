@@ -1609,6 +1609,13 @@ try {
         || textStyle(agent).backgroundColor !== 'rgba(31, 31, 34, 0.9)' || textStyle(agent).opacity !== '1') {
       throw Error(width + ': agent picker width, text wrapping or backing');
     }
+    if (phone) {
+      const style = textStyle(agent);
+      const reduced = doc.defaultView.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (reduced ? parseFloat(style.animationDuration) > 0.001 : style.animationName !== 'csd-slide-up') {
+        throw Error(width + ': agent sheet motion preference');
+      }
+    }
     agent.remove();
     if (phone) {
       const recovery = doc.createElement('button');
