@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { substituteGraphEngine } from '../__fixtures__/vault-graph-engine.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const VAULT_DIR = path.join(__dirname, '..', '..', 'preseed', 'agents', 'claude', 'plugins', 'codeflare-vault', 'scripts');
@@ -123,7 +124,9 @@ print(json.dumps(module['merge_node_link_evidence'](persisted, missing_edges, ma
 });
 
 test('REQ-MEM-009: semantic extraction initializes a missing graph but preserves a corrupt graph for retry', () => {
-  for (const [name, persisted] of [['missing', null], ['corrupt', '{not-json']]) {
+  for (const [name, persisted] of [
+    ['missing', null], ['corrupt', '{not-json'], ['missing-links', '{"nodes":[]}'], ['invalid-links', '{"nodes":[],"links":null}'],
+  ]) {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), `vault-merge-${name}-`));
     const chunkPath = path.join(directory, 'chunk.json');
     const vaultPath = path.join(directory, 'vault-graph.json');
@@ -132,46 +135,10 @@ test('REQ-MEM-009: semantic extraction initializes a missing graph but preserves
     try {
       fs.writeFileSync(chunkPath, JSON.stringify({ nodes: [{ id: 'new', label: 'New', file_type: 'document', source_file: '/Vault/Notes/new.md' }], edges: [], hyperedges: [] }));
       if (persisted !== null) fs.writeFileSync(vaultPath, persisted);
-      const code = `
-import json, runpy, sys, types
-
-class Graph:
-    def __init__(self, blob=None):
-        self.blob = blob or {'nodes': [], 'links': []}
-    def is_directed(self):
-        return True
-    def to_directed(self):
-        return self
-    def number_of_nodes(self):
-        return len(self.blob.get('nodes', []))
-
-def compose(left, right):
-    nodes = {}
-    for item in left.blob.get('nodes', []) + right.blob.get('nodes', []):
-        if isinstance(item, dict) and isinstance(item.get('id'), str):
-            nodes.setdefault(item['id'], item)
-    return Graph({'nodes': list(nodes.values()), 'links': left.blob.get('links', []) + right.blob.get('links', [])})
-
-networkx = types.ModuleType('networkx')
-networkx.DiGraph = Graph
-networkx.node_link_graph = lambda blob, edges='edges': Graph(blob)
-networkx.compose = compose
-sys.modules['networkx'] = networkx
-
-graphify = types.ModuleType('graphify')
-graphify.__path__ = []
-build = types.ModuleType('graphify.build')
-build.build_from_json = lambda blob: Graph(blob)
-cluster_module = types.ModuleType('graphify.cluster')
-cluster_module.cluster = lambda graph: {}
-export = types.ModuleType('graphify.export')
-export.to_json = lambda graph, communities, output: open(output, 'w', encoding='utf-8').write(json.dumps(graph.blob))
-sys.modules.update({'graphify': graphify, 'graphify.build': build, 'graphify.cluster': cluster_module, 'graphify.export': export})
-
-sys.argv = [${JSON.stringify(SCRIPT)}, ${JSON.stringify(chunkPath)}, ${JSON.stringify(vaultPath)}]
-runpy.run_path(${JSON.stringify(SCRIPT)}, run_name='__main__')
-`;
-      const result = spawnSync('python3', ['-c', code], { encoding: 'utf8', timeout: 5_000 });
+      substituteGraphEngine(directory);
+      const result = spawnSync('python3', ['-BS', SCRIPT, chunkPath, vaultPath], {
+        env: { ...process.env, PYTHONPATH: `${directory}:${path.join(directory, 'lib')}` }, encoding: 'utf8', timeout: 5_000,
+      });
       assert.equal(fs.existsSync(outPath), false);
       if (persisted !== null) {
         assert.notEqual(result.status, 0);

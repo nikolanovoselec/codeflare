@@ -11,6 +11,9 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { substituteGraphEngine } from '../../../host/__fixtures__/vault-graph-engine.mjs';
 import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -301,8 +304,8 @@ function vaultChunkPath(harness: Harness, requestId: string): string {
   return join(harness.paths.vaultRoot, 'graphify-out', `.graphify_chunk_${requestId}.json`);
 }
 
-function writePostCommitChunk(harness: Harness, requestId: string, sourceFiles: string[]): void {
-  writeFileSync(vaultChunkPath(harness, requestId), `${JSON.stringify({
+function vaultChunk(requestId: string, sourceFiles: string[]): string {
+  return `${JSON.stringify({
     nodes: sourceFiles.map((sourceFile, index) => ({
       id: `document_${requestId}_${index}`,
       label: 'captured document',
@@ -318,7 +321,11 @@ function writePostCommitChunk(harness: Harness, requestId: string, sourceFiles: 
     hyperedges: [],
     input_tokens: 0,
     output_tokens: 0,
-  })}\n`, 'utf8');
+  })}\n`;
+}
+
+function writePostCommitChunk(harness: Harness, requestId: string, sourceFiles: string[]): void {
+  writeFileSync(vaultChunkPath(harness, requestId), vaultChunk(requestId, sourceFiles), 'utf8');
 }
 
 function readJson(path: string): Record<string, any> {
@@ -1776,6 +1783,56 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
     expect(readFileSync(harness.paths.vaultManifestFile, 'utf8')).toBe(committedBefore);
     expect(latestLaunch(harness.pi, 'vault-extract').reminder).toBe(1);
     expect(existsSync(vaultPointerPath(harness))).toBe(true);
+  });
+
+  it('REQ-VAULT-016 AC2: rejected Pi merge preserves graph and committed progress for retry', async () => {
+    const harness = makeHarness();
+    await harness.emit('session_start');
+    const { vaultRoot, vaultManifestFile } = harness.paths;
+    const graph = join(vaultRoot, 'graphify-out', 'vault-graph.json');
+    const before = JSON.stringify({ directed: true, multigraph: false, nodes: [], links: [] });
+    writeFileSync(graph, before);
+    const committed = readFileSync(vaultManifestFile);
+    const note = join(vaultRoot, 'Notes', 'changed.md');
+    writeFileSync(note, 'new evidence');
+    await triggerVaultCheck(harness);
+    await harness.emit('agent_settled');
+    const launch = latestLaunch(harness.pi, 'vault-extract');
+    const receipt = vaultChunkPath(harness, launch.requestId);
+    const work = `${receipt}.work`;
+    const stage = join(vaultRoot, 'graphify-out', `vault-extract-manifest.${launch.requestId}.pending.json`);
+    const frozen = readFileSync(stage);
+    writeFileSync(work, vaultChunk(launch.requestId, [note]));
+    const exporter = substituteGraphEngine(harness.root);
+    const good = readFileSync(exporter);
+    writeFileSync(exporter, `import json
+def to_json(g, c, path, **kwargs):
+    g.data['nodes'][0]['source_file'] = 'Notes/wrong.md'
+    open(path, 'w').write(json.dumps(g.data))
+`);
+    const writer = fileURLToPath(new URL('../../../preseed/agents/pi/scripts/merge-vault-graph.py', import.meta.url));
+    async function deliver(id: string) {
+      const request = latestLaunch(harness.pi, 'vault-extract').request;
+      const result = spawnSync('python3', ['-BS', writer, work, graph], {
+        env: { ...process.env, PYTHONPATH: `${harness.root}:${join(harness.root, 'lib')}` }, encoding: 'utf8', timeout: 5000,
+      });
+      if (result.status === 0) renameSync(work, receipt);
+      appendEntry(harness.sessionFile, toolCall(id, 'vault-extract', request),
+        notification(id, result.status === 0 ? 'Done' : 'Failed'));
+      await harness.emit('agent_settled');
+      return result;
+    }
+    const rejected = await deliver('damaged');
+    expect(rejected.status, rejected.stderr).toBe(1);
+    expect(existsSync(receipt)).toBe(false);
+    expect(readFileSync(graph, 'utf8')).toBe(before);
+    expect(readFileSync(vaultManifestFile)).toEqual(committed);
+    expect(latestLaunch(harness.pi, 'vault-extract')).toMatchObject({ requestId: launch.requestId, reminder: 1 });
+    writeFileSync(exporter, good);
+    const accepted = await deliver('retry');
+    expect(accepted.status, accepted.stderr).toBe(0);
+    expect(readFileSync(vaultManifestFile)).toEqual(frozen);
+    expect(existsSync(vaultPointerPath(harness))).toBe(false);
   });
 
   it('rediscovers exhausted Vault work only at the next eligible cadence', async () => {

@@ -18,6 +18,7 @@ import { chmodSync, mkdirSync, mkdtempSync, writeFileSync, existsSync, readFileS
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { substituteGraphEngine } from '../__fixtures__/vault-graph-engine.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PREFILTER = resolve(
@@ -265,24 +266,6 @@ function semanticFixture(t) {
   return { root, vault, graphDir, graph, manifest, note, command };
 }
 
-function substituteGraphEngine(root) {
-  // Substitute the graph engine, not the merge, file or progress operations.
-  writeFileSync(join(root, 'networkx.py'), `class DiGraph:
-    def __init__(self, data=None): self.data = data or {'nodes': [], 'links': []}
-    def is_directed(self): return True
-    def number_of_nodes(self): return len(self.data['nodes'])
-def node_link_graph(data, **kw): return DiGraph(data)
-def compose(a, b): return DiGraph({'nodes': a.data['nodes'] + b.data['nodes'], 'links': []})
-`);
-  const lib = join(root, 'lib', 'graphify');
-  mkdirSync(lib, { recursive: true });
-  writeFileSync(join(lib, '__init__.py'), '');
-  writeFileSync(join(lib, 'build.py'), 'from networkx import DiGraph as build_from_json\n');
-  writeFileSync(join(lib, 'cluster.py'), 'def cluster(g): return {}\n');
-  writeFileSync(join(lib, 'export.py'), 'import json\ndef to_json(g, c, path): open(path,"w").write(json.dumps(g.data))\n');
-  return join(lib, 'export.py');
-}
-
 it('REQ-MEM-009: only complete semantic extraction updates the canonical graph before frozen hashes advance', t => {
   const { root, vault, graphDir, graph, manifest, note, command } = semanticFixture(t);
   const exporter = substituteGraphEngine(root);
@@ -317,13 +300,13 @@ it('REQ-MEM-009: only complete semantic extraction updates the canonical graph b
   assert.equal(existsSync(manifest), false);
   writeFileSync(graph, prior);
   const goodExporter = readFileSync(exporter);
-  writeFileSync(exporter, 'def to_json(g, c, path): open(path,"w").write("partial"); raise OSError()\n');
+  writeFileSync(exporter, 'def to_json(g, c, path, **kwargs): open(path,"w").write("partial"); raise OSError()\n');
   assert.notEqual(command('accept', evidence('Notes/changed.md')).status, 0);
   assert.equal(readFileSync(graph, 'utf8'), prior);
   assert.equal(existsSync(manifest), false);
   // An exporter can leave a conflicting record with the expected ID but no frozen evidence.
   writeFileSync(exporter, `import json
-def to_json(g, c, path):
+def to_json(g, c, path, **kwargs):
     open(path, 'w').write(json.dumps({'nodes': [{'id':'doc', 'file_type':'document', 'source_file':'wrong.md'}]}))
 `);
   assert.notEqual(command('accept', evidence('Notes/changed.md')).status, 0);
@@ -337,7 +320,7 @@ def to_json(g, c, path):
   literalChunk.nodes.push({ ...changed, source_file: literal });
   literalChunk.edges.push({ source: changed.id, target: 'doc', relation: 'references', source_file: literal });
   writeFileSync(exporter, `import json
-def to_json(g, c, path):
+def to_json(g, c, path, **kwargs):
     g.data['links'] = [{'source':'new','target':'doc','relation':'references','source_file':'Notes/missing.md'}]
     open(path, 'w').write(json.dumps(g.data))
 `);
@@ -458,6 +441,15 @@ for (const [scenario, damage] of [
     chunk.links = [{ ...edge, source_file: 'Notes/other.md' }];
     edge.source_file = 'Notes/other.md';
   }],
+  ['relation hidden in a second edge table', ({ staged }) => { staged.edges = [staged.links.shift()]; }],
+  ['dropped relation', ({ staged }) => { staged.links.shift(); }],
+  ['unknown hyperedge member', ({ chunk, hyper, nested }) => {
+    const members = ['new', 'absent'];
+    chunk.hyperedges = [{ ...hyper, nodes: members }];
+    hyper.nodes = members;
+    nested.nodes = members;
+  }],
+  ['dropped hyperedge', ({ staged }) => { staged.hyperedges = []; staged.graph.hyperedges = []; }],
   ['wrong archived capture', ({ archive }) => { archive.source_location = 'archive:wrong.md'; }],
 ]) {
   it(`REQ-VAULT-016: validate staged attribution before graph replacement or hash advancement: ${scenario}`, t => {
@@ -477,8 +469,8 @@ for (const [scenario, damage] of [
     const chunk = { nodes, edges: [{ ...reference }], hyperedges: [group] };
     const staged = { nodes: [...priorNodes, ...nodes], links: [{ ...reference }, archive],
       hyperedges: [{ ...group }], graph: { hyperedges: [{ ...group }] } };
-    damage?.({ chunk, edge: staged.links[0], hyper: staged.hyperedges[0], nested: staged.graph.hyperedges[0], archive });
-    writeFileSync(exporter, `def to_json(g, c, path): open(path, 'w').write(${JSON.stringify(JSON.stringify(staged))})\n`);
+    damage?.({ chunk, staged, edge: staged.links[0], hyper: staged.hyperedges[0], nested: staged.graph.hyperedges[0], archive });
+    writeFileSync(exporter, `def to_json(g, c, path, **kwargs): open(path, 'w').write(${JSON.stringify(JSON.stringify(staged))})\n`);
     const result = command('accept', JSON.stringify(chunk));
     if (!damage) {
       assert.equal(result.status, 0, result.stderr);
@@ -504,4 +496,41 @@ it('REQ-VAULT-016: a relation retains multiple legitimate sources across graph c
   const saved = JSON.parse(readFileSync(graph, 'utf8'));
   assert.deepEqual((saved.links ?? saved.edges).map(edge => edge.source_file).sort(),
     [changed.source_file, other.source_file].sort());
+});
+
+it('REQ-VAULT-016: successive merges preserve complete evidence across relations on the same endpoints', t => {
+  const { vault, graph, manifest, command } = semanticFixture(t);
+  const other = { ...changed, id: 'notes_other', label: 'Other', source_file: 'Notes/other.md' };
+  writeFileSync(join(vault, other.source_file), 'other');
+  const topics = ['a', 'b'].map(id => ({ ...concept, id: `concept_${id}`, label: `Topic ${id}` }));
+  const pair = { source: topics[0].id, target: topics[1].id, confidence: 'EXTRACTED', confidence_score: 1, weight: 1 };
+  const references = [changed, other].map(node => ({ ...pair, relation: 'references', source_file: node.source_file }));
+  const firstGroup = { ...group, nodes: topics.map(n => n.id), label: 'Original', confidence: 'EXTRACTED', confidence_score: 1 };
+  function accept(documents, edges, hyperedges) {
+    assert.equal(command('snapshot').status, 0);
+    const result = command('accept', JSON.stringify({ nodes: [...documents, ...topics], edges, hyperedges }));
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(readFileSync(graph, 'utf8'));
+  }
+  const first = accept([changed, other], references, [firstGroup]);
+  // Previously saved simple graphs may carry secondary observations on the
+  // first edge. Retain one even when the current writer keeps only full rows.
+  const links = first.links ?? first.edges;
+  assert.equal(links.length, 2);
+  links[0].also_seen = [{ source_file: links[1].source_file }];
+  writeFileSync(graph, JSON.stringify(first));
+  const later = { ...changed, id: 'notes_later', label: 'Later', source_file: 'Notes/later.md' };
+  writeFileSync(join(vault, later.source_file), 'later');
+  const cites = { ...pair, relation: 'cites', source_file: later.source_file };
+  const nextGroup = { ...firstGroup, id: 'next', label: 'Next', source_file: later.source_file };
+  const merged = accept([later], [cites], [nextGroup]);
+  const relations = merged.links ?? merged.edges;
+  const identity = edge => [edge.source, edge.target, edge.relation, edge.source_file];
+  assert.deepEqual(relations.map(identity).sort(), [...references, cites].map(identity).sort());
+  assert.deepEqual(relations.flatMap(edge => (edge.also_seen ?? []).map(item => [identity(edge), item.source_file])),
+    [[identity(links[0]), links[1].source_file]]);
+  assert.deepEqual(merged.hyperedges.map(h => [h.id, h.source_file]).sort(),
+    [[firstGroup.id, firstGroup.source_file], [nextGroup.id, nextGroup.source_file]]);
+  assert.deepEqual(JSON.parse(readFileSync(manifest, 'utf8')).files, Object.fromEntries(
+    [changed, other, later].map(doc => [doc.source_file, createHash('sha256').update(readFileSync(join(vault, doc.source_file))).digest('hex')])));
 });
