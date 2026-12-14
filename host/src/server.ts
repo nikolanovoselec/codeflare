@@ -371,9 +371,20 @@ async function publishReadyWorkspaceGraphs(): Promise<boolean | 'restore-timeout
   });
 }
 
+const parsedTabConfig: TabConfigEntry[] = (() => {
+  try { return JSON.parse(process.env.TAB_CONFIG ?? '[]') as TabConfigEntry[]; } catch { return []; }
+})();
+const prewarmConfig = getPrewarmConfig(parsedTabConfig);
+const primaryAgent = process.env.TAB_CONFIG ? prewarmConfig.command : 'claude';
+
 // Create HTTP server; all plain-HTTP branches live in request-router.ts.
 const server = http.createServer(createRequestHandler({
   piWeb,
+  transcript: !headlessHermesRetry && !process.env.CODEFLARE_OPERATOR_SESSION && SESSION_WORKSPACE === 'terminal'
+    && (primaryAgent === 'pi' || primaryAgent === 'claude') ? {
+      home: process.env.HOME ?? '/home/user', cwd: WORKSPACE_DEFAULT, sessionId: piSessionId,
+      mode: TERMINAL_MODE, agent: primaryAgent,
+    } : undefined,
   ...(operatorInference ? { operatorInference } : {}),
   ...(operatorPacket ? { operatorPacket } : {}),
   ...(operatorPi ? { operatorPi } : {}),
@@ -445,10 +456,6 @@ const upgradeDispatcher = createUpgradeDispatcher({
 
 server.on('upgrade', (req, socket, head) => upgradeDispatcher.handleUpgrade(req, socket, head));
 
-const parsedTabConfig: TabConfigEntry[] = (() => {
-  try { return JSON.parse(process.env.TAB_CONFIG ?? '[]') as TabConfigEntry[]; } catch { return []; }
-})();
-const prewarmConfig = getPrewarmConfig(parsedTabConfig);
 const PREWARM_TIMEOUT_MS = 20000;     // Classic fallback; Herdr still requires bootstrap proof
 const CODE_STARTUP_PROMPT_MS = 120000;
 const PREWARM_ORPHAN_MS = 120000;     // Kill pre-warmed session if not adopted within 2min

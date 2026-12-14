@@ -187,6 +187,16 @@ describe('SessionStatCard', () => {
     });
   });
 
+  it('REQ-SESSION-243: distinguishes an empty transcript and zero repos from missing observations', () => {
+    render(() => <SessionStatCard {...defaultProps} session={createSession({ transcriptBytes: 0, restoreRepoCount: 0 })} />);
+    expect(screen.getByText('0 B')).toBeVisible();
+    expect(screen.getByText('0')).toBeVisible();
+    cleanup();
+    render(() => <SessionStatCard {...defaultProps} />);
+    expect(screen.queryByText('0 B')).toBeNull();
+    expect(screen.queryByText('0')).toBeNull();
+  });
+
   describe('Metrics for running sessions', () => {
     it('displays CPU metric', () => {
       render(() => <SessionStatCard {...defaultProps} session={createSession({ id: 's1', status: 'running' })} />);

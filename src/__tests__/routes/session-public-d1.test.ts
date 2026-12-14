@@ -19,6 +19,8 @@ import migration from '../../../migrations/usage/0002_runtime_sessions.sql?raw';
 import surfaceMigration from '../../../migrations/usage/0006_session_pi_surface.sql?raw';
 // @ts-expect-error Workers test loader supports raw SQL fixtures.
 import effectiveSurfaceMigration from '../../../migrations/usage/0007_session_effective_pi_surface.sql?raw';
+// @ts-expect-error Workers test loader supports raw SQL fixtures.
+import transcriptMigration from '../../../migrations/usage/0009_session_transcript_bytes.sql?raw';
 // @ts-expect-error Vite raw-loader module used only by the Workers test runtime.
 import completion from '../../../migrations/usage/0003_complete_session_cutover.sql?raw';
 // @ts-expect-error Vite raw-loader module used only by the Workers test runtime.
@@ -47,7 +49,7 @@ const request = (application: ReturnType<typeof app>, path: string, method: stri
   application.request(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
 beforeAll(async () => {
-  for (const source of [migration, completion, boundary, surfaceMigration, effectiveSurfaceMigration]) {
+  for (const source of [migration, completion, boundary, surfaceMigration, effectiveSurfaceMigration, transcriptMigration]) {
     for (const statement of source.split(';').map((part: string) => part.trim()).filter(Boolean)) await db.prepare(statement).run();
   }
 });
@@ -266,6 +268,29 @@ describe('REQ-SESSION-010 subsets: real D1 batch route with supplied owner conte
     const queryPlan = await db.prepare(`EXPLAIN QUERY PLAN ${reads[0]!.sql}`).bind(...reads[0]!.args).all<{ detail: string }>();
     expect(queryPlan.results.some(step => /SEARCH runtime_sessions USING (?:COVERING )?INDEX runtime_sessions_owner_activity \(owner_key=\?\)/.test(step.detail))).toBe(true);
     // Direct D1 binding access uses the primary by default; hosted replica routing is not simulated here.
+  });
+
+  it('REQ-SESSION-243: resume summaries follow the exact restore set and last accepted size through Stop', async () => {
+    const repository = new D1SessionRepository(db);
+    const now = '2027-01-01T00:00:00.000Z';
+    const started = '2027-01-02T00:00:00.000Z';
+    await repository.create({ ownerKey: owner, sessionId: 'session01', name: 'Pi', createdAt: now,
+      lastAccessedAt: now, agentType: 'pi', workspace: 'terminal', terminalMode: 'classic',
+      clone: { repo: 'org/primary' }, clones: [{ repo: 'org/primary', ref: 'branch' }, { repo: 'org/extra' },
+        { repo: 'org/extra' }, { repo: '../..' }] });
+    await repository.start(owner, 'session01', started);
+    await repository.project(owner, 'session01', 1, 1, { lifecycleState: 'running', observedAt: started, transcriptBytes: 8192 });
+    expect(await repository.project(owner, 'session01', 1, 0, { observedAt: now, transcriptBytes: 1 })).toBe(false);
+    await repository.claimStop(owner, 'session01', 'stop', started, 1);
+    await repository.confirmStopped(owner, 'session01', 1, 'stop', started);
+    const application = app();
+    const summary = { status: 'stopped', lastStartedAt: started, restoreRepoCount: 2, transcriptBytes: 8192 };
+    expect(await (await application.request('/sessions')).json()).toMatchObject({ sessions: [summary] });
+    const batch = await (await application.request('/sessions/batch-status')).json();
+    expect(batch).toMatchObject({ statuses: { session01: summary } });
+    expect(JSON.stringify(batch)).not.toContain('org/');
+    await repository.start(owner, 'session01', '2027-01-03T00:00:00.000Z');
+    expect((await repository.getSession(owner, 'session01'))?.transcriptBytes).toBeUndefined();
   });
 
   it('projects the effective Pi surface separately from the saved preference in catalog and polling', async () => {

@@ -22,6 +22,7 @@ const stamp = '2026-11-23T10:00:00.000Z';
 type Phase = 'queued' | 'saving' | 'consolidating' | 'finishing' | 'memory-not-merged';
 type Lifecycle = 'running' | 'stopping' | 'stopped';
 type Projection = { status: Lifecycle; lifecycle: Lifecycle; generation: number; revision: number;
+  transcriptBytes?: number; restoreRepoCount?: number; lastStartedAt?: string;
   shutdownPhase?: Phase; mergeDiagnostic?: string; mergeFailure?: 'default-model' | 'no-snapshot'; pendingDelete?: boolean; snapshotUnavailable?: boolean;
   metrics?: { cpu?: string; mem?: string; hdd?: string; updatedAt?: string; syncStatus?: string } };
 const otherId = 'othershutdownsession';
@@ -128,6 +129,40 @@ afterEach(() => {
   sessionStore.setActiveSession(null);
   vi.unstubAllGlobals();
   vi.useRealTimers();
+});
+
+it('REQ-SESSION-243: both surfaces swap resume details for progress and restore them after Stop', async () => {
+  project('running', 10);
+  catalog = { ...catalog!, transcriptBytes: 1572864, restoreRepoCount: 2, lastStartedAt: stamp };
+  polled = undefined;
+  await sessionStore.loadSessions();
+  renderDashboard();
+  render(() => <SessionDropdown isOpen sessions={sessionStore.sessions} activeSessionId={id}
+    onSelectSession={() => {}} onStopSession={() => {}} onDeleteSession={() => {}}
+    onCreateSession={() => {}} onClose={() => {}} isMobileView />);
+  const cards = () => screen.getAllByTestId(`session-stat-card-${id}`).map(node => within(node));
+  expect(cards()).toHaveLength(2);
+  for (const view of cards()) {
+    expect(view.getByText('Transcript')).toBeVisible();
+    expect(view.getByText('1.5 MB')).toBeVisible();
+    expect(view.getByText('Repos')).toBeVisible();
+    expect(view.getByText('2')).toBeVisible();
+  }
+  polled = { status: 'running', lifecycle: 'running', generation: 7, revision: 11, shutdownPhase: 'saving',
+    metrics: { cpu: '23%', mem: '1.1/4G', hdd: '4/10G' } };
+  await sessionStore.refreshSessionStatuses();
+  for (const view of cards()) {
+    expect(view.queryByText('Transcript')).toBeNull();
+    expect(view.getByRole('status', { name: 'Memory consolidation pending' })).toBeVisible();
+    expect(view.getByText('23%')).toBeVisible();
+  }
+  polled = { status: 'stopped', lifecycle: 'stopped', generation: 7, revision: 12, transcriptBytes: 2048, restoreRepoCount: 0 };
+  await sessionStore.refreshSessionStatuses();
+  for (const view of cards()) {
+    expect(view.queryByRole('status', { name: 'Memory consolidation pending' })).toBeNull();
+    expect(view.getByText('2 KB')).toBeVisible();
+    expect(view.getByText('0')).toBeVisible();
+  }
 });
 
 it.each(['Stop', 'Delete'] as const)('REQ-SESSION-043: accepted %s advances both card surfaces without reload or manual refresh', async action => {

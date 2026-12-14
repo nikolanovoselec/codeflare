@@ -383,6 +383,22 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     mockMultiView = null;
   });
 
+  it('REQ-GITHUB-334: running cards lead by start, then remaining cards by latest activity', () => {
+    const early = '2026-01-02T10:00:00Z';
+    const late = '2026-01-02T12:00:00Z';
+    const [sessions, update] = createSignal<SessionWithStatus[]>([
+      { ...mockSessions[0]!, id: 'a', name: 'Retained', lastActiveAt: early, generation: 1, cardStoppedGeneration: 1 },
+      { ...mockSessions[0]!, id: 'b', name: 'Second', lastStartedAt: late, lastActiveAt: late },
+      { ...mockSessions[1]!, id: 'c', name: 'Stopped', lastActiveAt: late },
+      { ...mockSessions[0]!, id: 'd', name: 'First', lastStartedAt: early, lastActiveAt: early },
+    ]);
+    render(() => <Dashboard {...defaultProps} sessions={sessions()} />);
+    const names = () => screen.getAllByTestId('session-name').map(node => node.textContent);
+    expect(names()).toEqual(['First', 'Second', 'Stopped', 'Retained']);
+    update(list => list.map(s => s.id === 'd' ? { ...s, status: 'stopped', lastActiveAt: '2026-01-02T15:00:00Z' } : s));
+    expect(names()).toEqual(['Second', 'First', 'Stopped', 'Retained']);
+  });
+
   it.each(['desktop', 'mobile'] as const)('REQ-SESSION-010/029: %s announces unavailable status without replacing cards and clears on recovery', async viewport => {
     viewportMock.setViewport?.(viewport);
     render(() => <Dashboard {...defaultProps} />);

@@ -396,7 +396,7 @@ describe('Container Metrics / REQ-SESSION-004 (idle timeout extension via collec
         mergedSnapshotId, observationSequence: -1 });
       const inputAt = Date.now() - 1_000;
       const observedAt = new Date().toISOString();
-      testState.runtimeObservationBody = { lastInputAt: inputAt, cpu: '17%', memory: '3GB', disk: '9GB',
+      testState.runtimeObservationBody = { lastInputAt: inputAt, transcriptBytes: mergedSnapshotId ? -1 : 1540, cpu: '17%', memory: '3GB', disk: '9GB',
         syncStatus: 'success', editorReady: true, editorReadyError: false, observedAt, ...(mergedSnapshotId && { hermesRestoredSnapshot: mergedSnapshotId }) };
       const host = containerInstance as unknown as { env: { USAGE_DB: D1Database; KV: KVNamespace }; ctx: {
         container: { getTcpPort: (port: number) => { fetch: (url: string, init?: RequestInit) => Promise<Response> } };
@@ -435,8 +435,9 @@ describe('Container Metrics / REQ-SESSION-004 (idle timeout extension via collec
       expect(operations).toEqual([{ sql: expect.stringMatching(/^UPDATE runtime_sessions SET/), operation: 'run' }]);
       expect(kvOperations).toEqual([]);
       // The D1 fixture's private backing KV is not a production KV call and is not counted as one.
-      const saved = await mockKV.get(key, 'json') as (Session & Pick<D1Session, 'mergedSnapshotId' | 'observationSequence'>) | null;
+      const saved = await mockKV.get(key, 'json') as (Session & Pick<D1Session, 'mergedSnapshotId' | 'observationSequence' | 'transcriptBytes'>) | null;
       expect(saved?.mergedSnapshotId).toBeUndefined();
+      expect(saved?.transcriptBytes).toBe(mergedSnapshotId ? undefined : 1540);
       expect(saved).toMatchObject({ status: 'running', lastInputAt: new Date(inputAt).toISOString(),
         editorReady: true, editorReadyError: false,
         metrics: { cpu: '17%', mem: '3GB', hdd: '9GB', syncStatus: 'success', updatedAt: observedAt } });

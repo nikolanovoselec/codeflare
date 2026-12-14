@@ -17,11 +17,6 @@
   animation: fadeInUp 200ms ease-out;
 }
 
-/* Keep the current-session inset, hover border and MultiView outline. */
-.session-dropdown .session-dropdown__selectable-card > .session-stat-card {
-  background: transparent;
-}
-
 .session-dropdown .session-stat-card:hover {
   border-color: var(--color-text-secondary);
 }

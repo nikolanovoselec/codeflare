@@ -1290,7 +1290,7 @@ export async function collectMetrics(
       logger.warn('collectMetrics: runtime observation returned non-OK', { status: response.status });
     } else {
       const snapshot = await raceBudget(response.json(), CONTAINER_POLL_BUDGET_MS) as {
-        lastInputAt: number | null; cpu?: string; memory?: string; disk?: string;
+        lastInputAt: number | null; cpu?: string; memory?: string; disk?: string; transcriptBytes?: unknown;
         syncStatus?: string; editorReady?: boolean; editorReadyError?: boolean; workspaceRepos?: unknown; workspaceInventoryReady?: boolean; hermesRestoredSnapshot?: unknown; piModeReceipt?: unknown; observedAt: string;
       };
       // REQ-SESSION-020 AC4: reject malformed readiness before state or projection uses it.
@@ -1418,6 +1418,8 @@ export async function collectMetrics(
           const accepted = await raceBudget(repository.project(ownerKey, sessionId, generation, sequence, {
             lifecycleState: 'running',
             lastInputAt: observedInputAt === null ? undefined : new Date(observedInputAt).toISOString(),
+            transcriptBytes: typeof snapshot.transcriptBytes === 'number' && Number.isSafeInteger(snapshot.transcriptBytes)
+              && snapshot.transcriptBytes >= 0 ? snapshot.transcriptBytes : undefined,
             cpu: snapshot.cpu, memory: snapshot.memory, disk: snapshot.disk, syncStatus: snapshot.syncStatus,
             editorReady: snapshot.editorReady, editorReadyError: snapshot.editorReadyError, observedAt: snapshot.observedAt,
             hermesRestoredSnapshot: typeof snapshot.hermesRestoredSnapshot === 'string'

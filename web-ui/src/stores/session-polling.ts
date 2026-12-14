@@ -340,6 +340,8 @@ async function refreshSessionStatusesOnce(forceManagedReleaseCheck: boolean): Pr
         if (remote.piSurface !== undefined) setStateRaw('sessions', idx, 'piSurface', remote.piSurface);
         if (remote.lastActiveAt) setStateRaw('sessions', idx, 'lastActiveAt', remote.lastActiveAt);
         if (remote.lastStartedAt) setStateRaw('sessions', idx, 'lastStartedAt', remote.lastStartedAt);
+        if (remote.restoreRepoCount !== undefined) setStateRaw('sessions', idx, 'restoreRepoCount', remote.restoreRepoCount);
+        if (remote.transcriptBytes !== undefined) setStateRaw('sessions', idx, 'transcriptBytes', remote.transcriptBytes ?? undefined);
         setStateRaw('sessions', idx, 'startupStage', remote.startupStage);
         if (remote.editorReady !== undefined) setStateRaw('sessions', idx, 'editorReady', remote.editorReady);
         setStateRaw('sessions', idx, 'editorReadyError', remote.editorReadyError === true);

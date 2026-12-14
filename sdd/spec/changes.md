@@ -4,6 +4,11 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-14: Keep session cards stable through shutdown
+
+- [Recent Sessions](github.md#req-github-334-recent-sessions-in-the-vibe-summary) and the [switcher](terminal.md#req-term-013-multiview-selection-flow) highlight running work and show the earliest start first. Remaining sessions follow by recent activity.
+- [Card details](session-lifecycle.md#req-session-243-ordered-lifecycle-presentation-and-read-availability) show transcript size and resume repository count below resource readings. [Shutdown messages](session-lifecycle.md#req-session-045-shutdown-card-presentation) take their place, with Retry in the header.
+
 ## 2026-12-14: Keep Dashboard actions and returning terminals steady
 
 - The [launcher](github.md#req-github-331-dashboard-launcher-across-modes) puts Tips above New Session on phones and to its left on tablets. Rotating messages reserve space. Both GitHub surfaces show the same login without `@`; [Storage Usage](storage.md#req-stor-264-dashboard-storage-rows-and-bucket-usage) uses a lowercase bucket label.

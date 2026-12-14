@@ -236,12 +236,20 @@ const shutdownProjection = {
   mergeFailure: z.enum(['default-model', 'no-snapshot']).optional(),
 };
 
+const cardSummary = {
+  transcriptBytes: z.number().int().nonnegative().optional(),
+  restoreRepoCount: z.number().int().min(0).max(21).optional(),
+  lastStartedAt: z.string().optional(),
+  lastActiveAt: z.string().optional(),
+};
+
 // Shared base schema for session objects (used by response schemas below)
 export const SessionSchema = z.object({
   id: z.string(),
   name: z.string(),
   createdAt: z.string(),
   lastAccessedAt: z.string(),
+  ...cardSummary,
   status: z.enum(['stopped', 'starting', 'running', 'unreachable', 'stopping']).optional(),
   lifecycle: z.enum(['stopped', 'starting', 'running', 'unreachable', 'stopping']).optional(),
   generation: z.number().int().nonnegative().optional(),
@@ -340,6 +348,8 @@ export const BatchSessionStatusResponseSchema = z.object({
     effectivePiSurface: z.enum(['terminal', 'chat']).optional(),
     ptyActive: z.boolean().optional(),
     startupStage: z.string().optional(),
+    ...cardSummary,
+    transcriptBytes: cardSummary.transcriptBytes.nullable(),
     lastStartedAt: z.string().nullable().optional(),
     lastActiveAt: z.string().nullable().optional(),
     editorReady: z.boolean().optional(),

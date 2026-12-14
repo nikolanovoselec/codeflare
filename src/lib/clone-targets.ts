@@ -67,11 +67,16 @@ export function buildCloneTargets(
   tracked: readonly TrackedClone[] | undefined,
   primary: TrackedClone | undefined,
 ): string {
+  return restoreTargets(tracked, primary)
+    .map((c) => (c.ref ? `${c.repo}#${c.ref}` : c.repo))
+    .join(' ');
+}
+
+/** Both the launch directive and its card count use this validated, ordered set. */
+export function restoreTargets(tracked: readonly TrackedClone[] | undefined, primary: TrackedClone | undefined): TrackedClone[] {
   const primaryClone = primary ? validate(primary) : null;
   const rest = normalizeTrackedClones(tracked ?? []).filter(
     (c) => c.repo !== primaryClone?.repo,
   );
-  return [...(primaryClone ? [primaryClone] : []), ...rest]
-    .map((c) => (c.ref ? `${c.repo}#${c.ref}` : c.repo))
-    .join(' ');
+  return [...(primaryClone ? [primaryClone] : []), ...rest];
 }

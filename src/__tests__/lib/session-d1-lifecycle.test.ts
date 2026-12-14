@@ -16,6 +16,8 @@ import shutdownMigration from '../../../migrations/usage/0005_session_shutdown.s
 import surfaceMigration from '../../../migrations/usage/0006_session_pi_surface.sql?raw';
 // @ts-expect-error Workers test loader supports raw SQL fixtures.
 import effectiveSurfaceMigration from '../../../migrations/usage/0007_session_effective_pi_surface.sql?raw';
+// @ts-expect-error Workers test loader supports raw SQL fixtures.
+import transcriptMigration from '../../../migrations/usage/0009_session_transcript_bytes.sql?raw';
 
 const db = (env as unknown as { USAGE_DB: D1Database }).USAGE_DB;
 
@@ -38,7 +40,7 @@ async function createSession(owner = 'owner-a', sessionId = 'session01') {
 }
 
 beforeAll(async () => {
-  for (const sql of [migration, boundaryMigration, shutdownMigration, surfaceMigration, effectiveSurfaceMigration]) {
+  for (const sql of [migration, boundaryMigration, shutdownMigration, surfaceMigration, effectiveSurfaceMigration, transcriptMigration]) {
     for (const statement of sql.split(';').map((part: string) => part.trim()).filter(Boolean)) {
       await db.prepare(statement).run();
     }

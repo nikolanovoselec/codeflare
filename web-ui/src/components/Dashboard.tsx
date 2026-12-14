@@ -28,7 +28,7 @@ import ScrambleText from './ScrambleText';
 import DashboardCard from './TipsRotator';
 import { sessionStore, isAtUsageQuota } from '../stores/session';
 import { terminalWorkspaceStore } from '../stores/terminal-workspace';
-import { canOpenBrowserIde, isSessionCardVisible, isSessionCloneTarget, isShutdownInProgress, recoveryDeleteFence, sessionCardStatus } from '../lib/session-presentation';
+import { canOpenBrowserIde, orderedSessionCards, isSessionCloneTarget, isShutdownInProgress, recoveryDeleteFence, sessionCardStatus } from '../lib/session-presentation';
 import { createTerminalViewportClass } from '../lib/mobile';
 import { measureHeaderActions, measureProfileMenu } from '../lib/header-fit';
 import { githubStore } from '../stores/github';
@@ -190,7 +190,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
   });
 
   const [newSessionBtnRef, setNewSessionBtnRef] = createSignal<HTMLButtonElement>();
-  const visibleSessions = createMemo(() => props.sessions.filter(isSessionCardVisible));
+  const visibleSessions = createMemo(() => orderedSessionCards(props.sessions));
   const [sessionList, setSessionList] = createSignal<HTMLDivElement>();
   const [sessionOverflow, setSessionOverflow] = createSignal(false);
   createEffect(() => {

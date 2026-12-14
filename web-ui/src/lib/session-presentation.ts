@@ -32,6 +32,18 @@ export function sessionCardStatus(session: SessionWithStatus): SessionWithStatus
     ? 'stopped' : session.status;
 }
 
+/** Sort only the card views, never the underlying workspace or MultiView order. */
+export function orderedSessionCards(sessions: readonly SessionWithStatus[]): SessionWithStatus[] {
+  const timestamp = (value: string | undefined) => value ? Date.parse(value) : NaN;
+  const started = (s: SessionWithStatus) => timestamp(s.lastStartedAt) || timestamp(s.createdAt) || 0;
+  const activity = (s: SessionWithStatus) => timestamp(s.lastActiveAt) || timestamp(s.lastAccessedAt) || started(s);
+  return sessions.filter(isSessionCardVisible).sort((a, b) => {
+    const running = sessionCardStatus(a) === 'running';
+    if (running !== (sessionCardStatus(b) === 'running')) return running ? -1 : 1;
+    return (running ? started(a) - started(b) : activity(b) - activity(a)) || a.id.localeCompare(b.id);
+  });
+}
+
 export function canOpenBrowserIde(session: SessionWithStatus): boolean {
   const status = sessionCardStatus(session);
   return session.workspace === 'vscode' && session.editorReady === true && !session.editorReadyError

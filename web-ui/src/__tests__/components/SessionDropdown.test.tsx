@@ -117,20 +117,20 @@ describe('SessionDropdown', () => {
   });
 
   describe('Session ordering', () => {
-    it('shows running sessions first, then initializing, then stopped, then error', () => {
+    it('REQ-SESSION-243: uses start order for live work and recent activity for the rest', () => {
+      const early = '2026-01-02T10:00:00Z';
+      const late = '2026-01-02T12:00:00Z';
       const sessions = [
-        createSession({ id: 's-stopped', name: 'Stopped', status: 'stopped' }),
-        createSession({ id: 's-error', name: 'Errored', status: 'error' }),
-        createSession({ id: 's-running', name: 'Running', status: 'running' }),
-        createSession({ id: 's-init', name: 'Initializing', status: 'initializing' }),
+        createSession({ id: '1', name: 'New run', status: 'running', lastStartedAt: late }),
+        createSession({ id: '2', name: 'Starting', status: 'starting', lastActiveAt: early }),
+        createSession({ id: '3', name: 'Recently stopped', status: 'stopped', lastActiveAt: late }),
+        createSession({ id: '4', name: 'First run', status: 'running', lastStartedAt: early }),
       ];
-      render(() => <SessionDropdown {...defaultProps} sessions={sessions} />);
-
+      render(() => <SessionDropdown {...defaultProps} activeSessionId="1" sessions={sessions} />);
       const cards = screen.getAllByTestId(/^session-stat-card-/);
-      expect(cards[0]).toHaveAttribute('data-testid', 'session-stat-card-s-running');
-      expect(cards[1]).toHaveAttribute('data-testid', 'session-stat-card-s-init');
-      expect(cards[2]).toHaveAttribute('data-testid', 'session-stat-card-s-stopped');
-      expect(cards[3]).toHaveAttribute('data-testid', 'session-stat-card-s-error');
+      ['First run', 'New run', 'Recently stopped', 'Starting'].forEach((name, index) => {
+        expect(cards[index]).toHaveTextContent(name);
+      });
     });
   });
 

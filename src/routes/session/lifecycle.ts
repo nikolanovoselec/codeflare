@@ -12,6 +12,7 @@ import { getContainerId } from '../../lib/container-helpers';
 import { getBucketOwnerStub } from '../../lib/access';
 import { NotFoundError, ValidationError } from '../../lib/error-types';
 import { fanOutBisyncTrigger } from '../../lib/sync-fanout';
+import { restoreTargets } from '../../lib/clone-targets';
 import { D1SessionRepository } from '../../lib/session-repository';
 import { hasConfirmedRetrySnapshot, mergeNeedsRetry, shutdownProjection, terminalFenced } from '../../lib/session-shutdown';
 import { maybeQueueShutdown } from './shutdown';
@@ -81,6 +82,8 @@ app.get('/batch-status', async (c) => {
         ? session.transitionedAt : (session.lastInputAt ?? session.lastActiveAt))
       : session.lastActiveAt,
     lastStartedAt: session.lastStartedAt,
+    restoreRepoCount: restoreTargets(session.clones, session.clone).length,
+    transcriptBytes: session.transcriptBytes ?? null,
     editorReady: session.editorReady,
     editorReadyError: session.editorReadyError,
     unreachableIncidentId: session.unreachableIncidentId,

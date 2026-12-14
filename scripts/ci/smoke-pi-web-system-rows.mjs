@@ -28,7 +28,7 @@ const css = await readFile(new URL('footer.css', chromePlugin), 'utf8');
 const palette = await readFile(new URL('graphite.css', chromePlugin), 'utf8');
 const workspaceCss = await Promise.all(['layout', 'header', 'animations', 'pi-web-chat', 'dashboard', 'dashboard-card', 'storage-browser'].map(file =>
   readFile(new URL(`../../web-ui/src/styles/${file}.css`, import.meta.url), 'utf8')));
-const dashboardCss = await Promise.all(['design-tokens', 'typography', 'icon-button', 'stat-cards', 'session-stat-card', 'github-panel'].map(file =>
+const dashboardCss = await Promise.all(['design-tokens', 'typography', 'icon-button', 'stat-cards', 'session-stat-card', 'session-dropdown', 'github-panel'].map(file =>
   readFile(new URL(`../../web-ui/src/styles/${file}.css`, import.meta.url), 'utf8')));
 const assets = await readdir(new URL('assets/', client));
 const mains = assets.filter(name => /^main-[\w-]+\.js$/.test(name));
@@ -1510,8 +1510,11 @@ try {
     const metric = '<div class="stat-card__metric"><span class="stat-card__metric-label">Files</span><span class="stat-card__metric-value">12</span></div>';
     const summary = title => '<section class="dashboard-stats-section"><h2>' + title + '</h2><div class="stat-card stat-card--three-metrics"><div class="stat-card__header">'
       + (title === 'GitHub Latest' ? '<a class="stat-card__title type-section-header dashboard-github-card__link">OctoCat</a>' : title) + '</div><div class="stat-card__metrics">' + metric.repeat(3) + '</div></div></section>';
-    const card = '<div class="stat-card session-stat-card"><div class="stat-card__header"><span class="stat-card__title type-section-header session-stat-card__name">Pi #1</span></div>'
-      + '<div class="session-stat-card__body"><div class="stat-card__metrics">' + metric + '</div></div></div>';
+    const readings = [['CPU', '15%'], ['MEM', '1.2/3.0G'], ['HDD', '2.1G/10G']]
+      .map(([label, value]) => metric.replace('Files', label).replace('12', value)).join('');
+    const card = '<div class="stat-card session-stat-card" data-status="running"><div class="stat-card__header"><span class="stat-card__title type-section-header session-stat-card__name">Pi #1 with a very long workspace title that must not move any controls</span><button class="session-stat-card__menu-trigger">⋮</button></div>'
+      + '<div class="session-stat-card__body"><div class="stat-card__metrics">' + readings + '</div></div>'
+      + '<div class="session-stat-card__details"><span>Transcript <strong>12.4 MB</strong></span><span>Repos <strong>3</strong></span></div></div>';
     doc.querySelector('.layout').innerHTML = '<div class="layout-middle"><main class="layout-main"><div class="dashboard dashboard-container"><div class="dashboard-panel-wrapper"><div class="dashboard-panel-header">Codeflare</div>'
       + '<div class="dashboard-panel"><div class="dashboard-panel-body"><div class="dashboard-content"><div class="dashboard-shared">'
       + '<div class="dashboard-launch"><div class="dashboard-new-session-wrapper"><button class="dashboard-new-session-btn">+ New Session</button></div>'
@@ -1586,6 +1589,38 @@ try {
       }
       if (count <= 3 && list.scrollHeight > list.clientHeight) throw Error(width + ': three sessions must fit without scrolling');
     }
+    function checkSessionCard(row) {
+      const originalHeight = box(row).height;
+      const metrics = row.querySelector('.stat-card__metrics');
+      const values = metrics.querySelectorAll('.stat-card__metric-value');
+      const details = row.querySelector('.session-stat-card__details');
+      const original = details.innerHTML;
+      const menu = row.querySelector('.session-stat-card__menu-trigger');
+      const menuLeft = box(menu).left;
+      if (box(values[2]).right - box(metrics).left < box(metrics).width * 0.9) throw Error(width + ': unused card width');
+      const activeColor = textStyle(row).backgroundColor;
+      row.dataset.status = 'stopped';
+      if (textStyle(row).backgroundColor === activeColor) throw Error(width + ': no running accent');
+      for (const message of ['Memory consolidation pending', 'Consolidating memory', 'Shutting down', 'Memory consolidation failed']) {
+        if (message.endsWith('failed')) menu.insertAdjacentHTML('beforebegin', '<div class="session-stat-card__retry"><button class="button">Retry</button></div>');
+        details.innerHTML = '<div class="session-stat-card__shutdown-notice">' + message.split(' ').map(word => '<span>' + word + '</span>').join('') + '</div>';
+        near(box(menu).left, menuLeft, 'menu stays aligned');
+        near(box(row).height, originalHeight, message + ' card height');
+        if (box(details).top < box(metrics).bottom - 1 || details.scrollWidth > details.clientWidth + 1
+            || box(details.firstElementChild).bottom > box(row).bottom) throw Error(width + ': clipped or overlapping ' + message);
+      }
+      row.querySelector('.session-stat-card__retry').remove();
+      details.innerHTML = original;
+      row.dataset.status = 'running';
+    }
+    checkSessionCard(list.firstElementChild);
+    const picker = doc.createElement('div');
+    picker.className = 'session-dropdown session-dropdown--' + (phone ? 'bottom-sheet' : 'popover');
+    picker.style.cssText = 'position:fixed;top:0;bottom:auto;left:0;box-sizing:border-box';
+    picker.innerHTML = '<div class="session-dropdown__selectable-card">' + card + '</div>';
+    doc.body.append(picker);
+    checkSessionCard(picker.querySelector('.session-stat-card'));
+    picker.remove();
     const [latest, usage] = summaries.children;
     near(box(latest).width, box(usage).width, 'summary widths');
     near(box(latest).height, box(usage).height, 'summary heights');

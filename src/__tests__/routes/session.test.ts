@@ -95,7 +95,7 @@ describe('Session CRUD Routes / REQ-SESSION-001 (session creation with name + ag
     });
     const app = createCrudApp();
     expect(await (await app.request('/sessions')).json()).toMatchObject({ sessions: [
-      { id: 'restarted12345678', lastActiveAt: '2024-01-15T09:55:00.000Z' },
+      { id: 'restarted12345678', lastStartedAt: '2024-01-15T09:55:00.000Z', lastActiveAt: '2024-01-15T09:55:00.000Z' },
     ] });
     expect(await (await app.request('/sessions/restarted12345678')).json()).toMatchObject({ session: {
       id: 'restarted12345678', lastActiveAt: '2024-01-15T09:55:00.000Z',

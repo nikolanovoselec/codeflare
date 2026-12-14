@@ -607,6 +607,8 @@ async function loadSessions(): Promise<void> {
       if (batchStatus.piSurface !== undefined) setState('sessions', idx, 'piSurface', batchStatus.piSurface);
       if (batchStatus.lastActiveAt) setState('sessions', idx, 'lastActiveAt', batchStatus.lastActiveAt);
       if (batchStatus.lastStartedAt) setState('sessions', idx, 'lastStartedAt', batchStatus.lastStartedAt);
+      if (batchStatus.restoreRepoCount !== undefined) setState('sessions', idx, 'restoreRepoCount', batchStatus.restoreRepoCount);
+      if (batchStatus.transcriptBytes !== undefined) setState('sessions', idx, 'transcriptBytes', batchStatus.transcriptBytes ?? undefined);
       setState('sessions', idx, 'startupStage', batchStatus.startupStage);
       if (batchStatus.editorReady !== undefined) setState('sessions', idx, 'editorReady', batchStatus.editorReady);
       setState('sessions', idx, 'editorReadyError', batchStatus.editorReadyError === true);

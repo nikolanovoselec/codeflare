@@ -7,6 +7,7 @@
 
 import fs from 'node:fs';
 import os from 'node:os';
+import { join } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
@@ -187,6 +188,64 @@ export function getRestoreWarning(): string | undefined {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return 'Workspace restore status unavailable.';
   }
+}
+
+export interface TranscriptSource {
+  home: string;
+  cwd: string;
+  sessionId: string;
+  mode: 'classic' | 'herdr';
+  agent: 'pi' | 'claude';
+}
+
+/** Sample the exact resume binding, never the newest file in a shared store.
+ * Only the small ID record is read. An unavailable sample must not fail health. */
+export async function transcriptSize(source: TranscriptSource): Promise<number | undefined> {
+  // An optional disk sample must not consume the runtime liveness budget.
+  const deadline = AbortSignal.timeout(250);
+  return Promise.race([readTranscriptSize(source, deadline), new Promise<undefined>(resolve => {
+    deadline.addEventListener('abort', () => resolve(undefined), { once: true });
+  })]);
+}
+
+async function readTranscriptSize({ home, cwd, sessionId, mode, agent }: TranscriptSource, deadline: AbortSignal) {
+  if (!/^[a-z0-9]{8,24}$/.test(sessionId)) return;
+  try {
+    const binding = join(home, '.codeflare', mode, 'sessions', `cf-${sessionId}`, 'agent-session-id');
+    if (await fs.promises.realpath(binding) !== binding) return;
+    const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
+    const handle = await fs.promises.open(binding, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+    let id: string;
+    try {
+      const info = await handle.stat();
+      if (!info.isFile() || info.size > 256) return;
+      const bytes = Buffer.alloc(257);
+      const { bytesRead } = await handle.read(bytes, 0, bytes.length, 0);
+      if (bytesRead !== info.size) return;
+      id = bytes.toString('utf8', 0, bytesRead).trim();
+    } finally { await handle.close(); }
+    if (!/^[a-zA-Z0-9](?:[a-zA-Z0-9_.-]{0,126}[a-zA-Z0-9])?$/.test(id)) return;
+    const directory = agent === 'pi'
+      ? join(home, '.pi/agent/sessions', `--${cwd.slice(1).replace(/[/:]/g, '-')}--`)
+      : join(home, '.claude/projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'));
+    if (await fs.promises.realpath(directory) !== directory) return;
+    let file: string | undefined;
+    if (agent === 'pi') {
+      const suffix = `_${id}.jsonl`;
+      let scanned = 0;
+      for await (const entry of await fs.promises.opendir(directory)) {
+        if (deadline.aborted || ++scanned > 4096) return;
+        if (!entry.name.endsWith(suffix)) continue;
+        if (file) return;
+        file = entry.name;
+      }
+    } else {
+      file = `${id}.jsonl`;
+    }
+    if (!file) return;
+    const info = await fs.promises.lstat(join(directory, file));
+    if (info.isFile()) return info.size;
+  } catch { /* Missing, redirected or retired binding. */ }
 }
 
 // Cached disk metrics to avoid shelling out on every health check

@@ -23,6 +23,7 @@ import { getTierConfig, getUserTier, getEffectiveTier, isEnterpriseMode } from '
 import { allowedAgents } from '../../lib/agent-allowlist';
 import { isSaasModeActive } from '../../lib/onboarding';
 import { parseJsonBody, validateSessionId } from '../../lib/request-helpers';
+import { restoreTargets } from '../../lib/clone-targets';
 import { toApiSession } from '../../lib/session-helpers';
 import { TabConfigSchema } from '../../lib/schemas';
 import { resolveEffectiveSessionMode } from '../../lib/session-mode';
@@ -86,6 +87,8 @@ function toWorkspaceApiSession(session: Session | D1Session) {
   } : session;
   return {
     ...toApiSession(normalized),
+    restoreRepoCount: restoreTargets(normalized.clones, normalized.clone).length,
+    transcriptBytes: 'sessionId' in session ? session.transcriptBytes : undefined,
     ...('sessionId' in session ? { ...shutdownProjection(session), lifecycle: session.lifecycleState, generation: session.lifecycleGeneration, revision: session.responseRevision, unreachableDeadlineMs: session.unreachableDeadlineMs, piSurface: session.piSurface, effectivePiSurface: session.effectivePiSurface } : {}),
     workspace: resolveSessionWorkspace(normalized.workspace),
     terminalMode: resolveTerminalMode(normalized.terminalMode),

@@ -5,24 +5,14 @@ import SelectableSessionCard from './SelectableSessionCard';
 import MultiViewActionRow from './MultiViewActionRow';
 import SessionContextMenu from './SessionContextMenu';
 import CreateSessionDialog from './CreateSessionDialog';
-import type { MultiViewWorkspace, SessionWithStatus, SessionStatus, AgentType, TabConfig } from '../types';
+import type { MultiViewWorkspace, SessionWithStatus, AgentType, TabConfig } from '../types';
 import { sessionStore } from '../stores/session';
-import { isCodeSession, isSessionCardVisible, isShutdownInProgress, isVibeSession, recoveryDeleteFence, sessionCardStatus } from '../lib/session-presentation';
+import { isCodeSession, orderedSessionCards, isShutdownInProgress, isVibeSession, recoveryDeleteFence, sessionCardStatus } from '../lib/session-presentation';
 import { generateSessionName } from '../lib/session-utils';
 import '../styles/session-dropdown.css';
 
 const canSelectForMultiView = (session: SessionWithStatus) => isCodeSession(session) && !isShutdownInProgress(session.shutdownPhase)
   && ['running', 'initializing'].includes(sessionCardStatus(session));
-
-const STATUS_ORDER: Record<SessionStatus, number> = {
-  running: 0,
-  unreachable: 1,
-  starting: 2,
-  initializing: 2,
-  stopping: 3,
-  stopped: 4,
-  error: 5,
-};
 
 export interface VibeSessionLaunch {
   disabled: boolean;
@@ -56,7 +46,7 @@ const SessionDropdown: Component<SessionDropdownProps> = (props) => {
     position: { x: 0, y: 0 },
     session: null,
   });
-  const visibleSessions = createMemo(() => props.sessions.filter(isSessionCardVisible));
+  const visibleSessions = createMemo(() => orderedSessionCards(props.sessions));
   const [selectingMultiView, setSelectingMultiView] = createSignal(false);
   const modeDisabled = (session: SessionWithStatus) => selectingMultiView() && isVibeSession(session);
   const menuSession = createMemo(() => visibleSessions().find(session =>
@@ -71,10 +61,6 @@ const SessionDropdown: Component<SessionDropdownProps> = (props) => {
   const [createBtnRef, setCreateBtnRef] = createSignal<HTMLButtonElement>();
   const [selectedMultiViewIds, setSelectedMultiViewIds] = createSignal<string[]>([]);
   const [limitHit, setLimitHit] = createSignal(false);
-
-  const sortedSessions = createMemo(() =>
-    [...visibleSessions()].sort((a, b) => STATUS_ORDER[sessionCardStatus(a)] - STATUS_ORDER[sessionCardStatus(b)])
-  );
 
   const liveSessions = createMemo(() =>
     visibleSessions().filter(canSelectForMultiView)
@@ -245,7 +231,7 @@ const SessionDropdown: Component<SessionDropdownProps> = (props) => {
         </Show>
 
         <div class="session-dropdown__list">
-          <For each={sortedSessions()}>
+          <For each={visibleSessions()}>
             {(session) => {
               const selected = createMemo(() => liveSelection().includes(session.id));
               const disabled = createMemo(() =>

@@ -16,7 +16,7 @@ import type { PiWebProxy } from './pi-web-proxy.js';
 import { ownerInference, OperatorInferenceRefusal, type OperatorInferenceOwner,
   type OperatorInferenceOwnerResolver } from './operator-inference.js';
 import { emitRaw, type RawLogContext } from './operator-raw-logging.js';
-import { getRestoreWarning, getSyncStatus, getSystemMetrics, collectWorkspaceRepos, isWorkspaceInventoryReady, getRepositoryRestoreStatus, getRepositoryRestoreRepos } from './metrics.js';
+import { transcriptSize, type TranscriptSource, getRestoreWarning, getSyncStatus, getSystemMetrics, collectWorkspaceRepos, isWorkspaceInventoryReady, getRepositoryRestoreStatus, getRepositoryRestoreRepos } from './metrics.js';
 import { evaluateFinalSync } from './final-sync.js';
 import type { PiMemoryShutdown } from './pi-memory-shutdown.js';
 import type { createHermesShutdownService } from './hermes-shutdown-service.js';
@@ -97,6 +97,7 @@ export interface RequestRouterDeps {
   silverbullet: ProxyTarget;
   openvscode: ProxyTarget;
   piWeb?: PiWebProxy;
+  transcript?: TranscriptSource;
   /** Present only for a parent-configured restricted operator session; container auth remains outermost. */
   operatorPi?: OperatorPiHttpController;
   /** Configured owner SDK services; never supplied by an HTTP caller or a restricted Conductor profile. */
@@ -557,7 +558,9 @@ export function createRequestHandler(deps: RequestRouterDeps): (req: http.Incomi
         && await fs.promises.readFile(`${SYNC_RUNTIME_DIR}/hermes-restore-synced`, 'utf8').catch(() => '') === `${receipt}\n`
         ? receipt : undefined;
       const syncInfo = getSyncStatus();
-      const sysMetrics = await getSystemMetrics(log);
+      const [sysMetrics, transcriptBytes] = await Promise.all([
+        getSystemMetrics(log), deps.transcript && transcriptSize(deps.transcript),
+      ]);
       const activity = deps.activityTracker.getActivityInfo(sessionManager);
       const inventoryFields = inventory === 'defer' ? { workspaceInventoryReady: inventoryReady }
         : { workspaceRepos: inventoryReady ? await collectWorkspaceRepos(resolveWorkspaceRoot(process.env), log) : undefined };
@@ -566,6 +569,7 @@ export function createRequestHandler(deps: RequestRouterDeps): (req: http.Incomi
       res.end(JSON.stringify({
         lastInputAt: activity.lastInputAt ?? null,
         cpu: sysMetrics.cpu,
+        transcriptBytes,
         memory: sysMetrics.mem,
         disk: sysMetrics.hdd,
         syncStatus: syncInfo.status,

@@ -9,7 +9,7 @@ import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { once } from 'node:events';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequestHandler } from '../dist/request-router.js';
@@ -264,6 +264,42 @@ describe('request router seam (server.ts decomposition)', () => {
     assert.equal(observed.body.terminalReady, readinessState.terminalServiceReady);
     assert.equal(typeof observed.body.observedAt, 'string');
   });
+
+  for (const [mode, agent] of [['classic', 'pi'], ['herdr', 'pi'], ['classic', 'claude']]) {
+    it(`REQ-SESSION-243: reports only bytes of the bound ${mode} ${agent} transcript`, async t => {
+      const home = mkdtempSync(join(realpathSync(tmpdir()), 'session-card-'));
+      const cwd = join(home, 'workspace');
+      const sessionId = 'testsession01';
+      const binding = join(home, '.codeflare', mode, 'sessions', `cf-${sessionId}`);
+      const directory = agent === 'pi'
+        ? join(home, '.pi/agent/sessions', `--${cwd.slice(1).replaceAll('/', '-')}--`)
+        : join(home, '.claude/projects', cwd.replaceAll('/', '-'));
+      const id = 'a1000000-0000-4000-8000-000000000001';
+      const file = join(directory, agent === 'pi' ? `stamp_${id}.jsonl` : `${id}.jsonl`);
+      mkdirSync(binding, { recursive: true });
+      mkdirSync(directory, { recursive: true });
+      writeFileSync(join(binding, 'agent-session-id'), `${id}\n`);
+      writeFileSync(file, 'private Ω');
+      writeFileSync(join(directory, 'other.jsonl'), 'unrelated');
+      const { deps } = makeDeps({ transcript: { home, cwd, mode, sessionId, agent } });
+      const router = http.createServer(createRequestHandler(deps));
+      router.listen(0, '127.0.0.1');
+      await once(router, 'listening');
+      t.after(() => { router.close(); rmSync(home, { recursive: true, force: true }); });
+      const read = async () => (await getJson(router.address().port, '/internal/runtime-observation?inventory=defer',
+        { authorization: 'Bearer seam-test-token' })).body;
+      const observed = await read();
+      assert.equal(observed.transcriptBytes, Buffer.byteLength('private Ω'));
+      assert.ok(!JSON.stringify(observed).includes(id) && !JSON.stringify(observed).includes('private'));
+      writeFileSync(file, '');
+      assert.equal((await read()).transcriptBytes, 0);
+      rmSync(file);
+      symlinkSync(join(directory, 'other.jsonl'), file);
+      assert.equal((await read()).transcriptBytes, undefined);
+      writeFileSync(join(binding, 'agent-session-id'), '../other');
+      assert.equal((await read()).transcriptBytes, undefined);
+    });
+  }
 
   it('REQ-SESSION-020: deferred inventory negotiation keeps health and inventory separately authenticated', async () => {
     const route = '/internal/runtime-observation';
