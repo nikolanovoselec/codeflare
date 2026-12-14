@@ -71,8 +71,8 @@ function runtime(notifications: string[] = []) {
   };
 }
 
-async function query(cwd: string, scope?: 'vault') {
-  vi.spyOn(process, 'cwd').mockReturnValue(cwd);
+async function query(cwd: string, scope?: 'vault', processDir = cwd) {
+  vi.spyOn(process, 'cwd').mockReturnValue(processDir);
   const tools = new Map<string, any>();
   registerGraphTools({ registerTool: (tool: any) => tools.set(tool.name, tool) });
   return tools.get('graphify_query').execute('query', { question: 'retained knowledge', scope }, undefined, undefined, {
@@ -184,6 +184,24 @@ describe('REQ-VAULT-004 AC3: a Git-initialized Vault never becomes the active re
     await runtime()(join(alias, 'Notes'));
     expect(readFileSync(sentinel, 'utf8')).toBe(before);
     expect((await query(join(alias, 'Notes'))).details.graph).toBe('/home/user/Vault/graphify-out/vault-graph.json');
+  });
+
+  it('keeps Vault descendants and aliases isolated from a live previous checkout', async () => {
+    const previous = join(root, 'previous');
+    mkdirSync(join(previous, '.git'), { recursive: true });
+    mkdirSync(join(previous, 'graphify-out'));
+    writeFileSync(join(previous, 'graphify-out', 'graph.json'), '{"nodes":[]}');
+    writeFileSync(sentinel, `${previous}\n`);
+    const alias = join(root, 'notes-alias');
+    symlinkSync(join(vault, 'Notes'), alias);
+    for (const cwd of [join(vault, 'Notes'), alias]) {
+      const result = await query(cwd);
+      expect(result.details.graph).toBe('/home/user/Vault/graphify-out/vault-graph.json');
+      expect(result.details.vaultGraph).toBeUndefined();
+    }
+    rmSync(join(vault, 'graphify-out', 'vault-graph.json'));
+    expect((await query(alias, undefined, previous)).isError).toBe(true);
+    expect((await query(previous)).details.graph).toBe(join(previous, 'graphify-out', 'graph.json'));
   });
 
   it('never queries a retired global graph when canonical Vault evidence is absent', async () => {

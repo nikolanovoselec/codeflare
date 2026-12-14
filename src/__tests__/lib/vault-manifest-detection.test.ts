@@ -200,6 +200,8 @@ describe('vault-manifest content-hash detection', () => {
     write('Index.md', 'excluded root page');
     write('Raw/Sessions/generated.md', 'saved capture');
     write('Raw/Sessions/Archive.md', 'excluded machine archive');
+    write('Raw/Sessions/Archive.mdX/test.md', 'nested');
+    write('Raw/Sessions/Archive.md-copy.md', 'direct note');
     // Both contained and outside file/directory links are ineligible in both runtimes.
     symlinkSync(join(vault, 'Notes/a.md'), join(vault, 'Notes/contained-link.md'));
     outside = mkdtempSync(join(tmpdir(), 'vault-symlink-outside-'));
@@ -219,9 +221,10 @@ describe('vault-manifest content-hash detection', () => {
 
     const piContent = JSON.parse(readFileSync(piManifest, 'utf8'));
     expect(piContent).toEqual(JSON.parse(readFileSync(claudeManifest, 'utf8')));
-    expect(Object.keys(piContent.files).sort()).toEqual(['Inbox/c.md', 'Notes/a.md', 'Notes/sub/b.md', 'Raw/Sessions/generated.md']);
+    expect(Object.keys(piContent.files).sort()).toEqual(['Inbox/c.md', 'Notes/a.md', 'Notes/sub/b.md', 'Raw/Sessions/Archive.md-copy.md', 'Raw/Sessions/generated.md']);
     expect(Object.keys(piContent.files)).not.toContain('Index.md');
     expect(Object.keys(piContent.files)).not.toContain('Raw/Sessions/Archive.md');
+    expect(Object.keys(piContent.files)).not.toContain('Raw/Sessions/Archive.mdX/test.md');
   });
 
   it('REQ-VAULT-026/027: returns the SHA of the exact atomically written manifest bytes', () => {

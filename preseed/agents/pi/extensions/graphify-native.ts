@@ -27,7 +27,8 @@ type AgentToolResult = { content: ToolContent[]; details?: unknown; isError?: bo
 type ExtensionContext = { cwd?: string; sessionManager?: { getCwd?: () => string } };
 type ExtensionAPI = { registerTool(tool: unknown): void };
 
-const VAULT_GRAPH = "/home/user/Vault/graphify-out/vault-graph.json";
+const VAULT_ROOT = "/home/user/Vault";
+const VAULT_GRAPH = join(VAULT_ROOT, "graphify-out", "vault-graph.json");
 const scope = Type.Optional(Type.Literal("vault", { description: "Restrict to the Vault instead of including the active checkout." }));
 const ACTIVE_REPO_SENTINEL = "/home/user/.cache/codeflare-hooks/graphify-active-cwd";
 // graphify can emit very large subgraphs; cap tool output so one query cannot
@@ -81,14 +82,25 @@ function sessionCwd(ctx?: ExtensionContext): string {
   }
 }
 
-// Only consult the active path hint when neither cwd identifies a checkout.
-function resolveGraph(ctx?: ExtensionContext, vaultOnly = false): ResolvedGraph | undefined {
-  const cwdRoot = !vaultOnly && (repoRootFromPath(sessionCwd(ctx)) || repoRootFromPath(safeCwd()));
+// A Vault session is not an unresolved checkout. Resolve aliases to nested
+// directories before considering the process cwd or another checkout's hint.
+function inVault(cwd: string): boolean {
+  if (cwd === VAULT_ROOT || cwd.startsWith(`${VAULT_ROOT}/`)) return true;
+  if (!cwd || !existsSync(cwd) || !existsSync(VAULT_ROOT)) return false;
+  const vault = realpathSync(VAULT_ROOT);
+  const directory = realpathSync(cwd);
+  return directory === vault || directory.startsWith(`${vault}/`);
+}
+
+function resolveGraph(ctx?: ExtensionContext, requestedVault = false): ResolvedGraph | undefined {
+  const cwd = sessionCwd(ctx) || safeCwd();
+  const vaultOnly = requestedVault || inVault(cwd);
+  const cwdRoot = !vaultOnly && (repoRootFromPath(cwd) || repoRootFromPath(safeCwd()));
   const hint = !vaultOnly && !cwdRoot && repoRootFromPath(readTrimmed(ACTIVE_REPO_SENTINEL));
   return pickGraphSource({
     cwdGraph: cwdRoot ? repoGraphCandidate(cwdRoot) : undefined,
     sentinelGraph: hint ? repoGraphCandidate(hint) : undefined,
-    vaultGraph: existsSync(VAULT_GRAPH) ? { graphPath: VAULT_GRAPH, cwd: "/home/user/Vault", scope: "vault" } : undefined,
+    vaultGraph: existsSync(VAULT_GRAPH) ? { graphPath: VAULT_GRAPH, cwd: VAULT_ROOT, scope: "vault" } : undefined,
     vaultOnly,
   });
 }

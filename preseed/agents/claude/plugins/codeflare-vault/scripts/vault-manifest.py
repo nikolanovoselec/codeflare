@@ -43,7 +43,6 @@ import runpy
 # is generated/agent-owned/derived, a codeflare-authoritative root page, or
 # resolves outside the vault root.
 PRUNE_PREFIXES = (
-    "Raw/Sessions/Archive.md",  # the compactor owns the archive
     "Memory",           # Hermes stores and recovery files (native recall)
     "Raw/Graphs",        # served viz copy (extractor step 6) — the self-trigger
     "graphify-out",      # all graphify artifacts incl. the manifest itself
@@ -62,7 +61,7 @@ def _excluded(rel):
         return True
     if rel.startswith("Raw/Sessions/"):
         name = rel[len("Raw/Sessions/"):]
-        if "/" in name or name.startswith(".") or not name.endswith(".md"):
+        if name == "Archive.md" or "/" in name or name.startswith(".") or not name.endswith(".md"):
             return True
     if rel in PRESEED_ROOT_FILES:
         return True

@@ -87,7 +87,6 @@ export type ExtractionDue =
 // entrypoint.sh boot-preseeded artifacts. Directory-prefix semantics: each entry matches
 // the directory itself and anything beneath it.
 export const VAULT_GENERATED_PREFIXES = [
-  "Raw/Sessions/Archive.md",
   "Memory", // Hermes native recall owns these stores and recovery files.
   "Raw/Graphs",
   "graphify-out",
@@ -454,6 +453,7 @@ export function isChildSessionFirstLine(firstLine: string | undefined): boolean 
 export function isVaultExcludedPath(vaultRoot: string, path: string): boolean {
   const rel = relative(vaultRoot, path).split(sep).join("/");
   if (!rel || rel.startsWith("..")) return true;
+  if (rel === "Raw/Sessions/Archive.md") return true;
   if (rel.startsWith("Raw/Sessions/") && !/^Raw\/Sessions\/[^./][^/]*\.md$/.test(rel)) return true;
   if (VAULT_PRESEED_ROOT_FILES.has(rel)) return true;
   return VAULT_GENERATED_PREFIXES.some((prefix) => rel === prefix || rel.startsWith(`${prefix}/`));

@@ -281,13 +281,40 @@ def compose(a, b): return DiGraph({'nodes': a.data['nodes'] + b.data['nodes'], '
   assert.notEqual(command('accept', evidence('Memory/private.md')).status, 0);
   assert.equal(existsSync(manifest), false);
   assert.equal(existsSync(graph), false);
+  const other = join(dirname(note), 'other.md');
+  writeFileSync(other, 'second');
+  assert.equal(command('snapshot').status, 0);
+  const pair = JSON.parse(evidence('Notes/changed.md'));
+  for (const id of [undefined, '', 42, 'doc']) {
+    const second = { ...pair.nodes[0], id, source_file: 'Notes/other.md' };
+    const invalid = { ...pair, nodes: [...pair.nodes, second] };
+    assert.notEqual(command('accept', JSON.stringify(invalid)).status, 0, `invalid document identity: ${id}`);
+    assert.equal(existsSync(graph), false);
+    assert.equal(existsSync(manifest), false);
+  }
+  rmSync(other);
+  assert.equal(command('snapshot').status, 0);
   writeFileSync(note, 'later');
   mkdirSync(graphDir, { recursive: true });
   const prior = JSON.stringify({ nodes: [{ id: 'prior' }], links: [] });
   writeFileSync(graph, prior);
+  const conflicting = JSON.stringify({ nodes: [{ id: 'doc', file_type: 'document', source_file: 'Notes/prior.md' }], links: [] });
+  writeFileSync(graph, conflicting);
+  assert.notEqual(command('accept', evidence('Notes/changed.md')).status, 0);
+  assert.equal(readFileSync(graph, 'utf8'), conflicting);
+  assert.equal(existsSync(manifest), false);
+  writeFileSync(graph, prior);
   const exporter = join(lib, 'export.py');
   const goodExporter = readFileSync(exporter);
   writeFileSync(exporter, 'def to_json(g, c, path): open(path,"w").write("partial"); raise OSError()\n');
+  assert.notEqual(command('accept', evidence('Notes/changed.md')).status, 0);
+  assert.equal(readFileSync(graph, 'utf8'), prior);
+  assert.equal(existsSync(manifest), false);
+  // An exporter can leave a conflicting record with the expected ID but no frozen evidence.
+  writeFileSync(exporter, `import json
+def to_json(g, c, path):
+    open(path, 'w').write(json.dumps({'nodes': [{'id':'doc', 'file_type':'document', 'source_file':'wrong.md'}]}))
+`);
   assert.notEqual(command('accept', evidence('Notes/changed.md')).status, 0);
   assert.equal(readFileSync(graph, 'utf8'), prior);
   assert.equal(existsSync(manifest), false);

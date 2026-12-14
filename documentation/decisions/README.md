@@ -75,7 +75,7 @@ Current-scope annotations and Context source anchors support only the named curr
 | [AD49](#ad49-context-mode-delivered-as-preseed-plugin-not-runtime-install) | Preseed context-mode instead of installing it at runtime | The Custom-tier preseed hook path remains active, while MCP registration moved to [AD109](#ad109-context-mode-mcp-registration-is-universal-and-entrypoint-owned). | Architecture | Partially superseded |
 | [AD50](#ad50-unified-adr-file-with-structural-doc-allow-large-exemption) | Keep one ADR ledger with stable anchors | The unified `decisions/README.md` and stable AD anchors remain, while [AD51](#ad51-rip-out-six-overengineered-sdd-framework-features) removed `doc-allow-large`. | Process | Partially superseded |
 | [AD51](#ad51-rip-out-six-overengineered-sdd-framework-features) | Remove six overengineered SDD features | The SDD framework removes override, hatch, split-proposal, collision, commit-category, and annotation checks to reduce operator and authoring surface. | Architecture | Active |
-| [AD52](#ad52-graphify-mcp-available-everywhere-discipline-advanced-only) | Expose Graphify queries everywhere; gate routing, mutation, and nudges | Graphify query tools ship in every session, while advanced mode adds conditional routing, clone triage, mutation workflow, active-repo tracking, and soft nudges. | Architecture | Active |
+| [AD52](#ad52-graphify-mcp-available-everywhere-discipline-advanced-only) | Expose Graphify queries everywhere; gate explicit builds | Graphify query tools ship in every session, while advanced mode adds path tracking and explicit repository builds, without automatic nudges or merges. | Architecture | Partially superseded |
 | [AD53](#ad53-graphify-hot-reload-wrapper-with-multi-repo-sentinel-tracking) | Keep one Graphify process and active-repository sentinel | Graphify retains its single-process/sentinel policy; [AD158](#ad158-select-complete-upstream-graphify-contexts-per-request) replaces only graph loading and freshness. | Architecture | Partially superseded |
 | [AD54](#ad54-vault-directory-must-use-a-non-hidden-basename) | Use a visible Vault directory basename | The vault lives at `/home/user/Vault/` because SilverBullet aborts walks of dot-prefixed roots, and the clean cutover restores file listing without a binary patch. | Storage | Active |
 | [AD55](#ad55-codeflare-brands-the-vault-editor-via-preseed-managed-stylesmd) | Manage Vault styling through preseed | Codeflare overwrites Vault STYLES.md on boot; its retained blue styling is historical branding, not parity with the current cyan product accent. | Architecture | Active |
@@ -98,7 +98,7 @@ Current-scope annotations and Context source anchors support only the named curr
 | [AD72](#ad72-outbound-https-interception-over-a-worker-side-llm-proxy-for-enterprise-gateway-routing) | Intercept enterprise LLM traffic at container egress | A WorkerEntrypoint intercepts provider HTTPS and forwards with Worker-held AI Gateway credentials, keeping secrets out of containers and avoiding a public proxy route. | Architecture, Security | Active |
 | [AD73](#ad73-workersdev-enabled-on-every-deployment-for-setup-wizard-bootstrap) | Keep workers.dev enabled as the bootstrap host | Every deployment exposes its `workers.dev` URL so fresh accounts can run setup before a custom domain exists, with operators responsible for post-setup Access protection. | Security | Active |
 | [AD74](#ad74-enterprise-llm-transport-on-the-ai-gateway-rest-api) | Route enterprise LLM calls through AI Gateway APIs | Historical Dynamic assignments retain REST-first; [AD152](#ad152-generalize-native-and-custom-provider-compat-dispatch) owns native/custom routing, and AD159–AD164 record transport, attribution, catalog, profile and discovery replacements. | Architecture, Security | Partially superseded |
-| [AD75](#ad75-pi-graphify-tools-replaced-by-a-first-party-native-extension) | Replace Pi's Graphify wrapper with a native extension | Pi registers first-party Graphify tools that call the same CLI engine as Claude, removing divergent query behavior and two npm dependencies. | Architecture | Active |
+| [AD75](#ad75-pi-graphify-tools-replaced-by-a-first-party-native-extension) | Replace Pi's Graphify wrapper with a native extension | Pi registers first-party Graphify tools that call the same CLI engine as Claude, joining only the active checkout and Vault on demand. | Architecture | Partially superseded |
 | ~~[AD76](#ad76-durable-review-lanes-run-as-detached-headless-pi-processes)~~ | ~~Replace detached review lanes with visible agents~~ | Visible session-scoped agents in [AD98](#ad98-pi-pr-review-uses-visible-session-scoped-agents) replaced detached headless Pi lanes and their disk-backed recovery machinery. | Agents | Superseded |
 | [AD77](#ad77-enterprise-vault-service-worker-reached-via-a-higher-precedence-access-bypass-app) | Bypass Access only for the Vault worker script | Enterprise setup creates a higher-precedence Access bypass for the non-sensitive Vault service-worker path so script fetches reach the Worker without credentials. | Architecture, Security | Active |
 | [AD78](#ad78-pr-boundary-review-lanes-run-in-parallel-report-only-reviewers) | Run PR-boundary reviewers in parallel | PR-boundary lanes execute concurrently as report-only reviewers and return findings to the root, while mutation-owning `/sdd clean` remains sequential. | Agents | Active |
@@ -126,7 +126,7 @@ Current-scope annotations and Context source anchors support only the named curr
 | ~~[AD100](#ad100-pin-the-upstream-rpiv-todo-session-isolation-fix)~~ | ~~Apply a temporary rpiv-todo session-isolation override~~ | The [reviewed upstream release](../../sdd/spec/agents.md#req-agent-081-rpiv-todo-session-isolation) replaced the temporary override with the same foreground/child isolation. | Agents | Superseded |
 | [AD101](#ad101-context-mode-is-foreground-owned-in-pi-in-process-subagents-use-native-transports) | Give the foreground Pi session sole context-mode ownership | A managed process-global claim gives the root Pi session the only context-mode bridge, while in-process subagents use native or Bash transports to prevent helper leaks. | Agents, Architecture | Active |
 | [AD102](#ad102-pi-extraction-delivery-is-root-owned-visible-and-transactional) | Make Pi extraction root-owned and transactional | Transactional root ownership remains; [AD148](#ad148-memory-and-vault-capture-follow-successful-prompt-cadence) replaces immediate during-run follow-up scheduling. | Agents, Architecture | Partially superseded |
-| [AD103](#ad103-pi-extraction-agents-use-bounded-medium-reasoning-and-one-pass-inputs) | Bound Pi extraction to medium reasoning and one-pass inputs | Frozen inputs, Bash-only tools, and medium reasoning remain; [AD148](#ad148-memory-and-vault-capture-follow-successful-prompt-cadence) replaces the cadence and turn-budget consequences. | Agents, Memory, Performance | Partially superseded |
+| [AD103](#ad103-pi-extraction-agents-use-bounded-medium-reasoning-and-one-pass-inputs) | Bound Pi extraction to medium reasoning and one-pass inputs | Frozen inputs and bounded reasoning remain; only semantic extraction writes graph evidence; [AD148](#ad148-memory-and-vault-capture-follow-successful-prompt-cadence) replaces the cadence and turn-budget consequences. | Agents, Memory, Performance | Partially superseded |
 | ~~[AD104](#ad104-terminal-viewport-ownership-is-mode-based-xterm-owns-manual-scrollback-trimming)~~ | ~~Retire xterm-owned trimming during manual scrollback~~ | [AD105](#ad105-streamed-output-defers-while-the-user-reads-scrollback-keyboard-open-swipes-are-always-terminal-input) retains mode ownership but replaces reader trimming and keyboard-open wheel routing after both failed in the field. | Architecture, Mobile | Superseded |
 | [AD105](#ad105-streamed-output-defers-while-the-user-reads-scrollback-keyboard-open-swipes-are-always-terminal-input) | Defer terminal output while users read scrollback | [AD110](#ad110-terminal-scrolling-is-buffer-authoritative-on-every-route-held-output-ring-drops) replaces cap force-flush and all-at-once release with oldest-unit drops and bounded release; freeze/gesture authority remains. | Architecture, Mobile | Partially superseded |
 | [AD106](#ad106-sdd-enforcement-policy-is-one-canonical-cross-agent-contract-with-per-ac-manual-verification) | Use one cross-agent SDD enforcement contract | [AD108](#ad108-per-ac-test-evidence-permits-multiple-resolving-anchors) permits multiple test anchors; canonical cross-agent policy and per-AC manual evidence remain, without universal execution parity. | Process, Agents | Partially superseded |
@@ -178,7 +178,7 @@ Current-scope annotations and Context source anchors support only the named curr
 | [AD150](#ad150-d1-owns-historical-usage-and-report-delivery-records) | Keep live quota state in Timekeeper and historical set queries in D1 | One database owns historical periods, report claims, and retention while live quota enforcement remains independent. | Architecture, Usage, Operations | Active |
 | [AD151](#ad151-container-lifecycle-and-terminal-transport-outrank-negative-eventual-kv-evidence) | Resolve lifecycle ownership outside eventual KV | [AD155](#ad155-d1-owns-complete-session-lifecycle-authority) replaces SDK/KV authority with D1 fencing; startup and unordered-negative guards remain, not an absolute transport veto on ordered stops. | Architecture, Session lifecycle, Storage | Partially superseded |
 | [AD152](#ad152-generalize-native-and-custom-provider-compat-dispatch) | Generalize native and custom provider compat dispatch | Interceptor scope remains accepted; the [normal-Flue Dispatcher correction](#ad152-normal-hosted-dispatcher-amendment) replaces configured-Pi direction but remains Planned/unaccepted. | Architecture, Security | Partially superseded |
-| [AD153](#ad153-session-capture-compaction-preserves-durable-memory) | Compact cold session captures through the existing sync lifecycle | Daily compaction keeps a filename-derived one-month hot set, relocates graph provenance, deletes exact local sources, and publishes the result with one bisync. | Architecture, Memory, Storage | Active |
+| [AD153](#ad153-session-capture-compaction-preserves-durable-memory) | Compact cold session captures through the existing sync lifecycle | Daily compaction keeps a filename-derived one-month hot set, deletes verified unchanged sources and syncs once without touching graphs. | Architecture, Memory, Storage | Partially superseded |
 | [AD154](#ad154-pi-discovers-skills-through-native-metadata-and-generated-invocation-policy) | Discover Pi skills through native metadata | Existing capability search uses native winners and generated eligibility policy without an eager index, a new executor, or context-lifecycle changes. | Agents, Architecture, Performance | Active |
 | [AD158](#ad158-select-complete-upstream-graphify-contexts-per-request) | Select complete upstream Graphify contexts per request | Graphify delegates graph/community/index loading to upstream so parallel relations and fresh generations stay consistent without a watcher. | Architecture | Active |
 | [AD159](#ad159-recorded-dual-transport-replacement-of-rest-only-routing) | Recorded dual-transport replacement of REST-only routing | [AD74](#ad74-enterprise-llm-transport-on-the-ai-gateway-rest-api)’s recorded 2026-06-07 amendment narrows REST-only routing to REST-first/complete-404 compat replay for historical assignments. | Historical/provenance | Redirect anchor |
@@ -1464,7 +1464,9 @@ doc-discipline drops from twelve passes to ten (deleted Pass 6 hatch audit and P
 
 ### AD52: Graphify MCP available everywhere, discipline advanced-only
 
-**Status:** Accepted (2026-05-14)
+**Status:** Accepted (2026-05-14). Partially superseded (2026-12-14).
+
+**Current scope:** The [read-only query policy](../lanes/vault.md#single-active-repo-invariant) and [explicit build policy](../lanes/preseed.md#graphify-workflow-acceptance) replace historical clone triage, search nudges, graph-first routing and automatic merge-driver setup. Queries remain available in both modes; advanced mode retains checkout path tracking and explicit builds.
 
 **Category:** Architecture
 
@@ -1473,20 +1475,20 @@ doc-discipline drops from twelve passes to ten (deleted Pass 6 hatch audit and P
 **Decision:** Split delivery on a discipline-vs-capability axis, not on tier:
 
 - **Plugin folder + `plugin.json` + MCP server registration**: ship in both `default` and `advanced` session modes, preserving explicit access to existing graphs.
-- **`graphify-routing.md`, PostToolUse-on-clone triage, PreToolUse graph-first nudge, active-repo tracking, and `graphify/SKILL.md`**: ship in `advanced` mode only.
+- Advanced mode originally included the routing rule, checkout tracking, build skill, clone triage and search reminders. The latter two have been retired.
 
-The rule routes only broad structural questions to an existing graph and excludes known-file edits, current-task changes, and live Git/CI state. The other assets own graph creation, refresh, proactive reminders, and higher-precision multi-repo workflow. See [REQ-AGENT-024](../../sdd/spec/agents.md#req-agent-024-advanced-session-mode-graph-first-discipline).
+The original rule prioritized existing graphs for broad structural questions. [REQ-AGENT-024](../../sdd/spec/agents.md#req-agent-024-advanced-session-mode-graph-first-discipline) now requires an explicit request.
 
-The prompt-independent `SessionStart[startup]` context-injection hook was retired on 2026-07-27. It read a non-canonical edge key, ignored graph freshness, and its corrected highest-degree output was dominated by generic duplicate labels. Prompt-aware first-turn memory and focused graph queries provide the relevant context without carrying that startup list.
+The prompt-independent `SessionStart[startup]` context-injection hook was retired on 2026-07-27. It read a non-canonical edge key, ignored graph freshness, and its corrected highest-degree output was dominated by generic duplicate labels. Explicit queries provide the relevant context without carrying that startup list.
 
 The former standalone `graph-first.md` rule was absorbed into `engineering-constitution.md` in 2026-07 and removed from it in 2026-09 when the constitution became technology-neutral. `graphify-routing.md` now owns the smaller advanced-mode query boundary.
 
-Tier-gating is not part of the decision: Graphify query capability ships uniformly. Routing, mutation workflow, clone triage, active-repo tracking, and soft nudges remain keyed to advanced session mode.
+Tier-gating is not part of the decision: Graphify query capability ships uniformly. Checkout tracking and the build workflow remain advanced-only.
 
 **Consequences:**
 - Default sessions receive query capability for explicit use, but no conditional route, clone triage, mutation skill, active-repo tracker, or PreToolUse nudge.
-- Advanced sessions add the build/update workflow, clone choice, active-repo precision, and soft reminder.
-- Advanced mode also adds a PreToolUse soft-nudge when reaching for Grep/Glob (or the context-mode grep-equivalents `ctx_search`/`ctx_batch_execute`) in a repo that has a graph.
+- Advanced sessions add explicit build and update workflows and track the active checkout path.
+- The former Grep, Glob and context-mode reminders are superseded.
 - Image cost (~220 MB for Python + tree-sitter wheels) is paid by every container regardless of mode, justified by one-time build cost vs. universal capability.
 - Coexists cleanly with context-mode ([AD49](#ad49-context-mode-delivered-as-preseed-plugin-not-runtime-install)) without depending on it.
 
@@ -1497,9 +1499,9 @@ Graphify's own subagent-chunking model bounds context during `/graphify` extract
 
   Repo owners commit `graphify-out/graph.json` and `GRAPH_REPORT.md` to git, so contributors inherit the queryable graph on clone. The Codeflare source repository ignores regenerable `graph.html` and `callflow.html`; local Graphify generation still produces both views. Repos without push permission keep the graph local-only and ephemeral. R2 bisync explicitly excludes `**/graphify-out/**`.
 
-  The container image registers the graphify semantic merge driver globally (`git config --global merge.graphify.driver`) so any repo that wires `graphify-out/graph.json merge=graphify` in its `.gitattributes` gets auto-resolution of concurrent `graph.json` edits without manual JSON intervention.
+  **Superseded:** The image once registered a semantic Git merge driver for repositories that opted in through `.gitattributes`. Conflicting graph edits now require explicit resolution.
 
-  SKILL guidance instructs the agent on first build to add the canonical `.gitignore` block (regenerable build outputs under `graphify-out/`, the `.graphify_*` working-tree intermediates the build creates mid-run, and per-machine markers) and the merge-driver attribute line to `.gitattributes`. The full pattern list and rationale live in `/graphify` SKILL.md note 3; `documentation/container.md` mirrors the explanation.
+  The [persistence workflow](../lanes/preseed.md#graphify-workflow-acceptance) retains the ignore rules for regenerable files, but no longer installs a merge attribute.
 - Obsidian stub vault is deliberately gitignored: `graphify-out/obsidian/` is a per-node markdown vault that gives an Obsidian-app user a familiar graph-browse UI.
 
   Every `graphify update .` rerun rewrites centrality + community-label frontmatter across all those files, producing PR diffs in the thousands of files for one structural change. Locally generated `graph.html` covers the casual-browse use case in any browser without needing Obsidian installed, and a developer who actually wants the Obsidian workflow can regenerate the stub vault locally from `graph.json` in seconds. Keeping generated views out of the Codeflare source repository preserves PR signal at the cost of one local command for the rare power-user.
@@ -2357,7 +2359,9 @@ Identity-driven budgets are additionally a closed beta. Net: keep `AIG_TOKEN` + 
 
 **Category:** Architecture
 
-**Status:** Accepted (2026-06-08); amended for Pi reviewer execution by [AD98](#ad98-pi-pr-review-uses-visible-session-scoped-agents) (2026-07-12)
+**Status:** Accepted (2026-06-08); amended for Pi reviewer execution by [AD98](#ad98-pi-pr-review-uses-visible-session-scoped-agents) (2026-07-12). Partially superseded (2026-12-14).
+
+**Current scope:** The [read-only query policy](../lanes/vault.md#single-active-repo-invariant) replaces the global fallback, query writeback and clone prompts below. Native Pi still uses the upstream engine, joining Vault with the current checkout only for the request.
 
 **Context:** At the time of this decision, Pi had no MCP client, so the graphify query tools (`graphify_query`/`graphify_path`/`graphify_explain`) were exposed on Pi through the third-party `@gaodes/pi-graphify` npm wrapper plus a never-consumed `mcp.json`. The wrapper re-implemented graphify query logic independently of the Claude MCP-server path, so Pi and Claude could diverge in ranking/output from the same graph, and it added an npm dependency (plus the transitive `@gaodes/pi-utils-ui`) that `bump-shadow-pins.yml` had to track and that re-baked the image on every upstream bump.
 
@@ -2367,10 +2371,10 @@ Identity-driven budgets are additionally a closed beta. Net: keep `AIG_TOKEN` + 
 
 - Pi and Claude graphify queries share one engine — no divergent third-party reimplementation.
 - The Pi npm closure shrinks by `@gaodes/pi-graphify` (and the transitive `@gaodes/pi-utils-ui`); `bump-shadow-pins.yml` and `dependabot.yml` no longer track it.
-- Pi prefers the current repository graph, then the sentinel graph if it points to that checkout or if no checkout was resolved, then the merged global graph. [REQ-AGENT-245](../../sdd/spec/agents.md#req-agent-245-graphify-active-repository-and-fallback) AC2 owns the Pi order. [AD158](#ad158-select-complete-upstream-graphify-contexts-per-request) is Claude's separate resolver. <!-- @impl: preseed/agents/pi/extensions/graphify-native.ts::resolveGraph -->
+- The original repository-first order and global fallback are superseded. [REQ-AGENT-245](../../sdd/spec/agents.md#req-agent-245-graphify-active-repository-and-fallback) AC2 owns current Pi scope. <!-- @impl: preseed/agents/pi/extensions/graphify-native.ts::resolveGraph -->
 - Pi reviewers run as visible session-scoped public subagents using the native Graphify tool surface.
-- The `save-result` feedback loop is restored in both agents' graphify skills, which move to the `references/` progressive-disclosure layout.
-- Clone-time triage (detect graph, prompt build/update/skip) is unchanged in both agents — only the query-tool provider changed.
+- The original `save-result` feedback loop was retired to keep both tool surfaces read-only.
+- Clone triage survived the initial provider change but has since been retired in both agents.
 
 **Implements:** [REQ-AGENT-023 AC2](../../sdd/spec/agents.md#req-agent-023-knowledge-graph-capability-graphify) (native Pi tools and Claude MCP share the upstream engine).
 
@@ -3245,7 +3249,9 @@ Vault promotion validates staged bytes, prelaunch edits coalesce, and during-run
 
 **Category:** Agents, Memory, Performance
 
-**Status:** Accepted (2026-07-14); cadence and turn-budget consequences partially superseded by [AD148](#ad148-memory-and-vault-capture-follow-successful-prompt-cadence) (2026-08-29).
+**Status:** Accepted (2026-07-14); cadence and turn-budget consequences partially superseded by [AD148](#ad148-memory-and-vault-capture-follow-successful-prompt-cadence) (2026-08-29). Partially superseded (2026-12-14).
+
+**Current scope:** [Semantic extraction](../lanes/vault.md#req-vault-014-manual-qualification) alone updates the Vault graph. Capture commits Markdown independently. The graph builder, required global publication and visualization steps below are historical; input and turn limits remain governed by AD148.
 
 **Context:** The first post-reload transactional Vault smoke contained one frozen 51 KB markdown file. The Pi `vault-extract` worker inherited the foreground reasoning level and broad read/search/context tools. It reread policy and input repeatedly, reaching 84.2k tokens, 12 tool calls, and 336 seconds without committing a chunk. The prior legacy Vault task took 762.9 seconds and 130.6k tokens.
 
@@ -3255,15 +3261,14 @@ Pi session capture also replayed up to 200 historical turns at 8000 characters a
 <!-- @impl: scripts/agent-seed-core.mjs::adaptAgentFrontmatter -->
 <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::buildPublicExtractionRequest -->
 
-Their embedded contract forbids discovery and defines a two-call normal path. Memory capture reads one self-contained snapshot whose `transcript` is the sole conversation input; Vault extraction reads only its snapshot and frozen files. Each then performs one write and required graph commit. Memory capture retains uncaptured text turns up to a fixed character budget, spent on user prompts before assistant turns and with each turn individually capped, and writes the note directly. <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::MEMORY_CAPTURE_MAX_TOTAL_CHARS --> <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::MEMORY_CAPTURE_MAX_TURN_CHARS -->
+Their embedded contract forbids discovery and defines a two-call normal path. Memory capture reads one self-contained snapshot whose `transcript` is the sole conversation input; Vault extraction reads only its snapshot and frozen files. The original requirement that both commit graphs is superseded. Memory capture retains uncaptured text turns up to a fixed character budget, spent on user prompts before assistant turns and with each turn individually capped, and writes the note directly. <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::MEMORY_CAPTURE_MAX_TOTAL_CHARS --> <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::MEMORY_CAPTURE_MAX_TURN_CHARS -->
 
-A deterministic helper derives the memory graph from the note H1, stable Vault-relative document ID, canonical concept IDs, and unique edges. The shared cumulative merge preserves distinct serialized edge evidence while collapsing exact duplicates.
-<!-- @impl: preseed/agents/pi/scripts/build-memory-graph.py::build_graph -->
+The retired deterministic helper derived the memory graph from the note H1, stable Vault-relative document ID, canonical concept IDs, and unique edges. The shared cumulative merge preserves distinct serialized edge evidence while collapsing exact duplicates.
 <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::merge_node_link_evidence -->
 
-Vault extraction builds a compact semantic graph rather than an exhaustive inline-token inventory. Noncritical visualization receives 15 seconds and cannot hold task success open. <!-- @impl: preseed/agents/pi/prompts/vault-extract-prompt.md::at most 15 seconds --> <!-- @impl: preseed/agents/pi/prompts/memory-agent-prompt.md::at most 15 seconds -->
+Vault extraction builds a compact semantic graph rather than an exhaustive inline-token inventory. The former 15-second visualization step is retired.
 
-Required graph publication remains unchanged. Each worker writes its graph to `<CHUNK>.work`; only after merge plus `graphify global add` succeeds does it atomically expose the canonical request chunk. Memory likewise publishes the capture note only after graph success. The root requires those post-commit artifacts before advancing the memory counter or Vault manifest and then removes the chunk. This reuses the already-required request chunk rather than adding a receipt, lease, queue, or service.
+**Superseded publication rule:** Both workers originally had to merge a chunk and run `graphify global add` before the root could advance progress. The root now verifies the requested Markdown note for capture and the post-merge receipt for semantic extraction independently.
 
 **Consequences:** Typical one-file/20-prompt work has a bounded number of model/tool turns and cannot inherit foreground `high`/`xhigh` reasoning. Identifier fidelity remains model-selectable through `CODEFLARE_MEMORY_MODEL`; reasoning effort and model identity remain separate controls. Claude keeps AD58's sonnet/chunked-scratchpad implementation unchanged. A failed merge, cooperative stop, or native completion without the post-commit artifact leaves root high-water state unchanged and enters the existing reminder path. Pi may report a successfully completed final bounded turn as `Wrapped up (turn limit)`; that terminal status qualifies only when the job's post-commit artifacts exist.
 
@@ -4398,15 +4403,17 @@ Other interceptor routes and existing Conductor behavior remain unchanged. This 
 
 **Category:** Architecture, Memory, Storage
 
-**Status:** Accepted (2026-09-09)
+**Status:** Accepted (2026-09-09). Partially superseded (2026-12-14).
+
+**Current scope:** [Compaction](../lanes/storage-and-sync.md#session-capture-compaction-req-stor-052) no longer relocates or publishes graph evidence. Normal extraction includes individual captures, never the archive. Verified unchanged-source deletion and daily sync safeguards still apply.
 
 **Context:** Twenty-prompt capture creates a useful append-only audit trail, but keeping every historical batch as a separate hot file makes direct recall and Vault synchronization increasingly noisy. Modification time cannot define age because R2 restore rewrites it. Existing graph nodes and edges also cite the individual source paths, so a filesystem-only move would leave valid evidence pointing at deleted files.
 
 **Decision:** Run one image-owned compactor on a daily UTC boundary without a feature flag or session-mode gate. It approximates a latest-month hot set from each capture filename's leading calendar date, keeps unrecognized names hot, and renders cold captures in deterministic capture-date/name order into `Raw/Sessions/Archive.md`. The archive is machine-owned; capture and interactive agents never edit it or delete individual captures. <!-- @impl: scripts/compact-session-captures.mjs::buildSessionArchive --> <!-- @impl: entrypoint.sh::run_daily_vault_session_compaction --> <!-- @impl: entrypoint.sh::bisync_with_r2 -->
 
-The compactor writes the local archive, relocates graph provenance, republishes the complete graph as `user_vault`, and deletes only the exact unchanged sources recorded in its manifest. One final bisync publishes the archive, graph update, and deletions together. A failed compaction step leaves the UTC day unstamped for retry. Once the archive transfers successfully, an incomplete Hermes save does not prevent the completion stamp. <!-- @impl: entrypoint.sh::run_daily_vault_session_compaction --> <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/merge-vault-graph.py::relocate_node_link_provenance --> <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::relocate_node_link_provenance -->
+The compactor writes the local archive and deletes only the exact unchanged sources recorded in its manifest. One final bisync publishes the archive and deletions together. The original graph relocation and republication steps are retired. A failed compaction step leaves the UTC day unstamped for retry. Once the archive transfers successfully, an incomplete Hermes save does not prevent the completion stamp. <!-- @impl: entrypoint.sh::run_daily_vault_session_compaction -->
 
-Vault semantic extraction continues excluding all of `Raw/Sessions/`, including the archive, because its content was already represented when each capture was created. Agent lookup checks the hot individual files first and falls back to `Archive.md`; neither runtime may edit the archive or delete captures. This compacts storage shape only. Semantic summarization, relevance pruning, and graph evidence deletion remain out of scope.
+The original exclusion of all `Raw/Sessions/` files is superseded: individual captures are eligible for extraction, but `Archive.md` is not. Agent lookup checks the hot individual files first and falls back to `Archive.md`; neither runtime may edit the archive or delete captures. This compacts storage shape only. Semantic summarization, relevance pruning, and graph evidence deletion remain out of scope.
 
 **Alternatives rejected:** Use mtime or file frontmatter for age; keep one archive per month; re-extract the archive; let agents summarize or prune old captures; or add a second sync daemon. These choices reintroduce restore-time age drift, unbounded file counts, duplicate semantics, unstable IDs, or competing persistence ownership.
 

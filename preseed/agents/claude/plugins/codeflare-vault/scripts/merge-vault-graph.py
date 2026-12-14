@@ -77,6 +77,14 @@ def merge_node_link_evidence(
     return dedupe_node_link_edges(merged)
 
 
+def _document_source(node, vault: Path) -> str:
+    """Compare absolute Pi and Vault-relative Claude paths after Graphify normalization."""
+    source = node.get("source_file")
+    if node.get("file_type") != "document" or not isinstance(source, str) or not source.strip():
+        raise ValueError("invalid document evidence")
+    return str(vault / source.replace("\\", "/"))
+
+
 def merge_semantic(extraction: dict[str, Any], graph: Path) -> None:
     """The extraction caller holds the writer lock through atomic publication."""
     if graph.resolve() != graph or graph.is_symlink():
@@ -97,6 +105,22 @@ def merge_semantic(extraction: dict[str, Any], graph: Path) -> None:
         edge_key = "links" if "links" in prior_blob else "edges"
         graph_prior = nx.node_link_graph(prior_blob, edges=edge_key)
 
+    # Freeze coverage before Graphify normalizes paths or coalesces nodes.
+    vault = graph.parent.parent
+    documents = {}
+    for node in extraction["nodes"]:
+        if node.get("file_type") != "document":
+            continue
+        key = node.get("id")
+        if not isinstance(key, str) or not key.strip():
+            raise ValueError("invalid document identity")
+        source = _document_source(node, vault)
+        if documents.setdefault(key, source) != source:
+            raise ValueError("conflicting document identity")
+    for node in prior_blob.get("nodes", []):
+        key = node.get("id")
+        if key in documents and _document_source(node, vault) != documents[key]:
+            raise ValueError("conflicting prior document identity")
     graph_new = build_from_json(extraction)
 
     if not graph_prior.is_directed():
@@ -114,6 +138,10 @@ def merge_semantic(extraction: dict[str, Any], graph: Path) -> None:
         to_json(graph_merged, communities, str(staged))
         persisted = json.loads(staged.read_text(encoding="utf-8"))
         normalized = merge_node_link_evidence(persisted, prior_blob, extraction)
+        delivered = {node["id"]: _document_source(node, vault)
+                     for node in normalized["nodes"] if node["id"] in documents}
+        if documents != delivered:
+            raise ValueError("incomplete staged document evidence")
         staged.write_text(json.dumps(normalized, ensure_ascii=False) + "\n", encoding="utf-8")
         os.replace(staged, graph)
 

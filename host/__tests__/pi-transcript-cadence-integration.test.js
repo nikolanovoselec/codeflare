@@ -142,10 +142,6 @@ for (const order of ['capture-before-trim', 'trim-before-capture', 'capture-fail
     emit('session_start');
     const previous = { promptCount: 127, transcriptFingerprint: realUserPromptFingerprint(entries, 127) };
     fs.writeFileSync(countFile, '127'); fs.writeFileSync(progressFile, JSON.stringify(previous));
-    const chunk = (requestId, sourceFile = null) => fs.writeFileSync(join(paths.vaultRoot, 'graphify-out', `.graphify_chunk_${requestId}.json`),
-      JSON.stringify({ nodes: [{ id: 'synthetic-concept', label: 'Synthetic concept', file_type: sourceFile ? 'document' : 'concept',
-        source_file: sourceFile, source_location: null, source_url: null, captured_at: null, author: null, contributor: null }],
-      edges: [], hyperedges: [], input_tokens: 0, output_tokens: 0 }));
     const companionNote = join(paths.vaultRoot, 'Notes/companion.md');
     if (order === 'serviced-companion-window') fs.writeFileSync(companionNote, '# Initial companion note');
     const oldNote = join(paths.vaultRoot, 'Raw/Sessions/previous.md');
@@ -159,7 +155,12 @@ for (const order of ['capture-before-trim', 'trim-before-capture', 'capture-fail
       assert.ok(vault);
       append({ type: 'custom_message', customType: 'background-extraction-launch', details: { items: [vault] } });
       append({ type: 'message', message: { role: 'assistant', content: [{ type: 'toolCall', id: 'vault-call', name: 'subagent', arguments: vault.request }] } });
-      chunk(vault.requestId, companionNote);
+      const nodes = [companionNote, oldNote].map((source, i) => ({
+        id: `document-${i}`, label: `Document ${i}`, file_type: 'document', source_file: source,
+        source_location: null, source_url: null, captured_at: null, author: null, contributor: null,
+      }));
+      fs.writeFileSync(join(paths.vaultRoot, 'graphify-out', `.graphify_chunk_${vault.requestId}.json`),
+        JSON.stringify({ nodes, edges: [], hyperedges: [], input_tokens: 0, output_tokens: 0 }));
       append({ type: 'custom_message', customType: 'subagent-notification', content: '<tool-use-id>vault-call</tool-use-id><status>Done</status>' });
       emit('agent_settled');
       assert.ok(!fs.existsSync(join(paths.cacheDir, 'vault-extract.pi.vars')), 'initial companion completed before the edit');
@@ -172,7 +173,6 @@ for (const order of ['capture-before-trim', 'trim-before-capture', 'capture-fail
     const note = join(paths.vaultRoot, 'Raw/Sessions', request.captureFilename);
     const publish = () => {
       fs.writeFileSync(note, '---\nfixture_metadata: keep exactly\n---\n# Captured immutable body\n' + request.transcript);
-      chunk(request.requestId);
       append({ type: 'custom_message', customType: 'subagent-notification', content: '<tool-use-id>memory-call</tool-use-id><status>Done</status>' });
       emit('agent_settled');
     };
@@ -181,7 +181,6 @@ for (const order of ['capture-before-trim', 'trim-before-capture', 'capture-fail
     if (order === 'published-before-native-success') {
       publishedNote = `---\nsession_id: fixture\ncaptured_at: "${request.captureTimestamp}"\ncaptured_prompt_count: 147\ncaptured_prompt_fingerprint: ${request.transcriptFingerprint}\nfixture_metadata: keep exactly\n---\nPublished but not accepted\n`;
       fs.writeFileSync(note, publishedNote);
-      chunk(request.requestId);
       append({ type: 'custom_message', customType: 'subagent-notification', content: '<tool-use-id>memory-call</tool-use-id><status>Error</status>' });
     }
     // These prompts are outside the frozen 147-prompt capture, in both orders.

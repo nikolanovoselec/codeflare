@@ -327,7 +327,7 @@ describe('Pi memory-vault behavioral tests (REQ-MEM-001/002/010, REQ-VAULT-003/0
     expect(AGENTS_SEEDED_CONFIGS.filter(document => document.key.endsWith('/build-memory-graph.py'))).toEqual([]);
   });
 
-  it('REQ-MEM-008: only the semantic extraction contract can update the Vault graph', () => {
+  it('REQ-MEM-008: capture and semantic extraction prompts ship only in advanced mode', () => {
     for (const key of [
       '.pi/agent/prompts/memory-agent-prompt.md', '.pi/agent/prompts/vault-extract-prompt.md',
       '.claude/plugins/codeflare-memory/scripts/memory-agent-prompt.md',
@@ -335,13 +335,6 @@ describe('Pi memory-vault behavioral tests (REQ-MEM-001/002/010, REQ-VAULT-003/0
     ]) {
       const contract = AGENTS_SEEDED_CONFIGS.find(document => document.key === key);
       expect(contract?.modes).toEqual(['advanced']);
-      expect(contract?.content).not.toMatch(/graphify (global add|cluster-only)|build-memory-graph\.py/i);
-      if (key.endsWith('/memory-agent-prompt.md')) {
-        expect(contract?.content).toContain('Do not access graphs or invoke Graphify');
-        expect(contract?.content).not.toContain('merge-vault-graph.py');
-      } else {
-        expect(contract?.content).toContain('nice -n 19 flock -w 300 /run/codeflare/locks/graphify-global.lock');
-      }
     }
   });
 

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const python = process.env.GRAPHIFY_TEST_PYTHON || '/root/.local/share/uv/tools/graphifyy/bin/python';
@@ -43,3 +44,50 @@ for repo in (first, second, None):
   for (const [file, bytes] of sources) assert.equal(readFileSync(file, 'utf8'), bytes);
   assert.equal(readdirSync(root).includes('.graphify'), false);
 });
+
+for (const phase of ['merge-graphs', 'query']) {
+  it(`REQ-VAULT-004: cancelling during ${phase} reaps the worker and removes the private join`, async t => {
+    const root = mkdtempSync(join(tmpdir(), 'graph-cancel-'));
+    const repo = join(root, 'checkout');
+    mkdirSync(join(repo, '.git'), { recursive: true });
+    for (const [dir, name] of [[repo, 'graph.json'], [join(root, 'Vault'), 'vault-graph.json']]) {
+      mkdirSync(join(dir, 'graphify-out'), { recursive: true });
+      writeFileSync(join(dir, 'graphify-out', name), '{}');
+    }
+    // Replace the external CLI only. Hold the selected phase after creating the view.
+    const worker = join(root, 'worker');
+    writeFileSync(worker, `#!/usr/bin/env python3
+import os, sys, time
+from pathlib import Path
+if 'merge-graphs' in sys.argv:
+    Path(sys.argv[sys.argv.index('--out') + 1]).write_text('{}')
+if os.environ['HOLD'] in sys.argv:
+    print(os.getpid(), file=sys.stderr, flush=True)
+    time.sleep(10)
+`, { mode: 0o755 });
+    const child = spawn('python3', ['-IB', '-c', `
+import runpy, sys
+sys.executable = sys.argv.pop(1)
+sys.argv.pop(0)
+runpy.run_path(sys.argv[0], run_name='__main__')
+`, worker, helper, repo, 'query', 'topic'], {
+      cwd: root, env: { ...process.env, HOME: root, TMPDIR: root, HOLD: phase }, timeout: 5000,
+    });
+    let pid;
+    t.after(() => {
+      child.kill();
+      if (pid) { try { process.kill(pid, 'SIGKILL'); } catch { /* already reaped */ } }
+      rmSync(root, { recursive: true, force: true });
+    });
+    const exited = once(child, 'exit');
+    const [ready] = await once(child.stderr, 'data', { signal: AbortSignal.timeout(4000) });
+    assert.match(String(ready), /^[1-9]\d+\s*$/);
+    pid = Number(ready);
+    assert.equal(readdirSync(root).length, 4, 'the two sources, worker and active scratch directory');
+    child.kill('SIGTERM');
+    await exited;
+    assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+    pid = undefined;
+    assert.deepEqual(readdirSync(root).sort(), ['Vault', 'checkout', 'worker']);
+  });
+}

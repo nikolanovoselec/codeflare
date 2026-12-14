@@ -39,7 +39,10 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 
 1. Each Claude capture launch notifies the user rather than sending the active model a launch instruction. <!-- @impl: preseed/agents/claude/plugins/codeflare-memory/scripts/memory-capture.sh::emit_context --> <!-- @test: host/__tests__/memory-capture-hook.test.js (names the first launch and the file the capture will write) --> <!-- @test: host/__tests__/memory-capture-hook.test.js (counts the retry it is announcing) -->
 
-**Constraints:** The active model never owns the capture launch. Notices must not request graph access.
+**Constraints:**
+
+- The active model never owns the capture launch.
+- Notices must not request graph access.
 
 **Priority:** P0
 
@@ -75,8 +78,10 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 - Memory capture requires advanced mode; only that mode receives the hook, plugin, and rule.
 - Claude uses Sonnet with medium reasoning per [AD58](../../documentation/decisions/README.md#ad58-sonnet-for-memory-capture-with-prefilter-and-scratchpad).
 - Pi uses its provider-neutral model lever with medium reasoning per [AD103](../../documentation/decisions/README.md#ad103-pi-extraction-agents-use-bounded-medium-reasoning-and-one-pass-inputs).
-- Capture never reads, builds, queues, merges or publishes graph evidence. Saved notes are eligible for separate semantic extraction.
-- Claude retains its retry carrier until note verification and counter commit. Pi requires exact successful completion and the requested note before advancing its root-owned counter.
+- Capture never reads, builds, queues, merges or publishes graph evidence.
+- Saved notes are eligible for separate semantic extraction.
+- Claude retains its retry carrier until note verification and counter commit.
+- Pi requires exact successful completion and the requested note before advancing its root-owned counter.
 - Claude reads hook-provided transcript JSONL; Pi reads persisted session messages.
 - Both skip capture for an empty transcript.
 
@@ -291,7 +296,7 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 
 1. The capture prompt is preseeded into the session-installed memory plugin alongside its scripts. <!-- @manual -->
 2. The memory plugin's scripts (hook, prompt, prefilter) and the capture subagent definition (with overridable Sonnet defaults per [AD124](../../documentation/decisions/README.md#ad124-bounded-re-delivery-replaces-the-memory-capture-hard-block)) are delivered through the managed manifest as installed content and a named subagent ([REQ-AGENT-008](agents.md#req-agent-008-preseed-deployed-to-container-on-start)). <!-- @impl: preseed/agents/claude/manifest.json::modes --> <!-- @manual -->
-3. All memory-plugin entries are marked advanced-only in the manifest. <!-- @manual -->
+3. All memory-plugin entries are marked advanced-only in the manifest. <!-- @impl: preseed/agents/claude/manifest.json::plugins/codeflare-memory/scripts/memory-agent-prompt.md --> <!-- @impl: preseed/agents/pi/manifest.json::prompts/memory-agent-prompt.md --> <!-- @test: src/__tests__/lib/agent-seed-pi-memory.test.ts (REQ-MEM-008: capture and semantic extraction prompts ship only in advanced mode) --> <!-- @manual: Check all remaining memory-plugin entries. -->
 4. The delivered plugin hook is registered only through the assembled session settings, not through the plugin loader. <!-- @manual -->
 5. Memory-plugin source lives in the single preseed source tree. <!-- @manual -->
 6. The manifest-derived runtime seed delivered by the Worker contains the memory-plugin files. <!-- @manual -->
@@ -306,7 +311,7 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 
 **Dependencies:** [REQ-AGENT-003](agents.md#req-agent-003-agent-cli-auto-started-in-tab-1)
 
-**Verification:** Manual: [Memory manifest and prompt delivery acceptance](../../documentation/lanes/preseed.md#memory-manifest-and-prompt-delivery-acceptance)
+**Verification:** Automated: [agent-seed-pi-memory.test.ts](../../src/__tests__/lib/agent-seed-pi-memory.test.ts); Manual: [Memory manifest and prompt delivery acceptance](../../documentation/lanes/preseed.md#memory-manifest-and-prompt-delivery-acceptance)
 
 **Status:** Implemented
 
@@ -328,14 +333,16 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 
 **Constraints:**
 
-- Both semantic workers run at nice 19 under the existing bounded writer lock. They atomically replace only `vault-graph.json`, never a derived sibling or a global graph. <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::merge_semantic --> <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/merge-vault-graph.py::merge_semantic --> <!-- @test: host/__tests__/memory-capture-pipeline.test.js (REQ-MEM-009: only complete semantic extraction updates the canonical graph before frozen hashes advance) --> <!-- @test: src/__tests__/lib/agent-seed-pi-memory.test.ts (REQ-MEM-008: only the semantic extraction contract can update the Vault graph) -->
-- Failed merges do not advance the extraction manifest. Initialize a missing graph from the extraction; never reset an unreadable graph. <!-- @test: host/__tests__/vault-extract-merge.test.js (REQ-MEM-009: semantic extraction initializes a missing graph but preserves a corrupt graph for retry) -->
+- Both semantic workers run at nice 19 under the [bounded writer lock](vault.md#req-vault-014-graphify-active-repo-invariant-and-lock-serialisation).
+- Semantic workers atomically replace only `vault-graph.json`, never a derived sibling or a global graph. <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::merge_semantic --> <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/merge-vault-graph.py::merge_semantic --> <!-- @test: host/__tests__/memory-capture-pipeline.test.js (REQ-MEM-009: only complete semantic extraction updates the canonical graph before frozen hashes advance) -->
+- Failed merges do not advance the extraction manifest.
+- Initialize a missing graph from the extraction; never reset an unreadable graph. <!-- @test: host/__tests__/vault-extract-merge.test.js (REQ-MEM-009: semantic extraction initializes a missing graph but preserves a corrupt graph for retry) -->
 
 **Priority:** P0
 
 **Dependencies:** [REQ-MEM-001](#req-mem-001-conversation-context-automatically-captured-to-vault), [REQ-VAULT-002](vault.md#req-vault-002-conversation-captures-land-in-the-vault-as-markdown)
 
-**Verification:** Automated: [vault-extract-merge.test.js](../../host/__tests__/vault-extract-merge.test.js)
+**Verification:** Automated: [memory-capture-pipeline.test.js](../../host/__tests__/memory-capture-pipeline.test.js), [vault-extract-merge.test.js](../../host/__tests__/vault-extract-merge.test.js)
 
 **Status:** Implemented
 
@@ -356,7 +363,10 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 3. Readiness marks the workspace ready for compaction only. Repeated notices do not duplicate successful marker writes. <!-- @impl: host/src/request-router.ts::readyMarker --> <!-- @test: host/__tests__/request-router.test.js (writes the workspace readiness marker once and recovers from rejected setup without another readiness event) -->
 4. Compaction waits for readiness and a successful natural sync. No graph access is required. <!-- @impl: entrypoint.sh::run_vault_session_compaction_after_sync --> <!-- @test: host/__tests__/entrypoint-session-capture-compaction.test.js (only compacts on natural sync after the workspace is ready to open) -->
 
-**Constraints:** Queries join Vault and the active checkout without modifying either. Only semantic Vault extraction writes Vault evidence.
+**Constraints:**
+
+- Queries join Vault and the active checkout without modifying either.
+- Only semantic extraction writes Vault graph evidence.
 
 **Priority:** P0
 
@@ -528,7 +538,10 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 1. Claude leaves even a matching prompt untouched. <!-- @impl: preseed/agents/claude/plugins/codeflare-memory/scripts/memory-context-inject.sh::exit 0 --> <!-- @test: host/__tests__/memory-context-inject.test.js (REQ-MEM-013: a matching prompt receives no graph context or query directive) -->
 2. Pi leaves first and subsequent prompts untouched and does not access graph storage. <!-- @impl: preseed/agents/pi/extensions/memory-inject.ts::memoryInject --> <!-- @test: src/__tests__/lib/pi-memory-inject.test.ts (REQ-MEM-013: Pi leaves matching first and later prompts untouched without accessing graph storage) -->
 
-**Constraints:** Only explicit queries may join Vault and active-repository results. Separate post-compaction recall uses bounded Markdown extracts.
+**Constraints:**
+
+- Only explicit queries may join Vault and active-repository results.
+- Post-compaction recall uses bounded Markdown extracts.
 
 **Priority:** P1
 
@@ -741,7 +754,10 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 2. Pi discovers saved captures at the next ordinary Vault check. <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::isVaultExcludedPath --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-MEM-017: a saved capture becomes semantic input at the next ordinary Vault check) -->
 3. `Raw/Sessions/Archive.md`, transient files, nested paths and symlinks remain excluded. <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::isVaultExcludedPath --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-MEM-017: saved Markdown captures are evidence but archive and transient files remain excluded) --> <!-- @test: src/__tests__/lib/vault-manifest-detection.test.ts (REQ-VAULT-026 AC5: Claude and Pi commit equivalent manifest content) -->
 
-**Constraints:** Unchanged hashes do not trigger extraction. No capture-specific graph builder or queue is used.
+**Constraints:**
+
+- Unchanged hashes do not trigger extraction.
+- Capture uses no graph builder or publication queue.
 
 **Priority:** P1
 

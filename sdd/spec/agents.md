@@ -1040,7 +1040,9 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 - Unread snapshots in embedded Chat expose only the current conversation and workspace. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualify) -->
 - Pi Chat handoff is available only in Classic Terminal workspaces. <!-- @impl: src/container/pi-web.ts::isPiWebEligible --> <!-- @test: src/__tests__/container/session-stop.test.ts (REQ-AGENT-272 AC1: the DO refuses a handoff Start with $stored stored and $requested requested) --> <!-- @test: host/__tests__/repository-restore-order.test.js (REQ-TERM-033 AC2: real host prewarm waits for restored snapshot bytes and the init flag) -->
 - Malformed nonempty JSON is rejected before Start claims the session. <!-- @test: src/__tests__/routes/container-lifecycle.test.ts (rejects malformed nonempty Start JSON before claiming the session) -->
-- Use the pinned Pi Web server with the SDK that owns the installed Pi CLI. Managed Terminal must reject an unreviewed Pi version or a changed prompt-preflight boundary before launch. Writer admission and transcript persistence remain unchanged. <!-- @impl: host/src/pi-web-services.ts::managedPiPackage --> <!-- @impl: image/pi-web/native-preflight.mjs::profiles --> <!-- @test: scripts/ci/smoke-pi-web-services.mjs (checkReady) --> <!-- @test: host/__tests__/pi-runtime-pins.test.js (REQ-AGENT-272 AC3: the managed terminal rejects preflight drift before launching Pi) -->
+- Use the pinned Pi Web server with the SDK that owns the installed Pi CLI. <!-- @impl: host/src/pi-web-services.ts::managedPiPackage --> <!-- @test: scripts/ci/smoke-pi-web-services.mjs (checkReady) -->
+- Managed Terminal rejects unreviewed Pi versions or changed prompt-preflight boundaries before launch. <!-- @impl: image/pi-web/native-preflight.mjs::profiles --> <!-- @test: host/__tests__/pi-runtime-pins.test.js (REQ-AGENT-272 AC3: the managed terminal rejects preflight drift before launching Pi) -->
+- Preserve writer admission and transcript persistence.
 - A live turn does not move between processes.
 - Default open paths, independently opened panes and VS Code retain their behavior and Git capabilities.
 - [REQ-AGENT-311](#req-agent-311-vibe-to-code-switch-recovery) owns recovery after an interrupted switch.
@@ -3351,8 +3353,8 @@ None.
 **Acceptance Criteria:**
 
 1. Advanced mode tracks the active repository by walking up to the nearest Git checkout; a bare graph directory does not establish repository identity. Resolution understands command-local `cd ... &&` and `git -C ...` forms. <!-- @test: src/__tests__/lib/pi-vault-repository.test.ts (REQ-AGENT-245 AC1: git -C selects the command repository (%s)) --> <!-- @impl: preseed/agents/pi/extensions/codeflare-pi.ts::effectivePathForCommand --> <!-- @impl: preseed/agents/pi/extensions/codeflare-pi.ts::updateActiveRepoFromPath --> <!-- @test: host/__tests__/graphify-active-repo.test.js (graphify-active-repo.sh / REQ-VAULT-004 (unified global graph merges vault + active repos)) -->
-2. Join the Vault and current checkout when both graphs exist. A path hint cannot override the cwd checkout. <!-- @test: src/__tests__/lib/pi-vault-repository.test.ts (REQ-AGENT-245 AC2: a graphless known cwd repository rejects a foreign sentinel graph) --> <!-- @impl: preseed/agents/pi/extensions/graphify-helpers.ts::pickGraphSource --> <!-- @test: src/__tests__/lib/graphify-native.test.ts (pickGraphSource (REQ-AGENT-023)) -->
-3. Pi leaves graph data out of startup, ordinary tools and prompt assembly. <!-- @test: src/__tests__/lib/pi-vault-repository.test.ts (REQ-AGENT-245: startup and ordinary tools leave graphs untouched until a query) -->
+2. Join the Vault and current checkout when both graphs exist. A Vault-local session stays Vault-only; a path hint cannot override the cwd checkout. <!-- @test: src/__tests__/lib/pi-vault-repository.test.ts (REQ-AGENT-245 AC2: a graphless known cwd repository rejects a foreign sentinel graph) --> <!-- @impl: preseed/agents/pi/extensions/graphify-helpers.ts::pickGraphSource --> <!-- @test: src/__tests__/lib/graphify-native.test.ts (pickGraphSource (REQ-AGENT-023)) --> <!-- @impl: preseed/agents/pi/extensions/graphify-native.ts::resolveGraph --> <!-- @test: src/__tests__/lib/pi-vault-repository.test.ts (keeps Vault descendants and aliases isolated from a live previous checkout) -->
+3. Pi leaves graph data out of startup, ordinary tools and prompt assembly. <!-- @impl: preseed/agents/pi/extensions/codeflare-pi.ts::before_agent_start --> <!-- @impl: preseed/agents/pi/extensions/codeflare-pi.ts::onToolEnd --> <!-- @test: src/__tests__/lib/pi-vault-repository.test.ts (REQ-AGENT-245: startup and ordinary tools leave graphs untouched until a query) -->
 
 **Constraints:** Pi fails soft when no graph exists; this fallback never authorizes graph creation or refresh.
 
@@ -3477,7 +3479,7 @@ None.
 
 **Acceptance Criteria:**
 
-1. Grep, Glob and context-mode calls run without graph probes or reminders. <!-- @test: host/__tests__/entrypoint-graphify-hooks.test.js (entrypoint graphify hooks (advanced session mode)) -->
+1. Grep, Glob and context-mode calls run without graph probes or reminders. <!-- @impl: entrypoint.sh::graphify-active-repo.sh --> <!-- @test: host/__tests__/entrypoint-graphify-hooks.test.js (entrypoint graphify hooks (advanced session mode)) -->
 
 **Constraints:**
 
@@ -3502,13 +3504,13 @@ None.
 
 **Acceptance Criteria:**
 
-1. Real clone detection rejects quoted command text. <!-- @test: src/__tests__/lib/review-enforcement.test.ts (REQ-AGENT-025 AC1: main Pi clone eligibility rejects quoted separators but keeps real clones) -->
-2. Pi still signals a verified new checkout for transcript handover, without a Graphify follow-up. <!-- @test: src/__tests__/lib/pi-vault-repository.test.ts (REQ-AGENT-025: cloning preserves handover without graph triage (%s)) -->
-3. Resolve the clone destination separately from any graph path. <!-- @test: src/__tests__/lib/graphify-native.test.ts (REQ-AGENT-025 AC1: clone target parser uses executable commands) -->
-4. A clone never triggers graph construction or inspection. <!-- @test: host/__tests__/graphify-active-repo.test.js (REQ-VAULT-004 AC4: ordinary tools, clone and branch switches track only the checkout path) -->
-5. Missing, stale and fresh graphs produce no clone-time notification. <!-- @test: src/__tests__/lib/pi-vault-repository.test.ts (REQ-AGENT-025: cloning preserves handover without graph triage (%s)) -->
+1. Real clone detection rejects quoted command text. <!-- @impl: preseed/agents/pi/extensions/codeflare-pi.ts::shouldHandleClonePrompt --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (REQ-AGENT-025 AC1: main Pi clone eligibility rejects quoted separators but keeps real clones) -->
+2. Pi still signals a verified new checkout for transcript handover, without a Graphify follow-up. <!-- @impl: preseed/agents/pi/extensions/codeflare-pi.ts::onToolEnd --> <!-- @test: src/__tests__/lib/pi-vault-repository.test.ts (REQ-AGENT-025: cloning preserves handover without graph triage (%s)) -->
+3. Resolve the clone destination separately from any graph path. <!-- @impl: preseed/agents/pi/extensions/graphify-helpers.ts::cloneTargetPath --> <!-- @test: src/__tests__/lib/graphify-native.test.ts (REQ-AGENT-025 AC1: clone target parser uses executable commands) -->
+4. A clone never triggers graph construction or inspection. <!-- @impl: preseed/agents/claude/plugins/graphify/scripts/graphify-active-repo.sh::graphify-active-cwd --> <!-- @test: host/__tests__/graphify-active-repo.test.js (REQ-VAULT-004 AC4: ordinary tools, clone and branch switches track only the checkout path) -->
+5. Missing, stale and fresh graphs produce no clone-time notification. <!-- @impl: preseed/agents/pi/extensions/codeflare-pi.ts::onToolEnd --> <!-- @test: src/__tests__/lib/pi-vault-repository.test.ts (REQ-AGENT-025: cloning preserves handover without graph triage (%s)) -->
 6. The bounded upstream-update wrapper runs only after the user chooses AST-only, and Full semantic build/refresh must pass through graphify skill detection plus post-detection count confirmation before semantic subagents dispatch. <!-- @manual -->
-7. Failed and existing checkouts do not authorize a new handover or graph action. <!-- @test: src/__tests__/lib/graphify-native.test.ts (does not offer a parent checkout when a later successful shell step masks a nested clone failure) -->
+7. Failed and existing checkouts do not authorize a new handover or graph action. <!-- @impl: preseed/agents/pi/extensions/graphify-helpers.ts::isNewCloneCheckout --> <!-- @impl: preseed/agents/pi/extensions/codeflare-pi.ts::onToolEnd --> <!-- @test: src/__tests__/lib/graphify-native.test.ts (does not offer a parent checkout when a later successful shell step masks a nested clone failure) -->
 
 **Constraints:**
 
@@ -3563,7 +3565,7 @@ None.
 **Acceptance Criteria:**
 
 1. Preseeded context-mode does not block ordinary Bash Graphify queries or updates or require a command-routing whitelist; the separate graph update authorization rules still apply. <!-- @manual -->
-2. Context-mode search and batch operations do not invoke Graphify. <!-- @test: host/__tests__/entrypoint-graphify-hooks.test.js (entrypoint graphify hooks (advanced session mode)) -->
+2. Context-mode search and batch operations do not invoke Graphify. <!-- @impl: entrypoint.sh::graphify-active-repo.sh --> <!-- @test: host/__tests__/entrypoint-graphify-hooks.test.js (entrypoint graphify hooks (advanced session mode)) -->
 
 **Constraints:**
 
