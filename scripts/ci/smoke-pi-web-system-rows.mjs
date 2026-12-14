@@ -1581,6 +1581,12 @@ try {
     const textStyle = element => doc.defaultView.getComputedStyle(element);
     function checkRotation(first, last) {
       const message = find('.dashboard-card__text'), copy = find('.dashboard-card__content');
+      const heading = textStyle(find('.dashboard-card__heading'));
+      const reference = textStyle(summaries.querySelector('h2'));
+      if (heading.fontSize !== reference.fontSize || heading.fontWeight !== reference.fontWeight
+          || textStyle(message).fontSize !== textStyle(summaries.querySelector('.stat-card__metric-label')).fontSize) {
+        throw Error(width + ': Tips and Welcome must match Dashboard heading and body typography');
+      }
       const top = box(button).top, next = box(overview).top;
       if (phone) {
         near(box(button).width, box(content).width, 'full-width launch');
@@ -1659,7 +1665,7 @@ try {
         near(box(list).top, box(summaries.querySelector('.stat-card')).top, 'session frame top');
         near(box(list).bottom, box(summaries).bottom, 'session frame bottom');
         near(box(summaries.lastElementChild).top - box(summaries.firstElementChild).bottom, 24, 'summary section gap');
-        for (const row of list.children) near(box(row).height, 112, 'session row height');
+        for (const row of list.children) near(box(row).height, 124, 'session row height');
         if (count >= 4) near(box(list).top + list.clientTop + list.clientHeight - box(list.children[3]).top, 42, 'fourth session preview');
       }
       if (count <= 3 && list.scrollHeight > list.clientHeight) throw Error(width + ': three sessions must fit without scrolling');
@@ -1684,6 +1690,7 @@ try {
       notice.className = 'session-stat-card__shutdown-notice';
       const menu = row.querySelector('.session-stat-card__menu-trigger');
       const menuLeft = box(menu).left;
+      const menuTop = box(menu).top;
       if (box(values[2]).right - box(metrics).left < box(metrics).width * 0.9) throw Error(width + ': unused card width');
       const activeColor = textStyle(row).backgroundColor;
       row.dataset.status = 'stopped';
@@ -1691,18 +1698,37 @@ try {
       body.replaceWith(notice);
       details.remove();
       for (const message of ['Memory consolidation pending', 'Consolidating memory', 'Final save unconfirmed', 'Shutting down', 'Memory consolidation failed']) {
-        if (message.endsWith('failed')) menu.insertAdjacentHTML('beforebegin', '<div class="session-stat-card__retry"><button class="button">Retry</button></div>');
+        const failed = message.endsWith('failed');
+        if (failed) {
+          row.classList.add('session-stat-card--recovery');
+          row.insertAdjacentHTML('beforeend', '<button class="session-stat-card__retry">Retry</button>');
+        }
         notice.innerHTML = message.split(' ').map(word => '<span>' + word + '</span>').join('');
         near(box(menu).left, menuLeft, 'menu stays aligned');
         near(box(row).height, originalHeight, message + ' card height');
-        near(box(notice).top, top, 'message replaces resources');
-        near(box(notice).bottom, bottom, 'message replaces resume details');
+        near(box(menu).top, menuTop, 'header stays aligned');
+        if (failed) {
+          const retry = row.querySelector('.session-stat-card__retry');
+          const title = textStyle(row.querySelector('.session-stat-card__name'));
+          const style = textStyle(retry);
+          near(box(retry).height, 44, 'Retry height');
+          near(box(retry).width, row.clientWidth, 'Retry spans the card');
+          near(box(retry).bottom, box(row).top + row.clientTop + row.clientHeight, 'Retry flush with bottom');
+          if (box(notice).bottom > box(retry).top + 1 || style.backgroundColor !== activeColor
+              || style.fontSize !== title.fontSize || style.fontWeight !== title.fontWeight || style.textTransform !== 'uppercase') {
+            throw Error(width + ': Retry must sit below the message with the action accent and title type');
+          }
+        } else {
+          near(box(notice).top, top, 'message replaces resources');
+          near(box(notice).bottom, bottom, 'message replaces resume details');
+        }
         if (notice.scrollWidth > notice.clientWidth + 1 || notice.scrollHeight > notice.clientHeight + 1
             || parseFloat(textStyle(notice).fontSize) < 16 || textStyle(notice).backgroundColor !== 'rgba(0, 0, 0, 0)') {
           throw Error(width + ': backed, clipped or undersized ' + message);
         }
       }
       row.querySelector('.session-stat-card__retry').remove();
+      row.classList.remove('session-stat-card--recovery');
       notice.replaceWith(body, details);
       row.dataset.status = 'running';
     }
@@ -1721,7 +1747,7 @@ try {
       near(box(summaries).left - box(list).right, 24, 'overview column gap');
       near(box(list).width, (box(content).width - 24) / 2, 'session viewport width');
       near(box(list).height, box(summaries).bottom - box(latest.querySelector('.stat-card')).top, 'session viewport matches summary stack');
-      near(box(list).height, 380, 'session viewport height');
+      near(box(list).height, 416, 'session viewport height');
       scrollToEnd(list, list.lastElementChild);
     } else {
       if (list.scrollHeight > list.clientHeight || box(summaries).top < box(list.lastElementChild).bottom) {
@@ -2624,6 +2650,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   async function verifyDashboardHover() {
     const html = '<style>' + [...dashboardCss, ...workspaceCss].join('\n') + '</style>'
       + '<div class="dashboard dashboard-container" style="display:block">'
+      + '<button class="dashboard-new-session-btn">+ New Session</button>'
       + '<div class="dashboard-browsers" style="display:block"><div class="storage-item">File</div><div class="github-repo-row">Repo</div></div>'
       + '<div class="dashboard-summaries" style="display:block"><div class="stat-card"><div class="stat-card__metric">Latest</div></div>'
       + '<div class="stat-card"><div class="stat-card__metric">Usage</div></div></div>'
@@ -2637,8 +2664,8 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       document.body.append(frame);
     })`);
     try {
-      const rows = `document.getElementById('hover-check').contentDocument.querySelectorAll('.storage-item, .github-repo-row, .stat-card__metric, .session-stat-card__selector')`;
-      for (let i = 0; i < 5; i++) {
+      const rows = `document.getElementById('hover-check').contentDocument.querySelectorAll('.dashboard-new-session-btn, .storage-item, .github-repo-row, .stat-card__metric, .session-stat-card__selector')`;
+      for (let i = 0; i < 6; i++) {
         const point = await page(`(() => {
           const target = ${rows}[${i}];
           target.scrollIntoView({block:'center', behavior:'instant'});
@@ -2646,11 +2673,12 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           return {x:rect.left + 12, y:rect.top + rect.height / 2};
         })()`);
         await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
-        await until('half-opacity hover on row ' + i, () => page(`(() => {
+        await until('Dashboard hover target ' + i, () => page(`(() => {
           const target = ${rows}[${i}];
           const shade = 'rgba(63, 63, 70, 0.5)';
           const card = target.closest('.session-stat-card');
           if (!target.matches(':hover')) return false;
+          if (target.matches('.dashboard-new-session-btn')) return getComputedStyle(target).textDecorationLine === 'none';
           if (!card) return getComputedStyle(target).backgroundColor === shade;
           const style = getComputedStyle(card);
           return style.backgroundImage.includes(shade) && style.backgroundColor === 'rgb(7, 91, 153)';

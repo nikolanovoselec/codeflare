@@ -175,16 +175,17 @@
 }
 
 /* Three bands: identity, resources, then transcript size and repos.
-   At default scale 18 + 18 + 18, two 8px gaps and 14px block padding fit 100px. */
+   At default scale three 18px lines, two 16px gaps and two 19px insets fit 124px. */
 .stat-card.session-stat-card {
   container-type: inline-size;
   flex: none;
   box-sizing: border-box;
   min-inline-size: 0;
-  min-block-size: 100px;
-  justify-content: center;
-  gap: var(--space-2);
-  padding: 14px 16px;
+  min-block-size: 124px;
+  --band-gap: 16px;
+  --notice-space: var(--band-gap);
+  gap: var(--band-gap);
+  padding: 19px 16px;
   border: 1px solid #555;
   border-radius: 8px;
   background: transparent;
@@ -289,7 +290,7 @@
 
 .session-stat-card__shutdown-notice {
   /* Match the two reading rows plus their gap; allow enlarged text to reflow. */
-  min-block-size: calc(2.25rem + var(--space-2));
+  min-block-size: calc(2.25rem + var(--notice-space));
   align-self: stretch;
   align-content: center;
   align-items: center;
@@ -311,13 +312,33 @@
 
 .session-stat-card[data-status="running"] .session-stat-card__shutdown-notice { color: inherit; }
 
+/* Trade the two gaps and bottom inset for the footer, keeping the header fixed. */
+.stat-card.session-stat-card--recovery {
+  --notice-space: calc(2 * var(--band-gap) + 19px - 44px);
+  gap: 0;
+  padding-bottom: 0;
+}
+
 .session-stat-card__retry {
   position: relative;
   z-index: 2;
   flex: none;
+  min-block-size: 44px;
+  margin-inline: -16px;
+  padding: 0;
+  border: none;
+  border-radius: 0 0 7px 7px;
+  background: var(--dashboard-action-fill, #075b99);
+  color: var(--dashboard-action-ink, #fff);
+  font: inherit;
+  font-weight: normal;
+  text-transform: uppercase;
+  cursor: pointer;
 }
 
-.session-stat-card__retry .button { min-height: 32px; }
+.dashboard-session-list .session-stat-card__retry { border-radius: 0; }
+.session-stat-card__retry:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; }
+.session-stat-card__retry:disabled { cursor: not-allowed; opacity: 0.6; }
 
 @media (prefers-reduced-motion: no-preference) {
   .session-stat-card:not(.session-stat-card--recovery) .session-stat-card__shutdown-notice > span {
@@ -328,7 +349,7 @@
 /* The switcher can be narrow even on a wide screen. Keep all three readings
    aligned, stacking each label over its own value rather than wrapping groups. */
 @container (width < 23rem) {
-  .session-stat-card__shutdown-notice { min-block-size: calc(3.375rem + var(--space-2)); }
+  .session-stat-card__shutdown-notice { min-block-size: calc(3.375rem + var(--notice-space)); }
   .session-stat-card .stat-card__metric {
     flex-direction: column;
     align-items: center;
@@ -343,12 +364,12 @@
 
 /* Keep the same slot when resume details need additional lines. */
 @container (width < 20rem) {
-  .session-stat-card__shutdown-notice { min-block-size: calc(4.5rem + var(--space-2)); }
+  .session-stat-card__shutdown-notice { min-block-size: calc(4.5rem + var(--notice-space)); }
   .session-stat-card__details { min-block-size: 2.25rem; }
 }
 
 @container (width < 14rem) {
-  .session-stat-card__shutdown-notice { min-block-size: calc(5.625rem + var(--space-2)); }
+  .session-stat-card__shutdown-notice { min-block-size: calc(5.625rem + var(--notice-space)); }
   .session-stat-card .stat-card__header { gap: 4px; }
   .session-stat-card__details { min-block-size: 3.375rem; }
   .session-stat-card__details > span { display: flex; flex-direction: column; }
@@ -356,7 +377,7 @@
 }
 
 @container (width < 11rem) {
-  .session-stat-card__shutdown-notice { min-block-size: calc(6.75rem + var(--space-2)); }
+  .session-stat-card__shutdown-notice { min-block-size: calc(6.75rem + var(--notice-space)); }
   .session-stat-card .stat-card__header { block-size: auto; flex-wrap: wrap; }
   .session-stat-card .session-stat-card__name { flex-basis: 50%; }
   .session-stat-card .stat-card__metrics { flex-direction: column; gap: 0; }

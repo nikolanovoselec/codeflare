@@ -400,7 +400,7 @@ On an older Host, the legacy save-only acknowledgement permits ordinary Stop or 
 
 Without an authorized model, the Host still checks the exact saved delta. A verified no-op settles consolidation without inference only while the write signal is live and wall time is before the [merge deadline](../../sdd/spec/session-lifecycle.md#req-session-043-queued-graceful-shutdown-and-memory-recovery). A nonempty change grants no merge receipt. <!-- @impl: src/container/index.ts::runHermesMerge --> <!-- @impl: host/src/hermes-shutdown-merge.ts::runHermesShutdownMerge -->
 
-A stopped recovery card shows **Memory consolidation failed** instead of both metric rows ([REQ-SESSION-045 AC6](../../sdd/spec/session-lifecycle.md#req-session-045-shutdown-card-presentation)). A confirmed unexpected exit of an enrolled session before consolidation finishes and before graceful teardown is claimed retains this card. A temporary loss of contact does not. See [REQ-SESSION-046](../../sdd/spec/session-lifecycle.md#req-session-046-memory-recovery-after-an-unexpected-exit). Use **Retry** in the card header or select the card to resume. Neither action can recover changes that were never saved to R2.
+A stopped recovery card shows **Memory consolidation failed** instead of both metric rows ([REQ-SESSION-045 AC6](../../sdd/spec/session-lifecycle.md#req-session-045-shutdown-card-presentation)). A confirmed unexpected exit of an enrolled session before consolidation finishes and before graceful teardown is claimed retains this card. A temporary loss of contact does not. See [REQ-SESSION-046](../../sdd/spec/session-lifecycle.md#req-session-046-memory-recovery-after-an-unexpected-exit). Use the **Retry** footer or select the rest of the card to resume. Neither action can recover changes that were never saved to R2.
 
 Retry queues a headless generation of the same owner’s container, without workspace restore or a terminal. If the Cloudflare containers CA is mounted, startup attempts to install it into system trust for rclone before launching the headless Host. An installation failure logs a warning but does not prevent Host startup. <!-- @impl: entrypoint.sh::install_enterprise_system_ca -->
 
@@ -584,7 +584,11 @@ After restarting the disposable session, check both cards for placeholders if th
 
 Without reloading either surface, a successful Stop leaves a stopped card with no shutdown label or metrics notice and restores normal selection. A successful Delete removes the card from both surfaces. [REQ-SESSION-043 AC5](../../sdd/spec/session-lifecycle.md#req-session-043-queued-graceful-shutdown-and-memory-recovery). <!-- @impl: web-ui/src/components/SessionStatCard.tsx::SessionStatCard -->
 
-On a saved-but-unmerged fixture, check the failure subtitle instead of both metric rows and **Retry** in the header. With reduced motion off, verify that the failure text stays still on both the Dashboard and the switcher. For the non-display check, use an authorized fixture with a settled diagnostic confirmed in Cloudflare logs and verify the code appears on neither card. If the diagnostic cannot be confirmed, record non-display as unobserved.
+On a saved-but-unmerged fixture, check the Dashboard and switcher. The failure message replaces both metric rows and stays still even with motion enabled.
+
+Check the full-width 44 px **RETRY** footer. It uses the action accent and the session title’s regular uppercase type without an icon. Confirm Retry does not resume the session.
+
+For the non-display check, use an authorized fixture with a settled diagnostic confirmed in Cloudflare logs and verify the code appears on neither card. If the diagnostic cannot be confirmed, record non-display as unobserved.
 
 Before Retry or Resume, open each **⋯** menu and verify **Delete** asks for confirmation that memory will not be consolidated ([REQ-SESSION-043](../../sdd/spec/session-lifecycle.md#req-session-043-queued-graceful-shutdown-and-memory-recovery)). Retry must not open a terminal. Selecting the card resumes the saved workspace without restarting the old retry. Verify neither action is available during headless Retry or a managed update. Record the build and viewport or device.
 

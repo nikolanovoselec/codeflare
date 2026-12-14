@@ -622,11 +622,13 @@ Compare the [Dashboard launcher](../../sdd/spec/github.md#req-github-331-dashboa
 
 Move the pointer across GitHub Latest, Storage Usage, both Code browsers and Recent Sessions. Scroll under a stationary pointer. Check that the gray shade follows the row at 50% opacity, with the running accent still visible. Storage counts remain informational. Check the separate clone, session menu and keyboard focus actions still work.
 
+Compare Tips and Welcome with the other section headings and body text. Hover over **+ New Session**: the edge highlights without underlining the label. Tab to it and confirm the focus outline remains visible.
+
 Cycle short and long messages with and without motion. The button and overview must not move, even during the scramble. Check that each settled message is fully readable without clipping. Confirm white ink on deep blue and at least 4.5:1 action contrast for light and dark custom accents. With GitHub disabled, a denied callback still shows the error, not a GitHub card.
 
 In Vibe, verify there is no grip or browser tab stop. On mobile, pull at both scroll edges: ordinary scrolling must not be intercepted and no browsers should appear. Switch to Code: the browsers follow the overview, with no change to the launch position. Switch back from a focused browser and check focus returns to the mode control.
 
-In both modes, check a borderless Dashboard panel with up to 960 px of centered content, edge-to-edge on phones. The logo and Settings icon align with the outer card edges. Section headings are bold uppercase; session names, account names and bucket titles are regular uppercase. Compare 16 px card padding, 20 px between heading and first label, 36 px summary rows, and faint full-width separators between adjacent items only.
+In both modes, check a borderless Dashboard panel with up to 960 px of centered content, edge-to-edge on phones. The logo and Settings icon align with the outer card edges. Section headings are bold uppercase; session names, account names and bucket titles are regular uppercase. Check 16 px summary insets and 20 px between the heading and first label. Summary rows have a 36 px pitch, or 45 px beside Recent Sessions. Thin separators appear only between adjacent rows.
 
 With GitHub enabled, check both a disconnected account and a `409 NOT_CONNECTED` list response. GitHub Latest shows **NOT CONNECTED** and **CONNECT GITHUB** on two centered black strips. In a fixture with corporate sign-in configured, the button opens the corporate sign-in dialog ([REQ-GITHUB-332 AC7](../../sdd/spec/github.md#req-github-332-vibe-repository-list-recovery)).
 
@@ -666,13 +668,15 @@ In both modes, verify Profile stays icon-only and the email appears on a black l
 
 ### Recent Sessions acceptance
 
-For [REQ-GITHUB-334](../../sdd/spec/github.md#req-github-334-recent-sessions-in-the-vibe-summary), use both modes with GitHub enabled. At 1440 × 844 check the session list aligns to the combined height of both summary cards and intervening heading and gap (468 × 380 px at default scale). Even one session keeps this full border. Adjacent rows have thin separators. Leave 24 px above both Storage Usage and Storage Browser. With zero sessions the section is absent, GitHub Latest moves left, Storage Usage moves right and the browsers follow directly below.
+For [REQ-GITHUB-334](../../sdd/spec/github.md#req-github-334-recent-sessions-in-the-vibe-summary), use both modes with GitHub enabled. At 1440 × 844 check the session list aligns to the combined height of both summary cards and intervening heading and gap (468 × 416 px at default scale). Even one session keeps this full border. Adjacent rows have thin separators. Leave 24 px above both Storage Usage and Storage Browser. With zero sessions the section is absent, GitHub Latest moves left, Storage Usage moves right and the browsers follow directly below.
 
 Start two sessions and reopen the first. Verify both use the chosen action accent, the earlier start stays first and other sessions follow by most recent activity. Check a bright and a dark accent. CPU, MEM and HDD span the row, with labels above the values when space is tight. On the Dashboard and in the switcher, compare the readings, Transcript and Repos with GitHub Latest: at default scale the text matches the 14 px repository names and the resource icons are 16 px. Confirm the [resume details](../../sdd/spec/session-lifecycle.md#req-session-248-session-card-summaries) show size and count without repository names.
 
 With up to three ordinary sessions, check the cards retain their natural height. On tablet and phone with under 850 px usable content width, scroll the whole overview to reach the summaries.
 
-With four ordinary sessions at desktop reference size, expect three 112 px rows and a 42 px peek. Confirm the hint and keyboard scroll target appear only on overflow, and the final card is reachable by keyboard and touch. Repeat after resize and with wrapping lifecycle information.
+With four ordinary sessions at desktop reference size, expect three 124 px rows and a 42 px preview of the fourth session’s name and status dot.
+
+Confirm the hint and keyboard scroll target appear only on overflow. Reach the final card by keyboard and touch. Repeat after resize and with wrapping lifecycle information.
 
 - **Narrow tablet Code:** For [REQ-GITHUB-338](../../sdd/spec/github.md#req-github-338-storage-navigation-in-code), open Storage at 660 CSS px. Verify all Storage toolbar controls, including Upload and Refresh, fully fit.
 - **Fitting Storage breadcrumb:** At 797 and 1440 CSS px, open a nested folder with a name that fits the rail. Verify the whole name is visible at the scroll end and all toolbar controls fit.

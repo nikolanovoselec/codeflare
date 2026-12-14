@@ -12,9 +12,6 @@
   align-items: center;
   gap: var(--space-2);
   margin-block-end: var(--space-1);
-  font-weight: var(--font-semibold);
-  text-transform: uppercase;
-  line-height: var(--leading-tight);
 }
 
 .dashboard-card__heading svg { color: var(--color-text-secondary); }
@@ -22,7 +19,6 @@
 .dashboard-card__content {
   max-inline-size: 66ch;
   color: var(--color-text-secondary);
-  font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
 

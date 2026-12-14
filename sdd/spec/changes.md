@@ -4,6 +4,11 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-14: Give session readings and recovery more room
+
+- [Recent Sessions](github.md#req-github-334-recent-sessions-in-the-vibe-summary) keeps a fourth-row preview with taller cards. [Retry](session-lifecycle.md#req-session-045-shutdown-card-presentation) moves from the header to a full-width footer, separate from Resume.
+- [Tips and Welcome](github.md#req-github-331-dashboard-launcher-across-modes) share Dashboard typography. New Session highlights its edge instead of underlining the label.
+
 ## 2026-12-14: Align startup, hover and floating surfaces with the Dashboard
 
 - [Dashboard rows](github.md#req-github-323-responsive-vibe-dashboard-layout) use a half-opacity gray hover shade. [Shutdown messages](session-lifecycle.md#req-session-045-shutdown-card-presentation) sit directly on the card.

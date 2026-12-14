@@ -1,7 +1,6 @@
 import { Component, For, Show, createMemo, createSignal, onCleanup, useContext, type JSX } from 'solid-js';
 import { mdiConsole, mdiChip, mdiMemory, mdiHarddisk, mdiDotsVertical, mdiClockTimeEightOutline } from '@mdi/js';
 import Icon from './Icon';
-import Button from './ui/Button';
 import type { SessionWithStatus, SessionStatus, ShutdownPhase } from '../types';
 import { sessionStore } from '../stores/session';
 import { terminalStore } from '../stores/terminal';
@@ -165,14 +164,6 @@ const SessionStatCard: Component<SessionStatCardProps> = (props) => {
             </>
           )}
         </Show>
-        <Show when={memoryNotMerged()}>
-          <div class="session-stat-card__retry">
-            <Button size="sm" disabled={props.selectionDisabled || !canRecoverMemory()}
-              onClick={() => void sessionStore.retryMemoryConsolidation(props.session.id)}>
-              Retry
-            </Button>
-          </div>
-        </Show>
         <button
           type="button"
           class="session-stat-card__menu-trigger"
@@ -235,6 +226,16 @@ const SessionStatCard: Component<SessionStatCardProps> = (props) => {
           <For each={label().split(' ')}>{word => <span>{word}</span>}</For>
         </div>
       )}</Show>
+      <Show when={memoryNotMerged()}>
+        <button
+          type="button"
+          class="session-stat-card__retry"
+          disabled={props.selectionDisabled || !canRecoverMemory()}
+          onClick={() => void sessionStore.retryMemoryConsolidation(props.session.id)}
+        >
+          Retry
+        </button>
+      </Show>
     </div>
   );
 };

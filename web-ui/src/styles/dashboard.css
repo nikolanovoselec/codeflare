@@ -89,7 +89,10 @@
   color: var(--dashboard-action-ink, #fff);
 }
 
-.dashboard-new-session-btn:hover:not(:disabled) { text-decoration: underline; }
+.dashboard-new-session-btn:not(.dashboard-recovery-btn):hover:enabled {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 25%, transparent);
+}
+.dashboard-recovery-btn:hover:enabled { text-decoration: underline; }
 .dashboard-new-session-btn:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 .dashboard-new-session-btn[style*="linear-gradient"] { color: var(--color-accent-contrast); }
 .dashboard-new-session-btn.dashboard-new-session-btn--limited {
@@ -154,8 +157,11 @@
 
 /* Dimensions come from the summaries, not the number of sessions. */
 .dashboard-overview h2,
+.dashboard-browser-heading h2 { margin: 0; }
+
+.dashboard-card__heading,
+.dashboard-overview h2,
 .dashboard-browser-heading h2 {
-  margin: 0;
   text-transform: uppercase;
   font: var(--font-semibold) var(--text-lg)/var(--leading-tight) system-ui, sans-serif;
   color: inherit;
@@ -222,8 +228,8 @@
 
 .dashboard-summaries .stat-card {
   flex: 1;
-  /* Two insets, outline, heading, gap and three lines at 36px pitch. */
-  min-block-size: calc(2 * var(--dashboard-inset) + 2px + 18px + 20px + 2 * 36px + 18px);
+  /* Reserve all three lines even when the summary is empty. */
+  min-block-size: calc(2 * var(--dashboard-inset) + 2px + 18px + 20px + 2 * var(--summary-pitch, 36px) + 18px);
   justify-content: center;
   gap: 20px;
 }
@@ -260,7 +266,7 @@
 .dashboard-summaries .stat-card__metric {
   position: relative;
   gap: var(--space-2);
-  padding: 10px 0 8px;
+  padding: calc((var(--summary-pitch, 36px) - 16px) / 2) 0 calc((var(--summary-pitch, 36px) - 20px) / 2);
 }
 .dashboard-summaries .stat-card__metric:hover,
 .dashboard-summaries .stat-card__header:hover,
@@ -415,9 +421,10 @@
     scrollbar-width: none;
   }
   .dashboard-sessions-section + .dashboard-summaries {
+    /* Four intervals across the two cards absorb the extra 3 × 12px. */
+    --summary-pitch: 45px;
     grid-template-columns: minmax(0, 1fr);
   }
-  .dashboard-session-list > .stat-card.session-stat-card { min-block-size: 112px; }
   .dashboard-summaries,
   .dashboard-browsers { gap: var(--dashboard-section-gap); }
 }
