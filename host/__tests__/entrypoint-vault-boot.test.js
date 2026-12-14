@@ -292,9 +292,7 @@ relay_managed_pi_extensions() { :; }
     }
   });
 
-  it('REQ-VAULT-001 AC2: readiness reconstructs the merged graph from restored source artifacts, excluding stale merged input', (t) => {
-    const python = process.env.GRAPHIFY_TEST_PYTHON;
-    assert.ok(python, 'Use the existing offline Graphify interpreter supplied by host CI; never install or stub it');
+  it('REQ-VAULT-001 AC2: restores canonical Vault evidence without reviving or publishing global graphs', (t) => {
     const root = mkTmp('vault-boot-offline-merge-');
     t.after(() => rmSync(root, { recursive: true, force: true }));
     const userHome = join(root, 'home');
@@ -353,28 +351,10 @@ relay_managed_pi_extensions() { :; }
     assert.equal(existsSync(manifest), false);
     assert.equal(existsSync(join(userHome, 'Vault/graphify-out/graph.json')), false);
 
-    // Reuse actualFixture's offline CLI protocol. No extraction/model command,
-    // fake merger or fake lock: real global add runs under real fixture flock.
-    const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
-    put(join(bin, 'graphify'), `#!/bin/sh\nexec ${quote(python)} -m graphify "$@"\n`);
-    chmodSync(join(bin, 'graphify'), 0o755);
     const boot = runBash(buildInitVaultHarness({ userHome, preseedDir, graphifyBin: bin }));
     assert.equal(boot.status, 0, boot.stderr);
-    assert.equal(existsSync(globalGraph), false, 'boot leaves graph publication until workspace readiness');
-    const opened = runBash(`
-      export HOME=${quote(userHome)} PATH=${quote(bin)}:"$PATH"
-      bash ${quote(resolve(__dirname, '../../scripts/publish-workspace-graphs.sh'))} ${quote(userHome)} ${quote(join(userHome, 'workspace'))}
-    `);
-    assert.equal(opened.status, 0, opened.stderr);
-    const merged = JSON.parse(readFileSync(globalGraph, 'utf8'));
-    assert.deepEqual(merged.nodes.map(node => node.label).sort(), ['RestoredCapture', 'RestoredNote']);
-    const labels = new Map(merged.nodes.map(node => [node.id, node.label]));
-    assert.deepEqual(merged.links.map(link => ({
-      endpoints: [labels.get(link.source), labels.get(link.target)].sort(), relation: link.relation,
-    })), [{ endpoints: ['RestoredCapture', 'RestoredNote'], relation: 'references' }]);
-    const repos = JSON.parse(readFileSync(manifest, 'utf8')).repos;
-    assert.deepEqual(Object.keys(repos), ['user_vault']);
-    assert.equal(repos.user_vault.source_path, join(userHome, sourcePath));
+    assert.equal(existsSync(globalGraph), false);
+    assert.equal(existsSync(manifest), false);
     assert.equal(readFileSync(join(userHome, sourcePath), 'utf8'), sourceBytes);
     assert.equal(readFileSync(join(remote, '.graphify/global-graph.json'), 'utf8'), staleBytes);
   });
@@ -456,7 +436,7 @@ relay_managed_pi_extensions() { :; }
     });
   }
 
-  it('REQ-VAULT-010 AC4: seeds a valid empty graph only when absent and preserves populated graph bytes on rerun', (t) => {
+  it('REQ-VAULT-010 AC4: leaves absent and populated graphs untouched on boot', (t) => {
     const root = mkTmp('vault-empty-graph-');
     t.after(() => rmSync(root, { recursive: true, force: true }));
     const userHome = join(root, 'home');
@@ -467,10 +447,7 @@ relay_managed_pi_extensions() { :; }
     assert.equal(existsSync(graph), false);
     const first = runBash(script);
     assert.equal(first.status, 0, first.stderr);
-    // Intentional serialized graph contract, not a snapshot of implementation.
-    assert.deepEqual(JSON.parse(readFileSync(graph, 'utf8')), {
-      directed: true, multigraph: false, graph: {}, nodes: [], links: [],
-    });
+    assert.equal(existsSync(graph), false);
     const populated = '{"directed":true,"multigraph":false,"graph":{},"nodes":[{"id":"retained"}],"links":[]}\n';
     writeFileSync(graph, populated);
     const second = runBash(script);
@@ -904,157 +881,3 @@ wait "$SILVERBULLET_SUPERVISOR_PID"
 });
 
 // ---------------------------------------------------------------------------
-// REQ-MEM-034: publication uses the cumulative graph, not the scaffold.
-// Vault initialization itself must not publish either source.
-// ---------------------------------------------------------------------------
-
-describe('entrypoint.sh ready-workspace Vault graph publication (real init_user_vault) / REQ-MEM-009 (cumulative vault graph is the source of truth)', () => {
-  // Run real initialization and optionally the publisher with a recording Graphify CLI.
-  function runSeed({ withCumulativeGraph, open = false, repos = [], hint }) {
-    const root = mkTmp('vault-seed-');
-    const userHome = join(root, 'home');
-    const preseedDir = join(root, 'preseed');
-    const binDir = join(root, 'bin');
-    const logFile = join(root, 'graphify-calls.log');
-    const vault = join(userHome, 'Vault');
-
-    mkdirSync(preseedDir, { recursive: true });
-    mkdirSync(binDir, { recursive: true });
-    mkdirSync(join(vault, 'graphify-out'), { recursive: true });
-    writeFileSync(join(preseedDir, 'Index.md'), 'PRESEED INDEX V1\n');
-    for (const name of repos) {
-      const repo = join(userHome, 'workspace', name);
-      mkdirSync(join(repo, '.git'), { recursive: true });
-      mkdirSync(join(repo, 'graphify-out'));
-      writeFileSync(join(repo, 'graphify-out/graph.json'), '{"nodes":[],"links":[]}');
-    }
-    if (hint) {
-      mkdirSync(join(userHome, '.cache/codeflare-hooks'), { recursive: true });
-      writeFileSync(join(userHome, '.cache/codeflare-hooks/graphify-active-cwd'), join(userHome, 'workspace', hint) + '\n');
-    }
-
-
-    if (withCumulativeGraph) {
-      writeFileSync(
-        join(vault, 'graphify-out', 'vault-graph.json'),
-        '{"directed":true,"multigraph":false,"graph":{},"nodes":[{"id":"captured"}],"links":[]}',
-      );
-    }
-
-    writeFileSync(join(binDir, 'graphify'), `#!/bin/sh\nprintf '%s\\n' "$*" >> "${logFile}"\n`);
-    // Mirrors the real call shape: flock -w <secs> <lockfile> <cmd...>
-    writeFileSync(join(binDir, 'flock'), '#!/bin/sh\nshift 3\nexec "$@"\n');
-    chmodSync(join(binDir, 'graphify'), 0o755);
-    chmodSync(join(binDir, 'flock'), 0o755);
-
-    let body = extractFunctionBody('init_user_vault');
-    body = body.replace(
-      /local PRESEED_DIR=\/opt\/silverbullet-preseed/,
-      `local PRESEED_DIR=${preseedDir}`,
-    );
-
-    const res = runBash(`
-      set +e
-      export PATH="${binDir}:$PATH"
-      USER_HOME=${userHome}
-      PLUGIN_DIR=${join(preseedDir, 'plugins')}
-      export USER_HOME PLUGIN_DIR
-
-      ${body}
-
-      init_user_vault >/dev/null 2>&1
-      ${open ? `bash ${JSON.stringify(resolve(__dirname, "../../scripts/publish-workspace-graphs.sh"))} ${JSON.stringify(userHome)} ${JSON.stringify(join(userHome, "workspace"))}` : ""}
-    `);
-
-    return {
-      res,
-      vault,
-      calls: existsSync(logFile)
-        ? readFileSync(logFile, 'utf8').trim().split('\n').filter(Boolean)
-        : [],
-    };
-  }
-
-  it('does not publish the restored graph during Vault initialization', () => {
-    const { res, calls } = runSeed({ withCumulativeGraph: true });
-    assert.equal(res.status, 0, res.stderr);
-    assert.deepEqual(calls, []);
-  });
-
-  it('publishes vault-graph.json under the user_vault tag, never the empty scaffold (REQ-MEM-009)', () => {
-    const { res, vault, calls } = runSeed({ withCumulativeGraph: true, open: true });
-    assert.equal(res.status, 0, `init_user_vault must run cleanly; stderr: ${res.stderr}`);
-
-    const adds = calls.filter((c) => c.startsWith('global add'));
-    assert.equal(adds.length, 1, `expected exactly one global add, got ${JSON.stringify(calls)}`);
-    assert.equal(
-      adds[0],
-      `global add ${join(vault, 'graphify-out', 'vault-graph.json')} --as user_vault`,
-      'readiness must publish the cumulative vault graph under the user_vault tag',
-    );
-    // The derived graph.json exists alongside the cumulative graph in this
-    // fixture, so the assertion above is a real choice between two present
-    // files rather than the only available one.
-    assert.ok(
-      existsSync(join(vault, 'graphify-out', 'graph.json')),
-      'the derived graph.json is present and was passed over as the seed source',
-    );
-  });
-
-  it('publishes the selected checkout after readiness without guessing among multiple repositories', () => {
-    const ambiguous = runSeed({ withCumulativeGraph: false, open: true, repos: ['a', 'b'] });
-    assert.equal(ambiguous.res.status, 0, ambiguous.res.stderr);
-    assert.deepEqual(ambiguous.calls, []);
-    const selected = runSeed({ withCumulativeGraph: true, open: true, repos: ['a', 'b'], hint: 'b' });
-    assert.equal(selected.res.status, 0, selected.res.stderr);
-    assert.deepEqual(selected.calls.map(line => line.split(' ').at(-1)), ['user_vault', 'b']);
-  });
-
-  it('waits for clone restore and resolves a changed active checkout under the shared lock', (t) => {
-    const root = mkTmp('workspace-restore-graphs-');
-    t.after(() => rmSync(root, { recursive: true, force: true }));
-    const userHome = join(root, 'home');
-    const bin = join(root, 'bin');
-    mkdirSync(bin, { recursive: true });
-    writeFileSync(join(bin, 'graphify'), '#!/bin/sh\nprintf "%s\\n" "$*"\n', { mode: 0o755 });
-    writeFileSync(join(bin, 'flock'), '#!/bin/sh\nif [ ! -e "$HOME/lock-attempt" ]; then touch "$HOME/lock-attempt"; exit 1; fi\nexec /usr/bin/flock "$@"\n', { mode: 0o755 });
-    const publisher = resolve(__dirname, '../../scripts/publish-workspace-graphs.sh');
-    const result = runBash(`
-      set -eu
-      export HOME=${JSON.stringify(userHome)} PATH=${JSON.stringify(bin)}:"$PATH"
-      export CODEFLARE_CLONE_RESTORE_FLAG_FILE="$CODEFLARE_RUNTIME_ROOT/services/clone-restore-complete"
-      mkdir -p "$CODEFLARE_RUNTIME_ROOT/services" "$HOME/.cache/codeflare-hooks" "$HOME/workspace/old/.git" "$HOME/workspace/old/graphify-out"
-      hint="$HOME/.cache/codeflare-hooks/graphify-active-cwd"
-      printf '%s\n' "$HOME/workspace/old" > "$hint"
-      : > "$HOME/workspace/old/graphify-out/graph.json"
-      (
-        sleep 0.1
-        mkdir -p "$HOME/workspace/restored/.git" "$HOME/workspace/restored/graphify-out"
-        : > "$HOME/workspace/restored/graphify-out/graph.json"
-        printf '%s\n' "$HOME/workspace/restored" > "$hint"
-        printf '%s\n' complete > "$CODEFLARE_CLONE_RESTORE_FLAG_FILE"
-      ) &
-      bash ${JSON.stringify(publisher)} "$HOME" "$HOME/workspace"
-      wait
-    `);
-    assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.stdout.trim(), `global add ${join(userHome, 'workspace/restored/graphify-out/graph.json')} --as restored`);
-  });
-
-  // REQ-MEM-034 AC2: current ownership; historical test title unchanged.
-  it('publishes nothing when no cumulative vault graph exists yet (REQ-MEM-009)', () => {
-    const { res, vault, calls } = runSeed({ withCumulativeGraph: false, open: true });
-    assert.equal(res.status, 0, `init_user_vault must run cleanly; stderr: ${res.stderr}`);
-
-    // The scaffold is still created, so a path-only guard would have fired here.
-    assert.ok(
-      existsSync(join(vault, 'graphify-out', 'graph.json')),
-      'init_user_vault still creates the graph.json scaffold',
-    );
-    assert.deepEqual(
-      calls.filter((c) => c.startsWith('global')),
-      [],
-      'a first boot with no captures must not publish anything to the global graph',
-    );
-  });
-});

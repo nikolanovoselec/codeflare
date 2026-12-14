@@ -1352,7 +1352,7 @@ export class container extends Container<Env> implements ContainerEnvState {
     return this.hermesAttempt !== undefined || terminalFenced(row?.shutdown);
   }
 
-  async publishWorkspaceGraphs({ bucket, sessionId, generation }: SessionStopRequest): Promise<Response> {
+  async markWorkspaceReady({ bucket, sessionId, generation }: SessionStopRequest): Promise<Response> {
     const epoch = this._teardownEpoch;
     const stillOwned = () => this._bucketName === bucket && this._sessionId === sessionId
       && this._teardownEpoch === epoch && !this._operatorContainerProfile && !this._operatorPolicy

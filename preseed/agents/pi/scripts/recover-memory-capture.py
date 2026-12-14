@@ -5,7 +5,6 @@ import json
 import os
 from pathlib import Path
 import re
-import runpy
 import stat
 import sys
 from uuid import UUID
@@ -76,14 +75,10 @@ def main() -> None:
             or not filename.startswith(timestamp + "-") or not filename.endswith(".md")):
         raise ValueError("invalid capture filename")
     target = vault / "Raw" / "Sessions" / filename
-    chunk_path = vault / "graphify-out" / f".graphify_chunk_{request_id}.json"
     note = read_regular(target, vault)
-    chunk_text = read_regular(chunk_path, vault)
-    if note is None and chunk_text is None:
+    if note is None:
         print("NOT_PUBLISHED")
         return
-    if note is None or chunk_text is None:
-        raise ValueError("incomplete post-commit receipt")
     frontmatter = re.match(r"\A---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)", note)
     if not frontmatter:
         raise ValueError("capture identity is missing")
@@ -109,9 +104,6 @@ def main() -> None:
             found[key] = value
     if found != expected:
         raise ValueError("capture identity differs from the frozen request")
-    builder = runpy.run_path(str(Path(__file__).with_name("build-memory-graph.py")))
-    if json.loads(chunk_text) != builder["build_graph"](note, target):
-        raise ValueError("chunk differs from the deterministic capture graph")
     print(f"RECOVERED {target}")
 
 

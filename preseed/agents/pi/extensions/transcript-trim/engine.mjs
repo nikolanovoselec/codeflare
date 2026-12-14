@@ -738,7 +738,7 @@ if(process.argv[2]==='--trim-worker' && process.send && resolve(process.argv[1]?
   let priorityReady=true;
   try{verifyMemoryGroup(process.env.CODEFLARE_TRIM_MEMORY_GROUP??'',process.pid);}
   catch{priorityReady=false;process.exitCode=1;process.send({ok:false,error:'worker-memory-limit-unavailable'},()=>process.disconnect());}
-  if(priorityReady)try{setPriority(0,Math.max(getPriority(0),10));}catch{priorityReady=false;process.exitCode=1;process.send({ok:false,error:'worker-priority-unavailable'},()=>process.disconnect());}
+  if(priorityReady)try{setPriority(0,19);}catch{priorityReady=false;process.exitCode=1;process.send({ok:false,error:'worker-priority-unavailable'},()=>process.disconnect());}
   if(priorityReady)process.once('message',job=>{
     let response;try{response={ok:true,value:{...workerJob(job),workerPriority:getPriority(0)}};}catch(e){const message=e instanceof Error?e.message:'';response={ok:false,error:/^[a-z][a-z0-9-]+(?::[A-Za-z0-9_-]+)?$/.test(message)?message:'invalid-transcript-or-worker-failure'};}
     process.send(response,()=>process.disconnect());

@@ -27,7 +27,7 @@ test('REQ-MEM-030 AC7: postcommit ordinary growth is verified separately from th
  const request={sessionId:'receipt',file,directory,directoryIdentity:`${fs.statSync(directory).dev}:${fs.statSync(directory).ino}`,varsFile:join(directory,'request.json'),candidateFile:join(directory,'candidate.jsonl'),branchIds:['u'],committed:{bytes:prefix.length,sha256:createHash('sha256').update(prefix).digest('hex'),before:51_000_000}};
  const tail={type:'message',id:'a',parentId:'u',message:{role:'assistant',content:[{type:'text',text:'a'.repeat(10_001_000)}]}};fs.appendFileSync(file,JSON.stringify(tail)+'\n');
  const before=fs.statSync(file).size;assert.ok(before>25_000_000);
- const readback=await runTrimWorker({action:'readback',request});assert.equal(readback.after,prefix.length);assert.equal(readback.currentBytes,before);assert.equal(readback.appendedAfterCommitBytes,before-prefix.length);
+ const readback=await runTrimWorker({action:'readback',request});assert.equal(readback.workerPriority,19);assert.equal(readback.after,prefix.length);assert.equal(readback.currentBytes,before);assert.equal(readback.appendedAfterCommitBytes,before-prefix.length);
  const ctx={sessionManager:{getSessionId:()=> 'receipt',getSessionFile:()=>file,getBranch:()=>rows.slice(1),getLeafId:()=> 'u'}};
  const recovered=commitTranscriptTrimCandidate(ctx,request);assert.equal(recovered.status,'trimmed');assert.equal(recovered.after,prefix.length);assert.equal(recovered.currentBytes,before);assert.equal(fs.statSync(file).size,before);assert.equal(fs.existsSync(directory),false);
  assert.deepEqual(JSON.parse(fs.readFileSync(file,'utf8').trimEnd().split('\n').at(-1)),tail);

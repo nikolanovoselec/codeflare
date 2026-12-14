@@ -2,13 +2,8 @@
 # SessionStart hook (matcher "compact") - re-seat prior-session memory after
 # context compaction.
 #
-# Compaction replaces the conversation with a summary but KEEPS the session_id,
-# so memory-context-inject.sh - which is first-prompt-only, guarded by a
-# per-session sentinel it has already claimed - never fires again. The agent
-# therefore resumes from a summary of a summary, with the concrete decisions,
-# corrections and commit SHAs of prior sessions gone. This hook covers exactly
-# that gap by injecting the highest-signal sections of the most recent session
-# extracts as additionalContext.
+# Restore concrete decisions, corrections and commit SHAs from the most
+# recent session extracts without consulting any graph.
 #
 # Sections are chosen rather than whole files on purpose: five full extracts run
 # ~45KB, while their Context + Decisions run a bounded fraction of that and are

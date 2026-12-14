@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
 import { appendFileSync, cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { getPriority, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { after, before, test } from 'node:test';
@@ -41,6 +41,19 @@ function fixture(t) {
 }
 
 const verifier = join(repo, 'scripts/verify-pi-lockstep.mjs');
+
+test('Hermes watchdog runs memory children at nice 19 without renicing the owner', t => {
+  const f = fixture(t);
+  const prepared = f.prepare();
+  assert.equal(prepared.status, 0, prepared.stderr);
+  const owner = getPriority(0);
+  const handlers = join(f.pkg, 'src/handlers');
+  const child = spawnSync(process.execPath, [join(handlers, 'child-process-watchdog.mjs'), '5000', '-',
+    process.execPath, '-e', `console.log(require('node:os').getPriority(0), process.env.PI_HERMES_MEMORY_CHILD)`], { encoding: 'utf8' });
+  assert.equal(child.status, 0, child.stderr);
+  assert.equal(child.stdout.trim(), '19 1');
+  assert.equal(getPriority(0), owner);
+});
 
 test('REQ-AGENT-271 AC5: a fresh Hermes worker reuses the disk cache without a transcript', t => {
   const f = fixture(t);

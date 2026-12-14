@@ -13,7 +13,7 @@ Load this skill before creating, saving, updating or reviewing an implementation
 ## 1. Establish the contract from evidence
 
 - Read applicable `AGENTS.md`, current source/callers/configuration/tests/docs and any existing plan. With `sdd/`, read its index/config and the owning requirements. Load design guidance before planning visual work; read installed Pi docs/examples before planning SDK changes.
-- Query the existing Graphify graph before broad architecture/ownership searches; check relevant Vault notes and session captures. Current source outranks stale graph/history. Do not build/refresh graphs without authorization.
+- Use Graphify only when requested; check relevant Vault notes and session captures. Current source outranks stale graph/history. Do not build/refresh graphs without authorization.
 - Extract the user's exact requested outcomes, corrections, non-goals, security boundaries and execution/delivery instructions. Preserve unrelated work. Separate verified facts, proposals and unresolved external contracts.
 - Reuse project/platform solutions. Do not invent APIs, interfaces to an unknown alpha, requirements, dependencies, fallbacks, configuration knobs or parallel infrastructure. Unknowns get one bounded resolution task and a stop condition, not a speculative subsystem.
 - Minimize implementation, not required behavior. Authentication, authorization, isolation, credential containment, fail-closed disposition, error/data-loss handling, accessibility and necessary tests remain intact. Include actionable safe logging through the project's existing observability where needed to operate/debug the change; no extra diagnostics product.

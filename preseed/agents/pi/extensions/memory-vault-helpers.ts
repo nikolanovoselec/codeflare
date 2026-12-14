@@ -87,7 +87,7 @@ export type ExtractionDue =
 // entrypoint.sh boot-preseeded artifacts. Directory-prefix semantics: each entry matches
 // the directory itself and anything beneath it.
 export const VAULT_GENERATED_PREFIXES = [
-  "Raw/Sessions",
+  "Raw/Sessions/Archive.md",
   "Memory", // Hermes native recall owns these stores and recovery files.
   "Raw/Graphs",
   "graphify-out",
@@ -131,7 +131,7 @@ export function parseMemoryCaptureRequest(value: unknown): MemoryCaptureRequest 
   if (!session || !SESSION_ID_PATTERN.test(session)) return undefined;
   if (typeof candidate.promptCount !== "number" || !Number.isInteger(candidate.promptCount) || candidate.promptCount < 0) return undefined;
   if (!captureTimestamp || !captureFilename || !transcript) return undefined;
-  if (!captureFilename.endsWith(".md") || captureFilename.includes("/") || captureFilename.includes("\\")) return undefined;
+  if (captureFilename === "Archive.md" || !captureFilename.endsWith(".md") || captureFilename.includes("/") || captureFilename.includes("\\")) return undefined;
   const transcriptFingerprint = candidate.transcriptFingerprint;
   if (transcriptFingerprint !== undefined && (typeof transcriptFingerprint !== "string" || !MANIFEST_HASH_PATTERN.test(transcriptFingerprint))) return undefined;
   return {
@@ -257,7 +257,7 @@ export function buildPublicExtractionRequest(input: {
   const model = input.model?.trim();
   return {
     subagent_type: input.job,
-    description: input.job === "memory-capture" ? "Capture session memory" : "Extract Vault graph changes",
+    description: input.job === "memory-capture" ? "Capture session memory" : "Extract changed Vault notes",
     prompt: [
       `CODEFLARE_EXTRACTION_REQUEST=${input.requestId}`,
       `PROMPT_FILE=${input.promptFile}`,
@@ -454,6 +454,7 @@ export function isChildSessionFirstLine(firstLine: string | undefined): boolean 
 export function isVaultExcludedPath(vaultRoot: string, path: string): boolean {
   const rel = relative(vaultRoot, path).split(sep).join("/");
   if (!rel || rel.startsWith("..")) return true;
+  if (rel.startsWith("Raw/Sessions/") && !/^Raw\/Sessions\/[^./][^/]*\.md$/.test(rel)) return true;
   if (VAULT_PRESEED_ROOT_FILES.has(rel)) return true;
   return VAULT_GENERATED_PREFIXES.some((prefix) => rel === prefix || rel.startsWith(`${prefix}/`));
 }

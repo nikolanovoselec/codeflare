@@ -4,6 +4,12 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-14: Keep background graph work off the interactive Pi thread
+
+- REQ-AGENT-023, REQ-AGENT-024, REQ-AGENT-025, REQ-AGENT-091, REQ-AGENT-245, REQ-VAULT-004 and REQ-VAULT-014: Graphify is on demand. Startup, prompt assembly, ordinary tools and repository changes no longer inspect or reconcile graphs. Queries join the Vault and current checkout only for the lifetime of the request.
+- REQ-MEM-001, REQ-MEM-009, REQ-MEM-023, REQ-MEM-034, REQ-VAULT-002, REQ-VAULT-003, REQ-VAULT-016 and REQ-STOR-052: only semantic extraction updates the Vault graph. Capture and compaction write Markdown without invoking Graphify. Explicit repository builds commit to that checkout. Readiness marks the workspace for sync, not publication.
+- REQ-AGENT-271: Pi 1.10.0 shares its SDK with Pi Web and extensions. Run tool subprocesses and maintenance below interactive priority.
+
 ## 2026-12-14: Keep session boundaries visible during shutdown
 
 - [Recent Sessions](github.md#req-github-334-recent-sessions-in-the-vibe-summary) retains the row divider over empty space and the accent through shutdown. The [Dashboard](github.md#req-github-323-responsive-vibe-dashboard-layout) shuffles CODEFLARE at the GitHub Latest heading size.

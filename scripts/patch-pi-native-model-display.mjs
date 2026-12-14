@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Reviewed Pi releases retain primary IDs alongside secondary names. Patch presentation
-// in both the SDK and CLI bundle without changing routing identity. On 1.7.0,
+// in both the SDK and CLI bundle without changing routing identity. Where needed,
 // also honor an extension's startup abort before the agent reaches inference.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -106,6 +106,17 @@ const reviewedVersions = {
       'dist/modes/interactive/components/settings-selector.js': '27691bbfaeef1c1d77d54a367f364f717040ef1efbf033845c6fd9f283374a64',
       'dist/modes/interactive/interactive-mode.js': 'ae3f7116e661657cb001e8fd0c1428d8438ec627ecb92191d2f03686f46ac56d',
       'dist/bundle/chunks/chunk-F5RK6SS3.js': '4120cb71e00fc51c29cadc41933984f8db9b524c87e21954d5d27c9d01f494b0',
+    },
+  },
+  '1.10.0': {
+    bundle: 'dist/bundle/chunks/chunk-A6IMDCBN.js',
+    needsStartupAbort: true,
+    originalHashes: {
+      'dist/core/agent-session.js': 'a0468f1cd0ac56c235df4b88d57771c24b44f0088aca2b4c5c1ba7ec1a30496f',
+      'dist/modes/interactive/components/model-selector.js': 'f2deb8dd51525d6093f55d79f54d1e0d57c8019f336475ff4feb51b13819a59e',
+      'dist/modes/interactive/components/settings-selector.js': '27691bbfaeef1c1d77d54a367f364f717040ef1efbf033845c6fd9f283374a64',
+      'dist/modes/interactive/interactive-mode.js': '68afc9835bcebaf433b56222ac8ee5f6405312140b4bf13576c56a0ba786607f',
+      'dist/bundle/chunks/chunk-A6IMDCBN.js': '2175d4ef778df5a818e2a7a6a167f53d594c4d704a1b38a0589bee58a5f5abe6',
     },
   },
 };

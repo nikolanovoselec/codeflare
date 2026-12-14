@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # UserPromptSubmit hook — triggers detached conversation capture and bounded Vault checks.
 # Captures and Vault hash-checks every 20 real user prompts, plus resumed tails.
-# The main agent spawns a background Task agent to do the actual work.
+# Capture uses a detached runner; only Vault extraction needs a background Task.
 set -e
 
 USER_HOME="${HOME:-/home/user}"
@@ -19,10 +19,7 @@ INPUT=$(cat)
 TRANSCRIPT=$(echo "$INPUT" | jq -r '.transcript_path // empty' 2>/dev/null) || true
 SESSION_ID=$(echo "$INPUT" | jq -r '.session_id // empty' 2>/dev/null) || true
 
-# Sanitize session_id before it is used to build any path. The sibling
-# memory-context-inject.sh has done this since it was written; these two never
-# did, and both interpolate it straight into /tmp paths — SESSION_ID='../../x'
-# escapes the counter directory. Same guard, verbatim, so the three hooks agree.
+# Sanitize session_id before it is used to build any path.
 case "$SESSION_ID" in
   *..* | */* | *\\*) exit 0 ;;
 esac
@@ -96,7 +93,6 @@ REARM_AFTER=20
 MEMORY_EVERY=20
 VAULT_EVERY=20
 VAULT_COUNTER_FILE="$COUNTER_DIR/${SESSION_ID}.vault-count"
-MEMORY_SCAN=""
 FORCE_RESUME=""
 RESUME_VAULT_CHECK=""
 
@@ -185,17 +181,10 @@ else
     #
     #   (a) Brand-new session: the hook fires on the first user prompt and
     #       CURRENT_COUNT == 1 (just the one message in the transcript).
-    #       Baseline and exit; the directive nudges the agent to query the
-    #       unified graph for context.
-    #
-    #   (b) Resumed session: the container was recycled but the transcript
-    #       persisted (claude --resume restores it), so CURRENT_COUNT > 1.
-    #       Force-fire a capture from the start of the transcript to flush
-    #       any tail from the prior session that never reached the 20-prompt
-    #       boundary, AND re-emit the graph-query directive because the
-    #       agent's in-context recall of prior decisions is gone.
-    MEMORY_SCAN="BEFORE responding, query the unified graph for context. Use mcp__graphify__query_graph (or mcp__graphify__get_node for a known concept) with terms from the user's message to surface prior decisions, vault notes, and per-repo references."
+    #       Baseline without injecting context.
+    #   (b) Resumed session: force capture only the uncommitted tail.
     if [[ $CURRENT_COUNT -gt 1 ]]; then
+        [[ ! -f "$VAULT_COUNTER_FILE" ]] && RESUME_VAULT_CHECK=1
         last_count=0
         session_notes="$USER_HOME/Vault/Raw/Sessions"
         if [[ -d "$session_notes" ]]; then
@@ -219,12 +208,11 @@ else
             last_line=0
         fi
         FORCE_RESUME=1
-        [[ ! -f "$VAULT_COUNTER_FILE" ]] && RESUME_VAULT_CHECK=1
     else
+        printf '0\n' > "$VAULT_COUNTER_FILE"
         last_count=$CURRENT_COUNT
         last_line=$(wc -l < "$TRANSCRIPT")
         printf '%s\n%s\n' "$last_count" "$last_line" > "$COUNTER_FILE"
-        printf '0\n' > "$VAULT_COUNTER_FILE"
     fi
 fi
 
@@ -246,12 +234,12 @@ if [[ -f "$VARS_FILE" ]]; then
         # A latched request is never retried; a later arm replaces it. This is
         # Pi's `facts.giveup && currentCount >= request.promptCount + 15`.
         if [[ $CURRENT_COUNT -lt $((latched_at + REARM_AFTER)) ]]; then
-            emit_context "$MEMORY_SCAN"
+            emit_context ""
         fi
         # Same rule as the attempt bound: a running capture still needs its
         # carrier, and the publisher has nothing to commit once it is gone.
         if capture_running "$VARS_FILE"; then
-            emit_context "$MEMORY_SCAN"
+            emit_context ""
         fi
         rm -f "$LATCH_FILE" "$VARS_FILE"
     else
@@ -262,13 +250,13 @@ if [[ -f "$VARS_FILE" ]]; then
         # out from under it. Pi draws the same line -- extractionDue returns
         # `none` while the state is `running`.
         if capture_running "$VARS_FILE"; then
-            emit_context "$MEMORY_SCAN"
+            emit_context ""
         fi
         attempts=$(jq -r '.attempts // 0' "$VARS_FILE" 2>/dev/null) || attempts=0
         [[ "$attempts" =~ ^[0-9]+$ ]] || attempts=0
         if [[ $attempts -ge $MAX_ATTEMPTS ]]; then
             printf '%s\n' "$CURRENT_COUNT" > "$LATCH_FILE"
-            emit_context "${MEMORY_SCAN}${MEMORY_SCAN:+ }Memory capture gave up after ${MAX_ATTEMPTS} failed launches. The committed counter was not advanced, so nothing was lost; a replacement request may arm after ${REARM_AFTER} further prompts. Nothing is asked of you." \
+            emit_context "Memory capture gave up after ${MAX_ATTEMPTS} failed launches. The committed counter was not advanced, so nothing was lost; a replacement request may arm after ${REARM_AFTER} further prompts. Nothing is asked of you." \
                 "Memory capture gave up after ${MAX_ATTEMPTS} attempts - nothing lost, re-arms after ${REARM_AFTER} prompts."
         fi
         attempts=$((attempts + 1))
@@ -302,18 +290,18 @@ if [[ -f "$VARS_FILE" ]]; then
                 echo "memory-capture: cannot record launch count, latch, or drop; request at $VARS_FILE is inert until writes succeed" >&2
             fi
         fi
-        [[ -n "${count_failed:-}" ]] && emit_context "$MEMORY_SCAN"
+        [[ -n "${count_failed:-}" ]] && emit_context ""
         launch_capture "$VARS_FILE"
         # The attempt number is the whole point of showing this one: a retry is
         # indistinguishable from a first launch otherwise, and the run of
         # retries before a capture lands is the thing worth seeing.
-        emit_context "$MEMORY_SCAN" "Memory capture retrying (attempt ${attempts}/${MAX_ATTEMPTS})."
+        emit_context "" "Memory capture retrying (attempt ${attempts}/${MAX_ATTEMPTS})."
     fi
 fi
 
 DELTA=$((CURRENT_COUNT - last_count))
 if [[ $DELTA -lt $MEMORY_EVERY ]] && [[ -z "$FORCE_RESUME" ]]; then
-    emit_context "$MEMORY_SCAN"
+    emit_context ""
 fi
 
 TODAY=$(date +%Y-%m-%d)
@@ -322,7 +310,7 @@ TOTAL_LINES=$(wc -l < "$TRANSCRIPT")
 # The capture filename is fixed HERE, at arm time, rather than invented by the
 # subagent at run time. Pi does the same (createMemoryRequest computes
 # captureTimestamp and captureFilename up front) and it buys two things: the
-# session's graph identity is deterministic, and a filename the hook chose is a
+# session's note path is deterministic, and a filename the hook chose is a
 # filename the hook can later look for — which is what lets success be read off
 # an artifact instead of taken from the subagent's own word for it.
 # assert-iso-ts.sh already owns timezone resolution (USER_TIMEZONE -> TZ ->
@@ -341,7 +329,7 @@ if [[ -z "$CAPTURE_TS" ]]; then
     # running, so the helper's own assertion message is surfaced.
     printf '%s\n' "$ISO_OUT" | grep -v '^RESOLVED_TZ=' >&2 || true
     echo "memory-capture: no trustworthy capture timestamp; not arming this prompt" >&2
-    emit_context "$MEMORY_SCAN"
+    emit_context ""
 fi
 CAPTURE_FILE="${USER_HOME}/Vault/Raw/Sessions/${CAPTURE_TS}-${SESSION_ID:0:8}.md"
 
@@ -371,4 +359,4 @@ jq -n \
 # (finalizeMemorySuccess, gated on memorySuccessQualifies).
 
 launch_capture "$VARS_FILE"
-emit_context "$MEMORY_SCAN" "Memory capture started (attempt 1/${MAX_ATTEMPTS}) - ${CAPTURE_FILE##*/}"
+emit_context "" "Memory capture started (attempt 1/${MAX_ATTEMPTS}) - ${CAPTURE_FILE##*/}"

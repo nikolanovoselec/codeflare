@@ -9,19 +9,19 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 ### Key Concepts
 
 - **Vault** -- The persistent per-user vault directory holding markdown notes, pasted assets, and derived graph output. Attachment uploads land next to the note that referenced them; the dedicated raw-pasted directory is reserved for user-owned drag-drop. The vault is bisynced to R2 so it survives across sessions and is always present in the unified global graph (tagged as the user-vault source; never pruned by the active-repo prune-on-switch logic).
-- **Capture Agent** -- The background worker that writes one markdown file and graph chunk per batch into the vault; the launcher owns locked merging, global publication and success-only cleanup. Claude is pinned to Sonnet per AD58; Pi uses the optional provider-neutral model lever with medium reasoning and bounded one-pass input per AD103. The image-owned compactor alone may fold cold captures into `Raw/Sessions/Archive.md`.
-- **Vault-monitor Daemon** -- A polling loop in the entrypoint that watches for user-curated edits anywhere under the vault except the agent-written capture directory, the derived graph-output directory, the editor's internal config directory, and the four codeflare-authoritative root pages. When changes are found, writes a trigger marker. Detects changes by comparing each file's content hash against a durable manifest (REQ-VAULT-026), not its mtime, so the R2 restore's mtime reset cannot misfire a full re-extraction.
-- **Vault-extract Agent** -- The background worker that reads only detected changed files and merges their subgraph into the unified graph. Claude is pinned to Sonnet and commits its manifest; Pi uses medium reasoning/seven turns and the root promotes staged manifest bytes only after a post-commit request chunk.
-- **Unified Global Graph** -- The merged graph that combines `user_vault` with the current active repository's graph when present; merges are hash-keyed and serialized under a shared multi-writer lock. The graphify MCP wrapper prefers this graph when present so structural queries return a unified view across all sources.
+- **Capture Agent** -- Writes one Markdown file per batch, not a graph. Saved notes are eligible for semantic extraction.
+- **Vault Monitor** -- Compares content hashes at bounded prompt intervals to detect new and changed files.
+- **Vault-extract Agent** -- Semantically extracts changed files and updates only the cumulative Vault graph.
+- **Unified Global Graph** -- A read-only query view of the canonical Vault graph and the graph in the active checkout. It is not a third persistent graph.
 - **SilverBullet** -- The markdown editor running inside the container, bound to localhost only and reachable from the codeflare UI through the Worker proxy. The auth boundary lives at the Worker.
 
 ### Out of Scope
 
 - Custom MCP server for the vault (graphify's existing tools cover read access)
-- Multi-graph state inside `graphify.serve` (one MCP wrapper, one global graph)
+- Persistent shared query state across checkouts or graph calls
 - Per-tool `graph_path` argument on `mcp__graphify__*` (a single unified graph removes the need)
 - FTS5 full-text search (graphify's external-label dedup already collapses concepts; queries route through the graph)
-- Backlink parser, SessionStart vault hook, inotify watcher (the existing 60s content-hash poll is sufficient)
+- Backlink parser, SessionStart Vault indexing, polling extraction daemon or inotify watcher
 - Two-bucket model for vault vs. workspace (vault sits inside the existing R2 bucket, with explicit filter includes)
 - Desktop Obsidian or web-VNC clients (SilverBullet covers the editing surface)
 - Standalone vault-only container (vault lives inside the session container)
@@ -48,7 +48,7 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 **Acceptance Criteria:**
 
 1. Vault sync preserves the eligible tree, including the cumulative graph, extraction manifest and durable `vault-extract-initialized` record, but excludes regenerable graph-data and visualization intermediates. The initialization record preserves the first-initialization boundary required by [REQ-VAULT-026](#req-vault-026-vault-extract-change-detection-survives-container-restart-content-hash-manifest). <!-- @test: host/__tests__/entrypoint-rclone-filters.test.js (REQ-VAULT-026 AC2: durable extraction manifest bytes survive local baseline and ordinary bisync restore) --> <!-- @impl: entrypoint.sh::RCLONE_FILTERS_COMMON --> <!-- @test: host/__tests__/entrypoint-rclone-filters.test.js (advanced mode: includes the vault tree AND its vault-graph.json despite the global graphify-out exclude (REQ-MEM-004 AC1 / REQ-VAULT-001 AC1)) -->
-2. The ephemeral global-graph workspace directory is excluded from sync so the merged graph is reconstructed once the workspace is ready to open from per-source graph artifacts rather than carrying stale state across sessions. <!-- @test: host/__tests__/entrypoint-vault-boot.test.js (REQ-VAULT-001 AC2: readiness reconstructs the merged graph from restored source artifacts, excluding stale merged input) --> <!-- @impl: entrypoint.sh::RCLONE_FILTERS_COMMON --> <!-- @test: host/__tests__/entrypoint-rclone-filters.test.js (entrypoint.sh rclone filter behavior (real) / REQ-MEM-004 (vault in R2 sync) / REQ-MEM-006 (advanced-only) / REQ-VAULT-001 (vault filter order) / REQ-STOR-004 (static excludes)) -->
+2. Restore the canonical Vault graph, never a derived preview, historical global graph or manifest. <!-- @test: host/__tests__/entrypoint-vault-boot.test.js (REQ-VAULT-001 AC2: restores canonical Vault evidence without reviving or publishing global graphs) -->
 3. The vault initializer creates raw-sessions, raw-pasted, notes, references, graphify-out, and SilverBullet config subdirectories on every boot. <!-- @test: host/__tests__/entrypoint-vault-boot.test.js (REQ-VAULT-001 AC3: creates missing Raw/Pasted on first initialization and restores it on reinitialization) --> <!-- @impl: entrypoint.sh::init_user_vault --> <!-- @test: host/__tests__/entrypoint-vault-boot.test.js (entrypoint.sh vault boot behavior (real) / REQ-MEM-004 (vault R2 sync + idempotent init) / REQ-VAULT-007 (preseeded plugs)) -->
 4. Vault initialization follows the sync baseline and precedes the periodic sync service, without overwriting restored content with the empty skeleton. <!-- @impl: entrypoint.sh::init_user_vault --> <!-- @test: host/__tests__/entrypoint-vault-boot.test.js (entrypoint.sh vault boot behavior (real) / REQ-MEM-004 (vault R2 sync + idempotent init) / REQ-VAULT-007 (preseeded plugs)) -->
 5. The vault initializer creates Uploads and Temporary alongside the vault. <!-- @impl: entrypoint.sh::init_user_vault --> <!-- @test: host/__tests__/entrypoint-vault-boot.test.js (REQ-VAULT-001 AC5: initializer creates missing Uploads and Temporary and preserves user content on re-run) -->
@@ -73,7 +73,7 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 
 ### REQ-VAULT-002: Conversation captures land in the vault as markdown
 
-**Intent:** The capture agent writes one markdown file per 20-prompt batch, plus an immediate uncaptured-tail capture on session resume, into the session capture directory; each capture becomes graph-queryable in the same turn.
+**Intent:** A dated Markdown capture preserves each 20-prompt batch or uncaptured resume tail without waiting for a graph writer.
 
 **Applies To:** User
 
@@ -81,21 +81,21 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 
 1. The capture agent writes one markdown file per batch into the vault's raw-sessions subdirectory using a dated filename and the YAML-frontmatter + Context/Decisions/Observations/References template. <!-- @manual -->
 2. Concept references use wikilink syntax; file paths, code symbols, and PR/issue references stay as prose. <!-- @manual -->
-3. The capture worker emits chunk JSON matching the graph builder's schema inline; graph materialization and publication belong to the launcher publisher, without another inference call. <!-- @impl: preseed/agents/claude/plugins/codeflare-memory/scripts/build-memory-graph.py::build_graph --> <!-- @manual -->
-4. After worker exit, under the shared multi-writer lock, the launcher merges into cumulative Vault and publishes `user_vault` to the unified global graph. Only successful publication advances capture state and removes the request carrier; failure retains delivery state for owner-lifecycle retry. <!-- @manual -->
-5. If extraction fails, the markdown file stays on disk for bounded memory-delivery recovery. <!-- @manual -->
+3. Capture writes only Markdown; saved captures participate in normal Vault semantic extraction. <!-- @test: host/__tests__/memory-capture-pipeline.test.js (REQ-MEM-001: capture commits Markdown only and becomes eligible for semantic extraction) --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-MEM-017: a saved capture becomes semantic input at the next ordinary Vault check) -->
+4. Verify the saved note before advancing capture state or dropping the request carrier. <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (requires a nonempty regular note but no graph chunk for exact capture success) -->
+5. Failed extraction leaves the source file available for retry. <!-- @manual -->
 6. The historical MCP memory subsystem has been removed entirely; the capture agent does not invoke it, and no legacy JSONL graph is read. <!-- @manual -->
 
-**Notes:** Codeflare ships no LLM provider key for the CLI and the capture agent already IS the LLM, so re-invoking the CLI would duplicate inference cost with no benefit; the capture pipeline is documented in [Vault](../../documentation/lanes/vault.md#capture-path-req-vault-002).
+**Notes:** Capture and semantic extraction have separate completion criteria. No graph operation is a capture prerequisite.
 
 **Constraints:**
 
 - The launcher owns the request carrier and dedup lifecycle; workers neither delete the trigger at startup nor advance capture state.
-- Publication failure retains the carrier for bounded delivery recovery; [REQ-VAULT-032](#req-vault-032-session-archive-ownership-and-extraction-boundary) AC3 excludes session captures from unrelated Vault extraction.
+- A failed capture retains its carrier for bounded recovery. A later semantic extraction failure does not repeat the capture.
 - After workspace readiness and successful natural sync, the image-owned compactor runs deterministic cold-capture compaction daily in UTC; mark the day complete only after success or no cold sources.
-- Prepare the archive, relocate and publish graph provenance under the shared lock, delete only verified unchanged manifest sources, then bisync.
+- Prepare the archive, delete only verified unchanged manifest sources, then bisync. <!-- @test: host/__tests__/entrypoint-session-capture-compaction.test.js (archives once per UTC day without graph access or a publication queue) -->
 - Agents cannot edit the archive or delete captures; [REQ-MEM-023](memory.md#req-mem-023-cold-session-captures-compact-without-losing-memory) owns machine-only archives and sync.
-- The headless extraction CLI is bypassed, with no extra inference, per [REQ-MEM-001](memory.md#req-mem-001-conversation-context-automatically-captured-to-vault) AC6.
+- The headless extraction CLI is never part of capture.
 
 **Priority:** P0
 
@@ -115,11 +115,11 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 
 **Acceptance Criteria:**
 
-1. Generated, vendored, internal, captured, and preseed-managed content is excluded from Vault change detection. Both runtimes also prune the root `Memory/` tree before hashing, leaving its files intact and similarly named paths elsewhere eligible. <!-- @test: src/__tests__/lib/vault-manifest-detection.test.ts (REQ-VAULT-003 AC1: Pi and Claude prune root Memory without hiding nearby notes) --> <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/vault-manifest.py::_excluded --> <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::VAULT_GENERATED_PREFIXES --> <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::VAULT_PRESEED_ROOT_FILES --> <!-- @test: src/__tests__/lib/vault-manifest-detection.test.ts (REQ-VAULT-032 AC3: excludes individual captures and Archive.md from semantic extraction) --> <!-- @test: src/__tests__/lib/vault-manifest-detection.test.ts (excludes the four codeflare-authoritative root pages from the manifest) --> <!-- @test: src/__tests__/lib/vault-manifest-detection.test.ts (REQ-VAULT-026 AC5: Claude and Pi commit equivalent manifest content) -->
+1. Generated, vendored, internal, archived, and preseed-managed content is excluded from Vault change detection. Both runtimes also prune the root `Memory/` tree before hashing, leaving its files intact and similarly named paths elsewhere eligible. <!-- @test: src/__tests__/lib/vault-manifest-detection.test.ts (REQ-VAULT-003 AC1: Pi and Claude prune root Memory without hiding nearby notes) --> <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/vault-manifest.py::_excluded --> <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::VAULT_GENERATED_PREFIXES --> <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::VAULT_PRESEED_ROOT_FILES --> <!-- @test: src/__tests__/lib/vault-manifest-detection.test.ts (REQ-VAULT-032 AC3: detects new and changed captures without extracting Archive.md or transient files) --> <!-- @test: src/__tests__/lib/vault-manifest-detection.test.ts (excludes the four codeflare-authoritative root pages from the manifest) --> <!-- @test: src/__tests__/lib/vault-manifest-detection.test.ts (REQ-VAULT-026 AC5: Claude and Pi commit equivalent manifest content) -->
 2. Change detection compares each vault file's content hash against a durable manifest (REQ-VAULT-026), not a file mtime, so a container restart that resets every file's mtime does not misreport the vault as changed. <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/vault-manifest.py::collect --> <!-- @impl: preseed/agents/pi/extensions/vault-manifest-fs.ts::collectVaultFileHashes --> <!-- @test: src/__tests__/lib/vault-manifest-detection.test.ts (THE ORACLE: an R2-style restore (rewrite every file, fresh mtime, identical bytes) yields ZERO changes) -->
 3. Claude immediately skips dispatch when no extraction is pending or when an existing extraction has been in flight for less than 30 minutes. <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/vault-monitor-hook.sh::PROMPT_FILE --> <!-- @test: host/__tests__/vault-monitor-hook-behavior.test.js (vault-monitor-hook.sh behavior (real) / REQ-VAULT-003 AC3 (hook fast-exit + 30-min in-flight sentinel TTL)) -->
-4. Claude consumes the pending request before extracting each changed file, merges and publishes the cumulative graph, commits the content-hash manifest before refreshing dedup state, and clears the in-flight guard last. <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/vault-extract-prompt.md::LAST_MARKER --> <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/vault-manifest.py::cmd_commit --> <!-- @manual: Follow the Claude extraction failure-preservation method in the Vault lane. -->
-5. If any extract-merge-advance step fails, the committed manifest remains unchanged. Failed listing or file extraction, including all-files-failed, is not empty success; a successful empty scan is cleanup-only. <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/vault-extract-prompt.md::EXTRACT_FAILED --> <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/vault-manifest.py::cmd_commit --> <!-- @manual: Follow the Claude extraction failure-preservation method in the Vault lane. -->
+4. After complete extraction, merge canonical evidence under the Vault writer lock before advancing frozen hashes, then refresh dedup state. <!-- @test: host/__tests__/memory-capture-pipeline.test.js (REQ-MEM-009: only complete semantic extraction updates the canonical graph before frozen hashes advance) -->
+5. Failed listing, extraction or merge leaves progress unchanged. A successful empty scan performs cleanup only. <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/vault-manifest.py::merge_semantic --> <!-- @test: host/__tests__/memory-capture-pipeline.test.js (REQ-MEM-009: only complete semantic extraction updates the canonical graph before frozen hashes advance) -->
 6. Claude and Pi skip file and directory symlinks in Vault change detection, including contained, outside and dangling links. No outside target is attributed through a link. <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/vault-manifest.py::collect --> <!-- @impl: preseed/agents/pi/extensions/vault-manifest-fs.ts::collectVaultFileHashes --> <!-- @test: src/__tests__/lib/vault-manifest-detection.test.ts (REQ-VAULT-026 AC5: Claude and Pi commit equivalent manifest content) -->
 7. Pi vault extraction is inert in child sessions, so background monitor transcripts never receive extraction follow-ups. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::isChildSession --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (keeps all handlers inert in child sessions) -->
 
@@ -178,36 +178,31 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 <a id="req-vault-004-unified-global-knowledge-graph"></a>
 ### REQ-VAULT-004: Unified global graph merges vault and active repos
 
-**Intent:** A single `mcp__graphify__*` call returns nodes from `user_vault` plus the current active repository when it has a graph, not every historically touched repository, so cross-cutting questions ("did we ever discuss X with respect to Y") work without manually selecting a graph.
+**Intent:** A single native Pi or Claude MCP query combines Vault evidence with only the currently checked-out repository, never a previously visited repository.
 
 **Applies To:** Agent
 
 **Acceptance Criteria:**
 
-1. The MCP wrapper's active-graph resolver prefers the unified global graph when present, falling back to the sentinel-pinned per-repo graph and then to the freshest workspace-by-mtime graph. <!-- @impl: preseed/agents/claude/plugins/graphify/scripts/graphify-mcp-lazy.py::_resolve_active --> <!-- @test: host/__tests__/graphify-active-repo.test.js (graphify-active-repo.sh / REQ-VAULT-004 (unified global graph merges vault + active repos)) --> <!-- @test: host/__tests__/graphify-active-repo.test.js (IG0630: actual Python MCP resolver chooses global, pinned, then freshest workspace graph) -->
-2. Active repositories with graphs join the unified graph unless the manifest already matches their tag, graph hash, and checkout path. <!-- @impl: preseed/agents/claude/plugins/graphify/scripts/graphify-active-repo.sh::REPO --> <!-- @impl: preseed/agents/claude/plugins/graphify/scripts/graphify-active-repo.sh::stored_path --> <!-- @impl: preseed/agents/pi/extensions/codeflare-pi.ts::planGlobalGraphReconcile --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-004 / REQ-OPS-049 AC3: memory-vault.ts publishes through the protected global graph lock) --> <!-- @test: host/__tests__/graphify-active-repo.test.js (skips republishing a graph the manifest already records (REQ-VAULT-014 AC5)) --> <!-- @test: host/__tests__/graphify-active-repo.test.js (republishes when another checkout of the same basename holds the tag (REQ-VAULT-014 AC5)) --> <!-- @test: src/__tests__/lib/pi-global-graph-reconcile.test.ts (still adds when another checkout of the same basename published an identical graph) --> <!-- @test: host/__tests__/graphify-active-repo.test.js (IG0318/IG0631/IG0632: sequential switch persists source path/hash and exact global contents, then vault only) --> <!-- @test: host/__tests__/graphify-active-repo.test.js (RQ0841: identical graphs rebind checkout provenance without rewriting global graph bytes) --> <!-- @test: src/__tests__/lib/pi-global-graph-reconcile.test.ts (RQ0841: matching graph bytes update only checkout provenance under the writer lock) -->
-3. Active-repo resolution walks up to the nearest git checkout, identified by a `.git` directory or a worktree `.git` file, and treats neither the vault nor a graph-output-only directory as a repository, leaving the sentinel and global graph untouched on reaching either. <!-- @impl: preseed/agents/claude/plugins/graphify/scripts/graphify-active-repo.sh::REPO --> <!-- @impl: preseed/agents/claude/plugins/graphify/scripts/graphify-active-repo.sh::CANDIDATE --> <!-- @impl: preseed/agents/pi/extensions/graphify-native.ts::repoRootFromPath --> <!-- @test: host/__tests__/graphify-active-repo.test.js (graphify-active-repo.sh / REQ-VAULT-004 (unified global graph merges vault + active repos)) --> <!-- @test: host/__tests__/graphify-active-repo.test.js (a bare graphify-out/ directory is NOT a repo root) --> <!-- @test: src/__tests__/lib/pi-vault-repository.test.ts (REQ-VAULT-004 AC3: a Git-initialized Vault never becomes the active repository) --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-004 AC3: startup ignores a stale Vault repo sentinel while preserving canonical Vault publication) -->
-4. Routine bash, edit, and write calls leave the active graph unchanged without starting another graph merge when the repository path, checked-out branch, graph presence, and graph modification time are all unchanged since the last reconciliation. <!-- @impl: preseed/agents/claude/plugins/graphify/scripts/graphify-active-repo.sh::GRAPH_MTIME --> <!-- @test: host/__tests__/graphify-active-repo.test.js (fast-path: same repo + graph mtime <= sentinel mtime -> exit 0, sentinel mtime unchanged) -->
-5. Single-active-repo invariant and multi-writer lock serialization are specified in [REQ-VAULT-014](#req-vault-014-graphify-active-repo-invariant-and-lock-serialisation). <!-- @manual -->
-6. When the active checkout has no graph, the global graph holds the vault entry alone: every repository entry is removed and none is added. <!-- @impl: preseed/agents/claude/plugins/graphify/scripts/graphify-active-repo.sh::keep_tag --> <!-- @impl: preseed/agents/pi/extensions/codeflare-pi.ts::planGlobalGraphReconcile --> <!-- @test: host/__tests__/graphify-active-repo.test.js (a checkout without a graph leaves the vault alone in the global graph (REQ-VAULT-004 AC6)) --> <!-- @test: src/__tests__/lib/pi-global-graph-reconcile.test.ts (a checkout without a graph removes every repo tag and adds nothing) --> <!-- @test: host/__tests__/graphify-active-repo.test.js (IG0318/IG0631/IG0632: sequential switch persists source path/hash and exact global contents, then vault only) -->
-7. A change of checked-out branch, or a graph that disappeared at an unchanged repository path, re-runs reconciliation against the current state rather than being treated as unchanged; this holds for git worktrees as well as plain clones. <!-- @impl: preseed/agents/claude/plugins/graphify/scripts/graphify-active-repo.sh::GRAPH_STATE --> <!-- @impl: preseed/agents/claude/plugins/graphify/scripts/graphify-active-repo.sh::GIT_DIR --> <!-- @test: host/__tests__/graphify-active-repo.test.js (a branch switch triggers reconciliation even when the graph file is untouched) --> <!-- @test: host/__tests__/graphify-active-repo.test.js (a branch switch in a worktree triggers reconciliation too, not just in a plain clone) -->
+1. Resolve the graph only on a requested tool call, not on discovery. <!-- @test: host/__tests__/graphify-mcp-lazy.test.js (REQ-AGENT-023: initialize and discovery leave graphs untouched; MCP joins only the selected repo and canonical Vault on demand) -->
+2. If both sources exist, use one temporary joined view and discard it after the request. <!-- @impl: scripts/query_graph.py::query_graph --> <!-- @test: host/__tests__/query-graph.test.js (REQ-VAULT-004: join only Vault and the selected checkout without publishing or modifying either) -->
+3. Walk up to the nearest Git checkout or worktree; neither Vault nor a graph-output directory establishes repository identity. <!-- @impl: preseed/agents/pi/extensions/graphify-native.ts::repoRootFromPath --> <!-- @test: host/__tests__/graphify-active-repo.test.js (a bare graphify-out/ directory is NOT a repo root) --> <!-- @test: src/__tests__/lib/pi-vault-repository.test.ts (REQ-VAULT-004 AC3: a Git-initialized Vault never becomes the active repository) -->
+4. Startup, ordinary tools, clones and branch switches neither inspect graph data nor request a graph lock. <!-- @test: host/__tests__/graphify-active-repo.test.js (REQ-VAULT-004 AC4: ordinary tools, clone and branch switches track only the checkout path) --> <!-- @test: src/__tests__/lib/pi-vault-repository.test.ts (REQ-AGENT-245: startup and ordinary tools leave graphs untouched until a query) -->
+5. Follow [REQ-VAULT-014](#req-vault-014-graphify-active-repo-invariant-and-lock-serialisation) for source isolation and writer ownership. <!-- @test: src/__tests__/lib/pi-read-only-graph.test.ts (REQ-VAULT-014: native queries run at lowest priority without refreshing or saving results) -->
+6. A graphless checkout uses the available Vault graph, never another repository. With only a repository graph, use it alone. <!-- @test: host/__tests__/graphify-mcp-lazy.test.js (REQ-AGENT-023: initialize and discovery leave graphs untouched; MCP joins only the selected repo and canonical Vault on demand) --> <!-- @test: host/__tests__/graphify-mcp-lazy.test.js (REQ-AGENT-023: AC4 starts graphless and rebinds fresh query contexts without restarting MCP) -->
+7. A requested query uses current checkout and graph state, including worktrees, replacements and deletions. <!-- @test: host/__tests__/graphify-mcp-lazy.test.js (REQ-AGENT-023: initialize and discovery leave graphs untouched; MCP joins only the selected repo and canonical Vault on demand) -->
 
 **Constraints:**
 
-- The global-graph add is hash-keyed and idempotent.
-- After CLI success, equal-hash checkout changes atomically rebind only manifest `source_path` under the same lock, retaining other fields and global graph bytes without a rebuild.
-- The per-source tag is what distinguishes vault nodes from per-repo nodes in the unified graph; each source carries one stable tag.
-- The global manifest uses each repository's directory basename without branch granularity.
-- A branch change is a reconciliation trigger, not a rebuild trigger: it re-evaluates which tags belong in the global graph, and rebuilding a graph's contents stays an explicit action.
-- After checkout, rebuilding the graph refreshes that tag through hash comparison; until then it retains prior-branch nodes.
-- This staleness window avoids automatic rebuilds on every checkout.
-- Branch and graph presence are recorded in a sentinel separate from the active-repo path sentinel, whose first-line-is-the-repo-path format the MCP wrapper depends on.
+- Queries never save answers, publish, refresh, or merge into either source. Missing graphs stay missing.
+- Keep only a path hint for the active checkout. Never select by most recent graph mtime or by enumerating history.
+- Semantic extraction alone updates the Vault graph. Explicit repository builds commit their durable results in their own checkout.
 
 **Priority:** P0
 
 **Dependencies:** [REQ-VAULT-001](#req-vault-001-persistent-vault-directory-survives-across-sessions), [REQ-VAULT-002](#req-vault-002-conversation-captures-land-in-the-vault-as-markdown), [REQ-VAULT-003](#req-vault-003-user-curated-edits-use-bounded-prompt-cadenced-ingestion)
 
-**Verification:** Automated: [graphify-active-repo.test.js](../../host/__tests__/graphify-active-repo.test.js), [pi-global-graph-reconcile.test.ts](../../src/__tests__/lib/pi-global-graph-reconcile.test.ts), [pi-memory-vault-delivery.test.ts](../../src/__tests__/lib/pi-memory-vault-delivery.test.ts); Manual: [REQ-VAULT-004 procedure](../../documentation/lanes/vault.md#req-vault-004-manual-qualification)
+**Verification:** Automated: [query-graph.test.js](../../host/__tests__/query-graph.test.js), [graphify-active-repo.test.js](../../host/__tests__/graphify-active-repo.test.js), [pi-read-only-graph.test.ts](../../src/__tests__/lib/pi-read-only-graph.test.ts), [graphify-mcp-lazy.test.js](../../host/__tests__/graphify-mcp-lazy.test.js); Manual: [REQ-VAULT-004 procedure](../../documentation/lanes/vault.md#req-vault-004-manual-qualification)
 
 **Status:** Implemented
 
@@ -372,7 +367,7 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 1. Each boot updates changed authoritative CONFIG, README, and STYLES pages. <!-- @impl: entrypoint.sh::init_user_vault --> <!-- @test: host/__tests__/entrypoint-vault-boot.test.js (entrypoint.sh vault boot behavior (real) / REQ-MEM-004 (vault R2 sync + idempotent init) / REQ-VAULT-007 (preseeded plugs)) -->
 2. User content lives in dedicated user-owned subdirectories (notes, references, inbox, journal, raw-pasted, raw-sessions) and is never touched by the preseed sync; only the three codeflare-authoritative config pages are force-overwritten ([REQ-VAULT-023](#req-vault-023-bucket-stable-vault-store-persistence-and-content-bootstrap) AC3 retains create-if-missing for the autosaved, editor-normalized dashboard). <!-- @test: host/__tests__/entrypoint-vault-boot.test.js (REQ-VAULT-010 AC2: authoritative page refresh preserves bytes and mtimes in every user-owned content directory) --> <!-- @impl: entrypoint.sh::init_user_vault --> <!-- @test: host/__tests__/entrypoint-vault-boot.test.js (entrypoint.sh vault boot behavior (real) / REQ-MEM-004 (vault R2 sync + idempotent init) / REQ-VAULT-007 (preseeded plugs)) -->
 3. Entrypoint never writes a partial built-in plug library that would shadow the editor's complete overlay. <!-- @test: host/__tests__/entrypoint-vault-boot.test.js (REQ-VAULT-010 AC3: initializer never writes a partial built-in library (${restored ? 'restored user overlay' : 'fresh Vault'})) --> <!-- @impl: entrypoint.sh::init_user_vault --> <!-- @test: host/__tests__/entrypoint-vault-boot.test.js (entrypoint.sh vault boot behavior (real) / REQ-MEM-004 (vault R2 sync + idempotent init) / REQ-VAULT-007 (preseeded plugs)) -->
-4. The vault graph file is seeded with an empty-graph stub only when absent; a populated graph from a prior session is never overwritten by the entrypoint. <!-- @test: host/__tests__/entrypoint-vault-boot.test.js (REQ-VAULT-010 AC4: seeds a valid empty graph only when absent and preserves populated graph bytes on rerun) --> <!-- @impl: entrypoint.sh::init_user_vault --> <!-- @test: host/__tests__/entrypoint-vault-boot.test.js (entrypoint.sh vault boot behavior (real) / REQ-MEM-004 (vault R2 sync + idempotent init) / REQ-VAULT-007 (preseeded plugs)) -->
+4. Vault initialization neither creates an empty graph nor overwrites a populated one. <!-- @test: host/__tests__/entrypoint-vault-boot.test.js (REQ-VAULT-010 AC4: leaves absent and populated graphs untouched on boot) -->
 5. When the preseed Global Graph Markdown page is absent, each boot independently removes the existing legacy Global Graph Markdown and HTML artifacts. Either artifact may already be absent; the preseed Markdown check is their shared guard. <!-- @impl: entrypoint.sh::init_user_vault --> <!-- @test: host/__tests__/entrypoint-vault-boot.test.js (removes orphaned legacy graph markdown and HTML independently (REQ-VAULT-010 AC5)) -->
 
 **Constraints:**
@@ -380,7 +375,7 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 - The three authoritative config pages (CONFIG, README, STYLES) are kept current.
 - The runtime configuration page is Codeflare-owned and always overwritten, not user-editable content.
 - The supervisor explicitly selects the title-cased preseed index page.
-- The seed-only-if-absent rule for the vault graph file exists.
+- Graph materialization is reserved for explicit graph operations.
 - The stale-graph-artifact removal exists.
 
 **Priority:** P0
@@ -509,30 +504,29 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 <a id="req-vault-014-global-graph-repository-set-matches-the-active-vault-repository"></a>
 ### REQ-VAULT-014: Graphify active-repo invariant and lock serialisation
 
-**Intent:** Concurrent agent flows must not corrupt the global graph, and the global graph must never accumulate stale per-repo entries when the user switches between repos. This REQ specifies the single-active-repo invariant and the cross-writer lock serialisation that keep the global graph well-formed under contention.
+**Intent:** Keep repository evidence isolated across checkouts and keep graph queries outside the Vault writer path.
 
 **Applies To:** Agent
 
 **Acceptance Criteria:**
 
-1. Manifest/hash reads, stale-removal decisions and the current entry's addition run inside one shared-lock transaction; any failure prevents sentinel advancement and remains retryable. <!-- @impl: preseed/agents/claude/plugins/graphify/scripts/graphify-active-repo.sh::RECONCILED --> <!-- @test: host/__tests__/graphify-active-repo.test.js (REQ-VAULT-014 AC1/AC2 / REQ-OPS-049 AC2: reconciles a repo switch under one protected lock) --> <!-- @test: host/__tests__/graphify-active-repo.test.js (IG0318: real bounded lock contention preserves manifest/graph bytes and prior sentinel, then retries) -->
-2. A successful switch retains the Vault entry and exactly one repository entry if the active checkout has a graph, otherwise none under [REQ-VAULT-004](#req-vault-004-unified-global-graph-merges-vault-and-active-repos) AC6. A failed switch retains the prior sentinel and never adds the new entry. <!-- @impl: preseed/agents/claude/plugins/graphify/scripts/graphify-active-repo.sh::RECONCILED --> <!-- @test: host/__tests__/graphify-active-repo.test.js (keeps a failed locked switch retryable and never adds the new repo (REQ-VAULT-014 AC1/AC2)) --> <!-- @test: host/__tests__/graphify-active-repo.test.js (IG0318/IG0631/IG0632: sequential switch persists source path/hash and exact global contents, then vault only) --> <!-- @test: host/__tests__/graphify-active-repo.test.js (IG0318: real bounded lock contention preserves manifest/graph bytes and prior sentinel, then retries) --> <!-- @test: host/__tests__/graphify-active-repo.test.js (RQ0081: overlapping Vault-only plans settle to one active repository under the real writer lock) -->
-3. Same-tag transitions (two clones with identical directory basenames, or branch switches within the same repo) issue no removal, because the active checkout's tag is excluded from the removal set and the global add replaces the existing entry in place. <!-- @impl: preseed/agents/claude/plugins/graphify/scripts/graphify-active-repo.sh::REPO_BASENAME --> <!-- @test: host/__tests__/graphify-active-repo.test.js (graphify-active-repo.sh single-active-repo maintenance / REQ-VAULT-014 (graphify active-repo invariant + lock serialisation)) -->
-4. Every Vault and graph writer uses the shared bounded multi-writer lock, preventing concurrent corruption and permanent queue blockage. <!-- @test: host/__tests__/graphify-active-repo.test.js (graphify-active-repo.sh single-active-repo maintenance / REQ-VAULT-014 (graphify active-repo invariant + lock serialisation)) --> <!-- @manual --> <!-- @test: host/__tests__/graphify-active-repo.test.js (IG0318: real bounded lock contention preserves manifest/graph bytes and prior sentinel, then retries) -->
-5. Removals are enumerated from the global manifest rather than derived from the previously-recorded repository, so entries a crashed reconciliation or a formerly-misresolved directory left behind are removed too; the always-on `user_vault` entry is never a removal candidate. <!-- @impl: preseed/agents/claude/plugins/graphify/scripts/graphify-active-repo.sh::STALE_TAGS --> <!-- @impl: preseed/agents/pi/extensions/codeflare-pi.ts::planGlobalGraphReconcile --> <!-- @test: host/__tests__/graphify-active-repo.test.js (sweeps stale tags no sentinel diff could name, and never removes user_vault (REQ-VAULT-014 AC5)) --> <!-- @test: src/__tests__/lib/pi-global-graph-reconcile.test.ts (sweeps tags no previous-repo comparison could name, such as a crashed run leftover) --> <!-- @test: host/__tests__/graphify-active-repo.test.js (IG0318/IG0631/IG0632: sequential switch persists source path/hash and exact global contents, then vault only) -->
-6. Both agent runtimes hold this invariant: Ready-workspace publication and later agent repository transitions reconcile the same manifest under the same lock, rather than only adding the active repository. <!-- @impl: host/src/server.ts::publishReadyWorkspaceGraphs --> <!-- @impl: scripts/publish-workspace-graphs.sh::flock --> <!-- @test: host/__tests__/entrypoint-vault-boot.test.js (waits for clone restore and resolves a changed active checkout under the shared lock) --> <!-- @impl: preseed/agents/pi/extensions/codeflare-pi.ts::reconcileGlobalGraph --> <!-- @test: src/__tests__/lib/pi-global-graph-reconcile.test.ts (removes every repo tag that is not the active checkout, and adds the active one) --> <!-- @test: src/__tests__/lib/pi-global-graph-reconcile.test.ts (IG0318: real lock contention reports failure without running graphify, then permits retry) --> <!-- @test: src/__tests__/lib/pi-global-graph-reconcile.test.ts (RQ0081: a writer that commits while Pi waits is included in the locked removal decision) -->
+1. Semantic extraction serializes updates to the canonical Vault graph under a bounded writer lock. <!-- @impl: preseed/agents/pi/prompts/vault-extract-prompt.md::graphify-global.lock --> <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/vault-extract-prompt.md::graphify-global.lock --> <!-- @test: host/__tests__/memory-capture-pipeline.test.js (REQ-MEM-009: only complete semantic extraction updates the canonical graph before frozen hashes advance) -->
+2. Include only Vault and the current checkout when both exist. <!-- @test: host/__tests__/query-graph.test.js (REQ-VAULT-004: join only Vault and the selected checkout without publishing or modifying either) -->
+3. A checkout change cannot retain another clone with the same basename. <!-- @test: host/__tests__/query-graph.test.js (REQ-VAULT-004: join only Vault and the selected checkout without publishing or modifying either) -->
+4. Reader calls never publish or take the writer lock. <!-- @test: src/__tests__/lib/pi-read-only-graph.test.ts (REQ-VAULT-014: native queries run at lowest priority without refreshing or saving results) --> <!-- @test: host/__tests__/graphify-mcp-lazy.test.js (REQ-AGENT-023: initialize and discovery leave graphs untouched; MCP joins only the selected repo and canonical Vault on demand) -->
+5. No query may consult a historical global manifest or graph. <!-- @test: src/__tests__/lib/pi-vault-repository.test.ts (never queries a retired global graph when canonical Vault evidence is absent) --> <!-- @test: host/__tests__/graphify-mcp-lazy.test.js (REQ-AGENT-023: initialize and discovery leave graphs untouched; MCP joins only the selected repo and canonical Vault on demand) -->
+6. Both Pi native tools and Claude MCP use the same two-source join. <!-- @impl: scripts/query_graph.py::query_graph --> <!-- @impl: preseed/agents/pi/extensions/graphify-native.ts::runResolved --> <!-- @impl: preseed/agents/claude/plugins/graphify/scripts/graphify-mcp-lazy.py::_query_helper --> <!-- @test: host/__tests__/query-graph.test.js (REQ-VAULT-004: join only Vault and the selected checkout without publishing or modifying either) --> <!-- @test: host/__tests__/graphify-mcp-lazy.test.js (REQ-AGENT-023: initialize and discovery leave graphs untouched; MCP joins only the selected repo and canonical Vault on demand) -->
 
 **Constraints:**
 
-- Under the writer lock, match a validated hexadecimal graph hash with its source path; malformed hashes and basename-only matches never qualify ([REQ-VAULT-004](#req-vault-004-unified-global-graph-merges-vault-and-active-repos)).
-- The Graphify skill's commit step publishes a fresh build to the global graph through a locked global-add call.
-- Reconcile the global-graph invariant on the next eligible reconciliation, not merely a recorded transition. The unchanged-state fast path does not inspect manifest-only drift.
+- No checkout, request or tool installation grants permission to refresh a repository graph.
+- Source paths, not repository tags, determine query membership.
 
 **Priority:** P0
 
 **Dependencies:** [REQ-VAULT-004](#req-vault-004-unified-global-graph-merges-vault-and-active-repos)
 
-**Verification:** Automated: [graphify-active-repo.test.js](../../host/__tests__/graphify-active-repo.test.js), [pi-global-graph-reconcile.test.ts](../../src/__tests__/lib/pi-global-graph-reconcile.test.ts); Manual: [REQ-VAULT-014 procedure](../../documentation/lanes/vault.md#req-vault-014-manual-qualification)
+**Verification:** Automated: [query-graph.test.js](../../host/__tests__/query-graph.test.js), [graphify-mcp-lazy.test.js](../../host/__tests__/graphify-mcp-lazy.test.js), [pi-read-only-graph.test.ts](../../src/__tests__/lib/pi-read-only-graph.test.ts); Manual: [REQ-VAULT-014 procedure](../../documentation/lanes/vault.md#req-vault-014-manual-qualification)
 
 **Status:** Implemented
 
@@ -597,18 +591,18 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 
 <!-- @cites: REQ-VAULT-003 (split-prose: the canonical-schema output contract foreshadowed in REQ-VAULT-003 AC4's extract-merge-advance step lands here) -->
 
-**Intent:** Vault extraction produces a graph compatible with repository and global graphs and attempts to refresh the linked visualization. Detection and dispatch latency belong to [REQ-VAULT-003](#req-vault-003-user-curated-edits-use-bounded-prompt-cadenced-ingestion).
+**Intent:** Vault semantic extraction maintains evidence compatible with the repository graph format.
 
 **Applies To:** User
 
 **Acceptance Criteria:**
 
 1. The extracted graph uses the canonical graphify node/edge schema shared with the repo and global graphs: document and code nodes carry `file_type` and a truthy `source_file` so the global merge preserves their identity. <!-- @manual -->
-2. After merging, extraction attempts to refresh the HTML served by the Vault graph index link. A failed render or copy may leave the visualization stale without invalidating successful graph publication. <!-- @impl: preseed/agents/pi/prompts/vault-extract-prompt.md::Visualization is noncritical --> <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/vault-extract-prompt.md::viz re-render skipped --> <!-- @manual -->
+2. Commit canonical Vault evidence only after complete extraction and before advancing frozen hashes. <!-- @test: host/__tests__/memory-capture-pipeline.test.js (REQ-MEM-009: only complete semantic extraction updates the canonical graph before frozen hashes advance) -->
 
 **Constraints:**
 
-- Pi prompt assertions verify canonical chunk output, graph merging, and the publish step; cluster-only rendering and copy remain manual checks like [REQ-VAULT-011](#req-vault-011-vault-extract-handles-pdfs-by-runtime-capability).
+- No query, capture, or archive operation updates the graph or its visualization.
 
 **Priority:** P0
 
@@ -1072,7 +1066,7 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 **Constraints:**
 
 - Runtime coordination uses only the existing active request pointer and request-specific execution snapshot; no queue, scheduler, service, endpoint, or distributed coordinator is introduced.
-- The already-required request chunk becomes visible at its canonical path only after graph commit and is root-cleaned after promotion.
+- Expose the request-specific completion chunk only after a successful Vault merge, then clean it after promotion.
 - An empty changed-file snapshot is an explicit no-op without graph commands; it is not failed nonempty work.
 - Claude extraction behavior and acceptance criteria remain unchanged.
 
@@ -1176,14 +1170,14 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 
 1. Memory-capture workers write only the request-owned individual capture and reject the machine archive as a capture target. <!-- @impl: preseed/agents/claude/agents/memory-capture.md::capture_file --> <!-- @impl: preseed/agents/pi/agents/memory-capture.md::captureFilename --> <!-- @manual -->
 2. Vault operation guidance tells Claude and Pi to search hot captures before archived history. <!-- @impl: preseed/agents/claude/skills/vault-operations/SKILL.md::Reading --> <!-- @impl: preseed/agents/pi/skills/vault-operations/SKILL.md::Reading --> <!-- @manual -->
-3. Both runtime paths exclude the complete machine session-history subtree from semantic change detection. <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/vault-manifest.py::PRUNE_PREFIXES --> <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::VAULT_GENERATED_PREFIXES --> <!-- @test: src/__tests__/lib/vault-manifest-detection.test.ts (REQ-VAULT-032 AC3: excludes individual captures and Archive.md from semantic extraction) -->
-4. Both Vault-extract contracts treat the archive as provenance-only machine output and never author a semantic chunk from it. <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/vault-extract-prompt.md::List files changed since last successful extraction --> <!-- @impl: preseed/agents/pi/prompts/vault-extract-prompt.md::Execution budget --> <!-- @manual -->
+3. Include saved individual session captures in semantic change detection. Exclude Archive.md, transient files and nested session paths. <!-- @test: src/__tests__/lib/vault-manifest-detection.test.ts (REQ-VAULT-032 AC3: detects new and changed captures without extracting Archive.md or transient files) -->
+4. Neither Vault extraction worker extracts the machine archive. <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/vault-extract-prompt.md::Archive.md --> <!-- @impl: preseed/agents/pi/prompts/vault-extract-prompt.md::Archive.md --> <!-- @manual -->
 5. Vault operation guidance forbids Claude and Pi from editing the machine archive or deleting captures. <!-- @impl: preseed/agents/claude/skills/vault-operations/SKILL.md::Hard rules (NEVER) --> <!-- @impl: preseed/agents/pi/skills/vault-operations/SKILL.md::Hard rules (NEVER) --> <!-- @manual -->
 
 **Constraints:**
 
 - The archive remains R2-synced as ordinary Vault content and readable as a fallback source.
-- Excluding the archive from extraction does not remove or regenerate graph evidence; [REQ-MEM-023](memory.md#req-mem-023-cold-session-captures-compact-without-losing-memory) relocates existing provenance.
+- Archive compaction preserves prior graph evidence without altering the graph.
 
 **Priority:** P1
 

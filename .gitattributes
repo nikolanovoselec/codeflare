@@ -1,4 +1,2 @@
-# The merge driver is registered globally in the codeflare container image
-# (AD52). Disable text diffs without applying the `binary` macro, which would
-# unset merge=graphify. The generated JSON can be refreshed after a conflict.
-graphify-out/graph.json -diff -text merge=graphify
+# Treat generated graph conflicts as binary. Never run Graphify during Git operations.
+graphify-out/graph.json binary

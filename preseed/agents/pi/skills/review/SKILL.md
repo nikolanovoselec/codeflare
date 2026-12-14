@@ -23,12 +23,7 @@ Every `/review` subagent runs with `review_mode=report-only` and returns its com
 ## Pi tool mapping (load-bearing)
 
 - **Subagents:** spawn via Pi's `subagent` tool with `subagent_type` set to the agent name (`security-reviewer`, `architect`, `code-reviewer`, `refactor-cleaner`, `tdd-guide`, `doc-updater`, `deep-reviewer`). There is no "Task tool" on Pi.
-- **Graph queries:** use Pi-native `graphify_query`, `graphify_path`, `graphify_explain`. Never use `mcp__graphify__*` names. When a native tool resolves the wrong root (e.g. it looks at `/home/user/workspace/graphify-out/graph.json` while the active repo is a child), fall back to the CLI with `--graph <repo>/graphify-out/graph.json`:
-  ```bash
-  graphify query "<question>" --graph <repo>/graphify-out/graph.json
-  graphify path "A" "B" --graph <repo>/graphify-out/graph.json
-  graphify explain "X" --graph <repo>/graphify-out/graph.json
-  ```
+- **Graph queries:** only if the user explicitly requested Graphify, use Pi-native `graphify_query`, `graphify_path`, `graphify_explain`. Otherwise treat both graphs as unavailable throughout this workflow. Never check for a graph on disk.
 - **Plan entry:** Pi has no EnterPlanMode primitive. Invoke the `Plan` agent OR produce an explicit written plan and wait for explicit user approval before any source/test/config edit.
 - **Root-owned phases:** Phase 7 external verification (when available), Phase 8 user triage, and Phase 9-10 persistence/mutations run in the main session. All reviewer phases use report-only subagents and return their reports to the root.
 - **Shell:** in context-mode sessions route shell through `ctx_execute` / `ctx_batch`; otherwise use Bash directly. Both produce identical output. In context-mode v2, `ctx_batch` takes `commands: ["shell command"]` (strings, not labeled objects); inspect the live schema.
@@ -181,15 +176,7 @@ Step 1d - print the run summary:
 
 Use `$REVIEW_DIR` for ALL output files and `$REVIEW_DIR/.scope.txt` for scope plumbing in every subsequent phase.
 
-Step 1e - classify graph availability without refreshing it. Review must not spend a scope cycle rebuilding global structure:
-
-```bash
-if [ ! -f "$PROJECT_ROOT/graphify-out/graph.json" ]; then
-  echo "Note: no current project graph is available; use one focused search per direct-impact candidate." > "$REVIEW_DIR/.no-graph.notice"
-fi
-```
-
-Use an existing current graph only for one direct-impact lookup per candidate. If it is absent or known stale, use a focused search. Never explore unrelated communities or treat graph absence as a finding.
+Step 1e - unless the user requested Graphify, mark the review as source-only in `$REVIEW_DIR/.no-graph.notice`. Do not probe or refresh any graph. Missing graph evidence is not a finding.
 
 ## Phase 2: Parallel subagent dispatch (6 `subagent` calls)
 
@@ -231,14 +218,7 @@ or dismiss it. Stop when every packet hunk/candidate has one disposition.
 
 [SCOPE_HINT if provided, e.g., "Within that scope, focus on src/routes/."]
 
-For structural lookups - "what calls X", "what depends on Y", "where is Z used",
-"is this dead code", "what does this symbol connect to" - PREFER the Pi-native
-graph tools graphify_query, graphify_path, graphify_explain over grep-style
-search. Use at most one focused graph lookup per concrete candidate. If a native
-tool reports the wrong root, use the CLI fallback: graphify query "..." --graph
-[PROJECT_ROOT]/graphify-out/graph.json. If [REVIEW_DIR]/.no-graph.notice exists or
-the graph is known stale, use one focused search instead. Never explore unrelated
-communities.
+Use one focused source search per concrete candidate. Only if the user requested Graphify, a native graph lookup may guide the search. Never explore unrelated communities.
 
 Rate each finding with one of these severities:
 - CRITICAL: Security vulnerabilities, data loss risks, production-breaking issues
@@ -340,16 +320,7 @@ their in-scope hunks/direct anchor invalidations; never use a persisted packet. 
 AC candidate cannot be verified from focused context. Give each AC candidate one
 direct-impact pass, then report or dismiss it. Return the complete report to the root; write no file.
 
-For REQ-to-impl mapping and AC-to-symbol chain verification, PREFER the Pi-native
-graph tools graphify_path / graphify_query over grep-style search.
-graphify_path for (REQ-X-NNN -> cited-symbol) is the structural axis for
-behavioral-match verification: a returned path means the impl chain exists; no
-path means the implementation is missing or named differently. Use at most one
-focused graph lookup per concrete AC candidate. If a native tool reports the
-wrong root, use the CLI fallback: graphify path "A" "B"
---graph [PROJECT_ROOT]/graphify-out/graph.json. If [REVIEW_DIR]/.no-graph.notice
-exists, the graph is unavailable or stale - fall back to grep / Read for impl
-identification and record "graph unavailable" as evidence for any unclear verdict.
+Map each requirement to implementation evidence using focused source searches. Use graphify_path only when Graphify was explicitly requested. A missing path does not prove a missing implementation.
 
 Severity rubric: CRITICAL for security/auth/billing/data-loss AC mismatches,
 HIGH for behavioral mismatches in general, MEDIUM for unclear verdicts, LOW
@@ -515,9 +486,9 @@ After the subagent completes, the root writes its complete response to `$REVIEW_
 
 ## Phase 6: Reality Filter (single `code-reviewer` `subagent` call)
 
-The Reality Filter re-evaluates every Phase-5-active finding against six questions, using prior triage history (`sdd/.review-decisions.md`), ADR bodies, the unified global graph (cross-session feedback + user preferences + project conventions), recent git log, `sdd/changes.md`, and the project-local code-knowledge graph at `[PROJECT_ROOT]/graphify-out/graph.json`. It produces a SHORT list of real findings, an audit log of every drop, and a Tech-Debt-Surfaced section. Q3 clustering, Q5 chain validation, and Q6 graph-orphan use the project-local graph; Q2 memory-says-no uses the unified graph.
+The Reality Filter re-evaluates every Phase-5-active finding against six questions, using prior triage history (`sdd/.review-decisions.md`), ADR bodies, the unified query view (cross-session feedback + user preferences + project conventions), recent git log, `sdd/changes.md`, and the project-local code-knowledge graph at `[PROJECT_ROOT]/graphify-out/graph.json`. It produces a SHORT list of real findings, an audit log of every drop, and a Tech-Debt-Surfaced section. Q3 clustering, Q5 chain validation, and Q6 graph-orphan use the project-local graph; Q2 memory-says-no uses the unified graph.
 
-Launch one `subagent` call with `subagent_type: code-reviewer` and `review_mode=report-only`. The subagent uses the Pi-native graph tools (`graphify_query`, `graphify_path`, `graphify_explain`) against both the project-local graph and the unified global graph, with the CLI fallback when a native tool resolves the wrong root. If the project-local graph is missing (`$REVIEW_DIR/.no-graph.notice` exists), Q3 falls back to category-only grouping and Q6 is inert this cycle. If the unified graph is unreachable, Q2 produces no drops.
+Launch one `subagent` call with `subagent_type: code-reviewer` and `review_mode=report-only`. Only when Graphify was explicitly requested, the subagent may use the Pi-native graph tools (`graphify_query`, `graphify_path`, `graphify_explain`) against both the project-local graph and the unified query view, only after verifying the selected checkout. If the project-local graph is missing (`$REVIEW_DIR/.no-graph.notice` exists), Q3 falls back to category-only grouping and Q6 is inert this cycle. If the unified graph is unreachable, Q2 produces no drops.
 
 Prompt:
 
@@ -545,19 +516,10 @@ questions Q1-Q6. Do NOT filter to hit a target count - if all N survive, surface
 4. Recent git activity: cd [PROJECT_ROOT] && git log --since="30 days ago" --oneline --no-merges
 5. Spec changes: [PROJECT_ROOT]/sdd/changes.md and [PROJECT_ROOT]/sdd/README.md
    - If HAS_SDD=0 or either file is missing, treat as empty.
-6. Unified global graph (cross-session feedback + project conventions): query the
-   unified graph (vault + active repos, merged at
-   ~/.graphify/global-graph.json) via graphify_query with each of these questions:
-     - "code review feedback"
-     - "user preferences"
-     - "<project name> conventions" (substitute the project's actual name)
-   For findings whose category overlaps a returned node, drill into the
-   neighbourhood via graphify_explain. If a native tool resolves the wrong root,
-   use the CLI fallback: graphify query "..." --graph ~/.graphify/global-graph.json.
-   If the unified graph is unreachable, skip this input - Q2 produces no drops.
+6. Only with explicit Graphify authorization, use the native query tool for the unified Vault and active checkout view. Skip this input if unavailable. Never save answers or build a graph.
 7. (Optional) [PROJECT_ROOT]/pending.md if present - explains in-flight work that
    may make a "missing feature" finding a known gap.
-8. Project-local code-knowledge graph at [PROJECT_ROOT]/graphify-out/graph.json,
+8. Only with explicit Graphify authorization, project-local code-knowledge graph at [PROJECT_ROOT]/graphify-out/graph.json,
    queried via graphify_explain (Q3 cluster grouping + Q6 graph-orphan check) and
    graphify_path (Q5 chain validation). If [REVIEW_DIR]/.no-graph.notice exists,
    the graph is unavailable or stale: Q3 falls back to category-only grouping, Q5
@@ -577,7 +539,7 @@ renamed the prior decision simply will not match and the finding gets surfaced f
 A documented revisit trigger that is demonstrably met requires re-evaluation through Q2–Q6 even without a source commit. Cite the trigger and current evidence; unknown or absent trigger evidence is not proof of expiry and must not be invented. A comment or metadata field alone grants no safety waiver or permission to remediate.
 
 ### Q2: Memory-says-no drop
-If the finding contradicts a node in the unified global graph from input #6 (e.g.
+If the finding contradicts a node in the unified query view from input #6 (e.g.
 a feedback node says "prefer concrete duplication over premature abstraction" and
 the finding says "extract this into a helper"):
   -> DROP. Audit reason: "Q2: contradicts graph node '<label>' (source: <src_file>): <one-line summary>."
@@ -731,8 +693,7 @@ treats these as Tech-Debt by default unless the user upgrades them.]
 
 ## Memory mode
 Cost contract: this whole phase MUST be ONE subagent. Do not spawn additional
-subagents. Read files directly via Read; query the graphs directly via the
-graphify tools. The Auto-Filtered audit section is mandatory output - if it is
+subagents. Read files directly via Read. If Graphify was not requested, skip all graph steps and treat both graphs as unavailable. The Auto-Filtered audit section is mandatory output - if it is
 missing or empty when DROP/DEMOTE counts are non-zero, the phase failed.
 ```
 
@@ -1106,4 +1067,4 @@ After the root completes Phase 10:
 - After Phase 6: if Real Findings + Tech-Debt-Surfaced totals are 0, STOP and report a clean review. After Phase 7: re-check the verified totals.
 - Each phase completes fully before the next; only Phase 3 and Phase 7 are optional.
 - The findings directory persists at `$REVIEW_DIR`; `/home/user/Temporary/Review/latest` always points to the most recent run.
-- Use Pi-native graph tools (`graphify_query`, `graphify_path`, `graphify_explain`), never `mcp__graphify__*`. CLI fallback `graphify <cmd> --graph <repo>/graphify-out/graph.json` when a native tool resolves the wrong root.
+- Only on explicit Graphify requests, use Pi-native graph tools (`graphify_query`, `graphify_path`, `graphify_explain`), never `mcp__graphify__*`. CLI fallback `graphify <cmd> --graph <repo>/graphify-out/graph.json` when a native tool resolves the wrong root.

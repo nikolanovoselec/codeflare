@@ -26,7 +26,7 @@
 import http from 'node:http';
 import { WebSocketServer } from 'ws';
 import fs from 'node:fs';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { createActivityTracker } from './activity-tracker.js';
 import { isPrewarmTimeoutReady, resolveHostTerminalConfig } from './terminal-mode.js';
 import { transcriptAgent } from './transcript-binding.js';
@@ -354,22 +354,10 @@ const piWeb = piWebRuntime && createPiWebProxy({
   recordInput: () => state.activityTracker.recordInput(),
 });
 
-async function publishReadyWorkspaceGraphs(): Promise<boolean | 'restore-timeout'> {
+async function markWorkspaceReady(): Promise<boolean> {
   const runtime = process.env.CODEFLARE_RUNTIME_ROOT ?? '/run/codeflare';
-  const home = process.env.HOME ?? '/home/user';
   await fs.promises.writeFile(`${runtime}/services/workspace-ready`, '', { mode: 0o600 });
-  const cloneFlag = process.env.CODEFLARE_CLONE_RESTORE_FLAG_FILE;
-  return new Promise(resolve => {
-    const child = spawn('nice', ['-n', '19', 'bash', '/opt/codeflare/scripts/publish-workspace-graphs.sh', home, WORKSPACE_DEFAULT], {
-      stdio: 'ignore',
-      env: { HOME: home, PATH: process.env.PATH, CODEFLARE_RUNTIME_ROOT: runtime,
-        CODEFLARE_CLONE_RESTORE_FLAG_FILE: cloneFlag,
-        GIT_CLONE_TOTAL_BUDGET_SECONDS: process.env.GIT_CLONE_TOTAL_BUDGET_SECONDS,
-        GIT_CLONE_PER_REPO_TIMEOUT_SECONDS: process.env.GIT_CLONE_PER_REPO_TIMEOUT_SECONDS, GRAPHIFY_NO_AUTO_REFRESH: '1' },
-    });
-    child.once('error', () => resolve(false));
-    child.once('close', code => resolve(code === 124 ? 'restore-timeout' : code === 0));
-  });
+  return true;
 }
 
 const parsedTabConfig: TabConfigEntry[] = (() => {
@@ -391,7 +379,7 @@ const server = http.createServer(createRequestHandler({
   ...(operatorPi ? { operatorPi } : {}),
   ...(operatorSync ? { operatorSync } : {}),
   hermesShutdown,
-  ...(!headlessHermesRetry && !process.env.CODEFLARE_OPERATOR_SESSION && { workspaceReady: publishReadyWorkspaceGraphs }),
+  ...(!headlessHermesRetry && !process.env.CODEFLARE_OPERATOR_SESSION && { workspaceReady: markWorkspaceReady }),
   onRepositoryCloned: piHandover?.enqueue ?? nativeHandover?.enqueue,
   sessionManager,
   wsEventLog: state.wsEventLog,

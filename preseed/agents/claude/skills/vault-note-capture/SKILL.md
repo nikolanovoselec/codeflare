@@ -7,7 +7,7 @@ description: "Save ordinary notes to Vault; in Pi, use planning for implementati
 
 In Pi, implementation-plan requests, including saving a plan to Vault, load `planning` before any write. It owns plan structure, the `Notes/Plans/` destination and approval boundaries. Preserve an existing approved plan when asked only to save it; do not replan it or convert it to an ordinary note. Use this skill for ordinary note requests such as “take a note”, “write this down” or “remember this”.
 
-The user keeps cross-session notes in `~/Vault/Notes/` (a SilverBullet space; persisted to R2; ingested into the unified graphify graph by the vault-monitor daemon). When they ask you to capture something, write a file - don't just acknowledge.
+The user keeps cross-session notes in `~/Vault/Notes/` (a SilverBullet space persisted to R2). When they ask you to capture something, write a file - don't just acknowledge.
 
 ## Workflow
 
@@ -42,7 +42,7 @@ The user keeps cross-session notes in `~/Vault/Notes/` (a SilverBullet space; pe
    - `[[PascalCaseConcept]]` for things you want the unified graph to dedup across notes and code (named patterns, product names, function names that are also concepts).
    - File paths, snake_case symbols, PR/issue URLs → leave as prose. They namespace per-project; auto-linking creates noise.
 
-5. **Report back**: just the file path on one line. Don't quote the body - the user opens it in SilverBullet. Do NOT manually trigger extraction; the vault-monitor daemon picks it up on the next 60s tick.
+5. **Report back**: just the file path on one line. Don't quote the body - the user opens it in SilverBullet. Do NOT trigger extraction or graph access when capturing a note.
 
 ## Hard rules
 

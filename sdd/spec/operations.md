@@ -1586,8 +1586,8 @@ CI/CD pipeline, testing strategy, deployment workflow, container sizing, and cos
 **Acceptance Criteria:**
 
 1. Context-mode preload scratch remains under the protected runtime temporary root. <!-- @impl: entrypoint.sh::configure_pi_jiti_runtime_cache --> <!-- @test: host/__tests__/entrypoint-context-mode-runtime.test.js (REQ-OPS-049 AC1: routes context-mode preload scratch through protected runtime TMPDIR) -->
-2. Claude active-repository publication acquires the protected global graph lock. <!-- @impl: preseed/agents/claude/plugins/graphify/scripts/graphify-active-repo.sh::/run/codeflare/locks/graphify-global.lock --> <!-- @test: host/__tests__/graphify-active-repo.test.js (REQ-VAULT-014 AC1/AC2 / REQ-OPS-049 AC2: reconciles a repo switch under one protected lock) --> <!-- @test: host/__tests__/graphify-active-repo.test.js (IG0318: real bounded lock contention preserves manifest/graph bytes and prior sentinel, then retries) -->
-3. Pi memory and Vault publication acquires the protected global graph lock. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::addGraphToGlobal --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-004 / REQ-OPS-049 AC3: memory-vault.ts publishes through the protected global graph lock) -->
+2. Claude semantic Vault updates acquire the protected writer lock. <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/vault-extract-prompt.md::graphify-global.lock --> <!-- @test: host/__tests__/memory-capture-pipeline.test.js (REQ-MEM-009: only complete semantic extraction updates the canonical graph before frozen hashes advance) -->
+3. Pi semantic Vault extraction uses the same protected lock. Graph queries run independently of writers. <!-- @impl: preseed/agents/pi/prompts/vault-extract-prompt.md::graphify-global.lock --> <!-- @test: src/__tests__/lib/pi-read-only-graph.test.ts (REQ-VAULT-014: native queries run at lowest priority without refreshing or saving results) -->
 4. Attached Claude CI monitoring creates no script, PID, or result-log artifact in disposable storage. <!-- @impl: preseed/agents/claude/skills/ci-monitoring/scripts/monitor-ci.mjs::monitorCi --> <!-- @manual -->
 
 **Constraints:** Coordination locks remain container-scoped and are not synced to R2; attached monitor state remains task-scoped.
@@ -1596,7 +1596,7 @@ CI/CD pipeline, testing strategy, deployment workflow, container sizing, and cos
 
 **Dependencies:** [REQ-VAULT-004](vault.md#req-vault-004-unified-global-knowledge-graph), [REQ-AGENT-254](agents.md#req-agent-254-claude-ci-monitor-launch-policy)
 
-**Verification:** Automated: [entrypoint-context-mode-runtime.test.js](../../host/__tests__/entrypoint-context-mode-runtime.test.js), [graphify-active-repo.test.js](../../host/__tests__/graphify-active-repo.test.js), [pi-memory-vault-delivery.test.ts](../../src/__tests__/lib/pi-memory-vault-delivery.test.ts); Manual: [Attached monitor artifact acceptance](../../documentation/lanes/ci-cd.md#attached-monitor-artifact-acceptance)
+**Verification:** Automated: [entrypoint-context-mode-runtime.test.js](../../host/__tests__/entrypoint-context-mode-runtime.test.js), [memory-capture-pipeline.test.js](../../host/__tests__/memory-capture-pipeline.test.js), [pi-read-only-graph.test.ts](../../src/__tests__/lib/pi-read-only-graph.test.ts); Manual: [Attached monitor artifact acceptance](../../documentation/lanes/ci-cd.md#attached-monitor-artifact-acceptance)
 
 **Status:** Implemented
 

@@ -54,7 +54,7 @@ These compatibility anchors resolve dated changelog references to retired review
 - **Agent marketplace** -- No mechanism for browsing, installing, or sharing community-contributed agent configurations or plugins.
 - **Runtime agent switching** -- Agent type is immutable after session creation. Switching requires creating a new session.
 - **Explicit consult-llm preference toggle** -- There is no separate Settings switch for the multi-model consultation feature. It is active implicitly whenever the user has at least one LLM provider key configured; removing the key is the off-switch.
-- **Graphify hard-block enforcement** -- The count-based PreToolUse hard-block for structural-search tools was removed; graph-first discipline is advisory only (the preseeded rule in [REQ-AGENT-024](#req-agent-024-advanced-session-mode-graph-first-discipline) plus the per-call soft nudge in [REQ-AGENT-091](#req-agent-091-advanced-session-graph-first-runtime-reminders)). The hard-block misfired on legitimate single-file searches the graph-first rule itself excludes.
+- **Graphify hard-block enforcement** -- No runtime checks or reminders accompany ordinary searches. The static rule in [REQ-AGENT-024](#req-agent-024-advanced-session-mode-graph-first-discipline) limits queries to explicit requests.
 
 ### Domain Dependencies
 
@@ -102,9 +102,10 @@ These compatibility anchors resolve dated changelog references to retired review
 
 1. Pi receives dedicated image-build pre-warming. <!-- @impl: Dockerfile::NODE_COMPILE_CACHE --> <!-- @manual -->
 2. Pi extension npm dependencies are available from the image cache without overwriting restored user package metadata. <!-- @impl: entrypoint.sh::warm_pi_npm_dependencies --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-001: Pi npm warm cache seeds dependencies without overwriting user package metadata) -->
-3. The image build fails if either committed pre-warmed Pi SDK dependency/override pin differs from the lock-backed runtime-agent pin or installed version. <!-- @impl: Dockerfile::verify-pi-lockstep --> <!-- @impl: scripts/verify-pi-lockstep.mjs::verifyPiLockstep --> <!-- @test: host/__tests__/pi-lockstep.test.js (REQ-AGENT-001 AC6: Pi image lockstep fails closed) -->
+3. The image build rejects a prewarm dependency, override, installed Pi version or development SDK pin (`pi-agent-core`, `pi-ai`, `pi-tui` in either manifest) that differs from the lock-backed runtime Pi release. Both locks must identify the same Pi archives. <!-- @impl: Dockerfile::verify-pi-lockstep --> <!-- @impl: scripts/verify-pi-lockstep.mjs::verifyPiLockstep --> <!-- @test: host/__tests__/pi-lockstep.test.js (REQ-AGENT-271 AC3: Pi image lockstep fails closed) --> <!-- @test: host/__tests__/pi-runtime-pins.test.js (REQ-AGENT-271 AC3: rejects missing or divergent SDK library pins in either manifest) --> <!-- @test: host/__tests__/pi-runtime-pins.test.js (REQ-AGENT-271 AC3: locks the same Pi release and archive integrity in the runtime and prewarm trees) -->
 4. The build rejects missing or mismatched managed package installations and any difference between Pi's discovered managed npm entrypoints and the managed npm portion of the warm list. <!-- @impl: scripts/verify-pi-lockstep.mjs::verifyJitiInventory --> <!-- @test: host/__tests__/pi-hermes-live-index.test.js (REQ-AGENT-271 AC4: the warm inventory rejects a missing package or omitted entrypoint) -->
 5. Image qualification requires a fresh offline Hermes indexing worker to hit the baked cache without opening a conversation. <!-- @impl: scripts/verify-pi-lockstep.mjs::warmHermesWorker --> <!-- @test: host/__tests__/pi-hermes-live-index.test.js (REQ-AGENT-271 AC5: a fresh Hermes worker reuses the disk cache without a transcript) -->
+6. Pi prioritizes input over tool subprocesses, background subagents and maintenance without lowering its interactive process priority. <!-- @impl: scripts/patch-pi-tool-priority.mjs::patchPiToolPriority --> <!-- @test: host/__tests__/pi-tool-priority.test.js (SDK and bundled Pi isolate shell and extension exec priorities across concurrent and resumed subagents) --> <!-- @test: host/__tests__/pi-tool-priority.test.js (Hermes live indexing lowers only the Linux worker thread, never the Pi process leader) -->
 
 **Constraints:** Selection excludes only the shared agent launcher; the platform-owned prewarm remains under [REQ-OPS-039](operations.md#req-ops-039-reduced-image-capability-preservation).
 
@@ -112,7 +113,7 @@ These compatibility anchors resolve dated changelog references to retired review
 
 **Dependencies:** [REQ-AGENT-233](#req-agent-233-agent-image-bake-exclusions-and-ide-inventory), [REQ-OPS-039](operations.md#req-ops-039-reduced-image-capability-preservation)
 
-**Verification:** Automated: [entrypoint-runtime-behavior.test.js](../../host/__tests__/entrypoint-runtime-behavior.test.js), [pi-lockstep.test.js](../../host/__tests__/pi-lockstep.test.js), [pi-hermes-live-index.test.js](../../host/__tests__/pi-hermes-live-index.test.js); Manual: [Selected agent image acceptance](../../documentation/lanes/container.md#selected-agent-image-acceptance)
+**Verification:** Automated: [Tool priorities](../../host/__tests__/pi-tool-priority.test.js), [entrypoint-runtime-behavior.test.js](../../host/__tests__/entrypoint-runtime-behavior.test.js), [pi-lockstep.test.js](../../host/__tests__/pi-lockstep.test.js), [Pi runtime pins](../../host/__tests__/pi-runtime-pins.test.js), [pi-hermes-live-index.test.js](../../host/__tests__/pi-hermes-live-index.test.js); Manual: [Selected agent image acceptance](../../documentation/lanes/container.md#selected-agent-image-acceptance)
 
 **Status:** Implemented
 
@@ -543,13 +544,13 @@ These compatibility anchors resolve dated changelog references to retired review
 6. Altered or stale internal Goal prompts cannot start work or replace ordinary input. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchHiddenOwnedPromptLifecycle --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-299: altered and stale hidden Goal prompts do not start work or replace ordinary input) -->
 7. Pi surfaces that support notifications show one fixed **Goal reminder fired** notice per automatic reminder dispatched, without the Goal text. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchHiddenReminderRuntime --> <!-- @manual --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-299: ${surface} gets one fixed notice per dispatched automatic reminder) -->
 
-**Constraints:** None.
+**Constraints:** Startup cancellation preparation rejects unreviewed Pi session or CLI bundle bytes before writing any file. <!-- @impl: scripts/patch-pi-native-model-display.mjs::patchPiNativeModelDisplay --> <!-- @test: preseed/agents/pi/test/native-display-patch.test.mjs (REQ-AGENT-299: startup abort preparation rejects session byte drift before any writes) --> <!-- @test: preseed/agents/pi/test/native-display-patch.test.mjs (REQ-ENTERPRISE-082: display patch rejects ${damage} drift before any writes) -->
 
 **Priority:** P1
 
 **Dependencies:** [REQ-AGENT-294](#req-agent-294-managed-goal-continuation-safety)
 
-**Verification:** Automated: [Prepared Goal runtime](../../host/__tests__/pi-goal-review-control-patch.test.js), [SDK and CLI cancellation](../../scripts/ci/smoke-pi-web-handoff.mjs); Manual: [Goal reminder acceptance across Pi surfaces](../../documentation/lanes/preseed.md#vibe-goal-reminder-acceptance)
+**Verification:** Automated: [Prepared Goal runtime](../../host/__tests__/pi-goal-review-control-patch.test.js), [Native preparation](../../preseed/agents/pi/test/native-display-patch.test.mjs), [SDK and CLI cancellation](../../scripts/ci/smoke-pi-web-handoff.mjs); Manual: [Goal reminder acceptance across Pi surfaces](../../documentation/lanes/preseed.md#vibe-goal-reminder-acceptance)
 
 **Status:** Implemented
 
@@ -1039,7 +1040,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 - Unread snapshots in embedded Chat expose only the current conversation and workspace. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualify) -->
 - Pi Chat handoff is available only in Classic Terminal workspaces. <!-- @impl: src/container/pi-web.ts::isPiWebEligible --> <!-- @test: src/__tests__/container/session-stop.test.ts (REQ-AGENT-272 AC1: the DO refuses a handoff Start with $stored stored and $requested requested) --> <!-- @test: host/__tests__/repository-restore-order.test.js (REQ-TERM-033 AC2: real host prewarm waits for restored snapshot bytes and the init flag) -->
 - Malformed nonempty JSON is rejected before Start claims the session. <!-- @test: src/__tests__/routes/container-lifecycle.test.ts (rejects malformed nonempty Start JSON before claiming the session) -->
-- Use the pinned Pi Web server and installed Pi runtime without changing writer admission or transcript persistence.
+- Use the pinned Pi Web server with the SDK that owns the installed Pi CLI. Managed Terminal must reject an unreviewed Pi version or a changed prompt-preflight boundary before launch. Writer admission and transcript persistence remain unchanged. <!-- @impl: host/src/pi-web-services.ts::managedPiPackage --> <!-- @impl: image/pi-web/native-preflight.mjs::profiles --> <!-- @test: scripts/ci/smoke-pi-web-services.mjs (checkReady) --> <!-- @test: host/__tests__/pi-runtime-pins.test.js (REQ-AGENT-272 AC3: the managed terminal rejects preflight drift before launching Pi) -->
 - A live turn does not move between processes.
 - Default open paths, independently opened panes and VS Code retain their behavior and Git capabilities.
 - [REQ-AGENT-311](#req-agent-311-vibe-to-code-switch-recovery) owns recovery after an interrupted switch.
@@ -1052,7 +1053,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 **Dependencies:** [REQ-AGENT-211](#req-agent-211-classic-agent-transcript-resume), [REQ-TERM-035](terminal.md#req-term-035-terminal-readiness-follows-mode-and-workspace), [REQ-IDE-048](browser-ide.md#req-ide-048-default-workspace-and-dashboard-owned-vs-code-sessions), [REQ-SESSION-018](session-lifecycle.md#req-session-018-d1-lifecycle-evidence-is-generation-fenced), [REQ-SEC-012](security.md#req-sec-012-container-auth-token-per-do-lifecycle)
 
-**Verification:** Automated: [Dashboard](../../web-ui/src/__tests__/components/Dashboard.test.tsx), [Workspace layout](../../web-ui/src/__tests__/components/Layout.test.tsx), [Chat panel](../../web-ui/src/__tests__/components/PiWebChat.test.tsx), [Classic startup](../../host/__tests__/entrypoint-tab-autostart.test.js), [Host switch coordinator](../../host/__tests__/pi-web-handoff.test.js), [Native abort](../../host/__tests__/pi-web-native-stop.test.js), [Primary readiness](../../host/__tests__/prewarm-orphan-expiry.test.js), [Worker creation](../../src/__tests__/routes/session-workspace.test.ts), [Worker Start](../../src/__tests__/routes/container-lifecycle.test.ts), [Classic eligibility at DO Start](../../src/__tests__/container/session-stop.test.ts), [Classic eligibility at Host startup](../../host/__tests__/repository-restore-order.test.js), [Worker ingress](../../src/__tests__/routes/pi-web-auth-chain.test.ts), [native DO relay](../../src/__tests__/container/terminal-ws-relay.test.ts), [Stock service smoke](../../scripts/ci/smoke-pi-web-services.mjs); Manual: [Packaged Chat handoff acceptance](../../documentation/lanes/terminal-and-ide.md#pi-chat-handoff-acceptance)
+**Verification:** Automated: [Dashboard](../../web-ui/src/__tests__/components/Dashboard.test.tsx), [Workspace layout](../../web-ui/src/__tests__/components/Layout.test.tsx), [Chat panel](../../web-ui/src/__tests__/components/PiWebChat.test.tsx), [Classic startup](../../host/__tests__/entrypoint-tab-autostart.test.js), [Host switch coordinator](../../host/__tests__/pi-web-handoff.test.js), [Native abort](../../host/__tests__/pi-web-native-stop.test.js), [Native preflight](../../host/__tests__/pi-runtime-pins.test.js), [Primary readiness](../../host/__tests__/prewarm-orphan-expiry.test.js), [Worker creation](../../src/__tests__/routes/session-workspace.test.ts), [Worker Start](../../src/__tests__/routes/container-lifecycle.test.ts), [Classic eligibility at DO Start](../../src/__tests__/container/session-stop.test.ts), [Classic eligibility at Host startup](../../host/__tests__/repository-restore-order.test.js), [Worker ingress](../../src/__tests__/routes/pi-web-auth-chain.test.ts), [native DO relay](../../src/__tests__/container/terminal-ws-relay.test.ts), [Stock service smoke](../../scripts/ci/smoke-pi-web-services.mjs); Manual: [Packaged Chat handoff acceptance](../../documentation/lanes/terminal-and-ide.md#pi-chat-handoff-acceptance)
 
 **Status:** Planned
 
@@ -3316,15 +3317,15 @@ None.
 1. `graphifyy` installs in every container image with MCP, SQL, and PDF extras, pinned to one tracked version. <!-- @impl: Dockerfile::graphifyy --> <!-- @test: host/__tests__/graphify-image.test.js (REQ-AGENT-023 AC1: packaged Graphify distribution and CLI match the tracked version) --> <!-- @test: host/__tests__/graphify-image.test.js (REQ-AGENT-023 AC1: packaged MCP extra serves an offline graph over stdio) --> <!-- @test: host/__tests__/graphify-image.test.js (REQ-AGENT-023 AC1: packaged SQL extra extracts a table through Graphify) --> <!-- @test: host/__tests__/graphify-image.test.js (REQ-AGENT-023 AC1: packaged PDF extra extracts text and converts markup offline) -->
 2. Claude receives the Graphify MCP server, while Pi receives native `graphify_query`/`graphify_path`/`graphify_explain` tools; both use the upstream engine. <!-- @impl: preseed/agents/claude/plugins/graphify/scripts/graphify-mcp-lazy.py::_load_active_context --> <!-- @impl: preseed/agents/pi/extensions/graphify-native.ts::graphify_query --> <!-- @test: host/__tests__/graphify-mcp-lazy.test.js (REQ-AGENT-023: AC2 preserves) --> <!-- @manual -->
 3. Ambient query capability holds across all session modes. <!-- @impl: Dockerfile::graphifyy --> <!-- @manual -->
-4. Claude tolerates graphless startup, rebinding its queries when the active graph becomes available. <!-- @impl: preseed/agents/claude/plugins/graphify/scripts/graphify-mcp-lazy.py::_load_active_context --> <!-- @test: host/__tests__/graphify-mcp-lazy.test.js (REQ-AGENT-023: AC4 starts graphless and rebinds fresh query contexts without restarting MCP) --> <!-- @manual -->
+4. MCP startup and discovery leave graphs untouched; resolve graph context on each explicit tool call. <!-- @impl: preseed/agents/claude/plugins/graphify/scripts/graphify-mcp-lazy.py::_call_tool --> <!-- @test: host/__tests__/graphify-mcp-lazy.test.js (REQ-AGENT-023: initialize and discovery leave graphs untouched; MCP joins only the selected repo and canonical Vault on demand) -->
 5. Claude and Pi full-semantic extraction scope each semantic-cache write to the files actually dispatched in the current uncached set, preventing a model-attributed out-of-scope node from replacing another file's complete cache entry. <!-- @impl: preseed/agents/claude/skills/graphify/references/extraction-spec.md::Step B3 - Collect, cache, and merge --> <!-- @impl: preseed/agents/pi/skills/graphify/references/build.md::Step 3 — merge chunks into Graphify semantic cache and local fragment --> <!-- @manual -->
 6. Startup restores a missing Graphify command or a dangling command symlink, without replacing an existing resolvable destination. <!-- @impl: entrypoint.sh::ensure_graphify_cli_path --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-023: restores a missing Graphify CLI path without replacing an existing destination) -->
 
 **Constraints:**
 
 - The image uses upstream graphify without a fork; provider/office/video/Neo4j/local-backend extras are not installed.
-- [REQ-AGENT-245](#req-agent-245-graphify-active-repository-and-fallback) owns active-repo and fallback selection; [REQ-AGENT-025](#req-agent-025-post-clone-graph-triage) owns advanced clone consent.
-- Ambient MCP/native query capability is all-mode; conditional routing, build/update skills, Pi workflow assets, clone triage, active-repo tracking, graph summaries, and soft search nudges are advanced-only.
+- [REQ-AGENT-245](#req-agent-245-graphify-active-repository-and-fallback) owns active-repo and fallback selection; [REQ-AGENT-025](#req-agent-025-post-clone-graph-triage) owns clone boundaries.
+- MCP and native queries are available in both modes; advanced workflows additionally support explicit graph builds and updates.
 - Per-branch graphs are unsupported; users refresh after checkout.
 - Existing graph refreshes use the bounded update wrapper, never bare `graphify update`.
 - Pi AST build and refresh default to 600 seconds; `GRAPHIFY_BUILD_TIMEOUT` overrides that limit. <!-- @impl: preseed/agents/pi/scripts/safe-graphify-update.sh::GRAPHIFY_BUILD_TIMEOUT --> <!-- @impl: preseed/agents/pi/scripts/build-graphify-ast.sh::GRAPHIFY_BUILD_TIMEOUT --> <!-- @test: host/__tests__/safe-graphify-update.test.js (REQ-AGENT-023: ${name} defaults to the 600-second timeout CLI contract) --> <!-- @test: host/__tests__/safe-graphify-update.test.js (REQ-AGENT-023: ${name} terminates overdue work and propagates timeout failure) -->
@@ -3350,8 +3351,8 @@ None.
 **Acceptance Criteria:**
 
 1. Advanced mode tracks the active repository by walking up to the nearest Git checkout; a bare graph directory does not establish repository identity. Resolution understands command-local `cd ... &&` and `git -C ...` forms. <!-- @test: src/__tests__/lib/pi-vault-repository.test.ts (REQ-AGENT-245 AC1: git -C selects the command repository (%s)) --> <!-- @impl: preseed/agents/pi/extensions/codeflare-pi.ts::effectivePathForCommand --> <!-- @impl: preseed/agents/pi/extensions/codeflare-pi.ts::updateActiveRepoFromPath --> <!-- @test: host/__tests__/graphify-active-repo.test.js (graphify-active-repo.sh / REQ-VAULT-004 (unified global graph merges vault + active repos)) -->
-2. Pi query tools prefer the session cwd repository graph, then an eligible same-repository sentinel graph, then the merged global graph. A different-repository sentinel cannot displace a known cwd repository. <!-- @test: src/__tests__/lib/pi-vault-repository.test.ts (REQ-AGENT-245 AC2: a graphless known cwd repository rejects a foreign sentinel graph) --> <!-- @impl: preseed/agents/pi/extensions/graphify-helpers.ts::pickGraphSource --> <!-- @test: src/__tests__/lib/graphify-native.test.ts (pickGraphSource (REQ-AGENT-023)) -->
-3. When the active repository has a graph, advanced Pi sessions show a one-line startup notice; graph paths and counts stay in model context. <!-- @impl: preseed/agents/pi/extensions/codeflare-pi.ts::registerCodeflarePi --> <!-- @test: src/__tests__/lib/pi-vault-repository.test.ts (REQ-AGENT-245: shows a short startup notice and keeps graph details in model context) -->
+2. Join the Vault and current checkout when both graphs exist. A path hint cannot override the cwd checkout. <!-- @test: src/__tests__/lib/pi-vault-repository.test.ts (REQ-AGENT-245 AC2: a graphless known cwd repository rejects a foreign sentinel graph) --> <!-- @impl: preseed/agents/pi/extensions/graphify-helpers.ts::pickGraphSource --> <!-- @test: src/__tests__/lib/graphify-native.test.ts (pickGraphSource (REQ-AGENT-023)) -->
+3. Pi leaves graph data out of startup, ordinary tools and prompt assembly. <!-- @test: src/__tests__/lib/pi-vault-repository.test.ts (REQ-AGENT-245: startup and ordinary tools leave graphs untouched until a query) -->
 
 **Constraints:** Pi fails soft when no graph exists; this fallback never authorizes graph creation or refresh.
 
@@ -3359,7 +3360,7 @@ None.
 
 **Dependencies:** [REQ-AGENT-023](#req-agent-023-knowledge-graph-capability-graphify)
 
-**Verification:** Automated: [graphify-active-repo.test.js](../../host/__tests__/graphify-active-repo.test.js), [graphify-native.test.ts](../../src/__tests__/lib/graphify-native.test.ts), [Pi startup notice](../../src/__tests__/lib/pi-vault-repository.test.ts)
+**Verification:** Automated: [graphify-active-repo.test.js](../../host/__tests__/graphify-active-repo.test.js), [graphify-native.test.ts](../../src/__tests__/lib/graphify-native.test.ts), [Pi on-demand routing](../../src/__tests__/lib/pi-vault-repository.test.ts)
 
 **Status:** Implemented
 
@@ -3367,19 +3368,19 @@ None.
 
 ### REQ-AGENT-024: Advanced-Session-Mode Graph-First Discipline
 
-**Intent:** Advanced sessions use a compact decision boundary for existing-graph queries. Runtime reminders live in [REQ-AGENT-091](#req-agent-091-advanced-session-graph-first-runtime-reminders), while build-skill delivery lives in [REQ-AGENT-205](#req-agent-205-graphify-build-skill-delivery).
+**Intent:** Graph access requires a deliberate request, never background inspection.
 
 **Applies To:** Agent
 
 **Acceptance Criteria:**
 
 1. Advanced mode receives one compact Graphify query-routing rule. <!-- @impl: preseed/agents/claude/manifest.json::rules/graphify-routing.md --> <!-- @impl: scripts/agent-seed-core.mjs::compileAgentSeed --> <!-- @manual -->
-2. In advanced mode, broad architecture, dependency, ownership, call-flow, and where-implemented searches use an existing graph before broad text search. <!-- @impl: preseed/agents/claude/rules/graphify-routing.md::Graphify routing --> <!-- @manual -->
+2. Use Graphify tools for requested graph queries, not as an automatic preflight for searches. <!-- @impl: preseed/agents/claude/rules/graphify-routing.md::Graphify routing --> <!-- @manual -->
 3. Known-file edits, Git/CI state, and code changed during the current task skip Graphify. <!-- @impl: preseed/agents/claude/rules/graphify-routing.md::Graphify routing --> <!-- @manual -->
 4. Current source outranks stale graph evidence. <!-- @impl: preseed/agents/claude/rules/graphify-routing.md::Graphify routing --> <!-- @manual -->
 5. In advanced mode, Pi activates hidden native Graphify query tools through its existing `capability` tool. <!-- @impl: preseed/agents/claude/rules/graphify-routing.md::Graphify routing --> <!-- @manual -->
 
-**Constraints:** Query routing is advisory, and the advanced soft nudge never blocks.
+**Constraints:** No graph-availability probes or watchers accompany this rule.
 
 **Priority:** P1
 
@@ -3470,18 +3471,18 @@ None.
 
 ### REQ-AGENT-091: Advanced-session graph-first runtime reminders
 
-**Intent:** Advanced sessions receive a non-blocking graph-first reminder before grep-class tool calls when a repository graph exists.
+**Intent:** Searches remain responsive without checking whether a graph exists.
 
 **Applies To:** Agent
 
 **Acceptance Criteria:**
 
-1. In advanced session mode only, a soft-nudge hook fires on grep-class tool calls and emits a reminder to prefer the graph MCP tools when a graph exists for the cwd; the hook never blocks. <!-- @impl: preseed/agents/claude/plugins/graphify/scripts/graph-first-nudge.sh::TOOL --> <!-- @test: host/__tests__/entrypoint-graphify-hooks.test.js (manifest present + advanced mode: PreToolUse graph-first nudge wired for Grep|Glob and the ctx grep-equivalents (REQ-AGENT-091 AC1)) -->
+1. Grep, Glob and context-mode calls run without graph probes or reminders. <!-- @test: host/__tests__/entrypoint-graphify-hooks.test.js (entrypoint graphify hooks (advanced session mode)) -->
 
 **Constraints:**
 
-- The soft nudge never blocks; graph-first discipline stays advisory through the preseeded rule and per-call nudge.
-- The soft nudge reaches ordinary Grep/Glob and context-mode search and batch calls.
+- Query guidance stays in the static routing rule.
+- A repository path hint never implies a graph query.
 
 **Priority:** P1
 
@@ -3495,30 +3496,30 @@ None.
 
 ### REQ-AGENT-025: Post-Clone Graph Triage
 
-**Intent:** After the agent clones a repo, it must triage whether to build (or refresh) a knowledge graph for it before doing other work, so users on unfamiliar repos do not start cold.
+**Intent:** Repository cloning preserves transcript handover without prompting for graph work.
 
 **Applies To:** Agent
 
 **Acceptance Criteria:**
 
-1. Advanced sessions triage actual `git clone` and `gh repo clone` operations after Bash or context-mode shell execution or batch calls; quoted and echoed examples do not trigger triage. <!-- @impl: preseed/agents/claude/plugins/graphify/scripts/graphify-clone-prompt.sh::COMMAND --> <!-- @impl: preseed/agents/pi/extensions/codeflare-pi.ts::isGitClone --> <!-- @impl: preseed/agents/pi/extensions/codeflare-pi.ts::shellCommandText --> <!-- @impl: preseed/agents/pi/extensions/graphify-helpers.ts::cloneTargetPath --> <!-- @manual: Exercise representative clone commands and inspect the resulting choice set. --> <!-- @test: src/__tests__/lib/graphify-native.test.ts (REQ-AGENT-025 AC1: clone target parser uses executable commands) --> <!-- @test: host/__tests__/entrypoint-graphify-hooks.test.js (REQ-AGENT-025 AC1: executable clone parsing, not quoted separators) -->
-2. Pi delivers clone triage as a hidden native follow-up in the same session after the clone tool call. A short status replaces the injected prompt in chat; the actual consent choice remains available. <!-- @impl: preseed/agents/pi/extensions/codeflare-pi.ts::graphifyClonePromptDecision --> <!-- @manual --> <!-- @test: src/__tests__/lib/pi-vault-repository.test.ts (REQ-AGENT-025: clone triage keeps the directive hidden (%s)) -->
-3. Clone triage resolves the destination from the tool's reported path before falling back to command parsing; unresolved shell variables never appear as destination paths. <!-- @impl: preseed/agents/pi/extensions/graphify-helpers.ts::cloneTargetPath --> <!-- @manual: Exercise representative clone outputs and inspect resolved destinations. -->
-4. When the cloned repository's graph is absent, the directive asks which graph action the user wants before any graph work, offering Full repo AST-only, Full repo semantic intent, or no graph action. <!-- @impl: preseed/agents/pi/extensions/graphify-helpers.ts::renderGraphifyCloneDirective --> <!-- @manual: Exercise a clone without graph output and inspect offered actions. -->
-5. Fresh clone graphs are used as-is. For a stale graph, show a short STALE warning and refresh question without paths or commit IDs. Unknown freshness asks without the stale flag. <!-- @impl: preseed/agents/pi/extensions/codeflare-pi.ts::registerCodeflarePi --> <!-- @impl: preseed/agents/pi/extensions/graphify-helpers.ts::renderGraphifyCloneDirective --> <!-- @impl: preseed/agents/pi/extensions/graphify-helpers.ts::graphifyClonePromptDecision --> <!-- @test: src/__tests__/lib/pi-vault-repository.test.ts (REQ-AGENT-025: clone triage keeps the directive hidden (%s)) --> <!-- @manual -->
+1. Real clone detection rejects quoted command text. <!-- @test: src/__tests__/lib/review-enforcement.test.ts (REQ-AGENT-025 AC1: main Pi clone eligibility rejects quoted separators but keeps real clones) -->
+2. Pi still signals a verified new checkout for transcript handover, without a Graphify follow-up. <!-- @test: src/__tests__/lib/pi-vault-repository.test.ts (REQ-AGENT-025: cloning preserves handover without graph triage (%s)) -->
+3. Resolve the clone destination separately from any graph path. <!-- @test: src/__tests__/lib/graphify-native.test.ts (REQ-AGENT-025 AC1: clone target parser uses executable commands) -->
+4. A clone never triggers graph construction or inspection. <!-- @test: host/__tests__/graphify-active-repo.test.js (REQ-VAULT-004 AC4: ordinary tools, clone and branch switches track only the checkout path) -->
+5. Missing, stale and fresh graphs produce no clone-time notification. <!-- @test: src/__tests__/lib/pi-vault-repository.test.ts (REQ-AGENT-025: cloning preserves handover without graph triage (%s)) -->
 6. The bounded upstream-update wrapper runs only after the user chooses AST-only, and Full semantic build/refresh must pass through graphify skill detection plus post-detection count confirmation before semantic subagents dispatch. <!-- @manual -->
-7. Clone-hook triage is idempotent per cloned directory per session; Pi suppresses follow-up prompts for failed clones, skipped or already-cloned targets, and durable PR-boundary review lanes. <!-- @impl: preseed/agents/pi/extensions/codeflare-pi.ts::shouldHandleClonePrompt --> <!-- @manual -->
+7. Failed and existing checkouts do not authorize a new handover or graph action. <!-- @test: src/__tests__/lib/graphify-native.test.ts (does not offer a parent checkout when a later successful shell step masks a nested clone failure) -->
 
 **Constraints:**
 
-- The hook never invokes Graphify or authorizes updates; it directs the agent to ask before building or refreshing.
-- A same-turn clone-time AST-only or no-graph choice remains valid after detection; Full semantic intent still requires post-detection count confirmation.
+- Only explicit requests authorize graph work.
+- Semantic extraction still requires confirmation after detection.
 
 **Priority:** P1
 
 **Dependencies:** [REQ-AGENT-023](#req-agent-023-knowledge-graph-capability-graphify), [REQ-AGENT-024](#req-agent-024-advanced-session-mode-graph-first-discipline)
 
-**Verification:** Automated: [graphify-native.test.ts](../../src/__tests__/lib/graphify-native.test.ts), [entrypoint-graphify-hooks.test.js](../../host/__tests__/entrypoint-graphify-hooks.test.js); Manual: [Graphify workflow acceptance](../../documentation/lanes/preseed.md#graphify-workflow-acceptance)
+**Verification:** Automated: [Pi clone boundary](../../src/__tests__/lib/pi-vault-repository.test.ts), [graphify-native.test.ts](../../src/__tests__/lib/graphify-native.test.ts), [entrypoint-graphify-hooks.test.js](../../host/__tests__/entrypoint-graphify-hooks.test.js); Manual: [Graphify workflow acceptance](../../documentation/lanes/preseed.md#graphify-workflow-acceptance)
 
 **Status:** Implemented
 
@@ -3532,15 +3533,15 @@ None.
 
 **Acceptance Criteria:**
 
-1. Knowledge-graph artefacts are excluded from R2 sync, so they never round-trip through user-bucket storage. <!-- @impl: entrypoint.sh::RCLONE_FILTERS_COMMON --> <!-- @test: host/__tests__/entrypoint-rclone-filters.test.js (statically excludes ephemeral caches, repo graphify-out, and R2 secrets in both modes (REQ-STOR-004 AC6 / REQ-AGENT-026 AC1)) -->
-2. The container image registers the graphify semantic merge driver globally, independent of session mode. <!-- @impl: Dockerfile::merge.graphify.driver --> <!-- @manual -->
-3. Repo owners with push permission commit the queryable graph and report so contributors inherit the graph on clone. <!-- @manual -->
-4. For repos without push permission, the graph lives in the working tree only and is ephemeral. <!-- @manual -->
-5. Concurrent edits to the graph artefact are auto-resolved by the registered merge driver without manual JSON conflict resolution. <!-- @manual -->
+1. Repository graph artefacts are excluded from R2 sync, so they never round-trip through user-bucket storage. <!-- @impl: entrypoint.sh::RCLONE_FILTERS_COMMON --> <!-- @test: host/__tests__/entrypoint-rclone-filters.test.js (statically excludes ephemeral caches, repo graphify-out, and R2 secrets in both modes (REQ-STOR-004 AC6 / REQ-AGENT-026 AC1)) -->
+2. No automatic Git driver runs Graphify on repository conflicts. <!-- @manual -->
+3. Only on an explicit repository graph build or update, commit durable graph artifacts to that repository itself. <!-- @manual -->
+4. Repository persistence grants no additional push permission. <!-- @manual -->
+5. Resolve conflicting graph artifacts explicitly, without an automatic graph rewrite. <!-- @manual -->
 
 **Constraints:**
 
-- Per-repo ignore and merge-attribute wiring is the responsibility of the graphify skill ([REQ-AGENT-024](#req-agent-024-advanced-session-mode-graph-first-discipline) AC4); this REQ covers only the platform-level pieces (sync exclusion, global merge-driver registration).
+- Preserve local ignore rules and respect repository-specific artifact policy.
 - Repository-specific policy may omit regenerable HTML and callflow outputs.
 
 **Priority:** P1
@@ -3555,14 +3556,14 @@ None.
 
 ### REQ-AGENT-027: Context-Mode Interoperability
 
-**Intent:** When the context-mode plugin is preseeded, the graphify CLI must coexist with context-mode and the graph-first soft-nudge must reach the agent through context-mode's redirected tool-call path.
+**Intent:** Explicit Graphify tools coexist with context-mode without adding search hooks.
 
 **Applies To:** Agent
 
 **Acceptance Criteria:**
 
 1. Preseeded context-mode does not block ordinary Bash Graphify queries or updates or require a command-routing whitelist; the separate graph update authorization rules still apply. <!-- @manual -->
-2. When a graph exists, [REQ-AGENT-091](#req-agent-091-advanced-session-graph-first-runtime-reminders)'s reminder reaches ordinary grep-class tools and the context-mode search and batch equivalents. <!-- @impl: entrypoint.sh::GRAPHIFY_HOOKS --> <!-- @impl: preseed/agents/claude/plugins/graphify/scripts/graph-first-nudge.sh::INPUT --> <!-- @test: host/__tests__/entrypoint-graphify-hooks.test.js (manifest present + advanced mode: PreToolUse graph-first nudge wired for Grep|Glob and the ctx grep-equivalents (REQ-AGENT-091 AC1)) --> <!-- @test: host/__tests__/graph-first-nudge.test.js (graph-first-nudge.sh) -->
+2. Context-mode search and batch operations do not invoke Graphify. <!-- @test: host/__tests__/entrypoint-graphify-hooks.test.js (entrypoint graphify hooks (advanced session mode)) -->
 
 **Constraints:**
 
@@ -3572,7 +3573,7 @@ None.
 
 **Dependencies:** [REQ-AGENT-023](#req-agent-023-knowledge-graph-capability-graphify), [REQ-AGENT-024](#req-agent-024-advanced-session-mode-graph-first-discipline), [REQ-AGENT-091](#req-agent-091-advanced-session-graph-first-runtime-reminders)
 
-**Verification:** Automated: [graph-first-nudge.test.js](../../host/__tests__/graph-first-nudge.test.js), [entrypoint-graphify-hooks.test.js](../../host/__tests__/entrypoint-graphify-hooks.test.js); Manual: [Graphify workflow acceptance](../../documentation/lanes/preseed.md#graphify-workflow-acceptance)
+**Verification:** Automated: [entrypoint-graphify-hooks.test.js](../../host/__tests__/entrypoint-graphify-hooks.test.js); Manual: [Graphify workflow acceptance](../../documentation/lanes/preseed.md#graphify-workflow-acceptance)
 
 **Status:** Implemented
 
@@ -3824,7 +3825,7 @@ None.
 
 ### REQ-AGENT-034: `/sdd init` Enrichment Pass with Graphify
 
-**Intent:** After `/sdd init` accepts the user's draft, an enrichment pass tightens the spec by walking the project's knowledge graph: cross-link dependencies, seed ADRs from architecturally-central nodes, seed glossary terms from concept nodes.
+**Intent:** Enrich accepted drafts with cross-links, founding decisions and glossary terms from the draft and source, using graph evidence only on request.
 
 **Applies To:** User
 
@@ -3834,8 +3835,8 @@ None.
 2. The cross-link sub-pass adds every REQ that references another REQ concept by name to the parent's `Dependencies:` as a linked `REQ-X-NNN` heading anchor. <!-- @manual -->
 3. The ADR-seed sub-pass writes 3-8 founding technology-choice ADRs with an index and per-decision sections. <!-- @manual -->
 4. The glossary-seed sub-pass gives every product noun, vendor name, and protocol mentioned in any REQ Intent or AC body a one-line definition in the specification glossary. <!-- @manual -->
-5. Enrichment queries the project's graph for cross-links, founding-decision candidates and glossary concepts, and validates non-obvious dependency edges with graph paths. <!-- @manual -->
-6. Without a graph, enrichment prompts once; declining uses the draft-based heuristic and records reduced cross-link density. <!-- @manual -->
+5. Use graph paths for enrichment only if Graphify was explicitly requested. <!-- @manual -->
+6. Otherwise use the draft-based heuristic without prompting for a graph build. <!-- @manual -->
 7. Graphify MCP tools are tool-agnostic across Bash and context-mode surfaces; the enrichment-pass contract is identical regardless of which tool surface is active. <!-- @manual -->
 
 **Constraints:**
@@ -4111,8 +4112,8 @@ None.
 **Acceptance Criteria:**
 
 1. Before dispatching semantic-extraction subagents in a Claude `/graphify` build, the agent presents an `AskUserQuestion` with exactly two modes: AST-only and Full. The Full option includes the actual subagent count and a wall-time estimate. <!-- @impl: preseed/agents/claude/skills/graphify/SKILL.md::AskUserQuestion --> <!-- @impl: preseed/agents/claude/skills/graphify/SKILL.md::uncached_doc_paper_files --> <!-- @manual -->
-2. In Pi, after detection, the graph refresh choice offers Architecture graph, Full repo AST-only, Full repo semantic, and an explicit no-graph option that stops without modifying `graphify-out`. <!-- @impl: preseed/agents/pi/skills/graphify/SKILL.md::Architecture --> <!-- @impl: preseed/agents/pi/skills/graphify/SKILL.md::graphify-out --> <!-- @manual: Inspect Pi clone-time graph refresh choices. -->
-3. Clone-time AST-only and no-graph choices suppress the duplicate post-detection mode question; clone-time Full semantic is intent only, and the agent must show the actual uncached file/subagent counts after detection and get confirmation before dispatching semantic subagents. <!-- @impl: preseed/agents/claude/skills/graphify/SKILL.md::uncached --> <!-- @impl: preseed/agents/pi/skills/graphify/SKILL.md::uncached --> <!-- @manual: Inspect clone-time suppression and semantic confirmation behavior. -->
+2. In Pi, after detection, the graph refresh choice offers Architecture graph, Full repo AST-only, Full repo semantic, and an explicit no-graph option that stops without modifying `graphify-out`. <!-- @impl: preseed/agents/pi/skills/graphify/SKILL.md::Architecture --> <!-- @impl: preseed/agents/pi/skills/graphify/SKILL.md::graphify-out --> <!-- @manual: Inspect Pi explicit graph refresh choices. -->
+3. Explicit AST-only and no-graph choices suppress the duplicate post-detection mode question; requested Full semantic is intent only, and the agent must show the actual uncached file/subagent counts after detection and get confirmation before dispatching semantic subagents. <!-- @impl: preseed/agents/claude/skills/graphify/SKILL.md::uncached --> <!-- @impl: preseed/agents/pi/skills/graphify/SKILL.md::uncached --> <!-- @manual: Inspect requested suppression and semantic confirmation behavior. -->
 4. The semantic option is hidden when the corpus contains zero docs/papers/images; code-only repos still offer the Pi Architecture graph, Full repo AST-only, and no-graph options. <!-- @manual -->
 
 **Constraints:**

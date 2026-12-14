@@ -1,4 +1,4 @@
-// Managed Terminal Pi 1.7.0 and 1.8.0. Its public ExtensionContext reports agent
+// Managed Terminal Pi. The public ExtensionContext reports agent
 // runs but not the awaited prompt preflight. Expose only that native counter;
 // leave the installed package, stock pi-web, and other Pi processes untouched.
 import { readFileSync, realpathSync } from 'node:fs';
@@ -8,9 +8,11 @@ import { pathToFileURL } from 'node:url';
 
 const bundle = dirname(realpathSync(process.argv[1]));
 const { version } = JSON.parse(readFileSync(join(bundle, '../../package.json'), 'utf8'));
+const preparedBoundary = 'this._promptPreflightCount++;let prepared;try{if(prepared=await this._preparePrompt(text,options),!prepared)return;if(this.isStreaming){await this._queuePrompt(prepared.text,prepared.images,options);return}await this._validateModelAndAuth()}finally{this._promptPreflightCount--}';
 const profiles = {
   '1.7.0': ['chunk-Q6QBNASS.js', 'this._promptPreflightCount++;let trigger;try{trigger=await this._preparePrompt(text,options)}finally{this._promptPreflightCount--}'],
-  '1.8.0': ['chunk-F5RK6SS3.js', 'this._promptPreflightCount++;let prepared;try{if(prepared=await this._preparePrompt(text,options),!prepared)return;if(this.isStreaming){await this._queuePrompt(prepared.text,prepared.images,options);return}await this._validateModelAndAuth()}finally{this._promptPreflightCount--}'],
+  '1.8.0': ['chunk-F5RK6SS3.js', preparedBoundary],
+  '1.10.0': ['chunk-A6IMDCBN.js', preparedBoundary],
 };
 if (!Object.hasOwn(profiles, version)) throw new Error('Unreviewed managed Pi prompt preflight version');
 const [name, boundary] = profiles[version];

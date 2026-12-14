@@ -9,6 +9,7 @@ if (!pkg || JSON.parse(readFileSync(join(pkg, 'package.json'), 'utf8')).version 
   throw new Error('Unsupported Hermes version: review the live index patch before updating the pin');
 }
 const reviewed = {
+  'src/handlers/child-process-watchdog.mjs': '040f4b9f963ef2ed7850d47cb457368333e0f76b6086b81f3f13ae4de4e52d3b',
   'src/handlers/sync-markdown-memories.ts': 'dca297e7467d4b9bd22ba9b570ca5cc62185053008139e957af34b30dacde91f',
   'src/index.ts': 'b684f8cc536f60fc2c77210ed6b837d750fd0da1de87b34629ad00acd554c2cd',
   'src/store/session-parser.ts': 'e83f2894585f395b6e692f96bab97639e79a90015251dec2ed43af0b916e7c80',
@@ -264,7 +265,15 @@ let syncMarkdown = change(files['src/handlers/sync-markdown-memories.ts'], `  co
 `, '');
 syncMarkdown = change(syncMarkdown, 'scanProjectDirs(agentRoot: string, globalDir: string,', 'scanProjectDirs(agentRoot: string,');
 syncMarkdown = change(syncMarkdown, 'scanProjectDirs(agentRoot, globalDir, projectsMemoryDir)', 'scanProjectDirs(agentRoot, projectsMemoryDir)');
+// Only this standalone watchdog and the memory child it launches, never
+// Hermes's in-process extension or the interactive Pi invoking pi.exec.
+const watchdog = 'src/handlers/child-process-watchdog.mjs';
+const watched = change(files[watchdog], 'const child = spawn(command, args, {',
+  `import { setPriority } from "node:os";
+if (import.meta.main) setPriority(0, 19);
+const child = spawn(command, args, {`);
 for (const [file, source] of Object.entries(additions)) writeFileSync(join(pkg, file), source, { flag: 'wx' });
+writeFileSync(join(pkg, watchdog), watched);
 writeFileSync(join(pkg, 'src/handlers/sync-markdown-memories.ts'), syncMarkdown);
 writeFileSync(join(pkg, 'src/index.ts'), main);
 writeFileSync(join(pkg, 'src/store/session-parser.ts'), parser);

@@ -6,12 +6,12 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { closeSync, constants, existsSync, fstatSync, mkdirSync, openSync, readSync, readdirSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, mkdirSync, openSync, readSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { clearCloneTargetState, cloneTargetHadGit, cloneTargetPath, isNewCloneCheckout, effectiveCwdForCommand, graphifyClonePromptDecision, isFailedToolExecution, isVaultRepository, rememberCloneTargetHadGit, renderGraphifyCloneDirective } from "./graphify-helpers";
+import { clearCloneTargetState, cloneTargetHadGit, cloneTargetPath, isNewCloneCheckout, effectiveCwdForCommand, isFailedToolExecution, isVaultRepository, rememberCloneTargetHadGit } from "./graphify-helpers";
 import { activateRegisteredTools, type ToolActivationPi } from "./capability-helpers";
 import { sddCommandDecision, sddWorkflowExecutionText, sddWorkflowScopeText, type SddRepoState, SDD_HELP_TEXT } from "./sdd-helpers";
-import { recallActiveRepo, rememberActiveRepo, shellInvocations } from "./active-repo-memory";
+import { rememberActiveRepo, shellInvocations } from "./active-repo-memory";
 import { attributionBlockReason, localBuildBlockReason, executableShellCommands, shellCommandArguments, shellCommandExecutable } from "./guard-helpers";
 
 export { recallActiveRepo, rememberActiveRepo } from "./active-repo-memory";
@@ -56,9 +56,6 @@ type ExtensionAPI = ToolActivationPi & {
 const CACHE_DIR = "/home/user/.cache/codeflare-hooks";
 const ACTIVE_REPO_FILE = join(CACHE_DIR, "graphify-active-cwd");
 const VAULT_ROOT = "/home/user/Vault";
-const GLOBAL_GRAPH_LOCK = "/run/codeflare/locks/graphify-global.lock";
-const GLOBAL_MANIFEST = "/home/user/.graphify/global-manifest.json";
-
 function ensureCacheDir(): void {
   mkdirSync(CACHE_DIR, { recursive: true });
 }
@@ -78,14 +75,6 @@ function shell(command: string, cwd: string): string {
   return execFileSync("bash", ["-lc", command], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 5000 }).trim();
 }
 
-function currentBranch(repo: string): string | undefined {
-  try {
-    return shell("git branch --show-current", repo) || undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 function currentHead(repo: string): string | undefined {
   try {
     return shell("git rev-parse HEAD", repo) || undefined;
@@ -102,12 +91,6 @@ function effectivePathForCommand(command: string, cwd: string): string {
   const gitC = command.match(/(?:^|[;&|\n]\s*)git\s+-C\s+("[^"]+"|'[^']+'|[^\s;&|\n]+)/);
   if (gitC?.[1]) return resolve(cwd, unquoteShellToken(gitC[1]));
   return resolve(effectiveCwdForCommand(command, cwd));
-}
-
-function repoIdentity(repo: string): string {
-  const branch = currentBranch(repo) ?? "detached";
-  const head = currentHead(repo);
-  return head ? `${basename(repo)}:${branch}@${head.slice(0, 12)}` : `${basename(repo)}:${branch}`;
 }
 
 function persistActiveRepo(repo: string): void {
@@ -158,75 +141,6 @@ function activeRepo(ctx: ExtensionContext): string | undefined {
   return undefined;
 }
 
-function hasGraph(repo: string): boolean {
-  return existsSync(join(repo, "graphify-out", "graph.json"));
-}
-
-type GraphFreshness = {
-  graphPath: string;
-  status: "fresh" | "stale" | "unknown";
-  built?: string;
-  head?: string;
-  reason?: string;
-};
-
-function graphFreshness(repo: string): GraphFreshness {
-  const graphPath = join(repo, "graphify-out", "graph.json");
-  const head = currentHead(repo);
-  try {
-    if (statSync(graphPath).size > 31457280) {
-      return { graphPath, status: "unknown", head, reason: "graph is too large to inspect synchronously" };
-    }
-    const graph = JSON.parse(readFileSync(graphPath, "utf8")) as { built_at_commit?: unknown };
-    const built = typeof graph.built_at_commit === "string" ? graph.built_at_commit : undefined;
-    if (!built || !head) {
-      return { graphPath, status: "unknown", built, head, reason: built ? "repo HEAD unavailable" : "graph has no built_at_commit metadata" };
-    }
-    return { graphPath, status: built === head ? "fresh" : "stale", built, head };
-  } catch {
-    return { graphPath, status: "unknown", head, reason: "graph metadata could not be read" };
-  }
-}
-
-function existingGraphCloneNotice(repo: string): string {
-  const freshness = graphFreshness(repo);
-  const identity = repoIdentity(repo);
-  if (freshness.status === "stale" && freshness.built && freshness.head) {
-    return `Graphify graph already exists for ${identity}, but it is stale: graph built at ${freshness.built.slice(0, 12)}, repo HEAD is ${freshness.head.slice(0, 12)}.`;
-  }
-  return `Graphify graph already exists for ${identity}, but freshness could not be verified (${freshness.reason ?? "unknown reason"}).`;
-}
-
-function graphSummary(repo: string): string | undefined {
-  const graphPath = join(repo, "graphify-out", "graph.json");
-  if (!existsSync(graphPath)) return undefined;
-  try {
-    // Skip the synchronous parse on very large graphs; reading a multi-MB graph at
-    // session start would block the agent. 30MB mirrors the Claude session-start guard.
-    if (statSync(graphPath).size > 31457280) {
-      return `Graphify repo graph available for ${basename(repo)} at ${graphPath} (large graph; node counts skipped).`;
-    }
-    const graph = JSON.parse(readFileSync(graphPath, "utf8")) as { nodes?: unknown[]; links?: unknown[]; edges?: unknown[]; built_at_commit?: string };
-    const nodes = Array.isArray(graph.nodes) ? graph.nodes.length : 0;
-    const links = Array.isArray(graph.links) ? graph.links.length : Array.isArray(graph.edges) ? graph.edges.length : 0;
-    const built = typeof graph.built_at_commit === "string" ? graph.built_at_commit : undefined;
-    const branch = currentBranch(repo);
-    const branchText = branch ? ` Branch: ${branch}.` : "";
-    let freshness = "";
-    if (built) {
-      const head = currentHead(repo);
-      freshness = head
-        ? built === head
-          ? ` Fresh at ${head.slice(0, 12)}.`
-          : ` Stale: built at ${built.slice(0, 12)}, repo HEAD is ${head.slice(0, 12)}.`
-        : ` Built at ${built.slice(0, 12)}.`;
-    }
-    return `Graphify repo graph available for ${repoIdentity(repo)}: ${nodes} nodes, ${links} links at ${graphPath}.${branchText}${freshness}`;
-  } catch {
-    return `Graphify repo graph available for ${basename(repo)} at ${graphPath}.`;
-  }
-}
-
 function isGraphifyQuery(command: string): boolean {
   return /(^|[;&|\n]\s*)graphify\s+(query|path|explain)\b/.test(command);
 }
@@ -263,83 +177,6 @@ function resultText(event: any): string {
     return content.map((item) => item?.type === "text" ? String(item.text ?? "") : "").join("\n");
   }
   return typeof content === "string" ? content : "";
-}
-
-function graphifyToolInput(event: any): Record<string, unknown> {
-  const input = event?.input ?? event?.params ?? event?.args ?? {};
-  return input && typeof input === "object" ? input : {};
-}
-
-function missingWorkspaceGraphError(event: any): boolean {
-  if (event?.isError !== true) return false;
-  return /graph file not found:\s*\/home\/user\/workspace\/graphify-out\/graph\.json/.test(resultText(event));
-}
-
-function graphifyFallbackArgs(toolName: string, input: Record<string, unknown>, graphPath: string): { args: string[]; details: Record<string, unknown> } | undefined {
-  if (toolName === "graphify_query") {
-    if (typeof input.question !== "string" || !input.question.trim()) return undefined;
-    const mode = input.mode === "dfs" ? "dfs" : "bfs";
-    const budget = typeof input.budget === "number" && Number.isFinite(input.budget) ? Math.floor(input.budget) : 2000;
-    return {
-      args: ["query", input.question, ...(mode === "dfs" ? ["--dfs"] : []), "--budget", String(budget), "--graph", graphPath],
-      details: { question: input.question, mode },
-    };
-  }
-  if (toolName === "graphify_path") {
-    if (typeof input.from !== "string" || typeof input.to !== "string") return undefined;
-    return {
-      args: ["path", input.from, input.to, "--graph", graphPath],
-      details: { from: input.from, to: input.to },
-    };
-  }
-  if (toolName === "graphify_explain") {
-    if (typeof input.concept !== "string" || !input.concept.trim()) return undefined;
-    return {
-      args: ["explain", input.concept, "--graph", graphPath],
-      details: { concept: input.concept },
-    };
-  }
-  return undefined;
-}
-
-function fallbackGraphifyToolResult(event: any, ctx: ExtensionContext): { content: Array<{ type: "text"; text: string }>; details: Record<string, unknown>; isError: false } | undefined {
-  const toolName = String(event?.toolName ?? "").toLowerCase();
-  if (!isGraphifyTool(toolName) || !missingWorkspaceGraphError(event)) return undefined;
-  const repo = activeRepo(ctx);
-  // Active repo graph wins; otherwise fall back to the merged global graph
-  // (vault + every globally-added repo) so vault/global queries work when
-  // there is no cloned repo and the native tool resolved the nonexistent
-  // /home/user/workspace/graphify-out path.
-  const GLOBAL_GRAPH = "/home/user/.graphify/global-graph.json";
-  const useRepo = !!repo && hasGraph(repo);
-  const graphPath = useRepo
-    ? join(repo as string, "graphify-out", "graph.json")
-    : (existsSync(GLOBAL_GRAPH) ? GLOBAL_GRAPH : undefined);
-  if (!graphPath) return undefined;
-
-  const fallback = graphifyFallbackArgs(toolName, graphifyToolInput(event), graphPath);
-  if (!fallback) return undefined;
-
-  try {
-    const output = execFileSync("graphify", fallback.args, {
-      cwd: useRepo ? (repo as string) : "/home/user",
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-      timeout: 60000,
-      maxBuffer: 1024 * 1024,
-    }).trim();
-    const identity = useRepo ? repoIdentity(repo as string) : "merged global graph";
-    const note = useRepo
-      ? `[Codeflare Pi fallback: queried ${graphPath} for active repo ${identity} because the native tool resolved /home/user/workspace/graphify-out.]`
-      : `[Codeflare Pi: resolved the merged global graph ${graphPath} (vault + all repos).]`;
-    return {
-      content: [{ type: "text", text: `${output}\n\n${note}` }],
-      details: { ...fallback.details, result: output, graph: graphPath, activeRepo: identity },
-      isError: false,
-    };
-  } catch {
-    return undefined;
-  }
 }
 
 function isGitClone(command: string): boolean {
@@ -682,173 +519,10 @@ async function sendWorkflowMessage(pi: ExtensionAPI, ctx: ExtensionCommandContex
   pi.sendUserMessage(message);
 }
 
-export type GlobalGraphPlan = {
-  remove: string[];
-  add?: { graph: string; tag: string };
-};
-
-/**
- * The same invariant graphify-active-repo.sh enforces on the Claude runtime
- * (REQ-VAULT-004 AC6, REQ-VAULT-014 AC5): the global manifest holds
- * `user_vault` plus the active checkout's tag when that checkout has a graph,
- * and nothing else. Pi previously only ever added, so every repo a session
- * touched accumulated in the global graph and queries answered from repos the
- * user had already left.
- *
- * Removals are enumerated from the manifest rather than derived from the
- * previous active repo, so a tag left behind by a crashed run is swept too.
- * An unreadable or malformed manifest yields no removals, which is the
- * conservative direction: adding is idempotent, removing is not.
- *
- * `currentGraphHash` carries the same source-hash dedup the shell hook applies
- * (graphify-active-repo.sh): when the manifest already records this graph there
- * is nothing to publish, so a repo transition stops paying a synchronous
- * `global add` under the lock for a no-op. The recorded path has to match as
- * well as the hash. Tags are keyed by basename, so two checkouts sharing one
- * basename and an identical graph compare equal on hash alone, and skipping the
- * add would leave the tag resolving to the checkout the user just left, which is
- * the drift this reconcile exists to remove. A non-hex or resized stored hash
- * refuses the optimisation rather than trusting it.
- */
-export function planGlobalGraphReconcile(
-  manifestRaw: string | undefined,
-  repo: string,
-  repoHasGraph: boolean,
-  currentGraphHash?: string,
-): GlobalGraphPlan {
-  const keepTag = repoHasGraph ? basename(repo) : "";
-  const graph = join(repo, "graphify-out", "graph.json");
-  let tags: string[] = [];
-  let storedHash: string | undefined;
-  let storedPath: string | undefined;
-  try {
-    const parsed = manifestRaw
-      ? (JSON.parse(manifestRaw) as {
-          repos?: Record<string, { source_hash?: unknown; source_path?: unknown }>;
-        })
-      : undefined;
-    const repos = parsed?.repos;
-    if (repos && typeof repos === "object") {
-      tags = Object.keys(repos);
-      const entry = keepTag ? repos[keepTag] : undefined;
-      if (typeof entry?.source_hash === "string" && /^[0-9a-f]{16}$/.test(entry.source_hash)) {
-        storedHash = entry.source_hash;
-      }
-      if (typeof entry?.source_path === "string") storedPath = entry.source_path;
-    }
-  } catch {
-    tags = [];
-  }
-  const remove = tags.filter((tag) => tag !== "user_vault" && tag !== keepTag);
-  const alreadyPublished =
-    !!currentGraphHash && currentGraphHash === storedHash && storedPath === graph;
-  return keepTag && !alreadyPublished ? { remove, add: { graph, tag: keepTag } } : { remove };
-}
-
-/**
- * Returns false only for a genuine reconcile failure, which is what the
- * session_start handler surfaces. A missing CLI returns true (see the catch).
- */
-export function reconcileGlobalGraph(repo: string): boolean {
-  const graph = join(repo, "graphify-out", "graph.json");
-  try {
-    // The complete manifest/hash decision runs inside the existing writer lock,
-    // not just a stale precomputed set of writes. Positional paths stay inert.
-    execFileSync(
-      "flock",
-      [
-        "-w", "5", GLOBAL_GRAPH_LOCK, "bash", "-c",
-        `set -e
-graph_json="$1"
-repo_tag="$2"
-manifest="$3"
-command -v graphify >/dev/null 2>&1 || exit 127
-keep_tag=""
-need_add=0
-current_hash=""
-if [ -f "$graph_json" ]; then
-    keep_tag="$repo_tag"
-    need_add=1
-    current_hash=$(sha256sum "$graph_json" | awk '{print substr($1,1,16)}')
-    if [ -f "$manifest" ]; then
-        stored_hash=$(jq -r --arg tag "$repo_tag" '.repos[$tag].source_hash // empty' "$manifest")
-        stored_path=$(jq -r --arg tag "$repo_tag" '.repos[$tag].source_path // empty' "$manifest")
-        if [ "$stored_hash" = "$current_hash" ] && [ "$stored_path" = "$graph_json" ]; then
-            need_add=0
-        fi
-    fi
-fi
-# Decide from the manifest ONLY AFTER acquiring the shared writer lock.
-STALE_TAGS=()
-if [ -f "$manifest" ]; then
-    stale=$(jq -r --arg keep "$keep_tag" '.repos // {} | keys[] | select(. != "user_vault" and . != $keep)' "$manifest")
-    while IFS= read -r tag; do
-        [ -z "$tag" ] || STALE_TAGS+=("$tag")
-    done <<< "$stale"
-fi
-for tag in "\${STALE_TAGS[@]}"; do
-    graphify global remove "$tag" >/dev/null 2>&1 || exit 1
-done
-if [ "$need_add" = "1" ]; then
-    graphify global add "$graph_json" --as "$repo_tag" >/dev/null 2>&1 || exit 1
-    # Upstream global_add returns on equal hash before updating source_path.
-    # Compatibility repair: identical bytes need only atomic provenance rebinding,
-    # never removal/re-addition or a graph rebuild. Preserve every other field.
-    if [ -f "$manifest" ] && jq -e --arg tag "$repo_tag" --arg hash "$current_hash" --arg path "$graph_json" \\
-        '.repos[$tag].source_hash == $hash and .repos[$tag].source_path != $path' "$manifest" >/dev/null; then
-        temporary=$(mktemp "\${manifest}.tmp.XXXXXX")
-        trap 'rm -f -- "$temporary"' EXIT
-        jq --arg tag "$repo_tag" --arg path "$graph_json" '.repos[$tag].source_path = $path' "$manifest" > "$temporary"
-        chmod --reference="$manifest" "$temporary"
-        mv -f -- "$temporary" "$manifest"
-    fi
-fi`,
-        "_", graph, basename(repo), GLOBAL_MANIFEST,
-      ],
-      { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
-    );
-    return true;
-  } catch (error) {
-    // A missing flock or graphify binary is a supported configuration, named
-    // as such by entrypoint.sh ("graphify plugin disabled"). Warning about it
-    // on every session start would nag about something the user cannot act on,
-    // so it stays the silent no-op it has always been. The two absences arrive
-    // differently: flock is what execFileSync spawns, so its absence is ENOENT,
-    // while graphify runs inside the locked script and reports itself through
-    // the sentinel exit above.
-    const failure = error as NodeJS.ErrnoException & { status?: number };
-    if (failure?.code === "ENOENT" || failure?.status === 127) return true;
-    // A genuine non-zero exit is different: a failed removal aborts the shared
-    // script before the add, so the active repo can end up absent from the
-    // global graph. Unlike the Claude hook there is no sentinel to withhold and
-    // no next tool call that retries, so the caller surfaces this rather than
-    // letting queries return nothing for a reason the user cannot see.
-    return false;
-  }
-}
-
-function newestVaultMtime(): number | undefined {
-  if (!existsSync(VAULT_ROOT)) return undefined;
-  let newest = 0;
-  const stack = [VAULT_ROOT];
-  while (stack.length > 0) {
-    const dir = stack.pop();
-    if (!dir) continue;
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const path = join(dir, entry.name);
-      if (path.includes("/graphify-out/") || path.includes("/.silverbullet/")) continue;
-      if (entry.isDirectory()) stack.push(path);
-      else if (entry.isFile() && /\.(md|txt|json|yaml|yml)$/i.test(entry.name)) newest = Math.max(newest, statSync(path).mtimeMs);
-    }
-  }
-  return newest || undefined;
-}
-
 export default function registerCodeflarePi(pi: ExtensionAPI) {
   const toolStartArgs = new Map<string, any>();
   const gatedToolIds = new Set<string>();
   const completedClones = new Set<string>();
-
 
   function toolEventId(event: any): string | undefined {
     const id = event?.toolCallId ?? event?.toolUseId ?? event?.id;
@@ -899,7 +573,7 @@ export default function registerCodeflarePi(pi: ExtensionAPI) {
       const repo = activeRepo(ctx) ?? ctx.sessionManager.getCwd();
       activateRegisteredTools(pi, ["subagent"]);
       if (args.trim() === "refresh") {
-        await sendWorkflowMessage(pi, ctx, "/graphify refresh", `Refresh the graphify graph for ${repo}. Use upstream Graphify via /home/user/.pi/agent/scripts/safe-graphify-update.sh for AST refresh, and only run semantic refresh through Pi Agent subagents from this session if the user chooses Full mode in the graphify skill. Merge ${repo}/graphify-out/graph.json into the global graph if present.`);
+        await sendWorkflowMessage(pi, ctx, "/graphify refresh", `Refresh the graphify graph for ${repo}. Use upstream Graphify via /home/user/.pi/agent/scripts/safe-graphify-update.sh for AST refresh, and only run semantic refresh through Pi Agent subagents from this session if the user chooses Full mode in the graphify skill. Commit durable outputs only to that repository. Do not publish a global graph.`);
         return;
       }
       await sendWorkflowMessage(pi, ctx, `/graphify ${args}`.trim(), `${skillPrompt("graphify", "Use graphify to build/query the project graph.")}\n\nTarget repo: ${repo}\nUser command: /graphify ${args}`);
@@ -910,7 +584,7 @@ export default function registerCodeflarePi(pi: ExtensionAPI) {
     description: "Run Codeflare vault operations",
     handler: async (args, ctx) => {
       const action = args.trim() || "status";
-      await sendWorkflowMessage(pi, ctx, `/vault ${action}`, `${skillPrompt("vault-operations", "Use Codeflare vault operations.")}\n\nIf action is index, update the cumulative Vault graph at ~/Vault/graphify-out/vault-graph.json and merge it into the global graph.`);
+      await sendWorkflowMessage(pi, ctx, `/vault ${action}`, `${skillPrompt("vault-operations", "Use Codeflare vault operations.")}\n\nOnly the semantic Vault extraction worker may update the Vault graph. Never build or publish it from this command.`);
     },
   });
 
@@ -922,28 +596,14 @@ export default function registerCodeflarePi(pi: ExtensionAPI) {
   });
 
   pi.on("session_start", (_event, ctx) => {
-    const repo = activeRepo(ctx);
-    if (repo && process.env.CODEFLARE_GRAPH_PUBLICATION_ON_READY !== "1" && !reconcileGlobalGraph(repo)) {
-      ctx.ui.notify(
-        `Graphify global graph not reconciled for ${basename(repo)}; queries may miss this repo. Re-run /graphify or check the graphify CLI.`,
-        "warning",
-      );
-    }
-    if (repo && existsSync(join(repo, "graphify-out", "graph.json"))) {
-      ctx.ui.notify("Graphify · repository graph available", "info");
-    }
+    updateActiveRepoFromPath(ctx.sessionManager.getCwd());
   });
 
   pi.on("before_agent_start", (event, ctx) => {
-    const repo = activeRepo(ctx);
+    updateActiveRepoFromPath(ctx.sessionManager.getCwd());
     const parts = [String(event?.systemPrompt ?? "")];
-    if (repo) {
-      const summary = graphSummary(repo);
-      if (summary) parts.push(`<codeflare_graphify>\n${summary}\n</codeflare_graphify>`);
-    }
-    const vaultMtime = newestVaultMtime();
-    if (vaultMtime) {
-      parts.push(`<codeflare_vault>\nVault exists at ${VAULT_ROOT}. Use vault-note-capture for note requests. If vault files changed and graph context matters, run /vault index.\n</codeflare_vault>`);
+    if (existsSync(VAULT_ROOT)) {
+      parts.push(`<codeflare_vault>\nVault exists at ${VAULT_ROOT}. Use vault-note-capture for note requests.\n</codeflare_vault>`);
     }
     return { systemPrompt: parts.filter(Boolean).join("\n\n") };
   });
@@ -959,7 +619,7 @@ export default function registerCodeflarePi(pi: ExtensionAPI) {
     // A shell command ran if the tool carried one (bash input.command, or the ctx_* tools'
     // code/commands when context-mode is on). Detect by command content, not tool name, so
     // this works whether or not context-mode is active. Also resolve command-local `cd ... &&`
-    // and `git -C ...` forms into the active-repo sentinel before graph-first gating fires.
+    // and `git -C ...` forms into the active-repo sentinel without loading a graph.
     if (command) {
       const attributionReason = attributionBlockReason(command);
       if (attributionReason) return { block: true, reason: attributionReason };
@@ -1018,62 +678,19 @@ export default function registerCodeflarePi(pi: ExtensionAPI) {
     const id = toolEventId(event);
     const cloneTarget = cloneTargetPath(cloneCmd, cwd, resultText(event));
     const hadGit = id && cloneTarget ? cloneTargetHadGit(id, cloneTarget) : undefined;
-    const targetWasAlreadyCloned = hadGit === true;
-    // The interactive runtime is never a review lane, so clone prompts use lane depth 0.
-    // The depth parameter remains part of the pure decision helper contract.
-    const shouldHandleClone = shouldHandleClonePrompt(cloneCmd, targetWasAlreadyCloned, 0);
-    const decision = shouldHandleClone
-      ? graphifyClonePromptDecision({
-        command: cloneCmd,
-        cwd,
-        sessionId: String(ctx.sessionManager?.getSessionId?.() ?? process.ppid),
-        failed: isFailedToolExecution(event),
-        output: resultText(event),
-        findGitRoot,
-        hasGraph,
-        exists: existsSync,
-        freshness: (repo: string) => graphFreshness(repo).status,
-      })
-      : undefined;
-    const repo = updateActiveRepoFromPath(decision?.repo ?? (command ? effectivePathForCommand(command, cwd) : cwd));
-
-    // No hasGraph guard: a checkout without a graph is exactly the case that
-    // must remove the previous repo's tag rather than leave it published.
-    // Failure is not surfaced here, unlike session_start: a repo transition
-    // can happen many times per session and the next one reconciles anyway,
-    // so warning on each would be noise. `void` marks the discard as deliberate.
-    if (repo) void reconcileGlobalGraph(repo);
-
-    if (decision && isNewCloneCheckout(cloneTarget, decision.repo, hadGit) && !completedClones.has(decision.repo)
-      && currentHead(decision.repo)) {
-      completedClones.add(decision.repo);
-      pi.events?.emit("codeflare:repository-cloned", decision.repo);
+    const checkout = cloneTarget && !isFailedToolExecution(event) && shouldHandleClonePrompt(cloneCmd, hadGit === true, 0)
+      ? findGitRoot(cloneTarget) : undefined;
+    updateActiveRepoFromPath(checkout ?? (command ? effectivePathForCommand(command, cwd) : cwd));
+    if (checkout && isNewCloneCheckout(cloneTarget, checkout, hadGit) && !completedClones.has(checkout)
+      && currentHead(checkout)) {
+      completedClones.add(checkout);
+      pi.events?.emit("codeflare:repository-cloned", checkout);
     }
-
-    if (decision && !existsSync(decision.marker)) {
-      writeFileSync(decision.marker, "1", "utf8");
-      if (decision.action.freshness === "fresh") {
-        ctx.ui.notify("Graphify · existing graph is up to date", "info");
-      } else {
-        const notice = decision.action.hasGraph ? existingGraphCloneNotice(decision.repo) : undefined;
-        const directive = renderGraphifyCloneDirective(decision.action);
-        pi.sendMessage({
-          customType: "graphify-clone-triage",
-          content: notice ? `${notice}\n\n${directive}` : directive,
-          display: false,
-        }, { deliverAs: "followUp", triggerTurn: true });
-        const stale = decision.action.freshness === "stale";
-        ctx.ui.notify(stale ? "Graphify: STALE graph. Refresh?" : "Graphify · graph choice requested", stale ? "warning" : "info");
-      }
-    }
-
   };
 
   pi.on("tool_result", (event: any, ctx: any) => {
     const completed = withStartArgs(event);
-    const fallback = fallbackGraphifyToolResult(completed, ctx);
     onToolEnd(completed, ctx);
-    return fallback;
   });
   pi.on("tool_execution_end", (event: any, ctx: any) => onToolEnd(withStartArgs(event), ctx));
 

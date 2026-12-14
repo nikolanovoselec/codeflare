@@ -836,19 +836,19 @@ const Layout: Component<LayoutProps> = (props) => {
     window.open(`/api/vault/${sid}/.codeflare-bootstrap`, '_blank', 'noopener');
   };
 
-  type GraphNotification = { generation: number; pending?: ReturnType<typeof setTimeout>; abort: AbortController;
+  type ReadinessNotification = { generation: number; pending?: ReturnType<typeof setTimeout>; abort: AbortController;
     recover?: () => void; resume?: () => void };
-  const graphNotifications = new Map<string, GraphNotification>();
-  const clearGraphNotification = (id: string) => {
-    const request = graphNotifications.get(id);
+  const readinessNotifications = new Map<string, ReadinessNotification>();
+  const clearReadinessNotification = (id: string) => {
+    const request = readinessNotifications.get(id);
     if (!request) return;
     clearTimeout(request.pending);
     request.abort.abort();
-    graphNotifications.delete(id);
+    readinessNotifications.delete(id);
   };
-  onCleanup(() => { for (const id of graphNotifications.keys()) clearGraphNotification(id); });
+  onCleanup(() => { for (const id of readinessNotifications.keys()) clearReadinessNotification(id); });
   const editorOpenReady = (session: SessionWithStatus) => canOpenBrowserIde(session) && isSessionCardVisible(session);
-  const graphReady = (id: string, generation: number) => {
+  const workspaceReadyForGeneration = (id: string, generation: number) => {
     const session = sessionStore.sessions.find(item => item.id === id);
     if (session?.generation !== generation || isShutdownInProgress(session.shutdownPhase)) return false;
     if (session.workspace === 'vscode') return editorOpenReady(session);
@@ -864,11 +864,11 @@ const Layout: Component<LayoutProps> = (props) => {
     [session.id, { generation: session.generation, status: session.status, workspace: session.workspace,
       editorReady: editorOpenReady(session) }] as const));
   createEffect(on(readinessStates, (sessions, previous) => {
-    for (const [id, request] of graphNotifications) {
+    for (const [id, request] of readinessNotifications) {
       const current = sessions.get(id);
-      if (!current || current.generation !== request.generation) { clearGraphNotification(id); continue; }
+      if (!current || current.generation !== request.generation) { clearReadinessNotification(id); continue; }
       if (current.workspace !== 'vscode') {
-        if (!graphReady(id, request.generation)) clearGraphNotification(id);
+        if (!workspaceReadyForGeneration(id, request.generation)) clearReadinessNotification(id);
         continue;
       }
       const before = previous?.get(id);
@@ -885,14 +885,14 @@ const Layout: Component<LayoutProps> = (props) => {
   }));
   const publishReadyWorkspace = (id: string) => {
     const generation = sessionStore.sessions.find(item => item.id === id)?.generation;
-    if (!SESSION_ID_RE.test(id) || !generation || !Number.isSafeInteger(generation) || generation < 1 || !graphReady(id, generation)) return;
-    if (graphNotifications.get(id)?.generation === generation) return;
-    clearGraphNotification(id);
-    const request: GraphNotification = { generation, abort: new AbortController() };
-    graphNotifications.set(id, request);
+    if (!SESSION_ID_RE.test(id) || !generation || !Number.isSafeInteger(generation) || generation < 1 || !workspaceReadyForGeneration(id, generation)) return;
+    if (readinessNotifications.get(id)?.generation === generation) return;
+    clearReadinessNotification(id);
+    const request: ReadinessNotification = { generation, abort: new AbortController() };
+    readinessNotifications.set(id, request);
     let exhausted = false;
     let recovered = false;
-    const activeAndReady = () => !request.abort.signal.aborted && graphReady(id, generation);
+    const activeAndReady = () => !request.abort.signal.aborted && workspaceReadyForGeneration(id, generation);
     const queueAttempt = (attempt: number, delay: number) => {
       request.resume = () => {
         if (request.pending !== undefined || !activeAndReady()) return;

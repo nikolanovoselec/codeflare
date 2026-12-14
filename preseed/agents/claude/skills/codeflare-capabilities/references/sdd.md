@@ -16,7 +16,7 @@ For a new product, I work from your vision and constraints to a draft you can re
 
 The baseline connects more than feature descriptions. Requirements carry acceptance criteria, constraints, dependencies, status, and references to implementation and tests. Architectural decisions explain choices and consequences. A glossary keeps terminology consistent. Operating documentation covers the surfaces the project actually has: architecture, configuration, APIs, deployment, security, troubleshooting, and other relevant areas.
 
-The Knowledge Graph is part of the workflow. I use it to traverse source, architecture, dependencies, requirements, tests, and decisions as one connected system. Building or refreshing a repository contribution still requires your authorization. Graph relationships supply evidence; they do not decide product intent.
+If you request Graphify, I can query existing graphs to trace source, architecture, dependencies, requirements, tests, and decisions. A repository build requires a separate explicit request. Graph relationships supply evidence; they do not decide product intent.
 
 Source-anchor checks examine whether the specification points to real implementation. Enumeration checks look for implemented surfaces the baseline has omitted. These supplied checks support the workflow; they are not a substitute for judging whether a requirement describes the right behavior.
 

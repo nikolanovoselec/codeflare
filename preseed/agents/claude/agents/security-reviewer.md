@@ -25,9 +25,9 @@ Before scanning anything, identify the project's surface so you don't apply a we
 
 Detect via `package.json`/`Cargo.toml`/`go.mod` (deps), repository layout (`pages/`/`app/` = web; `cmd/` = Go CLI; `src/lib/` only = library), and `documentation/[lanes/]architecture.md` if it exists (flat or nested layout).
 
-## Graph-first for attack-surface mapping
+## Optional Graphify queries for attack-surface mapping
 
-When `graphify-out/graph.json` exists, use graphify to map the attack surface before scanning files individually:
+Use source and tests directly. Only if the user explicitly requests Graphify, supplement them with these queries:
 
 - `mcp__graphify__query_graph("authentication flow")` / `query_graph("user input validation")` / `query_graph("rate limit")` — locate the relevant control points without grepping for every keyword variant.
 - `mcp__graphify__god_nodes()` — every entry point (HTTP route, queue consumer, webhook handler, scheduled job) is a tainted-input source. Audit each.
@@ -35,11 +35,11 @@ When `graphify-out/graph.json` exists, use graphify to map the attack surface be
 - `mcp__graphify__shortest_path(untrusted_input_source, sensitive_sink)` — confirm whether a tainted value can reach a sink; absence of a path means the surface is safe by reachability.
 - `mcp__graphify__get_community(secret_loader)` — co-located code that likely shares the same trust boundary; audit as a unit.
 
-Fall back to Grep only when the graph is absent or when you need exact source text to evaluate a flagged region.
+Verify all conclusions against current source.
 
 ## Cross-session signals (prior security decisions)
 
-Before flagging a control as "missing", query the unified graph:
+Check prior decisions before flagging a control as missing. Only on explicit Graphify request:
 
 - `mcp__graphify__query_graph("security decision")` / `query_graph("threat model")` — surface ADR-tagged decisions about deliberately-accepted risks (e.g. "we accept that internal admin tooling has no rate limit because it's behind Cloudflare Access"). Finding that contradicts such a decision should be DROPPED with the ADR cited, not surfaced as a finding the user already decided about.
 - `mcp__graphify__query_graph("user preferences security")` — surface user-stated thresholds (e.g. "no rate limit on read endpoints", "PII may flow to logs in dev only").
@@ -151,7 +151,7 @@ For detailed vulnerability patterns, code examples, report templates, and PR rev
 ## Exit checklist (verify before reporting done)
 
 - [ ] Project type classified (web/library/CLI/embedded); inapplicable sections skipped, not generically applied
-- [ ] Cross-session check via `mcp__graphify__query_graph("security decision")` ran; ADR-accepted risks dropped from findings
+- [ ] Prior security decisions checked; ADR-accepted risks dropped from findings
 - [ ] Every CRITICAL has a concrete file:line and a remediation example, not just a category label
 - [ ] No CRITICAL is a substring match inside a comment, fixture, or test
 - [ ] Report ends with severity table + verdict (block/warn/pass) per the standard rollup format

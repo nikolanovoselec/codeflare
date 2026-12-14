@@ -1735,16 +1735,16 @@ R2 persistence, rclone bisync, quotas, and file browser.
 **Acceptance Criteria:**
 
 1. After workspace readiness and a successful natural sync, the daily UTC path prepares the deterministic local archive from selected cold captures. <!-- @impl: scripts/compact-session-captures.mjs::prepareArchive --> <!-- @test: host/__tests__/session-capture-compaction.test.js (REQ-MEM-024 AC1-AC4: builds a deterministic idempotent archive with recoverable source boundaries) --> <!-- @test: host/__tests__/entrypoint-session-capture-compaction.test.js (only compacts on natural sync after the workspace is ready to open) --> <!-- @impl: entrypoint.sh::run_vault_session_compaction_after_sync --> <!-- @impl: entrypoint.sh::start_sync_daemon -->
-2. Graph provenance is relocated and the complete cumulative contribution is republished before source deletion. <!-- @impl: entrypoint.sh::run_daily_vault_session_compaction --> <!-- @test: host/__tests__/entrypoint-session-capture-compaction.test.js (archives, relocates, deletes, and bisyncs once per UTC day) -->
+2. Compaction never reads, updates or publishes graphs or queues graph work. <!-- @impl: entrypoint.sh::run_daily_vault_session_compaction --> <!-- @test: host/__tests__/entrypoint-session-capture-compaction.test.js (archives once per UTC day without graph access or a publication queue) -->
 3. The compactor deletes only recorded cold sources whose current content still matches its manifest. <!-- @impl: scripts/compact-session-captures.mjs::deleteVerifiedSources --> <!-- @test: host/__tests__/session-capture-compaction.test.js (REQ-STOR-052 AC3: deletes only exact unchanged archived sources) -->
-4. One bisync publishes the archive, graph update, and source deletions together before the UTC-day completion stamp is written. <!-- @impl: entrypoint.sh::run_daily_vault_session_compaction --> <!-- @test: host/__tests__/entrypoint-session-capture-compaction.test.js (archives, relocates, deletes, and bisyncs once per UTC day) -->
+4. One bisync publishes the archive and source deletions together before the UTC-day completion stamp is written. <!-- @impl: entrypoint.sh::run_daily_vault_session_compaction --> <!-- @test: host/__tests__/entrypoint-session-capture-compaction.test.js (archives once per UTC day without graph access or a publication queue) -->
 5. A failed step leaves the UTC day unstamped so later sync and compaction attempts can continue. Once the archive transfers successfully, a separate incomplete Hermes save does not prevent the completion stamp. <!-- @impl: entrypoint.sh::run_daily_vault_session_compaction --> <!-- @test: host/__tests__/entrypoint-session-capture-compaction.test.js (stops at the first failed step without stamping completion) --> <!-- @test: host/__tests__/entrypoint-session-capture-compaction.test.js (stamps a transferred archive even when Hermes persistence failed) -->
 
 **Constraints:**
 
 - Compaction reuses the existing rclone remote, filters, lock, and bisync owner; it introduces no direct R2 credential, scheduler service, or parallel sync authority.
 - Compaction performs no independent remote reads or verification.
-- The final bisync waits for graph provenance relocation and cumulative `user_vault` publication under [REQ-MEM-023](memory.md#req-mem-023-cold-session-captures-compact-without-losing-memory).
+- Compaction keeps graph evidence unchanged under [REQ-MEM-023](memory.md#req-mem-023-cold-session-captures-compact-without-losing-memory).
 
 **Priority:** P0
 

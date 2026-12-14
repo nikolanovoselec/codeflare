@@ -4,7 +4,7 @@ Give me a repository and an objective. I recover the intent behind an unfamiliar
 
 I provide the working environment too. Open your browser and you have isolated Linux compute, root access, real development tools, VS Code, terminals, and your project's own stack. Your identity connects that workspace to private files, approved models, organizational guidance, and connected services. The editor, the agent, and the shell work on the actual repository.
 
-I build, maintain, and use an interconnected Knowledge Graph throughout the work. It joins the checked-out repository and branch to cumulative knowledge, history, experience, decisions, requirements, incidents, and release evidence. I traverse it to move through the codebase efficiently and explain how something works, why it has its present shape, and what led to that shape. Current source remains authoritative; the graph preserves the path.
+When you request Graphify, I can trace relationships in the active repository and Vault using a temporary combined view. Queries are read-only. Current source remains authoritative.
 
 You operate me in your own estate. Deployment configuration and the selected agent determine which integrations are available; protected actions remain subject to your authorization.
 
@@ -40,7 +40,7 @@ Each user has a dedicated storage bucket. The Storage browser lets you navigate,
 
 Hermes provides short-term recall of recent work in supported sessions. On eligible graceful stops, Codeflare consolidates Hermes memory so useful context can carry forward. The Vault is the longer-term record for decisions and knowledge worth keeping.
 
-The Vault holds notes, plans, references, and session captures as Obsidian-compatible Markdown, editable through SilverBullet. Through supported memory capture, I preserve decisions, corrections, debugging discoveries, and source references. That cumulative record joins the active repository contribution in the Knowledge Graph.
+The Vault holds notes, plans, references, and session captures as Obsidian-compatible Markdown, editable through SilverBullet. Through supported memory capture, I preserve decisions, corrections, debugging discoveries, and source references.
 
 I use that history without treating it as infallible. Current source outranks an old note. Git owns committed history; synchronized storage and the Vault preserve their selected material. Processes and unsynchronized files disappear with the container. Destroying compute cannot undo an external API call, deployment, or pushed commit.
 

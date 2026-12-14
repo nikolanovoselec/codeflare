@@ -163,7 +163,7 @@ Step 1d — print the run summary so the user knows what's happening:
 
 Use `$REVIEW_DIR` for ALL output files and `$REVIEW_DIR/.scope.txt` for scope plumbing in every subsequent phase.
 
-Step 1e — classify graph availability without refreshing it. Use an existing current graph for focused direct-impact lookups. If absent or known stale, record `.no-graph.notice` and fall back to focused source searches. Never refresh/build a graph without explicit user authorization or treat absence as a finding.
+Step 1e — use focused source searches for direct impact. Do not check for a graph, refresh it, or treat its absence as a finding.
 
 ## Phase 2: Parallel Agent Dispatch (6 Task agents)
 
@@ -320,16 +320,7 @@ Follow your standard verification procedure (read REQ, identify impl, read impl,
 read tests, judge per AC, suggest fix type for mismatches). Return the complete
 report to the root in the format defined in your agent definition; write no file.
 
-For REQ-to-impl mapping and AC-to-symbol chain verification, PREFER the
-`mcp__graphify__*` MCP tools (`get_node`, `get_neighbors`, `shortest_path`,
-`query_graph`) over grep-style search. `shortest_path(REQ-X-NNN, <cited-symbol>)`
-is the structural axis for behavioural-match verification: if the graph returns
-a path, the impl chain exists; no path means the implementation is missing or
-named differently. The graph at [PROJECT_ROOT]/graphify-out/graph.json was
-classified without refresh in Phase 1 Step 1e. If [REVIEW_DIR]/.no-graph.notice exists, the
-graph is unavailable or stale - fall back to grep / Read for impl identification
-and record "graph unavailable" as evidence for any unclear verdict. Graphify
-MCP tools work identically under both Bash and context-mode environments.
+For REQ-to-impl mapping and AC-to-symbol chain verification, follow callers and tests in the current source. Report gaps with file and line evidence; no graph access is required.
 
 Severity rubric: CRITICAL for security/auth/billing/data-loss AC mismatches,
 HIGH for behavioral mismatches in general, MEDIUM for unclear verdicts, LOW

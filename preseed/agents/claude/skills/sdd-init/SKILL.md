@@ -1,6 +1,6 @@
 ---
 name: sdd-init
-description: "Workflow for /sdd init bootstrap. Covers greenfield (lean two-confirm flow), Import Mode (two-output: REQs + triage), Resume Mode (drain triage queue), Phase 4 behavioral enumeration (deterministic source-surface walk that drives Phase 5d), Phase 5 enrichment pass (graphify-backed cross-link / ADR-seed / glossary-seed), Phase 7a source-anchor verification, Phase 7b enumeration-coverage verification, and dependency version resolution. Invoked when /sdd init runs. Requires the spec-driven-development skill for REQ format, Status semantics, and templates."
+description: "Workflow for /sdd init bootstrap. Covers greenfield (lean two-confirm flow), Import Mode (two-output: REQs + triage), Resume Mode (drain triage queue), Phase 4 behavioral enumeration (deterministic source-surface walk that drives Phase 5d), Phase 5 enrichment pass (cross-link / ADR-seed / glossary-seed), Phase 7a source-anchor verification, Phase 7b enumeration-coverage verification, and dependency version resolution. Invoked when /sdd init runs. Requires the spec-driven-development skill for REQ format, Status semantics, and templates."
 version: 1.2.0
 ---
 
@@ -283,7 +283,7 @@ Phase 4 is the explicit enumeration step. The agent walks a deterministic source
 
 **Inputs (Import Mode — binding):**
 
-1. `mcp__graphify__god_nodes(top_n=50)` — top-N most-connected nodes (typically class / service / function names).
+1. Only if the user explicitly requests Graphify: `mcp__graphify__god_nodes(top_n=50)` — top-N most-connected nodes (typically class / service / function names).
 2. Filesystem walk: every file under `(lib|src|app)/(services|providers|handlers|controllers|models|domain|core|commands|usecases|workers)/` matching the project's source extensions.
 3. Filesystem walk: every source file with ≥ 100 source lines (comments + blanks excluded), outside test / build / generated directories.
 4. `git log --grep='fix:\|incident\|bug:\|TODO' --pretty=%s` for the last 6 months — issues and bug fixes likely to encode load-bearing behavior.
@@ -310,9 +310,7 @@ The agent persists the table to `.phase-4-enumeration.json` (working-tree interm
 
 ## Enrichment pass (Phase 5 — binding for greenfield and Import Mode)
 
-**Pre-condition: a graphify graph at `graphify-out/graph.json` is the load-bearing source of truth for this phase.** Per REQ-AGENT-025, the post-clone PostToolUse hook prompts the user to build one immediately after `git clone`. If missing at `/sdd init` time, prompt the user ONCE: "No graphify graph found. Build one now via `/graphify cluster-only` (AST-only, free, ~30s)? Or proceed with in-memory enrichment (less reliable cross-link density)?". On accept: dispatch `/graphify cluster-only` and wait. On decline: fallback (below).
-
-After the draft exists in memory, run four passes in one cycle before writing files:
+**Default: use the in-memory heuristic below and verify source directly.** Do not probe for graphs or prompt for a build. Only when the user explicitly requests Graphify enrichment, run these four passes with a current graph. A query does not authorize building or updating a graph.
 
 **a. Cross-link pass.** For every drafted REQ, call `mcp__graphify__get_neighbors(<concept-or-symbol>)` against every named concept, vendor, protocol, file, or symbol in its Intent or AC bullets. Returned neighbors that are other drafted REQs → lift into `Dependencies:` as `[REQ-X-NNN](#req-x-nnn-title-slug)`. Returned CON-* nodes → lift into `Constraints:` as `[CON-X-NNN](constraints.md#con-x-nnn-title-slug)`. Use `mcp__graphify__shortest_path` to validate non-obvious dependency edges before lifting.
 
@@ -332,13 +330,13 @@ After the draft exists in memory, run four passes in one cycle before writing fi
 The four passes run in one in-memory cycle. The user already accepted the full draft in step 3; enrichment does not re-prompt.
 
 **Fallback: in-memory heuristic.** Fire fallback when ANY of:
-1. `graphify-out/graph.json` is absent AND the user declined to build a graph.
+1. Graphify was not requested or a current graph is unavailable.
 2. `god_nodes(top_n=20)` returns zero nodes (graph exists but empty — fresh repo, build truncated). Same trigger if `query_graph` returns no concept nodes during glossary-seed.
 3. Any `mcp__graphify__*` call errors (MCP server down, graph corrupt, permission denied).
 
-Fallback behaviour: walk every drafted REQ; for every other REQ whose Intent or ACs reference the same concept by literal string, propose a `Dependencies:` entry. Same for CON-*. ADR-seed + glossary-seed derived by re-reading the draft, extracting nouns/vendors/protocols. The source-evidence pass (5d) still runs but loses graphify's symbol resolution; it falls back to `Grep` against inferred paths. Print: `Note: enrichment used in-memory heuristic ({reason}). Cross-link density may be lower than a graphify-backed run.` Append same notice to `sdd/spec/changes.md`.
+Default behaviour: walk every drafted REQ; for every other REQ whose Intent or ACs reference the same concept by literal string, propose a `Dependencies:` entry. Same for CON-*. ADR-seed + glossary-seed derived by re-reading the draft, extracting nouns/vendors/protocols. The source-evidence pass (5d) still runs but loses graphify's symbol resolution; it falls back to `Grep` against inferred paths. If requested graph enrichment was unavailable, print: `Note: enrichment used in-memory heuristic ({reason}). Cross-link density may be lower than a graphify-backed run.` Append same notice to `sdd/spec/changes.md`.
 
-Graph tools are independent of the shell surface — no shell wrapper is required for graph queries. The fallback uses no shell tool at all.
+Graph tools are independent of the shell surface — no shell wrapper is required for graph queries. Use source evidence for all later phases; only use graph probes below if explicitly requested.
 
 ## Phase 6 — Documentation lane emission and audit (binding)
 

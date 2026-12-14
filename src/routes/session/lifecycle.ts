@@ -284,9 +284,9 @@ app.post('/:id/workspace-ready', async (c) => {
   if (session.lifecycleGeneration !== generation || session.lifecycleState !== 'running'
     || session.terminationIntentId || session.boundaryActivityId || terminalFenced(session.shutdown)) return c.body(null, 409);
   const container = getContainer(c.env.CONTAINER, getContainerId(bucket, id)) as unknown as {
-    publishWorkspaceGraphs(ref: SessionStopRequest): Promise<Response>;
+    markWorkspaceReady(ref: SessionStopRequest): Promise<Response>;
   };
-  return container.publishWorkspaceGraphs({ bucket, sessionId: id, generation });
+  return container.markWorkspaceReady({ bucket, sessionId: id, generation });
 });
 
 /** KILL is a separate DO-owned force-destroy lane, never a join of Stop. */

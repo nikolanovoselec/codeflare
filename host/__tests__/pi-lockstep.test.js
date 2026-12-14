@@ -463,15 +463,19 @@ describe('REQ-AGENT-111/REQ-AGENT-056/REQ-AGENT-133/REQ-AGENT-152/REQ-AGENT-210:
   });
 });
 
-describe('REQ-AGENT-001 AC6: Pi image lockstep fails closed', () => {
+describe('REQ-AGENT-271 AC3: Pi image lockstep fails closed', () => {
+  const sdkNames = ['@earendil-works/pi-agent-core', '@earendil-works/pi-ai', '@earendil-works/pi-tui'];
+  const devDependencies = Object.fromEntries(sdkNames.map(name => [name, '0.82.0']));
+
   it('accepts matching runtime, prewarm, and installed Pi versions', () => {
     const directory = mkdtempSync(join(tmpdir(), 'codeflare-pi-lockstep-'));
     try {
       const runtime = join(directory, 'runtime.json');
       const prewarm = join(directory, 'prewarm.json');
       const installed = join(directory, 'installed.json');
-      writeJson(runtime, { dependencies: { '@earendil-works/pi-coding-agent': '0.82.0' } });
+      writeJson(runtime, { devDependencies, dependencies: { '@earendil-works/pi-coding-agent': '0.82.0' } });
       writeJson(prewarm, {
+        devDependencies,
         dependencies: { '@earendil-works/pi-coding-agent': '0.82.0' },
         overrides: { '@earendil-works/pi-coding-agent': '0.82.0' },
       });
@@ -490,8 +494,9 @@ describe('REQ-AGENT-001 AC6: Pi image lockstep fails closed', () => {
       const runtime = join(directory, 'runtime.json');
       const prewarm = join(directory, 'prewarm.json');
       const installed = join(directory, 'installed.json');
-      writeJson(runtime, { dependencies: { '@earendil-works/pi-coding-agent': '0.82.0' } });
+      writeJson(runtime, { devDependencies, dependencies: { '@earendil-works/pi-coding-agent': '0.82.0' } });
       writeJson(prewarm, {
+        devDependencies,
         dependencies: { '@earendil-works/pi-coding-agent': '0.81.0' },
         overrides: { '@earendil-works/pi-coding-agent': '0.82.0' },
       });
@@ -502,6 +507,7 @@ describe('REQ-AGENT-001 AC6: Pi image lockstep fails closed', () => {
       assert.match(dependencyDrift.stderr, /prewarm Pi SDK dependency 0\.81\.0 != runtime 0\.82\.0/);
 
       writeJson(prewarm, {
+        devDependencies,
         dependencies: { '@earendil-works/pi-coding-agent': '0.82.0' },
         overrides: { '@earendil-works/pi-coding-agent': '0.81.0' },
       });
@@ -510,6 +516,7 @@ describe('REQ-AGENT-001 AC6: Pi image lockstep fails closed', () => {
       assert.match(overrideDrift.stderr, /prewarm Pi SDK override 0\.81\.0 != runtime 0\.82\.0/);
 
       writeJson(prewarm, {
+        devDependencies,
         dependencies: { '@earendil-works/pi-coding-agent': '0.82.0' },
         overrides: { '@earendil-works/pi-coding-agent': '0.82.0' },
       });

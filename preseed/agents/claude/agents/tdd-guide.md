@@ -21,16 +21,16 @@ Before authoring any new test, invoke the `tdd-enforce` skill against the target
 
 Skipping `tdd-enforce` invocation when test files are in scope is itself a HIGH finding `tdd-enforce-skill-not-invoked` (caught by code-reviewer on the next PR-boundary trigger).
 
-## Graph-first for test reuse + AC-impl reachability
+## Optional Graphify queries for test reuse + AC-impl reachability
 
-When `graphify-out/graph.json` exists, query the graph before writing a single line of test:
+Use source and tests directly. Only if the user explicitly requests Graphify, supplement them with these queries:
 
 - `mcp__graphify__query_graph("<feature>")` and `mcp__graphify__get_node(<test_file>)` — find existing test patterns in the same area before authoring new fixtures or mocks. Reuse beats reinvent.
 - `mcp__graphify__get_neighbors(<target_symbol>)` — every outbound edge is a thing your test must either exercise (integration) or mock (unit). Drives mock inventory directly from the graph rather than from after-the-fact "oh I missed mocking X" iterations.
 - `mcp__graphify__shortest_path(<AC-cited symbol>, <test-cited symbol>)` — if a REQ's AC names symbol A and your test names symbol B, the graph must show a path A→B or B→A. No path = your test is theater, regardless of how it reads.
 - `mcp__graphify__god_nodes()` — entry points whose ACs deserve E2E coverage over unit coverage.
 
-Fall back to Grep/Read only when the graph is absent or when you need exact source text (e.g. to read a fixture file before extending it).
+Verify all conclusions against current source.
 
 **No Cross-session signals section by design.** Test authoring is session-local — the test contract derives from the current REQ's ACs, not from prior user preferences. If the user previously rejected an entire testing strategy (e.g. "no integration tests for this domain"), that lives in `sdd/config.yml` (`enforce_tdd`) or in an ADR, both of which are read by the binding `tdd-enforce` skill.
 
@@ -50,7 +50,7 @@ When `sdd/` exists, tests are derived from the REQ's acceptance criteria — one
 2. **Assert observable behavior.** Every test must assert a specific outcome that would fail if the implementation is wrong. "Does not throw" and "is defined" are not acceptable as the only assertion — use them as guards, follow with a real check.
 3. **No theater.** The 8-antipattern catalogue (identity assertions, lone-existence checks, empty bodies, silent skips, trivial assertions, mock-only stubs, bare call-counts, name-lies) lives in `~/.claude/rules/tdd-discipline.md` + the `tdd-enforce` skill. Invoke the skill before writing a new test file; treat its output as binding. Re-listing antipatterns here would drift; trust the skill.
 4. **RED verification is mandatory.** Before any implementation is written, push the test alone and monitor CI. Observe the test fail in CI and log the failure output so the user sees RED was confirmed. Do not run tests locally — always use CI. If the test passes immediately on CI → the test is wrong, the feature already exists, or you are testing a tautology; fix the test until it genuinely fails for the right reason.
-5. **Edge cases derived from the AC.** For each AC bullet, enumerate the null, empty, invalid, boundary, error, and unauthorized cases implied by the contract. Use `mcp__graphify__get_neighbors(<target_symbol>)` to find the actual collaborators that need null-input or error-path coverage — beats a static edge-case checklist that drifts from reality.
+5. **Edge cases derived from the AC.** For each AC bullet, enumerate the null, empty, invalid, boundary, error, and unauthorized cases implied by the contract. Trace the target in source to find the actual collaborators that need null-input or error-path coverage — beats a static edge-case checklist that drifts from reality.
 
 ## Spec-Driven Test Derivation
 
@@ -139,4 +139,4 @@ In constrained environments (resource-constrained, no local builds), tests run v
 - [ ] Each test was observed RED in CI before the implementation commit landed
 - [ ] No test in the diff is `.skip`/`xit`/`@pytest.mark.skip` (use deletion, not skip)
 - [ ] `tdd-enforce` skill was invoked and its findings addressed
-- [ ] graphify `shortest_path(AC-cited-symbol, test-cited-symbol)` confirms the test actually reaches the AC implementation (when graph exists)
+- [ ] Source tracing confirms the test reaches the AC implementation

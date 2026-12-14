@@ -160,11 +160,6 @@
       "advanced"
     ]
   },
-  "plugins/codeflare-memory/scripts/build-memory-graph.py": {
-    "modes": [
-      "advanced"
-    ]
-  },
   "plugins/codeflare-memory/scripts/memory-agent-prompt.md": {
     "modes": [
       "advanced"
@@ -247,17 +242,7 @@
       "advanced"
     ]
   },
-  "plugins/graphify/scripts/graph-first-nudge.sh": {
-    "modes": [
-      "advanced"
-    ]
-  },
   "plugins/graphify/scripts/graphify-active-repo.sh": {
-    "modes": [
-      "advanced"
-    ]
-  },
-  "plugins/graphify/scripts/graphify-clone-prompt.sh": {
     "modes": [
       "advanced"
     ]

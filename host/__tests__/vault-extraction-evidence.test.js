@@ -158,3 +158,15 @@ test('REQ-VAULT-027: rejects incomplete or out-of-scope evidence before emitting
   assert.equal(cli.stderr, '');
   assert.equal(cli.stdout, noChanges);
 });
+
+test('REQ-MEM-017: saved Markdown captures are evidence but archive and transient files remain excluded', async t => {
+  const h = await fixture(t);
+  const sessions = join(h.vaultRoot, 'Raw', 'Sessions');
+  mkdirSync(sessions, { recursive: true });
+  const capture = join(sessions, '2026-07-14T10-00-00+0200-sample.md');
+  writeFileSync(capture, 'A saved capture');
+  for (const file of ['Archive.md', 'capture.md.work', '.draft.md', 'private/note.md']) {
+    assert.throws(() => h.start([join(sessions, file)]), /snapshot/i);
+  }
+  assert.equal(decodePage(h.start([capture])).records[0].decoded, 'A saved capture');
+});

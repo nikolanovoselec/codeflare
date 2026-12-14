@@ -35,6 +35,7 @@ function fakeGraphify() {
     `#!/usr/bin/env bash
 echo "MAX_WORKERS=\${GRAPHIFY_MAX_WORKERS:-unset}"
 echo "AS_LIMIT_KB=$(ulimit -v)"
+echo "NICE=$(nice)"
 echo "ARGV_COUNT=$#"
 echo "ARGV=$*"
 exit 0
@@ -93,6 +94,7 @@ test('safe-graphify-update.sh: defaults set GRAPHIFY_MAX_WORKERS=1 and ulimit -v
   const r = runWrapper({ args: ['.'] });
   assert.equal(r.status, 0, `wrapper exit ${r.status}: ${r.stderr}`);
   assert.match(r.stdout, /^MAX_WORKERS=1$/m);
+  assert.match(r.stdout, /^NICE=19$/m);
   assert.match(r.stdout, /^AS_LIMIT_KB=1500000$/m);
 });
 
@@ -210,3 +212,15 @@ exec "$@"
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 }
+
+test('Claude label preparation runs graph Python at nice 19', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'graphify-label-priority-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const python = join(dir, 'python');
+  writeFileSync(python, '#!/bin/sh\nnice\n', { mode: 0o755 });
+  const r = spawnSync('bash', [join(dirname(SCRIPT), 'local-graphify-labels.sh'), 'prepare', dir], {
+    encoding: 'utf8', env: { ...process.env, GRAPHIFY_PYTHON: python },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout.trim(), '19');
+});

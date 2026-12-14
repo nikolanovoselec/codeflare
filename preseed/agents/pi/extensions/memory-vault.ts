@@ -1,15 +1,16 @@
 /**
- * Codeflare Pi memory/Vault graph automation.
+ * Codeflare Pi memory/Vault extraction.
  *
  * The root session owns durable extraction requests and high-water state. Background
- * agents only produce notes/graphs and report native completion.
+ * agents only produce notes and request receipts and report native completion.
  */
 import { randomUUID } from "node:crypto";
 import { registerActiveSessionTranscriptTrimming, type TranscriptTrimIdentity } from "./active-session-transcript-trimming";
-import { execFileSync } from "node:child_process";
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
+  realpathSync,
   readdirSync,
   readFileSync,
   renameSync,
@@ -18,7 +19,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import {
   buildPublicExtractionRequest,
@@ -54,7 +55,6 @@ import {
   type VaultExtractRequest,
 } from "./memory-vault-helpers";
 import { activateRegisteredTools, type ToolActivationPi } from "./capability-helpers";
-import { isVaultRepository } from "./graphify-helpers";
 import {
   collectVaultFileHashes,
   commitVaultManifestTo,
@@ -99,7 +99,6 @@ const VAULT_ROOT = join(USER_HOME, "Vault");
 const CACHE_DIR = join(USER_HOME, ".cache", "codeflare-hooks");
 const MEMORY_COUNTER_DIR = "/tmp/.memory-counter";
 const PROMPTS_DIR = join(USER_HOME, ".pi", "agent", "prompts");
-const GLOBAL_GRAPH_LOCK = "/run/codeflare/locks/graphify-global.lock";
 
 const defaultDependencies: MemoryVaultDependencies = {
   paths: {
@@ -134,30 +133,6 @@ function ensureDirs(paths: MemoryVaultPaths): void {
   mkdirSync(join(paths.vaultRoot, "Raw", "Sessions"), { recursive: true });
   mkdirSync(join(paths.vaultRoot, "Notes"), { recursive: true });
   mkdirSync(join(paths.vaultRoot, "graphify-out"), { recursive: true });
-}
-
-export function addGraphToGlobal(graph: string, tag: string, cwd: string): void {
-  execFileSync("flock", ["-w", "5", GLOBAL_GRAPH_LOCK, "graphify", "global", "add", graph, "--as", tag], {
-    cwd,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-}
-
-function vaultGraphPath(paths: MemoryVaultPaths): string {
-  return join(paths.vaultRoot, "graphify-out", "vault-graph.json");
-}
-
-function bestEffortMergeGraphs(paths: MemoryVaultPaths): void {
-  const vaultGraph = vaultGraphPath(paths);
-  if (existsSync(vaultGraph)) {
-    try { addGraphToGlobal(vaultGraph, "user_vault", paths.vaultRoot); } catch { /* best effort on session start */ }
-  }
-  try {
-    const repo = readFileSync(join(paths.cacheDir, "graphify-active-cwd"), "utf8").trim();
-    const repoGraph = join(repo, "graphify-out", "graph.json");
-    if (repo && !isVaultRepository(repo) && existsSync(repoGraph)) addGraphToGlobal(repoGraph, basename(repo), repo);
-  } catch { /* no active repo graph */ }
 }
 
 function isChildSession(ctx: any): boolean {
@@ -433,21 +408,26 @@ function cleanupVaultRequest(paths: MemoryVaultPaths, active: ActiveVaultRequest
   safeUnlink(requestWorkingChunkPath(paths, active.request.requestId));
 }
 
-function requestChunkQualifies(paths: MemoryVaultPaths, requestId: string, requiredFiles: string[] = []): boolean {
-  const chunk = readJson(requestChunkPath(paths, requestId));
-  if (!isGraphifyExtractionChunk(chunk)) return false;
-  const nodes = (chunk as { nodes: Array<Record<string, unknown>> }).nodes;
-  const documents = new Set(nodes.filter((node) => node.file_type === "document").map((node) => node.source_file));
-  return nodes.length > 0 && requiredFiles.every((path) => documents.has(path));
+function regularVaultFile(path: string): boolean {
+  try { return realpathSync(path) === path && lstatSync(path).isFile(); } catch { return false; }
 }
 
 function memorySuccessQualifies(paths: MemoryVaultPaths, request: MemoryCaptureRequest): boolean {
-  return existsSync(captureOutputPath(paths, request))
-    && requestChunkQualifies(paths, request.requestId);
+  const target = captureOutputPath(paths, request);
+  try { return regularVaultFile(target) && readFileSync(target, "utf8").trim().length > 0; } catch { return false; }
 }
 
 function vaultSuccessQualifies(paths: MemoryVaultPaths, request: VaultExtractRequest): boolean {
-  return request.changedFiles.length === 0 || requestChunkQualifies(paths, request.requestId, request.changedFiles);
+  if (!request.changedFiles.length) return true;
+  const path = requestChunkPath(paths, request.requestId);
+  if (!regularVaultFile(path)) return false;
+  const chunk = readJson(path);
+  if (!isGraphifyExtractionChunk(chunk)) return false;
+  const { nodes, edges, hyperedges } = chunk as Record<string, Array<Record<string, unknown>>>;
+  const sources = new Set<unknown>(request.changedFiles);
+  if ([...nodes, ...edges, ...hyperedges].some(item => item.source_file !== null && !sources.has(item.source_file))) return false;
+  const documents = new Set(nodes.filter(node => node.file_type === "document").map(node => node.source_file));
+  return request.changedFiles.every(file => documents.has(file));
 }
 
 function persistCaptureProgress(paths: MemoryVaultPaths, request: Pick<MemoryCaptureRequest,
@@ -514,8 +494,6 @@ function finalizeMemorySuccess(
   });
   safeUnlink(memoryActiveVarsPath(paths, active.request.sessionId));
   safeUnlink(active.executionPath);
-  safeUnlink(requestChunkPath(paths, active.request.requestId));
-  safeUnlink(requestWorkingChunkPath(paths, active.request.requestId));
   return progress !== active.request ? progress : undefined;
 }
 
@@ -854,7 +832,6 @@ export function registerMemoryVault(pi: MemoryVaultPi, dependencies: MemoryVault
     queuedLaunches.clear();
     const vaultExisted = existsSync(paths.vaultRoot);
     ensureDirs(paths);
-    if (process.env.CODEFLARE_GRAPH_PUBLICATION_ON_READY !== "1") bestEffortMergeGraphs(paths);
     // Entrypoint owns production first initialization. The fallback below keeps
     // the extension independently usable in tests/development, while the durable
     // marker prevents a later missing or corrupt R2 restore from being rebaselined.
@@ -940,8 +917,6 @@ export function registerMemoryVault(pi: MemoryVaultPi, dependencies: MemoryVault
             else queuedLaunches.add(vaultRetryKey);
           }
           safeUnlink(active.executionPath);
-          safeUnlink(requestChunkPath(paths, active.request.requestId));
-          safeUnlink(requestWorkingChunkPath(paths, active.request.requestId));
         }
       }
       return;
@@ -949,7 +924,6 @@ export function registerMemoryVault(pi: MemoryVaultPi, dependencies: MemoryVault
 
     if (!rebased && isFirstMessage(counterExists, currentCount) && progress.promptCount === 0) {
       writeFileSync(countFile, String(currentCount), "utf8");
-      if (process.env.CODEFLARE_GRAPH_PUBLICATION_ON_READY !== "1") bestEffortMergeGraphs(paths);
       return;
     }
     if (!rebased && !resumed && !shouldCapture(currentCount - lastCount)) return;

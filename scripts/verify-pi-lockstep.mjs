@@ -195,7 +195,8 @@ export function warmHermesWorker(workerPath, { replayOnly = false } = {}) {
 }
 
 export function verifyPiLockstep(runtimeManifestPath, prewarmManifestPath, installedPackagePath) {
-  const runtimeVersion = readJson(runtimeManifestPath).dependencies?.[PI_PACKAGE];
+  const runtimeManifest = readJson(runtimeManifestPath);
+  const runtimeVersion = runtimeManifest.dependencies?.[PI_PACKAGE];
   const prewarmManifest = readJson(prewarmManifestPath);
   const prewarmDependencyVersion = prewarmManifest.dependencies?.[PI_PACKAGE];
   const prewarmOverrideVersion = prewarmManifest.overrides?.[PI_PACKAGE];
@@ -207,6 +208,13 @@ export function verifyPiLockstep(runtimeManifestPath, prewarmManifestPath, insta
   }
   if (prewarmOverrideVersion !== runtimeVersion) {
     throw new Error(`prewarm Pi SDK override ${prewarmOverrideVersion} != runtime ${runtimeVersion}`);
+  }
+
+  for (const [label, manifest] of [['runtime', runtimeManifest], ['prewarm', prewarmManifest]]) {
+    for (const name of ['@earendil-works/pi-agent-core', '@earendil-works/pi-ai', '@earendil-works/pi-tui']) {
+      const pin = manifest.devDependencies?.[name];
+      if (pin !== runtimeVersion) throw new Error(`${label} ${name} ${pin ?? 'missing'} != runtime ${runtimeVersion}`);
+    }
   }
 
   if (installedPackagePath) {

@@ -84,7 +84,9 @@ Container startup writes context-mode's disabled Pi package marker, retaining th
 
 Enabled package settings expose context-mode skills but filter out its extension. The managed `context-mode-runtime.ts` extension claims one process-wide foreground owner and loads the installed context-mode Pi adapter only for that owner; every in-process subagent sees the claim and skips the adapter, so no reviewer/capture/CI child installs context-mode hooks or tools. <!-- @impl: preseed/agents/pi/extensions/context-mode-runtime.ts::attachContextModeToForeground --> The owner is released after context-mode handles `session_shutdown`, allowing `/reload` and `/ctx` toggles to reattach cleanly.
 
-Codeflare does not patch either upstream package's lifecycle or ownership implementation; separate image-build transforms add the ESM compatibility shim and suppress the upstream update probe ([AD101](../decisions/README.md#ad101-context-mode-is-foreground-owned-in-pi-in-process-subagents-use-native-transports), [AD140](../decisions/README.md#ad140-pi-starts-context-mode-off-and-exposes-optional-tool-schemas-on-demand), [REQ-AGENT-076](../../sdd/spec/agents.md#req-agent-076-pi-context-mode-enablement) AC1/AC4, [REQ-AGENT-089](../../sdd/spec/agents.md#req-agent-089-pi-context-mode-foreground-ownership)).
+Context-mode ownership requires no upstream lifecycle patch; separate image-build transforms add the ESM compatibility shim and suppress the upstream update probe ([AD101](../decisions/README.md#ad101-context-mode-is-foreground-owned-in-pi-in-process-subagents-use-native-transports), [AD140](../decisions/README.md#ad140-pi-starts-context-mode-off-and-exposes-optional-tool-schemas-on-demand), [REQ-AGENT-076](../../sdd/spec/agents.md#req-agent-076-pi-context-mode-enablement) AC1/AC4, [REQ-AGENT-089](../../sdd/spec/agents.md#req-agent-089-pi-context-mode-foreground-ownership)).
+
+The Pi SDK and bundled CLI apply Linux nice levels at child launch, after guards see the original command. Local shell, find, grep and extension `pi.exec` children use nice 5, or 15 for a background subagent run. Memory capture, Vault extraction and transcript maintenance use 19. A child already at a higher nice value keeps it. In-process subagents carry the level through session creation and each turn loop, including resumes, without renicing Pi or the terminal. The Hermes live index lowers only its Linux worker thread. These are scheduling preferences, not CPU limits. <!-- @impl: scripts/patch-pi-tool-priority.mjs::patchPiToolPriority --> <!-- @impl: scripts/patch-pi-subagents-notifications.mjs::patchPiSubagentsNotifications -->
 
 Managed MCP portals use unmodified `pi-mcp-adapter` as the sole connection/tool owner. Lazy placeholder registrations expose cached/deferred tools and disconnect after ten idle minutes, while active calls remain protected. `auth: false` leaves portal browser OAuth, encrypted grants and refresh on Cloudflare. No companion, vendor patch or private credential channel is used. Candidate/image qualification covers actual native proxy calls, idle reconnect, stdio/consult and unmanaged local OAuth separately from hosted acceptance. <!-- @impl: scripts/qualify-pi-mcp.mjs::result -->
 
@@ -500,8 +502,7 @@ Bash loops, deploy-status waits, or foreground polling
 ([REQ-AGENT-068](../../sdd/spec/agents.md#req-agent-068-independent-pi-ci-monitoring)). The discipline triad (`spec-discipline`, `documentation-discipline`,
 `tdd-discipline`) is advanced-only. Claude receives those rules in ambient instructions; Pi receives the same canonical policy through its grouped native skills, without duplicate ambient rule copies.
 
-`memory` is advanced-only and routes explicit memory requests to the merged global graph
-and Vault work to its owning skills. Automated capture and extraction remain runtime-owned;
+`memory` is advanced-only and routes explicit memory requests to the appropriate store and Vault work to its owning skills. Capture and extraction remain runtime-owned;
 the ambient rule does not dispatch, wait for, poll, or require a graph query before unrelated
 work. `vault-note-capture` is a short advanced-only route for durable note requests.
 
@@ -743,8 +744,7 @@ nudge and the turn-end gate agree on which lanes a push requires. The advanced
 context-mode plugin keeps only `README.md` for MCP/indexing registration and prunes
 stale deny-gates. The graphify plugin includes plugin.json, README, and
 graphify-mcp-lazy.py in default+advanced mode; advanced mode adds the compact
-query-routing rule, graphify-active-repo.sh, graphify-clone-prompt.sh,
-graph-first-nudge.sh, safe-graphify-update.sh, local-graphify-labels.sh, and the
+query-routing rule, path-only graphify-active-repo.sh, safe-graphify-update.sh, local-graphify-labels.sh, and the
 build/update skill.
 
 The Claude wrapper resolves global → valid sentinel → freshest
@@ -1056,8 +1056,7 @@ transform lane. Pi still gets a native `consult-llm` skill + MCP server via
 
 Pi receives native TypeScript extensions for runtime behaviors that cannot be
 represented as transformed prose: `/sdd`, `/graphify`, `/vault`, `/note`, `/debug`,
-`/deploy`, `/brainstorm`, graphify active-repo/global-graph maintenance and clone
-triage, automatic memory capture, Vault graph extraction/global-graph merge,
+`/deploy`, `/brainstorm`, path-only checkout tracking, automatic Markdown capture, semantic Vault extraction,
 local-build blocking, and AI-attribution blocking.
 
 Graphify build/update runbooks for both Claude and Pi pass the scanned repo root to
@@ -1068,10 +1067,7 @@ skill.
 
 The Pi runtime also registers first-party native `graphify_query`/
 `graphify_path`/ `graphify_explain` tools through `graphify-native.ts`. Each query
-shells the upstream Graphify CLI and resolves the cwd repo graph first, then the
-active-repo sentinel graph, then the merged global graph. The active repo identity
-injected into Pi context includes repository basename, checked-out branch, and HEAD
-prefix. Pi receives a separate `review-command.ts` for the user-invoked `/review`
+runs at low priority against the Vault and current checkout when available. It never writes either graph. Pi receives a separate `review-command.ts` for the user-invoked `/review`
 UX and `review-enforcement.ts` for PR-boundary review enforcement.
 
 **Adaptation pipeline**: For each non-CC agent, the generator concatenates
@@ -1265,42 +1261,19 @@ Graphify extraction topology can change without changing the query wire format: 
 
 [Graphify 0.9.124](https://github.com/Graphify-Labs/graphify/releases/tag/v0.9.124) advances the AST cache schema from 59 to 60 and adds extraction for supported GitHub Actions `run:` steps. A separately authorized refresh may change edges or counts; the upgrade itself does not authorize cache clearing or graph rewriting. <!-- @impl: preseed/agents/pi/skills/graphify/SKILL.md::Graphify 0.9.124 compatibility -->
 
-### Graph-first soft nudge ([REQ-AGENT-091](../../sdd/spec/agents.md#req-agent-091-advanced-session-graph-first-runtime-reminders) AC1)
+### Search without graph probes ([REQ-AGENT-091](../../sdd/spec/agents.md#req-agent-091-advanced-session-graph-first-runtime-reminders))
 
-In advanced session mode, `graph-first-nudge.sh` gives a non-blocking reminder before grep-class tool calls when a repository graph exists. Current matchers cover native `Grep`/`Glob` and context-mode `ctx_search`/`ctx_batch`. The script still accepts the historical `ctx_batch_execute` envelope; that name is not registered as a current matcher. Prompt-aware first-turn memory remains owned by [REQ-MEM-013](../../sdd/spec/memory.md#req-mem-013-proactive-memory-injection-on-first-prompt); no prompt-independent graphify startup summary is installed.
+Searches do not inspect graphs or inject reminders. Only requested Graphify tool calls read them.
 
 ### Post-clone graph triage ([REQ-AGENT-025](../../sdd/spec/agents.md#req-agent-025-post-clone-graph-triage))
 
-In advanced session mode, clone triage detects real `git clone`/ `gh repo clone` operations and resolves the destination from the tool result (`Cloning into '...'`) before falling back to command parsing.
-
-If no repo graph exists, the agent asks the user which graph action to take before doing graph work: Full repo AST-only, Full repo semantic, or no graph action.
-
-Claude's clone hook injects a directive that tells the agent to compare `graphify-out/graph.json` `built_at_commit` with `git rev-parse HEAD`. Pi performs that freshness comparison natively in its lifecycle extension.
-
-Pi keeps the internal follow-up out of chat and shows a short Graphify notification. The user still receives the actual consent choice when a build or refresh is possible.
-
-For [REQ-AGENT-025 AC5](../../sdd/spec/agents.md#req-agent-025-post-clone-graph-triage), fresh graphs produce an information message only. For a stale graph, Pi shows a brief STALE notice and instructs the model to keep paths and commit IDs out of the refresh question and choices. Unknown freshness asks without the stale flag. Both offer keeping the existing graph, Full repo AST-only update, or Full repo semantic refresh.
-
-Freshness plus on-disk existence are resolved at clone-event time via `exists`/`freshness` callbacks. The AST-only update uses the bounded upstream-update wrapper only after the user chooses it.
-
-Full semantic build/refresh records clone-time intent only: after corpus detection, the graphify skill must show actual uncached file/subagent counts and get confirmation before dispatching semantic subagents. Pi mirrors the same behavior through native lifecycle events and suppresses clone triage inside durable PR-boundary review lanes.
-
-Claude deduplicates clone triage using a marker scoped to the session and cloned directory. Pi deduplicates in the native session. Clone detection is scoped to shell-only command text: Bash `.command` fields, `ctx_execute` blocks with `language: "shell"`, and `ctx_batch` string command arrays. The shell parsers also accept legacy `ctx_batch_execute` and object entries with `.command` (and string entries) for compatibility; current startup hook matchers register `ctx_batch`, not the legacy name. Non-shell `ctx_execute` bodies are excluded so a source literal containing `git clone` cannot trigger the prompt.
-
-Executable argv parsing tolerates leading environment assignments (`BROWSER="" gh repo clone`, `GIT_TERMINAL_PROMPT=0 git clone`, `env BROWSER="" gh repo clone`) and ignores quoted `;`, `&&` or `|` command-like data. Pi clone eligibility/destination and Claude's boundary classifier consume executable commands, not a separator regex.
+Cloning leaves Graphify idle regardless of graph freshness. A successful checkout can still trigger transcript handover. Neither cloning nor switching a branch grants permission to build, refresh or commit graph artifacts.
 
 ### Pi native graphify tools ([REQ-AGENT-023](../../sdd/spec/agents.md#req-agent-023-knowledge-graph-capability-graphify) AC2, AC4; [REQ-AGENT-245](../../sdd/spec/agents.md#req-agent-245-graphify-active-repository-and-fallback))
 
 Graphify deliberately uses first-party native Pi tools rather than routing through Pi's separately installed MCP adapter. Codeflare exposes `graphify_query`, `graphify_path`, and `graphify_explain` through `graphify-native.ts`; the extension shells the same upstream `graphify` CLI used by Claude's MCP server and passes the resolved `--graph` path explicitly.
 
-At startup, advanced Pi sessions show a one-line notice if the active repository has a graph. Pi supplies its path and any available counts to the model, not to the notification bar ([REQ-AGENT-245 AC3](../../sdd/spec/agents.md#req-agent-245-graphify-active-repository-and-fallback)).
-
-Graph resolution is local-first: the cwd repo's `graphify-out/graph.json` wins,
-then the same-repo sentinel's graph, then `~/.graphify/global-graph.json`.
-Tool results include the graph path, scope, and repo cwd so the graphify skill
-can save the answer back to the same graph. If no graph exists, the tools fail
-soft with a build-graph hint. `codeflare-pi.ts` still owns active-repo context
-and clone triage; it no longer acts as the primary query retry shim.
+Pi selects the session checkout before a path hint. A known checkout with no graph cannot inherit an unrelated repository graph. Claude MCP and native Pi use the canonical Vault graph and the current checkout’s `graphify-out/graph.json`. With both present, `scripts/query_graph.py` joins them privately for one query. Otherwise the available graph answers alone. The result is not saved. Startup, discovery, ordinary tools and workspace readiness do not probe graph data.
 
 ### Build model choice ([REQ-AGENT-043](../../sdd/spec/agents.md#req-agent-043-graphify-build-mode-dispatch))
 
@@ -1350,7 +1323,7 @@ Subagents are dispatched in bounded waves to avoid flooding agent concurrency. E
 Graphify repo outputs persist in git when the user can push to the repository.
 The Codeflare source repository keeps this durable committed surface:
 
-- `graphify-out/graph.json` — queryable graph data, with `.gitattributes` wiring `graphify-out/graph.json merge=graphify`
+- `graphify-out/graph.json` — queryable graph data, treated as binary for Git conflicts, without a merge driver
 - `graphify-out/GRAPH_REPORT.md` — human-readable graph report
 - optional `.graphify_labels.json` when the user requests community naming
 - optional `graphify-out/wiki/` if the user requests a wiki export
@@ -1416,12 +1389,7 @@ The agent fills the staged files from verified evidence and promotes them under 
 The same templates are the normalization target for `/sdd clean`. Cleanup operates on positively recognized collections and defers when a clause, diagram, link, compatibility fragment, requirement, decision, or source anchor cannot be moved losslessly. Project-specific lanes retain their natural subject structure inside the shared audience, ownership, navigation, evidence, and related-document envelope. Implements [REQ-AGENT-139](../../sdd/spec/agents.md#req-agent-139-optimized-documentation-lane-rendering-and-delivery) and [REQ-AGENT-140](../../sdd/spec/agents.md#req-agent-140-lossless-documentation-lane-cleanup-and-enforcement).
 
 **Enrichment pass.** After the draft is accepted, before any files are written,
-three passes run automatically in one in-memory cycle. All three query the
-project's `graphify-out/graph.json` for structural inputs.
-
-The post-clone PostToolUse hook ([REQ-AGENT-025](../../sdd/spec/agents.md#req-agent-025-post-clone-graph-triage))
-prompts the user to build a graph immediately after `git clone`. The graph is
-therefore normally already in place by the time `/sdd init` runs:
+three passes run in memory using source and the draft. Only if the user requested Graphify, the following tools can supplement those inputs:
 
 - **Cross-link pass** - `mcp__graphify__get_neighbors` returns every node that shares an edge with a referenced REQ, CON, or concept.
   - Every drafted REQ that names another REQ in its body also gains it in `Dependencies:` as a linked `REQ-X-NNN` heading anchor.
@@ -1431,7 +1399,7 @@ therefore normally already in place by the time `/sdd init` runs:
   - Candidates that fail the "What is NOT an ADR" test (no real alternative considered) are dropped.
 - **Glossary-seed pass** - `mcp__graphify__query_graph` for concept-tagged nodes (graphify emits these with `source_file: null`); each becomes a one-line glossary entry in `sdd/spec/glossary.md`. Synonym clusters land in `documentation/README.md`'s synonym glossary slot.
 
-No additional user prompts during the enrichment cycle. When the graphify graph is missing at enrichment time (rare - the post-clone hook offered to build one), `/sdd init` prompts the user once for `/graphify cluster-only` (AST-only, free); on decline, enrichment falls back to an in-memory heuristic (literal-string matching across the draft) with a one-line notice in `sdd/spec/changes.md` recording reduced cross-link density. The `mcp__graphify__*` MCP tools are tool-agnostic and work identically under both Bash and context-mode (`mcp__context-mode__ctx_*`) environments.
+Do not prompt for graph creation during enrichment. Record reduced cross-link coverage if the draft heuristic leaves gaps.
 
 **Phase 7a - source-anchor truth-check (CRITICAL gate).** Before scaffold commit, `/sdd init` runs `verify-source-anchors.py` (`skills/sdd-init/references/verify-source-anchors.py`) against every <code>&lt;!-- &#64;impl: &lt;path&gt;::&lt;symbol&gt;[ = &lt;value&gt;] --&gt;</code> anchor in drafted `sdd/**/*.md` and `documentation/**/*.md`.
 
@@ -1762,9 +1730,9 @@ From a different synthetic session, add its file and remove the previous one in 
 
 ### Graphify workflow acceptance
 
-In the disposable stale-clone case for [REQ-AGENT-025 AC5](../../sdd/spec/agents.md#req-agent-025-post-clone-graph-triage), check that the visible question and all three option descriptions omit graph paths and commit IDs. Keep the existing graph and verify its files stay unchanged.
+In the disposable clone case, confirm no graph prompt or update occurs, regardless of freshness.
 
-Reuse Graphify Toolchain, post-clone triage, Build model choice and Git persistence, plus the existing Claude recipes/Pi choice and validation steps. Review already-existing outputs first. Every clone, build, refresh, semantic dispatch, labeling, merge or push needs separate scope and authorization. Do not rebuild the project graph for this procedure. Inspect output files and actual CLI status, not tool names alone; never infer a directed path from an undirected neighborhood.
+Reuse Graphify Toolchain, the clone boundary, Build model choice and Git persistence, plus the existing Claude recipes/Pi choice and validation steps. Review already-existing outputs first. Every clone, build, refresh, semantic dispatch, labeling, merge or push needs separate scope and authorization. Do not rebuild the project graph for this procedure. Inspect output files and actual CLI status, not tool names alone; never infer a directed path from an undirected neighborhood.
 
 
 Existing executable owners: Claude Graphify [Quick Reference recipes](../../preseed/agents/claude/skills/graphify/SKILL.md#quick-reference), Pi [Mandatory graph refresh choice](../../preseed/agents/pi/skills/graphify/SKILL.md#mandatory-graph-refresh-choice), [Validation checklist](../../preseed/agents/pi/skills/graphify/SKILL.md#validation-checklist) and [Global merge and Git persistence](../../preseed/agents/pi/skills/graphify/SKILL.md#global-merge-and-git-persistence). These do not waive consent.
@@ -1773,12 +1741,12 @@ Existing executable owners: Claude Graphify [Quick Reference recipes](../../pres
 
 | Contract | Action | Required observation |
 |---|---|---|
-| [REQ-AGENT-023](../../sdd/spec/agents.md#req-agent-023-knowledge-graph-capability-graphify) | Inspect both-mode Claude MCP/Pi native inventories. In separately authorized graphless/existing-graph contexts, query natively and inspect path attribution/rebinding. For authorized Full extraction, compare dispatched uncached paths with cache writes; preserve an out-of-scope attributed file's complete cache. Inventories alone prove neither runtime rebinding nor extraction safety. | Both modes expose the appropriate Claude/Pi query surface; graphless startup tolerates absence and later binds the active graph. Semantic cache writes stay inside the actually dispatched uncached file set. |
+| [REQ-AGENT-023](../../sdd/spec/agents.md#req-agent-023-knowledge-graph-capability-graphify) | Inspect both-mode MCP and native Pi tools. | Discovery is graphless. A requested query reads Vault and the active checkout, not previously visited repositories. |
 | [REQ-AGENT-127](../../sdd/spec/agents.md#req-agent-127-graph-publication-artifacts-and-optional-labels) | Inspect an existing authorized Graphify publication inventory with labels requested and one with labels declined; resolve graph, report, HTML/callflow and optional wiki outputs against the repository's persistence policy. Compare git-tracked versus ignored outputs; skipped labels must not be treated as a missing mandatory artifact. | Publication exposes the graph/report and policy-applicable views/wiki; labels appear only when requested and their absence does not block publication. Repository policy may omit regenerable HTML/callflow while retaining graph/report. |
 | [REQ-AGENT-128](../../sdd/spec/agents.md#req-agent-128-graph-visualization-node-limits) | Review authorized AST/Architecture/semantic-merge/label-apply publication records with small explicit and absent visualization limits. Count emitted nodes and record effective settings. Inspect each owner's rejection receipts for zero, negative and fractional/noninteger values. Do not build or refresh graphs to supply these records. | Each publication path honors the configured visualization limit; absent setting resolves to 100000, and nonpositive/noninteger input rejects HTML export rather than silently using another limit. Independently published graph/report artifacts may already exist; this is not an atomic rollback guarantee. |
-| [REQ-AGENT-025](../../sdd/spec/agents.md#req-agent-025-post-clone-graph-triage) | In approved disposable contexts, compare real git/gh clones, leading environment assignments, echoed/quoted examples, failures and already-cloned targets. Inspect Cloning-into shell-variable destination resolution, no-graph/fresh/stale/unknown choices, per-session idempotence and review-lane suppression. Choose no graph to observe nonmutation; semantic work requires post-detection actual-count consent and separate authorization. | Only real successful clone segments prompt, resolved destinations prefer tool output, and freshness controls the stated choices/STALE flag. Pi shows a short notification without the injected directive; the consent choice still appears. Prompts are session/directory-idempotent and suppressed in review lanes; semantic dispatch waits for actual-count consent, not clone-time intent alone. |
-| [REQ-AGENT-026](../../sdd/spec/agents.md#req-agent-026-knowledge-graph-persistence-via-git) | Inspect candidate-image global merge.graphify.driver configuration and existing authorized two-sided graph-merge evidence. Compare a push-authorized repository's committed graph/report with a no-push repository's working-tree-only outputs and verify the inherited clone graph. Do not push, merge, clone or generate graphs during preparation. | Packaged global semantic merge configuration is present in both modes; push-authorized clones inherit committed graph/report and concurrent changes merge without manual JSON resolution. No-push graph outputs remain local/ephemeral. |
-| [REQ-AGENT-027](../../sdd/spec/agents.md#req-agent-027-context-mode-interoperability) | For an already-authorized disposable graph with context-mode enabled, inspect one graphify query and one graphify update receipt through the ordinary Bash surface, including real result/exit status and absence of a context-mode deny gate. Update requires separate graph-mutation consent; a routing-policy read is not an update pass. | The approved query/update CLI operations complete through ordinary Bash while context-mode is only a tool provider; no deny gate or routing whitelist blocks them. |
+| [REQ-AGENT-025](../../sdd/spec/agents.md#req-agent-025-post-clone-graph-triage) | Compare disposable checkouts with absent, fresh and stale graphs. | No graph prompt, read or update occurs on clone. Preserve transcript handover. |
+| [REQ-AGENT-026](../../sdd/spec/agents.md#req-agent-026-knowledge-graph-persistence-via-git) | Inspect an authorized repository build. | Commit durable outputs in that repository. No global publication, automatic merge driver or unauthorized push. |
+| [REQ-AGENT-027](../../sdd/spec/agents.md#req-agent-027-context-mode-interoperability) | Compare ordinary and context-mode search. | Neither adds a reminder or starts a graph process. Requested tools remain available. |
 | [REQ-AGENT-043](../../sdd/spec/agents.md#req-agent-043-graphify-build-mode-dispatch) | Read Claude's Graphify recipe and Pi's Mandatory graph-refresh choice; inspect authorized code-only and mixed-corpus transcripts. Compare clone-time AST/no-graph suppression and Full-intent post-detection actual-count confirmation before dispatch. | Claude/Pi menus match corpus/mode; clone AST/no-graph suppresses duplicate prompts and semantic intent still requires actual-count confirmation. |
 | [REQ-AGENT-270](../../sdd/spec/agents.md#req-agent-270-graphify-semantic-worker-handoff) | Inspect already authorized Advanced build/update transcripts and cached/merged structures for the model policy, cache-first handoff and preserved hyperedges. Check Pi instructions for headless or provider-label routes. Do not launch semantic work or set a model here. | Advanced subagents bound context and preserve all structures through cache-first merge. Claude uses its configured extraction model; Pi inherits the active model unless explicitly overridden. Pi instructions contain no headless/provider-label route. |
 

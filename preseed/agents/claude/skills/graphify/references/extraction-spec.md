@@ -15,7 +15,7 @@ Note: Parallelizing AST + the first semantic wave saves 5-15s on large corpora. 
 For any code files detected, run AST extraction in parallel with Part B subagents:
 
 ```bash
-/root/.local/share/uv/tools/graphifyy/bin/python -c "
+nice -n 19 /root/.local/share/uv/tools/graphifyy/bin/python -c "
 import json
 from graphify.extract import collect_files, extract
 from pathlib import Path
@@ -53,7 +53,7 @@ Before dispatching subagents, print a timing estimate:
 Before dispatching any subagents, check which files already have cached extraction results:
 
 ```bash
-/root/.local/share/uv/tools/graphifyy/bin/python -c "
+nice -n 19 /root/.local/share/uv/tools/graphifyy/bin/python -c "
 import json
 from graphify.cache import check_semantic_cache
 from pathlib import Path
@@ -156,7 +156,7 @@ If more than half the chunks failed, stop and tell the user.
 
 Save new results to cache:
 ```bash
-/root/.local/share/uv/tools/graphifyy/bin/python -c "
+nice -n 19 /root/.local/share/uv/tools/graphifyy/bin/python -c "
 import json
 from graphify.cache import save_semantic_cache
 from pathlib import Path
@@ -175,7 +175,7 @@ print(f'Cached {saved} files')
 
 Merge cached + new results into `.graphify_semantic.json`:
 ```bash
-/root/.local/share/uv/tools/graphifyy/bin/python -c "
+nice -n 19 /root/.local/share/uv/tools/graphifyy/bin/python -c "
 import json
 from pathlib import Path
 
@@ -210,7 +210,7 @@ Clean up temp files: `rm -f .graphify_cached.json .graphify_uncached.txt .graphi
 When Part B was explicitly skipped for AST-only or code-only extraction, materialize the fresh AST with `cp .graphify_ast.json .graphify_extract.json` and continue to Steps 3-7. Do not load an earlier semantic intermediate on that path. Otherwise merge the current AST and semantic results below.
 
 ```bash
-/root/.local/share/uv/tools/graphifyy/bin/python -c "
+nice -n 19 /root/.local/share/uv/tools/graphifyy/bin/python -c "
 import json
 from pathlib import Path
 

@@ -8,12 +8,13 @@
 //   AC4 - the memory-agent prompt declares the YAML frontmatter
 //         template (session_id, captured_at, captured_from_range).
 //   AC6 - the executable publication helper retains retry state unless
-//         cumulative merge and global publication both succeed.
+//         the requested Markdown note has been saved.
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync, existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, writeFileSync, existsSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -156,18 +157,14 @@ describe('prefilter-transcript.sh (REQ-MEM-001 AC3) / REQ-VAULT-002 (conversatio
 });
 
 describe('publish-memory-capture.sh (REQ-MEM-001 AC6)', () => {
-  // The graphify stub APPENDS. With one invocation the log is byte-identical to
-  // the single-line form these rows already assert; a second invocation (the viz
-  // re-render) shows up as a second line instead of overwriting the first, which
-  // is the only way to tell "render skipped" from "render clobbered the log".
-  function fixture({ mergeStatus = 0, publishStatus = 0, carrierBody = '{}\n', withGraphifyOut = false, holdVizLock = false, syntheticCapture = false } = {}) {
+  function fixture({ syntheticCapture = false, carrierBody = '{}\n' } = {}) {
     const root = mkdtempSync(join(tmpdir(), 'memory-publish-'));
+    const vault = join(root, 'Vault');
     const carrier = join(root, 'capture.vars');
-    const merge = join(root, 'merge');
     const graphify = join(root, 'graphify');
     const publicationLog = join(root, 'publication.log');
-    const graphLock = join(root, 'graph.lock');
-    const capture = join(root, 'capture.md');
+    const capture = join(vault, 'Raw', 'Sessions', '2026-08-12T00-00-00+0200-sample.md');
+    mkdirSync(dirname(capture), { recursive: true });
     const session = `s${root.slice(-6)}-capture`;
     if (syntheticCapture) {
       const transcript = join(root, 'transcript.jsonl');
@@ -193,59 +190,15 @@ print('{"type":"result","subtype":"success"}')
     } else {
       writeFileSync(carrier, carrierBody);
     }
-    writeFileSync(merge, `#!/usr/bin/env bash\nexit ${mergeStatus}\n`);
-    writeFileSync(graphify, `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >> '${publicationLog}'\nexit ${publishStatus}\n`);
-    chmodSync(merge, 0o755);
-    chmodSync(graphify, 0o755);
-    // The production layout the derivation expects: <root>/graphify-out/<graph>.
-    const vaultGraph = withGraphifyOut
-      ? join(root, 'graphify-out', 'vault-graph.json')
-      : join(root, 'vault-graph.json');
-    if (withGraphifyOut) {
-      mkdirSync(join(root, 'graphify-out'), { recursive: true });
-      writeFileSync(join(root, 'graphify-out', 'graph.html'), '<html></html>');
-    }
-    // Hold the render lock the way a concurrent publisher would, and confirm it
-    // is actually held rather than trusting a sleep. The holder dies in a
-    // finally: the held-assertion throws straight past a sequential kill,
-    // leaving a detached 30s sleep behind every failing run.
-    let holder;
-    try {
-      if (holdVizLock) {
-        holder = spawn('bash', ['-c', `exec 9>"${graphLock}.viz"; flock 9; sleep 30`], {
-          detached: true, stdio: 'ignore',
-        });
-        holder.unref();
-        let held = false;
-        for (let i = 0; i < 100 && !held; i++) {
-          held = spawnSync('bash', ['-c', `exec 9>"${graphLock}.viz"; flock -n 9`]).status !== 0;
-          if (!held) spawnSync('bash', ['-c', 'sleep 0.05']);
-        }
-        assert.ok(held, 'the concurrent publisher took the render lock');
-      }
-      const result = spawnSync('bash', syntheticCapture
-        ? [join(dirname(PUBLISH), 'run-memory-capture.sh'), '--vars', carrier]
-        : [PUBLISH, carrier], {
-        encoding: 'utf8',
-        env: {
-          ...process.env,
-          PATH: `${root}:${process.env.PATH}`,
-          MEMCAP_GRAPH_LOCK: graphLock,
-          MEMCAP_PYTHON_BIN: merge,
-          MEMCAP_MERGE_SCRIPT: join(root, 'merge-vault-graph.py'),
-          MEMCAP_GRAPHIFY_BIN: graphify,
-          MEMCAP_VAULT_GRAPH: vaultGraph,
-        },
-      });
-      return { root, carrier, publicationLog, result, capture, session };
-    } finally {
-      if (holder) { try { process.kill(-holder.pid, 'SIGKILL'); } catch { /* already gone */ } }
-    }
+    writeFileSync(graphify, `#!/bin/sh\nprintf '%s\\n' "$*" >> '${publicationLog}'\nexit 19\n`, { mode: 0o755 });
+    const env = { ...process.env, HOME: root, PATH: `${root}:${process.env.PATH}`,
+      MEMCAP_GRAPH_LOCK: join(root, 'graph.lock'), MEMCAP_GRAPHIFY_BIN: graphify,
+      MEMCAP_PYTHON_BIN: graphify, MEMCAP_VAULT_GRAPH: join(vault, 'graphify-out', 'vault-graph.json') };
+    const result = spawnSync('bash', syntheticCapture
+      ? [join(dirname(PUBLISH), 'run-memory-capture.sh'), '--vars', carrier]
+      : [PUBLISH, carrier], { encoding: 'utf8', env });
+    return { root, vault, carrier, publicationLog, result, capture, session };
   }
-
-  const graphifyCalls = (publicationLog) =>
-    (existsSync(publicationLog) ? readFileSync(publicationLog, 'utf8') : '')
-      .split('\n').filter(Boolean);
 
   it('REQ-MEM-001 AC5: parses a synthetic Claude capture artifact after runner publication', () => {
     const { capture, carrier, session, root, result } = fixture({ syntheticCapture: true });
@@ -271,74 +224,77 @@ print('{"type":"result","subtype":"success"}')
     // it does not establish model fidelity or real Graphify acceptance.
   });
 
-  it('retains the carrier and skips publication when the cumulative merge fails', () => {
-    const { carrier, publicationLog, result } = fixture({ mergeStatus: 17 });
-    assert.equal(result.status, 17);
-    assert.ok(existsSync(carrier));
-    assert.equal(existsSync(publicationLog), false);
+  it('REQ-MEM-001: capture commits Markdown only and becomes eligible for semantic extraction', () => {
+    const fx = fixture({ syntheticCapture: true });
+    assert.equal(fx.result.status, 0, fx.result.stderr);
+    assert.equal(existsSync(fx.publicationLog), false);
+    assert.equal(existsSync(fx.carrier), false);
+    assert.deepEqual(readdirSync(fx.vault, { recursive: true }).sort(), ['Raw', 'Raw/Sessions', fx.capture.slice(fx.vault.length + 1)]);
+    const scan = spawnSync('python3', [join(vaultScripts, 'vault-manifest.py'), 'changed', fx.vault, join(fx.root, 'manifest')], { encoding: 'utf8' });
+    assert.equal(scan.status, 0, scan.stderr);
+    assert.equal(scan.stdout.trim(), fx.capture);
   });
 
-  it('retains the carrier when global publication fails', () => {
-    const { carrier, publicationLog, result } = fixture({ publishStatus: 19 });
-    assert.equal(result.status, 19);
-    assert.ok(existsSync(publicationLog));
-    assert.ok(existsSync(carrier));
-  });
-
-  it('removes the carrier only after merge and cumulative user_vault publication succeed', () => {
-    const { carrier, publicationLog, result } = fixture();
-    assert.equal(result.status, 0, result.stderr);
-    assert.equal(existsSync(carrier), false);
-    assert.match(readFileSync(publicationLog, 'utf8'), /^global add .*vault-graph\.json --as user_vault\n$/);
-  });
-
-  // The carrier is read to decide whether a capture file must exist. Reading it
-  // with `jq -r … || true` made "field absent" and "carrier corrupt" the same
-  // empty string, and empty skipped the existence check entirely -- so a corrupt
-  // carrier published and advanced the counter with nothing captured.
   it('refuses to publish from a carrier it cannot parse', () => {
-    const { carrier, publicationLog, result } = fixture({ carrierBody: 'not json{{{\n' });
-    assert.equal(result.status, 3, result.stderr);
-    assert.match(result.stderr, /carrier unreadable/);
-    assert.ok(existsSync(carrier), 'an unparseable carrier is retained, not drained');
-    assert.equal(graphifyCalls(publicationLog).length, 0, 'nothing is published from it');
+    const fx = fixture({ carrierBody: 'not json{{{\n' });
+    assert.equal(fx.result.status, 3, fx.result.stderr);
+    assert.match(fx.result.stderr, /carrier unreadable/);
+    assert.ok(existsSync(fx.carrier));
+    assert.equal(existsSync(fx.publicationLog), false);
   });
+});
+const vaultScripts = resolve(__dirname, '../../preseed/agents/claude/plugins/codeflare-vault/scripts');
 
-  // The render derives its root from MEMCAP_VAULT_GRAPH. A flat override has no
-  // graphify-out beneath it, and rendering anyway put cluster-only into a
-  // sibling directory and clobbered this very log.
-  it('skips the viz re-render when the vault root has no graphify-out', () => {
-    const { publicationLog, result } = fixture();
-    assert.equal(result.status, 0, result.stderr);
-    assert.deepEqual(
-      graphifyCalls(publicationLog).map((line) => line.split(' ')[0]),
-      ['global'],
-      'the only graphify invocation is the global add',
-    );
-  });
+it('REQ-MEM-009: only complete semantic extraction updates the canonical graph before frozen hashes advance', t => {
+  const root = mkdtempSync(join(tmpdir(), 'semantic-vault-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const vault = join(root, 'Vault');
+  const graphDir = join(vault, 'graphify-out');
+  const graph = join(graphDir, 'vault-graph.json');
+  const note = join(vault, 'Notes', 'changed.md');
+  mkdirSync(dirname(note), { recursive: true });
+  writeFileSync(note, 'first');
+  const manifest = join(graphDir, 'vault-extract-manifest.json');
+  const snapshot = join(root, 'snapshot');
 
-  it('re-renders the viz when the vault root does carry a graphify-out', () => {
-    const { root, publicationLog, result } = fixture({ withGraphifyOut: true });
-    assert.equal(result.status, 0, result.stderr);
-    assert.deepEqual(
-      graphifyCalls(publicationLog).map((line) => line.split(' ')[0]),
-      ['global', 'cluster-only'],
-      'publication first, then the render it no longer holds the graph lock for',
-    );
-    assert.ok(existsSync(join(root, 'Raw', 'Graphs', 'vault-graph.html')),
-      'the rendered HTML lands where the vault serves it from');
+  // Substitute the graph engine, not the merge, file or progress operations.
+  writeFileSync(join(root, 'networkx.py'), `class DiGraph:
+    def __init__(self, data=None): self.data = data or {'nodes': [], 'links': []}
+    def is_directed(self): return True
+    def number_of_nodes(self): return len(self.data['nodes'])
+def node_link_graph(data, **kw): return DiGraph(data)
+def compose(a, b): return DiGraph({'nodes': a.data['nodes'] + b.data['nodes'], 'links': []})
+`);
+  const lib = join(root, 'lib', 'graphify');
+  mkdirSync(lib, { recursive: true });
+  writeFileSync(join(lib, '__init__.py'), '');
+  writeFileSync(join(lib, 'build.py'), 'from networkx import DiGraph as build_from_json\n');
+  writeFileSync(join(lib, 'cluster.py'), 'def cluster(g): return {}\n');
+  writeFileSync(join(lib, 'export.py'), 'import json\ndef to_json(g, c, path): open(path,"w").write(json.dumps(g.data))\n');
+  const command = (mode, input) => spawnSync('python3', ['-B', join(vaultScripts, 'vault-manifest.py'), mode, vault, manifest, snapshot], {
+    input, encoding: 'utf8', env: { ...process.env, PYTHONPATH: `${root}:${join(root, 'lib')}` },
   });
-
-  // Leaving the global lock gave the render its own concurrency problem: two
-  // publishers clustering into one graphify-out and copying the same file over
-  // each other. A second publisher skips instead of interleaving.
-  it('skips the re-render rather than interleaving when another publisher holds it', () => {
-    const { publicationLog, result } = fixture({ withGraphifyOut: true, holdVizLock: true });
-    assert.equal(result.status, 0, result.stderr);
-    assert.deepEqual(
-      graphifyCalls(publicationLog).map((line) => line.split(' ')[0]),
-      ['global'],
-      'publication still happens; only the cosmetic render stands down',
-    );
-  });
+  const scan = command('snapshot');
+  assert.equal(scan.status, 0, scan.stderr);
+  assert.equal(scan.stdout.trim(), note);
+  const evidence = source => JSON.stringify({ nodes: [{ id: 'doc', file_type: 'document', label: 'Decision', source_file: source }], edges: [], hyperedges: [], input_tokens: 0, output_tokens: 0 });
+  assert.notEqual(command('accept', evidence('Memory/private.md')).status, 0);
+  assert.equal(existsSync(manifest), false);
+  assert.equal(existsSync(graph), false);
+  writeFileSync(note, 'later');
+  mkdirSync(graphDir, { recursive: true });
+  const prior = JSON.stringify({ nodes: [{ id: 'prior' }], links: [] });
+  writeFileSync(graph, prior);
+  const exporter = join(lib, 'export.py');
+  const goodExporter = readFileSync(exporter);
+  writeFileSync(exporter, 'def to_json(g, c, path): open(path,"w").write("partial"); raise OSError()\n');
+  assert.notEqual(command('accept', evidence('Notes/changed.md')).status, 0);
+  assert.equal(readFileSync(graph, 'utf8'), prior);
+  assert.equal(existsSync(manifest), false);
+  writeFileSync(exporter, goodExporter);
+  const result = command('accept', evidence('Notes/changed.md'));
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(readFileSync(manifest)).files, { 'Notes/changed.md': createHash('sha256').update('first').digest('hex') });
+  assert.deepEqual(JSON.parse(readFileSync(graph)).nodes.map(node => node.id).sort(), ['doc', 'prior']);
+  assert.deepEqual(readdirSync(graphDir).sort(), ['vault-extract-manifest.json', 'vault-graph.json']);
 });
