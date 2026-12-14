@@ -4449,7 +4449,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       const [initializing, setInitializing] = createSignal(false);
       vi.mocked(sessionStore.isSessionInitializing).mockImplementation(sessionId => sessionId === id && initializing());
       const expectPendingStartup = async () => {
-        expect(await screen.findByRole('heading', { name: 'Starting "Vibe clone"' })).toBeVisible();
+        expect(await screen.findByRole('heading', { name: 'Starting session Vibe clone' })).toBeVisible();
         if (verifiesProfile) {
           const details = within(screen.getByTestId('init-progress'));
           expect(details.getByText('User')).toBeVisible();

@@ -6,8 +6,7 @@
   z-index: 49;
 }
 
-/* One backing across the cards and gaps. Leave the contents and the
-   independently positioned action menu and dialogs at full opacity. */
+/* One backing across the cards and gaps. Keep the content fully opaque. */
 .session-dropdown {
   overflow-y: auto;
   overscroll-behavior-y: contain;

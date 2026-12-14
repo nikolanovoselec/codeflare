@@ -4,6 +4,15 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-14: Align startup, hover and floating surfaces with the Dashboard
+
+- [Dashboard rows](github.md#req-github-323-responsive-vibe-dashboard-layout) use a half-opacity gray hover shade. [Shutdown messages](session-lifecycle.md#req-session-045-shutdown-card-presentation) sit directly on the card.
+- [Workspace startup](terminal.md#req-term-050-workspace-startup-display) separates progress and details without a surrounding modal. [Dropdowns and popups](terminal.md#req-term-013-multiview-selection-flow) share the switcher’s 90% backing.
+
+## 2026-12-14: Align session readings with GitHub Latest
+
+- [Session cards](session-lifecycle.md#req-session-248-session-card-summaries) use the same text size as repository names for both metric rows and the same icon size for CPU, MEM and HDD.
+
 ## 2026-12-14: Show background work in Vibe
 
 - The [composer badge](agents.md#req-agent-334-vibe-background-agent-activity) shows running and queued background agent counts when foreground activity clears. It does not change whether Pi accepts input or considers the session idle.

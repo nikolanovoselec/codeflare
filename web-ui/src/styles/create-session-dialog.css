@@ -3,7 +3,7 @@
 .create-session-dialog {
   position: fixed;
   z-index: 100;
-  background: var(--color-bg-elevated);
+  background: rgba(31, 31, 34, 0.9);
   border: 1px solid var(--color-border-default);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
@@ -24,11 +24,6 @@
 
 @media (width > 640px) {
   .create-session-dialog--agent { animation: none; }
-}
-
-/* The switcher's nested dialog keeps its elevated backing. */
-.create-session-dialog--agent:not(.session-switcher-wrapper *) {
-  background: rgba(31, 31, 34, 0.9);
 }
 
 .create-session-dialog--agent .csd-agent-info {

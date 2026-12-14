@@ -1,6 +1,6 @@
 import { Component, For, Show, createEffect, createMemo, createUniqueId } from 'solid-js';
 import {
-  mdiCheck,
+  mdiCheckCircleOutline,
   mdiLoading,
   mdiCircleOutline,
   mdiOpenInNew,
@@ -47,7 +47,7 @@ const stages: { key: InitStage; label: string }[] = [
   { key: 'ready', label: 'Loading Terminal' },
 ];
 
-// Stage-to-icon mapping (used for both hero icon and step icons)
+// Stage-to-icon mapping for the startup header
 const stageIcons: Record<string, string> = {
   creating: mdiPackageVariant,
   starting: mdiRocketLaunchOutline,
@@ -155,15 +155,16 @@ const InitProgressComponent: Component<InitProgressProps> = (props) => {
         <div class={heroIconClass()} data-testid="init-progress-hero-icon">
           <Icon
             path={heroIcon()}
-            size={48}
+            size={34}
             class={isComplete() || isError() ? '' : preparingChat() ? 'animate-spin' : 'animate-pulse'}
           />
         </div>
+        <h2>Starting session <span>{props.sessionName}</span></h2>
       </div>
 
       <div class="init-progress-header">
-        <h2>Starting "{props.sessionName}"</h2>
         <Show when={statusMessage()}>{message => <p class="init-progress-subtitle">{message()}</p>}</Show>
+        <span class="init-progress-bar-text">{progressPercent()}%</span>
       </div>
 
       <div
@@ -175,11 +176,9 @@ const InitProgressComponent: Component<InitProgressProps> = (props) => {
           style={{ width: `${progressPercent()}%` }}
           data-testid="init-progress-bar-fill"
         />
-        <span class="init-progress-bar-text">
-          {progressPercent()}%
-        </span>
       </div>
 
+      <h3>Startup progress</h3>
       <ul class="init-progress-stages">
         <For each={stages}>
           {(stage, index) => {
@@ -191,7 +190,6 @@ const InitProgressComponent: Component<InitProgressProps> = (props) => {
               <li
                 class={`init-progress-stage init-progress-stage--${status()}`}
                 data-stage={stage.key}
-                data-loading-chat={stage.key === 'ready' && preparingChat() ? '' : undefined}
                 data-testid={`init-progress-step-${index()}`}
                 aria-describedby={stage.key === 'ready' ? surfaceStatusId : undefined}
               >
@@ -201,10 +199,10 @@ const InitProgressComponent: Component<InitProgressProps> = (props) => {
                 <div class="init-progress-stage-row">
                   <span class="init-progress-stage-icon">
                     <Show when={status() === 'completed'}>
-                      <Icon path={mdiCheck} size={18} />
+                      <Icon path={mdiCheckCircleOutline} size={18} />
                     </Show>
                     <Show when={status() === 'active'}>
-                      <Icon path={stage.key === 'ready' ? mdiLoading : stageIcons[stage.key] || mdiLoading} size={18} class="animate-spin" />
+                      <Icon path={mdiLoading} size={18} class="animate-spin" />
                     </Show>
                     <Show when={status() === 'pending'}>
                       <Icon path={mdiCircleOutline} size={18} />
@@ -230,13 +228,13 @@ const InitProgressComponent: Component<InitProgressProps> = (props) => {
 
       {/* Details section - always visible */}
       <div class="init-progress-details-section">
-        <div class="init-progress-details-title">Details</div>
+        <h3>Details</h3>
         <div class="init-progress-details-grid">
           <For each={stageDetails()}>
             {(detail) => (
               <div class="init-progress-detail">
                 <span class="init-progress-detail-key">{detail.key}</span>
-                <span class="init-progress-detail-value">
+                <span class="init-progress-detail-value" data-state={detail.status}>
                   {detail.key === 'User' ? displayUserEmail(detail.value) : detail.value}
                 </span>
               </div>

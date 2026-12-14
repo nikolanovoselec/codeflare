@@ -485,7 +485,7 @@ describe('InitProgress Component', () => {
   });
 
   describe('Session Name', () => {
-    it('should display session name in header', () => {
+    it('shows the session, reported progress and separate startup and detail headings', () => {
       const progress: InitProgress = {
         stage: 'creating',
         progress: 10,
@@ -499,7 +499,10 @@ describe('InitProgress Component', () => {
         />
       ));
 
-      expect(screen.getByText('Starting "My Project"')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Starting session My Project' })).toBeVisible();
+      expect(screen.getByText('10%')).toBeVisible();
+      expect(screen.getByRole('heading', { name: 'Startup progress' })).toBeVisible();
+      expect(screen.getByRole('heading', { name: 'Details' })).toBeVisible();
     });
   });
 

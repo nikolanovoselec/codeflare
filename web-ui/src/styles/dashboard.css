@@ -262,6 +262,10 @@
   gap: var(--space-2);
   padding: 10px 0 8px;
 }
+.dashboard-summaries .stat-card__metric:hover,
+.dashboard-summaries .stat-card__header:hover,
+.dashboard-browsers .github-repo-row:hover { background-color: var(--color-row-hover); }
+
 .dashboard-summaries .stat-card__metric:first-child { padding-top: 0; }
 .dashboard-summaries .stat-card__metric:last-child { padding-bottom: 0; }
 .dashboard-summaries .stat-card__metric + .stat-card__metric::before {

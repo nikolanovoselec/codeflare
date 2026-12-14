@@ -79,6 +79,7 @@ If the session temporarily disappears from the list, its warning reappears when 
 When **VS Code** is the effective workspace, Dashboard **New Session** starts Pi directly when Pi is allowed; otherwise it keeps the filtered agent picker ([REQ-IDE-048](../../sdd/spec/browser-ide.md#req-ide-048-default-workspace-and-dashboard-owned-vs-code-sessions)).
 
 - When the picker is available, choose Vibe or Code in the header before using a Dashboard card. The card menu retains lifecycle actions but has no Chat or Terminal override ([REQ-AGENT-276](../../sdd/spec/agents.md#req-agent-276-vibe-and-code-workspace-preference), AC5).
+- For [workspace startup](../../sdd/spec/terminal.md#req-term-050-workspace-startup-display), compare Code and Vibe on desktop and phone. Look for a frameless session heading, reported percentage and single-color bar above the bordered **Startup progress** and **Details** groups. Times and detail values align right. Check long values wrap, and **Open** stays reachable by scrolling on short screens.
 - For [REQ-TERM-049](../../sdd/spec/terminal.md#req-term-049-shared-workspace-startup-progress), check that **Syncing workspace** stays active through verification, then advances to **Preparing environment**.
 - Start Vibe, switch tabs during Chat bootstrap, and confirm `document.hidden` becomes true in the original tab. On return, the original startup screen should remain until Open reveals the same conversation.
 - Before starting Vibe in a disposable browser, set up capture on one clock for the initial iframe’s `load` event, frame identity and URL, tab visibility changes, and any frame replacement.
@@ -90,8 +91,8 @@ When **VS Code** is the effective workspace, Dashboard **New Session** starts Pi
 - Separately, the [Host smoke](../../scripts/ci/smoke-pi-web-host-handoff.mjs) waits beyond the 25-second writer budget after passive preload. That budget does not start until a request can open the writer. The smoke does not establish browser visibility.
 - Mark hosted recovery unexercised if you cannot confirm visibility, the loading state, frame identity, or the relevant timing.
 - When Chat is still preparing, Vibe shows **Loading Vibes** with the same one-decimal elapsed timer as the other startup steps and a loading icon that spins with default motion.
-- With a non-green theme accent, check the final startup row, not the subtitle. For **Loading Vibes**, expect accent text and a muted-accent icon background.
-- When **Open** appears, the row still says **Loading Vibes** with its frozen elapsed time in success green, success text, and a muted-success icon background.
+- With a non-green theme accent, check the final startup row, not the subtitle. For **Loading Vibes**, expect an accent spinner and timer on a tinted row.
+- When **Open** appears, the row still says **Loading Vibes** with its frozen elapsed time, label and checkmark in success green.
 - **Loading Vibes** stays fifth through **Open**. If Chat is already ready, it completes without a duration or completion subtitle ([REQ-TERM-049 AC2](../../sdd/spec/terminal.md#req-term-049-shared-workspace-startup-progress), [REQ-TERM-050 AC5](../../sdd/spec/terminal.md#req-term-050-workspace-startup-display)).
 - Vibe does not show Terminal in Details. If startup polling did not observe the Preparing environment stage, that row shows a dash instead of a duration ([REQ-TERM-050](../../sdd/spec/terminal.md#req-term-050-workspace-startup-display)).
 - Repeat with reduced motion enabled: the timer still advances, but the icon does not spin.
@@ -618,6 +619,8 @@ At 375px, verify Settings is reachable and the groups retain the one-slot gap. C
 
 Compare the [Dashboard launcher](../../sdd/spec/github.md#req-github-331-dashboard-launcher-across-modes) in Vibe and Code at desktop, tablet and phone sizes. The header, launcher, recent sessions and summaries should stay in place, with 24 px between launcher and overview. On phones, Tips or Welcome sits 16 px above the full-width **+ New Session** button. On phones check a 52 px height. Above 640 CSS px, check the 162 × 44 px button stays centered to the right of the text through small resizes, including 1023–1024 px. In Code, open the agent picker. Its right edge follows the launcher where space allows. Descriptions fit inside their rows, and its 90%-opaque background leaves text and icons opaque, including on the phone sheet.
 
+Move the pointer across GitHub Latest, Storage Usage, both Code browsers and Recent Sessions. Scroll under a stationary pointer. Check that the gray shade follows the row at 50% opacity, with the running accent still visible. Storage counts remain informational. Check the separate clone, session menu and keyboard focus actions still work.
+
 Cycle short and long messages with and without motion. The button and overview must not move, even during the scramble. Check that each settled message is fully readable without clipping. Confirm white ink on deep blue and at least 4.5:1 action contrast for light and dark custom accents. With GitHub disabled, a denied callback still shows the error, not a GitHub card.
 
 In Vibe, verify there is no grip or browser tab stop. On mobile, pull at both scroll edges: ordinary scrolling must not be intercepted and no browsers should appear. Switch to Code: the browsers follow the overview, with no change to the launch position. Switch back from a focused browser and check focus returns to the mode control.
@@ -664,7 +667,7 @@ In both modes, verify Profile stays icon-only and the email appears on a black l
 
 For [REQ-GITHUB-334](../../sdd/spec/github.md#req-github-334-recent-sessions-in-the-vibe-summary), use both modes with GitHub enabled. At 1440 × 844 check the session list aligns to the combined height of both summary cards and intervening heading and gap (468 × 380 px at default scale). Even one session keeps this full border. Adjacent rows have thin separators. Leave 24 px above both Storage Usage and Storage Browser. With zero sessions the section is absent, GitHub Latest moves left, Storage Usage moves right and the browsers follow directly below.
 
-Start two sessions and reopen the first. Verify both use the chosen action accent, the earlier start stays first and other sessions follow by most recent activity. Check a bright and a dark accent. CPU, MEM and HDD span the row, with labels above the values when space is tight. Confirm the [resume details](../../sdd/spec/session-lifecycle.md#req-session-248-session-card-summaries) show size and count without repository names.
+Start two sessions and reopen the first. Verify both use the chosen action accent, the earlier start stays first and other sessions follow by most recent activity. Check a bright and a dark accent. CPU, MEM and HDD span the row, with labels above the values when space is tight. On the Dashboard and in the switcher, compare the readings, Transcript and Repos with GitHub Latest: at default scale the text matches the 14 px repository names and the resource icons are 16 px. Confirm the [resume details](../../sdd/spec/session-lifecycle.md#req-session-248-session-card-summaries) show size and count without repository names.
 
 With up to three ordinary sessions, check the cards retain their natural height. On tablet and phone with under 850 px usable content width, scroll the whole overview to reach the summaries.
 
@@ -1123,13 +1126,15 @@ AC7 and [REQ-TERM-051](../../sdd/spec/terminal.md#req-term-051-session-switcher-
 
 After opening motion settles, inspect the painted layers from workspace to picker. Require one picker background at alpha 0.90 (10% transparent), visible through gaps and inactive cards. Reject a second backing, blur or reduced group opacity.
 
+Open Operators, Profile, workspace mode and the available session, clone and header popups individually. Check the same 90% backing on each floating panel after motion settles, including phone sheets. In Profile check the action panel, not the transparent wrapper.
+
 Ordinary text and icons stay opaque. Running cards retain the Dashboard accent. Current, hover, selected and disabled states remain distinguishable.
 
 Compare both modes with [Recent Sessions](#recent-sessions-acceptance). Verify matching typography, metrics and order. Names truncate before the controls. The current workspace has a distinct outline even with multiple running sessions.
 
 1. Scroll a long list to the last row without moving the workspace. Check the popover stays anchored below the trigger and the bottom sheet clears the phone safe area.
-2. Near the viewport edge, open **Session actions**. The menu must sit above the picker and workspace, remain reachable and retain its elevated background.
-3. Choose **Rename** and verify the name receives focus. Escape cancels the draft without closing the menu. Choose **Delete**, then dismiss outside the menu without confirming. The picker stays open; reopening the menu requires fresh confirmation. In Code, open **New Session** and press Escape without choosing an agent. Its dialog and the Delete confirmation must not inherit the picker transparency. Dismiss outside the picker and verify the same workspace remains usable.
+2. Near the viewport edge, open **Session actions**. The menu must sit above the picker and workspace, remain reachable and use its own 90%-opaque background.
+3. Choose **Rename** and verify the name receives focus. Escape cancels the draft without closing the menu. Choose **Delete**, then dismiss outside the menu without confirming. The picker stays open; reopening the menu requires fresh confirmation. In Code, open **New Session** and press Escape without choosing an agent. The dialog and Delete menu each have their own 90%-opaque surface without fading the controls. Dismiss outside the picker and verify the same workspace remains usable.
 
 <a id="req-term-032-manual-qualification"></a>
 ### Classic OSC52 isolation and permission (REQ-TERM-032)

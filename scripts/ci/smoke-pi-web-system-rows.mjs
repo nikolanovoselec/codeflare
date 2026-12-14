@@ -28,7 +28,8 @@ const css = await readFile(new URL('footer.css', chromePlugin), 'utf8');
 const palette = await readFile(new URL('graphite.css', chromePlugin), 'utf8');
 const workspaceCss = await Promise.all(['layout', 'header', 'animations', 'pi-web-chat', 'dashboard', 'dashboard-card', 'storage-browser'].map(file =>
   readFile(new URL(`../../web-ui/src/styles/${file}.css`, import.meta.url), 'utf8')));
-const dashboardCss = await Promise.all(['design-tokens', 'typography', 'icon-button', 'stat-cards', 'session-stat-card', 'session-dropdown', 'create-session-dialog', 'github-panel'].map(file =>
+const dashboardCss = await Promise.all(['design-tokens', 'typography', 'icon-button', 'stat-cards', 'session-stat-card', 'session-dropdown', 'create-session-dialog', 'github-panel',
+  'operator-dropdown', 'session-limit-popup', 'session-context-menu', 'downloads-disabled-popup', 'terminal-tabs'].map(file =>
   readFile(new URL(`../../web-ui/src/styles/${file}.css`, import.meta.url), 'utf8')));
 const assets = await readdir(new URL('assets/', client));
 const mains = assets.filter(name => /^main-[\w-]+\.js$/.test(name));
@@ -1527,16 +1528,31 @@ try {
       + ':where(.dashboard, .dashboard *) { box-sizing:border-box; margin:0; padding:0; font-family:inherit; scrollbar-width:thin;'
       + 'animation:none !important; transition:none !important }';
     doc.head.prepend(styles);
+    function checkFloatingPanels() {
+      for (const classes of ['operator-activity-panel operator-dropdown', 'header-user-dropdown', 'header-user-profile-actions',
+        'header-timer-dropdown', 'create-session-dialog', 'clone-picker', 'session-context-menu', 'session-limit-popup',
+        'downloads-disabled-popup', 'terminal-tab-close-popup', 'operator-role-help']) {
+        const popup = doc.body.appendChild(doc.createElement('div'));
+        popup.className = classes;
+        popup.style.animation = 'none';
+        const style = doc.defaultView.getComputedStyle(popup);
+        if (!style.backgroundColor.endsWith(', 0.9)') || style.opacity !== '1' || style.backdropFilter !== 'none') {
+          throw Error(width + ': expected 90% backing without blur or faded content for ' + classes);
+        }
+        popup.remove();
+      }
+    }
+    checkFloatingPanels();
     const shortTip = 'Your agent’s settings carry over across sessions and devices.';
     const longTip = 'Ask your agent to make a to-do list so you can see what’s done and what’s next.';
     const rotating = (first, last) => '<div class="dashboard-card__content"><span class="dashboard-card__rotation">'
       + '<span aria-hidden="true">' + first + '</span><span aria-hidden="true">' + last + '</span>'
       + '<span class="dashboard-card__text">' + first + '</span></span></div>';
-    const metric = '<div class="stat-card__metric"><span class="stat-card__metric-label">Files</span><span class="stat-card__metric-value">12</span></div>';
+    const metric = '<div class="stat-card__metric"><span class="stat-card__metric-label"><svg width="12" height="12"></svg>Files</span><span class="stat-card__metric-value">12</span></div>';
     const summary = title => '<section class="dashboard-stats-section"><h2>' + title + '</h2><div class="stat-card stat-card--three-metrics"><div class="stat-card__header">'
       + (title === 'GitHub Latest' ? '<a class="stat-card__title type-section-header dashboard-github-card__link">OctoCat</a>' : '<span class="stat-card__title type-section-header">Example</span>') + '</div><div class="stat-card__metrics">' + metric.repeat(3) + '</div></div></section>';
     const readings = [['CPU', '15%'], ['MEM', '1.2/3.0G'], ['HDD', '2.1G/10G']]
-      .map(([label, value]) => metric.replace('Files', label).replace('12', value)).join('');
+      .map(([label, value]) => metric.replace('Files', label).replace('>12<', '>' + value + '<')).join('');
     const card = '<div class="stat-card session-stat-card" data-status="running"><div class="stat-card__header"><span class="stat-card__title type-section-header session-stat-card__name">Pi #1 with a very long workspace title that must not move any controls</span><button class="session-stat-card__menu-trigger">⋮</button></div>'
       + '<div class="session-stat-card__body"><div class="stat-card__metrics">' + readings + '</div></div>'
       + '<div class="session-stat-card__details"><span>Transcript <strong>12.4 MB</strong></span><span>Repos <strong>3</strong></span></div></div>';
@@ -1653,6 +1669,14 @@ try {
       const metrics = row.querySelector('.stat-card__metrics');
       const values = metrics.querySelectorAll('.stat-card__metric-value');
       const details = row.querySelector('.session-stat-card__details');
+      const reference = summaries.querySelector('.stat-card__metric-label');
+      for (const text of row.querySelectorAll('.stat-card__metric-label, .stat-card__metric-value, .session-stat-card__details span, .session-stat-card__details strong')) {
+        if (textStyle(text).fontSize !== textStyle(reference).fontSize) throw Error(width + ': session text must match GitHub Latest');
+      }
+      const icon = box(reference.querySelector('svg'));
+      for (const svg of metrics.querySelectorAll('svg')) {
+        if (box(svg).width !== icon.width || box(svg).height !== icon.height) throw Error(width + ': session icon size must match GitHub Latest');
+      }
       const body = metrics.parentElement;
       const top = box(body).top;
       const bottom = box(details).bottom;
@@ -1674,8 +1698,8 @@ try {
         near(box(notice).top, top, 'message replaces resources');
         near(box(notice).bottom, bottom, 'message replaces resume details');
         if (notice.scrollWidth > notice.clientWidth + 1 || notice.scrollHeight > notice.clientHeight + 1
-            || parseFloat(textStyle(notice).fontSize) < 16 || textStyle(notice).backgroundColor !== 'rgb(0, 0, 0)') {
-          throw Error(width + ': clipped or undersized ' + message);
+            || parseFloat(textStyle(notice).fontSize) < 16 || textStyle(notice).backgroundColor !== 'rgba(0, 0, 0, 0)') {
+          throw Error(width + ': backed, clipped or undersized ' + message);
         }
       }
       row.querySelector('.session-stat-card__retry').remove();
@@ -2597,6 +2621,44 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   await reload();
   await verifyPassive('reload');
 
+  async function verifyDashboardHover() {
+    const html = '<style>' + [...dashboardCss, ...workspaceCss].join('\n') + '</style>'
+      + '<div class="dashboard dashboard-container" style="display:block">'
+      + '<div class="dashboard-browsers" style="display:block"><div class="storage-item">File</div><div class="github-repo-row">Repo</div></div>'
+      + '<div class="dashboard-summaries" style="display:block"><div class="stat-card"><div class="stat-card__metric">Latest</div></div>'
+      + '<div class="stat-card"><div class="stat-card__metric">Usage</div></div></div>'
+      + '<div class="stat-card session-stat-card" data-status="running"><button class="session-stat-card__selector">Session</button></div></div>';
+    await page(`new Promise(resolve => {
+      const frame = document.createElement('iframe');
+      frame.id = 'hover-check';
+      frame.style.cssText = 'position:fixed;inset:0;border:0;width:400px;height:340px;z-index:2147483647';
+      frame.onload = () => resolve(true);
+      frame.srcdoc = ${JSON.stringify(html)};
+      document.body.append(frame);
+    })`);
+    try {
+      const rows = `document.getElementById('hover-check').contentDocument.querySelectorAll('.storage-item, .github-repo-row, .stat-card__metric, .session-stat-card__selector')`;
+      for (let i = 0; i < 5; i++) {
+        const point = await page(`(() => {
+          const target = ${rows}[${i}];
+          target.scrollIntoView({block:'center', behavior:'instant'});
+          const rect = target.getBoundingClientRect();
+          return {x:rect.left + 12, y:rect.top + rect.height / 2};
+        })()`);
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
+        await until('half-opacity hover on row ' + i, () => page(`(() => {
+          const target = ${rows}[${i}];
+          const shade = 'rgba(63, 63, 70, 0.5)';
+          const card = target.closest('.session-stat-card');
+          if (!target.matches(':hover')) return false;
+          if (!card) return getComputedStyle(target).backgroundColor === shade;
+          const style = getComputedStyle(card);
+          return style.backgroundImage.includes(shade) && style.backgroundColor === 'rgb(7, 91, 153)';
+        })()`), Boolean);
+      }
+    } finally { await page(`document.getElementById('hover-check').remove()`); }
+  }
+  await verifyDashboardHover();
   const activityRoot = "document.querySelector('pi-web-app').shadowRoot.querySelector('conversation-layout').shadowRoot";
   const agentBadge = () => page(`(() => {
     const badge = ${activityRoot}.querySelector('.codeflare-agents');

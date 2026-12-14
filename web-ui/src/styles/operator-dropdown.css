@@ -73,7 +73,7 @@
 /* Viewport-fixed (no transformed ancestor): help stays anchored without being clipped by the panel's scrolling body. */
 .operator-role-help { position: fixed; z-index: 211; box-sizing: border-box; max-height: calc(100dvh - 24px); overflow-y: auto;
   padding: var(--space-2) var(--space-3); border: 1px solid var(--color-border-default); border-radius: var(--radius-md);
-  background: var(--color-bg-elevated); color: var(--color-text-primary); box-shadow: var(--shadow-lg); }
+  background: var(--color-floating-panel); color: var(--color-text-primary); box-shadow: var(--shadow-lg); }
 .operator-role-help p { margin-top: var(--space-1); }
 .operator-dropdown .operator-scheduling { padding-top: var(--space-2); border-top: 1px solid var(--color-border-subtle); }
 .operator-scheduling-fields { display: grid; min-width: 0; gap: var(--space-2); }

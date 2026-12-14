@@ -777,13 +777,16 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 6. GitHub Latest and Storage Usage have matching dimensions, 16 px insets, 20 px heading-to-content gaps and 36 px row pitch at default scale. Allow 24 px between stacked sections and 12 px below titles. <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) --> <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
 7. Use bold uppercase headings and regular uppercase card titles. <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-browser-heading = text-transform: uppercase --> <!-- @impl: web-ui/src/styles/dashboard.css::.stat-card__title = font-weight: normal --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) -->
 
-**Constraints:** [REQ-GITHUB-338](#req-github-338-storage-navigation-in-code) owns Storage control visibility.
+**Constraints:**
+
+- Highlight hovered browser and summary rows and selectable sessions with 50% gray over their normal backgrounds, without changing actions. <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-summaries --> <!-- @impl: web-ui/src/styles/session-stat-card.css::.session-stat-card__selector --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyDashboardHover) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#unified-dashboard-acceptance -->
+- [REQ-GITHUB-338](#req-github-338-storage-navigation-in-code) owns Storage control visibility.
 
 **Priority:** P1
 
 **Dependencies:** [REQ-GITHUB-321](#req-github-321-vibe-dashboard-browser-disclosure)
 
-**Verification:** Automated: [Dashboard geometry](../../scripts/ci/smoke-pi-web-system-rows.mjs), [Dashboard component tests](../../web-ui/src/__tests__/components/Dashboard.test.tsx); Manual: [Dashboard acceptance](../../documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance)
+**Verification:** Automated: [Dashboard geometry and hover](../../scripts/ci/smoke-pi-web-system-rows.mjs), [Dashboard component tests](../../web-ui/src/__tests__/components/Dashboard.test.tsx); Manual: [Hover](../../documentation/lanes/terminal-and-ide.md#unified-dashboard-acceptance), [Dashboard acceptance](../../documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance)
 
 **Status:** Implemented
 
