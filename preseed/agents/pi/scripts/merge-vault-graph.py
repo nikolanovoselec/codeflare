@@ -98,6 +98,40 @@ def _document_sources(vault: Path, *batches) -> dict[str, Path]:
     return {key: path for key, path in identities.items() if path is not None}
 
 
+def _source_records(blob):
+    """Include nested edge evidence and both Graphify hyperedge locations."""
+    if isinstance(blob, list):
+        for item in blob:
+            yield from _source_records(item)
+    elif isinstance(blob, dict):
+        if isinstance(blob.get("source_file"), str):
+            yield blob
+        for key in ("nodes", "links", "edges", "also_seen", "hyperedges", "graph"):
+            if key in blob:
+                yield from _source_records(blob[key])
+
+
+def _protect_sources(extraction, prior):
+    # Graphify interprets backslashes as Windows separators, including on
+    # edges it copies. Escape before conversion, never infer from a slash.
+    names = {item["source_file"] for item in _source_records(extraction)}
+    literal = {name for name in names if "\\" in name}
+    if not literal:
+        return {}
+    names.update(item["source_file"] for item in _source_records(prior))
+    marker = "%5C"
+    while any(marker in name for name in names):
+        marker = "%25" + marker
+    escaped = {name: name.replace("\\", marker) for name in literal}
+    for item in _source_records(extraction):
+        name = item["source_file"]
+        if name in escaped:
+            item["source_file"] = escaped[name]
+    restore = {name: name for name in names}
+    restore.update((alias, name) for name, alias in escaped.items())
+    return restore
+
+
 def merge_semantic(extraction: dict[str, Any], graph: Path) -> None:
     """The extraction caller holds the writer lock through atomic publication."""
     if graph.resolve() != graph or graph.is_symlink():
@@ -121,14 +155,8 @@ def merge_semantic(extraction: dict[str, Any], graph: Path) -> None:
     # Freeze coverage before Graphify normalizes paths or coalesces nodes.
     vault = graph.parent.parent
     documents = _document_sources(vault, prior_blob["nodes"], extraction["nodes"])
-    # Graphify rewrites Windows separators in place. Restore the exact frozen
-    # spelling for these IDs only, before export and staged coverage checks.
-    literal_names = {node["id"]: node["source_file"] for node in extraction["nodes"]
-                     if node["id"] in documents and "\\" in node["source_file"]}
+    sources = _protect_sources(extraction, prior_blob)
     graph_new = build_from_json(extraction)
-    for key, name in literal_names.items():
-        if key in graph_new and graph_new.nodes[key].get("source_file") == name.replace("\\", "/"):
-            graph_new.nodes[key]["source_file"] = name
 
     if not graph_prior.is_directed():
         graph_prior = graph_prior.to_directed()
@@ -144,6 +172,14 @@ def merge_semantic(extraction: dict[str, Any], graph: Path) -> None:
         staged = Path(temp) / graph.name
         to_json(graph_merged, communities, str(staged))
         persisted = json.loads(staged.read_text(encoding="utf-8"))
+        if sources:
+            for item in _source_records([persisted, extraction]):
+                name = item["source_file"]
+                if not name and item.get("file_type") == "concept":
+                    continue  # Graphify turns null concept sources into empty strings.
+                if name not in sources:
+                    raise ValueError("unresolved Vault source after graph conversion")
+                item["source_file"] = sources[name]
         normalized = merge_node_link_evidence(persisted, prior_blob, extraction)
         if _document_sources(vault, normalized["nodes"]) != documents:
             raise ValueError("incomplete staged document evidence")

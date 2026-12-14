@@ -64,11 +64,17 @@ function fixture() {
     dispose: () => rmSync(root, { recursive: true, force: true }) };
 }
 
-async function client(f, cwd = f.root, mergeWorker = '') {
+async function client(f, cwd = f.root, mergeWorker = '', budgetTest = false) {
   // Audit graph reads and permit only the isolated temporary join. Neither
   // discovery nor queries can invoke a publisher. Keep stdout exclusively MCP.
   const audit = `
-import importlib.util, os, runpy, sys
+import importlib.util, os, runpy, sys, time
+# Consume 59 seconds at checkout resolution, after request entry but before
+# merge. Only the test process runs with an accelerated monotonic clock.
+offset = 0
+if os.environ['TEST_REQUEST_BUDGET']:
+    clock = time.monotonic
+    time.monotonic = lambda: clock() + offset
 # Only remap the image-owned helper location; execute its real implementation.
 location = importlib.util.spec_from_file_location
 def remap(name, path=None, *args, **kwargs):
@@ -78,6 +84,9 @@ def remap(name, path=None, *args, **kwargs):
 importlib.util.spec_from_file_location = remap
 paths = {os.environ['GRAPHIFY_SENTINEL'], os.environ['GRAPHIFY_GLOBAL_GRAPH'], sys.argv[2]}
 def audit(event, args):
+    global offset
+    if event == 'open' and args[0] == os.environ['GRAPHIFY_SENTINEL']:
+        offset = 59
     if event == 'subprocess.Popen':
         if args[1][:5] != [sys.executable, '-I', '-m', 'graphify', 'merge-graphs']:
             raise RuntimeError('MCP must not launch graph maintenance')
@@ -97,6 +106,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     cwd,
     env: { HOME: f.root, PYTHONPATH: '', PATH: '/usr/bin:/bin', LANG: 'C.UTF-8',
       PYTHONDONTWRITEBYTECODE: '1', TMPDIR: f.scratch, IMAGE_QUERY_HELPER: helper, TEST_MERGE_WORKER: mergeWorker,
+      TEST_REQUEST_BUDGET: budgetTest ? '1' : '', GRAPHIFY_PYTHON: python,
       GRAPHIFY_NO_AUTO_REFRESH: '1', ACCESS_LOG: f.access,
       CODEFLARE_WORKSPACE: f.workspace, GRAPHIFY_SENTINEL: f.sentinel,
       GRAPHIFY_GLOBAL_GRAPH: f.globalGraph, GRAPHIFY_QUERY_LOG: join(f.root, 'query.log') },
@@ -318,35 +328,79 @@ async function waitFor(predicate, message) {
   }
 }
 
-it('REQ-VAULT-004: cancelling a Claude MCP join reaps its child and removes scratch without stopping the server', async () => {
+// Hold the external merge until the test releases that checkout, then run
+// the real engine. PID and private directory identify each request independently.
+async function heldJoins(t, budgetTest = false) {
   const f = fixture();
   const selected = f.repo('selected');
   f.publish(selected.graph, graph('Selected'));
   f.publish(f.vaultGraph, graph('Vault'));
   f.select(selected.path);
   const worker = join(f.root, 'hold-merge');
-  const started = join(f.root, 'started');
-  writeFileSync(worker, `#!/bin/sh
-printf '%s' "$$" > "$HOME/starting"
-mv "$HOME/starting" "$HOME/started"
-exec sleep 15
+  writeFileSync(worker, `#!/usr/bin/python3
+import json, os, sys, time
+from pathlib import Path
+repo = Path(sys.argv[6]).parents[1]
+marker = repo / 'started'
+marker.with_suffix('.tmp').write_text(json.dumps({'pid': os.getpid(), 'scratch': os.getcwd()}))
+marker.with_suffix('.tmp').rename(marker)
+end = time.monotonic() + 15
+while not (repo / 'release').exists():
+    if time.monotonic() >= end: sys.exit(1)
+    time.sleep(0.025)
+python = os.environ['GRAPHIFY_PYTHON']
+os.execv(python, [python, *sys.argv[1:]])
 `, { mode: 0o755 });
-  let mcp, pid;
-  try {
-    mcp = await client(f, f.root, worker);
-    const cancel = mcp.startTool('graph_stats');
-    await waitFor(() => existsSync(started), 'merge did not start');
-    pid = Number(readFileSync(started, 'utf8'));
-    assert.ok(pid > 1);
-    assert.equal(readdirSync(f.scratch).length, 1);
-    cancel();
-    await waitFor(() => !existsSync(`/proc/${pid}`) && !readdirSync(f.scratch).length,
-      'cancelled MCP join left a worker or private view behind');
-    pid = undefined;
-    await expectTool(mcp, 'graph_stats', { project_path: f.vault }, /Nodes: 3\n/);
-  } finally {
-    if (pid > 1) { try { process.kill(pid, 'SIGKILL'); } catch { /* already reaped */ } }
-    if (mcp) await mcp.close();
+  const mcp = await client(f, f.root, worker, budgetTest);
+  const workers = [];
+  t.after(async () => {
+    for (const { pid, scratch } of workers) {
+      if (existsSync(scratch)) { try { process.kill(pid, 'SIGKILL'); } catch { /* already reaped */ } }
+    }
+    await mcp.close();
     f.dispose();
+  });
+  async function started(repo) {
+    const path = join(repo.path, 'started');
+    await waitFor(() => existsSync(path), 'merge did not start');
+    const info = JSON.parse(readFileSync(path, 'utf8'));
+    assert.ok(info.pid > 1);
+    assert.equal(dirname(info.scratch), f.scratch);
+    workers.push(info);
+    return info;
   }
+  return { f, mcp, selected, started };
+}
+
+it('REQ-VAULT-004: cancelling one overlapping Claude MCP join reaps only its own worker and scratch', async t => {
+  const { f, mcp, selected, started } = await heldJoins(t);
+  const other = f.repo('other');
+  f.publish(other.graph, graph('Other'));
+  const cancel = mcp.startTool('graph_stats');
+  const first = await started(selected);
+  async function cancelWhileOverlapping() {
+    const second = await started(other);
+    assert.notEqual(first.scratch, second.scratch);
+    cancel();
+    await waitFor(() => !existsSync(`/proc/${first.pid}`) && !existsSync(first.scratch),
+      'cancelled MCP join left a worker or private view behind');
+    assert.ok(existsSync(`/proc/${second.pid}`) && existsSync(second.scratch));
+    writeFileSync(join(other.path, 'release'), '');
+    return second;
+  }
+  const [second] = await Promise.all([
+    cancelWhileOverlapping(),
+    expectTool(mcp, 'get_node', { node_id: 'OtherCaller', project_path: other.path }, /Node: OtherCaller/),
+  ]);
+  assert.equal(existsSync(`/proc/${second.pid}`), false);
+  assert.deepEqual(readdirSync(f.scratch), []);
+  await expectTool(mcp, 'graph_stats', { project_path: f.vault }, /Nodes: 3\n/);
+});
+
+it('REQ-VAULT-004: Claude MCP charges checkout time to the merge deadline and reaps on expiry', async t => {
+  const { f, mcp, selected, started } = await heldJoins(t, true);
+  const expired = assert.rejects(mcp.tool('graph_stats', {}, 5000), /deadline/i);
+  const [worker] = await Promise.all([started(selected), expired]);
+  assert.equal(existsSync(`/proc/${worker.pid}`), false);
+  assert.deepEqual(readdirSync(f.scratch), []);
 });

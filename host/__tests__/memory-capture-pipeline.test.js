@@ -266,7 +266,7 @@ function semanticFixture(t) {
 }
 
 it('REQ-MEM-009: only complete semantic extraction updates the canonical graph before frozen hashes advance', t => {
-  const { root, graphDir, graph, manifest, note, command } = semanticFixture(t);
+  const { root, vault, graphDir, graph, manifest, note, command } = semanticFixture(t);
   // Substitute the graph engine, not the merge, file or progress operations.
   writeFileSync(join(root, 'networkx.py'), `class DiGraph:
     def __init__(self, data=None): self.data = data or {'nodes': [], 'links': []}
@@ -325,6 +325,25 @@ def to_json(g, c, path):
   assert.notEqual(command('accept', evidence('Notes/changed.md')).status, 0);
   assert.equal(readFileSync(graph, 'utf8'), prior);
   assert.equal(existsSync(manifest), false);
+  // Even with complete documents, a damaged edge source must not be published.
+  const literal = 'Notes/a\\b.md';
+  writeFileSync(join(vault, literal), 'literal');
+  assert.equal(command('snapshot').status, 0);
+  const literalChunk = JSON.parse(evidence('Notes/changed.md'));
+  literalChunk.nodes.push({ ...changed, source_file: literal });
+  literalChunk.edges.push({ source: changed.id, target: 'doc', relation: 'references', source_file: literal });
+  writeFileSync(exporter, `import json
+def to_json(g, c, path):
+    g.data['links'] = [{'source':'new','target':'doc','relation':'references','source_file':'Notes/missing.md'}]
+    open(path, 'w').write(json.dumps(g.data))
+`);
+  assert.notEqual(command('accept', JSON.stringify(literalChunk)).status, 0);
+  assert.equal(readFileSync(graph, 'utf8'), prior);
+  assert.equal(existsSync(manifest), false);
+  rmSync(join(vault, literal));
+  writeFileSync(note, 'first');
+  assert.equal(command('snapshot').status, 0);
+  writeFileSync(note, 'later');
   writeFileSync(exporter, goodExporter);
   const result = command('accept', evidence('Notes/changed.md'));
   assert.equal(result.status, 0, result.stderr);
@@ -362,7 +381,7 @@ it('REQ-VAULT-016: distinct POSIX source names must not share a document identit
   const progress = readFileSync(manifest, 'utf8');
   const prior = JSON.stringify({ directed: true, multigraph: false, nodes: [captured], links: [] });
   writeFileSync(graph, prior);
-  const sources = ['Notes/a\\b.md', 'Notes/a/b.md'];
+  const sources = ['Notes/a\\b.md', 'Notes/a/b.md', 'Notes/a%5Cb.md'];
   for (const source of sources) {
     const file = join(vault, source);
     mkdirSync(dirname(file), { recursive: true });
@@ -372,13 +391,44 @@ it('REQ-VAULT-016: distinct POSIX source names must not share a document identit
   assert.equal(scan.status, 0, scan.stderr);
   assert.deepEqual(scan.stdout.trim().split('\n').sort(), sources.map(source => join(vault, source)).sort());
   const nodes = sources.map((source_file, i) => ({ ...changed, label: `Source ${i}`, source_file }));
-  const accept = () => command('accept', JSON.stringify({ nodes, edges: [], hyperedges: [] }));
+  nodes[2].id = 'percent';
+  const edges = [];
+  const hyperedges = [];
+  const accept = () => command('accept', JSON.stringify({ nodes, edges, hyperedges }));
   assert.notEqual(accept().status, 0);
   assert.equal(readFileSync(graph, 'utf8'), prior);
   assert.equal(readFileSync(manifest, 'utf8'), progress);
   nodes[1].id = 'nested';
+  nodes.push({ ...concept, id: 'topic' });
+  const evidence = { source_file: sources[0], confidence: 'EXTRACTED', confidence_score: 1 };
+  edges.push({ ...evidence, source: nodes[0].id, target: nodes[1].id, relation: 'references', weight: 1 });
+  hyperedges.push({ ...evidence, id: 'group', label: 'Group', relation: 'form', nodes: nodes.slice(0, 2).map(n => n.id) });
   const accepted = accept();
   assert.equal(accepted.status, 0, accepted.stderr);
-  assert.deepEqual(JSON.parse(readFileSync(graph, 'utf8')).nodes.map(n => n.source_file).sort(),
+  const saved = JSON.parse(readFileSync(graph, 'utf8'));
+  assert.deepEqual(saved.nodes.filter(n => n.file_type === 'document').map(n => n.source_file).sort(),
     [captured.source_file, ...sources].sort());
+  assert.ok(saved.nodes.some(n => n.id === 'topic' && !n.source_file));
+  const links = saved.links ?? saved.edges;
+  assert.deepEqual(links.filter(edge => edge.source === nodes[0].id && edge.target === nodes[1].id)
+    .map(edge => edge.source_file), [sources[0]]);
+  assert.ok(links.every(edge => edge.source_file === sources[0]));
+  assert.deepEqual(saved.hyperedges.map(group => group.source_file), [sources[0]]);
+});
+
+it('REQ-VAULT-016: an equivalent relative update preserves the absolute document identity and commits frozen progress', t => {
+  const { vault, graph, note, manifest, command } = semanticFixture(t);
+  assert.equal(command('commit').status, 0);
+  writeFileSync(graph, JSON.stringify({ directed: true, multigraph: false,
+    nodes: [{ ...changed, source_file: note }], links: [] }));
+  writeFileSync(note, 'second');
+  assert.equal(command('snapshot').status, 0);
+  writeFileSync(note, 'third');
+  const result = command('accept', JSON.stringify({ nodes: [changed], edges: [], hyperedges: [] }));
+  assert.equal(result.status, 0, result.stderr);
+  const { nodes } = JSON.parse(readFileSync(graph, 'utf8'));
+  assert.deepEqual(nodes.map(n => [n.id, n.file_type, resolve(vault, n.source_file)]),
+    [[changed.id, 'document', note]]);
+  assert.deepEqual(JSON.parse(readFileSync(manifest, 'utf8')).files,
+    { [changed.source_file]: createHash('sha256').update('second').digest('hex') });
 });
