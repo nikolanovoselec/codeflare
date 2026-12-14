@@ -46,10 +46,6 @@ vi.mock('../../components/SessionStatCard', () => ({
   )
 }));
 
-vi.mock('../../components/ScrambleText', () => ({
-  default: (props: any) => <span class={props.class}>{props.text}</span>
-}));
-
 vi.mock('../../components/StorageBrowser', () => ({
   default: (props: { hidden?: boolean; guide?: import('solid-js').JSX.Element }) => <div data-testid="storage-browser" hidden={props.hidden}>{props.guide}<button type="button">Refresh storage</button></div>
 }));
@@ -1376,9 +1372,22 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
   });
 
   it('REQ-GITHUB-323: renders the shuffling CODEFLARE title in uppercase', () => {
-    render(() => <Dashboard {...defaultProps} />);
-
-    expect(screen.getByText('CODEFLARE')).toBeInTheDocument();
+    vi.useFakeTimers();
+    vi.stubGlobal('matchMedia', (media: string) => ({ media, matches: false }));
+    const random = vi.spyOn(Math, 'random');
+    try {
+      render(() => <Dashboard {...defaultProps} />);
+      const title = screen.getByText('CODEFLARE');
+      random.mockReturnValue(0.1);
+      vi.advanceTimersByTime(3500);
+      expect(title.textContent).toHaveLength('CODEFLARE'.length);
+      expect(title.textContent).not.toBe('CODEFLARE');
+      vi.advanceTimersByTime(3500);
+      expect(title.textContent).toBe('CODEFLARE');
+    } finally {
+      random.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 
   it('REQ-AUTH-017 AC5: Enterprise uses a local avatar without contacting Gravatar', () => {
