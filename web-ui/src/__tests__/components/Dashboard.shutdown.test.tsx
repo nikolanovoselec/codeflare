@@ -656,10 +656,12 @@ it.each(['confirmed', 'omitted row', 'omitted metrics', 'failed', 'partial fallb
       if (outcome === 'failed') expect(view.getByRole('status', { name: 'Consolidating memory' })).toBeVisible();
       expectMessageOnly(view);
     }
+    batchResponse = undefined;
     project('stopped', 11);
     await sessionStore.refreshSessionStatuses();
     expect(cards()).toHaveLength(2);
     for (const view of cards()) {
+      expect(view.getByRole('status', { name: 'STOPPED' })).toBeVisible();
       if (outcome === 'confirmed') {
         expect(view.getByText('21%')).toBeVisible();
         expect(view.queryByText('7%')).not.toBeInTheDocument();

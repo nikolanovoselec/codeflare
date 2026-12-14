@@ -6,7 +6,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-14: Give shutdown messages both metric rows
 
-- On Dashboard and switcher cards, the [shutdown message](session-lifecycle.md#req-session-045-shutdown-card-presentation) replaces both rows without moving the header. [Resource readings](session-lifecycle.md#req-session-243-ordered-lifecycle-presentation-and-read-availability) continue updating in the background. They return with [resume details](session-lifecycle.md#req-session-248-session-card-summaries) when the message clears.
+- On Dashboard and switcher cards, the [shutdown message](session-lifecycle.md#req-session-045-shutdown-card-presentation) replaces both rows without moving the header. [Resource readings](session-lifecycle.md#req-session-243-ordered-lifecycle-presentation-and-read-availability) continue updating in the background and return with [resume details](session-lifecycle.md#req-session-248-session-card-summaries) when the message clears.
 
 ## 2026-12-14: Align Dashboard cards and keep saved state visible
 
