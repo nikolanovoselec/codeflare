@@ -75,12 +75,21 @@ interface DashboardCardProps {
   sessions?: SessionWithStatus[];
 }
 
-const TipsCard: Component = () => {
-  const tips = filterTips();
-  const [index, setIndex] = createSignal(0);
+// Size the shared grid track from the actual messages at the current width and
+// font scale. Only the animated copy is visible; it never sets the line count.
+const RotatingText: Component<{ messages: string[]; index: number }> = (props) => {
+  const display = useScrambleText(() => props.messages[props.index] ?? '');
+  return (
+    <span class="dashboard-card__rotation">
+      {props.messages.map(text => <span aria-hidden="true">{text}</span>)}
+      <span class="dashboard-card__text">{display()}</span>
+    </span>
+  );
+};
 
-  const currentText = createMemo(() => tips[index()]?.text ?? '');
-  const displayText = useScrambleText(currentText);
+const TipsCard: Component = () => {
+  const tips = filterTips().map(tip => tip.text);
+  const [index, setIndex] = createSignal(0);
 
   const advance = () => {
     setIndex((i) => (i + 1) % tips.length);
@@ -111,7 +120,7 @@ const TipsCard: Component = () => {
         <span>Tips &amp; Tricks</span>
       </div>
       <div class="dashboard-card__content">
-        <span class="dashboard-card__text">{displayText()}</span>
+        <RotatingText messages={tips} index={index()} />
       </div>
     </div>
   );
@@ -120,11 +129,7 @@ const TipsCard: Component = () => {
 const WelcomeCard: Component<{ sessions?: SessionWithStatus[] }> = (props) => {
   const [quoteIndex, setQuoteIndex] = createSignal(0);
 
-  const currentQuoteText = createMemo(() => {
-    const q = DEV_QUOTES[quoteIndex()];
-    return q ? `"${q.text}" - ${q.author}` : '';
-  });
-  const displayQuote = useScrambleText(currentQuoteText);
+  const quotes = DEV_QUOTES.map(q => `"${q.text}" - ${q.author}`);
 
   const lastSessionTime = createMemo(() => {
     const sessions = props.sessions;
@@ -171,7 +176,7 @@ const WelcomeCard: Component<{ sessions?: SessionWithStatus[] }> = (props) => {
             Last session {formatRelativeTime(lastSessionTime()!)}
           </span>
         )}
-        <span class="dashboard-card__text">{displayQuote()}</span>
+        <RotatingText messages={quotes} index={quoteIndex()} />
       </div>
     </div>
   );

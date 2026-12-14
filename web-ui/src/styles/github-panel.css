@@ -109,11 +109,11 @@
 /* Keep the account line compact without shrinking the toolbar hit areas. */
 .dashboard-browsers .github-connected-header {
   display: flex;
+  min-height: 1.25rem;
   flex: none;
   align-items: center;
   gap: 4px;
   min-width: 0;
-  font: 600 .875rem/1.25rem system-ui, sans-serif;
 }
 
 .dashboard-browsers .github-connected-login {

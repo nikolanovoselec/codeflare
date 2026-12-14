@@ -89,7 +89,7 @@ describe('GitHubPanel Component', () => {
   });
 
   it('REQ-GITHUB-009: initial loading and timeout never imply an empty or disconnected account', async () => {
-    mockGetGithubStatus.mockResolvedValueOnce({ enabled: true, connected: true, login: 'octocat' });
+    mockGetGithubStatus.mockResolvedValueOnce({ enabled: true, connected: true, login: 'OctoCat' });
     let reject!: (error: Error) => void;
     mockGetGithubRepos.mockReturnValueOnce(new Promise((_, fail) => { reject = fail; }));
     render(() => <GitHubPanel />);
@@ -100,7 +100,10 @@ describe('GitHubPanel Component', () => {
     expect(await screen.findByRole('button', { name: 'Retry loading repositories' })).toBeEnabled();
     expect(screen.queryByTestId('github-empty')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^(?:re)?connect github$|not connected/i })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'octocat' })).toBeVisible();
+    const profile = screen.getByRole('link', { name: 'OctoCat' });
+    expect(profile).toBeVisible();
+    expect(profile).toHaveAttribute('href', 'https://github.com/OctoCat');
+    expect(profile).toHaveAttribute('target', '_blank');
   });
 
   it('REQ-GITHUB-009: a temporary list failure can be retried', async () => {

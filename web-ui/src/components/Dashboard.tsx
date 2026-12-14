@@ -678,7 +678,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
                             <Show when={githubStore.login} fallback={<span class="stat-card__title type-section-header">GitHub</span>}>
                               {login => (
                                 <a class="stat-card__title type-section-header dashboard-github-card__link"
-                                  href={`https://github.com/${encodeURIComponent(login())}`} target="_blank" rel="noopener noreferrer">@{login()}</a>
+                                  href={`https://github.com/${encodeURIComponent(login())}`} target="_blank" rel="noopener noreferrer">{login()}</a>
                               )}
                             </Show>
                           }>

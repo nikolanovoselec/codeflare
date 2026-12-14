@@ -93,11 +93,28 @@ export function useTerminal(props: UseTerminalOptions): UseTerminalResult {
   const connectionState = createMemo(() => terminalStore.getConnectionState(props.sessionId, props.terminalId));
   const isInitializing = createMemo(() => sessionStore.isSessionInitializing(props.sessionId));
   const initProgress = createMemo(() => sessionStore.getInitProgressForSession(props.sessionId));
-  const isVisible = () => props.visible ?? props.active;
-  const isFocused = () => props.focused ?? props.active;
-  const canConnect = () => props.connect ?? isVisible();
+  // A passive workspace refresh can replace the pane descriptor without changing
+  // focus. Only a real transition should reclaim the PTY from another device.
+  const isVisible = createMemo(() => props.visible ?? props.active);
+  const isFocused = createMemo(() => props.focused ?? props.active);
+  const canConnect = createMemo(() => props.connect ?? isVisible());
   const isHerdr = () => resolveTerminalMode(props.terminalMode) === 'herdr';
   const isMounted = () => !disposed && !!term && !!fitAddon && !!containerEl;
+
+  function canFitVisiblePane() {
+    return isMounted() && isVisible() && !!containerEl?.clientWidth && !!containerEl.clientHeight;
+  }
+
+  // On mobile the retained grid may still be keyboard-sized (or pre-rotation).
+  // Fit before sending the first size, without focusing the input or waiting for a tap.
+  function claimCurrentSize(terminal: Terminal) {
+    terminalStore.claimResizeAuthority(props.sessionId, props.terminalId);
+    if (!canFitVisiblePane()) return;
+    if (isTouchDevice() && !isVirtualKeyboardOpen()) fitAddon!.fit();
+    if (terminal.cols > 0 && terminal.rows > 0) {
+      terminalStore.resize(props.sessionId, props.terminalId, terminal.cols, terminal.rows);
+    }
+  }
 
   function setContainerRef(el: HTMLDivElement) {
     containerEl = el;
@@ -289,8 +306,7 @@ export function useTerminal(props: UseTerminalOptions): UseTerminalResult {
     function claimForInteraction() {
       if (!isMounted() || !isVisible() || !canConnect() || isInitializing()
         || document.visibilityState === 'hidden' || mountedContainer.clientHeight === 0) return;
-      terminalStore.claimResizeAuthority(props.sessionId, props.terminalId);
-      terminalStore.resize(props.sessionId, props.terminalId, t.cols, t.rows);
+      claimCurrentSize(t);
     }
     function restoreDeferredDomFocus() {
       if (!deferredDomFocus || !document.hasFocus() || document.visibilityState === 'hidden'
@@ -368,11 +384,9 @@ export function useTerminal(props: UseTerminalOptions): UseTerminalResult {
       handleVisibilityChange = () => {
         if (document.visibilityState !== 'visible' || !isVisible()) return;
         requestAnimationFrame(() => {
-          if (!isMounted()) return;
-          const mountedContainer = containerEl!;
+          if (!canFitVisiblePane()) return;
           const mountedFitAddon = fitAddon!;
           const mountedTerm = term!;
-          if (mountedContainer.clientHeight === 0) return;
           mountedFitAddon.fit();
           mountedTerm.refresh(0, mountedTerm.rows - 1);
           if (!canConnect()) return;
@@ -422,11 +436,10 @@ export function useTerminal(props: UseTerminalOptions): UseTerminalResult {
     let fitRetries = 0;
     const MAX_FIT_RETRIES = 20; // ~330ms at 60fps
     function tryFit() {
-      if (!isMounted()) return;
-      const mountedContainer = containerEl!;
+      if (!isMounted() || !isVisible()) return;
       const mountedFitAddon = fitAddon!;
       const mountedTerm = term!;
-      if (mountedContainer.clientHeight === 0) {
+      if (!canFitVisiblePane()) {
         if (fitRetries++ < MAX_FIT_RETRIES) {
           requestAnimationFrame(tryFit);
         }
@@ -443,11 +456,9 @@ export function useTerminal(props: UseTerminalOptions): UseTerminalResult {
       if (fitAddon && shouldResize) {
         if (kbDebounceTimer !== null) return;
         requestAnimationFrame(() => {
-          if (!isMounted() || kbDebounceTimer !== null) return;
-          const mountedContainer = containerEl!;
+          if (!canFitVisiblePane() || !canConnect() || kbDebounceTimer !== null) return;
           const mountedFitAddon = fitAddon!;
           const mountedTerm = term!;
-          if (mountedContainer.clientHeight === 0) return;
           const wasBottom = isAtBottom(mountedTerm);
           mountedFitAddon.fit();
           // Fix 16: ResizeObserver should NOT call scrollToBottom() when keyboard
@@ -621,7 +632,7 @@ export function useTerminal(props: UseTerminalOptions): UseTerminalResult {
     if (document.fonts) {
       const currentFont = t.options.fontFamily;
       document.fonts.ready.then(() => {
-        if (isMounted() && containerEl!.clientHeight > 0 && term?.element && currentFont) {
+        if (canFitVisiblePane() && term?.element && currentFont) {
           const wasBottom = isAtBottom(term);
           term.options.fontFamily = currentFont;
           fitAddon?.fit();
@@ -665,11 +676,9 @@ export function useTerminal(props: UseTerminalOptions): UseTerminalResult {
     // browser's rendering pipeline (layout, ResizeObserver, rAF, paint).
     if (kbDebounceTimer === null && kbHeight > 0) {
       queueMicrotask(() => {
-        if (!isMounted()) return;
-        const mountedContainer = containerEl!;
+        if (!canFitVisiblePane()) return;
         const mountedFitAddon = fitAddon!;
         const mountedTerm = term!;
-        if (mountedContainer.clientHeight === 0) return;
         mountedFitAddon.fit();
         // Read signal at execution time — not the stale closure capture
         if (isVirtualKeyboardOpen()) {
@@ -685,11 +694,9 @@ export function useTerminal(props: UseTerminalOptions): UseTerminalResult {
     if (kbDebounceTimer !== null) clearTimeout(kbDebounceTimer);
     kbDebounceTimer = setTimeout(() => {
       kbDebounceTimer = null;
-      if (!isMounted()) return;
-      const mountedContainer = containerEl!;
+      if (!canFitVisiblePane()) return;
       const mountedFitAddon = fitAddon!;
       const mountedTerm = term!;
-      if (mountedContainer.clientHeight === 0) return;
       mountedFitAddon.fit();
       // Read signal at execution time — not the stale closure capture
       if (isVirtualKeyboardOpen()) {
@@ -751,11 +758,8 @@ export function useTerminal(props: UseTerminalOptions): UseTerminalResult {
     const focusDom = !isTouchDevice() && !untrack(() => props.preserveDomFocus?.());
     deferredDomFocus = focusDom && !foreground;
     if (foreground) {
-      terminalStore.claimResizeAuthority(props.sessionId, props.terminalId);
+      untrack(() => claimCurrentSize(focusedTerm));
       if (focusDom) focusedTerm.focus();
-      if (focusedTerm.cols > 0 && focusedTerm.rows > 0) {
-        terminalStore.resize(props.sessionId, props.terminalId, focusedTerm.cols, focusedTerm.rows);
-      }
     }
     onCleanup(() => {
       terminalStore.clearPendingResizeAuthority(props.sessionId, props.terminalId);
@@ -769,16 +773,12 @@ export function useTerminal(props: UseTerminalOptions): UseTerminalResult {
       resetKeyboardStateIfStale();
       enableVirtualKeyboardOverlay();
       requestAnimationFrame(() => {
-        if (!isMounted()) return;
-        const mountedContainer = containerEl!;
-        const mountedFitAddon = fitAddon!;
+        if (!canFitVisiblePane()) return;
         const mountedTerm = term!;
-        if (mountedContainer.clientHeight > 0) {
-          const wasBottom = isAtBottom(mountedTerm);
-          mountedFitAddon.fit();
-          if (wasBottom) scrollBufferToBottom(mountedTerm);
-          else resyncViewportScrollState(mountedTerm);
-        }
+        const wasBottom = isAtBottom(mountedTerm);
+        fitAddon!.fit();
+        if (wasBottom) scrollBufferToBottom(mountedTerm);
+        else resyncViewportScrollState(mountedTerm);
       });
 
       // Fix 1: Samsung back-button keyboard dismiss detection via focusout.
@@ -825,11 +825,9 @@ export function useTerminal(props: UseTerminalOptions): UseTerminalResult {
   createEffect(() => {
     if (isVisible() && fitAddon && term) {
       requestAnimationFrame(() => {
-        if (!isMounted()) return;
-        const mountedContainer = containerEl!;
+        if (!canFitVisiblePane()) return;
         const mountedFitAddon = fitAddon!;
         const mountedTerm = term!;
-        if (mountedContainer.clientHeight === 0) return;
         const wasBottom = isAtBottom(mountedTerm);
         mountedFitAddon.fit();
         // First activation: always scroll to bottom so user sees the prompt.
@@ -855,11 +853,9 @@ export function useTerminal(props: UseTerminalOptions): UseTerminalResult {
     if (!initializing && fitAddon && term && isVisible()) {
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
-          if (!isMounted()) return;
-          const mountedContainer = containerEl!;
+          if (!canFitVisiblePane()) return;
           const mountedFitAddon = fitAddon!;
           const mountedTerm = term!;
-          if (mountedContainer.clientHeight === 0) return;
           const wasBottom = isAtBottom(mountedTerm);
           mountedFitAddon.fit();
           if (wasBottom) scrollBufferToBottom(mountedTerm);

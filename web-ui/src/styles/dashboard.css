@@ -64,12 +64,13 @@
 
 .dashboard-launch {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: var(--dashboard-section-gap);
 }
 
 .dashboard-new-session-wrapper {
   display: flex;
+  align-items: center;
   flex: none;
   gap: var(--space-2);
   max-width: 100%;
@@ -184,7 +185,7 @@
 .dashboard-summaries,
 .dashboard-browsers {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--dashboard-inset);
+  column-gap: var(--dashboard-inset);
 }
 
 .dashboard-summaries { grid-auto-rows: 1fr; }
@@ -212,12 +213,12 @@
   gap: 20px;
 }
 
-.dashboard-summaries .stat-card__header { min-height: 0; line-height: 18px; }
+.dashboard-summaries .stat-card__header { min-height: 0; line-height: 1.125rem; }
 .dashboard-summaries .stat-card__title,
 .dashboard-summaries .stat-card__metric-label,
 .dashboard-summaries .stat-card__metric-value {
   font-size: var(--text-base);
-  line-height: 18px;
+  line-height: 1.125rem;
   letter-spacing: normal;
   text-transform: none;
   color: inherit;
@@ -229,6 +230,15 @@
   white-space: nowrap;
   font-weight: var(--font-semibold);
 }
+/* The account link has the same type in the overview and browser toolbar. */
+.dashboard-summaries .dashboard-github-card__link,
+.dashboard-browsers .github-connected-login {
+  font: var(--font-semibold) var(--text-base)/1.125rem system-ui, sans-serif;
+  text-transform: none;
+  letter-spacing: normal;
+  color: var(--color-text-primary);
+}
+
 .dashboard-summaries .stat-card__metric-label { gap: var(--space-2); }
 .dashboard-summaries .stat-card svg { flex: none; width: 16px; height: 16px; color: var(--color-text-secondary); }
 .dashboard-summaries .stat-card__metric {
@@ -248,12 +258,16 @@
 }
 .dashboard-summaries .stat-card__metric-value {
   background: transparent;
-  padding: 0 6px;
+  padding: 0;
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
   text-align: end;
 }
-.dashboard-summaries .dashboard-github-card__age { color: var(--color-text-secondary); }
+.dashboard-summaries .dashboard-github-card__age {
+  margin-inline-end: -6px;
+  padding-inline: 6px;
+  color: var(--color-text-secondary);
+}
 
 .dashboard-github-card__link,
 .dashboard-github-card__repo,
@@ -358,12 +372,17 @@
   border-radius: var(--radius-lg);
   overflow: auto;
 }
-.dashboard-browsers[data-layout="flip"] { grid-template-columns: minmax(0, 1fr); }
+/* Share the title's surrounding whitespace with the 44px flip target. */
+.dashboard-browsers[data-layout="flip"] {
+  grid-template-columns: minmax(0, 1fr);
+  margin-block-start: calc(var(--dashboard-section-gap) - 12px);
+}
 .dashboard-browsers[data-layout="flip"] .panel-flip-face {
   max-height: 75dvh;
   overflow-y: auto;
 }
-.dashboard-browsers[data-layout="flip"] .dashboard-browser-heading { min-height: 44px; }
+.dashboard-browsers[data-layout="flip"] .dashboard-browser-heading { margin-block-end: 0; }
+.dashboard-browsers[data-layout="flip"] .dashboard-browser-heading h2 { margin-block: 12px; }
 
 @container dashboard (min-width: 850px) {
   .dashboard-overview:has(.dashboard-sessions-section) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -386,16 +405,32 @@
   .dashboard-summaries { grid-template-columns: minmax(0, 1fr); }
 }
 
+@media (max-width: 1023px) {
+  .dashboard-launch { flex-direction: row-reverse; }
+  .dashboard-new-session-wrapper { flex-direction: row-reverse; }
+  .dashboard-new-session-btn:not(.dashboard-recovery-btn) {
+    min-height: 52px;
+    width: 176px;
+    min-width: 0;
+    font-size: var(--text-lg);
+    overflow-wrap: anywhere;
+  }
+}
+
 @media (max-width: 640px) {
   .dashboard-panel { outline: none; border-radius: 0; }
   .dashboard-panel-body { padding-block-start: var(--dashboard-inset); }
   .dashboard-summaries { grid-template-columns: minmax(0, 1fr); }
-  .dashboard-launch { display: flow-root; }
-  .dashboard-new-session-wrapper {
-    float: inline-end;
-    margin-inline-start: var(--space-3);
-    max-width: calc(100% - var(--space-3));
+  .dashboard-launch {
+    flex-direction: column-reverse;
+    align-items: stretch;
+    gap: var(--dashboard-inset);
   }
+  .dashboard-new-session-wrapper {
+    flex-flow: row wrap;
+    justify-content: flex-end;
+  }
+  .dashboard-new-session-btn:not(.dashboard-recovery-btn) { width: 100%; }
 }
 
 @media (prefers-reduced-motion: no-preference) {

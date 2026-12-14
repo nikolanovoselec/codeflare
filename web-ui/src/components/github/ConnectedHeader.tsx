@@ -32,7 +32,7 @@ const ConnectedHeader: Component<ConnectedHeaderProps> = (props) => {
           <a
             class="github-connected-login"
             data-testid="github-connected-login"
-            href={`https://github.com/${login()}`}
+            href={`https://github.com/${encodeURIComponent(login())}`}
             target="_blank"
             rel="noopener noreferrer"
           >

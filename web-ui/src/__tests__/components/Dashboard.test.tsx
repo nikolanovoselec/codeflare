@@ -745,14 +745,15 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
   it.each(['oauth', 'app'] as const)('REQ-GITHUB-321: GitHub Latest links the %s account without owned counts in either mode', source => {
     connectedGithub();
     githubFixture._setSource(source);
+    githubFixture._setLogin('OctoCat');
     const [mode, setMode] = createSignal<'terminal' | 'chat'>('terminal');
     render(() => <Dashboard {...defaultProps} workspaceMode={{ value: mode(), onSelect: setMode }} />);
     for (const value of ['terminal', 'chat'] as const) {
       setMode(value);
       const details = latest();
-      const profile = details.getByRole('link', { name: '@octocat' });
+      const profile = details.getByRole('link', { name: 'OctoCat' });
       expect(profile).toBeVisible();
-      expect(profile).toHaveAttribute('href', 'https://github.com/octocat');
+      expect(profile).toHaveAttribute('href', 'https://github.com/OctoCat');
       expect(profile).toHaveAttribute('target', '_blank');
       expect(profile).toHaveAttribute('rel', expect.stringContaining('noopener'));
       expect(details.queryByText(/^(?:Private repos|Public repos|Repos|Connected|0)$|owned repository counts/i)).not.toBeInTheDocument();
@@ -788,7 +789,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
       for (const value of ['chat', 'terminal'] as const) {
         setMode(value);
         const details = latest();
-        const links = details.getAllByRole('link').filter(link => link !== details.getByRole('link', { name: '@octocat' }));
+        const links = details.getAllByRole('link').filter(link => link !== details.getByRole('link', { name: 'octocat' }));
         expect(links.map(link => link.textContent)).toEqual(['newest', 'second', 'third']);
         const actions = details.getAllByRole('button');
         expect(actions).toHaveLength(3);

@@ -30,6 +30,7 @@ vi.mock('../../components/Icon', () => ({
 }));
 
 import DashboardCard from '../../components/TipsRotator';
+import { loadSettings } from '../../lib/settings';
 
 describe('TipsRotator (DashboardCard)', () => {
   beforeEach(() => {
@@ -73,6 +74,28 @@ describe('TipsRotator (DashboardCard)', () => {
     const textAfter = card.querySelector('.dashboard-card__text')?.textContent;
     // Text should change after click (advances to next tip)
     expect(textAfter).not.toBe(textBefore);
+  });
+
+  it.each([true, false])('REQ-GITHUB-331: one message rotates by timer and swipe with tips enabled: %s', showTips => {
+    vi.mocked(loadSettings).mockReturnValueOnce({ showTips });
+    render(() => <DashboardCard />);
+    const card = screen.getByTestId(showTips ? 'tips-card' : 'welcome-card');
+    const message = () => {
+      const visible = Array.from(card.querySelectorAll('.dashboard-card__content span')).filter(el =>
+        !el.closest('[aria-hidden="true"]') && !el.childElementCount);
+      expect(visible).toHaveLength(1);
+      return visible[0]!.textContent;
+    };
+    const first = message();
+    vi.advanceTimersByTime(14_999);
+    expect(message()).toBe(first);
+    vi.advanceTimersByTime(1);
+    const second = message();
+    expect(second).not.toBe(first);
+    fireEvent.touchStart(card, { touches: [{ clientX: 120 }] });
+    fireEvent.touchEnd(card, { changedTouches: [{ clientX: 20 }] });
+    expect(message()).not.toBe(second);
+    if (!showTips) expect(message()).toBe(first);
   });
 
   it('renders an icon in the header', () => {

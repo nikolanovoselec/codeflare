@@ -745,7 +745,7 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 2. Code adds the browser band after the overview, with GitHub first when enabled. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
 3. Returning to Vibe removes browser actions and focus targets without hiding the summaries. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-321: leaving Code restores browser focus without stealing overview focus or clearing search) --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-321: leaving Code dismisses the browser %s portal) -->
 4. GitHub Latest shows [repository shortcuts](#req-github-327-vibe-repository-shortcuts) instead of owned counts. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
-5. GitHub Latest opens the connected `@username` profile in a new tab. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-321: GitHub Latest links the %s account without owned counts in either mode) -->
+5. GitHub Latest and GitHub Browser show the same connected login, preserving case without an `@` prefix. Both open its profile in a new tab. <!-- @impl: web-ui/src/components/github/ConnectedHeader.tsx::ConnectedHeader --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (REQ-GITHUB-009: initial loading and timeout never imply an empty or disconnected account) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) --> <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-321: GitHub Latest links the %s account without owned counts in either mode) -->
 6. Both modes keep Profile icon-only and the email inside its menu. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (shows the Profile email only at the top of the open Dashboard menu in %s) -->
 7. Desktop and tablet provide no separate drawer or disclosure control. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
 
@@ -775,6 +775,7 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 4. The borderless mobile flip has visible keyboard focus and switches instantly with reduced motion. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
 5. The centered Pi workspace frame contains up to 960 CSS px of content and becomes edge-to-edge on phones. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
 6. GitHub Latest and Storage Usage have matching dimensions, 16 px insets, 20 px heading-to-content gaps and 36 px row pitch at default scale. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
+7. Phones use the tablet type hierarchy and insets. At default scale stacked sections have 24 px between them and 12 px from title to card, including the browser title with a 44 px flip target. <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-browser-heading --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) -->
 
 **Constraints:** [REQ-GITHUB-338](#req-github-338-storage-navigation-in-code) owns Storage control visibility.
 
@@ -782,7 +783,7 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 
 **Dependencies:** [REQ-GITHUB-321](#req-github-321-vibe-dashboard-browser-disclosure)
 
-**Verification:** Automated: [Dashboard component tests](../../web-ui/src/__tests__/components/Dashboard.test.tsx); Manual: [Dashboard acceptance](../../documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance)
+**Verification:** Automated: [Dashboard geometry](../../scripts/ci/smoke-pi-web-system-rows.mjs), [Dashboard component tests](../../web-ui/src/__tests__/components/Dashboard.test.tsx); Manual: [Dashboard acceptance](../../documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance)
 
 **Status:** Implemented
 
@@ -851,8 +852,9 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 **Acceptance Criteria:**
 
 1. Switching modes at the top of the overview leaves the launcher in place; only Code has browsers below. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) -->
-2. One compact New Session action sits alongside Tips or Welcome, 24 px above the overview. Phone copy wraps beneath the action. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
+2. On phones, Tips or Welcome sits 16 px above the full-width New Session button. On tablets the action sits to the right, and on desktop to the left. At default scale the phone and tablet action is 52 px high and the tablet action is 176 px wide. The overview follows the launcher by 24 px. <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) --> <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
 3. The launcher uses white ink on deep blue by default and contrasting black or white ink on custom fills (at least 4.5:1). <!-- @impl: web-ui/src/lib/settings.ts::applyAccentColor --> <!-- @test: web-ui/src/__tests__/lib/settings.test.ts (keeps the Dashboard launch action readable for %s and restores the theme on reset) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
+4. Rotating a tip or welcome quote, including the scramble animation, keeps the launch button and overview stationary at a given width and text scale. Settled messages remain readable in full. <!-- @impl: web-ui/src/components/TipsRotator.tsx::RotatingText --> <!-- @test: web-ui/src/__tests__/components/TipsRotator.test.tsx (REQ-GITHUB-331: one message rotates by timer and swipe with tips enabled: %s) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) -->
 
 **Constraints:** Reduced motion skips the transition. <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
 
@@ -860,7 +862,7 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 
 **Dependencies:** [REQ-GITHUB-323](#req-github-323-responsive-vibe-dashboard-layout)
 
-**Verification:** Manual: [Dashboard acceptance](../../documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance)
+**Verification:** Automated: [Dashboard geometry](../../scripts/ci/smoke-pi-web-system-rows.mjs), [rotation](../../web-ui/src/__tests__/components/TipsRotator.test.tsx); Manual: [Dashboard acceptance](../../documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance)
 
 **Status:** Implemented
 

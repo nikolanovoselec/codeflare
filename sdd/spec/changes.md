@@ -4,6 +4,11 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-14: Keep Dashboard actions and returning terminals steady
+
+- The [launcher](github.md#req-github-331-dashboard-launcher-across-modes) puts Tips above New Session on phones and to its left on tablets. Rotating messages reserve space. Both GitHub surfaces show the same login without `@`; [Storage Usage](storage.md#req-stor-264-dashboard-storage-rows-and-bucket-usage) uses a lowercase bucket label.
+- [Terminal sizing](terminal.md#req-term-016-terminal-pane-reconnect-and-resize-authority) skips delayed refits while parked and publishes the current mobile grid on return without a keyboard tap.
+
 ## 2026-12-13: Share one Dashboard and adjust Pi compaction defaults
 
 - Vibe and Code share the [overview](github.md#req-github-323-responsive-vibe-dashboard-layout) and a readable in-session [switcher](terminal.md#req-term-013-multiview-selection-flow). Only Code adds the browsers and full GitHub Latest clone picker; Vibe keeps the Pi shortcut.

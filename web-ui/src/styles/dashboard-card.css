@@ -1,5 +1,6 @@
 .tips-card,
 .welcome-card {
+  flex: 1;
   min-width: 0;
   cursor: pointer;
   user-select: none;
@@ -10,7 +11,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  margin-block: 2px var(--space-1);
+  margin-block-end: var(--space-1);
   font-weight: var(--font-semibold);
   line-height: var(--leading-tight);
 }
@@ -21,12 +22,30 @@
   max-inline-size: 66ch;
   color: var(--color-text-secondary);
   font-size: var(--text-sm);
-  text-wrap: pretty;
+  overflow-wrap: anywhere;
 }
 
 .dashboard-card__text--static { display: block; }
 
+/* Let the tallest eligible message reserve the row, not the scramble glyphs. */
+.dashboard-card__rotation {
+  display: grid;
+  position: relative;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.dashboard-card__rotation > [aria-hidden] {
+  grid-area: 1 / 1;
+  visibility: hidden;
+}
+
+.dashboard-card__text {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+}
+
 @media (max-width: 640px) {
-  .dashboard-card__heading { margin-block-start: 0; }
-  .dashboard-card__content { max-inline-size: none; text-wrap: wrap; }
+  .tips-card, .welcome-card { flex: none; }
+  .dashboard-card__content { max-inline-size: none; }
 }

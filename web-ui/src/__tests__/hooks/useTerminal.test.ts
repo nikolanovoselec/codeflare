@@ -425,6 +425,59 @@ describe('useTerminal hook', () => {
     });
   });
 
+  it('REQ-TERM-016: mobile return claims the current fit before any tap and ignores passive focus refreshes', async () => {
+    const { terminalStore: transport } = await vi.importActual<typeof import('../../stores/terminal')>('../../stores/terminal');
+    const methods = ['connect', 'claimResizeAuthority', 'clearPendingResizeAuthority', 'resize', 'disposeLocalTerminal'] as const;
+    const previous = Object.fromEntries(methods.map(key => [key, terminalStore[key]]));
+    Object.assign(terminalStore, Object.fromEntries(methods.map(key => [key, transport[key]])));
+    vi.mocked(isTouchDevice).mockReturnValue(true);
+    vi.mocked(isVirtualKeyboardOpen).mockReturnValue(false);
+    vi.mocked(getKeyboardHeight).mockReturnValue(0);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    const OriginalWebSocket = globalThis.WebSocket;
+    const frames: string[] = [];
+    vi.stubGlobal('WebSocket', class extends OriginalWebSocket {
+      send(data: string) { frames.push(data); }
+    });
+    const [view, setView] = createSignal({ visible: true });
+    const sessionId = 'abcdef0123456789';
+    let pane!: ReturnType<typeof useTerminal>;
+    const dispose = createRoot(cleanup => {
+      pane = useTerminal({ ...defaultProps, sessionId, connect: true, get active() { return view().visible; } });
+      pane.containerRef(containerEl);
+      return cleanup;
+    });
+    try {
+      await vi.advanceTimersByTimeAsync(200);
+      transport.setParked(sessionId, '1', true);
+      setView({ visible: false });
+      frames.length = 0;
+      mockFit.mockImplementation(() => { Object.assign(pane.terminal()!, { cols: 45, rows: 42 }); });
+      const pending: FrameRequestCallback[] = [];
+      vi.mocked(window.requestAnimationFrame).mockImplementation(callback => pending.push(callback));
+      transport.setParked(sessionId, '1', false);
+      setView({ visible: true });
+      for (const callback of pending.splice(0)) callback(0);
+      for (const callback of pending.splice(0)) callback(16);
+      await vi.advanceTimersByTimeAsync(200);
+      const current = JSON.stringify({ type: 'resize', cols: 45, rows: 42 });
+      expect(frames.slice(0, 2)).toEqual([JSON.stringify({ type: 'focus' }), current]);
+      expect(frames.slice(2).every(frame => frame === current)).toBe(true);
+      frames.length = 0;
+      setView({ visible: true });
+      await vi.advanceTimersByTimeAsync(200);
+      expect(frames.every(frame => frame === current)).toBe(true);
+      expect(document.activeElement).toBe(document.body);
+    } finally {
+      dispose();
+      transport.disposeAll();
+      Object.assign(terminalStore, previous);
+      vi.stubGlobal('WebSocket', OriginalWebSocket);
+      vi.useRealTimers();
+      vi.mocked(isTouchDevice).mockReturnValue(false);
+    }
+  });
+
   it.each(['interaction', 'blur', 'hide', 'hidden sign-in', 'activation', 'blurred initialization', 'Herdr tap', 'focus before visibility', 'preserve focus on return'] as const)(
     'REQ-TERM-016: sends resize authority only for eligible browser activity (%s)', async scenario => {
       const { terminalStore: transport } = await vi.importActual<typeof import('../../stores/terminal')>('../../stores/terminal');

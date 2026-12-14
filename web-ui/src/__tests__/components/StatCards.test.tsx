@@ -14,11 +14,11 @@ describe('StatCards Component', () => {
   it('REQ-STOR-264 AC4: usage shows the configured bucket label, totals and quota, not per-folder values', () => {
     storageStore.setWorkerName('my-worker');
     const stats = {
-      bucketName: 'my-worker-team-a', totalFiles: 42, totalFolders: 1, totalSizeBytes: 1280, maxStorageBytes: 1024 ** 3,
+      bucketName: 'my-worker-Team-A', totalFiles: 42, totalFolders: 1, totalSizeBytes: 1280, maxStorageBytes: 1024 ** 3,
       folderTotals: { 'private/': { count: 3, sizeBytes: 109 } },
     };
     render(() => <StatCards stats={stats} />);
-    expect(screen.getByText('TEAM-A')).toBeVisible();
+    expect(screen.getByText('team-a')).toBeVisible();
     expect(screen.getByTestId('stat-card-files')).toHaveTextContent('42');
     expect(screen.getByTestId('stat-card-folders')).toHaveTextContent('1');
     expect(screen.getByTestId('stat-card-size')).toHaveTextContent('1.25 KB / 1 GB');
@@ -37,7 +37,7 @@ describe('StatCards Component', () => {
     expect(screen.queryByTestId('stat-card-files')).not.toBeInTheDocument();
     expect(screen.queryByText('0 B')).not.toBeInTheDocument();
     await storageStore.fetchStats();
-    expect(screen.getByText('EXTERNAL-BUCKET')).toBeVisible();
+    expect(screen.getByText('external-bucket')).toBeVisible();
     expect(screen.getByTestId('stat-card-files')).toHaveTextContent(/Files\s*0$/);
     expect(screen.getByTestId('stat-card-folders')).toHaveTextContent(/Folders\s*0$/);
     expect(screen.getByTestId('stat-card-size')).toHaveTextContent(/Storage\s*0 B$/);

@@ -342,7 +342,7 @@
 
 .dashboard-session-list > .session-stat-card .stat-card__metrics {
   flex-flow: row wrap;
-  gap: 4px clamp(5px, 1.8vw, 16px);
+  gap: 4px var(--space-4);
 }
 
 .dashboard-session-list > .session-stat-card .stat-card__metric {
@@ -352,7 +352,7 @@
 }
 
 .dashboard-session-list > .session-stat-card :is(.stat-card__metric-label, .stat-card__metric-value) {
-  line-height: inherit;
+  font: inherit;
   letter-spacing: normal;
   text-transform: none;
   color: #bcbcbc;

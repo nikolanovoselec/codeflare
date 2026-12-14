@@ -28,7 +28,7 @@ const css = await readFile(new URL('footer.css', chromePlugin), 'utf8');
 const palette = await readFile(new URL('graphite.css', chromePlugin), 'utf8');
 const workspaceCss = await Promise.all(['layout', 'header', 'animations', 'pi-web-chat', 'dashboard', 'dashboard-card', 'storage-browser'].map(file =>
   readFile(new URL(`../../web-ui/src/styles/${file}.css`, import.meta.url), 'utf8')));
-const dashboardCss = await Promise.all(['design-tokens', 'stat-cards', 'session-stat-card', 'github-panel'].map(file =>
+const dashboardCss = await Promise.all(['design-tokens', 'typography', 'icon-button', 'stat-cards', 'session-stat-card', 'github-panel'].map(file =>
   readFile(new URL(`../../web-ui/src/styles/${file}.css`, import.meta.url), 'utf8')));
 const assets = await readdir(new URL('assets/', client));
 const mains = assets.filter(name => /^main-[\w-]+\.js$/.test(name));
@@ -1502,15 +1502,20 @@ try {
       + ':where(.dashboard, .dashboard *) { box-sizing:border-box; margin:0; padding:0; font-family:inherit; scrollbar-width:thin;'
       + 'animation:none !important; transition:none !important }';
     doc.head.prepend(styles);
+    const shortTip = 'Your agent’s settings carry over across sessions and devices.';
+    const longTip = 'Ask your agent to make a to-do list so you can see what’s done and what’s next.';
+    const rotating = (first, last) => '<div class="dashboard-card__content"><span class="dashboard-card__rotation">'
+      + '<span aria-hidden="true">' + first + '</span><span aria-hidden="true">' + last + '</span>'
+      + '<span class="dashboard-card__text">' + first + '</span></span></div>';
     const metric = '<div class="stat-card__metric"><span class="stat-card__metric-label">Files</span><span class="stat-card__metric-value">12</span></div>';
-    const summary = title => '<section class="dashboard-stats-section"><h2>' + title + '</h2><div class="stat-card stat-card--three-metrics"><div class="stat-card__header">' + title
-      + '</div><div class="stat-card__metrics">' + metric.repeat(3) + '</div></div></section>';
-    const card = '<div class="stat-card session-stat-card"><div class="stat-card__header">Pi #1</div>'
-      + '<div class="session-stat-card__body">CPU 5% · Memory 2 GB · Disk 4 GB</div></div>';
+    const summary = title => '<section class="dashboard-stats-section"><h2>' + title + '</h2><div class="stat-card stat-card--three-metrics"><div class="stat-card__header">'
+      + (title === 'GitHub Latest' ? '<a class="stat-card__title type-section-header dashboard-github-card__link">OctoCat</a>' : title) + '</div><div class="stat-card__metrics">' + metric.repeat(3) + '</div></div></section>';
+    const card = '<div class="stat-card session-stat-card"><div class="stat-card__header"><span class="stat-card__title type-section-header session-stat-card__name">Pi #1</span></div>'
+      + '<div class="session-stat-card__body"><div class="stat-card__metrics">' + metric + '</div></div></div>';
     doc.querySelector('.layout').innerHTML = '<div class="layout-middle"><main class="layout-main"><div class="dashboard dashboard-container"><div class="dashboard-panel-wrapper"><div class="dashboard-panel-header">Codeflare</div>'
       + '<div class="dashboard-panel"><div class="dashboard-panel-body"><div class="dashboard-content"><div class="dashboard-shared">'
       + '<div class="dashboard-launch"><div class="dashboard-new-session-wrapper"><button class="dashboard-new-session-btn">+ New Session</button></div>'
-      + '<div class="tips-card"><div class="dashboard-card__text">Open a pull request and ask for review.</div></div></div>'
+      + '<div class="tips-card"><div class="dashboard-card__heading">Tips &amp; Tricks</div>' + rotating(shortTip, longTip) + '</div></div>'
       + '<div class="dashboard-overview"><div class="dashboard-summaries">' + summary('GitHub Latest') + summary('Storage Usage')
       + '</div></div></div></div></div></div></div></div></main></div>';
     const find = selector => doc.querySelector(selector);
@@ -1528,6 +1533,32 @@ try {
     };
     const panel = find('.dashboard-panel'), body = find('.dashboard-panel-body'), content = find('.dashboard-content');
     const launch = find('.dashboard-launch'), overview = find('.dashboard-overview'), summaries = find('.dashboard-summaries');
+    const button = find('.dashboard-new-session-btn'), phone = width <= 640;
+    const textStyle = element => doc.defaultView.getComputedStyle(element);
+    function checkRotation(first, last) {
+      const message = find('.dashboard-card__text'), copy = find('.dashboard-card__content');
+      const top = box(button).top, next = box(overview).top;
+      if (phone) {
+        near(box(button).width, box(content).width, 'full-width launch');
+        near(top - box(copy).bottom, 16, 'Tips above launch');
+      } else if (width <= 1023) {
+        near(box(button).right, box(content).right, 'tablet launch on the right');
+        near(box(button).width, 176, 'tablet launch width');
+        near(top + box(button).height / 2, box(launch).top + box(launch).height / 2, 'tablet launch centered');
+      } else near(box(button).left, box(content).left, 'desktop launch on the left');
+      if (width <= 1023) {
+        near(box(button).height, 52, 'launch height');
+        near(parseFloat(textStyle(button).fontSize), 16, 'launch label');
+      }
+      for (const value of [first, last.replace(/[^ ]/g, '█'), last, first]) {
+        message.textContent = value;
+        near(box(overview).top, next, 'stable overview during rotation');
+        near(box(button).top, top, 'stable button during rotation');
+        if ((value === first || value === last) && (message.scrollHeight > message.clientHeight + 1 || message.scrollWidth > message.clientWidth + 1)) {
+          throw Error(width + ': rotating copy clipped');
+        }
+      }
+    }
     const checkFrame = () => {
       for (const edge of ['left', 'top', 'right', 'bottom']) near(box(panel)[edge], fullFrame[edge], 'Dashboard frame ' + edge);
       near(box(content).width, Math.min(960, body.clientWidth - 32), 'content width');
@@ -1536,6 +1567,15 @@ try {
       if (body.scrollWidth > body.clientWidth + 1) throw Error(width + ': Dashboard overflows horizontally');
     };
     checkFrame();
+    checkRotation(shortTip, longTip);
+    if (phone) {
+      const recovery = doc.createElement('button');
+      recovery.className = 'dashboard-new-session-btn dashboard-recovery-btn';
+      button.after(recovery);
+      near(box(button).width, box(content).width, 'recovery does not squeeze the launch action');
+      if (box(recovery).top < box(button).bottom) throw Error(width + ': recovery overlaps launch');
+      recovery.remove();
+    }
     summaries.insertAdjacentHTML('beforebegin', '<section class="dashboard-sessions-section"><div class="dashboard-session-heading"><h2>Recent Sessions</h2></div><div class="dashboard-session-list"></div></section>');
     const list = find('.dashboard-session-list');
     for (const count of [1, 3, 4, 6]) {
@@ -1563,13 +1603,27 @@ try {
     }
 
     // Code appends a browser band without repositioning the shared overview.
-    const button = find('.dashboard-new-session-btn'), before = box(button), overviewTop = box(overview).top;
-    const phone = width <= 640;
+    const before = box(button), overviewTop = box(overview).top;
+    if (phone) {
+      near(box(usage).top - box(latest).bottom, 24, 'stacked summary gap');
+      near(box(list.children[1]).top - box(list.firstElementChild).bottom, 8, 'session row gap');
+      const tile = latest.querySelector('.stat-card'), row = tile.querySelector('.stat-card__metric');
+      near(box(tile).top - box(latest.querySelector('h2')).bottom, 12, 'summary heading clearance');
+      near(box(row).left - box(tile).left, 17, 'summary border and inset');
+      near(parseFloat(textStyle(latest.querySelector('h2')).fontSize), 16, 'section type');
+      near(parseFloat(textStyle(find('.session-stat-card__name')).fontSize), 14, 'session name');
+      near(parseFloat(textStyle(list.querySelector('.stat-card__metric-value')).fontSize), 12, 'session metadata');
+      near(box(tile).right - box(row.lastElementChild).right + parseFloat(textStyle(row.lastElementChild).paddingRight), 17, 'aligned value inset');
+      near(parseFloat(textStyle(row.firstElementChild).fontSize), 14, 'summary label type');
+      near(parseFloat(textStyle(row.lastElementChild).fontSize), 13, 'summary value type');
+      near(box(row.nextElementSibling.firstElementChild).top - box(row.firstElementChild).top, 36, 'summary row pitch');
+    }
     content.insertAdjacentHTML('beforeend', '<div class="dashboard-browsers"' + (phone ? ' data-layout="flip"' : '') + '>'
-      + '<div class="panel-flip-face panel-flip-face--github" data-active="false"><div class="dashboard-browser-heading">GitHub Browser</div>'
-      + '<div class="github-panel"><div class="github-connected-header">@octocat</div><div class="github-repo-list"><div class="github-repo-rows">'
+      + '<div class="panel-flip-face panel-flip-face--github" data-active="false"><div class="dashboard-browser-heading"><h2>GitHub Browser</h2></div>'
+      + '<div class="github-panel"><div class="github-connected-header"><a class="github-connected-login">OctoCat</a></div><div class="github-repo-list"><div class="github-repo-rows">'
       + '<div class="github-repo-row">Repository</div></div></div></div></div>'
-      + '<div class="panel-flip-face panel-flip-face--storage" data-active="true"><div class="dashboard-browser-heading">Storage Browser</div>'
+      + '<div class="panel-flip-face panel-flip-face--storage" data-active="true"><div class="dashboard-browser-heading"><h2>Storage Browser</h2>'
+      + (phone ? '<button class="icon-button">Flip</button>' : '') + '</div>'
       + '<div class="storage-browser"><div class="storage-browser-header"><nav class="storage-breadcrumbs"><button class="breadcrumb-item">~/</button></nav>'
       + '<div class="storage-actions"></div></div><div class="storage-drop-zone">' + '<div class="storage-item">File</div>'.repeat(20)
       + '</div></div></div></div>');
@@ -1588,7 +1642,21 @@ try {
     checkFrame();
     near(box(button).top, before.top, 'New Session top in Code');
     near(box(overview).top, overviewTop, 'overview top in Code');
-    near(box(browsers).top - box(overview).bottom, 24, 'browser band gap');
+    checkRotation(shortTip, longTip);
+    const latestLogin = textStyle(find('.dashboard-github-card__link'));
+    const browserLogin = textStyle(find('.github-connected-login'));
+    for (const role of ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'color', 'textTransform', 'letterSpacing']) {
+      if (latestLogin[role] !== browserLogin[role]) throw Error(width + ': different GitHub profile ' + role);
+    }
+    const heading = storage.querySelector('h2');
+    near(box(heading).top - box(overview).bottom, 24, 'browser title gap');
+    near(box(find('.storage-browser')).top - box(heading).bottom, 12, 'browser heading clearance');
+    if (phone) {
+      const flip = box(storage.querySelector('.icon-button'));
+      near(flip.width, 44, 'flip target width');
+      near(flip.height, 44, 'flip target height');
+      if (flip.top < box(overview).bottom || flip.bottom > box(find('.storage-browser')).top + 1) throw Error(width + ': flip target overlaps a card');
+    }
     const files = find('.storage-drop-zone'), repos = find('.github-repo-rows');
     near(box(files.firstElementChild).height, 44, 'Storage row height');
     if (phone) {
@@ -1612,6 +1680,13 @@ try {
     browsers.remove();
     near(box(button).top, before.top, 'New Session top on Vibe return');
     near(box(overview).top, overviewTop, 'overview top on Vibe return');
+    const welcome = find('.tips-card');
+    welcome.className = 'welcome-card';
+    const first = 'REAL ARTISTS SHIP. - STEVE JOBS, 1983';
+    const last = 'FIRST DO IT, THEN DO IT RIGHT, THEN DO IT BETTER. - ADDY OSMANI, 2015';
+    welcome.innerHTML = '<div class="dashboard-card__heading">Welcome Back</div>' + rotating(first, last);
+    find('.dashboard-card__content').insertAdjacentHTML('afterbegin', '<span class="dashboard-card__text--static">Last session 5 minutes ago</span>');
+    checkRotation(first, last);
   }
   function verifyStorageBrowserControls(side, breadcrumbs, width) {
     const fits = (hit, bounds) => hit.width > 0 && hit.height > 0 && hit.left >= bounds.left && hit.right <= bounds.right &&

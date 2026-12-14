@@ -14,7 +14,7 @@ function formatBucketLabel(bucketName?: string): string {
   if (!bucketName) return 'R2 Storage';
   const prefix = `${storageStore.workerName}-`;
   const label = bucketName.startsWith(prefix) ? bucketName.slice(prefix.length) : bucketName;
-  return label.toUpperCase() || 'R2 Storage';
+  return label.toLowerCase() || 'R2 Storage';
 }
 
 const StatCards: Component<StatCardsProps> = (props) => {
