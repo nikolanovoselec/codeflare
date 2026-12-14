@@ -358,28 +358,34 @@ export function extractionTranscriptFacts(input: {
   now: number;
   successQualifies: (reminder: number) => boolean;
 }): ExtractionTranscriptFacts {
-  const launches = input.entries.flatMap((entry) => launchItems(entry).filter((item) => (
+  const launches = input.entries.flatMap((entry, index) => launchItems(entry).filter((item) => (
     item?.requestId === input.requestId
       && item?.jobType === input.job
       && Number.isInteger(item?.reminder)
       && item.reminder >= 0
       && item.reminder <= 5
       && publicRequestMatches(item?.request, input.requestId, input.job)
-  )));
+  )).map(item => ({ index, reminder: item.reminder, payload: JSON.stringify(item.request) })));
   const launchCount = launches.length;
   const giveup = input.entries.some((entry) => giveupItems(entry).some((item) => (
     item?.requestId === input.requestId && item?.jobType === input.job
   )));
 
-  const calls = input.entries.flatMap((entry) => toolCallParts(entry).map((part) => ({
-    id: typeof part?.id === "string" ? part.id : "",
-    timestamp: entry?.timestamp,
-    name: part?.name,
-    arguments: part?.arguments,
-  }))).filter((call) => call.id
-    && call.name === "subagent"
-    && publicRequestMatches(call.arguments, input.requestId, input.job)
-    && launches.some((item) => JSON.stringify(call.arguments) === JSON.stringify(item.request)));
+  const calls = [];
+  for (const [index, entry] of input.entries.entries()) {
+    for (const part of toolCallParts(entry)) {
+      if (typeof part?.id !== "string" || !part.id || part.name !== "subagent"
+        || !publicRequestMatches(part.arguments, input.requestId, input.job)) continue;
+      const payload = JSON.stringify(part.arguments);
+      if (input.job === "vault-extract") {
+        // Vault has one pending delivery at a time. Only its first subsequent
+        // exact call can consume it; a replay cannot spend another reminder.
+        const pending = launches[calls.length];
+        if (!pending || index <= pending.index || pending.payload !== payload) continue;
+      } else if (!launches.some(launch => launch.payload === payload)) continue;
+      calls.push({ id: part.id, timestamp: entry.timestamp, arguments: part.arguments });
+    }
+  }
   const pendingLaunch = launchCount > calls.length;
   const notifications = new Map<string, string>();
   for (const entry of input.entries) {
@@ -392,10 +398,9 @@ export function extractionTranscriptFacts(input: {
   for (const call of calls) {
     const status = notifications.get(call.id);
     if (isCompletedNotification(status)) {
-      const launch = launches.at(-1);
+      const launch = launches.at(-1)!;
       if (input.job === "vault-extract") {
-        if (call !== calls.at(-1) || pendingLaunch || launch.reminder !== calls.length - 1
-          || JSON.stringify(call.arguments) !== JSON.stringify(launch.request)) continue;
+        if (call !== calls.at(-1) || pendingLaunch || launch.reminder !== calls.length - 1) continue;
         // Pre-upgrade launches shared one path. Only an unambiguous initial
         // delivery can qualify without an explicit attempt identifier.
         const markers = call.arguments.prompt.split(/\r?\n/).filter((line: string) => line.startsWith("VAULT_ATTEMPT_ID="));

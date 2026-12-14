@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -246,4 +247,27 @@ test('REQ-VAULT-038: a late start cannot displace a retry spool or work chunk', 
   const current = join(h.vaultRoot, 'graphify-out', `.graphify_chunk_${requestId}.1.json.work`);
   assert.equal(JSON.parse(readFileSync(current)).nodes[0].label, 'current');
   assert.equal(JSON.parse(readFileSync(h.workChunk)).nodes[0].label, 'late');
+});
+
+test('REQ-VAULT-038: delayed publication after retirement leaves no private pages', async t => {
+  const h = await fixture(t);
+  const file = join(h.vaultRoot, 'private.md');
+  writeFileSync(file, 'private note'.repeat(5000));
+  const root = join(h.vars, '..', `codeflare-vault-evidence-${requestId}`);
+  // Retire while the worker is preparing to publish, after it read the snapshot.
+  const mkdir = fs.mkdirSync;
+  const intercept = t.mock.method(fs, 'mkdirSync', (path, options) => {
+    if (path === root) rmSync(h.vars);
+    return mkdir(path, options);
+  });
+  syncBuiltinESMExports();
+  try {
+    assert.throws(() => h.start([file]), /ENOENT|retired|snapshot/i);
+    assert.equal(existsSync(h.vars), false);
+    assert.equal(h.output(), '');
+    assert.equal(existsSync(root), false);
+  } finally {
+    intercept.mock.restore();
+    syncBuiltinESMExports();
+  }
 });

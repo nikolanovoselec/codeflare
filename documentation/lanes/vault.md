@@ -185,7 +185,9 @@ An empty change set needs no graph operation. For nonempty work, exact success r
 
 A crash after rename but before cleanup is accepted idempotently from matching committed bytes. Otherwise, invalid staging after a qualifying completion triggers an immediate full-delta rescan, separate from cadence-gated exhaustion. A new request is created only if a delta remains; an older result cannot promote or clear it. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::finalizeVaultSuccess --> <!-- @impl: preseed/agents/pi/extensions/vault-manifest-fs.ts::promoteVaultManifest -->
 
-The Pi subagent prepares a validated work chunk, merges it into the canonical Vault graph under the bounded lock, then atomically renames the chunk as an attempt-specific receipt. A lock timeout, merge error or failed rename fails the attempt. The root owns the execution snapshot, active pointer, committed/staged manifests and marker throughout.
+Following the [merge contract](../../preseed/agents/pi/prompts/vault-extract-prompt.md#one-bash-call-prepare-and-commit), the Pi worker merges the validated chunk under the bounded lock, then atomically renames it as the attempt’s receipt. The attempt fails if the lock times out or either operation fails ([REQ-VAULT-027 AC4](../../sdd/spec/vault.md#req-vault-027-pi-vault-extraction-delivery-is-visible-and-transactional)).
+
+The root owns the snapshot, active pointer, committed and staged manifests and marker. It retires the snapshot before sweeping private pages. A delayed worker rechecks that snapshot before publishing. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::cleanupVaultRequest --> <!-- @impl: preseed/agents/pi/scripts/vault-extraction-evidence.mjs::runVaultEvidence -->
 
 **PDFs are the exception:** the Pi Read tool cannot render PDF pages as images, so a PDF on the Pi path yields only a bare document node. The heading/title/entity extraction the Claude runtime performs (see [Attachment Cost Caveat](#attachment-cost-caveat-req-vault-011-ac1)) is Claude-only, and scanned/image-only PDFs are inherently out of reach on Pi. For markdown and plain-text files (`.md`/`.txt`/`.json`/`.yaml`/`.yml`), the text/structural output matches the Claude path. The canonical schema contract these steps satisfy is [REQ-VAULT-016](../../sdd/spec/vault.md#req-vault-016-vault-graph-extraction-emits-the-canonical-shared-schema).
 
@@ -208,7 +210,7 @@ Startup, workspace readiness, tool discovery, ordinary tools, prompts, Markdown 
 
 For [REQ-VAULT-038](../../sdd/spec/vault.md#req-vault-038-bounded-pi-vault-extraction-evidence), Pi checks saved provenance in the first evidence call, not on startup or query. A missing graph permits initial extraction.
 
-After validation, retries discard abandoned pages even if missing sources prevent reading new evidence. To repeat only the check:
+After validation, retries discard abandoned pages even if missing sources prevent reading new evidence ([REQ-VAULT-038 AC3](../../sdd/spec/vault.md#req-vault-038-bounded-pi-vault-extraction-evidence)). To repeat only the check:
 
 ```bash
 nice -n 19 python3 -IBS /home/user/.pi/agent/scripts/merge-vault-graph.py --audit /home/user/Vault/graphify-out/vault-graph.json
@@ -229,7 +231,7 @@ The semantic worker uses `/root/.local/share/uv/tools/graphifyy/bin/python` for 
 5. If proof is incomplete or the baseline changed, stop. The audit never applies mappings. Do not hand-edit the live graph, change node types to suppress errors, or delete unrelated history.
 6. After recovery, repeat the read-only audit. Let the Pi root redeliver the unchanged delta. Only the latest exact completed attempt with a valid post-merge chunk qualifies for manifest promotion.
 
-The root issues `VAULT_ATTEMPT_ID`: the request UUID initially, then the UUID with `.1` through `.5` for retries. Each attempt has separate pages, work and receipt paths. A late worker’s receipt cannot qualify its successor, even after reload.
+The root sets `VAULT_ATTEMPT_ID` to the request UUID, adding `.1` through `.5` on retries. Each attempt has its own pages, work and receipt. Only the first exact call per launch counts, even after reload. Neither a replay nor a late receipt can qualify a retry. <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::vaultAttemptId --> <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::extractionTranscriptFacts -->
 
 A retry starts with fresh evidence, never an abandoned receipt. A stop or cancellation retires the request. After six failures the next eligible hash check can rediscover uncommitted edits. See [Pi delivery](../../sdd/spec/vault.md#req-vault-027-pi-vault-extraction-has-a-bounded-lifecycle).
 

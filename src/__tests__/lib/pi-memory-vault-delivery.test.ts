@@ -1854,6 +1854,43 @@ def to_json(g, c, path, **kwargs):
     expect(readFileSync(harness.paths.vaultManifestFile)).toEqual(committed);
   });
 
+  it('REQ-VAULT-027 AC2: replay cannot consume a pending retry or prevent promotion after reload', async () => {
+    const harness = makeHarness();
+    await harness.emit('session_start');
+    const note = join(harness.paths.vaultRoot, 'Notes', 'replay.md');
+    const committed = readFileSync(harness.paths.vaultManifestFile);
+    writeFileSync(note, 'new');
+    await triggerVaultCheck(harness);
+    await harness.emit('agent_settled');
+    const first = latestLaunch(harness.pi, 'vault-extract');
+    const stage = join(harness.paths.vaultRoot, 'graphify-out', `vault-extract-manifest.${first.requestId}.pending.json`);
+    const frozen = readFileSync(stage);
+    appendEntry(harness.sessionFile, toolCall('expired', 'vault-extract', first.request, '2026-07-14T09:00:00.000Z'));
+    await harness.emit('agent_settled');
+    const retry = latestLaunch(harness.pi, 'vault-extract');
+    expect(retry.reminder).toBe(1);
+    appendEntry(harness.sessionFile, toolCall('replayed', 'vault-extract', first.request), notification('replayed', 'Failed'));
+    await harness.emit('agent_settled');
+    expect(latestLaunch(harness.pi, 'vault-extract')).toEqual(retry);
+    expect(readFileSync(harness.paths.vaultManifestFile)).toEqual(committed);
+
+    appendEntry(harness.sessionFile, toolCall('valid', 'vault-extract', retry.request), notification('valid'));
+    writePostCommitChunk(harness, `${first.requestId}.1`, [note]);
+    const reloaded = new FakePi(harness.sessionFile);
+    registerMemoryVault(reloaded, { paths: harness.paths, now: () => NOW, randomUUID: () => UUIDS[3] });
+    await reloaded.emit('agent_settled', {}, harness.ctx);
+    expect(readFileSync(harness.paths.vaultManifestFile)).toEqual(frozen);
+    expect(existsSync(vaultPointerPath(harness))).toBe(false);
+  });
+
+  it('REQ-VAULT-027 AC2: only a call after its Vault launch consumes the delivery', () => {
+    const requestId = UUIDS[0];
+    const request = buildPublicExtractionRequest({ job: 'vault-extract', requestId, promptFile: '/prompt', varsFile: '/vars' });
+    const entries = [toolCall('early', 'vault-extract', request), notification('early'), launchEntry(requestId, 'vault-extract', 0, request)];
+    const facts = extractionTranscriptFacts({ entries, requestId, job: 'vault-extract', now: NOW, successQualifies: () => true });
+    expect(facts).toMatchObject({ attemptCount: 0, pendingLaunch: true, state: 'missing' });
+  });
+
   it('REQ-VAULT-027: a late receipt cannot qualify a retry after reload', async () => {
     const harness = makeHarness();
     await harness.emit('session_start');

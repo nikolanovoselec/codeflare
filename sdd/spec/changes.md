@@ -7,6 +7,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 ## 2026-12-15: Isolate Vault delivery attempts
 
 - REQ-VAULT-027 and REQ-VAULT-038: separate evidence, work chunks and receipts by attempt and retire abandoned pages even on audit failure.
+- REQ-VAULT-027 and REQ-VAULT-038: ignore replayed calls when reconstructing retries and prevent delayed workers from recreating retired evidence.
 
 ## 2026-12-14: Validate Vault sources before extraction
 

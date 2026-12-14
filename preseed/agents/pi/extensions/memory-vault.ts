@@ -396,12 +396,14 @@ function cleanupVaultEvidence(requestId: string): void {
 }
 
 function cleanupVaultRequest(paths: MemoryVaultPaths, active: ActiveVaultRequest, removePointer: boolean): void {
+  // Workers recheck this snapshot inside their attempt directory. Retire it
+  // before the final sweep so a delayed start cannot recreate private pages.
+  safeUnlink(active.executionPath);
   cleanupVaultEvidence(active.request.requestId);
   if (removePointer) {
     const current = readActivePointer(vaultActiveVarsPath(paths));
     if (current?.requestId === active.pointer.requestId) safeUnlink(vaultActiveVarsPath(paths));
   }
-  safeUnlink(active.executionPath);
   safeUnlink(stagedManifestPath(paths, active.request.requestId));
   for (let reminder = 0; reminder <= 5; reminder++) {
     const receipt = requestChunkPath(paths, active.request.requestId, reminder);

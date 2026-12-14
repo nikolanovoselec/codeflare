@@ -108,7 +108,8 @@ function buildPages(request, prompt, root, attemptId) {
 export function runVaultEvidence(args, { vaultRoot, tempRoot, emit, chunk }) {
   const [operation, first, second, attemptId] = args;
   if (operation === 'start' && args.length === 4) {
-    const request = parseVaultExtractRequest(JSON.parse(readFileSync(second, 'utf8')));
+    const snapshot = readFileSync(second, 'utf8');
+    const request = parseVaultExtractRequest(JSON.parse(snapshot));
     const reminder = Number(attemptId.split('.')[1] ?? 0);
     if (!request || vaultAttemptId(request.requestId, reminder) !== attemptId || new Set(request.changedFiles).size !== request.changedFiles.length
       || request.changedFiles.some((path) => path.includes('\0') || path.endsWith('/')
@@ -137,6 +138,9 @@ export function runVaultEvidence(args, { vaultRoot, tempRoot, emit, chunk }) {
     const pages = buildPages(request, prompt, root, attemptId);
     mkdirSync(root, { mode: 0o700 });
     try {
+      // If retirement already swept this directory, discard it again. A later
+      // sweep removes the directory under us; no writes below recreate it.
+      if (readFileSync(second, 'utf8') !== snapshot) throw new Error('Vault extraction snapshot changed');
       const spool = mkdtempSync(join(root, 'page-'));
       pages.slice(1).forEach(({ text }, i) => writeFileSync(join(spool, String(i + 2)), text, { mode: 0o600 }));
       writeFileSync(join(spool, 'state'), JSON.stringify({ request, attemptId, seen: 1, receipts: pages.map(({ receipt }) => receipt) }), { mode: 0o600 });
