@@ -123,7 +123,6 @@ export default function (pi: ExtensionAPI): void {
 					if (ctx.mode !== "tui" || !ctx.hasUI) return;
 					if (event === "session_start") prepared = validateConfig(ctx);
 					if (!prepared) return;
-					if (event === "session_start") ctx.ui.setWorkingIndicator({ frames: [ctx.ui.theme.fg("accent", "●")] });
 					try { return await handler(data, terminalContext(ctx)); }
 					finally { if (event === "session_shutdown") prepared = false; }
 				}]);

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { VERSION } from '@earendil-works/pi-coding-agent';
-import { stripTerminalSequences, visibleWidth } from '@earendil-works/pi-tui';
+import { Loader, stripTerminalSequences, visibleWidth } from '@earendil-works/pi-tui';
 import { build } from 'esbuild';
 
 const agent = fileURLToPath(new URL('../', import.meta.url));
@@ -86,12 +86,19 @@ test('REQ-AGENT-221 AC6: renders the branded Open TUI header at narrow and wide 
   }
 });
 
-test('REQ-AGENT-056 AC5: configures a single visible working frame only in Code', async t => {
+test('REQ-AGENT-056 AC5: keeps Pi’s default working spinner in Code', async t => {
   await t.test('Code', async t => {
     const { indicator, emit, footer } = await terminal(t);
-    assert.deepEqual(indicator?.frames.map(stripTerminalSequences), ['●']);
     const text = () => footer.render(80).map(stripTerminalSequences).join('\n');
+    t.mock.timers.enable({ apis: ['setInterval'] });
     await emit('agent_start');
+    const loader = new Loader({ requestRender() {} }, s => s, s => s, 'Working', indicator);
+    t.after(() => loader.stop());
+    const frame = () => stripTerminalSequences(loader.render(80).join('')).trim();
+    const first = frame();
+    assert.match(first, /^\p{Script=Braille} Working$/u);
+    t.mock.timers.tick(100);
+    assert.notEqual(frame(), first);
     assert.match(text(), /working.*\ds/);
     await emit('agent_end');
     assert.match(text(), /done.*\ds/);
