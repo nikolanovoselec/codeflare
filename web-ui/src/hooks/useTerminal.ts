@@ -105,15 +105,28 @@ export function useTerminal(props: UseTerminalOptions): UseTerminalResult {
     return isMounted() && isVisible() && !!containerEl?.clientWidth && !!containerEl.clientHeight;
   }
 
-  // On mobile the retained grid may still be keyboard-sized (or pre-rotation).
-  // Fit before sending the first size, without focusing the input or waiting for a tap.
-  function claimCurrentSize(terminal: Terminal) {
-    terminalStore.claimResizeAuthority(props.sessionId, props.terminalId);
-    if (!canFitVisiblePane()) return;
+  function publishCurrentSize(terminal: Terminal) {
+    if (!canFitVisiblePane() || !canConnect()) return;
     if (isTouchDevice() && !isVirtualKeyboardOpen()) fitAddon!.fit();
     if (terminal.cols > 0 && terminal.rows > 0) {
       terminalStore.resize(props.sessionId, props.terminalId, terminal.cols, terminal.rows);
     }
+  }
+
+  function claimCurrentSize(terminal: Terminal, returning: boolean) {
+    terminalStore.claimResizeAuthority(props.sessionId, props.terminalId);
+    if (returning && isTouchDevice() && isVirtualKeyboardOpen()) {
+      resetKeyboardStateIfStale();
+      if (!isVirtualKeyboardOpen()) {
+        // Solid must remove the stale keyboard padding before fitting the first grid.
+        queueMicrotask(() => {
+          if (isFocused() && !isInitializing() && document.hasFocus()
+            && document.visibilityState !== 'hidden' && !isVirtualKeyboardOpen()) publishCurrentSize(terminal);
+        });
+        return;
+      }
+    }
+    publishCurrentSize(terminal);
   }
 
   function setContainerRef(el: HTMLDivElement) {
@@ -303,11 +316,12 @@ export function useTerminal(props: UseTerminalOptions): UseTerminalResult {
     const fa = fitAddon!;
 
     const mountedContainer = containerEl;
-    function claimForInteraction() {
+    function claimIfEligible(returning: boolean) {
       if (!isMounted() || !isVisible() || !canConnect() || isInitializing()
         || document.visibilityState === 'hidden' || mountedContainer.clientHeight === 0) return;
-      claimCurrentSize(t);
+      claimCurrentSize(t, returning);
     }
+    const claimForInteraction = () => claimIfEligible(false);
     function restoreDeferredDomFocus() {
       if (!deferredDomFocus || !document.hasFocus() || document.visibilityState === 'hidden'
         || !isFocused() || !isVisible() || !canConnect() || isInitializing()) return;
@@ -317,7 +331,7 @@ export function useTerminal(props: UseTerminalOptions): UseTerminalResult {
     function claimForWindowFocus() {
       if (!isFocused()) return;
       deferredResizeClaim = document.visibilityState === 'hidden';
-      claimForInteraction();
+      claimIfEligible(true);
       restoreDeferredDomFocus();
     }
     function claimForKeydown(event: KeyboardEvent) {
@@ -331,7 +345,7 @@ export function useTerminal(props: UseTerminalOptions): UseTerminalResult {
       if (document.visibilityState === 'hidden') {
         clearBrowserClaim();
       } else if (document.hasFocus()) {
-        if (deferredResizeClaim && isFocused()) claimForInteraction();
+        if (deferredResizeClaim && isFocused()) claimIfEligible(true);
         deferredResizeClaim = false;
         restoreDeferredDomFocus();
       }
@@ -758,7 +772,7 @@ export function useTerminal(props: UseTerminalOptions): UseTerminalResult {
     const focusDom = !isTouchDevice() && !untrack(() => props.preserveDomFocus?.());
     deferredDomFocus = focusDom && !foreground;
     if (foreground) {
-      untrack(() => claimCurrentSize(focusedTerm));
+      untrack(() => claimCurrentSize(focusedTerm, true));
       if (focusDom) focusedTerm.focus();
     }
     onCleanup(() => {

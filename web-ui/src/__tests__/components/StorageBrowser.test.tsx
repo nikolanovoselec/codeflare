@@ -244,7 +244,7 @@ describe('StorageBrowser / REQ-STOR-016 AC1/AC2 (file browser drawer/bottom-shee
         },
       };
       render(() => <><StatCards stats={mockStats} /><StorageBrowser /></>);
-      expect(screen.getByTestId('stat-card-storage')).toHaveTextContent('READER');
+      expect(screen.getByTestId('stat-card-storage')).toHaveTextContent('reader');
       expect(screen.getByTestId('stat-card-files')).toHaveTextContent('8');
       expect(screen.getByTestId('stat-card-size')).toHaveTextContent('4 KB / 8 KB');
       expect(screen.getByTestId('folder-Reports')).toHaveTextContent(/2\s*\|\s*1\.5 KB/);

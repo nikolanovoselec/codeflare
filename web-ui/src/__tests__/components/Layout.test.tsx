@@ -4281,7 +4281,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
         expect(screen.getByRole('dialog', { name: 'Clone repository' })).toBeVisible();
         login = 'hubot';
         const switching = githubStore.loadStatus();
-        expect(await summary.findByRole('link', { name: '@hubot' })).toBeVisible();
+        expect(await summary.findByRole('link', { name: 'hubot' })).toBeVisible();
         expect(summary.queryByRole('link', { name: /^team\// })).not.toBeInTheDocument();
         expect(summary.getByRole('status')).toHaveTextContent('Loading repositories');
         expect(screen.queryByRole('dialog', { name: 'Clone repository' })).not.toBeInTheDocument();

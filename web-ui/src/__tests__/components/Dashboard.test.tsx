@@ -1289,7 +1289,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
       await vi.advanceTimersByTimeAsync(0);
       expect(within(screen.getByTestId('stat-card-files')).getByText('7')).toBeVisible();
       expect(within(screen.getByTestId('stat-card-size')).getByText('4 KB / 8 KB')).toBeVisible();
-      expect(screen.getByText('FIXTURE')).toBeVisible();
+      expect(screen.getByText('fixture')).toBeVisible();
       await vi.advanceTimersByTimeAsync(360_000);
       expect(requests).toEqual(['/api/storage/stats']);
       (storageStore as typeof storageStore & { _setStats: (stats: unknown) => void })._setStats({ totalFiles: 9, totalFolders: 2, totalSizeBytes: 8192 });

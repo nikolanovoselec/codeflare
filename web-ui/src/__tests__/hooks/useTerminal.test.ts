@@ -425,14 +425,18 @@ describe('useTerminal hook', () => {
     });
   });
 
-  it('REQ-TERM-016: mobile return claims the current fit before any tap and ignores passive focus refreshes', async () => {
+  it.each(['closed', 'stale open'])('REQ-TERM-016: mobile return publishes the fitted grid before a tap (keyboard: %s)', async state => {
     const { terminalStore: transport } = await vi.importActual<typeof import('../../stores/terminal')>('../../stores/terminal');
     const methods = ['connect', 'claimResizeAuthority', 'clearPendingResizeAuthority', 'resize', 'disposeLocalTerminal'] as const;
     const previous = Object.fromEntries(methods.map(key => [key, terminalStore[key]]));
     Object.assign(terminalStore, Object.fromEntries(methods.map(key => [key, transport[key]])));
+    vi.mocked(sessionStore.isSessionInitializing).mockReturnValue(false);
     vi.mocked(isTouchDevice).mockReturnValue(true);
-    vi.mocked(isVirtualKeyboardOpen).mockReturnValue(false);
-    vi.mocked(getKeyboardHeight).mockReturnValue(0);
+    const [keyboardOpen, setKeyboardOpen] = createSignal(false);
+    vi.mocked(isVirtualKeyboardOpen).mockImplementation(keyboardOpen);
+    vi.mocked(getKeyboardHeight).mockImplementation(() => keyboardOpen() ? 300 : 0);
+    // The browser reports zero height on return, even if it missed the close event.
+    vi.mocked(mobileModule.resetKeyboardStateIfStale).mockImplementation(() => { setKeyboardOpen(false); });
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
     const OriginalWebSocket = globalThis.WebSocket;
     const frames: string[] = [];
@@ -445,18 +449,27 @@ describe('useTerminal hook', () => {
     const dispose = createRoot(cleanup => {
       pane = useTerminal({ ...defaultProps, sessionId, connect: true, get active() { return view().visible; } });
       pane.containerRef(containerEl);
+      // Like Terminal.tsx, apply keyboard padding reactively, not inside fit().
+      createEffect(() => {
+        Object.defineProperty(containerEl, 'clientHeight', { configurable: true, value: 600 - getKeyboardHeight() });
+      });
       return cleanup;
     });
     try {
       await vi.advanceTimersByTimeAsync(200);
+      expect(transport.getConnectionState(sessionId, '1')).toBe('connected');
       transport.setParked(sessionId, '1', true);
       setView({ visible: false });
+      setKeyboardOpen(state === 'stale open');
       frames.length = 0;
-      mockFit.mockImplementation(() => { Object.assign(pane.terminal()!, { cols: 45, rows: 42 }); });
+      mockFit.mockImplementation(() => {
+        Object.assign(pane.terminal()!, { cols: 45, rows: containerEl.clientHeight === 600 ? 42 : 21 });
+      });
       const pending: FrameRequestCallback[] = [];
       vi.mocked(window.requestAnimationFrame).mockImplementation(callback => pending.push(callback));
       transport.setParked(sessionId, '1', false);
       setView({ visible: true });
+      await Promise.resolve();
       for (const callback of pending.splice(0)) callback(0);
       for (const callback of pending.splice(0)) callback(16);
       await vi.advanceTimersByTimeAsync(200);
@@ -474,6 +487,9 @@ describe('useTerminal hook', () => {
       Object.assign(terminalStore, previous);
       vi.stubGlobal('WebSocket', OriginalWebSocket);
       vi.useRealTimers();
+      vi.mocked(mobileModule.resetKeyboardStateIfStale).mockReset();
+      vi.mocked(isVirtualKeyboardOpen).mockReturnValue(false);
+      vi.mocked(getKeyboardHeight).mockReturnValue(0);
       vi.mocked(isTouchDevice).mockReturnValue(false);
     }
   });
