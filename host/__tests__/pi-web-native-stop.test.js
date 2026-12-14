@@ -9,8 +9,8 @@ import { questionnaireDisplay, withQuestionnaireDeadline } from '../../scripts/r
 
 const extensionUrl = new URL('../../image/pi-web/handoff-extension.ts', import.meta.url);
 // Exercise the real extension against Pi's public extension boundary without a TUI or installed image.
-async function fixture(t, { ticket = 'terminal-ticket', surface = 'terminal', branch: initialBranch = [], storage = 'saved' } = {}) {
-  t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: 1_800_000_000_000 });
+async function fixture(t, { ticket = 'terminal-ticket', surface = 'terminal', branch: initialBranch = [], storage = 'saved', comparison } = {}) {
+  t.mock.timers.enable({ apis: comparison ? ['Date', 'setInterval', 'setTimeout'] : ['Date', 'setInterval'], now: 1_800_000_000_000 });
   const home = mkdtempSync(join(tmpdir(), 'native-pi-stop-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const cwd = join(home, 'workspace');
@@ -28,6 +28,7 @@ async function fixture(t, { ticket = 'terminal-ticket', surface = 'terminal', br
   } else if (storage === 'redirected') symlinkSync(join(home, 'missing'), join(agentDir, 'sessions'));
 
   const env = {
+    ...(comparison && { SESSION_MODE: 'advanced' }),
     HOME: home, PI_CODING_AGENT_DIR: agentDir, CODEFLARE_RUNTIME_ROOT: home, HERDR_ENV: '0',
     CODEFLARE_PI_GENERATION: '7', CODEFLARE_PI_TERMINAL_TICKET: ticket, CODEFLARE_PI_SURFACE: surface,
     CODEFLARE_PI_TERMINAL_PID: surface === 'terminal' ? String(process.pid) : '',
@@ -45,8 +46,24 @@ async function fixture(t, { ticket = 'terminal-ticket', surface = 'terminal', br
   writeFileSync(serviceUrl, `export const agents = [];
     export function getSubagentsService() { return { listAgents: () => agents }; }`);
   const { agents } = await import(serviceUrl.href);
+  const helper = pathToFileURL(join(home, 'mailbox.mjs'));
+  if (comparison) {
+    const source = new URL('../../preseed/agents/pi/extensions/session-handover.ts', import.meta.url);
+    writeFileSync(helper, `export * from '${source.href}';
+      export const readCloneHandover = () => ({ id: 'target', branch: [{ type: 'message', id: 'shared', message: { role: 'user' } }] });
+      export function requestHandoverMailbox(_, request) {
+        if (request.op === 'next-clone') return {};
+        if (request.op === 'offer-clone') return ${comparison === 'pending' ? '{ pending: true }' : 'undefined'};
+        throw Error('unexpected consent');
+      }`);
+    await import(helper.href);
+  }
+  const notices = [], questions = [];
   const hooks = registerHooks({
     resolve(specifier, context, next) {
+      if (comparison && context.parentURL === url.href && specifier.endsWith('/session-handover.ts')) {
+        return { url: helper.href, shortCircuit: true };
+      }
       if (context.parentURL === url.href && specifier.endsWith('/@gotgenes/pi-subagents/src/service/service.ts')) {
         return { url: serviceUrl.href, shortCircuit: true };
       }
@@ -84,11 +101,14 @@ async function fixture(t, { ticket = 'terminal-ticket', surface = 'terminal', br
   const emit = (name, details, caller = context) => handlers.get(name)?.(details, caller);
   let branch = initialBranch;
   const context = {
+    hasUI: Boolean(comparison),
     mode: surface === 'chat' ? 'rpc' : 'tui',
     sessionManager: {
-      getHeader: () => header, getCwd: () => cwd, getSessionFile: () => path, getSessionId: () => id, getLeafId: () => null, getBranch: () => branch, getEntries: () => branch,
+      getSessionDir: () => dirname(path), getHeader: () => header, getCwd: () => cwd, getSessionFile: () => path, getSessionId: () => id, getLeafId: () => null, getBranch: () => branch, getEntries: () => branch,
     },
     ui: {
+      notify: (message, level) => notices.push({ message, level }),
+      select: async title => { questions.push(title); return 'No'; },
       getEditorComponent: () => factory,
       setEditorComponent(next) {
         factory = next;
@@ -129,7 +149,7 @@ async function fixture(t, { ticket = 'terminal-ticket', surface = 'terminal', br
   };
   await start('startup');
   return {
-    owner, receipt, binding, emit, appendedEntries, agents,
+    owner, receipt, binding, emit, appendedEntries, agents, notices, questions,
     workflow: () => JSON.parse(readFileSync(join(dir, 'chat-workflow.json'), 'utf8')),
     commitTodoEntry: (entry) => { branch = [...branch, entry]; },
     foreign: { ...context, sessionManager: { ...context.sessionManager } },
@@ -156,6 +176,38 @@ async function fixture(t, { ticket = 'terminal-ticket', surface = 'terminal', br
     finish() { running = false; return aborted ? 'aborted' : 'replied'; },
     readTranscript: () => readFileSync(path, 'utf8'), transcript,
   };
+}
+
+for (const comparison of ['missing', 'pending', 'ambiguous']) {
+  test(`REQ-AGENT-331: ${comparison} comparison warns without changing the active writer`, async t => {
+    const f = await fixture(t, { comparison });
+    const target = join(dirname(f.binding.path), 'saved_target.jsonl');
+    if (comparison === 'ambiguous') {
+      writeFileSync(target, 'preserved');
+      writeFileSync(join(dirname(target), 'other_target.jsonl'), 'also preserved');
+    }
+    const advance = async ms => {
+      t.mock.timers.tick(ms);
+      await new Promise(resolve => setImmediate(resolve));
+    };
+    f.emit('codeflare:repository-cloned', join(f.binding.cwd, 'clone'));
+    await advance(250);
+    const limit = comparison === 'pending' ? 30_000 : comparison === 'missing' ? 500 : 0;
+    if (limit) {
+      for (let elapsed = 250; elapsed < limit; elapsed += 250) await advance(250);
+      assert.deepEqual(f.notices, []);
+      await advance(250);
+    }
+    assert.equal(f.notices.length, 1);
+    assert.equal(f.notices[0].level, 'warning');
+    assert.match(f.notices[0].message, /transcript.*verified/i);
+    assert.deepEqual(f.questions, []);
+    assert.equal(f.receipt().id, f.binding.id);
+    assert.equal(f.readTranscript(), f.transcript);
+    if (comparison === 'ambiguous') assert.equal(readFileSync(target, 'utf8'), 'preserved');
+    await f.submit('still available');
+    assert.deepEqual(f.submitted, ['still available']);
+  });
 }
 
 test('REQ-AGENT-334: Vibe counts only live background work through resume and settlement', async t => {

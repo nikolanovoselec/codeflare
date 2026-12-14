@@ -56,7 +56,7 @@ export function createPiWebTranscriptHandover(
   let terminalOpened = false;
   let baseline: { key: string; id: string; oldest?: string } | undefined;
   let preparing: { key: string; result: Promise<Installer | false>; expires: number } | undefined;
-  let offer: { token: string; source: Source; peer: number; expires: number; install: Installer } | undefined;
+  let offer: { key: string; recoverUntil: number; token: string; source: Source; peer: number; expires: number; install: Installer } | undefined;
   return {
     enqueue: inbox.enqueue,
     terminalOpened() { terminalOpened = true; },
@@ -91,6 +91,13 @@ export function createPiWebTranscriptHandover(
         // writer and comparison may collect it; never retry the consent step.
         const clone = { repo, blob: input.blob, id: input.id, action: input.action!, comparedStamp: input.comparedStamp, leaf: input.leaf };
         const key = JSON.stringify([peer, source, clone]);
+        // A lost ready reply is still the same offer. Neither deadline moves.
+        if (offer?.key === key && Date.now() < offer.recoverUntil) {
+          try { offer.install.validate(); }
+          catch { offer = undefined; return false; }
+          return offer.token;
+        }
+        offer = undefined;
         const collecting = preparing?.key === key && preparing.expires > Date.now();
         if (!preparing || !collecting) {
           const result = prepare(clone, source.id === clone.id).catch(() => false as const);
@@ -111,7 +118,7 @@ export function createPiWebTranscriptHandover(
         }
         runtime.verifyNativeHandoverWriter(source, peer);
         const token = randomUUID();
-        offer = { token, peer, source, expires: Date.now() + 305_000, install };
+        offer = { key, recoverUntil: attempt.expires, token, peer, source, expires: Date.now() + 305_000, install };
         return token;
       }
       if ((input.op !== 'resume-clone' && input.op !== 'decline-clone') || !offer || input.token !== offer.token

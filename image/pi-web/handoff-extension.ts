@@ -242,10 +242,19 @@ export default function (pi: ExtensionAPI) {
 		const manager = context.sessionManager;
 		const active = manager.getSessionId() === saved.id;
 		const leaf = manager.getLeafId();
-		const comparedStamp = helpers.snapshotHandoverTarget(manager.getSessionDir(), saved.id).stamp;
-		const local = active ? { id: saved.id, branch: manager.getBranch(), active: true, openedOldest: reply.oldest }
-			: (await helpers.findLocalHandover(manager.getSessionDir(), saved.id))?.saved;
-		const action = helpers.decideTranscriptHandover(saved, local && { ...local, active });
+		const warn = () => {
+			if (context === ctx && !offerAbort.signal.aborted) {
+				context.ui.notify("Pi transcript offer could not be verified; the clone is unchanged.", "warning");
+			}
+		};
+		let comparedStamp: string;
+		let action: ReturnType<typeof helpers.decideTranscriptHandover>;
+		try {
+			comparedStamp = helpers.snapshotHandoverTarget(manager.getSessionDir(), saved.id).stamp;
+			const local = active ? { id: saved.id, branch: manager.getBranch(), active: true, openedOldest: reply.oldest }
+				: (await helpers.findLocalHandover(manager.getSessionDir(), saved.id))?.saved;
+			action = helpers.decideTranscriptHandover(saved, local && { ...local, active });
+		} catch { return warn(); }
 		if (action === "none" || context !== ctx) return;
 		const request = { op: "offer-clone", repo, id: saved.id, blob: saved.blob, action, writer, comparedStamp, leaf };
 		const deadline = Date.now() + 30_000;
@@ -259,10 +268,7 @@ export default function (pi: ExtensionAPI) {
 			await new Promise(resolve => setTimeout(resolve, 250));
 		}
 		if (context !== ctx || offerAbort.signal.aborted) return;
-		if (!token) {
-			context.ui.notify("Pi transcript offer could not be verified; the clone is unchanged.", "warning");
-			return;
-		}
+		if (!token) return warn();
 		const yes = await helpers.confirmTranscriptHandover(context.ui, action, repo, offerAbort.signal)
 			&& (!active || manager.getLeafId() === leaf);
 		if (context !== ctx) return;

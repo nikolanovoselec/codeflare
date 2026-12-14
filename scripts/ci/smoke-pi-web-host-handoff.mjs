@@ -1958,8 +1958,9 @@ export default function (pi) {
           { type: 'message', timestamp: stamp, id: 'df2be7b0', parentId: null,
             message: { role: 'user', content: 'Shared work', timestamp: now } }];
         const tracked = shared.map(row => JSON.stringify(row)).join('\n') + '\n';
-        const bytes = tracked + JSON.stringify({ type: 'message', timestamp: new Date(now + 1).toISOString(),
-          id: 'bca02111', parentId: 'df2be7b0', message: { role: 'user', content: localOnly, timestamp: now + 1 } }) + '\n';
+        const bytes = tracked + JSON.stringify({ type: 'thinking_level_change', id: 'aa001122', parentId: 'df2be7b0',
+          timestamp: stamp, thinkingLevel: 'off' }) + '\n' + JSON.stringify({ type: 'message', timestamp: new Date(now + 1).toISOString(),
+          id: 'bca02111', parentId: 'aa001122', message: { role: 'user', content: localOnly, timestamp: now + 1 } }) + '\n';
         writeFileSync(localPath, bytes, { flag: 'wx' });
         const repo = join(cwd, 'local-winner');
         mkdirSync(join(repo, 'transcript'), { recursive: true });
@@ -1976,10 +1977,12 @@ export default function (pi) {
           return prepare(clone, active);
         }, () => assert.fail('local resume failed'));
         let dropFirstReply = true;
+        let dropReadyReply = true;
         const socket = listenForPiWebAttention(join(dirname(dir), 'pi-web-attention.sock'), () => undefined, () => {},
           async (request, peer) => {
             const result = await mailbox.request(request, peer);
             if (request.op === 'offer-clone' && dropFirstReply) { dropFirstReply = false; return; }
+            if (request.op === 'offer-clone' && typeof result === 'string' && dropReadyReply) { dropReadyReply = false; return; }
             return result;
           });
         try {

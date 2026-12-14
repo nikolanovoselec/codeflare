@@ -83,6 +83,7 @@ test('Git handover offers only to a current writer and consumes consent before t
   };
   let prepared, installAfterRelease, installed = false;
   const slow = Promise.withResolvers();
+  let changed = false;
   const runtime = {
     cwd, verifyNativeHandoverWriter: verify, nativeHandoverOpening: () => ({ key: 'initial', capture: true }),
     async rebindNativeTranscript(source, install) {
@@ -95,7 +96,7 @@ test('Git handover offers only to a current writer and consumes consent before t
     if (value.id === 'slow-local') await slow.promise;
     if (value.id === 'changed-local') throw new Error('Local transcript changed');
     prepared = value;
-    return Object.assign(() => { installed = true; return { path: '/saved.jsonl', id: value.id, cwd }; }, { validate() {} });
+    return Object.assign(() => { installed = true; return { path: '/saved.jsonl', id: value.id, cwd }; }, { validate() { if (changed) throw new Error('stale comparison'); } });
   }, () => assert.fail('Unexpected handover failure'));
   handover.enqueue(repo);
   handover.enqueue(dir);
@@ -133,9 +134,18 @@ test('Git handover offers only to a current writer and consumes consent before t
     } finally { slow.resolve(); }
     const ready = await request(delayed);
     assert.match(ready, /^[a-f0-9-]{36}$/);
+    assert.equal(await request(delayed), ready, 'a lost ready reply recovers the same single-use offer');
     assert.equal(await request({ op: 'decline-clone', token: ready }), null);
     assert.equal(await request({ op: 'resume-clone', token: ready }), null);
+    const invalidated = await request(delayed);
+    changed = true;
+    assert.equal(await request(delayed), false, 'a stale comparison cannot recover a token');
+    changed = false;
+    assert.equal(await request({ op: 'resume-clone', token: invalidated }), null);
+    const superseded = await request(delayed);
+    assert.notEqual(superseded, ready);
     const stale = await request(candidate);
+    assert.equal(await request({ op: 'resume-clone', token: superseded }), null);
     const previous = current;
     current = { ...current, instance: '22063fb2-5168-43b6-afa3-119e3a8179e9' };
     assert.equal(await request({ op: 'resume-clone', token: stale }, previous), null);
