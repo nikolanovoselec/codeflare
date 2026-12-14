@@ -1603,18 +1603,19 @@ try {
     agent.innerHTML = '<div class="csd-section"><div class="csd-agents"><button class="csd-agent-btn"><span class="csd-agent-icon">π</span>'
       + '<span class="csd-agent-info"><span class="csd-agent-label">Pi</span><span class="csd-agent-desc">Minimal, extensible coding harness</span></span></button></div></div>';
     doc.body.append(agent);
-    const description = agent.querySelector('.csd-agent-desc');
-    if (box(agent).width > width || (!phone && box(agent).width <= box(button).width)
-        || description.scrollWidth > description.clientWidth + 1 || agent.scrollWidth > agent.clientWidth + 1
-        || textStyle(agent).backgroundColor !== 'rgba(31, 31, 34, 0.9)' || textStyle(agent).opacity !== '1') {
-      throw Error(width + ': agent picker width, text wrapping or backing');
-    }
     if (phone) {
       const style = textStyle(agent);
       const reduced = doc.defaultView.matchMedia('(prefers-reduced-motion: reduce)').matches;
       if (reduced ? parseFloat(style.animationDuration) > 0.001 : style.animationName !== 'csd-slide-up') {
         throw Error(width + ': agent sheet motion preference');
       }
+      for (const animation of agent.getAnimations()) animation.finish();
+    }
+    const description = agent.querySelector('.csd-agent-desc');
+    if (box(agent).width > width || (!phone && box(agent).width <= box(button).width)
+        || description.scrollWidth > description.clientWidth + 1 || agent.scrollWidth > agent.clientWidth + 1
+        || textStyle(agent).backgroundColor !== 'rgba(31, 31, 34, 0.9)' || textStyle(agent).opacity !== '1') {
+      throw Error(width + ': agent picker width, text wrapping or backing');
     }
     agent.remove();
     if (phone) {
