@@ -118,7 +118,7 @@ export function useTerminal(props: UseTerminalOptions, transparentBase = false):
     if (returning && isTouchDevice() && isVirtualKeyboardOpen()) {
       resetKeyboardStateIfStale();
       if (!isVirtualKeyboardOpen()) {
-        // Solid must remove the stale keyboard padding before fitting the first grid.
+        // Solid must remove stale keyboard clearance before fitting the first grid.
         queueMicrotask(() => {
           if (isFocused() && !isInitializing() && document.hasFocus()
             && document.visibilityState !== 'hidden' && !isVirtualKeyboardOpen()) publishCurrentSize(terminal);
@@ -665,15 +665,14 @@ export function useTerminal(props: UseTerminalOptions, transparentBase = false):
 
   // Refit on keyboard height change — leading + trailing edge pattern.
   //
-  // Problem: When the keyboard opens, padding-bottom increases instantly (SolidJS
-  // reactive binding), shrinking the terminal container. But if fit() is delayed
-  // (debounced), xterm's canvas stays at the old (larger) dimensions for ~150ms.
+  // The keyboard immediately shrinks the available height. With a debounced
+  // fit alone, xterm's canvas stays at the old dimensions for ~150ms.
   // During this gap the canvas overflows the container, hiding the prompt behind
   // the keyboard and causing a visible content jump when fit() finally fires.
   //
   // Solution: Call fit() + scrollToBottom() immediately via queueMicrotask on the
   // FIRST keyboard height change (leading edge). The microtask runs after SolidJS
-  // has applied the padding-bottom DOM update but before the browser paints —
+  // has applied the keyboard layout update but before the browser paints —
   // eliminating the visual gap. Subsequent height changes during the keyboard
   // animation are debounced (trailing edge) to avoid excessive refitting.
   // The PTY resize message is only sent on the trailing edge.
@@ -687,7 +686,7 @@ export function useTerminal(props: UseTerminalOptions, transparentBase = false):
     // Leading edge: immediate fit on first REAL keyboard change (height > 0).
     // Skip the initial mount-time run (kbHeight=0) — the onMount double-rAF
     // handles that. queueMicrotask ensures we run after all SolidJS effects in
-    // this batch (including the padding-bottom DOM update) but before the
+    // this batch (including the keyboard layout update) but before the
     // browser's rendering pipeline (layout, ResizeObserver, rAF, paint).
     if (kbDebounceTimer === null && kbHeight > 0) {
       queueMicrotask(() => {

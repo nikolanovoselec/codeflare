@@ -1414,19 +1414,19 @@ try {
       throw Error(width + ': above the phone breakpoint the header must stay with the centered frame');
     }
     if (width === 1024) {
-      workspace.style.setProperty('--chat-keyboard-inset', '30px');
-      workspace.setAttribute('data-chat-keyboard', 'open');
+      workspace.style.setProperty('--workspace-keyboard-inset', '30px');
+      workspace.setAttribute('data-workspace-keyboard', 'open');
       const midwayTop = header.getBoundingClientRect().top;
       if (midwayTop <= fullHeader.top / 2 || midwayTop >= fullHeader.top) {
         throw Error('Tablet Chat must move progressively as the keyboard begins opening');
       }
-      workspace.style.setProperty('--chat-keyboard-inset', '360px');
+      workspace.style.setProperty('--workspace-keyboard-inset', '360px');
       workspace.style.setProperty('--chat-compact-height', '200px');
       workspace.setAttribute('data-chat-compact', '');
       for (const inset of [0, 30, 280, 320, 360, 320, 280, 30, 0]) {
-        if (inset > 0) workspace.setAttribute('data-chat-keyboard', 'open');
-        else workspace.removeAttribute('data-chat-keyboard');
-        workspace.style.setProperty('--chat-keyboard-inset', inset + 'px');
+        if (inset > 0) workspace.setAttribute('data-workspace-keyboard', 'open');
+        else workspace.removeAttribute('data-workspace-keyboard');
+        workspace.style.setProperty('--workspace-keyboard-inset', inset + 'px');
         const emptyFrame = frame.getBoundingClientRect();
         if (emptyFrame.height !== 200 || Math.abs(emptyFrame.bottom - Math.min(compactFrame.bottom, 844 - inset)) > 1 ||
           header.getBoundingClientRect().bottom !== emptyFrame.top) {
@@ -1434,8 +1434,8 @@ try {
         }
       }
       // With no valid compact measurement, use the same fit as populated Chat.
-      workspace.setAttribute('data-chat-keyboard', 'open');
-      workspace.style.setProperty('--chat-keyboard-inset', '360px');
+      workspace.setAttribute('data-workspace-keyboard', 'open');
+      workspace.style.setProperty('--workspace-keyboard-inset', '360px');
       workspace.style.removeProperty('--chat-compact-height');
       workspace.removeAttribute('data-chat-compact');
       const fittedHeader = header.getBoundingClientRect();
@@ -1444,24 +1444,24 @@ try {
         !aligned(fittedHeader, fittedFrame) || Math.abs(fittedFrame.bottom - 484) > 1) {
         throw Error('Tablet Chat must halve its top gutter and fill the area above the keyboard');
       }
-      workspace.style.setProperty('--chat-keyboard-inset', '30px');
+      workspace.style.setProperty('--workspace-keyboard-inset', '30px');
       if (header.getBoundingClientRect().top !== midwayTop) throw Error('Tablet Chat must reverse without a stale fit');
-      workspace.removeAttribute('data-chat-keyboard');
-      workspace.style.removeProperty('--chat-keyboard-inset');
+      workspace.removeAttribute('data-workspace-keyboard');
+      workspace.style.removeProperty('--workspace-keyboard-inset');
       if (frame !== doc.querySelector('.pi-web-chat__frame') || frame.getBoundingClientRect().bottom !== fullFrame.bottom) {
         throw Error('Closing the tablet keyboard must restore the same Chat frame and geometry');
       }
       viewport.style.height = '1848px';
       const cappedFrame = frame.getBoundingClientRect();
       const cappedTop = header.getBoundingClientRect().top;
-      workspace.style.setProperty('--chat-keyboard-inset', '300px');
-      workspace.setAttribute('data-chat-keyboard', 'open');
+      workspace.style.setProperty('--workspace-keyboard-inset', '300px');
+      workspace.setAttribute('data-workspace-keyboard', 'open');
       if (cappedFrame.height !== 1200 || frame.getBoundingClientRect().height !== 1200 ||
         Math.abs(header.getBoundingClientRect().top - cappedTop / 2) > 1) {
         throw Error('Tablet keyboard fit must halve the actual gutter even when the frame height cap binds');
       }
-      workspace.removeAttribute('data-chat-keyboard');
-      workspace.style.removeProperty('--chat-keyboard-inset');
+      workspace.removeAttribute('data-workspace-keyboard');
+      workspace.style.removeProperty('--workspace-keyboard-inset');
       viewport.style.height = '844px';
     }
     if (width === 390) verifyProfileDismissalLayer();
@@ -1585,7 +1585,8 @@ try {
     const layout = doc.querySelector('.layout');
     layout.innerHTML = '<div class="layout-workspace"><header class="header" style="box-sizing:border-box">Codeflare</header>'
       + '<div class="layout-middle"><main class="layout-main"><div class="terminal-tabs">Tab 1 · Tab 2</div>'
-      + '<div class="layout-terminal-container"></div></main></div></div>';
+      + '<div class="layout-terminal-container"><div class="terminal-wrapper" style="box-sizing:border-box;height:100%;display:flex;flex-direction:column">'
+      + '<div class="terminal-container" style="flex:1"></div></div></div></main></div></div>';
     const workspace = layout.firstElementChild, header = workspace.firstElementChild;
     const middle = workspace.querySelector('.layout-middle'), terminal = workspace.querySelector('.layout-terminal-container');
     ${presentationScript}
@@ -1602,6 +1603,19 @@ try {
           || (grid ? head.top !== 0 : area.top !== expected.top)) throw Error(width + ': Code frame mismatch, grid=' + grid);
       const pane = terminal.getBoundingClientRect();
       if (pane.width !== area.width || pane.bottom !== area.bottom || pane.top <= area.top) throw Error(width + ': tabs must fit inside the Code frame');
+      const surface = terminal.querySelector('.terminal-container');
+      for (const inset of [360, 390, 0]) {
+        workspace.style.setProperty('--workspace-keyboard-inset', inset + 'px');
+        if (inset) workspace.setAttribute('data-workspace-keyboard', 'open');
+        else workspace.removeAttribute('data-workspace-keyboard');
+        const fitted = surface.getBoundingClientRect();
+        const top = !inset || phone || grid ? head.top : head.top / 2;
+        const bottom = inset ? layout.getBoundingClientRect().bottom - inset : area.bottom;
+        if (Math.abs(header.getBoundingClientRect().top - top) > 1 || Math.abs(fitted.bottom - bottom) > 1
+            || Math.abs(fitted.top - (pane.top - head.top + top)) > 1 || fitted.width !== pane.width) {
+          throw Error(width + ': Code must reserve keyboard space exactly once and restore on close, inset=' + inset + ', grid=' + grid);
+        }
+      }
     }
   }
   function verifyDashboardLayout(doc, width, fullFrame, tips) {
@@ -1803,7 +1817,19 @@ try {
     mode.classList.add('session-switcher--mobile');
     if (mode.getAnimations({ subtree: true }).length) throw Error(width + ': compact selector must remain static');
     mode.remove();
+    function checkLaunchLabels(control, labels) {
+      const original = control.textContent;
+      for (const label of labels) {
+        control.textContent = label;
+        if (control.innerText !== label.toUpperCase() || control.scrollWidth > control.clientWidth + 1) {
+          throw Error(width + ': launch label must fit in uppercase: ' + label);
+        }
+      }
+      control.textContent = original;
+    }
+    checkLaunchLabels(button, ['+ New Session', 'Update pending', 'Updating', 'Retry upgrade', 'Migrating', 'Migrating 99%', 'Migration halted']);
     button.style.background = 'linear-gradient(to right, gold, orange)';
+    checkLaunchLabels(button, ['Upgrading', 'Finalizing']);
     button.textContent = 'UPGRADING\\n45/45';
     const countRange = doc.createRange();
     countRange.setStart(button.firstChild, 10);
@@ -1973,6 +1999,9 @@ try {
       const menuLeft = box(menu).left;
       const menuTop = box(menu).top;
       if (box(values[2]).right - box(metrics).left < box(metrics).width * 0.9) throw Error(width + ': unused card width');
+      for (const item of metrics.querySelectorAll('.stat-card__metric-label, svg, .stat-card__metric-value')) {
+        checkInk(item, textStyle(row).color);
+      }
       const activeColor = textStyle(row).backgroundColor;
       row.dataset.status = 'stopping';
       if (textStyle(row).backgroundColor !== activeColor) throw Error(width + ': stopping lost its accent');
@@ -1985,7 +2014,8 @@ try {
         checkInk(label.querySelector('strong'), secondary);
       }
       for (const value of values) {
-        checkInk(value.previousElementSibling, secondary);
+        checkInk(value.previousElementSibling, primary);
+        checkInk(value.previousElementSibling.querySelector('svg'), primary);
         checkInk(value, secondary);
       }
       body.replaceWith(notice);
@@ -2036,6 +2066,11 @@ try {
     picker.style.cssText = 'position:fixed;top:0;bottom:auto;left:0;box-sizing:border-box';
     picker.innerHTML = '<div class="session-dropdown__list">' + ('<div class="session-dropdown__selectable-card">' + card + '</div>').repeat(2) + '</div>';
     doc.body.append(picker);
+    const create = doc.createElement('button');
+    create.className = 'session-dropdown__new-session';
+    picker.prepend(create);
+    checkLaunchLabels(create, ['New Session', 'Updating', 'Update pending']);
+    create.remove();
     const [current, nextCard] = picker.querySelectorAll('.session-stat-card');
     checkSessionCard(current);
     checkDivider(current, nextCard);
@@ -2939,14 +2974,14 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         check(doc, 900, 360);
         viewport.style.height = '400px';
         const workspace = doc.querySelector('.layout-workspace--chat');
-        workspace.style.setProperty('--chat-keyboard-inset', '48px');
-        workspace.setAttribute('data-chat-keyboard', 'open');
+        workspace.style.setProperty('--workspace-keyboard-inset', '48px');
+        workspace.setAttribute('data-workspace-keyboard', 'open');
         check(doc, 900, 400, 48);
         // Expanded Chat can use the space below the same upper anchor. The stock popup remains inside the frame.
         doc.querySelector('.repository-restore-notices').remove();
         workspace.removeAttribute('data-chat-compact');
         workspace.style.removeProperty('--chat-compact-height');
-        workspace.removeAttribute('data-chat-keyboard');
+        workspace.removeAttribute('data-workspace-keyboard');
         for (const width of [760, 390]) {
           viewport.style.width = width + 'px';
           const ceiling = doc.querySelector('.repository-restore-anchor--chat').getBoundingClientRect().bottom;
@@ -3694,10 +3729,10 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           && after.noticeTop === before.noticeTop && after.popupTop === before.popupTop);
       assert.ok((await page(noticeGeometry))[1] > closedGeometry[1], 'Opening Todo reserves flow space for the notice');
       await page(`(${trigger}).click()`);
-      await until('Closing Todo restores pre-open notice geometry', () => page(`(() => {
-        return !(${editor}).shadowRoot.querySelector('[data-ui-context="composer-todo"]')
-          && (${noticeGeometry}).every((value, i) => Math.abs(value - ${JSON.stringify(closedGeometry)}[i]) <= 1);
-      })()`), Boolean);
+      await until('Closing Todo restores pre-open notice geometry',
+        () => page(`(${editor}).shadowRoot.querySelector('[data-ui-context="composer-todo"]') ? null : ${noticeGeometry}`),
+        geometry => geometry?.length === closedGeometry.length
+          && geometry.every((value, i) => Math.abs(value - closedGeometry[i]) <= 1));
       await page(`(${viewport}).remove()`);
     }
   } finally {

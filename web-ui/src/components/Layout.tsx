@@ -18,7 +18,7 @@ import { isStartingChatClone } from '../stores/clone-attempts';
 import { clearVibeStartWarning, getVibeStartWarning, withVibeStartWarning } from '../stores/vibe-start-warnings';
 import { terminalStore, reconnectDisconnectedTerminals, reconnectOnVisibilityReturn, scheduleDisconnect, cancelScheduledDisconnect } from '../stores/terminal';
 import { terminalWorkspaceStore } from '../stores/terminal-workspace';
-import { forceResetKeyboardState, enableVirtualKeyboardOverlay, isMobile, isSamsungBrowser, cleanupDebugOverlay } from '../lib/mobile';
+import { forceResetKeyboardState, enableVirtualKeyboardOverlay, getKeyboardHeight, isMobile, isTouchDevice, isSamsungBrowser, cleanupDebugOverlay } from '../lib/mobile';
 import { logger } from '../lib/logger';
 import { loadSettings, applyAccentColor, loadSplashCursorEnabled, saveSplashCursorEnabled } from '../lib/settings';
 import { resolveTerminalMode, type TileLayout, type AgentType, type TabConfig, type SessionWithStatus, type PiSurface, type VisibleTerminalPane } from '../types';
@@ -558,10 +558,13 @@ const Layout: Component<LayoutProps> = (props) => {
     return parkedChat || isVibeSession(session) ? 'chat-disconnected' : 'terminal';
   };
   const [chatKeyboardFit, setChatKeyboardFit] = createSignal<{ frame: ChatFrame; inset: number }>();
-  const visibleChatKeyboardInset = () => {
+  // Only the visible surface owns the inset. A parked Chat must not size Code.
+  const workspaceKeyboardInset = createMemo(() => {
+    if (!showTerminal()) return 0;
+    if (!showPiWebPanel()) return isTouchDevice() ? getKeyboardHeight() : 0;
     const fit = chatKeyboardFit();
     return fit && showOpenChatPanel() && fit.frame === shownChatStatus().frame ? fit.inset : 0;
-  };
+  });
   const piWebProblem = () => piWebStatus()?.recovery === 'reopen-session'
     ? 'Stop and reopen the session to continue.'
     : piWeb()?.mutationError()
@@ -1690,9 +1693,9 @@ const Layout: Component<LayoutProps> = (props) => {
         'layout-workspace--framed': framedWorkspace(),
         'layout-workspace--chat': showOpenChatPanel(),
       }}
-        data-chat-keyboard={visibleChatKeyboardInset() > 0 ? 'open' : undefined}
+        data-workspace-keyboard={workspaceKeyboardInset() > 0 ? 'open' : undefined}
         data-chat-compact={activeChatCompactHeight() === undefined ? undefined : ''}
-        style={{ '--chat-keyboard-inset': `${visibleChatKeyboardInset()}px`,
+        style={{ '--workspace-keyboard-inset': `${workspaceKeyboardInset()}px`,
           '--chat-compact-height': activeChatCompactHeight() === undefined ? undefined : `${activeChatCompactHeight()}px` }}
         role={showOpenChatPanel() ? 'group' : undefined} aria-label={showOpenChatPanel() ? 'Vibe Chat' : undefined}>
         {/* Header - only shown when not on dashboard */}

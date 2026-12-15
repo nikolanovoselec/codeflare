@@ -189,6 +189,7 @@ let mockMigrationHalt: string | null = null;
 let mockSessionError: string | null = null;
 let mockActiveSessionId: string | null = null;
 let mockPhone = false;
+let mockKeyboardHeight: (() => number) | undefined;
 let mockFreshChatStart: { id: string; generation: number } | undefined;
 let mockPreferences: Record<string, any> = {};
 let mockAllowedAgents = ['bash', 'pi'];
@@ -316,7 +317,8 @@ let mockIsSamsungBrowser = false;
 vi.mock('../../lib/mobile', async importOriginal => ({
   ...await importOriginal<typeof import('../../lib/mobile')>(),
   isMobile: () => mockPhone,
-  isTouchDevice: () => mockPhone,
+  isTouchDevice: () => mockPhone || mockKeyboardHeight !== undefined,
+  getKeyboardHeight: () => mockKeyboardHeight?.() ?? 0,
   forceResetKeyboardState: vi.fn(),
   enableVirtualKeyboardOverlay: vi.fn(),
   cleanupDebugOverlay: vi.fn(),
@@ -361,6 +363,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     mockRepositoryNotices = {};
     mockActiveSessionId = null;
     mockPhone = false;
+    mockKeyboardHeight = undefined;
     mockFreshChatStart = undefined;
     mockPreferences = {};
     mockAllowedAgents = ['bash', 'pi'];
@@ -3728,6 +3731,30 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       expect(sessionStore.dismissInitProgressForSession).toHaveBeenCalledWith('abcdef0123456789');
       expect(reconnectOnVisibilityReturn).not.toHaveBeenCalled();
       expect(reconnectDisconnectedTerminals).not.toHaveBeenCalled();
+    });
+
+    it('REQ-TERM-016: fits tablet Code to the keyboard and recenters on close', async () => {
+      mockSessions = [createMockSession({ id: 'sess1', terminalMode: 'classic' })];
+      mockActiveSessionId = 'sess1';
+      mockActiveWorkspace = { kind: 'session', sessionId: 'sess1' };
+      mockVisiblePanes = [{ sessionId: 'sess1', terminalId: '1' }];
+      const [inset, setInset] = createSignal(0);
+      mockKeyboardHeight = inset;
+      const style = document.createElement('style');
+      style.textContent = readFileSync('src/styles/pi-web-chat.css', 'utf8');
+      document.head.append(style);
+      try {
+        render(() => <Layout />);
+        const workspace = (await screen.findByTestId('header')).parentElement!;
+        for (const height of [0, 360, 390, 0]) {
+          setInset(height);
+          const layout = getComputedStyle(workspace);
+          expect(layout.justifyContent).toBe(height ? 'flex-start' : 'center');
+          expect(layout.getPropertyValue('--workspace-keyboard-inset')).toBe(`${height}px`);
+        }
+      } finally {
+        style.remove();
+      }
     });
 
     it('REQ-TERM-016: restores the single Code frame after tiling and MultiView', async () => {

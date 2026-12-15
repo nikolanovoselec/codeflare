@@ -3,7 +3,7 @@ import '@xterm/xterm/css/xterm.css';
 import { terminalStore } from '../stores/terminal';
 import { useTerminal } from '../hooks/useTerminal';
 import InitProgress from './InitProgress';
-import { isTouchDevice, getKeyboardHeight } from '../lib/mobile';
+import { isTouchDevice } from '../lib/mobile';
 import { focusMobileTerminal } from '../lib/terminal-mobile-input';
 import type { AgentType, TerminalMode } from '../types';
 import '../styles/terminal.css';
@@ -80,7 +80,6 @@ const TerminalInstance: Component<TerminalProps> = (props) => {
         overflow: isVisible() ? undefined : 'hidden',
         'flex-direction': 'column',
         'min-height': '0',
-        'padding-bottom': isTouchDevice() ? `${getKeyboardHeight()}px` : undefined,
       }}
     >
       {/* Per-session initialization progress overlay (hidden in tiled mode -- rendered at TerminalArea level instead) */}
@@ -120,10 +119,7 @@ const TerminalInstance: Component<TerminalProps> = (props) => {
           width: '100%',
           flex: '1',
           'min-height': '0',
-          // overflow:hidden prevents xterm's canvas from bleeding into the
-          // padding-bottom area during the brief window between keyboard height
-          // signal update (which shrinks this container via padding on the wrapper)
-          // and the fit() call that resizes the canvas to match.
+          // Clip the previous canvas until xterm refits to the new keyboard geometry.
           overflow: 'hidden',
           'background-color': transparentBase || (isInitializing() && !showStartupQuestion()) ? 'transparent' : 'var(--color-terminal-theme-bg)',
           visibility: isInitializing() && !showStartupQuestion() ? 'hidden' : 'visible',

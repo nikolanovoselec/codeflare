@@ -298,6 +298,10 @@
   color: var(--session-muted);
 }
 
+.session-stat-card[data-status="stopped"] .stat-card__metric-label {
+  color: inherit;
+}
+
 .session-stat-card .stat-card__metric-value,
 .session-stat-card__details strong {
   padding: 0;

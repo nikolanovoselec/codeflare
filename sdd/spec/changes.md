@@ -4,6 +4,12 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-15: Give tablet Code the same keyboard clearance as populated Vibe
+
+- REQ-TERM-016 and REQ-MOB-002: fit the single Code frame above the keyboard without also shrinking the terminal inside it. Keep per-pane clearance on phones and grids.
+- REQ-GITHUB-323: match stopped resource labels and icons to the session name while keeping values gray.
+- REQ-GITHUB-331, REQ-AGENT-175, REQ-AGENT-213, REQ-STOR-260 and REQ-ENTERPRISE-304: uppercase the New Session action through pending, updating, writing, finalization, migration and retry without changing accessible names.
+
 ## 2026-12-15: Retire exhausted Vault requests immediately
 
 - REQ-VAULT-038: revoke the worker snapshot before the final sweep at GIVEUP or ownership transfer. Keep unconfirmed retirement retryable without launching another worker.
