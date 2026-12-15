@@ -1910,7 +1910,7 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
     expect(readFileSync(vaultManifestFile)).toEqual(committed);
   });
 
-  it.each([undefined, 'context', 'unsupported'])('REQ-VAULT-040: retry pre-repair blockers once after upgrade: %s', async reason => {
+  it.each([undefined, 'context', 'unsupported'])('REQ-VAULT-040: apply upgrade retry policy to legacy pause: %s', async reason => {
     const h = makeHarness();
     vi.stubEnv('TMPDIR', h.root);
     const { vaultRoot, cacheDir, vaultManifestFile } = h.paths;

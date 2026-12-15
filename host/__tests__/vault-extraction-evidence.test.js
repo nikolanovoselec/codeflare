@@ -634,3 +634,26 @@ test('REQ-VAULT-042: recovery promotes surviving observations and refuses destru
     assert.equal(readFileSync(graph, 'utf8'), original);
   }
 });
+
+test('REQ-VAULT-042: extracted matches take precedence over matching or unusable inferred alternatives', async t => {
+  const h = await fixture(t);
+  const note = join(h.vaultRoot, 'new.md');
+  writeFileSync(note, 'change');
+  const policy = join(h.vaultRoot, 'policy.md');
+  writeFileSync(policy, 'Review gates release.');
+  const graph = legacyRelationship(h.vaultRoot, 'policy.md');
+  const prior = JSON.parse(readFileSync(graph));
+  const source_file = 'alternative.md';
+  prior.nodes.push({ id: 'alternative', file_type: 'document', source_file });
+  for (const target of ['review', 'release']) {
+    prior.links.push({ source: 'alternative', target, relation: 'references', confidence: 'INFERRED', source_file });
+  }
+  writeFileSync(graph, JSON.stringify(prior));
+  for (const text of ['Release requires review.', Buffer.from([0xff]), Buffer.alloc(8 * 1024 * 1024 + 1)]) {
+    writeFileSync(join(h.vaultRoot, source_file), text);
+    const output = h.start([note]);
+    const { questions } = JSON.parse(/^VAULT RECOVERY (.+)$/m.exec(output)[1]);
+    assert.deepEqual(questions.map(q => q.sources), [['policy.md']]);
+    assert.deepEqual(decodePage(output).records.filter(r => r.recoveryOnly).map(r => r.path), [policy]);
+  }
+});

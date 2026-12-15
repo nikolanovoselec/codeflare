@@ -423,28 +423,28 @@ def recover_sources(prior, vault, choices, digest=None):
             return
         matches = {}
         excluded = False
-        for key in sorted(citations):
-            source = nodes[key]['source_file']
-            if not source.lower().endswith('.md'):
-                continue
-            text = document(source)
-            if text is None:
-                excluded = True
-                continue
-            span = nearby(text, first, last)
-            if not span:
-                continue
-            path = vault / source
-            if path not in matches or citations[key] == 'EXTRACTED':
-                matches[path] = (source, citations[key], span)
+        # A lower-priority note must not spend the read budget or block a
+        # subject already supported by matching extracted citations.
+        for confidence in ('EXTRACTED', 'INFERRED'):
+            for key in sorted(key for key, rank in citations.items() if rank == confidence):
+                source = nodes[key]['source_file']
+                if not source.lower().endswith('.md'):
+                    continue
+                text = document(source)
+                if text is None:
+                    excluded = True
+                    continue
+                span = nearby(text, first, last)
+                if span:
+                    matches.setdefault(vault / source, (source, span))
+            if matches:
+                break
         if not matches:
             if excluded:
                 raise MissingSources('Vault recovery evidence excluded', {'question': 1})
             deferred.add(id(item))
             return
-        direct = [row for row in matches.values() if row[1] == 'EXTRACTED']
-        candidates = direct or list(matches.values())
-        options = [source for source, _, _ in candidates]
+        options = [source for source, _ in matches.values()]
         index = 0
         if not automatic or len(options) > 1:
             if choices is not None:
@@ -453,7 +453,7 @@ def recover_sources(prior, vault, choices, digest=None):
                 index = choices[len(questions)]
                 if type(index) is not int or not 0 <= index < len(options):
                     raise ValueError('invalid Vault recovery choice')
-            questions.append({'subject': subject, 'sources': options, 'spans': [span for _, _, span in candidates]})
+            questions.append({'subject': subject, 'sources': options, 'spans': [span for _, span in matches.values()]})
         item['source_file'] = options[index]
 
     for key, node in nodes.items():
