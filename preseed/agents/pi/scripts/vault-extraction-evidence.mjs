@@ -218,7 +218,7 @@ export function runVaultEvidence(args, { vaultRoot, tempRoot, emit, chunk, cache
         // a persistent failure from stderr, note content or an agent summary.
         if (audit.status === 1 && audit.stdout && revision && revision === vaultGraphRevision(vaultRoot)) {
           const failure = JSON.parse(audit.stdout);
-          if (failure.code === 'vault_graph_missing_sources') {
+          if (failure.code === 'vault_graph_missing_sources' || failure.code === 'vault_recovery_blocked') {
             publishBlock(root, second, request, attemptId, revision, vaultRoot, failure);
           }
         }

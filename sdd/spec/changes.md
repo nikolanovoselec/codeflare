@@ -6,8 +6,10 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-15
 
-- REQ-VAULT-003/011/026 and REQ-MEM-009: automatic ingestion covers eligible Markdown anywhere in the Vault. Attachments require explicit extraction. Preserve supported evidence, not dangling references.
-- REQ-VAULT-032/038/040: reconcile deletions after archive verification, supply bounded Markdown evidence for repair and pause unresolved reviews until a relevant change or explicit recheck.
+- REQ-TERM-051 AC3: keep the complete current workspace outline below the dropdown divider without changing row height.
+
+- REQ-VAULT-003/011/026 and REQ-MEM-009: automatic ingestion covers eligible Markdown anywhere in the Vault; attachments require explicit extraction. Preserve supported evidence, not dangling references.
+- REQ-VAULT-032/038/040/041/042: reconcile deletions after archive verification, supply bounded Markdown evidence for repair and pause unresolved reviews until a relevant change or explicit recheck.
 
 - REQ-VAULT-027 AC3: defer pre-call edits while delivery is unresolved or owner history lacks the recorded launch.
 - REQ-VAULT-030 AC2–4: the 30-minute takeover window does not override an unresolved delivery. Rejection preserves the prior attempt; failed rollback blocks delivery, warns and is retried by the running owner.

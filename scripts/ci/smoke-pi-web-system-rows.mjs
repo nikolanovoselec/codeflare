@@ -2111,8 +2111,29 @@ try {
     create.remove();
     const [current, nextCard] = picker.querySelectorAll('.session-stat-card');
     checkSessionCard(current);
-    checkDivider(current, nextCard);
     if (wide) near(box(current).width, 466, 'full-width picker card inside one border');
+    nextCard.parentElement.after(nextCard.parentElement.cloneNode(true));
+    function checkCurrentOutline(row, gap) {
+      const marker = doc.defaultView.getComputedStyle(row, '::after');
+      if (marker.top !== gap || marker.bottom !== '0px' || marker.left !== '0px' || marker.right !== '0px'
+          || marker.pointerEvents !== 'none' || marker.content === 'none') {
+        throw Error(width + ': current workspace outline must start below the divider and cover the full card');
+      }
+      for (const edge of ['Top', 'Right', 'Bottom', 'Left']) {
+        if (marker['border' + edge + 'Width'] !== '1px' || marker['border' + edge + 'Color'] !== textStyle(row).color) {
+          throw Error(width + ': missing current workspace outline at ' + edge);
+        }
+      }
+    }
+    nextCard.classList.add('session-stat-card--active');
+    checkDivider(current, nextCard);
+    checkCurrentOutline(nextCard, '3px');
+    current.dataset.status = 'stopped';
+    checkCurrentOutline(nextCard, '1px');
+    current.dataset.status = 'running';
+    nextCard.classList.remove('session-stat-card--active');
+    current.classList.add('session-stat-card--active');
+    checkCurrentOutline(current, '0px');
     picker.remove();
     const [latest, usage] = summaries.children;
     near(box(latest).width, box(usage).width, 'summary widths');

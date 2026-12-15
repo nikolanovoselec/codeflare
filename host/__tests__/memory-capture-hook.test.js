@@ -311,7 +311,7 @@ describe('memory-capture.sh - user-message counting', () => {
     writeFileSync(join(fx.home, 'Vault', 'Notes', 'retry.md'), 'changed\n');
     // A closed Unix socket remains an unopenable filename even when CI runs
     // as root. Symlinks are deliberately skipped now and cannot model failure.
-    const unreadable = join(fx.home, 'Vault', 'Notes', 'unreadable.socket');
+    const unreadable = join(fx.home, 'Vault', 'Notes', 'unreadable.md');
     const socket = spawnSync('python3', ['-c',
       'import socket,sys; s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.close()', unreadable]);
     assert.equal(socket.status, 0);

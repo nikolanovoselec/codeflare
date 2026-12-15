@@ -90,7 +90,7 @@ Prepare one JSON object with this schema for step 4. Do not write a shared chunk
 
 ### 4. Accept complete evidence, then clean up
 
-For a failed scan, missing evidence, or any extraction failure, do not run `accept` or advance the manifest. The PDF metadata fallback in step 3a is valid evidence. For failure or a successful empty scan, remove only the snapshot and `~/.cache/codeflare-hooks/vault-extract.in-flight`. Never clear another trigger.
+For a failed scan, missing evidence, or any extraction failure, do not run `accept` or advance the manifest. For failure or a successful empty scan, remove only the snapshot and `~/.cache/codeflare-hooks/vault-extract.in-flight`. Never clear another trigger.
 
 For complete, nonempty evidence, run one Bash call. Substitute the exact snapshot path printed by step 2. Under the writer lock, the helper validates coverage, atomically merges only `graphify-out/vault-graph.json`, then commits the frozen hashes. A lock timeout or merge failure cannot advance progress. A failed command leaves work retryable. Never report success after failure.
 

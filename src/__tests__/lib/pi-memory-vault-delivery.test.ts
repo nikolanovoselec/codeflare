@@ -1852,7 +1852,7 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
     expect(existsSync(vaultPointerPath(harness))).toBe(true);
   });
 
-  it.each(['empty', 'unsupported', 'explicit'])('REQ-VAULT-040: suppress repeated recovery failures until relevant change: %s', async mode => {
+  it.each(['empty', 'unsupported', 'explicit', 'budget'])('REQ-VAULT-040: suppress repeated recovery failures until relevant change: %s', async mode => {
     const h = makeHarness();
     vi.stubEnv('TMPDIR', h.root);
     const { vaultRoot, vaultPromptFile, vaultManifestFile, cacheDir } = h.paths;
@@ -1866,7 +1866,7 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
       ...['review', 'release'].map(id => ({ id, file_type: 'concept', source_file: null })),
     ], links: [
       ...['review', 'release'].map(target => ({ source: 'policy', target, relation: 'references', confidence: 'EXTRACTED', source_file: policy })),
-      { source: 'review', target: 'release', relation: 'conceptually_related_to', confidence: 'INFERRED', source_file: null },
+      ...Array.from({ length: mode === 'budget' ? 300 : 1 }, () => ({ source: 'review', target: 'release', relation: 'conceptually_related_to', confidence: 'INFERRED', source_file: null })),
     ] }));
     const original = readFileSync(graph), committed = readFileSync(vaultManifestFile);
     await triggerVaultCheck(h);
@@ -1877,7 +1877,8 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
     const run = (args: string[]) => runVaultEvidence(args, { vaultRoot, tempRoot: h.root, cacheDir,
       emit: (s: string) => { output += s; }, chunk: () => '' });
     const start = () => run(['start', vaultPromptFile, execution, launch.requestId]);
-    if (mode === 'empty') expect(start).toThrow(/unreadable/);
+    if (mode === 'budget') expect(start).toThrow(/budget/);
+    else if (mode === 'empty') expect(start).toThrow(/unreadable/);
     else {
       start();
       const spool = /^VAULT SPOOL (.+)$/m.exec(output)![1];
@@ -1893,10 +1894,10 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
     expect(deliveredItems(h).filter(i => i.jobType === 'vault-extract')).toHaveLength(1);
     const notices = h.pi.sent.filter(s => s.message.customType === 'background-extraction-blocked');
     expect(notices).toHaveLength(1);
-    expect(notices[0].message.content).toMatch(mode === 'empty' ? /unreadable/ : /human review/i);
+    expect(notices[0].message.content).toMatch(mode === 'budget' ? /budget/ : mode === 'empty' ? /unreadable/ : /human review/i);
     expect(readFileSync(graph)).toEqual(original);
     expect(readFileSync(vaultManifestFile)).toEqual(committed);
-    if (mode === 'explicit') run(['recheck']);
+    if (mode === 'explicit' || mode === 'budget') run(['recheck']);
     else writeFileSync(policy, 'Each release requires review.');
     await h.emit('agent_settled');
     const fresh = latestLaunch(h.pi, 'vault-extract');

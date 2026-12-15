@@ -389,6 +389,7 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 
 ---
 
+<a id="req-vault-011-vault-extract-handles-pdfs-by-runtime-capability"></a>
 ### REQ-VAULT-011: Automatic Vault extraction indexes Markdown only
 
 **Intent:** Index Markdown anywhere in the eligible Vault tree without processing attachments.
@@ -398,11 +399,12 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 **Acceptance Criteria:**
 
 1. Both scanners hash only eligible Markdown files, including notes in custom directories. Ignore all other formats before reading contents. <!-- @impl: preseed/agents/pi/extensions/vault-manifest-fs.ts::collectVaultFileHashes --> <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/vault-manifest.py::collect --> <!-- @test: src/__tests__/lib/vault-manifest-detection.test.ts (REQ-VAULT-011: both scanners select Markdown anywhere in eligible Vault paths) -->
-2. Automatic Pi extraction rejects non-Markdown inputs. Unsupported legacy relationships with only non-Markdown witnesses cannot justify source repair or block new notes. Retain independently attributed evidence. <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::parseVaultExtractRequest --> <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::recover_sources --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-011: legacy non-Markdown questions cannot block or justify Markdown indexing) -->
+2. Automatic Pi extraction rejects non-Markdown inputs. <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::parseVaultExtractRequest --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-011: legacy non-Markdown questions cannot block or justify Markdown indexing) -->
+3. Ignore unsupported attachment-only claims without discarding independently attributed evidence. <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::recover_sources --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-011: legacy non-Markdown questions cannot block or justify Markdown indexing) -->
 
 **Constraints:**
 
-- PDF semantic extraction requires a separate explicit request. Attachment storage and rendering do not authorize ingestion.
+- Storing or displaying a PDF does not authorize extraction without a separate explicit request.
 - Preserve the existing generated, private, archive and symlink exclusions.
 
 **Priority:** P1
@@ -1145,10 +1147,10 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 4. A five-page native extraction publishes in one commit call and finishes without a seventh tool call. <!-- @manual: documentation/lanes/vault.md#qualify-five-page-native-pi-extraction -->
 5. Before delivering nonempty evidence, check saved provenance read-only, deliver supported recovery choices alongside evidence and report unresolved gaps by type with bounded IDs, not note text. <!-- @test: host/__tests__/vault-source-recovery.test.js (REQ-VAULT-038: extraction delivers a repair challenge and frozen note in the same attempt) --> <!-- @impl: preseed/agents/pi/scripts/vault-extraction-evidence.mjs::runVaultEvidence --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-038: failed audit retires unread pages and reports bounded IDs without changing the graph) -->
 6. Only concept nodes may omit source attribution in a canonical chunk. <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::isGraphifyExtractionChunk --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-038: only concepts may have null sources during prepare) -->
-7. Deliver candidate Markdown once, including unchanged notes as read-only evidence. Label bounded excerpts. The worker must judge the relationship itself, not co-occurrence. Recheck the reviewed revisions and graph digest under lock without expanding extraction coverage. <!-- @impl: preseed/agents/pi/scripts/vault-extraction-evidence.mjs::reviewInputs --> <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::verify_review --> <!-- @impl: preseed/agents/pi/prompts/vault-extract-prompt.md::pi-vault-extraction-contract --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-038: unchanged recovery text is read-only and pinned through locked publication) --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-038: shared oversized candidates yield bounded labeled relationship excerpts) -->
 
 **Constraints:**
 
+- [Recovery evidence](#req-vault-042-recovery-evidence) shares this delivery budget.
 - An expired attempt cannot consume or overwrite its successor’s pages or work chunk. <!-- @impl: preseed/agents/pi/scripts/vault-extraction-evidence.mjs::runVaultEvidence --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-038: a late start cannot displace a retry spool or work chunk) -->
 - Pages are attempt-specific temporary data; the root attempts cleanup on give-up and retirement without blocking the next extraction. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::cleanupVaultEvidence --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (retires a completed Vault request and launches the next edit even when spool cleanup fails) -->
 - A delayed worker must not leave private pages after request retirement. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::cleanupVaultRequest --> <!-- @impl: preseed/agents/pi/scripts/vault-extraction-evidence.mjs::runVaultEvidence --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-038: delayed publication after retirement leaves no private pages) -->
@@ -1235,10 +1237,10 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 5. Vault operation guidance forbids Claude and Pi from editing the machine archive or deleting captures. <!-- @impl: preseed/agents/claude/skills/vault-operations/SKILL.md::Hard rules (NEVER) --> <!-- @impl: preseed/agents/pi/skills/vault-operations/SKILL.md::Hard rules (NEVER) --> <!-- @manual -->
 6. Vault extraction redirects evidence only when the archive entry matches a frozen candidate’s name and hash, preserving distinct observations without re-extraction. After verified relocation, Pi prunes confirmed deleted sources. Conflicting hashes block publication. <!-- @test: host/__tests__/vault-source-recovery.test.js (REQ-VAULT-032: ordinary capture deletion does not block unrelated notes or redirect missing evidence) --> <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::relocate_captures --> <!-- @test: host/__tests__/vault-source-recovery.test.js (REQ-VAULT-032: extraction relocates evidence only to verified archived captures, including archive-only work) -->
 7. Pi promotes the manifest only when the latest attempt’s receipt matches every frozen candidate name and hash exactly, even without changed files. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::vaultSuccessQualifies --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-032: moving a committed capture into the archive requires a verified relocation receipt) -->
-8. Pi reconciles deleted sources even without new Markdown. Remove stale records, dangling links and newly orphaned concepts. Preserve independent evidence and require a verified receipt before promotion. <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::prune_missing --> <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::nextVaultBatch --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-032: deletion prunes stale evidence but preserves independent observations) --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-032: a deletion alone requires a successful reconciliation receipt) -->
 
 **Constraints:**
 
+- [Deletion reconciliation](#req-vault-041-deletion-reconciliation) follows archive verification.
 - The archive remains R2-synced as ordinary Vault content and readable as a fallback source.
 - Archive compaction preserves prior graph evidence without altering the graph.
 
@@ -1247,6 +1249,61 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 **Dependencies:** [REQ-VAULT-002](#req-vault-002-conversation-captures-land-in-the-vault-as-markdown), [REQ-MEM-023](memory.md#req-mem-023-cold-session-captures-compact-without-losing-memory)
 
 **Verification:** Automated: [vault-manifest-detection.test.ts](../../src/__tests__/lib/vault-manifest-detection.test.ts); Manual: [REQ-VAULT-032 procedure](../../documentation/lanes/vault.md#req-vault-032-manual-qualification)
+
+**Status:** Implemented
+
+---
+
+### REQ-VAULT-041: Deletion reconciliation
+
+**Intent:** Remove stale graph evidence without losing independent support.
+
+**Applies To:** Agent
+
+**Acceptance Criteria:**
+
+1. Pi requires a matching merge receipt before promoting even a deletion-only batch. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::nextVaultBatch --> <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::vaultSuccessQualifies --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-032: a deletion alone requires a successful reconciliation receipt) -->
+2. Prune confirmed absent sources, dangling links and newly orphaned concepts. <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::prune_missing --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-032: deletion prunes stale evidence but preserves independent observations) -->
+3. Retain independently supported nodes and observations without inheriting deleted source locations. <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::prune_missing --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-041: deletion retains directly cited nodes without transferring stale locations) -->
+4. Preserve captures compacted after the scan until a fresh scan can verify their archive mappings. <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::prune_missing --> <!-- @test: host/__tests__/vault-source-recovery.test.js (REQ-VAULT-032: extraction relocates evidence only to verified archived captures, including archive-only work) -->
+
+**Constraints:**
+
+- A read error is not proof of deletion.
+
+**Priority:** P0
+
+**Dependencies:** [REQ-VAULT-032](#req-vault-032-session-archive-ownership-and-extraction-boundary)
+
+**Verification:** Automated: [deletion evidence](../../host/__tests__/vault-extraction-evidence.test.js), [archive verification](../../host/__tests__/vault-source-recovery.test.js), [Pi delivery](../../src/__tests__/lib/pi-memory-vault-delivery.test.ts)
+
+**Status:** Implemented
+
+---
+
+### REQ-VAULT-042: Recovery evidence
+
+**Intent:** Repair supported attribution during extraction without expanding the changed-file set.
+
+**Applies To:** Agent
+
+**Acceptance Criteria:**
+
+1. Deliver each candidate once with labeled excerpts when needed. Unchanged notes are read-only evidence. <!-- @impl: preseed/agents/pi/scripts/vault-extraction-evidence.mjs::reviewInputs --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-038: shared oversized candidates yield bounded labeled relationship excerpts) -->
+2. The worker selects evidence supporting the actual relationship, not mere co-occurrence. <!-- @impl: preseed/agents/pi/prompts/vault-extract-prompt.md::pi-vault-extraction-contract --> <!-- @manual -->
+3. Only eligible regular Markdown files can supply direct or reviewed repairs. <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::witness_revision --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-042: private and linked documents cannot supply automatic attribution) -->
+4. Recheck the graph and witness revisions under lock before publication. <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::read_prior --> <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::verify_review --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-038: unchanged recovery text is read-only and pinned through locked publication) --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-041: deletion retains directly cited nodes without transferring stale locations) -->
+5. An oversized preview pauses repeat deliveries until the graph changes or a recheck is requested. <!-- @impl: preseed/agents/pi/scripts/vault-extraction-evidence.mjs::runVaultEvidence --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-040: suppress repeated recovery failures until relevant change: %s) -->
+
+**Constraints:**
+
+- Recovery must not add review-only paths to new extraction evidence.
+
+**Priority:** P0
+
+**Dependencies:** [REQ-VAULT-038](#req-vault-038-bounded-pi-vault-extraction-evidence), [REQ-VAULT-040](#req-vault-040-unresolved-vault-provenance)
+
+**Verification:** Automated: [recovery evidence](../../host/__tests__/vault-extraction-evidence.test.js), [Pi delivery](../../src/__tests__/lib/pi-memory-vault-delivery.test.ts); Manual: [isolated worker judgment](../../documentation/lanes/vault.md#diagnose-missing-vault-sources)
 
 **Status:** Implemented
 

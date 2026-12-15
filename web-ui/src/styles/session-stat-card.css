@@ -6,8 +6,14 @@
   position: relative;
 }
 
-.session-stat-card--active {
-  box-shadow: inset 0 0 0 1px currentColor;
+/* The divider occupies the top of the row, outside the active frame. */
+.session-stat-card--active::after {
+  content: '';
+  position: absolute;
+  inset: var(--session-gap, 0px) 0 0;
+  border: 1px solid currentColor;
+  border-radius: inherit;
+  pointer-events: none;
 }
 
 .session-stat-card--selection-disabled {

@@ -1191,7 +1191,7 @@ Open Operators, Profile, workspace mode, session, clone and header popups. After
 
 Ordinary text and icons stay opaque. Running cards retain the Dashboard accent. Current, hover, selected and disabled states remain distinguishable.
 
-Compare both modes with [Recent Sessions](#recent-sessions-acceptance). Verify matching typography, metrics and order. Names truncate before the controls. The current workspace has a distinct outline even with multiple running sessions.
+Compare both modes with [Recent Sessions](#recent-sessions-acceptance). Verify matching typography, metrics and order. Names truncate before the controls. Check all four edges of the current workspace outline, especially the top edge below the dark divider when the middle row is active.
 
 1. Scroll a long list to the last row without moving the workspace. Check the popover stays anchored below the trigger and the bottom sheet clears the phone safe area.
 2. Near the viewport edge, open **Session actions**. The menu must sit above the picker and workspace, remain reachable and use its own 90%-opaque background.

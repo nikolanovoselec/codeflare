@@ -175,21 +175,46 @@ def audit_sources(blob):
         raise MissingSources(f"Missing Vault evidence source: {summary}", counts)
 
 
+def direct_stat(vault, path):
+    """Never traverse links. Only FileNotFoundError proves absence."""
+    if not path.is_relative_to(vault) or '..' in path.parts or path == vault:
+        return None
+    current = vault
+    for part in path.relative_to(vault).parts:
+        current /= part
+        info = current.lstat()
+        if stat.S_ISLNK(info.st_mode):
+            return None
+    return info
+
+
+def witness_revision(vault, path):
+    """Use the scanner exclusions and never traverse a linked directory."""
+    rel = path.relative_to(vault).as_posix()
+    if (rel.startswith('..') or '..' in path.parts or not rel.lower().endswith('.md')
+            or rel in ('Index.md', 'README.md', 'CONFIG.md', 'STYLES.md', 'Raw/Sessions/Archive.md')
+            or rel.startswith(('Memory/', 'Raw/Graphs/', 'graphify-out/', '.silverbullet/', 'Library/Codeflare/'))
+            or (rel.startswith('Raw/Sessions/') and not re.fullmatch(r'Raw/Sessions/[^./][^/]*\.md', rel))):
+        return None
+    info = direct_stat(vault, path)
+    if not info or not stat.S_ISREG(info.st_mode):
+        return None
+    return f'{info.st_dev}:{info.st_ino}:{info.st_ctime_ns}:{info.st_size}'
+
+
 def verify_review(vault, questions, revisions):
-    paths = {str(vault / source) for question in questions for source in question['sources']}
-    if not isinstance(revisions, dict) or set(revisions) != paths:
+    paths = {vault / source for question in questions for source in question['sources']}
+    if not isinstance(revisions, dict) or set(revisions) != set(map(str, paths)):
         raise ValueError('incomplete Vault review revisions')
-    for name in paths:
-        path = Path(name)
-        if not path.is_relative_to(vault) or '..' in path.parts or path.resolve(strict=True) != path or not path.is_file():
-            raise ValueError('unsafe Vault review path')
-        info = path.stat()
-        if revisions[name] != f'{info.st_dev}:{info.st_ino}:{info.st_ctime_ns}:{info.st_size}':
+    for path in paths:
+        revision = witness_revision(vault, path)
+        if not revision or revisions[str(path)] != revision:
             raise ValueError('Vault review evidence changed')
 
 
-def prune_missing(vault, prior):
-    """Only a confirmed absent path is a deletion. Never follow symlinks."""
+def prune_missing(vault, prior, archived):
+    """Remove absent evidence, leaving surviving citations for normal recovery."""
+    sessions = vault / 'Raw/Sessions'
     absent = {}
 
     def missing(row):
@@ -198,23 +223,38 @@ def prune_missing(vault, prior):
             return False
         path = vault / source
         if path not in absent:
-            absent[path] = False
-            if (path.is_relative_to(vault) and '..' not in path.parts
-                    and path.relative_to(vault).parts[:1] not in [('Memory',), ('graphify-out',), ('.silverbullet',)]):
-                current = vault
-                for part in path.relative_to(vault).parts:
-                    current /= part
+            if path.is_relative_to(vault) and path.relative_to(vault).as_posix().startswith(('Memory/', 'graphify-out/', '.silverbullet/')):
+                return False
+            try:
+                direct_stat(vault, path)
+                absent[path] = False
+            except FileNotFoundError:
+                # Compaction archives before unlinking. Wait for a frozen hash
+                # if this capture disappeared after the current scan.
+                absent[path] = True
+                if (path.parent == sessions and path.name not in archived
+                        and re.fullmatch(r'\d{4}-\d{2}-\d{2}T[\w.+-]+\.md', path.name)):
                     try:
-                        if stat.S_ISLNK(current.lstat().st_mode):
-                            break
+                        direct_stat(vault, sessions / 'Archive.md')
+                        absent[path] = False
                     except FileNotFoundError:
-                        absent[path] = True
-                        break
+                        pass
         return absent[path]
 
-    removed = {node['id'] for node in prior['nodes'] if missing(node)}
+    removed, touched = set(), set()
+    for node in prior['nodes']:
+        if not missing(node):
+            continue
+        if node.get('file_type') == 'document':
+            removed.add(node['id'])
+        else:
+            # A concept needs no attribution; for other nodes the existing
+            # strict recovery pass must find a surviving direct citation.
+            touched.add(node['id'])
+            node['source_file'] = None
+            for key in ('source_location', 'capture_location', 'source_url'):
+                node.pop(key, None)
     links = _edge_table(prior)
-    touched = set()
     kept = []
     citations = {}
     documents = {n['id']: vault / n['source_file'] for n in prior['nodes']
@@ -229,8 +269,9 @@ def prune_missing(vault, prior):
             touched.update(endpoints)
             continue
         if missing(link):
-            link = {**link, **observations.pop(0)}
-        if 'also_seen' in link:
+            identity = {key: link[key] for key in ('source', 'target', 'relation', 'weight') if key in link}
+            link = {**observations.pop(0), **identity, 'also_seen': observations}
+        elif 'also_seen' in link:
             link['also_seen'] = observations
         kept.append(link)
     links[:] = kept
@@ -260,7 +301,7 @@ def prune_missing(vault, prior):
     return [path for path, gone in absent.items() if gone]
 
 
-def recover_sources(prior, vault, choices):
+def recover_sources(prior, vault, choices, digest=None):
     """Use only independent, already attributed document evidence. Never chain repairs."""
     nodes = {node['id']: node for node in prior['nodes']}
     if len(nodes) != len(prior['nodes']):
@@ -285,6 +326,7 @@ def recover_sources(prior, vault, choices):
 
     questions = []
     deferred = set()
+    revisions = {}
 
     def restore(item, subject, documents, automatic=False):
         sources = {}
@@ -297,8 +339,19 @@ def recover_sources(prior, vault, choices):
         if not options:
             deferred.add(id(item))
             return
+        # Pin automatic evidence in the same digest rechecked under lock.
+        # Only reviewed options need page delivery and explicit choices.
+        for source in options:
+            if source not in revisions:
+                revisions[source] = witness_revision(vault, vault / source)
+        options = [source for source, revision in revisions.items() if revision]
+        if not options:
+            raise MissingSources('Vault recovery evidence excluded', {'question': 1})
         index = 0
-        if not automatic or len(options) > 1:
+        if automatic and len(options) == 1:
+            if digest is not None:
+                digest.update(json.dumps([options[0], revisions[options[0]]]).encode())
+        else:
             if choices is not None:
                 if len(questions) >= len(choices):
                     raise ValueError('incomplete Vault recovery')
@@ -367,24 +420,32 @@ def read_prior(graph: Path, *, preview=False, recovery=None, audit_only=False, r
                 node['id'] = key
     if reconcile is not None:
         relocate_captures(graph.parent.parent, prior, reconcile)
-        missing = prune_missing(graph.parent.parent, prior)
+        missing = prune_missing(graph.parent.parent, prior, reconcile)
         if deleted is not None:
             deleted.extend(missing)
     try:
         audit_sources(prior)
     except MissingSources as error:
-        digest = hashlib.sha256(raw).hexdigest()
-        if preview:
-            try:
-                questions = recover_sources(prior, graph.parent.parent, None)
-            except MissingSources:
-                raise error from None
-            print(json.dumps({'digest': digest, 'questions': questions}, separators=(',', ':')))
-        elif isinstance(recovery, dict) and recovery.get('digest') == digest and isinstance(recovery.get('choices'), list):
-            questions = recover_sources(prior, graph.parent.parent, recovery['choices'])
-            verify_review(graph.parent.parent, questions, recovery.get('revisions', {}))
-        else:
+        digest = hashlib.sha256(raw)
+        if not preview and not (isinstance(recovery, dict) and isinstance(recovery.get('choices'), list)):
             raise
+        try:
+            questions = recover_sources(prior, graph.parent.parent, None if preview else recovery['choices'], digest)
+        except MissingSources as failure:
+            if 'question' in failure.counts:
+                raise
+            raise error from None
+        if preview:
+            result = json.dumps({'digest': digest.hexdigest(), 'questions': questions}, separators=(',', ':'))
+            if len(result) >= 16_384:  # ASCII JSON plus LF must fit the helper's pipe.
+                print(json.dumps({'code': 'vault_recovery_blocked', 'reason': 'budget',
+                                  'revisions': {}, 'counts': {'question': len(questions)}}))
+                raise SystemExit('Vault recovery evidence exceeds budget')
+            print(result)
+        else:
+            if recovery.get('digest') != digest.hexdigest():
+                raise ValueError('Vault recovery evidence changed')
+            verify_review(graph.parent.parent, questions, recovery.get('revisions', {}))
     else:
         if recovery is not None:
             raise ValueError('saved Vault graph changed since recovery review')
@@ -528,7 +589,7 @@ def merge_semantic(extraction: dict[str, Any], graph: Path) -> None:
             read_prior(graph, recovery=extraction['recovery'], reconcile=reconcile)
         for path in deleted:
             try:
-                path.lstat()
+                direct_stat(vault, path)
             except FileNotFoundError:
                 continue
             raise ValueError('Vault source restored during merge')

@@ -36,6 +36,10 @@ test('REQ-VAULT-016: only a complete, pinned review with matching document evide
     env: { ...process.env, PYTHONPATH: `${dir}:${join(dir, 'lib')}` }, encoding: 'utf8', timeout: 5000,
   });
   assert.notEqual(run('--audit').status, 0);
+  mkdirSync(join(dir, 'Notes'));
+  const path = join(dir, 'Notes/example.md');
+  writeFileSync(path, 'a supports b');
+
   const result = run('--recovery-options');
   assert.equal(result.status, 0, result.stderr);
   const { digest, questions } = JSON.parse(result.stdout);
@@ -45,10 +49,6 @@ test('REQ-VAULT-016: only a complete, pinned review with matching document evide
     writeFileSync(chunk, JSON.stringify({ nodes: [{ id: 'new', file_type: 'document', source_file: source }], edges: [], recovery }));
     return run(chunk);
   };
-  mkdirSync(join(dir, 'Notes'));
-  const path = join(dir, 'Notes/example.md');
-  writeFileSync(path, 'a supports b');
-
   const stat = statSync(path, { bigint: true });
   const revisions = { [path]: `${stat.dev}:${stat.ino}:${stat.ctimeNs}:${stat.size}` };
   const valid = { digest, choices: [0], revisions };
@@ -156,6 +156,13 @@ test('REQ-VAULT-032: extraction relocates evidence only to verified archived cap
   writeFileSync(chunk, JSON.stringify({ ...request, archived: { [filename]: '0'.repeat(64) } }));
   assert.notEqual(run().status, 0);
   assert.equal(readFileSync(graph, 'utf8'), original);
+  // The snapshot preceded compaction. No frozen archive mapping yet.
+  writeFileSync(chunk, JSON.stringify({ nodes: [], edges: [], hyperedges: [], reconcile: true }));
+  const late = run();
+  assert.equal(late.status, 0, late.stderr);
+  assert.deepEqual(JSON.parse(readFileSync(graph)).nodes, JSON.parse(original).nodes);
+  assert.deepEqual(JSON.parse(readFileSync(graph)).links, JSON.parse(original).links);
+  request.reconcile = true;
   writeFileSync(chunk, JSON.stringify(request));
   for (let i = 0; i < 2; i++) {
     const result = run();

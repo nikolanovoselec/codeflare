@@ -220,6 +220,8 @@ Startup, workspace readiness, tool discovery, ordinary tools, prompts, Markdown 
 
 ### Diagnose missing Vault sources
 
+For [REQ-VAULT-042](../../sdd/spec/vault.md#req-vault-042-recovery-evidence) AC2, use a disposable Vault with two notes naming the same pair. Only one should establish the relationship. Verify the worker chooses that note, then repeat without the supporting passage and confirm no receipt or merge. This isolated exercise does not verify Enterprise Integration.
+
 For [REQ-VAULT-038](../../sdd/spec/vault.md#req-vault-038-bounded-pi-vault-extraction-evidence), Pi checks saved provenance in the first evidence call, not on startup or query. A missing graph permits initial extraction.
 
 After validation, retries discard abandoned pages even if missing sources prevent reading new evidence ([REQ-VAULT-038 AC3](../../sdd/spec/vault.md#req-vault-038-bounded-pi-vault-extraction-evidence)). To repeat only the check:
@@ -239,7 +241,7 @@ The semantic worker uses `/root/.local/share/uv/tools/graphifyy/bin/python` for 
 1. Distinguish the page receipt from the post-merge chunk. Preparation consumes the spool. A `.work` file is never proof of publication. Do not rename it, manufacture a receipt or promote a pending manifest.
 2. Pi requests a read-only [recovery preview](../../sdd/spec/vault.md#req-vault-038-bounded-pi-vault-extraction-evidence). A unique direct citation can restore a missing source even on an untyped node. It never changes the node type. <!-- @impl: preseed/agents/pi/scripts/vault-extraction-evidence.mjs::runVaultEvidence -->
 3. The worker reads candidate Markdown in the same packet as the changed files. Unchanged candidates are for review only. Excerpts are labeled. Choose a passage supporting the actual relationship, not merely both names. <!-- @impl: preseed/agents/pi/scripts/vault-extraction-evidence.mjs::reviewInputs -->
-4. Under lock the merger rechecks the graph digest and reviewed revisions. It prunes confirmed missing sources after archive relocation and preserves independent observations. A failed read is not proof of deletion. <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::read_prior --> <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::prune_missing -->
+4. Under lock the merger rechecks the graph and both automatic and reviewed witnesses. Captures compacted since the scan await a fresh archive comparison. It prunes confirmed missing sources after archive relocation and preserves independent observations. A failed read is not proof of deletion. <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::read_prior --> <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::prune_missing -->
 5. The merger assigns an isolated legacy dotfile document with an empty ID a deterministic path-based ID. It verifies exported evidence before replacement. <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::merge_semantic -->
 6. Check `--audit` again after publication. Only the latest exact completed attempt with its post-merge chunk permits manifest promotion. Do not edit the live graph, change node types or drop unrelated history.
 
