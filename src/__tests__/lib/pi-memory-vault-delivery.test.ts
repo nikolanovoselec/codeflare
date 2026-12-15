@@ -46,6 +46,7 @@ import { readVaultManifest } from '../../../preseed/agents/pi/extensions/vault-m
 import { recallBlock } from '../../../preseed/agents/pi/extensions/post-compaction-recall-helpers';
 
 // Model an unreadable eligible file without relying on chmod under root.
+const scanRace = vi.hoisted(() => ({ path: '', duringRead: undefined as (() => void) | undefined }));
 const readFailure = vi.hoisted(() => ({ path: '' }));
 const retirementFailure = vi.hoisted(() => ({ unlink: '', replace: '' }));
 const pointerRace = vi.hoisted(() => ({
@@ -61,6 +62,11 @@ vi.mock('node:fs', async (importOriginal) => {
       const { bytes } = pointerRace.pendingRead;
       pointerRace.pendingRead = undefined;
       return bytes;
+    }
+    if (path === scanRace.path && scanRace.duringRead) {
+      const run = scanRace.duringRead;
+      scanRace.duringRead = undefined;
+      run();
     }
     if (path === readFailure.path) throw Object.assign(new Error('fixture eligible-file read failed'), { code: 'EIO' });
     return Reflect.apply(fs.readFileSync, fs, [path, ...args]);
@@ -1876,7 +1882,8 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
     expect(readVaultManifest(vaultManifestFile).files['Notes/first.md']).toBeTruthy();
   });
 
-  it.each(['unchanged', 'changed', 'undelivered', 'superseded'])('REQ-VAULT-040: reconcile a failed audit across roots: %s', async mode => {
+  it.each(['unchanged', 'changed', 'undelivered', 'superseded', 'during-scan', 'settled-during-scan',
+    'retry-failed-owner', 'retry-failed-peer', 'retired-first'])('REQ-VAULT-040: reconcile a failed audit across roots: %s', async mode => {
     const h = makeHarness();
     vi.stubEnv('TMPDIR', h.root);
     await h.emit('session_start');
@@ -1888,7 +1895,8 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
     await triggerVaultCheck(h);
     await h.emit('agent_settled');
     const launch = latestLaunch(h.pi, 'vault-extract');
-    const audit = () => runVaultEvidence(['start', vaultPromptFile, activeExecutionPath(h, 'vault-extract'), launch.requestId], {
+    const execution = activeExecutionPath(h, 'vault-extract');
+    const audit = () => runVaultEvidence(['start', vaultPromptFile, execution, launch.requestId], {
       vaultRoot, tempRoot: h.root, emit: () => {}, chunk: () => '',
     });
     appendEntry(h.sessionFile, toolCall('audit', 'vault-extract', launch.request));
@@ -1897,7 +1905,33 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
       await h.emit('agent_settled');
       expect(latestLaunch(h.pi, 'vault-extract').reminder).toBe(1);
     }
-    expect(audit).toThrow(/Missing Vault evidence source/);
+    if (mode.startsWith('retry-failed')) {
+      appendEntry(h.sessionFile, notification('audit', 'Error'));
+      const send = h.pi.sendMessage.bind(h.pi);
+      h.pi.sendMessage = message => {
+        if (message.customType === 'background-extraction-launch') throw Error('retry unavailable');
+      };
+      try { await h.emit('agent_settled'); } catch (error) { expect(String(error)).toContain('retry unavailable'); }
+      h.pi.sendMessage = send;
+    }
+    let settlement: Promise<void> | undefined;
+    let failure = '';
+    if (mode.endsWith('during-scan')) {
+      scanRace.path = join(vaultRoot, 'Notes/first.md');
+      scanRace.duringRead = () => {
+        try { audit(); } catch (error) { failure = String(error); }
+        if (mode === 'settled-during-scan') {
+          appendEntry(h.sessionFile, notification('audit', 'Done'));
+          settlement = h.emit('agent_settled');
+        }
+      };
+    } else if (mode !== 'retired-first') {
+      expect(audit).toThrow(/Missing Vault evidence source/);
+    }
+    if (mode === 'retry-failed-owner') {
+      await h.emit('agent_settled');
+      expect(h.pi.sent.filter(s => s.message.customType === 'background-extraction-blocked')).toHaveLength(1);
+    }
     if (mode === 'changed') writeFileSync(graph, JSON.stringify({ nodes: [], links: [] }));
     if (mode === 'undelivered') {
       appendEntry(h.sessionFile, notification('audit', 'Done'));
@@ -1916,8 +1950,11 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
     await triggerVaultCheck(peer);
     await peer.emit('agent_settled');
     await peer.emit('agent_settled');
-    const notices = peer.pi.sent.filter(s => s.message.customType === 'background-extraction-blocked');
-    const blocked = mode === 'unchanged' || mode === 'undelivered';
+    await settlement;
+    if (mode.endsWith('during-scan')) expect(failure).toMatch(/Missing Vault evidence source/);
+    if (mode === 'retired-first') expect(audit).toThrow(/ENOENT|retired|snapshot/i);
+    const notices = [...h.pi.sent, ...peer.pi.sent].filter(s => s.message.customType === 'background-extraction-blocked');
+    const blocked = !['changed', 'superseded', 'retired-first'].includes(mode);
     expect(notices).toHaveLength(blocked ? 1 : 0);
     if (blocked) expect(notices[0].message.content).toMatch(/node=1.*--audit/s);
     expect(deliveredItems(peer).filter(i => i.jobType === 'vault-extract')).toHaveLength(blocked ? 0 : 1);

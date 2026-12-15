@@ -8,14 +8,10 @@ import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { registerActiveSessionTranscriptTrimming, type TranscriptTrimIdentity } from "./active-session-transcript-trimming";
 import {
-  closeSync,
-  constants,
   existsSync,
-  fstatSync,
   linkSync,
   lstatSync,
   mkdirSync,
-  openSync,
   realpathSync,
   readdirSync,
   readFileSync,
@@ -41,6 +37,7 @@ import {
   isRealUserPrompt,
   isGraphifyExtractionChunk,
   vaultGraphRevision,
+  withVaultClaim,
   vaultAttemptId,
   vaultEvidenceSpoolRoot,
   isResumedSession,
@@ -585,7 +582,7 @@ function announceVaultBlock(pi: MemoryVaultPi, paths: MemoryVaultPaths): void {
   if (marker?.pending !== true) return;
   const counts = missingSourceCounts(marker.counts);
   if (!counts || !parseActiveExtractionRequest(marker) || typeof marker.revision !== "string") return;
-  withVaultClaim(path, () => {
+  withVaultClaim(spawnSync, path, () => {
     const current = readJson(path) as Record<string, unknown> | undefined;
     if (!current?.pending || current.requestId !== marker.requestId || marker.revision !== vaultGraphRevision(paths.vaultRoot)) return false;
     try {
@@ -603,6 +600,18 @@ function announceVaultBlock(pi: MemoryVaultPi, paths: MemoryVaultPaths): void {
   });
 }
 
+// Failure publication, dispatch and stale takeover all claim the frozen
+// snapshot inode. Revalidate after any scan, before consuming evidence.
+function withCurrentVault(paths: MemoryVaultPaths, active: ActiveVaultRequest, decide: () => boolean): boolean {
+  return withVaultClaim(spawnSync, active.executionPath, () => {
+    const current = readActiveVaultRequest(paths);
+    if (!current || JSON.stringify(current.request) !== JSON.stringify(active.request)) return false;
+    return decide();
+  });
+}
+
+// Called only inside the snapshot claim. A matching blocker takes precedence
+// over both a retry and a prepared successor, even on the last delivery.
 function retireBlockedVault(pi: MemoryVaultPi, paths: MemoryVaultPaths, active: ActiveVaultRequest, reminder: number): boolean {
   const { requestId, stagedManifestHash } = active.request;
   let path: string;
@@ -613,19 +622,10 @@ function retireBlockedVault(pi: MemoryVaultPi, paths: MemoryVaultPaths, active: 
   if (failure?.code !== "vault_graph_missing_sources" || failure.attemptId !== vaultAttemptId(requestId, reminder)
     || failure.stagedManifestHash !== stagedManifestHash || typeof failure.revision !== "string"
     || failure.revision !== vaultGraphRevision(paths.vaultRoot) || !missingSourceCounts(failure.counts)) return false;
-  // A stale-owner scan and the settling owner can observe the same failure.
-  // Serialize publication on the request they both observed, not a new lock.
-  const persisted = withVaultClaim(vaultActiveVarsPath(paths), () => {
-    if (readActivePointer(vaultActiveVarsPath(paths))?.requestId !== requestId
-      || (existsSync(`${active.executionPath}.attempt`) && readJson(`${active.executionPath}.attempt`) !== reminder)
-      || failure.revision !== vaultGraphRevision(paths.vaultRoot)) return false;
-    if (blockedRevision(paths) !== failure.revision) {
-      writeJsonAtomic(vaultBlockPath(paths), { version: 1, revision: failure.revision, counts: failure.counts,
-        requestId, reminder, pending: true });
-    }
-    return true;
-  });
-  if (!persisted) return true; // Retry reconciliation, not extraction, on contention.
+  if (blockedRevision(paths) !== failure.revision) {
+    writeJsonAtomic(vaultBlockPath(paths), { version: 1, revision: failure.revision, counts: failure.counts,
+      requestId, reminder, pending: true });
+  }
   announceVaultBlock(pi, paths);
   cleanupVaultRequest(paths, active);
   return true;
@@ -718,13 +718,28 @@ function replaceVaultRequest(
   session: string,
   ctx: any,
   active: ActiveVaultRequest | undefined,
+  takeover?: { pi: MemoryVaultPi; reminder: number | undefined },
 ): boolean {
   let batch;
   try { batch = nextVaultBatch(paths); } catch {
     warnIncompleteVaultScan(ctx);
     return false;
   }
-  if (!batch.changedFiles.length && !batch.archived) return !active || cleanupVaultRequest(paths, active);
+  // Do not hold a claim while hashing notes or staging the successor. If the
+  // owner settled or sent a retry meanwhile, discard this stale preparation.
+  const retire = () => {
+    if (!active) return true;
+    if (!takeover) return cleanupVaultRequest(paths, active);
+    return withCurrentVault(paths, active, () => {
+      const reminder = readJson(`${active.executionPath}.attempt`);
+      if (reminder !== takeover.reminder) return false;
+      if (reminder !== undefined && retireBlockedVault(takeover.pi, paths, active, reminder)) return false;
+      const blocker = blockedRevision(paths);
+      if (blocker && blocker === vaultGraphRevision(paths.vaultRoot)) return false;
+      return cleanupVaultRequest(paths, active);
+    });
+  };
+  if (!batch.changedFiles.length && !batch.archived) return retire();
 
   const requestId = dependencies.randomUUID();
   stageVaultRequest(paths, batch, requestId, session, dependencies.now());
@@ -733,7 +748,9 @@ function replaceVaultRequest(
   let published = false;
   try {
     writeFileSync(prepared, JSON.stringify({ version: 1, requestId }), { flag: "wx" });
-    if (active && !cleanupVaultRequest(paths, active)) return false;
+    if (!retire()) return false;
+    const blocker = blockedRevision(paths);
+    if (blocker && blocker === vaultGraphRevision(paths.vaultRoot)) return true;
     // Publish complete bytes only into a vacant slot. A different root can
     // claim it during retirement; a check followed by rename would overwrite it.
     linkSync(prepared, pointer);
@@ -753,33 +770,9 @@ function replaceVaultRequest(
   }
 }
 
-// Retirement and cadence reclamation must exclude each other on the same
-// pointer inode. Publication only links into an empty slot, never over it.
-function withVaultClaim(path: string, claimed: () => boolean, missing = false): boolean {
-  let fd: number | undefined;
-  try {
-    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-    const generation = fstatSync(fd);
-    if (!generation.isFile()) return false;
-    // Linux flock follows the open file description shared with child fd 3.
-    // The parent retains the claim until close, including after flock exits.
-    const claim = spawnSync("/usr/bin/flock", ["-n", "3"], {
-      stdio: ["ignore", "ignore", "ignore", fd], timeout: 1000,
-    });
-    if (claim.status !== 0) return false;
-    const current = lstatSync(path);
-    if (current.dev !== generation.dev || current.ino !== generation.ino) return false;
-    return claimed();
-  } catch (error) {
-    return missing && (error as NodeJS.ErrnoException).code === "ENOENT";
-  } finally {
-    if (fd !== undefined) closeSync(fd);
-  }
-}
-
 function removeVaultPointer(paths: MemoryVaultPaths, retiringId?: string): boolean {
   const path = vaultActiveVarsPath(paths);
-  return withVaultClaim(path, () => {
+  return withVaultClaim(spawnSync, path, () => {
     try {
       const pointer = parseActiveExtractionRequest(JSON.parse(readFileSync(path, "utf8")));
       if (retiringId !== undefined) {
@@ -795,7 +788,7 @@ function removeVaultPointer(paths: MemoryVaultPaths, retiringId?: string): boole
     }
     unlinkSync(path);
     return true;
-  }, true);
+  }, "allow-missing");
 }
 
 function detectNewVaultRequestWhenNoneExists(
@@ -813,11 +806,15 @@ function detectNewVaultRequestWhenNoneExists(
     const stale = typeof active.request.createdAt === "number"
       && dependencies.now() - active.request.createdAt >= EXTRACTION_RUNNING_TTL_MS;
     if (!foreign || !stale) return true;
-    // The foreign transcript is private. Use only its last dispatched attempt,
-    // never a delayed failure from an older spool or a worker summary.
-    const reminder = readJson(`${active.executionPath}.attempt`);
-    if (typeof reminder === "number" && Number.isInteger(reminder) && reminder >= 0 && reminder <= 5
-      && retireBlockedVault(pi, paths, active, reminder)) return blockedRevision(paths) === vaultGraphRevision(paths.vaultRoot);
+    const path = `${active.executionPath}.attempt`;
+    const reminder = readJson(path);
+    if (reminder !== undefined) {
+      if (typeof reminder !== "number" || !Number.isInteger(reminder) || reminder < 0 || reminder > 5) return false;
+      // An already verified blocker must survive even an unreadable note scan.
+      if (withCurrentVault(paths, active, () => readJson(path) === reminder
+        && retireBlockedVault(pi, paths, active, reminder))) return true;
+    } else if (existsSync(path)) return false;
+    return replaceVaultRequest(paths, dependencies, session, ctx, active, { pi, reminder });
   } else if (!removeVaultPointer(paths)) return false;
   return replaceVaultRequest(paths, dependencies, session, ctx, active);
 }
@@ -874,27 +871,25 @@ function sendDueExtractionMessages(
     });
     for (let reminder = 0; reminder < facts.launchCount; reminder++) queued.delete(`${item.job}:${item.request.requestId}:${reminder}`);
     if (item.job === "vault-extract" && facts.stopped) continue;
-    if (item.job === "vault-extract" && vault && facts.state === "failed" && !facts.pendingLaunch
-      && facts.attemptCount > 0 && facts.attemptCount <= 6
-      && retireBlockedVault(pi, paths, vault, facts.attemptCount - 1)) continue;
     const due = extractionDue(facts);
     if (due.kind === "launch" && !queued.has(`${item.job}:${item.request.requestId}:${due.reminder}`)) {
-      if (item.job === "vault-extract" && vault) {
-        try { writeJsonAtomic(`${vault.executionPath}.attempt`, due.reminder); }
-        catch { console.warn("Vault attempt could not be recorded; retaining pending work."); continue; }
-      }
       launches.push(dueItem(paths, item.request, item.job, due.reminder));
     }
     if (due.kind === "giveup") {
-      if (item.job === "vault-extract" && vault) cleanupVaultRequest(paths, vault);
+      if (item.job === "vault-extract" && vault && !withCurrentVault(paths, vault, () => {
+        if (retireBlockedVault(pi, paths, vault, facts.attemptCount - 1)) return false;
+        cleanupVaultRequest(paths, vault);
+        return true;
+      })) continue;
       giveups.push({ requestId: item.request.requestId, jobType: item.job });
     }
   }
   if (trim?.giveup === true) giveups.push({ requestId: trim.requestId, jobType: "transcript-trim" });
   else if (trim && !queued.has(`${String(trim.jobType)}:${String(trim.requestId)}:${String(trim.reminder)}`)) launches.push(trim);
-  if (launches.length > 0) {
+  const dispatch = (items: Array<Record<string, unknown>>) => {
+    if (!items.length) return;
     activateRegisteredTools(pi, ["subagent"]);
-    const jobs = launches.map((item) => (
+    const jobs = items.map((item) => (
       `- \`${String(item.jobType)}\` · delivery ${Number(item.reminder) + 1}/6`
     ));
     pi.sendMessage({
@@ -913,13 +908,36 @@ function sendDueExtractionMessages(
         "JSON `\\n` escapes become line breaks when submitted; terminal wrapping does not change the request.",
         "",
         "<extraction-items-json>",
-        JSON.stringify(launches, null, 2),
+        JSON.stringify(items, null, 2),
         "</extraction-items-json>",
       ].join("\n"),
       display: false,
-      details: { items: launches },
+      details: { items },
     }, { deliverAs: "followUp", triggerTurn: true });
-    for (const item of launches) queued.add(`${String(item.jobType)}:${String(item.requestId)}:${String(item.reminder)}`);
+    for (const item of items) queued.add(`${String(item.jobType)}:${String(item.requestId)}:${String(item.reminder)}`);
+  };
+  const launch = launches.find(item => item.jobType === "vault-extract");
+  if (!vault || !launch) dispatch(launches);
+  else {
+    let sent = false;
+    withCurrentVault(paths, vault, () => {
+      const reminder = Number(launch.reminder);
+      const path = `${vault.executionPath}.attempt`;
+      const previous = readJson(path);
+      if (previous !== undefined && previous !== reminder - 1) return false;
+      if (reminder && retireBlockedVault(pi, paths, vault, reminder - 1)) return false;
+      // Prepare before sending, but leave the last successful reminder intact
+      // if activation or delivery throws. Peers cannot observe the transition.
+      const prepared = `${path}.tmp.${process.pid}`;
+      try {
+        writeFileSync(prepared, JSON.stringify(reminder), "utf8");
+        dispatch(launches);
+        sent = true;
+        renameSync(prepared, path);
+        return true;
+      } finally { safeUnlink(prepared); }
+    });
+    if (!sent) dispatch(launches.filter(item => item !== launch));
   }
   if (giveups.length > 0) {
     const jobs = giveups.map((item) => (

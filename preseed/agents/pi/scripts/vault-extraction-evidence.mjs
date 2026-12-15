@@ -7,7 +7,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, normalize } from 'node:path';
 import {
-  EXTRACTION_MAX_TURNS, isGraphifyExtractionChunk, isVaultExcludedPath, parseVaultExtractRequest, vaultAttemptId, vaultEvidenceSpoolRoot, vaultGraphRevision,
+  EXTRACTION_MAX_TURNS, isGraphifyExtractionChunk, isVaultExcludedPath, parseVaultExtractRequest, vaultAttemptId, vaultEvidenceSpoolRoot, vaultGraphRevision, withVaultClaim,
 } from '../extensions/memory-vault-helpers.ts';
 
 // Leave room below Pi Bash's 51,200-byte / 2,000-line bounds, including framing.
@@ -136,9 +136,13 @@ export function runVaultEvidence(args, { vaultRoot, tempRoot, emit, chunk }) {
           if (failure.code === 'vault_graph_missing_sources') {
             mkdirSync(root, { mode: 0o700 });
             try {
-              if (readFileSync(second, 'utf8') !== snapshot) throw new Error('Vault extraction snapshot changed');
-              writeFileSync(join(root, 'blocked.json'), JSON.stringify({ ...failure, attemptId, revision,
-                stagedManifestHash: request.stagedManifestHash }), { flag: 'wx', mode: 0o600 });
+              const published = withVaultClaim(spawnSync, second, () => {
+                if (readFileSync(second, 'utf8') !== snapshot || vaultGraphRevision(vaultRoot) !== revision) return false;
+                writeFileSync(join(root, 'blocked.json'), JSON.stringify({ ...failure, attemptId, revision,
+                  stagedManifestHash: request.stagedManifestHash }), { flag: 'wx', mode: 0o600 });
+                return true;
+              }, 'worker');
+              if (!published) throw new Error('Vault extraction snapshot changed or unavailable');
             } catch (error) {
               rmSync(root, { force: true, recursive: true });
               throw error;

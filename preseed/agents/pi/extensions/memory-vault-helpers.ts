@@ -1,4 +1,4 @@
-import { lstatSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, openSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { isAbsolute, join, relative, sep } from "node:path";
 
@@ -9,6 +9,36 @@ export const MEMORY_CAPTURE_MAX_TURNS = 10;
 export const MEMORY_CAPTURE_MAX_TOTAL_CHARS = 200000;
 export const MEMORY_CAPTURE_MAX_TURN_CHARS = 10000;
 export const EXTRACTION_RUNNING_TTL_MS = 30 * 60 * 1000;
+
+// Only the background worker may wait briefly for a concurrent decision.
+// Keep child_process out of the shared module's runtime imports (Workers).
+export function withVaultClaim(
+  spawnSync: typeof import("node:child_process").spawnSync,
+  path: string,
+  claimed: () => boolean,
+  mode: "root" | "worker" | "allow-missing" = "root",
+): boolean {
+  const worker = mode === "worker";
+  let fd: number | undefined;
+  try {
+    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const generation = fstatSync(fd);
+    if (!generation.isFile()) return false;
+    // Linux flock follows the open file description shared with child fd 3.
+    // The parent retains the claim until close, including after flock exits.
+    const claim = spawnSync("/usr/bin/flock", worker ? ["-w", "1", "3"] : ["-n", "3"], {
+      stdio: ["ignore", "ignore", "ignore", fd], timeout: worker ? 1500 : 1000,
+    });
+    if (claim.status !== 0) return false;
+    const current = lstatSync(path);
+    if (current.dev !== generation.dev || current.ino !== generation.ino) return false;
+    return claimed();
+  } catch (error) {
+    return mode === "allow-missing" && (error as NodeJS.ErrnoException).code === "ENOENT";
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
 
 // A cheap invalidation key, never proof of valid evidence. Graph publication
 // replaces the inode; ctime also catches in-place changes of the same size.

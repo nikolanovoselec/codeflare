@@ -250,25 +250,30 @@ test('REQ-VAULT-038: a late start cannot displace a retry spool or work chunk', 
 });
 
 test('REQ-VAULT-038: delayed publication after retirement leaves no private pages', async t => {
-  const h = await fixture(t);
-  const file = join(h.vaultRoot, 'private.md');
-  writeFileSync(file, 'private note'.repeat(5000));
-  const root = join(h.vars, '..', `codeflare-vault-evidence-${requestId}`);
-  // Retire while the worker is preparing to publish, after it read the snapshot.
-  const mkdir = fs.mkdirSync;
-  const intercept = t.mock.method(fs, 'mkdirSync', (path, options) => {
-    if (path === root) rmSync(h.vars);
-    return mkdir(path, options);
-  });
-  syncBuiltinESMExports();
-  try {
-    assert.throws(() => h.start([file]), /ENOENT|retired|snapshot/i);
-    assert.equal(existsSync(h.vars), false);
-    assert.equal(h.output(), '');
-    assert.equal(existsSync(root), false);
-  } finally {
-    intercept.mock.restore();
+  for (const failingAudit of [false, true]) {
+    const h = await fixture(t);
+    if (failingAudit) writeFileSync(join(h.vaultRoot, 'graphify-out/vault-graph.json'), JSON.stringify({
+      nodes: [{ id: 'legacy', file_type: null, source_file: null }], links: [],
+    }));
+    const file = join(h.vaultRoot, 'private.md');
+    writeFileSync(file, 'private note'.repeat(5000));
+    const root = join(h.vars, '..', `codeflare-vault-evidence-${requestId}`);
+    // Retire while the worker is preparing to publish, after it read the snapshot.
+    const mkdir = fs.mkdirSync;
+    const intercept = t.mock.method(fs, 'mkdirSync', (path, options) => {
+      if (path === root) rmSync(h.vars);
+      return mkdir(path, options);
+    });
     syncBuiltinESMExports();
+    try {
+      assert.throws(() => h.start([file]), /ENOENT|retired|snapshot/i);
+      assert.equal(existsSync(h.vars), false);
+      assert.equal(h.output(), '');
+      assert.equal(existsSync(root), false);
+    } finally {
+      intercept.mock.restore();
+      syncBuiltinESMExports();
+    }
   }
 });
 
