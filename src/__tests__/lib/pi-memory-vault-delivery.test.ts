@@ -1821,6 +1821,78 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
     expect(existsSync(vaultPointerPath(harness))).toBe(true);
   });
 
+  it('REQ-VAULT-040: block unresolved evidence once across reload and cadence, then recheck a changed graph', async () => {
+    const h = makeHarness();
+    vi.stubEnv('TMPDIR', h.root);
+    await h.emit('session_start');
+    const { vaultRoot, vaultPromptFile, vaultManifestFile } = h.paths;
+    const committed = readFileSync(vaultManifestFile);
+    const graph = join(vaultRoot, 'graphify-out/vault-graph.json');
+    const broken = JSON.stringify({ nodes: [{ id: 'ref', file_type: null, source_file: null }],
+      links: [{ source: 'ref', target: 'ref', relation: 'references', source_file: '' }] });
+    writeFileSync(graph, broken);
+    const note = join(vaultRoot, 'Notes/first.md');
+    writeFileSync(note, 'pending');
+    await triggerVaultCheck(h);
+    await h.emit('agent_settled');
+    const failAudit = async (owner: Harness) => {
+      const launch = latestLaunch(owner.pi, 'vault-extract');
+      const execution = activeExecutionPath(owner, 'vault-extract');
+      expect(() => runVaultEvidence(['start', vaultPromptFile, execution, launch.requestId], {
+        vaultRoot, tempRoot: h.root, emit: () => { throw Error('unexpected evidence'); },
+      })).toThrow(/Missing Vault evidence source/);
+      const id = nextId('audit');
+      appendEntry(h.sessionFile, toolCall(id, 'vault-extract', launch.request), notification(id, 'Done'));
+      await owner.emit('agent_settled');
+      expect(existsSync(vaultPointerPath(h))).toBe(false);
+      expect(readFileSync(vaultManifestFile)).toEqual(committed);
+    };
+    await failAudit(h);
+    const blocked = h.pi.sent.filter(s => s.message.customType === 'background-extraction-blocked');
+    expect(blocked).toHaveLength(1);
+    expect(blocked[0].message.content).toMatch(/node=1.*edge=1.*--audit/s);
+    expect(blocked[0].options?.triggerTurn).toBe(false);
+    const capture = await completeMemoryCapture(h);
+    expect(existsSync(capture)).toBe(true);
+    const pi = new FakePi(h.sessionFile);
+    let next = 2;
+    registerMemoryVault(pi, { paths: h.paths, now: () => NOW, randomUUID: () => UUIDS[next++] });
+    const again: Harness = { ...h, pi, emit: (event, payload) => pi.emit(event, payload, h.ctx) };
+    await again.emit('session_start');
+    await triggerVaultCheck(again);
+    await again.emit('agent_settled');
+    expect(deliveredItems(again).filter(i => i.jobType === 'vault-extract')).toHaveLength(0);
+    expect(pi.sent.filter(s => s.message.customType === 'background-extraction-blocked')).toHaveLength(0);
+    writeFileSync(graph, broken + ' ');
+    await again.emit('agent_settled');
+    await failAudit(again);
+    writeFileSync(graph, JSON.stringify({ nodes: [], links: [] }));
+    await again.emit('agent_settled');
+    const fresh = latestLaunch(pi, 'vault-extract');
+    expect(fresh.reminder).toBe(0);
+    expect(readJson(activeExecutionPath(h, 'vault-extract')).changedFiles).toEqual([note, capture]);
+    expect(readFileSync(vaultManifestFile)).toEqual(committed);
+    await completeVaultCapture(again);
+    expect(readVaultManifest(vaultManifestFile).files['Notes/first.md']).toBeTruthy();
+  });
+
+  it('REQ-VAULT-040: operational audit failures retry and cannot permanently block the graph', async () => {
+    const h = makeHarness();
+    vi.stubEnv('TMPDIR', h.root);
+    await h.emit('session_start');
+    writeFileSync(join(h.paths.vaultRoot, 'graphify-out/vault-graph.json'), '{');
+    writeFileSync(join(h.paths.vaultRoot, 'Notes/first.md'), 'pending');
+    await triggerVaultCheck(h);
+    await h.emit('agent_settled');
+    const launch = latestLaunch(h.pi, 'vault-extract');
+    expect(() => runVaultEvidence(['start', h.paths.vaultPromptFile, activeExecutionPath(h, 'vault-extract'), launch.requestId], {
+      vaultRoot: h.paths.vaultRoot, tempRoot: h.root, emit: () => {},
+    })).toThrow(/malformed/);
+    appendEntry(h.sessionFile, toolCall('transient', 'vault-extract', launch.request), notification('transient', 'Error'));
+    await h.emit('agent_settled');
+    expect(latestLaunch(h.pi, 'vault-extract').reminder).toBe(1);
+  });
+
   it('REQ-VAULT-039: a large backlog drains automatically without promoting undelivered captures', async () => {
     const harness = makeHarness();
     await harness.emit('session_start');

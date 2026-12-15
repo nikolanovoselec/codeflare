@@ -137,6 +137,10 @@ def _sourceless_concept(node):
 class MissingSources(ValueError):
     """Safe to report: bounded counts and identifiers only."""
 
+    def __init__(self, summary, counts):
+        super().__init__(summary)
+        self.counts = counts
+
 
 def audit_sources(blob):
     """Check raw records before deduplication can hide a missing attribution."""
@@ -166,7 +170,7 @@ def audit_sources(blob):
             check("hyperedge", group, group.get("id"))
     if counts:
         summary = "; ".join(f"{kind}={count} [{', '.join(examples[kind])}]" for kind, count in counts.items())
-        raise MissingSources(f"Missing Vault evidence source: {summary}")
+        raise MissingSources(f"Missing Vault evidence source: {summary}", counts)
 
 
 def recover_sources(prior, vault, choices):
@@ -216,7 +220,9 @@ def recover_sources(prior, vault, choices):
         return nodes[key].get('label', key)[:120]
 
     for key, node in nodes.items():
-        if node.get('file_type') not in ('document', 'code', 'rationale') or node.get('source_file') not in (None, ''):
+        # A legacy untyped record needs the same direct witness as a typed
+        # record. Restore only attribution; never guess a type from its ID.
+        if node.get('file_type') not in (None, 'document', 'code', 'rationale') or node.get('source_file') not in (None, ''):
             continue
         direct = [doc for doc, confidence in witnesses.get(key, {}).items() if confidence == 'EXTRACTED']
         restore(node, [label(key)], direct, automatic=True)
@@ -422,6 +428,8 @@ def main() -> None:
         try:
             read_prior(args.vault_graph, preview=args.recovery_options, audit_only=args.audit)
         except MissingSources as error:
+            if args.recovery_options:
+                print(json.dumps({'code': 'vault_graph_missing_sources', 'counts': error.counts}))
             raise SystemExit(str(error)) from None
         except (OSError, KeyError, TypeError, AttributeError, ValueError, RuntimeError):
             raise SystemExit("Unreadable, unsafe or malformed Vault graph") from None

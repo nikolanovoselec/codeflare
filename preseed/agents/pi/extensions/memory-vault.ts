@@ -40,6 +40,7 @@ import {
   isFirstMessage,
   isRealUserPrompt,
   isGraphifyExtractionChunk,
+  vaultGraphRevision,
   vaultAttemptId,
   vaultEvidenceSpoolRoot,
   isResumedSession,
@@ -558,6 +559,47 @@ function warnIncompleteVaultScan(ctx: any): void {
   try { ctx.ui?.notify?.("Vault scan incomplete; extraction state retained for retry.", "warning"); } catch { /* diagnostics must not block memory work */ }
 }
 
+function vaultBlockPath(paths: MemoryVaultPaths): string {
+  return join(paths.cacheDir, "vault-extract.pi.blocked.json");
+}
+
+function blockedRevision(paths: MemoryVaultPaths): string | undefined {
+  const path = vaultBlockPath(paths);
+  if (!existsSync(path)) return undefined;
+  const marker = readJson(path) as { revision?: unknown } | undefined;
+  return typeof marker?.revision === "string" && /^\d+:\d+:\d+:\d+$/.test(marker.revision) ? marker.revision : undefined;
+}
+
+function retireBlockedVault(pi: MemoryVaultPi, paths: MemoryVaultPaths, active: ActiveVaultRequest, reminder: number): boolean {
+  const { requestId, stagedManifestHash } = active.request;
+  let path: string;
+  try { path = join(vaultEvidenceSpoolRoot(realpathSync(tmpdir()), requestId, reminder), "blocked.json"); }
+  catch { return false; }
+  if (!regularVaultFile(path)) return false;
+  const failure = readJson(path) as Record<string, unknown> | undefined;
+  if (failure?.code !== "vault_graph_missing_sources" || failure.attemptId !== vaultAttemptId(requestId, reminder)
+    || failure.stagedManifestHash !== stagedManifestHash || typeof failure.revision !== "string"
+    || failure.revision !== vaultGraphRevision(paths.vaultRoot) || !failure.counts || typeof failure.counts !== "object") return false;
+  const counts = Object.entries(failure.counts);
+  if (!counts.length || counts.some(([key, n]) => !["node", "edge", "observation", "hyperedge"].includes(key)
+    || !Number.isSafeInteger(n) || n < 1)) return false;
+  if (blockedRevision(paths) !== failure.revision) {
+    try { writeJsonAtomic(vaultBlockPath(paths), { revision: failure.revision, counts: failure.counts }); }
+    catch { console.warn("Could not persist Vault provenance blocker; retaining failed attempt."); return true; }
+    try {
+      pi.sendMessage({
+        customType: "background-extraction-blocked", display: true,
+        content: ["## Vault indexing blocked", `Missing sources: ${counts.map(([k, n]) => `${k}=${n}`).join(", ")}.`,
+          "The Vault owner must restore verified evidence. Pending notes are preserved. Indexing rechecks after the graph changes.",
+          "`python3 -IBS ~/.pi/agent/scripts/merge-vault-graph.py --audit ~/Vault/graphify-out/vault-graph.json`"].join("\n"),
+        details: { items: [{ jobType: "vault-extract", requestId, reminder, code: failure.code, counts: failure.counts }] },
+      }, { deliverAs: "followUp", triggerTurn: false });
+    } catch { console.warn("Vault indexing blocked: the Vault owner must restore missing evidence."); }
+  }
+  cleanupVaultRequest(paths, active);
+  return true;
+}
+
 function refreshPendingVaultRequest(
   paths: MemoryVaultPaths,
   dependencies: MemoryVaultDependencies,
@@ -725,6 +767,8 @@ function detectNewVaultRequestWhenNoneExists(
   session: string,
   ctx: any,
 ): boolean {
+  const blocker = blockedRevision(paths);
+  if (blocker && blocker === vaultGraphRevision(paths.vaultRoot)) return true;
   const active = readActiveVaultRequest(paths);
   if (active) {
     const foreign = active.request.ownerSessionId && active.request.ownerSessionId !== session;
@@ -787,6 +831,9 @@ function sendDueExtractionMessages(
     });
     for (let reminder = 0; reminder < facts.launchCount; reminder++) queued.delete(`${item.job}:${item.request.requestId}:${reminder}`);
     if (item.job === "vault-extract" && facts.stopped) continue;
+    if (item.job === "vault-extract" && vault && facts.state === "failed" && !facts.pendingLaunch
+      && facts.attemptCount > 0 && facts.attemptCount <= 6
+      && retireBlockedVault(pi, paths, vault, facts.attemptCount - 1)) continue;
     const due = extractionDue(facts);
     if (due.kind === "launch" && !queued.has(`${item.job}:${item.request.requestId}:${due.reminder}`)) {
       launches.push(dueItem(paths, item.request, item.job, due.reminder));
@@ -996,6 +1043,11 @@ export function registerMemoryVault(pi: MemoryVaultPi, dependencies: MemoryVault
     if (cadencePending) {
       queuedLaunches.add(cadenceKey);
       trimming.markDue(ctx);
+    }
+    const blocker = blockedRevision(paths);
+    if (blocker && blocker !== vaultGraphRevision(paths.vaultRoot)) {
+      safeUnlink(vaultBlockPath(paths));
+      queuedLaunches.add(vaultRetryKey);
     }
     if (cadencePending || queuedLaunches.has(vaultRetryKey)) {
       if (detectNewVaultRequestWhenNoneExists(paths, dependencies, session, ctx)) {

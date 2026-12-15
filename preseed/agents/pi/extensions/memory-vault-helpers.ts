@@ -1,3 +1,4 @@
+import { lstatSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { isAbsolute, join, relative, sep } from "node:path";
 
@@ -8,6 +9,16 @@ export const MEMORY_CAPTURE_MAX_TURNS = 10;
 export const MEMORY_CAPTURE_MAX_TOTAL_CHARS = 200000;
 export const MEMORY_CAPTURE_MAX_TURN_CHARS = 10000;
 export const EXTRACTION_RUNNING_TTL_MS = 30 * 60 * 1000;
+
+// A cheap invalidation key, never proof of valid evidence. Graph publication
+// replaces the inode; ctime also catches in-place changes of the same size.
+export function vaultGraphRevision(vaultRoot: string): string | undefined {
+  try {
+    const stat = lstatSync(join(vaultRoot, "graphify-out", "vault-graph.json"), { bigint: true });
+    if (stat.isFile()) return `${stat.dev}:${stat.ino}:${stat.ctimeNs}:${stat.size}`;
+  } catch { /* Missing or unreadable graphs must not acquire a blocker. */ }
+  return undefined;
+}
 
 // The original UUID belongs exclusively to the first delivery. Reminders
 // share its frozen snapshot but never its temporary files or receipt.

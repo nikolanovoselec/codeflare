@@ -600,7 +600,7 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 
 1. The extracted graph uses the canonical graphify node/edge schema shared with repository graphs: document and code nodes carry `file_type` and a truthy `source_file` so the temporary join preserves their identity. <!-- @manual -->
 2. Preserve each relation’s sources across merges. Reject missing, invented or misassigned node, edge or hyperedge evidence before replacing the graph or advancing frozen hashes. Treat equivalent absolute and Vault-relative paths alike without conflating distinct POSIX filenames. <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/vault-manifest.py::accept_extraction --> <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/merge-vault-graph.py::merge_semantic --> <!-- @test: host/__tests__/memory-capture-pipeline.test.js (REQ-MEM-009: only complete semantic extraction updates the canonical graph before frozen hashes advance) --> <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/merge-vault-graph.py::_document_sources --> <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::_document_sources --> <!-- @test: host/__tests__/memory-capture-pipeline.test.js (REQ-MEM-009: preserve graph and progress on identity conflict: ${scenario}) --> <!-- @test: host/__tests__/memory-capture-pipeline.test.js (REQ-VAULT-016: distinct POSIX source names must not share a document identity) --> <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/merge-vault-graph.py::_cumulative_evidence --> <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::_cumulative_evidence --> <!-- @test: host/__tests__/memory-capture-pipeline.test.js (REQ-VAULT-016: an equivalent relative update preserves the absolute document identity and commits frozen progress) --> <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/merge-vault-graph.py::_attributions --> <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::_attributions --> <!-- @test: host/__tests__/memory-capture-pipeline.test.js (REQ-VAULT-016: validate staged attribution before graph replacement or hash advancement: ${scenario}) --> <!-- @test: host/__tests__/memory-capture-pipeline.test.js (REQ-VAULT-016: a relation retains multiple legitimate sources across graph conversion) --> <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::merge_semantic --> <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::finalizeVaultSuccess --> <!-- @test: host/__tests__/memory-capture-pipeline.test.js (REQ-VAULT-016: successive merges preserve complete evidence across relations on the same endpoints) --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-016 AC2: rejected Pi merge preserves graph and committed progress for retry) --> <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/merge-vault-graph.py::_source_key --> <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::_source_key --> <!-- @test: host/__tests__/memory-capture-pipeline.test.js (REQ-VAULT-016: successive Pi and Claude merges deduplicate equivalent relationship sources) --> <!-- @test: host/__tests__/memory-capture-pipeline.test.js (REQ-MEM-009: equivalent saved paths for one archived capture reserve one document ID) -->
-3. Recover legacy source gaps only from existing document evidence. Bind worker choices to the saved graph digest, re-audit under lock and publish only verified evidence. <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::recover_sources --> <!-- @test: host/__tests__/vault-source-recovery.test.js (REQ-VAULT-016: only a complete, pinned review with matching document evidence can recover saved sources) -->
+3. Recover legacy source gaps only from existing document evidence. Untyped nodes require direct citations and retain their original type. Bind worker choices to the saved graph digest, re-audit under lock and publish only verified evidence. <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::recover_sources --> <!-- @test: host/__tests__/vault-source-recovery.test.js (REQ-VAULT-016: only a complete, pinned review with matching document evidence can recover saved sources) -->
 
 **Constraints:**
 
@@ -1068,7 +1068,7 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 **Constraints:**
 
 - Runtime coordination uses only the existing active request pointer and request-specific execution snapshot; no queue, scheduler, service, endpoint, or distributed coordinator is introduced.
-- Retry failed or turn-limited work within the existing attempt cap, but never retry a stopped or cancelled request. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::refreshPendingVaultRequest --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-027: retires cancelled Vault work without retry or promotion: %s) -->
+- Retry operational failures and turn limits within the attempt cap. Never retry stopped or cancelled work; unresolved provenance follows [REQ-VAULT-040](#req-vault-040-unresolved-vault-provenance). <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::refreshPendingVaultRequest --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-027: retires cancelled Vault work without retry or promotion: %s) -->
 - Only the latest exact attempt may qualify its receipt for manifest promotion. <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::extractionTranscriptFacts --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-027: turn exhaustion cannot authenticate an in-flight retry receipt) --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-027: a completed retry cannot promote a receipt from an aborted worker) --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-027: a late receipt cannot qualify a retry after reload) -->
 - Expose the attempt-specific completion chunk only after a successful Vault merge, then clean it after promotion.
 - Only a request with neither changed files nor archive candidates is a no-op.
@@ -1079,6 +1079,32 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 **Dependencies:** [REQ-VAULT-003](#req-vault-003-user-curated-edits-use-bounded-prompt-cadenced-ingestion), [REQ-VAULT-026](#req-vault-026-vault-extract-change-detection-survives-container-restart-content-hash-manifest), [REQ-MEM-015](memory.md#req-mem-015-pi-extraction-transcript-visibility-and-child-session-guard), [REQ-MEM-016](memory.md#req-mem-016-pi-extraction-requests-have-a-bounded-execution-profile)
 
 **Verification:** Automated: [pi-memory-vault-delivery.test.ts](../../src/__tests__/lib/pi-memory-vault-delivery.test.ts), [vault-manifest-detection.test.ts](../../src/__tests__/lib/vault-manifest-detection.test.ts)
+
+**Status:** Implemented
+
+---
+
+### REQ-VAULT-040: Unresolved Vault provenance
+
+**Intent:** Stop spending extraction attempts on the same unsupported graph without losing pending notes.
+
+**Applies To:** Agent
+
+**Acceptance Criteria:**
+
+1. On a confirmed missing-source failure for the current attempt, report counts and recovery guidance once and suppress unchanged-graph deliveries across Pi reloads and later checks. <!-- @impl: preseed/agents/pi/scripts/vault-extraction-evidence.mjs::runVaultEvidence --> <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::retireBlockedVault --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-040: block unresolved evidence once across reload and cadence, then recheck a changed graph) -->
+2. A changed graph reopens delivery with fresh inputs. Preserve committed progress until verified success and let independent memory capture continue. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::registerMemoryVault --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-040: block unresolved evidence once across reload and cadence, then recheck a changed graph) -->
+3. Operational audit failures retain bounded retries; neither worker messages nor note text establishes a provenance blocker. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::sendDueExtractionMessages --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-040: operational audit failures retry and cannot permanently block the graph) -->
+
+**Constraints:**
+
+- Revision changes invalidate suppression only. Never accept them as proof that the graph passes audit. <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::vaultGraphRevision -->
+
+**Priority:** P0
+
+**Dependencies:** [REQ-VAULT-027](#req-vault-027-pi-vault-extraction-delivery-is-visible-and-transactional)
+
+**Verification:** Automated: [Pi delivery tests](../../src/__tests__/lib/pi-memory-vault-delivery.test.ts)
 
 **Status:** Implemented
 
@@ -1129,7 +1155,7 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 - An expired attempt cannot consume or overwrite its successor’s pages or work chunk. <!-- @impl: preseed/agents/pi/scripts/vault-extraction-evidence.mjs::runVaultEvidence --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-038: a late start cannot displace a retry spool or work chunk) -->
 - Pages are attempt-specific temporary data; the root attempts cleanup on give-up and retirement without blocking the next extraction. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::cleanupVaultEvidence --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (retires a completed Vault request and launches the next edit even when spool cleanup fails) -->
 - A delayed worker must not leave private pages after request retirement. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::cleanupVaultRequest --> <!-- @impl: preseed/agents/pi/scripts/vault-extraction-evidence.mjs::runVaultEvidence --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-038: delayed publication after retirement leaves no private pages) -->
-- On the sixth failed delivery, begin retirement and report GIVEUP in the same settlement, sweeping pages only after revoking publication. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::sendDueExtractionMessages --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-038: sixth delivery timeout retires the snapshot without a wakeup) -->
+- On the sixth retryable failure, begin retirement and report GIVEUP in the same settlement, sweeping pages only after revoking publication. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::sendDueExtractionMessages --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-038: sixth delivery timeout retires the snapshot without a wakeup) -->
 - Revoke publication before releasing or replacing ownership; if revocation fails, warn and retain the request for cleanup without relaunching it. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::cleanupVaultRequest --> <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::replaceVaultRequest --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-038: failed revocation retains stopped work for cleanup without relaunch) --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-038: failed unlink cannot authorize evidence after replacement) -->
 
 **Priority:** P0

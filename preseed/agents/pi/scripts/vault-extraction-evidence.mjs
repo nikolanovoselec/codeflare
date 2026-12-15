@@ -7,7 +7,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, normalize } from 'node:path';
 import {
-  EXTRACTION_MAX_TURNS, isGraphifyExtractionChunk, isVaultExcludedPath, parseVaultExtractRequest, vaultAttemptId, vaultEvidenceSpoolRoot,
+  EXTRACTION_MAX_TURNS, isGraphifyExtractionChunk, isVaultExcludedPath, parseVaultExtractRequest, vaultAttemptId, vaultEvidenceSpoolRoot, vaultGraphRevision,
 } from '../extensions/memory-vault-helpers.ts';
 
 // Leave room below Pi Bash's 51,200-byte / 2,000-line bounds, including framing.
@@ -125,9 +125,28 @@ export function runVaultEvidence(args, { vaultRoot, tempRoot, emit, chunk }) {
     // Check inside the first worker call, never in the interactive Pi process.
     let recovery = '';
     if (request.changedFiles.length || request.archived) {
+      const revision = vaultGraphRevision(vaultRoot);
       const audit = spawnSync('nice', ['-n', '19', 'python3', '-IBS', join(import.meta.dirname, 'merge-vault-graph.py'),
         '--recovery-options', join(vaultRoot, 'graphify-out', 'vault-graph.json')], { encoding: 'utf8', timeout: 30_000, maxBuffer: 16_384 });
-      if (audit.status !== 0) throw new Error(audit.stderr?.trim() || 'Vault graph audit did not complete');
+      if (audit.status !== 0) {
+        // Only the verifier's structured result can stop retries. Never infer
+        // a persistent failure from stderr, note content or an agent summary.
+        if (audit.status === 1 && audit.stdout && revision && revision === vaultGraphRevision(vaultRoot)) {
+          const failure = JSON.parse(audit.stdout);
+          if (failure.code === 'vault_graph_missing_sources') {
+            mkdirSync(root, { mode: 0o700 });
+            try {
+              if (readFileSync(second, 'utf8') !== snapshot) throw new Error('Vault extraction snapshot changed');
+              writeFileSync(join(root, 'blocked.json'), JSON.stringify({ ...failure, attemptId, revision,
+                stagedManifestHash: request.stagedManifestHash }), { flag: 'wx', mode: 0o600 });
+            } catch (error) {
+              rmSync(root, { force: true, recursive: true });
+              throw error;
+            }
+          }
+        }
+        throw new Error(audit.stderr?.trim() || 'Vault graph audit did not complete');
+      }
       if (audit.stdout) recovery = `VAULT RECOVERY ${audit.stdout}`;
     }
     const prompt = readFileSync(first, 'utf8').trimEnd() + '\n' + recovery

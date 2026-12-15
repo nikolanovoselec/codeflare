@@ -22,7 +22,7 @@ test('REQ-VAULT-016: only a complete, pinned review with matching document evide
       { id: 'doc', file_type: 'document', source_file: 'Notes/example.md' },
       { id: '', label: '.ignore', file_type: 'document', source_file: '.ignore' },
       { id: 'other', file_type: 'document', source_file: 'Notes/other.md' },
-      { id: 'ref', file_type: 'document', source_file: null },
+      { id: 'ref', file_type: null, source_file: null },
       { id: 'a', file_type: 'concept', source_file: null },
       { id: 'b', file_type: 'concept', source_file: null },
     ],
@@ -59,6 +59,7 @@ test('REQ-VAULT-016: only a complete, pinned review with matching document evide
   assert.equal(ok.status, 0, ok.stderr);
   const saved = JSON.parse(readFileSync(graph, 'utf8'));
   assert.equal(saved.nodes.find(node => node.id === 'ref').source_file, 'Notes/example.md');
+  assert.equal(saved.nodes.find(node => node.id === 'ref').file_type, null);
   assert.equal(saved.links[3].source_file, 'Notes/example.md');
   assert.equal(saved.nodes.find(node => node.id === 'a').source_file, null);
   assert.equal(saved.nodes.length, 7);
@@ -66,6 +67,7 @@ test('REQ-VAULT-016: only a complete, pinned review with matching document evide
   assert.equal(run('--audit').status, 0);
   for (const first of [true, false]) {
     const prior = JSON.parse(original);
+    if (first) prior.nodes.find(n => n.id === 'ref').file_type = 'document';
     const inferred = { ...prior.links[2], relation: 'contains', confidence: 'INFERRED' };
     if (first) prior.links.unshift(inferred);
     else prior.links.push(inferred);
@@ -78,7 +80,7 @@ test('REQ-VAULT-016: only a complete, pinned review with matching document evide
     assert.equal(repaired.nodes.find(n => n.id === 'ref').source_file, 'Notes/example.md');
     assert.deepEqual(repaired.links.filter(e => e.target === 'ref'), prior.links.filter(e => e.target === 'ref'));
   }
-  for (const damage of [data => data.links.shift(), data => { data.links[0].source_file = 'Notes/other.md'; },
+  for (const damage of [data => { data.links[2].confidence = 'INFERRED'; }, data => data.links.shift(), data => { data.links[0].source_file = 'Notes/other.md'; },
     data => { data.links[3].confidence = 'EXTRACTED'; }, data => { data.nodes[0].source_file = '../outside'; }]) {
     const data = JSON.parse(original);
     damage(data);
