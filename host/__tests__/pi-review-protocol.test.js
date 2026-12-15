@@ -182,6 +182,82 @@ test('REQ-AGENT-177: reserve report assignments without blocking read-only refer
   assert.equal((await check('owner', 'code-reviewer', ownerPrompt))?.block, undefined);
 });
 
+const cleanResult = 'REVIEW_RESULT clean\nNo findings in the assigned diff.';
+
+test('REQ-AGENT-053: a completed reviewer without a verdict can be replaced without repeating siblings or CI', async t => {
+  for (const carrier of ['record', 'notification', 'retrieval']) await t.test(carrier, async t => {
+    const f = fixture(t);
+    const app = f.application({ loadReviewerService: async () => undefined });
+    await app.emit('session_start');
+    await app.emit('tool_result', f.push('review-verdict'));
+    await app.emit('agent_end');
+    const plan = app.messages.find(m => m.customType === 'pr-boundary-launch-plan');
+    f.terminal(plan);
+    const target = 'spec-reviewer';
+    const original = lane => f.entries.flatMap(e => e.message?.content ?? [])
+      .find(part => part.id === `${plan.details.boundaryToolUseId}-${lane}`);
+    const launch = async (lane, id, blocked = false) => {
+      const call = original(lane);
+      const event = { toolName: 'subagent', toolCallId: id, input: { ...call.arguments } };
+      assert.equal((await app.emit('tool_call', event))?.block === true, blocked);
+      if (blocked) return;
+      const details = { agentId: `agent-${id}`, subagentType: lane, status: 'background' };
+      await app.emit('tool_result', { ...event, details, isError: false });
+      assert.match(event.input.prompt, /REVIEW_RESULT clean/); // Native reviewer wire contract.
+      assert.match(event.input.prompt, /REVIEW_RESULT findings/);
+      if (id === call.id) {
+        f.entries.find(e => e.message?.toolCallId === id).message.details = details;
+        f.entries.splice(f.entries.findIndex(e => e.content?.includes(`<tool-use-id>${id}</tool-use-id>`)), 1);
+      } else f.entries.push(
+        { type: 'message', message: { role: 'assistant', content: [{ ...call, id }] } },
+        { type: 'message', message: { role: 'toolResult', toolName: 'subagent', toolCallId: id, details } },
+      );
+    };
+    const finish = (lane, id, result) => {
+      const agent = `agent-${id}`;
+      const timestamp = new Date().toISOString();
+      if (carrier === 'record') f.entries.push(
+        { type: 'custom_message', customType: 'subagent-notification', timestamp,
+          content: `<task-notification><tool-use-id>${id}</tool-use-id><status>Done</status><result>...(truncated, use get_subagent_result for full output)</result></task-notification>` },
+        { type: 'custom', customType: 'subagents:record',
+          data: { id: agent, type: lane, status: 'completed', completedAt: Date.now(), result } },
+      );
+      if (carrier === 'notification') f.entries.push({ type: 'custom_message', customType: 'subagent-notification', timestamp,
+        content: `<task-notification><task-id>${agent}</task-id><tool-use-id>${id}</tool-use-id><status>Done</status><result>${result}</result></task-notification>` });
+      if (carrier === 'retrieval') f.entries.push(
+        { type: 'message', message: { role: 'assistant', content: [{ type: 'toolCall', id: `result-${id}`, name: 'get_subagent_result', arguments: { agent_id: agent } }] } },
+        { type: 'message', timestamp, message: { role: 'toolResult', toolName: 'get_subagent_result', toolCallId: `result-${id}`,
+          content: [{ type: 'text', text: `Agent: ${agent}\nType: ${lane} | Status: completed | Tool uses: 3\nDescription: review\n\n${result}` }] } },
+      );
+    };
+    for (const lane of plan.details.requiredLanes) {
+      const id = original(lane).id;
+      await launch(lane, id);
+      const incomplete = carrier === 'notification' ? 'REVIEW_RESULT clean'
+        : carrier === 'retrieval' ? 'Review incomplete.\n\n--- Agent Conversation ---\nREVIEW_RESULT clean\nNot the result.'
+          : 'Review evidence gathered; report not yet written.';
+      finish(lane, id, lane === target ? incomplete : cleanResult);
+    }
+    await app.submit({ expectError: true });
+    await app.emit('agent_end');
+    await app.emit('agent_settled');
+    assert.equal(f.status(), 'missing');
+    const notices = app.messages.filter(m => m.customType === 'pr-boundary-triage-correction');
+    assert.equal(notices.length, 1);
+    assert.ok(notices[0].content.includes(target) && notices[0].content.includes(plan.details.head));
+    assert.equal(notices[0].options.triggerTurn, true);
+    await launch('code-reviewer', 'duplicate', true);
+    await launch(target, 'replacement');
+    await launch(target, 'overlap', true);
+    finish(target, original(target).id, cleanResult);
+    await app.submit({ expectError: true });
+    finish(target, 'replacement', 'REVIEW_RESULT findings\nOne issue with the selected period.');
+    await app.submit();
+    await app.turn();
+    assert.equal(f.status(), 'complete');
+  });
+});
+
 test('REQ-AGENT-053: a queued reviewer times out before a blocked sibling finishes', async t => {
   for (const scenario of ['still queued at expiry', 'moves from queued to running', 'mixed timeout and early failure']) await t.test(scenario, async t => {
     const startsRunning = scenario === 'moves from queued to running';
@@ -208,7 +284,7 @@ test('REQ-AGENT-053: a queued reviewer times out before a blocked sibling finish
     const launch = async (target, callId, agentId, { initial = false, blocked = false, prompt, deferPublication = false } = {}) => {
       const original = `${plan.details.boundaryToolUseId}-${target}`;
       const call = f.entries.flatMap(entry => entry.message?.content ?? []).find(part => part.id === original);
-      const input = prompt === undefined ? call.arguments : { ...call.arguments, prompt };
+      const input = { ...call.arguments, prompt: prompt ?? call.arguments.prompt };
       const event = { toolName: 'subagent', toolCallId: callId, input };
       assert.equal((await app.emit('tool_call', event))?.block === true, blocked);
       if (blocked) return;
@@ -226,7 +302,7 @@ test('REQ-AGENT-053: a queued reviewer times out before a blocked sibling finish
     };
     const finish = (target, agentId, status, completedAt = Date.now()) => {
       Object.assign(records.get(agentId), { status, completedAt });
-      f.entries.push({ type: 'custom', customType: 'subagents:record', data: { id: agentId, type: target, status, completedAt } });
+      f.entries.push({ type: 'custom', customType: 'subagents:record', data: { id: agentId, type: target, status, completedAt, result: cleanResult } });
     };
     const callId = `${plan.details.boundaryToolUseId}-${lane}`;
     const notification = f.entries.findIndex(entry => entry.customType === 'subagent-notification' && entry.content.includes(`<tool-use-id>${callId}</tool-use-id>`));
@@ -322,7 +398,7 @@ test('REQ-AGENT-053: completion credit uses finish time rather than timer callba
       f.entries.find(entry => entry.message?.toolCallId === toolCallId).message.details = details;
       const completedAt = late && index === 0 ? 901_001 : 900_999;
       const status = outcome === 'overdue failure' && index === 0 ? 'error' : 'completed';
-      const record = { id: lane, type: lane, status, completedAt };
+      const record = { id: lane, type: lane, status, completedAt, result: cleanResult };
       if (status === 'error') {
         const notice = f.entries.find(entry => entry.customType === 'subagent-notification' && entry.content.includes(`<tool-use-id>${toolCallId}</tool-use-id>`));
         notice.content = notice.content.replace('<status>Done</status>', '<status>Failed</status>');
@@ -346,7 +422,7 @@ test('REQ-AGENT-053: completion credit uses finish time rather than timer callba
       f.entries.push(
         { type: 'message', message: { role: 'assistant', content: [{ ...originalCall, id: args.toolCallId }] } },
         { type: 'message', message: { role: 'toolResult', toolName: 'subagent', toolCallId: args.toolCallId, details } },
-        { type: 'custom', customType: 'subagents:record', data: { id: 'replacement', type: lane, status: 'completed', completedAt: Date.now() } },
+        { type: 'custom', customType: 'subagents:record', data: { id: 'replacement', type: lane, status: 'completed', completedAt: Date.now(), result: cleanResult } },
       );
     }
     await app.submit({ expectError: outcome === 'overdue success' });

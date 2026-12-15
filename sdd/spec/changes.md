@@ -6,6 +6,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-15
 
+- REQ-AGENT-053: A completed Pi task without a review verdict and report no longer opens triage. Replace only the incomplete reviewer in the same round.
 - REQ-SUB-025: retain the last committed session total across eviction so a returning session cannot add the same seconds twice.
 - REQ-SUB-026/027/029/031/038/039/040: show inclusive UTC usage by owner, mark partial history per column, distinguish absent days from recorded zero and support paging recovery. Reconcile manual and monthly CSVs without changing collection.
 
