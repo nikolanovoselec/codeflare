@@ -212,6 +212,11 @@ def verify_review(vault, questions, revisions):
             raise ValueError('Vault review evidence changed')
 
 
+def promote_observation(link, observations, index=0):
+    identity = {key: link[key] for key in ('source', 'target', 'relation', 'weight') if key in link}
+    return {**observations.pop(index), **identity, 'also_seen': observations}
+
+
 def prune_missing(vault, prior, archived):
     """Remove absent evidence, leaving surviving citations for normal recovery."""
     sessions = vault / 'Raw/Sessions'
@@ -269,8 +274,7 @@ def prune_missing(vault, prior, archived):
             touched.update(endpoints)
             continue
         if missing(link):
-            identity = {key: link[key] for key in ('source', 'target', 'relation', 'weight') if key in link}
-            link = {**observations.pop(0), **identity, 'also_seen': observations}
+            link = promote_observation(link, observations)
         elif 'also_seen' in link:
             link['also_seen'] = observations
         kept.append(link)
@@ -287,7 +291,7 @@ def prune_missing(vault, prior, archived):
     # A legacy inference loses its only common witness when that document
     # disappears. Keep endpoints that still have independent evidence.
     def lost_witness(link):
-        if link.get('source_file') or link.get('confidence') != 'INFERRED':
+        if link.get('source_file') or link.get('also_seen') or link.get('confidence') != 'INFERRED':
             return False
         shared = citations.get(link['source'], set()) & citations.get(link['target'], set())
         return shared and shared <= removed
@@ -350,6 +354,7 @@ def recover_sources(prior, vault, choices, digest=None):
         raise ValueError('ambiguous legacy node identity')
     links = _edge_table(prior)
     witnesses = {}
+    citation_edges = set()
     malformed = set()
     for link in links:
         doc = nodes.get(link['source'])
@@ -364,6 +369,7 @@ def recover_sources(prior, vault, choices, digest=None):
                 or link.get('confidence') not in ('EXTRACTED', 'INFERRED')):
             malformed.add(link['target'])
             continue
+        citation_edges.add(id(link))
         citations = witnesses.setdefault(link['target'], {})
         if citations.get(doc['id']) != 'EXTRACTED':
             citations[doc['id']] = link['confidence']
@@ -371,6 +377,7 @@ def recover_sources(prior, vault, choices, digest=None):
     questions = []
     deferred = set()
     documents = {}
+    revisions = {}
     remaining = 8 * 1024 * 1024
 
     def document(source):
@@ -383,10 +390,20 @@ def recover_sources(prior, vault, choices, digest=None):
             data = read_witness(vault, path, remaining)
             if witness_revision(vault, path) != revision:
                 raise ValueError('Vault recovery evidence changed')
+            revisions[str(path)] = revision
             remaining -= len(data)
             if remaining < 0:
-                raise ReviewBlock('budget', {})
-            text = data.decode('utf-8')
+                # Match the root's marker and preview bounds, overflowing file first.
+                contributors = {}
+                for name in reversed(revisions):
+                    if len(contributors) == 64 or len(json.dumps(contributors)) + len(json.dumps(name)) > 16000:
+                        break
+                    contributors[name] = revisions[name]
+                raise ReviewBlock('budget', contributors)
+            try:
+                text = data.decode('utf-8')
+            except UnicodeDecodeError:
+                raise ReviewBlock('unreadable', {str(path): revision}) from None
             if not text.strip():
                 raise ReviewBlock('unreadable', {str(path): revision})
             documents[path] = text
@@ -445,29 +462,48 @@ def recover_sources(prior, vault, choices, digest=None):
         if node.get('file_type') not in (None, 'document', 'code', 'rationale') or node.get('source_file') not in (None, ''):
             continue
         restore(node, [label(key)], witnesses.get(key, {}), automatic=True)
-    for link in links:
+    for position, link in enumerate(links):
         if (link.get('source_file') not in (None, '') or link.get('confidence') != 'INFERRED'
                 or link.get('relation') not in ('conceptually_related_to', 'rationale_for')):
             continue
         a, b = link['source'], link['target']
         if a == b or any(nodes[k].get('file_type') != 'concept' for k in (a, b)):
             continue
+        # A saved observation already attributes this exact relation. Never
+        # discard it just because the primary attribution is missing.
+        observations = link.get('also_seen', [])
+        if observations:
+            for index, row in enumerate(observations):
+                source = row.get('source_file')
+                if not source or not (vault / source).is_relative_to(vault):
+                    continue
+                path = vault / source
+                revision = witness_revision(vault, path)
+                if revision:
+                    if digest is not None:
+                        digest.update(json.dumps([str(path), revision]).encode())
+                    links[position] = promote_observation(link, observations, index)
+                    break
+            continue  # Without a verified observation, leave the audit failure intact.
         left, right = witnesses.get(a, {}), witnesses.get(b, {})
-        shared = {doc: 'EXTRACTED' for doc in left.keys() & right.keys() if 'EXTRACTED' in (left[doc], right[doc])}
+        shared = {doc: 'EXTRACTED' if 'EXTRACTED' in (left[doc], right[doc]) else 'INFERRED'
+                  for doc in left.keys() & right.keys()}
         restore(link, [label(a), link['relation'], label(b)], shared)
     # No eligible document supports these broken legacy records. Do not
     # assign an attachment path or retain a dangling relationship.
     if deferred:
         removed = {n['id'] for n in prior['nodes'] if id(n) in deferred}
-        # Never hide malformed, unattributed non-recovery links by pruning endpoints.
+        # Only the rejected document citations themselves are safe to retire
+        # with their target. Other incident evidence needs independent repair.
         for edge in links:
-            if not edge.get('source_file') and id(edge) not in deferred and removed.intersection((edge['source'], edge['target'])):
-                raise MissingSources('Invalid incident link', {'edge': 1})
-        prior['nodes'] = [n for n in prior['nodes'] if id(n) not in deferred]
-        links[:] = [e for e in links if id(e) not in deferred and e['source'] not in removed and e['target'] not in removed]
+            if removed.intersection((edge['source'], edge['target'])):
+                if id(edge) not in citation_edges or edge.get('also_seen') or edge['source'] in removed:
+                    raise MissingSources('Independent incident link', {'edge': 1})
         for container in (prior, prior.get('graph', {})):
-            groups = container.get('hyperedges', [])
-            groups[:] = [g for g in groups if removed.isdisjoint(g.get('nodes', []))]
+            if any(removed.intersection(g.get('nodes', [])) for g in container.get('hyperedges', [])):
+                raise MissingSources('Independent incident group', {'hyperedge': 1})
+        prior['nodes'] = [n for n in prior['nodes'] if id(n) not in deferred]
+        links[:] = [e for e in links if id(e) not in deferred and e['target'] not in removed]
     audit_sources(prior)
     if choices is not None and len(questions) != len(choices):
         raise ValueError('unexpected Vault recovery choice')

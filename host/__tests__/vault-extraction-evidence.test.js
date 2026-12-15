@@ -543,7 +543,7 @@ test('REQ-VAULT-042: stale witnesses cannot strand or redirect a paged extractio
     prior.links.push({ source: 'review', target: id, relation: 'conceptually_related_to', confidence: 'INFERRED', source_file: null });
   }
   prior.links.push(cite('policy', 'AuthGate'), cite('policy', 'Retired'), cite('live', 'AuthGate', 'INFERRED'),
-    cite('live', 'review'), cite('live', 'release'), cite('policy', 'distant'),
+    cite('live', 'review', 'INFERRED'), cite('live', 'release', 'INFERRED'), cite('policy', 'distant'),
     { source: 'review', target: 'distant', relation: 'conceptually_related_to', confidence: 'INFERRED', source_file: null });
   writeFileSync(graph, JSON.stringify(prior));
   const start = h.start(notes);
@@ -594,4 +594,43 @@ test('REQ-VAULT-042: distant-only evidence retires a stale inference without blo
   assert.deepEqual(JSON.parse(/^VAULT RECOVERY (.+)$/m.exec(start)[1]).questions, []);
   assert.deepEqual(decodePage(start).records.map(r => r.path), [note]);
   assert.deepEqual(readFileSync(graph), original);
+});
+
+test('REQ-VAULT-042: recovery promotes surviving observations and refuses destructive endpoint retirement', async t => {
+  const h = await fixture(t);
+  const root = join(h.vaultRoot, '..');
+  const { substituteGraphEngine } = await import('../__fixtures__/vault-graph-engine.mjs');
+  substituteGraphEngine(root);
+  const note = join(h.vaultRoot, 'new.md');
+  writeFileSync(note, 'new note');
+  const graph = legacyRelationship(h.vaultRoot, 'policy.md');
+  const prior = JSON.parse(readFileSync(graph));
+  const relation = prior.links.pop();
+  prior.links = [relation];
+  const observations = ['live.md', 'other.md'].map(source_file => ({ source_file, confidence: 'EXTRACTED', source_location: 'line 1' }));
+  for (const row of observations) writeFileSync(join(h.vaultRoot, row.source_file), 'Review gates release.');
+  relation.also_seen = observations;
+  writeFileSync(graph, JSON.stringify(prior));
+  const output = h.start([note]);
+  const { digest } = JSON.parse(/^VAULT RECOVERY (.+)$/m.exec(output)[1]);
+  const chunk = { ...JSON.parse(extractionChunk([note])), recovery: { digest, choices: [] } };
+  h.run(['prepare', /^VAULT SPOOL (.+)$/m.exec(output)[1], decodePage(output).receipt], JSON.stringify(chunk));
+  const result = spawnSync('python3', ['-BS', fileURLToPath(new URL('merge-vault-graph.py', helper)), h.workChunk, graph],
+    { env: { ...process.env, PYTHONPATH: `${root}:${join(root, 'lib')}` }, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  const saved = JSON.parse(readFileSync(graph));
+  assert.equal(saved.links.length, 1);
+  const [edge] = saved.links;
+  for (const [key, value] of Object.entries({ source: 'review', target: 'release', relation: relation.relation,
+    ...observations[0], also_seen: [observations[1]] })) assert.deepEqual(edge[key], value);
+  prior.nodes.push({ id: 'legacy', file_type: 'code', source_file: null });
+  for (const incident of [
+    { links: [{ source: 'legacy', target: 'release', relation: 'references', ...observations[0] }] },
+    { hyperedges: [{ id: 'g', nodes: ['legacy', 'release'], relation: 'group', source_file: 'live.md' }] },
+  ]) {
+    const original = JSON.stringify({ ...prior, links: [], ...incident });
+    writeFileSync(graph, original);
+    assert.throws(() => h.start([note]), /Missing Vault evidence source/);
+    assert.equal(readFileSync(graph, 'utf8'), original);
+  }
 });

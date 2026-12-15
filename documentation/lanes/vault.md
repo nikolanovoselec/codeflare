@@ -241,7 +241,7 @@ The standard-library audit reports counts and up to four sanitized ID samples pe
 
 Only concept nodes may lack a source. Relationships between concepts still require one.
 
-Use `python3 -IBS` only for standard-library audit and preview. Publish with uv’s installed `/root/.local/share/uv/tools/graphifyy/bin/python -IB`. System Python and generic `uv run python` do not select the tool environment. `-S` hides Graphify and NetworkX even there. The canonical absolute path must be free of symlinks. The merger takes the Vault root from the graph’s grandparent and rechecks provenance after acquiring the writer lock.
+Follow the [Python runtime guidance](../../preseed/agents/pi/skills/graphify/references/vault-extraction-runbook.md#which-python). Use `python3 -IBS` only for standard-library audit and preview. Publish with uv’s installed `/root/.local/share/uv/tools/graphifyy/bin/python -IB`. System Python and generic `uv run python` do not select the tool environment. `-S` hides Graphify and NetworkX even there. The canonical absolute path must be free of symlinks. The merger takes the Vault root from the graph’s grandparent and rechecks provenance after acquiring the writer lock.
 
 ### Recover a failed extraction
 
@@ -262,7 +262,7 @@ The root sets `VAULT_ATTEMPT_ID` to the request UUID, adding `.1` through `.5` o
 
 If the verifier cannot establish supported options, Pi displays **Vault indexing blocked** with counts and a read-only audit command. Correct the source or verifier without editing graph records. Pi retires the attempt without advancing the manifest. Memory capture continues independently. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::retireBlockedVault -->
 
-After upgrade, earlier missing-source and context pauses receive one fresh check. Other pauses, including unsupported worker judgments, remain in force.
+After upgrade, earlier missing-source and context pauses receive one fresh check ([REQ-VAULT-040 AC6](../../sdd/spec/vault.md#req-vault-040-unresolved-vault-provenance)). Other pauses, including unsupported worker judgments, remain in force.
 
 The [provenance blocker](../../sdd/spec/vault.md#req-vault-040-unresolved-vault-provenance) survives reloads. If no passage supports a question, the worker reports that separately for human review. Changing the graph or a reviewed candidate reopens delivery. To request another check without editing either, run `node ~/.pi/agent/scripts/vault-extraction-evidence.mjs recheck`. The next root check still requires verified evidence. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::registerMemoryVault -->
 

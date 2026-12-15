@@ -1853,14 +1853,15 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
     expect(existsSync(vaultPointerPath(harness))).toBe(true);
   });
 
-  it.each(['empty', 'unsupported', 'explicit', 'budget'])('REQ-VAULT-040: suppress repeated recovery failures until relevant change: %s', async mode => {
+  it.each(['empty', 'unsupported', 'explicit', 'budget', 'oversized', 'invalid'])('REQ-VAULT-040: suppress repeated recovery failures until relevant change: %s', async mode => {
     const h = makeHarness();
     vi.stubEnv('TMPDIR', h.root);
     const { vaultRoot, vaultPromptFile, vaultManifestFile, cacheDir } = h.paths;
     await h.emit('session_start');
     const policy = join(vaultRoot, 'policy.md');
     writeFileSync(join(vaultRoot, 'Notes/new.md'), 'new');
-    writeFileSync(policy, mode === 'empty' ? '' : 'Review and release are listed separately.');
+    writeFileSync(policy, mode === 'empty' ? '' : mode === 'invalid' ? Buffer.from([0xff])
+      : mode === 'oversized' ? 'x'.repeat(8 * 1024 * 1024 + 1) : 'Review and release are listed separately.');
     const graph = join(vaultRoot, 'graphify-out/vault-graph.json');
     writeFileSync(graph, JSON.stringify({ nodes: [
       { id: 'policy', file_type: 'document', source_file: policy },
@@ -1878,8 +1879,10 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
     const run = (args: string[]) => runVaultEvidence(args, { vaultRoot, tempRoot: h.root, cacheDir,
       emit: (s: string) => { output += s; }, chunk: () => '' });
     const start = () => run(['start', vaultPromptFile, execution, launch.requestId]);
-    if (mode === 'budget') expect(start).toThrow(/budget/);
-    else if (mode === 'empty') expect(start).toThrow(/unreadable/);
+    const overBudget = mode === 'budget' || mode === 'oversized';
+    const unreadable = mode === 'empty' || mode === 'invalid';
+    if (overBudget) expect(start).toThrow(/budget/);
+    else if (unreadable) expect(start).toThrow(/unreadable/);
     else {
       start();
       const spool = /^VAULT SPOOL (.+)$/m.exec(output)![1];
@@ -1895,7 +1898,7 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
     expect(deliveredItems(h).filter(i => i.jobType === 'vault-extract')).toHaveLength(1);
     const notices = h.pi.sent.filter(s => s.message.customType === 'background-extraction-blocked');
     expect(notices).toHaveLength(1);
-    expect(notices[0].message.content).toMatch(mode === 'budget' ? /budget/ : mode === 'empty' ? /unreadable/ : /human review/i);
+    expect(notices[0].message.content).toMatch(overBudget ? /budget/ : unreadable ? /unreadable/ : /human review/i);
     expect(readFileSync(graph)).toEqual(original);
     expect(readFileSync(vaultManifestFile)).toEqual(committed);
     if (mode === 'explicit' || mode === 'budget') run(['recheck']);
@@ -1907,7 +1910,7 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
     expect(readFileSync(vaultManifestFile)).toEqual(committed);
   });
 
-  it.each([undefined, 'context'])('REQ-VAULT-040: retry pre-repair blockers once after upgrade: %s', async reason => {
+  it.each([undefined, 'context', 'unsupported'])('REQ-VAULT-040: retry pre-repair blockers once after upgrade: %s', async reason => {
     const h = makeHarness();
     vi.stubEnv('TMPDIR', h.root);
     const { vaultRoot, cacheDir, vaultManifestFile } = h.paths;
@@ -1923,6 +1926,14 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
       version: 1, requestId: UUIDS[3], reminder: 0, pending: false, reason, revisions: {}, counts: { node: 1 },
       revision: `${stat.dev}:${stat.ino}:${stat.ctimeNs}:${stat.size}`,
     }));
+    if (reason === 'unsupported') {
+      await h.emit('session_start');
+      await triggerVaultCheck(h);
+      await h.emit('agent_settled');
+      expect(deliveredItems(h).filter(i => i.jobType === 'vault-extract')).toHaveLength(0);
+      expect(readFileSync(vaultManifestFile)).toEqual(committed);
+      return;
+    }
     await h.emit('agent_settled');
     await h.emit('agent_settled');
     expect(deliveredItems(h).filter(i => i.jobType === 'vault-extract')).toHaveLength(1);

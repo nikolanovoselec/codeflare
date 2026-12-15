@@ -6,7 +6,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-15
 
-- REQ-VAULT-038/040/042: filter stale citations before paging and recheck affected legacy blockers once. Verified recovery retires witnessless records without treating proximity as proof.
+- REQ-VAULT-038/040/042: filter stale citations before paging and recheck affected legacy blockers once. Preserve independent observations and offer matching inferred-only fallback for review, never treating proximity as proof.
 
 - REQ-AGENT-278: align both mode labels with the chevron and adjacent header icons without changing the compact trigger.
 
