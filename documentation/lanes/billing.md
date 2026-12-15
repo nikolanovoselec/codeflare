@@ -95,7 +95,7 @@ One Timekeeper Durable Object owns each user's in-flight usage accumulator. Time
 | State | Authority / behavior |
 |---|---|
 | `pendingSeconds`, up to 30 session totals, live baseline, period counters | Versioned `accountingState:v2` in Timekeeper storage; restored through `blockConcurrencyWhile`, migrating legacy accumulator keys |
-| Evicted session totals | One `sessionTotal:<hash>` entry per displaced session in the same Durable Object. A positive delta moves the full reported total back into the active set in the accounting transaction. |
+| Evicted session totals | Each displaced session keeps one `sessionTotal:<hash>` entry in the same Durable Object with no independent expiry. A positive delta moves the full reported total back into the active set atomically. [REQ-SUB-025 AC5](../../sdd/spec/subscription.md#req-sub-025-durable-historical-usage-accounting) <!-- @impl: src/timekeeper/index.ts::handlePing --> |
 | Aggregated day/week/month/year/all-time serving record | `timekeeper:{bucket}` KV after successful flush |
 | Real-time usage query | Flushed KV plus pending durable accumulator |
 | Monthly entitlement | Effective tier configuration, not client-provided quota or a historical D1 total |

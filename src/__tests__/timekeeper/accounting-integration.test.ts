@@ -147,16 +147,21 @@ describe('Timekeeper AccountingStateV2 integration (REQ-SUB-025)', () => {
     await harness.timekeeper.fetch(ping('private-session', 60));
     harness.puts.length = 0;
     harness.kv.get.mockClear();
-    harness.storage.get.mockClear();
+    const get = harness.storage.get.getMockImplementation()!;
+    harness.storage.get.mockImplementation(async (key) => {
+      const keys = Array.isArray(key) ? key : [key];
+      if (keys.some(k => k.startsWith('historyMarker:') || k.startsWith('sessionTotal:'))) {
+        throw new Error('Warm ping attempted to reload a cached marker or session total');
+      }
+      return get(key);
+    });
 
     const response = await harness.timekeeper.fetch(ping('private-session', 120));
     expect(response.status).toBe(200);
     expect(harness.puts.filter(([key]) => key === 'accountingState:v2')).toHaveLength(1);
     expect(harness.puts.some(([key]) => key === 'pendingSeconds' || key === 'sessionTotals')).toBe(false);
     expect(harness.kv.get).not.toHaveBeenCalled();
-    expect(harness.storage.get).not.toHaveBeenCalledWith(expect.stringContaining('historyMarker:'));
-    const state = harness.values.get('accountingState:v2') as AccountingStateV2;
-    expect(JSON.stringify(state)).not.toContain('private-session');
-    expect(Object.values(state.periods).every((period) => period.runtimeSeconds === 120)).toBe(true);
+    await expectUsage(harness, 120, 1);
+    expect(JSON.stringify(harness.values.get('accountingState:v2'))).not.toContain('private-session');
   });
 });
