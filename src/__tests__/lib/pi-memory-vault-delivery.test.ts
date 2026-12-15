@@ -1907,8 +1907,52 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
     expect(readVaultManifest(vaultManifestFile).files['Notes/first.md']).toBeTruthy();
   });
 
+  it.each([0, 1])('REQ-VAULT-030: incomplete history cannot replay unresolved delivery %i or release takeover', async reminder => {
+    const h = makeHarness();
+    vi.stubEnv('TMPDIR', h.root);
+    await h.emit('session_start');
+    writeFileSync(join(h.paths.vaultRoot, 'Notes/first.md'), 'pending');
+    const committed = readFileSync(h.paths.vaultManifestFile);
+    await triggerVaultCheck(h);
+    const execution = activeExecutionPath(h, 'vault-extract');
+    if (reminder) {
+      await h.emit('agent_settled');
+      const initial = latestLaunch(h.pi, 'vault-extract');
+      appendEntry(h.sessionFile, toolCall('first', 'vault-extract', initial.request), notification('first', 'Error'));
+    }
+    const delayed = readFileSync(h.sessionFile);
+    retirementFailure.replace = `${execution}.attempt`;
+    try { await h.emit('agent_settled'); } finally { retirementFailure.replace = ''; }
+    const sent = latestLaunch(h.pi, 'vault-extract');
+    expect(sent.reminder).toBe(reminder);
+    const complete = readFileSync(h.sessionFile);
+    const frozen = readFileSync(execution);
+    writeFileSync(join(h.paths.vaultRoot, 'Notes/later.md'), 'later');
+    writeFileSync(h.sessionFile, delayed);
+    const owner = new FakePi(h.sessionFile);
+    registerMemoryVault(owner, { paths: h.paths, now: () => NOW, randomUUID: () => UUIDS[3] });
+    await owner.emit('session_start', {}, h.ctx);
+    await owner.emit('agent_settled', {}, h.ctx);
+    expect(owner.sent.flatMap(s => s.message.details?.items ?? []).filter(i => i.jobType === 'vault-extract')).toEqual([]);
+    expect(readFileSync(execution)).toEqual(frozen);
+    const peer = makeHarness();
+    peer.ctx.sessionManager.getSessionId = () => 'peer';
+    const other = new FakePi(peer.sessionFile);
+    registerMemoryVault(other, { paths: h.paths, now: () => NOW + 3600000, randomUUID: () => UUIDS[4] });
+    appendEntry(peer.sessionFile, userMessage('one'), userMessage('two'));
+    await other.emit('agent_settled', {}, peer.ctx);
+    expect(other.sent.flatMap(s => s.message.details?.items ?? []).map(i => i.jobType)).toEqual(['memory-capture']);
+    expect(readFileSync(execution)).toEqual(frozen);
+    writeFileSync(h.sessionFile, complete);
+    appendEntry(h.sessionFile, toolCall('restored', 'vault-extract', sent.request), notification('restored', 'Error'));
+    await owner.emit('agent_settled', {}, h.ctx);
+    expect(latestLaunch(owner, 'vault-extract')).toMatchObject({ requestId: sent.requestId, reminder: reminder + 1 });
+    expect(readFileSync(h.paths.vaultManifestFile)).toEqual(committed);
+  });
+
   it.each(['unchanged', 'changed', 'undelivered', 'superseded', 'during-scan', 'settled-during-scan',
-    'retry-failed-owner', 'retry-failed-peer', 'retired-first', 'rename-owner', 'rename-peer', 'rename-stale'])('REQ-VAULT-040: reconcile a failed audit across roots: %s', async mode => {
+    'retry-failed-owner', 'retry-failed-peer', 'retry-failed-unlink-peer', 'retry-failed-unlink-owner',
+    'retry-failed-rollback-owner', 'retired-first', 'rename-owner', 'rename-peer', 'rename-stale'])('REQ-VAULT-040: reconcile a failed audit across roots: %s', async mode => {
     const h = makeHarness();
     vi.stubEnv('TMPDIR', h.root);
     await h.emit('session_start');
@@ -1953,7 +1997,17 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
           throw Error('retry unavailable');
         }
       };
-      try { await h.emit('agent_settled'); } finally { h.pi.sendMessage = send; }
+      if (mode.includes('unlink') || mode.includes('rollback')) retirementFailure.unlink = `${execution}.attempt.pending`;
+      if (mode.includes('rollback')) retirementFailure.replace = `${execution}.attempt.rejected`;
+      const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        await h.emit('agent_settled');
+        if (mode.includes('rollback')) expect(warning.mock.calls.flat().join(' ')).toMatch(/Vault.*rejection/i);
+      } finally {
+        retirementFailure.unlink = retirementFailure.replace = '';
+        h.pi.sendMessage = send;
+        warning.mockRestore();
+      }
       expect(rejected).toMatchObject([{ jobType: 'vault-extract', requestId: launch.requestId, reminder: 1 }]);
       const facts = extractionTranscriptFacts({ entries: parseSessionEntries(readFileSync(h.sessionFile, 'utf8')),
         requestId: launch.requestId, job: 'vault-extract', now: NOW, successQualifies: () => false });
@@ -1978,7 +2032,7 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
       await h.emit('agent_settled');
       expect(h.pi.sent.filter(s => s.message.customType === 'background-extraction-blocked')).toHaveLength(1);
     }
-    if (mode === 'retry-failed-owner') {
+    if (mode.startsWith('retry-failed') && mode.endsWith('owner')) {
       await h.emit('agent_settled');
       expect(h.pi.sent.filter(s => s.message.customType === 'background-extraction-blocked')).toHaveLength(1);
     }
@@ -2015,6 +2069,7 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
       expect(readFileSync(vaultManifestFile)).toEqual(committed);
       return;
     }
+    if (mode.startsWith('retry-failed')) expect(notices[0]?.message.details?.items).toMatchObject([{ reminder: 0 }]);
     if (mode.startsWith('rename-')) expect(notices[0]?.message.details?.items).toMatchObject([{ reminder: 1 }]);
     const blocked = !['changed', 'superseded', 'retired-first'].includes(mode);
     expect(notices).toHaveLength(blocked ? 1 : 0);

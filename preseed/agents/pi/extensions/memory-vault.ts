@@ -451,6 +451,7 @@ function cleanupVaultRequest(paths: MemoryVaultPaths, active: ActiveVaultRequest
       safeUnlink(active.executionPath); // Only inert data remains.
     }
   }
+  safeUnlink(`${active.executionPath}.attempt.rejected`);
   safeUnlink(`${active.executionPath}.attempt.pending`);
   safeUnlink(`${active.executionPath}.attempt`);
   cleanupVaultEvidence(active.request.requestId);
@@ -656,12 +657,15 @@ function refreshPendingVaultRequest(
   // running. Only the owner sees the durable, request-matched launch sequence.
   const path = `${active.executionPath}.attempt`;
   if (existsSync(`${path}.pending`)) {
-    withCurrentVault(paths, active, () => {
+    // Missing history is not rejection. Keep the snapshot frozen as well as
+    // the reminder until the owner can prove which launch was delivered.
+    const reconciled = withCurrentVault(paths, active, () => {
       const current = vaultDispatch(active);
       if (!current?.pending || current.reminder !== facts.lastVaultReminder) return false;
       renameSync(`${path}.pending`, path);
       return true;
     });
+    if (!reconciled) return;
   }
   if (facts.attemptCount === 0) {
     let batch;
@@ -871,6 +875,18 @@ function dueItem(
   };
 }
 
+// A rejected send must expose the last committed reminder to peers. Moving
+// its preparation out of the pending slot also works when unlink fails.
+function rollbackVaultSend(path: string): boolean {
+  try { unlinkSync(`${path}.pending`); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return true;
+    try { renameSync(`${path}.pending`, `${path}.rejected`); }
+    catch { return false; }
+  }
+  return true;
+}
+
 function sendDueExtractionMessages(
   pi: MemoryVaultPi,
   paths: MemoryVaultPaths,
@@ -879,6 +895,7 @@ function sendDueExtractionMessages(
   memory: MemoryCaptureRequest | undefined,
   vault: ActiveVaultRequest | undefined,
   queued: Set<string>,
+  rejected: { retry?: () => boolean },
   trim: Record<string, unknown> | undefined,
 ): void {
   const launches: Array<Record<string, unknown>> = [];
@@ -956,18 +973,27 @@ function sendDueExtractionMessages(
       const prepared = `${path}.pending`;
       // A retry is due only after the previous exact public call is in the
       // owner's transcript. Its audit takes priority even if rename still fails.
-      if (current.reminder !== undefined && current.reminder !== reminder - 1
-        && !(current.pending && current.reminder === reminder)) return false;
+      if (current.reminder !== undefined && current.reminder !== reminder - 1) return false;
       if (reminder && retireBlockedVault(pi, paths, vault, reminder - 1)) return false;
       if (current.pending && current.reminder === reminder - 1) renameSync(prepared, path);
       // A rejected send leaves the last committed reminder authoritative.
       // After a successful send keep the prepared record even on rename error.
-      if (!current.pending || current.reminder !== reminder) writeJsonAtomic(prepared, reminder);
+      writeJsonAtomic(prepared, reminder);
       try {
         dispatch(launches);
-      } catch (error) {
-        safeUnlink(prepared);
-        throw error;
+      } catch {
+        if (!rollbackVaultSend(path)) {
+          // Both persistence operations failed. Retain positive rejection
+          // evidence only for this send, never for a later owner's record.
+          rejected.retry = () => !existsSync(prepared) || withCurrentVault(paths, vault, () => {
+            const current = vaultDispatch(vault);
+            if (!current) return false;
+            if (!current.pending || current.reminder !== reminder) return true;
+            return rollbackVaultSend(path);
+          });
+          console.warn("Vault delivery rejection could not be saved; retrying rollback at the next owner boundary.");
+        }
+        return false;
       }
       sent = true;
       renameSync(prepared, path);
@@ -1013,6 +1039,7 @@ function sendDueExtractionMessages(
 export function registerMemoryVault(pi: MemoryVaultPi, dependencies: MemoryVaultDependencies): void {
   const { paths } = dependencies;
   const queuedLaunches = new Set<string>();
+  const rejected: { retry?: () => boolean } = {};
   let translatedCapture: TranslatedCapture | undefined;
   const aliasServicedWindow = (session: string, before: MemoryProgress, beforeCount: number, after: MemoryProgress, afterCount: number) => {
     // Only carry a window that was actually serviced; a later crossing stays new.
@@ -1122,6 +1149,7 @@ export function registerMemoryVault(pi: MemoryVaultPi, dependencies: MemoryVault
     ensureDirs(paths);
     const entries = readSessionEntries(ctx);
     const session = sessionId(ctx);
+    if (rejected.retry?.()) delete rejected.retry;
     refreshPendingVaultRequest(paths, dependencies, entries, session, ctx);
 
     if (prompt !== undefined && isSyntheticPrompt(prompt)) return;
@@ -1236,7 +1264,7 @@ export function registerMemoryVault(pi: MemoryVaultPi, dependencies: MemoryVault
     const vault = !activeVault?.request.ownerSessionId || activeVault.request.ownerSessionId === session
       ? activeVault
       : undefined;
-    sendDueExtractionMessages(pi, paths, dependencies, entries, memory, vault, queuedLaunches, trimming.collect(ctx));
+    sendDueExtractionMessages(pi, paths, dependencies, entries, memory, vault, queuedLaunches, rejected, trimming.collect(ctx));
   };
   pi.on("turn_end", (event, ctx) => {
     const message = event.message;

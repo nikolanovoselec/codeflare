@@ -1178,7 +1178,7 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 **Acceptance Criteria:**
 
 1. A staged Vault request is delivered only by the root session that detected it; another root cannot launch the same request. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::registerMemoryVault --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (keeps a staged Vault request owned by the root session that detected it) -->
-2. A foreign owner becomes replaceable after the existing 30-minute running bound. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::detectNewVaultRequestWhenNoneExists --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (replaces a stale Vault request owned by another root session) -->
+2. After 30 minutes a peer may replace a stale owner only when delivery is unambiguous; it must not fall back to an older attempt during reconciliation. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::detectNewVaultRequestWhenNoneExists --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (replaces a stale Vault request owned by another root session) --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-040: reconcile a failed audit across roots: %s) --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-030: incomplete history cannot replay unresolved delivery %i or release takeover) -->
 
 **Constraints:**
 
