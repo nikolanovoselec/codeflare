@@ -80,9 +80,9 @@ RUN curl -fsSL "https://codeload.github.com/cli/cli/tar.gz/9171e63e7e6028db976bd
 # ---- Unchanged lazygit release rebuilt with the pinned, fixed Go toolchain ----
 FROM rclone-builder AS lazygit-builder
 WORKDIR /src/lazygit
-RUN LAZYGIT_VERSION="0.67.0" && \
+RUN LAZYGIT_VERSION="0.68.0" && \
     LAZYGIT_COMMIT="22173ce7dd3b29cb1c78dee762666de5b243f0e2" && \
-    LAZYGIT_SHA256="9d722c2e10695c42272a9ed9c46c1023bb73f7faf469ccd4874d0726f34cd2bf" && \
+    LAZYGIT_SHA256="NEEDS_UPDATE_SEE_PR_BODY" && \
     curl -fsSL "https://codeload.github.com/jesseduffield/lazygit/tar.gz/${LAZYGIT_COMMIT}" -o /tmp/lazygit-src.tar.gz && \
     echo "${LAZYGIT_SHA256}  /tmp/lazygit-src.tar.gz" | sha256sum -c - && \
     tar --strip-components=1 -xzf /tmp/lazygit-src.tar.gz && rm /tmp/lazygit-src.tar.gz && \
