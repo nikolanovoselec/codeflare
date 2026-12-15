@@ -218,7 +218,7 @@ Both extraction runtimes use `flock -w 300 /run/codeflare/locks/graphify-global.
 
 Startup, workspace readiness, tool discovery, ordinary tools, prompts, Markdown capture, archiving, clones and repository or branch switches neither probe nor publish graphs. A prompt can trigger a content-hash check and dispatch separate extraction work. A checkout change can update a path hint. Neither operation checks whether a graph exists.
 
-Different captures can reuse a heading ID such as `context`. When the incoming file explicitly contains that heading, the merger gives the conflicting heading a stable ID based on its Vault-relative path and local ID. It updates that file’s incoming links and group members, not the older capture. Ambiguous document conflicts still stop publication. <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::_document_sources -->
+Different captures can reuse a heading ID such as `context`. When the incoming file explicitly contains that heading, the merger gives the conflicting heading a stable ID based on its Vault-relative path and local ID. It updates that file’s incoming links and group members, not the older capture. A link or group from a third file that uses the shared ID without resolving its owner stops publication. The saved graph and manifest remain unchanged. <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::_document_sources --> <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/vault-manifest.py::accept_extraction -->
 
 ### Diagnose missing Vault sources
 

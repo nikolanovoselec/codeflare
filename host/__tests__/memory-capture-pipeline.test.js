@@ -588,6 +588,44 @@ it('REQ-VAULT-016: successive Pi and Claude merges deduplicate equivalent relati
   });
 });
 
+it('REQ-VAULT-016: ambiguous third-file edges and groups cannot publish a colliding heading', t => {
+  const { root, vault, graph, manifest, command } = semanticFixture(t);
+  substituteGraphEngine(root);
+  assert.equal(command('commit').status, 0);
+  const doc = (id, source_file) => ({ id, label: id, file_type: 'document', source_file });
+  const contains = (source, source_file) => ({ source, target: 'context', relation: 'contains', source_file });
+  const a = 'Notes/changed.md', b = 'Notes/second.md', c = 'Notes/third.md';
+  writeFileSync(graph, JSON.stringify({ nodes: [doc('first', a), doc('context', a)], links: [contains('first', a)] }));
+  writeFileSync(join(vault, b), '# Second\n## Context');
+  writeFileSync(join(vault, c), '# Third');
+  const publish = chunk => {
+    assert.equal(command('snapshot').status, 0);
+    return command('accept', JSON.stringify(chunk));
+  };
+  const third = doc('third', c);
+  const crossFile = { source: 'third', target: 'first', relation: 'references', source_file: c };
+  const batch = { nodes: [doc('second', b), doc('context', b), third], edges: [contains('second', b), crossFile], hyperedges: [] };
+  const reject = chunk => {
+    const prior = readFileSync(graph, 'utf8');
+    const progress = readFileSync(manifest, 'utf8');
+    const result = publish(chunk);
+    assert.equal(result.status, 1, result.stderr);
+    assert.equal(readFileSync(graph, 'utf8'), prior);
+    assert.equal(readFileSync(manifest, 'utf8'), progress);
+  };
+  for (const field of ['source', 'target']) {
+    reject({ ...batch, edges: [...batch.edges, { ...crossFile, [field]: 'context' }] });
+  }
+  reject({ ...batch, hyperedges: [{ id: 'group', nodes: ['third', 'context'], relation: 'form', source_file: c }] });
+  const accepted = publish(batch);
+  assert.equal(accepted.status, 0, accepted.stderr);
+  const saved = JSON.parse(readFileSync(graph, 'utf8'));
+  assert.equal(saved.nodes.find(node => node.id === 'context').source_file, a);
+  assert.ok(saved.links.some(edge => edge.source === 'third' && edge.target === 'first'));
+  writeFileSync(join(vault, c), '# Third\nSee context');
+  reject({ nodes: [third], edges: [{ ...crossFile, target: 'context' }], hyperedges: [] });
+});
+
 it('REQ-VAULT-016: repeated heading IDs stay attached to their own captures across batches and retries', t => {
   const { root, vault, graph, manifest, command } = semanticFixture(t);
   substituteGraphEngine(root);

@@ -172,6 +172,27 @@ describe('Analytics historical usage presentation', () => {
     expect(button(/next (week|period)/i)).toBeDisabled();
   });
 
+  it.each(['report', 'compare'] as const)('steps to the previous and next UTC day across a month boundary in %s', async view => {
+    const page = (start: string) => {
+      const point = { start, periodStart: start, periodEnd: start, runtimeSeconds: 34380, sessionCount: 2, historyUpdatedAt };
+      const report: Report = { ...december, period: 'day', source: 'day', start, periodStart: start, periodEnd: start,
+        inProgress: false, series: [point], users: december.users.map(user => ({ ...user, cells: view === 'compare' ? [user.runtimeSeconds] : [] })) };
+      return { report, view: view === 'compare' ? 'compare' as const : undefined };
+    };
+    serve(page('2026-11-30'), page('2026-12-01'));
+    mount(`period=day&start=2026-12-01&view=${view}`);
+    const check = async (start: string, label: RegExp) => {
+      if (view === 'compare') await screen.findByRole('columnheader', { name: label });
+      else await screen.findByRole('table', { name: label });
+      expect(params()).toMatchObject({ period: 'day', start, view });
+    };
+    await check('2026-12-01', /1 Dec 2026/);
+    fireEvent.click(button(/^previous day$/i));
+    await check('2026-11-30', /30 Nov 2026/);
+    fireEvent.click(button(/^next day$/i));
+    await check('2026-12-01', /1 Dec 2026/);
+  });
+
   it('charts actual period aggregates, shows snapshot freshness, and exposes a download', async () => {
     const day = '2026-09-03';
     const updated = '2026-09-03T11:54:17.007Z';

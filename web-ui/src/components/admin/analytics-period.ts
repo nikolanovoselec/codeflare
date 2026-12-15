@@ -28,7 +28,7 @@ export function step({ period, start }: AnalyticsQuery, amount: number) {
   if (period === 'year') date.setUTCFullYear(date.getUTCFullYear() + amount);
   else if (period === 'month') date.setUTCMonth(date.getUTCMonth() + amount);
   else date.setUTCDate(date.getUTCDate() + amount * (period === 'week' ? 7 : 1));
-  return startFor(period, date.toISOString());
+  return startFor(period, date.toISOString().slice(0, 10));
 }
 
 export function validPreset(period: Period, start: string) {

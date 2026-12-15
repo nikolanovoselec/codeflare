@@ -116,8 +116,17 @@ def _document_sources(vault, saved, chunk):
         if owners.setdefault(key, owner) != owner:
             raise ValueError('conflicting document identity')
 
+    def scoped_id(owner, key):
+        path = owner[0].relative_to(vault).as_posix()
+        return 'heading_' + hashlib.sha256(f'{path}\0{key}'.encode()).hexdigest()
+
+    saved_scopes = set()
     for node in saved:
         reserve(node)
+        owner = owners[node['id']]
+        if (owner and len(owner) == 1 and owner[0].is_relative_to(vault)
+                and re.fullmatch(r'heading_[0-9a-f]{64}', node['id'])):
+            saved_scopes.add(owner)
     documents = {(_source_key(vault, n), n['id']) for n in chunk['nodes'] if n.get('file_type') == 'document'}
     headings = {(_source_key(vault, edge), edge['target']) for edge in chunk['edges']
                 if edge['relation'] == 'contains' and edge['source'] != edge['target']
@@ -127,21 +136,43 @@ def _document_sources(vault, saved, chunk):
         if node.get('file_type') == 'document':
             owner, key = _source_key(vault, node), node.get('id')
             if (owner, key) in headings and len(owner) == 1 and owner[0].is_relative_to(vault):
-                path = owner[0].relative_to(vault).as_posix()
-                scoped = 'heading_' + hashlib.sha256(f'{path}\0{key}'.encode()).hexdigest()
+                scoped = scoped_id(owner, key)
                 if owners.get(scoped) == owner or (owners.get(key) is not None and owners[key] != owner):
                     if (owner, scoped) in documents:
                         raise ValueError('conflicting document identity')
                     node['id'] = renamed[owner, key] = scoped
         reserve(node)
-    if renamed:
-        for edge in chunk['edges']:
-            owner = _source_key(vault, edge)
-            for field in ('source', 'target'):
-                edge[field] = renamed.get((owner, edge[field]), edge[field])
-        for group in chunk.get('hyperedges', []):
-            owner = _source_key(vault, group)
-            group['nodes'] = [renamed.get((owner, key), key) for key in group['nodes']]
+    if not renamed and not saved_scopes:
+        return
+
+    collisions = {key for _, key in renamed}
+    checked = set()
+
+    def resolve(owner, key):
+        if owner == owners.get(key):
+            return key
+        # A later batch may reference a bare ID without re-emitting its headings.
+        # Check only foreign document references, once per distinct ID.
+        if key not in checked and (owner, key) not in renamed and owners.get(key) is not None:
+            checked.add(key)
+            for candidate in saved_scopes:
+                scoped = scoped_id(candidate, key)
+                if owners.get(scoped) == candidate:
+                    renamed[candidate, key] = scoped
+                    collisions.add(key)
+        if (owner, key) in renamed:
+            return renamed[owner, key]
+        if key in collisions:
+            raise ValueError('ambiguous Vault heading reference')
+        return key
+
+    for edge in chunk['edges']:
+        owner = _source_key(vault, edge)
+        for field in ('source', 'target'):
+            edge[field] = resolve(owner, edge[field])
+    for group in chunk.get('hyperedges', []):
+        owner = _source_key(vault, group)
+        group['nodes'] = [resolve(owner, key) for key in group['nodes']]
 
 
 def _group_key(group):

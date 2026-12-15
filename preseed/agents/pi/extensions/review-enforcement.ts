@@ -696,6 +696,7 @@ type ReviewerAttempt = {
   timer?: ReturnType<typeof setTimeout>;
   timedOut?: boolean;
   incompleteNoticeSent?: boolean;
+  recoveringIncomplete?: boolean;
 };
 
 function liveEntries(ctx: ReviewContext): Record<string, any>[] | undefined {
@@ -847,12 +848,14 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       return;
     }
     if (event.parentToolCallId) return { block: true, reason: "Launch the exact reviewer as a public top-level tool call." };
+    let recoveringIncomplete = false;
     if (current) {
       const finished = current.agentId ? settledReviewer(ctx, lane, current.agentId) : undefined;
       const fact = roundFacts(ctx, round).lanes[lane];
       const incomplete = fact.state === "incomplete" && fact.toolUseId === current.callId;
-      const failedInRetainedRound = finished && finished.status !== "completed" && round.reviewerTimedOut
-        && fact.state !== "terminal";
+      recoveringIncomplete = incomplete || current.recoveringIncomplete === true;
+      const failedInRetainedRound = finished && finished.status !== "completed" && fact.state !== "terminal"
+        && (round.reviewerTimedOut || current.recoveringIncomplete);
       if (!incomplete && (!finished || (!current.timedOut && !failedInRetainedRound))) {
         return { block: true, reason: "This lane already has a reviewer. Use the existing plan to replace a settled timed-out or failed lane in a retained round." };
       }
@@ -862,7 +865,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     // Put the receipt contract on the actual isolated launch, not just in the root plan.
     event.input.prompt += "\n\nReturn the full review in your final answer. Use exactly `REVIEW_RESULT clean` as the first line if there are no findings, or `REVIEW_RESULT findings` if there are findings."
       + " Do not include backticks. Follow with the report, including the normal lane verdict and scope. Never use either header for unfinished work or a progress update.";
-    round.reviewerAttempts.set(lane, { callId: event.toolCallId });
+    round.reviewerAttempts.set(lane, { callId: event.toolCallId, recoveringIncomplete });
   });
 
   pi.on("tool_result", async (event, ctx) => {
@@ -1355,7 +1358,9 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     const laneStates = round.reviewers.map((lane) => facts.lanes[lane].state);
     if (laneStates.includes("in-flight") || laneStates.includes("incomplete")) return;
     if (laneStates.includes("missing") || (facts.ciRequired && !facts.ciLaunched)) {
-      if (endOfTurn && !round.reviewerTimedOut) clearRound();
+      const recovering = round.reviewers.some(lane => facts.lanes[lane].state === "missing"
+        && round.reviewerAttempts.get(lane)?.recoveringIncomplete);
+      if (endOfTurn && !round.reviewerTimedOut && !recovering) clearRound();
       return;
     }
     if (facts.ciRequired && !facts.ciTerminal) return;

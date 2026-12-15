@@ -251,6 +251,19 @@ test('REQ-AGENT-053: a completed reviewer without a verdict can be replaced with
     assert.ok(notices[0].content.includes(target) && notices[0].content.includes(plan.details.head));
     assert.equal(notices[0].options.triggerTurn, true);
     await launch('code-reviewer', 'duplicate', true);
+    if (carrier === 'record') {
+      await launch(target, 'failed-replacement');
+      f.entries.push({ type: 'custom_message', customType: 'subagent-notification',
+        content: '<task-notification><tool-use-id>failed-replacement</tool-use-id><status>Failed</status></task-notification>' });
+      await launch(target, 'before-settlement', true);
+      f.entries.push({ type: 'custom', customType: 'subagents:record', data: {
+        id: 'agent-failed-replacement', type: target, status: 'error', completedAt: Date.now(),
+      } });
+      await app.emit('agent_end');
+      await app.emit('agent_settled');
+      await launch('code-reviewer', 'repeat-credited', true);
+      await app.submit({ expectError: true });
+    }
     await launch(target, 'replacement');
     await launch(target, 'overlap', true);
     finish(target, original(target).id, cleanResult);
