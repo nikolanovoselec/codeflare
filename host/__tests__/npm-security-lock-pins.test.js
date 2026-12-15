@@ -85,7 +85,7 @@ describe('REQ-OPS-003 AC5: bounded npm security lock pins', () => {
       assert.equal(patched.version, '5.1.2');
       assert.equal(
         patched.integrity,
-        'sha512-ELhY3JEerIBbhgW+rh0/8glkZAaMqn1x3BAvp3yTULSEGozMK/5PT6WTdBgsdvJqwwmv7MAQNOydfYbvK1Vgfw==',
+        'sha512-67xbBmHsLUybwUsV3GakzDq/IcaE7bdwqj3BVasf47RkxthHS8jWUTDVydoODGiIUJbsgqDlII9SAIA83YlfHQ==',
       );
       assert.deepEqual(lock.packages['node_modules/vendor-7/node_modules/undici'], {
         version: '7.30.3',
