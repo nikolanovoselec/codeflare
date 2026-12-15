@@ -1907,6 +1907,41 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
     expect(readVaultManifest(vaultManifestFile).files['Notes/first.md']).toBeTruthy();
   });
 
+  it.each([0, 1])('REQ-VAULT-027: delayed history preserves both frozen inputs after committed delivery %i', async reminder => {
+    const h = makeHarness();
+    await h.emit('session_start');
+    writeFileSync(join(h.paths.vaultRoot, 'Notes/first.md'), 'pending');
+    await triggerVaultCheck(h);
+    const delayed = readFileSync(h.sessionFile);
+    await h.emit('agent_settled');
+    if (reminder) {
+      const first = latestLaunch(h.pi, 'vault-extract');
+      appendEntry(h.sessionFile, toolCall('first', 'vault-extract', first.request), notification('first', 'Error'));
+      await h.emit('agent_settled');
+    }
+    const sent = latestLaunch(h.pi, 'vault-extract');
+    expect(sent.reminder).toBe(reminder);
+    appendEntry(h.sessionFile, toolCall('running', 'vault-extract', sent.request));
+    const complete = readFileSync(h.sessionFile);
+    const execution = activeExecutionPath(h, 'vault-extract');
+    const stage = join(h.paths.vaultRoot, 'graphify-out', `vault-extract-manifest.${sent.requestId}.pending.json`);
+    const frozen = [readFileSync(execution), readFileSync(stage)];
+    writeFileSync(join(h.paths.vaultRoot, 'Notes/later.md'), 'later');
+    writeFileSync(h.sessionFile, delayed);
+    const owner = new FakePi(h.sessionFile);
+    registerMemoryVault(owner, { paths: h.paths, now: () => NOW, randomUUID: () => UUIDS[3] });
+    await owner.emit('session_start', {}, h.ctx);
+    for (const history of [delayed, complete]) {
+      writeFileSync(h.sessionFile, history);
+      await owner.emit('agent_settled', {}, h.ctx);
+      expect([readFileSync(execution), readFileSync(stage)]).toEqual(frozen);
+      expect(owner.sent.flatMap(s => s.message.details?.items ?? []).some(i => i.jobType === 'vault-extract')).toBe(false);
+    }
+    appendEntry(h.sessionFile, notification('running', 'Error'));
+    await owner.emit('agent_settled', {}, h.ctx);
+    expect(latestLaunch(owner, 'vault-extract')).toMatchObject({ requestId: sent.requestId, reminder: reminder + 1 });
+  });
+
   it.each([0, 1])('REQ-VAULT-030: incomplete history cannot replay unresolved delivery %i or release takeover', async reminder => {
     const h = makeHarness();
     vi.stubEnv('TMPDIR', h.root);

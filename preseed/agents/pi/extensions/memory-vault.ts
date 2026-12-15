@@ -667,20 +667,25 @@ function refreshPendingVaultRequest(
     });
     if (!reconciled) return;
   }
-  if (facts.attemptCount === 0) {
-    let batch;
-    try { batch = nextVaultBatch(paths); } catch {
-      warnIncompleteVaultScan(ctx);
-      return;
-    }
-    stageVaultRequest(
-      paths,
-      batch,
-      active.request.requestId,
-      active.request.ownerSessionId,
-      active.request.createdAt,
-    );
+  if (facts.attemptCount !== 0) return;
+  // Zero visible calls is not proof that delivered work has not started.
+  // Only an accounted-for initial launch can still accept pre-call edits.
+  const canRestage = () => {
+    const current = vaultDispatch(active);
+    return current && !current.pending && (current.reminder === undefined
+      || (current.reminder === 0 && facts.lastVaultReminder === 0));
+  };
+  if (!canRestage()) return;
+  let batch: ReturnType<typeof nextVaultBatch>;
+  try { batch = nextVaultBatch(paths); } catch {
+    warnIncompleteVaultScan(ctx);
+    return;
   }
+  withCurrentVault(paths, active, () => {
+    if (!canRestage()) return false;
+    stageVaultRequest(paths, batch, active.request.requestId, active.request.ownerSessionId, active.request.createdAt);
+    return true;
+  });
 }
 
 function touchVaultMarker(paths: MemoryVaultPaths): void {

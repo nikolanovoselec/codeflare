@@ -6,7 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-15
 
-- REQ-VAULT-030 AC2: the 30-minute takeover window does not override an unresolved delivery. A rejected retry leaves the prior attempt current.
+- REQ-VAULT-027 AC3: defer pre-call edits while delivery is unresolved or owner history lacks the recorded launch.
+- REQ-VAULT-030 AC2–4: the 30-minute takeover window does not override an unresolved delivery. Rejection preserves the prior attempt; failed rollback blocks delivery, warns and is retried by the running owner.
 - REQ-MEM-015 AC4: memory capture and transcript maintenance can proceed when Vault delivery fails or is deferred.
 - REQ-VAULT-016 AC3 and REQ-VAULT-040 AC1–4: restore untyped node attribution only with direct evidence, and pause unchanged graph failures independently of memory capture.
 
