@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import { registerActiveSessionTranscriptTrimming, type TranscriptTrimIdentity } from "./active-session-transcript-trimming";
 import {
   existsSync,
+  linkSync,
   lstatSync,
   mkdirSync,
   realpathSync,
@@ -302,18 +303,13 @@ function readActiveMemoryRequest(paths: MemoryVaultPaths, session: string): Acti
 }
 
 function readActiveVaultRequest(paths: MemoryVaultPaths): ActiveVaultRequest | undefined {
-  const pointerPath = vaultActiveVarsPath(paths);
-  const pointer = readActivePointer(pointerPath);
-  if (!pointer) {
-    if (existsSync(pointerPath)) safeUnlink(pointerPath);
-    return undefined;
-  }
+  // A missing snapshot can mean another root is retiring the predecessor.
+  // Observers must never unlink the pointer, even on a failed read.
+  const pointer = readActivePointer(vaultActiveVarsPath(paths));
+  if (!pointer) return undefined;
   const executionPath = vaultExecutionVarsPath(paths, pointer.requestId);
   const request = parseVaultExtractRequest(readJson(executionPath));
-  if (!request || request.requestId !== pointer.requestId) {
-    safeUnlink(pointerPath);
-    return undefined;
-  }
+  if (!request || request.requestId !== pointer.requestId) return undefined;
   return { pointer, request, executionPath };
 }
 
@@ -393,7 +389,7 @@ function cleanupVaultEvidence(requestId: string): void {
   }
 }
 
-function cleanupVaultRequest(paths: MemoryVaultPaths, active: ActiveVaultRequest, removePointer = true): boolean {
+function cleanupVaultRequest(paths: MemoryVaultPaths, active: ActiveVaultRequest): boolean {
   // Workers recheck the frozen bytes before publication. A failed unlink is
   // not retirement: atomically invalidate those bytes or keep ownership.
   try {
@@ -411,10 +407,8 @@ function cleanupVaultRequest(paths: MemoryVaultPaths, active: ActiveVaultRequest
     }
   }
   cleanupVaultEvidence(active.request.requestId);
-  if (removePointer) {
-    const current = readActivePointer(vaultActiveVarsPath(paths));
-    if (current?.requestId === active.pointer.requestId) safeUnlink(vaultActiveVarsPath(paths));
-  }
+  const current = readActivePointer(vaultActiveVarsPath(paths));
+  if (current?.requestId === active.pointer.requestId) safeUnlink(vaultActiveVarsPath(paths));
   safeUnlink(stagedManifestPath(paths, active.request.requestId));
   for (let reminder = 0; reminder <= 5; reminder++) {
     const receipt = requestChunkPath(paths, active.request.requestId, reminder);
@@ -570,9 +564,9 @@ function finalizeVaultSuccess(
   entries: any[],
   session: string,
   ctx: any,
-): void {
+): boolean {
   const active = readActiveVaultRequest(paths);
-  if (!active || (active.request.ownerSessionId && active.request.ownerSessionId !== session)) return;
+  if (!active || (active.request.ownerSessionId && active.request.ownerSessionId !== session)) return true;
   const facts = extractionTranscriptFacts({
     entries,
     requestId: active.request.requestId,
@@ -580,7 +574,7 @@ function finalizeVaultSuccess(
     now: dependencies.now(),
     successQualifies: reminder => vaultSuccessQualifies(paths, active.request, reminder),
   });
-  if (facts.giveup || facts.stopped || facts.state !== "succeeded") return;
+  if (facts.giveup || facts.stopped || facts.state !== "succeeded") return true;
 
   const promotion = promoteVaultManifest(
     stagedManifestPath(paths, active.request.requestId),
@@ -590,10 +584,10 @@ function finalizeVaultSuccess(
   if (promotion === "promoted" || promotion === "already-promoted") {
     touchVaultMarker(paths);
     cleanupVaultRequest(paths, active);
-    return;
+    return true;
   }
 
-  replaceVaultRequest(paths, dependencies, session, ctx, active);
+  return replaceVaultRequest(paths, dependencies, session, ctx, active);
 }
 
 // A corrupt stage and a stale foreign owner both require a complete scan.
@@ -616,14 +610,51 @@ function replaceVaultRequest(
   const requestId = dependencies.randomUUID();
   stageVaultRequest(paths, current, changedFiles, requestId, session, dependencies.now());
   const pointer = vaultActiveVarsPath(paths);
-  if ((active && !cleanupVaultRequest(paths, active, false))
-    || readActivePointer(pointer)?.requestId !== active?.request.requestId) {
-    safeUnlink(vaultExecutionVarsPath(paths, requestId));
-    safeUnlink(stagedManifestPath(paths, requestId));
+  const prepared = `${pointer}.tmp.${requestId}`;
+  let published = false;
+  try {
+    writeFileSync(prepared, JSON.stringify({ version: 1, requestId }), { flag: "wx" });
+    if (active && !cleanupVaultRequest(paths, active)) return false;
+    // Publish complete bytes only into a vacant slot. A different root can
+    // claim it during retirement; a check followed by rename would overwrite it.
+    linkSync(prepared, pointer);
+    published = true;
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+      console.warn("Vault request publication failed; retaining the scan for retry.");
+    }
     return false;
+  } finally {
+    safeUnlink(prepared);
+    if (!published) {
+      safeUnlink(vaultExecutionVarsPath(paths, requestId));
+      safeUnlink(stagedManifestPath(paths, requestId));
+    }
   }
-  writeJsonAtomic(pointer, { version: 1, requestId });
-  return true;
+}
+
+// A cadence or recovery scan may reclaim a dangling pointer, but a failed
+// read is not proof of retirement. Never remove a changed pointer.
+function reclaimDanglingVaultPointer(paths: MemoryVaultPaths): boolean {
+  const path = vaultActiveVarsPath(paths);
+  try {
+    const bytes = readFileSync(path, "utf8");
+    try {
+      const pointer = parseActiveExtractionRequest(JSON.parse(bytes));
+      if (pointer) {
+        const snapshot = readFileSync(vaultExecutionVarsPath(paths, pointer.requestId), "utf8");
+        if (parseVaultExtractRequest(JSON.parse(snapshot))?.requestId === pointer.requestId) return false;
+      }
+    } catch (error) {
+      if (!(error instanceof SyntaxError) && (error as NodeJS.ErrnoException).code !== "ENOENT") return false;
+    }
+    if (readFileSync(path, "utf8") !== bytes) return false;
+    unlinkSync(path);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT";
+  }
 }
 
 function detectNewVaultRequestWhenNoneExists(
@@ -638,7 +669,7 @@ function detectNewVaultRequestWhenNoneExists(
     const stale = typeof active.request.createdAt === "number"
       && dependencies.now() - active.request.createdAt >= EXTRACTION_RUNNING_TTL_MS;
     if (!foreign || !stale) return true;
-  }
+  } else if (!reclaimDanglingVaultPointer(paths)) return false;
   return replaceVaultRequest(paths, dependencies, session, ctx, active);
 }
 
@@ -977,7 +1008,9 @@ export function registerMemoryVault(pi: MemoryVaultPi, dependencies: MemoryVault
       aliasServicedWindow(session, beforeTranslation, count, translatedSuccess, count);
     }
     if (translatedCapture && !readActiveMemoryRequest(paths, session)) translatedCapture = undefined;
-    finalizeVaultSuccess(paths, dependencies, entries, session, ctx);
+    if (!finalizeVaultSuccess(paths, dependencies, entries, session, ctx)) {
+      queuedLaunches.add(`vault-scan:${session}`);
+    }
     // Queued real prompts may cross a boundary inside the current agent run.
     // Reconcile at the existing completed-turn/settlement owner, without a new wakeup.
     reconcileEligibility(ctx);

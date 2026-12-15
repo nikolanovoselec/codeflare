@@ -48,6 +48,7 @@ import { recallBlock } from '../../../preseed/agents/pi/extensions/post-compacti
 // Model an unreadable eligible file without relying on chmod under root.
 const readFailure = vi.hoisted(() => ({ path: '' }));
 const retirementFailure = vi.hoisted(() => ({ unlink: '', replace: '' }));
+const sweep = vi.hoisted(() => ({ path: '', afterRemoval: undefined as (() => void) | undefined }));
 const spoolFailure = vi.hoisted(() => ({ path: '' }));
 vi.mock('node:fs', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs')>();
@@ -62,7 +63,12 @@ vi.mock('node:fs', async (importOriginal) => {
     fs.renameSync(...args);
   }, rmSync: (path: Parameters<typeof fs.rmSync>[0], ...args: unknown[]) => {
     if (path === spoolFailure.path) throw Object.assign(new Error('fixture spool cleanup failed'), { code: 'EIO' });
-    return Reflect.apply(fs.rmSync, fs, [path, ...args]);
+    Reflect.apply(fs.rmSync, fs, [path, ...args]);
+    if (path === sweep.path) {
+      const atBoundary = sweep.afterRemoval;
+      sweep.afterRemoval = undefined;
+      atBoundary?.();
+    }
   } };
 });
 
@@ -491,6 +497,9 @@ async function completeVaultCapture(harness: Harness): Promise<void> {
 }
 
 afterEach(() => {
+  vi.unstubAllEnvs();
+  sweep.path = '';
+  sweep.afterRemoval = undefined;
   readFailure.path = '';
   retirementFailure.unlink = '';
   retirementFailure.replace = '';
@@ -2003,12 +2012,28 @@ def to_json(g, c, path, **kwargs):
 
   it('REQ-VAULT-038: sixth delivery timeout retires the snapshot without a wakeup', async () => {
     const harness = makeHarness();
+    vi.stubEnv('TMPDIR', harness.root);
     await harness.emit('session_start');
     const committed = readFileSync(harness.paths.vaultManifestFile);
     writeFileSync(join(harness.paths.vaultRoot, 'Notes', 'private.md'), 'private'.repeat(9000));
     await triggerVaultCheck(harness);
     const execution = activeExecutionPath(harness, 'vault-extract');
     await harness.emit('agent_settled');
+    const requestId = latestLaunch(harness.pi, 'vault-extract').requestId;
+    const spool = vaultEvidenceSpoolRoot(harness.root, requestId, 5);
+    mkdirSync(spool, { recursive: true });
+    writeFileSync(join(spool, 'unread'), 'private');
+    const output: string[] = [];
+    let rejection: unknown;
+    sweep.path = spool;
+    sweep.afterRemoval = () => {
+      try {
+        runVaultEvidence(['start', harness.paths.vaultPromptFile, execution, `${requestId}.5`], {
+          vaultRoot: harness.paths.vaultRoot, tempRoot: harness.root,
+          emit: (page: string) => output.push(page), chunk: () => '',
+        });
+      } catch (error) { rejection = error; }
+    };
     for (let reminder = 0; reminder < 6; reminder++) {
       const launch = latestLaunch(harness.pi, 'vault-extract');
       expect(launch.reminder).toBe(reminder);
@@ -2020,6 +2045,9 @@ def to_json(g, c, path, **kwargs):
     expect(notices).toMatchObject([{ message: { display: true, details: { items: [{ jobType: 'vault-extract', requestId: last.requestId }] } },
       options: { triggerTurn: false } }]);
     expect(readFileSync(harness.paths.vaultManifestFile)).toEqual(committed);
+    expect(String(rejection)).toMatch(/ENOENT|snapshot/i);
+    expect(output).toEqual([]);
+    expect(existsSync(spool)).toBe(false);
     expectDelayedWorkerRejected(harness, execution, last.requestId, 5);
     expect(existsSync(vaultPointerPath(harness))).toBe(false);
   });
@@ -2450,6 +2478,75 @@ def to_json(g, c, path, **kwargs):
     } finally {
       spoolFailure.path = '';
       warning.mockRestore();
+    }
+  });
+
+  it('REQ-VAULT-027 AC6: a second root reading during retirement cannot cancel recovery', async () => {
+    const harness = makeHarness();
+    vi.stubEnv('TMPDIR', harness.root);
+    await harness.emit('session_start');
+    const note = join(harness.paths.vaultRoot, 'Notes', 'recovery.md');
+    writeFileSync(note, 'initial');
+    await triggerVaultCheck(harness);
+    await harness.emit('agent_settled');
+    const original = latestLaunch(harness.pi, 'vault-extract');
+    writeFileSync(join(harness.paths.vaultRoot, 'graphify-out', `vault-extract-manifest.${original.requestId}.pending.json`), 'corrupt');
+    const added = join(harness.paths.vaultRoot, 'Notes', 'second.md');
+    writeFileSync(added, 'during extraction');
+
+    const reader = makeHarness();
+    reader.ctx.sessionManager.getSessionId = () => 'reader';
+    const other = new FakePi(reader.sessionFile);
+    registerMemoryVault(other, { paths: harness.paths, now: () => NOW, randomUUID: () => UUIDS[4] });
+    let read: Promise<void> | undefined;
+    sweep.path = vaultEvidenceSpoolRoot(harness.root, original.requestId);
+    sweep.afterRemoval = () => { read = other.emit('agent_settled', {}, reader.ctx); };
+    await completeVaultCapture(harness);
+    expect(read).toBeDefined();
+    await read;
+    expect(other.sent).toEqual([]);
+    const next = latestLaunch(harness.pi, 'vault-extract');
+    expect(next.requestId).not.toBe(original.requestId);
+    expect(readJson(activeExecutionPath(harness, 'vault-extract'))).toMatchObject({
+      requestId: next.requestId, changedFiles: [note, added], ownerSessionId: harness.sessionId,
+    });
+    await completeVaultCapture(harness);
+    expect(Object.keys(readVaultManifest(harness.paths.vaultManifestFile).files)).toEqual(['Notes/recovery.md', 'Notes/second.md']);
+  });
+
+  it.each(['absent', 'unreadable', 'malformed', 'other owner'])('REQ-VAULT-027 AC6: protects recovery when the pointer is %s during the sweep', async state => {
+    const harness = makeHarness();
+    vi.stubEnv('TMPDIR', harness.root);
+    await harness.emit('session_start');
+    const note = join(harness.paths.vaultRoot, 'Notes', 'pending.md');
+    writeFileSync(note, 'pending');
+    await triggerVaultCheck(harness);
+    await harness.emit('agent_settled');
+    const original = latestLaunch(harness.pi, 'vault-extract');
+    const pointer = vaultPointerPath(harness);
+    const execution = readJson(activeExecutionPath(harness, 'vault-extract'));
+    writeFileSync(join(harness.paths.vaultRoot, 'graphify-out', `vault-extract-manifest.${original.requestId}.pending.json`), 'corrupt');
+    const foreign = { ...execution, ownerSessionId: 'other', requestId: UUIDS[4] };
+    sweep.path = vaultEvidenceSpoolRoot(harness.root, original.requestId);
+    sweep.afterRemoval = () => {
+      if (state === 'absent') rmSync(pointer, { force: true });
+      if (state === 'unreadable') readFailure.path = pointer;
+      if (state === 'malformed') writeFileSync(pointer, '{');
+      if (state === 'other owner') {
+        writeFileSync(join(harness.paths.cacheDir, `vault-extract.pi.${foreign.requestId}.vars`), JSON.stringify(foreign));
+        writeFileSync(pointer, JSON.stringify({ version: 1, requestId: foreign.requestId }));
+      }
+    };
+    await completeVaultCapture(harness);
+    readFailure.path = '';
+    await harness.emit('agent_settled');
+    if (state === 'other owner') {
+      expect(readJson(activeExecutionPath(harness, 'vault-extract'))).toEqual(foreign);
+      expect(latestLaunch(harness.pi, 'vault-extract')).toEqual(original);
+    } else {
+      const next = latestLaunch(harness.pi, 'vault-extract');
+      expect(next.requestId).not.toBe(original.requestId);
+      expect(readJson(activeExecutionPath(harness, 'vault-extract'))).toMatchObject({ requestId: next.requestId, changedFiles: [note] });
     }
   });
 
