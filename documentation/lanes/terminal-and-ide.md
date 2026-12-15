@@ -648,7 +648,7 @@ For [Dashboard tips](../../sdd/spec/agents.md#req-agent-300-dashboard-tip-rotati
 11. Leave it alone for two 15-second changes. With reduced motion expect the same changes without scrambling.
 12. Compare complete cycles on touch and non-touch devices. Expect 32 and 28 distinct tips respectively before repetition, with 26 shared. Check the paste shortcut only on touch and tiling only on desktop. Compare fresh visits for shuffled order.
 13. Measure the rendered strip: no heading, a 19 px outline bulb on the left and 18 px multiple-circle outline on the right, no tip chevron.
-14. Text starts 46 px from the left in regular 14 px JetBrains Mono on two lines with 20 px leading. Measure the longest settled line against its reserved text width, not the strip (target 80–100%).
+14. Text starts 46 px from the left in regular 14 px JetBrains Mono with 20 px leading. Center the text vertically on one line when it fits, otherwise on two balanced lines. Measure the longest settled line against its reserved text width, not the strip (target 80–100%).
 15. Inspect transition frames for short and long messages at each width and after zooming. Glyphs must stay in the final text’s slots and lines, clear both icons and remain legible.
 16. Reject clipping, a third line, changing line breaks during a scramble or movement of New Session or the overview. Mark missing device or font cases unverified.
 

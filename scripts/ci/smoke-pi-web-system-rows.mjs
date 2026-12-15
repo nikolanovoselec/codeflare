@@ -1678,7 +1678,7 @@ try {
         }));
         const widths = Array.from(ruler.children, glyph => box(glyph).width);
         const { breakAt, measure, scale } = tipLayout.fitTip(value, widths, box(copy).width);
-        if (breakAt < 0) throw Error(width + ': expected a two-line tip');
+        const fits = widths.reduce((sum, advance) => sum + advance, 0) <= box(copy).width;
         message.style.width = measure + 'px';
         message.style.setProperty('--tip-scale', String(scale));
         message.replaceChildren(...letters.map((letter, i) => {
@@ -1700,6 +1700,9 @@ try {
           near(box(button).top, action.top, 'stable button during rotation');
           near(box(button).left, action.left, 'stable button horizontal position');
           const bounds = box(copy);
+          const first = box(message.firstElementChild), last = box(message.lastElementChild);
+          near(last.top - first.top, fits ? 0 : first.height, 'tip wraps only when needed');
+          near((first.top + last.bottom) / 2, (bounds.top + bounds.bottom) / 2, 'tip vertically centered');
           let end = bounds.left;
           for (const [i, slot] of Array.from(message.children).entries()) {
             if (letters[i] === ' ') continue;
