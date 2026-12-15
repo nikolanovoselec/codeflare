@@ -360,17 +360,18 @@ function createMemoryRequest(input: {
 
 function stageVaultRequest(
   paths: MemoryVaultPaths,
-  hashes: Record<string, string>,
-  changedFiles: string[],
+  batch: ReturnType<typeof nextVaultBatch>,
   requestId: string,
   ownerSessionId?: string,
   createdAt?: number,
 ): VaultExtractRequest {
-  const stagedManifestHash = writeVaultManifest(stagedManifestPath(paths, requestId), hashes);
+  const stagedManifestHash = writeVaultManifest(stagedManifestPath(paths, requestId), batch.hashes);
   const request: VaultExtractRequest = {
     version: 1,
     requestId,
-    changedFiles: [...changedFiles].sort(),
+    changedFiles: batch.changedFiles,
+    ...(batch.more ? { moreBatches: true as const } : {}),
+    ...(batch.archived ? { archived: batch.archived } : {}),
     stagedManifestHash,
     ...(ownerSessionId ? { ownerSessionId } : {}),
     ...(typeof createdAt === "number" ? { createdAt } : {}),
@@ -379,8 +380,40 @@ function stageVaultRequest(
   return request;
 }
 
-function absoluteChangedFiles(paths: MemoryVaultPaths, hashes: Record<string, string>): string[] {
-  return vaultManifestChanges(hashes, readVaultManifest(paths.vaultManifestFile)).map((path) => join(paths.vaultRoot, path));
+function nextVaultBatch(paths: MemoryVaultPaths) {
+  const sizes = new Map<string, number>();
+  const hashes = collectVaultFileHashes(paths.vaultRoot, sizes);
+  const committed = readVaultManifest(paths.vaultManifestFile);
+  const delta = vaultManifestChanges(hashes, committed);
+  const changedFiles: string[] = [];
+  // Reserve space for prompts, recovery, escaping and page boundaries. The
+  // worker still enforces the exact wire budget for a single large file.
+  let remaining = 180_000;
+  for (const key of delta) {
+    const path = join(paths.vaultRoot, key);
+    const cost = Buffer.byteLength(JSON.stringify(path)) + 256
+      + (/\.(?:md|txt|json|yaml|yml)$/i.test(key) ? sizes.get(key)! : 0);
+    if (changedFiles.length < 24 && (!changedFiles.length || cost <= remaining)) {
+      changedFiles.push(path);
+      remaining -= cost;
+    } else if (Object.hasOwn(committed.files, key)) {
+      hashes[key] = committed.files[key];
+    } else {
+      delete hashes[key];
+    }
+  }
+  // Do not open the archive on the interactive path. The extraction worker
+  // verifies the removed captures against its authoritative entry hashes.
+  const removed: Record<string, string> = {};
+  if (regularVaultFile(join(paths.vaultRoot, "Raw/Sessions/Archive.md"))) {
+    for (const [key, hash] of Object.entries(committed.files)) {
+      if (!sizes.has(key) && /^Raw\/Sessions\/\d{4}-\d{2}-\d{2}T[\w.+-]+\.md$/.test(key)) {
+        removed[key.slice("Raw/Sessions/".length)] = hash;
+      }
+    }
+  }
+  const archived = Object.keys(removed).length ? removed : undefined;
+  return { hashes, changedFiles, more: changedFiles.length < delta.length, archived };
 }
 
 function cleanupVaultEvidence(requestId: string): void {
@@ -432,11 +465,12 @@ function memorySuccessQualifies(paths: MemoryVaultPaths, request: MemoryCaptureR
 }
 
 function vaultSuccessQualifies(paths: MemoryVaultPaths, request: VaultExtractRequest, reminder: number): boolean {
-  if (!request.changedFiles.length) return true;
+  if (!request.changedFiles.length && !request.archived) return true;
   const path = requestChunkPath(paths, request.requestId, reminder);
   if (!regularVaultFile(path)) return false;
   const chunk = readJson(path);
   if (!isGraphifyExtractionChunk(chunk)) return false;
+  if (JSON.stringify((chunk as { archived?: unknown }).archived) !== JSON.stringify(request.archived)) return false;
   const { nodes, edges, hyperedges } = chunk as Record<string, Array<Record<string, unknown>>>;
   const sources = new Set<unknown>(request.changedFiles);
   if ([...nodes, ...edges, ...hyperedges].some(item => item.source_file !== null && !sources.has(item.source_file))) return false;
@@ -536,15 +570,14 @@ function refreshPendingVaultRequest(
     return;
   }
   if (facts.attemptCount === 0) {
-    let current: Record<string, string>;
-    try { current = collectVaultFileHashes(paths.vaultRoot); } catch {
+    let batch;
+    try { batch = nextVaultBatch(paths); } catch {
       warnIncompleteVaultScan(ctx);
       return;
     }
     stageVaultRequest(
       paths,
-      current,
-      absoluteChangedFiles(paths, current),
+      batch,
       active.request.requestId,
       active.request.ownerSessionId,
       active.request.createdAt,
@@ -587,6 +620,7 @@ function finalizeVaultSuccess(
   );
   if (promotion === "promoted" || promotion === "already-promoted") {
     touchVaultMarker(paths);
+    if (active.request.moreBatches) return replaceVaultRequest(paths, dependencies, session, ctx, active);
     cleanupVaultRequest(paths, active);
     return true;
   }
@@ -603,16 +637,15 @@ function replaceVaultRequest(
   ctx: any,
   active: ActiveVaultRequest | undefined,
 ): boolean {
-  let current: Record<string, string>;
-  try { current = collectVaultFileHashes(paths.vaultRoot); } catch {
+  let batch;
+  try { batch = nextVaultBatch(paths); } catch {
     warnIncompleteVaultScan(ctx);
     return false;
   }
-  const changedFiles = absoluteChangedFiles(paths, current);
-  if (!changedFiles.length) return !active || cleanupVaultRequest(paths, active);
+  if (!batch.changedFiles.length && !batch.archived) return !active || cleanupVaultRequest(paths, active);
 
   const requestId = dependencies.randomUUID();
-  stageVaultRequest(paths, current, changedFiles, requestId, session, dependencies.now());
+  stageVaultRequest(paths, batch, requestId, session, dependencies.now());
   const pointer = vaultActiveVarsPath(paths);
   const prepared = `${pointer}.tmp.${requestId}`;
   let published = false;

@@ -135,7 +135,7 @@ It leaves files on or after the corresponding UTC day in the prior month (clampe
 
 The archive is machine-owned and read-only to agents. Retrieval searches current individual files first and uses `Archive.md` only as fallback; capture workers never target it, and interactive agents never edit it or delete source captures. The compactor changes storage shape, not meaning: semantic summarization, relevance pruning, and graph evidence deletion remain out of scope.
 
-After preparing the archive, the compactor deletes only recorded sources whose bytes still match its manifest. One bisync transfers the archive and source deletions. Archiving never inspects a graph, relocates provenance or queues graph work. Existing evidence keeps its original capture path even when the text now lives in `Archive.md`. <!-- @impl: entrypoint.sh::run_daily_vault_session_compaction -->
+After preparing the archive, the compactor deletes only recorded sources whose bytes still match its manifest. One bisync transfers the archive and source deletions. Archiving never inspects a graph, relocates provenance or queues graph work. The next Pi extraction checks removed session hashes against verified archive entries. Even without new notes it emits a relocation-only request. The locked merger uses the compactor’s parser to validate framing and hashes, then redirects matching evidence to `Archive.md` at `archive:<original filename>`. It does not summarize the archive. Missing historical paths without an exact archive entry remain unchanged. <!-- @impl: entrypoint.sh::run_daily_vault_session_compaction -->
 
 In capture notes, use `[[wikilinks]]` for reusable concepts. Keep file paths, code symbols and PR references as prose.
 
@@ -187,7 +187,7 @@ Only an eligible hash check at resume, transcript rebase or a 20-prompt window c
 Before the first exact public tool call, later edits coalesce under the same request ID. After launch, the execution snapshot and staged bytes remain frozen; edits made during extraction remain outside the promoted manifest and are discovered by the next eligible hash check ([REQ-VAULT-028](../../sdd/spec/vault.md#req-vault-028-vault-edits-remain-isolated-after-extraction-starts)). <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::refreshPendingVaultRequest -->
 <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::finalizeVaultSuccess -->
 
-An empty change set needs no graph operation. For nonempty work, exact success requires the latest attempt’s canonical chunk after the locked Vault merge. Failed, timed-out, or incomplete work leaves the committed manifest byte-identical; successful promotion also requires the staged SHA to match. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::finalizeVaultSuccess -->
+An empty change set with no archive moves needs no graph operation. Pi splits large deltas into batches of up to 24 inputs with a conservative 180,000-byte target. The five-page limit remains authoritative. Each staged manifest retains old hashes for deferred files and omits new deferred paths. Verified promotion triggers the next scan when more work remains. For nonempty work, exact success requires the latest attempt’s canonical chunk after the locked Vault merge. Failed, timed-out, or incomplete work leaves the committed manifest byte-identical; successful promotion also requires the staged SHA to match. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::finalizeVaultSuccess -->
 
 A crash after rename but before cleanup is accepted idempotently from matching committed bytes. Otherwise, invalid staging after a qualifying completion triggers an immediate full-delta rescan, separate from cadence-gated exhaustion. A new request is created only if a delta remains; an older result cannot promote or clear it. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::finalizeVaultSuccess --> <!-- @impl: preseed/agents/pi/extensions/vault-manifest-fs.ts::promoteVaultManifest -->
 
@@ -233,11 +233,9 @@ The semantic worker uses `/root/.local/share/uv/tools/graphifyy/bin/python` for 
 ### Recover a failed extraction
 
 1. Distinguish the page receipt from the post-merge chunk. Preparation consumes the spool. A `.work` file is never proof of publication. Do not rename it, manufacture a receipt or promote a pending manifest.
-2. Match each affected record to original Vault evidence or a trusted historical export. For archived captures verify location and path. Never infer sources from names or repository graphs.
-3. Obtain separate authorization for the exact graph digest and mappings. A normal retry cannot repair an invalid baseline. A reviewed migration must restore only verified source fields in memory under the semantic writer lock.
-4. Recheck the digest under lock, audit the candidate and compare IDs, relations and archived evidence. Publish only through a complete semantic extraction with verified export and atomic replacement.
-5. If proof is incomplete or the baseline changed, stop. The audit never applies mappings. Do not hand-edit the live graph, change node types to suppress errors, or delete unrelated history.
-6. After recovery, repeat the read-only audit. Let the Pi root redeliver the unchanged delta. Only the latest exact completed attempt with a valid post-merge chunk qualifies for manifest promotion.
+2. Pi automatically requests a read-only recovery preview. A unique explicit document citation can restore a missing legacy source. Ambiguous references and inferred relationships go to the extraction worker as indexed choices. Relationship witnesses must link both concepts from the same document. Never infer sources from names or repository graphs.
+3. The worker returns choices bound to the exact graph SHA-256, never arbitrary repair paths. Under the writer lock the merger reconstructs the options, retries the audit and verifies the exported evidence before replacement. Unsupported, stale or incomplete evidence fails without publishing. A legacy isolated dotfile document with an empty ID gets a deterministic path-based ID.
+4. Check `--audit` again after publication. Only the latest exact completed attempt with its post-merge chunk permits manifest promotion. Do not edit the live graph, change node types or drop unrelated history.
 
 The root sets `VAULT_ATTEMPT_ID` to the request UUID, adding `.1` through `.5` on retries. Each attempt has its own pages, work and receipt. Only the first exact call per launch counts, even after reload. Neither a replay nor a late receipt can qualify a retry. <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::vaultAttemptId --> <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::extractionTranscriptFacts -->
 
@@ -1038,7 +1036,7 @@ AC1: Read both delivered memory-capture agent definitions: Claude capture_file a
 
 AC2/AC5: Read both delivered vault-operations guides. Check retrieval order (hot captures first, archive only as fallback) separately from the prohibition on archive edits and capture deletion.
 
-AC4: Read both delivered Vault-extract prompts. Require individual changed Markdown captures as untrusted semantic input, never `Raw/Sessions/Archive.md`. Confirm archiving does not rewrite provenance or request graph work. Record the delivered content revision; do not launch capture/extraction or modify the archive. Source-only evidence leaves runtime delivery unverified.
+AC4: Read both delivered Vault-extract prompts. Require individual changed Markdown captures as untrusted semantic input, never `Raw/Sessions/Archive.md`. Confirm the compactor does not write graphs. Only a later extraction may relocate verified archive entries. Record the delivered content revision; do not launch capture/extraction or modify the archive. Source-only evidence leaves runtime delivery unverified.
 
 ## Related Documentation
 

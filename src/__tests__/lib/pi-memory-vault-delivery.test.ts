@@ -1821,6 +1821,46 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
     expect(existsSync(vaultPointerPath(harness))).toBe(true);
   });
 
+  it('REQ-VAULT-027: a large backlog drains automatically without promoting undelivered captures', async () => {
+    const harness = makeHarness();
+    await harness.emit('session_start');
+    const { vaultRoot, vaultManifestFile } = harness.paths;
+    const files = ['a.md', 'b.md', 'c.md'].map(name => join(vaultRoot, 'Notes', name));
+    for (const file of files) writeFileSync(file, 'x'.repeat(130000));
+    await triggerVaultCheck(harness);
+    await harness.emit('agent_settled');
+    for (const [index, file] of files.entries()) {
+      expect(readJson(activeExecutionPath(harness, 'vault-extract')).changedFiles).toEqual([file]);
+      await completeVaultCapture(harness);
+      const saved = readVaultManifest(vaultManifestFile).files;
+      expect(files.filter(path => saved[path.slice(vaultRoot.length + 1)])).toEqual(files.slice(0, index + 1));
+    }
+    expect(existsSync(vaultPointerPath(harness))).toBe(false);
+  });
+
+  it('REQ-VAULT-032: moving a committed capture into the archive requires a verified relocation receipt', async () => {
+    const h = makeHarness();
+    await h.emit('session_start');
+    const name = '2026-01-01T00-00-00Z-first.md';
+    const note = join(h.paths.vaultRoot, 'Raw/Sessions', name);
+    writeFileSync(note, 'initial');
+    await triggerVaultCheck(h);
+    await h.emit('agent_settled');
+    await completeVaultCapture(h);
+    const committed = readFileSync(h.paths.vaultManifestFile);
+    rmSync(note);
+    writeFileSync(join(dirname(note), 'Archive.md'), 'machine archive');
+    for (let i = 21; i <= 40; i++) await appendPrompt(h, i);
+    await h.emit('agent_settled');
+    const request = readJson(activeExecutionPath(h, 'vault-extract'));
+    expect(request.changedFiles).toEqual([]);
+    expect(request.archived).toEqual({ [name]: createHash('sha256').update('initial').digest('hex') });
+    const launch = latestLaunch(h.pi, 'vault-extract');
+    appendEntry(h.sessionFile, toolCall('unverified', 'vault-extract', launch.request), notification('unverified'));
+    await h.emit('agent_settled');
+    expect(readFileSync(h.paths.vaultManifestFile)).toEqual(committed);
+  });
+
   it('REQ-VAULT-016 AC2: rejected Pi merge preserves graph and committed progress for retry', async () => {
     const harness = makeHarness();
     await harness.emit('session_start');

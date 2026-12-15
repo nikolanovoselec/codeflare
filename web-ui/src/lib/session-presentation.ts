@@ -20,6 +20,17 @@ export function usesCodeFrame(view: {
   return !view.phone && view.kind === 'session' && (view.mode === 'herdr' || !view.tiled);
 }
 
+/** Narrow cards grow when metrics stack or notices wrap. Measure the actual rows. */
+export function fitRecentSessions(list: HTMLElement): void {
+  const fourth = list.children[3];
+  if (!fourth) {
+    list.style.removeProperty('--session-preview-height');
+    return;
+  }
+  const firstThree = fourth.getBoundingClientRect().top - list.children[0]!.getBoundingClientRect().top;
+  list.style.setProperty('--session-preview-height', `${firstThree + 42}px`);
+}
+
 export function isShutdownInProgress(phase: ShutdownPhase | undefined): boolean {
   return phase !== undefined && phase !== 'memory-not-merged';
 }

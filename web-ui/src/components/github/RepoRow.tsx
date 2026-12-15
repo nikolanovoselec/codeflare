@@ -52,7 +52,7 @@ const RepoRow: Component<RepoRowProps> = (props) => {
         aria-expanded={pickerOpen()}
         onClick={() => setOpenedAt(pickerOpen() ? undefined : epoch())}
       >
-        <span id={visibilityId}>{visibility()}</span>
+        <span id={visibilityId} data-visibility={visibility()}>{visibility()}</span>
         <Show when={size()}>{label => (
           <>
             <span aria-hidden="true">|</span>

@@ -61,6 +61,8 @@ export interface VaultExtractRequest {
   requestId: string;
   changedFiles: string[];
   stagedManifestHash: string;
+  moreBatches?: true;
+  archived?: Record<string, string>;
   ownerSessionId?: string;
   createdAt?: number;
 }
@@ -157,6 +159,10 @@ export function parseVaultExtractRequest(value: unknown): VaultExtractRequest | 
   const candidate = record(value);
   if (candidate?.version !== 1 || !validRequestId(candidate.requestId)) return undefined;
   if (!Array.isArray(candidate.changedFiles) || candidate.changedFiles.some((path) => typeof path !== "string" || !isAbsolute(path))) return undefined;
+  const archived = record(candidate.archived);
+  if (candidate.archived !== undefined && (!archived || !Object.keys(archived).length
+    || Object.entries(archived).some(([name, hash]) => !/^\d{4}-\d{2}-\d{2}T[\w.+-]+\.md$/.test(name)
+      || typeof hash !== "string" || !MANIFEST_HASH_PATTERN.test(hash)))) return undefined;
   const stagedManifestHash = nonEmptyString(candidate.stagedManifestHash);
   if (!stagedManifestHash || !MANIFEST_HASH_PATTERN.test(stagedManifestHash)) return undefined;
   const ownerSessionId = candidate.ownerSessionId === undefined
@@ -170,6 +176,8 @@ export function parseVaultExtractRequest(value: unknown): VaultExtractRequest | 
     requestId: candidate.requestId,
     changedFiles: [...candidate.changedFiles].sort(),
     stagedManifestHash,
+    ...(candidate.moreBatches === true ? { moreBatches: true as const } : {}),
+    ...(archived ? { archived: archived as Record<string, string> } : {}),
     ...(ownerSessionId ? { ownerSessionId } : {}),
     ...(typeof createdAt === "number" ? { createdAt } : {}),
   };

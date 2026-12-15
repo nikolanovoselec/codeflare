@@ -123,13 +123,16 @@ export function runVaultEvidence(args, { vaultRoot, tempRoot, emit, chunk }) {
       rmSync(vaultEvidenceSpoolRoot(tempRoot, request.requestId, index), { force: true, recursive: true });
     }
     // Check inside the first worker call, never in the interactive Pi process.
-    if (request.changedFiles.length) {
+    let recovery = '';
+    if (request.changedFiles.length || request.archived) {
       const audit = spawnSync('nice', ['-n', '19', 'python3', '-IBS', join(import.meta.dirname, 'merge-vault-graph.py'),
-        '--audit', join(vaultRoot, 'graphify-out', 'vault-graph.json')], { encoding: 'utf8', timeout: 30_000, maxBuffer: 2048 });
+        '--recovery-options', join(vaultRoot, 'graphify-out', 'vault-graph.json')], { encoding: 'utf8', timeout: 30_000, maxBuffer: 16_384 });
       if (audit.status !== 0) throw new Error(audit.stderr?.trim() || 'Vault graph audit did not complete');
+      if (audit.stdout) recovery = `VAULT RECOVERY ${audit.stdout}`;
     }
-    const prompt = readFileSync(first, 'utf8').trimEnd() + '\n';
-    if (!request.changedFiles.length) {
+    const prompt = readFileSync(first, 'utf8').trimEnd() + '\n' + recovery
+      + (request.archived && !request.changedFiles.length ? 'VAULT ARCHIVE ONLY\n' : '');
+    if (!request.changedFiles.length && !request.archived) {
       emit(prompt + 'VAULT EVIDENCE NO CHANGES\n');
       return;
     }
@@ -177,6 +180,8 @@ export function runVaultEvidence(args, { vaultRoot, tempRoot, emit, chunk }) {
   if (state.seen !== state.receipts.length) throw new Error('Incomplete Vault evidence delivery');
   const graph = JSON.parse(chunk());
   if (!isGraphifyExtractionChunk(graph)) throw new Error('Invalid canonical Vault graph chunk');
+  if (graph.archived !== undefined) throw new Error('Archive mappings are root-owned');
+  if (state.request.archived) graph.archived = state.request.archived;
   const allowed = new Set(state.request.changedFiles);
   if ([...graph.nodes, ...graph.edges, ...graph.hyperedges].some(({ source_file }) => source_file !== null && !allowed.has(source_file))) {
     throw new Error('Vault graph provenance is outside the frozen request');

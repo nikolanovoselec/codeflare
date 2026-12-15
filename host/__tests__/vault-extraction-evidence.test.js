@@ -271,3 +271,17 @@ test('REQ-VAULT-038: delayed publication after retirement leaves no private page
     syncBuiltinESMExports();
   }
 });
+
+test('REQ-VAULT-032: archive-only work uses a page receipt and never accepts worker-supplied mappings', async t => {
+  const h = await fixture(t);
+  const archived = { '2026-01-01T00-00-00Z-first.md': 'a'.repeat(64) };
+  writeFileSync(h.vars, JSON.stringify({ version: 1, requestId, stagedManifestHash: 'b'.repeat(64), changedFiles: [], archived }));
+  const start = h.run(['start', prompt, h.vars, requestId]);
+  const spool = /^VAULT SPOOL (.+)$/m.exec(start)[1];
+  const page = decodePage(start);
+  assert.deepEqual(page.records, []);
+  const args = ['prepare', spool, page.receipt];
+  assert.throws(() => h.run(args, JSON.stringify({ ...JSON.parse(extractionChunk([])), archived })), /root-owned/);
+  h.run(args, extractionChunk([]));
+  assert.deepEqual(JSON.parse(readFileSync(h.workChunk, 'utf8')).archived, archived);
+});

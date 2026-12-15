@@ -4,6 +4,19 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-15: Recover saved evidence and drain Vault deltas
+
+- REQ-VAULT-016, REQ-VAULT-027, REQ-VAULT-032 and REQ-VAULT-038: recover supported legacy provenance during extraction, advance batch by batch and relocate verified archived references without re-extracting the archive.
+- REQ-TERM-009, REQ-GITHUB-334 and REQ-GITHUB-329: use contrasting Pi ink and a distinct green ACTIVE dot on filled cards. Accent private and internal visibility in GitHub Browser.
+
+## 2026-12-15: Match the compact mode selector to its text version
+
+- REQ-AGENT-278: Sweep the accent across the compact icon too, keeping the chevron static and matching Dashboard utility icons to the trigger’s white base.
+
+## 2026-12-15: Limit Recent Sessions on phones and tablets
+
+- REQ-GITHUB-334: Below 850 px of usable width, preview the fourth card after three full rows. Scroll older sessions inside the list instead of pushing the summaries down.
+
 ## 2026-12-15: Give tablet Code the same keyboard clearance as populated Vibe
 
 - REQ-TERM-016 and REQ-MOB-002: fit the single Code frame above the keyboard without also shrinking the terminal inside it. Keep per-pane clearance on phones and grids.

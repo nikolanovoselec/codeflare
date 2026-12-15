@@ -36,6 +36,9 @@
   letter-spacing: normal;
 }
 .dashboard-panel-header .header-actions { gap: var(--space-1); }
+.dashboard-panel-header :is(.header-settings-button, .header-user-menu, .operator-activity-trigger) {
+  color: var(--color-text-primary);
+}
 
 /* Align the settings glyph while retaining the whole button hit target. */
 .dashboard-panel-header .header-settings-button { margin-inline-end: -8px; }
@@ -207,7 +210,9 @@
 }
 
 .dashboard-session-list {
-  overflow: clip;
+  overflow-y: auto;
+  scrollbar-width: none;
+  max-block-size: var(--session-preview-height, none);
   border-radius: inherit;
 }
 .dashboard-guide + .dashboard-session-list { border-start-start-radius: 0; border-start-end-radius: 0; }
@@ -477,8 +482,7 @@
     contain: size;
     flex: 1;
     min-height: 0;
-    overflow-y: auto;
-    scrollbar-width: none;
+    max-block-size: none;
   }
   .dashboard-sessions-section + .dashboard-summaries {
     grid-template-columns: minmax(0, 1fr);

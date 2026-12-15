@@ -30,7 +30,7 @@ import DashboardGuide from './DashboardGuide';
 import { loadSettings, DASHBOARD_TIPS_CHANGED } from '../lib/settings';
 import { sessionStore, isAtUsageQuota } from '../stores/session';
 import { terminalWorkspaceStore } from '../stores/terminal-workspace';
-import { canOpenBrowserIde, orderedSessionCards, isSessionCloneTarget, isShutdownInProgress, recoveryDeleteFence, sessionCardStatus } from '../lib/session-presentation';
+import { canOpenBrowserIde, fitRecentSessions, orderedSessionCards, isSessionCloneTarget, isShutdownInProgress, recoveryDeleteFence, sessionCardStatus } from '../lib/session-presentation';
 import { createTerminalViewportClass } from '../lib/mobile';
 import { measureHeaderActions, measureProfileMenu } from '../lib/header-fit';
 import { githubStore } from '../stores/github';
@@ -208,7 +208,10 @@ const Dashboard: Component<DashboardProps> = (props) => {
       setSessionOverflow(false);
       return;
     }
-    const measure = () => setSessionOverflow(list.scrollHeight > list.clientHeight);
+    const measure = () => {
+      fitRecentSessions(list);
+      setSessionOverflow(list.scrollHeight > list.clientHeight);
+    };
     measure();
     if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(measure);

@@ -12,10 +12,12 @@ interleave with the load+merge+persist critical section.
 from __future__ import annotations
 
 import argparse
+import hashlib
 from collections import Counter
 import json
 import os
 import re
+import subprocess
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -167,15 +169,110 @@ def audit_sources(blob):
         raise MissingSources(f"Missing Vault evidence source: {summary}")
 
 
-def read_prior(graph: Path):
+def recover_sources(prior, vault, choices):
+    """Use only independent, already attributed document evidence. Never chain repairs."""
+    nodes = {node['id']: node for node in prior['nodes']}
+    if len(nodes) != len(prior['nodes']):
+        raise ValueError('ambiguous legacy node identity')
+    links = _edge_table(prior)
+    witnesses = {}
+    for link in links:
+        doc = nodes.get(link['source'])
+        if not doc or doc.get('file_type') != 'document' or not doc.get('source_file'):
+            continue
+        if link.get('relation') not in ('references', 'cites', 'rationale_for', 'contains'):
+            continue
+        source = doc['source_file']
+        path = vault / source
+        if (not link.get('source_file') or vault / link['source_file'] != path
+                or not path.is_relative_to(vault) or '..' in path.parts or path.name == 'Archive.md'
+                or link.get('confidence') not in ('EXTRACTED', 'INFERRED')):
+            continue
+        witnesses.setdefault(link['target'], {})[doc['id']] = link['confidence']
+
+    questions = []
+    def restore(item, subject, documents, automatic=False):
+        sources = {}
+        for key in sorted(documents):
+            source = nodes[key]['source_file']
+            sources.setdefault(vault / source, source)
+        if not sources:
+            return  # The strict re-audit below reports unresolved records.
+        options = list(sources.values())
+        index = 0
+        if not automatic or len(options) > 1:
+            if choices is not None:
+                if len(questions) >= len(choices):
+                    raise ValueError('incomplete Vault recovery')
+                index = choices[len(questions)]
+                if type(index) is not int or not 0 <= index < len(options):
+                    raise ValueError('invalid Vault recovery choice')
+            questions.append({'subject': subject, 'sources': options})
+        item['source_file'] = options[index]
+
+    def label(key):
+        return nodes[key].get('label', key)[:120]
+
+    for key, node in nodes.items():
+        if node.get('file_type') not in ('document', 'code', 'rationale') or node.get('source_file') not in (None, ''):
+            continue
+        direct = [doc for doc, confidence in witnesses.get(key, {}).items() if confidence == 'EXTRACTED']
+        restore(node, [label(key)], direct, automatic=True)
+    for link in links:
+        if (link.get('source_file') not in (None, '') or link.get('confidence') != 'INFERRED'
+                or link.get('relation') not in ('conceptually_related_to', 'rationale_for')):
+            continue
+        a, b = link['source'], link['target']
+        if a == b or any(nodes[k].get('file_type') != 'concept' for k in (a, b)):
+            continue
+        left, right = witnesses.get(a, {}), witnesses.get(b, {})
+        shared = [doc for doc in left.keys() & right.keys() if 'EXTRACTED' in (left[doc], right[doc])]
+        restore(link, [label(a), link['relation'], label(b)], shared)
+    audit_sources(prior)
+    if choices is not None and len(questions) != len(choices):
+        raise ValueError('unexpected Vault recovery choice')
+    return questions
+
+
+def read_prior(graph: Path, *, preview=False, recovery=None, audit_only=False):
     if graph.name != "vault-graph.json" or graph.resolve() != graph or graph.is_symlink():
         raise ValueError("unsafe Vault graph path")
-    if not graph.exists():
+    if not graph.exists() and recovery is None:
         return {"nodes": [], "links": []}
     if not graph.is_file():
         raise ValueError("invalid Vault graph")
-    prior = json.loads(graph.read_text(encoding="utf-8"))
-    audit_sources(prior)
+    raw = graph.read_bytes()
+    prior = json.loads(raw)
+    # Old stem-based exporters gave a lone dotfile an empty ID. Only migrate
+    # an unreferenced, unambiguous document; never silently detach a relation.
+    if preview or recovery is not None or not audit_only:
+        blank = [node for node in prior['nodes'] if node.get('id') == '']
+        if len(blank) == 1:
+            node = blank[0]
+            source = node.get('source_file')
+            if (node.get('file_type') == 'document' and isinstance(source, str)
+                    and Path(source).name.startswith('.') and Path(source).name == node.get('label')):
+                key = 'document_' + hashlib.sha256(source.encode()).hexdigest()
+                if any(other.get('id') == key for other in prior['nodes']):
+                    raise ValueError('conflicting legacy document identity')
+                node['id'] = key
+    try:
+        audit_sources(prior)
+    except MissingSources as error:
+        digest = hashlib.sha256(raw).hexdigest()
+        if preview:
+            try:
+                questions = recover_sources(prior, graph.parent.parent, None)
+            except MissingSources:
+                raise error from None
+            print(json.dumps({'digest': digest, 'questions': questions}, separators=(',', ':')))
+        elif isinstance(recovery, dict) and recovery.get('digest') == digest and isinstance(recovery.get('choices'), list):
+            recover_sources(prior, graph.parent.parent, recovery['choices'])
+        else:
+            raise
+    else:
+        if recovery is not None:
+            raise ValueError('saved Vault graph changed since recovery review')
     return prior
 
 
@@ -224,10 +321,60 @@ def _cumulative_evidence(vault, prior, extraction):
     return evidence
 
 
+def relocate_captures(vault, prior, archived):
+    """Use the compactor's verified entry index, never Markdown substring matches."""
+    sessions = vault / 'Raw' / 'Sessions'
+    archive = sessions / 'Archive.md'
+    if not archive.exists() and not archived:
+        return
+    if archive.resolve() != archive or not archive.is_file():
+        raise ValueError('unsafe or missing session archive')
+
+    def records():
+        yield from prior['nodes']
+        for link in _edge_table(prior):
+            yield link
+            yield from link.get('also_seen', [])
+        for container in (prior, prior.get('graph', {})):
+            yield from container.get('hyperedges', [])
+
+    hot = {p.name for p in sessions.iterdir()}
+    candidates = []
+    for item in records():
+        source = item.get('source_file') or ''
+        if 'Raw/Sessions/' not in source:
+            continue
+        path = vault / source
+        if path.parent == sessions and path.name not in hot:
+            candidates.append((item, path.name))
+    if not candidates and not archived:
+        return
+    # The same parser is shipped in the image and used by the deletion gate.
+    compactor = Path('/opt/codeflare/scripts/compact-session-captures.mjs')
+    if not compactor.is_file():
+        compactor = next(root / 'scripts/compact-session-captures.mjs' for root in Path(__file__).parents
+                         if (root / 'scripts/compact-session-captures.mjs').is_file())
+    result = subprocess.run(['node', '--input-type=module', '-e', '''
+        import {readFileSync} from 'node:fs';
+        const {parseSessionArchive} = await import(process.argv[1]);
+        const entries = parseSessionArchive(readFileSync(0));
+        process.stdout.write(JSON.stringify(Object.fromEntries(entries.map(c => [c.filename, c.sha256]))));
+    ''', compactor.as_uri()], input=archive.read_bytes(), capture_output=True, timeout=30, check=True)
+    verified = json.loads(result.stdout)
+    if not isinstance(archived, dict) or any(not isinstance(digest, str) or verified.get(name) != digest
+                                             for name, digest in archived.items()):
+        raise ValueError('archive does not match frozen capture hashes')
+    for item, name in candidates:
+        if name in verified:
+            item['source_file'] = str(archive)
+            item['source_location'] = 'archive:' + name
+
+
 def merge_semantic(extraction: dict[str, Any], graph: Path) -> None:
     """The extraction caller holds the writer lock through atomic publication."""
-    prior = read_prior(graph)  # Recheck under the writer lock, even after preflight.
-    if not extraction.get("nodes"):
+    prior = read_prior(graph, recovery=extraction.get("recovery"))  # Recheck under the writer lock, even after preflight.
+    archived = extraction.get('archived', {})
+    if not extraction.get("nodes") and not (archived and prior['nodes'] and not extraction.get('edges') and not extraction.get('hyperedges')):
         raise ValueError("empty semantic extraction")
     import networkx as nx
     from graphify.cluster import cluster
@@ -235,6 +382,7 @@ def merge_semantic(extraction: dict[str, Any], graph: Path) -> None:
 
     audit_sources(extraction)
     vault = graph.parent.parent
+    relocate_captures(vault, prior, archived)
     evidence = _cumulative_evidence(vault, prior, extraction)
     expected = Counter(_attributions(vault, evidence))
     # NetworkX may collapse different relations on one pair for clustering.
@@ -255,15 +403,17 @@ def merge_semantic(extraction: dict[str, Any], graph: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--audit", action="store_true", help="check saved sources without writing or loading Graphify")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--recovery-options", action="store_true", help="preview supported legacy repairs without writing")
+    modes.add_argument("--audit", action="store_true", help="check saved sources without writing or loading Graphify")
     parser.add_argument("chunk", type=Path, nargs="?")
     parser.add_argument("vault_graph", type=Path)
     args = parser.parse_args()
-    if args.audit:
+    if args.audit or args.recovery_options:
         if args.chunk is not None:
             parser.error("--audit takes only the Vault graph path")
         try:
-            read_prior(args.vault_graph)
+            read_prior(args.vault_graph, preview=args.recovery_options, audit_only=args.audit)
         except MissingSources as error:
             raise SystemExit(str(error)) from None
         except (OSError, KeyError, TypeError, AttributeError, ValueError, RuntimeError):
