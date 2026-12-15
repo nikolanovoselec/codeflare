@@ -246,7 +246,7 @@ Check centering without an active [repository restore notice](#repository-restor
 - Switch from a populated Vibe conversation to [Code](../../sdd/spec/terminal.md#req-term-016-terminal-pane-reconnect-and-resize-authority). Compare header edges and the area below, including terminal tabs. Expect the same dimensions, never the compact Chat height. Phones stay edge to edge.
 - Return to the same running Chat from Dashboard without reloading it.
 - In Pi Code, look for the workspace gradient behind uncolored terminal cells. Check text, selection, cursor and message fills remain solid. A manual Bash tab keeps its normal background.
-- Open the tablet keyboard in populated Vibe and in single Code. Compare the header position and bottom edge: Code should use the same reduced top gutter and reach the keyboard without an extra blank band. Close it and check the centered frame returns.
+- Open the tablet keyboard in populated Vibe and single Code. Compare reduced top gutters and usable height above the keyboard, allowing for safe areas and the frame cap. Close the keyboard and verify centering returns.
 - On tablet and desktop add a Classic tab and open the layout picker. Neither should expand Code.
 - Activate tiling, return to tabs, open MultiView and return to a single untiled session. Only active grids fill the workspace.
 - Check the terminal refits without font scaling, input reaches the focused pane, and passive refits preserve scroll position and resize ownership.
@@ -658,7 +658,7 @@ Compare the [Dashboard launcher](../../sdd/spec/github.md#req-github-331-dashboa
 
 At default scale, check the 64 px tip strip sits 12 px above a full-width, 50 px tall **+ NEW SESSION** button on phones. Above 640 CSS px, check the 50 px strip sits 16 px left of a 162 × 50 px button. Check vertical centering through small resizes, including 1023–1024 px, and space for two lines where needed. Repeat with tips off: verify the same button dimensions without an empty strip.
 
-In [Storage Browser](../../sdd/spec/storage.md#req-stor-261-storage-breadcrumb-navigation), check that only `~/` in the path uses the accent, even inside a folder. In [Storage Usage](../../sdd/spec/storage.md#req-stor-264-dashboard-storage-rows-and-bucket-usage), the MDI database icon before the bucket name uses the same accent. On Dashboard and in the session switcher, compare the Pi glyph beside the session name with both summary icons. Look for the same visible size and selected accent on running and stopped cards. The metric icons stay gray.
+In [Storage Browser](../../sdd/spec/storage.md#req-stor-261-storage-breadcrumb-navigation), check that only `~/` in the path uses the accent, even inside a folder. In [Storage Usage](../../sdd/spec/storage.md#req-stor-264-dashboard-storage-rows-and-bucket-usage), the MDI database icon before the bucket name uses the same accent. On Dashboard and in the session switcher, compare the Pi glyph beside the session name with both summary icons. Look for the same visible size and selected accent on running and stopped cards.
 
 Check white (`#E8E8E8`) headings, profile, bucket, session, repository, file and folder names, plus Files, Folders, Storage, Transcript and Repos labels. On stopped Dashboard and switcher cards, CPU, MEM and HDD labels and icons match the white session name. Check gray (`#BCBCBC`) readings, other values, counts, timestamps, browser metadata, tips and guides. Running rows keep contrasting ink on their accent fill.
 
