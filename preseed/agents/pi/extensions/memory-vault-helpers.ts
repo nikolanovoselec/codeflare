@@ -1,3 +1,4 @@
+import { closeSync, constants, fstatSync, lstatSync, openSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { isAbsolute, join, relative, sep } from "node:path";
 
@@ -8,6 +9,46 @@ export const MEMORY_CAPTURE_MAX_TURNS = 10;
 export const MEMORY_CAPTURE_MAX_TOTAL_CHARS = 200000;
 export const MEMORY_CAPTURE_MAX_TURN_CHARS = 10000;
 export const EXTRACTION_RUNNING_TTL_MS = 30 * 60 * 1000;
+
+// Only the background worker may wait briefly for a concurrent decision.
+// Keep child_process out of the shared module's runtime imports (Workers).
+export function withVaultClaim(
+  spawnSync: typeof import("node:child_process").spawnSync,
+  path: string,
+  claimed: () => boolean,
+  mode: "root" | "worker" | "allow-missing" = "root",
+): boolean {
+  const worker = mode === "worker";
+  let fd: number | undefined;
+  try {
+    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const generation = fstatSync(fd);
+    if (!generation.isFile()) return false;
+    // Linux flock follows the open file description shared with child fd 3.
+    // The parent retains the claim until close, including after flock exits.
+    const claim = spawnSync("/usr/bin/flock", worker ? ["-w", "1", "3"] : ["-n", "3"], {
+      stdio: ["ignore", "ignore", "ignore", fd], timeout: worker ? 1500 : 1000,
+    });
+    if (claim.status !== 0) return false;
+    const current = lstatSync(path);
+    if (current.dev !== generation.dev || current.ino !== generation.ino) return false;
+    return claimed();
+  } catch (error) {
+    return mode === "allow-missing" && (error as NodeJS.ErrnoException).code === "ENOENT";
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+// A cheap invalidation key, never proof of valid evidence. Graph publication
+// replaces the inode; ctime also catches in-place changes of the same size.
+export function vaultGraphRevision(vaultRoot: string): string | undefined {
+  try {
+    const stat = lstatSync(join(vaultRoot, "graphify-out", "vault-graph.json"), { bigint: true });
+    if (stat.isFile()) return `${stat.dev}:${stat.ino}:${stat.ctimeNs}:${stat.size}`;
+  } catch { /* Missing or unreadable graphs must not acquire a blocker. */ }
+  return undefined;
+}
 
 // The original UUID belongs exclusively to the first delivery. Reminders
 // share its frozen snapshot but never its temporary files or receipt.
@@ -61,6 +102,9 @@ export interface VaultExtractRequest {
   requestId: string;
   changedFiles: string[];
   stagedManifestHash: string;
+  moreBatches?: true;
+  reconcile?: true;
+  archived?: Record<string, string>;
   ownerSessionId?: string;
   createdAt?: number;
 }
@@ -79,6 +123,7 @@ export interface PublicExtractionRequest {
 export interface ExtractionTranscriptFacts {
   stopped?: true;
   launchCount: number;
+  lastVaultReminder?: number;
   giveup: boolean;
   attemptCount: number;
   pendingLaunch: boolean;
@@ -156,7 +201,11 @@ export function parseMemoryCaptureRequest(value: unknown): MemoryCaptureRequest 
 export function parseVaultExtractRequest(value: unknown): VaultExtractRequest | undefined {
   const candidate = record(value);
   if (candidate?.version !== 1 || !validRequestId(candidate.requestId)) return undefined;
-  if (!Array.isArray(candidate.changedFiles) || candidate.changedFiles.some((path) => typeof path !== "string" || !isAbsolute(path))) return undefined;
+  if (!Array.isArray(candidate.changedFiles) || candidate.changedFiles.some((path) => typeof path !== "string" || !isAbsolute(path) || !/\.md$/i.test(path))) return undefined;
+  const archived = record(candidate.archived);
+  if (candidate.archived !== undefined && (!archived || !Object.keys(archived).length
+    || Object.entries(archived).some(([name, hash]) => !/^\d{4}-\d{2}-\d{2}T[\w.+-]+\.md$/.test(name)
+      || typeof hash !== "string" || !MANIFEST_HASH_PATTERN.test(hash)))) return undefined;
   const stagedManifestHash = nonEmptyString(candidate.stagedManifestHash);
   if (!stagedManifestHash || !MANIFEST_HASH_PATTERN.test(stagedManifestHash)) return undefined;
   const ownerSessionId = candidate.ownerSessionId === undefined
@@ -170,6 +219,9 @@ export function parseVaultExtractRequest(value: unknown): VaultExtractRequest | 
     requestId: candidate.requestId,
     changedFiles: [...candidate.changedFiles].sort(),
     stagedManifestHash,
+    ...(candidate.reconcile === true ? { reconcile: true as const } : {}),
+    ...(candidate.moreBatches === true ? { moreBatches: true as const } : {}),
+    ...(archived ? { archived: archived as Record<string, string> } : {}),
     ...(ownerSessionId ? { ownerSessionId } : {}),
     ...(typeof createdAt === "number" ? { createdAt } : {}),
   };
@@ -423,7 +475,11 @@ export function extractionTranscriptFacts(input: {
         ? "failed"
         : "missing";
   const stopped = calls.some(call => /^(Stopped(?: \(user request\))?|Aborted|Cancelled|Canceled)$/i.test(notifications.get(call.id) ?? ""));
-  return { launchCount, giveup, attemptCount: calls.length, pendingLaunch, state, ...(stopped ? { stopped: true as const } : {}) };
+  return {
+    launchCount, giveup, attemptCount: calls.length, pendingLaunch, state,
+    ...(input.job === "vault-extract" && launchCount ? { lastVaultReminder: launches[launchCount - 1].reminder } : {}),
+    ...(stopped ? { stopped: true as const } : {}),
+  };
 }
 
 /** Trim-only recovery: a later completed turn proves delivery was consumed. A
@@ -483,6 +539,24 @@ export function isVaultExcludedPath(vaultRoot: string, path: string): boolean {
   if (rel.startsWith("Raw/Sessions/") && !/^Raw\/Sessions\/[^./][^/]*\.md$/.test(rel)) return true;
   if (VAULT_PRESEED_ROOT_FILES.has(rel)) return true;
   return VAULT_GENERATED_PREFIXES.some((prefix) => rel === prefix || rel.startsWith(`${prefix}/`));
+}
+
+// A cheap invalidation key for reviewed documents. Never follow a link out
+// of the Vault, even when rechecking an untrusted persisted blocker.
+export function vaultCandidateRevision(root: string, path: string): string {
+  if (!path.startsWith(root + sep) || path.includes("\0") || !/\.md$/i.test(path)
+    || isVaultExcludedPath(root, path)) return "excluded";
+  try {
+    let current = root;
+    for (const part of path.slice(root.length + 1).split(sep)) {
+      if (!part || part === "." || part === "..") return "excluded";
+      current = join(current, part);
+      const stat = lstatSync(current, { bigint: true });
+      if (stat.isSymbolicLink()) return "link";
+      if (current === path && stat.isFile()) return `${stat.dev}:${stat.ino}:${stat.ctimeNs}:${stat.size}`;
+    }
+  } catch { /* Recheck when an unavailable document is restored. */ }
+  return "unavailable";
 }
 
 export const VAULT_MANIFEST_VERSION = 1;

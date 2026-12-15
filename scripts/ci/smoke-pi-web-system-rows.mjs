@@ -1362,6 +1362,7 @@ try {
   if (root.querySelectorAll('article.msg.system').length !== 2 || !chat.messages.includes(live)) {
     throw Error('the live SYSTEM entry did not render as a hidden row');
   }
+  ${presentationScript}
   // Use the real workspace styles with the outer header and Chat shell boxes.
   for (const width of [390, 640, 641, 660, 797, 820, 1023, 1024, 1440]) {
     const viewport = document.createElement('iframe');
@@ -1589,7 +1590,6 @@ try {
       + '<div class="terminal-container" style="flex:1"></div></div></div></main></div></div>';
     const workspace = layout.firstElementChild, header = workspace.firstElementChild;
     const middle = workspace.querySelector('.layout-middle'), terminal = workspace.querySelector('.layout-terminal-container');
-    ${presentationScript}
     const phone = doc.defaultView.matchMedia('(max-width: 640px)').matches;
     for (const [kind, tiled, mode, grid] of [
       ['session', false, 'classic', false], ['session', true, 'classic', true], ['session', false, 'classic', false],
@@ -1631,12 +1631,12 @@ try {
       + guide(help) + '<div class="stat-card__header"><svg class="stat-card__icon" width="14" height="14"></svg>' + login + '</div><div class="stat-card__metrics">' + rows.repeat(3) + '</div></div></section>';
     const readings = [['CPU', '18/100%'], ['MEM', '1.2/3.0G'], ['HDD', '2.1G/10G']]
       .map(([label, value]) => metric.replace('Files', label).replace('>12<', '>' + value + '<')).join('');
-    const card = '<div class="stat-card session-stat-card" data-status="running"><div class="stat-card__header"><span class="stat-card__icon stat-card__icon--pi"><svg viewBox="2 2 20 20"></svg></span><span class="stat-card__title type-section-header session-stat-card__name">Pi #1 with a very long workspace title that must not move any controls</span><button class="session-stat-card__menu-trigger">⋮</button></div>'
+    const card = '<div class="stat-card session-stat-card" data-status="running"><div class="stat-card__header"><span class="stat-card__icon stat-card__icon--pi"><svg viewBox="2 2 20 20"></svg></span><span class="stat-card__title type-section-header session-stat-card__name">Pi #1 with a very long workspace title that must not move any controls</span><span class="session-stat-card__dot session-stat-card__dot--success"></span><button class="session-stat-card__menu-trigger">⋮</button></div>'
       + '<div class="session-stat-card__body"><div class="stat-card__metrics">' + readings + '</div></div>'
       + '<div class="session-stat-card__details"><span>Transcript <strong>12.4 MB</strong></span><span>Repos <strong>3</strong></span></div></div>';
     doc.querySelector('.layout').innerHTML = '<div class="layout-middle"><main class="layout-main"><div class="dashboard dashboard-container"><div class="dashboard-panel-wrapper"><div class="dashboard-panel-header"><div class="header-logo header-navigation"><svg width="22" height="22" class="header-logo-icon"></svg><span class="header-logo-text header-logo-text--scramble">CODEFLARE</span></div><div class="header-spacer"></div><div class="header-actions"><button class="header-settings-button"><span style="width:20px">⚙</span></button></div></div>'
       + '<div class="dashboard-panel"><div class="dashboard-panel-body"><div class="dashboard-content"><div class="dashboard-shared">'
-      + '<div class="dashboard-launch">' + (tips ? strip : '') + '<div class="dashboard-new-session-wrapper"><button class="dashboard-new-session-btn">+ New Session</button></div></div>'
+      + '<div class="dashboard-launch">' + (tips ? strip : '') + '<div class="dashboard-new-session-wrapper"><button class="dashboard-new-session-btn"><span class="dashboard-new-session-label">+ New Session</span></button></div></div>'
       + '<div class="dashboard-overview"><div class="dashboard-summaries">'
       + summary('GitHub Latest', 'Open a repo by name.\\nUse its timestamp to clone.', '<a class="stat-card__title type-section-header dashboard-github-card__link">OctoCat</a>', rows.latest)
       + summary('Storage Usage', 'Check file and folder counts\\nand how much space they use.', '<span class="stat-card__title type-section-header">Example</span>', metric)
@@ -1781,29 +1781,44 @@ try {
     };
     checkFrame();
     checkLaunch();
+    // Compare the visible capitals, not the font's line box.
+    function checkCapCenter(label, target, description) {
+      const cap = doc.createElement('span');
+      cap.style.cssText = 'display:inline-block;height:1cap;vertical-align:baseline';
+      label.append(cap);
+      near(box(cap).top + box(cap).height / 2, box(target).top + box(target).height / 2, description);
+      cap.remove();
+    }
+    const launchLabel = button.firstElementChild;
+    checkCapCenter(launchLabel, button, 'NEW SESSION capitals centered in button');
     const mode = doc.createElement('button');
     mode.className = 'session-switcher';
     mode.innerHTML = '<span></span><svg width="18" height="18" fill="currentColor"></svg>';
     const letters = mode.firstElementChild, chevron = mode.lastElementChild;
     find('.header-actions').prepend(mode);
     const reduced = doc.defaultView.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    for (const [surface, title] of [['terminal', 'Code Mode'], ['chat', 'Vibe Mode']]) {
-      mode.dataset.workspaceMode = surface;
-      letters.textContent = title;
+    checkInk(find('.header-settings-button span'), primary);
+    for (const name of ['header-user-menu', 'header-icon-button operator-activity-trigger']) {
+      const action = doc.createElement('button');
+      action.className = name;
+      mode.after(action);
+      checkInk(action, primary);
+      action.remove();
+    }
+    function checkModeSweep(surface, compact) {
       const label = textStyle(letters);
-      if (label.fontSize !== '16px' || label.fontWeight !== '600' || label.textTransform !== 'uppercase'
-          || doc.defaultView.getComputedStyle(mode, '::before').backgroundImage !== 'none'
-          || textStyle(chevron).fill !== textStyle(mode).color) throw Error(width + ': mode label, rim or chevron');
+      checkInk(letters, primary);
       const motion = mode.getAnimations({ subtree: true });
       if (reduced) {
         if (motion.length || label.webkitTextFillColor !== label.color) throw Error(width + ': reduced motion needs static readable text');
-        continue;
+        return;
       }
-      if (motion.length !== 1 || motion[0].effect.target !== letters || label.backgroundClip !== 'text'
-          || label.webkitTextFillColor !== 'rgba(0, 0, 0, 0)') throw Error(width + ': only mode letters should animate');
+      if (motion.length !== 1 || motion[0].effect.target !== letters || motion[0].effect.getTiming().duration !== 9600) throw Error(width + ': expected one mode sweep');
+      if (compact ? label.maskImage === 'none' || label.backgroundClip === 'text'
+          : label.backgroundClip !== 'text' || label.webkitTextFillColor !== 'rgba(0, 0, 0, 0)') throw Error(width + ': incorrect mode sweep clipping');
       const gradient = label.backgroundImage;
       mode.style.setProperty('--color-accent', surface === 'chat' ? '#38cc99' : '#ffcc33');
-      if (label.backgroundImage === gradient) throw Error(width + ': mode letters ignore accent');
+      if (label.backgroundImage === gradient) throw Error(width + ': mode sweep ignores accent');
       const sweep = motion[0];
       sweep.pause();
       const sample = fraction => {
@@ -1813,9 +1828,28 @@ try {
       const start = sample(0.4), end = sample(0.6);
       if (!(surface === 'chat' ? start < end : start > end)) throw Error(width + ': incorrect accent direction for ' + surface);
     }
-    letters.remove();
+    for (const [surface, title] of [['terminal', 'Code Mode'], ['chat', 'Vibe Mode']]) {
+      mode.dataset.workspaceMode = surface;
+      letters.textContent = title;
+      const label = textStyle(letters);
+      if (label.fontSize !== '16px' || label.fontWeight !== '600' || label.textTransform !== 'uppercase'
+          || doc.defaultView.getComputedStyle(mode, '::before').backgroundImage !== 'none'
+          || textStyle(chevron).fill !== textStyle(mode).color) throw Error(width + ': mode label, rim or chevron');
+      checkCapCenter(letters, chevron, title + ' centered on chevron');
+      checkCapCenter(letters, find('.header-settings-button span'), title + ' centered on header actions');
+      checkModeSweep(surface, false);
+    }
+    chevron.remove();
     mode.classList.add('session-switcher--mobile');
-    if (mode.getAnimations({ subtree: true }).length) throw Error(width + ': compact selector must remain static');
+    letters.innerHTML = '<svg width="22" height="22" fill="currentColor"></svg>';
+    letters.style.setProperty('--mode-icon', 'url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22%3E%3Cpath d=%22M2 2H22V22H2Z%22/%3E%3C/svg%3E")');
+    for (const surface of ['terminal', 'chat']) {
+      mode.dataset.workspaceMode = surface;
+      checkModeSweep(surface, true);
+      near(box(letters).width, 22, 'compact mode icon width');
+      near(box(mode).width, 44, 'compact mode target width');
+      if (textStyle(letters.firstElementChild).visibility !== (reduced ? 'visible' : 'hidden')) throw Error(width + ': compact icon fallback');
+    }
     mode.remove();
     function checkLaunchLabels(control, labels) {
       const original = control.textContent;
@@ -1839,7 +1873,7 @@ try {
     near(counter.left + counter.width / 2, box(button).left + box(button).width / 2, 'centered count');
     checkLaunch();
     button.style.removeProperty('background');
-    button.textContent = '+ New Session';
+    button.replaceChildren(launchLabel);
     if (tips) checkRotation();
     if (tips && width === 390) {
       // A 320px phone minus its gutters, with enlarged system text.
@@ -1889,8 +1923,9 @@ try {
       + '<div class="dashboard-session-list" role="region" aria-label="Recent Sessions"></div></div></section>');
     const frame = find('.dashboard-session-frame'), list = find('.dashboard-session-list');
     const sessionGuide = frame.querySelector('.dashboard-guide');
-    for (const count of [1, 3, 4, 6]) {
+    for (const count of [1, 3, 4, 8]) {
       list.innerHTML = card.repeat(count);
+      presentation.fitRecentSessions(list);
       if (phone) {
         checkFrame();
         if (count === 1) {
@@ -1904,7 +1939,7 @@ try {
       if (count === 4) {
         find('.dashboard-session-heading').insertAdjacentHTML('beforeend', '<small>Scroll to see more</small>');
         checkBodyType(find('.dashboard-session-heading small'));
-        if (wide) list.tabIndex = 0;
+        list.tabIndex = 0;
       }
       if (textStyle(frame).borderTopStyle !== 'solid' || list.clientTop || textStyle(list.firstElementChild).borderLeftStyle !== 'none') throw Error(width + ': expected one session frame');
       for (const label of [list.querySelector('.session-stat-card__name'), find('.dashboard-github-card__link'), summaries.lastElementChild.querySelector('.stat-card__title')]) {
@@ -1916,13 +1951,14 @@ try {
         near(box(frame).bottom, box(summaries).bottom, 'session frame bottom');
         near(box(summaries.lastElementChild).top - box(summaries.firstElementChild).bottom, 24, 'summary section gap');
         for (const row of list.children) near(box(row).height, 124, 'session row height');
-        if (count >= 4) {
-          const preview = box(list).bottom - box(list.children[3]).top;
-          if (!tips) near(preview, 42, 'fourth session preview');
-          else if (preview <= 42 || preview >= 124) throw Error(width + ': expected a larger partial fourth session with guides, got ' + preview);
-        }
       }
-      if ((list.scrollHeight > list.clientHeight) !== (wide && count >= 4)) throw Error(width + ': unexpected session overflow for ' + count);
+      if ((list.scrollHeight > list.clientHeight) !== (count >= 4)) throw Error(width + ': unexpected session overflow for ' + count);
+      if (count >= 4) {
+        const preview = box(list).bottom - box(list.children[3]).top;
+        if (!wide || !tips) near(preview, 42, 'fourth session preview');
+        else if (preview <= 42 || preview >= 124) throw Error(width + ': expected a larger partial fourth session with guides, got ' + preview);
+        scrollToEnd(list, list.lastElementChild, sessionGuide);
+      }
     }
     function checkDivider(first, second) {
       const divider = () => doc.defaultView.getComputedStyle(second, '::before');
@@ -1967,7 +2003,19 @@ try {
       const summaryIcon = summaries.querySelector('.stat-card__icon');
       near(box(piIcon).width, box(summaryIcon).width, 'Pi and summary icon width');
       near(box(piIcon).height, box(summaryIcon).height, 'Pi and summary icon height');
-      checkInk(piIcon, textStyle(summaryIcon).color);
+      checkInk(piIcon, textStyle(row).color);
+      const dot = row.querySelector('.session-stat-card__dot');
+      for (const ink of ['#000', '#fff']) {
+        row.style.setProperty('--dashboard-action-fill', ink === '#000' ? '#ffdd00' : '#075b99');
+        const style = textStyle(dot);
+        if (style.backgroundColor !== 'rgb(0, 224, 67)' || style.outlineColor !== 'rgb(16, 34, 21)' || style.outlineWidth !== '2px') {
+          throw Error(width + ': active green must remain distinct on both light and dark accents');
+        }
+        row.style.setProperty('--dashboard-action-ink', ink);
+        checkInk(piIcon, textStyle(row).color);
+      }
+      row.style.removeProperty('--dashboard-action-ink');
+      row.style.removeProperty('--dashboard-action-fill');
       if (wide) {
         near(originalHeight, 124, 'wide card height');
         for (const detail of row.querySelectorAll('.session-stat-card__details strong')) {
@@ -2005,6 +2053,7 @@ try {
       const activeColor = textStyle(row).backgroundColor;
       row.dataset.status = 'stopping';
       if (textStyle(row).backgroundColor !== activeColor) throw Error(width + ': stopping lost its accent');
+      checkInk(piIcon, textStyle(row).color);
       row.dataset.status = 'stopped';
       if (textStyle(row).backgroundColor === activeColor) throw Error(width + ': no running accent');
       checkInk(piIcon, textStyle(summaryIcon).color);
@@ -2027,6 +2076,7 @@ try {
           row.insertAdjacentHTML('beforeend', '<button class="session-stat-card__retry">Retry</button>');
         }
         const accented = textStyle(row).backgroundColor === activeColor;
+        checkInk(piIcon, accented ? textStyle(row).color : textStyle(summaryIcon).color);
         if (accented === failed) throw Error(width + ': incorrect accent for ' + message);
         if (row.parentElement === list && list.childElementCount === 1 && textStyle(row).boxShadow === 'none') {
           throw Error(width + ': missing separator above empty session space during ' + message);
@@ -2073,8 +2123,29 @@ try {
     create.remove();
     const [current, nextCard] = picker.querySelectorAll('.session-stat-card');
     checkSessionCard(current);
-    checkDivider(current, nextCard);
     if (wide) near(box(current).width, 466, 'full-width picker card inside one border');
+    nextCard.parentElement.after(nextCard.parentElement.cloneNode(true));
+    function checkCurrentOutline(row, gap) {
+      const marker = doc.defaultView.getComputedStyle(row, '::after');
+      if (marker.top !== gap || marker.bottom !== '0px' || marker.left !== '0px' || marker.right !== '0px'
+          || marker.pointerEvents !== 'none' || marker.content === 'none') {
+        throw Error(width + ': current workspace outline must start below the divider and cover the full card');
+      }
+      for (const edge of ['Top', 'Right', 'Bottom', 'Left']) {
+        if (marker['border' + edge + 'Width'] !== '1px' || marker['border' + edge + 'Color'] !== textStyle(row).color) {
+          throw Error(width + ': missing current workspace outline at ' + edge);
+        }
+      }
+    }
+    nextCard.classList.add('session-stat-card--active');
+    checkDivider(current, nextCard);
+    checkCurrentOutline(nextCard, '3px');
+    current.dataset.status = 'stopped';
+    checkCurrentOutline(nextCard, '1px');
+    current.dataset.status = 'running';
+    nextCard.classList.remove('session-stat-card--active');
+    current.classList.add('session-stat-card--active');
+    checkCurrentOutline(current, '0px');
     picker.remove();
     const [latest, usage] = summaries.children;
     near(box(latest).width, box(usage).width, 'summary widths');
@@ -2085,10 +2156,9 @@ try {
       near(box(frame).width, (box(content).width - 24) / 2, 'session frame width');
       near(box(frame).height, box(summaries).bottom - box(latest.querySelector('.stat-card')).top, 'session frame matches summary stack');
       if (!tips) near(box(frame).height, 416, 'session frame height');
-      scrollToEnd(list, list.lastElementChild, sessionGuide);
     } else {
-      if (list.scrollHeight > list.clientHeight || box(summaries).top < box(list.lastElementChild).bottom) {
-        throw Error(width + ': narrow Dashboard must show every session before the summaries without a nested scroll');
+      if (box(summaries).top < box(frame).bottom) {
+        throw Error(width + ': summaries overlap the scrolling session frame');
       }
       if (body.scrollHeight > body.clientHeight) scrollToEnd(body, usage);
     }
@@ -2258,6 +2328,15 @@ try {
     near(box(clone).height, 44, 'metadata hit target');
     checkBodyType(link);
     checkMetadata(clone, false);
+    clone.style.setProperty('--color-accent', accent);
+    for (const visibility of ['private', 'internal', 'public']) {
+      clone.firstElementChild.textContent = visibility;
+      clone.firstElementChild.dataset.visibility = visibility;
+      checkInk(clone.firstElementChild, visibility === 'public' ? secondary : accent);
+      checkInk(clone.children[1], secondary);
+      checkInk(clone.lastElementChild, secondary);
+    }
+    clone.style.removeProperty('--color-accent');
     if (link.scrollWidth > link.clientWidth + 1) throw Error(width + ': short repository name truncated');
     link.firstElementChild.textContent = 'a-long-repository-name-'.repeat(5) + 'suffix';
     if (link.scrollWidth <= link.clientWidth || textStyle(link).textOverflow !== 'ellipsis' || textStyle(link).direction !== 'rtl'

@@ -9,6 +9,10 @@ import { HEADER_ICON_SLOT } from '../lib/header-fit';
 import '../styles/header.css';
 import '../styles/session-switcher.css';
 
+// Reuse the fallback glyph as the clipping shape for the moving accent.
+const modeGlyph = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="${mdiFormDropdown}"/></svg>`;
+const modeMask = `url("data:image/svg+xml,${encodeURIComponent(modeGlyph)}")`;
+
 const choices = [
   { value: 'chat', name: 'Vibe' },
   { value: 'terminal', name: 'Code' },
@@ -127,7 +131,11 @@ export default function PiWorkspaceMode(props: PiWorkspaceModeBinding & { presen
         aria-label={`Workspace mode: ${label(current())}`} aria-expanded={open()}
         disabled={triggerDisabled()} onClick={toggle}
         onKeyDown={event => { if (event.key === 'Escape' && open()) { event.stopPropagation(); close(); } }}>
-        <Show when={presentation() === 'text'} fallback={<Icon path={mdiFormDropdown} size={22} aria-hidden="true" />}>
+        <Show when={presentation() === 'text'} fallback={
+          <span style={{ '--mode-icon': modeMask }} aria-hidden="true">
+            <Icon path={mdiFormDropdown} size={22} />
+          </span>
+        }>
           {triggerLabel()}
         </Show>
       </button>

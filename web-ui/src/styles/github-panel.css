@@ -255,6 +255,10 @@
   color: var(--color-text-secondary);
 }
 
+.dashboard-browsers .github-repo-clone-btn > :is([data-visibility="private"], [data-visibility="internal"]) {
+  color: var(--color-accent);
+}
+
 .dashboard-browsers .github-repo-clone-btn > [aria-hidden] {
   width: 1ch;
   text-align: center;

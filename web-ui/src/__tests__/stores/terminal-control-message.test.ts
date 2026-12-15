@@ -201,7 +201,6 @@ describe('Terminal control-message handling', () => {
 
   });
 
-  // ── REQ-TERM-009 AC6: registered callback is invoked on a process-name frame ─
   describe('REQ-TERM-009 AC2: registerProcessNameCallback routes process-name frames to the callback', () => {
     it('REQ-TERM-009 AC2: a dispatched process-name frame invokes the registered callback with the parsed name', async () => {
       const callback = vi.fn();

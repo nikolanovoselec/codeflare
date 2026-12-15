@@ -21,7 +21,7 @@ function sha256(bytes: string | Buffer): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-export function collectVaultFileHashes(vaultRoot: string): Record<string, string> {
+export function collectVaultFileHashes(vaultRoot: string, sizes?: Map<string, number>): Record<string, string> {
   const out: Record<string, string> = {};
   if (!existsSync(vaultRoot)) return out;
   const stack = [vaultRoot];
@@ -32,8 +32,11 @@ export function collectVaultFileHashes(vaultRoot: string): Record<string, string
       const path = join(dir, entry.name);
       if (isVaultExcludedPath(vaultRoot, path)) continue;
       if (entry.isDirectory()) stack.push(path);
-      else if (entry.isFile()) {
-        out[relative(vaultRoot, path).split(sep).join("/")] = sha256(readFileSync(path));
+      else if (entry.isFile() && /\.md$/i.test(entry.name)) {
+        const key = relative(vaultRoot, path).split(sep).join("/");
+        const bytes = readFileSync(path);
+        out[key] = sha256(bytes);
+        sizes?.set(key, bytes.length);
       }
     }
   }

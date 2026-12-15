@@ -175,6 +175,15 @@ describe('vault-manifest content-hash detection', () => {
     expect(readFileSync(recovery, 'utf8')).toBe('Hermes recovery copy');
   });
 
+  it('REQ-VAULT-011: both scanners select Markdown anywhere in eligible Vault paths', () => {
+    commitVaultManifestTo(vault, manifest);
+    const expected = ['Outside/Deep/page.md', 'root.md', 'Projects/Design.MD', 'Raw/Sessions/new.md'].map(name => write(name, 'note')).sort();
+    for (const ext of ['pdf', 'txt', 'json', 'yaml', 'png', 'md.work']) write(`Outside/Deep/other.${ext}`, 'ignored');
+    expect(changedVaultFilesIn(vault, manifest).sort()).toEqual(expected);
+    expect(execFileSync('python3', [resolve('preseed/agents/claude/plugins/codeflare-vault/scripts/vault-manifest.py'),
+      'changed', vault, manifest], { encoding: 'utf8' }).trim().split('\n').sort()).toEqual(expected);
+  });
+
   it('hashes by content: identical bytes at two paths share a hash, different bytes differ', () => {
     write('Notes/same1.md', 'identical');
     write('Notes/same2.md', 'identical');

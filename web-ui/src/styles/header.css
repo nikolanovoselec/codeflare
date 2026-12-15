@@ -626,16 +626,31 @@
 
 .session-switcher[data-workspace-mode].session-switcher--mobile { padding: 0; }
 
-/* The trigger's text span excludes the chevron, compact icon and hidden fit probe. */
+/* Center the capitals on the icons; keep overshoot inside the accent fill. */
+.session-switcher[data-workspace-mode]:not(.session-switcher--mobile) > span {
+  text-box: trim-both cap alphabetic;
+  padding-block: 0.2em;
+}
+
+/* Sweep the visible glyphs only, never the chevron or hidden fit probe. */
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-  @supports (background-clip: text) and (-webkit-text-fill-color: transparent) {
+  @supports (background-clip: text) and (-webkit-text-fill-color: transparent) and (mask-image: linear-gradient(black, black)) {
     .session-switcher[data-workspace-mode] > span {
       background-image: linear-gradient(90deg, currentColor 42%, var(--color-accent) 48% 52%, currentColor 58%);
       background-size: 300% 100%;
-      background-clip: text;
-      -webkit-text-fill-color: transparent;
       animation: mode-sweep 9.6s linear infinite;
     }
+
+    .session-switcher[data-workspace-mode]:not(.session-switcher--mobile) > span {
+      background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .session-switcher[data-workspace-mode].session-switcher--mobile > span {
+      mask: var(--mode-icon) center / contain no-repeat;
+    }
+
+    .session-switcher[data-workspace-mode].session-switcher--mobile > span > svg { visibility: hidden; }
 
     .session-switcher[data-workspace-mode="chat"] > span { animation-direction: reverse; }
   }

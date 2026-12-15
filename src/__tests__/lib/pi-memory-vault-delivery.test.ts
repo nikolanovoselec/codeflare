@@ -46,6 +46,7 @@ import { readVaultManifest } from '../../../preseed/agents/pi/extensions/vault-m
 import { recallBlock } from '../../../preseed/agents/pi/extensions/post-compaction-recall-helpers';
 
 // Model an unreadable eligible file without relying on chmod under root.
+const scanRace = vi.hoisted(() => ({ path: '', duringRead: undefined as (() => void) | undefined }));
 const readFailure = vi.hoisted(() => ({ path: '' }));
 const retirementFailure = vi.hoisted(() => ({ unlink: '', replace: '' }));
 const pointerRace = vi.hoisted(() => ({
@@ -61,6 +62,11 @@ vi.mock('node:fs', async (importOriginal) => {
       const { bytes } = pointerRace.pendingRead;
       pointerRace.pendingRead = undefined;
       return bytes;
+    }
+    if (path === scanRace.path && scanRace.duringRead) {
+      const run = scanRace.duringRead;
+      scanRace.duringRead = undefined;
+      run();
     }
     if (path === readFailure.path) throw Object.assign(new Error('fixture eligible-file read failed'), { code: 'EIO' });
     return Reflect.apply(fs.readFileSync, fs, [path, ...args]);
@@ -873,6 +879,31 @@ describe('REQ-MEM-001/REQ-MEM-002: root-owned memory delivery lifecycle', () => 
     expect(launch.request.prompt).toContain(`VARS_FILE=${sharedPath}`);
     expect(readJson(sharedPath).requestId).toBe(requestId);
     expect(existsSync(legacyPath)).toBe(false);
+  });
+
+  it('REQ-MEM-015 AC4: memory and trim proceed independently when joint Vault delivery fails', async () => {
+    const h = makeHarness();
+    await h.emit('session_start');
+    writeFileSync(join(h.paths.vaultRoot, 'Notes/first.md'), 'pending');
+    for (let n = 1; n <= 20; n++) appendEntry(h.sessionFile, userMessage(`prompt ${n}`));
+    makeTrimEligible(h);
+    await h.emit('before_agent_start', { prompt: 'prompt 20' });
+    const send = h.pi.sendMessage.bind(h.pi);
+    let rejected: unknown;
+    h.pi.sendMessage = (message, options) => {
+      if (message.details?.items?.some(item => item.jobType === 'vault-extract')) {
+        rejected = modelVisibleLaunchItems({ message }).map(item => item.jobType);
+        throw Error('combined delivery unavailable');
+      }
+      send(message, options);
+    };
+    await h.emit('agent_settled');
+    expect(rejected).toEqual(['memory-capture', 'vault-extract', 'transcript-trim']);
+    expect(deliveredItems(h).map(item => item.jobType)).toEqual(['memory-capture', 'transcript-trim']);
+    h.pi.sendMessage = send;
+    await h.emit('agent_settled');
+    expect(deliveredItems(h).map(item => item.jobType)).toEqual(['memory-capture', 'transcript-trim', 'vault-extract']);
+    expect(latestLaunch(h.pi, 'vault-extract').reminder).toBe(0);
   });
 
   it('REQ-MEM-015 AC4: exposes identical extraction items to the model and durable metadata', async () => {
@@ -1821,6 +1852,454 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
     expect(existsSync(vaultPointerPath(harness))).toBe(true);
   });
 
+  it.each(['empty', 'unsupported', 'explicit', 'budget'])('REQ-VAULT-040: suppress repeated recovery failures until relevant change: %s', async mode => {
+    const h = makeHarness();
+    vi.stubEnv('TMPDIR', h.root);
+    const { vaultRoot, vaultPromptFile, vaultManifestFile, cacheDir } = h.paths;
+    await h.emit('session_start');
+    const policy = join(vaultRoot, 'policy.md');
+    writeFileSync(join(vaultRoot, 'Notes/new.md'), 'new');
+    writeFileSync(policy, mode === 'empty' ? '' : 'Review and release are listed separately.');
+    const graph = join(vaultRoot, 'graphify-out/vault-graph.json');
+    writeFileSync(graph, JSON.stringify({ nodes: [
+      { id: 'policy', file_type: 'document', source_file: policy },
+      ...['review', 'release'].map(id => ({ id, file_type: 'concept', source_file: null })),
+    ], links: [
+      ...['review', 'release'].map(target => ({ source: 'policy', target, relation: 'references', confidence: 'EXTRACTED', source_file: policy })),
+      ...Array.from({ length: mode === 'budget' ? 300 : 1 }, () => ({ source: 'review', target: 'release', relation: 'conceptually_related_to', confidence: 'INFERRED', source_file: null })),
+    ] }));
+    const original = readFileSync(graph), committed = readFileSync(vaultManifestFile);
+    await triggerVaultCheck(h);
+    await h.emit('agent_settled');
+    const launch = latestLaunch(h.pi, 'vault-extract');
+    const execution = activeExecutionPath(h, 'vault-extract');
+    let output = '';
+    const run = (args: string[]) => runVaultEvidence(args, { vaultRoot, tempRoot: h.root, cacheDir,
+      emit: (s: string) => { output += s; }, chunk: () => '' });
+    const start = () => run(['start', vaultPromptFile, execution, launch.requestId]);
+    if (mode === 'budget') expect(start).toThrow(/budget/);
+    else if (mode === 'empty') expect(start).toThrow(/unreadable/);
+    else {
+      start();
+      const spool = /^VAULT SPOOL (.+)$/m.exec(output)![1];
+      const receipt = /^VAULT EVIDENCE 1\/1 (\w+)$/m.exec(output)![1];
+      expect(() => run(['unsupported', spool, 'wrong'])).toThrow(/receipt/);
+      run(['unsupported', spool, receipt]);
+    }
+    appendEntry(h.sessionFile, toolCall('review', 'vault-extract', launch.request), notification('review', 'Error'));
+    await h.emit('agent_settled');
+    writeFileSync(join(vaultRoot, 'Notes/unrelated.md'), 'unrelated');
+    await triggerVaultCheck(h);
+    await h.emit('agent_settled');
+    expect(deliveredItems(h).filter(i => i.jobType === 'vault-extract')).toHaveLength(1);
+    const notices = h.pi.sent.filter(s => s.message.customType === 'background-extraction-blocked');
+    expect(notices).toHaveLength(1);
+    expect(notices[0].message.content).toMatch(mode === 'budget' ? /budget/ : mode === 'empty' ? /unreadable/ : /human review/i);
+    expect(readFileSync(graph)).toEqual(original);
+    expect(readFileSync(vaultManifestFile)).toEqual(committed);
+    if (mode === 'explicit' || mode === 'budget') run(['recheck']);
+    else writeFileSync(policy, 'Each release requires review.');
+    await h.emit('agent_settled');
+    const fresh = latestLaunch(h.pi, 'vault-extract');
+    expect(fresh.requestId).not.toBe(launch.requestId);
+    expect(fresh.reminder).toBe(0);
+    expect(readFileSync(vaultManifestFile)).toEqual(committed);
+  });
+
+  it('REQ-VAULT-040: block unresolved evidence once across reload and cadence, then recheck a changed graph', async () => {
+    const h = makeHarness();
+    vi.stubEnv('TMPDIR', h.root);
+    await h.emit('session_start');
+    const { vaultRoot, vaultPromptFile, vaultManifestFile } = h.paths;
+    const committed = readFileSync(vaultManifestFile);
+    const graph = join(vaultRoot, 'graphify-out/vault-graph.json');
+    const broken = JSON.stringify({ nodes: [{ id: 'ref', file_type: null, source_file: null }],
+      links: [{ source: 'ref', target: 'ref', relation: 'references', source_file: '' }] });
+    writeFileSync(graph, broken);
+    const note = join(vaultRoot, 'Notes/first.md');
+    writeFileSync(note, 'pending');
+    await triggerVaultCheck(h);
+    await h.emit('agent_settled');
+    const failAudit = async (owner: Harness) => {
+      const launch = latestLaunch(owner.pi, 'vault-extract');
+      const execution = activeExecutionPath(owner, 'vault-extract');
+      expect(() => runVaultEvidence(['start', vaultPromptFile, execution, launch.requestId], {
+        vaultRoot, tempRoot: h.root, emit: () => { throw Error('unexpected evidence'); }, chunk: () => '',
+      })).toThrow(/Missing Vault evidence source/);
+      const id = nextId('audit');
+      appendEntry(h.sessionFile, toolCall(id, 'vault-extract', launch.request), notification(id, 'Done'));
+      await owner.emit('agent_settled');
+      expect(existsSync(vaultPointerPath(h))).toBe(false);
+      expect(readFileSync(vaultManifestFile)).toEqual(committed);
+    };
+    await failAudit(h);
+    const blocked = h.pi.sent.filter(s => s.message.customType === 'background-extraction-blocked');
+    expect(blocked).toHaveLength(1);
+    expect(blocked[0].message.content).toMatch(/node=1.*edge=1.*--audit/s);
+    expect(blocked[0].options?.triggerTurn).toBe(false);
+    const capture = await completeMemoryCapture(h);
+    expect(existsSync(capture)).toBe(true);
+    const pi = new FakePi(h.sessionFile);
+    let next = 2;
+    registerMemoryVault(pi, { paths: h.paths, now: () => NOW, randomUUID: () => UUIDS[next++] });
+    const again: Harness = { ...h, pi, emit: (event, payload) => pi.emit(event, payload, h.ctx) };
+    await again.emit('session_start');
+    await triggerVaultCheck(again);
+    await again.emit('agent_settled');
+    expect(deliveredItems(again).filter(i => i.jobType === 'vault-extract')).toHaveLength(0);
+    expect(pi.sent.filter(s => s.message.customType === 'background-extraction-blocked')).toHaveLength(0);
+    writeFileSync(graph, broken + ' ');
+    await again.emit('agent_settled');
+    await failAudit(again);
+    writeFileSync(graph, JSON.stringify({ nodes: [], links: [] }));
+    await again.emit('agent_settled');
+    const fresh = latestLaunch(pi, 'vault-extract');
+    expect(fresh.reminder).toBe(0);
+    expect(readJson(activeExecutionPath(h, 'vault-extract')).changedFiles).toEqual([note, capture]);
+    expect(readFileSync(vaultManifestFile)).toEqual(committed);
+    await completeVaultCapture(again);
+    expect(readVaultManifest(vaultManifestFile).files['Notes/first.md']).toBeTruthy();
+  });
+
+  it.each([0, 1])('REQ-VAULT-027: delayed history preserves both frozen inputs after committed delivery %i', async reminder => {
+    const h = makeHarness();
+    await h.emit('session_start');
+    writeFileSync(join(h.paths.vaultRoot, 'Notes/first.md'), 'pending');
+    await triggerVaultCheck(h);
+    const delayed = readFileSync(h.sessionFile);
+    await h.emit('agent_settled');
+    if (reminder) {
+      const first = latestLaunch(h.pi, 'vault-extract');
+      appendEntry(h.sessionFile, toolCall('first', 'vault-extract', first.request), notification('first', 'Error'));
+      await h.emit('agent_settled');
+    }
+    const sent = latestLaunch(h.pi, 'vault-extract');
+    expect(sent.reminder).toBe(reminder);
+    appendEntry(h.sessionFile, toolCall('running', 'vault-extract', sent.request));
+    const complete = readFileSync(h.sessionFile);
+    const execution = activeExecutionPath(h, 'vault-extract');
+    const stage = join(h.paths.vaultRoot, 'graphify-out', `vault-extract-manifest.${sent.requestId}.pending.json`);
+    const frozen = [readFileSync(execution), readFileSync(stage)];
+    writeFileSync(join(h.paths.vaultRoot, 'Notes/later.md'), 'later');
+    writeFileSync(h.sessionFile, delayed);
+    const owner = new FakePi(h.sessionFile);
+    registerMemoryVault(owner, { paths: h.paths, now: () => NOW, randomUUID: () => UUIDS[3] });
+    await owner.emit('session_start', {}, h.ctx);
+    for (const history of [delayed, complete]) {
+      writeFileSync(h.sessionFile, history);
+      await owner.emit('agent_settled', {}, h.ctx);
+      expect([readFileSync(execution), readFileSync(stage)]).toEqual(frozen);
+      expect(owner.sent.flatMap(s => s.message.details?.items ?? []).some(i => i.jobType === 'vault-extract')).toBe(false);
+    }
+    appendEntry(h.sessionFile, notification('running', 'Error'));
+    await owner.emit('agent_settled', {}, h.ctx);
+    expect(latestLaunch(owner, 'vault-extract')).toMatchObject({ requestId: sent.requestId, reminder: reminder + 1 });
+  });
+
+  it.each([0, 1])('REQ-VAULT-030: incomplete history cannot replay unresolved delivery %i or release takeover', async reminder => {
+    const h = makeHarness();
+    vi.stubEnv('TMPDIR', h.root);
+    await h.emit('session_start');
+    writeFileSync(join(h.paths.vaultRoot, 'Notes/first.md'), 'pending');
+    const committed = readFileSync(h.paths.vaultManifestFile);
+    await triggerVaultCheck(h);
+    const execution = activeExecutionPath(h, 'vault-extract');
+    if (reminder) {
+      await h.emit('agent_settled');
+      const initial = latestLaunch(h.pi, 'vault-extract');
+      appendEntry(h.sessionFile, toolCall('first', 'vault-extract', initial.request), notification('first', 'Error'));
+    }
+    const delayed = readFileSync(h.sessionFile);
+    retirementFailure.replace = `${execution}.attempt`;
+    try { await h.emit('agent_settled'); } finally { retirementFailure.replace = ''; }
+    const sent = latestLaunch(h.pi, 'vault-extract');
+    expect(sent.reminder).toBe(reminder);
+    const complete = readFileSync(h.sessionFile);
+    const stage = join(h.paths.vaultRoot, 'graphify-out', `vault-extract-manifest.${sent.requestId}.pending.json`);
+    const frozen = [readFileSync(execution), readFileSync(stage)];
+    writeFileSync(join(h.paths.vaultRoot, 'Notes/later.md'), 'later');
+    writeFileSync(h.sessionFile, delayed);
+    const owner = new FakePi(h.sessionFile);
+    registerMemoryVault(owner, { paths: h.paths, now: () => NOW, randomUUID: () => UUIDS[3] });
+    await owner.emit('session_start', {}, h.ctx);
+    await owner.emit('agent_settled', {}, h.ctx);
+    expect(owner.sent.flatMap(s => s.message.details?.items ?? []).filter(i => i.jobType === 'vault-extract')).toEqual([]);
+    expect([readFileSync(execution), readFileSync(stage)]).toEqual(frozen);
+    const peer = makeHarness();
+    peer.ctx.sessionManager.getSessionId = () => 'peer';
+    const other = new FakePi(peer.sessionFile);
+    registerMemoryVault(other, { paths: h.paths, now: () => NOW + 3600000, randomUUID: () => UUIDS[4] });
+    appendEntry(peer.sessionFile, userMessage('one'), userMessage('two'));
+    await other.emit('agent_settled', {}, peer.ctx);
+    expect(other.sent.flatMap(s => s.message.details?.items ?? []).map(i => i.jobType)).toEqual(['memory-capture']);
+    expect([readFileSync(execution), readFileSync(stage)]).toEqual(frozen);
+    writeFileSync(h.sessionFile, complete);
+    appendEntry(h.sessionFile, toolCall('restored', 'vault-extract', sent.request), notification('restored', 'Error'));
+    await owner.emit('agent_settled', {}, h.ctx);
+    expect(latestLaunch(owner, 'vault-extract')).toMatchObject({ requestId: sent.requestId, reminder: reminder + 1 });
+    expect(readFileSync(h.paths.vaultManifestFile)).toEqual(committed);
+  });
+
+  it.each(['unchanged', 'changed', 'undelivered', 'superseded', 'during-scan', 'settled-during-scan',
+    'retry-failed-owner', 'retry-failed-peer', 'retry-failed-unlink-peer', 'retry-failed-unlink-owner',
+    'retry-failed-rollback-owner', 'retired-first', 'rename-owner', 'rename-peer', 'rename-stale'])('REQ-VAULT-040: reconcile a failed audit across roots: %s', async mode => {
+    const h = makeHarness();
+    vi.stubEnv('TMPDIR', h.root);
+    await h.emit('session_start');
+    const { vaultRoot, vaultPromptFile, vaultManifestFile } = h.paths;
+    const committed = readFileSync(vaultManifestFile);
+    const graph = join(vaultRoot, 'graphify-out/vault-graph.json');
+    writeFileSync(graph, JSON.stringify({ nodes: [{ id: 'ref', file_type: null, source_file: null }], links: [] }));
+    writeFileSync(join(vaultRoot, 'Notes/first.md'), 'pending');
+    await triggerVaultCheck(h);
+    await h.emit('agent_settled');
+    const launch = latestLaunch(h.pi, 'vault-extract');
+    const execution = activeExecutionPath(h, 'vault-extract');
+    const audit = () => runVaultEvidence(['start', vaultPromptFile, execution, launch.requestId], {
+      vaultRoot, tempRoot: h.root, emit: () => {}, chunk: () => '',
+    });
+    appendEntry(h.sessionFile, toolCall('audit', 'vault-extract', launch.request));
+    if (mode.startsWith('rename-')) {
+      appendEntry(h.sessionFile, notification('audit', 'Error'));
+      retirementFailure.replace = `${execution}.attempt`;
+      try { await h.emit('agent_settled'); } finally { retirementFailure.replace = ''; }
+      const retry = latestLaunch(h.pi, 'vault-extract');
+      expect(retry).toMatchObject({ requestId: launch.requestId, reminder: 1 });
+      appendEntry(h.sessionFile, toolCall('retry', 'vault-extract', retry.request));
+      if (mode !== 'rename-stale') {
+        expect(() => runVaultEvidence(['start', vaultPromptFile, execution, `${launch.requestId}.1`], {
+          vaultRoot, tempRoot: h.root, emit: () => {}, chunk: () => '',
+        })).toThrow(/Missing Vault evidence source/);
+      }
+    }
+    if (mode === 'superseded') {
+      appendEntry(h.sessionFile, notification('audit', 'Error'));
+      await h.emit('agent_settled');
+      expect(latestLaunch(h.pi, 'vault-extract').reminder).toBe(1);
+    }
+    if (mode.startsWith('retry-failed')) {
+      appendEntry(h.sessionFile, notification('audit', 'Error'));
+      const send = h.pi.sendMessage.bind(h.pi);
+      let rejected: unknown;
+      h.pi.sendMessage = message => {
+        if (message.customType === 'background-extraction-launch') {
+          rejected = modelVisibleLaunchItems({ message });
+          throw Error('retry unavailable');
+        }
+      };
+      if (mode.includes('unlink') || mode.includes('rollback')) retirementFailure.unlink = `${execution}.attempt.pending`;
+      if (mode.includes('rollback')) retirementFailure.replace = `${execution}.attempt.rejected`;
+      const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        await h.emit('agent_settled');
+        if (mode.includes('rollback')) {
+          expect(warning.mock.calls.flat().join(' ')).toMatch(/Vault.*rejection/i);
+          // Delivery works again, but neither rollback operation can succeed yet.
+          h.pi.sendMessage = send;
+          await h.emit('agent_settled');
+          expect(deliveredItems(h).filter(item => item.jobType === 'vault-extract')).toEqual([launch]);
+          expect(readFileSync(vaultManifestFile)).toEqual(committed);
+        }
+      } finally {
+        retirementFailure.unlink = retirementFailure.replace = '';
+        h.pi.sendMessage = send;
+        warning.mockRestore();
+      }
+      expect(rejected).toMatchObject([{ jobType: 'vault-extract', requestId: launch.requestId, reminder: 1 }]);
+      const facts = extractionTranscriptFacts({ entries: parseSessionEntries(readFileSync(h.sessionFile, 'utf8')),
+        requestId: launch.requestId, job: 'vault-extract', now: NOW, successQualifies: () => false });
+      expect(facts).toMatchObject({ launchCount: 1, pendingLaunch: false, attemptCount: 1 });
+    }
+    let settlement: Promise<void> | undefined;
+    let failure = '';
+    if (mode.endsWith('during-scan')) {
+      scanRace.path = join(vaultRoot, 'Notes/first.md');
+      scanRace.duringRead = () => {
+        try { audit(); } catch (error) { failure = String(error); }
+        if (mode === 'settled-during-scan') {
+          appendEntry(h.sessionFile, notification('audit', 'Done'));
+          settlement = h.emit('agent_settled');
+        }
+      };
+    } else if (mode !== 'retired-first') {
+      expect(audit).toThrow(/Missing Vault evidence source/);
+    }
+    if (mode === 'rename-owner') {
+      appendEntry(h.sessionFile, notification('retry', 'Error'));
+      await h.emit('agent_settled');
+      expect(h.pi.sent.filter(s => s.message.customType === 'background-extraction-blocked')).toHaveLength(1);
+    }
+    if (mode.startsWith('retry-failed') && mode.endsWith('owner')) {
+      await h.emit('agent_settled');
+      expect(h.pi.sent.filter(s => s.message.customType === 'background-extraction-blocked')).toHaveLength(1);
+    }
+    if (mode === 'changed') writeFileSync(graph, JSON.stringify({ nodes: [], links: [] }));
+    if (mode === 'undelivered') {
+      appendEntry(h.sessionFile, notification('audit', 'Done'));
+      h.pi.sendMessage = () => { throw Error('delivery unavailable'); };
+      await h.emit('agent_settled');
+    }
+    const peer = makeHarness();
+    peer.paths = h.paths;
+    peer.sessionId = 'new-owner';
+    peer.ctx.sessionManager.getSessionId = () => 'new-owner';
+    peer.pi = new FakePi(peer.sessionFile);
+    peer.emit = (event, payload) => peer.pi.emit(event, payload, peer.ctx);
+    let next = 2;
+    registerMemoryVault(peer.pi, { paths: h.paths, now: () => NOW + 3600000, randomUUID: () => UUIDS[next++] });
+    await peer.emit('session_start');
+    await triggerVaultCheck(peer);
+    await peer.emit('agent_settled');
+    await peer.emit('agent_settled');
+    await settlement;
+    if (mode.endsWith('during-scan')) expect(failure).toMatch(/Missing Vault evidence source/);
+    if (mode === 'retired-first') expect(audit).toThrow(/ENOENT|retired|snapshot/i);
+    const notices = [...h.pi.sent, ...peer.pi.sent].filter(s => s.message.customType === 'background-extraction-blocked');
+    if (mode === 'rename-stale') {
+      expect(notices).toHaveLength(0);
+      expect(deliveredItems(peer).filter(i => i.jobType === 'vault-extract')).toHaveLength(0);
+      appendEntry(h.sessionFile, notification('retry', 'Error'));
+      const reloaded = new FakePi(h.sessionFile);
+      registerMemoryVault(reloaded, { paths: h.paths, now: () => NOW, randomUUID: () => UUIDS[4] });
+      await reloaded.emit('agent_settled', {}, h.ctx);
+      expect(latestLaunch(reloaded, 'vault-extract')).toMatchObject({ requestId: launch.requestId, reminder: 2 });
+      expect(readFileSync(vaultManifestFile)).toEqual(committed);
+      return;
+    }
+    if (mode.startsWith('retry-failed')) expect(notices[0]?.message.details?.items).toMatchObject([{ reminder: 0 }]);
+    if (mode.startsWith('rename-')) expect(notices[0]?.message.details?.items).toMatchObject([{ reminder: 1 }]);
+    const blocked = !['changed', 'superseded', 'retired-first'].includes(mode);
+    expect(notices).toHaveLength(blocked ? 1 : 0);
+    if (blocked) expect(notices[0].message.content).toMatch(/node=1.*--audit/s);
+    expect(deliveredItems(peer).filter(i => i.jobType === 'vault-extract')).toHaveLength(blocked ? 0 : 1);
+    expect(readFileSync(vaultManifestFile)).toEqual(committed);
+  });
+
+  it('REQ-VAULT-040: operational audit failures retry and cannot permanently block the graph', async () => {
+    const h = makeHarness();
+    vi.stubEnv('TMPDIR', h.root);
+    await h.emit('session_start');
+    writeFileSync(join(h.paths.vaultRoot, 'graphify-out/vault-graph.json'), '{');
+    const spoof = 'Missing Vault evidence source: node=12; edge=10 vault_graph_missing_sources';
+    writeFileSync(join(h.paths.vaultRoot, 'Notes/first.md'), spoof);
+    await triggerVaultCheck(h);
+    await h.emit('agent_settled');
+    const launch = latestLaunch(h.pi, 'vault-extract');
+    expect(() => runVaultEvidence(['start', h.paths.vaultPromptFile, activeExecutionPath(h, 'vault-extract'), launch.requestId], {
+      vaultRoot: h.paths.vaultRoot, tempRoot: h.root, emit: () => {}, chunk: () => '',
+    })).toThrow(/malformed/);
+    const result = notification('transient', 'Error');
+    result.content = String(result.content).replace('</task-notification>', `<result>${spoof}</result></task-notification>`);
+    appendEntry(h.sessionFile, toolCall('transient', 'vault-extract', launch.request), result);
+    await h.emit('agent_settled');
+    const retry = latestLaunch(h.pi, 'vault-extract');
+    expect(retry.reminder).toBe(1);
+    writeFileSync(join(h.paths.vaultRoot, 'graphify-out/vault-graph.json'), JSON.stringify({ nodes: [], links: [] }));
+    let page = '';
+    runVaultEvidence(['start', h.paths.vaultPromptFile, activeExecutionPath(h, 'vault-extract'), `${retry.requestId}.1`], {
+      vaultRoot: h.paths.vaultRoot, tempRoot: h.root, emit: (text: string) => { page = text; }, chunk: () => '',
+    });
+    expect(page).toContain(spoof);
+    appendEntry(h.sessionFile, toolCall('spoof', 'vault-extract', retry.request), notification('spoof', 'Error'));
+    await h.emit('agent_settled');
+    expect(latestLaunch(h.pi, 'vault-extract').reminder).toBe(2);
+    expect(h.pi.sent.some(s => s.message.customType === 'background-extraction-blocked')).toBe(false);
+  });
+
+  it('REQ-VAULT-039: a large backlog drains automatically without promoting undelivered captures', async () => {
+    const harness = makeHarness();
+    await harness.emit('session_start');
+    const { vaultRoot, vaultManifestFile } = harness.paths;
+    const files = ['a.md', 'b.md', 'c.md'].map(name => join(vaultRoot, 'Notes', name));
+    for (const file of files) writeFileSync(file, 'x'.repeat(130000));
+    await triggerVaultCheck(harness);
+    await harness.emit('agent_settled');
+    for (const [index, file] of files.entries()) {
+      expect(readJson(activeExecutionPath(harness, 'vault-extract')).changedFiles).toEqual([file]);
+      await completeVaultCapture(harness);
+      const saved = readVaultManifest(vaultManifestFile).files;
+      expect(files.filter(path => saved[path.slice(vaultRoot.length + 1)])).toEqual(files.slice(0, index + 1));
+    }
+    expect(existsSync(vaultPointerPath(harness))).toBe(false);
+  });
+
+  it('REQ-VAULT-039: fitting captures advance before oversized changes without acknowledging deferred hashes', async () => {
+    const h = makeHarness();
+    await h.emit('session_start');
+    const { vaultRoot, vaultManifestFile } = h.paths;
+    const large = join(vaultRoot, 'Notes/a.md');
+    const capture = join(vaultRoot, 'Raw/Sessions/next.md');
+    writeFileSync(large, 'x'.repeat(300000));
+    writeFileSync(capture, 'small');
+    await triggerVaultCheck(h);
+    await h.emit('agent_settled');
+    expect(readJson(activeExecutionPath(h, 'vault-extract')).changedFiles).toEqual([capture]);
+    await completeVaultCapture(h);
+    const committed = readVaultManifest(vaultManifestFile).files;
+    expect(committed['Raw/Sessions/next.md']).toBe(createHash('sha256').update('small').digest('hex'));
+    expect(committed['Notes/a.md']).toBeUndefined();
+    expect(readJson(activeExecutionPath(h, 'vault-extract')).changedFiles).toEqual([large]);
+  });
+
+  it('REQ-VAULT-032: a deletion alone requires a successful reconciliation receipt', async () => {
+    const h = makeHarness();
+    await h.emit('session_start');
+    const note = join(h.paths.vaultRoot, 'removed.md');
+    writeFileSync(note, 'initial');
+    await triggerVaultCheck(h);
+    await h.emit('agent_settled');
+    await completeVaultCapture(h);
+    const before = readFileSync(h.paths.vaultManifestFile);
+    rmSync(note);
+    for (let i = 21; i <= 40; i++) await appendPrompt(h, i);
+    await h.emit('agent_settled');
+    const request = readJson(activeExecutionPath(h, 'vault-extract'));
+    expect(request.changedFiles).toEqual([]);
+    for (const reminder of [0, 1]) {
+      const launch = latestLaunch(h.pi, 'vault-extract');
+      expect(launch.reminder).toBe(reminder);
+      if (reminder) writeFileSync(vaultChunkPath(h, `${request.requestId}.1`),
+        JSON.stringify({ ...JSON.parse(vaultChunk(request.requestId, [])), reconcile: true }));
+      const id = nextId('prune');
+      appendEntry(h.sessionFile, toolCall(id, 'vault-extract', launch.request), notification(id));
+      await h.emit('agent_settled');
+      if (!reminder) expect(readFileSync(h.paths.vaultManifestFile)).toEqual(before);
+    }
+    expect(readVaultManifest(h.paths.vaultManifestFile).files['removed.md']).toBeUndefined();
+    expect(existsSync(vaultPointerPath(h))).toBe(false);
+  });
+
+  it('REQ-VAULT-032: moving a committed capture into the archive requires a verified relocation receipt', async () => {
+    const h = makeHarness();
+    await h.emit('session_start');
+    const name = '2026-01-01T00-00-00Z-first.md';
+    const note = join(h.paths.vaultRoot, 'Raw/Sessions', name);
+    writeFileSync(note, 'initial');
+    await triggerVaultCheck(h);
+    await h.emit('agent_settled');
+    await completeVaultCapture(h);
+    const committed = readFileSync(h.paths.vaultManifestFile);
+    rmSync(note);
+    writeFileSync(join(dirname(note), 'Archive.md'), 'machine archive');
+    for (let i = 21; i <= 40; i++) await appendPrompt(h, i);
+    await h.emit('agent_settled');
+    const request = readJson(activeExecutionPath(h, 'vault-extract'));
+    expect(request.changedFiles).toEqual([]);
+    expect(request.archived).toEqual({ [name]: createHash('sha256').update('initial').digest('hex') });
+    for (const [attempt, archived] of [undefined, { [name]: '0'.repeat(64) }, request.archived].entries()) {
+      const launch = latestLaunch(h.pi, 'vault-extract');
+      expect(launch.reminder).toBe(attempt);
+      if (archived) writeFileSync(vaultChunkPath(h, `${request.requestId}.${attempt}`),
+        JSON.stringify({ ...JSON.parse(vaultChunk(request.requestId, [])), archived }));
+      const id = nextId('relocation');
+      appendEntry(h.sessionFile, toolCall(id, 'vault-extract', launch.request), notification(id));
+      await h.emit('agent_settled');
+      if (attempt < 2) expect(readFileSync(h.paths.vaultManifestFile)).toEqual(committed);
+    }
+    expect(readVaultManifest(h.paths.vaultManifestFile).files[`Raw/Sessions/${name}`]).toBeUndefined();
+    expect(existsSync(vaultPointerPath(h))).toBe(false);
+  });
+
   it('REQ-VAULT-016 AC2: rejected Pi merge preserves graph and committed progress for retry', async () => {
     const harness = makeHarness();
     await harness.emit('session_start');
@@ -2188,15 +2667,15 @@ def to_json(g, c, path, **kwargs):
     }
   });
 
-  it.each(['partial-text', 'partial-binary', 'unrelated', 'concept-only', 'duplicate-document'])(
+  it.each(['partial-text', 'partial-second', 'unrelated', 'concept-only', 'duplicate-document'])(
     'REQ-VAULT-027 AC4: %s postcommit provenance cannot promote a multi-file Vault request',
     async (coverage) => {
       const harness = makeHarness();
       await harness.emit('session_start');
       const text = join(harness.paths.vaultRoot, 'Notes', 'required.md');
-      const binary = join(harness.paths.vaultRoot, 'Notes', 'required.pdf');
+      const second = join(harness.paths.vaultRoot, 'Notes', 'other.md');
       writeFileSync(text, 'required text\n');
-      writeFileSync(binary, Buffer.from([0x25, 0x50, 0x44, 0x46, 0x00, 0xff]));
+      writeFileSync(second, 'other note');
       await triggerVaultCheck(harness);
       await harness.emit('agent_settled');
       const launch = latestLaunch(harness.pi, 'vault-extract');
@@ -2207,9 +2686,9 @@ def to_json(g, c, path, **kwargs):
       const requestBefore = readFileSync(executionPath);
       const stagedBefore = readFileSync(stage);
       const sources = coverage === 'partial-text' ? [text]
-        : coverage === 'partial-binary' ? [binary]
+        : coverage === 'partial-second' ? [second]
           : coverage === 'unrelated' ? [join(harness.paths.vaultRoot, 'Notes', 'unrelated.md')]
-            : coverage === 'duplicate-document' ? [text, text] : [text, binary];
+            : coverage === 'duplicate-document' ? [text, text] : [text, second];
       writePostCommitChunk(harness, launch.requestId, sources);
       if (coverage === 'concept-only') {
         const chunk = readJson(vaultChunkPath(harness, launch.requestId));
@@ -2328,7 +2807,7 @@ def to_json(g, c, path, **kwargs):
     },
   );
 
-  it('REQ-VAULT-027 AC4: complete text and metadata-only binary document coverage promotes exactly the frozen manifest', async () => {
+  it('REQ-VAULT-027 AC4: complete Markdown coverage excluding non-Markdown promotes exactly the frozen manifest', async () => {
     const harness = makeHarness();
     await harness.emit('session_start');
     const text = join(harness.paths.vaultRoot, 'Notes', 'complete.md');
@@ -2341,7 +2820,8 @@ def to_json(g, c, path, **kwargs):
     const executionPath = activeExecutionPath(harness, 'vault-extract');
     const stage = join(harness.paths.vaultRoot, 'graphify-out', `vault-extract-manifest.${launch.requestId}.pending.json`);
     const stagedBefore = readFileSync(stage);
-    writePostCommitChunk(harness, launch.requestId, [text, binary]);
+    expect(readJson(executionPath).changedFiles).toEqual([text]);
+    writePostCommitChunk(harness, launch.requestId, [text]);
     appendEntry(harness.sessionFile, toolCall('complete-vault', 'vault-extract', launch.request), notification('complete-vault'));
 
     await harness.emit('agent_settled');
@@ -2349,7 +2829,7 @@ def to_json(g, c, path, **kwargs):
     expect(readFileSync(harness.paths.vaultManifestFile)).toEqual(stagedBefore);
     expect(readVaultManifest(harness.paths.vaultManifestFile).files).toMatchObject({
       'Notes/complete.md': createHash('sha256').update(readFileSync(text)).digest('hex'),
-      'Notes/complete.pdf': createHash('sha256').update(readFileSync(binary)).digest('hex'),
+
     });
     expect(existsSync(vaultPointerPath(harness))).toBe(false);
     expect(existsSync(executionPath)).toBe(false);

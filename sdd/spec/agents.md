@@ -1559,8 +1559,10 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 **Constraints:**
 
-- Only the label letters carry the selected accent sweep; omit the border and leave the chevron and compact icon static. <!-- @impl: web-ui/src/styles/header.css::.session-switcher[data-workspace-mode] > span --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyDashboardLayout) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#workspace-header-acceptance -->
-- The sweep runs left to right in Code and right to left in Vibe every 9.6 seconds, with static text under reduced motion or forced colors. <!-- @impl: web-ui/src/styles/header.css::mode-sweep --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyDashboardLayout) -->
+- Center the Vibe Mode and Code Mode capitals vertically on the chevron and adjacent header icons. <!-- @impl: web-ui/src/styles/header.css::.session-switcher[data-workspace-mode]:not(.session-switcher--mobile) > span = text-box: trim-both cap alphabetic --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkCapCenter) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#workspace-header-acceptance -->
+- Dashboard Settings, Profile fallback and operator icons match the mode trigger’s white base color. <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-panel-header :is(.header-settings-button, .header-user-menu, .operator-activity-trigger) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyDashboardLayout) -->
+- Sweep the selected accent across the label letters or compact mode icon, without a border or moving chevron. <!-- @impl: web-ui/src/components/PiWorkspaceMode.tsx::PiWorkspaceMode --> <!-- @impl: web-ui/src/styles/header.css::.session-switcher[data-workspace-mode] > span --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyDashboardLayout) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#workspace-header-acceptance -->
+- The sweep runs left to right in Code and right to left in Vibe every 9.6 seconds, with static text and icon under reduced motion or forced colors. <!-- @impl: web-ui/src/styles/header.css::mode-sweep --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyDashboardLayout) -->
 
 **Priority:** P1
 

@@ -777,7 +777,7 @@ A successful capture need not appear in graph results yet. Check the next eligib
 
 **Verification:** Compare the observed call and notification sequence against [REQ-MEM-015 AC5–AC7](../../sdd/spec/memory.md#req-mem-015-pi-extraction-transcript-visibility-and-child-session-guard). Settlements without a matching public call emit no duplicate or GIVEUP. <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::extractionTranscriptFacts -->
 
-Each counted failure advances at most one reminder. At six counted failures, the GIVEUP message names the job, unchanged committed state and its next automatic opportunity. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::sendDueExtractionMessages --> <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::extractionDue -->
+Confirmed missing sources [pause Vault indexing](vault.md#recover-a-failed-extraction). Each retryable failure advances at most one reminder. At six retryable failures, the GIVEUP message names the job, unchanged committed state and its next automatic opportunity. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::sendDueExtractionMessages --> <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::extractionDue -->
 
 <a id="onboarding-mode-the-vault-editor-never-loads-silverbullet-service-work"></a>
 #### Onboarding mode: the Vault editor never loads / SilverBullet service worker fails to register (browser console shows `script resource is behind a redirect`, 302 to `*.cloudflareaccess.com`)

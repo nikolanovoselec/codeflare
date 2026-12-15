@@ -135,13 +135,15 @@ It leaves files on or after the corresponding UTC day in the prior month (clampe
 
 The archive is machine-owned and read-only to agents. Retrieval searches current individual files first and uses `Archive.md` only as fallback; capture workers never target it, and interactive agents never edit it or delete source captures. The compactor changes storage shape, not meaning: semantic summarization, relevance pruning, and graph evidence deletion remain out of scope.
 
-After preparing the archive, the compactor deletes only recorded sources whose bytes still match its manifest. One bisync transfers the archive and source deletions. Archiving never inspects a graph, relocates provenance or queues graph work. Existing evidence keeps its original capture path even when the text now lives in `Archive.md`. <!-- @impl: entrypoint.sh::run_daily_vault_session_compaction -->
+After preparing the archive, the compactor deletes only recorded sources whose bytes still match its manifest. One bisync transfers the archive and source deletions. Archiving never inspects a graph, relocates provenance or queues graph work. <!-- @impl: entrypoint.sh::run_daily_vault_session_compaction -->
+
+Pi freezes removed capture names and hashes when the archive exists. Under the writer lock, the merger uses the compactor’s parser to verify entries without summarizing the archive. Only a matching frozen name and hash redirect evidence to `Archive.md` at `archive:<original filename>`. If the source and archive entry are both absent, Pi removes stale evidence. A conflicting hash blocks publication and manifest promotion. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::nextVaultBatch --> <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::relocate_captures -->
 
 In capture notes, use `[[wikilinks]]` for reusable concepts. Keep file paths, code symbols and PR references as prose.
 
 ### User-edit Path (REQ-VAULT-003)
 
-Implements [REQ-MEM-009](../../sdd/spec/memory.md#req-mem-009-vault-graph-accumulates-monotonically-across-extractions) (monotonic vault graph accumulation across extractions).
+Implements [REQ-MEM-009](../../sdd/spec/memory.md#req-mem-009-vault-graph-accumulates-monotonically-across-extractions) (preservation of supported graph evidence).
 
 Vault extraction is prompt-cadenced rather than polled. Pi shares memory’s successful-progress counter and prefix rebase handling for capture, Vault checks and size-eligible trimming; pending jobs keep their independent delivery guards. Claude retains resumed-tail and crossed twenty-prompt epoch checks. A successful scan (including no changes) advances Claude's cadence counter. So does a skipped scan when the scanner or Vault is absent or an extraction marker is pending. A scanner error leaves the counter unchanged so the next real prompt can retry. A skipped scan is not evidence of unchanged content. <!-- @impl: preseed/agents/claude/plugins/codeflare-memory/scripts/memory-capture.sh::arm_vault_check --> Change detection remains a **content-hash manifest**, not a file mtime ([AD94](../decisions/README.md#ad94-content-hash-manifest-for-vault-extract-change-detection-mtime-is-reset-by-the-r2-restore)): the boot R2 restore rewrites every vault file's mtime to download-time, so mtime detection would re-extract unchanged content. The state:
 
@@ -176,18 +178,20 @@ On the first durable initialization of a newly created vault, `init_user_vault()
 
 **Pi transactional delivery ([REQ-VAULT-027](../../sdd/spec/vault.md#req-vault-027-pi-vault-extraction-delivery-is-visible-and-transactional)).** The root writes the staged manifest and request snapshot before atomically publishing the active request ID. Detection alone never advances the manifest. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::stageVaultRequest --> <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::replaceVaultRequest -->
 
-Only the detecting root can deliver the request. A different root can replace a stale claim after 30 minutes ([REQ-VAULT-030](../../sdd/spec/vault.md#req-vault-030-pi-vault-request-delivery-has-one-root-owner)). <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::detectNewVaultRequestWhenNoneExists -->
+Only the detecting root can deliver the request. After 30 minutes, another root can replace a stale claim only if delivery is unambiguous. A delivered retry supersedes the prior attempt even if saving its reminder fails. The owner reconciles it from the durable launch; missing history does not authorize a replay ([REQ-VAULT-030](../../sdd/spec/vault.md#req-vault-030-pi-vault-request-delivery-has-one-root-owner)). <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::detectNewVaultRequestWhenNoneExists -->
 
 The owner records one public background request with medium reasoning and seven turns, not a private spawn. It reconstructs attempts from root-session JSONL and sends at most five reminders. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::sendDueExtractionMessages --> <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::buildPublicExtractionRequest --> <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::extractionTranscriptFacts -->
 
-On the sixth failed Vault delivery, the root starts retirement and reports GIVEUP in the same settlement. It does not advance the manifest or immediately launch a replacement. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::sendDueExtractionMessages -->
+On the sixth retryable Vault failure, the root starts retirement and reports GIVEUP in the same settlement. It does not advance the manifest or immediately launch a replacement. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::sendDueExtractionMessages -->
 
 Only an eligible hash check at resume, transcript rebase or a 20-prompt window can rediscover those changes. Despite the notice, a new edit is neither required nor sufficient ([REQ-VAULT-031](../../sdd/spec/vault.md#req-vault-031-vault-hash-checks-follow-successful-prompt-cadence), [AD148](../decisions/README.md#ad148-memory-and-vault-capture-follow-successful-prompt-cadence)).
 
-Before the first exact public tool call, later edits coalesce under the same request ID. After launch, the execution snapshot and staged bytes remain frozen; edits made during extraction remain outside the promoted manifest and are discovered by the next eligible hash check ([REQ-VAULT-028](../../sdd/spec/vault.md#req-vault-028-vault-edits-remain-isolated-after-extraction-starts)). <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::refreshPendingVaultRequest -->
+Before the first exact public tool call, edits join the same request, even after the initial launch message appears. If delivery is unresolved or the owner’s history lacks the recorded launch, Pi keeps the execution snapshot and staged manifest unchanged until reconciliation. After the first exact call, both stay frozen; edits made during extraction remain outside the promoted manifest and are discovered by the next eligible hash check ([REQ-VAULT-028](../../sdd/spec/vault.md#req-vault-028-vault-edits-remain-isolated-after-extraction-starts)). <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::refreshPendingVaultRequest -->
 <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::finalizeVaultSuccess -->
 
-An empty change set needs no graph operation. For nonempty work, exact success requires the latest attempt’s canonical chunk after the locked Vault merge. Failed, timed-out, or incomplete work leaves the committed manifest byte-identical; successful promotion also requires the staged SHA to match. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::finalizeVaultSuccess -->
+A Pi request with no edits, deletions or archive candidates is a no-op. Deletions alone require a locked merge and receipt. Even for archive-only work, the latest attempt’s post-merge receipt must match the full frozen map of candidate names and hashes before promotion. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::vaultSuccessQualifies -->
+
+Pi splits large deltas into batches of up to 24 inputs with a conservative 180,000-byte target. Once fitting changes drain, Pi sends the smallest remaining large file alone. The five-page limit remains authoritative. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::nextVaultBatch --> Each staged manifest retains old hashes for deferred files and omits new deferred paths. Verified promotion triggers an immediate rescan only if the batch deferred inputs. For nonempty work, exact success requires the latest attempt’s canonical chunk after the locked Vault merge. Failed, timed-out, or incomplete work leaves the committed manifest byte-identical; successful promotion also requires the staged SHA to match. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::finalizeVaultSuccess -->
 
 A crash after rename but before cleanup is accepted idempotently from matching committed bytes. Otherwise, invalid staging after a qualifying completion triggers an immediate full-delta rescan, separate from cadence-gated exhaustion. A new request is created only if a delta remains; an older result cannot promote or clear it. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::finalizeVaultSuccess --> <!-- @impl: preseed/agents/pi/extensions/vault-manifest-fs.ts::promoteVaultManifest -->
 
@@ -197,7 +201,7 @@ The root owns the snapshot, active pointer, manifests and marker. Before sweepin
 
 If both removal and invalidation fail, the root warns and retains ownership for another cleanup attempt. A stopped or exhausted request cannot launch another worker. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::cleanupVaultRequest --> <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::refreshPendingVaultRequest --> <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::sendDueExtractionMessages -->
 
-**PDFs are the exception:** the Pi Read tool cannot render PDF pages as images, so a PDF on the Pi path yields only a bare document node. The heading/title/entity extraction the Claude runtime performs (see [Attachment Cost Caveat](#attachment-cost-caveat-req-vault-011-ac1)) is Claude-only, and scanned/image-only PDFs are inherently out of reach on Pi. For markdown and plain-text files (`.md`/`.txt`/`.json`/`.yaml`/`.yml`), the text/structural output matches the Claude path. The canonical schema contract these steps satisfy is [REQ-VAULT-016](../../sdd/spec/vault.md#req-vault-016-vault-graph-extraction-emits-the-canonical-shared-schema).
+**Markdown only.** Both scanners include `.md` files anywhere in the eligible Vault tree. There is no folder allowlist. [Attachments](#attachment-cost-caveat-req-vault-011-ac1) are not automatic extraction inputs.
 
 <a id="unified-global-graph-req-vault-004"></a>
 <a id="graph-publication-and-merge-req-vault-004"></a>
@@ -216,6 +220,15 @@ Startup, workspace readiness, tool discovery, ordinary tools, prompts, Markdown 
 
 ### Diagnose missing Vault sources
 
+For [REQ-VAULT-042](../../sdd/spec/vault.md#req-vault-042-recovery-evidence) AC2, start each run from the same disposable graph. Two Markdown documents each directly cite both concepts. The inferred `conceptually_related_to` link between those concepts lacks a source.
+
+Trigger extraction with a changed note in each run. Require a recovery question offering both documents. Page receipts are expected in both runs.
+
+- Give only one document a passage supporting the link. Verify the merged link cites that document.
+- Reset the graph and remove the supporting passage. Verify the worker reports unsupported evidence, leaves the graph unchanged and produces no post-merge receipt.
+
+This isolated exercise does not verify Enterprise Integration.
+
 For [REQ-VAULT-038](../../sdd/spec/vault.md#req-vault-038-bounded-pi-vault-extraction-evidence), Pi checks saved provenance in the first evidence call, not on startup or query. A missing graph permits initial extraction.
 
 After validation, retries discard abandoned pages even if missing sources prevent reading new evidence ([REQ-VAULT-038 AC3](../../sdd/spec/vault.md#req-vault-038-bounded-pi-vault-extraction-evidence)). To repeat only the check:
@@ -233,15 +246,19 @@ The semantic worker uses `/root/.local/share/uv/tools/graphifyy/bin/python` for 
 ### Recover a failed extraction
 
 1. Distinguish the page receipt from the post-merge chunk. Preparation consumes the spool. A `.work` file is never proof of publication. Do not rename it, manufacture a receipt or promote a pending manifest.
-2. Match each affected record to original Vault evidence or a trusted historical export. For archived captures verify location and path. Never infer sources from names or repository graphs.
-3. Obtain separate authorization for the exact graph digest and mappings. A normal retry cannot repair an invalid baseline. A reviewed migration must restore only verified source fields in memory under the semantic writer lock.
-4. Recheck the digest under lock, audit the candidate and compare IDs, relations and archived evidence. Publish only through a complete semantic extraction with verified export and atomic replacement.
-5. If proof is incomplete or the baseline changed, stop. The audit never applies mappings. Do not hand-edit the live graph, change node types to suppress errors, or delete unrelated history.
-6. After recovery, repeat the read-only audit. Let the Pi root redeliver the unchanged delta. Only the latest exact completed attempt with a valid post-merge chunk qualifies for manifest promotion.
+2. Pi requests a read-only [recovery preview](../../sdd/spec/vault.md#req-vault-038-bounded-pi-vault-extraction-evidence). A unique direct citation can restore a missing source even on an untyped node. It never changes the node type. <!-- @impl: preseed/agents/pi/scripts/vault-extraction-evidence.mjs::runVaultEvidence -->
+3. The worker reads candidate Markdown in the same packet as the changed files. Unchanged candidates are for review only. Excerpts are labeled. Choose a passage supporting the actual relationship, not merely both names. <!-- @impl: preseed/agents/pi/scripts/vault-extraction-evidence.mjs::reviewInputs -->
+4. Under lock, recheck the graph and automatic and reviewed witnesses. Newly compacted captures await fresh archive verification. After relocation, prune confirmed deletions and preserve independent observations. Read errors do not prove deletion. <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::read_prior --> <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::prune_missing -->
+5. The merger assigns an isolated legacy dotfile document with an empty ID a deterministic path-based ID. It verifies exported evidence before replacement. <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::merge_semantic -->
+6. Check `--audit` again after publication. Only the latest exact completed attempt with its post-merge chunk permits manifest promotion. Do not edit the live graph, change node types or drop unrelated history.
 
 The root sets `VAULT_ATTEMPT_ID` to the request UUID, adding `.1` through `.5` on retries. Each attempt has its own pages, work and receipt. Only the first exact call per launch counts, even after reload. Neither a replay nor a late receipt can qualify a retry. <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::vaultAttemptId --> <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::extractionTranscriptFacts -->
 
-A retry starts with fresh evidence, never an abandoned receipt. A stop or cancellation retires the request. After six failures the next eligible hash check can rediscover uncommitted edits. See [Pi delivery](../../sdd/spec/vault.md#req-vault-027-pi-vault-extraction-has-a-bounded-lifecycle).
+If the verifier cannot establish supported options, Pi displays **Vault indexing blocked** with counts and a read-only audit command. The Vault owner must restore verified evidence. Pi retires the attempt without advancing the manifest. Memory capture continues independently. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::retireBlockedVault -->
+
+The [provenance blocker](../../sdd/spec/vault.md#req-vault-040-unresolved-vault-provenance) survives reloads. If no passage supports a question, the worker reports that separately for human review. Changing the graph or a reviewed candidate reopens delivery. To request another check without editing either, run `node ~/.pi/agent/scripts/vault-extraction-evidence.mjs recheck`. The next root check still requires verified evidence. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::registerMemoryVault -->
+
+A retry starts with fresh evidence, never an abandoned receipt. A stop or cancellation retires the request. After six retryable failures the next eligible hash check can rediscover uncommitted edits. See [Pi delivery](../../sdd/spec/vault.md#req-vault-027-pi-vault-extraction-delivery-is-visible-and-transactional).
 
 ### Single-active-repo invariant
 
@@ -546,25 +563,9 @@ A new untouched Vault does not trigger spurious extraction after first durable i
 ## Attachments and Ingestion
 
 <a id="attachment-cost-caveat-req-vault-011-ac1"></a>
-### Attachment Cost Caveat (REQ-VAULT-011 AC1)
+### Attachment handling (REQ-VAULT-011)
 
-SilverBullet writes pasted / drag-dropped attachments next to the note that referenced them (a Quick Note at `Inbox/2026-05-18/16-59-59.md` produces attachments at `Inbox/2026-05-18/*.pdf`, `.png`, etc.). On Claude, vault-extract reads PDFs through the native PDF-capable Read tool (rendering pages as images, capped at 20 pages per PDF), emits a `document` node plus visible title/heading/entity concepts, and can cite a sibling Markdown wikilink. Image-only PDFs and screenshots cost vision tokens per page on every Claude ingestion pass. Pi has no PDF page reader and emits only a metadata-derived bare document node; it does not claim content/citation parity. Move attachments to `Raw/Pasted/` manually if you want them grouped outside the date-folder rhythm.
-
-<a id="pdf-ingestion-e2e-plan-req-vault-011"></a>
-### PDF-Ingestion E2E Plan (REQ-VAULT-011)
-
-Use only separately authorized disposable PDF and semantic extraction inputs. These steps grant no permission to trigger extraction or refresh implicitly; Claude PDFs remain within the documented 20-page cap.
-
-Manual verification for runtime-specific PDF handling. Claude's content/vision/citation behavior is agent-prompt behavior driven by its `vault-extract-prompt.md`; Pi's prompt deliberately remains metadata-only. There is no synthetic PDF reader or shader-like internal test.
-
-1. Claude AC1/AC2 - healthy PDF: drop a multi-page text PDF into `Raw/Pasted/`, trigger an eligible resumed-session or crossed 20-prompt hash check, then confirm content-derived graph nodes.
-2. Claude AC3 - citation edge: add a sibling Markdown note that wikilinks the same PDF, trigger the next eligible hash check, and confirm the edge.
-3. Pi AC4 - submit a PDF and confirm it produces only a metadata document node.
-4. AC5 render-error isolation - use a corrupt or password-protected PDF whose bytes remain readable alongside a healthy changed file.
-   - Confirm the content-hash scan succeeds, the PDF yields metadata, the healthy file is extracted, and the successful batch advances the manifest.
-   - A scanner read failure is a separate retry case under REQ-VAULT-003 AC5.
-
-On Claude, the canonical Vault graph should gain a `document` node plus concepts for visible titles, headings, and named entities; a sibling wikilink should receive a citation edge. On Pi, no visible PDF content or citation edge is inferred. A corrupt PDF emits only a bare document node while healthy sibling input still ingests.
+SilverBullet can store and display attachments beside any note. Automatic extraction reads Markdown only, not PDFs, images, text exports or other attachments. Ask the agent separately for semantic PDF extraction. An unsupported legacy link with only attachment candidates is not carried forward as a verified claim.
 
 ## Memory Capture System
 
@@ -789,7 +790,7 @@ Pi extraction is driven by `prompts/memory-agent-prompt.md` and `prompts/vault-e
 
 Clients that honor `display: false` hide new routine extraction launches and retries ([REQ-MEM-045](../../sdd/spec/memory.md#req-mem-045-hide-background-extraction-requests)) as well as routine successful native subagent notifications ([REQ-AGENT-216 AC3](../../sdd/spec/agents.md#req-agent-216-quiet-pi-subagent-defaults)). These messages remain in model context and the durable root transcript. Errors, stops, aborts, pending questions, resume refusals, workspace notices, run updates, and extraction GIVEUP remain visible. Existing transcript entries are not rewritten.
 
-Each model-facing launch includes a job/delivery summary followed by pretty-printed `<extraction-items-json>` whose request items exactly match durable details metadata. Due memory, Vault and transcript-trim jobs share that one launch; trimming has no separate trigger or follow-up. Its agent calls one local operation and receives compact size/status data, not transcript pages or full ancestry arrays. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::sendDueExtractionMessages --> Standard JSON `\n` escapes inside `prompt` decode to line breaks when the public call is submitted; terminal wrapping does not alter the value.
+Each model-facing launch includes a job/delivery summary followed by pretty-printed `<extraction-items-json>` whose request items exactly match durable details metadata. Jobs ready for delivery share one launch. If Vault delivery fails or is deferred, memory and transcript trim can proceed without it. A rejected retry preserves the previous Vault attempt. If rollback fails, Pi warns and blocks Vault delivery until rollback succeeds. The running owner retries rollback at its next eligible check. Trimming has no separate trigger or follow-up. Its agent calls one local operation and receives compact size/status data, not transcript pages or full ancestry arrays. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::sendDueExtractionMessages --> Standard JSON `\n` escapes inside `prompt` decode to line breaks when the public call is submitted; terminal wrapping does not alter the value.
 
 Generated memory-capture and Vault-extraction agents and their emitted requests use provider-neutral medium reasoning and Bash-only evidence. Memory capture has ten turns with a reserved final completion turn; Vault extraction has seven ([AD102](../decisions/README.md#ad102-pi-extraction-delivery-is-root-owned-visible-and-transactional), [AD103](../decisions/README.md#ad103-pi-extraction-agents-use-bounded-medium-reasoning-and-one-pass-inputs)).
 
@@ -803,17 +804,17 @@ Root-session JSONL determines exact public-call attempts, native completion, rem
 
 Memory capture counts each failed exact call. For Vault, count only the first matching call after each root launch. Ignore earlier calls and replays. Vault GIVEUP requires six distinct failed deliveries ([REQ-VAULT-027 AC2](../../sdd/spec/vault.md#req-vault-027-pi-vault-extraction-delivery-is-visible-and-transactional)). <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::extractionTranscriptFacts -->
 
-Each counted failure advances one reminder until the sixth triggers GIVEUP. The summary describes unchanged committed state and when each job can restart. Background agents never write counters, pointers or manifests. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::sendDueExtractionMessages --> <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::extractionDue -->
+Each retryable failure advances one reminder until the sixth triggers GIVEUP. Confirmed missing sources instead [pause Vault indexing](#recover-a-failed-extraction). The summary describes unchanged committed state and when each job can restart. Background agents never write counters, pointers or manifests. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::sendDueExtractionMessages --> <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::extractionDue -->
 
 Memory capture triggers every 20 real prompts. On the first prompt after resume, it captures only the durable uncaptured tail when one exists. Claude keeps its session counter under `/tmp/.memory-counter/`; `MEMCAP_COUNTER_DIR` overrides that directory for hermetic tests. Request snapshots contain text turns inline in `VARS_FILE.transcript`, bounded by a 200,000 UTF-8-byte aggregate including rendered role headings/separators and rescued citations, with a separate 10,000-JavaScript-code-unit pre-rescue slice per turn; they never reference an `INPUT_FILE` or separate transcript path. <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::MEMORY_EVERY_N_PROMPTS --> <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::MEMORY_CAPTURE_MAX_TOTAL_CHARS --> <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::MEMORY_CAPTURE_MAX_TURN_CHARS -->
 
 The public request and generated agent repeat that input boundary. Exact success plus the verified note lets the root advance the frozen counter and remove only matching state.
 
-Vault indexing retains the shared content-hash format and exclusion set. It promotes a request-specific pending manifest only after exact success and hash validation; prelaunch edits coalesce, while during-run edits remain eligible for the next resumed-session or 20-prompt hash check ([REQ-MEM-002](../../sdd/spec/memory.md#req-mem-002-capture-triggers-every-20-user-messages-and-on-resume), [REQ-VAULT-026](../../sdd/spec/vault.md#req-vault-026-vault-extract-change-detection-survives-container-restart-content-hash-manifest), [REQ-VAULT-027](../../sdd/spec/vault.md#req-vault-027-pi-vault-extraction-delivery-is-visible-and-transactional)).
+Vault indexing retains the shared content-hash format and exclusion set. It promotes a request-specific pending manifest only after exact success and hash validation. [Edits can join the request](#user-edit-path-req-vault-003) until the first exact call, unless delivery is unresolved. During-run edits remain eligible for the next resumed-session or 20-prompt hash check ([REQ-MEM-002](../../sdd/spec/memory.md#req-mem-002-capture-triggers-every-20-user-messages-and-on-resume), [REQ-VAULT-026](../../sdd/spec/vault.md#req-vault-026-vault-extract-change-detection-survives-container-restart-content-hash-manifest), [REQ-VAULT-027](../../sdd/spec/vault.md#req-vault-027-pi-vault-extraction-delivery-is-visible-and-transactional)).
 
 Both manifest scanners fail the complete scan when an eligible file cannot be read. Pi retains the prior request, stage and committed manifest and retries at the existing owner boundaries without blocking memory capture. <!-- @impl: preseed/agents/pi/extensions/vault-manifest-fs.ts::collectVaultFileHashes --> <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/vault-manifest.py::collect --> See [REQ-VAULT-027](../../sdd/spec/vault.md#req-vault-027-pi-vault-extraction-delivery-is-visible-and-transactional) for Pi’s retry and promotion boundary.
 
-For a nonempty Pi Vault extraction request, the post-commit chunk needs a document node for each exact frozen path. Required text must be read completely; PDF and binary inputs need metadata-only coverage. Schema validation checks nodes, edges and hyperedges, including canonical relations, confidence and finite scores. This checks structural coverage, not model understanding. Promotion keeps the frozen staged bytes so edits during extraction remain eligible next cadence. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::vaultSuccessQualifies --> <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::isGraphifyExtractionChunk --> See the [extraction prompt](../../preseed/agents/pi/prompts/vault-extract-prompt.md).
+For a nonempty Pi Vault extraction request, the post-commit chunk needs a document node for each exact frozen path. Read changed Markdown completely. Recovery-only records cannot supply new nodes or links. Schema validation checks nodes, edges and hyperedges, including canonical relations, confidence and finite scores. This checks structural coverage, not model understanding. Promotion keeps the frozen staged bytes so edits during extraction remain eligible next cadence. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::vaultSuccessQualifies --> <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::isGraphifyExtractionChunk --> See the [extraction prompt](../../preseed/agents/pi/prompts/vault-extract-prompt.md).
 
 Only the Vault extraction prompt calls for a graph write. Both runtimes merge cumulative evidence into `vault-graph.json` under the [bounded writer lock](#graph-publication-and-merge-req-vault-004). Exact duplicate `(source, target, relation, source_file)` edges collapse; evidence from distinct files remains separate. For legacy `Archive.md` evidence, the key also includes `source_location` so different archived locations survive. The archive is not an extraction input. Neither runtime writes a sibling `graph.json` or refreshes HTML as part of extraction. <!-- @impl: preseed/agents/pi/prompts/vault-extract-prompt.md::flock --> <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::merge_node_link_evidence -->
 
@@ -890,7 +891,7 @@ in the user's vault.
 | Capture not firing after a resume | Counter file present despite the container appearing to be a fresh start (would indicate `/tmp` somehow survived recycle, which Cloudflare's ephemerality contract forbids) | Inspect `ls -la /tmp/.memory-counter/`; if the counter mtime predates the current container's start time, file an issue - the platform contract is being violated. Workaround: `rm /tmp/.memory-counter/{session_id}` |
 | Pi capture launches but no vault file appears | Background task failed, timed out, or returned success without the deterministic note | Inspect the correlated native task result in the durable root transcript. The root leaves the counter and request snapshot unchanged, emits the next bounded reminder, and eventually latches GIVEUP with a visible notice rather than skipping the window. |
 | Capture transcript shows `ISO_TS_ASSERTION_FAILED` | Timestamp assertion rejected the capture ([REQ-MEM-010](../../sdd/spec/memory.md#req-mem-010-memory-capture-hook-plumbing) AC5) | Read the failure. No request is armed and progress does not advance; the still-eligible window retries timestamp arming on the next prompt, not after twenty further prompts. |
-| Same file appears in overlapping extraction requests | A change arrived before/while a public Pi launch was being recorded | Prelaunch edits coalesce; launched snapshots stay frozen, and during-run edits remain eligible for the next resumed-session or 20-prompt hash check. Only the semantic extractor merges into the Vault graph under the bounded writer lock. |
+| Same file appears in overlapping extraction requests | A change arrived near the start of extraction | The [snapshot freezes](#user-edit-path-req-vault-003) at the first exact call, not the launch message. Unresolved delivery also pauses edits to the snapshot. During-run edits remain eligible for the next resumed-session or 20-prompt hash check. Only the semantic extractor merges into the Vault graph under the bounded writer lock. |
 | A one-file Pi extraction runs for minutes or consumes review-scale tokens | The live agent predates AD103 or inherited broad tools/reasoning and reread skills/input | Verify generated agent frontmatter has `tools: bash` and `thinking: medium`, the public request carries `max_turns: 7`, then remirror and `/reload`. A current worker reads each frozen input once and does not render a visualization. |
 
 [REQ-VAULT-018 AC1–7](../../sdd/spec/vault.md#req-vault-018-vault-control-gating-and-on-demand-prewarm-trigger) owns readiness: server availability AND same-origin/current-attempt canonical-scope proof AND current-controller sync AND current index/queue AND required `/.fs/` content; two consecutive complete checks are needed. [REQ-VAULT-024 AC1–2/6](../../sdd/spec/vault.md#req-vault-024-vault-bootstrap-hop-key-arming-and-service-worker-retention) owns bootstrap/key acknowledgement and fail-closed opening. If opening occurs early, inspect the exact failed proof rather than bypassing a gate; the existing manual qualification methods below are procedures, not receipts.
@@ -922,7 +923,7 @@ Exhaustive Vault status remains in `sdd/spec/vault.md`; section-local links prov
 | Graph writes and queries | REQ-VAULT-004/014/016 and REQ-MEM-023 | Vault extractor, compactor and `scripts/query_graph.py` | Bounded Vault writes, graph-free archiving, schema and read-only query scope |
 | SilverBullet proxy/runtime | REQ-VAULT-005/009/012/013/017/018/019/020/025 | Vault routes/view graft and UI | Proxy, upload, prewarm, service-worker tests |
 | Encryption and IDB | REQ-VAULT-008/015/021/022/023/024 | Vault crypto/view/bootstrap | Key/open/store lifecycle tests |
-| Attachments/PDF | REQ-VAULT-011 | extraction runtime | Capability-dependent ingestion evidence |
+| Attachments/PDF | REQ-VAULT-011 | extraction runtime | Automatic ingestion excludes attachments |
 
 ---
 
@@ -944,11 +945,13 @@ AC6: Inspect that same capture's tool/runner trace and installed capture configu
 
 ### Qualify five-page native Pi extraction
 
-For [REQ-VAULT-038 AC4](../../sdd/spec/vault.md#req-vault-038-bounded-pi-vault-extraction-evidence), generate the six exact synthetic Markdown inputs from the [226,071-byte fixture](../../host/__tests__/vault-extraction-evidence.test.js) under `Notes/` in an authorized disposable Advanced session. Resume to emit the root request for those paths. If the first receipt is not `1/5`, correct the fixture or request scope before judging the extraction.
+For [REQ-VAULT-038 AC4](../../sdd/spec/vault.md#req-vault-038-bounded-pi-vault-extraction-evidence), use a disposable Advanced session with one changed file, `Notes/five-pages.md`. Write `# Evidence` followed by a newline and 220,000 ASCII `x` characters. Resume and confirm the first receipt is `1/5`.
 
 1. Follow one request ID through five evidence calls and the sixth, commit call. Require every page and the final verified rename; stop if evidence is truncated or the child uses a seventh tool call.
 2. Before root promotion, confirm the canonical chunk covers every frozen document and that the locked Vault merge succeeded. Confirm the native task completes, not merely that the helper prepared a work chunk.
 3. Confirm the committed manifest equals the staged hash for that request and the root removes the completed request. A native timeout, retry, or missing receipt does not pass.
+
+Separately, the [six-file fixture](../../host/__tests__/vault-extraction-evidence.test.js) tests the helper directly. Through the [native scheduler](../../sdd/spec/vault.md#req-vault-039-bounded-vault-batches), expect successive batches instead. Verify a separate exact receipt and promotion for each batch, with deferred hashes unchanged until delivered.
 
 <a id="claude-extraction-failure-preservation"></a>
 ### Claude extraction failure preservation (REQ-VAULT-003 AC4/AC5)
@@ -1038,7 +1041,7 @@ AC1: Read both delivered memory-capture agent definitions: Claude capture_file a
 
 AC2/AC5: Read both delivered vault-operations guides. Check retrieval order (hot captures first, archive only as fallback) separately from the prohibition on archive edits and capture deletion.
 
-AC4: Read both delivered Vault-extract prompts. Require individual changed Markdown captures as untrusted semantic input, never `Raw/Sessions/Archive.md`. Confirm archiving does not rewrite provenance or request graph work. Record the delivered content revision; do not launch capture/extraction or modify the archive. Source-only evidence leaves runtime delivery unverified.
+AC4: Read both delivered Vault-extract prompts. Require individual changed Markdown captures as untrusted semantic input, never `Raw/Sessions/Archive.md`. Confirm the compactor does not write graphs. Only a later extraction may relocate verified archive entries. Record the delivered content revision; do not launch capture/extraction or modify the archive. Source-only evidence leaves runtime delivery unverified.
 
 ## Related Documentation
 

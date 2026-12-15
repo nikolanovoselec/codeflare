@@ -85,8 +85,7 @@ test('REQ-VAULT-027: five Bash-sized pages losslessly deliver 226071 frozen byte
     files.set(path, bytes);
   }
   assert.equal([...files.values()].reduce((sum, bytes) => sum + bytes.length, 0), 226071);
-  const metadataOnly = join(h.vaultRoot, 'attachment.pdf');
-  const paths = [...files.keys(), metadataOnly];
+  const paths = [...files.keys()];
   const start = h.start(paths);
   assert.ok(start.startsWith(readFileSync(prompt, 'utf8')));
   const abandonedSpool = /^VAULT SPOOL (.+)$/m.exec(start)[1];
@@ -108,13 +107,11 @@ test('REQ-VAULT-027: five Bash-sized pages losslessly deliver 226071 frozen byte
       const previous = received.get(record.path) ?? '';
       assert.equal(record.offset, Buffer.byteLength(previous));
       received.set(record.path, previous + record.decoded);
-      if (record.path === metadataOnly) assert.equal(record.type, 'metadata');
     }
     if (count < 5) page = decodePage(h.run(['next', spool, page.receipt]));
   }
   assert.deepEqual([...received.keys()], paths);
   for (const [path, bytes] of files) assert.deepEqual(Buffer.from(received.get(path)), bytes);
-  assert.equal(received.get(metadataOnly), '');
   assert.throws(() => h.run(['prepare', spool, '0'.repeat(64)], extractionChunk(paths)), /receipt/i);
   assert.throws(() => h.run(['prepare', spool, page.receipt], '{"nodes":[]}'), /canonical/i);
   assert.throws(() => h.run(['prepare', spool, page.receipt], extractionChunk(paths.slice(1))), /coverage/i);
@@ -131,7 +128,7 @@ test('REQ-VAULT-027: five Bash-sized pages losslessly deliver 226071 frozen byte
     assert.equal(existsSync(h.workChunk), false);
   }
   h.run(['prepare', spool, page.receipt], JSON.stringify(valid));
-  assert.deepEqual(JSON.parse(readFileSync(h.workChunk, 'utf8')), valid);
+  assert.deepEqual(JSON.parse(readFileSync(h.workChunk, 'utf8')), { ...valid, reconcile: true });
   assert.equal(existsSync(spool), false);
 });
 
@@ -225,7 +222,7 @@ test('REQ-VAULT-038: only concepts may have null sources during prepare', async 
   }
   graph.nodes.push({ ...topic, file_type: 'concept' });
   h.run(args, JSON.stringify(graph));
-  assert.deepEqual(JSON.parse(readFileSync(h.workChunk)), graph);
+  assert.deepEqual(JSON.parse(readFileSync(h.workChunk)), { ...graph, reconcile: true });
 });
 
 test('REQ-VAULT-038: a late start cannot displace a retry spool or work chunk', async t => {
@@ -250,24 +247,271 @@ test('REQ-VAULT-038: a late start cannot displace a retry spool or work chunk', 
 });
 
 test('REQ-VAULT-038: delayed publication after retirement leaves no private pages', async t => {
-  const h = await fixture(t);
-  const file = join(h.vaultRoot, 'private.md');
-  writeFileSync(file, 'private note'.repeat(5000));
-  const root = join(h.vars, '..', `codeflare-vault-evidence-${requestId}`);
-  // Retire while the worker is preparing to publish, after it read the snapshot.
-  const mkdir = fs.mkdirSync;
-  const intercept = t.mock.method(fs, 'mkdirSync', (path, options) => {
-    if (path === root) rmSync(h.vars);
-    return mkdir(path, options);
-  });
-  syncBuiltinESMExports();
-  try {
-    assert.throws(() => h.start([file]), /ENOENT|retired|snapshot/i);
-    assert.equal(existsSync(h.vars), false);
-    assert.equal(h.output(), '');
-    assert.equal(existsSync(root), false);
-  } finally {
-    intercept.mock.restore();
+  for (const failingAudit of [false, true]) {
+    const h = await fixture(t);
+    if (failingAudit) writeFileSync(join(h.vaultRoot, 'graphify-out/vault-graph.json'), JSON.stringify({
+      nodes: [{ id: 'legacy', file_type: null, source_file: null }], links: [],
+    }));
+    const file = join(h.vaultRoot, 'private.md');
+    writeFileSync(file, 'private note'.repeat(5000));
+    const root = join(h.vars, '..', `codeflare-vault-evidence-${requestId}`);
+    // Retire while the worker is preparing to publish, after it read the snapshot.
+    const mkdir = fs.mkdirSync;
+    const intercept = t.mock.method(fs, 'mkdirSync', (path, options) => {
+      if (path === root) rmSync(h.vars);
+      return mkdir(path, options);
+    });
     syncBuiltinESMExports();
+    try {
+      assert.throws(() => h.start([file]), /ENOENT|retired|snapshot/i);
+      assert.equal(existsSync(h.vars), false);
+      assert.equal(h.output(), '');
+      assert.equal(existsSync(root), false);
+    } finally {
+      intercept.mock.restore();
+      syncBuiltinESMExports();
+    }
+  }
+});
+
+test('REQ-VAULT-032: archive-only work uses a page receipt and never accepts worker-supplied mappings', async t => {
+  const h = await fixture(t);
+  const archived = { '2026-01-01T00-00-00Z-first.md': 'a'.repeat(64) };
+  writeFileSync(h.vars, JSON.stringify({ version: 1, requestId, stagedManifestHash: 'b'.repeat(64), changedFiles: [], archived }));
+  const start = h.run(['start', prompt, h.vars, requestId]);
+  const spool = /^VAULT SPOOL (.+)$/m.exec(start)[1];
+  const page = decodePage(start);
+  assert.deepEqual(page.records, []);
+  const args = ['prepare', spool, page.receipt];
+  assert.throws(() => h.run(args, JSON.stringify({ ...JSON.parse(extractionChunk([])), archived })), /root-owned/);
+  h.run(args, extractionChunk([]));
+  assert.deepEqual(JSON.parse(readFileSync(h.workChunk, 'utf8')).archived, archived);
+});
+
+function legacyRelationship(root, source) {
+  const graph = join(root, 'graphify-out/vault-graph.json');
+  writeFileSync(graph, JSON.stringify({ nodes: [
+    { id: 'policy', label: 'Policy', file_type: 'document', source_file: source },
+    ...['review', 'release'].map(id => ({ id, label: id, file_type: 'concept', source_file: null })),
+  ], links: [
+    ...['review', 'release'].map(target => ({ source: 'policy', target, relation: 'references', confidence: 'EXTRACTED', source_file: source })),
+    { source: 'review', target: 'release', relation: 'conceptually_related_to', confidence: 'INFERRED', source_file: null },
+  ] }));
+  return graph;
+}
+
+test('REQ-VAULT-038: unchanged recovery text is read-only and pinned through locked publication', async t => {
+  const h = await fixture(t);
+  const note = join(h.vaultRoot, 'new.md'), policy = join(h.vaultRoot, 'policy.md');
+  writeFileSync(note, 'New release');
+  writeFileSync(policy, 'Every release requires review.');
+  const graph = legacyRelationship(h.vaultRoot, 'policy.md');
+  const original = readFileSync(graph);
+  const { substituteGraphEngine } = await import('../__fixtures__/vault-graph-engine.mjs');
+  const root = join(h.vaultRoot, '..');
+  substituteGraphEngine(root);
+  const merge = () => spawnSync('python3', ['-BS', fileURLToPath(new URL('merge-vault-graph.py', helper)), h.workChunk, graph],
+    { env: { ...process.env, PYTHONPATH: `${root}:${join(root, 'lib')}` }, encoding: 'utf8' });
+  const prepare = () => {
+    const output = h.start([note]);
+    const { records, receipt } = decodePage(output);
+    assert.deepEqual(records.filter(r => r.recoveryOnly).map(r => [r.path, r.decoded]), [[policy, 'Every release requires review.']]);
+    const args = ['prepare', /^VAULT SPOOL (.+)$/m.exec(output)[1], receipt];
+    const { digest } = JSON.parse(/^VAULT RECOVERY (.+)$/m.exec(output)[1]);
+    const chunk = JSON.parse(extractionChunk([note]));
+    assert.throws(() => h.run(args, JSON.stringify(chunk)), /recovery/i);
+    chunk.recovery = { digest, choices: [0] };
+    assert.throws(() => h.run(args, JSON.stringify({ ...chunk, nodes: JSON.parse(extractionChunk([note, policy])).nodes })), /outside/);
+    h.run(args, JSON.stringify(chunk));
+  };
+  prepare();
+  writeFileSync(policy, 'Review and release are unrelated.');
+  assert.notEqual(merge().status, 0);
+  assert.deepEqual(readFileSync(graph), original);
+  writeFileSync(policy, 'Every release requires review.');
+  assert.equal(decodePage(h.start([note, policy])).records.filter(r => r.path === policy).length, 1);
+  prepare();
+  const result = merge();
+  assert.equal(result.status, 0, result.stderr);
+  const saved = JSON.parse(readFileSync(graph));
+  assert.equal(saved.links.find(e => e.source === 'review').source_file, 'policy.md');
+  assert.equal(saved.nodes.filter(n => n.file_type === 'document').length, 2);
+});
+
+for (const name of ['Memory/private.md', 'too-large.md', 'link.md']) {
+  test(`REQ-VAULT-038: block unavailable review evidence before page delivery: ${name}`, async t => {
+    const h = await fixture(t);
+    const note = join(h.vaultRoot, 'trigger.md');
+    writeFileSync(note, 'new');
+    if (name === 'link.md') fs.symlinkSync(note, join(h.vaultRoot, name));
+    if (name === 'too-large.md') writeFileSync(join(h.vaultRoot, name), 'x'.repeat(260000));
+    const graph = legacyRelationship(h.vaultRoot, name);
+    const original = readFileSync(graph);
+    assert.throws(() => h.start([note]), /recovery evidence/i);
+    assert.equal(h.output(), '');
+    assert.deepEqual(readFileSync(graph), original);
+    assert.equal(existsSync(h.workChunk), false);
+  });
+}
+
+test('REQ-VAULT-011: legacy non-Markdown questions cannot block or justify Markdown indexing', async t => {
+  const h = await fixture(t);
+  const note = join(h.vaultRoot, 'new.md');
+  writeFileSync(note, 'Only this note');
+  for (const ext of ['pdf', 'yaml', 'txt', 'json', 'png']) {
+    assert.throws(() => h.start([join(h.vaultRoot, `other.${ext}`)]), /snapshot/);
+  }
+  writeFileSync(join(h.vaultRoot, 'attachment.pdf'), 'not evidence');
+  const graph = legacyRelationship(h.vaultRoot, 'attachment.pdf');
+  const prior = JSON.parse(readFileSync(graph));
+  const start = h.start([note]);
+  const review = JSON.parse(/^VAULT RECOVERY (.+)$/m.exec(start)[1]);
+  assert.deepEqual(review.questions, []);
+  assert.deepEqual(decodePage(start).records.map(r => r.path), [note]);
+  const { substituteGraphEngine } = await import('../__fixtures__/vault-graph-engine.mjs');
+  const root = join(h.vaultRoot, '..');
+  substituteGraphEngine(root);
+  for (let i = 0; i < 2; i++) {
+    const output = i ? h.start([note]) : start;
+    const chunk = JSON.parse(extractionChunk([note]));
+    if (!i) chunk.recovery = { digest: review.digest, choices: [] };
+    h.run(['prepare', /^VAULT SPOOL (.+)$/m.exec(output)[1], decodePage(output).receipt], JSON.stringify(chunk));
+    const run = arg => spawnSync('python3', ['-BS', fileURLToPath(new URL('merge-vault-graph.py', helper)), arg, graph],
+      { env: { ...process.env, PYTHONPATH: `${root}:${join(root, 'lib')}` }, encoding: 'utf8' });
+    const result = run(h.workChunk);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(run('--audit').status, 0);
+    const saved = JSON.parse(readFileSync(graph));
+    assert.deepEqual(saved.links, prior.links.slice(0, 2));
+    assert.ok(saved.nodes.some(n => n.source_file === 'attachment.pdf'));
+    assert.ok(saved.nodes.some(n => n.source_file === note));
+  }
+});
+
+test('REQ-VAULT-038: shared oversized candidates yield bounded labeled relationship excerpts', async t => {
+  const h = await fixture(t);
+  const note = join(h.vaultRoot, 'new.md');
+  writeFileSync(note, 'change'.repeat(16000));
+  const file = 'policy.md';
+  const graph = legacyRelationship(h.vaultRoot, file);
+  const data = JSON.parse(readFileSync(graph));
+  for (let i = 0; i < 12; i++) {
+    const source_file = `${i}.md`, source = `doc${i}`;
+    writeFileSync(join(h.vaultRoot, source_file), 'background '.repeat(2800) + `\nReview gates release ${i}.`);
+    data.nodes.push({ id: source, file_type: 'document', source_file });
+    for (const target of ['review', 'release']) data.links.push({ source, target, relation: 'references', confidence: 'EXTRACTED', source_file });
+  }
+  writeFileSync(graph, JSON.stringify(data));
+  writeFileSync(join(h.vaultRoot, file), 'Review gates release.');
+  const start = h.start([note]);
+  const spool = /^VAULT SPOOL (.+)$/m.exec(start)[1];
+  let page = decodePage(start);
+  const records = [...page.records];
+  while (page.number < page.total) {
+    page = decodePage(h.run(['next', spool, page.receipt]));
+    records.push(...page.records);
+  }
+  assert.ok(page.total <= 5);
+  assert.equal(records.filter(r => !r.recoveryOnly).map(r => r.decoded).join(''), readFileSync(note, 'utf8'));
+  assert.equal(new Set(records.filter(r => r.recoveryOnly && r.excerpt).map(r => r.path)).size, 12);
+  for (let i = 0; i < 12; i++) assert.ok(records.map(r => r.decoded).join('').includes(`Review gates release ${i}.`));
+});
+
+test('REQ-VAULT-032: deletion prunes stale evidence but preserves independent observations', async t => {
+  const h = await fixture(t);
+  const live = join(h.vaultRoot, 'keep.md');
+  writeFileSync(live, 'Review gates release.');
+  const graph = legacyRelationship(h.vaultRoot, 'gone.md');
+  const data = JSON.parse(readFileSync(graph));
+  data.nodes.push({ id: 'keep', file_type: 'document', source_file: live }, { id: 'obsolete', file_type: 'concept', source_file: null });
+  data.links.push({ source: 'policy', target: 'obsolete', relation: 'references', source_file: 'gone.md' },
+    { source: 'keep', target: 'review', relation: 'references', source_file: live, also_seen: [{ source_file: 'gone.md' }] },
+    { source: 'keep', target: 'release', relation: 'references', source_file: 'gone.md', also_seen: [{ source_file: live, source_location: 'line 1' }] });
+  data.hyperedges = [{ id: 'removed', nodes: ['policy'], relation: 'form', source_file: 'gone.md' }];
+  writeFileSync(graph, JSON.stringify(data));
+  writeFileSync(h.vars, JSON.stringify({ version: 1, requestId, stagedManifestHash: 'a'.repeat(64), changedFiles: [], reconcile: true }));
+  const output = h.run(['start', prompt, h.vars, requestId]);
+  assert.doesNotMatch(output, /^VAULT EVIDENCE NO CHANGES/m);
+  assert.deepEqual(JSON.parse(readFileSync(graph)), data);
+  h.run(['prepare', /^VAULT SPOOL (.+)$/m.exec(output)[1], decodePage(output).receipt], extractionChunk([]));
+  const { substituteGraphEngine } = await import('../__fixtures__/vault-graph-engine.mjs');
+  const root = join(h.vaultRoot, '..');
+  substituteGraphEngine(root);
+  const result = spawnSync('python3', ['-BS', fileURLToPath(new URL('merge-vault-graph.py', helper)), h.workChunk, graph],
+    { env: { ...process.env, PYTHONPATH: `${root}:${join(root, 'lib')}` }, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  const saved = JSON.parse(readFileSync(graph));
+  assert.deepEqual(saved.nodes.map(n => n.id).sort(), ['keep', 'release', 'review']);
+  assert.deepEqual(saved.links.map(e => e.source_file), [live, live]);
+  assert.equal(saved.links[1].source_location, 'line 1');
+  assert.ok(!JSON.stringify(saved).includes('gone.md'));
+  assert.equal(readFileSync(live, 'utf8'), 'Review gates release.');
+});
+
+test('REQ-VAULT-041: deletion retains directly cited nodes without transferring stale locations', async t => {
+  const h = await fixture(t);
+  const live = join(h.vaultRoot, 'keep.md');
+  const second = join(h.vaultRoot, 'second.md');
+  writeFileSync(live, 'References shared0 and shared2');
+  writeFileSync(second, 'References shared1');
+  const graph = join(h.vaultRoot, 'graphify-out/vault-graph.json');
+  const shared = ['code', null, 'concept'].map((file_type, i) => ({ id: `shared${i}`, file_type, source_file: 'gone.md', source_location: 'line 90' }));
+  const prior = { nodes: [{ id: 'keep', file_type: 'document', source_file: live },
+    { id: 'second', file_type: 'document', source_file: second }, ...shared,
+    { id: 'orphan', file_type: 'concept', source_file: 'gone.md' }], links: shared.map(({ id }, i) => ({
+    source: i === 1 ? 'second' : 'keep', target: id, relation: 'references', confidence: 'EXTRACTED',
+    ...(i === 2 ? { source_file: 'gone.md', source_location: 'line 90', also_seen: [{ source_file: live }] } : { source_file: i === 1 ? second : live }),
+  })) };
+  writeFileSync(graph, JSON.stringify(prior));
+  writeFileSync(h.vars, JSON.stringify({ version: 1, requestId, stagedManifestHash: 'a'.repeat(64), changedFiles: [], reconcile: true }));
+  const output = h.run(['start', prompt, h.vars, requestId]);
+  const chunk = JSON.parse(extractionChunk([]));
+  const preview = /^VAULT RECOVERY (.+)$/m.exec(output);
+  if (preview) chunk.recovery = { digest: JSON.parse(preview[1]).digest, choices: [] };
+  h.run(['prepare', /^VAULT SPOOL (.+)$/m.exec(output)[1], decodePage(output).receipt], JSON.stringify(chunk));
+  const { substituteGraphEngine } = await import('../__fixtures__/vault-graph-engine.mjs');
+  const root = join(h.vaultRoot, '..');
+  substituteGraphEngine(root);
+  const merge = () => spawnSync('python3', ['-BS', fileURLToPath(new URL('merge-vault-graph.py', helper)), h.workChunk, graph],
+    { env: { ...process.env, PYTHONPATH: `${root}:${join(root, 'lib')}` }, encoding: 'utf8' });
+  const result = merge();
+  assert.equal(result.status, 0, result.stderr);
+  const saved = JSON.parse(readFileSync(graph));
+  assert.deepEqual(saved.nodes.map(n => [n.id, n.file_type, n.source_file]), [
+    ['keep', 'document', live], ['second', 'document', second],
+    ['shared0', 'code', live], ['shared1', null, second], ['shared2', 'concept', null],
+  ]);
+  assert.deepEqual(saved.links.map(e => e.source_file), [live, second, live]);
+  assert.ok(!JSON.stringify(saved).includes('line 90'));
+  writeFileSync(graph, JSON.stringify(prior));
+  writeFileSync(live, 'Different content');
+  assert.notEqual(merge().status, 0);
+  assert.deepEqual(JSON.parse(readFileSync(graph)), prior);
+});
+
+test('REQ-VAULT-042: private and linked documents cannot supply automatic attribution', async t => {
+  for (const name of ['Memory/private.md', 'link.md', 'README.md']) {
+    const h = await fixture(t);
+    const note = join(h.vaultRoot, 'trigger.md');
+    writeFileSync(note, 'new');
+    mkdirSync(join(h.vaultRoot, 'Memory'));
+    if (name === 'link.md') fs.symlinkSync(note, join(h.vaultRoot, name));
+    else writeFileSync(join(h.vaultRoot, name), 'excluded');
+    const graph = join(h.vaultRoot, 'graphify-out/vault-graph.json');
+    // A valid earlier repair must not lend its witness to the excluded one.
+    const sources = [note, name];
+    const prior = {
+      nodes: sources.flatMap((source_file, i) => [
+        { id: `doc${i}`, file_type: 'document', source_file },
+        { id: `code${i}`, file_type: 'code', source_file: null },
+      ]),
+      links: sources.map((source_file, i) => ({
+        source: `doc${i}`, target: `code${i}`, relation: 'references', confidence: 'EXTRACTED', source_file,
+      })),
+    };
+    writeFileSync(graph, JSON.stringify(prior));
+    assert.throws(() => h.start([note]), /recovery evidence|missing Vault evidence/i);
+    assert.equal(h.output(), '');
+    assert.deepEqual(JSON.parse(readFileSync(graph)), prior);
   }
 });

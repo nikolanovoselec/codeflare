@@ -4,6 +4,36 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-15
+
+- REQ-AGENT-278: align both mode labels with the chevron and adjacent header icons without changing the compact trigger.
+
+- REQ-GITHUB-331 AC5: center the Dashboard launch label by its capital height without changing button dimensions or progress states.
+
+- REQ-TERM-051 AC3: keep the complete current workspace outline below the dropdown divider without changing row height.
+
+- REQ-VAULT-003/011/026 and REQ-MEM-009: automatic ingestion covers eligible Markdown anywhere in the Vault; attachments require explicit extraction. Preserve supported evidence, not dangling references.
+- REQ-VAULT-032/038/040/041/042: reconcile deletions after archive verification, supply bounded Markdown evidence for repair and pause unresolved reviews until a relevant change or explicit recheck.
+
+- REQ-VAULT-027 AC3: defer pre-call edits while delivery is unresolved or owner history lacks the recorded launch.
+- REQ-VAULT-030 AC2–4: the 30-minute takeover window does not override an unresolved delivery. Rejection preserves the prior attempt; failed rollback blocks delivery, warns and is retried by the running owner.
+- REQ-MEM-015 AC4: memory capture and transcript maintenance can proceed when Vault delivery fails or is deferred.
+- REQ-VAULT-016 AC3 and REQ-VAULT-040 AC1–4: restore untyped node attribution only with direct evidence, and pause unchanged graph failures independently of memory capture.
+
+## 2026-12-15: Recover saved evidence and drain Vault deltas
+
+- REQ-VAULT-039: deliver fitting changes before oversized files and continue after promotion.
+- REQ-MEM-009, REQ-VAULT-016, REQ-VAULT-027, REQ-VAULT-032 and REQ-VAULT-038: recover supported legacy provenance during extraction, advance batch by batch and relocate verified archived references without re-extracting the archive.
+- REQ-TERM-009, REQ-GITHUB-334 and REQ-GITHUB-329: use contrasting Pi ink and a distinct green ACTIVE dot on filled cards. Accent private and internal visibility in GitHub Browser.
+
+## 2026-12-15: Match the compact mode selector to its text version
+
+- REQ-AGENT-278: Sweep the accent across the compact icon too, keeping the chevron static and matching Dashboard utility icons to the trigger’s white base.
+
+## 2026-12-15: Limit Recent Sessions on phones and tablets
+
+- REQ-GITHUB-334: Below 850 px of usable width, preview the fourth card after three full rows. Scroll older sessions inside the list instead of pushing the summaries down.
+
 ## 2026-12-15: Give tablet Code the same keyboard clearance as populated Vibe
 
 - REQ-TERM-016 and REQ-MOB-002: fit the single Code frame above the keyboard without also shrinking the terminal inside it. Keep per-pane clearance on phones and grids.

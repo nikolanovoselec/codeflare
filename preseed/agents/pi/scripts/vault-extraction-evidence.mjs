@@ -2,19 +2,19 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   closeSync, constants, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync,
-  realpathSync, rmSync, unlinkSync, writeFileSync,
+  realpathSync, rmdirSync, rmSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, normalize } from 'node:path';
+import { dirname, join, normalize, resolve } from 'node:path';
 import {
-  EXTRACTION_MAX_TURNS, isGraphifyExtractionChunk, isVaultExcludedPath, parseVaultExtractRequest, vaultAttemptId, vaultEvidenceSpoolRoot,
+  EXTRACTION_MAX_TURNS, isGraphifyExtractionChunk, isVaultExcludedPath, parseVaultExtractRequest, vaultAttemptId, vaultEvidenceSpoolRoot, vaultGraphRevision, vaultCandidateRevision, withVaultClaim,
 } from '../extensions/memory-vault-helpers.ts';
 
 // Leave room below Pi Bash's 51,200-byte / 2,000-line bounds, including framing.
 const PAGE_BYTES = 50_500;
 const PAGE_LFS = 1_940;
 const PAGE_LIMIT = EXTRACTION_MAX_TURNS - 2; // Commit, then native tool-free finish.
-const TEXT_EXTENSION = /\.(?:md|txt|json|yaml|yml)$/i;
+
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const lineBreaks = (text) => text.split('\n').length - 1;
 const encodeHeader = (record, bytes = 0) => `FILE ${JSON.stringify({ ...record, bytes: String(bytes).padStart(5, '0') })}\n`;
@@ -23,7 +23,7 @@ const pageEnd = (n, count) => `VAULT END ${n}/${count}\n`;
 const spoolHeader = (spool) => `VAULT SPOOL ${spool}\n`;
 const budgetError = () => new Error('Vault evidence does not fit the five-page budget');
 
-function readText(path, budget) {
+function readBytes(path, budget) {
   // The scanner selects ordinary files only. Recheck before reading a path
   // that may have been replaced since the root froze the request.
   if (realpathSync(path) !== path) throw new Error('Vault text path is not canonical');
@@ -40,7 +40,7 @@ function readText(path, budget) {
       used += count;
     }
     if (used > budget) throw budgetError();
-    return { text: decoder.decode(buffer.subarray(0, used)), bytes: used };
+    return buffer.subarray(0, used);
   } finally {
     closeSync(fd);
   }
@@ -54,21 +54,81 @@ function foldMarkers(text) {
   return [...counts.keys()].sort((a, b) => counts.get(a) - counts.get(b)).slice(0, 2);
 }
 
-function buildPages(request, prompt, root, attemptId) {
+// Excerpts locate evidence, never select an answer. Keep nearby context for
+// each question and tell the worker explicitly when the source is partial.
+function excerpts(text, subjects) {
+  const lower = text.toLowerCase();
+  const windows = new Set();
+  for (const subject of subjects) {
+    const labels = [subject[0], subject.at(-1)].map(label => label.toLowerCase().trim());
+    if (labels.some(label => !label)) throw new Error('context');
+    let best, distance = Infinity;
+    for (let a = lower.indexOf(labels[0]), b = lower.indexOf(labels[1]); a >= 0 && b >= 0;) {
+      if (Math.abs(a - b) < distance) {
+        distance = Math.abs(a - b);
+        best = Math.min(a, b);
+      }
+      if (!distance) break;
+      if (a < b) a = lower.indexOf(labels[0], a + 1);
+      else b = lower.indexOf(labels[1], b + 1);
+    }
+    if (distance > 1200) throw new Error('context');
+    const start = Math.max(0, best - 500);
+    windows.add(`[Excerpt at character ${start}]\n${text.slice(start, best + distance + 620)}`);
+  }
+  return [...windows].join('\n');
+}
+
+function reviewInputs(changed, questions, vaultRoot, revisions) {
+  const sources = new Map();
+  for (const { subject, sources: options } of questions) {
+    for (const source of options) {
+      const path = resolve(vaultRoot, source);
+      if (!/\.md$/i.test(source) || source.includes('\0') || source.split('/').includes('..') || isVaultExcludedPath(vaultRoot, path)) throw new Error('excluded');
+      if (!sources.has(path)) {
+        if (sources.size >= 64) throw new Error('budget');
+        sources.set(path, []);
+        revisions[path] = vaultCandidateRevision(vaultRoot, path);
+      }
+      sources.get(path).push(subject);
+    }
+  }
+  const inputs = [];
+  let available = PAGE_BYTES * PAGE_LIMIT;
+  for (const path of changed) {
+    const bytes = readBytes(path, available);
+    available -= bytes.length;
+    const text = decoder.decode(bytes);
+    if (sources.delete(path) && !text.trim()) throw new Error('unreadable');
+    inputs.push({ path, type: 'text', text });
+  }
+  let remaining = 8 * 1024 * 1024;
+  const share = Math.max(0, available - 32_000) / sources.size;
+  for (const [path, subjects] of sources) {
+    if (!/^\d+:/.test(revisions[path])) throw new Error('unreadable');
+    const bytes = readBytes(path, remaining);
+    remaining -= bytes.length;
+    let text = decoder.decode(bytes);
+    if (!text.trim()) throw new Error('unreadable');
+    const excerpt = bytes.length > share;
+    if (excerpt) text = excerpts(text, subjects);
+    inputs.push({ path, type: 'text', recoveryOnly: true, excerpt, text });
+  }
+  return inputs;
+}
+
+function buildPages(inputs, prompt, root, attemptId) {
   const framingBytes = Buffer.byteLength(pageStart(1, PAGE_LIMIT, '0'.repeat(64)) + pageEnd(1, PAGE_LIMIT));
   const firstPrefix = prompt + spoolHeader(join(root, 'page-XXXXXX'));
   const pages = [{ body: '', bytes: framingBytes + Buffer.byteLength(firstPrefix), lfs: 2 + lineBreaks(firstPrefix) }];
   let page = pages[0];
-  let readBudget = PAGE_BYTES * PAGE_LIMIT;
-  for (const path of request.changedFiles) {
-    const type = TEXT_EXTENSION.test(path) ? 'text' : 'metadata';
-    const { text, bytes } = type === 'text' ? readText(path, readBudget) : { text: '', bytes: 0 };
-    readBudget -= bytes;
+  if (page.bytes > PAGE_BYTES || page.lfs > PAGE_LFS) throw budgetError();
+  for (const { text, ...input } of inputs) {
     const [newline, escape] = foldMarkers(text);
     let index = 0;
     let offset = 0;
     do {
-      const record = { path, type, offset, newline, escape };
+      const record = { ...input, offset, newline, escape };
       const headerBytes = Buffer.byteLength(encodeHeader(record)) + 1;
       if (page.bytes + headerBytes + (index < text.length ? 4 : 0) > PAGE_BYTES || page.lfs + 2 > PAGE_LFS) {
         if (pages.length === PAGE_LIMIT) throw budgetError();
@@ -105,8 +165,33 @@ function buildPages(request, prompt, root, attemptId) {
   });
 }
 
-export function runVaultEvidence(args, { vaultRoot, tempRoot, emit, chunk }) {
+function publishBlock(root, execution, request, attemptId, revision, vaultRoot, failure) {
+  mkdirSync(root, { mode: 0o700, recursive: true });
+  const published = withVaultClaim(spawnSync, execution, () => {
+    if (JSON.stringify(parseVaultExtractRequest(JSON.parse(readFileSync(execution, 'utf8')))) !== JSON.stringify(request)
+      || !revision || vaultGraphRevision(vaultRoot) !== revision) return false;
+    writeFileSync(join(root, 'blocked.json'), JSON.stringify({ ...failure, attemptId, revision,
+      stagedManifestHash: request.stagedManifestHash }), { flag: 'wx', mode: 0o600 });
+    return true;
+  }, 'worker');
+  if (!published) {
+    try { rmdirSync(root); } catch { /* never remove another worker's evidence */ }
+    throw new Error('Vault extraction snapshot changed or unavailable');
+  }
+}
+
+export function runVaultEvidence(args, { vaultRoot, tempRoot, emit, chunk, cacheDir = '/home/user/.cache/codeflare-hooks' }) {
   const [operation, first, second, attemptId] = args;
+  if (operation === 'recheck' && args.length === 1) {
+    const marker = join(cacheDir, 'vault-extract.pi.blocked.json');
+    if (!withVaultClaim(spawnSync, marker, () => {
+      const { requestId } = JSON.parse(readFileSync(marker, 'utf8'));
+      vaultAttemptId(requestId, 0);
+      writeFileSync(`${marker}.${requestId}.recheck`, '', { mode: 0o600, flag: 'wx' });
+      return true;
+    }, 'worker')) throw new Error('No current Vault block or recheck already requested');
+    return;
+  }
   if (operation === 'start' && args.length === 4) {
     const snapshot = readFileSync(second, 'utf8');
     const request = parseVaultExtractRequest(JSON.parse(snapshot));
@@ -123,19 +208,48 @@ export function runVaultEvidence(args, { vaultRoot, tempRoot, emit, chunk }) {
       rmSync(vaultEvidenceSpoolRoot(tempRoot, request.requestId, index), { force: true, recursive: true });
     }
     // Check inside the first worker call, never in the interactive Pi process.
-    if (request.changedFiles.length) {
+    let preview;
+    const revision = vaultGraphRevision(vaultRoot);
+    if (request.changedFiles.length || request.archived || request.reconcile) {
       const audit = spawnSync('nice', ['-n', '19', 'python3', '-IBS', join(import.meta.dirname, 'merge-vault-graph.py'),
-        '--audit', join(vaultRoot, 'graphify-out', 'vault-graph.json')], { encoding: 'utf8', timeout: 30_000, maxBuffer: 2048 });
-      if (audit.status !== 0) throw new Error(audit.stderr?.trim() || 'Vault graph audit did not complete');
+        '--recovery-options', '--reconcile', join(vaultRoot, 'graphify-out', 'vault-graph.json')], { input: JSON.stringify(request.archived ?? {}), encoding: 'utf8', timeout: 30_000, maxBuffer: 16_384 });
+      if (audit.status !== 0) {
+        // Only the verifier's structured result can stop retries. Never infer
+        // a persistent failure from stderr, note content or an agent summary.
+        if (audit.status === 1 && audit.stdout && revision && revision === vaultGraphRevision(vaultRoot)) {
+          const failure = JSON.parse(audit.stdout);
+          if (failure.code === 'vault_graph_missing_sources' || failure.code === 'vault_recovery_blocked') {
+            publishBlock(root, second, request, attemptId, revision, vaultRoot, failure);
+          }
+        }
+        throw new Error(audit.stderr?.trim() || 'Vault graph audit did not complete');
+      }
+      if (audit.stdout) preview = JSON.parse(audit.stdout);
     }
-    const prompt = readFileSync(first, 'utf8').trimEnd() + '\n';
-    if (!request.changedFiles.length) {
+    const prompt = readFileSync(first, 'utf8').trimEnd() + '\n'
+      + (preview ? `VAULT RECOVERY ${JSON.stringify(preview)}\n` : '')
+      + ((request.archived || request.reconcile) && !request.changedFiles.length ? 'VAULT RECONCILE ONLY\n' : '');
+    if (!request.changedFiles.length && !request.archived && !request.reconcile) {
       emit(prompt + 'VAULT EVIDENCE NO CHANGES\n');
       return;
     }
     // Build everything before releasing any bytes. Overflow, unreadable text,
     // or invalid UTF-8 cannot produce a partial successful delivery.
-    const pages = buildPages(request, prompt, root, attemptId);
+    const revisions = {};
+    let pages;
+    try {
+      const inputs = reviewInputs(request.changedFiles, preview?.questions ?? [], vaultRoot, revisions);
+      pages = buildPages(inputs, prompt, root, attemptId);
+    } catch (error) {
+      if (!preview?.questions.length) throw error;
+      const reason = ['excluded', 'context', 'budget'].includes(error.message) ? error.message
+        : error.message === budgetError().message ? 'budget' : 'unreadable';
+      publishBlock(root, second, request, attemptId, revision, vaultRoot, {
+        code: 'vault_recovery_blocked', reason, revisions, counts: { question: preview.questions.length },
+      });
+      throw new Error(`Vault recovery evidence blocked: ${reason}`);
+    }
+    const review = preview && { ...preview, revisions, revision, execution: second };
     mkdirSync(root, { mode: 0o700 });
     try {
       // If retirement already swept this directory, discard it again. A later
@@ -143,7 +257,7 @@ export function runVaultEvidence(args, { vaultRoot, tempRoot, emit, chunk }) {
       if (readFileSync(second, 'utf8') !== snapshot) throw new Error('Vault extraction snapshot changed');
       const spool = mkdtempSync(join(root, 'page-'));
       pages.slice(1).forEach(({ text }, i) => writeFileSync(join(spool, String(i + 2)), text, { mode: 0o600 }));
-      writeFileSync(join(spool, 'state'), JSON.stringify({ request, attemptId, seen: 1, receipts: pages.map(({ receipt }) => receipt) }), { mode: 0o600 });
+      writeFileSync(join(spool, 'state'), JSON.stringify({ request, review, attemptId, seen: 1, receipts: pages.map(({ receipt }) => receipt) }), { mode: 0o600 });
       emit(prompt + spoolHeader(spool) + pages[0].text);
     } catch (error) {
       rmSync(root, { force: true, recursive: true });
@@ -152,7 +266,7 @@ export function runVaultEvidence(args, { vaultRoot, tempRoot, emit, chunk }) {
     return;
   }
 
-  if (!['next', 'prepare'].includes(operation) || args.length !== 3) throw new Error('Invalid Vault evidence command');
+  if (!['next', 'prepare', 'unsupported'].includes(operation) || args.length !== 3) throw new Error('Invalid Vault evidence command');
   const spool = first;
   const match = /^codeflare-vault-evidence-([a-f0-9-]{36})(?:\.([1-5]))?\/page-[a-zA-Z0-9]{6}$/i.exec(spool.slice(tempRoot.length + 1));
   const reminder = Number(match?.[2] ?? 0);
@@ -175,8 +289,30 @@ export function runVaultEvidence(args, { vaultRoot, tempRoot, emit, chunk }) {
   }
 
   if (state.seen !== state.receipts.length) throw new Error('Incomplete Vault evidence delivery');
+  const review = state.review;
+  if (operation === 'unsupported') {
+    if (!review?.questions.length) throw new Error('No Vault recovery questions');
+    publishBlock(dirname(spool), review.execution, state.request, owner, review.revision, vaultRoot, {
+      code: 'vault_recovery_blocked', reason: 'unsupported', revisions: review.revisions,
+      counts: { question: review.questions.length },
+    });
+    rmSync(spool, { force: true, recursive: true });
+    return;
+  }
   const graph = JSON.parse(chunk());
+  if (review) {
+    const choices = graph.recovery?.choices;
+    if (graph.recovery?.digest !== review.digest || !Array.isArray(choices) || choices.length !== review.questions.length
+      || choices.some((choice, i) => !Number.isInteger(choice) || choice < 0 || choice >= review.questions[i].sources.length)) {
+      throw new Error('Incomplete Vault recovery review');
+    }
+    graph.recovery = { digest: review.digest, choices, revisions: review.revisions };
+  } else if (graph.recovery !== undefined) throw new Error('Unexpected Vault recovery');
   if (!isGraphifyExtractionChunk(graph)) throw new Error('Invalid canonical Vault graph chunk');
+  if (graph.reconcile !== undefined) throw new Error('Reconciliation is root-owned');
+  graph.reconcile = true;
+  if (graph.archived !== undefined) throw new Error('Archive mappings are root-owned');
+  if (state.request.archived) graph.archived = state.request.archived;
   const allowed = new Set(state.request.changedFiles);
   if ([...graph.nodes, ...graph.edges, ...graph.hyperedges].some(({ source_file }) => source_file !== null && !allowed.has(source_file))) {
     throw new Error('Vault graph provenance is outside the frozen request');
