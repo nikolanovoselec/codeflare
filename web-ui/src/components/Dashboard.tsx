@@ -563,7 +563,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
                           ? 'Update pending'
                           : sessionStore.preseedUpgradeFailed && !sessionStore.preseedUpgrading
                             ? 'Retry upgrade'
-                            : managedUpgradeLabel() ?? (sessionStore.preseedUpgrading ? 'Updating' : '+ New Session'))}
+                            : managedUpgradeLabel() ?? (sessionStore.preseedUpgrading ? 'Updating' : <span class="dashboard-new-session-label">+ New Session</span>))}
                     </button>
                     <Show when={recoveryAction()} keyed>
                       {(action) => {

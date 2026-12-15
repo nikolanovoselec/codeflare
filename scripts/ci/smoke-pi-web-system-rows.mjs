@@ -1636,7 +1636,7 @@ try {
       + '<div class="session-stat-card__details"><span>Transcript <strong>12.4 MB</strong></span><span>Repos <strong>3</strong></span></div></div>';
     doc.querySelector('.layout').innerHTML = '<div class="layout-middle"><main class="layout-main"><div class="dashboard dashboard-container"><div class="dashboard-panel-wrapper"><div class="dashboard-panel-header"><div class="header-logo header-navigation"><svg width="22" height="22" class="header-logo-icon"></svg><span class="header-logo-text header-logo-text--scramble">CODEFLARE</span></div><div class="header-spacer"></div><div class="header-actions"><button class="header-settings-button"><span style="width:20px">⚙</span></button></div></div>'
       + '<div class="dashboard-panel"><div class="dashboard-panel-body"><div class="dashboard-content"><div class="dashboard-shared">'
-      + '<div class="dashboard-launch">' + (tips ? strip : '') + '<div class="dashboard-new-session-wrapper"><button class="dashboard-new-session-btn">+ New Session</button></div></div>'
+      + '<div class="dashboard-launch">' + (tips ? strip : '') + '<div class="dashboard-new-session-wrapper"><button class="dashboard-new-session-btn"><span class="dashboard-new-session-label">+ New Session</span></button></div></div>'
       + '<div class="dashboard-overview"><div class="dashboard-summaries">'
       + summary('GitHub Latest', 'Open a repo by name.\\nUse its timestamp to clone.', '<a class="stat-card__title type-section-header dashboard-github-card__link">OctoCat</a>', rows.latest)
       + summary('Storage Usage', 'Check file and folder counts\\nand how much space they use.', '<span class="stat-card__title type-section-header">Example</span>', metric)
@@ -1781,6 +1781,13 @@ try {
     };
     checkFrame();
     checkLaunch();
+    // Measure the visible capitals, not the line box or the button's position.
+    const launchCap = doc.createElement('span');
+    launchCap.style.cssText = 'display:inline-block;height:1cap;vertical-align:baseline';
+    const launchLabel = button.firstElementChild;
+    launchLabel.append(launchCap);
+    near(box(launchCap).top + box(launchCap).height / 2, box(button).top + box(button).height / 2, 'NEW SESSION capitals centered in button');
+    launchCap.remove();
     const mode = doc.createElement('button');
     mode.className = 'session-switcher';
     mode.innerHTML = '<span></span><svg width="18" height="18" fill="currentColor"></svg>';
@@ -1861,7 +1868,7 @@ try {
     near(counter.left + counter.width / 2, box(button).left + box(button).width / 2, 'centered count');
     checkLaunch();
     button.style.removeProperty('background');
-    button.textContent = '+ New Session';
+    button.replaceChildren(launchLabel);
     if (tips) checkRotation();
     if (tips && width === 390) {
       // A 320px phone minus its gutters, with enlarged system text.

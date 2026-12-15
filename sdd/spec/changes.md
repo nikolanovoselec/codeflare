@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-15
 
+- REQ-GITHUB-331 AC5: center the Dashboard launch label by its capital height without changing button dimensions or progress states.
+
 - REQ-TERM-051 AC3: keep the complete current workspace outline below the dropdown divider without changing row height.
 
 - REQ-VAULT-003/011/026 and REQ-MEM-009: automatic ingestion covers eligible Markdown anywhere in the Vault; attachments require explicit extraction. Preserve supported evidence, not dangling references.
