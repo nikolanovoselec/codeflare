@@ -3027,6 +3027,104 @@ function connectDevTools(child, onEvent, progress) {
   });
 }
 
+// REQ-SUB-029: synthetic primary report geometry only. Solid tests own the
+// selection, response data and links. Keep the hooks in sync with AnalyticsPage.
+async function verifyAnalyticsLayout(page, send) {
+  const styles = await Promise.all(['styles/design-tokens', 'styles/animations', 'styles/components', 'styles/typography',
+    'index', 'styles/administration'].map(file => readFile(new URL(`../../web-ui/src/${file}.css`, import.meta.url), 'utf8')));
+  const html = `<!doctype html><link rel="stylesheet" href="/fonts/mono.css">
+    <style>${styles.join('\n').replace(/^@import .*;$/gm, '')}</style>
+    <div class="admin-shell"><aside class="admin-sidebar"></aside><header class="admin-mobile-header">Administration</header>
+    <main class="admin-main"><div class="admin-page admin-analytics-page">
+      <header class="admin-page-header"><h1>Analytics</h1><a class="admin-primary-button" href="#csv">Export CSV</a></header>
+      <form class="admin-filter-bar">
+        <div class="admin-segmented" role="group" aria-label="Usage period">
+          <button type="button">Day</button><button type="button">Week</button><button type="button">Month</button>
+          <button type="button">Year</button><button type="button" class="is-active">Custom</button>
+        </div>
+        <label>From<input type="date" value="2025-12-28"></label><label>To<input type="date" value="2026-01-04"></label>
+        <button class="admin-primary-button">Apply</button>
+      </form>
+      <section class="admin-panel">
+        <div class="admin-panel-heading"><h2>Usage by user</h2><p class="admin-analytics-range">28 Dec 2025 – 4 Jan 2026 · UTC</p></div>
+        <div class="admin-table-scroll"><table class="admin-data-table admin-analytics-users">
+          <thead><tr><th>User</th><th>Account</th><th>Runtime</th><th>Share of runtime</th><th>Days used</th></tr></thead>
+          <tbody><tr>
+            <td><a href="#detail">averylongunbrokenaccountidentityforlayoutverification@department.example.test</a></td>
+            <td><span class="admin-status admin-status-enabled">Active</span></td>
+            <td class="admin-mono">12345h 59m</td><td class="admin-mono">100%</td><td class="admin-mono">8</td>
+          </tr></tbody>
+        </table></div>
+      </section>
+    </div></main></div>`;
+  const frame = `document.getElementById('analytics-check')`;
+  try {
+    for (const [width, textScale] of [[1440, 100], [1024, 100], [768, 100], [375, 100], [375, 125]]) {
+      const touch = width <= 1024;
+      await send('Emulation.setTouchEmulationEnabled', { enabled: touch });
+      await page(`(async () => {
+        const viewport = document.createElement('iframe');
+        viewport.id = 'analytics-check';
+        viewport.style.cssText = 'position:fixed;inset:0;border:0;width:${width}px;height:844px;z-index:2147483647';
+        viewport.srcdoc = ${JSON.stringify(html)};
+        await new Promise(resolve => { viewport.onload = resolve; document.body.append(viewport); });
+        const doc = viewport.contentDocument;
+        doc.documentElement.style.fontSize = '${textScale}%';
+        await doc.fonts.ready;
+        doc.querySelector('.admin-segmented button').focus();
+      })()`);
+      for (const type of ['rawKeyDown', 'keyUp']) {
+        await send('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+      }
+      await page(`(${checkReport})(${frame}.contentDocument, ${width}, ${touch})`);
+      await page(`${frame}.remove()`);
+      console.log(`Analytics layout passed: ${width}px at ${textScale}% text, ${touch ? '44px touch targets, ' : ''}keyboard focus, UTC range and user cells`);
+    }
+  } finally {
+    await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    await page(`${frame}?.remove()`);
+  }
+
+  function checkReport(doc, width, touch) {
+    const fail = message => { throw Error(`Analytics ${width}px at ${doc.documentElement.style.fontSize} text: ${message}`); };
+    const win = doc.defaultView;
+    if (win.innerWidth !== width || win.matchMedia('(pointer: coarse)').matches !== touch) fail('unexpected viewport or pointer');
+    const [day, week] = doc.querySelectorAll('.admin-segmented button');
+    const focus = win.getComputedStyle(week), idle = win.getComputedStyle(day);
+    const outline = parseFloat(focus.outlineWidth) > 0 && focus.outline !== idle.outline && focus.outlineColor !== 'rgba(0, 0, 0, 0)';
+    const glow = focus.boxShadow !== 'none' && focus.boxShadow !== idle.boxShadow && !focus.boxShadow.startsWith('rgba(0, 0, 0, 0)');
+    if (doc.activeElement !== week || !week.matches(':focus-visible') || !(outline || glow)) fail('Tab must visibly focus Week');
+
+    for (const box of doc.querySelectorAll('.admin-shell, .admin-main, .admin-page, form, .admin-segmented, .admin-panel, .admin-table-scroll, td')) {
+      if (box.scrollWidth > box.clientWidth + 1) fail(`${box.className || box.tagName} overflows: ${box.scrollWidth} > ${box.clientWidth}`);
+    }
+    const visible = element => element.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+    for (const control of doc.querySelectorAll('button, input, a')) {
+      control.scrollIntoView({ block: 'center', behavior: 'instant' });
+      const rect = control.getBoundingClientRect();
+      if (!visible(control) || !control.contains(doc.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))
+          || (touch && (rect.width < 44 || rect.height < 44))) {
+        fail(`unreachable or undersized ${control.textContent || control.value}: ${rect.width}×${rect.height}`);
+      }
+    }
+    // Check both ends of each rendered line: a clipped/ellipsized value can
+    // otherwise pass page-width and element visibility checks.
+    const [user, account, runtime, share, days] = doc.querySelector('tbody tr').cells;
+    for (const value of [doc.querySelector('.admin-analytics-range'), user.querySelector('a'), account.querySelector('span'), runtime, share, days]) {
+      value.scrollIntoView({ block: 'center', behavior: 'instant' });
+      const range = doc.createRange();
+      range.selectNodeContents(value);
+      const lines = [...range.getClientRects()].filter(line => line.width > 0);
+      if (!visible(value) || !lines.length || (value === runtime && lines.length !== 1)) fail(`hidden or split ${value.textContent}`);
+      for (const line of lines) {
+        for (const x of [line.left + 1, line.right - 1]) {
+          if (!value.contains(doc.elementFromPoint(x, line.y + line.height / 2))) fail(`clipped or covered ${value.textContent}`);
+        }
+      }
+    }
+  }
+}
+
 async function verifyStockTranscriptControls(child, origin, progress, runSeparately) {
   const requests = [];
   const sessionWrites = [];
@@ -3113,6 +3211,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     await send('Emulation.setTouchEmulationEnabled', { enabled: false });
     await send('Emulation.clearDeviceMetricsOverride');
   }
+  await runSeparately('Analytics report layout', () => verifyAnalyticsLayout(page, send), 10_000);
   const until = async (label, read, accepts, timeoutMs = 6000) => {
     const expires = Date.now() + timeoutMs;
     let last;

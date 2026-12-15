@@ -33,21 +33,20 @@ const rows = [
   },
 ];
 
-function createApp() {
+function createApp(emptySelection = false) {
   const statements: Array<{ sql: string; values: unknown[] }> = [];
+  const summary = emptySelection ? [] : [{ runtime_seconds: 120, session_count: 2, active_users: 1,
+    data_since: '2026-08-01T00:00:00.000Z', history_updated_at: '2026-08-30T12:00:00.000Z' }];
+  const history = [
+    { period_start: '2026-08-30', runtime_seconds: 120, session_count: 2, history_updated_at: '2026-08-30T12:00:00.000Z' },
+    { period_start: '2026-08-29', runtime_seconds: 60, session_count: 1, history_updated_at: '2026-08-29T12:00:00.000Z' },
+  ].slice(emptySelection ? 1 : 0);
+  const selected = emptySelection ? [] : rows;
   const db = {
     prepare: vi.fn((sql: string) => ({ bind: (...values: unknown[]) => {
       statements.push({ sql, values });
-      return {
-        all: vi.fn(async () => ({ success: true, results: sql.includes('COUNT(')
-          ? [{ runtime_seconds: 120, session_count: 2, active_users: 1, data_since: '2026-08-01T00:00:00.000Z', history_updated_at: '2026-08-30T12:00:00.000Z' }]
-          : sql.includes('GROUP BY p.period_start')
-            ? [
-              { period_start: '2026-08-30', runtime_seconds: 120, session_count: 2, history_updated_at: '2026-08-30T12:00:00.000Z' },
-              { period_start: '2026-08-29', runtime_seconds: 60, session_count: 1, history_updated_at: '2026-08-29T12:00:00.000Z' },
-            ]
-            : rows })),
-      };
+      const results = sql.includes('COUNT(') ? summary : sql.includes('GROUP BY p.period_start') ? history : selected;
+      return { all: vi.fn(async () => ({ success: true, results })) };
     } })),
   };
   const env = { USAGE_DB: db as unknown as D1Database } as Env;
@@ -95,6 +94,15 @@ describe('admin organization usage routes (REQ-SUB-026)', () => {
     expect(body.users[1]).toMatchObject({ email: 'bob@example.com', accountStatus: 'deleted' });
     expect(statements.some((statement) => /ORDER BY p\.runtime_seconds DESC, u\.user_key ASC/.test(statement.sql))).toBe(true);
     expect(statements.some((statement) => /GROUP BY p\.period_start[\s\S]*ORDER BY p\.period_start DESC/.test(statement.sql))).toBe(true);
+  });
+
+  it('never borrows prior history freshness for an empty selected day', async () => {
+    const { app } = createApp(true);
+    const response = await app.request('/admin/usage?period=day&start=2026-08-30');
+    expect(await response.json()).toMatchObject({
+      summary: { runtimeSeconds: 0, activeUsers: 0 }, users: [], historyUpdatedAt: null,
+      series: [{ start: '2026-08-29', runtimeSeconds: 60 }],
+    });
   });
 
   it('bounds every history series to its configured period limit', async () => {
@@ -148,6 +156,24 @@ describe('admin organization usage routes (REQ-SUB-026)', () => {
     expect(csv).toContain('bob@example.com');
     expect(csv).toContain("'=2+2@example.com");
     expect(csv.indexOf(json.users[0].email)).toBeLessThan(csv.indexOf(json.users[1].email));
+  });
+
+  it('keeps the legacy CSV prefix and adds inclusive UTC dates to rows and filenames', async () => {
+    const { app } = createApp();
+    const response = await app.request('/admin/usage?period=week&start=2025-12-29&format=csv&cursor=ignored');
+    expect(response.headers.get('content-disposition')).toContain('codeflare-usage-week-2025-12-29-to-2026-01-04-UTC.csv');
+    const [header, first] = (await response.text()).split('\r\n');
+    expect(header.split(',').slice(0, 8)).toEqual(['userKey', 'email', 'accountStatus', 'dataSince', 'deletedAt',
+      'runtimeSeconds', 'sessionCount', 'historyUpdatedAt']);
+    expect(first).toContain(',week,2025-12-29,2026-01-04,UTC,0h 02m 00s,0.0333,');
+  });
+
+  it('rejects duplicate filters and report detail downloads but preserves legacy JSON detail', async () => {
+    const { app } = createApp();
+    expect((await app.request('/admin/usage?period=day&start=2026-01-01&start=2026-01-02')).status).toBe(400);
+    const detail = `/admin/usage/users/${'a'.repeat(64)}?period=year&start=2026&format=csv`;
+    expect((await app.request(`${detail}&view=report`)).status).toBe(400);
+    expect(await (await app.request(detail)).json()).toMatchObject({ email: 'alice@example.com' });
   });
 
   it('returns user detail by opaque user key and never places email in the path', async () => {
