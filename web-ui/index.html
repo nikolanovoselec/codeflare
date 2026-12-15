@@ -3,12 +3,24 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <!-- app-boot -->
     <meta name="theme-color" content="#09090b" />
     <!-- Dark first paint: declare the dark scheme and paint the root dark inline,
          before the bundled CSS loads, so the app shell never flashes the
          browser's default white canvas on load. -->
     <meta name="color-scheme" content="dark" />
     <style>html{color-scheme:dark;background-color:#09090b}</style>
+    <style id="boot-style">
+      html:not([data-booting]) #app-boot { display: none; }
+      #app-boot {
+        position: fixed; inset: 0; z-index: 2147483647; pointer-events: none;
+        display: grid; place-items: center; background: #09090b;
+        background: color-mix(in srgb, var(--boot-accent, #00baff) 12%, #09090b);
+        color: white; font: 600 min(3.375rem, 16vw, 145vw / var(--boot-length, 9)) / 1.125 'JetBrains Mono', monospace;
+        font-variant-ligatures: none;
+      }
+      #app-boot > span { white-space: pre; }
+    </style>
     <meta name="description" content="The agentic engineering engine: governed engineering agents that build, test, review, and operate inside your own estate. Spec-driven and attributed end to end." />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="format-detection" content="telephone=no, date=no, email=no, address=no" />
@@ -41,9 +53,10 @@
     <link rel="stylesheet" href="/fonts/mono.css" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Symbols+2&display=swap" rel="stylesheet" />
+    <link id="terminal-symbols" media="print" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Symbols+2&display=swap" rel="stylesheet" />
   </head>
   <body autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+    <div id="app-boot" role="status" aria-label="Loading..."><span aria-hidden="true"></span></div>
     <div id="root"></div>
     <script type="module" src="/src/index.tsx"></script>
   </body>

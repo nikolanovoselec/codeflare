@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-15
 
+- REQ-AUTH-029: Show the Dashboard wordmark over the saved accent during slow application startup. Never gate readiness on animation.
+
 - REQ-GITHUB-331: Keep rotating Dashboard tips on one line when they fit. Reserve two lines so wrapping never shifts the launcher.
 
 - REQ-VAULT-038/040/042: filter stale citations before paging and recheck affected legacy blockers once. Preserve independent observations and offer matching inferred-only fallback for review, never treating proximity as proof.

@@ -45,6 +45,14 @@ async function checkSetupStatus(): Promise<boolean | null> {
   }
 }
 
+// Keep a usable status for later client-side navigation and script-blocked loads.
+const PendingPage: Component<{ label: string; 'data-testid'?: string }> = props => (
+  <div class="app-loading" data-app-pending role="status" aria-label={props.label} data-testid={props['data-testid']}>
+    <div class="app-loading-spinner" />
+    <span>{props.label}</span>
+  </div>
+);
+
 // Main app content after setup check
 const AppContent: Component = () => {
   const location = useLocation();
@@ -229,21 +237,11 @@ const AppContent: Component = () => {
   return (
     <Show
       when={!loading()}
-      fallback={
-        <div class="app-loading">
-          <div class="app-loading-spinner" />
-          <span>Loading...</span>
-        </div>
-      }
+      fallback={<PendingPage label="Loading..." />}
     >
       <Show
         when={!redirecting()}
-        fallback={
-          <div class="app-loading" data-testid="auth-redirecting">
-            <div class="app-loading-spinner" />
-            <span>Signing you back in…</span>
-          </div>
-        }
+        fallback={<PendingPage label="Signing you back in…" data-testid="auth-redirecting" />}
       >
         <Show
           when={!authError()}
@@ -291,12 +289,7 @@ const SetupGuard: Component<{ children: JSX.Element }> = (props) => {
   return (
     <Show
       when={setupRequired() !== null}
-      fallback={
-        <div class="app-loading">
-          <div class="app-loading-spinner" />
-          <span>Checking setup status...</span>
-        </div>
-      }
+      fallback={<PendingPage label="Checking setup status..." />}
     >
       <Show when={!setupRequired()} fallback={<Navigate href="/setup" />}>
         {props.children}
@@ -343,12 +336,7 @@ const RootPage: Component = () => {
   });
 
   return (
-    <Show when={mode() !== 'loading'} fallback={
-      <div class="app-loading">
-        <div class="app-loading-spinner" />
-        <span>Loading...</span>
-      </div>
-    }>
+    <Show when={mode() !== 'loading'} fallback={<PendingPage label="Loading..." />}>
       <Show when={mode() === 'login'}>
         <LoginPage />
       </Show>
@@ -356,10 +344,7 @@ const RootPage: Component = () => {
         <OnboardingLanding />
       </Show>
       <Show when={mode() === 'redirect'}>
-        <div class="app-loading" data-testid="root-redirecting">
-          <div class="app-loading-spinner" />
-          <span>Redirecting…</span>
-        </div>
+        <PendingPage label="Redirecting…" data-testid="root-redirecting" />
       </Show>
     </Show>
   );
@@ -392,12 +377,7 @@ export const SubscribeGuard: Component = () => {
   });
 
   return (
-    <Show when={decision() === 'subscribe'} fallback={
-      <div class="app-loading">
-        <div class="app-loading-spinner" />
-        <span>Loading...</span>
-      </div>
-    }>
+    <Show when={decision() === 'subscribe'} fallback={<PendingPage label="Loading..." />}>
       <SubscribePage />
     </Show>
   );
@@ -441,7 +421,7 @@ const OperatorManagementRoute: Component = () => {
       <div class="app-auth-error"><h1>Operator Management unavailable</h1><p>We could not load your access.</p>
         <button type="button" onClick={() => { void load(); }}>Retry</button></div>
     }>
-      <Show when={user()} fallback={<div class="app-loading"><div class="app-loading-spinner" /><span>Loading operators...</span></div>}>
+      <Show when={user()} fallback={<PendingPage label="Loading operators..." />}>
         {(current) => <Show when={current().role === 'admin'}
           fallback={<OperatorManagement userEmail={current().email} />}>
           <AdministrationLayout><OperatorManagement userEmail={current().email} isAdmin /></AdministrationLayout>

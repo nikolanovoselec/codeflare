@@ -1,3 +1,5 @@
+// @ts-expect-error Vite raw-loader module used only by the Workers test runtime.
+import bootScript from '../../web-ui/boot.js?raw';
 import { createHash } from 'node:crypto';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Hono } from 'hono';
@@ -467,6 +469,9 @@ describe('Edge-level setup redirect', () => {
     const response = await worker.fetch(new Request(`https://example.com${path}`), env, createMockCtx());
     const csp = response.headers.get('Content-Security-Policy');
 
+    const digest = createHash('sha256').update(bootScript).digest('base64');
+    expect(csp).toContain(`'sha256-${digest}'`);
+    expect(csp?.split(';').find(d => d.trim().startsWith('script-src'))).not.toContain("'unsafe-inline'");
     expect(csp).toContain("frame-src 'self' https://challenges.cloudflare.com");
     expect(csp).toContain('connect-src \'self\' wss: https://cloudflareinsights.com https://www.gravatar.com');
     expect(response.headers.get('Permissions-Policy')).toBe('camera=(), microphone=(self), geolocation=()');

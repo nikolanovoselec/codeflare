@@ -29,6 +29,9 @@ const css = await readFile(new URL('footer.css', chromePlugin), 'utf8');
 const palette = await readFile(new URL('graphite.css', chromePlugin), 'utf8');
 const workspaceCss = await Promise.all(['layout', 'header', 'animations', 'pi-web-chat', 'dashboard', 'dashboard-card', 'storage-browser', 'storage-panel'].map(file =>
   readFile(new URL(`../../web-ui/src/styles/${file}.css`, import.meta.url), 'utf8')));
+const bootStyle = (await readFile(new URL('../../web-ui/index.html', import.meta.url), 'utf8'))
+  .match(/<style id="boot-style">([\s\S]*?)<\/style>/)?.[1];
+assert.ok(bootStyle, 'first-paint loader styles');
 const dashboardCss = await Promise.all(['design-tokens', 'typography', 'icon-button', 'stat-cards', 'session-switcher', 'session-stat-card', 'session-dropdown', 'create-session-dialog', 'github-panel',
   'operator-dropdown', 'session-limit-popup', 'session-context-menu', 'downloads-disabled-popup', 'terminal-tabs'].map(file =>
   readFile(new URL(`../../web-ui/src/styles/${file}.css`, import.meta.url), 'utf8')));
@@ -1563,6 +1566,27 @@ try {
     const styles = doc.createElement('style');
     styles.textContent = ${JSON.stringify([dashboardReset, ...dashboardCss].join('\n')).replaceAll('<', '\\u003c')};
     doc.head.prepend(styles);
+    const boot = doc.createElement('div');
+    const bootCss = doc.createElement('style');
+    bootCss.textContent = ${JSON.stringify(bootStyle)};
+    doc.head.append(bootCss);
+    doc.documentElement.dataset.booting = '';
+    boot.id = 'app-boot';
+    const word = boot.appendChild(doc.createElement('span'));
+    doc.body.append(boot);
+    const area = boot.getBoundingClientRect();
+    let previous;
+    for (const text of ['CODEFLARE', 'M/W02i8!1']) {
+      word.textContent = text;
+      const rect = word.getBoundingClientRect();
+      if (!rect.width || rect.left < 0 || rect.right > area.right || Math.abs(rect.left + rect.width / 2 - area.width / 2) > 1
+          || Math.abs(rect.top + rect.height / 2 - area.height / 2) > 1 || previous && previous.width !== rect.width
+          || doc.defaultView.getComputedStyle(boot).pointerEvents !== 'none') throw Error(width + ': unstable application loader');
+      previous = rect;
+    }
+    boot.remove();
+    bootCss.remove();
+    delete doc.documentElement.dataset.booting;
     function checkFloatingPanels() {
       for (const classes of ['operator-activity-panel operator-dropdown', 'header-user-dropdown', 'header-user-profile-actions',
         'header-timer-dropdown', 'create-session-dialog', 'clone-picker', 'session-context-menu', 'session-limit-popup',

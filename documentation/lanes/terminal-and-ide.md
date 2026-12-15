@@ -631,6 +631,14 @@ For [REQ-AUTH-016 AC5](../../sdd/spec/authentication.md#req-auth-016-header-user
 
 At 375px, verify Settings is reachable and the groups retain the one-slot gap. Continue narrowing after overflow is exhausted until the utilities move to a second row. Verify every remaining action is reachable and each icon target measures 44 × 44 CSS px. Mark wrapping unverified if the fallback never appears.
 
+### Application startup acceptance
+
+Check [application startup](../../sdd/spec/authentication.md#req-auth-029-application-startup-wordmark) on a narrow phone and desktop. Reload with a saved accent, then with default settings. The dark canvas should reflect that color before the account loads.
+
+1. On a fast load, expect no wordmark flash. For a slow response, compare the centered white name with the Dashboard header and its size with the Vibe and Code switch labels.
+2. Delay setup and account responses in turn. The name should shuffle without shifting or restarting. With reduced motion, expect a static name.
+3. Release the response mid-shuffle. The page or recovery button must be usable immediately. Confirm that sign-in redirects never expose an empty screen.
+
 ### Dashboard tips acceptance
 
 For [Dashboard tips](../../sdd/spec/agents.md#req-agent-300-dashboard-tip-rotation) and the [launcher](../../sdd/spec/github.md#req-github-331-dashboard-launcher-across-modes), use a clean test profile with sessions, connected GitHub and populated Storage. Record browser, device, actual system font, CSS width and zoom. Try 390, 820 and 1280 px as examples, not breakpoints. Also check a narrow phone, widths around 640 px, a two-line tablet layout and browser zoom up to 200%.
@@ -648,7 +656,7 @@ For [Dashboard tips](../../sdd/spec/agents.md#req-agent-300-dashboard-tip-rotati
 11. Leave it alone for two 15-second changes. With reduced motion expect the same changes without scrambling.
 12. Compare complete cycles on touch and non-touch devices. Expect 32 and 28 distinct tips respectively before repetition, with 26 shared. Check the paste shortcut only on touch and tiling only on desktop. Compare fresh visits for shuffled order.
 13. Measure the rendered strip: no heading, a 19 px outline bulb on the left and 18 px multiple-circle outline on the right, no tip chevron.
-14. Text starts 46 px from the left in regular 14 px JetBrains Mono with 20 px leading. Center the text vertically on one line when it fits, otherwise on two balanced lines. Measure the longest settled line against its reserved text width, not the strip (target 80–100%).
+14. Check a 46 px left inset, regular 14 px JetBrains Mono and 20 px leading. Vertically center one line if it fits, otherwise two balanced lines. The longest settled line fills 80–100% of its reserved text width.
 15. Inspect transition frames for short and long messages at each width and after zooming. Glyphs must stay in the final text’s slots and lines, clear both icons and remain legible.
 16. Reject clipping, a third line, changing line breaks during a scramble or movement of New Session or the overview. Mark missing device or font cases unverified.
 
