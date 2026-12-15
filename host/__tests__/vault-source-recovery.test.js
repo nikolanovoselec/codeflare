@@ -64,6 +64,20 @@ test('REQ-VAULT-016: only a complete, pinned review with matching document evide
   assert.equal(saved.nodes.length, 7);
   assert.ok(saved.nodes.find(node => node.source_file === '.ignore').id);
   assert.equal(run('--audit').status, 0);
+  for (const first of [true, false]) {
+    const prior = JSON.parse(original);
+    const inferred = { ...prior.links[2], relation: 'contains', confidence: 'INFERRED' };
+    if (first) prior.links.unshift(inferred);
+    else prior.links.push(inferred);
+    writeFileSync(graph, JSON.stringify(prior));
+    const preview = run('--recovery-options');
+    assert.equal(preview.status, 0, preview.stderr);
+    const result = merge({ digest: JSON.parse(preview.stdout).digest, choices: [0] });
+    assert.equal(result.status, 0, result.stderr);
+    const repaired = JSON.parse(readFileSync(graph));
+    assert.equal(repaired.nodes.find(n => n.id === 'ref').source_file, 'Notes/example.md');
+    assert.deepEqual(repaired.links.filter(e => e.target === 'ref'), prior.links.filter(e => e.target === 'ref'));
+  }
   for (const damage of [data => data.links.shift(), data => { data.links[0].source_file = 'Notes/other.md'; },
     data => { data.links[3].confidence = 'EXTRACTED'; }, data => { data.nodes[0].source_file = '../outside'; }]) {
     const data = JSON.parse(original);
@@ -117,7 +131,7 @@ test('REQ-VAULT-032: extraction relocates evidence only to verified archived cap
   const chunk = join(dir, 'chunk.json');
   const original = JSON.stringify({ nodes: [{ id: 'a', file_type: 'document', source_file: source },
     { id: 'b', file_type: 'concept', source_file: null }],
-    links: [{ source: 'a', target: 'b', relation: 'references', source_file: join(dir, source), also_seen: [{ source_file: source }] }],
+    links: [{ source: 'a', target: 'b', relation: 'references', source_file: join(dir, source), also_seen: ['L5', 'L6'].map(source_location => ({ source_file: source, source_location })) }],
     hyperedges: [{ id: 'g', nodes: ['a','b'], relation: 'form', source_file: source }] });
   writeFileSync(graph, original);
   const run = () => spawnSync('python3', ['-BS', script, chunk, graph], {
@@ -128,13 +142,41 @@ test('REQ-VAULT-032: extraction relocates evidence only to verified archived cap
   assert.notEqual(run().status, 0);
   assert.equal(readFileSync(graph, 'utf8'), original);
   writeFileSync(archive, bytes);
+  const request = JSON.parse(readFileSync(chunk));
+  writeFileSync(chunk, JSON.stringify({ ...request, archived: { [filename]: '0'.repeat(64) } }));
+  assert.notEqual(run().status, 0);
+  assert.equal(readFileSync(graph, 'utf8'), original);
+  writeFileSync(chunk, JSON.stringify(request));
   for (let i = 0; i < 2; i++) {
     const result = run();
     assert.equal(result.status, 0, result.stderr);
     const saved = JSON.parse(readFileSync(graph));
-    for (const item of [saved.nodes[0], saved.links[0], saved.links[0].also_seen[0], saved.hyperedges[0], saved.graph.hyperedges[0]]) {
+    assert.deepEqual(saved.links[0].also_seen.map(item => item.capture_location), ['L5', 'L6']);
+    for (const item of [saved.nodes[0], saved.links[0], ...saved.links[0].also_seen, saved.hyperedges[0], saved.graph.hyperedges[0]]) {
       assert.equal(item.source_file, archive);
       assert.equal(item.source_location, `archive:${filename}`);
     }
   }
+});
+
+test('REQ-VAULT-032: ordinary capture deletion does not block unrelated notes or redirect missing evidence', async t => {
+  const { buildSessionArchive } = await import('../../scripts/compact-session-captures.mjs');
+  const dir = mkdtempSync(join(tmpdir(), 'vault-deleted-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  substituteGraphEngine(dir);
+  mkdirSync(join(dir, 'graphify-out'));
+  mkdirSync(join(dir, 'Raw/Sessions'), { recursive: true });
+  writeFileSync(join(dir, 'Raw/Sessions/Archive.md'), buildSessionArchive([]));
+  const graph = join(dir, 'graphify-out/vault-graph.json');
+  const filename = '2026-01-01T00-00-00Z-deleted.md';
+  const source = `Raw/Sessions/${filename}`;
+  writeFileSync(graph, JSON.stringify({ nodes: [{ id: 'old', file_type: 'document', source_file: source }], links: [] }));
+  const chunk = join(dir, 'chunk.json');
+  writeFileSync(chunk, JSON.stringify({ nodes: [{ id: 'new', file_type: 'document', source_file: 'Notes/new.md' }],
+    edges: [], hyperedges: [], archived: { [filename]: 'a'.repeat(64) } }));
+  const result = spawnSync('python3', ['-BS', script, chunk, graph], {
+    env: { ...process.env, PYTHONPATH: `${dir}:${join(dir, 'lib')}` }, encoding: 'utf8', timeout: 5000,
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(readFileSync(graph)).nodes.map(n => n.source_file).sort(), ['Notes/new.md', source]);
 });

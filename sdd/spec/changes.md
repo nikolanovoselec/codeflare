@@ -6,7 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-15: Recover saved evidence and drain Vault deltas
 
-- REQ-VAULT-016, REQ-VAULT-027, REQ-VAULT-032 and REQ-VAULT-038: recover supported legacy provenance during extraction, advance batch by batch and relocate verified archived references without re-extracting the archive.
+- REQ-VAULT-039: deliver fitting changes before oversized files and continue after promotion.
+- REQ-MEM-009, REQ-VAULT-016, REQ-VAULT-027, REQ-VAULT-032 and REQ-VAULT-038: recover supported legacy provenance during extraction, advance batch by batch and relocate verified archived references without re-extracting the archive.
 - REQ-TERM-009, REQ-GITHUB-334 and REQ-GITHUB-329: use contrasting Pi ink and a distinct green ACTIVE dot on filled cards. Accent private and internal visibility in GitHub Browser.
 
 ## 2026-12-15: Match the compact mode selector to its text version

@@ -187,7 +187,7 @@ Only an eligible hash check at resume, transcript rebase or a 20-prompt window c
 Before the first exact public tool call, later edits coalesce under the same request ID. After launch, the execution snapshot and staged bytes remain frozen; edits made during extraction remain outside the promoted manifest and are discovered by the next eligible hash check ([REQ-VAULT-028](../../sdd/spec/vault.md#req-vault-028-vault-edits-remain-isolated-after-extraction-starts)). <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::refreshPendingVaultRequest -->
 <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::finalizeVaultSuccess -->
 
-An empty change set with no archive moves needs no graph operation. Pi splits large deltas into batches of up to 24 inputs with a conservative 180,000-byte target. The five-page limit remains authoritative. Each staged manifest retains old hashes for deferred files and omits new deferred paths. Verified promotion triggers the next scan when more work remains. For nonempty work, exact success requires the latest attempt’s canonical chunk after the locked Vault merge. Failed, timed-out, or incomplete work leaves the committed manifest byte-identical; successful promotion also requires the staged SHA to match. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::finalizeVaultSuccess -->
+An empty change set with no archive moves needs no graph operation. Pi splits large deltas into batches of up to 24 inputs with a conservative 180,000-byte target. Once fitting changes drain, Pi sends the smallest remaining large file alone. The five-page limit remains authoritative. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::nextVaultBatch --> Each staged manifest retains old hashes for deferred files and omits new deferred paths. Verified promotion triggers the next scan when more work remains. For nonempty work, exact success requires the latest attempt’s canonical chunk after the locked Vault merge. Failed, timed-out, or incomplete work leaves the committed manifest byte-identical; successful promotion also requires the staged SHA to match. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::finalizeVaultSuccess -->
 
 A crash after rename but before cleanup is accepted idempotently from matching committed bytes. Otherwise, invalid staging after a qualifying completion triggers an immediate full-delta rescan, separate from cadence-gated exhaustion. A new request is created only if a delta remains; an older result cannot promote or clear it. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::finalizeVaultSuccess --> <!-- @impl: preseed/agents/pi/extensions/vault-manifest-fs.ts::promoteVaultManifest -->
 
@@ -233,9 +233,11 @@ The semantic worker uses `/root/.local/share/uv/tools/graphifyy/bin/python` for 
 ### Recover a failed extraction
 
 1. Distinguish the page receipt from the post-merge chunk. Preparation consumes the spool. A `.work` file is never proof of publication. Do not rename it, manufacture a receipt or promote a pending manifest.
-2. Pi automatically requests a read-only recovery preview. A unique explicit document citation can restore a missing legacy source. Ambiguous references and inferred relationships go to the extraction worker as indexed choices. Relationship witnesses must link both concepts from the same document. Never infer sources from names or repository graphs.
-3. The worker returns choices bound to the exact graph SHA-256, never arbitrary repair paths. Under the writer lock the merger reconstructs the options, retries the audit and verifies the exported evidence before replacement. Unsupported, stale or incomplete evidence fails without publishing. A legacy isolated dotfile document with an empty ID gets a deterministic path-based ID.
-4. Check `--audit` again after publication. Only the latest exact completed attempt with its post-merge chunk permits manifest promotion. Do not edit the live graph, change node types or drop unrelated history.
+2. Pi requests a read-only [recovery preview](../../sdd/spec/vault.md#req-vault-038-bounded-pi-vault-extraction-evidence). A unique direct citation can restore a missing source even when the document also has an inferred link. <!-- @impl: preseed/agents/pi/scripts/vault-extraction-evidence.mjs::runVaultEvidence -->
+3. The worker selects indexed options for ambiguous references and inferred relationships. A relationship needs one document linking both concepts. Never infer sources from filenames or repository graphs. <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::recover_sources -->
+4. Choices carry the saved graph’s SHA-256. Under lock the merger reconstructs the options and audits the result. Unsupported, stale or incomplete evidence blocks publication. <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::read_prior -->
+5. The merger assigns an isolated legacy dotfile document with an empty ID a deterministic path-based ID. It verifies exported evidence before replacement. <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::merge_semantic -->
+6. Check `--audit` again after publication. Only the latest exact completed attempt with its post-merge chunk permits manifest promotion. Do not edit the live graph, change node types or drop unrelated history.
 
 The root sets `VAULT_ATTEMPT_ID` to the request UUID, adding `.1` through `.5` on retries. Each attempt has its own pages, work and receipt. Only the first exact call per launch counts, even after reload. Neither a replay nor a late receipt can qualify a retry. <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::vaultAttemptId --> <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::extractionTranscriptFacts -->
 
@@ -942,11 +944,13 @@ AC6: Inspect that same capture's tool/runner trace and installed capture configu
 
 ### Qualify five-page native Pi extraction
 
-For [REQ-VAULT-038 AC4](../../sdd/spec/vault.md#req-vault-038-bounded-pi-vault-extraction-evidence), generate the six exact synthetic Markdown inputs from the [226,071-byte fixture](../../host/__tests__/vault-extraction-evidence.test.js) under `Notes/` in an authorized disposable Advanced session. Resume to emit the root request for those paths. If the first receipt is not `1/5`, correct the fixture or request scope before judging the extraction.
+For [REQ-VAULT-038 AC4](../../sdd/spec/vault.md#req-vault-038-bounded-pi-vault-extraction-evidence), use a disposable Advanced session with one changed file, `Notes/five-pages.md`. Write `# Evidence` followed by a newline and 220,000 ASCII `x` characters. Resume and confirm the first receipt is `1/5`.
 
 1. Follow one request ID through five evidence calls and the sixth, commit call. Require every page and the final verified rename; stop if evidence is truncated or the child uses a seventh tool call.
 2. Before root promotion, confirm the canonical chunk covers every frozen document and that the locked Vault merge succeeded. Confirm the native task completes, not merely that the helper prepared a work chunk.
 3. Confirm the committed manifest equals the staged hash for that request and the root removes the completed request. A native timeout, retry, or missing receipt does not pass.
+
+Separately, the [six-file fixture](../../host/__tests__/vault-extraction-evidence.test.js) tests the helper directly. Through the [native scheduler](../../sdd/spec/vault.md#req-vault-039-bounded-vault-batches), expect successive batches instead. Verify a separate exact receipt and promotion for each batch, with deferred hashes unchanged until delivered.
 
 <a id="claude-extraction-failure-preservation"></a>
 ### Claude extraction failure preservation (REQ-VAULT-003 AC4/AC5)

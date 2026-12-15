@@ -1821,7 +1821,7 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
     expect(existsSync(vaultPointerPath(harness))).toBe(true);
   });
 
-  it('REQ-VAULT-027: a large backlog drains automatically without promoting undelivered captures', async () => {
+  it('REQ-VAULT-039: a large backlog drains automatically without promoting undelivered captures', async () => {
     const harness = makeHarness();
     await harness.emit('session_start');
     const { vaultRoot, vaultManifestFile } = harness.paths;
@@ -1836,6 +1836,24 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
       expect(files.filter(path => saved[path.slice(vaultRoot.length + 1)])).toEqual(files.slice(0, index + 1));
     }
     expect(existsSync(vaultPointerPath(harness))).toBe(false);
+  });
+
+  it('REQ-VAULT-039: fitting captures advance before oversized changes without acknowledging deferred hashes', async () => {
+    const h = makeHarness();
+    await h.emit('session_start');
+    const { vaultRoot, vaultManifestFile } = h.paths;
+    const large = join(vaultRoot, 'Notes/a.md');
+    const capture = join(vaultRoot, 'Raw/Sessions/next.md');
+    writeFileSync(large, 'x'.repeat(300000));
+    writeFileSync(capture, 'small');
+    await triggerVaultCheck(h);
+    await h.emit('agent_settled');
+    expect(readJson(activeExecutionPath(h, 'vault-extract')).changedFiles).toEqual([capture]);
+    await completeVaultCapture(h);
+    const committed = readVaultManifest(vaultManifestFile).files;
+    expect(committed['Raw/Sessions/next.md']).toBe(createHash('sha256').update('small').digest('hex'));
+    expect(committed['Notes/a.md']).toBeUndefined();
+    expect(readJson(activeExecutionPath(h, 'vault-extract')).changedFiles).toEqual([large]);
   });
 
   it('REQ-VAULT-032: moving a committed capture into the archive requires a verified relocation receipt', async () => {
@@ -1855,10 +1873,18 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
     const request = readJson(activeExecutionPath(h, 'vault-extract'));
     expect(request.changedFiles).toEqual([]);
     expect(request.archived).toEqual({ [name]: createHash('sha256').update('initial').digest('hex') });
-    const launch = latestLaunch(h.pi, 'vault-extract');
-    appendEntry(h.sessionFile, toolCall('unverified', 'vault-extract', launch.request), notification('unverified'));
-    await h.emit('agent_settled');
-    expect(readFileSync(h.paths.vaultManifestFile)).toEqual(committed);
+    for (const [attempt, archived] of [undefined, { [name]: '0'.repeat(64) }, request.archived].entries()) {
+      const launch = latestLaunch(h.pi, 'vault-extract');
+      expect(launch.reminder).toBe(attempt);
+      if (archived) writeFileSync(vaultChunkPath(h, `${request.requestId}.${attempt}`),
+        JSON.stringify({ ...JSON.parse(vaultChunk(request.requestId, [])), archived }));
+      const id = nextId('relocation');
+      appendEntry(h.sessionFile, toolCall(id, 'vault-extract', launch.request), notification(id));
+      await h.emit('agent_settled');
+      if (attempt < 2) expect(readFileSync(h.paths.vaultManifestFile)).toEqual(committed);
+    }
+    expect(readVaultManifest(h.paths.vaultManifestFile).files[`Raw/Sessions/${name}`]).toBeUndefined();
+    expect(existsSync(vaultPointerPath(h))).toBe(false);
   });
 
   it('REQ-VAULT-016 AC2: rejected Pi merge preserves graph and committed progress for retry', async () => {

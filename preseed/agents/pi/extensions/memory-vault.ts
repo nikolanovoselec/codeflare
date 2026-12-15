@@ -388,12 +388,15 @@ function nextVaultBatch(paths: MemoryVaultPaths) {
   const changedFiles: string[] = [];
   // Reserve space for prompts, recovery, escaping and page boundaries. The
   // worker still enforces the exact wire budget for a single large file.
-  let remaining = 180_000;
+  const target = 180_000;
+  let remaining = target;
+  let smallest: { key: string; cost: number; hash: string } | undefined;
   for (const key of delta) {
     const path = join(paths.vaultRoot, key);
     const cost = Buffer.byteLength(JSON.stringify(path)) + 256
       + (/\.(?:md|txt|json|yaml|yml)$/i.test(key) ? sizes.get(key)! : 0);
-    if (changedFiles.length < 24 && (!changedFiles.length || cost <= remaining)) {
+    if (cost > target && (!smallest || cost < smallest.cost)) smallest = { key, cost, hash: hashes[key] };
+    if (changedFiles.length < 24 && cost <= remaining) {
       changedFiles.push(path);
       remaining -= cost;
     } else if (Object.hasOwn(committed.files, key)) {
@@ -413,6 +416,12 @@ function nextVaultBatch(paths: MemoryVaultPaths) {
     }
   }
   const archived = Object.keys(removed).length ? removed : undefined;
+  // Once fitting work has drained, let the worker apply its exact page limit
+  // to one large file. A rejected file stays subject to the normal retry cap.
+  if (!changedFiles.length && !archived && smallest) {
+    changedFiles.push(join(paths.vaultRoot, smallest.key));
+    hashes[smallest.key] = smallest.hash;
+  }
   return { hashes, changedFiles, more: changedFiles.length < delta.length, archived };
 }
 

@@ -319,7 +319,7 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 
 ### REQ-MEM-009: Vault graph accumulates monotonically across extractions
 
-**Intent:** Only semantic extraction of new or changed Vault files can update the cumulative Vault graph. Repository builds write only the selected repository. Queries join available sources without persisting the result.
+**Intent:** Only Vault extraction updates the cumulative Vault graph, through new or changed files or verified archive relocation. Repository builds write only the selected repository. Queries join available sources without persisting the result.
 
 **Applies To:** System
 

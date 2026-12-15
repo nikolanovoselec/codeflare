@@ -188,7 +188,9 @@ def recover_sources(prior, vault, choices):
                 or not path.is_relative_to(vault) or '..' in path.parts or path.name == 'Archive.md'
                 or link.get('confidence') not in ('EXTRACTED', 'INFERRED')):
             continue
-        witnesses.setdefault(link['target'], {})[doc['id']] = link['confidence']
+        citations = witnesses.setdefault(link['target'], {})
+        if citations.get(doc['id']) != 'EXTRACTED':
+            citations[doc['id']] = link['confidence']
 
     questions = []
     def restore(item, subject, documents, automatic=False):
@@ -361,11 +363,16 @@ def relocate_captures(vault, prior, archived):
         process.stdout.write(JSON.stringify(Object.fromEntries(entries.map(c => [c.filename, c.sha256]))));
     ''', compactor.as_uri()], input=archive.read_bytes(), capture_output=True, timeout=30, check=True)
     verified = json.loads(result.stdout)
-    if not isinstance(archived, dict) or any(not isinstance(digest, str) or verified.get(name) != digest
-                                             for name, digest in archived.items()):
+    # The receipt binds every frozen candidate. An absent entry is a deletion,
+    # not a move; an existing entry with conflicting bytes is unsafe.
+    if not isinstance(archived, dict) or any(
+            not isinstance(digest, str) or (name in verified and verified[name] != digest)
+            for name, digest in archived.items()):
         raise ValueError('archive does not match frozen capture hashes')
     for item, name in candidates:
         if name in verified:
+            if item.get('source_location') is not None:
+                item['capture_location'] = item['source_location']
             item['source_file'] = str(archive)
             item['source_location'] = 'archive:' + name
 

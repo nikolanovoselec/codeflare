@@ -1060,9 +1060,8 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 3. Vault edits detected before the first exact public call coalesce into the pending request, even if the launch message has already been emitted. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::refreshPendingVaultRequest --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (coalesces edits before launch and freezes the request after its first exact call) -->
 4. For nonempty changed-file work, the committed manifest advances only when the matching attempt-specific post-commit chunk parses and validates against the canonical Graphify extraction schema and the staged bytes validate; empty, malformed, schema-invalid, or uncorrelated chunks leave it unchanged. <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::isGraphifyExtractionChunk --> <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::vaultSuccessQualifies --> <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::finalizeVaultSuccess --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (rejects an empty, malformed, or schema-invalid correlated chunk before manifest promotion) --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-027 AC4: rejects a canonical chunk with a malformed hyperedge (%s)) --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-027 AC4: accepts a canonical singleton hyperedge (%s, %s, score %s)) -->
 5. A crash after manifest promotion but before cleanup is recovered idempotently. <!-- @impl: preseed/agents/pi/extensions/vault-manifest-fs.ts::promoteVaultManifest --> <!-- @test: src/__tests__/lib/vault-manifest-detection.test.ts (REQ-VAULT-027: recovers rename-before-cleanup only when committed bytes match) -->
-6. If the stage is missing or corrupt and promotion cannot be confirmed, Pi rescans against the committed manifest and creates a new full-delta request if changes remain. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::finalizeVaultSuccess --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (recovers a missing or corrupt successful stage with a new full-delta request) --> <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::replaceVaultRequest --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-027 AC6: a second root reading during retirement cannot cancel recovery) --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-027 AC6: protects recovery when the pointer is %s during the sweep) --> <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::removeVaultPointer --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-027 AC6: %s retains the successor through competing pointer removal) -->
-7. An older completion notification cannot suppress the full-delta follow-up from AC6. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::finalizeVaultSuccess --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (recovers a missing or corrupt successful stage with a new full-delta request) -->
-8. Large deltas progress in consecutive bounded batches. Promote only delivered hashes and automatically continue after verified success. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::nextVaultBatch --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-027: a large backlog drains automatically without promoting undelivered captures) -->
+6. If the stage is missing or corrupt and promotion cannot be confirmed, Pi rescans the full delta and requests the next [bounded batch](#req-vault-039-bounded-vault-batches) if changes remain. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::finalizeVaultSuccess --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (recovers a missing or corrupt successful stage with a new full-delta request) --> <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::replaceVaultRequest --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-027 AC6: a second root reading during retirement cannot cancel recovery) --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-027 AC6: protects recovery when the pointer is %s during the sweep) --> <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::removeVaultPointer --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-027 AC6: %s retains the successor through competing pointer removal) -->
+7. An older completion notification cannot suppress the bounded follow-up from AC6. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::finalizeVaultSuccess --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (recovers a missing or corrupt successful stage with a new full-delta request) -->
 
 **Notes:** Delivery ownership and transaction rationale are documented in [AD102](../../documentation/decisions/README.md#ad102-pi-extraction-delivery-is-root-owned-visible-and-transactional). Bounded agent execution is documented in [AD103](../../documentation/decisions/README.md#ad103-pi-extraction-agents-use-bounded-medium-reasoning-and-one-pass-inputs).
 
@@ -1072,7 +1071,7 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 - Retry failed or turn-limited work within the existing attempt cap, but never retry a stopped or cancelled request. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::refreshPendingVaultRequest --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-027: retires cancelled Vault work without retry or promotion: %s) -->
 - Only the latest exact attempt may qualify its receipt for manifest promotion. <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::extractionTranscriptFacts --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-027: turn exhaustion cannot authenticate an in-flight retry receipt) --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-027: a completed retry cannot promote a receipt from an aborted worker) --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-027: a late receipt cannot qualify a retry after reload) -->
 - Expose the attempt-specific completion chunk only after a successful Vault merge, then clean it after promotion.
-- An empty changed-file snapshot is an explicit no-op without graph commands; it is not failed nonempty work.
+- Only a request with neither changed files nor archive candidates is a no-op.
 - Claude extraction behavior and acceptance criteria remain unchanged.
 
 **Priority:** P0
@@ -1080,6 +1079,31 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 **Dependencies:** [REQ-VAULT-003](#req-vault-003-user-curated-edits-use-bounded-prompt-cadenced-ingestion), [REQ-VAULT-026](#req-vault-026-vault-extract-change-detection-survives-container-restart-content-hash-manifest), [REQ-MEM-015](memory.md#req-mem-015-pi-extraction-transcript-visibility-and-child-session-guard), [REQ-MEM-016](memory.md#req-mem-016-pi-extraction-requests-have-a-bounded-execution-profile)
 
 **Verification:** Automated: [pi-memory-vault-delivery.test.ts](../../src/__tests__/lib/pi-memory-vault-delivery.test.ts), [vault-manifest-detection.test.ts](../../src/__tests__/lib/vault-manifest-detection.test.ts)
+
+**Status:** Implemented
+
+---
+
+### REQ-VAULT-039: Bounded Vault batches
+
+**Intent:** Let Pi index fitting changes without waiting for oversized inputs.
+
+**Applies To:** System
+
+**Acceptance Criteria:**
+
+1. Select fitting inputs first and retain prior manifest state for deferred files. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::nextVaultBatch --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-039: fitting captures advance before oversized changes without acknowledging deferred hashes) -->
+2. After verified promotion, automatically rescan and deliver the next batch until no changes remain or delivery fails. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::finalizeVaultSuccess --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-039: a large backlog drains automatically without promoting undelivered captures) -->
+
+**Constraints:**
+
+- When only large files remain, submit the smallest alone under the existing page and retry limits.
+
+**Priority:** P0
+
+**Dependencies:** [REQ-VAULT-027](#req-vault-027-pi-vault-extraction-delivery-is-visible-and-transactional)
+
+**Verification:** Automated: [Pi delivery tests](../../src/__tests__/lib/pi-memory-vault-delivery.test.ts)
 
 **Status:** Implemented
 
@@ -1184,7 +1208,7 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 3. Include saved individual session captures in semantic change detection. Exclude Archive.md, transient files and nested session paths. <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/vault-manifest.py::_excluded --> <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::isVaultExcludedPath --> <!-- @test: src/__tests__/lib/vault-manifest-detection.test.ts (REQ-VAULT-032 AC3: detects new and changed captures without extracting Archive.md or transient files) -->
 4. Neither Vault extraction worker extracts the machine archive. <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/vault-extract-prompt.md::Archive.md --> <!-- @impl: preseed/agents/pi/prompts/vault-extract-prompt.md::Archive.md --> <!-- @manual -->
 5. Vault operation guidance forbids Claude and Pi from editing the machine archive or deleting captures. <!-- @impl: preseed/agents/claude/skills/vault-operations/SKILL.md::Hard rules (NEVER) --> <!-- @impl: preseed/agents/pi/skills/vault-operations/SKILL.md::Hard rules (NEVER) --> <!-- @manual -->
-6. Vault extraction redirects existing evidence to the exact verified archive entry without semantically reprocessing the archive. Pi requires a matching receipt even for relocation alone. <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::relocate_captures --> <!-- @test: host/__tests__/vault-source-recovery.test.js (REQ-VAULT-032: extraction relocates evidence only to verified archived captures, including archive-only work) --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-032: moving a committed capture into the archive requires a verified relocation receipt) -->
+6. Vault extraction redirects only verified moves, retaining distinct observations without re-extracting the archive. Absent entries leave references intact; conflicting hashes block publication. Pi requires a matching receipt even for relocation alone. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::vaultSuccessQualifies --> <!-- @test: host/__tests__/vault-source-recovery.test.js (REQ-VAULT-032: ordinary capture deletion does not block unrelated notes or redirect missing evidence) --> <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::relocate_captures --> <!-- @test: host/__tests__/vault-source-recovery.test.js (REQ-VAULT-032: extraction relocates evidence only to verified archived captures, including archive-only work) --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-032: moving a committed capture into the archive requires a verified relocation receipt) -->
 
 **Constraints:**
 
