@@ -251,7 +251,8 @@ On an authorized Integration candidate, use existing admin/non-admin identities 
 | Contract | Action and required outcome |
 |---|---|
 | REQ-SUB-026 AC1 | Verify that non-admins cannot access organization reports, downloads or user detail in each available mode. |
-| REQ-SUB-026 AC7 | Inspect Analytics and user detail across current, closed and custom UTC periods, filters, sorting and cursor pages. Match rows, totals and freshness (`dataSince`, `historyUpdatedAt`) to JSON. Reconcile all pages with the organization CSV. Detail must reject report CSV but return legacy JSON without `view`. |
+| REQ-SUB-026 AC7 | Inspect Analytics and user detail across current, closed and custom UTC periods, filters, sorting and cursor pages. Match rows, totals and freshness (`dataSince`, `historyUpdatedAt`) to JSON. Reconcile all pages with the organization CSV. |
+| REQ-SUB-026 AC7 | Request user detail with `format=csv`. Expect `400` for report detail, including custom ranges without `view`. Only native preset detail without `view` returns unchanged JSON. |
 | REQ-SUB-027 AC6 | Compare Reports history with authenticated pending/sending/accepted/failed responses after explicit Refresh/navigation. Labels preserve provider-acceptance semantics; accepted never means inbox-delivered and missing provider IDs remain absent. |
 | REQ-SUB-030 AC6 | Read the period explanation next to **Send test report**. It must state that the report uses the current UTC month. Do not send a report for this copy check. |
 
