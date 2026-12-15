@@ -26,6 +26,8 @@ import adminTiersRoutes from './routes/admin/tiers';
 import operatorManagementRoutes from './routes/operator-management';
 import operatorActivitiesRoutes from './routes/operator-activities';
 import adminConfigurationRoutes from './routes/admin/configuration';
+import { brandingIcons, mobileBrandIcon } from './routes/branding';
+import { brandedDocument, brandedManifest } from './lib/branding';
 import adminConfigurationPreviewRoutes from './routes/admin/configuration-previews';
 import adminConfigurationRunRoutes from './routes/admin/configuration-runs';
 import adminReasoningRoutes from './routes/admin/reasoning';
@@ -214,12 +216,14 @@ app.use('*', async (c, next) => {
   }
 });
 
-// Body size limit on API routes (64 KiB) - storage routes define their own limits.
+// The default API limit is 64 KiB. Storage routes define their own limits.
 app.use('/api/*', async (c, next) => {
   if (c.req.path.startsWith('/api/storage/')) {
     return next();
   }
-  return bodyLimit({ maxSize: 64 * 1024, onError: context => context.text('Payload Too Large', 413) })(c, next);
+  // Base64 envelope for one validated 64 KiB icon plus title and color.
+  const maxSize = c.req.method === 'PUT' && c.req.path === '/api/admin/configuration/branding' ? 88 * 1024 : 64 * 1024;
+  return bodyLimit({ maxSize, onError: context => context.text('Payload Too Large', 413) })(c, next);
 });
 
 // Health check. There is no unauthenticated `/health`: the only consumer was a
@@ -296,6 +300,7 @@ app.route('/api/usage', usageRoutes);
 app.route('/api/admin/tiers', adminTiersRoutes);
 app.route('/api/operator-management', operatorManagementRoutes);
 app.route('/api/operator-activities', operatorActivitiesRoutes);
+app.route('/api/branding', brandingIcons);
 app.route('/api/admin/configuration', adminConfigurationRoutes);
 app.route('/api/admin/configuration-previews', adminConfigurationPreviewRoutes);
 app.route('/api/admin/configuration-runs', adminConfigurationRunRoutes);
@@ -521,6 +526,10 @@ const requestRouter = {
       }
     }
 
+    if (request.method === 'GET' && path.startsWith('/branding/')) {
+      return withSecurityHeaders(await mobileBrandIcon(path, env.KV));
+    }
+
     // Root behavior is mode-dependent (REQ-LANDING-001):
     // - SaaS mode: redirect active users to /app/; unauthenticated visitors
     //   get the prerendered marketing landing (assets under /landing/)
@@ -571,6 +580,13 @@ const requestRouter = {
 
     // For all other routes, serve from static assets
     // With not_found_handling = "single-page-application", missing routes get index.html
+    // A cached asset validator knows nothing about a branding update.
+    if (request.method === 'GET' && (assetRequest.headers.has('If-None-Match') || assetRequest.headers.has('If-Modified-Since'))
+      && (path === '/manifest.webmanifest' || request.headers.get('Accept')?.includes('text/html') || request.headers.get('Sec-Fetch-Dest') === 'document')) {
+      assetRequest = new Request(assetRequest);
+      assetRequest.headers.delete('If-None-Match');
+      assetRequest.headers.delete('If-Modified-Since');
+    }
     const assetResponse = await env.ASSETS.fetch(assetRequest);
     const secureResponse = new Response(assetResponse.body, assetResponse);
     secureResponse.headers.delete('X-Powered-By');
@@ -610,7 +626,7 @@ const requestRouter = {
     // static.cloudflareinsights.com is added to script-src, and its beacon telemetry endpoint
     // cloudflareinsights.com is added to connect-src.
     secureResponse.headers.set('Content-Security-Policy',
-      `default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; connect-src 'self' wss: https://cloudflareinsights.com https://www.gravatar.com; img-src 'self' data: https://www.gravatar.com; script-src 'self' '${DESIGN_READY_CSP_HASH}' 'sha256-wf9M17AqbYs/KRM8/TjOf7wle27L6hvQ5NoaKZJ33p0=' https://challenges.cloudflare.com https://static.cloudflareinsights.com; frame-src 'self' https://challenges.cloudflare.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'`
+      `default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; connect-src 'self' wss: https://cloudflareinsights.com https://www.gravatar.com; img-src 'self' data: https://www.gravatar.com; script-src 'self' '${DESIGN_READY_CSP_HASH}' 'sha256-3cFR0i/cvx3FLy1AZ2dCKLN8URqy27R01aaCPT/j2Yg=' https://challenges.cloudflare.com https://static.cloudflareinsights.com; frame-src 'self' https://challenges.cloudflare.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'`
     );
     // The terminal voice control uses the browser microphone only from the
     // authenticated SPA. Keep every other Worker response microphone-denied.
@@ -619,6 +635,14 @@ const requestRouter = {
       && (path === '/app' || path.startsWith('/app/'));
     if (isSpaDocument) {
       secureResponse.headers.set('Permissions-Policy', 'camera=(), microphone=(self), geolocation=()');
+    }
+    if (request.method === 'GET' && path === '/manifest.webmanifest' && assetResponse.status === 200
+      && !secureResponse.headers.get('Content-Type')?.startsWith('text/html')) {
+      return brandedManifest(secureResponse, env.KV);
+    }
+    if (request.method === 'GET' && assetResponse.status === 200 && assetRequest.url === request.url
+      && secureResponse.headers.get('Content-Type')?.startsWith('text/html') && !path.startsWith('/landing/')) {
+      return brandedDocument(secureResponse, env.KV);
     }
     return secureResponse;
   },

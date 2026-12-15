@@ -1005,6 +1005,56 @@ First-time setup wizard, deployment modes, custom domain configuration, bootstra
 
 ---
 
+### REQ-SETUP-032: Deployment branding
+
+**Intent:** Let administrators customize the application without a build, hostname change or user preference reset.
+
+**Applies To:** Admin, User
+
+**Acceptance Criteria:**
+
+1. Branding and Domain presents independent Branding and Custom domain editors. Only administrators read or change the settings through the editor. <!-- @impl: web-ui/src/components/admin/BrandingSettings.tsx::BrandingSettings --> <!-- @impl: src/routes/admin/configuration.ts::default --> <!-- @test: web-ui/src/__tests__/components/admin/BrandingSettings.test.tsx (saves only changed branding fields and keeps domain review and execution independent) --> <!-- @test: src/__tests__/routes/admin-configuration.test.ts (restricts branding reads and writes to administrators) --> <!-- @test: src/__tests__/routes/admin-configuration.test.ts (saves and clears branding independently without touching DNS) -->
+2. Show the saved title on the Dashboard and startup loader, defaulting to CODEFLARE. Show an icon to its left on the Dashboard only when uploaded. <!-- @impl: src/lib/branding.ts::brandedDocument --> <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: src/__tests__/index.test.ts (REQ-SETUP-032: deliver safe branding before the startup script without stale HTML validators) --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-SETUP-032: shows the configured title and only an uploaded Dashboard icon) --> <!-- @test: host/__tests__/app-boot.test.js (REQ-SETUP-032: branding wins over personal color and the default wordmark from first paint) -->
+3. Background color overrides the accent and background tint, hiding the Appearance accent group until cleared. Restore personal colors or default blue without changing saved preferences. <!-- @impl: web-ui/src/lib/brand.ts::applyBranding --> <!-- @impl: web-ui/src/components/settings/AppearanceSection.tsx::AppearanceSection --> <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (REQ-SETUP-032: hides the managed accent and restores the saved personal choice after clearing) --> <!-- @test: host/__tests__/app-boot.test.js (REQ-SETUP-032: branding wins over personal color and the default wordmark from first paint) -->
+4. Explain input limits before selection. Fit a static PNG, JPEG or WebP up to 2 MiB and 2048 × 2048 proportionally onto a transparent 96 × 96 canvas before upload. <!-- @impl: web-ui/src/lib/brand-icon.ts::normalizeBrandIcon --> <!-- @test: web-ui/src/__tests__/components/admin/BrandingSettings.test.tsx (explains defaults and icon limits before selection and sends explicit clears) --> <!-- @test: web-ui/src/__tests__/lib/brand-icon.test.ts (fits static PNG, JPEG and WebP proportionally on a transparent 96x96 canvas and returns only clean PNG data) --> <!-- @test: web-ui/src/__tests__/lib/brand-icon.test.ts (rejects oversized frame headers, spoofed types and animation before decoding) --> <!-- @test: web-ui/src/__tests__/lib/brand-icon.test.ts (accepts 2 MiB but rejects one extra byte before decode) -->
+5. Store only a validated static 96 × 96 PNG up to 64 KiB. Cache by digest and stop referencing old versions on replacement or removal. <!-- @impl: src/lib/brand-icon.ts::validateBrandIcon --> <!-- @impl: src/routes/branding.ts::brandingIcons --> <!-- @test: src/__tests__/lib/brand-icon.test.ts (rejects noncanonical PNG data URLs, malformed base64 and oversized binaries) --> <!-- @test: src/__tests__/lib/brand-icon.test.ts (rejects bad signatures, checksums, dimensions and non-canvas PNG structure) --> <!-- @test: src/__tests__/routes/admin-configuration.test.ts (caches only the current normalized icon under its digest) -->
+
+**Constraints:** The title is trimmed to a maximum of 32 printable ASCII characters. A configured color uses six hexadecimal digits after `#`.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-SETUP-019](#req-setup-019-administration-and-analytics-shell), [REQ-AUTH-029](authentication.md#req-auth-029-application-startup-wordmark)
+
+**Verification:** Automated: [editor](../../web-ui/src/__tests__/components/admin/BrandingSettings.test.tsx), [administration](../../src/__tests__/routes/admin-configuration.test.ts), [startup](../../host/__tests__/app-boot.test.js), [Dashboard](../../web-ui/src/__tests__/components/Dashboard.test.tsx), [appearance](../../web-ui/src/__tests__/components/SettingsPanel.test.tsx), [conversion](../../web-ui/src/__tests__/lib/brand-icon.test.ts), [validation](../../src/__tests__/lib/brand-icon.test.ts), [shell](../../src/__tests__/index.test.ts)
+
+**Status:** Implemented
+
+---
+
+### REQ-SETUP-033: Installed mobile branding
+
+**Intent:** Give installed applications the configured identity while preserving installation and launch behavior.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Use the saved title and icon independently in the manifest and Apple home-screen metadata. Keep the existing install defaults for unset fields, start URL and display mode. <!-- @impl: src/lib/branding.ts::brandedManifest --> <!-- @impl: src/lib/branding.ts::brandedDocument --> <!-- @test: src/__tests__/index.test.ts (REQ-SETUP-033: installed manifest preserves launch identity with title=%s icon=%s) --> <!-- @test: src/__tests__/index.test.ts (REQ-SETUP-032: deliver safe branding before the startup script without stale HTML validators) -->
+2. Serve versioned 192 and 512 px PNGs derived from the validated icon, not the original upload. <!-- @impl: src/routes/branding.ts::mobileBrandIcon --> <!-- @impl: src/lib/brand-install-icon.ts::installIcon --> <!-- @test: src/__tests__/index.test.ts (REQ-SETUP-033: install images only resolve for current version and supported sizes) --> <!-- @test: src/__tests__/lib/brand-install-icon.test.ts (REQ-SETUP-033: scales RGB and RGBA with all PNG filters to %i square) -->
+3. During slow standalone startup show the uploaded icon above the same title as the Dashboard. Normal tabs retain the wordmark alone. <!-- @impl: web-ui/boot.js::show --> <!-- @test: host/__tests__/app-boot.test.js (REQ-SETUP-033: mobile splash pairs the installed icon and title only in standalone mode) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#application-startup-acceptance -->
+
+**Constraints:** Native splash composition and refresh timing belong to the browser and OS. Do not delay application readiness waiting for an image.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-SETUP-032](#req-setup-032-deployment-branding)
+
+**Verification:** Automated: [metadata](../../src/__tests__/index.test.ts), [install images](../../src/__tests__/lib/brand-install-icon.test.ts), [startup](../../host/__tests__/app-boot.test.js), [geometry](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [application startup acceptance](../../documentation/lanes/terminal-and-ide.md#application-startup-acceptance)
+
+**Status:** Implemented
+
+---
+
 ### REQ-SETUP-026: Workspace Administration entry
 
 **Intent:** Administrators have one workspace route into routine administration and recovery.

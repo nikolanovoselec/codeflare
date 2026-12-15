@@ -44,7 +44,7 @@ describe('Administration overview Environment navigation', () => {
     expect(screen.queryByText('Environment settings')).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Open Environment' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Access and identity/ })).toHaveAttribute('href', '/admin/environment/access');
-    expect(screen.getByRole('link', { name: /Domain and DNS/ })).toHaveAttribute('href', '/admin/environment/domain');
+    expect(screen.getByRole('link', { name: /Branding and Domain/ })).toHaveAttribute('href', '/admin/environment/domain');
     expect(screen.getByRole('link', { name: /Managed environment/ })).toHaveAttribute('href', '/admin/environment/managedEnvironment');
     expect(screen.getByRole('link', { name: /Coding agents/ })).toHaveAttribute('href', '/admin/environment/codingAgents');
     expect(screen.getByRole('link', { name: /Monthly usage reports/ })).toHaveAttribute('href', '/admin/environment/usageReports');

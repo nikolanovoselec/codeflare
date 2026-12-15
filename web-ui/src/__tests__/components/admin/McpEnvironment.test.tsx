@@ -87,7 +87,7 @@ describe('Model Context Protocol Environment integration', () => {
     expect(screen.queryByRole('button', { name: 'Add portal' })).not.toBeInTheDocument();
     fireEvent.input(screen.getByRole('searchbox', { name: 'Find an area' }), { target: { value: 'Model Context Protocol' } });
     expect(await item()).toBeVisible();
-    expect(screen.queryByRole('link', { name: /Domain and DNS/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Branding and Domain/ })).not.toBeInTheDocument();
     fireEvent.click(await item());
     expect(await screen.findByRole('heading', { level: 1, name: 'Model Context Protocol' })).toBeVisible();
     expect(await screen.findByRole('heading', { name: 'Portal connections' })).toBeVisible();

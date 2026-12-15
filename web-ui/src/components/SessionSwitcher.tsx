@@ -52,6 +52,10 @@ const SessionSwitcher: Component<SessionSwitcherProps> = (props) => {
       : null
   );
   const activeLabel = createMemo(() => activeMultiView()?.name || activeSession()?.name || 'No session');
+  const uppercaseName = () => {
+    const session = activeSession();
+    return !isOpen() && !activeMultiView() && session?.status === 'running' && !!session.name;
+  };
 
   const dotVariant = createMemo(() => {
     if (activeMultiView()) return 'success';
@@ -85,7 +89,11 @@ const SessionSwitcher: Component<SessionSwitcherProps> = (props) => {
         </Show>
         <Show when={!isMobile()}>
           <span class={`session-switcher__dot session-switcher__dot--${dotVariant()}`} />
-          <span class="session-switcher__name" data-testid="session-switcher-name">
+          <span
+            class="session-switcher__name"
+            classList={{ 'session-switcher__name--uppercase': uppercaseName() }}
+            data-testid="session-switcher-name"
+          >
             {activeLabel()}
           </span>
           <span class={`session-switcher__chevron ${isOpen() ? 'session-switcher__chevron--open' : ''}`}>

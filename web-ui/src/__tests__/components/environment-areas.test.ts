@@ -88,7 +88,7 @@ describe('Environment area summaries', () => {
     };
     const areas = environmentAreas(configuration);
     expect(areas.map(area => area.label)).toEqual([
-      'Access and identity', 'AI Gateway and routing', 'Domain and DNS', 'Model Context Protocol', 'Security and egress',
+      'Access and identity', 'AI Gateway and routing', 'Branding and Domain', 'Model Context Protocol', 'Security and egress',
     ]);
     expect(areas.find(area => area.section === 'mcpPortals')).toMatchObject({ summary: '1 portal', status: 'Configured' });
     expect(configuration.applicableSections).toEqual(['securityEgress', 'mcpPortals', 'domain', 'aiRouting', 'access']);
@@ -133,6 +133,7 @@ describe('Environment area summaries', () => {
     const areas = environmentAreas(configuration);
 
     expect(filterEnvironmentAreas(areas, 'DNS').map((area) => area.section)).toEqual(['domain']);
+    expect(filterEnvironmentAreas(areas, 'background color').map((area) => area.section)).toEqual(['domain']);
     expect(filterEnvironmentAreas(areas, 'monthly delivery').map((area) => area.section)).toEqual(['usageReports']);
     expect(filterEnvironmentAreas(areas, 'ENTERPRISE.EXAMPLE.COM').map((area) => area.section)).toEqual(['domain']);
     expect(filterEnvironmentAreas(areas, 'no matching area')).toEqual([]);

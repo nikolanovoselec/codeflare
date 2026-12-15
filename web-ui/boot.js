@@ -1,11 +1,11 @@
 // Inlined before the stylesheets. No framework, font or network dependency.
 (() => {
   const root = document.documentElement;
-  const name = root.dataset.wordmark;
+  const name = root.dataset.brandTitle ? decodeURIComponent(root.dataset.brandTitle) : root.dataset.wordmark;
   root.style.setProperty('--boot-length', String(name.length));
   function applyBootAccent() {
     try {
-      const color = JSON.parse(localStorage.getItem('codeflare-settings'))?.accentColor;
+      const color = root.dataset.brandAccent || JSON.parse(localStorage.getItem('codeflare-settings'))?.accentColor;
       if (typeof color === 'string' && /^#?(?:[a-f\d]{3}|[a-f\d]{6})$/i.test(color)) {
         root.style.setProperty('--boot-accent', '#' + color.replace(/^#/, ''));
       }
@@ -23,6 +23,13 @@
       return;
     }
     word.textContent = name;
+    if (root.dataset.brandIcon && (matchMedia('(display-mode: standalone)').matches || navigator.standalone)) {
+      const icon = document.createElement('img');
+      icon.alt = '';
+      icon.src = '/branding/' + root.dataset.brandIcon + '/192.png';
+      icon.onerror = () => icon.remove();
+      document.getElementById('app-boot').append(icon);
+    }
     if (motion.matches) return;
     // Resolve left to right, then hold the readable name before repeating.
     let frame = 0;

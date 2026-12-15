@@ -8,9 +8,9 @@ export interface EnvironmentArea {
   status: 'Configured' | 'Enabled' | 'Disabled' | 'Not configured';
 }
 
-const LABELS: Record<EnvironmentSection, string> = {
+export const environmentLabels: Record<EnvironmentSection, string> = {
   access: 'Access and identity',
-  domain: 'Domain and DNS',
+  domain: 'Branding and Domain',
   aiRouting: 'AI Gateway and routing',
   codingAgents: 'Coding agents',
   browserRendering: 'Browser Run',
@@ -25,7 +25,7 @@ const LABELS: Record<EnvironmentSection, string> = {
 
 const DESCRIPTIONS: Record<EnvironmentSection, string> = {
   access: 'Administrators, users, and Access groups',
-  domain: 'Custom hostname and DNS ownership',
+  domain: 'Title, background color, icon, custom hostname and DNS ownership',
   aiRouting: 'Gateway credentials, routes, and model defaults',
   codingAgents: 'Agents available for new sessions',
   browserRendering: 'Optional Browser Run credentials',
@@ -127,7 +127,7 @@ function describe(section: EnvironmentSection, raw: unknown, mode: Administratio
 export function environmentAreas(configuration: AdminConfigurationResponse): EnvironmentArea[] {
   return configuration.applicableSections.map((section) => ({
     section,
-    label: LABELS[section],
+    label: environmentLabels[section],
     description: section === 'dataGovernance' && configuration.mode !== 'enterprise'
       ? 'Persistence scope for saved-file locations' : DESCRIPTIONS[section],
     ...describe(section, configuration.sections[section], configuration.mode),

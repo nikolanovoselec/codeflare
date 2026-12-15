@@ -1,7 +1,8 @@
+import { applyBranding } from '../../lib/brand';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, within } from '@solidjs/testing-library';
 import { createRoot, createSignal } from 'solid-js';
-import { mdiReflectHorizontal, mdiViewCompactOutline, mdiXml } from '@mdi/js';
+import { mdiReflectHorizontal, mdiViewCompactOutline } from '@mdi/js';
 import { loadSettings, saveSettings } from '../../lib/settings';
 import Dashboard from '../../components/Dashboard';
 import { createMigrationRetry, MigrationRetryNotice } from '../../components/MigrationRetryNotice';
@@ -1840,14 +1841,19 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     expect(onSettingsClick).toHaveBeenCalledTimes(1);
   });
 
-  it('should use mdiXml icon path for the header logo (not mdiBrain)', () => {
+  it('REQ-SETUP-032: shows the configured title and only an uploaded Dashboard icon', () => {
     render(() => <Dashboard {...defaultProps} />);
-
-    const logo = document.querySelector('.header-logo');
-    expect(logo).toBeInTheDocument();
-    const icon = logo?.querySelector('svg[data-path]');
-    expect(icon).toBeInTheDocument();
-    expect(icon?.getAttribute('data-path')).toBe(mdiXml);
+    const logo = document.querySelector('.header-logo')!;
+    expect(logo.querySelector('img,svg')).toBeNull();
+    try {
+      applyBranding({ title: 'Studio', accentColor: '', iconVersion: 'a'.repeat(64) });
+      expect(logo).toHaveTextContent('Studio');
+      expect(logo.querySelector('img')).toHaveAttribute('src', '/api/branding/icon/' + 'a'.repeat(64));
+    } finally {
+      applyBranding({ title: '', accentColor: '', iconVersion: '' });
+    }
+    expect(logo).toHaveTextContent('CODEFLARE');
+    expect(logo.querySelector('img,svg')).toBeNull();
   });
 
   it('logout dropdown item redirects to /auth/logout', () => {

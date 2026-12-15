@@ -633,7 +633,9 @@ At 375px, verify Settings is reachable and the groups retain the one-slot gap. C
 
 ### Application startup acceptance
 
-Check [application startup](../../sdd/spec/authentication.md#req-auth-029-application-startup-wordmark) on a narrow phone and desktop. Reload with a saved accent, then with default settings. The dark canvas should reflect that color before the account loads.
+Check [application startup](../../sdd/spec/authentication.md#req-auth-029-application-startup-wordmark) on a narrow phone and desktop. Reload with a managed accent, a saved personal accent and default settings. The dark canvas should reflect that color before the account loads.
+
+With [Branding and Domain](configuration.md#branding-and-domain) set, compare an installed launch with a normal tab. On slow standalone startup look for the uploaded icon above the configured title. A normal tab shows just the title. Check that long titles fit. Native splash layout and refresh are OS-controlled.
 
 1. On a fast load, expect no wordmark flash. For a slow response, compare the centered white name with the Dashboard header and its size with the Vibe and Code switch labels.
 2. Delay setup and account responses in turn. The name should shuffle without shifting or restarting. With reduced motion, expect a static name.
@@ -664,7 +666,7 @@ For [Dashboard tips](../../sdd/spec/agents.md#req-agent-300-dashboard-tip-rotati
 
 ### Unified Dashboard acceptance
 
-Compare the [Dashboard launcher](../../sdd/spec/github.md#req-github-331-dashboard-launcher-across-modes) in Vibe and Code at desktop, tablet and phone sizes. Check that the [shuffling **CODEFLARE** title](../../sdd/spec/github.md#req-github-323-responsive-vibe-dashboard-layout) matches **GITHUB LATEST** in size and case. Compare the vertical center of the capitals with the adjacent `</>` icon during and after a shuffle. Keep 24 px between launcher and overview. On phones with space to spare, check equal space above the header and below the final section. Add enough sessions for overflow: the header stays at the top and the last section remains reachable by scrolling.
+Compare the [Dashboard launcher](../../sdd/spec/github.md#req-github-331-dashboard-launcher-across-modes) in Vibe and Code at desktop, tablet and phone sizes. Check that the [shuffling **CODEFLARE** title](../../sdd/spec/github.md#req-github-323-responsive-vibe-dashboard-layout) matches **GITHUB LATEST** in size. With branding, check that the title keeps its configured case and the capitals align with the uploaded icon. Without an icon the title starts at the content edge. Keep 24 px between launcher and overview. On phones with space to spare, check equal space above the header and below the final section. Add enough sessions for overflow: the header stays at the top and the last section remains reachable by scrolling.
 
 At default scale, check the 64 px tip strip sits 12 px above a full-width, 50 px tall **+ NEW SESSION** button on phones. Above 640 CSS px, check the 50 px strip sits 16 px left of a 162 × 50 px button.
 
@@ -1196,6 +1198,8 @@ AC6: While harmless output is pending, leave the visible terminal so its client 
 AC6: On tablet or desktop in Code, use a browser workspace with no saved MultiView and two authorized running Code sessions that aren’t shutting down. Enter MultiView selection and toggle an initially unselected row on then off without launching. Pass only when its selected appearance uses the success visual variant, is distinct from the unselected row, and clears when deselected. Record the visible row states, not merely a DOM attribute. A selected attribute with the wrong visual variant fails.
 
 AC7 and [REQ-TERM-051](../../sdd/spec/terminal.md#req-term-051-session-switcher-cards): Check the **host session switcher** over Chat, terminal and IDE, with high-contrast content behind it. Repeat for the desktop and tablet popover and the phone sheet. This check is separate from [Chat’s own overlays](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays).
+
+On desktop and tablet check that a mixed-case running session name appears in capitals on the closed trigger but keeps its original case in the list. The phone trigger remains icon-only.
 
 After opening motion settles, inspect the painted layers from workspace to picker. Check exposed padding and inactive cards for a single picker background at alpha 0.90 (10% transparent). Exclude the opaque 3 px strips between accented rows. Reject a second backing, blur or reduced group opacity.
 

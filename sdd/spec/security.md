@@ -308,7 +308,7 @@ Security requirements for authentication enforcement, credential isolation, encr
 2. Setup wizard inputs (domain, emails, origins) are validated with shape-specific patterns. <!-- @impl: src/routes/setup/index.ts::ConfigureBodySchema --> <!-- @manual -->
 3. Session IDs are validated against the canonical format (8-24 lowercase alphanumeric characters) on every entry point. Invalid IDs are rejected with 400 before any session-side interaction. <!-- @impl: src/lib/constants.ts::SESSION_ID_PATTERN --> <!-- @test: src/__tests__/routes/terminal.test.ts (returns 400 errorResponse for invalid session ID format) -->
 4. Malformed base64 inputs are rejected with 400 immediately. <!-- @manual -->
-5. API routes enforce a 64 KiB body limit (storage routes exempt for file uploads). <!-- @impl: src/index.ts::bodyLimit --> <!-- @manual -->
+5. API routes enforce a 64 KiB body limit except storage uploads and the 88 KiB JSON envelope for the branding PUT. The decoded icon limit remains 64 KiB. <!-- @test: src/__tests__/index.test.ts (REQ-SEC-009: bound the branding envelope separately from other API routes) --> <!-- @test: src/__tests__/lib/brand-icon.test.ts (rejects noncanonical PNG data URLs, malformed base64 and oversized binaries) --> <!-- @impl: src/index.ts::bodyLimit --> <!-- @manual -->
 6. Email addresses are normalized before any lookup, comparison, or derivation operation. <!-- @impl: src/lib/access.ts::getBucketName --> <!-- @test: src/__tests__/lib/access.test.ts (normalizes authenticated email before allowlist lookup) -->
 
 **Constraints:**
@@ -320,7 +320,7 @@ Security requirements for authentication enforcement, credential isolation, encr
 
 **Dependencies:** None.
 
-**Verification:** Automated: [request-helpers.test.ts](../../src/__tests__/lib/request-helpers.test.ts), [terminal.test.ts](../../src/__tests__/routes/terminal.test.ts), [access.test.ts](../../src/__tests__/lib/access.test.ts), [setup.test.ts](../../src/__tests__/routes/setup.test.ts); Manual: [Boundary and storage policy acceptance](../../documentation/lanes/security.md#boundary-and-storage-policy-acceptance)
+**Verification:** Automated: [body limits](../../src/__tests__/index.test.ts), [icon sizes](../../src/__tests__/lib/brand-icon.test.ts), [request-helpers.test.ts](../../src/__tests__/lib/request-helpers.test.ts), [terminal.test.ts](../../src/__tests__/routes/terminal.test.ts), [access.test.ts](../../src/__tests__/lib/access.test.ts), [setup.test.ts](../../src/__tests__/routes/setup.test.ts); Manual: [Boundary and storage policy acceptance](../../documentation/lanes/security.md#boundary-and-storage-policy-acceptance)
 
 **Status:** Implemented
 

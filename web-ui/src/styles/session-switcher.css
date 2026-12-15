@@ -55,6 +55,10 @@
   text-overflow: ellipsis;
 }
 
+.session-switcher__name--uppercase {
+  text-transform: uppercase;
+}
+
 .session-switcher__chevron {
   color: var(--color-text-muted);
   transition: transform var(--transition-fast);

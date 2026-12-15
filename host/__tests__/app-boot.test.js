@@ -4,20 +4,20 @@ import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 
 // Exercise the pre-bundle script with a deterministic clock; no app imports or network.
-function boot(t, accent, reduced = false) {
+function boot(t, accent, reduced = false, branding = {}, standalone = false) {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   const style = new Map();
   const word = { textContent: '' };
-  const element = { dataset: { wordmark: 'RENAME' }, style: { setProperty: (k, v) => style.set(k, v) } };
+  const element = { dataset: { wordmark: 'RENAME', ...branding }, style: { setProperty: (k, v) => style.set(k, v) } };
   const events = new Map();
-  const loader = { firstElementChild: word, remove() { this.removed = true; },
+  const loader = { firstElementChild: word, append(icon) { this.icon = icon; }, remove() { this.removed = true; },
     animate(_frames, duration) { this.fade = duration; this.animation = {}; return this.animation; } };
-  const document = { documentElement: element, getElementById: () => loader,
+  const document = { createElement: () => ({}), documentElement: element, getElementById: () => loader,
     removeEventListener: name => events.delete(name),
     addEventListener: (name, fn) => events.set(name, fn) };
   const localStorage = { getItem() { if (accent instanceof Error) throw accent; return JSON.stringify({ accentColor: accent }); } };
   runInNewContext(readFileSync(new URL('../../web-ui/boot.js', import.meta.url), 'utf8'), {
-    document, localStorage, Math: { floor: Math.floor, random: () => 0.99 }, matchMedia: () => ({ matches: reduced }), setTimeout, clearTimeout, setInterval, clearInterval,
+    document, navigator: { standalone }, localStorage, Math: { floor: Math.floor, random: () => 0.99 }, matchMedia: query => ({ matches: query.includes('reduced-motion') ? reduced : standalone === 'android' }), setTimeout, clearTimeout, setInterval, clearInterval,
   });
   return { word, loader, style, ready: () => events.get('app-ready')() };
 }
@@ -60,3 +60,24 @@ test('REQ-AUTH-029: blocked storage and reduced motion keep a static readable lo
   ready();
   assert.equal(loader.removed, true);
 });
+
+
+test('REQ-SETUP-032: branding wins over personal color and the default wordmark from first paint', t => {
+  const { word, style } = boot(t, '#ff0000', true, { brandTitle: 'Studio%20%26%20Co', brandAccent: '#112233' });
+  assert.equal(style.get('--boot-accent'), '#112233');
+  t.mock.timers.tick(150);
+  assert.equal(word.textContent, 'Studio & Co');
+});
+
+for (const mode of [true, 'android', false]) {
+  test(`REQ-SETUP-033: mobile splash pairs the installed icon and title only in standalone mode: ${mode}`, t => {
+    const version = 'b'.repeat(64);
+    const { word, loader, ready } = boot(t, null, true, { brandIcon: version, brandTitle: 'My%20Studio' }, mode);
+    assert.equal(loader.icon, undefined);
+    t.mock.timers.tick(150);
+    assert.equal(word.textContent, 'My Studio');
+    assert.equal(loader.icon?.src, mode ? `/branding/${version}/192.png` : undefined);
+    ready();
+    assert.equal(loader.removed, true);
+  });
+}

@@ -458,6 +458,69 @@ describe('Edge-level setup redirect', () => {
     expect(mockAssets.fetch).toHaveBeenCalled();
   });
 
+  it('REQ-SEC-009: bound the branding envelope separately from other API routes', async () => {
+    const { env } = createMockEnv();
+    const send = async (path: string, length: number) => worker.fetch(new Request(`https://example.com/api/${path}`, {
+      method: 'PUT', body: 'x'.repeat(length), headers: { 'Content-Length': String(length) },
+    }), env, createMockCtx());
+    expect((await send('admin/configuration/branding', 88 * 1024 + 1)).status).toBe(413);
+    expect((await send('admin/configuration/mcp-portals', 64 * 1024 + 1)).status).toBe(413);
+    expect((await send('admin/configuration/branding', 88 * 1024)).status).not.toBe(413);
+  });
+
+  it('REQ-SETUP-032: deliver safe branding before the startup script without stale HTML validators', async () => {
+    const { env, mockKV, mockAssets } = createMockEnv();
+    await mockKV.put('setup:complete', 'true');
+    await mockKV.put('admin:branding', 'not-public', { metadata: {
+      title: 'A & B "<studio>"', accentColor: '#123456', iconVersion: 'a'.repeat(64),
+    } });
+    mockAssets.fetch.mockResolvedValue(new Response('<html data-wordmark="CODEFLARE"><head><title>Codeflare</title><link rel="apple-touch-icon" href="/apple-touch-icon.png"><script>init()</script></head></html>', {
+      headers: { 'Content-Type': 'text/html', ETag: 'unbranded' },
+    }));
+    const response = await worker.fetch(new Request('https://example.com/app/'), env, createMockCtx());
+    const html = await response.text();
+    expect(html).toContain('data-brand-title="A%20%26%20B%20%22%3Cstudio%3E%22"');
+    expect(html).toContain('data-brand-accent="#123456"');
+    expect(html).toContain('data-brand-icon="' + 'a'.repeat(64) + '"');
+    expect(html).not.toContain('not-public');
+    expect(html).toContain('apple-mobile-web-app-title');
+    expect(html).toContain(`/branding/${'a'.repeat(64)}/192.png`);
+    expect(html).not.toContain('<studio>');
+    expect(response.headers.has('ETag')).toBe(false);
+    expect(response.headers.get('Cache-Control')).toContain('no-store');
+  });
+
+  it.each([[true, true], [true, false], [false, true], [false, false]])(
+    'REQ-SETUP-033: installed manifest preserves launch identity with title=%s icon=%s', async (title, icon) => {
+      const { env, mockKV, mockAssets } = createMockEnv();
+      await mockKV.put('setup:complete', 'true');
+      const version = 'a'.repeat(64);
+      await mockKV.put('admin:branding', '', { metadata: { title: title ? 'Studio' : '', accentColor: '', iconVersion: icon ? version : '' } });
+      const original = { name: 'Codeflare', short_name: 'Codeflare', start_url: '/', display: 'standalone', icons: [{ src: '/icon-192.png' }] };
+      mockAssets.fetch.mockResolvedValue(new Response(JSON.stringify(original), { headers: { 'Content-Type': 'application/manifest+json' } }));
+      const url = 'https://example.com/manifest.webmanifest';
+      const response = await worker.fetch(new Request(url, { headers: { 'If-None-Match': 'old' } }), env, createMockCtx());
+      const name = title ? 'Studio' : 'Codeflare';
+      expect(await response.json()).toEqual({ ...original, name, short_name: name,
+        icons: icon ? [192, 512].map(size => ({ src: `/branding/${version}/${size}.png`, sizes: `${size}x${size}`, type: 'image/png' })) : original.icons });
+      expect(response.headers.get('Cache-Control')).toContain('no-store');
+    });
+
+  it('REQ-SETUP-033: install images only resolve for current version and supported sizes', async () => {
+    const { env, mockKV } = createMockEnv();
+    await mockKV.put('setup:complete', 'true');
+    const version = 'c'.repeat(64);
+    await mockKV.put('admin:branding', 'iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAAO0lEQVR4nO3BMQEAAADCoPVPbQhfoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgNcAkGAAAR9NKNUAAAAASUVORK5CYII=', { metadata: { title: '', accentColor: '', iconVersion: version } });
+    const fetchIcon = (id: string, size: number) => worker.fetch(new Request(`https://example.com/branding/${id}/${size}.png`), env, createMockCtx());
+    expect((await fetchIcon(version, 999)).status).toBe(404);
+    const response = await fetchIcon(version, 192);
+    expect(response.headers.get('Content-Type')).toBe('image/png');
+    expect(response.headers.get('Cache-Control')).toContain('immutable');
+    expect(new DataView(await response.arrayBuffer()).getUint32(16)).toBe(192);
+    await mockKV.delete('admin:branding');
+    expect((await fetchIcon(version, 192)).status).toBe(404);
+  });
+
   it.each(['/app', '/app/'])('permits the SPA Vault bootstrap frame, Gravatar probe, and same-origin microphone at %s', async (path) => {
     const { env, mockKV, mockAssets } = createMockEnv();
     mockKV.get.mockResolvedValue('true');

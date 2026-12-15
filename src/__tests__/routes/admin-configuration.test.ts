@@ -1,3 +1,4 @@
+import { brandingIcons } from '../../routes/branding';
 import { mockCloudflareOAuthAccountPolicy } from '../helpers/mock-cloudflare-oauth-account-policy';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
@@ -46,6 +47,7 @@ function createApp(envOverrides: Partial<Env> = {}) {
     if (err instanceof AppError) return c.json(err.toJSON(), err.statusCode as ContentfulStatusCode);
     return c.json({ error: String(err) }, 500);
   });
+  app.route('/branding', brandingIcons);
   return { app, kv };
 }
 
@@ -345,5 +347,63 @@ describe('GET /admin/configuration (REQ-SETUP-017)', () => {
     expect(body.latest.aiRouting).toEqual({ runId: 'latest-ai', state: 'succeeded' });
     expect(kv.list).not.toHaveBeenCalledWith(expect.objectContaining({ prefix: 'admin:configuration:run:' }));
     expect(JSON.stringify(body)).not.toContain('ciphertext');
+  });
+});
+
+
+describe('REQ-SETUP-032: independent deployment branding', () => {
+  const path = '/admin/configuration/branding';
+  const save = (app: ReturnType<typeof createApp>['app'], patch: unknown) => app.request(path, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch),
+  });
+  beforeEach(() => { mockRole = 'admin'; mockAuthReject = false; });
+
+  it('restricts branding reads and writes to administrators', async () => {
+    const { app } = createApp();
+    mockRole = 'user';
+    expect((await app.request(path)).status).toBe(403);
+    expect((await save(app, { title: 'No' })).status).toBe(403);
+    mockAuthReject = true;
+    expect((await save(app, { title: 'No' })).status).toBe(401);
+  });
+
+  it('saves and clears branding independently without touching DNS', async () => {
+    const { app, kv } = createApp();
+    await kv.put(SETUP_KEYS.CUSTOM_DOMAIN, 'admin.example.com');
+    const blank = { title: '', accentColor: '', iconVersion: '' };
+    expect(await (await app.request(path)).json()).toEqual(blank);
+    expect((await save(app, { title: '  Studio  ' })).status).toBe(200);
+    const result = await save(app, { accentColor: '#112233' });
+    expect(await result.json()).toEqual({ ...blank, title: 'Studio', accentColor: '#112233' });
+    for (const invalid of [{ title: 'x'.repeat(33) }, { title: 'x\ny' }, { accentColor: 'red' }, { customDomain: 'other.example' }, { icon: 'data:image/png;base64,YQ==' }]) {
+      expect((await save(app, invalid)).status).toBe(400);
+    }
+    expect(await (await app.request(path)).json()).toEqual({ ...blank, title: 'Studio', accentColor: '#112233' });
+    expect(await (await save(app, { title: ' ', accentColor: '' })).json()).toEqual(blank);
+    expect(await kv.get(SETUP_KEYS.CUSTOM_DOMAIN)).toBe('admin.example.com');
+  });
+
+  it('caches only the current normalized icon under its digest', async () => {
+    const { app } = createApp();
+    const first = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAAO0lEQVR4nO3BMQEAAADCoPVPbQhfoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgNcAkGAAAR9NKNUAAAAASUVORK5CYII=';
+    const next = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAAwElEQVR4nO3RoQ0AMBDEsNt/6XaMBzEIj+S97emuXQ/UAwCgHQAA7QAAaAcAQDsAANoBANAOAIB2AAC0AwCgHQAA7QAAaAcAQDsAANoBANAOAIB2AAC0AwCgHQAA7QAAaAcAQDsAANoBANAOAIB2AAC0AwCgHQAA7QAAaAcAQDsAANoBANAOAIB2AAC0AwCgHQAA7QAAaAcAQDsAANoBANAOAIB2AAC0AwCgHQAA7QAAaAcAQDsAANoBANAOAIB2H3wevCrp+YlQAAAAAElFTkSuQmCC';
+    const upload = async (icon: string) => {
+      const saved = await save(app, { icon });
+      expect(saved.status).toBe(200);
+      return (await saved.json() as { iconVersion: string }).iconVersion;
+    };
+    const version = await upload(first);
+    expect(version).toMatch(/^[a-f0-9]{64}$/);
+    await save(app, { title: 'Team' });
+    const icon = await app.request('/branding/icon/' + version);
+    expect(icon.headers.get('Cache-Control')).toContain('immutable');
+    expect(icon.headers.get('Content-Type')).toBe('image/png');
+    expect(Buffer.from(await icon.arrayBuffer()).toString('base64')).toBe(first.split(',')[1]);
+    const replacement = await upload(next);
+    expect(replacement).not.toBe(version);
+    expect((await app.request('/branding/icon/' + version)).status).toBe(404);
+    expect(await upload('')).toBe('');
+    expect((await app.request('/branding/icon/' + replacement)).status).toBe(404);
+    expect(await (await app.request(path)).json()).toEqual({ title: 'Team', accentColor: '', iconVersion: '' });
   });
 });

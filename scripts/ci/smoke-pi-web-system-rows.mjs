@@ -1584,6 +1584,15 @@ try {
           || doc.defaultView.getComputedStyle(boot).pointerEvents !== 'none') throw Error(width + ': unstable application loader');
       previous = rect;
     }
+    doc.documentElement.style.setProperty('--boot-length', '32');
+    word.textContent = 'W'.repeat(32);
+    const splashIcon = boot.appendChild(doc.createElement('img'));
+    splashIcon.width = splashIcon.height = 96;
+    const longName = word.getBoundingClientRect();
+    const image = splashIcon.getBoundingClientRect();
+    if (longName.left < 0 || longName.right > area.right || image.top < 0 || image.bottom >= longName.top
+      || Math.abs(image.left + image.width / 2 - area.width / 2) > 1) throw Error(width + ': branded splash overflow');
+    doc.documentElement.style.removeProperty('--boot-length');
     boot.remove();
     bootCss.remove();
     delete doc.documentElement.dataset.booting;
@@ -1658,7 +1667,7 @@ try {
     const card = '<div class="stat-card session-stat-card" data-status="running"><div class="stat-card__header"><span class="stat-card__icon stat-card__icon--pi"><svg viewBox="2 2 20 20"></svg></span><span class="stat-card__title type-section-header session-stat-card__name">Pi #1 with a very long workspace title that must not move any controls</span><span class="session-stat-card__dot session-stat-card__dot--success"></span><button class="session-stat-card__menu-trigger">⋮</button></div>'
       + '<div class="session-stat-card__body"><div class="stat-card__metrics">' + readings + '</div></div>'
       + '<div class="session-stat-card__details"><span>Transcript <strong>12.4 MB</strong></span><span>Repos <strong>3</strong></span></div></div>';
-    doc.querySelector('.layout').innerHTML = '<div class="layout-middle"><main class="layout-main"><div class="dashboard dashboard-container"><div class="dashboard-panel-wrapper"><div class="dashboard-panel-header"><div class="header-logo header-navigation"><svg width="22" height="22" class="header-logo-icon"></svg><span class="header-logo-text header-logo-text--scramble">CODEFLARE</span></div><div class="header-spacer"></div><div class="header-actions"><button class="header-settings-button"><span style="width:20px">⚙</span></button></div></div>'
+    doc.querySelector('.layout').innerHTML = '<div class="layout-middle"><main class="layout-main"><div class="dashboard dashboard-container"><div class="dashboard-panel-wrapper"><div class="dashboard-panel-header"><div class="header-logo header-navigation"><img width="22" height="22" class="header-logo-icon" alt=""><span class="header-logo-text header-logo-text--scramble">CODEFLARE</span></div><div class="header-spacer"></div><div class="header-actions"><button class="header-settings-button"><span style="width:20px">⚙</span></button></div></div>'
       + '<div class="dashboard-panel"><div class="dashboard-panel-body"><div class="dashboard-content"><div class="dashboard-shared">'
       + '<div class="dashboard-launch">' + (tips ? strip : '') + '<div class="dashboard-new-session-wrapper"><button class="dashboard-new-session-btn"><span class="dashboard-new-session-label">+ New Session</span></button></div></div>'
       + '<div class="dashboard-overview"><div class="dashboard-summaries">'
@@ -1787,16 +1796,16 @@ try {
         }
       }
       const brand = textStyle(find('.dashboard-panel-header .header-logo-text'));
-      if (brand.fontSize !== textStyle(find('.dashboard-summaries h2')).fontSize || brand.textTransform !== 'uppercase') {
-        throw Error(width + ': shuffling title must match GitHub Latest size and case');
+      if (brand.fontSize !== textStyle(find('.dashboard-summaries h2')).fontSize || brand.textTransform !== 'none') {
+        throw Error(width + ': shuffling title must match GitHub Latest size and preserve configured case');
       }
       // An empty inline block rests on the text baseline. Measure capitals, not line-height.
       const cap = doc.createElement('span');
       cap.style.cssText = 'display:inline-block;height:1cap;vertical-align:baseline';
       find('.header-logo-text').append(cap);
       const icon = box(find('.header-logo-icon'));
-      near(box(cap).top + box(cap).height / 2, icon.top + icon.height / 2, 'CODEFLARE capitals centered on code icon');
-      near(icon.width, 22, 'code icon not squeezed');
+      near(box(cap).top + box(cap).height / 2, icon.top + icon.height / 2, 'title capitals centered on brand icon');
+      near(icon.width, 22, 'brand icon not squeezed');
       cap.remove();
       near(icon.left, box(content).left, 'logo at content edge');
       near(box(find('.header-settings-button span')).right, box(content).right, 'settings at content edge');
