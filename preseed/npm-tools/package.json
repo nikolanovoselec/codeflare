@@ -2,7 +2,7 @@
   "dependencies": {
     "@anthropic-ai/claude-code": "2.1.335",
     "@earendil-works/pi-coding-agent": "1.10.0",
-    "@github/copilot": "1.0.119",
+    "@github/copilot": "1.0.122",
     "@openai/codex": "0.173.0",
     "bun": "1.4.5",
     "chrome-devtools-mcp": "1.15.0",
