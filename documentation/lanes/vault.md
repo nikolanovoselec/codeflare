@@ -218,6 +218,8 @@ Both extraction runtimes use `flock -w 300 /run/codeflare/locks/graphify-global.
 
 Startup, workspace readiness, tool discovery, ordinary tools, prompts, Markdown capture, archiving, clones and repository or branch switches neither probe nor publish graphs. A prompt can trigger a content-hash check and dispatch separate extraction work. A checkout change can update a path hint. Neither operation checks whether a graph exists.
 
+Different captures can reuse a heading ID such as `context`. When the incoming file explicitly contains that heading, the merger gives the conflicting heading a stable ID based on its Vault-relative path and local ID. It updates that file’s incoming links and group members, not the older capture. Ambiguous document conflicts still stop publication. <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::_document_sources -->
+
 ### Diagnose missing Vault sources
 
 For [REQ-VAULT-042](../../sdd/spec/vault.md#req-vault-042-recovery-evidence) AC2, start each run from the same disposable graph. Two Markdown documents each directly cite both concepts. The inferred `conceptually_related_to` link between those concepts lacks a source.
