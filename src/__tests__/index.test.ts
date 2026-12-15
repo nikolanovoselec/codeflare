@@ -1,5 +1,9 @@
+// @ts-expect-error Vite raw-loader module used only by the Workers test runtime.
+import bootScript from '../../web-ui/boot.js?raw';
 import { createHash } from 'node:crypto';
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { brandingDb, initializeBranding } from './helpers/branding-db';
+import { patchBranding } from '../lib/branding-storage';
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import { Hono } from 'hono';
 import type { Env } from '../types';
 import { AppError } from '../lib/error-types';
@@ -52,6 +56,8 @@ import { validateWebSocketRoute, handleWebSocketUpgrade } from '../routes/termin
 import { createMockKV } from './helpers/mock-kv';
 import { signSessionJWT, SESSION_JWT_AUD } from '../lib/session-jwt';
 
+beforeAll(initializeBranding);
+
 function createMockEnv(): { env: Env; mockKV: ReturnType<typeof createMockKV>; mockAssets: { fetch: ReturnType<typeof vi.fn> } } {
   const mockKV = createMockKV();
   const mockAssets = {
@@ -59,6 +65,7 @@ function createMockEnv(): { env: Env; mockKV: ReturnType<typeof createMockKV>; m
   };
 
   const env = {
+    USAGE_DB: brandingDb,
     KV: mockKV as unknown as KVNamespace,
     ASSETS: mockAssets as unknown as Fetcher,
     ONBOARDING_LANDING_PAGE: 'inactive',
@@ -456,6 +463,69 @@ describe('Edge-level setup redirect', () => {
     expect(mockAssets.fetch).toHaveBeenCalled();
   });
 
+  it('REQ-SEC-009: bound the branding envelope separately from other API routes', async () => {
+    const { env } = createMockEnv();
+    const send = async (path: string, length: number) => worker.fetch(new Request(`https://example.com/api/${path}`, {
+      method: 'PUT', body: 'x'.repeat(length), headers: { 'Content-Length': String(length) },
+    }), env, createMockCtx());
+    expect((await send('admin/configuration/branding', 88 * 1024 + 1)).status).toBe(413);
+    expect((await send('admin/configuration/mcp-portals', 64 * 1024 + 1)).status).toBe(413);
+    expect((await send('admin/configuration/branding', 88 * 1024)).status).not.toBe(413);
+  });
+
+  it('REQ-SETUP-034: deliver safe branding before the startup script without stale HTML validators', async () => {
+    const { env, mockKV, mockAssets } = createMockEnv();
+    await mockKV.put('setup:complete', 'true');
+    await patchBranding(brandingDb, {
+      icon: 'not-public', title: 'A & B "<studio>"', accentColor: '#123456', iconVersion: 'a'.repeat(64),
+    });
+    mockAssets.fetch.mockResolvedValue(new Response('<html data-wordmark="CODEFLARE"><head><title>Codeflare</title><link rel="apple-touch-icon" href="/apple-touch-icon.png"><script>init()</script></head></html>', {
+      headers: { 'Content-Type': 'text/html', ETag: 'unbranded' },
+    }));
+    const response = await worker.fetch(new Request('https://example.com/app/'), env, createMockCtx());
+    const html = await response.text();
+    expect(html).toContain('data-brand-title="A%20%26%20B%20%22%3Cstudio%3E%22"');
+    expect(html).toContain('data-brand-accent="#123456"');
+    expect(html).toContain('data-brand-icon="' + 'a'.repeat(64) + '"');
+    expect(html).not.toContain('not-public');
+    expect(html).toContain('apple-mobile-web-app-title');
+    expect(html).toContain(`/branding/${'a'.repeat(64)}/192.png`);
+    expect(html).not.toContain('<studio>');
+    expect(response.headers.has('ETag')).toBe(false);
+    expect(response.headers.get('Cache-Control')).toContain('no-store');
+  });
+
+  it.each([[true, true], [true, false], [false, true], [false, false]])(
+    'REQ-SETUP-033: installed manifest preserves launch identity with title=%s icon=%s', async (title, icon) => {
+      const { env, mockKV, mockAssets } = createMockEnv();
+      await mockKV.put('setup:complete', 'true');
+      const version = 'a'.repeat(64);
+      await patchBranding(brandingDb, { title: title ? 'Studio' : '', icon: icon ? 'image' : '', iconVersion: icon ? version : '' });
+      const original = { name: 'Codeflare', short_name: 'Codeflare', start_url: '/', display: 'standalone', icons: [{ src: '/icon-192.png' }] };
+      mockAssets.fetch.mockResolvedValue(new Response(JSON.stringify(original), { headers: { 'Content-Type': 'application/manifest+json' } }));
+      const url = 'https://example.com/manifest.webmanifest';
+      const response = await worker.fetch(new Request(url, { headers: { 'If-None-Match': 'old' } }), env, createMockCtx());
+      const name = title ? 'Studio' : 'Codeflare';
+      expect(await response.json()).toEqual({ ...original, name, short_name: name,
+        icons: icon ? [192, 512].map(size => ({ src: `/branding/${version}/${size}.png`, sizes: `${size}x${size}`, type: 'image/png' })) : original.icons });
+      expect(response.headers.get('Cache-Control')).toContain('no-store');
+    });
+
+  it('REQ-SETUP-033: install images only resolve for current version and supported sizes', async () => {
+    const { env, mockKV } = createMockEnv();
+    await mockKV.put('setup:complete', 'true');
+    const version = 'c'.repeat(64);
+    await patchBranding(brandingDb, { icon: 'iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAAO0lEQVR4nO3BMQEAAADCoPVPbQhfoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgNcAkGAAAR9NKNUAAAAASUVORK5CYII=', iconVersion: version });
+    const fetchIcon = (id: string, size: number) => worker.fetch(new Request(`https://example.com/branding/${id}/${size}.png`), env, createMockCtx());
+    expect((await fetchIcon(version, 999)).status).toBe(404);
+    const response = await fetchIcon(version, 192);
+    expect(response.headers.get('Content-Type')).toBe('image/png');
+    expect(response.headers.get('Cache-Control')).toContain('immutable');
+    expect(new DataView(await response.arrayBuffer()).getUint32(16)).toBe(192);
+    await patchBranding(brandingDb, { icon: '', iconVersion: '' });
+    expect((await fetchIcon(version, 192)).status).toBe(404);
+  });
+
   it.each(['/app', '/app/'])('permits the SPA Vault bootstrap frame, Gravatar probe, and same-origin microphone at %s', async (path) => {
     const { env, mockKV, mockAssets } = createMockEnv();
     mockKV.get.mockResolvedValue('true');
@@ -467,6 +537,9 @@ describe('Edge-level setup redirect', () => {
     const response = await worker.fetch(new Request(`https://example.com${path}`), env, createMockCtx());
     const csp = response.headers.get('Content-Security-Policy');
 
+    const digest = createHash('sha256').update(bootScript).digest('base64');
+    expect(csp).toContain(`'sha256-${digest}'`);
+    expect(csp?.split(';').find(d => d.trim().startsWith('script-src'))).not.toContain("'unsafe-inline'");
     expect(csp).toContain("frame-src 'self' https://challenges.cloudflare.com");
     expect(csp).toContain('connect-src \'self\' wss: https://cloudflareinsights.com https://www.gravatar.com');
     expect(response.headers.get('Permissions-Policy')).toBe('camera=(), microphone=(self), geolocation=()');

@@ -572,6 +572,8 @@ function blockedRevision(paths: MemoryVaultPaths): string | undefined {
   if (!existsSync(path)) return undefined;
   const marker = readJson(path) as Record<string, unknown> | undefined;
   const active = parseActiveExtractionRequest(marker);
+  // Re-evaluate only legacy pauses affected by label-aware recovery, once.
+  if (active && !marker?.labelAware && (!marker?.reason || marker.reason === "context")) return "stale";
   if (active && (existsSync(`${path}.${active.requestId}.recheck`) || (marker?.reason && !currentReview(paths, marker)))) return "stale";
   return typeof marker?.revision === "string" && /^\d+:\d+:\d+:\d+$/.test(marker.revision) ? marker.revision : undefined;
 }
@@ -652,7 +654,7 @@ function retireBlockedVault(pi: MemoryVaultPi, paths: MemoryVaultPaths, active: 
     || failure.stagedManifestHash !== stagedManifestHash || typeof failure.revision !== "string"
     || failure.revision !== vaultGraphRevision(paths.vaultRoot) || !missingSourceCounts(failure.counts)) return false;
   if (blockedRevision(paths) !== failure.revision) {
-    writeJsonAtomic(vaultBlockPath(paths), { version: 1, revision: failure.revision, counts: failure.counts,
+    writeJsonAtomic(vaultBlockPath(paths), { version: 1, labelAware: true, revision: failure.revision, counts: failure.counts,
       ...(review ? { reason: failure.reason, revisions: failure.revisions } : {}),
       requestId, reminder, pending: true });
   }

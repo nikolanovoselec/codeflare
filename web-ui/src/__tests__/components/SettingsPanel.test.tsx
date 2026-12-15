@@ -1,3 +1,4 @@
+import { applyBranding } from '../../lib/brand';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor } from '@solidjs/testing-library';
 import { within } from '@testing-library/dom';
@@ -748,6 +749,25 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
   });
 
   describe('LocalStorage Persistence', () => {
+    it('REQ-SETUP-034: hides the managed accent and restores the saved personal choice after clearing', () => {
+      localStorageMock.getItem.mockReturnValue(JSON.stringify({ accentColor: '#ff0000' }));
+      const blank = { title: '', accentColor: '', iconVersion: '' };
+      try {
+        applyBranding({ ...blank, accentColor: '#00ff00' });
+        render(() => <SettingsPanel isOpen={true} onClose={() => {}} />);
+        expect(screen.queryByTestId('accent-color-input')).toBeNull();
+        expect(screen.queryByText('Accent Color')).toBeNull();
+        expect(screen.getByText('Show tips on dashboard')).toBeInTheDocument();
+        expect(document.documentElement.style.getPropertyValue('--accent-hue')).toBe('120');
+        applyBranding(blank);
+        expect(screen.getByTestId('accent-color-input')).toHaveValue('#ff0000');
+        expect(document.documentElement.style.getPropertyValue('--accent-hue')).toBe('0');
+      } finally {
+        localStorageMock.getItem.mockReturnValue(null);
+        applyBranding(blank);
+      }
+    });
+
     it('shows the cyan default accent swatch when no accent is saved or after reset', () => {
       localStorageMock.getItem.mockReturnValue(null);
       render(() => <SettingsPanel isOpen={true} onClose={() => {}} />);

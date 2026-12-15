@@ -798,6 +798,35 @@ None.
 
 ---
 
+### REQ-AUTH-029: Application startup wordmark
+
+**Intent:** Give slow launches a recognizable loading indicator without making fast launches wait.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Tint the initial dark canvas with the managed accent, otherwise the saved personal accent or default blue. <!-- @test: host/__tests__/app-boot.test.js (REQ-SETUP-034: branding wins over personal color and the default wordmark from first paint) --> <!-- @impl: web-ui/boot.js::applyBootAccent --> <!-- @test: host/__tests__/app-boot.test.js (REQ-AUTH-029: fast startup skips shuffle and fade with the saved accent) -->
+2. After 150 ms pending, shuffle the shared Dashboard wordmark in place at the mode-switch size. <!-- @impl: web-ui/src/lib/brand.ts::WORDMARK --> <!-- @impl: web-ui/boot.js::show --> <!-- @test: host/__tests__/app-boot.test.js (REQ-AUTH-029: slow startup resolves the shared name and stops shuffling on readiness) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#application-startup-acceptance -->
+3. Keep one indicator through setup and account checks until the first page or error renders. <!-- @impl: web-ui/src/lib/app-ready.ts::watchAppReady --> <!-- @test: web-ui/src/__tests__/components/App.test.tsx (REQ-AUTH-029: setup and account loading hand off without dismissing the boot screen) -->
+4. Release the page immediately without intercepting input. <!-- @impl: web-ui/boot.js::dismiss --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) -->
+
+**Constraints:**
+
+- Fade a visible wordmark over 120 ms. <!-- @impl: web-ui/boot.js::dismiss --> <!-- @test: host/__tests__/app-boot.test.js (REQ-AUTH-029: slow startup resolves the shared name and stops shuffling on readiness) -->
+- Reduced motion skips both shuffle and fade. <!-- @test: host/__tests__/app-boot.test.js (REQ-AUTH-029: blocked storage and reduced motion keep a static readable loader) -->
+- Initial paint must not require a separate loader request or unrestricted inline script permission. <!-- @test: src/__tests__/index.test.ts (permits the SPA Vault bootstrap frame, Gravatar probe, and same-origin microphone at %s) -->
+
+**Priority:** P2
+
+**Dependencies:** [REQ-AUTH-022](#req-auth-022-session-expiry-on-resume-produces-a-clean-sign-in-redirect-never-a-blank-page)
+
+**Verification:** Automated: [startup timing](../../host/__tests__/app-boot.test.js), [route handoff](../../web-ui/src/__tests__/components/App.test.tsx), [geometry](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [application startup acceptance](../../documentation/lanes/terminal-and-ide.md#application-startup-acceptance)
+
+**Status:** Implemented
+
+---
+
 ### REQ-AUTH-024: Bootstrap service-error recovery
 
 **Intent:** Account-loading failures must provide recovery without misreporting a server outage as expired authentication.

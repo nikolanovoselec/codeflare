@@ -20,6 +20,7 @@ import { terminalStore, reconnectDisconnectedTerminals, reconnectOnVisibilityRet
 import { terminalWorkspaceStore } from '../stores/terminal-workspace';
 import { forceResetKeyboardState, enableVirtualKeyboardOverlay, getKeyboardHeight, isMobile, isTouchDevice, isSamsungBrowser, cleanupDebugOverlay } from '../lib/mobile';
 import { logger } from '../lib/logger';
+import { branding } from '../lib/brand';
 import { loadSettings, applyAccentColor, loadSplashCursorEnabled, saveSplashCursorEnabled } from '../lib/settings';
 import { resolveTerminalMode, type TileLayout, type AgentType, type TabConfig, type SessionWithStatus, type PiSurface, type VisibleTerminalPane } from '../types';
 import { VIEW_TRANSITION_DURATION_MS, DASHBOARD_WS_DISCONNECT_DELAY_MS, SESSION_ID_RE } from '../lib/constants';
@@ -1094,7 +1095,7 @@ const Layout: Component<LayoutProps> = (props) => {
     sessionStore.loadPreferences();
     // Apply saved accent color
     const savedSettings = loadSettings();
-    applyAccentColor(savedSettings.accentColor);
+    applyAccentColor(branding().accentColor || savedSettings.accentColor);
 
     onCleanup(() => {
       disposed = true;

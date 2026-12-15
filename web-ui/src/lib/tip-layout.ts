@@ -1,6 +1,8 @@
-/** Reserve the shortest possible measure for two balanced lines. */
+/** Keep the tip on one line when it fits; otherwise balance two lines. */
 export function fitTip(text: string, widths: number[], available: number) {
   const total = widths.reduce((sum, width) => sum + width, 0);
+  if (total <= available) return { breakAt: -1, measure: total, scale: 1 };
+
   let breakAt = -1;
   let longest = total;
   let left = 0;

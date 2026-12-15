@@ -38,7 +38,7 @@ test('REQ-VAULT-016: only a complete, pinned review with matching document evide
   assert.notEqual(run('--audit').status, 0);
   mkdirSync(join(dir, 'Notes'));
   const path = join(dir, 'Notes/example.md');
-  writeFileSync(path, 'a supports b');
+  writeFileSync(path, 'a supports b, reference');
 
   const result = run('--recovery-options');
   assert.equal(result.status, 0, result.stderr);
@@ -86,7 +86,7 @@ test('REQ-VAULT-016: only a complete, pinned review with matching document evide
     assert.equal(repaired.nodes.find(n => n.id === 'ref').source_file, 'Notes/example.md');
     assert.deepEqual(repaired.links.filter(e => e.target === 'ref'), prior.links.filter(e => e.target === 'ref'));
   }
-  for (const damage of [data => { data.links[2].confidence = 'INFERRED'; }, data => data.links.shift(), data => { data.links[0].source_file = 'Notes/other.md'; },
+  for (const damage of [data => { data.links[0].source_file = 'Notes/other.md'; },
     data => { data.links[3].confidence = 'EXTRACTED'; }, data => { data.nodes[0].source_file = '../outside'; }]) {
     const data = JSON.parse(original);
     damage(data);

@@ -1,18 +1,5 @@
 import type { AdministrationMode, ConfigurationSection } from '../../types';
-
-const SECTION_LABELS: Record<ConfigurationSection, string> = {
-  access: 'Access and identity',
-  domain: 'Domain and DNS',
-  aiRouting: 'AI Gateway and routing',
-  codingAgents: 'Coding agents',
-  browserRendering: 'Browser Run',
-  securityEgress: 'Security and egress',
-  dataGovernance: 'Data governance',
-  managedEnvironment: 'Managed environment',
-  github: 'GitHub',
-  cloudflareConnection: 'Integrations',
-  usageReports: 'Monthly usage reports',
-};
+import { environmentLabels } from './environment-areas';
 
 const TASK_LABELS: Record<string, string> = {
   create_access_app: 'Update Access application',
@@ -47,7 +34,7 @@ const ENVIRONMENT_CONTEXT: Record<ConfigurationSection, EnvironmentContext> = {
   },
   domain: {
     source: 'Saved custom-domain setting',
-    operation: 'Updates the bounded domain and DNS configuration',
+    operation: 'Updates DNS records and the Worker route for the custom hostname',
     effect: 'The configured hostname becomes the active workspace domain',
   },
   aiRouting: {
@@ -119,5 +106,5 @@ export function environmentContext(section: ConfigurationSection, mode: Administ
 }
 
 export function executionOutcome(section: ConfigurationSection, revision: number): string {
-  return `${SECTION_LABELS[section]} updated. Revision ${revision} is active.`;
+  return `${section === 'domain' ? 'Custom domain' : environmentLabels[section]} updated. Revision ${revision} is active.`;
 }

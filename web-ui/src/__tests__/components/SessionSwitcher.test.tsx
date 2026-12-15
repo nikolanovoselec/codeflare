@@ -1,4 +1,5 @@
-import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach, beforeAll } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { render, screen, fireEvent, cleanup, waitFor } from '@solidjs/testing-library';
 import SessionSwitcher from '../../components/SessionSwitcher';
 import type { SessionWithStatus } from '../../types';
@@ -29,7 +30,11 @@ const dropdownProps = vi.hoisted(() => ({ latest: null as any }));
 vi.mock('../../components/SessionDropdown', () => ({
   default: (props: any) => {
     dropdownProps.latest = props;
-    return <div data-testid="session-dropdown" data-open={String(props.isOpen)} />;
+    return (
+      <div data-testid="session-dropdown" data-open={String(props.isOpen)}>
+        {props.isOpen && props.sessions.map((session: SessionWithStatus) => session.name)}
+      </div>
+    );
   },
 }));
 
@@ -88,11 +93,53 @@ describe('SessionSwitcher / REQ-TERM-018', () => {
   });
   afterEach(() => cleanup());
 
-  describe('Desktop rendering', () => {
-    it('shows active session name and status dot', () => {
+  describe('REQ-TERM-051: Session switcher label', () => {
+    beforeAll(() => {
+      // Vitest strips CSS imports. Apply the real stylesheet to exercise the cascade.
+      const style = document.createElement('style');
+      style.textContent = readFileSync('src/styles/session-switcher.css', 'utf8');
+      document.head.append(style);
+      return () => style.remove();
+    });
+
+    it.each(['desktop', 'tablet'] as const)('uppercases only the closed running session label on %s', viewport => {
+      viewportMock.setViewport?.(viewport);
       render(() => <SessionSwitcher {...defaultProps} />);
-      expect(screen.getByTestId('session-switcher')).toBeInTheDocument();
-      expect(screen.getByTestId('session-switcher-name')).toHaveTextContent('My Session');
+      const trigger = screen.getByRole('button', { name: 'My Session' });
+      const label = screen.getByTestId('session-switcher-name');
+      expect(label).toHaveTextContent('My Session');
+      expect(getComputedStyle(label).textTransform).toBe('uppercase');
+      expect(getComputedStyle(label).textOverflow).toBe('ellipsis');
+
+      fireEvent.click(trigger);
+      expect(getComputedStyle(label).textTransform).not.toBe('uppercase');
+      expect(screen.getByTestId('session-dropdown')).toHaveTextContent('My Session');
+
+      fireEvent.click(trigger);
+      expect(getComputedStyle(label).textTransform).toBe('uppercase');
+      expect(trigger).toHaveAccessibleName('My Session');
+      expect(defaultProps.sessions[0].name).toBe('My Session');
+    });
+
+    it.each(['starting', 'initializing', 'unreachable', 'stopping', 'stopped', 'error'] as const)(
+      'preserves the label case when the current session is %s', status => {
+        const sessions = [...defaultProps.sessions, createSession({ id: 's2', status })];
+        render(() => <SessionSwitcher {...defaultProps} sessions={sessions} activeSessionId="s2" />);
+        const label = screen.getByTestId('session-switcher-name');
+        expect(label).toHaveTextContent('Test Session');
+        expect(getComputedStyle(label).textTransform).not.toBe('uppercase');
+      },
+    );
+
+    it('preserves MultiView label case with a running session focused', () => {
+      vi.mocked(terminalWorkspaceStore.getActiveWorkspace).mockReturnValueOnce({ kind: 'multiview', id: 'multiview:1' });
+      vi.mocked(terminalWorkspaceStore.reconcileMultiView).mockReturnValueOnce({
+        id: 'multiview:1', name: 'MultiView #1', memberSessionIds: ['s1', 's2'], focusedSessionId: 's1', layout: '2-split',
+      });
+      render(() => <SessionSwitcher {...defaultProps} />);
+      const label = screen.getByTestId('session-switcher-name');
+      expect(label).toHaveTextContent('MultiView #1');
+      expect(getComputedStyle(label).textTransform).not.toBe('uppercase');
     });
 
     it('shows status dot with correct variant for running session', () => {
@@ -101,9 +148,12 @@ describe('SessionSwitcher / REQ-TERM-018', () => {
       expect(dot).toBeInTheDocument();
     });
 
-    it('shows "No session" when no active session', () => {
-      render(() => <SessionSwitcher {...defaultProps} activeSessionId={null} />);
-      expect(screen.getByTestId('session-switcher-name')).toHaveTextContent('No session');
+    it.each([null, 's1'])('preserves the empty label case with active id %s', activeSessionId => {
+      const sessions = [createSession({ id: 's1', name: '', status: 'running' })];
+      render(() => <SessionSwitcher {...defaultProps} sessions={sessions} activeSessionId={activeSessionId} />);
+      const label = screen.getByTestId('session-switcher-name');
+      expect(label).toHaveTextContent('No session');
+      expect(getComputedStyle(label).textTransform).not.toBe('uppercase');
     });
   });
 

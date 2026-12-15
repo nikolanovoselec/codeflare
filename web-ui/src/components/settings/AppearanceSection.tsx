@@ -1,4 +1,5 @@
 import { Component, Accessor, Show } from 'solid-js';
+import { branding } from '../../lib/brand';
 import { mdiPaletteOutline } from '@mdi/js';
 import Icon from '../Icon';
 import Button from '../ui/Button';
@@ -26,71 +27,72 @@ interface AppearanceSectionProps {
 const AppearanceSection: Component<AppearanceSectionProps> = (props) => {
   return (
     <>
-      {/* Accent Color */}
-      <section class="settings-section">
-        <div class="settings-section-header">
-          <Icon path={mdiPaletteOutline} size={16} />
-          <h3 class="settings-section-title type-section-header">Accent Color</h3>
-        </div>
-        <p class="settings-hint type-hint" style={{ "margin-bottom": "var(--space-2)" }}>
-          Customize the UI accent color
-        </p>
-        <div class="accent-color-row">
-          <span
-            class="accent-color-swatch"
-            style={{
-              background: props.accentHexInput() && isValidHex(props.accentHexInput())
-                ? (props.accentHexInput().startsWith('#') ? props.accentHexInput() : `#${props.accentHexInput()}`)
-                : DEFAULT_ACCENT_HEX,
-            }}
-            data-testid="accent-color-swatch"
-          />
-          <input
-            type="text"
-            class="accent-color-input"
-            value={props.accentHexInput()}
-            placeholder={DEFAULT_ACCENT_HEX}
-            maxLength={7}
-            autocomplete="off"
-            autocorrect="off"
-            autocapitalize="off"
-            spellcheck={false}
-            onInput={(e) => {
-              const val = e.currentTarget.value;
-              props.setAccentHexInput(val);
-              if (isValidHex(val)) {
-                const normalized = val.startsWith('#') ? val : `#${val}`;
-                applyAccentColor(normalized);
-                props.updateSetting('accentColor', normalized);
-              }
-            }}
-            data-testid="accent-color-input"
-          />
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              props.setAccentHexInput('');
-              applyAccentColor('');
-              // Empty string is an explicit reset value: applyAccentColor treats
-              // it as invalid-hex and clears the CSS vars, and unlike `undefined`
-              // it survives JSON.stringify so the reset persists to localStorage.
-              props.updateSetting('accentColor', '');
-            }}
-            data-testid="accent-color-reset"
+      <Show when={!branding().accentColor}>
+        <section class="settings-section">
+          <div class="settings-section-header">
+            <Icon path={mdiPaletteOutline} size={16} />
+            <h3 class="settings-section-title type-section-header">Accent Color</h3>
+          </div>
+          <p class="settings-hint type-hint" style={{ "margin-bottom": "var(--space-2)" }}>
+            Customize the UI accent color
+          </p>
+          <div class="accent-color-row">
+            <span
+              class="accent-color-swatch"
+              style={{
+                background: props.accentHexInput() && isValidHex(props.accentHexInput())
+                  ? (props.accentHexInput().startsWith('#') ? props.accentHexInput() : `#${props.accentHexInput()}`)
+                  : DEFAULT_ACCENT_HEX,
+              }}
+              data-testid="accent-color-swatch"
+            />
+            <input
+              type="text"
+              class="accent-color-input"
+              value={props.accentHexInput()}
+              placeholder={DEFAULT_ACCENT_HEX}
+              maxLength={7}
+              autocomplete="off"
+              autocorrect="off"
+              autocapitalize="off"
+              spellcheck={false}
+              onInput={(e) => {
+                const val = e.currentTarget.value;
+                props.setAccentHexInput(val);
+                if (isValidHex(val)) {
+                  const normalized = val.startsWith('#') ? val : `#${val}`;
+                  applyAccentColor(normalized);
+                  props.updateSetting('accentColor', normalized);
+                }
+              }}
+              data-testid="accent-color-input"
+            />
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                props.setAccentHexInput('');
+                applyAccentColor('');
+                // Empty string is an explicit reset value: applyAccentColor treats
+                // it as invalid-hex and clears the CSS vars, and unlike `undefined`
+                // it survives JSON.stringify so the reset persists to localStorage.
+                props.updateSetting('accentColor', '');
+              }}
+              data-testid="accent-color-reset"
+            >
+              Reset
+            </Button>
+          </div>
+          <a
+            class="accent-color-link"
+            href="https://htmlcolorcodes.com/color-picker/"
+            target="_blank"
+            rel="noopener noreferrer"
           >
-            Reset
-          </Button>
-        </div>
-        <a
-          class="accent-color-link"
-          href="https://htmlcolorcodes.com/color-picker/"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          Find colors at htmlcolorcodes.com
-        </a>
-      </section>
+            Find colors at htmlcolorcodes.com
+          </a>
+        </section>
+      </Show>
 
       {/* Dashboard tips */}
       <section class="settings-section">

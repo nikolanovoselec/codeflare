@@ -241,9 +241,15 @@ The standard-library audit reports counts and up to four sanitized ID samples pe
 
 Only concept nodes may lack a source. Relationships between concepts still require one.
 
-The semantic worker uses `/root/.local/share/uv/tools/graphifyy/bin/python` for the merge. The canonical absolute path must be free of symlinks. The merger takes the Vault root from the graph’s grandparent and rechecks provenance after acquiring the writer lock.
+Follow the [Python runtime guidance](../../preseed/agents/pi/skills/graphify/references/vault-extraction-runbook.md#which-python). Use `python3 -IBS` only for standard-library audit and preview. Publish with uv’s installed `/root/.local/share/uv/tools/graphifyy/bin/python -IB`. System Python and generic `uv run python` do not select the tool environment. `-S` hides Graphify and NetworkX even there. The canonical absolute path must be free of symlinks. The merger takes the Vault root from the graph’s grandparent and rechecks provenance after acquiring the writer lock.
 
 ### Recover a failed extraction
+
+Recovery belongs to the verifier and locked merger. Record the attempt ID and failure before retrying. Never patch the live graph. See the [worker runbook](../../preseed/agents/pi/skills/graphify/references/vault-extraction-runbook.md) for the page and receipt sequence.
+
+For [REQ-VAULT-042](../../sdd/spec/vault.md#req-vault-042-recovery-evidence), only Markdown mentioning the label can repair a node. Prefer extracted citations. Fall back to inferred citations without changing confidence. Shared witnesses must place both labels within 1,200 characters in either order. The verifier supplies the matching ranges before paging.
+
+The [paged regression](../../host/__tests__/vault-extraction-evidence.test.js) covers 154 node gaps, ten relationship gaps and 18 changed notes. Verify the final audit and refusal to publish if a rejected witness changes. Run only on a fresh disposable fixture.
 
 1. Distinguish the page receipt from the post-merge chunk. Preparation consumes the spool. A `.work` file is never proof of publication. Do not rename it, manufacture a receipt or promote a pending manifest.
 2. Pi requests a read-only [recovery preview](../../sdd/spec/vault.md#req-vault-038-bounded-pi-vault-extraction-evidence). A unique direct citation can restore a missing source even on an untyped node. It never changes the node type. <!-- @impl: preseed/agents/pi/scripts/vault-extraction-evidence.mjs::runVaultEvidence -->
@@ -254,9 +260,13 @@ The semantic worker uses `/root/.local/share/uv/tools/graphifyy/bin/python` for 
 
 The root sets `VAULT_ATTEMPT_ID` to the request UUID, adding `.1` through `.5` on retries. Each attempt has its own pages, work and receipt. Only the first exact call per launch counts, even after reload. Neither a replay nor a late receipt can qualify a retry. <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::vaultAttemptId --> <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::extractionTranscriptFacts -->
 
-If the verifier cannot establish supported options, Pi displays **Vault indexing blocked** with counts and a read-only audit command. The Vault owner must restore verified evidence. Pi retires the attempt without advancing the manifest. Memory capture continues independently. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::retireBlockedVault -->
+If the verifier cannot establish supported options, Pi displays **Vault indexing blocked** with counts and a read-only audit command. Correct the source or verifier without editing graph records. Pi retires the attempt without advancing the manifest. Memory capture continues independently. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::retireBlockedVault -->
 
-The [provenance blocker](../../sdd/spec/vault.md#req-vault-040-unresolved-vault-provenance) survives reloads. If no passage supports a question, the worker reports that separately for human review. Changing the graph or a reviewed candidate reopens delivery. To request another check without editing either, run `node ~/.pi/agent/scripts/vault-extraction-evidence.mjs recheck`. The next root check still requires verified evidence. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::registerMemoryVault -->
+After upgrade, earlier missing-source and context pauses receive one fresh check ([REQ-VAULT-040 AC6](../../sdd/spec/vault.md#req-vault-040-unresolved-vault-provenance)). Other pauses, including unsupported worker judgments, remain in force.
+
+The [provenance blocker](../../sdd/spec/vault.md#req-vault-040-unresolved-vault-provenance) survives reloads. If no passage supports a question, the worker reports that separately for human review. Changing the graph or a reviewed candidate reopens delivery. For an unsupported fallback, correcting a tracked higher-priority Markdown source also triggers a retry, even though it was not a review choice. Unrelated edits do not.
+
+If a preview includes private fallback sources and the combined set exceeds 64 distinct paths, only a graph change or explicit recheck reopens delivery. To request another check, run `node ~/.pi/agent/scripts/vault-extraction-evidence.mjs recheck`. The next root check still requires verified evidence. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::registerMemoryVault -->
 
 A retry starts with fresh evidence, never an abandoned receipt. A stop or cancellation retires the request. After six retryable failures the next eligible hash check can rediscover uncommitted edits. See [Pi delivery](../../sdd/spec/vault.md#req-vault-027-pi-vault-extraction-delivery-is-visible-and-transactional).
 

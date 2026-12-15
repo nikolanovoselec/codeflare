@@ -104,10 +104,13 @@ describe('TipsRotator', () => {
 });
 
 describe('REQ-GITHUB-331: measured tip layout', () => {
-  it('balances two lines by final glyph widths even on a wide strip', () => {
+  it('keeps fitting tips on one line and balances overflow by final glyph widths', () => {
     const text = 'WWW ii ii ii';
     const widths = Array.from(text, ch => ch === 'W' ? 5 : 2);
-    expect(fitTip(text, widths, 40)).toEqual({ breakAt: 3, measure: 16, scale: 1 });
+    for (const available of [40, 33]) {
+      expect(fitTip(text, widths, available)).toEqual({ breakAt: -1, measure: 33, scale: 1 });
+    }
+    expect(fitTip(text, widths, 32)).toEqual({ breakAt: 3, measure: 16, scale: 1 });
     expect(fitTip(text, widths, 18)).toEqual({ breakAt: 3, measure: 16, scale: 1 });
   });
 

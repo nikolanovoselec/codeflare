@@ -1,0 +1,178 @@
+import { Route, Router } from '@solidjs/router';
+import { cleanup, fireEvent, render, screen, within } from '@solidjs/testing-library';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import AdministrationLayout from '../../../components/admin/AdministrationLayout';
+import { EnvironmentAreaDetail } from '../../../components/admin/EnvironmentIndex';
+
+const brand = vi.hoisted(() => ({ apply: vi.fn(), normalize: vi.fn() }));
+vi.mock('../../../lib/brand', async original => ({
+  ...await original<typeof import('../../../lib/brand')>(), applyBranding: brand.apply,
+}));
+vi.mock('../../../lib/brand-icon', () => ({ normalizeBrandIcon: brand.normalize }));
+
+const empty = { title: '', accentColor: '', iconVersion: '' };
+const initial = { title: 'Dev Hub', accentColor: '#112233', iconVersion: 'a'.repeat(64) };
+const png = 'data:image/png;base64,dGVzdA==';
+const endpoint = '/api/admin/configuration/branding';
+const request = vi.fn<(url: string, init: RequestInit) => Promise<Response>>();
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body) + '\n', { status });
+const input = (name: string, value: string) => fireEvent.input(screen.getByRole('textbox', { name }), { target: { value } });
+const upload = (name: string) => fireEvent.change(screen.getByLabelText('Icon'), {
+  target: { files: [new File(['source'], name, { type: 'image/webp' })] },
+});
+const save = () => screen.getByRole('button', { name: 'Save' });
+const preview = () => screen.getByRole('img', { name: 'Icon preview' });
+const mount = () => render(() => <Router><Route path="/admin" component={AdministrationLayout}>
+  <Route path="/environment/:section" component={EnvironmentAreaDetail} />
+</Route></Router>);
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  window.history.replaceState({}, '', '/admin/environment/domain');
+  vi.stubGlobal('fetch', (url: string, init: RequestInit) => url === '/api/admin/configuration' ? Promise.resolve(json({
+    mode: 'default', revision: 3, applicableSections: ['domain'], sections: { domain: { customDomain: 'old.example.com' } },
+    activeRunId: null, latest: {},
+  })) : request(url, init));
+  request.mockResolvedValueOnce(json(initial));
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+describe('REQ-SETUP-032: Branding and Domain', () => {
+  it('saves only changed branding fields and keeps domain review and execution independent', async () => {
+    const result = { ...initial, title: 'New Hub', accentColor: '#654321' };
+    request.mockResolvedValueOnce(json(result));
+    request.mockResolvedValueOnce(json({ section: 'domain', baseRevision: 3, currentRevision: 3,
+      changes: [{ field: 'customDomain', after: 'new.example.com' }], tasks: [{ id: 'configure_custom_domain', dependsOn: [] }],
+      warnings: [], exclusions: [] }));
+    request.mockResolvedValueOnce(json({ type: 'snapshot', run: { section: 'domain', state: 'succeeded', resultingRevision: 4, tasks: [] } }));
+    mount();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Branding and Domain' })).toBeVisible();
+    expect(await screen.findByDisplayValue(initial.title)).toBeVisible();
+    expect(request).toHaveBeenCalledWith(endpoint, expect.objectContaining({ credentials: 'same-origin' }));
+    expect(preview()).toHaveAttribute('src', `/api/branding/icon/${initial.iconVersion}`);
+    expect(save()).toBeDisabled();
+    input('Custom domain', 'new.example.com');
+    input('Title', '  New Hub  ');
+    fireEvent.click(save());
+    expect(await screen.findByText('Branding saved.')).toBeVisible();
+    expect(request).toHaveBeenCalledWith(endpoint, expect.objectContaining({ method: 'PUT', body: JSON.stringify({ title: 'New Hub' }) }));
+    expect(brand.apply).toHaveBeenCalledWith(result);
+    expect(screen.getByRole('textbox', { name: 'Background color' })).toHaveValue(result.accentColor);
+    expect(screen.getByRole('textbox', { name: 'Custom domain' })).toHaveValue('new.example.com');
+    input('Title', 'Still editing');
+    fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
+    expect(await screen.findByText('Update custom domain')).toBeVisible();
+    const domain = { section: 'domain', baseRevision: 3, values: { customDomain: 'new.example.com' } };
+    expect(request).toHaveBeenCalledWith('/api/admin/configuration-previews', expect.objectContaining({ body: JSON.stringify(domain) }));
+    fireEvent.click(screen.getByRole('button', { name: 'Apply change' }));
+    expect(await screen.findByText('Custom domain updated. Revision 4 is active.')).toBeVisible();
+    expect(request).toHaveBeenCalledWith('/api/admin/configuration-runs', expect.objectContaining({ body: JSON.stringify(domain) }));
+    expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('Still editing');
+  });
+
+  it('explains defaults and icon limits before selection and sends explicit clears', async () => {
+    request.mockResolvedValueOnce(json(empty));
+    mount();
+    const title = await screen.findByDisplayValue(initial.title);
+    const color = screen.getByRole('textbox', { name: 'Background color' });
+    expect(title).toHaveAccessibleDescription(/32 printable ASCII characters.*CODEFLARE/);
+    expect(color).toHaveAccessibleDescription(/#RRGGBB.*#00BAFF.*preference/);
+    expect(screen.getByLabelText('Icon')).toHaveAccessibleDescription(/static PNG, JPEG or WebP.*2 MiB.*2048 × 2048.*square.*transparent 96 × 96 PNG.*64 KiB/i);
+    input('Title', '   ');
+    input('Background color', '');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove icon' }));
+    fireEvent.click(save());
+    expect(await screen.findByText('Branding saved.')).toBeVisible();
+    expect(request).toHaveBeenCalledWith(endpoint, expect.objectContaining({ method: 'PUT', body: JSON.stringify({ title: '', accentColor: '', icon: '' }) }));
+    expect(title).toHaveValue('');
+    expect(color).toHaveValue('');
+    expect(screen.queryByRole('img', { name: 'Icon preview' })).toBeNull();
+    expect(save()).toBeDisabled();
+  });
+
+  it('validates the trimmed printable title and six-digit background color before saving', async () => {
+    const title = 'Ab'.repeat(16);
+    request.mockResolvedValueOnce(json({ ...initial, title, accentColor: '#ABCDEF' }));
+    mount();
+    const field = await screen.findByDisplayValue(initial.title);
+    for (const invalid of ['a'.repeat(33), 'café', 'a\tb']) {
+      input('Title', invalid);
+      expect(field).toHaveAttribute('aria-invalid', 'true');
+      expect(save()).toBeDisabled();
+    }
+    input('Title', `  ${title}  `);
+    for (const invalid of ['#abc', '113355', '#12345Z']) {
+      input('Background color', invalid);
+      expect(screen.getByRole('textbox', { name: 'Background color' })).toHaveAttribute('aria-invalid', 'true');
+      expect(save()).toBeDisabled();
+    }
+    input('Background color', '#ABCDEF');
+    fireEvent.click(save());
+    expect(await screen.findByText('Branding saved.')).toBeVisible();
+    expect(request).toHaveBeenCalledWith(endpoint, expect.objectContaining({ method: 'PUT', body: JSON.stringify({ title, accentColor: '#ABCDEF' }) }));
+  });
+
+  it('keeps the previous preview on conversion failure and saves only the latest normalized icon', async () => {
+    let finish!: (value: string) => void;
+    brand.normalize.mockReturnValueOnce(new Promise<string>(resolve => { finish = resolve; }))
+      .mockResolvedValueOnce(png).mockRejectedValueOnce(new Error('Choose a static image.'));
+    const version = 'b'.repeat(64);
+    request.mockResolvedValueOnce(json({ ...initial, iconVersion: version }));
+    mount();
+    await screen.findByDisplayValue(initial.title);
+    input('Title', 'Draft');
+    upload('slow.webp');
+    expect(save()).toBeDisabled();
+    upload('latest.webp');
+    expect(await screen.findByText('Icon ready to save.')).toBeVisible();
+    finish('data:image/png;base64,b2xk');
+    upload('animated.webp');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Choose a static image.');
+    expect(preview()).toHaveAttribute('src', png);
+    input('Title', initial.title);
+    fireEvent.click(save());
+    expect(await screen.findByText('Branding saved.')).toBeVisible();
+    expect(request).toHaveBeenCalledWith(endpoint, expect.objectContaining({ method: 'PUT', body: JSON.stringify({ icon: png }) }));
+    expect(preview()).toHaveAttribute('src', `/api/branding/icon/${version}`);
+  });
+
+  it('removing the icon supersedes in-flight conversion', async () => {
+    let finish!: (value: string) => void;
+    brand.normalize.mockReturnValueOnce(new Promise<string>(resolve => { finish = resolve; }));
+    request.mockResolvedValueOnce(json({ ...initial, iconVersion: '' }));
+    mount();
+    await screen.findByDisplayValue(initial.title);
+    upload('slow.webp');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove icon' }));
+    finish(png);
+    await Promise.resolve();
+    expect(screen.queryByRole('img', { name: 'Icon preview' })).toBeNull();
+    fireEvent.click(save());
+    expect(await screen.findByText('Branding saved.')).toBeVisible();
+    expect(request).toHaveBeenCalledWith(endpoint, expect.objectContaining({ method: 'PUT', body: JSON.stringify({ icon: '' }) }));
+  });
+
+  it('rejects invalid icon versions and recovers load and save failures without losing edits', async () => {
+    let finish!: (value: Response) => void;
+    request.mockReset().mockResolvedValueOnce(json({ ...initial, iconVersion: '../other' })).mockResolvedValueOnce(json(empty))
+      .mockResolvedValueOnce(json({ error: 'Could not save branding.' }, 503))
+      .mockReturnValueOnce(new Promise<Response>(resolve => { finish = resolve; }));
+    mount();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/could not be loaded/i);
+    expect(screen.getByRole('button', { name: 'Review changes' })).toBeEnabled();
+    expect(screen.queryByRole('img')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    const title = await screen.findByRole('textbox', { name: 'Title' });
+    input('Title', 'Studio');
+    fireEvent.click(save());
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not save branding.');
+    expect(title).toHaveValue('Studio');
+    expect(brand.apply).not.toHaveBeenCalled();
+    fireEvent.click(save());
+    expect(title).toBeDisabled();
+    expect(within(screen.getByRole('form', { name: 'Branding' })).getByRole('status')).toHaveTextContent(/Saving/);
+    finish(json({ ...empty, title: 'Studio' }));
+    expect(await screen.findByText('Branding saved.')).toBeVisible();
+    expect(save()).toBeDisabled();
+  });
+});

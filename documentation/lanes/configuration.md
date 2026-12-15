@@ -151,6 +151,18 @@ The `workers.dev` URL is only the initial setup surface. After setup configures 
 
 `R2_ACCOUNT_ID` and `R2_ENDPOINT` resolved dynamically (env vars with KV fallback).
 
+### Branding and Domain
+
+In **Administration → Environment → Branding and Domain**, save [Branding](../../sdd/spec/setup.md#req-setup-032-deployment-branding) independently of **Custom domain**. The domain editor still requires review and apply. A branding save does not change DNS, restart a session or require a deployment. Reload other tabs after the deployment settings propagate.
+
+- **Title** sets the Dashboard and startup wordmark. Use up to 32 printable ASCII characters. Clear it to restore `CODEFLARE`.
+- **Background color** sets the accent and background tint, not the dark base. Use `#RRGGBB`. While set, **Settings → Appearance** hides **Accent Color**. Clearing it restores each user's saved choice or `#00BAFF`.
+- **Icon** accepts a static PNG, JPEG or WebP up to 2 MiB and 2048 × 2048 px. A square image works best.
+
+The browser fits the image onto a transparent 96 × 96 canvas without cropping. Only the [normalized PNG](../../sdd/spec/setup.md#req-setup-032-deployment-branding) (64 KiB maximum) leaves the browser. Remove it to show the Dashboard title alone.
+
+[Installed apps](../../sdd/spec/setup.md#req-setup-033-installed-mobile-branding) use the configured name and versioned icon or the bundled install defaults. Choose public-facing artwork and text: the launch page and install assets are not private. The OS may show only the icon, retain older artwork, or ask before refreshing an installed name. If necessary remove the home-screen shortcut and install again. During a slow standalone launch, Codeflare shows the uploaded icon above the title after the native splash.
+
 ### Container Specs
 
 | Tier | CPU (vCPU) | Memory (GiB) | Disk (GB) | Notes |

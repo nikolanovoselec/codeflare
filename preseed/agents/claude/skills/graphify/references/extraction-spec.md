@@ -1,5 +1,7 @@
 # Step 2 - Extract entities and relationships
 
+Repository instructions only. Vault workers publish via `/root/.local/share/uv/tools/graphifyy/bin/python -IB` under the writer lock. System Python lacks Graphify; `-S` hides its dependencies. Use the Vault extraction contract, never a repository rebuild, for Vault recovery.
+
 Load this for the full Step 2 extraction pipeline. The two codeflare overrides bind on top of it: the mandatory build-mode question (operational note 8) fires before Part B, and Part B subagents spawn with `model: "sonnet"` (operational note 9). Apply them even where the text below does not mention them.
 
 **Before starting:** note whether `--mode deep` was given. You must pass `DEEP_MODE=true` to every subagent in Step B2 if it was. Track this from the original invocation - do not lose it.

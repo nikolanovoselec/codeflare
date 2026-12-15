@@ -1,5 +1,7 @@
 # Incremental Updates and --cluster-only
 
+Repository instructions only. Vault workers publish via `/root/.local/share/uv/tools/graphifyy/bin/python -IB` under the writer lock. System Python lacks Graphify; `-S` hides its dependencies. Use the Vault extraction contract, never a repository rebuild, for Vault recovery.
+
 Load this only for an explicitly requested repository rebuild using `--update` or `--cluster-only`, never for queries or the Vault. Both are non-default subcommands; `--update` re-extracts only new or changed files, `--cluster-only` reruns clustering on the existing graph. For repeat runs, bias toward these over a full LLM rebuild (operational note 4).
 
 ## Incremental Updates

@@ -1,3 +1,4 @@
+import { branding, WORDMARK } from '../lib/brand';
 import { isPiWebSession } from '../lib/pi-web-session';
 import { Component, Show, For, onMount, onCleanup, createSignal, createMemo, createEffect, on, Switch, Match, type JSX } from 'solid-js';
 import PiWorkspaceMode, { type PiWorkspaceModeBinding } from './PiWorkspaceMode';
@@ -5,7 +6,7 @@ import ConnectCard from './github/ConnectCard';
 import ClonePicker from './github/ClonePicker';
 import '../styles/github-panel.css';
 import { Portal } from 'solid-js/web';
-import { mdiXml, mdiCogOutline, mdiShieldAccount, mdiAccountOutline, mdiRocketLaunchOutline, mdiChartBar, mdiLogout, mdiFlipVertical, mdiReflectHorizontal, mdiGithub, mdiSourceRepository } from '@mdi/js';
+import { mdiCogOutline, mdiShieldAccount, mdiAccountOutline, mdiRocketLaunchOutline, mdiChartBar, mdiLogout, mdiFlipVertical, mdiReflectHorizontal, mdiGithub, mdiSourceRepository } from '@mdi/js';
 import Icon from './Icon';
 import IconButton from './ui/IconButton';
 import type { SessionWithStatus, AgentType, TabConfig, PiSurface } from '../types';
@@ -399,8 +400,11 @@ const Dashboard: Component<DashboardProps> = (props) => {
       <div class="dashboard-panel-wrapper">
         <div class="dashboard-panel-header" classList={{ 'header-with-workspace-mode': !!props.workspaceMode }} ref={dashboardHeader}>
           <div class="header-logo" classList={{ 'header-navigation': !!props.workspaceMode }}>
-            <Icon path={mdiXml} size={22} class="header-logo-icon" />
-            <ScrambleText text="CODEFLARE" class="header-logo-text header-logo-text--scramble" />
+            <Show when={branding().iconVersion} keyed>{version => (
+              <img src={`/api/branding/icon/${version}`} width={22} height={22} alt="" class="header-logo-icon"
+                onError={event => { event.currentTarget.hidden = true; }} />
+            )}</Show>
+            <ScrambleText text={branding().title || WORDMARK} class="header-logo-text header-logo-text--scramble" />
           </div>
           <div class="header-spacer" />
           <div class="header-actions" ref={headerActions}>

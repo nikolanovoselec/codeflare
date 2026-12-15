@@ -69,9 +69,9 @@ The first evidence call checks the saved graph before reading nonempty inputs. T
 nice -n 19 python3 -IBS /home/user/.pi/agent/scripts/merge-vault-graph.py --audit /home/user/Vault/graphify-out/vault-graph.json
 ```
 
-The audit uses only the standard library. The **merge** requires `/root/.local/share/uv/tools/graphifyy/bin/python` for NetworkX and Graphify. Use the absolute, symlink-free path above: the writer treats the graph's grandparent as the Vault. Only the semantic worker merges, at nice 19 under `/run/codeflare/locks/graphify-global.lock`.
+`python3 -IBS` is for standard-library audit and preview only. The **merge** requires uv’s installed `/root/.local/share/uv/tools/graphifyy/bin/python -IB` for NetworkX and Graphify. System `python3` and generic `uv run python` do not select this tool environment. `-S` hides its site-packages. Use the absolute, symlink-free path above: the writer treats the graph's grandparent as the Vault. Only the semantic worker merges, at nice 19 under `/run/codeflare/locks/graphify-global.lock`.
 
-A failed audit reports counts and sample IDs, not a repair authorization. Only concepts can lack a source. Even an edge between two concepts needs evidence. Never infer a source from an ID, change the type to hide a missing source or drop records. Request separate approval for recovery from verified historical Vault evidence. If evidence is insufficient, leave the graph unchanged.
+A failed audit reports counts and sample IDs, not a repair authorization. Only concepts can lack a source. Even an edge between two concepts needs evidence. Never hand-edit the graph or infer a source from an ID. The verifier filters stale citations; only the locked merger can retire unsupported legacy records. If a review question lacks support, report it without publishing. See the [recovery runbook](../graphify/references/vault-extraction-runbook.md).
 
 A consumed page receipt and a `.work` file do not prove a merge. After failure or turn exhaustion, only the root can request another attempt. Use its exact `VAULT_ATTEMPT_ID` for fresh evidence, work and receipt. Retry cleanup removes abandoned pages before the audit. Never rename abandoned work or promote a pending manifest. Respect stops and cancellations. After six failed calls, uncommitted changes remain eligible at the next normal hash check.
 

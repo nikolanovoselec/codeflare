@@ -6,6 +6,15 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-15
 
+- REQ-SETUP-032/033/034, REQ-GITHUB-323, REQ-AUTH-029 and REQ-SEC-009: share deployment branding across Dashboard, startup and mobile installation. Independent saves preserve other branding choices, and the default Dashboard no longer displays a code icon.
+- REQ-TERM-051: uppercase only the closed running-session label, not saved names or menu entries.
+
+- REQ-AUTH-029: Show the Dashboard wordmark over the saved accent during slow application startup. Never gate readiness on animation.
+
+- REQ-GITHUB-331: Keep rotating Dashboard tips on one line when they fit. Reserve two lines so wrapping never shifts the launcher.
+
+- REQ-VAULT-038/040/042: filter stale citations before paging and recheck affected legacy blockers once. Preserve independent observations and offer matching inferred-only fallback for review, never treating proximity as proof.
+
 - REQ-AGENT-278: align both mode labels with the chevron and adjacent header icons without changing the compact trigger.
 
 - REQ-GITHUB-331 AC5: center the Dashboard launch label by its capital height without changing button dimensions or progress states.

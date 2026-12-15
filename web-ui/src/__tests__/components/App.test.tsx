@@ -1,3 +1,4 @@
+import { watchAppReady } from '../../lib/app-ready';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, cleanup, fireEvent } from '@solidjs/testing-library';
 import { createSignal, Show, type JSX } from 'solid-js';
@@ -138,6 +139,26 @@ describe('App setup routing', () => {
 
   afterEach(() => {
     cleanup();
+  });
+
+  it('REQ-AUTH-029: setup and account loading hand off without dismissing the boot screen', async () => {
+    let configured!: (value: { configured: boolean }) => void;
+    let authenticated!: (value: { email: string; authenticated: boolean }) => void;
+    getSetupStatusMock.mockReturnValue(new Promise(resolve => { configured = resolve; }));
+    getUserMock.mockReturnValue(new Promise(resolve => { authenticated = resolve; }));
+    const { container } = render(() => <App />);
+    let loading = true;
+    const disconnect = watchAppReady(container, () => { loading = false; });
+    try {
+      configured({ configured: true });
+      await screen.findByRole('status', { name: 'Loading...' });
+      expect(loading).toBe(true);
+      authenticated({ email: 'user@example.com', authenticated: true });
+      await screen.findByTestId('layout');
+      expect(loading).toBe(false);
+    } finally {
+      disconnect();
+    }
   });
 
   it('redirects to /setup when setup is explicitly not configured', async () => {

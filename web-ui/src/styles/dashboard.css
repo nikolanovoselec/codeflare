@@ -26,13 +26,16 @@
 .dashboard-panel-header .header-logo { min-width: 0; flex-shrink: 1; gap: var(--space-2); }
 .dashboard-panel-header .header-logo-icon { flex: none; }
 .dashboard-panel-header .header-logo-text {
-  /* Center the capitals on </> while leaving space for the shuffle's punctuation. */
+  /* Center the capitals on an optional icon while leaving space for the shuffle's punctuation. */
+  font: var(--font-semibold) var(--text-lg)/var(--leading-tight) var(--font-mono);
+  color: inherit;
   text-box: trim-both cap alphabetic;
   padding-block: 0.32em;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: pre;
+  text-transform: none;
   letter-spacing: normal;
 }
 .dashboard-panel-header .header-actions { gap: var(--space-1); }
@@ -178,7 +181,6 @@
 .dashboard-overview h2,
 .dashboard-browser-heading h2 { margin: 0; }
 
-.dashboard-panel-header .header-logo-text,
 .dashboard-overview h2,
 .dashboard-browser-heading h2 {
   text-transform: uppercase;

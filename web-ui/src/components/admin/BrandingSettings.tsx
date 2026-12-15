@@ -1,0 +1,150 @@
+import { type Component, Show, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
+import { brandColorPattern, brandTitlePattern, getBranding, saveBranding, type Branding, type BrandingPatch } from '../../api/branding';
+import { apiErrorMessage } from '../../api/fetch-helper';
+import { applyBranding } from '../../lib/brand';
+import { normalizeBrandIcon } from '../../lib/brand-icon';
+import './BrandingSettings.css';
+
+const BrandingSettings: Component = () => {
+  const [current, setCurrent] = createSignal<Branding>();
+  const [title, setTitle] = createSignal('');
+  const [color, setColor] = createSignal('');
+  // Undefined keeps the stored icon, an empty string explicitly removes it.
+  const [icon, setIcon] = createSignal<string>();
+  const [processing, setProcessing] = createSignal(false);
+  const [saving, setSaving] = createSignal(false);
+  const [error, setError] = createSignal('');
+  const [status, setStatus] = createSignal('');
+  let selection = 0;
+  onCleanup(() => { selection++; });
+
+  const invalidTitle = () => !brandTitlePattern.test(title().trim());
+  const invalidColor = () => color() !== '' && !brandColorPattern.test(color());
+  const preview = () => {
+    const version = current()?.iconVersion;
+    return icon() ?? (version ? `/api/branding/icon/${version}` : '');
+  };
+  const patch = createMemo(() => {
+    const saved = current();
+    const changes: BrandingPatch = {};
+    if (!saved) return changes;
+    if (title().trim() !== saved.title) changes.title = title().trim();
+    if (color().toUpperCase() !== saved.accentColor.toUpperCase()) changes.accentColor = color();
+    const upload = icon();
+    if (upload !== undefined && (upload || saved.iconVersion)) changes.icon = upload;
+    return changes;
+  });
+  const canSave = () => !saving() && !processing() && !invalidTitle() && !invalidColor() && Object.keys(patch()).length > 0;
+  const feedback = () => {
+    if (saving()) return 'Saving branding…';
+    if (processing()) return 'Converting icon…';
+    if (invalidTitle()) return 'Use at most 32 printable ASCII characters for the title.';
+    if (invalidColor()) return 'Enter a six-digit hex color starting with # or leave it blank.';
+    return status();
+  };
+  const edited = () => { setError(''); setStatus(''); };
+  const reset = (settings: Branding) => {
+    setTitle(settings.title);
+    setColor(settings.accentColor);
+    setIcon(undefined);
+    setCurrent(settings);
+  };
+  const load = async () => {
+    setError('');
+    try { reset(await getBranding()); }
+    catch { setError('Branding could not be loaded.'); }
+  };
+  onMount(() => void load());
+
+  const chooseIcon = async (input: HTMLInputElement) => {
+    const file = input.files?.[0];
+    if (!file) return;
+    input.value = '';
+    const id = ++selection;
+    edited();
+    setProcessing(true);
+    try {
+      const normalized = await normalizeBrandIcon(file);
+      if (id !== selection) return;
+      setIcon(normalized);
+      setStatus('Icon ready to save.');
+    } catch (reason) {
+      if (id === selection) setError(reason instanceof Error ? reason.message : 'Icon could not be converted.');
+    } finally {
+      if (id === selection) setProcessing(false);
+    }
+  };
+  const removeIcon = () => {
+    selection++;
+    setProcessing(false);
+    setIcon('');
+    setError('');
+    setStatus(current()?.iconVersion ? 'Save to remove the icon.' : '');
+  };
+  const save = async (event: SubmitEvent) => {
+    event.preventDefault();
+    if (!canSave()) return;
+    edited();
+    setSaving(true);
+    try {
+      const result = await saveBranding(patch());
+      reset(result);
+      applyBranding(result);
+      setStatus('Branding saved.');
+    } catch (reason) {
+      setError(apiErrorMessage(reason, 'Branding could not be saved. Try again.'));
+    } finally { setSaving(false); }
+  };
+
+  return <form class="admin-panel admin-branding" aria-labelledby="branding-heading" onSubmit={event => void save(event)}>
+    <div class="admin-panel-heading"><div>
+      <h2 id="branding-heading">Branding</h2>
+      <p>Set the Dashboard and installed app identity for all users.</p>
+    </div></div>
+    <Show when={error()}><div role="alert" class="admin-inline-error">{error()}</div></Show>
+    <Show when={current()} fallback={<div class="admin-branding-fields">
+      <Show when={error()} fallback={<span role="status">Loading branding…</span>}>
+        <button type="button" class="admin-secondary-button" onClick={() => void load()}>Retry</button>
+      </Show>
+    </div>}>
+      <fieldset class="admin-branding-fields" disabled={saving()}>
+        <div class="admin-form-field">
+          <label for="branding-title">Title</label>
+          <input id="branding-title" placeholder="CODEFLARE" value={title()} aria-describedby="branding-title-help"
+            aria-invalid={invalidTitle()} onInput={event => { edited(); setTitle(event.currentTarget.value); }} />
+          <span id="branding-title-help" class="admin-help-text">Up to 32 printable ASCII characters. Leave blank for CODEFLARE.</span>
+        </div>
+        <div class="admin-form-field">
+          <label for="branding-color">Background color</label>
+          <div class="admin-branding-row">
+            <input id="branding-color" type="text" placeholder="#00BAFF" value={color()} aria-describedby="branding-color-help"
+              aria-invalid={invalidColor()} spellcheck={false} onInput={event => { edited(); setColor(event.currentTarget.value); }} />
+            <input type="color" aria-label="Choose background color" value={invalidColor() || !color() ? '#00BAFF' : color()}
+              onInput={event => { edited(); setColor(event.currentTarget.value.toUpperCase()); }} />
+          </div>
+          <span id="branding-color-help" class="admin-help-text">Use #RRGGBB (default #00BAFF) for the accent and background tint. Clear to restore each user’s color preference.</span>
+        </div>
+        <div class="admin-form-field">
+          <label for="branding-icon">Icon</label>
+          <span id="branding-icon-help" class="admin-help-text">Static PNG, JPEG or WebP up to 2 MiB and 2048 × 2048 pixels. A square image works best. Converted to a transparent 96 × 96 PNG up to 64 KiB.</span>
+          <div class="admin-branding-row">
+            <Show when={preview()} keyed>{src => <img src={src} width="48" height="48" alt="Icon preview" />}</Show>
+            <span class="admin-secondary-button admin-branding-upload">Choose icon
+              <input id="branding-icon" type="file" accept="image/png,image/jpeg,image/webp" aria-describedby="branding-icon-help"
+                onChange={event => void chooseIcon(event.currentTarget)} />
+            </span>
+            <Show when={preview() || processing()}>
+              <button type="button" class="admin-secondary-button" onClick={removeIcon}>{preview() ? 'Remove icon' : 'Cancel upload'}</button>
+            </Show>
+          </div>
+        </div>
+      </fieldset>
+      <div class="admin-form-actions">
+        <span role="status">{feedback()}</span>
+        <button type="submit" class="admin-primary-button" disabled={!canSave()}>Save</button>
+      </div>
+    </Show>
+  </form>;
+};
+
+export default BrandingSettings;

@@ -1,3 +1,6 @@
+/* The document owns the initial screen across consecutive route guards. */
+html[data-booting] #app-boot ~ #root [data-app-pending] { display: none; }
+
 .app-loading {
   height: 100vh;
   display: flex;
