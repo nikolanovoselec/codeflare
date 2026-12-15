@@ -6,6 +6,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-15
 
+- REQ-MEM-015 AC4: memory capture and transcript maintenance can proceed when Vault delivery fails or is deferred.
 - REQ-VAULT-016 AC3 and REQ-VAULT-040 AC1–4: restore untyped node attribution only with direct evidence, and pause unchanged graph failures independently of memory capture.
 
 ## 2026-12-15: Recover saved evidence and drain Vault deltas

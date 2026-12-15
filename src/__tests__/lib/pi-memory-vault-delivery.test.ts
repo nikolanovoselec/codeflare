@@ -881,6 +881,31 @@ describe('REQ-MEM-001/REQ-MEM-002: root-owned memory delivery lifecycle', () => 
     expect(existsSync(legacyPath)).toBe(false);
   });
 
+  it('REQ-MEM-015 AC4: memory and trim proceed independently when joint Vault delivery fails', async () => {
+    const h = makeHarness();
+    await h.emit('session_start');
+    writeFileSync(join(h.paths.vaultRoot, 'Notes/first.md'), 'pending');
+    for (let n = 1; n <= 20; n++) appendEntry(h.sessionFile, userMessage(`prompt ${n}`));
+    makeTrimEligible(h);
+    await h.emit('before_agent_start', { prompt: 'prompt 20' });
+    const send = h.pi.sendMessage.bind(h.pi);
+    let rejected: unknown;
+    h.pi.sendMessage = (message, options) => {
+      if (message.details?.items?.some(item => item.jobType === 'vault-extract')) {
+        rejected = modelVisibleLaunchItems({ message }).map(item => item.jobType);
+        throw Error('combined delivery unavailable');
+      }
+      send(message, options);
+    };
+    await h.emit('agent_settled');
+    expect(rejected).toEqual(['memory-capture', 'vault-extract', 'transcript-trim']);
+    expect(deliveredItems(h).map(item => item.jobType)).toEqual(['memory-capture', 'transcript-trim']);
+    h.pi.sendMessage = send;
+    await h.emit('agent_settled');
+    expect(deliveredItems(h).map(item => item.jobType)).toEqual(['memory-capture', 'transcript-trim', 'vault-extract']);
+    expect(latestLaunch(h.pi, 'vault-extract').reminder).toBe(0);
+  });
+
   it('REQ-MEM-015 AC4: exposes identical extraction items to the model and durable metadata', async () => {
     const harness = makeHarness();
     await harness.emit('session_start');
@@ -1883,7 +1908,7 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
   });
 
   it.each(['unchanged', 'changed', 'undelivered', 'superseded', 'during-scan', 'settled-during-scan',
-    'retry-failed-owner', 'retry-failed-peer', 'retired-first'])('REQ-VAULT-040: reconcile a failed audit across roots: %s', async mode => {
+    'retry-failed-owner', 'retry-failed-peer', 'retired-first', 'rename-owner', 'rename-peer', 'rename-stale'])('REQ-VAULT-040: reconcile a failed audit across roots: %s', async mode => {
     const h = makeHarness();
     vi.stubEnv('TMPDIR', h.root);
     await h.emit('session_start');
@@ -1900,6 +1925,19 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
       vaultRoot, tempRoot: h.root, emit: () => {}, chunk: () => '',
     });
     appendEntry(h.sessionFile, toolCall('audit', 'vault-extract', launch.request));
+    if (mode.startsWith('rename-')) {
+      appendEntry(h.sessionFile, notification('audit', 'Error'));
+      retirementFailure.replace = `${execution}.attempt`;
+      try { await h.emit('agent_settled'); } finally { retirementFailure.replace = ''; }
+      const retry = latestLaunch(h.pi, 'vault-extract');
+      expect(retry).toMatchObject({ requestId: launch.requestId, reminder: 1 });
+      appendEntry(h.sessionFile, toolCall('retry', 'vault-extract', retry.request));
+      if (mode !== 'rename-stale') {
+        expect(() => runVaultEvidence(['start', vaultPromptFile, execution, `${launch.requestId}.1`], {
+          vaultRoot, tempRoot: h.root, emit: () => {}, chunk: () => '',
+        })).toThrow(/Missing Vault evidence source/);
+      }
+    }
     if (mode === 'superseded') {
       appendEntry(h.sessionFile, notification('audit', 'Error'));
       await h.emit('agent_settled');
@@ -1908,11 +1946,18 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
     if (mode.startsWith('retry-failed')) {
       appendEntry(h.sessionFile, notification('audit', 'Error'));
       const send = h.pi.sendMessage.bind(h.pi);
+      let rejected: unknown;
       h.pi.sendMessage = message => {
-        if (message.customType === 'background-extraction-launch') throw Error('retry unavailable');
+        if (message.customType === 'background-extraction-launch') {
+          rejected = modelVisibleLaunchItems({ message });
+          throw Error('retry unavailable');
+        }
       };
-      try { await h.emit('agent_settled'); } catch (error) { expect(String(error)).toContain('retry unavailable'); }
-      h.pi.sendMessage = send;
+      try { await h.emit('agent_settled'); } finally { h.pi.sendMessage = send; }
+      expect(rejected).toMatchObject([{ jobType: 'vault-extract', requestId: launch.requestId, reminder: 1 }]);
+      const facts = extractionTranscriptFacts({ entries: parseSessionEntries(readFileSync(h.sessionFile, 'utf8')),
+        requestId: launch.requestId, job: 'vault-extract', now: NOW, successQualifies: () => false });
+      expect(facts).toMatchObject({ launchCount: 1, pendingLaunch: false, attemptCount: 1 });
     }
     let settlement: Promise<void> | undefined;
     let failure = '';
@@ -1927,6 +1972,11 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
       };
     } else if (mode !== 'retired-first') {
       expect(audit).toThrow(/Missing Vault evidence source/);
+    }
+    if (mode === 'rename-owner') {
+      appendEntry(h.sessionFile, notification('retry', 'Error'));
+      await h.emit('agent_settled');
+      expect(h.pi.sent.filter(s => s.message.customType === 'background-extraction-blocked')).toHaveLength(1);
     }
     if (mode === 'retry-failed-owner') {
       await h.emit('agent_settled');
@@ -1954,6 +2004,18 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
     if (mode.endsWith('during-scan')) expect(failure).toMatch(/Missing Vault evidence source/);
     if (mode === 'retired-first') expect(audit).toThrow(/ENOENT|retired|snapshot/i);
     const notices = [...h.pi.sent, ...peer.pi.sent].filter(s => s.message.customType === 'background-extraction-blocked');
+    if (mode === 'rename-stale') {
+      expect(notices).toHaveLength(0);
+      expect(deliveredItems(peer).filter(i => i.jobType === 'vault-extract')).toHaveLength(0);
+      appendEntry(h.sessionFile, notification('retry', 'Error'));
+      const reloaded = new FakePi(h.sessionFile);
+      registerMemoryVault(reloaded, { paths: h.paths, now: () => NOW, randomUUID: () => UUIDS[4] });
+      await reloaded.emit('agent_settled', {}, h.ctx);
+      expect(latestLaunch(reloaded, 'vault-extract')).toMatchObject({ requestId: launch.requestId, reminder: 2 });
+      expect(readFileSync(vaultManifestFile)).toEqual(committed);
+      return;
+    }
+    if (mode.startsWith('rename-')) expect(notices[0]?.message.details?.items).toMatchObject([{ reminder: 1 }]);
     const blocked = !['changed', 'superseded', 'retired-first'].includes(mode);
     expect(notices).toHaveLength(blocked ? 1 : 0);
     if (blocked) expect(notices[0].message.content).toMatch(/node=1.*--audit/s);

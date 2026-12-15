@@ -451,6 +451,7 @@ function cleanupVaultRequest(paths: MemoryVaultPaths, active: ActiveVaultRequest
       safeUnlink(active.executionPath); // Only inert data remains.
     }
   }
+  safeUnlink(`${active.executionPath}.attempt.pending`);
   safeUnlink(`${active.executionPath}.attempt`);
   cleanupVaultEvidence(active.request.requestId);
   const released = removeVaultPointer(paths, active.pointer.requestId);
@@ -651,6 +652,17 @@ function refreshPendingVaultRequest(
     cleanupVaultRequest(paths, active);
     return;
   }
+  // Repair a failed publication even while the delivered call is pending or
+  // running. Only the owner sees the durable, request-matched launch sequence.
+  const path = `${active.executionPath}.attempt`;
+  if (existsSync(`${path}.pending`)) {
+    withCurrentVault(paths, active, () => {
+      const current = vaultDispatch(active);
+      if (!current?.pending || current.reminder !== facts.lastVaultReminder) return false;
+      renameSync(`${path}.pending`, path);
+      return true;
+    });
+  }
   if (facts.attemptCount === 0) {
     let batch;
     try { batch = nextVaultBatch(paths); } catch {
@@ -710,6 +722,18 @@ function finalizeVaultSuccess(
   return replaceVaultRequest(paths, dependencies, session, ctx, active);
 }
 
+// A pending send fences the previous reminder until the owner can reconcile
+// its transcript or the exact worker supplies a verified provenance failure.
+function vaultDispatch(active: ActiveVaultRequest) {
+  const path = `${active.executionPath}.attempt`;
+  const pending = existsSync(`${path}.pending`);
+  const file = pending ? `${path}.pending` : path;
+  const reminder = readJson(file);
+  if (reminder === undefined && !pending && !existsSync(path)) return { reminder: undefined, pending };
+  if (typeof reminder !== "number" || !Number.isInteger(reminder) || reminder < 0 || reminder > 5) return undefined;
+  return { reminder, pending };
+}
+
 // A corrupt stage and a stale foreign owner both require a complete scan.
 // Prepare the successor first but never publish it over a live predecessor.
 function replaceVaultRequest(
@@ -731,9 +755,9 @@ function replaceVaultRequest(
     if (!active) return true;
     if (!takeover) return cleanupVaultRequest(paths, active);
     return withCurrentVault(paths, active, () => {
-      const reminder = readJson(`${active.executionPath}.attempt`);
-      if (reminder !== takeover.reminder) return false;
-      if (reminder !== undefined && retireBlockedVault(takeover.pi, paths, active, reminder)) return false;
+      const current = vaultDispatch(active);
+      if (!current || current.pending || current.reminder !== takeover.reminder) return false;
+      if (current.reminder !== undefined && retireBlockedVault(takeover.pi, paths, active, current.reminder)) return false;
       const blocker = blockedRevision(paths);
       if (blocker && blocker === vaultGraphRevision(paths.vaultRoot)) return false;
       return cleanupVaultRequest(paths, active);
@@ -806,14 +830,18 @@ function detectNewVaultRequestWhenNoneExists(
     const stale = typeof active.request.createdAt === "number"
       && dependencies.now() - active.request.createdAt >= EXTRACTION_RUNNING_TTL_MS;
     if (!foreign || !stale) return true;
-    const path = `${active.executionPath}.attempt`;
-    const reminder = readJson(path);
-    if (reminder !== undefined) {
-      if (typeof reminder !== "number" || !Number.isInteger(reminder) || reminder < 0 || reminder > 5) return false;
-      // An already verified blocker must survive even an unreadable note scan.
-      if (withCurrentVault(paths, active, () => readJson(path) === reminder
-        && retireBlockedVault(pi, paths, active, reminder))) return true;
-    } else if (existsSync(path)) return false;
+    // A peer cannot infer delivery from a prepared file or consult another
+    // session's transcript. Never fall back to an older reminder on ambiguity.
+    let reminder: number | undefined;
+    let blocked = false;
+    const eligible = withCurrentVault(paths, active, () => {
+      const current = vaultDispatch(active);
+      if (!current) return false;
+      reminder = current.reminder;
+      if (reminder !== undefined) blocked = retireBlockedVault(pi, paths, active, reminder);
+      return !blocked && !current.pending;
+    });
+    if (!eligible) return blocked;
     return replaceVaultRequest(paths, dependencies, session, ctx, active, { pi, reminder });
   } else if (!removeVaultPointer(paths)) return false;
   return replaceVaultRequest(paths, dependencies, session, ctx, active);
@@ -923,19 +951,27 @@ function sendDueExtractionMessages(
     withCurrentVault(paths, vault, () => {
       const reminder = Number(launch.reminder);
       const path = `${vault.executionPath}.attempt`;
-      const previous = readJson(path);
-      if (previous !== undefined && previous !== reminder - 1) return false;
+      const current = vaultDispatch(vault);
+      if (!current) return false;
+      const prepared = `${path}.pending`;
+      // A retry is due only after the previous exact public call is in the
+      // owner's transcript. Its audit takes priority even if rename still fails.
+      if (current.reminder !== undefined && current.reminder !== reminder - 1
+        && !(current.pending && current.reminder === reminder)) return false;
       if (reminder && retireBlockedVault(pi, paths, vault, reminder - 1)) return false;
-      // Prepare before sending, but leave the last successful reminder intact
-      // if activation or delivery throws. Peers cannot observe the transition.
-      const prepared = `${path}.tmp.${process.pid}`;
+      if (current.pending && current.reminder === reminder - 1) renameSync(prepared, path);
+      // A rejected send leaves the last committed reminder authoritative.
+      // After a successful send keep the prepared record even on rename error.
+      if (!current.pending || current.reminder !== reminder) writeJsonAtomic(prepared, reminder);
       try {
-        writeFileSync(prepared, JSON.stringify(reminder), "utf8");
         dispatch(launches);
-        sent = true;
-        renameSync(prepared, path);
-        return true;
-      } finally { safeUnlink(prepared); }
+      } catch (error) {
+        safeUnlink(prepared);
+        throw error;
+      }
+      sent = true;
+      renameSync(prepared, path);
+      return true;
     });
     if (!sent) dispatch(launches.filter(item => item !== launch));
   }

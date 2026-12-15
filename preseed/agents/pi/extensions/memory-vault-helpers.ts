@@ -122,6 +122,7 @@ export interface PublicExtractionRequest {
 export interface ExtractionTranscriptFacts {
   stopped?: true;
   launchCount: number;
+  lastVaultReminder?: number;
   giveup: boolean;
   attemptCount: number;
   pendingLaunch: boolean;
@@ -472,7 +473,11 @@ export function extractionTranscriptFacts(input: {
         ? "failed"
         : "missing";
   const stopped = calls.some(call => /^(Stopped(?: \(user request\))?|Aborted|Cancelled|Canceled)$/i.test(notifications.get(call.id) ?? ""));
-  return { launchCount, giveup, attemptCount: calls.length, pendingLaunch, state, ...(stopped ? { stopped: true as const } : {}) };
+  return {
+    launchCount, giveup, attemptCount: calls.length, pendingLaunch, state,
+    ...(input.job === "vault-extract" && launchCount ? { lastVaultReminder: launches[launchCount - 1].reminder } : {}),
+    ...(stopped ? { stopped: true as const } : {}),
+  };
 }
 
 /** Trim-only recovery: a later completed turn proves delivery was consumed. A
