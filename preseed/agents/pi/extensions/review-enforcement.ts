@@ -554,6 +554,7 @@ function sendLaunchMessage(pi: ReviewPi, ctx: ReviewContext, input: LaunchMessag
         ? "Wait for every required reviewer and terminal exact-head CI evidence."
         : "Wait for every required reviewer.", "",
       "If a finished reviewer’s full findings are missing, activate `get_subagent_result` with `capability` if needed. Before triage, call it with the agent ID from that exact finished launch.", "",
+      "A completion status is not a verdict. If Pi reports an incomplete reviewer, use this plan to replace only that lane with the same assignments and requirements. Keep other results and CI; never resume the old agent.", "",
       `Submit one joint triage with \`${SUBMIT_REVIEW_TRIAGE}\` (one row per finding; \`rows: []\` for no findings). Do not write a separate table.`, "",
       ...(input.ciEvent ? ["The extension adds the exact-head CI status row. Submit any verified actionable CI findings as normal rows.", ""] : []),
       "For every finding:", "",
@@ -694,6 +695,7 @@ type ReviewerAttempt = {
   agentId?: string;
   timer?: ReturnType<typeof setTimeout>;
   timedOut?: boolean;
+  incompleteNoticeSent?: boolean;
 };
 
 function liveEntries(ctx: ReviewContext): Record<string, any>[] | undefined {
@@ -800,7 +802,10 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     try { record = service?.getRecord(agentId); } catch { /* The owning service might be unavailable. */ }
     if (!finished && record?.type === lane && record.status === "completed"
       && typeof record.completedAt === "number" && record.completedAt <= expiresAt) return;
-    if (!finished && roundFacts(ctx, round).lanes[lane].state === "terminal") return;
+    if (!finished) {
+      const state = roundFacts(ctx, round).lanes[lane].state;
+      if (state === "terminal" || state === "incomplete") return;
+    }
     clearTimeout(attempt.timer);
     attempt.timedOut = true;
     round.reviewerTimedOut = true;
@@ -844,13 +849,19 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     if (event.parentToolCallId) return { block: true, reason: "Launch the exact reviewer as a public top-level tool call." };
     if (current) {
       const finished = current.agentId ? settledReviewer(ctx, lane, current.agentId) : undefined;
+      const fact = roundFacts(ctx, round).lanes[lane];
+      const incomplete = fact.state === "incomplete" && fact.toolUseId === current.callId;
       const failedInRetainedRound = finished && finished.status !== "completed" && round.reviewerTimedOut
-        && roundFacts(ctx, round).lanes[lane].state !== "terminal";
-      if (!finished || (!current.timedOut && !failedInRetainedRound)) {
+        && fact.state !== "terminal";
+      if (!incomplete && (!finished || (!current.timedOut && !failedInRetainedRound))) {
         return { block: true, reason: "This lane already has a reviewer. Use the existing plan to replace a settled timed-out or failed lane in a retained round." };
       }
       clearTimeout(current.timer);
+      round.reviewerDeadlines.delete(current.callId); // Superseded evidence cannot complete the replacement.
     }
+    // Put the receipt contract on the actual isolated launch, not just in the root plan.
+    event.input.prompt += "\n\nReturn the full review in your final answer. Use exactly `REVIEW_RESULT clean` as the first line if there are no findings, or `REVIEW_RESULT findings` if there are findings."
+      + " Do not include backticks. Follow with the report, including the normal lane verdict and scope. Never use either header for unfinished work or a progress update.";
     round.reviewerAttempts.set(lane, { callId: event.toolCallId });
   });
 
@@ -1309,6 +1320,15 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       for (const [lane, attempt] of overdue) expireReviewer(ctx, round, lane, attempt, service);
     }
     const facts = roundFacts(ctx, round);
+    for (const [lane, attempt] of round.reviewerAttempts) {
+      const fact = facts.lanes[lane];
+      if (fact.state !== "incomplete" || fact.toolUseId !== attempt.callId || attempt.incompleteNoticeSent) continue;
+      clearTimeout(attempt.timer);
+      attempt.incompleteNoticeSent = true;
+      pi.sendMessage({ customType: "pr-boundary-triage-correction", display: true,
+        content: `PR #${round.pr.number} at ${round.identity.head}: ${lane} completed without a valid report and verdict. No review credit was awarded. Use the original plan to replace only ${lane} in this round. Do not resume the old run, repeat other reviewers, restart CI, or submit triage yet.` },
+        { deliverAs: "followUp", triggerTurn: true });
+    }
     if (facts.ciRequired && !facts.ciTerminal && facts.ciMonitorSettled) {
       if (!round.ciRecoveryNoticeDelivered) {
         round.ciRecoveryNoticeDelivered = true;
@@ -1333,7 +1353,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     }
     if (unresolvedLaunchIssues.length > 0) return;
     const laneStates = round.reviewers.map((lane) => facts.lanes[lane].state);
-    if (laneStates.includes("in-flight")) return;
+    if (laneStates.includes("in-flight") || laneStates.includes("incomplete")) return;
     if (laneStates.includes("missing") || (facts.ciRequired && !facts.ciLaunched)) {
       if (endOfTurn && !round.reviewerTimedOut) clearRound();
       return;

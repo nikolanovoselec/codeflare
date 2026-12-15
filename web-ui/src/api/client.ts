@@ -153,7 +153,6 @@ const AdminUsageResponseSchema = z.object({
 });
 
 type AdminUsageResponse = z.infer<typeof AdminUsageResponseSchema>;
-export type AdminUsageUser = z.infer<typeof AdminUsageUserSchema>;
 
 export interface AdminUsageQuery {
   period: 'day' | 'week' | 'month' | 'year';

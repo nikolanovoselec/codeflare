@@ -1,4 +1,5 @@
 import { escapeXml } from './xml-utils';
+import { calendarBounds, csvCell, durationFields } from './usage-periods';
 
 export interface EnabledReportSettings {
   enabled: true;
@@ -107,16 +108,15 @@ interface ReportRow {
   sessionCount: number;
 }
 
-function csvField(value: string): string {
-  const safe = /^[=+\-@]/.test(value) ? `'${value}` : value;
-  return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
-}
-
 export function buildReportArtifacts(reportMonth: string, input: ReportRow[]): { html: string; csv: string } {
   const rows = [...input].sort((a, b) => b.runtimeSeconds - a.runtimeSeconds || a.email.localeCompare(b.email));
   const runtimeSeconds = rows.reduce((sum, row) => sum + row.runtimeSeconds, 0);
   const sessionCount = rows.reduce((sum, row) => sum + row.sessionCount, 0);
-  const csv = ['email,runtime_seconds,session_count', ...rows.map((row) => `${csvField(row.email)},${row.runtimeSeconds},${row.sessionCount}`)].join('\r\n') + '\r\n';
+  const { periodStart, periodEnd } = calendarBounds('month', reportMonth);
+  const header = 'email,runtime_seconds,session_count,period_start,period_end,timezone,runtime_duration,runtime_hours';
+  const csv = [header, ...rows.map(row => [
+    row.email, row.runtimeSeconds, row.sessionCount, periodStart, periodEnd, 'UTC', ...durationFields(row.runtimeSeconds),
+  ].map(csvCell).join(','))].join('\r\n') + '\r\n';
   const top = rows.slice(0, 10).map((row) => `<tr><td>${escapeXml(row.email)}</td><td>${row.runtimeSeconds}</td><td>${row.sessionCount}</td></tr>`).join('');
   const html = `<h2>Codeflare usage for ${escapeXml(reportMonth)}</h2><p>${runtimeSeconds} runtime seconds across ${sessionCount} distinct sessions.</p><table><thead><tr><th>User</th><th>Runtime seconds</th><th>Sessions</th></tr></thead><tbody>${top}</tbody></table>`;
   return { html, csv };

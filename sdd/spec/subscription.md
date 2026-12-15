@@ -829,8 +829,9 @@ Tiers, billing, usage tracking, and quotas.
 
 1. Each positive Timekeeper delta updates durable UTC day, ISO week, UTC month, and UTC year accumulators and counts each distinct positive-runtime session once per period. <!-- @impl: src/timekeeper/accounting.ts::applyPositiveDelta --> <!-- @test: src/__tests__/timekeeper/accounting.test.ts (AccountingStateV2 (REQ-SUB-025)) --> <!-- @test: src/__tests__/timekeeper/accounting-integration.test.ts (REQ-SUB-025 AC1/2: failed commit leaves retry totals and distinct-session counts unchanged) -->
 2. One versioned state under 4 KB atomically replaces legacy keys. Publish state and marker cache after persistence; failure preserves retry accounting. <!-- @impl: src/timekeeper/index.ts::Timekeeper --> <!-- @test: src/__tests__/timekeeper/accounting-integration.test.ts (Timekeeper AccountingStateV2 integration (REQ-SUB-025)) --> <!-- @test: src/__tests__/timekeeper/accounting-integration.test.ts (REQ-SUB-025 AC1/2: failed commit leaves retry totals and distinct-session counts unchanged) -->
-3. Hash-only session markers survive restart and period rollover; evicted entries reload from durable storage without recounting a session. <!-- @impl: src/timekeeper/accounting.ts::hashSessionId --> <!-- @impl: src/timekeeper/index.ts::Timekeeper --> <!-- @test: src/__tests__/timekeeper/accounting.test.ts (AccountingStateV2 (REQ-SUB-025)) --> <!-- @test: src/__tests__/timekeeper/accounting-integration.test.ts (REQ-SUB-025 AC5: evicted markers are read durably, including after restart, without recounting a session) -->
+3. Hash-only session markers survive restart and period rollover; evicted entries reload from durable storage without recounting a session. <!-- @impl: src/timekeeper/accounting.ts::hashSessionId = codeflare-history-session-v1 --> <!-- @impl: src/timekeeper/index.ts::Timekeeper --> <!-- @test: src/__tests__/timekeeper/accounting.test.ts (AccountingStateV2 (REQ-SUB-025)) --> <!-- @test: src/__tests__/timekeeper/accounting-integration.test.ts (REQ-SUB-025 AC3/5: evicted sessions add only new seconds on replay and after restart) -->
 4. Normal historical pings add one accounting-state write and no KV reads beyond required SaaS live-quota and entitlement reads. <!-- @impl: src/timekeeper/index.ts::Timekeeper --> <!-- @test: src/__tests__/timekeeper/accounting-integration.test.ts (uses one accounting-state write and zero KV reads for repeated positive pings) -->
+5. After eviction, restart or a failed transaction, Timekeeper computes the session delta from the last committed total seconds. Replaying that total adds no usage. <!-- @impl: src/timekeeper/index.ts::handlePing --> <!-- @test: src/__tests__/timekeeper/accounting-integration.test.ts (REQ-SUB-025 AC3/5: evicted sessions add only new seconds on replay and after restart) --> <!-- @test: src/__tests__/timekeeper/accounting-integration.test.ts (REQ-SUB-025 AC2/5: a failed eviction transaction leaves the returning session safe to retry) -->
 
 **Constraints:**
 
@@ -881,13 +882,12 @@ Tiers, billing, usage tracking, and quotas.
 
 **Acceptance Criteria:**
 
-1. In every deployment mode, only admins can query organization or user detail by UTC closed-period parameters: period, start, sort, direction, cursor, limit, and format. Organization results offer JSON or downloadable CSV; the requested user's detail is JSON even for `format=csv`. <!-- @impl: src/routes/admin/usage.ts::default --> <!-- @impl: web-ui/src/components/admin/AnalyticsPage.tsx::AnalyticsPage --> <!-- @test: src/__tests__/routes/admin-usage.test.ts (admin organization usage routes (REQ-SUB-026)) --> <!-- @test: web-ui/src/__tests__/components/AnalyticsPage.test.tsx (Analytics historical usage presentation) --> <!-- @manual -->
-2. Paginated JSON uses opaque versioned cursors bound to the complete filter and rejects malformed or mismatched cursors. Unpaginated CSV ignores a supplied cursor. <!-- @impl: src/routes/admin/usage.ts::decodeCursor --> <!-- @test: src/__tests__/routes/admin-usage.test.ts (admin organization usage routes (REQ-SUB-026)) -->
-3. JSON and CSV return the same filtered rows in the same order, using stable opaque user IDs to break ties. Only CSV omits pagination. <!-- @test: src/__tests__/lib/usage-report-claims.test.ts (filters the requested period and paginates equal totals without losing tied owners) --> <!-- @impl: src/lib/admin-usage.ts::queryAdminUsageRows --> <!-- @impl: src/routes/admin/usage.ts::usageCsv --> <!-- @test: src/__tests__/routes/admin-usage.test.ts (admin organization usage routes (REQ-SUB-026)) -->
+1. In every deployment mode, only admins can query organization or user detail for UTC presets or inclusive custom ranges. Organization results offer JSON or downloadable CSV; report detail is JSON-only and legacy native detail still returns JSON for `format=csv`. <!-- @impl: src/routes/admin/usage.ts::default --> <!-- @impl: web-ui/src/components/admin/AnalyticsPage.tsx::AnalyticsPage --> <!-- @test: src/__tests__/routes/admin-usage.test.ts (admin organization usage routes (REQ-SUB-026)) --> <!-- @test: web-ui/src/__tests__/components/AnalyticsPage.test.tsx (Analytics historical usage presentation) --> <!-- @manual --> <!-- @test: src/__tests__/routes/admin-analytics.test.ts (Admin Analytics access and UTC ranges (REQ-SUB-026, REQ-SUB-031)) -->
+2. Paginated JSON binds versioned cursors to both bounds, view, ordering and roster policy and rejects malformed or mismatched cursors. Unpaginated CSV ignores a supplied cursor. <!-- @impl: src/routes/admin/usage.ts::decodeCursor --> <!-- @test: src/__tests__/routes/admin-usage.test.ts (admin organization usage routes (REQ-SUB-026)) --> <!-- @test: src/__tests__/routes/admin-analytics.test.ts (binds a cursor to both dates, view, ordering and roster policy) -->
+3. For the selected period, CSV rows match user keys and runtime seconds across all filtered JSON pages in the applied sort order, with stable opaque user keys breaking ties. <!-- @test: src/__tests__/lib/usage-report-claims.test.ts (filters the requested period and paginates equal totals without losing tied owners) --> <!-- @impl: src/lib/admin-usage.ts::queryAdminUsageRows --> <!-- @impl: src/routes/admin/usage.ts::usageCsv --> <!-- @test: src/__tests__/routes/admin-usage.test.ts (admin organization usage routes (REQ-SUB-026)) --> <!-- @test: src/__tests__/routes/admin-analytics.test.ts (rolls up before keyset paging and reconciles every JSON page with both unpaginated downloads) --> <!-- @impl: src/lib/analytics-query.ts::readUsagePage -->
 4. The opaque user identifier is stable lowercase hex SHA-256 over a versioned, domain-separated normalized-email input and exposes neither email nor bucket identity. <!-- @impl: src/lib/admin-usage.ts::userKeyForEmail --> <!-- @test: src/__tests__/lib/admin-usage.test.ts (historical usage helpers (REQ-SUB-025)) -->
-5. Responses disclose `dataSince` and result-owned `historyUpdatedAt` without claiming global outbox freshness. <!-- @impl: src/routes/admin/usage.ts::default --> <!-- @test: src/__tests__/routes/admin-usage.test.ts (admin organization usage routes (REQ-SUB-026)) -->
-
-**Notes:** Historical usage and report architecture is documented in [AD150](../../documentation/decisions/README.md#ad150-d1-owns-historical-usage-and-report-delivery-records).
+5. Responses disclose `dataSince` and selected-only `historyUpdatedAt`. An empty selection never borrows earlier freshness. <!-- @impl: src/routes/admin/usage.ts::default --> <!-- @test: src/__tests__/routes/admin-usage.test.ts (admin organization usage routes (REQ-SUB-026)) --> <!-- @test: src/__tests__/routes/admin-analytics.test.ts (keeps earlier history without borrowing freshness or inventing an empty selected point) -->
+6. After a continuation fails, administrators can retry or return to the first page without changing the range, view or ordering. <!-- @impl: web-ui/src/components/admin/AnalyticsPage.tsx::AnalyticsPage --> <!-- @test: web-ui/src/__tests__/components/AnalyticsPage.test.tsx (restarts a rejected page without losing the applied range, view or ordering) --> <!-- @test: web-ui/src/__tests__/components/AnalyticsPage.test.tsx (removes stale results and exports on failure, then retries the same applied selection) -->
 
 **Constraints:** No cache, second aggregate table, session-state catalog, or timezone parameter is added.
 
@@ -895,7 +895,7 @@ Tiers, billing, usage tracking, and quotas.
 
 **Dependencies:** [REQ-SUB-036](#req-sub-036-historical-usage-projection-to-d1), [REQ-SUB-037](#req-sub-037-historical-usage-owner-lifecycle)
 
-**Verification:** Automated: [admin-usage.test.ts](../../src/__tests__/routes/admin-usage.test.ts), [AnalyticsPage.test.tsx](../../web-ui/src/__tests__/components/AnalyticsPage.test.tsx), [admin-usage.test.ts](../../src/__tests__/lib/admin-usage.test.ts), [D1 history filtering and pagination](../../src/__tests__/lib/usage-report-claims.test.ts); Manual: [Integration analytics and report presentation acceptance](../../documentation/lanes/billing.md#integration-analytics-and-report-presentation-acceptance)
+**Verification:** Automated: [admin-analytics.test.ts](../../src/__tests__/routes/admin-analytics.test.ts), [admin-usage.test.ts](../../src/__tests__/routes/admin-usage.test.ts), [AnalyticsPage.test.tsx](../../web-ui/src/__tests__/components/AnalyticsPage.test.tsx), [admin-usage.test.ts](../../src/__tests__/lib/admin-usage.test.ts), [D1 history filtering and pagination](../../src/__tests__/lib/usage-report-claims.test.ts); Manual: [Integration analytics and report presentation acceptance](../../documentation/lanes/billing.md#integration-analytics-and-report-presentation-acceptance)
 
 **Status:** Implemented
 
@@ -933,7 +933,7 @@ Tiers, billing, usage tracking, and quotas.
 **Acceptance Criteria:**
 
 1. Revisioned settings accept disabled-by-default state, at most 25 normalized recipients, day 1 through 31, whole local hour, and canonical IANA timezone. <!-- @impl: src/lib/usage-reports.ts::normalizeReportSettings --> <!-- @impl: src/lib/admin-configuration.ts::executeConfigurationTask --> <!-- @test: src/__tests__/lib/usage-reports.test.ts (usage report settings and schedule (REQ-SUB-027)) -->
-2. Delivery recovery regenerates the month's summaries and exact CSVs from current persisted usage. Report bytes may change per dispatch; authoritative usage and payment accounting do not. <!-- @impl: src/lib/usage-report-scheduler.ts::recoverReportDeliveries --> <!-- @test: src/__tests__/lib/usage-report-claims.test.ts (REQ-SUB-027 AC2: recovery regenerates current persisted usage but keeps identity and records provider rejection as failure) --> <!-- @impl: src/lib/usage-reports.ts::buildReportArtifacts --> <!-- @test: src/__tests__/lib/usage-report-delivery.test.ts (usage report artifacts and email boundary (REQ-SUB-027)) -->
+2. Delivery recovery regenerates the monthly summary and CSV from current persisted usage, allowing different bytes without changing dispatch identity, authoritative usage or payment accounting. <!-- @impl: src/lib/usage-report-scheduler.ts::recoverReportDeliveries --> <!-- @test: src/__tests__/lib/usage-report-claims.test.ts (REQ-SUB-027 AC2: recovery regenerates current persisted usage but keeps identity and records provider rejection as failure) -->
 3. Delivery uses conditional claims, random claim tokens, bounded leases, and at most three attempts. <!-- @impl: src/lib/usage-report-scheduler.ts::claimReportDelivery --> <!-- @test: src/__tests__/lib/usage-report-claims.test.ts (usage report delivery claims (REQ-SUB-027)) -->
 4. Stale claim tokens cannot complete reclaimed rows; deterministic Resend idempotency suppresses the remaining ambiguous duplicate window. <!-- @impl: src/lib/usage-report-scheduler.ts::completeReportDelivery --> <!-- @test: src/__tests__/lib/usage-report-claims.test.ts (usage report delivery claims (REQ-SUB-027)) -->
 5. The 15-minute scheduler independently recovers pending, failed, and lease-expired scheduled or test rows; request-attached background work is only the test-send fast path. <!-- @impl: src/index.ts::scheduled --> <!-- @impl: src/lib/usage-report-scheduler.ts::runUsageReportScheduler --> <!-- @impl: src/routes/admin/usage-reports.ts::default --> <!-- @test: src/__tests__/lib/usage-report-claims.test.ts (scheduled recovery sends failed, expired and test rows independently of request work while respecting leases and attempts) --> <!-- @test: src/__tests__/routes/admin-usage-reports.test.ts (admin usage report routes (REQ-SUB-027)) -->
@@ -992,22 +992,45 @@ Tiers, billing, usage tracking, and quotas.
 
 **Acceptance Criteria:**
 
-1. Organization usage returns a chronological series of existing aggregates bounded to 14 days, 12 weeks, 12 months, or five years. <!-- @impl: src/lib/admin-usage.ts::queryAdminUsageSeries --> <!-- @impl: src/routes/admin/usage.ts::default --> <!-- @test: src/__tests__/routes/admin-usage.test.ts (returns chronological existing history aggregates and deterministic user rows) --> <!-- @test: src/__tests__/routes/admin-usage.test.ts (bounds every history series to its configured period limit) --> <!-- @test: src/__tests__/lib/usage-report-claims.test.ts (returns only the configured latest aggregates in chronological order for every period) -->
-2. Analytics renders returned history when the selected period has no aggregate row and shows the empty state only when no historical series exists. <!-- @impl: web-ui/src/components/admin/AnalyticsPage.tsx::AnalyticsPage --> <!-- @impl: web-ui/src/components/admin/AnalyticsPage.tsx::UsageChart --> <!-- @test: web-ui/src/__tests__/components/AnalyticsPage.test.tsx (charts earlier history when the selected period has no aggregate row) -->
-
-3. Selecting a period immediately requests that period’s totals rather than retaining the previous selection’s data. <!-- @impl: web-ui/src/components/admin/AnalyticsPage.tsx::AnalyticsPage --> <!-- @test: web-ui/src/__tests__/components/AnalyticsPage.test.tsx (requests the selected period immediately rather than leaving day totals under a week selection) -->
+1. Native organization usage returns a chronological series of existing aggregates bounded to 14 days, 12 weeks, 12 months, or five years. <!-- @impl: src/lib/admin-usage.ts::queryAdminUsageSeries --> <!-- @impl: src/routes/admin/usage.ts::default --> <!-- @test: src/__tests__/routes/admin-usage.test.ts (returns chronological existing history aggregates and deterministic user rows) --> <!-- @test: src/__tests__/routes/admin-usage.test.ts (bounds every history series to its configured period limit) --> <!-- @test: src/__tests__/lib/usage-report-claims.test.ts (returns only the configured latest aggregates in chronological order for every period) --> <!-- @impl: src/lib/analytics-query.ts::readUsageSeries --> <!-- @test: src/__tests__/routes/admin-analytics.test.ts (bounds each comparison to actual chronological aggregates ending at the selection) -->
+2. Analytics renders returned history when the selected period has no aggregate row and shows the empty state only when no historical series exists. <!-- @impl: web-ui/src/components/admin/AnalyticsPage.tsx::AnalyticsPage --> <!-- @impl: web-ui/src/components/admin/AnalyticsHistory.tsx::AnalyticsHistory --> <!-- @test: web-ui/src/__tests__/components/AnalyticsPage.test.tsx (charts earlier history when the selected period has no aggregate row) -->
+3. Preset filters apply the period and start immediately; custom filters apply the start and end dates together on submission. <!-- @test: web-ui/src/__tests__/components/AnalyticsPage.test.tsx (requests the selected period immediately rather than leaving day totals under a week selection) --> <!-- @impl: web-ui/src/components/admin/AnalyticsFilters.tsx::AnalyticsFilters --> <!-- @test: web-ui/src/__tests__/components/AnalyticsPage.test.tsx (keeps the applied report and URL during custom editing, then round-trips the inclusive range) -->
 4. Overview derives its usage state from the historical usage response, not a static empty-history message. <!-- @impl: web-ui/src/components/admin/AdministrationOverview.tsx::AdministrationOverview --> <!-- @test: web-ui/src/__tests__/components/AdministrationOverview.test.tsx (renders returned history instead of claiming history is empty) -->
+5. The dated user ranking precedes history and shows status, runtime, share, applicable counts and all-user totals. Current selections distinguish calendar end from elapsed dates. <!-- @impl: web-ui/src/components/admin/AnalyticsUsers.tsx::AnalyticsUsers --> <!-- @test: web-ui/src/__tests__/components/AnalyticsPage.test.tsx (starts on the current UTC month with the full calendar span, elapsed date and users before history) -->
+6. In the sparse Compare view, selecting a dated native column opens the usage report for that period. <!-- @impl: web-ui/src/components/admin/AnalyticsHistory.tsx::AnalyticsHistory --> <!-- @test: web-ui/src/__tests__/components/AnalyticsPage.test.tsx (opens a sparse comparison and selects a dated column by keyboard without losing the order) -->
+7. Detail shows only the requested owner’s dated breakdown, preserves native totals when detail expires and returns to the applied range, order and page. <!-- @impl: web-ui/src/components/admin/AnalyticsUserDetail.tsx::AnalyticsUserDetail --> <!-- @test: web-ui/src/__tests__/components/AnalyticsPage.test.tsx (opens a deleted owner’s dated breakdown and returns to the same custom page and sorting) --> <!-- @test: web-ui/src/__tests__/components/AnalyticsPage.test.tsx (retries a deep-linked active owner and retains the native total when daily detail has expired) -->
 
-**Constraints:**
-
-- History uses existing D1 period rows without synthetic points, a second aggregate table, or a cache.
-- Weeks start Monday at 00:00 UTC; they are not relabelled as local-time aggregates.
+**Constraints:** Use existing D1 period rows without synthetic points, a second aggregate table or a cache; weeks start Monday at 00:00 UTC, never in local time.
 
 **Priority:** P1
 
 **Dependencies:** [REQ-SUB-036](#req-sub-036-historical-usage-projection-to-d1), [REQ-SUB-026](#req-sub-026-admin-organization-analytics-and-deletion-history)
 
-**Verification:** Automated: [admin-usage.test.ts](../../src/__tests__/routes/admin-usage.test.ts), [AdministrationOverview.test.tsx](../../web-ui/src/__tests__/components/AdministrationOverview.test.tsx), [AnalyticsPage.test.tsx](../../web-ui/src/__tests__/components/AnalyticsPage.test.tsx), [usage-report-claims.test.ts](../../src/__tests__/lib/usage-report-claims.test.ts)
+**Verification:** Automated: [admin-analytics.test.ts](../../src/__tests__/routes/admin-analytics.test.ts), [analytics.test.ts](../../web-ui/src/__tests__/api/analytics.test.ts), [admin-usage.test.ts](../../src/__tests__/routes/admin-usage.test.ts), [AdministrationOverview.test.tsx](../../web-ui/src/__tests__/components/AdministrationOverview.test.tsx), [AnalyticsPage.test.tsx](../../web-ui/src/__tests__/components/AnalyticsPage.test.tsx), [usage-report-claims.test.ts](../../src/__tests__/lib/usage-report-claims.test.ts)
+
+**Status:** Implemented
+
+---
+
+### REQ-SUB-040: Usage comparison rows
+
+**Intent:** Administrators can interpret retained accounts and gaps in each user’s usage history.
+
+**Applies To:** Admin
+
+**Acceptance Criteria:**
+
+1. Compare labels a deleted account as `Deleted` beside the user’s email, even for usage confined to earlier columns. <!-- @impl: web-ui/src/components/admin/AnalyticsHistory.tsx::AnalyticsHistory --> <!-- @test: web-ui/src/__tests__/components/AnalyticsPage.test.tsx (opens a sparse comparison and selects a dated column by keyboard without losing the order) --> <!-- @test: src/__tests__/routes/admin-analytics.test.ts (retains sparse historical owners and dates, selected totals and per-column shares across pages) -->
+2. Compare links a user’s email to detail only when the selected period has a runtime record for that user. <!-- @impl: web-ui/src/components/admin/AnalyticsHistory.tsx::AnalyticsHistory --> <!-- @test: web-ui/src/__tests__/components/AnalyticsPage.test.tsx (opens a sparse comparison and selects a dated column by keyboard without losing the order) -->
+3. Compare displays recorded zero seconds as `0s` and null usage cells as `No record`. <!-- @impl: web-ui/src/components/admin/AnalyticsHistory.tsx::AnalyticsHistory --> <!-- @impl: web-ui/src/components/admin/analytics-period.ts::duration = return 'No record' --> <!-- @test: web-ui/src/__tests__/components/AnalyticsPage.test.tsx (opens a sparse comparison and selects a dated column by keyboard without losing the order) --> <!-- @test: web-ui/src/__tests__/api/analytics.test.ts (requests comparison columns without a custom end and keeps absent cells distinct from recorded zero) -->
+
+**Constraints:** Use existing D1 period rows without synthetic points, a second aggregate table or a cache; weeks start Monday at 00:00 UTC, never in local time.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-SUB-029](#req-sub-029-bounded-organization-usage-history-presentation)
+
+**Verification:** Automated: [AnalyticsPage.test.tsx](../../web-ui/src/__tests__/components/AnalyticsPage.test.tsx), [analytics.test.ts](../../web-ui/src/__tests__/api/analytics.test.ts), [admin-analytics.test.ts](../../src/__tests__/routes/admin-analytics.test.ts)
 
 **Status:** Implemented
 
@@ -1048,8 +1071,12 @@ Tiers, billing, usage tracking, and quotas.
 
 **Acceptance Criteria:**
 
-1. Day and week starts use `YYYY-MM-DD`, month starts use `YYYY-MM`, year starts use `YYYY`, and week starts are Mondays. <!-- @impl: src/routes/admin/usage.ts::validStart --> <!-- @test: src/__tests__/routes/admin-usage.test.ts (bounds every history series to its configured period limit) -->
+1. Day and week starts use `YYYY-MM-DD`, month starts use `YYYY-MM`, year starts use `YYYY`, and week starts are Mondays. <!-- @impl: src/lib/usage-periods.ts::validStart --> <!-- @test: src/__tests__/routes/admin-usage.test.ts (bounds every history series to its configured period limit) -->
 2. Malformed dates, invalid months, and non-Monday week starts are rejected before usage data is queried. <!-- @impl: src/routes/admin/usage.ts::parseQuery --> <!-- @test: src/__tests__/routes/admin-usage.test.ts (rejects malformed calendar starts before SQL) -->
+3. Custom requires two ordered, inclusive UTC dates within today and the prior 399 dates. The same day is valid. Invalid ranges fail before history reads, even when older deleted-owner data survives. <!-- @impl: src/lib/usage-periods.ts::resolvePeriod --> <!-- @test: src/__tests__/routes/admin-analytics.test.ts (allows exactly 400 UTC dates but not older surviving deleted-owner records) --> <!-- @test: src/__tests__/routes/admin-analytics.test.ts (rejects invalid dates, fields, view combinations, unavailable sorts and page sizes) -->
+4. Custom breakdowns use daily columns through 31 dates, then monthly columns with each calendar period’s start and end clipped to the inclusive range. <!-- @impl: src/lib/usage-periods.ts::resolvePeriod --> <!-- @impl: src/routes/admin/usage.ts::datedHistory --> <!-- @test: src/__tests__/routes/admin-analytics.test.ts (keeps 31 dates daily and clips sparse monthly groups from 32 dates onward in JSON, detail and CSV) --> <!-- @test: web-ui/src/__tests__/components/AnalyticsPage.test.tsx (labels clipped monthly columns with their actual endpoints for a long custom range) -->
+5. Analytics opens on the current UTC month unless a valid link selects another period. <!-- @impl: web-ui/src/components/admin/analytics-period.ts::appliedQuery --> <!-- @test: web-ui/src/__tests__/components/AnalyticsPage.test.tsx (starts on the current UTC month with the full calendar span, elapsed date and users before history) --> <!-- @test: web-ui/src/__tests__/components/AnalyticsPage.test.tsx (falls back to the UTC month for an invalid link: %s) -->
+6. A dated column shows partial history when any contributor was first captured after its start date, independently of the selected period and page. <!-- @impl: src/lib/analytics-query.ts::historyStatement --> <!-- @impl: src/routes/admin/usage.ts::datedHistory --> <!-- @impl: web-ui/src/components/admin/AnalyticsHistory.tsx::AnalyticsHistory --> <!-- @test: src/__tests__/routes/admin-analytics.test.ts (derives each column’s partial history from its contributors before paging) --> <!-- @test: web-ui/src/__tests__/components/AnalyticsPage.test.tsx (opens a sparse comparison and selects a dated column by keyboard without losing the order) -->
 
 **Constraints:** Period validation remains UTC-only and adds no timezone parameter.
 
@@ -1057,7 +1084,62 @@ Tiers, billing, usage tracking, and quotas.
 
 **Dependencies:** [REQ-SUB-026](#req-sub-026-admin-organization-analytics-and-deletion-history)
 
-**Verification:** Automated: [admin-usage.test.ts](../../src/__tests__/routes/admin-usage.test.ts)
+**Verification:** Automated: [AnalyticsPage.test.tsx](../../web-ui/src/__tests__/components/AnalyticsPage.test.tsx), [admin-analytics.test.ts](../../src/__tests__/routes/admin-analytics.test.ts), [admin-usage.test.ts](../../src/__tests__/routes/admin-usage.test.ts)
+
+**Status:** Implemented
+
+---
+
+### REQ-SUB-038: Usage report accounting and availability
+
+**Intent:** Administrators can distinguish recorded usage from missing or incomplete history across all report pages.
+
+**Applies To:** Admin
+
+**Acceptance Criteria:**
+
+1. An exact custom calendar span uses the native source and distinct count for every owner only when that aggregate exists for the organization, including a recorded zero. <!-- @impl: src/lib/analytics-query.ts::selectUsage --> <!-- @test: src/__tests__/routes/admin-analytics.test.ts (resolves exact calendars organization-wide before detail filtering, with daily fallback only when no native row exists) --> <!-- @test: src/__tests__/routes/admin-analytics.test.ts (distinguishes an absent custom day from a stored zero session count) -->
+2. Other custom selections total daily seconds before paging and report null session counts, using positive dates per owner and their union for the organization instead. <!-- @impl: src/lib/analytics-query.ts::readUsagePage --> <!-- @test: src/__tests__/routes/admin-analytics.test.ts (reconciles 85h 30m across seven dates, 19 positive user-days and all 21 cells) --> <!-- @test: src/__tests__/routes/admin-analytics.test.ts (counts parallel session seconds and never sums daily session counts across midnight) -->
+3. A user’s runtime share is their seconds as a percentage of the total selected seconds, or null for missing usage or a zero total. <!-- @impl: src/lib/analytics-query.ts::share --> <!-- @test: src/__tests__/routes/admin-analytics.test.ts (rolls up before keyset paging and reconciles every JSON page with both unpaginated downloads) --> <!-- @test: src/__tests__/routes/admin-analytics.test.ts (counts parallel session seconds and never sums daily session counts across midnight) -->
+4. Reports merge current and retained owners once by user keys derived from normalized email, with null usage for missing records rather than recorded zero. <!-- @impl: src/routes/admin/usage.ts::usageDirectory --> <!-- @impl: src/lib/analytics-query.ts::readUsagePage --> <!-- @test: src/__tests__/routes/admin-analytics.test.ts (merges normalized owners once, retains deletion and distinguishes partial, zero and no history) --> <!-- @test: src/__tests__/routes/admin-analytics.test.ts (retains sparse historical owners and dates, selected totals and per-column shares across pages) -->
+5. Reports flag a selected period or column as outside active retention when its start precedes the applicable cutoff, even if deleted owners still have records. <!-- @impl: src/routes/admin/usage.ts::parseQuery --> <!-- @impl: src/routes/admin/usage.ts::datedHistory --> <!-- @impl: web-ui/src/components/admin/AnalyticsPage.tsx::AnalyticsPage --> <!-- @test: src/__tests__/routes/admin-analytics.test.ts (identifies incomplete coverage when deleted records outlive the active period window) --> <!-- @test: web-ui/src/__tests__/components/AnalyticsPage.test.tsx (warns when retained rows do not represent all current owners) -->
+6. Directory failure marks results incomplete and prevents all-user downloads. <!-- @impl: src/routes/admin/usage.ts::default --> <!-- @impl: web-ui/src/components/admin/AnalyticsPage.tsx::AnalyticsPage --> <!-- @test: src/__tests__/routes/admin-analytics.test.ts (marks directory loss explicitly, preserves recorded results and refuses all incomplete downloads) --> <!-- @test: web-ui/src/__tests__/components/AnalyticsPage.test.tsx (marks incomplete directory results and blocks both all-user downloads) -->
+7. History storage failures return errors, never empty reports, missing owners or successful downloads. <!-- @impl: src/routes/admin/usage.ts::default --> <!-- @impl: src/lib/analytics-query.ts::readUsagePage --> <!-- @test: src/__tests__/routes/admin-analytics.test.ts (does not turn a failed D1 read into an empty report, missing detail or successful CSV) -->
+
+**Constraints:** No cache, second aggregate table, session-state catalog, or timezone parameter is added.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-SUB-026](#req-sub-026-admin-organization-analytics-and-deletion-history)
+
+**Verification:** Automated: [admin-analytics.test.ts](../../src/__tests__/routes/admin-analytics.test.ts), [AnalyticsPage.test.tsx](../../web-ui/src/__tests__/components/AnalyticsPage.test.tsx)
+
+**Status:** Implemented
+
+---
+
+### REQ-SUB-039: Usage CSV contracts
+
+**Intent:** Administrators can reconcile downloaded and emailed usage with the applicable UTC periods.
+
+**Applies To:** Admin
+
+**Acceptance Criteria:**
+
+1. Manual exports include inclusive UTC period bounds, runtime seconds, unwrapped duration, decimal hours, coverage and session count availability, leaving missing metrics blank. <!-- @impl: src/routes/admin/usage.ts::usageCsv --> <!-- @impl: src/lib/usage-periods.ts::usageCsvLine --> <!-- @test: src/__tests__/routes/admin-analytics.test.ts (reconciles 85h 30m across seven dates, 19 positive user-days and all 21 cells) --> <!-- @test: src/__tests__/routes/admin-analytics.test.ts (merges normalized owners once, retains deletion and distinguishes partial, zero and no history) -->
+2. Breakdown exports list each recorded subperiod chronologically, then each user in report order, with runtime shares relative to that column’s total. <!-- @impl: src/routes/admin/usage.ts::usageCsv --> <!-- @impl: src/lib/usage-periods.ts::usageCsvLine --> <!-- @test: src/__tests__/routes/admin-analytics.test.ts (retains sparse historical owners and dates, selected totals and per-column shares across pages) --> <!-- @test: src/__tests__/routes/admin-analytics.test.ts (rolls up before keyset paging and reconciles every JSON page with both unpaginated downloads) -->
+3. Exported text preserves delimiters, quotes, line breaks and Unicode without exposing spreadsheet formula prefixes. <!-- @impl: src/lib/usage-periods.ts::csvCell = /^\s*[=+@-]/ --> <!-- @test: src/__tests__/routes/admin-analytics.test.ts (escapes spreadsheet prefixes, quotes, delimiters and embedded newlines without losing seconds or UTF-8) --> <!-- @test: src/__tests__/lib/usage-report-delivery.test.ts (uses the calendar report month and unwrapped hours even across leap and year boundaries) -->
+4. Analytics keeps CSV download controls disabled during loading, on a report error or while edits remain unapplied. <!-- @impl: web-ui/src/components/admin/AnalyticsPage.tsx::AnalyticsPage --> <!-- @test: web-ui/src/__tests__/components/AnalyticsPage.test.tsx (keeps the applied report and URL during custom editing, then round-trips the inclusive range) --> <!-- @test: web-ui/src/__tests__/components/AnalyticsPage.test.tsx (never applies an older response after a newer preset resolves) --> <!-- @test: web-ui/src/__tests__/components/AnalyticsPage.test.tsx (removes stale results and exports on failure, then retries the same applied selection) -->
+5. Scheduled and test attachments retain email, seconds and session count first, followed by inclusive month dates, UTC, duration and decimal hours. <!-- @impl: src/lib/usage-reports.ts::buildReportArtifacts --> <!-- @test: src/__tests__/lib/usage-report-delivery.test.ts (builds one escaped summary and exact deterministic CSV) --> <!-- @test: src/__tests__/lib/usage-report-claims.test.ts (attaches only persisted users and the exact UTC month to scheduled and test messages) -->
+6. Monthly attachments include only owners with stored usage for the report month. <!-- @impl: src/lib/usage-report-scheduler.ts::reportRows --> <!-- @test: src/__tests__/lib/usage-report-claims.test.ts (attaches only persisted users and the exact UTC month to scheduled and test messages) -->
+
+**Constraints:** No cache, second aggregate table, session-state catalog, or timezone parameter is added.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-SUB-038](#req-sub-038-usage-report-accounting-and-availability), [REQ-SUB-027](#req-sub-027-monthly-organization-usage-reports)
+
+**Verification:** Automated: [admin-analytics.test.ts](../../src/__tests__/routes/admin-analytics.test.ts), [AnalyticsPage.test.tsx](../../web-ui/src/__tests__/components/AnalyticsPage.test.tsx), [usage-report-claims.test.ts](../../src/__tests__/lib/usage-report-claims.test.ts), [usage-report-delivery.test.ts](../../src/__tests__/lib/usage-report-delivery.test.ts)
 
 **Status:** Implemented
 
