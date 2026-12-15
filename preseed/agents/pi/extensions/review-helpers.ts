@@ -18,7 +18,7 @@ type BoundarySurfaces = {
   clone?: boolean;
   kind?: ReviewExposureKind;
 };
-type LaneFact = { state: "missing" | "in-flight" | "terminal"; toolUseId?: string };
+type LaneFact = { state: "missing" | "in-flight" | "incomplete" | "terminal"; toolUseId?: string };
 export type ReviewLaunchIssue = {
   toolUseId: string;
   target: ReviewLane | "ci-monitor";
@@ -843,6 +843,12 @@ function nativeNotification(entry: Record<string, any>): { toolUseId: string; su
     settled: stopped || /^(?:Done|Completed|Failed|Error|Canceled|Cancelled|Aborted|Interrupted|Timed out)$/i.test(status), text: entry.content };
 }
 
+// The verdict comes first so a long report still identifies itself in a native preview.
+// A status, a bare header, or a marker quoted later in a transcript is not a report.
+function reviewerReport(result: unknown): boolean {
+  return typeof result === "string" && /^REVIEW_RESULT (?:clean|findings)\r?\n\s*\S/.test(result.trim());
+}
+
 type CiTerminalResult = "success" | "failure" | "timeout";
 
 function ciTerminalResult(
@@ -1042,7 +1048,7 @@ export function reviewTranscriptFacts(input: {
       }
     }
   }
-  const completedAgents = new Map<string, { lane: ReviewLane; index: number }>();
+  const completedAgents = new Map<string, { lane: ReviewLane; index: number; report: boolean }>();
   later.forEach((entry, index) => {
     if (entry.type !== "message"
       || entry.message?.role !== "toolResult"
@@ -1058,7 +1064,10 @@ export function reviewTranscriptFacts(input: {
       && lane
       && ALL_REVIEW_LANES.includes(lane)
       && !completedAgents.has(requestedAgent)) {
-      completedAgents.set(requestedAgent, { lane, index });
+      // Only the returned body can carry a verdict, not the description or verbose history.
+      const body = text.split(/\r?\n\r?\n(?:--- Agent Conversation ---|Full transcript available at:)/, 1)[0];
+      const report = reviewerReport(body?.match(/\r?\n\r?\n([\s\S]*)/)?.[1]);
+      completedAgents.set(requestedAgent, { lane, index, report });
     }
   });
   const window = later.reduce<ReviewWindow | undefined>((current, entry) => {
@@ -1094,10 +1103,9 @@ export function reviewTranscriptFacts(input: {
         ? launchResult.message.details.agentId
         : undefined;
       const deadline = input.reviewerDeadlines?.get(call.id);
-      if (input.reviewerDeadlines && (!deadline || deadline.agentId !== launchedAgent)) continue;
-      const publicTerminal = launchedAgent && completedAgents.get(launchedAgent)?.lane === lane
-        ? completedAgents.get(launchedAgent)
-        : undefined;
+      if (input.reviewerDeadlines && (!input.activeBranchKnown || !deadline || deadline.agentId !== launchedAgent)) continue;
+      const retrieved = launchedAgent ? completedAgents.get(launchedAgent) : undefined;
+      const publicTerminal = retrieved?.lane === lane && retrieved.index > entryIndex ? retrieved : undefined;
       // A late observation can still prove an on-time finish through the exact native record.
       const recordedIndex = input.activeBranchKnown && input.entries && launchedAgent ? later.findIndex((entry, index) => index > entryIndex
         && entry.type === "custom" && entry.customType === "subagents:record"
@@ -1113,6 +1121,16 @@ export function reviewTranscriptFacts(input: {
       };
       const terminalIndex = Math.min(onTime(nativeTerminal?.index), onTime(publicTerminal?.index),
         onTime(recordedIndex >= 0 ? recordedIndex : undefined));
+      if (deadline && Number.isFinite(terminalIndex)) {
+        // Prefer the full result on this branch to the possibly truncated announcement.
+        const report = recordedIndex >= 0 ? reviewerReport(later[recordedIndex].data.result)
+          : publicTerminal ? publicTerminal.report
+          : reviewerReport(nativeTerminal?.value?.text.match(/<result>([\s\S]*?)<\/result>/)?.[1]);
+        if (!report) {
+          lanes[lane] = { state: "incomplete", toolUseId: call.id };
+          return;
+        }
+      }
       const failed = notifications.some((candidate) => candidate.value?.succeeded === false);
       if (Number.isFinite(terminalIndex)) {
         lanes[lane] = { state: "terminal", toolUseId: call.id };

@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-15
 
+- REQ-AGENT-053: A completed Pi task without a review verdict and report no longer opens triage. Replace only the incomplete reviewer in the same round.
+
 - REQ-SETUP-032/033/034, REQ-GITHUB-323, REQ-AUTH-029 and REQ-SEC-009: share deployment branding across Dashboard, startup and mobile installation. Independent saves preserve other branding choices, and the default Dashboard no longer displays a code icon.
 - REQ-TERM-051: uppercase only the closed running-session label, not saved names or menu entries.
 
