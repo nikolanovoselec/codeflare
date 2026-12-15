@@ -119,19 +119,23 @@ function fixture(t) {
       activeTools: pi.getActiveTools, setActiveTools: pi.setActiveTools };
   };
   f.push = id => ({ toolName: 'bash', toolCallId: id, input: { command: 'git push origin feature' }, result: { isError: false } });
+  f.reviewerCall = (plan, lane, id) => ({ type: 'toolCall', id, name: 'subagent', arguments: {
+    subagent_type: lane, run_in_background: true, inherit_context: false,
+    prompt: `scope=diff\nreview_base=origin/main\noutput_file=/tmp/codeflare-pr-42-${plan.details.head.slice(0, 12)}-${lane}.md`,
+  } });
   f.terminal = (plan, ciResult = 'success') => {
     // Public Pi transcript wire contract: exact launches and their terminal receipts.
     for (const lane of plan.details.requiredLanes) {
       const id = `${plan.details.boundaryToolUseId}-${lane}`;
       entries.push(
-        { type: 'message', message: { role: 'assistant', content: [{ type: 'toolCall', id, name: 'subagent', arguments: {
-          subagent_type: lane, run_in_background: true, inherit_context: false,
-          prompt: `scope=diff\nreview_base=origin/main\noutput_file=/tmp/codeflare-pr-42-${plan.details.head.slice(0, 12)}-${lane}.md`,
-        } }] } },
+        { type: 'message', message: { role: 'assistant', content: [f.reviewerCall(plan, lane, id)] } },
         { type: 'message', message: { role: 'toolResult', toolCallId: id, toolName: 'subagent', content: [{ type: 'text', text: 'accepted' }], isError: false } },
         { type: 'custom_message', customType: 'subagent-notification', content: `<task-notification><tool-use-id>${id}</tool-use-id><status>Done</status></task-notification>` },
       );
     }
+    f.terminalCi(plan, ciResult);
+  };
+  f.terminalCi = (plan, ciResult) => {
     const ci = `${plan.details.boundaryToolUseId}-ci`;
     entries.push(
       { type: 'message', message: { role: 'assistant', content: [{ type: 'toolCall', id: ci, name: 'subagent', arguments: {
@@ -255,6 +259,53 @@ test('REQ-AGENT-053: a completed reviewer without a verdict can be replaced with
     await app.submit();
     await app.turn();
     assert.equal(f.status(), 'complete');
+  });
+});
+
+test('REQ-AGENT-053: reviewers launched in one message recover independently across the original deadlines', async t => {
+  for (const order of ['forward', 'reverse']) await t.test(order, async t => {
+    const f = fixture(t);
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000 });
+    const app = f.application({ loadReviewerService: async () => undefined });
+    await app.emit('session_start');
+    await app.emit('tool_result', f.push('shared-launch'));
+    await app.emit('agent_end');
+    const plan = app.messages.find(m => m.customType === 'pr-boundary-launch-plan');
+    const [first, second, healthy] = plan.details.requiredLanes;
+    const launch = async calls => {
+      f.entries.push({ type: 'message', message: { role: 'assistant', content: calls } });
+      for (const call of calls) {
+        const event = { toolName: 'subagent', toolCallId: call.id, input: { ...call.arguments } };
+        assert.equal((await app.emit('tool_call', event))?.block, undefined);
+        const details = { agentId: `agent-${call.id}`, subagentType: call.arguments.subagent_type, status: 'background' };
+        await app.emit('tool_result', { ...event, details, isError: false });
+        f.entries.push({ type: 'message', message: { role: 'toolResult', toolName: 'subagent', toolCallId: call.id, details } });
+      }
+    };
+    const finish = (id, result) => f.entries.push({ type: 'custom_message', customType: 'subagent-notification',
+      timestamp: new Date().toISOString(),
+      content: `<task-notification><tool-use-id>${id}</tool-use-id><status>Done</status><result>${result}</result></task-notification>` });
+    await launch([first, second, healthy].map(lane => f.reviewerCall(plan, lane, lane)));
+    f.terminalCi(plan, 'success');
+    finish(first, 'Report pending.');
+    finish(second, 'No verdict yet.');
+    finish(healthy, cleanResult);
+    await app.emit('agent_end');
+    const notices = () => app.messages.filter(m => m.customType === 'pr-boundary-triage-correction');
+    for (const lane of [first, second]) {
+      assert.equal(notices().filter(m => m.content.includes(lane) && m.options.triggerTurn).length, 1, lane);
+    }
+    t.mock.timers.tick(15 * 60_000 + 1);
+    await app.emit('agent_settled');
+    assert.equal(notices().length, 2, 'no duplicate notices or spurious timeouts');
+    for (const lane of order === 'forward' ? [first, second] : [second, first]) {
+      await app.submit({ expectError: true });
+      await launch([f.reviewerCall(plan, lane, `retry-${lane}`)]);
+      finish(`retry-${lane}`, cleanResult);
+    }
+    await app.submit();
+    await app.turn();
+    assert.equal(f.status(), 'complete', 'the original successful sibling and CI still count');
   });
 });
 

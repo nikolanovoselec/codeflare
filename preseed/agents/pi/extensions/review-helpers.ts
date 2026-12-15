@@ -1128,7 +1128,7 @@ export function reviewTranscriptFacts(input: {
           : reviewerReport(nativeTerminal?.value?.text.match(/<result>([\s\S]*?)<\/result>/)?.[1]);
         if (!report) {
           lanes[lane] = { state: "incomplete", toolUseId: call.id };
-          return;
+          continue;
         }
       }
       const failed = notifications.some((candidate) => candidate.value?.succeeded === false);
