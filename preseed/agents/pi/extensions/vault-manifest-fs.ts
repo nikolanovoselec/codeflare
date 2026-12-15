@@ -32,7 +32,7 @@ export function collectVaultFileHashes(vaultRoot: string, sizes?: Map<string, nu
       const path = join(dir, entry.name);
       if (isVaultExcludedPath(vaultRoot, path)) continue;
       if (entry.isDirectory()) stack.push(path);
-      else if (entry.isFile()) {
+      else if (entry.isFile() && /\.md$/i.test(entry.name)) {
         const key = relative(vaultRoot, path).split(sep).join("/");
         const bytes = readFileSync(path);
         out[key] = sha256(bytes);

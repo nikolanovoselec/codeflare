@@ -17,6 +17,8 @@ from collections import Counter
 import json
 import os
 import re
+import stat
+import sys
 import subprocess
 import tempfile
 from pathlib import Path
@@ -173,6 +175,91 @@ def audit_sources(blob):
         raise MissingSources(f"Missing Vault evidence source: {summary}", counts)
 
 
+def verify_review(vault, questions, revisions):
+    paths = {str(vault / source) for question in questions for source in question['sources']}
+    if not isinstance(revisions, dict) or set(revisions) != paths:
+        raise ValueError('incomplete Vault review revisions')
+    for name in paths:
+        path = Path(name)
+        if not path.is_relative_to(vault) or '..' in path.parts or path.resolve(strict=True) != path or not path.is_file():
+            raise ValueError('unsafe Vault review path')
+        info = path.stat()
+        if revisions[name] != f'{info.st_dev}:{info.st_ino}:{info.st_ctime_ns}:{info.st_size}':
+            raise ValueError('Vault review evidence changed')
+
+
+def prune_missing(vault, prior):
+    """Only a confirmed absent path is a deletion. Never follow symlinks."""
+    absent = {}
+
+    def missing(row):
+        source = row.get('source_file')
+        if not isinstance(source, str) or not source.strip():
+            return False
+        path = vault / source
+        if path not in absent:
+            absent[path] = False
+            if (path.is_relative_to(vault) and '..' not in path.parts
+                    and path.relative_to(vault).parts[:1] not in [('Memory',), ('graphify-out',), ('.silverbullet',)]):
+                current = vault
+                for part in path.relative_to(vault).parts:
+                    current /= part
+                    try:
+                        if stat.S_ISLNK(current.lstat().st_mode):
+                            break
+                    except FileNotFoundError:
+                        absent[path] = True
+                        break
+        return absent[path]
+
+    removed = {node['id'] for node in prior['nodes'] if missing(node)}
+    links = _edge_table(prior)
+    touched = set()
+    kept = []
+    citations = {}
+    documents = {n['id']: vault / n['source_file'] for n in prior['nodes']
+                 if n.get('file_type') == 'document' and n.get('source_file')}
+    for link in links:
+        if (link.get('source_file') and link.get('confidence') in ('INFERRED', 'EXTRACTED')
+                and documents.get(link['source']) == vault / link['source_file']):
+            citations.setdefault(link['target'], set()).add(link['source'])
+        endpoints = {link['source'], link['target']}
+        observations = [row for row in link.get('also_seen', []) if not missing(row)]
+        if removed & endpoints or (missing(link) and not observations):
+            touched.update(endpoints)
+            continue
+        if missing(link):
+            link = {**link, **observations.pop(0)}
+        if 'also_seen' in link:
+            link['also_seen'] = observations
+        kept.append(link)
+    links[:] = kept
+    supported = set()
+    for container in (prior, prior.get('graph', {})):
+        groups = container.get('hyperedges', [])
+        for group in groups[:]:
+            if missing(group) or not removed.isdisjoint(group.get('nodes', [])):
+                touched.update(group.get('nodes', []))
+                groups.remove(group)
+            else:
+                supported.update(group.get('nodes', []))
+    # A legacy inference loses its only common witness when that document
+    # disappears. Keep endpoints that still have independent evidence.
+    def lost_witness(link):
+        if link.get('source_file') or link.get('confidence') != 'INFERRED':
+            return False
+        shared = citations.get(link['source'], set()) & citations.get(link['target'], set())
+        return shared and shared <= removed
+
+    links[:] = [link for link in links if not lost_witness(link)]
+    for link in links:
+        supported.update((link['source'], link['target']))
+    orphaned = touched - supported
+    prior['nodes'] = [node for node in prior['nodes'] if node['id'] not in removed
+                      and (node.get('source_file') or node['id'] not in orphaned)]
+    return [path for path, gone in absent.items() if gone]
+
+
 def recover_sources(prior, vault, choices):
     """Use only independent, already attributed document evidence. Never chain repairs."""
     nodes = {node['id']: node for node in prior['nodes']}
@@ -197,6 +284,8 @@ def recover_sources(prior, vault, choices):
             citations[doc['id']] = link['confidence']
 
     questions = []
+    deferred = set()
+
     def restore(item, subject, documents, automatic=False):
         sources = {}
         for key in sorted(documents):
@@ -204,7 +293,10 @@ def recover_sources(prior, vault, choices):
             sources.setdefault(vault / source, source)
         if not sources:
             return  # The strict re-audit below reports unresolved records.
-        options = list(sources.values())
+        options = [source for source in sources.values() if source.lower().endswith('.md')]
+        if not options:
+            deferred.add(id(item))
+            return
         index = 0
         if not automatic or len(options) > 1:
             if choices is not None:
@@ -236,13 +328,22 @@ def recover_sources(prior, vault, choices):
         left, right = witnesses.get(a, {}), witnesses.get(b, {})
         shared = [doc for doc in left.keys() & right.keys() if 'EXTRACTED' in (left[doc], right[doc])]
         restore(link, [label(a), link['relation'], label(b)], shared)
+    # No eligible document supports these broken legacy records. Do not
+    # assign an attachment path or retain a dangling relationship.
+    if deferred:
+        removed = {n['id'] for n in prior['nodes'] if id(n) in deferred}
+        prior['nodes'] = [n for n in prior['nodes'] if id(n) not in deferred]
+        links[:] = [e for e in links if id(e) not in deferred and e['source'] not in removed and e['target'] not in removed]
+        for container in (prior, prior.get('graph', {})):
+            groups = container.get('hyperedges', [])
+            groups[:] = [g for g in groups if removed.isdisjoint(g['nodes'])]
     audit_sources(prior)
     if choices is not None and len(questions) != len(choices):
         raise ValueError('unexpected Vault recovery choice')
     return questions
 
 
-def read_prior(graph: Path, *, preview=False, recovery=None, audit_only=False):
+def read_prior(graph: Path, *, preview=False, recovery=None, audit_only=False, reconcile=None, deleted=None):
     if graph.name != "vault-graph.json" or graph.resolve() != graph or graph.is_symlink():
         raise ValueError("unsafe Vault graph path")
     if not graph.exists() and recovery is None:
@@ -264,6 +365,11 @@ def read_prior(graph: Path, *, preview=False, recovery=None, audit_only=False):
                 if any(other.get('id') == key for other in prior['nodes']):
                     raise ValueError('conflicting legacy document identity')
                 node['id'] = key
+    if reconcile is not None:
+        relocate_captures(graph.parent.parent, prior, reconcile)
+        missing = prune_missing(graph.parent.parent, prior)
+        if deleted is not None:
+            deleted.extend(missing)
     try:
         audit_sources(prior)
     except MissingSources as error:
@@ -275,7 +381,8 @@ def read_prior(graph: Path, *, preview=False, recovery=None, audit_only=False):
                 raise error from None
             print(json.dumps({'digest': digest, 'questions': questions}, separators=(',', ':')))
         elif isinstance(recovery, dict) and recovery.get('digest') == digest and isinstance(recovery.get('choices'), list):
-            recover_sources(prior, graph.parent.parent, recovery['choices'])
+            questions = recover_sources(prior, graph.parent.parent, recovery['choices'])
+            verify_review(graph.parent.parent, questions, recovery.get('revisions', {}))
         else:
             raise
     else:
@@ -385,9 +492,11 @@ def relocate_captures(vault, prior, archived):
 
 def merge_semantic(extraction: dict[str, Any], graph: Path) -> None:
     """The extraction caller holds the writer lock through atomic publication."""
-    prior = read_prior(graph, recovery=extraction.get("recovery"))  # Recheck under the writer lock, even after preflight.
     archived = extraction.get('archived', {})
-    if not extraction.get("nodes") and not (archived and prior['nodes'] and not extraction.get('edges') and not extraction.get('hyperedges')):
+    reconcile = archived if extraction.get('reconcile') is True else None
+    deleted = []
+    prior = read_prior(graph, recovery=extraction.get('recovery'), reconcile=reconcile, deleted=deleted)
+    if not extraction.get("nodes") and not ((reconcile is not None or archived) and not extraction.get('edges') and not extraction.get('hyperedges')):
         raise ValueError("empty semantic extraction")
     import networkx as nx
     from graphify.cluster import cluster
@@ -395,7 +504,8 @@ def merge_semantic(extraction: dict[str, Any], graph: Path) -> None:
 
     audit_sources(extraction)
     vault = graph.parent.parent
-    relocate_captures(vault, prior, archived)
+    if reconcile is None:
+        relocate_captures(vault, prior, archived)
     evidence = _cumulative_evidence(vault, prior, extraction)
     expected = Counter(_attributions(vault, evidence))
     # NetworkX may collapse different relations on one pair for clustering.
@@ -411,6 +521,17 @@ def merge_semantic(extraction: dict[str, Any], graph: Path) -> None:
         persisted = json.loads(staged.read_text(encoding="utf-8"))
         if Counter(_attributions(vault, persisted)) != expected:
             raise ValueError("incomplete or misattributed Vault evidence after graph export")
+        audit_sources(persisted)
+        if extraction.get('recovery') is not None:
+            # Clustering can take seconds. Recheck the reviewed inputs at the
+            # publication boundary too; a stale work chunk must never commit.
+            read_prior(graph, recovery=extraction['recovery'], reconcile=reconcile)
+        for path in deleted:
+            try:
+                path.lstat()
+            except FileNotFoundError:
+                continue
+            raise ValueError('Vault source restored during merge')
         os.replace(staged, graph)
 
 
@@ -419,6 +540,7 @@ def main() -> None:
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--recovery-options", action="store_true", help="preview supported legacy repairs without writing")
     modes.add_argument("--audit", action="store_true", help="check saved sources without writing or loading Graphify")
+    parser.add_argument("--reconcile", action="store_true", help="preview pruning with frozen archive candidates on stdin")
     parser.add_argument("chunk", type=Path, nargs="?")
     parser.add_argument("vault_graph", type=Path)
     args = parser.parse_args()
@@ -426,7 +548,8 @@ def main() -> None:
         if args.chunk is not None:
             parser.error("--audit takes only the Vault graph path")
         try:
-            read_prior(args.vault_graph, preview=args.recovery_options, audit_only=args.audit)
+            archived = json.load(sys.stdin) if args.recovery_options and args.reconcile else None
+            read_prior(args.vault_graph, preview=args.recovery_options, audit_only=args.audit, reconcile=archived)
         except MissingSources as error:
             if args.recovery_options:
                 print(json.dumps({'code': 'vault_graph_missing_sources', 'counts': error.counts}))

@@ -103,6 +103,7 @@ export interface VaultExtractRequest {
   changedFiles: string[];
   stagedManifestHash: string;
   moreBatches?: true;
+  reconcile?: true;
   archived?: Record<string, string>;
   ownerSessionId?: string;
   createdAt?: number;
@@ -200,7 +201,7 @@ export function parseMemoryCaptureRequest(value: unknown): MemoryCaptureRequest 
 export function parseVaultExtractRequest(value: unknown): VaultExtractRequest | undefined {
   const candidate = record(value);
   if (candidate?.version !== 1 || !validRequestId(candidate.requestId)) return undefined;
-  if (!Array.isArray(candidate.changedFiles) || candidate.changedFiles.some((path) => typeof path !== "string" || !isAbsolute(path))) return undefined;
+  if (!Array.isArray(candidate.changedFiles) || candidate.changedFiles.some((path) => typeof path !== "string" || !isAbsolute(path) || !/\.md$/i.test(path))) return undefined;
   const archived = record(candidate.archived);
   if (candidate.archived !== undefined && (!archived || !Object.keys(archived).length
     || Object.entries(archived).some(([name, hash]) => !/^\d{4}-\d{2}-\d{2}T[\w.+-]+\.md$/.test(name)
@@ -218,6 +219,7 @@ export function parseVaultExtractRequest(value: unknown): VaultExtractRequest | 
     requestId: candidate.requestId,
     changedFiles: [...candidate.changedFiles].sort(),
     stagedManifestHash,
+    ...(candidate.reconcile === true ? { reconcile: true as const } : {}),
     ...(candidate.moreBatches === true ? { moreBatches: true as const } : {}),
     ...(archived ? { archived: archived as Record<string, string> } : {}),
     ...(ownerSessionId ? { ownerSessionId } : {}),
@@ -537,6 +539,24 @@ export function isVaultExcludedPath(vaultRoot: string, path: string): boolean {
   if (rel.startsWith("Raw/Sessions/") && !/^Raw\/Sessions\/[^./][^/]*\.md$/.test(rel)) return true;
   if (VAULT_PRESEED_ROOT_FILES.has(rel)) return true;
   return VAULT_GENERATED_PREFIXES.some((prefix) => rel === prefix || rel.startsWith(`${prefix}/`));
+}
+
+// A cheap invalidation key for reviewed documents. Never follow a link out
+// of the Vault, even when rechecking an untrusted persisted blocker.
+export function vaultCandidateRevision(root: string, path: string): string {
+  if (!path.startsWith(root + sep) || path.includes("\0") || !/\.md$/i.test(path)
+    || isVaultExcludedPath(root, path)) return "excluded";
+  try {
+    let current = root;
+    for (const part of path.slice(root.length + 1).split(sep)) {
+      if (!part || part === "." || part === "..") return "excluded";
+      current = join(current, part);
+      const stat = lstatSync(current, { bigint: true });
+      if (stat.isSymbolicLink()) return "link";
+      if (current === path && stat.isFile()) return `${stat.dev}:${stat.ino}:${stat.ctimeNs}:${stat.size}`;
+    }
+  } catch { /* Recheck when an unavailable document is restored. */ }
+  return "unavailable";
 }
 
 export const VAULT_MANIFEST_VERSION = 1;

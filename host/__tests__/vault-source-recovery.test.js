@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -45,8 +45,14 @@ test('REQ-VAULT-016: only a complete, pinned review with matching document evide
     writeFileSync(chunk, JSON.stringify({ nodes: [{ id: 'new', file_type: 'document', source_file: source }], edges: [], recovery }));
     return run(chunk);
   };
-  const valid = { digest, choices: [0] };
-  for (const bad of [undefined, { digest, choices: [] }, { digest, choices: [1] }, { digest, choices: [-1] }, { digest, choices: [false] }]) {
+  mkdirSync(join(dir, 'Notes'));
+  const path = join(dir, 'Notes/example.md');
+  writeFileSync(path, 'a supports b');
+
+  const stat = statSync(path, { bigint: true });
+  const revisions = { [path]: `${stat.dev}:${stat.ino}:${stat.ctimeNs}:${stat.size}` };
+  const valid = { digest, choices: [0], revisions };
+  for (const bad of [undefined, { digest, choices: [0] }, { digest, choices: [] }, { digest, choices: [1] }, { digest, choices: [-1] }, { digest, choices: [false] }]) {
     assert.notEqual(merge(bad).status, 0);
     assert.equal(readFileSync(graph, 'utf8'), original);
   }
@@ -74,7 +80,7 @@ test('REQ-VAULT-016: only a complete, pinned review with matching document evide
     writeFileSync(graph, JSON.stringify(prior));
     const preview = run('--recovery-options');
     assert.equal(preview.status, 0, preview.stderr);
-    const result = merge({ digest: JSON.parse(preview.stdout).digest, choices: [0] });
+    const result = merge({ ...valid, digest: JSON.parse(preview.stdout).digest });
     assert.equal(result.status, 0, result.stderr);
     const repaired = JSON.parse(readFileSync(graph));
     assert.equal(repaired.nodes.find(n => n.id === 'ref').source_file, 'Notes/example.md');
@@ -100,6 +106,8 @@ test('REQ-VAULT-038: extraction delivers a repair challenge and frozen note in t
     { id: 'ref', file_type: 'code', source_file: '' },
   ], links: [{ source: 'doc', target: 'ref', relation: 'cites', confidence: 'EXTRACTED', source_file: 'Notes/example.md' }] });
   writeFileSync(graph, original);
+  mkdirSync(join(vaultRoot, 'Notes'));
+  writeFileSync(join(vaultRoot, 'Notes/example.md'), 'reference');
   const note = join(vaultRoot, 'note.md');
   writeFileSync(note, 'Frozen note');
   const requestId = '12345678-1234-4234-8234-123456789abc';
@@ -175,13 +183,13 @@ test('REQ-VAULT-032: ordinary capture deletion does not block unrelated notes or
   writeFileSync(graph, JSON.stringify({ nodes: [{ id: 'old', file_type: 'document', source_file: source }], links: [] }));
   const chunk = join(dir, 'chunk.json');
   writeFileSync(chunk, JSON.stringify({ nodes: [{ id: 'new', file_type: 'document', source_file: 'Notes/new.md' }],
-    edges: [], hyperedges: [], archived: { [filename]: 'a'.repeat(64) } }));
+    edges: [], hyperedges: [], reconcile: true, archived: { [filename]: 'a'.repeat(64) } }));
   const run = () => spawnSync('python3', ['-BS', script, chunk, graph], {
     env: { ...process.env, PYTHONPATH: `${dir}:${join(dir, 'lib')}` }, encoding: 'utf8', timeout: 5000,
   });
   const result = run();
   assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(JSON.parse(readFileSync(graph)).nodes.map(n => n.source_file).sort(), ['Notes/new.md', source]);
+  assert.deepEqual(JSON.parse(readFileSync(graph)).nodes.map(n => n.source_file).sort(), ['Notes/new.md']);
 
   // The deletion has been promoted. A later archive reuses the filename,
   // but no frozen candidate authorizes this unrelated batch to move it.
@@ -196,6 +204,6 @@ test('REQ-VAULT-032: ordinary capture deletion does not block unrelated notes or
       edges: [], hyperedges: [], archived }));
     const later = run();
     assert.equal(later.status, 0, later.stderr);
-    assert.equal(JSON.parse(readFileSync(graph)).nodes.find(n => n.id === 'old').source_file, source);
+    assert.equal(JSON.parse(readFileSync(graph)).nodes.find(n => n.id === 'old'), undefined);
   }
 });

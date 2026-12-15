@@ -37,6 +37,7 @@ import {
   isRealUserPrompt,
   isGraphifyExtractionChunk,
   vaultGraphRevision,
+  vaultCandidateRevision,
   withVaultClaim,
   vaultAttemptId,
   vaultEvidenceSpoolRoot,
@@ -368,6 +369,7 @@ function stageVaultRequest(
     version: 1,
     requestId,
     changedFiles: batch.changedFiles,
+    ...(batch.reconcile ? { reconcile: true as const } : {}),
     ...(batch.more ? { moreBatches: true as const } : {}),
     ...(batch.archived ? { archived: batch.archived } : {}),
     stagedManifestHash,
@@ -420,7 +422,8 @@ function nextVaultBatch(paths: MemoryVaultPaths) {
     changedFiles.push(join(paths.vaultRoot, smallest.key));
     hashes[smallest.key] = smallest.hash;
   }
-  return { hashes, changedFiles, more: changedFiles.length < delta.length, archived };
+  const reconcile = !archived && Object.keys(committed.files).some(key => /\.md$/i.test(key) && !sizes.has(key));
+  return { hashes, changedFiles, reconcile, more: changedFiles.length < delta.length, archived };
 }
 
 function cleanupVaultEvidence(requestId: string): void {
@@ -475,11 +478,12 @@ function memorySuccessQualifies(paths: MemoryVaultPaths, request: MemoryCaptureR
 }
 
 function vaultSuccessQualifies(paths: MemoryVaultPaths, request: VaultExtractRequest, reminder: number): boolean {
-  if (!request.changedFiles.length && !request.archived) return true;
+  if (!request.changedFiles.length && !request.archived && !request.reconcile) return true;
   const path = requestChunkPath(paths, request.requestId, reminder);
   if (!regularVaultFile(path)) return false;
   const chunk = readJson(path);
   if (!isGraphifyExtractionChunk(chunk)) return false;
+  if (request.reconcile && (chunk as { reconcile?: unknown }).reconcile !== true) return false;
   if (JSON.stringify((chunk as { archived?: unknown }).archived) !== JSON.stringify(request.archived)) return false;
   const { nodes, edges, hyperedges } = chunk as Record<string, Array<Record<string, unknown>>>;
   const sources = new Set<unknown>(request.changedFiles);
@@ -566,14 +570,32 @@ function vaultBlockPath(paths: MemoryVaultPaths): string {
 function blockedRevision(paths: MemoryVaultPaths): string | undefined {
   const path = vaultBlockPath(paths);
   if (!existsSync(path)) return undefined;
-  const marker = readJson(path) as { revision?: unknown } | undefined;
+  const marker = readJson(path) as Record<string, unknown> | undefined;
+  const active = parseActiveExtractionRequest(marker);
+  if (active && (existsSync(`${path}.${active.requestId}.recheck`) || (marker?.reason && !currentReview(paths, marker)))) return "stale";
   return typeof marker?.revision === "string" && /^\d+:\d+:\d+:\d+$/.test(marker.revision) ? marker.revision : undefined;
+}
+
+const reviewReasons = new Map([
+  ["unsupported", "The supplied Markdown did not establish the relationship. Human review is required."],
+  ["excluded", "A recovery source is excluded from Vault indexing."],
+  ["context", "The Markdown excerpts lack enough context for review."],
+  ["unreadable", "A recovery note is missing, unreadable or empty."],
+  ["budget", "The recovery notes exceed the bounded evidence budget."],
+]);
+
+function currentReview(paths: MemoryVaultPaths, marker: Record<string, unknown>): boolean {
+  if (typeof marker.reason !== "string" || !reviewReasons.has(marker.reason)
+    || !marker.revisions || typeof marker.revisions !== "object" || Array.isArray(marker.revisions)) return false;
+  const entries = Object.entries(marker.revisions);
+  return entries.length <= 64 && entries.every(([file, value]) => typeof value === "string"
+    && vaultCandidateRevision(paths.vaultRoot, file) === value);
 }
 
 function missingSourceCounts(value: unknown): string | undefined {
   if (!value || typeof value !== "object") return undefined;
   const counts = Object.entries(value);
-  if (!counts.length || counts.some(([key, n]) => !["node", "edge", "observation", "hyperedge"].includes(key)
+  if (!counts.length || counts.some(([key, n]) => !["node", "edge", "observation", "hyperedge", "question"].includes(key)
     || !Number.isSafeInteger(n) || n < 1)) return undefined;
   return counts.map(([key, n]) => `${key}=${n}`).join(", ");
 }
@@ -590,11 +612,15 @@ function announceVaultBlock(pi: MemoryVaultPi, paths: MemoryVaultPaths): void {
     try {
       pi.sendMessage({
         customType: "background-extraction-blocked", display: true,
-        content: ["## Vault indexing blocked", `Missing sources: ${counts}.`,
+        content: ["## Vault indexing blocked", ...(marker.reason ? [
+          `${reviewReasons.get(String(marker.reason))} ${counts}.`,
+          "Pending notes are preserved. Change the graph or a supporting note, or explicitly request a fresh check:",
+          "`node ~/.pi/agent/scripts/vault-extraction-evidence.mjs recheck`",
+        ] : [`Missing sources: ${counts}.`,
           "The Vault owner must restore verified evidence. Pending notes are preserved. Indexing rechecks after the graph changes.",
-          "`python3 -IBS ~/.pi/agent/scripts/merge-vault-graph.py --audit ~/Vault/graphify-out/vault-graph.json`"].join("\n"),
+          "`python3 -IBS ~/.pi/agent/scripts/merge-vault-graph.py --audit ~/Vault/graphify-out/vault-graph.json`"] )].join("\n"),
         details: { items: [{ jobType: "vault-extract", requestId: marker.requestId, reminder: marker.reminder,
-          code: "vault_graph_missing_sources", counts: marker.counts }] },
+          code: marker.reason ? "vault_recovery_blocked" : "vault_graph_missing_sources", counts: marker.counts }] },
       }, { deliverAs: "followUp", triggerTurn: false });
     } catch { return false; } // Leave only the notice pending, never the extraction.
     writeJsonAtomic(path, { ...marker, pending: false });
@@ -621,11 +647,13 @@ function retireBlockedVault(pi: MemoryVaultPi, paths: MemoryVaultPaths, active: 
   catch { return false; }
   if (!regularVaultFile(path)) return false;
   const failure = readJson(path) as Record<string, unknown> | undefined;
-  if (failure?.code !== "vault_graph_missing_sources" || failure.attemptId !== vaultAttemptId(requestId, reminder)
+  const review = failure?.code === "vault_recovery_blocked";
+  if (!failure || (review ? !currentReview(paths, failure) : failure.code !== "vault_graph_missing_sources") || failure.attemptId !== vaultAttemptId(requestId, reminder)
     || failure.stagedManifestHash !== stagedManifestHash || typeof failure.revision !== "string"
     || failure.revision !== vaultGraphRevision(paths.vaultRoot) || !missingSourceCounts(failure.counts)) return false;
   if (blockedRevision(paths) !== failure.revision) {
     writeJsonAtomic(vaultBlockPath(paths), { version: 1, revision: failure.revision, counts: failure.counts,
+      ...(review ? { reason: failure.reason, revisions: failure.revisions } : {}),
       requestId, reminder, pending: true });
   }
   announceVaultBlock(pi, paths);
@@ -772,7 +800,7 @@ function replaceVaultRequest(
       return cleanupVaultRequest(paths, active);
     });
   };
-  if (!batch.changedFiles.length && !batch.archived) return retire();
+  if (!batch.changedFiles.length && !batch.archived && !batch.reconcile) return retire();
 
   const requestId = dependencies.randomUUID();
   stageVaultRequest(paths, batch, requestId, session, dependencies.now());
@@ -1182,7 +1210,14 @@ export function registerMemoryVault(pi: MemoryVaultPi, dependencies: MemoryVault
     if (blocker && blocker === vaultGraphRevision(paths.vaultRoot)) {
       announceVaultBlock(pi, paths);
     } else if (blocker) {
-      safeUnlink(vaultBlockPath(paths));
+      const path = vaultBlockPath(paths);
+      withVaultClaim(spawnSync, path, () => {
+        const active = parseActiveExtractionRequest(readJson(path));
+        if (blockedRevision(paths) !== blocker) return false;
+        safeUnlink(path);
+        if (active) safeUnlink(`${path}.${active.requestId}.recheck`);
+        return true;
+      });
       queuedLaunches.add(vaultRetryKey);
     }
     if (cadencePending || queuedLaunches.has(vaultRetryKey)) {

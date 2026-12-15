@@ -91,7 +91,7 @@ def collect(vault_root):
             rel = _rel(vault_root, abspath)
             # Match Pi Dirent semantics: never follow file or directory links,
             # even contained ones, so link paths cannot misattribute provenance.
-            if os.path.islink(abspath) or _excluded(rel):
+            if not name.lower().endswith(".md") or os.path.islink(abspath) or _excluded(rel):
                 continue
             # Fail the complete scan when any eligible file cannot be read.
             # The caller advances its cadence counter only on exit 0, so a
@@ -141,7 +141,7 @@ def accept_extraction(root, manifest, snapshot):
     frozen = load_manifest(snapshot)
     prior = load_manifest(manifest)
     changed = {key for key, value in frozen.items() if prior.get(key) != value}
-    if not changed or any(_excluded(key) or os.path.normpath(key) != key or os.path.isabs(key) for key in frozen):
+    if not changed or any(not key.lower().endswith(".md") or _excluded(key) or os.path.normpath(key) != key or os.path.isabs(key) for key in frozen):
         raise ValueError('invalid extraction snapshot')
     chunk = json.load(sys.stdin)
     documents = set()

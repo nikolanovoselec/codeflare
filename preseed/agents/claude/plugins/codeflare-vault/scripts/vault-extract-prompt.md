@@ -17,7 +17,7 @@ python3 ~/.claude/plugins/codeflare-vault/scripts/vault-manifest.py snapshot \
     /home/user/Vault /home/user/Vault/graphify-out/vault-extract-manifest.json "$SNAPSHOT"
 ```
 
-This prints the absolute path of every vault file whose CONTENT is new or
+This prints the absolute path of every eligible Markdown file whose CONTENT is new or
 changed since the last extraction (one per line). It compares the sha256 of
 the bytes against the manifest, NOT mtimes - so the R2 restore that resets
 every file's mtime to download-time does not make it re-report the whole
@@ -45,66 +45,12 @@ Read each changed file with the Read tool. Include a document node for every fil
   `source_file: null`. Use the wikilink target
   as both `id` (normalised: lowercase, `[a-z0-9_]` only) and `label`
   (verbatim).
-- **PDFs** (`*.pdf` in the changed-files list): see the PDF sub-step
-  below. Do NOT fall through to the binary skip path.
 - **Edges** between nodes you create: file `contains` heading; heading
   `references` concept (for each `[[wikilink]]` under it); concept
   `conceptually_related_to` concept when they co-occur in a single
   bullet or paragraph.
 
-#### 3a. PDF handling (Claude runtime only; do NOT skip PDFs as binary)
-<!-- source-anchor: claude-vault-pdf-handling -->
-
-This content/vision/citation path depends on Claude's native PDF-capable Read tool. It is not a cross-runtime parity claim; Pi's runtime has no PDF page reader and intentionally emits metadata-only document evidence.
-
-Vault PDFs typically arrive via SilverBullet drag-drop into Inbox or
-Notes. The `.md` note that wikilinks to the PDF is the only trace the
-prompt's text-only path captures - the PDF itself never reaches the
-graph. Both shapes need ingestion: the wikilink concept node (already
-covered above), AND a document node sourced from the PDF's actual
-contents.
-
-For each `*.pdf` in the changed-files list:
-
-1. **Read the PDF directly with the Read tool.** Claude's Read tool
-   handles PDFs natively - it renders pages as images and includes
-   them in your context, so you can "see" both text-layer and
-   scanned/image-only PDFs uniformly. For PDFs larger than 10 pages,
-   pass the `pages` parameter to limit to the first 20 pages (the
-   Read tool requires this for files > 10 pages and rejects the call
-   otherwise; without the cap the extraction would fail silently and
-   the high-water mark would still advance, leaving the PDF
-   permanently un-ingested).
-
-2. **Emit a document node for the PDF itself.** Label: the filename
-   without extension (e.g. `2026-05-18_21-44-36`). `file_type:
-   "document"`, `source_file:` the path relative to `/home/user/Vault/`
-   (e.g. `Inbox/2026-05-18/2026-05-18_21-44-36.pdf`).
-
-3. **Emit concept nodes for what you see.** Title text, prominent
-   headings, named entities (people, products, technologies),
-   identifiable diagrams, or named subjects visible on the rendered
-   pages. Each as a `concept` node with `source_file: null` so it
-   dedupes by label against other graphs. Add `references` edges from
-   the document node to each concept. Visual-only content (a single
-   photo with no caption) may yield only the document node itself -
-   that is still strictly better than the previous "skip silently"
-   behaviour.
-
-4. **Wikilink unification.** If the `.md` note that referenced the
-   PDF used a wikilink like `[[Inbox/2026-05-18/2026-05-18_21-44-36.pdf]]`,
-   it produced a concept node with that label. Emit an edge
-   `document<pdf_node> --cites--> concept<wikilink_label>` so the two
-   shapes connect in the Vault graph. ID-normalise
-   the wikilink label the same way as the bullet list above
-   (lowercase + `[a-z0-9_]` only) so the edge target matches the
-   concept node ID you would have minted from the wikilink.
-
-5. **Failures are non-fatal.** If the Read tool errors on a specific
-   PDF (corrupt file, password-protected, unsupported encoding),
-   emit just the bare document node with `source_file:` set and move
-   on. The high-water marker advance still happens, so the next
-   extraction does not retry the same broken file forever.
+Only extract Markdown in the frozen list. Do not read or index attachments, including PDFs, even as metadata. PDF extraction requires a separate explicit request.
 
 Edge confidence rubric (from graphify's schema):
 
