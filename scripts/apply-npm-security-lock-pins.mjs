@@ -54,10 +54,10 @@ const UNDICI_7_30_3 = Object.freeze({
   }
 });
 
-const UNDICI_8_14_0 = Object.freeze({
-  version: "8.14.0",
-  resolved: "https://registry.npmjs.org/undici/-/undici-8.14.0.tgz",
-  integrity: "sha512-MqM6wqORYo0jb1WFUwFKZTFWFz6VeBMPj9op5Hq+RvlrQjISQCyLEfx5+/iqOLWC/LL1HliJ5t0NP1BgYpXeVQ==",
+const UNDICI_8_14_1 = Object.freeze({
+  version: "8.14.1",
+  resolved: "https://registry.npmjs.org/undici/-/undici-8.14.1.tgz",
+  integrity: "sha512-mZ8eZekRw1Cv94xAigmXNwZJqvLz8VSt4w61TYkf61twqjTMog818vNzOIbnnuUeyWE5VrKQHG3607WVwRHEGQ==",
   license: "MIT",
   engines: {
     node: ">=22.19.0"
@@ -116,7 +116,7 @@ function main() {
       securityPin = NONRECURSIVE_GLOB_MATCH_1_1_0;
     } else if (packagePath === 'node_modules/undici' || packagePath.endsWith('/node_modules/undici')) {
       if (metadata.version.startsWith('7.')) securityPin = UNDICI_7_30_3;
-      if (metadata.version.startsWith('8.')) securityPin = UNDICI_8_14_0;
+      if (metadata.version.startsWith('8.')) securityPin = UNDICI_8_14_1;
     } else if (packagePath === 'node_modules/ip-address' || packagePath.endsWith('/node_modules/ip-address')) {
       if (metadata.version.startsWith('10.')) securityPin = IP_ADDRESS_10_7_7;
     }
