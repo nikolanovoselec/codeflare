@@ -90,17 +90,20 @@ Webhook signature validation and replay/threat controls belong to [Security](sec
 <a id="timekeeper-do-usage-tracking"></a>
 ## Usage Accounting
 
-One Timekeeper Durable Object owns each user's in-flight usage accumulator. A ping carries bound bucket, session, cumulative total, and email. Timekeeper validates the bound identity, calculates a per-session delta, clamps one ping to 300 seconds, caps remembered session totals at 30 hashed identities, persists accounting state, and arms its alarm. <!-- @impl: src/timekeeper/index.ts::Timekeeper -->
+One Timekeeper Durable Object owns each user's in-flight usage accumulator. Timekeeper validates the bucket and email, compares the session’s cumulative seconds with its last committed total and credits at most 300 seconds per ping. A lower positive total starts a new counter. Replaying the same total adds nothing. Timekeeper persists positive deltas and arms its alarm. <!-- @impl: src/timekeeper/index.ts::handlePing -->
 
 | State | Authority / behavior |
 |---|---|
-| `pendingSeconds`, per-session totals, live baseline, period counters | Versioned `accountingState:v2` in Timekeeper storage; restored through `blockConcurrencyWhile`, migrating legacy accumulator keys |
+| `pendingSeconds`, up to 30 session totals, live baseline, period counters | Versioned `accountingState:v2` in Timekeeper storage; restored through `blockConcurrencyWhile`, migrating legacy accumulator keys |
+| Evicted session totals | One `sessionTotal:<hash>` entry per displaced session in the same Durable Object. A positive delta moves the full reported total back into the active set in the accounting transaction. |
 | Aggregated day/week/month/year/all-time serving record | `timekeeper:{bucket}` KV after successful flush |
 | Real-time usage query | Flushed KV plus pending durable accumulator |
 | Monthly entitlement | Effective tier configuration, not client-provided quota or a historical D1 total |
 | Historical snapshots/outbox | Timekeeper period state and retained rollover outbox feed D1 separately; acknowledgment releases sent outbox entries |
 
-Positive historical accounting stages state and marker-cache changes until persistence succeeds, so a failed transaction does not publish speculative in-memory totals. The FIFO marker cache holds at most 128 keys; eviction reloads durable markers without recounting distinct sessions, independently of durable cleanup.
+Timekeeper reads a displaced total alongside any missing period markers. It updates in-memory totals and markers only after the transaction succeeds, so retries use the last committed total even after a restart. This cannot recover baselines discarded before the fix or correct past usage. <!-- @impl: src/timekeeper/index.ts::handlePing -->
+
+The FIFO marker cache holds at most 128 keys; eviction reloads durable markers without recounting distinct sessions, independently of durable cleanup.
 
 Pending usage is decremented only after a successful KV write. A flush credits the batch to the live KV periods current at flush time. Live usage reads add pending usage to matching daily and monthly KV totals; a failed KV read reports pending usage alone. A failed flush requests a retry after 30 seconds, but the shared alarm may wake sooner. Timekeeper identity mismatch fails closed with 403. Healthy session metrics report in every deployment mode; recovery and stopping ticks do not. Timekeeper makes quota and trial decisions for SaaS. It is an accounting and quota signal, not an atomic session-admission reservation. D1 history is separate and never overrides quota truth. <!-- @impl: src/timekeeper/index.ts::alarm --> <!-- @impl: src/timekeeper/index.ts::handleGetUsage -->
 

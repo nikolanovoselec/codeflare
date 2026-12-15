@@ -486,30 +486,35 @@ export class Timekeeper {
     // Clamp to MAX_DELTA_PER_PING to prevent huge spikes from corrupt sessionTotals.
     const MAX_DELTA_PER_PING = 300; // 5 minutes max per ping cycle
     const sessionHash = await hashSessionId(body.sessionId);
-    const previousTotal = this.sessionTotals[sessionHash] ?? 0;
-    const delta = body.totalSeconds < previousTotal
-      ? Math.min(body.totalSeconds, MAX_DELTA_PER_PING)
-      : Math.min(body.totalSeconds - previousTotal, MAX_DELTA_PER_PING);
-
-    if (delta > 0) {
+    const cachedTotal = this.sessionTotals[sessionHash];
+    if (body.totalSeconds > 0 && body.totalSeconds !== cachedTotal) {
       const now = new Date();
       const candidateMarkers = markerKeysFor(now, sessionHash);
-      let committedState = this.accountingState;
-      let committedMarkers = new Set(this.markerCache);
       const persist = async (storage: DurableObjectStorage | DurableObjectTransaction) => {
-        // Transaction callbacks can retry; never publish speculative memory.
+        // Read a displaced baseline alongside the distinct-period markers, never on a hot hit.
         const markers = new Set(this.markerCache);
         const unknownMarkers = candidateMarkers.filter((key) => !markers.has(key));
-        if (unknownMarkers.length > 0) {
-          const stored = await storage.get<boolean>(unknownMarkers);
-          for (const key of unknownMarkers) {
-            if (stored instanceof Map && stored.has(key)) markers.add(key);
-          }
+        const baselineKey = `sessionTotal:${sessionHash}`;
+        const keysToRead = cachedTotal === undefined ? [...unknownMarkers, baselineKey] : unknownMarkers;
+        const stored = keysToRead.length ? await storage.get<boolean | number>(keysToRead) : undefined;
+        const baseline = stored?.get(baselineKey);
+        const previousTotal = cachedTotal ?? (typeof baseline === 'number' ? baseline : 0);
+        const delta = body.totalSeconds < previousTotal
+          ? Math.min(body.totalSeconds, MAX_DELTA_PER_PING)
+          : Math.min(body.totalSeconds - previousTotal, MAX_DELTA_PER_PING);
+        if (delta === 0) return;
+        for (const key of unknownMarkers) {
+          if (stored?.has(key)) markers.add(key);
         }
         const applied = applyPositiveDelta(this.accountingState, sessionHash, delta, now, markers);
         const totals = { ...applied.state.sessionTotals, [sessionHash]: body.totalSeconds };
         const keys = Object.keys(totals);
-        for (const key of keys.slice(0, Math.max(0, keys.length - 30))) delete totals[key];
+        // Move totals between the bounded state and overflow in the same commit.
+        for (const key of keys.slice(0, Math.max(0, keys.length - 30))) {
+          await storage.put(`sessionTotal:${key}`, totals[key]);
+          delete totals[key];
+        }
+        if (baseline !== undefined) await storage.delete(baselineKey);
         const nextState = { ...applied.state, sessionTotals: totals };
         for (const key of applied.markerKeys) {
           await storage.put(key, true);
@@ -522,22 +527,23 @@ export class Timekeeper {
           if (markers.size <= 128) break;
           markers.delete(key);
         }
-        committedState = nextState;
-        committedMarkers = markers;
+        return { nextState, markers };
       };
-      if (typeof this.ctx.storage.transaction === 'function') await this.ctx.storage.transaction(persist);
-      else await persist(this.ctx.storage);
-      this.accountingState = committedState;
-      this.markerCache = committedMarkers;
-      this.pendingSeconds = this.accountingState.pendingSeconds;
-      this.sessionTotals = this.accountingState.sessionTotals;
-      this.lastFlushedMonthlyTotal = this.accountingState.lastFlushedMonthlyTotal;
+      const committed = typeof this.ctx.storage.transaction === 'function'
+        ? await this.ctx.storage.transaction(persist) : await persist(this.ctx.storage);
+      if (committed) {
+        this.accountingState = committed.nextState;
+        this.markerCache = committed.markers;
+        this.pendingSeconds = this.accountingState.pendingSeconds;
+        this.sessionTotals = this.accountingState.sessionTotals;
+        this.lastFlushedMonthlyTotal = this.accountingState.lastFlushedMonthlyTotal;
 
-      const existingAlarm = await this.ctx.storage.getAlarm();
-      if (!existingAlarm) {
-        this.userKey ??= await userKeyForEmail(this.email!);
-        const phase = await historyPhase(this.userKey);
-        await this.ctx.storage.setAlarm(nextRegularAlarm(Math.floor(Date.now() / 1_000), phase.offset));
+        const existingAlarm = await this.ctx.storage.getAlarm();
+        if (!existingAlarm) {
+          this.userKey ??= await userKeyForEmail(this.email!);
+          const phase = await historyPhase(this.userKey);
+          await this.ctx.storage.setAlarm(nextRegularAlarm(Math.floor(Date.now() / 1_000), phase.offset));
+        }
       }
     }
 

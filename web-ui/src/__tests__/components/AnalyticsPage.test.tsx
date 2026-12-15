@@ -477,10 +477,13 @@ describe('Dated Analytics history, comparison and exports (REQ-SUB-029)', () => 
 
   it('opens a sparse comparison and selects a dated column by keyboard without losing the order', async () => {
     const ordered: Report = { ...december, sort: 'email', direction: 'asc' };
-    const comparison: Report = { ...ordered, dataSince: '2026-08-01T00:00:00.000Z', totalUsers: 3, users: [
+    const retained: User = { ...deleted, userKey: 'd'.repeat(64), email: 'retained@example.com',
+      runtimeSeconds: 0, sessionCount: 0, sharePercent: 0, historyUpdatedAt: deleted.deletedAt, cells: [null, 0] };
+    const comparison: Report = { ...ordered, dataSince: '2026-08-01T00:00:00.000Z', totalUsers: 4, users: [
       { ...alex, cells: [null, 34380] },
       { ...missing, userKey: deleted.userKey, email: deleted.email, accountStatus: 'deleted',
         deletedAt: deleted.deletedAt, dataSince, cells: [7200, null] },
+      retained,
       { ...missing, dataSince, cells: [0, null] },
     ] };
     serve({ report: ordered }, { report: comparison, view: 'compare' },
@@ -495,7 +498,13 @@ describe('Dated Analytics history, comparison and exports (REQ-SUB-029)', () => 
     expect(matrix).not.toHaveTextContent(/Oct|Nov/);
     expect(row(matrix, /former@/)).toHaveTextContent(/deleted.*2h 00m.*no record/i);
     expect(within(row(matrix, /former@/)).queryByRole('link', { name: /former@/ })).toBeNull();
-    const [recordedZero, absent] = within(row(matrix, /roster@/)).getAllByRole('cell');
+    const retainedRow = row(matrix, /retained@/);
+    expect(retainedRow).toHaveTextContent(/deleted.*no record.*0s/i);
+    const detail = within(retainedRow).getByRole('link', { name: retained.email }) as HTMLAnchorElement;
+    expect(detail.pathname).toBe(`/admin/analytics/users/${retained.userKey}`);
+    const roster = within(row(matrix, /roster@/));
+    expect(roster.queryByRole('link')).toBeNull();
+    const [recordedZero, absent] = roster.getAllByRole('cell');
     expect(recordedZero).toHaveTextContent(/^0s$/);
     expect(absent).toHaveTextContent(/^No record$/);
     expect(row(matrix, /alex@/)).toHaveTextContent(/no record.*9h 33m/i);

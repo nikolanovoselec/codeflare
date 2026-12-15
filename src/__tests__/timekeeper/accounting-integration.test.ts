@@ -18,9 +18,9 @@ function createHarness(initial: Record<string, unknown> = {}) {
         values.delete(key);
       }
     }),
-    transaction: vi.fn(async (callback: (txn: typeof storage) => Promise<void>) => {
+    transaction: vi.fn(async <T>(callback: (txn: typeof storage) => Promise<T>) => {
       const before = new Map(values);
-      try { await callback(storage); } catch (error) {
+      try { return await callback(storage); } catch (error) {
         values.clear(); for (const [key, value] of before) values.set(key, value);
         throw error;
       }
@@ -53,6 +53,15 @@ function ping(sessionId: string, totalSeconds: number): Request {
 
 async function settle(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+async function expectUsage(harness: ReturnType<typeof createHarness>, seconds: number, sessions: number) {
+  const usage = await harness.timekeeper.fetch(new Request('http://timekeeper/usage'));
+  expect(await usage.json()).toMatchObject({ dailySeconds: seconds, monthlySeconds: seconds });
+  const state = harness.values.get('accountingState:v2') as AccountingStateV2;
+  for (const kind of ['day', 'week', 'month', 'year'] as const) {
+    expect(state.periods[kind]).toMatchObject({ runtimeSeconds: seconds, sessionCount: sessions });
+  }
 }
 
 describe('Timekeeper AccountingStateV2 integration (REQ-SUB-025)', () => {
@@ -92,26 +101,44 @@ describe('Timekeeper AccountingStateV2 integration (REQ-SUB-025)', () => {
     expect(Object.values(state.periods).map(p => [p.runtimeSeconds, p.sessionCount])).toEqual([[90, 2], [90, 2], [90, 2], [90, 2]]);
   });
 
-  it('REQ-SUB-025 AC5: evicted markers are read durably, including after restart, without recounting a session', async () => {
+  it('REQ-SUB-025 AC3/5: evicted sessions add only new seconds on replay and after restart', async () => {
     const harness = createHarness();
-    await settle();
-    // Four markers per session exceed the 128-marker cache without a load workload.
+    // Exceed both the 30 totals and the 128 distinct-period markers.
     for (let i = 0; i < 34; i++) await harness.timekeeper.fetch(ping(`session-${i}`, 1));
-    const reads: string[] = [];
-    const get = harness.storage.get.getMockImplementation()!;
-    harness.storage.get.mockImplementation(async key => {
-      if (Array.isArray(key)) reads.push(...key);
-      return get(key);
-    });
+    const state = harness.values.get('accountingState:v2') as AccountingStateV2;
+    expect(Object.keys(state.sessionTotals)).toHaveLength(30);
+    expect(JSON.stringify([...harness.values])).not.toContain('session-0');
     await harness.timekeeper.fetch(ping('session-0', 1));
-    expect(reads.some(key => key.startsWith('historyMarker:'))).toBe(true);
-    let state = harness.values.get('accountingState:v2') as AccountingStateV2;
-    expect(Object.values(state.periods).map(p => p.sessionCount)).toEqual([34, 34, 34, 34]);
+    await expectUsage(harness, 34, 34);
+    await harness.timekeeper.fetch(ping('session-0', 2));
+    await expectUsage(harness, 35, 34);
+
     const restarted = createHarness(Object.fromEntries(harness.values));
-    await settle();
-    await restarted.timekeeper.fetch(ping('session-0', 2));
-    state = restarted.values.get('accountingState:v2') as AccountingStateV2;
-    expect(Object.values(state.periods).map(p => p.sessionCount)).toEqual([34, 34, 34, 34]);
+    await restarted.timekeeper.fetch(ping('session-1', 1));
+    await expectUsage(restarted, 35, 34);
+    await restarted.timekeeper.fetch(ping('session-1', 61));
+    await expectUsage(restarted, 95, 34);
+  });
+
+  it('REQ-SUB-025 AC2/5: a failed eviction transaction leaves the returning session safe to retry', async () => {
+    const harness = createHarness();
+    // The first credit is capped, but the baseline is the full cumulative report.
+    await harness.timekeeper.fetch(ping('returning', 600));
+    for (let i = 0; i < 30; i++) await harness.timekeeper.fetch(ping(`other-${i}`, 1));
+    const put = harness.storage.put.getMockImplementation()!;
+    harness.storage.put.mockImplementation(async (key, value) => {
+      if (key === 'accountingState:v2') throw new Error('commit failed');
+      return put(key, value);
+    });
+    await expect(harness.timekeeper.fetch(ping('returning', 660))).rejects.toThrow('commit failed');
+    await expectUsage(harness, 330, 31);
+    harness.storage.put.mockImplementation(put);
+    await harness.timekeeper.fetch(ping('returning', 660));
+    await expectUsage(harness, 390, 31);
+    const restarted = createHarness(Object.fromEntries(harness.values));
+    await restarted.timekeeper.fetch(ping('returning', 660));
+    await restarted.timekeeper.fetch(ping('other-0', 1));
+    await expectUsage(restarted, 390, 31);
   });
 
   it('uses one accounting-state write and zero KV reads for repeated positive pings', async () => {

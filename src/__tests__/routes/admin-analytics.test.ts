@@ -392,6 +392,15 @@ describe('Native history, comparison and user detail (REQ-SUB-026, REQ-SUB-029)'
     expect(await report(query)).toMatchObject({ outsideRetention: true, users: [{ runtimeSeconds: 300 }] });
     const rows = await download(query, 'day-2025-11-10-to-2025-11-10');
     expect(rows[0].coverage).toBe('outside_retention');
+
+    await record(bob, snapshot('day', '2026-12-15', 60));
+    expect(await report('view=compare&period=day&start=2026-12-15')).toMatchObject({
+      outsideRetention: false,
+      series: [
+        { start: '2025-11-10', outsideRetention: true, runtimeSeconds: 300 },
+        { start: '2026-12-15', outsideRetention: false, runtimeSeconds: 60 },
+      ],
+    });
   });
 
   it('still reports an older retained native month when daily detail has expired', async () => {
