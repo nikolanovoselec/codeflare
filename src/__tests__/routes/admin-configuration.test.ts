@@ -358,7 +358,11 @@ describe('REQ-SETUP-032: independent deployment branding', () => {
   const save = (app: ReturnType<typeof createApp>['app'], patch: unknown) => app.request(path, {
     method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch),
   });
-  beforeEach(() => { mockRole = 'admin'; mockAuthReject = false; });
+  beforeEach(async () => {
+    mockRole = 'admin';
+    mockAuthReject = false;
+    await brandingDb.prepare('DELETE FROM deployment_branding').run();
+  });
 
   it('restricts branding reads and writes to administrators', async () => {
     const { app } = createApp({ USAGE_DB: brandingDb });

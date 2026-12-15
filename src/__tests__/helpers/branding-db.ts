@@ -1,4 +1,5 @@
-import { env } from 'cloudflare:test';
+// Access the binding directly: cloudflare:test loads the whole Worker during mock setup.
+import { env } from 'cloudflare:workers';
 import type { Env } from '../../types';
 // @ts-expect-error Vite raw-loader module used only by the Workers test runtime.
 import migration from '../../../migrations/usage/0010_branding.sql?raw';

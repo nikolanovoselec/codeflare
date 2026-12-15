@@ -1853,7 +1853,7 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
     expect(existsSync(vaultPointerPath(harness))).toBe(true);
   });
 
-  it.each(['empty', 'unsupported', 'explicit', 'budget', 'oversized', 'invalid', 'fallback', '64 paths', '64 verified', '65 paths'])('REQ-VAULT-040: suppress repeated recovery failures until relevant change: %s', async mode => {
+  async function checkRecovery(mode: string) {
     const h = makeHarness();
     vi.stubEnv('TMPDIR', h.root);
     const { vaultRoot, vaultPromptFile, vaultManifestFile, cacheDir } = h.paths;
@@ -1951,7 +1951,10 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
     }
     expect(fresh.reminder).toBe(0);
     expect(readFileSync(vaultManifestFile)).toEqual(committed);
-  });
+  }
+
+  it.each(['empty', 'unsupported', 'explicit', 'budget', 'oversized', 'invalid', 'fallback', '64 paths', '65 paths'])('REQ-VAULT-040: suppress repeated recovery failures until relevant change: %s', checkRecovery);
+  it('REQ-VAULT-042: exclude private witnesses from verified revisions at the 64-path limit', () => checkRecovery('64 verified'));
 
   it.each([undefined, 'context', 'unsupported'])('REQ-VAULT-040: apply upgrade retry policy to legacy pause: %s', async reason => {
     const h = makeHarness();
