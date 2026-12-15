@@ -481,7 +481,7 @@ describe('Dated Analytics history, comparison and exports (REQ-SUB-029)', () => 
       { ...alex, cells: [null, 34380] },
       { ...missing, userKey: deleted.userKey, email: deleted.email, accountStatus: 'deleted',
         deletedAt: deleted.deletedAt, dataSince, cells: [7200, null] },
-      { ...missing, cells: [null, null] },
+      { ...missing, dataSince, cells: [0, null] },
     ] };
     serve({ report: ordered }, { report: comparison, view: 'compare' },
       { report: { ...past, sort: 'email', direction: 'asc' } });
@@ -495,7 +495,11 @@ describe('Dated Analytics history, comparison and exports (REQ-SUB-029)', () => 
     expect(matrix).not.toHaveTextContent(/Oct|Nov/);
     expect(row(matrix, /former@/)).toHaveTextContent(/deleted.*2h 00m.*no record/i);
     expect(within(row(matrix, /former@/)).queryByRole('link', { name: /former@/ })).toBeNull();
+    const [recordedZero, absent] = within(row(matrix, /roster@/)).getAllByRole('cell');
+    expect(recordedZero).toHaveTextContent(/^0s$/);
+    expect(absent).toHaveTextContent(/^No record$/);
     expect(row(matrix, /alex@/)).toHaveTextContent(/no record.*9h 33m/i);
+    expect(within(row(matrix, /alex@/)).getByRole('link', { name: alex.email })).toBeVisible();
     expect(row(matrix, /all users/i)).toHaveTextContent(/2h 00m.*9h 33m/);
     expect(params()).toMatchObject({ view: 'compare', start: '2026-12' });
     download(/export (periods|breakdown)/i, 'breakdown-month-2026-12-01-to-2026-12-31',

@@ -336,9 +336,11 @@ describe('Native history, comparison and user detail (REQ-SUB-026, REQ-SUB-029)'
   it('derives each column’s partial history from its contributors before paging', async () => {
     directory(alice);
     await record(bob, snapshot('month', '2026-10', 42, 1, '2026-10-29T12:00:00.000Z'));
-    await record(cara, snapshot('month', '2026-09', 60, 1, '2026-09-01T10:00:00.000Z'));
+    await record(cara, snapshot('month', '2026-09', 60, 1, '2026-09-01T10:00:00.000Z'),
+      snapshot('month', '2026-10', 18, 1, '2026-10-01T10:00:00.000Z'));
     const query = `view=compare&${december}&limit=1&sort=email&direction=asc`;
-    const columns = [{ start: '2026-09', partialHistory: false }, { start: '2026-10', partialHistory: true }];
+    const columns = [{ start: '2026-09', partialHistory: false },
+      { start: '2026-10', runtimeSeconds: 60, partialHistory: true }];
     expect(await report(query)).toMatchObject({ users: [{ email: alice }], dataSince: null,
       historyUpdatedAt: null, series: columns });
     const firstCapture = '2026-09-23T12:00:00.000Z';
