@@ -626,6 +626,12 @@
 
 .session-switcher[data-workspace-mode].session-switcher--mobile { padding: 0; }
 
+/* Center the capitals on the icons; keep overshoot inside the accent fill. */
+.session-switcher[data-workspace-mode]:not(.session-switcher--mobile) > span {
+  text-box: trim-both cap alphabetic;
+  padding-block: 0.2em;
+}
+
 /* Sweep the visible glyphs only, never the chevron or hidden fit probe. */
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
   @supports (background-clip: text) and (-webkit-text-fill-color: transparent) and (mask-image: linear-gradient(black, black)) {

@@ -1781,13 +1781,16 @@ try {
     };
     checkFrame();
     checkLaunch();
-    // Measure the visible capitals, not the line box or the button's position.
-    const launchCap = doc.createElement('span');
-    launchCap.style.cssText = 'display:inline-block;height:1cap;vertical-align:baseline';
+    // Compare the visible capitals, not the font's line box.
+    function checkCapCenter(label, target, description) {
+      const cap = doc.createElement('span');
+      cap.style.cssText = 'display:inline-block;height:1cap;vertical-align:baseline';
+      label.append(cap);
+      near(box(cap).top + box(cap).height / 2, box(target).top + box(target).height / 2, description);
+      cap.remove();
+    }
     const launchLabel = button.firstElementChild;
-    launchLabel.append(launchCap);
-    near(box(launchCap).top + box(launchCap).height / 2, box(button).top + box(button).height / 2, 'NEW SESSION capitals centered in button');
-    launchCap.remove();
+    checkCapCenter(launchLabel, button, 'NEW SESSION capitals centered in button');
     const mode = doc.createElement('button');
     mode.className = 'session-switcher';
     mode.innerHTML = '<span></span><svg width="18" height="18" fill="currentColor"></svg>';
@@ -1832,6 +1835,8 @@ try {
       if (label.fontSize !== '16px' || label.fontWeight !== '600' || label.textTransform !== 'uppercase'
           || doc.defaultView.getComputedStyle(mode, '::before').backgroundImage !== 'none'
           || textStyle(chevron).fill !== textStyle(mode).color) throw Error(width + ': mode label, rim or chevron');
+      checkCapCenter(letters, chevron, title + ' centered on chevron');
+      checkCapCenter(letters, find('.header-settings-button span'), title + ' centered on header actions');
       checkModeSweep(surface, false);
     }
     chevron.remove();
