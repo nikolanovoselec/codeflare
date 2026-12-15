@@ -4,13 +4,18 @@
  * The root session owns durable extraction requests and high-water state. Background
  * agents only produce notes and request receipts and report native completion.
  */
+import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { registerActiveSessionTranscriptTrimming, type TranscriptTrimIdentity } from "./active-session-transcript-trimming";
 import {
+  closeSync,
+  constants,
   existsSync,
+  fstatSync,
   linkSync,
   lstatSync,
   mkdirSync,
+  openSync,
   realpathSync,
   readdirSync,
   readFileSync,
@@ -407,15 +412,14 @@ function cleanupVaultRequest(paths: MemoryVaultPaths, active: ActiveVaultRequest
     }
   }
   cleanupVaultEvidence(active.request.requestId);
-  const current = readActivePointer(vaultActiveVarsPath(paths));
-  if (current?.requestId === active.pointer.requestId) safeUnlink(vaultActiveVarsPath(paths));
+  const released = removeVaultPointer(paths, active.pointer.requestId);
   safeUnlink(stagedManifestPath(paths, active.request.requestId));
   for (let reminder = 0; reminder <= 5; reminder++) {
     const receipt = requestChunkPath(paths, active.request.requestId, reminder);
     safeUnlink(receipt);
     safeUnlink(`${receipt}.work`);
   }
-  return true;
+  return released;
 }
 
 function regularVaultFile(path: string): boolean {
@@ -634,26 +638,42 @@ function replaceVaultRequest(
   }
 }
 
-// A cadence or recovery scan may reclaim a dangling pointer, but a failed
-// read is not proof of retirement. Never remove a changed pointer.
-function reclaimDanglingVaultPointer(paths: MemoryVaultPaths): boolean {
+// Retirement and cadence reclamation must exclude each other on the same
+// pointer inode. Publication only links into an empty slot, never over it.
+function removeVaultPointer(paths: MemoryVaultPaths, retiringId?: string): boolean {
   const path = vaultActiveVarsPath(paths);
+  let fd: number | undefined;
   try {
-    const bytes = readFileSync(path, "utf8");
+    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const generation = fstatSync(fd);
+    if (!generation.isFile()) return false;
+    // Linux flock follows the open file description shared with child fd 3.
+    // The parent retains the claim until close, including after flock exits.
+    const claim = spawnSync("/usr/bin/flock", ["-n", "3"], {
+      stdio: ["ignore", "ignore", "ignore", fd], timeout: 1000,
+    });
+    if (claim.status !== 0) return false;
+    const current = lstatSync(path);
+    if (current.dev !== generation.dev || current.ino !== generation.ino) return false;
     try {
-      const pointer = parseActiveExtractionRequest(JSON.parse(bytes));
-      if (pointer) {
+      const pointer = parseActiveExtractionRequest(JSON.parse(readFileSync(path, "utf8")));
+      if (retiringId !== undefined) {
+        if (pointer?.requestId !== retiringId) return false;
+      } else if (pointer) {
         const snapshot = readFileSync(vaultExecutionVarsPath(paths, pointer.requestId), "utf8");
         if (parseVaultExtractRequest(JSON.parse(snapshot))?.requestId === pointer.requestId) return false;
       }
     } catch (error) {
-      if (!(error instanceof SyntaxError) && (error as NodeJS.ErrnoException).code !== "ENOENT") return false;
+      // Only a recovery scan may reclaim malformed or dangling state.
+      if (retiringId !== undefined || (!(error instanceof SyntaxError)
+        && (error as NodeJS.ErrnoException).code !== "ENOENT")) return false;
     }
-    if (readFileSync(path, "utf8") !== bytes) return false;
     unlinkSync(path);
     return true;
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === "ENOENT";
+  } finally {
+    if (fd !== undefined) closeSync(fd);
   }
 }
 
@@ -669,7 +689,7 @@ function detectNewVaultRequestWhenNoneExists(
     const stale = typeof active.request.createdAt === "number"
       && dependencies.now() - active.request.createdAt >= EXTRACTION_RUNNING_TTL_MS;
     if (!foreign || !stale) return true;
-  } else if (!reclaimDanglingVaultPointer(paths)) return false;
+  } else if (!removeVaultPointer(paths)) return false;
   return replaceVaultRequest(paths, dependencies, session, ctx, active);
 }
 

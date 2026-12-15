@@ -48,15 +48,29 @@ import { recallBlock } from '../../../preseed/agents/pi/extensions/post-compacti
 // Model an unreadable eligible file without relying on chmod under root.
 const readFailure = vi.hoisted(() => ({ path: '' }));
 const retirementFailure = vi.hoisted(() => ({ unlink: '', replace: '' }));
+const pointerRace = vi.hoisted(() => ({
+  path: '', beforeUnlink: undefined as (() => void) | undefined,
+  pendingRead: undefined as { path: string; bytes: string } | undefined,
+}));
 const sweep = vi.hoisted(() => ({ path: '', afterRemoval: undefined as (() => void) | undefined }));
 const spoolFailure = vi.hoisted(() => ({ path: '' }));
 vi.mock('node:fs', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs')>();
   return { ...fs, readFileSync: (path: Parameters<typeof fs.readFileSync>[0], ...args: unknown[]) => {
+    if (pointerRace.pendingRead && path === pointerRace.pendingRead.path) {
+      const { bytes } = pointerRace.pendingRead;
+      pointerRace.pendingRead = undefined;
+      return bytes;
+    }
     if (path === readFailure.path) throw Object.assign(new Error('fixture eligible-file read failed'), { code: 'EIO' });
     return Reflect.apply(fs.readFileSync, fs, [path, ...args]);
   }, unlinkSync: (path: Parameters<typeof fs.unlinkSync>[0]) => {
     if (path === retirementFailure.unlink) throw Object.assign(new Error('snapshot unlink failed'), { code: 'EIO' });
+    if (path === pointerRace.path) {
+      const compete = pointerRace.beforeUnlink;
+      pointerRace.beforeUnlink = undefined;
+      compete?.();
+    }
     fs.unlinkSync(path);
   }, renameSync: (...args: Parameters<typeof fs.renameSync>) => {
     if (args[1] === retirementFailure.replace) throw Object.assign(new Error('snapshot replacement failed'), { code: 'EIO' });
@@ -498,6 +512,9 @@ async function completeVaultCapture(harness: Harness): Promise<void> {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  pointerRace.path = '';
+  pointerRace.beforeUnlink = undefined;
+  pointerRace.pendingRead = undefined;
   sweep.path = '';
   sweep.afterRemoval = undefined;
   readFailure.path = '';
@@ -2512,6 +2529,59 @@ def to_json(g, c, path, **kwargs):
     });
     await completeVaultCapture(harness);
     expect(Object.keys(readVaultManifest(harness.paths.vaultManifestFile).files)).toEqual(['Notes/recovery.md', 'Notes/second.md']);
+  });
+
+  it.each(['retirement', 'reclamation'])('REQ-VAULT-027 AC6: %s retains the successor through competing pointer removal', async first => {
+    const owner = makeHarness();
+    vi.stubEnv('TMPDIR', owner.root);
+    await owner.emit('session_start');
+    const note = join(owner.paths.vaultRoot, 'Notes', 'pending.md');
+    writeFileSync(note, 'pending');
+    await triggerVaultCheck(owner);
+    await owner.emit('agent_settled');
+    const original = latestLaunch(owner.pi, 'vault-extract');
+    const execution = activeExecutionPath(owner, 'vault-extract');
+    const bytes = readFileSync(execution, 'utf8');
+    writeFileSync(join(owner.paths.vaultRoot, 'graphify-out', `vault-extract-manifest.${original.requestId}.pending.json`), 'corrupt');
+    writePostCommitChunk(owner, original.requestId, [note]);
+    appendEntry(owner.sessionFile, toolCall('completed', 'vault-extract', original.request), notification('completed'));
+
+    // A resumed second root has its own transcript and a due hash check.
+    const peer = makeHarness();
+    peer.paths = owner.paths;
+    peer.sessionId = 'peer';
+    peer.ctx.sessionManager.getSessionId = () => peer.sessionId;
+    peer.pi = new FakePi(peer.sessionFile);
+    peer.emit = (event, payload = {}) => peer.pi.emit(event, payload, peer.ctx);
+    let id = 3;
+    registerMemoryVault(peer.pi, { paths: peer.paths, now: () => NOW, randomUUID: () => UUIDS[id++] });
+    appendEntry(peer.sessionFile, userMessage('one'), userMessage('two'));
+
+    // Interleave after the final check, before deletion. In the reverse order
+    // the owner already read the old snapshot before it became unavailable.
+    const retiring = first === 'retirement';
+    if (!retiring) rmSync(execution);
+    const [winner, contender] = retiring ? [owner, peer] : [peer, owner];
+    let competing: Promise<void> | undefined;
+    pointerRace.path = vaultPointerPath(owner);
+    pointerRace.beforeUnlink = () => {
+      if (!retiring) pointerRace.pendingRead = { path: execution, bytes };
+      competing = contender.emit('agent_settled');
+    };
+    await winner.emit('agent_settled');
+    expect(competing).toBeDefined();
+    await competing;
+    await contender.emit('agent_settled');
+    const next = latestLaunch(winner.pi, 'vault-extract');
+    expect(next.requestId).not.toBe(original.requestId);
+    expect(readJson(activeExecutionPath(winner, 'vault-extract'))).toMatchObject({
+      requestId: next.requestId, ownerSessionId: winner.sessionId, changedFiles: [note],
+    });
+    const attempts = [owner, peer].flatMap(deliveredItems).filter(item => item.jobType === 'vault-extract');
+    expect(attempts.map(item => item.requestId)).toEqual([original.requestId, next.requestId]);
+    await completeVaultCapture(winner);
+    expect(readVaultManifest(owner.paths.vaultManifestFile).files['Notes/pending.md']).toBeTypeOf('string');
+    expect(existsSync(vaultPointerPath(owner))).toBe(false);
   });
 
   it.each(['absent', 'unreadable', 'malformed', 'other owner'])('REQ-VAULT-027 AC6: protects recovery when the pointer is %s during the sweep', async state => {
