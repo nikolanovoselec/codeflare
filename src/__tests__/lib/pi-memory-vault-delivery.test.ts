@@ -1961,7 +1961,8 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
     const sent = latestLaunch(h.pi, 'vault-extract');
     expect(sent.reminder).toBe(reminder);
     const complete = readFileSync(h.sessionFile);
-    const frozen = readFileSync(execution);
+    const stage = join(h.paths.vaultRoot, 'graphify-out', `vault-extract-manifest.${sent.requestId}.pending.json`);
+    const frozen = [readFileSync(execution), readFileSync(stage)];
     writeFileSync(join(h.paths.vaultRoot, 'Notes/later.md'), 'later');
     writeFileSync(h.sessionFile, delayed);
     const owner = new FakePi(h.sessionFile);
@@ -1969,7 +1970,7 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
     await owner.emit('session_start', {}, h.ctx);
     await owner.emit('agent_settled', {}, h.ctx);
     expect(owner.sent.flatMap(s => s.message.details?.items ?? []).filter(i => i.jobType === 'vault-extract')).toEqual([]);
-    expect(readFileSync(execution)).toEqual(frozen);
+    expect([readFileSync(execution), readFileSync(stage)]).toEqual(frozen);
     const peer = makeHarness();
     peer.ctx.sessionManager.getSessionId = () => 'peer';
     const other = new FakePi(peer.sessionFile);
@@ -1977,7 +1978,7 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
     appendEntry(peer.sessionFile, userMessage('one'), userMessage('two'));
     await other.emit('agent_settled', {}, peer.ctx);
     expect(other.sent.flatMap(s => s.message.details?.items ?? []).map(i => i.jobType)).toEqual(['memory-capture']);
-    expect(readFileSync(execution)).toEqual(frozen);
+    expect([readFileSync(execution), readFileSync(stage)]).toEqual(frozen);
     writeFileSync(h.sessionFile, complete);
     appendEntry(h.sessionFile, toolCall('restored', 'vault-extract', sent.request), notification('restored', 'Error'));
     await owner.emit('agent_settled', {}, h.ctx);
@@ -2037,7 +2038,14 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
       const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
       try {
         await h.emit('agent_settled');
-        if (mode.includes('rollback')) expect(warning.mock.calls.flat().join(' ')).toMatch(/Vault.*rejection/i);
+        if (mode.includes('rollback')) {
+          expect(warning.mock.calls.flat().join(' ')).toMatch(/Vault.*rejection/i);
+          // Delivery works again, but neither rollback operation can succeed yet.
+          h.pi.sendMessage = send;
+          await h.emit('agent_settled');
+          expect(deliveredItems(h).filter(item => item.jobType === 'vault-extract')).toEqual([launch]);
+          expect(readFileSync(vaultManifestFile)).toEqual(committed);
+        }
       } finally {
         retirementFailure.unlink = retirementFailure.replace = '';
         h.pi.sendMessage = send;
