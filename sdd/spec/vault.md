@@ -1067,8 +1067,8 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 
 **Constraints:**
 
-- Runtime coordination uses only the existing active request pointer and request-specific execution snapshot; no queue, scheduler, service, endpoint, or distributed coordinator is introduced.
-- Retry operational failures and turn limits within the attempt cap. Never retry stopped or cancelled work; unresolved provenance follows [REQ-VAULT-040](#req-vault-040-unresolved-vault-provenance). <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::refreshPendingVaultRequest --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-027: retires cancelled Vault work without retry or promotion: %s) -->
+- Ownership stays with the active request pointer and frozen snapshot; a request-local reminder identifies the latest attempt for stale takeover; no queue, scheduler, service, endpoint, or distributed coordinator is introduced.
+- Retry only operational failures and turn limits within the cap, excluding stopped or cancelled work and unresolved provenance under [REQ-VAULT-040](#req-vault-040-unresolved-vault-provenance). <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::refreshPendingVaultRequest --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-027: retires cancelled Vault work without retry or promotion: %s) -->
 - Only the latest exact attempt may qualify its receipt for manifest promotion. <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::extractionTranscriptFacts --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-027: turn exhaustion cannot authenticate an in-flight retry receipt) --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-027: a completed retry cannot promote a receipt from an aborted worker) --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-027: a late receipt cannot qualify a retry after reload) -->
 - Expose the attempt-specific completion chunk only after a successful Vault merge, then clean it after promotion.
 - Only a request with neither changed files nor archive candidates is a no-op.
@@ -1092,13 +1092,14 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 
 **Acceptance Criteria:**
 
-1. On a confirmed missing-source failure for the current attempt, report counts and recovery guidance once and suppress unchanged-graph deliveries across Pi reloads and later checks. <!-- @impl: preseed/agents/pi/scripts/vault-extraction-evidence.mjs::runVaultEvidence --> <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::retireBlockedVault --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-040: block unresolved evidence once across reload and cadence, then recheck a changed graph) -->
-2. A changed graph reopens delivery with fresh inputs. Preserve committed progress until verified success and let independent memory capture continue. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::registerMemoryVault --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-040: block unresolved evidence once across reload and cadence, then recheck a changed graph) -->
+1. On a confirmed missing-source failure for the current attempt, report counts and recovery guidance once and suppress unchanged-graph deliveries across Pi reloads and later checks. <!-- @impl: preseed/agents/pi/scripts/vault-extraction-evidence.mjs::runVaultEvidence --> <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::retireBlockedVault --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-040: block unresolved evidence once across reload and cadence, then recheck a changed graph) --> <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::announceVaultBlock --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-040: reconcile a failed audit across roots: %s) -->
+2. A changed graph reopens delivery with fresh inputs without advancing committed progress until verified success. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::registerMemoryVault --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-040: block unresolved evidence once across reload and cadence, then recheck a changed graph) -->
 3. Operational audit failures retain bounded retries; neither worker messages nor note text establishes a provenance blocker. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::sendDueExtractionMessages --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-040: operational audit failures retry and cannot permanently block the graph) -->
+4. Independent memory capture can save session notes while Vault indexing is paused. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::finalizeMemorySuccess --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-040: block unresolved evidence once across reload and cadence, then recheck a changed graph) -->
 
 **Constraints:**
 
-- Revision changes invalidate suppression only. Never accept them as proof that the graph passes audit. <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::vaultGraphRevision -->
+- A revision change invalidates suppression but never proves the graph passes audit. <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::vaultGraphRevision -->
 
 **Priority:** P0
 

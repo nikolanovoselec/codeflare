@@ -454,6 +454,7 @@ function cleanupVaultRequest(paths: MemoryVaultPaths, active: ActiveVaultRequest
       safeUnlink(active.executionPath); // Only inert data remains.
     }
   }
+  safeUnlink(`${active.executionPath}.attempt`);
   cleanupVaultEvidence(active.request.requestId);
   const released = removeVaultPointer(paths, active.pointer.requestId);
   safeUnlink(stagedManifestPath(paths, active.request.requestId));
@@ -570,6 +571,38 @@ function blockedRevision(paths: MemoryVaultPaths): string | undefined {
   return typeof marker?.revision === "string" && /^\d+:\d+:\d+:\d+$/.test(marker.revision) ? marker.revision : undefined;
 }
 
+function missingSourceCounts(value: unknown): string | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const counts = Object.entries(value);
+  if (!counts.length || counts.some(([key, n]) => !["node", "edge", "observation", "hyperedge"].includes(key)
+    || !Number.isSafeInteger(n) || n < 1)) return undefined;
+  return counts.map(([key, n]) => `${key}=${n}`).join(", ");
+}
+
+function announceVaultBlock(pi: MemoryVaultPi, paths: MemoryVaultPaths): void {
+  const path = vaultBlockPath(paths);
+  const marker = readJson(path) as Record<string, unknown> | undefined;
+  if (marker?.pending !== true) return;
+  const counts = missingSourceCounts(marker.counts);
+  if (!counts || !parseActiveExtractionRequest(marker) || typeof marker.revision !== "string") return;
+  withVaultClaim(path, () => {
+    const current = readJson(path) as Record<string, unknown> | undefined;
+    if (!current?.pending || current.requestId !== marker.requestId || marker.revision !== vaultGraphRevision(paths.vaultRoot)) return false;
+    try {
+      pi.sendMessage({
+        customType: "background-extraction-blocked", display: true,
+        content: ["## Vault indexing blocked", `Missing sources: ${counts}.`,
+          "The Vault owner must restore verified evidence. Pending notes are preserved. Indexing rechecks after the graph changes.",
+          "`python3 -IBS ~/.pi/agent/scripts/merge-vault-graph.py --audit ~/Vault/graphify-out/vault-graph.json`"].join("\n"),
+        details: { items: [{ jobType: "vault-extract", requestId: marker.requestId, reminder: marker.reminder,
+          code: "vault_graph_missing_sources", counts: marker.counts }] },
+      }, { deliverAs: "followUp", triggerTurn: false });
+    } catch { return false; } // Leave only the notice pending, never the extraction.
+    writeJsonAtomic(path, { ...marker, pending: false });
+    return true;
+  });
+}
+
 function retireBlockedVault(pi: MemoryVaultPi, paths: MemoryVaultPaths, active: ActiveVaultRequest, reminder: number): boolean {
   const { requestId, stagedManifestHash } = active.request;
   let path: string;
@@ -579,23 +612,21 @@ function retireBlockedVault(pi: MemoryVaultPi, paths: MemoryVaultPaths, active: 
   const failure = readJson(path) as Record<string, unknown> | undefined;
   if (failure?.code !== "vault_graph_missing_sources" || failure.attemptId !== vaultAttemptId(requestId, reminder)
     || failure.stagedManifestHash !== stagedManifestHash || typeof failure.revision !== "string"
-    || failure.revision !== vaultGraphRevision(paths.vaultRoot) || !failure.counts || typeof failure.counts !== "object") return false;
-  const counts = Object.entries(failure.counts);
-  if (!counts.length || counts.some(([key, n]) => !["node", "edge", "observation", "hyperedge"].includes(key)
-    || !Number.isSafeInteger(n) || n < 1)) return false;
-  if (blockedRevision(paths) !== failure.revision) {
-    try { writeJsonAtomic(vaultBlockPath(paths), { revision: failure.revision, counts: failure.counts }); }
-    catch { console.warn("Could not persist Vault provenance blocker; retaining failed attempt."); return true; }
-    try {
-      pi.sendMessage({
-        customType: "background-extraction-blocked", display: true,
-        content: ["## Vault indexing blocked", `Missing sources: ${counts.map(([k, n]) => `${k}=${n}`).join(", ")}.`,
-          "The Vault owner must restore verified evidence. Pending notes are preserved. Indexing rechecks after the graph changes.",
-          "`python3 -IBS ~/.pi/agent/scripts/merge-vault-graph.py --audit ~/Vault/graphify-out/vault-graph.json`"].join("\n"),
-        details: { items: [{ jobType: "vault-extract", requestId, reminder, code: failure.code, counts: failure.counts }] },
-      }, { deliverAs: "followUp", triggerTurn: false });
-    } catch { console.warn("Vault indexing blocked: the Vault owner must restore missing evidence."); }
-  }
+    || failure.revision !== vaultGraphRevision(paths.vaultRoot) || !missingSourceCounts(failure.counts)) return false;
+  // A stale-owner scan and the settling owner can observe the same failure.
+  // Serialize publication on the request they both observed, not a new lock.
+  const persisted = withVaultClaim(vaultActiveVarsPath(paths), () => {
+    if (readActivePointer(vaultActiveVarsPath(paths))?.requestId !== requestId
+      || (existsSync(`${active.executionPath}.attempt`) && readJson(`${active.executionPath}.attempt`) !== reminder)
+      || failure.revision !== vaultGraphRevision(paths.vaultRoot)) return false;
+    if (blockedRevision(paths) !== failure.revision) {
+      writeJsonAtomic(vaultBlockPath(paths), { version: 1, revision: failure.revision, counts: failure.counts,
+        requestId, reminder, pending: true });
+    }
+    return true;
+  });
+  if (!persisted) return true; // Retry reconciliation, not extraction, on contention.
+  announceVaultBlock(pi, paths);
   cleanupVaultRequest(paths, active);
   return true;
 }
@@ -724,8 +755,7 @@ function replaceVaultRequest(
 
 // Retirement and cadence reclamation must exclude each other on the same
 // pointer inode. Publication only links into an empty slot, never over it.
-function removeVaultPointer(paths: MemoryVaultPaths, retiringId?: string): boolean {
-  const path = vaultActiveVarsPath(paths);
+function withVaultClaim(path: string, claimed: () => boolean, missing = false): boolean {
   let fd: number | undefined;
   try {
     fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -739,6 +769,17 @@ function removeVaultPointer(paths: MemoryVaultPaths, retiringId?: string): boole
     if (claim.status !== 0) return false;
     const current = lstatSync(path);
     if (current.dev !== generation.dev || current.ino !== generation.ino) return false;
+    return claimed();
+  } catch (error) {
+    return missing && (error as NodeJS.ErrnoException).code === "ENOENT";
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+function removeVaultPointer(paths: MemoryVaultPaths, retiringId?: string): boolean {
+  const path = vaultActiveVarsPath(paths);
+  return withVaultClaim(path, () => {
     try {
       const pointer = parseActiveExtractionRequest(JSON.parse(readFileSync(path, "utf8")));
       if (retiringId !== undefined) {
@@ -754,14 +795,11 @@ function removeVaultPointer(paths: MemoryVaultPaths, retiringId?: string): boole
     }
     unlinkSync(path);
     return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "ENOENT";
-  } finally {
-    if (fd !== undefined) closeSync(fd);
-  }
+  }, true);
 }
 
 function detectNewVaultRequestWhenNoneExists(
+  pi: MemoryVaultPi,
   paths: MemoryVaultPaths,
   dependencies: MemoryVaultDependencies,
   session: string,
@@ -775,6 +813,11 @@ function detectNewVaultRequestWhenNoneExists(
     const stale = typeof active.request.createdAt === "number"
       && dependencies.now() - active.request.createdAt >= EXTRACTION_RUNNING_TTL_MS;
     if (!foreign || !stale) return true;
+    // The foreign transcript is private. Use only its last dispatched attempt,
+    // never a delayed failure from an older spool or a worker summary.
+    const reminder = readJson(`${active.executionPath}.attempt`);
+    if (typeof reminder === "number" && Number.isInteger(reminder) && reminder >= 0 && reminder <= 5
+      && retireBlockedVault(pi, paths, active, reminder)) return blockedRevision(paths) === vaultGraphRevision(paths.vaultRoot);
   } else if (!removeVaultPointer(paths)) return false;
   return replaceVaultRequest(paths, dependencies, session, ctx, active);
 }
@@ -836,6 +879,10 @@ function sendDueExtractionMessages(
       && retireBlockedVault(pi, paths, vault, facts.attemptCount - 1)) continue;
     const due = extractionDue(facts);
     if (due.kind === "launch" && !queued.has(`${item.job}:${item.request.requestId}:${due.reminder}`)) {
+      if (item.job === "vault-extract" && vault) {
+        try { writeJsonAtomic(`${vault.executionPath}.attempt`, due.reminder); }
+        catch { console.warn("Vault attempt could not be recorded; retaining pending work."); continue; }
+      }
       launches.push(dueItem(paths, item.request, item.job, due.reminder));
     }
     if (due.kind === "giveup") {
@@ -1045,12 +1092,14 @@ export function registerMemoryVault(pi: MemoryVaultPi, dependencies: MemoryVault
       trimming.markDue(ctx);
     }
     const blocker = blockedRevision(paths);
-    if (blocker && blocker !== vaultGraphRevision(paths.vaultRoot)) {
+    if (blocker && blocker === vaultGraphRevision(paths.vaultRoot)) {
+      announceVaultBlock(pi, paths);
+    } else if (blocker) {
       safeUnlink(vaultBlockPath(paths));
       queuedLaunches.add(vaultRetryKey);
     }
     if (cadencePending || queuedLaunches.has(vaultRetryKey)) {
-      if (detectNewVaultRequestWhenNoneExists(paths, dependencies, session, ctx)) {
+      if (detectNewVaultRequestWhenNoneExists(pi, paths, dependencies, session, ctx)) {
         queuedLaunches.delete(vaultRetryKey);
       } else {
         // Retain this opportunity even if memory commits before the next owner boundary.
@@ -1084,7 +1133,7 @@ export function registerMemoryVault(pi: MemoryVaultPi, dependencies: MemoryVault
         if (replacement) {
           if (activePrefixChanged) {
             trimming.markDue(ctx);
-            if (detectNewVaultRequestWhenNoneExists(paths, dependencies, session, ctx)) queuedLaunches.delete(vaultRetryKey);
+            if (detectNewVaultRequestWhenNoneExists(pi, paths, dependencies, session, ctx)) queuedLaunches.delete(vaultRetryKey);
             else queuedLaunches.add(vaultRetryKey);
           }
           safeUnlink(active.executionPath);

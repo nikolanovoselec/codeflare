@@ -4,9 +4,9 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
-## 2026-12-15: Stop repeated failures on unsupported Vault evidence
+## 2026-12-15
 
-- REQ-VAULT-016, REQ-VAULT-027, REQ-VAULT-038 and REQ-VAULT-040: restore untyped node attribution only with direct evidence, and pause unchanged graph failures independently of memory capture.
+- REQ-VAULT-016 AC3 and REQ-VAULT-040 AC1–4: restore untyped node attribution only with direct evidence, and pause unchanged graph failures independently of memory capture.
 
 ## 2026-12-15: Recover saved evidence and drain Vault deltas
 
