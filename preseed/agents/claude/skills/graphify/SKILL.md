@@ -54,7 +54,7 @@ Existing flat semantic cache entries remain readable; new entries are sharded by
 
 ## Quick Reference
 
-**Python interpreter:** All `python3` code blocks in this skill must use graphify's own interpreter: `/root/.local/share/uv/tools/graphifyy/bin/python`. System `python3` cannot import graphify. The CLI at `/root/.local/bin/graphify` is on PATH.
+**Python interpreter:** For Graphify and NetworkX use uv’s installed tool interpreter `/root/.local/share/uv/tools/graphifyy/bin/python -IB`, not system `python3` or generic `uv run python`. The CLI is `/root/.local/bin/graphify`. A Vault audit or preview can use `python3 -IBS` because it needs only the standard library. Never merge with `-S`: it hides site-packages even in the tool environment.
 
 ### Recipe 1: AST-only update (free, no tokens)
 ```

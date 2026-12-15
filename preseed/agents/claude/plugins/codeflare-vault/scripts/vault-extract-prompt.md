@@ -99,7 +99,7 @@ set -e
 SNAPSHOT='<snapshot path>'
 trap 'rm -f -- "$SNAPSHOT" ~/.cache/codeflare-hooks/vault-extract.in-flight' EXIT
 nice -n 19 flock -w 300 /run/codeflare/locks/graphify-global.lock \
-    /root/.local/share/uv/tools/graphifyy/bin/python \
+    /root/.local/share/uv/tools/graphifyy/bin/python -IB \
     /home/user/.claude/plugins/codeflare-vault/scripts/vault-manifest.py accept \
     /home/user/Vault /home/user/Vault/graphify-out/vault-extract-manifest.json "$SNAPSHOT" <<'VAULT_EVIDENCE'
 <canonical JSON>

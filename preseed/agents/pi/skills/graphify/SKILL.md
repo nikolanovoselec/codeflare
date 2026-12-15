@@ -60,7 +60,9 @@ Vault graph:  /home/user/Vault/graphify-out/vault-graph.json
 
 Queries read the cumulative Vault graph, never a derived visualization or legacy global file. Repository graphs belong to their own checkout.
 
-For a failed Vault extraction, see [Pi extraction and recovery](../vault-operations/SKILL.md#pi-extraction-and-recovery). The read-only audit needs no Graphify imports. Merging requires `/root/.local/share/uv/tools/graphifyy/bin/python`, not system Python. Neither a query nor a repository refresh repairs the Vault.
+For a failed Vault extraction, see [Pi extraction and recovery](../vault-operations/SKILL.md#pi-extraction-and-recovery). For attempt diagnostics, use the [recovery runbook](references/vault-extraction-runbook.md). Neither queries nor repository refreshes repair the Vault.
+
+**Python runtime:** `python3 -IBS` works for the standard-library Vault audit and preview only. For Graphify or NetworkX imports, use uv’s installed tool interpreter `/root/.local/share/uv/tools/graphifyy/bin/python -IB`. Neither system `python3` nor a generic `uv run python` selects this environment. Never add `-S` to a merge: it hides site-packages even there.
 
 **The on-disk edge key is `links`, not `edges`.** Every graph graphify writes uses NetworkX node-link JSON in this shape:
 

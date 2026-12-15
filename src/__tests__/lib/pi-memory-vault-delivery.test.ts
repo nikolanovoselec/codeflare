@@ -5,6 +5,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  statSync,
   symlinkSync,
   renameSync,
   rmSync,
@@ -1906,6 +1907,29 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
     expect(readFileSync(vaultManifestFile)).toEqual(committed);
   });
 
+  it.each([undefined, 'context'])('REQ-VAULT-040: retry pre-repair blockers once after upgrade: %s', async reason => {
+    const h = makeHarness();
+    vi.stubEnv('TMPDIR', h.root);
+    const { vaultRoot, cacheDir, vaultManifestFile } = h.paths;
+    await h.emit('session_start');
+    const graph = join(vaultRoot, 'graphify-out/vault-graph.json');
+    writeFileSync(graph, JSON.stringify({ nodes: [], links: [] }));
+    const stat = statSync(graph, { bigint: true });
+    appendEntry(h.sessionFile, userMessage('resume indexing'));
+    const note = join(vaultRoot, 'Notes/new.md');
+    writeFileSync(note, 'pending');
+    const committed = readFileSync(vaultManifestFile);
+    writeFileSync(join(cacheDir, 'vault-extract.pi.blocked.json'), JSON.stringify({
+      version: 1, requestId: UUIDS[3], reminder: 0, pending: false, reason, revisions: {}, counts: { node: 1 },
+      revision: `${stat.dev}:${stat.ino}:${stat.ctimeNs}:${stat.size}`,
+    }));
+    await h.emit('agent_settled');
+    await h.emit('agent_settled');
+    expect(deliveredItems(h).filter(i => i.jobType === 'vault-extract')).toHaveLength(1);
+    expect(readJson(activeExecutionPath(h, 'vault-extract')).changedFiles).toEqual([note]);
+    expect(readFileSync(vaultManifestFile)).toEqual(committed);
+  });
+
   it('REQ-VAULT-040: block unresolved evidence once across reload and cadence, then recheck a changed graph', async () => {
     const h = makeHarness();
     vi.stubEnv('TMPDIR', h.root);
@@ -2049,7 +2073,8 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
     const { vaultRoot, vaultPromptFile, vaultManifestFile } = h.paths;
     const committed = readFileSync(vaultManifestFile);
     const graph = join(vaultRoot, 'graphify-out/vault-graph.json');
-    writeFileSync(graph, JSON.stringify({ nodes: [{ id: 'ref', file_type: null, source_file: null }], links: [] }));
+    // An invalid source type still blocks; a witnessless legacy null is now retired.
+    writeFileSync(graph, JSON.stringify({ nodes: [{ id: 'ref', file_type: null, source_file: 42 }], links: [] }));
     writeFileSync(join(vaultRoot, 'Notes/first.md'), 'pending');
     await triggerVaultCheck(h);
     await h.emit('agent_settled');

@@ -54,35 +54,23 @@ function foldMarkers(text) {
   return [...counts.keys()].sort((a, b) => counts.get(a) - counts.get(b)).slice(0, 2);
 }
 
-// Excerpts locate evidence, never select an answer. Keep nearby context for
-// each question and tell the worker explicitly when the source is partial.
-function excerpts(text, subjects) {
-  const lower = text.toLowerCase();
+// Use the verifier's original Unicode character ranges. Never skip a page
+// candidate while leaving its index selectable in a recovery question.
+function excerpts(text, spans) {
   const windows = new Set();
-  for (const subject of subjects) {
-    const labels = [subject[0], subject.at(-1)].map(label => label.toLowerCase().trim());
-    if (labels.some(label => !label)) throw new Error('context');
-    let best, distance = Infinity;
-    for (let a = lower.indexOf(labels[0]), b = lower.indexOf(labels[1]); a >= 0 && b >= 0;) {
-      if (Math.abs(a - b) < distance) {
-        distance = Math.abs(a - b);
-        best = Math.min(a, b);
-      }
-      if (!distance) break;
-      if (a < b) a = lower.indexOf(labels[0], a + 1);
-      else b = lower.indexOf(labels[1], b + 1);
-    }
-    if (distance > 1200) throw new Error('context');
-    const start = Math.max(0, best - 500);
-    windows.add(`[Excerpt at character ${start}]\n${text.slice(start, best + distance + 620)}`);
+  const chars = Array.from(text);
+  for (const [first, end] of spans) {
+    if (first < 0 || end <= first || end > chars.length) throw new Error('context');
+    const start = Math.max(0, first - 500);
+    windows.add(`[Excerpt at character ${start}]\n${chars.slice(start, end + 500).join('')}`);
   }
   return [...windows].join('\n');
 }
 
 function reviewInputs(changed, questions, vaultRoot, revisions) {
   const sources = new Map();
-  for (const { subject, sources: options } of questions) {
-    for (const source of options) {
+  for (const { spans, sources: options } of questions) {
+    for (const [index, source] of options.entries()) {
       const path = resolve(vaultRoot, source);
       if (!/\.md$/i.test(source) || source.includes('\0') || source.split('/').includes('..') || isVaultExcludedPath(vaultRoot, path)) throw new Error('excluded');
       if (!sources.has(path)) {
@@ -90,7 +78,7 @@ function reviewInputs(changed, questions, vaultRoot, revisions) {
         sources.set(path, []);
         revisions[path] = vaultCandidateRevision(vaultRoot, path);
       }
-      sources.get(path).push(subject);
+      sources.get(path).push(spans[index]);
     }
   }
   const inputs = [];
@@ -104,14 +92,14 @@ function reviewInputs(changed, questions, vaultRoot, revisions) {
   }
   let remaining = 8 * 1024 * 1024;
   const share = Math.max(0, available - 32_000) / sources.size;
-  for (const [path, subjects] of sources) {
+  for (const [path, spans] of sources) {
     if (!/^\d+:/.test(revisions[path])) throw new Error('unreadable');
     const bytes = readBytes(path, remaining);
     remaining -= bytes.length;
     let text = decoder.decode(bytes);
     if (!text.trim()) throw new Error('unreadable');
     const excerpt = bytes.length > share;
-    if (excerpt) text = excerpts(text, subjects);
+    if (excerpt) text = excerpts(text, spans);
     inputs.push({ path, type: 'text', recoveryOnly: true, excerpt, text });
   }
   return inputs;
@@ -226,8 +214,9 @@ export function runVaultEvidence(args, { vaultRoot, tempRoot, emit, chunk, cache
       }
       if (audit.stdout) preview = JSON.parse(audit.stdout);
     }
+    const review = preview && { digest: preview.digest, questions: preview.questions.map(({ subject, sources }) => ({ subject, sources })) };
     const prompt = readFileSync(first, 'utf8').trimEnd() + '\n'
-      + (preview ? `VAULT RECOVERY ${JSON.stringify(preview)}\n` : '')
+      + (preview ? `VAULT RECOVERY ${JSON.stringify(review)}\n` : '')
       + ((request.archived || request.reconcile) && !request.changedFiles.length ? 'VAULT RECONCILE ONLY\n' : '');
     if (!request.changedFiles.length && !request.archived && !request.reconcile) {
       emit(prompt + 'VAULT EVIDENCE NO CHANGES\n');
@@ -249,7 +238,7 @@ export function runVaultEvidence(args, { vaultRoot, tempRoot, emit, chunk, cache
       });
       throw new Error(`Vault recovery evidence blocked: ${reason}`);
     }
-    const review = preview && { ...preview, revisions, revision, execution: second };
+    if (review) Object.assign(review, { revisions, revision, execution: second });
     mkdirSync(root, { mode: 0o700 });
     try {
       // If retirement already swept this directory, discard it again. A later

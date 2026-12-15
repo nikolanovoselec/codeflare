@@ -301,6 +301,48 @@ def prune_missing(vault, prior, archived):
     return [path for path, gone in absent.items() if gone]
 
 
+class ReviewBlock(ValueError):
+    def __init__(self, reason, revisions, count=1):
+        super().__init__('Vault recovery evidence blocked: ' + reason)
+        self.count = count
+        self.reason = reason
+        self.revisions = revisions
+
+
+def nearby(text, first, last):
+    """Closest pair in either order, in original character coordinates."""
+    left, right = (re.compile(re.escape(label), re.IGNORECASE) for label in (first, last))
+    a, b = left.search(text), right.search(text)
+    best = None
+    while a and b:
+        distance = abs(a.start() - b.start())
+        if distance <= 1200 and (best is None or distance < best[0]):
+            best = (distance, min(a.start(), b.start()), max(a.end(), b.end()))
+            if not distance:
+                break
+        if a.start() < b.start():
+            a = left.search(text, max(a.start() + 1, b.start() - 1200))
+        else:
+            b = right.search(text, max(b.start() + 1, a.start() - 1200))
+    return best and best[1:]
+
+
+def read_witness(vault, path, budget):
+    """Open every component relative to its checked parent, never through links."""
+    fd = os.open(vault, os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        for part in path.relative_to(vault).parts:
+            child = os.open(part, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError('unsafe Vault recovery evidence')
+        with os.fdopen(fd, 'rb', closefd=False) as stream:
+            return stream.read(budget + 1)
+    finally:
+        os.close(fd)
+
+
 def recover_sources(prior, vault, choices, digest=None):
     """Use only independent, already attributed document evidence. Never chain repairs."""
     nodes = {node['id']: node for node in prior['nodes']}
@@ -308,6 +350,7 @@ def recover_sources(prior, vault, choices, digest=None):
         raise ValueError('ambiguous legacy node identity')
     links = _edge_table(prior)
     witnesses = {}
+    malformed = set()
     for link in links:
         doc = nodes.get(link['source'])
         if not doc or doc.get('file_type') != 'document' or not doc.get('source_file'):
@@ -317,8 +360,9 @@ def recover_sources(prior, vault, choices, digest=None):
         source = doc['source_file']
         path = vault / source
         if (not link.get('source_file') or vault / link['source_file'] != path
-                or not path.is_relative_to(vault) or '..' in path.parts or path.name == 'Archive.md'
+                or not path.is_relative_to(vault) or '..' in path.parts
                 or link.get('confidence') not in ('EXTRACTED', 'INFERRED')):
+            malformed.add(link['target'])
             continue
         citations = witnesses.setdefault(link['target'], {})
         if citations.get(doc['id']) != 'EXTRACTED':
@@ -326,51 +370,81 @@ def recover_sources(prior, vault, choices, digest=None):
 
     questions = []
     deferred = set()
-    revisions = {}
+    documents = {}
+    remaining = 8 * 1024 * 1024
 
-    def restore(item, subject, documents, automatic=False):
-        sources = {}
-        for key in sorted(documents):
+    def document(source):
+        nonlocal remaining
+        path = vault / source
+        if path not in documents:
+            revision = witness_revision(vault, path)
+            if not revision:
+                return None
+            data = read_witness(vault, path, remaining)
+            if witness_revision(vault, path) != revision:
+                raise ValueError('Vault recovery evidence changed')
+            remaining -= len(data)
+            if remaining < 0:
+                raise ReviewBlock('budget', {})
+            text = data.decode('utf-8')
+            if not text.strip():
+                raise ReviewBlock('unreadable', {str(path): revision})
+            documents[path] = text
+            # Pin rejected candidates too: a new mention can reverse retirement.
+            if digest is not None:
+                digest.update(json.dumps([str(path), revision]).encode())
+        return documents[path]
+
+    def label(key):
+        return (nodes[key].get('label') or key).strip()
+
+    def restore(item, subject, citations, automatic=False):
+        if not citations and malformed.intersection((item.get('id'), item.get('source'), item.get('target'))):
+            return  # Inconsistent paths are not proof of a dangling record.
+        first, last = subject[0], subject[-1]
+        if not first or not last:
+            return
+        matches = {}
+        excluded = False
+        for key in sorted(citations):
             source = nodes[key]['source_file']
-            sources.setdefault(vault / source, source)
-        if not sources:
-            return  # The strict re-audit below reports unresolved records.
-        options = [source for source in sources.values() if source.lower().endswith('.md')]
-        if not options:
+            if not source.lower().endswith('.md'):
+                continue
+            text = document(source)
+            if text is None:
+                excluded = True
+                continue
+            span = nearby(text, first, last)
+            if not span:
+                continue
+            path = vault / source
+            if path not in matches or citations[key] == 'EXTRACTED':
+                matches[path] = (source, citations[key], span)
+        if not matches:
+            if excluded:
+                raise MissingSources('Vault recovery evidence excluded', {'question': 1})
             deferred.add(id(item))
             return
-        # Pin automatic evidence in the same digest rechecked under lock.
-        # Only reviewed options need page delivery and explicit choices.
-        for source in options:
-            if source not in revisions:
-                revisions[source] = witness_revision(vault, vault / source)
-        options = [source for source in options if revisions[source]]
-        if not options:
-            raise MissingSources('Vault recovery evidence excluded', {'question': 1})
+        direct = [row for row in matches.values() if row[1] == 'EXTRACTED']
+        candidates = direct or list(matches.values())
+        options = [source for source, _, _ in candidates]
         index = 0
-        if automatic and len(options) == 1:
-            if digest is not None:
-                digest.update(json.dumps([options[0], revisions[options[0]]]).encode())
-        else:
+        if not automatic or len(options) > 1:
             if choices is not None:
                 if len(questions) >= len(choices):
                     raise ValueError('incomplete Vault recovery')
                 index = choices[len(questions)]
                 if type(index) is not int or not 0 <= index < len(options):
                     raise ValueError('invalid Vault recovery choice')
-            questions.append({'subject': subject, 'sources': options})
+            questions.append({'subject': subject, 'sources': options, 'spans': [span for _, _, span in candidates]})
         item['source_file'] = options[index]
-
-    def label(key):
-        return nodes[key].get('label', key)[:120]
 
     for key, node in nodes.items():
         # A legacy untyped record needs the same direct witness as a typed
         # record. Restore only attribution; never guess a type from its ID.
         if node.get('file_type') not in (None, 'document', 'code', 'rationale') or node.get('source_file') not in (None, ''):
             continue
-        direct = [doc for doc, confidence in witnesses.get(key, {}).items() if confidence == 'EXTRACTED']
-        restore(node, [label(key)], direct, automatic=True)
+        restore(node, [label(key)], witnesses.get(key, {}), automatic=True)
     for link in links:
         if (link.get('source_file') not in (None, '') or link.get('confidence') != 'INFERRED'
                 or link.get('relation') not in ('conceptually_related_to', 'rationale_for')):
@@ -379,17 +453,21 @@ def recover_sources(prior, vault, choices, digest=None):
         if a == b or any(nodes[k].get('file_type') != 'concept' for k in (a, b)):
             continue
         left, right = witnesses.get(a, {}), witnesses.get(b, {})
-        shared = [doc for doc in left.keys() & right.keys() if 'EXTRACTED' in (left[doc], right[doc])]
+        shared = {doc: 'EXTRACTED' for doc in left.keys() & right.keys() if 'EXTRACTED' in (left[doc], right[doc])}
         restore(link, [label(a), link['relation'], label(b)], shared)
     # No eligible document supports these broken legacy records. Do not
     # assign an attachment path or retain a dangling relationship.
     if deferred:
         removed = {n['id'] for n in prior['nodes'] if id(n) in deferred}
+        # Never hide malformed, unattributed non-recovery links by pruning endpoints.
+        for edge in links:
+            if not edge.get('source_file') and id(edge) not in deferred and removed.intersection((edge['source'], edge['target'])):
+                raise MissingSources('Invalid incident link', {'edge': 1})
         prior['nodes'] = [n for n in prior['nodes'] if id(n) not in deferred]
         links[:] = [e for e in links if id(e) not in deferred and e['source'] not in removed and e['target'] not in removed]
         for container in (prior, prior.get('graph', {})):
             groups = container.get('hyperedges', [])
-            groups[:] = [g for g in groups if removed.isdisjoint(g['nodes'])]
+            groups[:] = [g for g in groups if removed.isdisjoint(g.get('nodes', []))]
     audit_sources(prior)
     if choices is not None and len(questions) != len(choices):
         raise ValueError('unexpected Vault recovery choice')
@@ -438,9 +516,7 @@ def read_prior(graph: Path, *, preview=False, recovery=None, audit_only=False, r
         if preview:
             result = json.dumps({'digest': digest.hexdigest(), 'questions': questions}, separators=(',', ':'))
             if len(result) >= 16_384:  # ASCII JSON plus LF must fit the helper's pipe.
-                print(json.dumps({'code': 'vault_recovery_blocked', 'reason': 'budget',
-                                  'revisions': {}, 'counts': {'question': len(questions)}}))
-                raise SystemExit('Vault recovery evidence exceeds budget')
+                raise ReviewBlock('budget', {}, len(questions))
             print(result)
         else:
             if recovery.get('digest') != digest.hexdigest():
@@ -611,6 +687,10 @@ def main() -> None:
         try:
             archived = json.load(sys.stdin) if args.recovery_options and args.reconcile else None
             read_prior(args.vault_graph, preview=args.recovery_options, audit_only=args.audit, reconcile=archived)
+        except ReviewBlock as error:
+            print(json.dumps({'code': 'vault_recovery_blocked', 'reason': error.reason,
+                              'revisions': error.revisions, 'counts': {'question': error.count}}))
+            raise SystemExit(str(error)) from None
         except MissingSources as error:
             if args.recovery_options:
                 print(json.dumps({'code': 'vault_graph_missing_sources', 'counts': error.counts}))
