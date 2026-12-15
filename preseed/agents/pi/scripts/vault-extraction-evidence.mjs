@@ -238,7 +238,7 @@ export function runVaultEvidence(args, { vaultRoot, tempRoot, emit, chunk, cache
       });
       throw new Error(`Vault recovery evidence blocked: ${reason}`);
     }
-    if (review) Object.assign(review, { revisions, revision, execution: second });
+    if (review) Object.assign(review, { revisions, pauseDependencies: preview.pauseDependencies, revision, execution: second });
     mkdirSync(root, { mode: 0o700 });
     try {
       // If retirement already swept this directory, discard it again. A later
@@ -282,7 +282,7 @@ export function runVaultEvidence(args, { vaultRoot, tempRoot, emit, chunk, cache
   if (operation === 'unsupported') {
     if (!review?.questions.length) throw new Error('No Vault recovery questions');
     publishBlock(dirname(spool), review.execution, state.request, owner, review.revision, vaultRoot, {
-      code: 'vault_recovery_blocked', reason: 'unsupported', revisions: review.revisions,
+      code: 'vault_recovery_blocked', reason: 'unsupported', revisions: { ...review.pauseDependencies, ...review.revisions },
       counts: { question: review.questions.length },
     });
     rmSync(spool, { force: true, recursive: true });

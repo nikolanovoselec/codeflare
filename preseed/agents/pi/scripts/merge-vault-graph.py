@@ -375,6 +375,7 @@ def recover_sources(prior, vault, choices, digest=None):
             citations[doc['id']] = link['confidence']
 
     questions = []
+    pause_dependencies = {}
     deferred = set()
     documents = {}
     revisions = {}
@@ -422,6 +423,7 @@ def recover_sources(prior, vault, choices, digest=None):
         if not first or not last:
             return
         matches = {}
+        rejected = {}
         excluded = False
         # A lower-priority note must not spend the read budget or block a
         # subject already supported by matching extracted citations.
@@ -437,6 +439,9 @@ def recover_sources(prior, vault, choices, digest=None):
                 span = nearby(text, first, last)
                 if span:
                     matches.setdefault(vault / source, (source, span))
+                elif confidence == 'EXTRACTED':
+                    path = str(vault / source)
+                    rejected[path] = revisions[path]
             if matches:
                 break
         if not matches:
@@ -447,6 +452,10 @@ def recover_sources(prior, vault, choices, digest=None):
         options = [source for source, _ in matches.values()]
         index = 0
         if not automatic or len(options) > 1:
+            # A corrected higher-priority witness can displace an unsupported
+            # fallback. Keep its revision private, never a selectable option.
+            if confidence == 'INFERRED' and choices is None:
+                pause_dependencies.update(rejected)
             if choices is not None:
                 if len(questions) >= len(choices):
                     raise ValueError('incomplete Vault recovery')
@@ -507,7 +516,7 @@ def recover_sources(prior, vault, choices, digest=None):
     audit_sources(prior)
     if choices is not None and len(questions) != len(choices):
         raise ValueError('unexpected Vault recovery choice')
-    return questions
+    return questions, pause_dependencies
 
 
 def read_prior(graph: Path, *, preview=False, recovery=None, audit_only=False, reconcile=None, deleted=None):
@@ -544,13 +553,19 @@ def read_prior(graph: Path, *, preview=False, recovery=None, audit_only=False, r
         if not preview and not (isinstance(recovery, dict) and isinstance(recovery.get('choices'), list)):
             raise
         try:
-            questions = recover_sources(prior, graph.parent.parent, None if preview else recovery['choices'], digest)
+            questions, dependencies = recover_sources(prior, graph.parent.parent, None if preview else recovery['choices'], digest)
         except MissingSources as failure:
             if 'question' in failure.counts:
                 raise
             raise error from None
         if preview:
-            result = json.dumps({'digest': digest.hexdigest(), 'questions': questions}, separators=(',', ':'))
+            packet = {'digest': digest.hexdigest(), 'questions': questions}
+            if dependencies:
+                selected = {str(graph.parent.parent / src) for q in questions for src in q['sources']}
+                if len(selected | dependencies.keys()) > 64:
+                    raise ReviewBlock('budget', {}, len(questions))
+                packet['pauseDependencies'] = {k: v for k, v in dependencies.items() if k not in selected}
+            result = json.dumps(packet, separators=(',', ':'))
             if len(result) >= 16_384:  # ASCII JSON plus LF must fit the helper's pipe.
                 raise ReviewBlock('budget', {}, len(questions))
             print(result)

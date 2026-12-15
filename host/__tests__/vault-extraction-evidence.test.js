@@ -527,7 +527,7 @@ test('REQ-VAULT-042: stale witnesses cannot strand or redirect a paged extractio
   for (const path of notes) writeFileSync(path, 'Delta '.repeat(1000));
   const graph = legacyRelationship(h.vaultRoot, 'policy.md');
   const prior = JSON.parse(readFileSync(graph));
-  const stale = 'Review ' + 'x'.repeat(255000) + ' release';
+  const stale = 'Symbol_0_end Review ' + 'x'.repeat(255000) + ' release';
   writeFileSync(file('policy.md'), stale);
   const symbols = Array.from({ length: 151 }, (_, i) => `Symbol_${i}_end`);
   writeFileSync(file('live.md'), '😀'.repeat(65000) + 'Release requires REVIEW. Keep AuthGate. ' + symbols.join(' '));
@@ -536,7 +536,8 @@ test('REQ-VAULT-042: stale witnesses cannot strand or redirect a paged extractio
     ...['AuthGate', 'Retired', 'Orphan'].map(label => ({ id: label, file_type: 'code', label, source_file: null })),
     { id: 'distant', file_type: 'concept', label: 'distant', source_file: null });
   const cite = (source, target, confidence = 'EXTRACTED') => ({ source, target, confidence, relation: 'cites', source_file: `${source}.md` });
-  for (const id of symbols.slice(0, 146)) prior.links.push(cite('live', id));
+  prior.links.push(cite('live', symbols[0], 'INFERRED'), cite('policy', symbols[0]));
+  for (const id of symbols.slice(1, 146)) prior.links.push(cite('live', id));
   for (let i = 0; i < 8; i++) {
     const id = `missing-${i}`;
     prior.nodes.push({ id, label: id, file_type: 'concept', source_file: null });
@@ -570,6 +571,7 @@ test('REQ-VAULT-042: stale witnesses cannot strand or redirect a paged extractio
   assert.equal(result.status, 0, result.stderr);
   const saved = JSON.parse(readFileSync(graph));
   assert.equal(saved.nodes.find(n => n.id === 'AuthGate').source_file, 'live.md');
+  assert.equal(saved.nodes.find(n => n.id === symbols[0]).source_file, 'policy.md');
   assert.ok(!saved.nodes.some(n => ['Retired', 'Orphan'].includes(n.id)));
   assert.deepEqual(saved.links.filter(e => e.relation === 'conceptually_related_to').map(e => e.source_file), ['live.md']);
   assert.equal(saved.nodes.filter(n => n.file_type === 'code').length, 147);

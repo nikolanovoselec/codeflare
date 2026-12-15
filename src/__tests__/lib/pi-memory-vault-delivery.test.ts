@@ -1853,7 +1853,7 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
     expect(existsSync(vaultPointerPath(harness))).toBe(true);
   });
 
-  it.each(['empty', 'unsupported', 'explicit', 'budget', 'oversized', 'invalid'])('REQ-VAULT-040: suppress repeated recovery failures until relevant change: %s', async mode => {
+  it.each(['empty', 'unsupported', 'explicit', 'budget', 'oversized', 'invalid', 'fallback'])('REQ-VAULT-040: suppress repeated recovery failures until relevant change: %s', async mode => {
     const h = makeHarness();
     vi.stubEnv('TMPDIR', h.root);
     const { vaultRoot, vaultPromptFile, vaultManifestFile, cacheDir } = h.paths;
@@ -1862,12 +1862,19 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
     writeFileSync(join(vaultRoot, 'Notes/new.md'), 'new');
     writeFileSync(policy, mode === 'empty' ? '' : mode === 'invalid' ? Buffer.from([0xff])
       : mode === 'oversized' ? 'x'.repeat(8 * 1024 * 1024 + 1) : 'Review and release are listed separately.');
+    const fallback = join(vaultRoot, 'fallback.md');
+    if (mode === 'fallback') {
+      writeFileSync(policy, 'Review only.');
+      writeFileSync(fallback, 'Both review and release are mentioned.');
+    }
     const graph = join(vaultRoot, 'graphify-out/vault-graph.json');
     writeFileSync(graph, JSON.stringify({ nodes: [
+      ...(mode === 'fallback' ? [{ id: 'fallback', file_type: 'document', source_file: fallback }] : []),
       { id: 'policy', file_type: 'document', source_file: policy },
       ...['review', 'release'].map(id => ({ id, file_type: 'concept', source_file: null })),
     ], links: [
       ...['review', 'release'].map(target => ({ source: 'policy', target, relation: 'references', confidence: 'EXTRACTED', source_file: policy })),
+      ...(mode === 'fallback' ? ['review', 'release'].map(target => ({ source: 'fallback', target, relation: 'references', confidence: 'INFERRED', source_file: fallback })) : []),
       ...Array.from({ length: mode === 'budget' ? 300 : 1 }, () => ({ source: 'review', target: 'release', relation: 'conceptually_related_to', confidence: 'INFERRED', source_file: null })),
     ] }));
     const original = readFileSync(graph), committed = readFileSync(vaultManifestFile);
@@ -1885,6 +1892,10 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
     else if (unreadable) expect(start).toThrow(/unreadable/);
     else {
       start();
+      if (mode === 'fallback') {
+        const review = JSON.parse(/^VAULT RECOVERY (.+)$/m.exec(output)![1]);
+        expect(review.questions[0].sources).toEqual([fallback]);
+      }
       const spool = /^VAULT SPOOL (.+)$/m.exec(output)![1];
       const receipt = /^VAULT EVIDENCE 1\/1 (\w+)$/m.exec(output)![1];
       expect(() => run(['unsupported', spool, 'wrong'])).toThrow(/receipt/);
@@ -1906,6 +1917,10 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
     await h.emit('agent_settled');
     const fresh = latestLaunch(h.pi, 'vault-extract');
     expect(fresh.requestId).not.toBe(launch.requestId);
+    if (mode === 'fallback') {
+      await h.emit('agent_settled');
+      expect(deliveredItems(h).filter(i => i.jobType === 'vault-extract')).toHaveLength(2);
+    }
     expect(fresh.reminder).toBe(0);
     expect(readFileSync(vaultManifestFile)).toEqual(committed);
   });
