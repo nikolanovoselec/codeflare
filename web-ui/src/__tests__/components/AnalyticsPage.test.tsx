@@ -33,7 +33,7 @@ const deleted: User = {
 };
 const september = {
   start: '2026-09', periodStart: '2026-09-01', periodEnd: '2026-09-30',
-  runtimeSeconds: 7200, sessionCount: 1, historyUpdatedAt: deleted.historyUpdatedAt!,
+  runtimeSeconds: 7200, sessionCount: 1, partialHistory: true, historyUpdatedAt: deleted.historyUpdatedAt!,
 };
 const december: Report = {
   period: 'month', start: '2026-12', periodStart: '2026-12-01', periodEnd: '2026-12-31',
@@ -389,6 +389,18 @@ describe('Applied Analytics selection (REQ-SUB-029, REQ-SUB-031)', () => {
       { view: 'report', period: 'week', start: week.start, ...ordering });
   });
 
+  it('restarts a rejected page without losing the applied range, view or ordering', async () => {
+    serve({ report: { ...custom, sort: 'email', direction: 'asc' } });
+    vi.mocked(getAnalyticsReport).mockRejectedValueOnce(new Error('Usage cursor does not match this query'));
+    mount(`${customQuery}&sort=email&direction=asc&cursor=expired`);
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getByRole('button', { name: /retry/i })).toBeVisible();
+    noDownloads();
+    fireEvent.click(within(alert).getByRole('button', { name: /first page/i }));
+    expect(await users()).toHaveTextContent('alex@example.com');
+    expect(params()).toEqual({ view: 'breakdown', period: 'custom', start: days[0], end: days[6], sort: 'email', direction: 'asc' });
+  });
+
   it('removes stale results and exports on failure, then retries the same applied selection', async () => {
     serve({ report: december }, { report: week });
     mount();
@@ -465,7 +477,7 @@ describe('Dated Analytics history, comparison and exports (REQ-SUB-029)', () => 
 
   it('opens a sparse comparison and selects a dated column by keyboard without losing the order', async () => {
     const ordered: Report = { ...december, sort: 'email', direction: 'asc' };
-    const comparison: Report = { ...ordered, totalUsers: 3, users: [
+    const comparison: Report = { ...ordered, dataSince: '2026-08-01T00:00:00.000Z', totalUsers: 3, users: [
       { ...alex, cells: [null, 34380] },
       { ...missing, userKey: deleted.userKey, email: deleted.email, accountStatus: 'deleted',
         deletedAt: deleted.deletedAt, dataSince, cells: [7200, null] },
@@ -481,7 +493,7 @@ describe('Dated Analytics history, comparison and exports (REQ-SUB-029)', () => 
     expect(first).toHaveTextContent(/partial/i);
     expect(within(matrix).getByRole('columnheader', { name: decemberDates })).toHaveTextContent(/through 15 Dec|in progress/i);
     expect(matrix).not.toHaveTextContent(/Oct|Nov/);
-    expect(row(matrix, /former@/)).toHaveTextContent(/2h 00m.*no record/i);
+    expect(row(matrix, /former@/)).toHaveTextContent(/deleted.*2h 00m.*no record/i);
     expect(within(row(matrix, /former@/)).queryByRole('link', { name: /former@/ })).toBeNull();
     expect(row(matrix, /alex@/)).toHaveTextContent(/no record.*9h 33m/i);
     expect(row(matrix, /all users/i)).toHaveTextContent(/2h 00m.*9h 33m/);

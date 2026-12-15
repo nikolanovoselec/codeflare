@@ -13,6 +13,9 @@ export default function AnalyticsPage() {
   const [dirty, setDirty] = createSignal(false);
   const [usage, { refetch }] = createResource(query, getAnalyticsReport);
   const apply = (next: AnalyticsQuery) => navigate(`/admin/analytics?${analyticsParams(next)}`, { scroll: false });
+  const FirstPage = () => <Show when={query().cursor}>
+    <button type="button" class="admin-secondary-button" onClick={() => apply({ ...query(), cursor: undefined })}>First page</button>
+  </Show>;
   const ready = () => usage.loading || usage.error ? undefined : usage();
   const canExport = () => !dirty() && ready() && usage()?.rosterComplete;
 
@@ -38,7 +41,10 @@ export default function AnalyticsPage() {
     <Show when={!usage.loading} fallback={<p role="status" class="admin-state-panel">Loading organization usage…</p>}>
       <Show when={ready()} fallback={<div class="admin-state-panel" role="alert">
         <h2>Analytics unavailable</h2><p>We couldn’t load historical usage for this period.</p>
-        <button type="button" class="admin-primary-button" onClick={() => void refetch()}>Retry</button>
+        <div class="admin-table-actions">
+          <button type="button" class="admin-primary-button" onClick={() => void refetch()}>Retry</button>
+          <FirstPage />
+        </div>
       </div>}>
         {report => <>
           <Show when={report().outsideRetention}><p role="status">Outside the active account retention window. Retained records may not cover all users.</p></Show>
@@ -48,7 +54,7 @@ export default function AnalyticsPage() {
           <Show when={query().cursor || report().nextCursor}>
             <nav class="admin-table-actions" aria-label="User pages">
               <span>{report().users.length} shown · {report().totalUsers} users</span>
-              <Show when={query().cursor}><button type="button" class="admin-secondary-button" onClick={() => apply({ ...query(), cursor: undefined })}>First page</button></Show>
+              <FirstPage />
               <Show when={report().nextCursor}>{cursor => <button type="button" class="admin-secondary-button" onClick={() => apply({ ...query(), cursor: cursor() })}>Next page</button>}</Show>
             </nav>
           </Show>

@@ -134,6 +134,22 @@ test('REQ-SUB-026: roster pagination stays complete at 2,000 identities, includi
   assert.equal(seen.size, 2000);
 });
 
+test('REQ-SUB-026: an absent custom day has no distinct count, while a stored zero does', async t => {
+  const { readUsagePage, selectUsage } = await import('../../src/lib/analytics-query.ts');
+  const sql = new DatabaseSync(':memory:');
+  t.after(() => sql.close());
+  sql.exec(readFileSync(new URL('../../migrations/usage/0001_initial.sql', import.meta.url), 'utf8'));
+  const db = database(sql);
+  const date = '2026-12-01';
+  const range = resolvePeriod({ period: 'custom', start: date, end: date }, now);
+  const summary = async () => (await readUsagePage(db, await selectUsage(db, range, true),
+    { sort: 'runtimeSeconds', direction: 'desc' })).summary;
+  assert.deepEqual(await summary(), { activeUsers: 0, runtimeSeconds: 0, sessionCount: null, daysUsed: 0 });
+  sql.prepare('INSERT INTO usage_users VALUES (?, ?, ?, ?, NULL)').run('a', 'a@example.com', 'active', now.toISOString());
+  sql.prepare('INSERT INTO usage_periods VALUES (?, ?, ?, 0, 0, 1, ?)').run('a', 'day', date, now.toISOString());
+  assert.deepEqual(await summary(), { activeUsers: 0, runtimeSeconds: 0, sessionCount: 0, daysUsed: null });
+});
+
 test('REQ-SUB-026: exact native source is chosen across owners, otherwise use daily seconds and union of dates', async t => {
   const { readUsagePage, selectUsage, readUsageSeries, readUsageCells } = await import('../../src/lib/analytics-query.ts');
   const sql = new DatabaseSync(':memory:');

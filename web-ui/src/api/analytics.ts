@@ -9,7 +9,8 @@ const metadata = {
   ...bounds, period: z.enum(['day', 'week', 'month', 'year', 'custom']), start: z.string(), end: z.iso.date().optional(),
   source: native, timezone: z.literal('UTC'), generatedAt: z.iso.datetime(), inProgress: z.boolean(),
   historyUpdatedAt: z.iso.datetime().nullable(), dataSince: z.iso.datetime().nullable(),
-  series: z.array(z.object({ ...bounds, start: z.string(), runtimeSeconds: count, sessionCount: count.nullable(), historyUpdatedAt: z.iso.datetime() })),
+  series: z.array(z.object({ ...bounds, start: z.string(), partialHistory: z.boolean().optional(),
+    runtimeSeconds: count, sessionCount: count.nullable(), historyUpdatedAt: z.iso.datetime() })),
 };
 const owner = z.object({
   userKey: z.string().regex(/^[0-9a-f]{64}$/), email: z.string().min(1), accountStatus: z.enum(['active', 'deleted']),

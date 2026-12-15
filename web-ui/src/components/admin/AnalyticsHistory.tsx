@@ -40,14 +40,16 @@ export default function AnalyticsHistory(props: {
               <Show when={compare()} fallback={span(point)}><button type="button" onClick={() => select(point.start)}>{span(point)}</button></Show>
               <Show when={point.outsideRetention}><small>Outside retention</small></Show>
               <Show when={point.periodStart <= through() && through() <= point.periodEnd}><small>Through {dateLabel(through())}</small></Show>
-              <Show when={report().dataSince && report().dataSince!.slice(0, 10) > point.periodStart && report().dataSince!.slice(0, 10) <= point.periodEnd}>
+              <Show when={point.partialHistory}>
                 <small>Partial history</small>
               </Show>
             </th>}</For><Show when={!compare()}><th scope="col">Total</th></Show></tr></thead>
             <tbody><For each={report().users}>{user => <tr>
               <th scope="row"><Show when={compare() && user.runtimeSeconds !== null} fallback={user.email}>
                 <A href={`/admin/analytics/users/${user.userKey}?${analyticsParams(props.query)}`}>{user.email}</A>
-              </Show></th>
+              </Show>
+                <Show when={compare() && user.accountStatus === 'deleted'}><small>Deleted</small></Show>
+              </th>
               <For each={user.cells}>{seconds => <td class="admin-mono" aria-label={seconds === null ? undefined : `${duration(seconds)} (${seconds} seconds)`}>{duration(seconds)}</td>}</For>
               <Show when={!compare()}><td class="admin-mono">{duration(user.runtimeSeconds)}</td></Show>
             </tr>}</For></tbody>

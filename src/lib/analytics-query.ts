@@ -14,7 +14,7 @@ export async function selectUsage(db: D1Database, range: NonNullable<ReturnType<
   const { native, periodStart, periodEnd } = range;
   if (native) {
     const key = periodStart.slice(0, native === 'month' ? 7 : native === 'year' ? 4 : 10);
-    if (!custom || native === 'day' || await db.prepare(
+    if (!custom || await db.prepare(
       'SELECT 1 FROM usage_periods WHERE period_kind = ? AND period_start = ? LIMIT 1',
     ).bind(native, key).first()) return { source: native, from: key, to: key, distinct: true };
   }
@@ -147,11 +147,12 @@ function historyStatement(db: D1Database, window: HistoryWindow, keys?: string[]
   if (keys) args.push(JSON.stringify(keys));
   if (owner) args.push(owner);
   if (limit) args.push(limit);
-  return db.prepare(`SELECT ${keys ? 'user_key AS userKey,' : ''} ${start} AS start,
+  return db.prepare(`SELECT ${keys ? 'user_key AS userKey,' : 'MAX(data_since) AS latestCaptureStart,'} ${start} AS start,
       SUM(runtime_seconds) AS runtimeSeconds, MAX(updated_at) AS historyUpdatedAt,
       ${monthly ? 'NULL' : 'SUM(session_count)'} AS sessionCount,
       ${monthly ? 'COUNT(DISTINCT CASE WHEN runtime_seconds > 0 THEN period_start END)' : 'NULL'} AS daysUsed
-    FROM usage_periods WHERE period_kind = ? AND period_start <= ?
+    FROM usage_periods ${keys ? '' : 'JOIN usage_users USING (user_key)'}
+    WHERE period_kind = ? AND period_start <= ?
       ${from ? 'AND period_start >= ?' : ''}
       ${keys ? 'AND user_key IN (SELECT value FROM json_each(?))' : ''}
       ${owner ? 'AND user_key = ?' : ''}
@@ -159,7 +160,7 @@ function historyStatement(db: D1Database, window: HistoryWindow, keys?: string[]
 }
 
 export async function readUsageSeries(db: D1Database, window: HistoryWindow, owner?: string) {
-  const result = await historyStatement(db, window, undefined, owner).all<Aggregate>();
+  const result = await historyStatement(db, window, undefined, owner).all<Aggregate & { latestCaptureStart: string }>();
   if (!result.success) throw new Error('D1 usage series failed');
   return result.results.reverse();
 }

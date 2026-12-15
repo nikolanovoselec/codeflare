@@ -241,6 +241,16 @@ describe('Custom Analytics and daily downloads (REQ-SUB-026)', () => {
     }
   });
 
+  it('distinguishes an absent custom day from a stored zero session count', async () => {
+    const query = 'view=breakdown&period=custom&start=2026-12-01&end=2026-12-01';
+    directory(alice);
+    expect(await report(query)).toMatchObject({ summary: { sessionCount: null, daysUsed: 0 },
+      users: [{ runtimeSeconds: null, sessionCount: null }], series: [] });
+    await record(alice, snapshot('day', '2026-12-01', 0));
+    expect(await report(query)).toMatchObject({ summary: { sessionCount: 0, daysUsed: null },
+      users: [{ runtimeSeconds: 0, sessionCount: 0 }], series: [{ sessionCount: 0 }] });
+  });
+
   it('resolves exact calendars organization-wide before detail filtering, with daily fallback only when no native row exists', async () => {
     const week = 'period=custom&start=2026-11-30&end=2026-12-06';
     const key = await record(alice, snapshot('day', '2026-11-30', 60), snapshot('day', '2026-12-01', 30), snapshot('month', '2026-11', 900, 7), snapshot('month', '2026-12', 600, 4));
@@ -321,6 +331,21 @@ describe('Native history, comparison and user detail (REQ-SUB-026, REQ-SUB-029)'
       [alice, '2026-12-01', '2026-12-31', '0', '0'], [bob, '2026-12-01', '2026-12-31', '300', '3'], [cara, '2026-12-01', '2026-12-31', '', ''],
     ]);
     expect(rows.map(r => r.sharePercent === '' ? null : Number(r.sharePercent))).toEqual([25, null, 75, 0, 100, null]);
+  });
+
+  it('derives each column’s partial history from its contributors before paging', async () => {
+    directory(alice);
+    await record(bob, snapshot('month', '2026-10', 42, 1, '2026-10-29T12:00:00.000Z'));
+    await record(cara, snapshot('month', '2026-09', 60, 1, '2026-09-01T10:00:00.000Z'));
+    const query = `view=compare&${december}&limit=1&sort=email&direction=asc`;
+    const columns = [{ start: '2026-09', partialHistory: false }, { start: '2026-10', partialHistory: true }];
+    expect(await report(query)).toMatchObject({ users: [{ email: alice }], dataSince: null,
+      historyUpdatedAt: null, series: columns });
+    const firstCapture = '2026-09-23T12:00:00.000Z';
+    await record(alice, snapshot('day', '2026-09-23', 1, 1, firstCapture), snapshot('month', '2026-12', 30));
+    expect(await report(query)).toMatchObject({ dataSince: firstCapture, series: [
+      ...columns, { start: '2026-12', partialHistory: false },
+    ] });
   });
 
   it('keeps earlier history without borrowing freshness or inventing an empty selected point', async () => {

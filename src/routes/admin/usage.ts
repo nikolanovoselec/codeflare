@@ -149,11 +149,15 @@ function historyWindow({ period, start, range }: Query, detail: boolean) {
 async function datedHistory(db: D1Database, query: Query, userKey?: string) {
   const window = historyWindow(query, !!userKey);
   const rows = await readUsageSeries(db, window, userKey);
-  const series = rows.map(row => {
-    if (!window.monthly) return { ...row, ...calendarBounds(window.source, row.start),
-      outsideRetention: row.start < query.cutoffs[window.source] };
-    const { periodEnd } = calendarBounds('month', row.start.slice(0, 7));
-    return { ...row, outsideRetention: false, periodStart: row.start, periodEnd: periodEnd < window.to ? periodEnd : window.to };
+  const series = rows.map(({ latestCaptureStart, ...row }) => {
+    const bounds = window.monthly
+      ? { periodStart: row.start, periodEnd: calendarBounds('month', row.start.slice(0, 7)).periodEnd }
+      : calendarBounds(window.source, row.start);
+    // Match the CSV's late-capture rule for any contributor, including owners on other pages.
+    return { ...row, periodStart: bounds.periodStart,
+      periodEnd: window.monthly && bounds.periodEnd > window.to ? window.to : bounds.periodEnd,
+      outsideRetention: row.start < query.cutoffs[window.source],
+      partialHistory: latestCaptureStart.slice(0, 10) > bounds.periodStart };
   });
   return { series, window };
 }

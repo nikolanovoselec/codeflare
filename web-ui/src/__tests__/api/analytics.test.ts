@@ -72,7 +72,7 @@ describe('Analytics report and detail contracts (REQ-SUB-026, REQ-SUB-029)', () 
     const comparison = {
       ...native, rosterComplete: true, totalUsers: 3, nextCursor: 'next-page',
       series: [{ ...native.series[0], start: '2026-11', periodStart: '2026-11-01', periodEnd: '2026-11-30',
-        runtimeSeconds: 0, sessionCount: 0 }, ...native.series],
+        runtimeSeconds: 0, sessionCount: 0, partialHistory: true }, ...native.series],
       users: [{ ...native.users[0], cells: [0, 42] }, missing],
     };
     const check = respond(comparison);
