@@ -451,13 +451,16 @@ test('REQ-VAULT-032: deletion prunes stale evidence but preserves independent ob
 test('REQ-VAULT-041: deletion retains directly cited nodes without transferring stale locations', async t => {
   const h = await fixture(t);
   const live = join(h.vaultRoot, 'keep.md');
-  writeFileSync(live, 'Shared references');
+  const second = join(h.vaultRoot, 'second.md');
+  writeFileSync(live, 'References shared0 and shared2');
+  writeFileSync(second, 'References shared1');
   const graph = join(h.vaultRoot, 'graphify-out/vault-graph.json');
   const shared = ['code', null, 'concept'].map((file_type, i) => ({ id: `shared${i}`, file_type, source_file: 'gone.md', source_location: 'line 90' }));
-  const prior = { nodes: [{ id: 'keep', file_type: 'document', source_file: live }, ...shared,
+  const prior = { nodes: [{ id: 'keep', file_type: 'document', source_file: live },
+    { id: 'second', file_type: 'document', source_file: second }, ...shared,
     { id: 'orphan', file_type: 'concept', source_file: 'gone.md' }], links: shared.map(({ id }, i) => ({
-    source: 'keep', target: id, relation: 'references', confidence: 'EXTRACTED',
-    ...(i === 2 ? { source_file: 'gone.md', source_location: 'line 90', also_seen: [{ source_file: live }] } : { source_file: live }),
+    source: i === 1 ? 'second' : 'keep', target: id, relation: 'references', confidence: 'EXTRACTED',
+    ...(i === 2 ? { source_file: 'gone.md', source_location: 'line 90', also_seen: [{ source_file: live }] } : { source_file: i === 1 ? second : live }),
   })) };
   writeFileSync(graph, JSON.stringify(prior));
   writeFileSync(h.vars, JSON.stringify({ version: 1, requestId, stagedManifestHash: 'a'.repeat(64), changedFiles: [], reconcile: true }));
@@ -475,9 +478,10 @@ test('REQ-VAULT-041: deletion retains directly cited nodes without transferring 
   assert.equal(result.status, 0, result.stderr);
   const saved = JSON.parse(readFileSync(graph));
   assert.deepEqual(saved.nodes.map(n => [n.id, n.file_type, n.source_file]), [
-    ['keep', 'document', live], ['shared0', 'code', live], ['shared1', null, live], ['shared2', 'concept', null],
+    ['keep', 'document', live], ['second', 'document', second],
+    ['shared0', 'code', live], ['shared1', null, second], ['shared2', 'concept', null],
   ]);
-  assert.deepEqual(saved.links.map(e => e.source_file), [live, live, live]);
+  assert.deepEqual(saved.links.map(e => e.source_file), [live, second, live]);
   assert.ok(!JSON.stringify(saved).includes('line 90'));
   writeFileSync(graph, JSON.stringify(prior));
   writeFileSync(live, 'Different content');
@@ -494,8 +498,17 @@ test('REQ-VAULT-042: private and linked documents cannot supply automatic attrib
     if (name === 'link.md') fs.symlinkSync(note, join(h.vaultRoot, name));
     else writeFileSync(join(h.vaultRoot, name), 'excluded');
     const graph = join(h.vaultRoot, 'graphify-out/vault-graph.json');
-    const prior = { nodes: [{ id: 'doc', file_type: 'document', source_file: name }, { id: 'code', file_type: 'code', source_file: null }],
-      links: [{ source: 'doc', target: 'code', relation: 'references', confidence: 'EXTRACTED', source_file: name }] };
+    // A valid earlier repair must not lend its witness to the excluded one.
+    const sources = [note, name];
+    const prior = {
+      nodes: sources.flatMap((source_file, i) => [
+        { id: `doc${i}`, file_type: 'document', source_file },
+        { id: `code${i}`, file_type: 'code', source_file: null },
+      ]),
+      links: sources.map((source_file, i) => ({
+        source: `doc${i}`, target: `code${i}`, relation: 'references', confidence: 'EXTRACTED', source_file,
+      })),
+    };
     writeFileSync(graph, JSON.stringify(prior));
     assert.throws(() => h.start([note]), /recovery evidence|missing Vault evidence/i);
     assert.equal(h.output(), '');

@@ -344,7 +344,7 @@ def recover_sources(prior, vault, choices, digest=None):
         for source in options:
             if source not in revisions:
                 revisions[source] = witness_revision(vault, vault / source)
-        options = [source for source, revision in revisions.items() if revision]
+        options = [source for source in options if revisions[source]]
         if not options:
             raise MissingSources('Vault recovery evidence excluded', {'question': 1})
         index = 0
