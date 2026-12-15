@@ -174,9 +174,26 @@ test('REQ-VAULT-032: ordinary capture deletion does not block unrelated notes or
   const chunk = join(dir, 'chunk.json');
   writeFileSync(chunk, JSON.stringify({ nodes: [{ id: 'new', file_type: 'document', source_file: 'Notes/new.md' }],
     edges: [], hyperedges: [], archived: { [filename]: 'a'.repeat(64) } }));
-  const result = spawnSync('python3', ['-BS', script, chunk, graph], {
+  const run = () => spawnSync('python3', ['-BS', script, chunk, graph], {
     env: { ...process.env, PYTHONPATH: `${dir}:${join(dir, 'lib')}` }, encoding: 'utf8', timeout: 5000,
   });
+  const result = run();
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(JSON.parse(readFileSync(graph)).nodes.map(n => n.source_file).sort(), ['Notes/new.md', source]);
+
+  // The deletion has been promoted. A later archive reuses the filename,
+  // but no frozen candidate authorizes this unrelated batch to move it.
+  const { createHash } = await import('node:crypto');
+  const content = Buffer.from('Different capture');
+  const sha256 = createHash('sha256').update(content).digest('hex');
+  writeFileSync(join(dir, 'Raw/Sessions/Archive.md'), buildSessionArchive([
+    { filename, date: '2026-01-01', content, bytes: content.length, sha256 },
+  ]));
+  for (const archived of [undefined, { '2026-01-02T00-00-00Z-other.md': sha256 }]) {
+    writeFileSync(chunk, JSON.stringify({ nodes: [{ id: 'later', file_type: 'document', source_file: 'Notes/later.md' }],
+      edges: [], hyperedges: [], archived }));
+    const later = run();
+    assert.equal(later.status, 0, later.stderr);
+    assert.equal(JSON.parse(readFileSync(graph)).nodes.find(n => n.id === 'old').source_file, source);
+  }
 });

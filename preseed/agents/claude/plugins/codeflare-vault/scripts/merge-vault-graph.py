@@ -327,7 +327,9 @@ def relocate_captures(vault, prior, archived):
     """Use the compactor's verified entry index, never Markdown substring matches."""
     sessions = vault / 'Raw' / 'Sessions'
     archive = sessions / 'Archive.md'
-    if not archive.exists() and not archived:
+    if not isinstance(archived, dict):
+        raise ValueError('invalid frozen capture map')
+    if not archived:
         return
     if archive.resolve() != archive or not archive.is_file():
         raise ValueError('unsafe or missing session archive')
@@ -347,10 +349,8 @@ def relocate_captures(vault, prior, archived):
         if 'Raw/Sessions/' not in source:
             continue
         path = vault / source
-        if path.parent == sessions and path.name not in hot:
+        if path.parent == sessions and path.name in archived and path.name not in hot:
             candidates.append((item, path.name))
-    if not candidates and not archived:
-        return
     # The same parser is shipped in the image and used by the deletion gate.
     compactor = Path('/opt/codeflare/scripts/compact-session-captures.mjs')
     if not compactor.is_file():
@@ -365,7 +365,7 @@ def relocate_captures(vault, prior, archived):
     verified = json.loads(result.stdout)
     # The receipt binds every frozen candidate. An absent entry is a deletion,
     # not a move; an existing entry with conflicting bytes is unsafe.
-    if not isinstance(archived, dict) or any(
+    if any(
             not isinstance(digest, str) or (name in verified and verified[name] != digest)
             for name, digest in archived.items()):
         raise ValueError('archive does not match frozen capture hashes')
