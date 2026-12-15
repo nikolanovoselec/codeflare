@@ -36,7 +36,10 @@ describe('Storage Delete Route real prefix results / REQ-STOR-007 AC4', () => {
     transport.mockReset();
     vi.stubGlobal('fetch', transport);
     kv = createMockKV();
-    kv._set(cacheKey, { totalFiles: 2, cachedAt: Date.now() });
+    kv._set(cacheKey, {
+      totalFiles: 2, totalFolders: 2, totalSizeBytes: 2, cachedAt: Date.now(),
+      folderTotals: { 'workspace/': { count: 2, sizeBytes: 2 }, [prefix]: { count: 2, sizeBytes: 2 } },
+    });
     app = new Hono<{ Bindings: Env; Variables: AuthVariables }>();
     app.use('*', async (c, next) => {
       c.env = {
@@ -91,7 +94,7 @@ describe('Storage Delete Route real prefix results / REQ-STOR-007 AC4', () => {
     });
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ deletedPrefixes: [], errors: [{ key: prefix, error: expect.any(String) }] });
-    expect(await kv.get(cacheKey, 'json')).toMatchObject({ totalFiles: 2 });
+    expect(await kv.get(cacheKey, 'json')).toMatchObject({ totalFiles: 2, folderTotals: { [prefix]: { count: 2, sizeBytes: 2 } } });
   });
 
   it('reports the completed count for a genuine quiet DeleteResult', async () => {
@@ -106,5 +109,6 @@ describe('Storage Delete Route real prefix results / REQ-STOR-007 AC4', () => {
     expect(await res.json()).toEqual({
       deleted: [], deletedPrefixes: [{ prefix, count: 2 }], errors: [],
     });
+    expect(await kv.get(cacheKey, 'json')).toBeNull();
   });
 });

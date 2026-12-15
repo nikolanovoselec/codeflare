@@ -127,11 +127,12 @@ it('confirmed dialog settlement cannot clear a later or unrelated attention even
   } finally { session.kill(); }
 });
 
-function attentionProxy(session) {
+function attentionProxy(session, workflow = {}) {
   const runtime = {
     generation: 7, attachment: 'current', ready: true, cwd: '/fixture', binding: { id: 'pi-session' },
     handoff: { permits: () => true, admit: () => () => {} },
     onRevokeAttachment() {}, onWorkflowChange() {}, workflowState() {}, async close() {},
+    ...workflow,
   };
   const proxy = createPiWebProxy({ sessionId: session.id, runtime, attentionSession: () => session, recordInput() {} });
   return { runtime, proxy, app: `/api/pi-web/${session.id}/g/7/a/current` };
@@ -151,13 +152,70 @@ async function listenOnLoopback(t, server) {
     'X-Forwarded-Proto': 'http', 'X-Codeflare-Pi-Generation': '7' } };
 }
 
+async function pendingTodoRefresh(t) {
+  const session = new Session('workspace-1');
+  const flags = { loop: 'paused', goal: 'none', todo: 'active' };
+  const tasks = [{ id: 1, subject: 'Existing task', status: 'pending', blockedBy: [] }];
+  let evidence = { flags, todoView: { revision: 'r1', branchEpoch: 'b1', tasks } };
+  let workflowChanged;
+  const { proxy, app } = attentionProxy(session, {
+    onWorkflowChange: listener => { workflowChanged = listener; },
+    workflowState: () => evidence,
+  });
+  const server = http.createServer();
+  server.on('upgrade', proxy.upgrade);
+  let socket;
+  // Upgraded sockets must close before listenOnLoopback awaits HTTP shutdown.
+  t.after(async () => { socket?.terminate(); session.kill(); await proxy.close(); });
+  const { host, headers } = await listenOnLoopback(t, server);
+  socket = new WebSocket(`ws://${host}${app}/_attention`, { headers });
+  socket.on('error', () => {}); // The awaited frame reports failure; cleanup may also abort the upgrade.
+  const read = () => once(socket, 'message', { signal: AbortSignal.timeout(2000) }).then(([data]) => JSON.parse(data));
+  const send = body => socket.send(JSON.stringify(body));
+  const frames = [];
+  socket.on('message', data => frames.push(JSON.parse(data)));
+  const confirmation = { type: 'workflow-state', ...flags };
+  assert.deepEqual(await read(), confirmation);
+  const list = read();
+  send({ type: 'todo-open', requestId: 'exhausted' });
+  const rows = { type: 'todo-list', requestId: 'exhausted', revision: 'r1', tasks };
+  assert.deepEqual(await list, rows);
+
+  evidence = undefined;
+  send({ type: 'todo-close', requestId: 'exhausted', refreshWorkflow: true });
+  const pong = once(socket, 'pong', { signal: AbortSignal.timeout(2000) });
+  socket.ping(); // Barrier: the close-and-refresh has been processed before evidence returns.
+  await pong;
+  assert.deepEqual(frames, [confirmation, rows], 'no stale flags or task details while evidence is missing');
+
+  return { socket, read, confirmation, restoreEvidence() {
+    evidence = { flags, todoView: { revision: 'r2', branchEpoch: 'b2', tasks } };
+    workflowChanged();
+  }, workflowChanged };
+}
+
+it('REQ-AGENT-317 AC7: an exhausted Todo refresh waits on the same socket for confirmed flags', { timeout: 5000 }, async t => {
+  const { read, confirmation, restoreEvidence } = await pendingTodoRefresh(t);
+  const reconfirmed = read();
+  restoreEvidence();
+  assert.deepEqual(await reconfirmed, confirmation, 'unchanged flags reconfirm; retired task request stays closed');
+});
+
+it('REQ-AGENT-317 AC7: ordinary writer evidence loss revokes a pending Todo refresh', { timeout: 5000 }, async t => {
+  const { socket, workflowChanged } = await pendingTodoRefresh(t);
+  const closed = once(socket, 'close', { signal: AbortSignal.timeout(2000) });
+  workflowChanged(); // Authority notification while the reconfirmation is still pending.
+  await closed;
+});
+
 it('REQ-TERM-028 AC5: Host attention WebSocket handles dispositions, not PTY traffic, and refuses stale attachments', { timeout: 5000 }, async t => {
   const session = new Session('workspace-1');
   const { runtime, proxy, app } = attentionProxy(session);
   const terminalWss = new WebSocketServer({ noServer: true });
+  const opened = new Set();
   const sessionManager = { getOrCreate: () => session, clients: new Map(), sessions: new Map([[session.id, session]]) };
   attachTerminalConnectionHandler(terminalWss, {
-    sessionManager, log() {}, logWsEvent() {}, readiness: () => ({ terminalServiceReady: true }),
+    sessionManager, onTerminalFocus: id => opened.add(id), log() {}, logWsEvent() {}, readiness: () => ({ terminalServiceReady: true }),
     keepalivePingMs: 60_000, maxControlMsgLength: 512,
   });
   const target = { host: '127.0.0.1', port: 1 };
@@ -209,6 +267,10 @@ it('REQ-TERM-028 AC5: Host attention WebSocket handles dispositions, not PTY tra
   code.send('code-only keystroke');
   send(code, { type: 'resize', cols: 120, rows: 35 });
   await flush(code);
+  assert.equal(opened.size, 0, 'attachment and resize do not open the terminal');
+  send(code, { type: 'focus' });
+  await flush(code);
+  assert.ok(opened.has(session.id), 'the visible Code pane has given its post-OPEN focus signal');
   const eventOnCode = frame(code);
   const eventOnVibe = frame(vibe);
   session.enqueueAgentEvent('input-required');

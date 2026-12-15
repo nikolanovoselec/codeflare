@@ -126,7 +126,7 @@
           right: 0;
           min-width: 220px;
           max-width: 280px;
-          background: var(--color-bg-elevated);
+          background: var(--color-floating-panel);
           border: 1px solid var(--color-border-default);
           border-radius: var(--radius-lg);
           box-shadow: var(--shadow-lg);
@@ -193,7 +193,7 @@
           top: calc(100% + 8px);
           right: 0;
           white-space: nowrap;
-          background: var(--color-bg-elevated);
+          background: var(--color-floating-panel);
           border: 1px solid var(--color-border-default);
           border-radius: var(--radius-lg);
           box-shadow: var(--shadow-lg);
@@ -217,7 +217,7 @@
           min-block-size: 0;
           overflow-y: auto;
           padding: var(--space-1);
-          background: var(--color-bg-elevated);
+          background: var(--color-floating-panel);
           border: 1px solid var(--color-border-default);
           border-radius: var(--radius-lg);
           box-shadow: var(--shadow-lg);
@@ -384,7 +384,7 @@
           padding: var(--space-2) var(--space-3);
           border: 1px solid var(--color-border);
           border-radius: var(--radius-md);
-          background: var(--color-bg-elevated);
+          background: var(--color-floating-panel);
           color: var(--color-text-primary);
           box-shadow: var(--shadow-lg);
           font-size: var(--text-xs);
@@ -401,7 +401,7 @@
           height: 8px;
           border-left: 1px solid var(--color-border);
           border-top: 1px solid var(--color-border);
-          background: var(--color-bg-elevated);
+          background: var(--color-floating-panel);
           transform: rotate(45deg);
         }
 
@@ -585,7 +585,7 @@
 .operator-activity-panel {
   position: absolute; z-index: 210; top: calc(100% + 8px); right: 0; width: min(340px, calc(100vw - 24px));
   box-sizing: border-box; height: 168px; min-height: 168px; overflow: hidden; padding: var(--space-3); border: 1px solid var(--color-border-default);
-  border-radius: var(--radius-lg); background: var(--color-bg-elevated); box-shadow: var(--shadow-lg); display: flex; flex-direction: column;
+  border-radius: var(--radius-lg); background: var(--color-floating-panel); box-shadow: var(--shadow-lg); display: flex; flex-direction: column;
 }
 /* Portalled variant: the panel renders at document level, so it is positioned against the
    viewport with coordinates measured from the trigger instead of against the control box.
@@ -612,6 +612,39 @@
   .operator-activity-panel--active { height: min(60vh, calc(100vh - 84px)); max-height: min(60vh, calc(100vh - 84px)); }
 }
 @media (prefers-reduced-motion: reduce) { .operator-activity-panel { animation: none; } }
+
+/* Measure the exact text trigger, not its compact icon fallback. */
+.session-switcher[data-workspace-mode],
+.session-switcher.workspace-mode-label-measure {
+  font: var(--font-semibold) var(--text-lg)/var(--leading-tight) var(--font-mono);
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--color-text-primary);
+  min-block-size: 40px;
+  padding-inline: var(--space-3);
+}
+
+.session-switcher[data-workspace-mode].session-switcher--mobile { padding: 0; }
+
+/* The trigger's text span excludes the chevron, compact icon and hidden fit probe. */
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  @supports (background-clip: text) and (-webkit-text-fill-color: transparent) {
+    .session-switcher[data-workspace-mode] > span {
+      background-image: linear-gradient(90deg, currentColor 42%, var(--color-accent) 48% 52%, currentColor 58%);
+      background-size: 300% 100%;
+      background-clip: text;
+      -webkit-text-fill-color: transparent;
+      animation: mode-sweep 9.6s linear infinite;
+    }
+
+    .session-switcher[data-workspace-mode="chat"] > span { animation-direction: reverse; }
+  }
+}
+
+@keyframes mode-sweep {
+  from { background-position: 100% 0; }
+  to { background-position: 0% 0; }
+}
 
 .workspace-mode-label-measure {
   position: absolute;
@@ -659,6 +692,7 @@
 }
 
 .workspace-mode-choice-label {
+  text-transform: uppercase;
   position: relative;
   white-space: nowrap;
 }

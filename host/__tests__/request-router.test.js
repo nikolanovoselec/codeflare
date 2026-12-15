@@ -9,7 +9,7 @@ import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { once } from 'node:events';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequestHandler } from '../dist/request-router.js';
@@ -129,7 +129,7 @@ describe('request router seam (server.ts decomposition)', () => {
     rmSync(workspace, { recursive: true, force: true });
   });
 
-  it('admits one background graph job and recovers from rejected setup without another readiness event', { timeout: 5000 }, async () => {
+  it('writes the workspace readiness marker once and recovers from rejected setup without another readiness event', { timeout: 5000 }, async () => {
     const jobs = [];
     const retried = Promise.withResolvers();
     const { deps, readinessState: live } = makeDeps({ workspaceReady: () => {
@@ -160,31 +160,6 @@ describe('request router seam (server.ts decomposition)', () => {
       assert.equal(jobs.length, 2, 'does not duplicate a completed job');
     } finally { router.close(); }
   });
-
-  for (const expiresOn of ['first attempt', 'retry']) {
-    it(`does not restart an expired clone-restore wait after redelivery (${expiresOn})`, { timeout: 5000 }, async () => {
-      let launches = 0;
-      const expired = Promise.withResolvers();
-      const { deps, readinessState: live } = makeDeps({ workspaceReady: async () => {
-        launches++;
-        if (launches === 1 && expiresOn === 'retry') return false;
-        expired.resolve();
-        return 'restore-timeout';
-      } });
-      live.initFlagObserved = live.terminalServiceReady = true;
-      const router = http.createServer(createRequestHandler(deps));
-      router.listen(0, '127.0.0.1');
-      await once(router, 'listening');
-      try {
-        const address = `http://127.0.0.1:${router.address().port}/internal/workspace-ready`;
-        const notify = () => fetch(address, { method: 'POST', headers: { Authorization: 'Bearer seam-test-token' } });
-        assert.equal((await notify()).status, 204);
-        await expired.promise;
-        assert.equal((await notify()).status, 204);
-        assert.equal(launches, expiresOn === 'retry' ? 2 : 1, 'a new readiness notice must not start another wait');
-      } finally { router.close(); }
-    });
-  }
 
   it('routes protected paths through the REQ-SEC-022 auth gate (401 without the bearer token)', async () => {
     const { status, body } = await getJson(port, '/sessions');
@@ -264,6 +239,60 @@ describe('request router seam (server.ts decomposition)', () => {
     assert.equal(observed.body.terminalReady, readinessState.terminalServiceReady);
     assert.equal(typeof observed.body.observedAt, 'string');
   });
+
+  for (const [mode, agent] of [['classic', 'pi'], ['herdr', 'pi'], ['classic', 'claude'], ['herdr', 'claude']]) {
+    it(`REQ-SESSION-243: reports only bytes of the bound ${mode} ${agent} transcript`, async t => {
+      const home = mkdtempSync(join(realpathSync(tmpdir()), 'session-card-'));
+      const cwd = join(home, 'workspace');
+      const sessionId = 'testsession01';
+      const binding = join(home, '.codeflare', mode, 'sessions', `cf-${sessionId}`);
+      const directory = agent === 'pi'
+        ? join(home, '.pi/agent/sessions', `--${cwd.slice(1).replaceAll('/', '-')}--`)
+        : join(home, '.claude/projects', cwd.replaceAll('/', '-'));
+      const id = 'a1000000-0000-4000-8000-000000000001';
+      const file = join(directory, agent === 'pi' ? `stamp_${id}.jsonl` : `${id}.jsonl`);
+      mkdirSync(binding, { recursive: true });
+      mkdirSync(directory, { recursive: true });
+      const saved = mode === 'herdr' ? 'session.json' : 'agent-session-id';
+      const agent_session = { agent, source: `herdr:${agent}`, kind: agent === 'pi' ? 'path' : 'id', value: agent === 'pi' ? file : id };
+      writeFileSync(join(binding, saved), mode === 'classic' ? `${id}\n` : JSON.stringify({
+        version: 3, workspaces: [{ tabs: [{ panes: { 1: { agent_session } } }] }],
+      }));
+      writeFileSync(file, 'private Ω');
+      writeFileSync(join(directory, 'other.jsonl'), 'unrelated');
+      const { deps } = makeDeps({ transcript: { home, cwd, mode, sessionId, agent } });
+      const router = http.createServer(createRequestHandler(deps));
+      router.listen(0, '127.0.0.1');
+      await once(router, 'listening');
+      t.after(() => { router.close(); rmSync(home, { recursive: true, force: true }); });
+      const read = async () => (await getJson(router.address().port, '/internal/runtime-observation?inventory=defer',
+        { authorization: 'Bearer seam-test-token' })).body;
+      const observed = await read();
+      assert.equal(observed.transcriptBytes, Buffer.byteLength('private Ω'));
+      assert.ok(!JSON.stringify(observed).includes(id) && !JSON.stringify(observed).includes('private'));
+      writeFileSync(file, '');
+      assert.equal((await read()).transcriptBytes, 0);
+      rmSync(file);
+      symlinkSync(join(directory, 'other.jsonl'), file);
+      assert.equal((await read()).transcriptBytes, undefined);
+      rmSync(file);
+      writeFileSync(file, 'restored');
+      writeFileSync(join(binding, saved), '../other');
+      assert.equal((await read()).transcriptBytes, undefined);
+      if (mode === 'herdr' && agent === 'pi') {
+        // A managed writer parks its pane while retaining the explicit binding.
+        writeFileSync(join(binding, 'agent-session-id'), `${id}\n`);
+        assert.equal((await read()).transcriptBytes, Buffer.byteLength('restored'));
+        writeFileSync(file, '');
+        assert.equal((await read()).transcriptBytes, 0);
+        rmSync(file);
+        symlinkSync(join(directory, 'other.jsonl'), file);
+        assert.equal((await read()).transcriptBytes, undefined);
+        writeFileSync(join(binding, 'agent-session-id'), '../other');
+        assert.equal((await read()).transcriptBytes, undefined);
+      }
+    });
+  }
 
   it('REQ-SESSION-020: deferred inventory negotiation keeps health and inventory separately authenticated', async () => {
     const route = '/internal/runtime-observation';

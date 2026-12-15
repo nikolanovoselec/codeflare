@@ -136,10 +136,20 @@ const inputDisposables = new Map<string, { dispose: () => void }>();
 const herdrKeys = new Set<string>();
 const manualKeys = new Set<string>();
 
+// Both socket-open and delayed layout can race a trip to Dashboard. A
+// collapsed xterm must keep its last grid until a visible fit can replace it.
+function getResizableTerminal(key: string): Terminal | undefined {
+  const terminal = terminals.get(key);
+  if (!terminal || !maySendTerminalTraffic(key)) return;
+  const container = terminal.element?.parentElement;
+  if (container && (!container.clientWidth || !container.clientHeight)) return;
+  return terminal;
+}
+
 // L26: FitAddon management and layout resize delegated to terminal-layout.ts
 // Register layout module dependencies at module init
 registerLayoutDeps(
-  () => terminals,
+  getResizableTerminal,
   () => connections,
 );
 
@@ -346,7 +356,7 @@ function connect(
       // causing garbled/duplicated text until user manually resizes window
       const cols = terminal.cols;
       const rows = terminal.rows;
-      if (foregroundAtOpen && maySendTerminalTraffic(key) && cols > 0 && rows > 0) {
+      if (foregroundAtOpen && getResizableTerminal(key) === terminal && cols > 0 && rows > 0) {
         ws.send(JSON.stringify({ type: 'resize', cols, rows }));
         logger.debug(`[Terminal ${key}] Sent initial resize: ${cols}x${rows}`);
       }
@@ -656,7 +666,7 @@ function clearPendingResizeAuthority(sessionId: string, terminalId: string): voi
 // Send resize event to terminal
 function resize(sessionId: string, terminalId: string, cols: number, rows: number): void {
   const key = makeKey(sessionId, terminalId);
-  if (!maySendTerminalTraffic(key)) return;
+  if (!getResizableTerminal(key)) return;
   const ws = connections.get(key);
   if (ws && ws.readyState === WebSocket.OPEN) {
     ws.send(JSON.stringify({ type: 'resize', cols, rows }));

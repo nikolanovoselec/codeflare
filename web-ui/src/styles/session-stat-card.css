@@ -1,7 +1,5 @@
-/* ==========================================================================
-   SessionStatCard — thin overrides on top of stat-card base
-   Base styling (background, gradient, border, metrics) comes from stat-cards.css
-   ========================================================================== */
+/* Shared Dashboard and switcher card. The running fill and the current
+   workspace marker communicate separate states. */
 
 .session-stat-card {
   cursor: pointer;
@@ -9,7 +7,7 @@
 }
 
 .session-stat-card--active {
-  box-shadow: inset 2px 0 0 var(--color-success);
+  box-shadow: inset 0 0 0 1px currentColor;
 }
 
 .session-stat-card--selection-disabled {
@@ -27,7 +25,7 @@
   cursor: pointer;
 }
 
-/* Name truncation (font/color via .type-section-header) */
+/* Leave room for the controls even with a long title. */
 .session-stat-card__name {
   flex: 1 1 0;
   min-width: 0;
@@ -71,7 +69,7 @@
 }
 
 .session-stat-card__dot--success {
-  background: var(--color-success);
+  background: #77d9a1;
 }
 
 .session-stat-card__dot--idle {
@@ -87,7 +85,7 @@
 }
 
 .session-stat-card__dot--default {
-  background: var(--color-text-dimmed);
+  background: #7d8f97;
 }
 
 .session-stat-card__dot--pulse {
@@ -101,8 +99,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 32px;
   padding: 0;
   border: none;
   background: transparent;
@@ -110,12 +108,7 @@
   color: var(--color-text-muted);
   cursor: pointer;
   transition: background var(--transition-fast), color var(--transition-fast);
-  opacity: 0.4;
   flex-shrink: 0;
-}
-
-.session-stat-card:hover .session-stat-card__menu-trigger {
-  opacity: 1;
 }
 
 .session-stat-card__menu-trigger:hover {
@@ -130,8 +123,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 32px;
   padding: 0;
   border: none;
   background: transparent;
@@ -141,7 +134,7 @@
 }
 
 .session-stat-card__timer--warning {
-  color: var(--color-warning);
+  color: #ffd08c;
   animation: timer-pulse 2s ease-in-out infinite;
 }
 
@@ -162,9 +155,10 @@
   right: 0;
   bottom: 0;
   display: flex;
-  align-items: center;
+  align-items: safe center;
+  overflow-y: auto;
   padding: var(--space-2) var(--space-3);
-  background: var(--color-bg-elevated);
+  background: var(--color-floating-panel);
   border-radius: inherit;
   font-size: var(--text-xs);
   color: var(--color-text-secondary);
@@ -180,78 +174,260 @@
   }
 }
 
-.dashboard-session-list > .session-stat-card {
-  flex-shrink: 0;
-}
-
-.session-stat-card__body {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  /* Reserve the three running metric rows even without metrics. Each row uses
-     a 1.4 line height, two value paddings, and 2px of outer padding. */
-  min-block-size: calc(4.2 * var(--text-xs) + 6 * var(--space-1) + 6px);
-}
-
-/* Progress bar for initializing */
-.session-stat-card__progress {
-  margin-top: 4px;
-}
-
-.session-stat-card--shutting-down .stat-card__header > :not(.session-stat-card__menu-trigger),
-.session-stat-card--shutting-down .stat-card__metrics {
-  opacity: 0.6;
-}
-
-.session-stat-card--shutting-down {
+/* Three bands: identity, resources, then transcript size and repos.
+   At default scale three 18px lines, two 16px gaps and two 19px insets fit 124px. */
+.stat-card.session-stat-card {
   container-type: inline-size;
+  flex: none;
+  box-sizing: border-box;
+  min-inline-size: 0;
+  min-block-size: 124px;
+  --band-gap: 16px;
+  --notice-space: var(--band-gap);
+  gap: var(--band-gap);
+  padding: 19px 16px;
+  border: 1px solid #555;
+  border-radius: 8px;
+  background: transparent;
+  color: #e8e8e8;
+  --session-muted: #bcbcbc;
+  font: var(--text-base)/1.125rem var(--font-mono);
+  transition: border-color var(--transition-fast);
 }
+
+/* A stopped backend can still have an active consolidation phase. */
+.stat-card.session-stat-card:not(.session-stat-card--recovery):is(
+  [data-status="running"], [data-status="stopping"], :has(> .session-stat-card__shutdown-notice)
+) {
+  background-color: var(--dashboard-action-fill, #075b99);
+  color: var(--dashboard-action-ink, #fff);
+  --session-muted: currentColor;
+
+  & :is(.stat-card__icon:not(.stat-card__icon--pi), .header-vault-button, .session-stat-card__shutdown-notice) { color: inherit; }
+  & .session-stat-card__dot {
+    outline: 1px solid currentColor;
+    box-shadow: 0 0 0 2px #202024;
+  }
+}
+
+/* The picker wraps each row for multiview. Paint the gap inside the second
+   row on both surfaces, without changing row pitch or the current outline. */
+.dashboard-session-list > .session-stat-card:not(.session-stat-card--recovery):is(
+  [data-status="running"], [data-status="stopping"], :has(> .session-stat-card__shutdown-notice)
+),
+.session-dropdown__selectable-card:has(
+  > .session-stat-card:not(.session-stat-card--recovery):is([data-status="running"], [data-status="stopping"]),
+  > .session-stat-card:not(.session-stat-card--recovery) > .session-stat-card__shutdown-notice
+) {
+  & + & {
+    --session-gap: 3px;
+    --session-gap-color: var(--color-bg-base);
+  }
+}
+
+.session-stat-card::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--session-gap, 0px);
+  background: var(--session-gap-color, rgb(255 255 255 / 9%));
+  pointer-events: none;
+}
+
+/* Layer the shade behind the content, not over the label or action buttons. */
+.stat-card.session-stat-card:has(> .session-stat-card__selector:hover) {
+  background-image: linear-gradient(var(--color-row-hover), var(--color-row-hover));
+}
+
+/* Timer color still conveys severity on a high-contrast backing. */
+.session-stat-card[data-status="running"] .session-stat-card__timer--warning { color: #ffd08c; background: #1f1f23; }
+.session-stat-card[data-status="running"] .session-stat-card__timer--critical { color: #ff8585; background: #1f1f23; }
+
+.session-stat-card .session-stat-card__selector:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+
+.session-stat-card .stat-card__header {
+  block-size: 1.125rem;
+  min-height: 0;
+  gap: 8px;
+  font-weight: var(--font-semibold);
+}
+
+.session-stat-card .session-stat-card__name {
+  font: inherit;
+  font-weight: normal;
+  letter-spacing: normal;
+  text-transform: uppercase;
+  color: inherit;
+}
+
+.session-stat-card .stat-card__icon:not(.stat-card__icon--pi) { color: #8bdcff; }
+.session-stat-card .stat-card__header svg,
+.session-stat-card .stat-card__metric-label svg { width: 16px; height: 16px; }
+.session-stat-card__name + .session-stat-card__dot { order: 1; }
+.session-stat-card .session-stat-card__menu-trigger { order: 2; color: var(--session-muted); }
+.session-stat-card .session-stat-card__menu-trigger:hover { color: var(--color-text-primary); }
+
+.session-stat-card__body,
+.session-stat-card__details {
+  font-size: var(--text-base);
+  font-variant-numeric: tabular-nums;
+  min-inline-size: 0;
+}
+
+.session-stat-card .stat-card__metrics,
+.session-stat-card__details {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.session-stat-card .stat-card__metric {
+  min-inline-size: 0;
+  padding: 0;
+  gap: var(--space-3);
+}
+
+.session-stat-card :is(.stat-card__metric-label, .stat-card__metric-value) {
+  font: inherit;
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--session-muted);
+}
+
+.session-stat-card[data-status="stopped"] .stat-card__metric-label {
+  color: inherit;
+}
+
+.session-stat-card .stat-card__metric-value,
+.session-stat-card__details strong {
+  padding: 0;
+  background: transparent;
+  font-weight: var(--font-medium);
+  color: var(--session-muted);
+  overflow-wrap: anywhere;
+}
+
+.session-stat-card__details { align-items: center; }
+.session-stat-card__details > span {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-3);
+  overflow-wrap: anywhere;
+}
+.session-stat-card__details > span:last-child { justify-content: flex-end; }
+.session-stat-card__details strong { white-space: nowrap; }
+.session-stat-card__progress { margin-top: 4px; }
 
 .session-stat-card__shutdown-notice {
-  position: absolute;
-  z-index: 1;
-  inset: 0;
-  pointer-events: none;
-  color: var(--color-text-primary);
+  /* Match the two reading rows plus their gap; allow enlarged text to reflow. */
+  min-block-size: calc(2.25rem + var(--notice-space));
+  align-self: stretch;
+  align-content: center;
+  align-items: center;
+  border-radius: var(--radius-sm);
+  font-size: clamp(1rem, 5cqi, 1.3125rem);
+  line-height: 1.1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  column-gap: 0.6em;
+  padding-inline: var(--space-1);
+  color: #fff;
+  font-family: var(--font-mono);
+  font-weight: var(--font-semibold);
+  text-transform: uppercase;
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 
-.session-stat-card--recovery .session-stat-card__shutdown-notice {
-  inset-block: var(--space-6) 44px;
+/* Trade the two gaps and bottom inset for the footer, keeping the header fixed. */
+.stat-card.session-stat-card--recovery {
+  --notice-space: calc(2 * var(--band-gap) + 19px - 44px);
+  gap: 0;
+  padding-bottom: 0;
 }
 
 .session-stat-card__retry {
   position: relative;
   z-index: 2;
-  margin: 0 calc(-1 * var(--space-3)) calc(-1 * var(--space-3));
-}
-
-.session-stat-card__retry .button {
-  width: 100%;
-  min-height: 44px;
-  border-radius: 0 0 calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px);
+  flex: none;
+  min-block-size: 44px;
+  margin-inline: -16px;
+  padding: 0;
+  border: none;
+  border-radius: 0 0 7px 7px;
+  background: var(--dashboard-action-fill, #075b99);
+  color: var(--dashboard-action-ink, #fff);
+  font: inherit;
+  font-weight: normal;
   text-transform: uppercase;
+  cursor: pointer;
 }
 
-/* Let subtitles reflow on narrow cards. */
-@container (max-width: 11rem) {
-  .session-stat-card__shutdown-notice:has(.session-status-label__word) {
-    position: static;
-    padding-inline: 0;
-  }
-}
+.dashboard-session-list .session-stat-card__retry { border-radius: 0; }
+.session-stat-card__retry:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; }
+.session-stat-card__retry:disabled { cursor: not-allowed; opacity: 0.6; }
 
 @media (prefers-reduced-motion: no-preference) {
-  .session-stat-card:not(.session-stat-card--recovery) .session-status-label__word > span {
+  .session-stat-card:not(.session-stat-card--recovery) .session-stat-card__shutdown-notice > span {
     animation: dashboard-icon-glow 3s ease-in-out infinite;
   }
 }
 
-/* Mobile: menu trigger always visible */
-@media (max-width: 640px) {
-  .session-stat-card__menu-trigger {
-    opacity: 1;
-    width: 36px;
-    height: 36px;
+/* Keep column starts steady when a live sample replaces placeholders. */
+@container (width >= 26rem) {
+  .session-stat-card .stat-card__metrics {
+    display: grid;
+    /* Reserve nine value characters after the HDD icon, label and gap. */
+    grid-template-columns: 1fr 1fr calc(12ch + 20px + var(--space-3));
   }
+  .session-stat-card .stat-card__metric { justify-content: flex-start; }
+}
+
+/* The switcher can be narrow even on a wide screen. Keep all three readings
+   aligned, stacking each label over its own value rather than wrapping groups. */
+@container (width < 25rem) {
+  .session-stat-card__shutdown-notice { min-block-size: calc(3.375rem + var(--notice-space)); }
+  .session-stat-card .stat-card__metric {
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 0;
+    text-align: center;
+  }
+  .session-stat-card .stat-card__metric:first-child { align-items: flex-start; text-align: start; }
+  .session-stat-card .stat-card__metric:last-child { align-items: flex-end; text-align: end; }
+  .session-stat-card .stat-card__metric-value { max-inline-size: 100%; }
+}
+
+/* Keep the same slot when resume details need additional lines. */
+@container (width < 20rem) {
+  .session-stat-card__shutdown-notice { min-block-size: calc(4.5rem + var(--notice-space)); }
+  .session-stat-card__details { min-block-size: 2.25rem; }
+}
+
+@container (width < 14rem) {
+  .session-stat-card__shutdown-notice { min-block-size: calc(5.625rem + var(--notice-space)); }
+  .session-stat-card .stat-card__header { gap: 4px; }
+  .session-stat-card__details { min-block-size: 3.375rem; }
+  .session-stat-card__details > span { flex-direction: column; }
+  .session-stat-card__details > span:last-child { align-items: flex-end; }
+}
+
+@container (width < 11rem) {
+  .session-stat-card__shutdown-notice { min-block-size: calc(6.75rem + var(--notice-space)); }
+  .session-stat-card .stat-card__header { block-size: auto; flex-wrap: wrap; }
+  .session-stat-card .session-stat-card__name { flex-basis: 50%; }
+  .session-stat-card .stat-card__metrics { flex-direction: column; gap: 0; }
+  .session-stat-card .stat-card__metrics .stat-card__metric {
+    flex-flow: row wrap;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .session-stat-card__details { flex-wrap: wrap; }
+  .session-stat-card__details strong { white-space: normal; }
 }

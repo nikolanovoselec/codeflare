@@ -1,26 +1,16 @@
-import { Component, For, Show, createMemo, createSignal, onCleanup, type JSX } from 'solid-js';
+import { Component, For, Show, createMemo, createSignal, onCleanup, useContext, type JSX } from 'solid-js';
 import { mdiConsole, mdiChip, mdiMemory, mdiHarddisk, mdiDotsVertical, mdiClockTimeEightOutline } from '@mdi/js';
 import Icon from './Icon';
-import Button from './ui/Button';
-import { resolveTerminalMode, type SessionWithStatus, type SessionStatus, type ShutdownPhase } from '../types';
+import type { SessionWithStatus, SessionStatus, ShutdownPhase } from '../types';
 import { sessionStore } from '../stores/session';
 import { terminalStore } from '../stores/terminal';
 import { AGENT_ICON_MAP } from '../lib/terminal-config';
+import { formatSize } from '../lib/format';
 import { getSleepTimerInfo } from '../lib/sleep-timer';
-import { isShutdownInProgress, sessionCardStatus, terminalPresentation, vscodePresentation, type BackendLifecycle } from '../lib/session-presentation';
+import { isShutdownInProgress, sessionCardIndicator, sessionCardStatus } from '../lib/session-presentation';
+import { SessionPresence, terminalIdForSession } from '../lib/session-presence';
 import '../styles/stat-cards.css';
 import '../styles/session-stat-card.css';
-import '../styles/session-status-label.css';
-
-const statusDotVariant: Record<SessionStatus, 'success' | 'warning' | 'error' | 'default' | 'idle'> = {
-  running: 'success',
-  stopped: 'default',
-  starting: 'warning',
-  unreachable: 'warning',
-  initializing: 'warning',
-  stopping: 'warning',
-  error: 'error',
-};
 
 const statusPulses: Record<SessionStatus, boolean> = {
   running: true,
@@ -61,44 +51,21 @@ const SessionStatCard: Component<SessionStatCardProps> = (props) => {
     return current && shutdownLabels[current];
   };
   const shutdownInProgress = () => isShutdownInProgress(phase());
-  const showsShutdownSubtitle = () => !!shutdownLabel();
   const memoryNotMerged = () => phase() === 'memory-not-merged';
   const cardStatus = () => sessionCardStatus(props.session);
   const metrics = createMemo(() => {
-    if (phase() === 'queued' && props.session.status === 'stopped') return undefined;
     const sample = sessionStore.getMetricsForSession(props.session.id);
     return sample && sample.generation === props.session.generation ? sample : undefined;
   });
-  const wsState = () => {
-    const terminalId = resolveTerminalMode(props.session.terminalMode) === 'herdr'
-      ? '1'
-      : sessionStore.getTerminalsForSession(props.session.id)?.activeTabId || '1';
-    return terminalStore.getConnectionState(props.session.id, terminalId);
+  const presenceSource = useContext(SessionPresence);
+  const connected = () => {
+    const source = presenceSource(props.session);
+    if (source !== 'terminal') return props.isActive && source === 'chat-connected';
+    // MultiView and Dashboard may own a connected socket without card selection.
+    return terminalStore.getConnectionState(props.session.id, terminalIdForSession(props.session)) === 'connected';
   };
-  const lifecyclePresentation = createMemo(() => {
-    const status = cardStatus();
-    const lifecycle = (status === 'initializing' || status === 'error' ? 'running' : status) as BackendLifecycle;
-    return props.session.workspace === 'vscode'
-      ? vscodePresentation({ lifecycle, editorReady: props.session.editorReady }, { transportReachable: true })
-      : terminalPresentation({ lifecycle, editorReady: props.session.editorReady }, { terminalConnected: wsState() === 'connected' });
-  });
-  const lifecycleLabel = () => {
-    const presentation = lifecyclePresentation();
-    return 'label' in presentation ? presentation.label : `Session ${cardStatus()}`;
-  };
-  const dotVariant = () => {
-    if (shutdownInProgress()) return 'warning';
-    if (memoryNotMerged()) return 'error';
-    if (props.session.workspace === 'vscode') {
-      if (cardStatus() === 'error' || props.session.editorReadyError === true) return 'error';
-      if (cardStatus() === 'running' || cardStatus() === 'unreachable') return props.session.editorReady === true ? 'success' : 'default';
-      return statusDotVariant[cardStatus()];
-    }
-    if (cardStatus() === 'running' && wsState() !== 'connected') {
-      return 'idle'; // Blue IDLE is local to this device's terminal socket.
-    }
-    return statusDotVariant[cardStatus()];
-  };
+  const indicator = createMemo(() => sessionCardIndicator(props.session, connected));
+  const dotVariant = () => indicator().variant;
   const isPulsing = () => !phase()
     && !(props.session.workspace === 'vscode' && dotVariant() === 'error')
     && statusPulses[cardStatus()];
@@ -142,9 +109,10 @@ const SessionStatCard: Component<SessionStatCardProps> = (props) => {
 
   return (
     <div
-      class={`stat-card session-stat-card ${props.isActive ? 'session-stat-card--active' : ''} ${isSelectionEnabled() ? '' : 'session-stat-card--selection-disabled'} ${showsShutdownSubtitle() ? 'session-stat-card--shutting-down' : ''} ${memoryNotMerged() ? 'session-stat-card--recovery' : ''}`}
+      class={`stat-card session-stat-card ${props.isActive ? 'session-stat-card--active' : ''} ${isSelectionEnabled() ? '' : 'session-stat-card--selection-disabled'} ${memoryNotMerged() ? 'session-stat-card--recovery' : ''}`}
       data-testid={`session-stat-card-${props.session.id}`}
       data-status={cardStatus()}
+      aria-current={props.isActive ? 'true' : undefined}
       style={muted() ? { opacity: 0.6, 'pointer-events': 'none' } : {}}
     >
       <Show when={isSelectionEnabled()}>
@@ -157,8 +125,9 @@ const SessionStatCard: Component<SessionStatCardProps> = (props) => {
         />
       </Show>
       <div class="stat-card__header">
-        <span class="stat-card__icon">
-          <Icon path={AGENT_ICON_MAP[props.session.agentType || ''] || mdiConsole} size={14} />
+        <span class="stat-card__icon" classList={{ 'stat-card__icon--pi': props.session.agentType === 'pi' }}>
+          <Icon path={AGENT_ICON_MAP[props.session.agentType || ''] || mdiConsole} size={16}
+            viewBox={props.session.agentType === 'pi' ? '2 2 20 20' : '0 0 24 24'} aria-hidden="true" />
         </span>
         <span class="stat-card__title type-section-header session-stat-card__name">{props.session.name}</span>
         <Show when={props.vaultAction} keyed>{action => (
@@ -167,9 +136,7 @@ const SessionStatCard: Component<SessionStatCardProps> = (props) => {
         <span
           class={`session-stat-card__dot session-stat-card__dot--${dotVariant()} ${isPulsing() ? 'session-stat-card__dot--pulse' : ''}`}
           role={phase() ? undefined : 'status'}
-          aria-label={phase() ? undefined : props.session.workspace === 'vscode'
-            ? `Session ${cardStatus()}`
-            : lifecycleLabel()}
+          aria-label={indicator().label}
         />
         <Show when={timerInfo()}>
           {(info) => (
@@ -214,57 +181,61 @@ const SessionStatCard: Component<SessionStatCardProps> = (props) => {
         </button>
       </div>
 
-      <Show when={shutdownLabel()}>{label => (
-        <div class="session-stat-card__shutdown-notice session-status-label" role="status" aria-label={label()}>
-          <For each={label().split(' ')}>{word => (
-            <span class="session-status-label__word"><span>{word}</span></span>
-          )}</For>
+      <Show when={shutdownLabel()} fallback={
+        <>
+          <div class="session-stat-card__body">
+            <div class="stat-card__metrics">
+              <div class="stat-card__metric" data-testid={`session-stat-card-${props.session.id}-metric-cpu`}>
+                <span class="stat-card__metric-label">
+                  <Icon path={mdiChip} size={12} />
+                  CPU
+                </span>
+                <span class="stat-card__metric-value">{metrics()?.cpu?.replace(/^(\d+(?:\.\d+)?)%$/, '$1/100%') || '...'}</span>
+              </div>
+              <div class="stat-card__metric" data-testid={`session-stat-card-${props.session.id}-metric-mem`}>
+                <span class="stat-card__metric-label">
+                  <Icon path={mdiMemory} size={12} />
+                  MEM
+                </span>
+                <span class="stat-card__metric-value">{metrics()?.mem || '...'}</span>
+              </div>
+              <div class="stat-card__metric" data-testid={`session-stat-card-${props.session.id}-metric-hdd`}>
+                <span class="stat-card__metric-label">
+                  <Icon path={mdiHarddisk} size={12} />
+                  HDD
+                </span>
+                <span class="stat-card__metric-value">{metrics()?.hdd || '...'}</span>
+              </div>
+            </div>
+            <Show when={props.session.status === 'initializing'}>
+              <div class="progress-bar progress-bar-thin progress-bar-animated session-stat-card__progress">
+                <div
+                  class="progress-bar-fill"
+                  style={{ width: `${getProgress()}%` }}
+                  data-testid={`session-stat-card-${props.session.id}-progress`}
+                />
+              </div>
+            </Show>
+          </div>
+          <div class="session-stat-card__details">
+            <span title="Last observed transcript size">Transcript <strong>{props.session.transcriptBytes === undefined ? '' : formatSize(props.session.transcriptBytes, 1)}</strong></span>
+            <span title="Repositories to restore on resume">Repos <strong>{props.session.restoreRepoCount}</strong></span>
+          </div>
+        </>
+      }>{label => (
+        <div class="session-stat-card__shutdown-notice" role="status" aria-label={label()}>
+          <For each={label().split(' ')}>{word => <span>{word}</span>}</For>
         </div>
       )}</Show>
-
-      <div class="session-stat-card__body">
-        <Show when={shutdownInProgress() || memoryNotMerged() || cardStatus() === 'running' || metrics()}>
-          <div class="stat-card__metrics">
-            <div class="stat-card__metric" data-testid={`session-stat-card-${props.session.id}-metric-cpu`}>
-              <span class="stat-card__metric-label">
-                <Icon path={mdiChip} size={12} />
-                CPU
-              </span>
-              <span class="stat-card__metric-value">{metrics()?.cpu || '...'}</span>
-            </div>
-            <div class="stat-card__metric" data-testid={`session-stat-card-${props.session.id}-metric-mem`}>
-              <span class="stat-card__metric-label">
-                <Icon path={mdiMemory} size={12} />
-                MEM
-              </span>
-              <span class="stat-card__metric-value">{metrics()?.mem || '...'}</span>
-            </div>
-            <div class="stat-card__metric" data-testid={`session-stat-card-${props.session.id}-metric-hdd`}>
-              <span class="stat-card__metric-label">
-                <Icon path={mdiHarddisk} size={12} />
-                HDD
-              </span>
-              <span class="stat-card__metric-value">{metrics()?.hdd || '...'}</span>
-            </div>
-          </div>
-        </Show>
-        <Show when={!shutdownInProgress() && props.session.status === 'initializing'}>
-          <div class="progress-bar progress-bar-thin progress-bar-animated session-stat-card__progress">
-            <div
-              class="progress-bar-fill"
-              style={{ width: `${getProgress()}%` }}
-              data-testid={`session-stat-card-${props.session.id}-progress`}
-            />
-          </div>
-        </Show>
-      </div>
       <Show when={memoryNotMerged()}>
-        <div class="session-stat-card__retry">
-          <Button size="sm" disabled={props.selectionDisabled || !canRecoverMemory()}
-            onClick={() => void sessionStore.retryMemoryConsolidation(props.session.id)}>
-            Retry
-          </Button>
-        </div>
+        <button
+          type="button"
+          class="session-stat-card__retry"
+          disabled={props.selectionDisabled || !canRecoverMemory()}
+          onClick={() => void sessionStore.retryMemoryConsolidation(props.session.id)}
+        >
+          Retry
+        </button>
       </Show>
     </div>
   );

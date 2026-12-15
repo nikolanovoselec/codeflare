@@ -61,7 +61,7 @@ const StoragePanel: Component<StoragePanelProps> = (props) => {
 
         {/* Content */}
         <div class="storage-panel-content">
-          <StorageBrowser active={props.isOpen} onEntry={props.onStorageEntry} />
+          <StorageBrowser standalone active={props.isOpen} onEntry={props.onStorageEntry} />
         </div>
       </aside>
     </>

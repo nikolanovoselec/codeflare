@@ -1,3 +1,16 @@
+/* The embedding app supplies the font faces. Keep the same family through
+   palette changes, including in the editor and plugin shadow roots. */
+:root[data-codeflare-vibe-events] {
+  --pi-font: 'JetBrains Mono', monospace;
+  --pi-mono: var(--pi-font);
+  --pi-control-font-family: var(--pi-font);
+  font-family: var(--pi-font);
+}
+
+:host-context(html[data-codeflare-vibe-events]) :is(.cm-editor, .cm-scroller, code, pre, kbd, samp) {
+  font-family: var(--pi-mono);
+}
+
 :host(chat-view) .chat {
   scrollbar-width: none;
 }
@@ -219,7 +232,7 @@
   font-size: 12px;
 }
 
-/* Normalize text without changing icon sizes or the system typefaces. */
+/* Normalize text without changing icon sizes. */
 :host(app-context-bar) .context-chip,
 :host(app-mobile-main-tabs) :is(.ui-tab, .tab-badge),
 :host(workspace-panel) .ui-tab,
@@ -282,7 +295,11 @@
   margin-inline-end: 0;
 }
 
-:host(extension-dialog-card) [data-codeflare-questionnaire] .codeflare-question-text {
+:host(extension-dialog-card) [data-codeflare-questionnaire]:not([data-codeflare-review-consent]) .codeflare-question-text {
+  font-weight: 400;
+}
+
+:host(extension-dialog-card) [data-codeflare-review-consent] .codeflare-question-text {
   font-weight: 700;
 }
 
@@ -508,32 +525,52 @@
   opacity: .28;
 }
 
-/* Todo uses the embedded composer menu surface, spacing and controls. */
-:host(prompt-editor) [data-ui-context="composer-todo"] {
+/* Keep the stock popup positioner; only the task list scrolls. */
+:host(prompt-editor) [data-ui-context="composer-todo"]:popover-open {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   font: 14px/20px var(--pi-font, system-ui, sans-serif);
 }
 
+:host(prompt-editor) .codeflare-todo-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  gap: 8px;
+  padding-inline-start: 10px;
+  border-block-end: 1px solid var(--pi-border-muted);
+  min-block-size: 44px;
+}
+:host(prompt-editor) .codeflare-todo-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 6px;
+}
+:host(prompt-editor) .codeflare-todo-actions { flex: none; }
+:host(prompt-editor) .codeflare-todo-actions .ui-button:focus-visible {
+  outline-color: var(--codeflare-prompt-focus, var(--pi-accent));
+}
+:host(prompt-editor) .codeflare-todo-list {
+  min-block-size: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
 :host(prompt-editor) .codeflare-todo-row {
   display: flex;
-  align-items: baseline;
+  align-items: flex-start;
   gap: 6px;
   padding: var(--ui-control-padding, 6px 10px);
   overflow-wrap: anywhere;
 }
-
+:host(prompt-editor) .codeflare-todo-row + .codeflare-todo-row { border-block-start: 1px solid var(--pi-border-muted); }
 :host(prompt-editor) .codeflare-todo-title { font-weight: 600; }
 :host(prompt-editor) .codeflare-todo-text { display: grid; flex: 1; min-inline-size: 0; }
 :host(prompt-editor) .codeflare-todo-detail { color: var(--pi-muted); }
-:host(prompt-editor) .codeflare-todo-row > svg { flex: 0 0 16px; height: 16px; fill: currentColor; align-self: center; }
-:host(prompt-editor) .codeflare-todo-actions {
-  margin-inline-start: auto;
-  align-self: center;
-  flex: none;
-  border-inline-start: 1px solid var(--pi-border-muted);
-}
-:host(prompt-editor) .codeflare-todo-actions > .ui-button:focus-visible {
-  outline-color: var(--codeflare-prompt-focus, var(--pi-accent));
-}
+:host(prompt-editor) .codeflare-todo-status { white-space: nowrap; }
+:host(prompt-editor) .codeflare-todo-row > svg { flex: 0 0 16px; height: 16px; fill: currentColor; margin-block-start: 2px; }
 :host(prompt-editor) .codeflare-workflow-button[aria-expanded="true"] {
   background-color: color-mix(in srgb, var(--codeflare-prompt-focus, var(--pi-accent)) 25%, transparent);
   color: var(--pi-text);
@@ -571,6 +608,18 @@
 :host(prompt-editor) .attachment-file-preview {
   align-self: start;
   margin-block-start: 4px;
+}
+
+:host(pi-web-private-input) section {
+  background: var(--pi-chat-user-bg, color-mix(in srgb, var(--pi-accent) 6%, var(--pi-bg)));
+  border-right: 4px solid var(--codeflare-prompt-focus, var(--pi-accent));
+  text-align: right;
+}
+:host(pi-web-private-input) h3 { font-weight: 400; }
+:host(pi-web-private-input) .actions { justify-content: flex-end; }
+:host(pi-web-private-input) .secret:focus-visible {
+  outline: 1px solid var(--codeflare-prompt-focus, var(--pi-accent));
+  outline-offset: -1px;
 }
 
 /* Fade the Private input field background, never its text or controls. */

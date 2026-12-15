@@ -1,111 +1,125 @@
 #!/usr/bin/env python3
-"""Repo-aware MCP wrapper using Graphify's complete query contexts.
+"""Bind the Vault and selected checkout only for an explicit Graphify MCP tool call."""
 
-One persistent process starts graphless, then selects a complete upstream graph
-and matching communities on each context request. Upstream owns validation,
-indexes, graph classes, generation freshness and bounded context retention; no
-watcher mutates graph internals while handlers read them.
-
-Resolution order remains global merged graph > valid sentinel-selected repo >
-freshest workspace graph. A valid sentinel selecting a graphless repo stays
-empty rather than falling through to a different repo. Per-branch graphs are
-unsupported; explicitly authorized updates are observed on subsequent requests.
-
-Only graph/context selection is adapted. Upstream's nominal path still owns
-query headers and resource/report sidecar lookup; those paths are not rebound.
-"""
-
+import importlib.util
 import os
-import sys
+from contextvars import ContextVar
+from functools import cache
 from pathlib import Path
-from typing import Optional, Tuple
+from time import monotonic
 
-import networkx as nx
+if __name__ == "__main__":
+    os.setpriority(os.PRIO_PROCESS, 0, 19)
+    os.environ["GRAPHIFY_QUERY_LOG_DISABLE"] = "1"
+    os.environ["GRAPHIFY_NO_AUTO_REFRESH"] = "1"
+
 import graphify.serve as gs
+import networkx as nx
+from anyio.from_thread import check_cancelled
 
-WORKSPACE_ROOT: Path = Path(
-    os.environ.get("CODEFLARE_WORKSPACE", "/home/user/workspace")
-)
-SENTINEL_PATH: Path = Path(
-    os.environ.get(
-        "GRAPHIFY_SENTINEL",
-        str(Path.home() / ".cache" / "codeflare-hooks" / "graphify-active-cwd"),
-    )
-)
-GLOBAL_GRAPH_PATH: Path = Path(
-    os.environ.get(
-        "GRAPHIFY_GLOBAL_GRAPH",
-        str(Path.home() / ".graphify" / "global-graph.json"),
-    )
-)
-
-_original_context_load = gs._GraphContextCache.load
+SENTINEL_PATH = Path(os.environ.get(
+    "GRAPHIFY_SENTINEL", Path.home() / ".cache/codeflare-hooks/graphify-active-cwd"
+))
+VAULT = Path.home() / "Vault"
 
 
-def _walk_up_for_repo_root(start: Path) -> Optional[Path]:
-    cur = start.resolve() if start.exists() else None
-    if cur is None:
+def _checkout(start: Path) -> Path | None:
+    if not start.is_absolute() or not start.is_dir():
         return None
-    while True:
-        if (cur / "graphify-out").is_dir() or (cur / ".git").is_dir():
-            return cur
-        if cur.parent == cur:
-            return None
-        cur = cur.parent
+    start = start.resolve()
+    for directory in (start, *start.parents):
+        git = directory / ".git"
+        if git.is_dir() or git.is_file():
+            return directory
+    return None
 
 
-def _resolve_active() -> Tuple[Optional[Path], Optional[Path]]:
-    """Return (repo_root, graph_path). Either may be None.
-
-    Priority: global merged graph > sentinel-pinned repo > freshest workspace
-    graph. When the global graph is present it always wins so MCP tool
-    handlers see the unified vault+repos view.
-    """
-    try:
-        if GLOBAL_GRAPH_PATH.is_file():
-            return None, GLOBAL_GRAPH_PATH
-    except Exception as exc:
-        print(
-            f"[graphify-lazy] global graph check failed: {exc!r}",
-            file=sys.stderr,
-        )
-
-    try:
-        if SENTINEL_PATH.is_file():
-            raw = SENTINEL_PATH.read_text().strip()
-            if raw:
-                candidate = Path(raw)
-                if candidate.is_dir():
-                    root = _walk_up_for_repo_root(candidate) or candidate
-                    gp = root / "graphify-out" / "graph.json"
-                    return root, (gp if gp.is_file() else None)
-    except Exception as exc:
-        print(f"[graphify-lazy] sentinel read failed: {exc!r}", file=sys.stderr)
-
-    if WORKSPACE_ROOT.is_dir():
+def _resolve_active(project_path: str | None) -> Path | None:
+    # An explicit target is request-local. Never fall through from a missing
+    # or graphless target to the last graph loaded or a different checkout.
+    start = Path(project_path) if project_path else Path.cwd()
+    if not start.is_absolute() or start.resolve().is_relative_to(VAULT):
+        return None
+    if not project_path:
+        # Claude's long-lived MCP cwd cannot follow later cd/edit operations.
         try:
-            cands = list(WORKSPACE_ROOT.glob("*/graphify-out/graph.json"))
-            if cands:
-                fresh = max(cands, key=lambda p: p.stat().st_mtime)
-                return fresh.parent.parent, fresh
-        except Exception:
+            with SENTINEL_PATH.open() as hint:
+                repo = _checkout(Path(hint.readline().rstrip("\n")))
+                if repo and not repo.is_relative_to(VAULT):
+                    return repo
+        except FileNotFoundError:
             pass
-    return None, None
+    return _checkout(start)
+
+
+@cache
+def _query_helper():
+    # Only import the image-owned helper, never a module from the checkout.
+    spec = importlib.util.spec_from_file_location("query_graph", "/opt/codeflare/scripts/query_graph.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.query_graph
+
+
+_original_load = gs._GraphContextCache.load
+_original_build = gs._build_server
+_tool_context = ContextVar("graphify_tool_context", default=None)
 
 
 def _load_active_context(self, _resolved_path: str, *, pinned: bool = False):
-    # Codeflare owns selection; upstream owns loading and complete contexts.
-    _root, path = _resolve_active()
-    if path is None:
-        return nx.DiGraph(), {}
-    # Dynamic defaults share upstream's bounded project-context LRU.
-    return _original_context_load(self, str(path.resolve()), pinned=False)
+    load = _tool_context.get()
+    if load is None:
+        # Upstream probes its default context while constructing the server.
+        # Report it missing without touching the hint, workspace or graphs.
+        raise FileNotFoundError("Use a Graphify tool to load the graph")
+    return load(self)
 
 
-gs._GraphContextCache.load = _load_active_context
+async def _call_tool(request, call_next, arguments):
+    deadline = monotonic() + 60
+
+    # Upstream warms in an AnyIO worker, then selects synchronously. Context
+    # propagation shares one lazy result across both loads, never across calls.
+    @cache
+    def load(contexts):
+        repo = _resolve_active((arguments or {}).get("project_path"))
+        query_graph = _query_helper()
+        with query_graph(repo, VAULT, deadline=deadline, check_cancelled=check_cancelled) as path:
+            if path is None:
+                return nx.DiGraph(), {}
+            # Load before temporary output is removed. Do not retain a distinct
+            # large LRU entry per temporary filename in the persistent server.
+            if repo and path != repo / "graphify-out/graph.json" and path != VAULT / "graphify-out/vault-graph.json":
+                contexts = gs._GraphContextCache(1)
+            return _original_load(contexts, str(path), pinned=False)
+
+    token = _tool_context.set(load)
+    try:
+        return await call_next(request)
+    finally:
+        _tool_context.reset(token)
+
+
+async def _middleware(ctx, call_next):
+    if ctx.method == "tools/call":
+        return await _call_tool(ctx, call_next, (ctx.params or {}).get("arguments"))
+    return await call_next(ctx)
+
+
+def _build_server(graph_path):
+    server = _original_build(graph_path)
+    if hasattr(server, "middleware"):  # MCP 2.x
+        server.middleware.append(_middleware)
+    else:  # MCP 1.x uses type-keyed handlers.
+        from mcp.types import CallToolRequest
+        handler = server.request_handlers[CallToolRequest]
+        server.request_handlers[CallToolRequest] = lambda req: _call_tool(req, handler, req.params.arguments)
+    return server
+
 
 if __name__ == "__main__":
-    # Path arg is ignored - wrapper resolves dynamically. Kept for
-    # back-compat with the entrypoint registration signature.
-    arg = sys.argv[1] if len(sys.argv) > 1 else "graphify-out/graph.json"
-    gs.serve(arg)
+    gs._GraphContextCache.load = _load_active_context
+    gs._build_server = _build_server
+    # Upstream resolves its nominal path at construction. Do not point that
+    # eager probe at any checkout output; actual tool loads resolve dynamically.
+    gs.serve("/dev/null")

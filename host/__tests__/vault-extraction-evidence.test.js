@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -157,4 +158,116 @@ test('REQ-VAULT-027: rejects incomplete or out-of-scope evidence before emitting
   assert.equal(cli.status, 0, cli.stderr);
   assert.equal(cli.stderr, '');
   assert.equal(cli.stdout, noChanges);
+});
+
+test('REQ-MEM-017: saved Markdown captures are evidence but archive and transient files remain excluded', async t => {
+  const h = await fixture(t);
+  const sessions = join(h.vaultRoot, 'Raw', 'Sessions');
+  mkdirSync(sessions, { recursive: true });
+  const capture = join(sessions, '2026-07-14T10-00-00+0200-sample.md');
+  writeFileSync(capture, 'A saved capture');
+  for (const file of ['Archive.md', 'capture.md.work', '.draft.md', 'private/note.md']) {
+    assert.throws(() => h.start([join(sessions, file)]), /snapshot/i);
+  }
+  assert.equal(decodePage(h.start([capture])).records[0].decoded, 'A saved capture');
+});
+
+test('REQ-VAULT-038: failed audit retires unread pages and reports bounded IDs without changing the graph', async t => {
+  const h = await fixture(t);
+  const file = join(h.vaultRoot, 'note.md');
+  writeFileSync(file, 'private note'.repeat(5000));
+  const first = h.start([file]);
+  assert.equal(decodePage(first).total, 2);
+  const spool = /^VAULT SPOOL (.+)$/m.exec(first)[1];
+  const graph = join(h.vaultRoot, 'graphify-out', 'vault-graph.json');
+  const concept = { id: 'topic', file_type: 'concept', source_file: null };
+  const saved = JSON.stringify({
+    nodes: [concept, ...Array.from({ length: 60 }, (_, i) => ({ id: `code_${i}`, file_type: 'code', label: 'private label', source_file: null })),
+      { id: 'doc', file_type: 'document', source_file: ' ' }],
+    links: [{ source: 'topic', target: 'topic', relation: 'references', source_file: '', also_seen: [{ source_file: null }] }],
+    graph: { hyperedges: [{ id: 'group', source_file: 42 }] },
+  });
+  writeFileSync(graph, saved);
+  rmSync(file); // the audit must fail before attempting to open a frozen input
+  assert.throws(() => h.start([file], `${requestId}.1`), error => {
+    assert.match(error.message, /node.*61.*code_0/);
+    assert.match(error.message, /edge.*1.*topic/);
+    assert.match(error.message, /observation.*1/);
+    assert.match(error.message, /hyperedge.*1.*group/);
+    assert.doesNotMatch(error.message, /private|code_59/);
+    assert.ok(error.message.length < 2048);
+    return true;
+  });
+  assert.equal(h.output(), '');
+  assert.equal(readFileSync(graph, 'utf8'), saved);
+  assert.equal(existsSync(spool), false);
+  assert.equal(existsSync(join(h.vaultRoot, 'graphify-out', `.graphify_chunk_${requestId}.1.json.work`)), false);
+  assert.equal(existsSync(h.workChunk), false);
+  assert.match(h.start([]), /NO CHANGES/);
+  writeFileSync(graph, JSON.stringify({ nodes: [concept], links: [] }));
+  writeFileSync(file, 'verified');
+  assert.equal(decodePage(h.start([file])).records[0].decoded, 'verified');
+});
+
+test('REQ-VAULT-038: only concepts may have null sources during prepare', async t => {
+  const h = await fixture(t);
+  const file = join(h.vaultRoot, 'note.md');
+  writeFileSync(file, 'topic');
+  const first = h.start([file]);
+  const spool = /^VAULT SPOOL (.+)$/m.exec(first)[1];
+  const args = ['prepare', spool, decodePage(first).receipt];
+  const graph = JSON.parse(extractionChunk([file]));
+  const topic = { ...graph.nodes[0], id: 'topic', source_file: null };
+  for (const file_type of ['code', 'document']) {
+    const nodes = [...graph.nodes, { ...topic, file_type }];
+    assert.throws(() => h.run(args, JSON.stringify({ ...graph, nodes })), /canonical/);
+    assert.equal(existsSync(h.workChunk), false);
+  }
+  graph.nodes.push({ ...topic, file_type: 'concept' });
+  h.run(args, JSON.stringify(graph));
+  assert.deepEqual(JSON.parse(readFileSync(h.workChunk)), graph);
+});
+
+test('REQ-VAULT-038: a late start cannot displace a retry spool or work chunk', async t => {
+  const h = await fixture(t);
+  const file = join(h.vaultRoot, 'note.md');
+  writeFileSync(file, 'same frozen inputs');
+  const retry = h.start([file], `${requestId}.1`);
+  const old = h.start([file]);
+  const prepare = (delivery, receipt, label) => {
+    const spool = /^VAULT SPOOL (.+)$/m.exec(delivery)[1];
+    const graph = JSON.parse(extractionChunk([file]));
+    graph.nodes[0].label = label;
+    h.run(['prepare', spool, receipt], JSON.stringify(graph));
+  };
+  assert.throws(() => h.start([file], `${requestId}.6`), /snapshot|attempt/i);
+  assert.throws(() => prepare(retry, decodePage(old).receipt, 'stale'), /receipt/i);
+  prepare(retry, decodePage(retry).receipt, 'current');
+  prepare(old, decodePage(old).receipt, 'late');
+  const current = join(h.vaultRoot, 'graphify-out', `.graphify_chunk_${requestId}.1.json.work`);
+  assert.equal(JSON.parse(readFileSync(current)).nodes[0].label, 'current');
+  assert.equal(JSON.parse(readFileSync(h.workChunk)).nodes[0].label, 'late');
+});
+
+test('REQ-VAULT-038: delayed publication after retirement leaves no private pages', async t => {
+  const h = await fixture(t);
+  const file = join(h.vaultRoot, 'private.md');
+  writeFileSync(file, 'private note'.repeat(5000));
+  const root = join(h.vars, '..', `codeflare-vault-evidence-${requestId}`);
+  // Retire while the worker is preparing to publish, after it read the snapshot.
+  const mkdir = fs.mkdirSync;
+  const intercept = t.mock.method(fs, 'mkdirSync', (path, options) => {
+    if (path === root) rmSync(h.vars);
+    return mkdir(path, options);
+  });
+  syncBuiltinESMExports();
+  try {
+    assert.throws(() => h.start([file]), /ENOENT|retired|snapshot/i);
+    assert.equal(existsSync(h.vars), false);
+    assert.equal(h.output(), '');
+    assert.equal(existsSync(root), false);
+  } finally {
+    intercept.mock.restore();
+    syncBuiltinESMExports();
+  }
 });

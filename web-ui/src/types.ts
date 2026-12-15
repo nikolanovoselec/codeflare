@@ -319,6 +319,8 @@ export interface Session {
   editorReady?: boolean;
   editorReadyError?: boolean;
   tabConfig?: TabConfig[];
+  transcriptBytes?: number;
+  restoreRepoCount?: number;
   /** ISO timestamp of when the session was last started */
   lastStartedAt?: string;
   /** ISO timestamp of last activity (WebSocket data or PTY output) */

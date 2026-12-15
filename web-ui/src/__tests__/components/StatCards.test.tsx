@@ -1,10 +1,49 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, cleanup } from '@solidjs/testing-library';
+import { mdiDatabase } from '@mdi/js';
 import StatCards from '../../components/StatCards';
+import * as storageApi from '../../api/storage';
+import { storageStore, _resetForTests } from '../../stores/storage';
 
 describe('StatCards Component', () => {
   afterEach(() => {
     cleanup();
+    vi.restoreAllMocks();
+    _resetForTests();
+  });
+
+  it('REQ-STOR-264 AC4: usage shows the configured bucket label, totals and quota, not per-folder values', () => {
+    storageStore.setWorkerName('my-worker');
+    const stats = {
+      bucketName: 'my-worker-Team-A', totalFiles: 42, totalFolders: 1, totalSizeBytes: 1280, maxStorageBytes: 1024 ** 3,
+      folderTotals: { 'private/': { count: 3, sizeBytes: 109 } },
+    };
+    render(() => <StatCards stats={stats} />);
+    const bucket = screen.getByText('team-a');
+    expect(bucket).toBeVisible();
+    expect(bucket.parentElement?.querySelector(`svg[aria-hidden="true"] path[d="${mdiDatabase}"]`)).toBeInTheDocument();
+    expect(screen.getByTestId('stat-card-files')).toHaveTextContent('42');
+    expect(screen.getByTestId('stat-card-folders')).toHaveTextContent('1');
+    expect(screen.getByTestId('stat-card-size')).toHaveTextContent('1.25 KB / 1 GB');
+    expect(screen.getByTestId('stat-card-storage')).not.toHaveTextContent(/private|109 B|R2 Storage/);
+  });
+
+  it('REQ-STOR-056 AC5: initial failure is not loading or empty and a successful empty read shows real zeroes', async () => {
+    vi.spyOn(storageApi, 'getStats').mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({
+      bucketName: 'external-bucket', totalFiles: 0, totalFolders: 0, totalSizeBytes: 0, maxStorageBytes: null,
+    });
+    render(() => <StatCards stats={storageStore.stats} />);
+    expect(screen.getByTestId('stat-card-skeleton-0')).toBeVisible();
+    await storageStore.fetchStats();
+    expect(screen.queryByTestId('stat-card-skeleton-0')).not.toBeInTheDocument();
+    expect(screen.getByText(/unavailable|could not load|unable to load|failed to load/i)).toBeVisible();
+    expect(screen.queryByTestId('stat-card-files')).not.toBeInTheDocument();
+    expect(screen.queryByText('0 B')).not.toBeInTheDocument();
+    await storageStore.fetchStats();
+    expect(screen.getByText('external-bucket')).toBeVisible();
+    expect(screen.getByTestId('stat-card-files')).toHaveTextContent(/Files\s*0$/);
+    expect(screen.getByTestId('stat-card-folders')).toHaveTextContent(/Folders\s*0$/);
+    expect(screen.getByTestId('stat-card-size')).toHaveTextContent(/Storage\s*0 B$/);
   });
 
   describe('rendering with data', () => {

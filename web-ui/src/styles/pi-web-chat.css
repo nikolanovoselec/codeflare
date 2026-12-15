@@ -18,7 +18,8 @@
 }
 
 .pi-web-chat__frame,
-.layout-workspace--chat > :is(header, .layout-middle, .repository-restore-anchor--chat) {
+.dashboard-panel-wrapper > :is(.dashboard-panel-header, .dashboard-panel),
+.layout-workspace--framed > :is(header, .layout-middle, .repository-restore-anchor--chat) {
   box-sizing: border-box;
   inline-size: min(80%, 800px);
 }
@@ -33,7 +34,8 @@
 
 @container (max-width: 760px) or (max-height: 480px) {
   .pi-web-chat__frame,
-  .layout-workspace--chat > :is(header, .layout-middle, .repository-restore-anchor--chat) {
+  .dashboard-panel-wrapper > :is(.dashboard-panel-header, .dashboard-panel),
+  .layout-workspace--framed > :is(header, .layout-middle, .repository-restore-anchor--chat) {
     inline-size: min(800px, max(0px, calc(100% - 24px - 2 * max(env(safe-area-inset-left), env(safe-area-inset-right)))));
   }
 
@@ -44,7 +46,8 @@
 
 @media (max-width: 640px) {
   .pi-web-chat__frame,
-  .layout-workspace--chat > :is(header, .layout-middle, .repository-restore-anchor--chat) {
+  .dashboard-panel-wrapper > :is(.dashboard-panel-header, .dashboard-panel),
+  .layout-workspace--framed > :is(header, .layout-middle, .repository-restore-anchor--chat) {
     inline-size: 100%;
   }
 
@@ -55,12 +58,13 @@
   }
 }
 
-/* Keep the original header and content boxes in place outside open Chat. */
+/* Dashboard and untiled Code share populated Chat geometry, never its compact height. */
 .layout-workspace {
   display: contents;
 }
 
-.layout-workspace--chat {
+.dashboard-panel-wrapper,
+.layout-workspace--framed {
   container: chat-workspace / size;
   display: flex;
   flex: 1;
@@ -70,86 +74,94 @@
   justify-content: center;
 }
 
-.layout-workspace--chat > header {
+.dashboard-panel-wrapper > .dashboard-panel-header,
+.layout-workspace--framed > header {
   flex: none;
 }
 
 /* Split the height left after the header 1:8:1, centering the pair even
    when the content reaches its height cap. Leave menus outside the clip. */
-.layout-workspace--chat::before,
-.layout-workspace--chat::after {
+.dashboard-panel-wrapper::before,
+.layout-workspace--framed::before,
+.dashboard-panel-wrapper::after,
+.layout-workspace--framed::after {
   content: '';
   flex: 1 1 0;
 }
 
-.layout-workspace--chat > .layout-middle {
+.dashboard-panel-wrapper > .dashboard-panel,
+.layout-workspace--framed > .layout-middle {
   flex: 8 1 0;
   max-block-size: var(--chat-compact-height, min(1200px, 80cqb));
 }
 
-.layout-workspace--chat .pi-web-chat__frame {
+.layout-workspace--framed .pi-web-chat__frame {
   inline-size: 100%;
   block-size: 100%;
 }
 
 @container chat-workspace (min-width: 1440px) {
   /* Leave at least 1181px inside the bordered iframe for Pi Web's stock split. */
-  .layout-workspace--chat > :is(header, .layout-middle, .repository-restore-anchor--chat) {
+  .dashboard-panel-wrapper > :is(.dashboard-panel-header, .dashboard-panel),
+  .layout-workspace--framed > :is(header, .layout-middle, .repository-restore-anchor--chat) {
     inline-size: 1200px;
   }
 }
 
 @container chat-workspace (max-width: 760px) or (max-height: 480px) {
-  .layout-workspace--chat::before,
-  .layout-workspace--chat::after {
+  .dashboard-panel-wrapper::before,
+  .layout-workspace--framed::before,
+  .dashboard-panel-wrapper::after,
+  .layout-workspace--framed::after {
     flex: 0 1 calc(12px + max(env(safe-area-inset-top), env(safe-area-inset-bottom)));
   }
 
-  .layout-workspace--chat > .layout-middle {
+  .dashboard-panel-wrapper > .dashboard-panel,
+  .layout-workspace--framed > .layout-middle {
     max-block-size: var(--chat-compact-height, min(1200px, 100cqb));
   }
 }
 
-/* Follow the visual viewport without easing past the keyboard edge. The
+/* Reserve the inset once for the entire framed workspace, including tabs. The
    gutters release space progressively as the browser reports keyboard motion. */
-.layout-workspace--chat[data-chat-keyboard='open'] {
+.layout-workspace--framed[data-workspace-keyboard='open'] {
   --chat-keyboard-available: max(0px, calc(100cqb - var(--header-height)));
   --chat-keyboard-gutter: calc((var(--chat-keyboard-available) - min(1200px, var(--chat-keyboard-available) * 0.8)) / 2);
   --chat-keyboard-safe-area: max(env(safe-area-inset-top), env(safe-area-inset-bottom));
   justify-content: flex-start;
 }
 
-.layout-workspace--chat[data-chat-keyboard='open']::before {
+.layout-workspace--framed[data-workspace-keyboard='open']::before {
   flex: 0 0 calc(var(--chat-keyboard-safe-area) + max(var(--chat-keyboard-gutter) / 2,
-    var(--chat-keyboard-gutter) - var(--chat-keyboard-inset) / 2));
+    var(--chat-keyboard-gutter) - var(--workspace-keyboard-inset) / 2));
 }
 
-.layout-workspace--chat[data-chat-keyboard='open']::after {
-  flex: 0 0 max(var(--chat-keyboard-inset), calc(var(--chat-keyboard-gutter) + var(--chat-keyboard-safe-area)));
+.layout-workspace--framed[data-workspace-keyboard='open']::after {
+  flex: 0 0 max(var(--workspace-keyboard-inset), calc(var(--chat-keyboard-gutter) + var(--chat-keyboard-safe-area)));
 }
 
 /* Preserve the centered position until the keyboard reaches compact Chat. */
-.layout-workspace--chat[data-chat-keyboard='open'][data-chat-compact]::before {
+.layout-workspace--framed[data-workspace-keyboard='open'][data-chat-compact]::before {
   flex-basis: var(--chat-keyboard-safe-area);
 }
 
-.layout-workspace--chat[data-chat-keyboard='open'][data-chat-compact]::after {
-  flex-basis: max(var(--chat-keyboard-inset), var(--chat-keyboard-safe-area),
+.layout-workspace--framed[data-workspace-keyboard='open'][data-chat-compact]::after {
+  flex-basis: max(var(--workspace-keyboard-inset), var(--chat-keyboard-safe-area),
     calc((var(--chat-keyboard-available) - var(--chat-compact-height)) / 2));
 }
 
-.layout-workspace--chat[data-chat-keyboard='open'][data-chat-compact] > header {
+.layout-workspace--framed[data-workspace-keyboard='open'][data-chat-compact] > header {
   margin-block-start: auto;
 }
 
-.layout-workspace--chat[data-chat-keyboard='open'] > .layout-middle {
+.layout-workspace--framed[data-workspace-keyboard='open'] > .layout-middle {
   flex: 1 1 0;
   max-block-size: var(--chat-compact-height, min(1200px, 100cqb));
 }
 
 @container chat-workspace (max-width: 760px) or (max-height: 480px) {
-  .layout-workspace--chat[data-chat-keyboard='open']::before,
-  .layout-workspace--chat[data-chat-keyboard='open']::after {
+  .layout-workspace--framed[data-workspace-keyboard='open']::before,
+  .layout-workspace--framed[data-workspace-keyboard='open']::after {
     --chat-keyboard-gutter: 12px;
   }
 }
@@ -159,12 +171,28 @@
     justify-content: flex-start;
   }
 
+  /* Shrink the panel only on overflow. Keep the header outside its scroll area. */
+  .dashboard-panel-wrapper > .dashboard-panel {
+    flex: 0 1 auto;
+    max-block-size: none;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .dashboard-panel-wrapper .dashboard-panel-body {
+    height: auto;
+    min-height: 0;
+  }
+
+  .dashboard-panel-wrapper > .dashboard-panel-header,
   .layout-workspace--chat > header {
     min-block-size: calc(var(--header-height) + env(safe-area-inset-top));
     padding-block-start: env(safe-area-inset-top);
   }
 
+  .dashboard-panel-wrapper::before,
   .layout-workspace--chat::before,
+  .dashboard-panel-wrapper::after,
   .layout-workspace--chat::after {
     content: none;
   }
@@ -185,17 +213,17 @@
 @media (max-width: 600px), (pointer: coarse) {
   /* Fit the measured frame before dividing surplus between the notice and
      the lower gutter. Count only the keyboard and safe area as required space. */
-  .layout-workspace--chat[data-chat-compact]:not([data-chat-keyboard='open']):has(> .repository-restore-anchor--chat .repository-restore-notice)::before {
+  .layout-workspace--chat[data-chat-compact]:not([data-workspace-keyboard='open']):has(> .repository-restore-anchor--chat .repository-restore-notice)::before {
     content: none;
   }
 
-  .layout-workspace--chat[data-chat-compact]:not([data-chat-keyboard='open']):has(> .repository-restore-anchor--chat .repository-restore-notice)::after {
+  .layout-workspace--chat[data-chat-compact]:not([data-workspace-keyboard='open']):has(> .repository-restore-anchor--chat .repository-restore-notice)::after {
     content: '';
     flex: 1 1 0;
   }
 
-  .layout-workspace--chat[data-chat-compact][data-chat-keyboard='open']:has(> .repository-restore-anchor--chat .repository-restore-notice)::after {
-    flex: 1 0 max(var(--chat-keyboard-inset), var(--chat-keyboard-safe-area));
+  .layout-workspace--chat[data-chat-compact][data-workspace-keyboard='open']:has(> .repository-restore-anchor--chat .repository-restore-notice)::after {
+    flex: 1 0 max(var(--workspace-keyboard-inset), var(--chat-keyboard-safe-area));
   }
 
   .layout-workspace--chat[data-chat-compact]:has(> .repository-restore-anchor--chat .repository-restore-notice) > .layout-middle {
@@ -208,6 +236,22 @@
   }
 
   .layout-workspace--chat[data-chat-compact] .repository-restore-anchor--chat .repository-restore-notices:has(.repository-restore-notice) {
+    position: relative;
+    inset: auto;
+    inline-size: auto;
+    margin-inline: max(0.75rem, env(safe-area-inset-left)) max(0.75rem, env(safe-area-inset-right));
+    padding-block: 0.5rem;
+  }
+}
+
+@media (max-width: 760px), (max-height: 480px), (pointer: coarse) {
+  /* An open Todo header sits at the top of its iframe on short screens.
+     Keep a visible restore notice above the iframe, not on top of it. */
+  .layout-workspace--chat:has(.pi-web-chat--active .pi-web-chat__frame[data-codeflare-todo-open]) > .repository-restore-anchor--chat:has(.repository-restore-notice) {
+    min-block-size: min-content;
+  }
+
+  .layout-workspace--chat:has(.pi-web-chat--active .pi-web-chat__frame[data-codeflare-todo-open]) .repository-restore-anchor--chat .repository-restore-notices:has(.repository-restore-notice) {
     position: relative;
     inset: auto;
     inline-size: auto;

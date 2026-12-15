@@ -124,7 +124,7 @@ export async function deleteFiles(
 
 
 // Storage stats
-type StorageStatsResponse = z.infer<typeof StorageStatsResponseSchema>;
+export type StorageStatsResponse = z.infer<typeof StorageStatsResponseSchema>;
 
 export async function getStats(): Promise<StorageStatsResponse> {
   return storageFetch('/storage/stats', {}, StorageStatsResponseSchema);

@@ -40,6 +40,7 @@ export interface D1Session extends AuthoritySession {
   cpu?: string;
   memory?: string;
   disk?: string;
+  transcriptBytes?: number;
   syncStatus?: string;
   metricsObservedAt?: string;
   lastInputAt?: string;
@@ -86,10 +87,15 @@ function fromRow(row: SessionRow): D1Session {
     clones: json<TrackedClone[]>(row.clones_json as string | null),
     lifecycleState: row.lifecycle_state as SessionLifecycleState,
     lifecycleGeneration: Number(row.lifecycle_generation), responseRevision: Number(row.response_revision), observationSequence: Number(row.observation_sequence),
-    lastStartedAt: optional(row.last_started_at as string | null), lastActiveAt: optional(row.last_active_at as string | null),
+    // Existing live generations predate the explicit start stamp. The running
+    // transition clock is their start; a stopped transition is their exit.
+    lastStartedAt: optional(row.last_started_at as string | null)
+      ?? (row.lifecycle_state === 'running' ? optional(row.transitioned_at as string | null) : undefined),
+    lastActiveAt: optional(row.last_active_at as string | null),
     transitionedAt: optional(row.transitioned_at as string | null),
     lifecycleReason: optional(row.lifecycle_reason as string | null),
     editorReady: row.editor_ready === 1, editorReadyError: row.editor_ready_error === 1,
+    transcriptBytes: typeof row.transcript_bytes === 'number' ? row.transcript_bytes : undefined,
     cpu: optional(row.cpu as string | null), memory: optional(row.memory as string | null), disk: optional(row.disk as string | null),
     syncStatus: optional(row.sync_status as string | null), metricsObservedAt: optional(row.metrics_observed_at as string | null), lastInputAt: optional(row.last_input_at as string | null),
     unreachableIncidentId: optional(row.unreachable_incident_id as string | null), unreachableFirstObservedAt: optional(row.unreachable_first_observed_at as string | null),
@@ -139,9 +145,30 @@ export class D1SessionRepository implements SessionAuthority {
     return row ? fromRow(row) : null;
   }
 
+  private catalog(ownerKey: string) {
+    return this.db.prepare('SELECT * FROM runtime_sessions WHERE owner_key=?1 ORDER BY last_accessed_at DESC, session_id ASC').bind(ownerKey);
+  }
+
   async listSessions(ownerKey: string): Promise<D1Session[]> {
-    const result = await this.db.prepare('SELECT * FROM runtime_sessions WHERE owner_key=?1 ORDER BY last_accessed_at DESC, session_id ASC').bind(ownerKey).all<SessionRow>();
-    return result.results.map(fromRow);
+    return (await this.catalog(ownerKey).all<SessionRow>()).results.map(fromRow);
+  }
+
+  /** Fence the optional saved-size observation against Start, Delete, configuration
+   * changes and live metrics. Read the resulting catalog in the same transaction:
+   * the first list must outrank an earlier, concurrent batch-status response. */
+  async projectSavedSizes(ownerKey: string, sessions: D1Session[], sizes: Map<string, number>): Promise<D1Session[]> {
+    const updates: D1PreparedStatement[] = [];
+    for (const session of sessions) {
+      const bytes = sizes.get(session.sessionId);
+      if (session.ownerKey !== ownerKey || bytes === undefined || bytes === session.transcriptBytes) continue;
+      updates.push(this.db.prepare(`UPDATE runtime_sessions SET transcript_bytes=?5, response_revision=response_revision+1
+        WHERE owner_key=?1 AND session_id=?2 AND lifecycle_generation=?3 AND response_revision=?4
+          AND (lifecycle_state='stopped' OR (lifecycle_state='running' AND transcript_bytes IS NULL))`)
+        .bind(ownerKey, session.sessionId, session.lifecycleGeneration, session.responseRevision, bytes));
+    }
+    if (!updates.length) return sessions;
+    const result = await this.db.batch<SessionRow>([...updates, this.catalog(ownerKey)]);
+    return result[updates.length].results.map(fromRow);
   }
 
   async start(ownerKey: string, sessionId: string, transitionedAt: string, expectedGeneration?: number,
@@ -153,7 +180,7 @@ export class D1SessionRepository implements SessionAuthority {
       observation_sequence=-1, editor_ready=0, editor_ready_error=0,
       cpu=NULL, memory=NULL, disk=NULL, metrics_observed_at=NULL,
       effective_pi_surface=CASE ?5 WHEN 'saved' THEN COALESCE(pi_surface, 'terminal') WHEN 'terminal' THEN 'terminal' END,
-      transitioned_at=?3, lifecycle_reason=NULL${uncertain ? ', shutdown_json=?7' : resume ? ', shutdown_json=NULL, shutdown_order=NULL' : ''}${mergedSnapshot ? ', hermes_merged_snapshot=?7' : ''}
+      last_started_at=?3, transcript_bytes=NULL, transitioned_at=?3, lifecycle_reason=NULL${uncertain ? ', shutdown_json=?7' : resume ? ', shutdown_json=NULL, shutdown_order=NULL' : ''}${mergedSnapshot ? ', hermes_merged_snapshot=?7' : ''}
       WHERE owner_key=?1 AND session_id=?2 AND lifecycle_state='stopped'
         AND (?4 IS NULL OR lifecycle_generation=?4)
         AND termination_intent_id IS NULL AND boundary_activity_id IS NULL
@@ -404,21 +431,22 @@ export class D1SessionRepository implements SessionAuthority {
 
   async project(ownerKey: string, sessionId: string, generation: number, sequence: number, projection: {
     lifecycleState?: 'starting' | 'running'; lastInputAt?: string; cpu?: string; memory?: string; disk?: string;
-    syncStatus?: string; editorReady?: boolean; editorReadyError?: boolean; observedAt: string; hermesRestoredSnapshot?: string;
+    transcriptBytes?: number; syncStatus?: string; editorReady?: boolean; editorReadyError?: boolean; observedAt: string; hermesRestoredSnapshot?: string;
   }): Promise<boolean> {
     const result = await this.db.prepare(`UPDATE runtime_sessions SET
       lifecycle_state=COALESCE(?5,lifecycle_state), last_input_at=COALESCE(?6,last_input_at),
       cpu=?7, memory=?8, disk=?9, sync_status=?10, editor_ready=?11,
       editor_ready_error=?12, metrics_observed_at=?13, observation_sequence=?4,
-      response_revision=response_revision+1${projection.hermesRestoredSnapshot ? `,
-      hermes_merged_snapshot=CASE WHEN hermes_merged_snapshot=?14 THEN NULL ELSE hermes_merged_snapshot END` : ''}
+      transcript_bytes=COALESCE(?14,transcript_bytes), response_revision=response_revision+1${projection.hermesRestoredSnapshot ? `,
+      hermes_merged_snapshot=CASE WHEN hermes_merged_snapshot=?15 THEN NULL ELSE hermes_merged_snapshot END` : ''}
       WHERE owner_key=?1 AND session_id=?2 AND lifecycle_generation=?3 AND ?4>observation_sequence
         AND lifecycle_state IN ('starting','running') AND unreachable_incident_id IS NULL
         AND termination_intent_id IS NULL`)
       .bind(ownerKey, sessionId, generation, sequence, projection.lifecycleState ?? null,
         projection.lastInputAt ?? null, projection.cpu ?? null, projection.memory ?? null, projection.disk ?? null,
         projection.syncStatus ?? null, projection.editorReady ? 1 : 0, projection.editorReadyError ? 1 : 0,
-        projection.observedAt, ...(projection.hermesRestoredSnapshot ? [fixedMasterReceiptPrefix + projection.hermesRestoredSnapshot] : [])).run();
+        projection.observedAt, projection.transcriptBytes ?? null,
+        ...(projection.hermesRestoredSnapshot ? [fixedMasterReceiptPrefix + projection.hermesRestoredSnapshot] : [])).run();
     return result.meta.changes === 1;
   }
 

@@ -55,8 +55,8 @@ const mockTerminalInstance = {
 // CSI/OSC parsing. This mock only stubs the API surface used by useTerminal and the
 // Terminal component — any new xterm API usage requires updating this mock.
 vi.mock('@xterm/xterm', () => {
-  const TerminalClass = vi.fn(function (this: any) {
-    Object.assign(this, mockTerminalInstance);
+  const TerminalClass = vi.fn(function (this: any, options: import('@xterm/xterm').ITerminalOptions) {
+    Object.assign(this, mockTerminalInstance, { options });
   }) as any;
   return { Terminal: TerminalClass };
 });
@@ -191,6 +191,29 @@ describe('Terminal Component', () => {
   afterEach(() => {
     vi.mocked(document.hasFocus).mockRestore();
     cleanup();
+  });
+
+  it('REQ-TERM-016: only the primary Classic Pi terminal has a transparent base', () => {
+    const terminals = new Map<string, import('@xterm/xterm').Terminal>();
+    vi.mocked(terminalStore.setTerminal).mockImplementation((_session, id, terminal) => { terminals.set(id, terminal); });
+    try {
+      render(() => <>
+        <Terminal {...defaultProps} agentType="pi" />
+        <Terminal {...defaultProps} agentType="pi" terminalId="2" />
+      </>);
+      const panes = document.querySelectorAll<HTMLElement>('.terminal-container');
+      expect(panes[0].style.backgroundColor).toBe('transparent');
+      expect(panes[1].style.backgroundColor).not.toBe('transparent');
+      const pi = terminals.get('1')!.options;
+      expect(pi.allowTransparency).toBe(true);
+      expect(pi.theme?.background).toBe('#00000000');
+      for (const color of [pi.theme?.foreground, pi.theme?.cursor, pi.theme?.selectionBackground, pi.theme?.black]) {
+        expect(color).toMatch(/^#[0-9a-f]{6}$/i);
+      }
+      expect(terminals.get('2')!.options.theme?.background).not.toBe('#00000000');
+    } finally {
+      vi.mocked(terminalStore.setTerminal).mockReset();
+    }
   });
 
   it('keeps the prepared tiled socket through Code reveal and retires it on workspace change', async () => {
@@ -597,11 +620,13 @@ describe('Terminal Component', () => {
 
     it('focuses mobile input on click', () => {
       render(() => <Terminal {...defaultProps} />);
+      const mounted = vi.mocked(terminalStore.setTerminal).mock.calls[0][2];
+      vi.mocked(focusMobileTerminal).mockClear();
 
       const container = document.querySelector('.terminal-container')!;
       container.dispatchEvent(new MouseEvent('click', { bubbles: true }));
 
-      expect(focusMobileTerminal).toHaveBeenCalledWith(mockTerminalInstance);
+      expect(vi.mocked(focusMobileTerminal).mock.calls[0][0]).toBe(mounted);
     });
 
     it('should set user-select: none on terminal container for mobile', () => {

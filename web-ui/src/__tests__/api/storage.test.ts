@@ -278,6 +278,47 @@ describe('Storage API Client', () => {
       );
     });
 
+    it('REQ-STOR-014 AC7: validates folder totals without changing exact R2 prefixes or real zeroes', async () => {
+      const stats = {
+        bucketName: 'owner', maxStorageBytes: 8192, totalFiles: 2, totalFolders: 3, totalSizeBytes: 17,
+        folderTotals: {
+          'Vault/': { count: 2, sizeBytes: 17 },
+          'Vault/.A%2Fb/': { count: 1, sizeBytes: 0 },
+          'vault/': { count: 0, sizeBytes: 0 },
+        },
+      };
+      mockFetch.mockResolvedValueOnce(mockResponse(stats));
+      expect(await getStats()).toEqual(stats);
+    });
+
+    it.each([
+      ['missing entry', {}],
+      ['non-prefix key', { 'docs': { count: 1, sizeBytes: 7 } }],
+      ['negative bytes', { 'docs/': { count: 1, sizeBytes: -1 } }],
+      ['fractional count', { 'docs/': { count: 0.5, sizeBytes: 7 } }],
+      ['string count', { 'docs/': { count: '1', sizeBytes: 7 } }],
+      ['unsafe bytes', { 'docs/': { count: 1, sizeBytes: Number.MAX_SAFE_INTEGER + 1 } }],
+      ['incomplete entry', { 'docs/': { count: 1 } }],
+      ['impossible zero', { 'docs/': { count: 0, sizeBytes: 7 } }],
+      ['above bucket total', { 'docs/': { count: 3, sizeBytes: 7 } }],
+      ['overlong key', { [`${'a'.repeat(1024)}/`]: { count: 1, sizeBytes: 7 } }],
+    ] as const)('REQ-STOR-014 AC7: ignores %s in optional details without losing valid usage', async (_reason, folderTotals) => {
+      const totals = { bucketName: 'owner', totalFiles: 2, totalFolders: 1, totalSizeBytes: 17, maxStorageBytes: 8192 };
+      mockFetch.mockResolvedValueOnce(mockResponse({ ...totals, folderTotals }));
+      expect(await getStats()).toEqual(totals);
+    });
+
+    it.each([[1025, 'f'], [100, '界'.repeat(240)]] as const)(
+      'REQ-STOR-014 AC7: drops over-budget details for %i prefixes without rejecting stats', async (totalFolders, stem) => {
+        const totals = { bucketName: 'owner', totalFiles: totalFolders, totalFolders, totalSizeBytes: totalFolders, maxStorageBytes: null };
+        const folderTotals = Object.fromEntries(Array.from({ length: totalFolders }, (_, index) => [
+          `${stem}${index}/`, { count: 1, sizeBytes: 1 },
+        ]));
+        mockFetch.mockResolvedValueOnce(mockResponse({ ...totals, folderTotals }));
+        expect(await getStats()).toEqual(totals);
+      },
+    );
+
     it('returns parsed StorageStatsResponse', async () => {
       mockFetch.mockResolvedValueOnce(
         mockResponse({ totalFiles: 42, totalFolders: 5, totalSizeBytes: 1048576 })

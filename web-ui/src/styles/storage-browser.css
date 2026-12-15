@@ -79,9 +79,7 @@
   outline-offset: -2px;
 }
 
-/* Compact single-line rows (28px) are an intentional product choice — storage rows
-   are deliberately denser than the two-line GitHub repo rows. Do not "restore" the
-   52px GitHub-matching rhythm: a reviewer may flag the asymmetry, but it is wanted. */
+/* Keep the standalone drawer and sheet compact. */
 .storage-item {
   display: flex;
   align-items: center;
@@ -94,7 +92,7 @@
 }
 
 .storage-item:hover {
-  background: var(--color-bg-muted);
+  background: var(--color-row-hover);
 }
 
 .storage-item-icon {
@@ -233,8 +231,7 @@
   color: var(--color-text-primary);
 }
 
-/* Right-side info for a special folder row (e.g. ~/Vault) — mirrors the
-   github-repo-updated meta so folders and repos share one visual language. */
+/* Standalone keeps the path as right-hand metadata. */
 .storage-item-folder-meta {
   font-size: var(--text-xs);
   color: var(--color-text-secondary);
@@ -430,6 +427,9 @@
    Workspace container sync icon + tooltip
    ====================================== */
 .workspace-container-icon {
+  background: none;
+  padding: 0;
+  border: none;
   display: inline-flex;
   align-items: center;
   color: var(--color-text-secondary);
@@ -446,7 +446,7 @@
 .workspace-sync-tooltip {
   font-size: var(--text-xs);
   color: var(--color-text-secondary);
-  background: var(--color-bg-elevated);
+  background: var(--color-floating-panel);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-sm);
   padding: var(--space-1) var(--space-2);
@@ -596,4 +596,150 @@
   font-size: var(--text-sm);
   padding: var(--space-4) 0;
   opacity: 0.7;
+}
+
+/* Dashboard: only the list scrolls. Its parent face owns the phone height cap. */
+.dashboard-browsers .storage-browser {
+  flex: 0 1 auto;
+  min-height: 0;
+  min-width: 0;
+  gap: 16px;
+  /* The guide paints over the outer border. Only the list clips its rows. */
+  overflow: visible;
+  container: storage / inline-size;
+}
+
+.dashboard-browsers .storage-browser-header {
+  flex: none;
+  gap: 20px 4px;
+  padding: 0;
+  border: 0;
+}
+
+.dashboard-browsers .storage-breadcrumbs {
+  min-width: 2rem;
+  gap: 4px;
+  scrollbar-width: none;
+}
+
+/* At depth, wrap actions to the next line before losing the current crumb. */
+.dashboard-browsers .storage-icon-btn + .storage-breadcrumbs { min-width: 6rem; }
+.dashboard-browsers .breadcrumb-item {
+  padding: 0;
+  font: 600 .875rem/1.25rem var(--font-mono);
+  color: var(--color-text-primary);
+}
+
+.dashboard-browsers .breadcrumb-home { color: var(--color-accent); }
+
+.dashboard-browsers .storage-actions {
+  margin-inline-start: auto;
+  max-width: 100%;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 20px 0;
+}
+
+.dashboard-browsers .storage-toolbar-separator { display: none; }
+.dashboard-browsers .storage-icon-btn {
+  border: none;
+  width: 44px;
+  height: 40px;
+  margin-block: -10px;
+}
+
+.dashboard-browsers .storage-action-btn { margin-inline-start: 4px; }
+.dashboard-browsers .storage-browser button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+
+@container storage (max-width: 310px) {
+  .dashboard-browsers .storage-icon-btn { width: 32px; }
+}
+
+.dashboard-browsers .storage-drop-zone {
+  flex: 0 1 auto;
+  max-height: 264px;
+  padding: 0;
+  margin-inline: calc(-1 * var(--dashboard-inset));
+  scrollbar-width: none;
+}
+
+.dashboard-browsers .storage-drop-zone:last-child { margin-block-end: -4px; }
+.dashboard-browsers[data-layout="flip"] .storage-drop-zone { max-height: none; }
+
+.dashboard-browsers .storage-item {
+  position: relative;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 4px var(--dashboard-inset);
+  gap: 8px;
+  border-radius: 0;
+  font-size: .875rem;
+  line-height: 1.25rem;
+}
+
+.dashboard-browsers .storage-item + .storage-item::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 1px;
+  background: rgb(255 255 255 / 9%);
+  pointer-events: none;
+}
+
+.dashboard-browsers .storage-item--folder { flex-wrap: wrap; }
+.dashboard-browsers .workspace-sync-tooltip { flex-basis: 100%; max-width: none; }
+/* Use the left inset for the special-folder target without moving the label
+   or covering the selection checkbox. */
+.dashboard-browsers .storage-item-icon { margin-inline-end: 4px; }
+.dashboard-browsers .workspace-container-icon {
+  opacity: 1;
+  width: 44px;
+  height: 44px;
+  padding-inline-start: 16px;
+  margin: -4px -8px -4px -16px;
+}
+.dashboard-browsers .storage-item-checkbox + .workspace-container-icon {
+  margin-inline-start: -8px;
+  padding-inline-start: 8px;
+}
+.dashboard-browsers .storage-item-checkbox + .storage-item-icon { margin-inline-end: 12px; }
+
+.dashboard-browsers .storage-item-folder-meta,
+.dashboard-browsers .storage-item-name {
+  flex: 1;
+  font: inherit;
+  color: var(--color-text-primary);
+}
+
+.dashboard-browsers .storage-item--file .storage-item-name {
+  min-height: 44px;
+  margin-block: -4px;
+  align-content: center;
+}
+
+.dashboard-browsers .storage-item--file .storage-item-name:hover { text-decoration: none; }
+
+.dashboard-browsers .storage-folder-totals,
+.dashboard-browsers .storage-item-size {
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  white-space: nowrap;
+  color: var(--color-text-secondary);
+}
+
+.dashboard-browsers .storage-item-size { width: auto; min-width: 10ch; }
+.dashboard-browsers .storage-folder-totals {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  margin-inline-start: auto;
+}
+.dashboard-browsers .storage-folder-totals > :first-child { min-width: 3ch; }
+.dashboard-browsers .storage-folder-totals > [aria-hidden] {
+  width: 1ch;
+  text-align: center;
 }

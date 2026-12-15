@@ -43,7 +43,7 @@ fi
 [ -n "$PY" ] || { echo "local-graphify-labels: graphify Python interpreter not found" >&2; exit 127; }
 
 validate_labels() {
-  "$PY" - <<'PY'
+  nice -n 19 "$PY" - <<'PY'
 import json
 import re
 from collections import Counter
@@ -108,7 +108,7 @@ PY
 
 case "$MODE" in
   prepare)
-    "$PY" - <<'PY'
+    nice -n 19 "$PY" - <<'PY'
 import json
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -212,7 +212,7 @@ PY
     ;;
   apply)
     validate_labels
-    "$PY" - <<'PY'
+    nice -n 19 "$PY" - <<'PY'
 import json
 import os
 from collections import defaultdict
@@ -282,7 +282,7 @@ to_html(
 )
 print(f"local-graphify-labels: applied labels to {len(communities)} communities")
 PY
-    graphify export callflow-html --graph graphify-out/graph.json --output graphify-out/callflow.html
+    nice -n 19 graphify export callflow-html --graph graphify-out/graph.json --output graphify-out/callflow.html
     validate_labels
     ;;
   *)

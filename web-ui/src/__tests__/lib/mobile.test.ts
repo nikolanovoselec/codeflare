@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { onTestFinished, describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // --- Mocks that must be set up BEFORE importing mobile.ts ---
 
@@ -571,7 +571,8 @@ describe('scrollFieldAboveKeyboard / REQ-GITHUB-011 (reveal the touch search fie
   }
 
   function fieldWithBottom(bottom: number): HTMLElement {
-    const el = document.createElement('input');
+    const el = document.body.appendChild(document.createElement('input'));
+    onTestFinished(() => el.remove());
     el.getBoundingClientRect = vi.fn(() => rect(bottom));
     el.scrollIntoView = vi.fn();
     return el;
@@ -606,6 +607,20 @@ describe('scrollFieldAboveKeyboard / REQ-GITHUB-011 (reveal the touch search fie
     fireResize();
 
     expect(el.scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it('skips a removed search field while still revealing the reopened field on timeout', async () => {
+    stubViewport(300);
+    const { scrollFieldAboveKeyboard } = await import('../../lib/mobile');
+    vi.useFakeTimers();
+    const closed = fieldWithBottom(500);
+    scrollFieldAboveKeyboard(closed);
+    closed.remove();
+    const current = fieldWithBottom(500);
+    scrollFieldAboveKeyboard(current);
+    vi.advanceTimersByTime(350);
+    expect(closed.scrollIntoView).not.toHaveBeenCalled();
+    expect(current.scrollIntoView).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' });
   });
 
   it('reveals at most once even when both the resize and the timeout fallback fire', async () => {

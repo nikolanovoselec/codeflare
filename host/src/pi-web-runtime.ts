@@ -24,6 +24,8 @@ interface NativeReceipt extends PiTranscript {
   header: { type: 'session'; id: string; cwd: string; timestamp: string; version: number };
 }
 type WorkflowState = {
+  running?: number;
+  queued?: number;
   todo: 'active' | 'none' | 'unavailable';
   loop: 'enabled' | 'paused' | 'unavailable';
   goal: 'active' | 'resumable' | 'none' | 'unavailable';
@@ -31,7 +33,7 @@ type WorkflowState = {
 const maxWorkflowReport = 4096;
 const maxTodoViewBytes = 64 * 1024;
 type TodoTask = { id: number; subject: string; status: 'pending' | 'in_progress' | 'completed'; blockedBy: number[] };
-type TodoView = { revision: string; tasks: TodoTask[] | null };
+type TodoView = { revision: string; branchEpoch?: string; tasks: TodoTask[] | null };
 const workflowFile = 'chat-workflow.json';
 
 function readWorkflowEvidence(path: string, limit = maxWorkflowReport): (NativeReceipt & Partial<WorkflowState> & { todoView?: TodoView }) | undefined {
@@ -226,9 +228,13 @@ export function createPiWebRuntime(options: {
             && view.tasks.every(task => task && Object.keys(task).length === 4 && Number.isSafeInteger(task.id)
               && typeof task.subject === 'string' && ['pending', 'in_progress', 'completed'].includes(task.status)
               && Array.isArray(task.blockedBy) && task.blockedBy.every(Number.isSafeInteger)) ? view.tasks : null;
-          todoView = { revision: view.revision, tasks };
+          const branchEpoch = typeof view.branchEpoch === 'string' && /^[a-f0-9-]{36}$/.test(view.branchEpoch) ? view.branchEpoch : undefined;
+          todoView = { revision: view.revision, branchEpoch, tasks };
         }
-        return { flags: { loop, goal, todo }, todoView };
+        const { running, queued } = report;
+        const validCount = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 && n <= 999999;
+        const agents = validCount(running) && validCount(queued) && (running || queued) ? { running, queued } : {};
+        return { flags: { loop, goal, todo, ...agents }, todoView };
       }
     } catch { /* Invalid evidence can never supply workflow state. */ }
   }

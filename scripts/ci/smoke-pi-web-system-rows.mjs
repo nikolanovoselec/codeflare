@@ -9,6 +9,7 @@ import { extname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Script } from 'node:vm';
+import { transform } from 'esbuild';
 import { FixtureTimeout, startStockFixture } from './smoke-pi-web-startup.mjs';
 import { patchQuestionnaireTimeout } from '../patch-rpiv-question-timeout.mjs';
 
@@ -26,8 +27,35 @@ const browserModules = new Map(installedBrowserModules.map(({ path, entry, paren
 ]));
 const css = await readFile(new URL('footer.css', chromePlugin), 'utf8');
 const palette = await readFile(new URL('graphite.css', chromePlugin), 'utf8');
-const workspaceCss = await Promise.all(['layout', 'header', 'animations', 'pi-web-chat', 'dashboard', 'dashboard-card', 'storage-browser'].map(file =>
+const workspaceCss = await Promise.all(['layout', 'header', 'animations', 'pi-web-chat', 'dashboard', 'dashboard-card', 'storage-browser', 'storage-panel'].map(file =>
   readFile(new URL(`../../web-ui/src/styles/${file}.css`, import.meta.url), 'utf8')));
+const dashboardCss = await Promise.all(['design-tokens', 'typography', 'icon-button', 'stat-cards', 'session-switcher', 'session-stat-card', 'session-dropdown', 'create-session-dialog', 'github-panel',
+  'operator-dropdown', 'session-limit-popup', 'session-context-menu', 'downloads-disabled-popup', 'terminal-tabs'].map(file =>
+  readFile(new URL(`../../web-ui/src/styles/${file}.css`, import.meta.url), 'utf8')));
+// Exercise the real fitter in Chromium without depending on Node's TS loader.
+const { code: tipLayoutScript } = await transform(await readFile(new URL('../../web-ui/src/lib/tip-layout.ts', import.meta.url), 'utf8'), {
+  loader: 'ts', format: 'iife', globalName: 'tipLayout',
+});
+const { code: presentationScript } = await transform(await readFile(new URL('../../web-ui/src/lib/session-presentation.ts', import.meta.url), 'utf8'), {
+  loader: 'ts', format: 'iife', globalName: 'presentation',
+});
+// Mirror index.css without importing the app shell into the stock renderer.
+const dashboardReset = ':where(.dashboard, .dashboard *) { box-sizing:border-box; margin:0; padding:0; font-family:inherit; scrollbar-width:thin;'
+  + 'transition:none !important } :where(.dashboard *:not([data-workspace-mode], [data-workspace-mode] *)) { animation:none !important }'
+  + ':where(.dashboard button) { font-size:inherit; border:none; background:none; color:inherit }';
+// Use the same actionable cells for layout measurements and real pointer events.
+const dashboardRows = {
+  latest: '<div class="stat-card__metric"><a href="#repo" class="stat-card__metric-label dashboard-github-card__repo"><svg width="12" height="12"></svg><span>Example</span></a>'
+    + '<button class="stat-card__metric-value dashboard-github-card__age">20m ago</button></div>',
+  repo: '<div class="github-repo-row"><svg class="github-repo-icon" width="16" height="16"></svg>'
+    + '<a class="github-repo-name" href="#repo" aria-label="octocat/example"><bdi dir="ltr">example</bdi></a>'
+    + '<button class="github-repo-clone-btn" aria-label="Clone octocat/example"><span>public</span><span aria-hidden="true">|</span><span class="github-repo-size">0 B</span></button></div>',
+  folder: '<div class="storage-item storage-item--folder"><svg class="storage-item-icon" width="16" height="16"></svg>'
+    + '<span class="storage-item-folder-meta">~/Projects</span>'
+    + '<span class="storage-folder-totals"><span>3</span><span aria-hidden="true">|</span><span class="storage-item-size">1 MB</span></span></div>',
+  file: '<div class="storage-item storage-item--file"><svg class="storage-item-icon" width="16" height="16"></svg>'
+    + '<span class="storage-item-name">example.txt</span><span class="storage-item-size">2 KB</span></div>',
+};
 const assets = await readdir(new URL('assets/', client));
 const mains = assets.filter(name => /^main-[\w-]+\.js$/.test(name));
 assert.equal(mains.length, 1, 'expected one pinned stock client entry');
@@ -39,7 +67,7 @@ const questionnaireStore = new PendingExtensionDialogStore();
 const reviewConsentTitle = 'Review completion is missing for codeflare-inference-mesh:dependabot/github_actions/develop/github/codeql-action/init-4.39.4.\nReason: no saved completion.';
 const reviewConsentChoices = [['Mark review complete', 'Launch review'], ['Launch review']];
 
-async function verifyReviewConsentExpiry() {
+async function loadDialogService() {
   const previousSdk = process.env.PI_WEB_PI_PACKAGE_DIR;
   const { PiSessionService } = await (async () => {
     process.env.PI_WEB_PI_PACKAGE_DIR = fileURLToPath(new URL('../../preseed/agents/pi/node_modules/@earendil-works/pi-coding-agent/', import.meta.url));
@@ -51,18 +79,21 @@ async function verifyReviewConsentExpiry() {
     }
   })();
   const { ExtensionDialogWaiters } = await import(new URL('../server/sessions/extensionDialogWaiters.js', client));
+  return (events, extensionDialogsTimeoutMs) => Object.assign(Object.create(PiSessionService.prototype), {
+    extensionDialogsTimeoutMs,
+    pendingExtensionDialogStore: new PendingExtensionDialogStore(),
+    dialogWaiters: new ExtensionDialogWaiters(),
+    events: { publish: (id, event) => events.push({ id, event }) },
+    publishStatus() {},
+    publishStatusForSessionId() {},
+  });
+}
+const createDialogService = await loadDialogService();
+async function verifyReviewConsentExpiry() {
   const sessionId = 'review-consent-fixture';
   for (const options of reviewConsentChoices) {
     const events = [];
-    // Use the real daemon methods, store and timers without creating a Pi session.
-    const service = Object.assign(Object.create(PiSessionService.prototype), {
-      extensionDialogsTimeoutMs: 20,
-      pendingExtensionDialogStore: new PendingExtensionDialogStore(),
-      dialogWaiters: new ExtensionDialogWaiters(),
-      events: { publish: (id, event) => events.push({ id, event }) },
-      publishStatus() {},
-      publishStatusForSessionId() {},
-    });
+    const service = createDialogService(events, 20);
     const answer = await service.openExtensionDialog({ sessionId, isStreaming: true }, {
       kind: 'select', title: reviewConsentTitle, options,
     });
@@ -123,6 +154,48 @@ async function produceQuestionnaireDialogs() {
     const multi = await run({ ...question, multiSelect: true }, { input: input('multi') });
     assert.ok(dialogs.multi.title.endsWith(multiInstruction));
     assert.deepEqual(multi.details.answers[0].selected, [firstLabel]);
+    const session = { sessionId: questionnaireSession, isStreaming: true };
+    const closed = {};
+    const startNative = (service, opts) => ({
+      select: (title, options, timeout) => service.openExtensionDialog(session, { kind: 'select', title, options }, opts ?? timeout),
+    });
+    const explicit = [];
+    const explicitService = createDialogService(explicit, 60_000);
+    Object.assign(explicitService, { assertWritable() {}, sessionForStatusOrDialogClose: () => session, statusFromSession() {} });
+    const cancelled = run(question, startNative(explicitService));
+    assert.equal(explicit[0]?.event.type, 'dialog.opened');
+    const receipt = await explicitService.cancelDialog({}, explicit[0].event.dialog.dialogId);
+    assert.equal((await cancelled).details.cancelled, true);
+    assert.equal(receipt.outcome.codeflareBrowserCancelled, true);
+    assert.equal(explicit[1].event.codeflareBrowserCancelled, true);
+    closed.explicit = explicit.map(row => row.event);
+
+    const nativeTimeout = [];
+    await run(question, startNative(createDialogService(nativeTimeout, 20), { timeout: 20 }));
+    assert.equal(nativeTimeout[1].event.reason, 'timeout');
+    closed.timeout = nativeTimeout.map(row => row.event);
+
+    const expired = [];
+    let fireDeadline;
+    const setTimer = globalThis.setTimeout;
+    let deadlineResult;
+    try {
+      globalThis.setTimeout = (callback, ms, ...args) => {
+        if (ms === 300_000 && !fireDeadline) fireDeadline = callback;
+        return setTimer(callback, ms, ...args);
+      };
+      deadlineResult = run(question, startNative(createDialogService(expired, 300_000)));
+    } finally { globalThis.setTimeout = setTimer; }
+    assert.ok(fireDeadline);
+    assert.equal(expired[0]?.event.type, 'dialog.opened');
+    fireDeadline();
+    const automatic = (await deadlineResult).details;
+    assert.equal(automatic.automatic, true);
+    assert.equal(automatic.answers[0].answer, firstLabel);
+    assert.equal(expired[1].event.reason, 'cancelled');
+    assert.equal(expired[1].event.codeflareBrowserCancelled, undefined);
+    closed.deadline = expired.map(row => row.event);
+    dialogs.closed = closed;
     return dialogs;
   } finally {
     if (previous === undefined) delete process.env.CODEFLARE_PI_WEB_DAEMON;
@@ -134,7 +207,7 @@ const questionnaireDialogs = await produceQuestionnaireDialogs();
 
 const compactCloneFixture = '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">' +
   '<style>:root{--header-height:48px;--color-border-default:#3f3f46}' + workspaceCss.join('\n') + '</style>' +
-  '<div class="layout"><div class="layout-workspace layout-workspace--chat" data-chat-compact style="--chat-compact-height:200px"><header class="header">Codeflare</header>' +
+  '<div class="layout"><div class="layout-workspace layout-workspace--framed layout-workspace--chat" data-chat-compact style="--chat-compact-height:200px"><header class="header">Codeflare</header>' +
   '<div class="repository-restore-anchor repository-restore-anchor--chat"><section class="repository-restore-notices"><div class="repository-restore-notice"><div>Cloning repository…<br>Pi #1<br>octocat/hello</div><button type="button">Dismiss</button></div></section></div>' +
   '<div class="layout-middle"><iframe class="pi-web-chat__frame" title="Pi Chat"></iframe></div></div></div>';
 
@@ -713,8 +786,8 @@ try {
         if (codeflareQuestionId) {
           const heading = shadow.querySelector('#extension-dialog-heading');
           const text = heading.querySelector('.codeflare-question-text');
-          if (text?.textContent !== title || Number(getComputedStyle(text).fontWeight) < 700) {
-            throw Error('Tagged localized input must bold the actual question');
+          if (text?.textContent !== title || getComputedStyle(text).fontWeight !== '400') {
+            throw Error('Tagged localized input must use regular question text');
           }
         }
       }
@@ -739,11 +812,11 @@ try {
       const questionText = heading.querySelector('.codeflare-question-text');
       const supportingText = heading.querySelector('.codeflare-question-support');
       if (questionText?.textContent !== '[Draft] Wähle einen Namen.'
-          || Number(getComputedStyle(questionText).fontWeight) < 700
+          || getComputedStyle(questionText).fontWeight !== '400'
           || !supportingText?.textContent.includes('Authored [preview] (Recommended) stays.')
           || getComputedStyle(supportingText).fontWeight !== '400'
           || options.some(option => getComputedStyle(option).textAlign !== 'left')) {
-        throw Error('Vibe select must bold the actual question and left-align choice text');
+        throw Error('Vibe select must use regular question text and left-align choice text');
       }
       const checkTimer = shadow => {
         const timer = shadow.querySelector('.dialog-footer .countdown');
@@ -790,12 +863,12 @@ try {
           const questionText = customTitle.querySelector('.codeflare-question-text');
           const choices = custom.shadowRoot.querySelector('.codeflare-question-references');
           if (questionText?.textContent !== '[Draft] Wähle einen Namen.'
-              || Number(getComputedStyle(questionText).fontWeight) < 700
+              || getComputedStyle(questionText).fontWeight !== '400'
               || !choices?.textContent.includes('1. Weiter — jetzt — Keep [draft] (private).')
               || choices?.children.length !== 2
               || choices.lastElementChild.textContent !== '2. Anders — Try another name.\\n\\nUse a short name.'
               || choices.querySelector('button, a, input, [tabindex]')) {
-            throw Error('Custom answer must preserve readable, non-interactive references below the bold question');
+            throw Error('Custom answer must preserve readable, non-interactive references below the question');
           }
         } else {
           const support = customTitle.querySelector('.codeflare-question-support');
@@ -1096,6 +1169,31 @@ try {
       throw Error('The Secret field controls must stay opaque');
     }
     form.remove();
+    // A replayed waiting entry can arrive before its saved outcome. Observe
+    // the whole status round trip, not just the final settled DOM.
+    const priorUrl = location.href;
+    history.replaceState(null, '', '/api/pi-web/private-history-fixture/');
+    try {
+      for (const delivered of [true, false]) {
+        const replay = document.body.appendChild(document.createElement('pi-web-private-input'));
+        await replay.updateComplete;
+        const response = Promise.withResolvers();
+        const operations = [];
+        replay.context = { ...form.context, signal: new AbortController().signal,
+          backend: { forScope: () => ({ request: operation => { operations.push(operation); return response.promise; } }) } };
+        await replay.updateComplete;
+        await new Promise(requestAnimationFrame);
+        if (replay.shadowRoot.querySelector('section')) throw Error('Stale Private input flashed before status');
+        response.resolve({ record: { ...record, status: 'saved' }, delivered });
+        await new Promise(requestAnimationFrame);
+        const root = replay.shadowRoot;
+        if (operations.join() !== 'status' || root.querySelector('.secret') || (delivered
+            ? root.querySelector('section') : !root.textContent.includes('Notify agent'))) {
+          throw Error('Replayed Private input must stay closed or offer notification recovery only');
+        }
+        replay.remove();
+      }
+    } finally { history.replaceState(null, '', priorUrl); }
   }
   await verifyPrivateInputField();
   const dimensions = element => [element.getBoundingClientRect().width, element.getBoundingClientRect().height];
@@ -1265,7 +1363,7 @@ try {
     throw Error('the live SYSTEM entry did not render as a hidden row');
   }
   // Use the real workspace styles with the outer header and Chat shell boxes.
-  for (const width of [390, 640, 641, 660, 797, 1024, 1440]) {
+  for (const width of [390, 640, 641, 660, 797, 820, 1023, 1024, 1440]) {
     const viewport = document.createElement('iframe');
     viewport.style.cssText = 'position:fixed;left:-3000px;top:0;border:0;width:' + width + 'px;height:844px';
     viewport.srcdoc = ${JSON.stringify(compactCloneFixture).replaceAll('<', '\\u003c')};
@@ -1316,19 +1414,19 @@ try {
       throw Error(width + ': above the phone breakpoint the header must stay with the centered frame');
     }
     if (width === 1024) {
-      workspace.style.setProperty('--chat-keyboard-inset', '30px');
-      workspace.setAttribute('data-chat-keyboard', 'open');
+      workspace.style.setProperty('--workspace-keyboard-inset', '30px');
+      workspace.setAttribute('data-workspace-keyboard', 'open');
       const midwayTop = header.getBoundingClientRect().top;
       if (midwayTop <= fullHeader.top / 2 || midwayTop >= fullHeader.top) {
         throw Error('Tablet Chat must move progressively as the keyboard begins opening');
       }
-      workspace.style.setProperty('--chat-keyboard-inset', '360px');
+      workspace.style.setProperty('--workspace-keyboard-inset', '360px');
       workspace.style.setProperty('--chat-compact-height', '200px');
       workspace.setAttribute('data-chat-compact', '');
       for (const inset of [0, 30, 280, 320, 360, 320, 280, 30, 0]) {
-        if (inset > 0) workspace.setAttribute('data-chat-keyboard', 'open');
-        else workspace.removeAttribute('data-chat-keyboard');
-        workspace.style.setProperty('--chat-keyboard-inset', inset + 'px');
+        if (inset > 0) workspace.setAttribute('data-workspace-keyboard', 'open');
+        else workspace.removeAttribute('data-workspace-keyboard');
+        workspace.style.setProperty('--workspace-keyboard-inset', inset + 'px');
         const emptyFrame = frame.getBoundingClientRect();
         if (emptyFrame.height !== 200 || Math.abs(emptyFrame.bottom - Math.min(compactFrame.bottom, 844 - inset)) > 1 ||
           header.getBoundingClientRect().bottom !== emptyFrame.top) {
@@ -1336,8 +1434,8 @@ try {
         }
       }
       // With no valid compact measurement, use the same fit as populated Chat.
-      workspace.setAttribute('data-chat-keyboard', 'open');
-      workspace.style.setProperty('--chat-keyboard-inset', '360px');
+      workspace.setAttribute('data-workspace-keyboard', 'open');
+      workspace.style.setProperty('--workspace-keyboard-inset', '360px');
       workspace.style.removeProperty('--chat-compact-height');
       workspace.removeAttribute('data-chat-compact');
       const fittedHeader = header.getBoundingClientRect();
@@ -1346,24 +1444,24 @@ try {
         !aligned(fittedHeader, fittedFrame) || Math.abs(fittedFrame.bottom - 484) > 1) {
         throw Error('Tablet Chat must halve its top gutter and fill the area above the keyboard');
       }
-      workspace.style.setProperty('--chat-keyboard-inset', '30px');
+      workspace.style.setProperty('--workspace-keyboard-inset', '30px');
       if (header.getBoundingClientRect().top !== midwayTop) throw Error('Tablet Chat must reverse without a stale fit');
-      workspace.removeAttribute('data-chat-keyboard');
-      workspace.style.removeProperty('--chat-keyboard-inset');
+      workspace.removeAttribute('data-workspace-keyboard');
+      workspace.style.removeProperty('--workspace-keyboard-inset');
       if (frame !== doc.querySelector('.pi-web-chat__frame') || frame.getBoundingClientRect().bottom !== fullFrame.bottom) {
         throw Error('Closing the tablet keyboard must restore the same Chat frame and geometry');
       }
       viewport.style.height = '1848px';
       const cappedFrame = frame.getBoundingClientRect();
       const cappedTop = header.getBoundingClientRect().top;
-      workspace.style.setProperty('--chat-keyboard-inset', '300px');
-      workspace.setAttribute('data-chat-keyboard', 'open');
+      workspace.style.setProperty('--workspace-keyboard-inset', '300px');
+      workspace.setAttribute('data-workspace-keyboard', 'open');
       if (cappedFrame.height !== 1200 || frame.getBoundingClientRect().height !== 1200 ||
         Math.abs(header.getBoundingClientRect().top - cappedTop / 2) > 1) {
         throw Error('Tablet keyboard fit must halve the actual gutter even when the frame height cap binds');
       }
-      workspace.removeAttribute('data-chat-keyboard');
-      workspace.style.removeProperty('--chat-keyboard-inset');
+      workspace.removeAttribute('data-workspace-keyboard');
+      workspace.style.removeProperty('--workspace-keyboard-inset');
       viewport.style.height = '844px';
     }
     if (width === 390) verifyProfileDismissalLayer();
@@ -1445,104 +1543,741 @@ try {
         profile.getBoundingClientRect().width !== menuWidth || label.textContent !== longEmail) {
       throw Error(width + ': a long Profile email must ellipsize in the viewport without widening the menu or losing its full text');
     }
-    if (width === 390 || width === 1024) {
-      const constrained = doc.createElement('div');
-      constrained.className = 'dashboard-container';
-      constrained.style.cssText = 'position:fixed;inset:0;height:350px;--dashboard-panel-margin:12px;--dashboard-left-width:340px;--dashboard-max-width:840px;--space-4:16px;--space-3:12px;--space-2:8px;animation:none';
-      constrained.innerHTML = '<div class="dashboard-panel-wrapper dashboard-panel-wrapper--summary"><div class="dashboard-panel"><div class="dashboard-panel-body dashboard-panel-body--disclosure"><div class="dashboard-panel-left dashboard-panel-left--compact"><div style="height:100px;flex:none">Tips</div><div class="dashboard-sessions-section"><div>Recent Sessions</div><div class="dashboard-session-list" style="--dashboard-session-limit:189px"></div></div><section style="height:240px;flex:none">GitHub and Storage</section></div></div></div></div>';
-      doc.body.appendChild(constrained);
-      const column = constrained.querySelector('.dashboard-panel-left');
-      const list = constrained.querySelector('.dashboard-session-list');
-      const scroller = width === 390 ? constrained.querySelector('.dashboard-panel-body') : column;
-      const summaries = column.querySelector('section');
-      for (let i = 0; i < 3; i++) list.insertAdjacentHTML('beforeend', '<button style="height:50px;flex:none">Session</button>');
-      if (list.scrollHeight !== list.clientHeight || list.clientHeight !== 166) {
-        throw Error(width + ': three full cards must fit without inner scrolling');
-      }
-      list.insertAdjacentHTML('beforeend', '<button style="height:50px;flex:none">Fourth session</button>');
-      list.insertAdjacentHTML('beforeend', '<button style="height:50px;flex:none">Fifth session</button>');
-      const fourth = list.children[3].getBoundingClientRect();
-      if (Math.abs(list.getBoundingClientRect().bottom - fourth.top - fourth.height * 0.3) > 1) {
-        throw Error(width + ': at rest the list must show three cards plus 30% of the fourth');
-      }
-      list.scrollTop = list.scrollHeight;
-      if (list.lastElementChild.getBoundingClientRect().bottom > list.getBoundingClientRect().bottom + 1) {
-        throw Error(width + ': the last card must be reachable by scrolling Recent Sessions');
-      }
-      const visibleSummaryHeight = () => {
-        const summary = summaries.getBoundingClientRect();
-        const viewport = scroller.getBoundingClientRect();
-        return Math.max(0, Math.min(summary.bottom, viewport.bottom) - Math.max(summary.top, viewport.top));
-      };
-      if (!['auto', 'scroll'].includes(win.getComputedStyle(scroller).overflowY)) {
-        throw Error(width + ': the summary must allow user scrolling');
-      }
-      const beforeScroll = visibleSummaryHeight();
-      scroller.scrollTop = scroller.scrollHeight;
-      if (visibleSummaryHeight() <= beforeScroll || summaries.getBoundingClientRect().bottom > scroller.getBoundingClientRect().bottom + 1) {
-        throw Error(width + ': scrolling the summary must reveal GitHub and Storage');
-      }
-      constrained.remove();
+    const fonts = doc.createElement('link');
+    fonts.rel = 'stylesheet';
+    fonts.href = '/fonts/mono.css';
+    await new Promise((resolve, reject) => {
+      fonts.onload = resolve;
+      fonts.onerror = reject;
+      doc.head.append(fonts);
+    });
+    for (const weight of [400, 600]) {
+      if (!(await doc.fonts.load(weight + ' 14px "JetBrains Mono"')).length) throw Error('Missing Dashboard font ' + weight);
     }
-    if (width > 640) {
-      const dashboard = doc.createElement('div');
-      dashboard.className = 'dashboard-container';
-      dashboard.style.cssText = 'position:fixed;inset:0;--dashboard-panel-margin:48px;--dashboard-max-width:960px;--dashboard-left-width:280px;--transition-base:150ms ease;--space-4:16px;--space-3:12px;--space-2:8px;animation:none';
-      dashboard.innerHTML = '<div class="dashboard-panel-wrapper dashboard-panel-wrapper--disclosure dashboard-panel-wrapper--summary"><div class="dashboard-panel" style="box-sizing:border-box"><div class="dashboard-panel-header">Codeflare</div><div class="dashboard-panel-body dashboard-panel-body--disclosure"><div class="dashboard-panel-left dashboard-panel-left--compact" style="box-sizing:border-box"><div class="tips-card"><div class="dashboard-card__text">Open a pull request and get reviewers to check your changes in parallel.</div></div><div class="dashboard-new-session-wrapper"><button class="dashboard-new-session-btn">+ New Session</button></div><section class="dashboard-stats-section" style="height:120px">GitHub Details</section></div><button class="dashboard-panel-pull">&gt;</button><div class="dashboard-panel-right" hidden><div class="panel-flip-face"><div class="storage-browser"><div class="storage-browser-header"><div class="storage-breadcrumbs">All Files</div><div class="storage-actions"></div></div><div style="height:900px"></div></div></div></div></div></div></div>';
-      const breadcrumbs = dashboard.querySelector('.storage-breadcrumbs');
-      if (width === 797 || width === 1440) {
-        breadcrumbs.insertAdjacentHTML('beforebegin', '<button class="storage-icon-btn" title="Go up">&uarr;</button>');
-        breadcrumbs.innerHTML = '<button class="breadcrumb-item">All Files</button><span class="breadcrumb-separator">&rsaquo;</span><button class="breadcrumb-item" aria-current="location">Projects</button>';
-      }
-      const actions = dashboard.querySelector('.storage-actions');
-      // Match StorageToolbar's normal action row, including its two separators.
-      for (const title of ['Sync now', '', 'Show Hidden Items', 'Selection mode', '', 'New Folder', 'Upload', 'Refresh']) {
-        actions.insertAdjacentHTML('beforeend', title ? '<button class="storage-icon-btn" title="' + title + '"></button>'
-          : '<div class="storage-toolbar-separator"></div>');
-      }
-      doc.body.appendChild(dashboard);
-      const wrapper = dashboard.querySelector('.dashboard-panel-wrapper');
-      const side = dashboard.querySelector('.dashboard-panel-right');
-      const button = dashboard.querySelector('.dashboard-new-session-btn');
-      const pull = dashboard.querySelector('.dashboard-panel-pull');
-      const panel = dashboard.querySelector('.dashboard-panel');
-      verifyCompactVibeSummary(dashboard, panel, button, pull);
-      const top = button.getBoundingClientRect().top;
-      const closedWidth = wrapper.getBoundingClientRect().width;
-      const summary = dashboard.querySelector('.dashboard-panel-left');
-      const summaryWidth = summary.getBoundingClientRect().width;
-      if (width >= 1024 && Math.abs(closedWidth - 390) > 1) throw Error(width + ': wide Vibe summary must retain its 390px cap');
-      for (const expanding of [true, false]) {
-        wrapper.classList.toggle('dashboard-panel-wrapper--summary', !expanding);
-        side.hidden = !expanding;
-        const start = performance.now();
-        do {
-          await new Promise(resolve => requestAnimationFrame(resolve));
-          if (Math.abs(button.getBoundingClientRect().top - top) > 1) {
-            throw Error(width + ': New Session moved vertically while ' + (expanding ? 'opening' : 'closing') + ' the side panel');
-          }
-        } while (performance.now() - start < 250);
-        if (expanding ? wrapper.getBoundingClientRect().width <= closedWidth || !dimensions(side)[0]
-          : Math.abs(wrapper.getBoundingClientRect().width - closedWidth) > 1 || dimensions(side).some(Boolean)) {
-          throw Error(width + ': unexpected settled side-panel layout');
-        }
-        const card = panel.getBoundingClientRect();
-        if (Math.abs(card.left + card.right - width) > 1 || Math.abs(pull.getBoundingClientRect().left - card.right) > 2 ||
-            Math.abs(summary.getBoundingClientRect().width - summaryWidth) > 1) {
-          throw Error(width + ': toggling the drawer must retain horizontal centering and the right-side chevron');
-        }
-        if (expanding) verifyStorageDrawerControls(side, breadcrumbs, width);
-      }
-    }
+    verifyResponsiveDashboard(doc, width, fullFrame);
     viewport.remove();
   }
-  function verifyStorageDrawerControls(side, breadcrumbs, width) {
+  function verifyResponsiveDashboard(doc, width, fullFrame) {
+    // Compare the Dashboard to the populated Chat frame at the same viewport.
+    const styles = doc.createElement('style');
+    styles.textContent = ${JSON.stringify([dashboardReset, ...dashboardCss].join('\n')).replaceAll('<', '\\u003c')};
+    doc.head.prepend(styles);
+    function checkFloatingPanels() {
+      for (const classes of ['operator-activity-panel operator-dropdown', 'header-user-dropdown', 'header-user-profile-actions',
+        'header-timer-dropdown', 'create-session-dialog', 'clone-picker', 'session-context-menu', 'session-limit-popup',
+        'downloads-disabled-popup', 'terminal-tab-close-popup', 'operator-role-help', 'repository-restore-notice', 'storage-panel open']) {
+        const popup = doc.body.appendChild(doc.createElement('div'));
+        popup.className = classes;
+        popup.style.animation = 'none';
+        const style = doc.defaultView.getComputedStyle(popup);
+        if (!style.backgroundColor.endsWith(', 0.9)') || style.opacity !== '1' || style.backdropFilter !== 'none') {
+          throw Error(width + ': expected 90% backing without blur or faded content for ' + classes);
+        }
+        popup.remove();
+      }
+    }
+    checkFloatingPanels();
+    verifyCodeFrame(doc, width, fullFrame);
+    verifyDashboardLayout(doc, width, fullFrame, false);
+    verifyDashboardLayout(doc, width, fullFrame, true);
+  }
+  function verifyCodeFrame(doc, width, fullFrame) {
+    const layout = doc.querySelector('.layout');
+    layout.innerHTML = '<div class="layout-workspace"><header class="header" style="box-sizing:border-box">Codeflare</header>'
+      + '<div class="layout-middle"><main class="layout-main"><div class="terminal-tabs">Tab 1 · Tab 2</div>'
+      + '<div class="layout-terminal-container"><div class="terminal-wrapper" style="box-sizing:border-box;height:100%;display:flex;flex-direction:column">'
+      + '<div class="terminal-container" style="flex:1"></div></div></div></main></div></div>';
+    const workspace = layout.firstElementChild, header = workspace.firstElementChild;
+    const middle = workspace.querySelector('.layout-middle'), terminal = workspace.querySelector('.layout-terminal-container');
+    ${presentationScript}
+    const phone = doc.defaultView.matchMedia('(max-width: 640px)').matches;
+    for (const [kind, tiled, mode, grid] of [
+      ['session', false, 'classic', false], ['session', true, 'classic', true], ['session', false, 'classic', false],
+      ['multiview', false, 'classic', true], ['session', true, 'herdr', false],
+    ]) {
+      workspace.classList.toggle('layout-workspace--framed', presentation.usesCodeFrame({ phone, kind, mode, tiled }));
+      const area = middle.getBoundingClientRect(), head = header.getBoundingClientRect();
+      const expected = grid ? layout.getBoundingClientRect() : fullFrame;
+      if (area.left !== expected.left || area.right !== expected.right || area.bottom !== expected.bottom
+          || head.left !== area.left || head.right !== area.right || area.top !== head.bottom
+          || (grid ? head.top !== 0 : area.top !== expected.top)) throw Error(width + ': Code frame mismatch, grid=' + grid);
+      const pane = terminal.getBoundingClientRect();
+      if (pane.width !== area.width || pane.bottom !== area.bottom || pane.top <= area.top) throw Error(width + ': tabs must fit inside the Code frame');
+      const surface = terminal.querySelector('.terminal-container');
+      for (const inset of [360, 390, 0]) {
+        workspace.style.setProperty('--workspace-keyboard-inset', inset + 'px');
+        if (inset) workspace.setAttribute('data-workspace-keyboard', 'open');
+        else workspace.removeAttribute('data-workspace-keyboard');
+        const fitted = surface.getBoundingClientRect();
+        const top = !inset || phone || grid ? head.top : head.top / 2;
+        const bottom = inset ? layout.getBoundingClientRect().bottom - inset : area.bottom;
+        if (Math.abs(header.getBoundingClientRect().top - top) > 1 || Math.abs(fitted.bottom - bottom) > 1
+            || Math.abs(fitted.top - (pane.top - head.top + top)) > 1 || fitted.width !== pane.width) {
+          throw Error(width + ': Code must reserve keyboard space exactly once and restore on close, inset=' + inset + ', grid=' + grid);
+        }
+      }
+    }
+  }
+  function verifyDashboardLayout(doc, width, fullFrame, tips) {
+    const guide = text => tips ? '<div class="dashboard-guide">' + text + '</div>' : '';
+    const shortTip = 'Your agent settings carry over across devices and sessions.';
+    const longTip = 'Choose an idle timeout in Settings, from one hour up to twelve hours.';
+    const strip = '<button class="tips-card" aria-label="Next tip"><svg width="19" height="19"></svg>'
+      + '<span class="dashboard-card__content"><span class="dashboard-card__ruler"></span><span class="dashboard-card__text"></span></span>'
+      + '<svg width="18" height="18"></svg></button>';
+    const metric = '<div class="stat-card__metric"><span class="stat-card__metric-label"><svg width="12" height="12"></svg>Files</span><span class="stat-card__metric-value">12</span></div>';
+    const rows = ${JSON.stringify(dashboardRows).replaceAll('<', '\\u003c')};
+    const summary = (title, help, login, rows) => '<section class="dashboard-stats-section"><h2>' + title + '</h2><div class="stat-card stat-card--three-metrics">'
+      + guide(help) + '<div class="stat-card__header"><svg class="stat-card__icon" width="14" height="14"></svg>' + login + '</div><div class="stat-card__metrics">' + rows.repeat(3) + '</div></div></section>';
+    const readings = [['CPU', '18/100%'], ['MEM', '1.2/3.0G'], ['HDD', '2.1G/10G']]
+      .map(([label, value]) => metric.replace('Files', label).replace('>12<', '>' + value + '<')).join('');
+    const card = '<div class="stat-card session-stat-card" data-status="running"><div class="stat-card__header"><span class="stat-card__icon stat-card__icon--pi"><svg viewBox="2 2 20 20"></svg></span><span class="stat-card__title type-section-header session-stat-card__name">Pi #1 with a very long workspace title that must not move any controls</span><button class="session-stat-card__menu-trigger">⋮</button></div>'
+      + '<div class="session-stat-card__body"><div class="stat-card__metrics">' + readings + '</div></div>'
+      + '<div class="session-stat-card__details"><span>Transcript <strong>12.4 MB</strong></span><span>Repos <strong>3</strong></span></div></div>';
+    doc.querySelector('.layout').innerHTML = '<div class="layout-middle"><main class="layout-main"><div class="dashboard dashboard-container"><div class="dashboard-panel-wrapper"><div class="dashboard-panel-header"><div class="header-logo header-navigation"><svg width="22" height="22" class="header-logo-icon"></svg><span class="header-logo-text header-logo-text--scramble">CODEFLARE</span></div><div class="header-spacer"></div><div class="header-actions"><button class="header-settings-button"><span style="width:20px">⚙</span></button></div></div>'
+      + '<div class="dashboard-panel"><div class="dashboard-panel-body"><div class="dashboard-content"><div class="dashboard-shared">'
+      + '<div class="dashboard-launch">' + (tips ? strip : '') + '<div class="dashboard-new-session-wrapper"><button class="dashboard-new-session-btn">+ New Session</button></div></div>'
+      + '<div class="dashboard-overview"><div class="dashboard-summaries">'
+      + summary('GitHub Latest', 'Open a repo by name.\\nUse its timestamp to clone.', '<a class="stat-card__title type-section-header dashboard-github-card__link">OctoCat</a>', rows.latest)
+      + summary('Storage Usage', 'Check file and folder counts\\nand how much space they use.', '<span class="stat-card__title type-section-header">Example</span>', metric)
+      + '</div></div></div></div></div></div></div></div></main></div>';
+    const find = selector => doc.querySelector(selector);
+    const box = element => element.getBoundingClientRect();
+    const near = (actual, expected, label) => {
+      if (Math.abs(actual - expected) > 1) throw Error(width + ': ' + label + ': expected ' + expected + ', got ' + actual);
+    };
+    const scrollToEnd = (scroller, last, fixedGuide) => {
+      const guideTop = fixedGuide && box(fixedGuide).top;
+      scroller.scrollTop = scroller.scrollHeight;
+      if (fixedGuide) near(box(fixedGuide).top, guideTop, 'guide stays above scrolling rows');
+      if (!['auto', 'scroll'].includes(doc.defaultView.getComputedStyle(scroller).overflowY) || !scroller.scrollTop
+          || box(last).top < box(scroller).top - 1 || box(last).bottom > box(scroller).bottom + 1) {
+        throw Error(width + ': cannot scroll to the last item in ' + scroller.className);
+      }
+      scroller.scrollTop = 0;
+    };
+    const panel = find('.dashboard-panel'), body = find('.dashboard-panel-body'), content = find('.dashboard-content');
+    const launch = find('.dashboard-launch'), overview = find('.dashboard-overview'), summaries = find('.dashboard-summaries');
+    const button = find('.dashboard-new-session-btn'), phone = width <= 640;
+    const textStyle = element => doc.defaultView.getComputedStyle(element);
+    const wide = box(content).width >= 850;
+    const primary = 'rgb(232, 232, 232)', secondary = 'rgb(188, 188, 188)';
+    function checkInk(element, expected) {
+      if (textStyle(element).color !== expected) throw Error(width + ': incorrect text color on ' + element.className + ': ' + textStyle(element).color);
+    }
+    ${tipLayoutScript}
+    function checkRotation() {
+      const copy = find('.dashboard-card__content'), ruler = find('.dashboard-card__ruler'), message = find('.dashboard-card__text');
+      const action = box(button), next = box(overview).top;
+      for (const value of [shortTip, longTip, shortTip]) {
+        const letters = Array.from(value);
+        ruler.replaceChildren(...letters.map(letter => {
+          const span = doc.createElement('span');
+          span.textContent = letter;
+          return span;
+        }));
+        const widths = Array.from(ruler.children, glyph => box(glyph).width);
+        const { breakAt, measure, scale } = tipLayout.fitTip(value, widths, box(copy).width);
+        if (breakAt < 0) throw Error(width + ': expected a two-line tip');
+        message.style.width = measure + 'px';
+        message.style.setProperty('--tip-scale', String(scale));
+        message.replaceChildren(...letters.map((letter, i) => {
+          const slot = doc.createElement('span');
+          slot.className = 'dashboard-card__slot' + (i === breakAt ? ' dashboard-card__break' : '');
+          slot.style.width = widths[i] * scale + 'px';
+          return slot;
+        }));
+        for (const shuffle of [true, false]) {
+          for (const [i, slot] of Array.from(message.children).entries()) {
+            if (shuffle && letters[i] !== ' ') slot.innerHTML = '<svg width="100%" height="100%" viewBox="0 0 16 20" preserveAspectRatio="none"><text x="1" y="15" textLength="14" lengthAdjust="spacingAndGlyphs">█</text></svg>';
+            else {
+              const glyph = doc.createElement('span');
+              glyph.textContent = letters[i];
+              slot.replaceChildren(glyph);
+            }
+          }
+          near(box(overview).top, next, 'stable overview during rotation');
+          near(box(button).top, action.top, 'stable button during rotation');
+          near(box(button).left, action.left, 'stable button horizontal position');
+          const bounds = box(copy);
+          let end = bounds.left;
+          for (const [i, slot] of Array.from(message.children).entries()) {
+            if (letters[i] === ' ') continue;
+            const glyph = box(slot.firstElementChild);
+            near(glyph.left, box(slot).left, 'tip glyph origin');
+            near(glyph.width, box(slot).width, 'tip glyph fits final slot');
+            if (!glyph.width || !glyph.height || glyph.left < bounds.left - 1 || glyph.right > bounds.right + 1
+                || glyph.top < bounds.top - 1 || glyph.bottom > bounds.bottom + 1) throw Error(width + ': tip glyph outside two-line slot at ' + i);
+            end = Math.max(end, glyph.right);
+          }
+          if (end - bounds.left < box(message).width * 0.8) throw Error(width + ': tip underfills reserved measure');
+        }
+      }
+    }
+    function checkLaunch() {
+      const action = box(button);
+      near(action.height, 50, 'launch height');
+      near(parseFloat(textStyle(button).fontSize), 16, 'launch label');
+      if (phone) near(action.width, box(content).width, 'full-width launch');
+      else {
+        near(action.width, 162, 'compact launch width');
+        near(action.right, box(content).right, 'launch on the right');
+        near(action.top + action.height / 2, box(launch).top + box(launch).height / 2, 'launch centered');
+      }
+      if (!tips) {
+        near(box(launch).height, action.height, 'no space reserved for disabled tips');
+        return;
+      }
+      const tip = box(find('.tips-card')), message = find('.dashboard-card__text');
+      checkInk(message, secondary);
+      const [bulb, circles] = find('.tips-card').querySelectorAll(':scope > svg');
+      const copy = box(find('.dashboard-card__content'));
+      near(box(bulb).width, 19, 'bulb width');
+      near(box(circles).width, 18, 'next icon width');
+      near(copy.left - tip.left, 46, 'tip text inset');
+      near(copy.height, 40, 'two reserved tip lines');
+      if (copy.left <= box(bulb).right || copy.right >= box(circles).left) throw Error(width + ': tip text overlaps icons');
+      near(tip.left, box(content).left, 'strip at content edge');
+      near(tip.height, phone ? 64 : 50, 'strip height');
+      if (phone) {
+        near(tip.width, box(content).width, 'full-width strip');
+        near(action.top - tip.bottom, 12, 'strip above launch');
+      } else {
+        near(action.left - tip.right, 16, 'strip beside launch');
+      }
+      if (textStyle(message).fontSize !== '14px' || textStyle(message).lineHeight !== '20px') throw Error(width + ': tip typography');
+    }
+    const checkFrame = () => {
+      for (const edge of phone ? ['left', 'right'] : ['left', 'top', 'right', 'bottom']) near(box(panel)[edge], fullFrame[edge], 'Dashboard frame ' + edge);
+      if (phone) {
+        const header = box(find('.dashboard-panel-header')), height = doc.defaultView.innerHeight;
+        near(header.bottom, box(panel).top, 'header stays attached');
+        if (body.scrollHeight > body.clientHeight) {
+          near(header.top, 0, 'overflow starts at top');
+          near(box(panel).bottom, height, 'overflow fills height');
+        } else {
+          near(header.top, height - box(content).bottom, 'center header and contents together');
+        }
+      }
+      const brand = textStyle(find('.dashboard-panel-header .header-logo-text'));
+      if (brand.fontSize !== textStyle(find('.dashboard-summaries h2')).fontSize || brand.textTransform !== 'uppercase') {
+        throw Error(width + ': shuffling title must match GitHub Latest size and case');
+      }
+      // An empty inline block rests on the text baseline. Measure capitals, not line-height.
+      const cap = doc.createElement('span');
+      cap.style.cssText = 'display:inline-block;height:1cap;vertical-align:baseline';
+      find('.header-logo-text').append(cap);
+      const icon = box(find('.header-logo-icon'));
+      near(box(cap).top + box(cap).height / 2, icon.top + icon.height / 2, 'CODEFLARE capitals centered on code icon');
+      near(icon.width, 22, 'code icon not squeezed');
+      cap.remove();
+      near(icon.left, box(content).left, 'logo at content edge');
+      near(box(find('.header-settings-button span')).right, box(content).right, 'settings at content edge');
+      if (textStyle(panel).outlineStyle !== 'none') throw Error(width + ': unexpected outer frame');
+      near(box(content).width, Math.min(960, body.clientWidth - 32), 'content width');
+      near(box(content).left - box(body).left - body.clientLeft, (body.clientWidth - box(content).width) / 2, 'content centering');
+      near(box(overview).top - box(launch).bottom, 24, 'launch gap');
+      if (body.scrollWidth > body.clientWidth + 1) throw Error(width + ': Dashboard overflows horizontally');
+    };
+    checkFrame();
+    checkLaunch();
+    const mode = doc.createElement('button');
+    mode.className = 'session-switcher';
+    mode.innerHTML = '<span></span><svg width="18" height="18" fill="currentColor"></svg>';
+    const letters = mode.firstElementChild, chevron = mode.lastElementChild;
+    find('.header-actions').prepend(mode);
+    const reduced = doc.defaultView.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    for (const [surface, title] of [['terminal', 'Code Mode'], ['chat', 'Vibe Mode']]) {
+      mode.dataset.workspaceMode = surface;
+      letters.textContent = title;
+      const label = textStyle(letters);
+      if (label.fontSize !== '16px' || label.fontWeight !== '600' || label.textTransform !== 'uppercase'
+          || doc.defaultView.getComputedStyle(mode, '::before').backgroundImage !== 'none'
+          || textStyle(chevron).fill !== textStyle(mode).color) throw Error(width + ': mode label, rim or chevron');
+      const motion = mode.getAnimations({ subtree: true });
+      if (reduced) {
+        if (motion.length || label.webkitTextFillColor !== label.color) throw Error(width + ': reduced motion needs static readable text');
+        continue;
+      }
+      if (motion.length !== 1 || motion[0].effect.target !== letters || label.backgroundClip !== 'text'
+          || label.webkitTextFillColor !== 'rgba(0, 0, 0, 0)') throw Error(width + ': only mode letters should animate');
+      const gradient = label.backgroundImage;
+      mode.style.setProperty('--color-accent', surface === 'chat' ? '#38cc99' : '#ffcc33');
+      if (label.backgroundImage === gradient) throw Error(width + ': mode letters ignore accent');
+      const sweep = motion[0];
+      sweep.pause();
+      const sample = fraction => {
+        sweep.currentTime = fraction * sweep.effect.getTiming().duration;
+        return parseFloat(label.backgroundPositionX);
+      };
+      const start = sample(0.4), end = sample(0.6);
+      if (!(surface === 'chat' ? start < end : start > end)) throw Error(width + ': incorrect accent direction for ' + surface);
+    }
+    letters.remove();
+    mode.classList.add('session-switcher--mobile');
+    if (mode.getAnimations({ subtree: true }).length) throw Error(width + ': compact selector must remain static');
+    mode.remove();
+    function checkLaunchLabels(control, labels) {
+      const original = control.textContent;
+      for (const label of labels) {
+        control.textContent = label;
+        if (control.innerText !== label.toUpperCase() || control.scrollWidth > control.clientWidth + 1) {
+          throw Error(width + ': launch label must fit in uppercase: ' + label);
+        }
+      }
+      control.textContent = original;
+    }
+    checkLaunchLabels(button, ['+ New Session', 'Update pending', 'Updating', 'Retry upgrade', 'Migrating', 'Migrating 99%', 'Migration halted']);
+    button.style.background = 'linear-gradient(to right, gold, orange)';
+    checkLaunchLabels(button, ['Upgrading', 'Finalizing']);
+    button.textContent = 'UPGRADING\\n45/45';
+    const countRange = doc.createRange();
+    countRange.setStart(button.firstChild, 10);
+    countRange.setEnd(button.firstChild, 15);
+    const counter = countRange.getBoundingClientRect();
+    if (countRange.getClientRects().length !== 1 || counter.top < box(button).top + 20) throw Error(width + ': upgrade count needs its own line');
+    near(counter.left + counter.width / 2, box(button).left + box(button).width / 2, 'centered count');
+    checkLaunch();
+    button.style.removeProperty('background');
+    button.textContent = '+ New Session';
+    if (tips) checkRotation();
+    if (tips && width === 390) {
+      // A 320px phone minus its gutters, with enlarged system text.
+      launch.style.width = '288px';
+      doc.documentElement.style.fontSize = '20px';
+      near(box(find('.dashboard-card__content')).height, 50, 'two enlarged tip lines');
+      checkRotation();
+      doc.documentElement.style.removeProperty('font-size');
+      launch.style.removeProperty('width');
+      checkRotation();
+    }
+    const agent = doc.createElement('div');
+    agent.className = 'create-session-dialog create-session-dialog--agent';
+    agent.style.boxSizing = 'border-box';
+    agent.innerHTML = '<div class="csd-section"><div class="csd-agents"><button class="csd-agent-btn"><span class="csd-agent-icon">π</span>'
+      + '<span class="csd-agent-info"><span class="csd-agent-label">Pi</span><span class="csd-agent-desc">Minimal, extensible coding harness</span></span></button></div></div>';
+    doc.body.append(agent);
+    if (phone) {
+      const style = textStyle(agent);
+      const reduced = doc.defaultView.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (reduced ? parseFloat(style.animationDuration) > 0.001 : style.animationName !== 'csd-slide-up') {
+        throw Error(width + ': agent sheet motion preference');
+      }
+      for (const animation of agent.getAnimations()) animation.finish();
+    }
+    const description = agent.querySelector('.csd-agent-desc');
+    if (box(agent).width > width || (!phone && box(agent).width <= box(button).width)
+        || description.scrollWidth > description.clientWidth + 1 || agent.scrollWidth > agent.clientWidth + 1
+        || textStyle(agent).backgroundColor !== 'rgba(31, 31, 34, 0.9)' || textStyle(agent).opacity !== '1') {
+      throw Error(width + ': agent picker width, text wrapping or backing');
+    }
+    agent.remove();
+    if (phone) {
+      const recovery = doc.createElement('button');
+      recovery.className = 'dashboard-new-session-btn dashboard-recovery-btn';
+      button.after(recovery);
+      near(box(button).width, box(content).width, 'recovery does not squeeze the launch action');
+      if (box(recovery).top < box(button).bottom) throw Error(width + ': recovery overlaps launch');
+      recovery.remove();
+    }
+    if (wide) {
+      near(box(summaries.firstElementChild).top, box(summaries.lastElementChild).top, 'empty summary row');
+      near(box(summaries.lastElementChild).left - box(summaries.firstElementChild).right, 24, 'empty summary gap');
+    }
+    summaries.insertAdjacentHTML('beforebegin', '<section class="dashboard-sessions-section"><div class="dashboard-session-heading"><h2>Recent Sessions</h2></div>'
+      + '<div class="dashboard-session-frame">' + guide('Open or resume a session.\\nUse its menu for options.')
+      + '<div class="dashboard-session-list" role="region" aria-label="Recent Sessions"></div></div></section>');
+    const frame = find('.dashboard-session-frame'), list = find('.dashboard-session-list');
+    const sessionGuide = frame.querySelector('.dashboard-guide');
+    for (const count of [1, 3, 4, 6]) {
+      list.innerHTML = card.repeat(count);
+      if (phone) {
+        checkFrame();
+        if (count === 1) {
+          const viewport = doc.defaultView.frameElement;
+          viewport.style.height = '1100px';
+          checkFrame();
+          viewport.style.height = '844px';
+        }
+      }
+      if (wide && count === 1) checkSessionCard(list.firstElementChild);
+      if (count === 4) {
+        find('.dashboard-session-heading').insertAdjacentHTML('beforeend', '<small>Scroll to see more</small>');
+        checkBodyType(find('.dashboard-session-heading small'));
+        if (wide) list.tabIndex = 0;
+      }
+      if (textStyle(frame).borderTopStyle !== 'solid' || list.clientTop || textStyle(list.firstElementChild).borderLeftStyle !== 'none') throw Error(width + ': expected one session frame');
+      for (const label of [list.querySelector('.session-stat-card__name'), find('.dashboard-github-card__link'), summaries.lastElementChild.querySelector('.stat-card__title')]) {
+        if (textStyle(label).textTransform !== 'uppercase' || textStyle(label).fontWeight !== '400') throw Error(width + ': card title hierarchy');
+      }
+      if (textStyle(find('.dashboard-session-heading h2')).textTransform !== 'uppercase') throw Error(width + ': section title case');
+      if (wide) {
+        near(box(frame).top, box(summaries.querySelector('.stat-card')).top, 'session frame top');
+        near(box(frame).bottom, box(summaries).bottom, 'session frame bottom');
+        near(box(summaries.lastElementChild).top - box(summaries.firstElementChild).bottom, 24, 'summary section gap');
+        for (const row of list.children) near(box(row).height, 124, 'session row height');
+        if (count >= 4) {
+          const preview = box(list).bottom - box(list.children[3]).top;
+          if (!tips) near(preview, 42, 'fourth session preview');
+          else if (preview <= 42 || preview >= 124) throw Error(width + ': expected a larger partial fourth session with guides, got ' + preview);
+        }
+      }
+      if ((list.scrollHeight > list.clientHeight) !== (wide && count >= 4)) throw Error(width + ': unexpected session overflow for ' + count);
+    }
+    function checkDivider(first, second) {
+      const divider = () => doc.defaultView.getComputedStyle(second, '::before');
+      const switcher = second.closest('.session-dropdown');
+      function checkAccent(state) {
+        const style = divider();
+        if (style.height !== '3px' || style.backgroundColor !== 'rgb(9, 9, 11)') throw Error(width + ': missing dark separator during ' + state);
+      }
+      function checkOrdinary() {
+        const style = divider();
+        // Dashboard paints ordinary dividers on the preceding row, the picker on the following card.
+        const visibleLine = style.height === '1px' && style.backgroundColor === 'rgba(255, 255, 255, 0.09)';
+        if (switcher ? !visibleLine : style.height !== '0px') {
+          throw Error(width + ': missing ordinary divider for ' + first.dataset.status + ' then ' + second.dataset.status);
+        }
+      }
+      for (const state of ['running', 'stopping']) {
+        first.dataset.status = state;
+        second.dataset.status = 'running';
+        checkAccent(state);
+        second.dataset.status = 'stopped';
+        checkOrdinary();
+        first.dataset.status = 'stopped';
+        second.dataset.status = state;
+        checkOrdinary();
+      }
+      second.dataset.status = 'running';
+      const notice = doc.createElement('div');
+      notice.className = 'session-stat-card__shutdown-notice';
+      first.append(notice);
+      checkAccent('consolidation');
+      first.classList.add('session-stat-card--recovery');
+      checkOrdinary();
+      first.classList.remove('session-stat-card--recovery');
+      notice.remove();
+      first.dataset.status = 'running';
+    }
+    checkDivider(list.firstElementChild, list.children[1]);
+    function checkSessionCard(row) {
+      const originalHeight = box(row).height;
+      const piIcon = row.querySelector('.stat-card__icon svg');
+      const summaryIcon = summaries.querySelector('.stat-card__icon');
+      near(box(piIcon).width, box(summaryIcon).width, 'Pi and summary icon width');
+      near(box(piIcon).height, box(summaryIcon).height, 'Pi and summary icon height');
+      checkInk(piIcon, textStyle(summaryIcon).color);
+      if (wide) {
+        near(originalHeight, 124, 'wide card height');
+        for (const detail of row.querySelectorAll('.session-stat-card__details strong')) {
+          const label = doc.createRange();
+          label.selectNodeContents(detail.parentElement.firstChild);
+          near(box(detail).left - label.getBoundingClientRect().right, 12, 'resume detail gap');
+        }
+        for (const value of row.querySelectorAll('.stat-card__metric-value')) {
+          near(box(value).left - box(value.previousElementSibling).right, 12, 'label to value gap');
+        }
+      }
+      const metrics = row.querySelector('.stat-card__metrics');
+      const values = metrics.querySelectorAll('.stat-card__metric-value');
+      const details = row.querySelector('.session-stat-card__details');
+      const reference = summaries.querySelector('.stat-card__metric-label');
+      for (const text of row.querySelectorAll('.stat-card__metric-label, .stat-card__metric-value, .session-stat-card__details span, .session-stat-card__details strong')) {
+        if (textStyle(text).fontSize !== textStyle(reference).fontSize) throw Error(width + ': session text must match GitHub Latest');
+      }
+      const icon = box(reference.querySelector('svg'));
+      for (const svg of metrics.querySelectorAll('svg')) {
+        if (box(svg).width !== icon.width || box(svg).height !== icon.height) throw Error(width + ': session icon size must match GitHub Latest');
+      }
+      const body = metrics.parentElement;
+      const top = box(body).top;
+      const bottom = box(details).bottom;
+      const notice = doc.createElement('div');
+      notice.className = 'session-stat-card__shutdown-notice';
+      const menu = row.querySelector('.session-stat-card__menu-trigger');
+      const menuLeft = box(menu).left;
+      const menuTop = box(menu).top;
+      if (box(values[2]).right - box(metrics).left < box(metrics).width * 0.9) throw Error(width + ': unused card width');
+      for (const item of metrics.querySelectorAll('.stat-card__metric-label, svg, .stat-card__metric-value')) {
+        checkInk(item, textStyle(row).color);
+      }
+      const activeColor = textStyle(row).backgroundColor;
+      row.dataset.status = 'stopping';
+      if (textStyle(row).backgroundColor !== activeColor) throw Error(width + ': stopping lost its accent');
+      row.dataset.status = 'stopped';
+      if (textStyle(row).backgroundColor === activeColor) throw Error(width + ': no running accent');
+      checkInk(piIcon, textStyle(summaryIcon).color);
+      checkInk(row.querySelector('.session-stat-card__name'), primary);
+      for (const label of details.children) {
+        checkInk(label, primary);
+        checkInk(label.querySelector('strong'), secondary);
+      }
+      for (const value of values) {
+        checkInk(value.previousElementSibling, primary);
+        checkInk(value.previousElementSibling.querySelector('svg'), primary);
+        checkInk(value, secondary);
+      }
+      body.replaceWith(notice);
+      details.remove();
+      for (const message of ['Memory consolidation pending', 'Consolidating memory', 'Final save unconfirmed', 'Shutting down', 'Memory consolidation failed']) {
+        const failed = message.endsWith('failed');
+        if (failed) {
+          row.classList.add('session-stat-card--recovery');
+          row.insertAdjacentHTML('beforeend', '<button class="session-stat-card__retry">Retry</button>');
+        }
+        const accented = textStyle(row).backgroundColor === activeColor;
+        if (accented === failed) throw Error(width + ': incorrect accent for ' + message);
+        if (row.parentElement === list && list.childElementCount === 1 && textStyle(row).boxShadow === 'none') {
+          throw Error(width + ': missing separator above empty session space during ' + message);
+        }
+        notice.innerHTML = message.split(' ').map(word => '<span>' + word + '</span>').join('');
+        near(box(menu).left, menuLeft, 'menu stays aligned');
+        near(box(row).height, originalHeight, message + ' card height');
+        near(box(menu).top, menuTop, 'header stays aligned');
+        if (failed) {
+          const retry = row.querySelector('.session-stat-card__retry');
+          const title = textStyle(row.querySelector('.session-stat-card__name'));
+          const style = textStyle(retry);
+          near(box(retry).height, 44, 'Retry height');
+          near(box(retry).width, row.clientWidth, 'Retry spans the card');
+          near(box(retry).bottom, box(row).top + row.clientTop + row.clientHeight, 'Retry flush with bottom');
+          if (box(notice).bottom > box(retry).top + 1 || style.backgroundColor !== activeColor
+              || style.fontSize !== title.fontSize || style.fontWeight !== title.fontWeight || style.textTransform !== 'uppercase') {
+            throw Error(width + ': Retry must sit below the message with the action accent and title type');
+          }
+        } else {
+          near(box(notice).top, top, 'message replaces resources');
+          near(box(notice).bottom, bottom, 'message replaces resume details');
+        }
+        if (notice.scrollWidth > notice.clientWidth + 1 || notice.scrollHeight > notice.clientHeight + 1
+            || parseFloat(textStyle(notice).fontSize) < 16 || textStyle(notice).backgroundColor !== 'rgba(0, 0, 0, 0)') {
+          throw Error(width + ': backed, clipped or undersized ' + message);
+        }
+      }
+      row.querySelector('.session-stat-card__retry').remove();
+      row.classList.remove('session-stat-card--recovery');
+      notice.replaceWith(body, details);
+      row.dataset.status = 'running';
+    }
+    checkSessionCard(list.firstElementChild);
+    const picker = doc.createElement('div');
+    picker.className = 'session-dropdown session-dropdown--' + (phone ? 'bottom-sheet' : 'popover');
+    picker.style.cssText = 'position:fixed;top:0;bottom:auto;left:0;box-sizing:border-box';
+    picker.innerHTML = '<div class="session-dropdown__list">' + ('<div class="session-dropdown__selectable-card">' + card + '</div>').repeat(2) + '</div>';
+    doc.body.append(picker);
+    const create = doc.createElement('button');
+    create.className = 'session-dropdown__new-session';
+    picker.prepend(create);
+    checkLaunchLabels(create, ['New Session', 'Updating', 'Update pending']);
+    create.remove();
+    const [current, nextCard] = picker.querySelectorAll('.session-stat-card');
+    checkSessionCard(current);
+    checkDivider(current, nextCard);
+    if (wide) near(box(current).width, 466, 'full-width picker card inside one border');
+    picker.remove();
+    const [latest, usage] = summaries.children;
+    near(box(latest).width, box(usage).width, 'summary widths');
+    near(box(latest).height, box(usage).height, 'summary heights');
+    if (sessionGuide && box(sessionGuide).bottom > box(list).top + 1) throw Error(width + ': guide overlaps session rows');
+    if (wide) {
+      near(box(summaries).left - box(frame).right, 24, 'overview column gap');
+      near(box(frame).width, (box(content).width - 24) / 2, 'session frame width');
+      near(box(frame).height, box(summaries).bottom - box(latest.querySelector('.stat-card')).top, 'session frame matches summary stack');
+      if (!tips) near(box(frame).height, 416, 'session frame height');
+      scrollToEnd(list, list.lastElementChild, sessionGuide);
+    } else {
+      if (list.scrollHeight > list.clientHeight || box(summaries).top < box(list.lastElementChild).bottom) {
+        throw Error(width + ': narrow Dashboard must show every session before the summaries without a nested scroll');
+      }
+      if (body.scrollHeight > body.clientHeight) scrollToEnd(body, usage);
+    }
+
+    // An overflowing phone and the larger shared frames stay put when Code adds browsers.
+    const before = box(button), overviewTop = box(overview).top;
+    if (phone) near(box(usage).top - box(latest).bottom, 24, 'stacked summary gap');
+    near(box(list.children[1]).top - box(list.firstElementChild).bottom, 0, 'contiguous session rows');
+    for (const section of [latest, usage]) {
+      const tile = section.querySelector('.stat-card'), row = tile.querySelector('.stat-card__metric');
+      checkInk(section.querySelector('h2'), primary);
+      checkInk(tile.querySelector('.stat-card__title'), primary);
+      checkInk(row.firstElementChild, primary);
+      checkInk(row.lastElementChild, secondary);
+      near(box(tile).top - box(section.querySelector('h2')).bottom, 12, 'summary heading clearance');
+      near(box(row.firstElementChild).left - box(tile).left, 17, 'summary border and inset');
+      near(box(tile).right - box(row.lastElementChild).right + parseFloat(textStyle(row.lastElementChild).paddingRight), 17, 'aligned value inset');
+      near(box(row.nextElementSibling.firstElementChild).top - box(row.firstElementChild).top, wide && !tips ? 45 : 36, 'summary row pitch');
+    }
+    function checkBodyType(element) {
+      if (!textStyle(element).fontFamily.includes('JetBrains Mono')) throw Error(width + ': wrong Dashboard family for ' + element.className);
+      if (textStyle(element).fontSize !== '14px') throw Error(width + ': expected 14px for ' + element.className + ', got ' + textStyle(element).fontSize);
+    }
+    for (const element of overview.querySelectorAll('.stat-card__title, .stat-card__metric-label, .stat-card__metric-value')) checkBodyType(element);
+    content.insertAdjacentHTML('beforeend', '<div class="dashboard-browsers"' + (phone ? ' data-layout="flip"' : '') + '>'
+      + '<div class="panel-flip-face panel-flip-face--github" data-active="false"><div class="dashboard-browser-heading"><h2>GitHub Browser</h2>'
+      + (phone ? '<button class="icon-button">Flip</button>' : '') + '</div>'
+      + '<div class="github-panel">' + guide('Select visibility or size\\nto clone into a session.')
+      + '<div class="github-connected-header"><a class="github-connected-login"><svg width="16" height="16" aria-hidden="true"></svg>OctoCat</a><div class="github-connected-actions">'
+      + ['Search', 'Sync', 'Disconnect'].map(title => '<button class="icon-button" title="' + title + '"></button>').join('') + '</div></div>'
+      + '<div class="github-repo-list"><div class="github-repo-rows">' + rows.repo + '</div></div></div></div>'
+      + '<div class="panel-flip-face panel-flip-face--storage" data-active="true"><div class="dashboard-browser-heading"><h2>Storage Browser</h2>'
+      + (phone ? '<button class="icon-button">Flip</button>' : '') + '</div>'
+      + '<div class="storage-browser">' + guide('Open a folder to see\\nfile counts and sizes.')
+      + '<div class="storage-browser-header"><nav class="storage-breadcrumbs"><button class="breadcrumb-item breadcrumb-home">~/</button></nav>'
+      + '<div class="storage-actions"></div></div><div class="storage-drop-zone">' + rows.folder + rows.file.repeat(19)
+      + '</div></div></div></div>');
+    const browsers = find('.dashboard-browsers'), [github, storage] = browsers.children;
+    const breadcrumbs = find('.storage-breadcrumbs');
+    if (width === 390 || width === 797 || width === 1440) {
+      breadcrumbs.insertAdjacentHTML('beforebegin', '<button class="storage-icon-btn" title="Go up">&uarr;</button>');
+      breadcrumbs.insertAdjacentHTML('beforeend', '<span class="breadcrumb-separator">/</span><button class="breadcrumb-item" aria-current="location">Projects</button>');
+    }
+    const accent = 'rgb(246, 180, 39)';
+    content.style.setProperty('--color-accent', accent);
+    checkInk(breadcrumbs.firstElementChild, accent);
+    if (breadcrumbs.children.length > 1) checkInk(breadcrumbs.lastElementChild, primary);
+    for (const section of summaries.children) {
+      checkInk(section.querySelector('.stat-card__icon'), accent);
+      checkInk(section.querySelector('.stat-card__title'), primary);
+      checkInk(section.querySelector('.stat-card__metric-label svg'), secondary);
+    }
+    const actions = find('.storage-actions');
+    // Match StorageToolbar's normal action row, including its two separators.
+    for (const title of ['Sync now', '', 'Show Hidden Items', 'Selection mode', '', 'New Folder', 'Upload', 'Refresh']) {
+      actions.insertAdjacentHTML('beforeend', title ? '<button class="storage-icon-btn" title="' + title + '"></button>'
+        : '<div class="storage-toolbar-separator"></div>');
+    }
+    checkFrame();
+    near(box(button).top, before.top, 'New Session top in Code');
+    near(box(overview).top, overviewTop, 'overview top in Code');
+    checkLaunch();
+    if (tips) checkRotation();
+    for (const title of content.querySelectorAll('h2')) {
+      const style = textStyle(title);
+      if (style.fontSize !== '16px' || style.fontWeight !== '600' || style.textTransform !== 'uppercase') throw Error(width + ': section typography for ' + title.textContent);
+    }
+    const latestLogin = textStyle(find('.dashboard-github-card__link'));
+    const browserLogin = textStyle(find('.github-connected-login'));
+    for (const role of ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'color', 'textTransform', 'letterSpacing']) {
+      if (latestLogin[role] !== browserLogin[role]) throw Error(width + ': different GitHub profile ' + role);
+    }
+    const heading = storage.querySelector('h2');
+    near(box(heading).top - box(overview).bottom, 24, 'browser title gap');
+    near(box(find('.storage-browser')).top - box(heading).bottom, 12, 'browser heading clearance');
+    if (phone) {
+      const flip = box(storage.querySelector('.icon-button'));
+      near(flip.width, 44, 'flip target width');
+      near(flip.height, 44, 'flip target height');
+      if (flip.top < box(overview).bottom || flip.bottom > box(find('.storage-browser')).top + 1) throw Error(width + ': flip target overlaps a card');
+    }
+    function checkGuide(owner) {
+      if (!tips) return;
+      const help = owner.querySelector(':scope > .dashboard-guide');
+      const range = doc.createRange();
+      range.selectNodeContents(help);
+      const text = range.getBoundingClientRect(), style = textStyle(help);
+      checkBodyType(help);
+      checkInk(help, secondary);
+      if (style.lineHeight !== '20px' || style.fontWeight !== '400' || style.backgroundImage !== 'none'
+          || text.height < 30 || text.height > 41 || textStyle(owner).overflowX === 'hidden' || text.left < box(owner).left + 16 || text.bottom > box(help).bottom + 1) {
+        throw Error(width + ': guide must fit two lines inside ' + owner.className + ', got ' + text.height + 'px of text');
+      }
+      near(box(owner).right - text.right, 17, 'right-aligned guide inset');
+      const border = () => doc.defaultView.getComputedStyle(help, '::before').backgroundImage;
+      const original = border();
+      owner.style.setProperty('--dashboard-action-fill', '#cc6633');
+      const themed = border();
+      owner.style.removeProperty('--dashboard-action-fill');
+      if (original === themed || !themed.includes('rgb(204, 102, 51)') || !themed.includes('53.2%')) throw Error(width + ': guide border does not follow accent');
+    }
+    for (const owner of [frame, latest.querySelector('.stat-card'), usage.querySelector('.stat-card'), find('.storage-browser')]) checkGuide(owner);
+    function checkMetadata(group, storageCount) {
+      const [label, separator, size] = group.children;
+      for (const cell of group.children) { checkBodyType(cell); checkInk(cell, secondary); }
+      const unit = doc.createElement('span');
+      unit.style.cssText = 'position:absolute; width:1ch';
+      group.append(unit);
+      const ch = box(unit).width;
+      unit.remove();
+      near(box(separator).width, ch, 'metadata separator');
+      near(box(separator).left - box(label).right, 4, 'metadata left gap');
+      near(box(size).left - box(separator).right, 4, 'metadata right gap');
+      near(box(group.parentElement).right - box(size).right, 16, 'metadata right inset');
+      const right = box(size).right, offset = right - box(separator).left;
+      const initial = size.textContent;
+      for (const sample of ['0 B', '206.13 MB', '1023.99 GB']) {
+        size.textContent = sample;
+        const range = doc.createRange();
+        range.selectNodeContents(size);
+        near(range.getBoundingClientRect().right, right, 'flush size units');
+        near(right - box(separator).left, offset, 'stable separator across digit counts');
+      }
+      size.textContent = initial;
+      if (box(size).width < 10 * ch - 1 || (storageCount && box(label).width < 3 * ch - 1)) throw Error(width + ': narrow metadata columns');
+    }
+    const files = find('.storage-drop-zone'), repos = find('.github-repo-rows');
+    near(box(files.firstElementChild).height, 44, 'Storage folder height');
+    near(box(files.lastElementChild).height, 44, 'Storage file height');
+    for (const selector of ['.storage-item-folder-meta', '.storage-item-name', '.storage-item--file .storage-item-size']) checkBodyType(find(selector));
+    checkInk(find('.github-repo-name'), primary);
+    checkInk(find('.storage-item-name'), primary);
+    checkInk(find('.storage-item-folder-meta'), primary);
+    checkInk(find('.storage-item--file .storage-item-size'), secondary);
+    checkMetadata(find('.storage-folder-totals'), true);
+    near(box(files.lastElementChild).right - box(files.lastElementChild.lastElementChild).right, 16, 'file size inset');
+    if (phone) {
+      if (box(github).height || box(storage).height > doc.defaultView.innerHeight * 0.75 + 1) {
+        throw Error(width + ': only the active browser should fit within 75% of the phone viewport');
+      }
+    } else {
+      const githubPanel = box(find('.github-panel')), storagePanel = box(find('.storage-browser'));
+      near(githubPanel.width, storagePanel.width, 'browser widths');
+      near(githubPanel.top, storagePanel.top, 'browser tops');
+      near(box(files).height, 264, 'Storage list cap');
+      if (githubPanel.height >= storagePanel.height) throw Error(width + ': short GitHub browser must not stretch to Storage height');
+    }
+    scrollToEnd(files, files.lastElementChild, storage.querySelector('.dashboard-guide'));
+    scrollToEnd(body, storage);
+    verifyStorageBrowserControls(find('.storage-browser'), breadcrumbs, width);
+    if (phone) {
+      storage.dataset.active = 'false';
+      github.dataset.active = 'true';
+      if (box(storage).height || !box(github).height) throw Error(width + ': cannot switch to GitHub');
+    }
+    checkGuide(find('.github-panel'));
+    const login = find('.github-connected-login'), mark = login.firstElementChild;
+    checkInk(mark, accent);
+    checkInk(login, primary);
+    const nameRange = doc.createRange();
+    nameRange.selectNodeContents(login.lastChild);
+    near(nameRange.getBoundingClientRect().left - box(mark).right, 8, 'GitHub icon before username');
+    near(box(mark).width, box(latest.querySelector('.stat-card__icon')).width, 'matching GitHub icon size');
+    content.style.removeProperty('--color-accent');
+    const link = find('.github-repo-name'), clone = find('.github-repo-clone-btn');
+    near(box(repos.firstElementChild).height, 44, 'GitHub row height');
+    near(box(clone).height, 44, 'metadata hit target');
+    checkBodyType(link);
+    checkMetadata(clone, false);
+    if (link.scrollWidth > link.clientWidth + 1) throw Error(width + ': short repository name truncated');
+    link.firstElementChild.textContent = 'a-long-repository-name-'.repeat(5) + 'suffix';
+    if (link.scrollWidth <= link.clientWidth || textStyle(link).textOverflow !== 'ellipsis' || textStyle(link).direction !== 'rtl'
+        || box(link).right > box(clone).left || repos.scrollWidth > repos.clientWidth + 1) throw Error(width + ': repository suffix must fit beside clone');
+    repos.innerHTML += rows.repo.repeat(16);
+    if (!phone) near(box(repos).height, 264, 'GitHub list cap');
+    else if (box(github).height > doc.defaultView.innerHeight * 0.75 + 1) throw Error(width + ': GitHub exceeds phone height cap');
+    scrollToEnd(repos, repos.lastElementChild, github.querySelector('.dashboard-guide'));
+    browsers.remove();
+    near(box(button).top, before.top, 'New Session top on Vibe return');
+    near(box(overview).top, overviewTop, 'overview top on Vibe return');
+    checkLaunch();
+  }
+  function verifyStorageBrowserControls(side, breadcrumbs, width) {
     const fits = (hit, bounds) => hit.width > 0 && hit.height > 0 && hit.left >= bounds.left && hit.right <= bounds.right &&
       hit.top >= bounds.top && hit.bottom <= bounds.bottom;
     const verifyToolbar = () => {
-      const drawer = side.getBoundingClientRect();
+      const browser = side.getBoundingClientRect();
       for (const action of side.querySelectorAll('.storage-icon-btn')) {
-        if (!fits(action.getBoundingClientRect(), drawer)) throw Error(width + ': Storage drawer clips ' + action.title);
+        if (!fits(action.getBoundingClientRect(), browser)) throw Error(width + ': Storage browser clips ' + action.title);
       }
     };
     verifyToolbar();
@@ -1551,7 +2286,7 @@ try {
       breadcrumbs.scrollLeft = breadcrumbs.scrollWidth;
       const rail = breadcrumbs.getBoundingClientRect();
       if (!fits(rail, side.getBoundingClientRect()) || !fits(current.getBoundingClientRect(), rail)) {
-        throw Error(width + ': Storage drawer clips a short current-folder breadcrumb');
+        throw Error(width + ': Storage browser clips a short current-folder breadcrumb');
       }
       current.textContent = 'Long folder name '.repeat(12).trim();
       const end = breadcrumbs.scrollWidth - breadcrumbs.clientWidth;
@@ -1562,53 +2297,14 @@ try {
       if (!['auto', 'scroll'].includes(overflowX)) throw Error(width + ': Storage breadcrumb rail must allow user scrolling');
       if (!fits(longRail, side.getBoundingClientRect()) || longName.width <= longRail.width || end <= 0 ||
           Math.abs(breadcrumbs.scrollLeft - end) > 1 || Math.abs(longName.right - longRail.right) > 1) {
-        throw Error(width + ': Storage drawer cannot reveal the end of an overflowing folder name');
+        throw Error(width + ': Storage browser cannot reveal the end of an overflowing folder name');
       }
       verifyToolbar();
       breadcrumbs.scrollLeft = 0;
       const ancestor = breadcrumbs.querySelector('button');
       if (!fits(ancestor.getBoundingClientRect(), breadcrumbs.getBoundingClientRect())) {
-        throw Error(width + ': Storage drawer cannot scroll back to the ancestor breadcrumb');
+        throw Error(width + ': Storage browser cannot scroll back to the ancestor breadcrumb');
       }
-    }
-  }
-  function verifyCompactVibeSummary(dashboard, panel, button, pull) {
-    const bounds = dashboard.getBoundingClientRect();
-    const centered = () => {
-      const card = panel.getBoundingClientRect();
-      if (Math.abs(card.top + card.bottom - bounds.top - bounds.bottom) > 1 ||
-          Math.abs(card.left + card.right - bounds.left - bounds.right) > 1) {
-        throw Error('The Vibe dashboard must center its visible card on both axes');
-      }
-      if (Math.abs(pull.getBoundingClientRect().left - card.right) > 2) throw Error('The drawer chevron must stay on the right');
-      return card.height;
-    };
-    const emptyHeight = centered();
-    const summary = panel.querySelector('.dashboard-stats-section');
-    const newSession = button.parentElement;
-    const verifyGap = above => {
-      const gap = summary.getBoundingClientRect().top - above.getBoundingClientRect().bottom;
-      const rowGap = parseFloat(dashboard.ownerDocument.defaultView.getComputedStyle(summary.parentElement).rowGap);
-      if (!(Math.abs(gap - rowGap) <= 1)) throw Error('The space above GitHub Details must match the Vibe summary row gap');
-    };
-    verifyGap(newSession);
-    newSession.insertAdjacentHTML('afterend', '<div class="dashboard-sessions-section"><div class="dashboard-session-list" style="--dashboard-session-limit:189px;gap:8px"></div></div>');
-    const sessions = newSession.nextElementSibling;
-    const list = sessions.firstElementChild;
-    for (let i = 0; i < 3; i++) list.insertAdjacentHTML('beforeend', '<button style="height:50px;flex:none">Session</button>');
-    const threeHeight = centered();
-    if (threeHeight <= emptyHeight || list.scrollHeight !== list.clientHeight) throw Error('Three cards must grow the dashboard without inner scrolling');
-    verifyGap(sessions);
-    for (let i = 0; i < 3; i++) list.insertAdjacentHTML('beforeend', '<button style="height:50px;flex:none">Another session</button>');
-    const cappedHeight = centered();
-    verifyGap(sessions);
-    const fourth = list.children[3].getBoundingClientRect();
-    if (cappedHeight <= threeHeight || Math.abs(list.getBoundingClientRect().bottom - fourth.top - fourth.height * 0.3) > 1) {
-      throw Error('The compact Vibe dashboard must grow to three full cards and a preview of the fourth');
-    }
-    list.scrollTop = list.scrollHeight;
-    if (list.lastElementChild.getBoundingClientRect().bottom > list.getBoundingClientRect().bottom + 1) {
-      throw Error('The last session card must remain reachable inside the centered dashboard');
     }
   }
   async function verifyQuestionnaireCollapse() {
@@ -1721,6 +2417,10 @@ new Script('(async () => {\n' + fixtureModule + '\n})', { filename: 'stock-syste
 // not claim a writer was transferred (the packaged Host smoke covers that).
 const generation = 17;
 const attachment = '/api/pi-web/browserfixture/g/17/a/f3bbca20-f953-4113-b03d-3aa71a866b40/';
+const previewPath = `${attachment}api/machines/local/projects/fixture-project/workspaces/fixture-workspace/file/preview`;
+const previewUrl = `${previewPath}?path=launch-rail.png`;
+const previewBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAYAAAAECAIAAAAiZtkUAAAAFElEQVQI12PUnn6OARUwMWAA4oQAdHkBmPR/CGcAAAAASUVORK5CYII=', 'base64');
+const previewDestinations = [];
 const cwd = '/home/user/workspace';
 const [bound, savedPointer, savedKeyboard] = [
   'a0000000-0000-4000-8000-000000000001',
@@ -1745,9 +2445,13 @@ let privateHistoryFixture = false;
 let earlierPage;
 const privateRequest = { requestId: '00000000-0000-4000-8000-000000000323', sessionId: bound,
   destination: `${cwd}/private-browser-fixture.txt`, purpose: 'Private browser fixture', status: 'waiting' };
+const changedPrivateDestination = `${cwd}/private-browser-updated.txt`;
+let privateStatusDestination = privateRequest.destination;
+let privateStillActive = false;
 const privateBackend = 'api/paired-plugin-backends/private-input/projects/fixture-project/workspaces/fixture-workspace';
 const privateOperations = [];
 let savedPrivateInput = false;
+let notifiedPrivateInput = false;
 const privateFixtureValue = 'synthetic-browser-only';
 const previousHistory = { role: 'user', entryId: 'bounded-earlier', content: [{ type: 'text', text: 'Earlier bounded page' }] };
 const privateTail = [
@@ -1758,9 +2462,15 @@ const privateTail = [
     isError: false, content: [{ type: 'text', text: 'Private input requested' }], details: { privateInput: privateRequest } },
 ].map(message => ({ ...message, timestamp: Date.parse(created) }));
 const catchUpMarker = 'Bounded tail caught up';
-const privateCatchUpTail = [...privateTail, { role: 'user', entryId: 'bounded-catch-up', timestamp: Date.parse(created),
-  content: [{ type: 'text', text: catchUpMarker }] }];
+const privateCatchUpMessage = { role: 'user', entryId: 'bounded-catch-up', timestamp: Date.parse(created),
+  content: [{ type: 'text', text: catchUpMarker }] };
 let privateSocketJoined = false;
+const acknowledgedPrivateOutcome = { role: 'custom', customType: 'private-input.outcome', entryId: 'private-test-outcome',
+  display: true, content: 'Private input outcome acknowledged', details: { requestId: privateRequest.requestId, status: 'saved' } };
+// Catch-up appends a row without moving the overlapping snapshot entries.
+const currentPrivateTail = () => [...privateTail,
+  ...(notifiedPrivateInput ? [acknowledgedPrivateOutcome] : []),
+  ...(privateSocketJoined ? [privateCatchUpMessage] : [])];
 const { WebSocketServer } = stockRequire('ws');
 const triageSockets = new WebSocketServer({ noServer: true });
 const triageReport = { role: 'custom', customType: 'pr-boundary-triage-report', entryId: 'triage-report',
@@ -1806,6 +2516,11 @@ async function savedQuestionnaireFixture(directory) {
   };
 }
 const stopRequests = [];
+const questionnaireFixtureStatus = () => ({ sessionId: bound, persisted: true, isStreaming: false, isCompacting: false,
+  isBashRunning: false, pendingMessageCount: 0, tokens: { input: 100, output: 30, cacheRead: 0, cacheWrite: 0, total: 130 },
+  cost: 0, pendingDialogs: [] });
+let questionnaireHttpCancel;
+let questionnaireAnswerRequests = 0;
 const questionnaireAnswers = [];
 const modelWrites = [];
 const workflowCommands = [];
@@ -1883,6 +2598,24 @@ const server = createServer(async (req, res) => {
   const { pathname, searchParams } = new URL(req.url, 'http://fixture');
   const prefix = pathname.startsWith(attachment) ? attachment : undefined;
   const scoped = prefix ? pathname.slice(prefix.length) : undefined;
+  if (['/fonts/mono.css', '/fonts/JetBrainsMono-Regular.ttf', '/fonts/JetBrainsMono-SemiBold.ttf', '/fonts/JetBrainsMono-Bold.ttf'].includes(pathname)) {
+    const bytes = await readFile(new URL('../../web-ui/public' + pathname, import.meta.url));
+    res.writeHead(200, { 'content-type': pathname.endsWith('.css') ? 'text/css' : 'font/ttf' }).end(bytes);
+    return;
+  }
+  if (req.method === 'GET' && pathname === previewPath && searchParams.get('path') === 'launch-rail.png') {
+    const destination = req.headers['sec-fetch-dest'];
+    previewDestinations.push(destination);
+    // Exercise the product outcome from the report: raw navigation is not a
+    // usable image handoff. The authenticated image subresource still works.
+    if (destination !== 'image' || req.headers['sec-fetch-site'] !== 'same-origin') {
+      res.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Preview requires an image request in this fixture' }));
+      return;
+    }
+    res.writeHead(200, { 'content-type': 'image/png', 'content-security-policy': "sandbox; default-src 'none'",
+      'x-content-type-options': 'nosniff', 'cache-control': 'no-store' }).end(previewBytes);
+    return;
+  }
   if (req.method === 'POST' && scoped === '_intent') {
     req.resume();
     res.writeHead(unchangedIntent ? 204 : 202).end();
@@ -1931,7 +2664,8 @@ const server = createServer(async (req, res) => {
   }
   if (privateHistoryFixture && /\/paired-plugin-backends\/private-input(?:\/|$)/.test(pathname)) {
     const submit = scoped === `${privateBackend}/submit`;
-    if (prefix !== attachment || req.method !== 'POST' || (!submit && scoped !== `${privateBackend}/status`)) {
+    const notify = scoped === `${privateBackend}/notify`;
+    if (prefix !== attachment || req.method !== 'POST' || (!submit && !notify && scoped !== `${privateBackend}/status`)) {
       privateOperations.push('invalid');
       req.resume();
       res.writeHead(400).end();
@@ -1942,24 +2676,35 @@ const server = createServer(async (req, res) => {
       for await (const chunk of req) chunks.push(chunk);
       const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
       const { input } = body;
+      const waitingResponse = submit && (input?.secret === 'synthetic-unavailable' ? 'unavailable'
+        : input?.secret === 'synthetic-active' ? 'active' : undefined);
       const valid = !searchParams.size && req.headers.origin === `http://${req.headers.host}`
         && Object.keys(body).length === 5
         && body.revision === 'fixture-private-input' && body.scope === 'workspace'
         && body.projectId === 'fixture-project' && body.workspaceId === 'fixture-workspace'
         && input?.sessionId === bound && input.requestId === privateRequest.requestId
         && Object.keys(input).length === (submit ? 4 : 2)
-        && (!submit || input.confirmedDestination === privateRequest.destination && input.secret === privateFixtureValue);
-      privateOperations.push(valid ? (submit ? 'submit' : 'status') : 'invalid');
+        && (!submit || input.confirmedDestination === privateRequest.destination
+          && (input.secret === privateFixtureValue || waitingResponse));
+      privateOperations.push(valid ? (submit ? waitingResponse ? waitingResponse + '-submit' : 'submit' : notify ? 'notify' : 'status') : 'invalid');
       if (!valid) { res.writeHead(400).end(); return; }
-      if (submit) {
+      if (waitingResponse) {
+        privateStillActive = waitingResponse === 'active';
+        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ record: privateRequest, [waitingResponse]: true }));
+      } else if (submit) {
         savedPrivateInput = true;
         // Model the Host losing the upstream acknowledgement after commitment.
         // A complete 503 leaves browser transport retries out of this fixture.
         res.writeHead(503, { 'content-type': 'application/json' })
           .end(JSON.stringify({ error: 'Chat service unavailable' }));
-      } else res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
-        record: { ...privateRequest, status: savedPrivateInput ? 'saved' : 'waiting' }, active: false,
-      }));
+      } else {
+        if (notify) notifiedPrivateInput = savedPrivateInput;
+        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
+          record: { ...privateRequest, destination: privateStatusDestination, status: savedPrivateInput ? 'saved' : 'waiting' },
+          active: privateStillActive, ...(notify && { delivered: notifiedPrivateInput }),
+        }));
+        privateStillActive = false;
+      }
     } catch { privateOperations.push('invalid'); res.writeHead(400).end(); }
     return;
   }
@@ -1973,7 +2718,7 @@ const server = createServer(async (req, res) => {
     if (res.destroyed) return;
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
       messages: [{ ...previousHistory, timestamp: Date.parse(created) }], start: 0,
-      total: (privateSocketJoined ? privateCatchUpTail : privateTail).length + 1,
+      total: currentPrivateTail().length + 1,
     }));
     return;
   }
@@ -2007,13 +2752,37 @@ const server = createServer(async (req, res) => {
     ] : [];
     const includesReport = messages.includes(triageReport);
     if (includesReport) reportSnapshots++;
-    const tail = privateSocketJoined ? privateCatchUpTail : privateTail;
+    const tail = currentPrivateTail();
     const page = privateHistoryFixture && snapshot === bound && prefix === attachment ?
       { messages: tail, start: 1, total: tail.length + 1 } : { messages, start: 0, total: messages.length };
     res.end(JSON.stringify({ page, status, seq: includesReport ? 9 : 0, partial: null }));
     return;
   }
+  if (reviewTriageFixture && prefix === attachment && req.method === 'POST'
+      && scoped === `api/machines/local/sessions/${bound}/dialogs/cancel`) {
+    const fixture = questionnaireHttpCancel;
+    try {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      assert.ok(fixture);
+      fixture.requests++;
+      assert.deepEqual(body, { cwd, dialogId: fixture.dialog.dialogId });
+      await fixture.confirmation.promise;
+      const receipt = await fixture.cancel();
+      assert.equal(receipt.result, 'closed');
+      assert.equal(receipt.outcome.codeflareBrowserCancelled, true);
+      assert.equal(receipt.outcome.answer, undefined);
+      // Do not forward the service's close event: exercise only the HTTP receipt.
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(receipt));
+    } catch (error) {
+      if (fixture) fixture.error = String(error);
+      res.writeHead(400).end();
+    }
+    return;
+  }
   if (reviewTriageFixture && req.method === 'POST' && scoped === `api/machines/local/sessions/${bound}/dialogs/answer`) {
+    questionnaireAnswerRequests++;
     try {
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
@@ -2021,8 +2790,7 @@ const server = createServer(async (req, res) => {
       const reply = questionnaireStore.answer(questionnaireSession, dialogId, value);
       questionnaireAnswers.push({ dialogId, value: reply.outcome?.answer });
       res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ result: reply.status, outcome: reply.outcome,
-        sessionStatus: { sessionId: bound, persisted: true, isStreaming: false, isCompacting: false, isBashRunning: false,
-          pendingMessageCount: 0, tokens: { input: 100, output: 30, cacheRead: 0, cacheWrite: 0, total: 130 }, cost: 0, pendingDialogs: [] },
+        sessionStatus: questionnaireFixtureStatus(),
       }));
     } catch { res.writeHead(400).end(); }
     return;
@@ -2206,9 +2974,22 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         check(doc, 900, 360);
         viewport.style.height = '400px';
         const workspace = doc.querySelector('.layout-workspace--chat');
-        workspace.style.setProperty('--chat-keyboard-inset', '48px');
-        workspace.setAttribute('data-chat-keyboard', 'open');
+        workspace.style.setProperty('--workspace-keyboard-inset', '48px');
+        workspace.setAttribute('data-workspace-keyboard', 'open');
         check(doc, 900, 400, 48);
+        // Expanded Chat can use the space below the same upper anchor. The stock popup remains inside the frame.
+        doc.querySelector('.repository-restore-notices').remove();
+        workspace.removeAttribute('data-chat-compact');
+        workspace.style.removeProperty('--chat-compact-height');
+        workspace.removeAttribute('data-workspace-keyboard');
+        for (const width of [760, 390]) {
+          viewport.style.width = width + 'px';
+          const ceiling = doc.querySelector('.repository-restore-anchor--chat').getBoundingClientRect().bottom;
+          const frame = doc.querySelector('.pi-web-chat__frame').getBoundingClientRect();
+          if (frame.top < ceiling - 1 || frame.top > ceiling + 13 || frame.height < 270) {
+            throw Error('Short Chat frame must start just below the repository-restore anchor: ' + JSON.stringify({ width, ceiling, frame }));
+          }
+        }
       } finally {
         viewport.remove();
       }
@@ -2299,6 +3080,76 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   await verifyPassive('Forward to the bound conversation');
   await reload();
   await verifyPassive('reload');
+
+  async function verifyDashboardHover() {
+    const html = '<!doctype html><style>' + [dashboardReset, ...dashboardCss, ...workspaceCss].join('\n') + '</style>'
+      + '<div class="dashboard dashboard-container" style="display:block">'
+      + '<button class="dashboard-new-session-btn">+ New Session</button>'
+      + '<div class="dashboard-browsers" style="display:block">' + dashboardRows.file + dashboardRows.repo + '</div>'
+      + '<div class="dashboard-summaries" style="display:block"><div class="stat-card"><div class="stat-card__header"><a href="#profile" class="dashboard-github-card__link">OctoCat</a></div>'
+      + '<div class="stat-card__metrics">' + dashboardRows.latest + '</div></div>'
+      + '<div class="stat-card"><div class="stat-card__header">Example</div><div class="stat-card__metrics"><div class="stat-card__metric">Usage</div></div></div></div>'
+      + '<div class="stat-card session-stat-card" data-status="running"><button class="session-stat-card__selector">Session</button></div></div>';
+    await page(`new Promise(resolve => {
+      const frame = document.createElement('iframe');
+      frame.id = 'hover-check';
+      frame.style.cssText = 'position:fixed;inset:0;border:0;width:400px;height:340px;z-index:2147483647';
+      frame.onload = () => resolve(true);
+      frame.srcdoc = ${JSON.stringify(html)};
+      document.body.append(frame);
+    })`);
+    try {
+      for (const selector of ['.dashboard-new-session-btn', '.storage-item-name', '.github-repo-name', '.github-repo-clone-btn',
+        '.dashboard-github-card__link', '.dashboard-github-card__repo', '.dashboard-github-card__age',
+        '.stat-card:last-child .stat-card__header', '.stat-card:last-child .stat-card__metric', '.session-stat-card__selector']) {
+        const target = `document.getElementById('hover-check').contentDocument.querySelector(${JSON.stringify(selector)})`;
+        const point = await page(`(() => {
+          const cell = ${target};
+          cell.scrollIntoView({block:'center', behavior:'instant'});
+          const rect = cell.getBoundingClientRect();
+          return {x:rect.left + rect.width / 2, y:rect.top + rect.height / 2};
+        })()`);
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
+        await until('Dashboard hover ' + selector, () => page(`(() => {
+          const cell = ${target};
+          const shade = 'rgba(63, 63, 70, 0.5)';
+          if (!cell.matches(':hover') || getComputedStyle(cell).textDecorationLine !== 'none') return false;
+          if (cell.matches('.dashboard-new-session-btn')) return true;
+          const card = cell.closest('.session-stat-card');
+          if (card) {
+            const style = getComputedStyle(card);
+            return style.backgroundImage.includes(shade) && style.backgroundColor === 'rgb(7, 91, 153)';
+          }
+          const row = cell.closest('.storage-item, .github-repo-row, .stat-card__metric, .stat-card__header');
+          if (cell !== row && getComputedStyle(cell).backgroundColor !== 'rgba(0, 0, 0, 0)') return false;
+          const tile = row.closest('.stat-card');
+          if (tile) {
+            const bounds = tile.getBoundingClientRect(), paint = row.getBoundingClientRect();
+            if (Math.abs(paint.left - bounds.left - tile.clientLeft) > 1 || Math.abs(paint.width - tile.clientWidth) > 1) return false;
+          }
+          return getComputedStyle(row).backgroundColor === shade;
+        })()`), Boolean);
+      }
+    } finally { await page(`document.getElementById('hover-check').remove()`); }
+  }
+  await verifyDashboardHover();
+  const activityRoot = "document.querySelector('pi-web-app').shadowRoot.querySelector('conversation-layout').shadowRoot";
+  const agentBadge = () => page(`(() => {
+    const badge = ${activityRoot}.querySelector('.codeflare-agents');
+    return badge?.checkVisibility() ? badge.textContent : null;
+  })()`);
+  await page(`document.documentElement.dataset.codeflareAgents = '2 agents working · 1 queued'`);
+  await until('idle composer shows background work', agentBadge, text => text === '2 agents working · 1 queued');
+  await page(`window.savedActivity = ${activityRoot}.host.activity;
+    ${activityRoot}.host.activity = { phase: 'active', label: 'running tool', detail: 'bash' }`);
+  await until('foreground activity takes priority', () => page(`(() => {
+    const docks = ${activityRoot}.querySelectorAll('.activity-dock');
+    return docks.length === 1 && docks[0].textContent.includes('bash');
+  })()`), Boolean);
+  await page(`${activityRoot}.host.activity = window.savedActivity; delete window.savedActivity`);
+  await until('idle composer resumes background work', agentBadge, Boolean);
+  await page(`delete document.documentElement.dataset.codeflareAgents`);
+  await until('settled agents leave no badge', agentBadge, text => text === null);
 
   const workflowEditor = "document.querySelector('pi-web-app')?.shadowRoot?.querySelector('prompt-editor')";
   const workflowButtons = `((${workflowEditor})?.shadowRoot)`;
@@ -2411,17 +3262,19 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   await page(`(() => {
     document.addEventListener('codeflare-todo-open', event => {
       window.fixtureTodoRequest = event.detail.requestId;
+      window.fixtureTodoAllowsReconnect = event.detail.allowReconnect;
       if (window.fixtureTodoDelay) return;
-      document.dispatchEvent(new CustomEvent('codeflare-todo-list', { detail: {
+      window.fixtureTodoReply = {
         requestId: event.detail.requestId, revision: 'fixture',
-        tasks: window.fixtureTodoUnavailable ? null : document.documentElement.dataset.codeflareTodoState === 'active' ? [
+        tasks: window.fixtureTodoUnavailable ? null : document.documentElement.dataset.codeflareTodoState === 'none' ? [] : [
           { id: 2, subject: 'Review <scope>', status: 'in_progress', blockedBy: [] },
-          { id: 3, subject: 'Deploy', status: 'pending', blockedBy: [2] },
+          { id: 3, subject: 'Deploy', status: 'in_progress', blockedBy: [2] },
           { id: 1, subject: 'Open PR', status: 'completed', blockedBy: [] },
           ...Array.from({ length: window.fixtureTodoLong ? 22 : 0 }, (_, i) =>
-            ({ id: i + 4, subject: 'Task ' + i, status: 'pending', blockedBy: [] })),
-        ] : []
-      } }));
+            ({ id: i + 4, subject: i === 4 ? 'The seventh task has a long title that must wrap across several lines' : 'Task ' + i, status: 'pending', blockedBy: [] })),
+        ].filter(task => window.fixtureTodoCount !== 2 || task.id !== 3).slice(0, window.fixtureTodoCount)
+      };
+      document.dispatchEvent(new CustomEvent('codeflare-todo-list', { detail: window.fixtureTodoReply }));
     });
   })()`);
   // Restore document tokens lost on reload and install the shadow-scoped surface rule.
@@ -2434,15 +3287,15 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   })()`);
   // Public icon identities: unmodified MDI 7.4.47 paths (Apache-2.0).
   const expectedTodoIcons = {
-    "Review <scope>": "M10,16.5V7.5L16,12M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2Z",
-    "Deploy": "M13,16V8H15V16H13M9,16V8H11V16H9M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22A10,10 0 0,1 2,12A10,10 0 0,1 12,2M12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20A8,8 0 0,0 20,12A8,8 0 0,0 12,4Z",
-    "Open PR": "M12 2C6.5 2 2 6.5 2 12S6.5 22 12 22 22 17.5 22 12 17.5 2 12 2M12 20C7.59 20 4 16.41 4 12S7.59 4 12 4 20 7.59 20 12 16.41 20 12 20M16.59 7.58L10 14.17L7.41 11.59L6 13L10 17L18 9L16.59 7.58Z",
+    "Review <scope>": "M8,5.14V19.14L19,12.14L8,5.14Z",
+    "Deploy": "M14,19H18V5H14M6,19H10V5H6V19Z",
+    "Open PR": "M9,20.42L2.79,14.21L5.62,11.38L9,14.77L18.88,4.88L21.71,7.71L9,20.42Z",
     "Update Tasks": "M21,10.12H14.22L16.96,7.3C14.23,4.6 9.81,4.5 7.08,7.2C4.35,9.91 4.35,14.28 7.08,17C9.81,19.7 14.23,19.7 16.96,17C18.32,15.65 19,14.08 19,12.1H21C21,14.08 20.12,16.65 18.36,18.39C14.85,21.87 9.15,21.87 5.64,18.39C2.14,14.92 2.11,9.28 5.62,5.81C9.13,2.34 14.76,2.34 18.27,5.81L21,3V10.12M12.5,8V12.25L16,14.33L15.28,15.54L11,13V8H12.5Z",
     "+ New Task": "M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z"
   };
   for (const [label, text] of [
     ['+ New Task', 'create a new todo task: '],
-    ['Update Tasks', 'update, consolidate and list todo tasks'],
+    ['Update Tasks', 'update and consolidate tasks if necessary, delete completed tasks'],
   ]) {
     await page(`document.documentElement.dataset.codeflareTodoState = 'active';
       (${workflowEditor}).replaceText('Keep my task note');`);
@@ -2523,6 +3376,32 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     const popup = ${todoPanel};
     return popup?.textContent.includes('New branch row') && !/Review <scope>|Late old row/.test(popup.textContent);
   })()`), Boolean);
+  const clickAt = async (x, y) => {
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 });
+  };
+  const todoTogglePoint = await page(`(() => {
+    const box = (${workflowButton('Todo')}).getBoundingClientRect();
+    return [box.x + box.width / 2, box.y + box.height / 2];
+  })()`);
+  const requestBeforeToggle = await page('window.fixtureTodoRequest');
+  await clickAt(...todoTogglePoint);
+  await afterRender();
+  assert.equal(await page(`!(${todoPanel}) && window.fixtureTodoRequest === ${JSON.stringify(requestBeforeToggle)}`), true,
+    'Pointer activation of the open Todo trigger closes without issuing another read');
+  await clickAt(...todoTogglePoint);
+  await until('The next Todo click can open normally', () => page(`(${todoPanel})?.matches(':popover-open')`), Boolean);
+  const requestBeforeLightDismiss = await page('window.fixtureTodoRequest');
+  const [toggleX, toggleY] = todoTogglePoint;
+  await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: toggleX, y: toggleY, button: 'left', buttons: 1, clickCount: 1 });
+  // Exercise engines that light-dismiss before dispatching the trigger click.
+  await page(`(${todoPanel})?.hidePopover()`);
+  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: toggleX, y: toggleY, button: 'left', buttons: 0, clickCount: 1 });
+  await afterRender();
+  assert.equal(await page(`!(${todoPanel}) && window.fixtureTodoRequest === ${JSON.stringify(requestBeforeLightDismiss)}`), true,
+    'A trigger gesture that started while open must not reopen after native dismissal');
+  await clickAt(...todoTogglePoint);
+  await until('Todo can open again after native dismissal', () => page(`(${todoPanel})?.matches(':popover-open')`), Boolean);
   const dismissTodo = async () => {
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' });
@@ -2530,17 +3409,152 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       (${workflowEditor}).shadowRoot.activeElement === (${workflowButton('Todo')})`), Boolean);
   };
   await dismissTodo();
-  await page(`window.fixtureTodoUnavailable = true; (${workflowEditor}).replaceText('Keep this draft');`);
+  await page(`window.fixtureTodoCount = 2; (${workflowEditor}).replaceText('Keep this draft');`);
   await press(workflowButton('Todo'));
-  await until('Unavailable Todo does not offer actions or alter draft', () => page(`(() => {
+  await until('Two rows fit without scrolling or empty space', () => page(`(() => {
     const popup = ${todoPanel};
-    const editor = ${workflowEditor};
-    return popup?.matches(':popover-open') && popup.textContent.includes('Tasks unavailable')
-      && !popup.querySelector('button') && editor.view.state.doc.toString() === 'Keep this draft'
-      && !editor.view.hasFocus;
+    const subjects = [...(popup?.querySelectorAll('span > span:first-child') ?? [])];
+    const list = subjects[0]?.parentElement.parentElement.parentElement;
+    return popup?.matches(':popover-open') && subjects.length === 2 && list.scrollHeight === list.clientHeight
+      && popup.getBoundingClientRect().bottom - list.lastElementChild.getBoundingClientRect().bottom < 12;
   })()`), Boolean);
-  await dismissTodo();
-  await page(`window.fixtureTodoUnavailable = false; (${workflowEditor}).replaceText('');`);
+  const liveTodoRequest = await page('window.fixtureTodoRequest');
+  await page(`(() => {
+    window.fixtureOpenTodo = ${todoPanel};
+    window.fixtureOpenTodoList = window.fixtureOpenTodo.lastElementChild;
+    window.fixtureTodoDelay = true;
+    document.documentElement.dataset.codeflareTodoState = 'none';
+  })()`);
+  await afterRender();
+  assert.equal(await page(`window.fixtureOpenTodo.lastElementChild === window.fixtureOpenTodoList
+    && !window.fixtureOpenTodo.querySelector('button') && window.fixtureTodoRequest === ${JSON.stringify(liveTodoRequest)}`), true,
+    'Confirmed flags alone hide unavailable actions without replacing the list or request');
+  await page(`document.documentElement.dataset.codeflareTodoState = 'active';`);
+  await afterRender();
+  assert.equal(await page('window.fixtureTodoRequest'), liveTodoRequest, 'Confirmed flags alone do not request tasks');
+  const renewedTodoRequest = await page(`(() => {
+    document.dispatchEvent(new CustomEvent('codeflare-todo-invalidated', { detail: { requestId: window.fixtureTodoRequest } }));
+    const requestId = window.fixtureTodoRequest;
+    document.documentElement.dataset.codeflareTodoState = 'none';
+    return requestId;
+  })()`);
+  assert.notEqual(renewedTodoRequest, liveTodoRequest, 'Matching invalidation renews the request');
+  await afterRender();
+  assert.equal(await page('window.fixtureTodoRequest'), renewedTodoRequest, 'Changed flags do not replace the renewed request');
+  await until('Last-task completion keeps the popup open while clearing the old view', () => page(`(() => {
+    const popup = ${todoPanel};
+    return popup === window.fixtureOpenTodo && popup?.matches(':popover-open') && popup.textContent.includes('Loading tasks…')
+      && !popup.querySelector('button') && !popup.textContent.includes('Review <scope>');
+  })()`), Boolean);
+  await page(`(() => {
+    document.dispatchEvent(new CustomEvent('codeflare-todo-list', { detail: { requestId: window.fixtureTodoRequest,
+      revision: 'idle', tasks: [{ id: 2, subject: 'Review <scope>', status: 'completed', blockedBy: [] },
+        { id: 1, subject: 'Open PR', status: 'completed', blockedBy: [] }] } }));
+    window.fixtureTodoDelay = false;
+  })()`);
+  await until('The same popup shows the confirmed completed row and hides actions', () => page(`(() => {
+    const popup = ${todoPanel};
+    return popup === window.fixtureOpenTodo && popup?.matches(':popover-open') && !popup.querySelector('button')
+      && popup.textContent.includes('0 open · 2 done') && popup.textContent.includes('Review <scope>')
+      && popup.textContent.includes('Complete') && !/In progress|Deploy|Loading tasks/.test(popup.textContent);
+  })()`), Boolean);
+  const retiredRequest = await page(`(() => {
+    const requestId = window.fixtureTodoRequest;
+    delete document.documentElement.dataset.codeflareTodoState;
+    delete document.documentElement.dataset.codeflareLoopState;
+    delete document.documentElement.dataset.codeflareGoalState;
+    document.dispatchEvent(new CustomEvent('codeflare-todo-invalidated', {
+      detail: { requestId, revoked: true, reconnecting: true },
+    }));
+    document.dispatchEvent(new CustomEvent('codeflare-todo-list', { detail: { requestId,
+      revision: 'retired-branch', tasks: [{ id: 1, subject: 'Retired branch task', status: 'pending', blockedBy: [] }] } }));
+    return requestId;
+  })()`);
+  await until('Unavailable state keeps the same popup but removes confirmed rows', () => page(`(() => {
+    const popup = ${todoPanel};
+    return popup === window.fixtureOpenTodo && popup?.matches(':popover-open') && !popup.querySelector('button')
+      && popup.textContent.includes('Tasks unavailable') && !popup.textContent.includes('Retired branch task')
+      && !popup.textContent.includes('Review <scope>') && ${workflowButton('Loop')}?.disabled && ${workflowButton('Goal')}?.disabled;
+  })()`), Boolean);
+  assert.equal(await page('window.fixtureTodoRequest'), retiredRequest, 'No reads before a fresh workflow snapshot');
+  await page(`Object.assign(document.documentElement.dataset, {
+    codeflareTodoState: 'none', codeflareLoopState: 'enabled', codeflareGoalState: 'none',
+  });`);
+  await until('Restored confirmation requests a new view after the old observation was cleared', () => page(`(() => {
+    const popup = ${todoPanel};
+    return popup === window.fixtureOpenTodo && popup?.matches(':popover-open') && popup.textContent.includes('0 open · 0 done')
+      && !popup.querySelector('button') && window.fixtureTodoRequest !== ${JSON.stringify(retiredRequest)}
+      && window.fixtureTodoAllowsReconnect === false;
+  })()`), Boolean);
+  const exhaustedRequest = await page(`(() => {
+    const requestId = window.fixtureTodoRequest;
+    document.dispatchEvent(new CustomEvent('codeflare-todo-list', { detail: {
+      requestId, revision: null, tasks: null, exhausted: true,
+    } }));
+    const root = document.documentElement;
+    delete root.dataset.codeflareTodoState;
+    delete root.dataset.codeflareLoopState;
+    delete root.dataset.codeflareGoalState;
+    return requestId;
+  })()`);
+  await until('Exhausted Todo stays open and workflow controls lose confirmation', () => page(`(() => {
+    const popup = ${todoPanel};
+    return popup === window.fixtureOpenTodo && popup?.matches(':popover-open') && popup.textContent.includes('Tasks unavailable')
+      && !popup.querySelector('button') && ${workflowButton('Loop')}?.disabled && ${workflowButton('Goal')}?.disabled;
+  })()`), Boolean);
+  await page(`Object.assign(document.documentElement.dataset, {
+    codeflareTodoState: 'active', codeflareLoopState: 'enabled', codeflareGoalState: 'none',
+  });`);
+  await until('Fresh workflow flags restore controls without renewing the exhausted Todo opening', () => page(`(() => {
+    const popup = ${todoPanel};
+    return popup === window.fixtureOpenTodo && popup?.matches(':popover-open') && popup.textContent.includes('Tasks unavailable')
+      && !popup.querySelector('button') && window.fixtureTodoRequest === ${JSON.stringify(exhaustedRequest)}
+      && !${workflowButton('Loop')}?.disabled && !${workflowButton('Goal')}?.disabled;
+  })()`), Boolean);
+  await page(`delete document.documentElement.dataset.codeflareTodoState`);
+  await afterRender();
+  const triggerPoint = await page(`(() => {
+    const box = (${workflowButton('Todo')}).getBoundingClientRect();
+    return [box.left + box.width / 2, box.top + box.height / 2];
+  })()`);
+  await clickAt(...triggerPoint);
+  await until('Clicking the open Todo trigger closes it without drafting', () => page(`!(${todoPanel}) &&
+    (${workflowEditor}).view.state.doc.toString() === 'Keep this draft'`), Boolean);
+  const lastTodoRequest = await page('window.fixtureTodoRequest');
+  await clickAt(...triggerPoint);
+  await afterRender();
+  assert.equal(await page(`!(${todoPanel}) && window.fixtureTodoRequest === ${JSON.stringify(lastTodoRequest)}
+    && (${workflowEditor}).view.state.doc.toString() === 'Keep this draft'`), true, 'An unconfirmed trigger cannot reopen or draft');
+  for (const blocked of [false, true]) {
+    await page(`document.documentElement.dataset.codeflareTodoState = 'active'; window.fixtureTodoCount = undefined;`);
+    await page(`window.fixtureTodoUnavailable = true; (${workflowEditor}).replaceText('Keep this draft');`);
+    await press(workflowButton('Todo'));
+    await until('Unavailable Todo does not offer actions or alter draft', () => page(`(() => {
+      const popup = ${todoPanel};
+      const editor = ${workflowEditor};
+      return popup?.matches(':popover-open') && popup.textContent.includes('Tasks unavailable')
+        && !popup.querySelector('button') && editor.view.state.doc.toString() === 'Keep this draft'
+        && !editor.view.hasFocus;
+    })()`), Boolean);
+    await page(blocked
+      ? `document.documentElement.setAttribute('data-codeflare-workflow-blocked', '')`
+      : `delete document.documentElement.dataset.codeflareTodoState`);
+    await afterRender();
+    await dismissTodo();
+    await afterRender();
+    assert.equal(await page(`(${workflowEditor}).shadowRoot.activeElement === (${workflowButton('Todo')})`), true,
+      'Escape leaves keyboard focus on Todo after state becomes unconfirmed');
+    const escapeTodoRequest = await page('window.fixtureTodoRequest');
+    await press(workflowButton('Todo'));
+    await afterRender();
+    assert.equal(await page(`!(${todoPanel}) && window.fixtureTodoRequest === ${JSON.stringify(escapeTodoRequest)}
+      && (${workflowEditor}).view.state.doc.toString() === 'Keep this draft'`), true,
+      'Enter on the focus-restored unconfirmed Todo cannot reopen or draft');
+    await page(`(${workflowButton('Todo')}).blur()`);
+    await until('Unconfirmed Todo disables after leaving restored focus', () => page(`(${workflowButton('Todo')}).disabled`), Boolean);
+    await page(`document.documentElement.removeAttribute('data-codeflare-workflow-blocked');`);
+  }
+  await page(`document.documentElement.dataset.codeflareTodoState = 'active'; window.fixtureTodoUnavailable = false; (${workflowEditor}).replaceText('');`);
   try {
     for (const [width, height, compact] of [[1198, 650, false], [820, 650, false], [390, 650, false], [390, 650, true], [390, 330, true]]) {
       await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
@@ -2556,36 +3570,174 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         const title = [...popup.querySelectorAll('span')].find(el => el.textContent === 'Review <scope>');
         const style = title && getComputedStyle(title);
         const clearance = reference.top - 6 - 8;
-        if (!(bounds.width > 0 && bounds.height > 0 && bounds.height <= Math.min(260, clearance) + 1
-          && (${height} >= 650 || clearance < 260 && Math.abs(bounds.height - clearance) <= 1)
+        const subjects = [...popup.querySelectorAll('span > span:first-child')];
+        const rows = subjects.map(subject => subject.parentElement.parentElement);
+        const list = rows[0]?.parentElement;
+        const seventh = rows[6]?.getBoundingClientRect();
+        if (!seventh || !list) return null;
+        const listBox = list.getBoundingClientRect();
+        const natural = listBox.top - bounds.top + seventh.top - listBox.top + seventh.height / 2;
+        const titleBox = popup.querySelector('strong').getBoundingClientRect();
+        const countBox = popup.querySelector('strong + span').getBoundingClientRect();
+        const actions = [...popup.querySelectorAll('button')];
+        const mid = box => box.top + box.height / 2;
+        if (!(bounds.width > 0 && Math.abs(bounds.height - Math.min(natural, clearance)) <= 2
+          && (${width} !== 1198 || Math.abs(bounds.bottom - (seventh.top + seventh.height / 2)) <= 2
+            && subjects[6].getBoundingClientRect().height > subjects[0].getBoundingClientRect().height)
           && bounds.left >= 0 && bounds.right <= innerWidth && Math.abs(reference.top - bounds.bottom - 6) <= 1
           && getComputedStyle(popup).borderRadius === '6px' && style?.fontSize === '14px' && style.fontWeight === '400'
           && [...popup.querySelectorAll('span')].every(label => getComputedStyle(label).fontSize === style.fontSize)
-          && !popup.querySelector('[aria-label="Close Tasks"]')
-          && [...popup.querySelectorAll('button')].every(button => button.querySelector('svg') && button.title === button.getAttribute('aria-label')
-            && button.getBoundingClientRect().top < title.getBoundingClientRect().top)
-          && !editor.view.hasFocus && popup.scrollTop === 0 && popup.scrollHeight > popup.clientHeight)) return null;
-        return { x: Math.round(bounds.left + bounds.width / 2), y: Math.round(bounds.top + bounds.height / 2), deltaY: popup.scrollHeight };
+          && Math.abs(mid(countBox) - mid(titleBox)) <= 1
+          && rows.every((row, i) => {
+            const subjectTop = subjects[i].getBoundingClientRect().top;
+            const status = row.lastElementChild.getBoundingClientRect();
+            const icon = row.firstElementChild.getBoundingClientRect();
+            return Math.abs(status.top - subjectTop) <= 1 && Math.abs(mid(icon) - (subjectTop + 10)) <= 1;
+          })
+          && !popup.querySelector('[aria-label="Close Tasks"]') && actions.length === 2
+          && actions.every(button => {
+            const box = button.getBoundingClientRect();
+            return button.querySelector('svg') && button.title === button.getAttribute('aria-label')
+              && Math.abs(mid(box) - mid(titleBox)) <= 1 && box.width === trigger.width && box.height === trigger.height;
+          }) && !editor.view.hasFocus && list.scrollTop === 0 && list.scrollHeight > list.clientHeight)) return null;
+        return { x: Math.round(listBox.left + listBox.width / 2), y: Math.round(listBox.top + listBox.height / 2), deltaY: list.scrollHeight };
       })()`), Boolean);
       await send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...point, deltaX: 0 });
-      await until('Real wheel input scrolls the Todo list', () => page(`(${todoPanel}).scrollTop > 0`), Boolean);
-      await send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...point, deltaY: -point.deltaY, deltaX: 0 });
-      await until('Returning to the top reaches both header actions', () => page(`(() => {
+      await until('Real wheel input scrolls only the list and keeps both actions in reach', () => page(`(() => {
         const popup = ${todoPanel};
-        const bounds = popup?.getBoundingClientRect();
-        const actions = [...popup.querySelectorAll('button')].filter(el => ['+ New Task','Update Tasks'].includes(el.getAttribute('aria-label')));
-        return popup.scrollTop === 0 && actions.length === 2 && actions.every(action => {
+        const bounds = popup.getBoundingClientRect();
+        const row = popup.querySelector('span > span:first-child').parentElement.parentElement;
+        const actions = [...popup.querySelectorAll('button')];
+        return popup.scrollTop === 0 && row.parentElement.scrollTop > 0 && actions.length === 2 && actions.every(action => {
           const box = action.getBoundingClientRect();
           const hit = popup.getRootNode().elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
           return box.height >= 44 && box.top >= bounds.top && box.bottom <= bounds.bottom && action.contains(hit);
         });
       })()`), Boolean);
-      await dismissTodo();
+      if (width === 1198) {
+        assert.equal(await page(`(() => {
+          const popup = ${todoPanel};
+          const list = popup.lastElementChild;
+          const first = list.firstElementChild;
+          const scroll = list.scrollTop;
+          document.dispatchEvent(new CustomEvent('codeflare-todo-list', { detail: {
+            ...window.fixtureTodoReply, revision: 'same-content-refresh'
+          } }));
+          return scroll > 0 && popup.lastElementChild === list && list.firstElementChild === first && list.scrollTop === scroll;
+        })()`), true, 'An unchanged task reply preserves the rendered rows and scroll offset');
+        const outside = await page(`(() => {
+          const draft = (${workflowEditor}).shadowRoot.querySelector('.cm-content').getBoundingClientRect();
+          const popup = (${todoPanel}).getBoundingClientRect();
+          return [Math.max(draft.left + 6, popup.right + 8), draft.top + 6];
+        })()`);
+        await clickAt(...outside);
+        await until('Clicking the exposed draft dismisses Todo', () => page(`!(${todoPanel}) && (${workflowEditor}).view.hasFocus`), Boolean);
+      } else await dismissTodo();
     }
   } finally {
     await page(`document.documentElement.removeAttribute('data-codeflare-chat-compact'); window.fixtureTodoLong = false;`);
     await send('Emulation.clearDeviceMetricsOverride');
     await afterRender();
+  }
+  // Combine the stock popup and the deployed parent CSS with a visible restore notice.
+  try {
+    for (const [width, height, touch] of [[760, 400, true], [390, 400, true], [620, 500, false], [760, 400, false]]) {
+      await send('Emulation.setTouchEmulationEnabled', { enabled: touch });
+      await page(`(() => {
+        const viewport = document.createElement('iframe');
+        viewport.id = 'todo-restore-fixture';
+        viewport.style.cssText = 'position:fixed;left:0;top:0;z-index:10000;border:0;width:${width}px;height:${height}px';
+        viewport.srcdoc = ${JSON.stringify(compactCloneFixture)};
+        document.body.appendChild(viewport);
+      })()`);
+      const viewport = "document.querySelector('#todo-restore-fixture')";
+      await until('Restore fixture loads its workspace', () => page(`!!(${viewport})?.contentDocument?.querySelector('.repository-restore-notice')`), Boolean);
+      await page(`(() => {
+        const host = ${viewport};
+        if (host.contentWindow.matchMedia('(pointer: coarse)').matches !== ${touch}) throw Error('Wrong restore fixture pointer mode');
+        const doc = host.contentDocument;
+        const workspace = doc.querySelector('.layout-workspace--chat');
+        workspace.removeAttribute('data-chat-compact');
+        workspace.style.removeProperty('--chat-compact-height');
+        const frame = doc.querySelector('.pi-web-chat__frame');
+        const activeChat = doc.createElement('div');
+        activeChat.className = 'pi-web-chat--active';
+        frame.before(activeChat);
+        activeChat.appendChild(frame);
+        frame.src = ${JSON.stringify(app(bound))};
+      })()`);
+      const frame = `(${viewport}).contentDocument.querySelector('.pi-web-chat--active .pi-web-chat__frame')`;
+      const doc = `(${frame}).contentDocument`;
+      const editor = `(${doc})?.querySelector('pi-web-app')?.shadowRoot?.querySelector('prompt-editor')`;
+      const trigger = `(${editor})?.shadowRoot?.querySelector('button[aria-label="Todo"]')`;
+      await until('Stock composer is ready under a visible restore notice', () => page(`!!(${trigger}) && !!(${editor}).view`), Boolean);
+      await page(`(() => {
+        const frame = ${frame}, doc = ${doc};
+        doc.addEventListener('codeflare-todo-fit', event => {
+          if (typeof event.detail.open === 'boolean') frame.toggleAttribute('data-codeflare-todo-open', event.detail.open);
+        });
+        doc.addEventListener('codeflare-todo-open', event => doc.dispatchEvent(new CustomEvent('codeflare-todo-list', { detail: {
+          requestId: event.detail.requestId, revision: 'restore', tasks: Array.from({ length: 10 }, (_, i) =>
+            ({ id: i + 1, subject: 'Restore fixture task ' + i, status: 'pending', blockedBy: [] }))
+        } })));
+        doc.documentElement.dataset.codeflareTodoState = 'active';
+      })()`);
+      await until('Todo can open in the restore fixture', () => page(`!(${trigger}).disabled`), Boolean);
+      const noticeGeometry = `(() => {
+        const frame = ${frame};
+        const anchor = frame.ownerDocument.querySelector('.repository-restore-anchor--chat');
+        return [frame.getBoundingClientRect().top, anchor.getBoundingClientRect().height];
+      })()`;
+      const closedGeometry = await page(noticeGeometry);
+      await page(`(() => {
+        const frame = ${frame};
+        const parked = frame.ownerDocument.createElement('div');
+        parked.style.display = 'none';
+        parked.innerHTML = '<iframe class="pi-web-chat__frame" data-codeflare-todo-open></iframe>';
+        frame.parentElement.after(parked);
+      })()`);
+      assert.deepEqual(await page(noticeGeometry), closedGeometry, 'An open Todo in parked Chat must not reserve notice space');
+      await page(`(${trigger}).click()`);
+      const restoreView = () => page(`(() => {
+        const frame = ${frame};
+        const panel = (${editor}).shadowRoot.querySelector('[data-ui-context="composer-todo"]');
+        if (!panel?.matches(':popover-open')) return null;
+        const toolbar = panel.getBoundingClientRect();
+        const outer = frame.getBoundingClientRect();
+        const notice = frame.ownerDocument.querySelector('.repository-restore-notice').getBoundingClientRect();
+        const header = frame.ownerDocument.querySelector('header').getBoundingClientRect();
+        const list = panel.lastElementChild;
+        const actions = [...panel.querySelectorAll('button')];
+        const fits = notice.top >= header.bottom && outer.top + frame.clientTop + toolbar.top >= notice.bottom
+          && list.scrollHeight > list.clientHeight && actions.length === 2 && actions.every(action => {
+            const box = action.getBoundingClientRect();
+            const x = box.left + box.width / 2, y = box.top + box.height / 2;
+            return box.height >= 44 && action.contains(panel.getRootNode().elementFromPoint(x, y))
+              && frame.ownerDocument.elementFromPoint(outer.left + frame.clientLeft + x, outer.top + frame.clientTop + y) === frame;
+          });
+        if (!fits) return null;
+        const box = list.getBoundingClientRect();
+        const host = (${viewport}).getBoundingClientRect();
+        return { x: host.left + outer.left + frame.clientLeft + box.left + box.width / 2,
+          y: host.top + outer.top + frame.clientTop + box.top + box.height / 2,
+          scroll: list.scrollTop, top: outer.top, noticeTop: notice.top, popupTop: toolbar.top };
+      })()`);
+      const before = await until('Todo fits below the restore notice with both header actions reachable', restoreView, Boolean);
+      await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: before.x, y: before.y, deltaX: 0, deltaY: 400 });
+      await until('Scrolling moves only the list while both actions remain reachable', restoreView,
+        after => after && after.scroll > before.scroll && after.top === before.top
+          && after.noticeTop === before.noticeTop && after.popupTop === before.popupTop);
+      assert.ok((await page(noticeGeometry))[1] > closedGeometry[1], 'Opening Todo reserves flow space for the notice');
+      await page(`(${trigger}).click()`);
+      await until('Closing Todo restores pre-open notice geometry',
+        () => page(`(${editor}).shadowRoot.querySelector('[data-ui-context="composer-todo"]') ? null : ${noticeGeometry}`),
+        geometry => geometry?.length === closedGeometry.length
+          && geometry.every((value, i) => Math.abs(value - closedGeometry[i]) <= 1));
+      await page(`(${viewport}).remove()`);
+    }
+  } finally {
+    await page(`document.querySelector('#todo-restore-fixture')?.remove()`);
+    await send('Emulation.setTouchEmulationEnabled', { enabled: false });
   }
   const goalDraft = '/goal execute open tasks without scope expansion, update and close finished tasks as you progress';
   await press(workflowButton('Goal'));
@@ -2711,7 +3863,8 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     if (!copyright || !context) return false;
     const caption = getComputedStyle(copyright);
     const readout = getComputedStyle(context);
-    return caption.fontFamily === readout.fontFamily && caption.fontSize === readout.fontSize;
+    return caption.fontFamily.includes('JetBrains Mono') && caption.fontFamily === readout.fontFamily
+      && caption.fontSize === readout.fontSize && [...document.fonts].some(face => face.family.includes('JetBrains Mono') && face.status === 'loaded');
   })()`);
   await until('copyright typography matches the context readout', matchingStatusTypography, Boolean);
   await until('footer hides cumulative token totals but still shows context usage', () => page(`(() => {
@@ -2881,6 +4034,63 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   const filesId = 'files:workspace.files';
   const filesContent = `${appRoot}?.querySelector('workspace-panel')?.shadowRoot?.querySelector('[data-fixture-files]')`;
   const chatSelected = `(${appRoot}?.querySelector('main')?.classList.contains('chat-view') && new URL(location.href).searchParams.get('view') === 'chat')`;
+  await runSeparately('embedded Files image Open', verifyFilesImageOpen);
+  async function verifyFilesImageOpen() {
+    const imageName = 'launch-rail.png';
+    await page(`(async () => {
+      const { defineFilesCustomElements } = await import('/pi-web-plugins/files/pi-web-plugin.js');
+      defineFilesCustomElements();
+      const viewer = document.createElement('pi-web-files-viewer');
+      viewer.id = 'fixture-files-image';
+      viewer.style.cssText = 'position:fixed;inset:0 auto auto 0;width: min(390px, 100vw);z-index:10000';
+      viewer.content = {
+        messages: { t: (key, vars) => ({ open: 'Open ↗', openTitle: 'Open in new window', download: 'Download',
+          downloadTitle: 'Download ' + vars?.name, metadata: 'image/png · fixture', unsupported: 'Preview unavailable' })[key] ?? key },
+        localization: { number: value => String(value), subscribe: () => () => {} },
+      };
+      viewer.selectedPath = ${JSON.stringify(imageName)};
+      viewer.file = { path: viewer.selectedPath, mediaType: 'image', binary: true, mimeType: 'image/png', size: ${previewBytes.length} };
+      viewer.previewUrlBuilder = (_project, _workspace, _path, options) => ${JSON.stringify(previewUrl)} + (options?.download ? '&download=1' : '');
+      document.body.append(viewer);
+      await viewer.updateComplete;
+    })()`);
+    const viewer = `document.querySelector('#fixture-files-image')`;
+    const open = `[...(${viewer}).shadowRoot.querySelectorAll('a,button')].find(control => control.textContent.trim() === 'Open ↗')`;
+    const targetIds = new Set((await cdp('Target.getTargets')).targetInfos.map(target => target.targetId));
+    let opened;
+    try {
+      const requestsBeforeOpen = previewDestinations.length;
+      await press(open);
+      opened = await until('Open creates an image window', async () => (await cdp('Target.getTargets')).targetInfos
+        .find(target => target.type === 'page' && !targetIds.has(target.targetId)), Boolean);
+      const { sessionId: popupId } = await cdp('Target.attachToTarget', { targetId: opened.targetId, flatten: true });
+      await until('Open displays the full image without an opener', async () => {
+        const { result } = await cdp('Runtime.evaluate', { returnByValue: true, expression: `(() => {
+          const image = document.querySelector('img');
+          return window.opener === null && image?.naturalWidth === 6 && image.naturalHeight === 4
+            && new URL(image.src).pathname === ${JSON.stringify(previewPath)};
+        })()` }, popupId);
+        return result.value;
+      }, Boolean);
+      assert.deepEqual(previewDestinations.slice(requestsBeforeOpen), ['image'], 'Open uses only a scoped image subresource');
+      await cdp('Target.closeTarget', { targetId: opened.targetId });
+      opened = undefined;
+      await cdp('Target.activateTarget', { targetId: target.targetId });
+      await page('window.fixtureOpenForImage = window.open; window.open = () => null');
+      await press(open);
+      await until('When browser window creation is blocked, the original Files view shows the image', () => page(`(() => {
+        const dialog = (${viewer}).shadowRoot.querySelector('pi-web-image-gallery-dialog')?.shadowRoot?.querySelector('dialog');
+        return dialog?.open && dialog.querySelector('img')?.naturalWidth === 6;
+      })()`), Boolean);
+      assert.equal(await page(`(${viewer}).shadowRoot.querySelector('a[download="launch-rail.png"]')?.textContent.trim()`), 'Download');
+    } finally {
+      if (opened) await cdp('Target.closeTarget', { targetId: opened.targetId });
+      await page(`(() => {
+        if (window.fixtureOpenForImage) { window.open = window.fixtureOpenForImage; delete window.fixtureOpenForImage; }
+        (${viewer})?.remove();
+      })()`);
+    }
+  }
   const expectFixedTabs = () => until('Chat and Files are directly available without a menu', () => page(`(() => {
     const button = ${hamburger};
     button?.focus();
@@ -3468,7 +4678,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         && texts.includes(catchUpMarker) === caughtUp);
     const formState = () => page(`(() => {
       const form = ${formRoot};
-      return { mounted: !!form, busy: form?.querySelector('section')?.getAttribute('aria-busy') === 'true',
+      return { mounted: !!form, section: !!form?.querySelector('section'), busy: form?.querySelector('section')?.getAttribute('aria-busy') === 'true',
         enabled: !!(${field}), recovery: Array.from(form?.querySelectorAll('button:enabled') ?? [])
           .some(button => button.textContent.trim() === 'Check status'),
         saved: form?.querySelector('[role="status"]')?.textContent.trim() === 'File saved.' };
@@ -3502,6 +4712,98 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     privateHistoryFixture = true;
     try {
       await reloadBoundedTail();
+      await until('Private input matches the questionnaire tint and accent', () => page(`(() => {
+        const field = ${field};
+        const section = field?.closest('section');
+        if (!section) return false;
+        const expected = document.createElement('span');
+        expected.style.background = 'var(--pi-chat-user-bg, color-mix(in srgb, var(--pi-accent) 6%, var(--pi-bg)))';
+        expected.style.color = 'var(--codeflare-prompt-focus, var(--pi-accent))';
+        section.append(expected);
+        const match = getComputedStyle(section).backgroundColor === getComputedStyle(expected).backgroundColor
+          && getComputedStyle(section).borderRightColor === getComputedStyle(expected).color
+          && getComputedStyle(section).borderRightWidth === '4px'
+          && getComputedStyle(section.querySelector('h3')).fontWeight === '400';
+        expected.remove();
+        return match;
+      })()`), Boolean);
+      milestone = 'reconciling equivalent private input';
+      const refreshOffset = privateOperations.length;
+      assert.equal(await page(`(async () => {
+        const field = ${field};
+        const view = (${transcript}).host;
+        field.value = 'synthetic-unsent';
+        view.messages = view.messages.map(row => ({ ...row, parts: row.parts.map(part => {
+          const record = part.details?.privateInput;
+          return record ? { ...part, details: { ...part.details,
+            privateInput: Object.fromEntries(Object.entries(record).reverse()) } } : part;
+        }) }));
+        await view.updateComplete;
+        await new Promise(requestAnimationFrame);
+        const unchanged = (${field}) === field && field.type === 'password' && field.value === 'synthetic-unsent';
+        field.value = '';
+        return unchanged;
+      })()`), true, 'Ordinary transcript reconciliation preserves the active masked form');
+      assert.equal(privateOperations.length, refreshOffset);
+      milestone = 'clearing a draft after a destination change';
+      const updateDestination = destination => page(`(() => {
+        const view = (${transcript}).host;
+        view.messages = view.messages.map(row => ({ ...row, parts: row.parts.map(part => {
+          const record = part.details?.privateInput;
+          return record ? { ...part, details: { ...part.details,
+            privateInput: { ...record, destination: ${JSON.stringify(destination)} } } } : part;
+        }) }));
+      })()`);
+      const emptyMaskedField = destination => page(`(() => {
+        const input = ${field};
+        return input?.type === 'password' && input.value === ''
+          && input.closest('section').querySelector('.destination').textContent === ${JSON.stringify(destination)};
+      })()`);
+      await page(`(() => {
+        const field = ${field};
+        field.value = 'synthetic-stale-draft';
+        window.fixtureRetiredPrivateField = field;
+      })()`);
+      try {
+        privateStatusDestination = changedPrivateDestination;
+        await updateDestination(privateStatusDestination);
+        await until('changed destination shows an empty masked field', () => emptyMaskedField(changedPrivateDestination), Boolean);
+        assert.equal(await page(`window.fixtureRetiredPrivateField?.value === ''`), true, 'Destination change clears the retired field');
+        assert.deepEqual(privateOperations.slice(refreshOffset), ['status']);
+      } finally {
+        await page(`delete window.fixtureRetiredPrivateField`);
+      }
+      privateStatusDestination = privateRequest.destination;
+      await updateDestination(privateStatusDestination);
+      await until('original destination is ready for the Save cases', () => emptyMaskedField(privateRequest.destination), Boolean);
+      const checkStatus = () => page(`Array.from((${formRoot}).querySelectorAll('button:enabled')).find(b => b.textContent.trim() === 'Check status').click()`);
+      const statusOnly = async () => {
+        await until('waiting request offers only Check status', formState, view => view?.recovery && !view.busy);
+        assert.deepEqual(await page(`Array.from((${formRoot}).querySelectorAll('button:enabled'), b => b.textContent.trim())`), ['Check status']);
+        assert.equal(await page(`!!(${formRoot}).querySelector('.secret')`), false);
+      };
+      for (const response of ['unavailable', 'active']) {
+        milestone = `recovering a ${response} waiting response`;
+        const offset = privateOperations.length;
+        await page(`(() => {
+          const field = ${field};
+          field.value = ${JSON.stringify('synthetic-' + response)};
+          field.form.querySelector('button[type="submit"]').click();
+        })()`);
+        await statusOnly();
+        const expected = [response + '-submit'];
+        assert.deepEqual(privateOperations.slice(offset), expected);
+        await checkStatus();
+        expected.push('status');
+        if (response === 'active') {
+          await statusOnly();
+          assert.deepEqual(privateOperations.slice(offset), expected);
+          await checkStatus();
+          expected.push('status');
+        }
+        await until('inactive waiting allows empty masked entry', () => emptyMaskedField(privateRequest.destination), Boolean);
+        assert.deepEqual(privateOperations.slice(offset), expected);
+      }
       milestone = 'clicking Save';
       await until('stock transcript renderer submits Private input once', () => page(`(() => {
         if (window.fixturePrivateSaveClicked) return true;
@@ -3535,6 +4837,12 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       const recoveryOperations = privateOperations.slice(recoveryOffset);
       assert.ok(recoveryOperations.length > 0 && recoveryOperations.every(operation => operation === 'status'),
         'the recovery action issues only scoped, secret-free status requests');
+      await page(`(() => {
+        const button = [...(${formRoot})?.querySelectorAll('button:enabled') ?? []].find(b => b.textContent.trim() === 'Notify agent');
+        if (!button) throw Error('Expected notification recovery');
+        button.click();
+      })()`);
+      await until('Settled Private input is no longer visible in history', formState, view => !view.section);
       const earlier = `${transcript}?.querySelector('.history-load-button:not(:disabled)')`;
       const checkEarlier = async () => {
         await until('earlier page is requested', async () => {
@@ -3550,19 +4858,31 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
             && texts.lastIndexOf('Latest bounded page') === tail;
         });
       };
-      milestone = 'checking history before and after reload';
+      milestone = 'checking earlier history before reload';
       await checkEarlier();
       await reloadBoundedTail();
-      await waitForSaved();
+      milestone = 'checking retained request and outcome after reload';
+      assert.equal(await page(`!!(${formRoot})`), false, 'Acknowledged input does not remount on transcript reload');
+      assert.equal(await page(`(() => {
+        const rows = (${transcript}).host.messages;
+        return rows.some(row => row.parts.some(part => part.toolName === 'request_private_input'
+          && part.details?.privateInput?.requestId === ${JSON.stringify(privateRequest.requestId)}))
+          && rows.some(row => row.parts.some(part => part.customType === 'private-input.outcome'
+            && part.details?.requestId === ${JSON.stringify(privateRequest.requestId)} && part.details.status === 'saved'));
+      })()`), true, 'Reload retains the persisted request and outcome without the interactive card');
+      milestone = 'checking earlier history after reload';
       await checkEarlier();
       assert.equal(privateOperations.filter(operation => operation === 'submit').length, 1, 'reload and recovery never resend the value');
-      assert.ok(privateOperations.every(operation => ['status', 'submit'].includes(operation)));
-    } catch {
+      for (const operation of ['unavailable-submit', 'active-submit']) {
+        assert.equal(privateOperations.filter(received => received === operation).length, 1, 'recovery never replays the prior value');
+      }
+      assert.ok(privateOperations.every(operation => ['status', 'submit', 'unavailable-submit', 'active-submit', 'notify'].includes(operation)));
+    } catch (cause) {
       const view = await formState().catch(() => undefined);
       const visible = await messages().catch(() => []);
       const history = { tail: visible.includes('Latest bounded page'), catchUp: visible.includes(catchUpMarker),
         earlier: visible.includes('Earlier bounded page'), earlierRequests: earlierPage?.requests ?? 0 };
-      throw Error(`Private input qualification failed while ${milestone}: operations=${JSON.stringify(privateOperations)}; form=${JSON.stringify(view)}; history=${JSON.stringify(history)}`);
+      throw Error(`Private input qualification failed while ${milestone}: operations=${JSON.stringify(privateOperations)}; form=${JSON.stringify(view)}; history=${JSON.stringify(history)}`, { cause });
     } finally {
       earlierPage?.resolve();
       earlierPage = undefined;
@@ -3794,8 +5114,78 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
             && heading.includes(${JSON.stringify(multiInstruction)}) === ${kind === 'multi'}
             && !heading.includes(${JSON.stringify(localizedSuffix)}) && Boolean((${openCard})?.querySelector('.dialog-footer .countdown'));
         })()`), Boolean);
-        sendFrame('dialog.closed', seq++, { dialogId: dialog.dialogId, reason: 'cancelled' });
-        await until('the managed ' + kind + ' dialog closes', () => page(`!(${openCard})`), Boolean);
+        sendFrame('dialog.closed', seq++, { dialogId: dialog.dialogId, reason: 'cancelled', codeflareBrowserCancelled: true });
+        await until('the managed ' + kind + ' dialog closes', () => page(`!(${openCard}) && !(${dialogs}).querySelector('.closed-dialog-card')`), Boolean);
+      }
+      const verifyClosedStatus = async (label, open, close, summary) => {
+        sendFrame('dialog.opened', seq++, { dialog: open.dialog });
+        await until(label + ' opens', () => page(`Boolean(${openCard})`), Boolean);
+        sendFrame('dialog.closed', seq++, close);
+        const card = closed(open.dialog.dialogId);
+        await until(label + ' shows the expected outcome', () => page(`!(${openCard}) && (${summary === undefined
+          ? `!(${card})` : `(${card})?.shadowRoot?.textContent.includes(${JSON.stringify(summary)})`})`), Boolean);
+        if (summary !== undefined) {
+          await press(`Array.from((${card}).shadowRoot.querySelectorAll('button')).find(b => b.textContent.trim() === 'Dismiss')`);
+          await until(label + ' is dismissed', () => page(`!(${card})`), Boolean);
+        }
+      };
+      const settlements = questionnaireDialogs.closed;
+      await verifyClosedStatus('Explicit managed Cancel', ...settlements.explicit);
+      await verifyClosedStatus('Native timeout', ...settlements.timeout, 'No answer was given before the dialog timed out.');
+      await verifyClosedStatus('Producer deadline', ...settlements.deadline, 'Dismissed without an answer.');
+      const untagged = { ...settlements.explicit[0].dialog, dialogId: 'untagged-lookalike', kind: 'input',
+        title: 'Ordinary input\n\nType your answer:', options: undefined, codeflareQuestionId: undefined, codeflareQuestionDisplay: undefined };
+      await verifyClosedStatus('Untagged stock cancellation', { dialog: untagged },
+        { dialogId: untagged.dialogId, reason: 'cancelled' }, 'Dismissed without an answer.');
+      await verifyQuestionnaireHttpCancel();
+      async function verifyQuestionnaireHttpCancel() {
+        const title = 'HTTP Cancel fixture question';
+        const draft = 'synthetic unsent HTTP Cancel draft';
+        const answerRequestsBeforeCancel = questionnaireAnswerRequests;
+        const service = createDialogService([], 0);
+        Object.assign(service, { assertWritable() {}, sessionForStatusOrDialogClose: () => ({ sessionId: bound }),
+          statusFromSession: questionnaireFixtureStatus });
+        const previous = process.env.CODEFLARE_PI_WEB_DAEMON;
+        process.env.CODEFLARE_PI_WEB_DAEMON = '1';
+        try {
+          const dialog = service.pendingExtensionDialogStore.open({ sessionId: bound, kind: 'input',
+            title: '[cf-question:58131e15-5fde-4916-8075-858ed4c1a08a]' + title, runScoped: true });
+          const confirmation = Promise.withResolvers();
+          const test = questionnaireHttpCancel = { dialog, confirmation, requests: 0,
+            cancel: () => service.cancelDialog({ sessionId: bound, cwd }, dialog.dialogId) };
+          try {
+            sendFrame('dialog.opened', seq++, { dialog });
+            const input = `(${openCard})?.querySelector('input[name="dialog-answer"]')`;
+            await until('managed HTTP Cancel form opens', () => page(`Boolean(${input})`), Boolean);
+            await page(`(() => {
+              const field = ${input};
+              field.value = ${JSON.stringify(draft)};
+              field.dispatchEvent(new Event('input', { bubbles: true }));
+            })()`);
+            await press(`Array.from((${openCard}).querySelectorAll('button')).find(b => b.textContent.trim() === 'Cancel')`);
+            await until('Cancel sends the scoped HTTP request', () => test.requests, count => count === 1);
+            assert.equal(test.error, undefined);
+            assert.equal(await page(`(${input})?.value === ${JSON.stringify(draft)}`), true,
+              'While confirmation is held the form still shows the draft');
+            confirmation.resolve();
+            await until('HTTP confirmation retires the question without a countdown',
+              () => page(`!(${openCard}) && !(${closed(dialog.dialogId)})`), Boolean);
+            assert.equal(test.requests, 1);
+            assert.equal(test.error, undefined);
+            assert.equal(questionnaireAnswerRequests, answerRequestsBeforeCancel, 'Cancel sends no answer POST');
+            assert.equal(await page(`Array.from((${dialogs}).querySelectorAll('formatted-text')).some(part => {
+              const text = part.shadowRoot?.textContent ?? part.textContent ?? '';
+              return text.includes(${JSON.stringify(draft)})
+                || (part.classList.contains('codeflare-questionnaire') && text.includes(${JSON.stringify(title)}));
+            })`), false, 'The unsent draft is absent from the transcript and the cancelled question has no answer summary');
+          } finally {
+            confirmation.resolve();
+            questionnaireHttpCancel = undefined;
+          }
+        } finally {
+          if (previous === undefined) delete process.env.CODEFLARE_PI_WEB_DAEMON;
+          else process.env.CODEFLARE_PI_WEB_DAEMON = previous;
+        }
       }
       const dialog = questionnaireDialogs.select;
       sendFrame('dialog.opened', seq, { dialog });
@@ -4000,7 +5390,7 @@ async function verifyVibeComposerHint(page, send, until) {
     const attach = editor.shadowRoot.querySelector('[data-composer-action="attach"]').getBoundingClientRect();
     const bounds = content.getBoundingClientRect();
     return { copy, accessibleHint: content.getAttribute('aria-placeholder'), name: content.getAttribute('aria-label'),
-      size: style.fontSize, weight: style.fontWeight, color: style.color, clamp: style.webkitLineClamp,
+      family: contentStyle.fontFamily, size: style.fontSize, weight: style.fontWeight, color: style.color, clamp: style.webkitLineClamp,
       visible: content.checkVisibility() && style.visibility === 'visible' && style.display !== 'none'
         && style.opacity !== '0',
       width, height, neededHeight, textOverflows, availableHeight, clip, atRest: scroller.scrollTop === 0 && scroller.scrollLeft === 0,
@@ -4026,6 +5416,7 @@ async function verifyVibeComposerHint(page, send, until) {
   async function checkHint(label) {
     const result = await until(label + ': branded placeholder', probe, value => value?.accessibleHint === hint);
     assert.deepEqual([result.copy, result.accessibleHint, result.name], [hint, hint, 'Message Codeflare'], label + ': visible and accessible copy');
+    assert.match(result.family, /JetBrains Mono/, label + ': composer uses the shared font');
     assert.deepEqual([result.size, result.weight, result.color], ['14px', '400', 'rgb(146, 146, 146)'], label + ': dim regular 14px type');
     const bounds = await hintBounds(result.contentOrigin);
     assert.ok(!result.textOverflows, label + ': the full hint text must fit horizontally');

@@ -56,10 +56,21 @@ describe('Vibe attention recovery', () => {
       first.receive({ loop: 'paused', goal: 'none' });
       const doc = load();
       expect(attrs(doc)).toEqual(['paused', 'none']);
+      const busy = { loop: 'enabled', goal: 'active', todo: 'active', running: 2, queued: 1 };
+      first.receive(busy);
+      const activity = (page: Document) => page.documentElement.getAttribute('data-codeflare-agents');
+      expect(activity(doc)).toBe('2 agents working · 1 queued');
+      first.receive({ ...busy, running: -1 });
+      expect(activity(doc)).toBe('2 agents working · 1 queued');
+      first.receive({ ...busy, running: 0 });
+      expect(activity(doc)).toBe('1 agent queued');
       first.receive({ loop: 'enabled', goal: 'active', todo: 'active' });
+      expect(activity(doc)).toBeNull();
+      first.receive({ ...busy, running: 1, queued: 0 });
       expect(attrs(doc)).toEqual(['enabled', 'active']);
       expect(doc.documentElement.getAttribute('data-codeflare-todo-state')).toBe('active');
       setStatus(waiting);
+      expect(activity(doc)).toBeNull();
       expect(doc.documentElement.hasAttribute('data-codeflare-workflow-blocked')).toBe(true);
       expect(attrs(doc)).toEqual(['enabled', 'active']);
       setStatus(active);
@@ -68,11 +79,15 @@ describe('Vibe attention recovery', () => {
       first.receive({ loop: 'paused', goal: 'resumable', path: '/private' });
       expect(attrs(doc)).toEqual(['enabled', 'active']);
       const foreign = load(`https://foreign.example${CHAT_URL}`);
+      expect(activity(doc)).toBeNull();
+      expect(activity(foreign)).toBeNull();
       expect(attrs(foreign)).toEqual([null, null]);
       expect(attrs(doc)).toEqual([null, null]);
       const reloaded = load();
       expect(attrs(reloaded)).toEqual(['enabled', 'active']);
+      expect(activity(reloaded)).toBe('1 agent working');
       first.close();
+      expect(activity(reloaded)).toBeNull();
       expect(attrs(reloaded)).toEqual([null, null]);
       expect(reloaded.documentElement.hasAttribute('data-codeflare-todo-state')).toBe(false);
       await vi.advanceTimersByTimeAsync(3000);
@@ -110,7 +125,8 @@ describe('Vibe attention recovery', () => {
       receive(payload: object) { this.onmessage?.({ data: JSON.stringify(payload) }); }
     }
     vi.stubGlobal('WebSocket', AttentionSocket);
-    const view = render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active} />);
+    const [status, setStatus] = createSignal<typeof active | typeof waiting>(active);
+    const view = render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={status()} />);
     const load = (fireLoad = true) => {
       const frame = chatFrame();
       const doc = document.implementation.createHTMLDocument('Chat');
@@ -122,10 +138,18 @@ describe('Vibe attention recovery', () => {
     };
     const intent = (doc: Document, type: 'open' | 'close', requestId: string) =>
       doc.dispatchEvent(new CustomEvent(`codeflare-todo-${type}`, { detail: { requestId } }));
+    const reportTodoOpen = (doc: Document, open: boolean) =>
+      doc.dispatchEvent(new CustomEvent('codeflare-todo-fit', { detail: { open } }));
+    const reservesNoticeSpace = () => chatFrame().matches('iframe[data-codeflare-todo-open]');
     try {
       const socket = clients[0]!;
       socket.receive({ type: 'workflow-state', loop: 'paused', goal: 'none', todo: 'active' });
       const first = load();
+      expect(reservesNoticeSpace()).toBe(false);
+      reportTodoOpen(first, true);
+      expect(reservesNoticeSpace()).toBe(true);
+      reportTodoOpen(first, false);
+      expect(reservesNoticeSpace()).toBe(false);
       const old = vi.fn();
       first.addEventListener('codeflare-todo-list', old);
       intent(first, 'open', 'first');
@@ -136,7 +160,10 @@ describe('Vibe attention recovery', () => {
       expect(old).not.toHaveBeenCalled();
       intent(first, 'open', 'navigating');
       expect(socket.send).toHaveBeenLastCalledWith(JSON.stringify({ type: 'todo-open', requestId: 'navigating' }));
+      reportTodoOpen(first, true);
       const current = load(false);
+      reportTodoOpen(first, false);
+      expect(reservesNoticeSpace()).toBe(true);
       const observed = vi.fn();
       current.addEventListener('codeflare-todo-list', observed);
       const lateReply = { type: 'todo-list', requestId: 'navigating', revision: 'r1',
@@ -145,6 +172,11 @@ describe('Vibe attention recovery', () => {
       expect(old).not.toHaveBeenCalled();
       expect(observed).not.toHaveBeenCalled();
       fireEvent.load(chatFrame());
+      expect(reservesNoticeSpace()).toBe(false);
+      reportTodoOpen(first, true);
+      expect(reservesNoticeSpace()).toBe(false);
+      reportTodoOpen(current, true);
+      expect(reservesNoticeSpace()).toBe(true);
       socket.receive(lateReply);
       expect(old).not.toHaveBeenCalled();
       expect(observed).not.toHaveBeenCalled();
@@ -154,7 +186,101 @@ describe('Vibe attention recovery', () => {
       socket.receive({ type: 'todo-list', requestId: 'second', revision: 'r2', tasks: null });
       expect(observed).toHaveBeenCalledTimes(1);
       expect(observed.mock.calls[0]?.[0].detail.tasks).toBeNull();
+      const invalidated = vi.fn();
+      current.addEventListener('codeflare-todo-invalidated', invalidated);
+      setStatus({ ...active });
+      expect(chatFrame().contentDocument).toBe(current);
+      expect(invalidated).not.toHaveBeenCalled();
+      socket.receive({ type: 'todo-list', requestId: 'second', revision: 'r2', tasks: [{ id: 2, subject: 'Still current', status: 'pending', blockedBy: [] }] });
+      expect(observed.mock.lastCall?.[0].detail.tasks).toEqual([{ id: 2, subject: 'Still current', status: 'pending', blockedBy: [] }]);
+      setStatus(waiting);
+      expect(invalidated.mock.lastCall?.[0].detail).toEqual({ requestId: 'second', revoked: true });
+      expect(socket.send).toHaveBeenLastCalledWith(JSON.stringify({ type: 'todo-close', requestId: 'second' }));
     } finally { view.unmount(); vi.unstubAllGlobals(); }
+  });
+
+  it.each(['new-branch', 'no-snapshot', 'no-reply'] as const)('REQ-AGENT-317: a retained Todo view only restarts after fresh workflow confirmation (%s)', async (result) => {
+    vi.useFakeTimers();
+    const clients: AttentionSocket[] = [];
+    class AttentionSocket {
+      static OPEN = 1;
+      readyState = 1;
+      onmessage?: (event: { data: string }) => void;
+      onclose?: () => void;
+      sent: unknown[] = [];
+      constructor() { clients.push(this); }
+      close() { this.readyState = 3; this.onclose?.(); }
+      send(data: string) { this.sent.push(JSON.parse(data)); }
+      receive(payload: object) { this.onmessage?.({ data: JSON.stringify(payload) }); }
+    }
+    vi.stubGlobal('WebSocket', AttentionSocket);
+    const [visible, setVisible] = createSignal(true);
+    const view = render(() => <div hidden={!visible()}><PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active} /></div>);
+    try {
+      const first = clients[0]!;
+      first.receive({ type: 'workflow-state', loop: 'enabled', goal: 'active', todo: 'active' });
+      const frame = chatFrame();
+      const doc = document.implementation.createHTMLDocument('Chat');
+      Object.defineProperty(doc, 'URL', { value: new URL(CHAT_URL, location.origin).href });
+      doc.body.append(doc.createElement('pi-web-app'));
+      Object.defineProperty(frame, 'contentDocument', { configurable: true, value: doc });
+      fireEvent.load(frame);
+      setVisible(false);
+      await vi.advanceTimersByTimeAsync(60_000);
+      setVisible(true);
+      const workflowStates = () => ['todo', 'loop', 'goal'].map(key => doc.documentElement.getAttribute(`data-codeflare-${key}-state`));
+      expect(workflowStates()).toEqual(['active', 'enabled', 'active']);
+      const list = vi.fn();
+      const retired = vi.fn();
+      doc.addEventListener('codeflare-todo-list', list);
+      doc.addEventListener('codeflare-todo-invalidated', retired);
+      const open = (requestId: string, allowReconnect: boolean) =>
+        doc.dispatchEvent(new CustomEvent('codeflare-todo-open', { detail: { requestId, allowReconnect } }));
+      open('returning-chat', true);
+      expect(first.sent).toContainEqual({ type: 'todo-open', requestId: 'returning-chat' });
+      await vi.advanceTimersByTimeAsync(5_000);
+      const renewed = clients[1]!;
+      expect(renewed).toBeDefined();
+      expect(workflowStates()).toEqual([null, null, null]);
+      expect(retired.mock.lastCall?.[0].detail).toMatchObject({ requestId: 'returning-chat', revoked: true, reconnecting: true });
+      expect(renewed.sent).toEqual([]);
+      const reply = { type: 'todo-list', requestId: 'returning-chat', revision: 'r1',
+        tasks: [{ id: 1, subject: 'Retired branch task', status: 'pending', blockedBy: [] }] };
+      first.receive(reply);
+      renewed.receive(reply);
+      expect(list).not.toHaveBeenCalled();
+      if (result !== 'no-snapshot') {
+        renewed.receive({ type: 'workflow-state', loop: 'paused', goal: 'none', todo: 'active' });
+        expect(workflowStates()).toEqual(['active', 'paused', 'none']);
+        open('current-branch', false);
+        expect(renewed.sent).toContainEqual({ type: 'todo-open', requestId: 'current-branch' });
+        renewed.receive(reply);
+        expect(list).not.toHaveBeenCalled();
+        if (result === 'new-branch') renewed.receive({ ...reply, requestId: 'current-branch', revision: 'r2',
+          tasks: [{ id: 2, subject: 'Current branch task', status: 'pending', blockedBy: [] }] });
+      }
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(clients).toHaveLength(2);
+      expect(workflowStates()).toEqual(result === 'new-branch' ? ['active', 'paused', 'none'] : [null, null, null]);
+      if (result === 'no-snapshot') {
+        expect(list).not.toHaveBeenCalled();
+      } else {
+        expect(list.mock.calls.map(([event]) => event.detail.tasks)).toEqual([result === 'new-branch'
+          ? [{ id: 2, subject: 'Current branch task', status: 'pending', blockedBy: [] }] : null]);
+        if (result === 'no-reply') {
+          expect(list.mock.lastCall?.[0].detail).toMatchObject({ requestId: 'current-branch', tasks: null, exhausted: true });
+          expect(renewed.sent).toEqual([
+            { type: 'todo-open', requestId: 'current-branch' },
+            { type: 'todo-close', requestId: 'current-branch', refreshWorkflow: true },
+          ]);
+          renewed.receive({ type: 'workflow-state', loop: 'paused', goal: 'none', todo: 'active' });
+          expect(workflowStates()).toEqual(['active', 'paused', 'none']);
+          renewed.receive({ ...reply, requestId: 'current-branch' });
+          expect(list).toHaveBeenCalledTimes(1);
+          expect(clients).toHaveLength(2);
+        }
+      }
+    } finally { view.unmount(); vi.unstubAllGlobals(); vi.useRealTimers(); }
   });
 
   it('restores all workflow states when a backgrounded Chat exhausts reconnect attempts', async () => {
@@ -806,6 +932,38 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
         expect(frame.src).toBe(url);
       }
     } finally { vi.unstubAllGlobals(); }
+  });
+
+  it('fits a touch tablet with a fine primary pointer to the actual workspace edge', () => {
+    const viewport = Object.assign(new EventTarget(), { height: 900, offsetTop: 0, scale: 1 });
+    const root = vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(900);
+    vi.stubGlobal('visualViewport', viewport);
+    vi.stubGlobal('matchMedia', (media: string) => Object.assign(new EventTarget(), {
+      matches: media.includes('any-pointer'),
+    }));
+    try {
+      let workspaceBottom = 900;
+      const [inset, setInset] = createSignal(0);
+      render(() => <div class="layout-workspace layout-workspace--chat" data-testid="tablet-workspace"
+        ref={el => { el.getBoundingClientRect = () => new DOMRect(0, 0, 800, workspaceBottom); }}
+        style={{ 'padding-block-end': `${inset()}px` }}>
+        <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active}
+          fitTabletKeyboard onKeyboardInset={setInset} />
+      </div>);
+      const workspace = screen.getByTestId('tablet-workspace');
+      const frame = chatFrame();
+      viewport.height = 600;
+      root.mockReturnValue(600);
+      viewport.dispatchEvent(new Event('resize'));
+      expect(workspace.style.paddingBlockEnd).toBe('300px');
+      workspaceBottom = 600;
+      window.dispatchEvent(new Event('resize'));
+      expect(workspace.style.paddingBlockEnd).toBe('0px');
+      workspaceBottom = viewport.height = 900;
+      viewport.dispatchEvent(new Event('resize'));
+      expect(workspace.style.paddingBlockEnd).toBe('0px');
+      expect(chatFrame()).toBe(frame);
+    } finally { root.mockRestore(); vi.unstubAllGlobals(); }
   });
 
   it.each([false, true])('keeps an empty Chat usable when the visual viewport shrinks (tablet: %s)', async tablet => {

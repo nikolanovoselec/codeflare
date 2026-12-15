@@ -5,17 +5,16 @@ description: Query the repository graph for architecture, dependencies and call 
 
 # Graphify in Pi / Codeflare
 
-Use this skill for Graphify build, refresh, query, explain, path, and repo/Vault/global graph work.
+Use this skill for Graphify build, refresh, query, explain, path, and repository and Vault queries.
 
 Hard rules:
 
 - **Use only local or in-session Graphify workflows.** Do not run `graphify label`, do not pass `--backend`, and do not route extraction through an external provider.
 - **Never use the `graphify_build` tool.** Its semantic backend is external. Use the local scripts and flows in this skill instead (`build-graphify-ast.sh`, `safe-graphify-update.sh`, `graphify cluster-only`).
-- **Vault graph rebuilds publish to `Raw/Graphs/`.** After a local `graphify cluster-only .` from `/home/user/Vault`, copy `graphify-out/graph.html` to `Raw/Graphs/vault-graph.html` so the seeded `Raw/Graphs/Vault Graph.md` index link resolves through the SilverBullet `.fs/` route. `graphify-out/` is excluded from R2 bisync and the `.fs/` route, so without the copy the link 404s.
-- **The Vault graph uses the canonical graphify schema.** Vault nodes carry `file_type` + `source_file` (document/code) or `file_type: "concept"` with `source_file: null`; edges carry `relation` + `confidence` + `confidence_score`, identical to repo and global graphs. Never write the legacy `type`/`path`/`mentions` shape - `graphify global add` label-merges any node lacking `source_file`, collapsing document identity.
+- **Only semantic Vault extraction updates the Vault graph.** Never build a repository graph in the Vault, save query answers or publish a global graph.
 - **Community labeling is optional.** When the user requests labels, the Pi main session writes `graphify-out/.graphify_labels.json` and Graphify regenerates report/html locally from the existing community assignments. When labels are skipped, keep Graphify's official generated report/html and do not create or require a labels file.
 - **Use Pi `subagent` tool calls only for uncached Full-mode semantic extraction chunks.** Do not run headless semantic extraction for uncached docs/images.
-- **Use official Graphify flows** for AST detection/extraction, graph build/merge, clustering, report generation, HTML generation, query/path/explain, global merge, and callflow export.
+- **Use official Graphify flows** for AST detection/extraction, graph build/merge, clustering, report generation, HTML generation, query/path/explain, and callflow export.
 - **Do not hand-edit graph output JSON.** Do not add Codeflare-specific AST allowlists, import rewrites, or graph normalization.
 
 ## Graphify 0.9.73/0.9.74 compatibility
@@ -57,10 +56,11 @@ Existing flat semantic cache entries remain readable; new entries are sharded by
 ```text
 Repo graph:   <repo>/graphify-out/graph.json
 Vault graph:  /home/user/Vault/graphify-out/vault-graph.json
-Global graph: /home/user/.graphify/global-graph.json
 ```
 
-There is normally no `/home/user/workspace/graphify-out/graph.json`. The vault's `graphify-out/` also holds a `graph.json`, but that one is a copy each merge refreshes for the local visualization, and it is empty until the first extraction runs. `vault-graph.json` beside it is the cumulative store every capture and extraction reads back and merges into, and the only file to publish as `user_vault`.
+Queries read the cumulative Vault graph, never a derived visualization or legacy global file. Repository graphs belong to their own checkout.
+
+For a failed Vault extraction, see [Pi extraction and recovery](../vault-operations/SKILL.md#pi-extraction-and-recovery). The read-only audit needs no Graphify imports. Merging requires `/root/.local/share/uv/tools/graphifyy/bin/python`, not system Python. Neither a query nor a repository refresh repairs the Vault.
 
 **The on-disk edge key is `links`, not `edges`.** Every graph graphify writes uses NetworkX node-link JSON in this shape:
 
@@ -70,35 +70,33 @@ There is normally no `/home/user/workspace/graphify-out/graph.json`. The vault's
  "links": [{"source": "<node id>", "target": "<node id>", "type": "..."}]}
 ```
 
-A script that reads `data["edges"]` gets nothing and reports an edgeless graph, which is a lookup bug and never a real finding. NetworkX 3.6 flipped the default key from `links` to `edges`, so anything calling `node_link_data` / `node_link_graph` directly must pass `edges="links"` to stay compatible with what is already on disk; graphify pins that explicitly. Nodes in the global graph carry a `repo` attribute holding the tag they were added under (`user_vault`, `codeflare`, ...), and that attribute is what `graphify global remove <tag>` prunes on. Prefer the `graphify_query` / `graphify_path` / `graphify_explain` tools over parsing these files by hand; they answer against the global graph and cannot get the key wrong.
+A script that reads `data["edges"]` gets nothing and reports an edgeless graph, which is a lookup bug and never a real finding. NetworkX 3.6 flipped the default key from `links` to `edges`, so anything calling `node_link_data` / `node_link_graph` directly must pass `edges="links"` to stay compatible with what is already on disk; graphify pins that explicitly.
 
 ## Query workflow
 
-Use the first-party native Pi tools for every graphify query - repo, Vault, and cross-repo/global alike:
+Use the first-party native Pi tools for every graphify query - repository, Vault or unified:
 
 - Broad context: `graphify_query({ question, mode: "bfs" })`
 - Trace/path: `graphify_query({ question, mode: "dfs" })` or `graphify_path`
 - Node details: `graphify_explain({ concept })`
 
-The native tool resolves the graph automatically: the active repo's graph when you are in a cloned repo, otherwise the merged global graph (`/home/user/.graphify/global-graph.json`, which holds the Vault plus every globally-added repo). You do not pass a graph path - this includes Vault/session/cross-repo memory questions, which resolve to the global graph.
+The native tools join Vault and the active checkout for this query when both exist. With one available source they use that source alone. See `references/query.md`. Queries never modify graph data.
 
-After answering from a `graphify_query` / `graphify_path` / `graphify_explain` result, persist the Q&A back into the graph with `graphify save-result` so the next update extracts it as a node. For the CLI `--graph` fallback, the `save-result` feedback loop (`--type query` / `path_query` / `explain`), and the `/graphify path` and `/graphify explain` flows, see `references/query.md`.
+## Explicit graph actions
 
-## Clone-time triage
-
-Clone-time prompts must never authorize an automatic graph update. When a cloned repo has no graph, ask the user which graph action they want before running any build:
+Cloning never triggers graph inspection or a graph prompt. Only when asked to build a graph, offer:
 
 - **Full repo AST-only build** — free/local code graph.
 - **Full repo semantic build** — intent to run Pi `subagent` semantic extraction after detection shows the actual uncached file/subagent counts.
 - **No graph action right now** — stop without creating `graphify-out`.
 
-When a cloned repo has a stale/unknown existing graph, ask before any update and offer only:
+For an explicitly requested update of an existing graph, offer:
 
 - **Use the existing graph as-is** — no files are modified.
 - **Full repo AST-only update** — refresh code structure via the bounded wrapper.
 - **Full repo semantic refresh** — intent to run the agent-driven semantic flow after detection shows the actual uncached file/subagent counts.
 
-If the user already chose clone-time AST-only, treat that as the graph refresh choice after detection and do not ask the same mode question again. If the user chose clone-time Full semantic, treat it as intent only: after detection, show the actual uncached file/subagent counts and get confirmation before dispatching semantic subagents. Only re-prompt for a different mode if the chosen option is unavailable (for example, Full semantic was chosen but detection finds zero docs/papers/images).
+If the user already chose AST-only, treat that as the graph refresh choice after detection and do not ask the same mode question again. If the user chose Full semantic, treat it as intent only: after detection, show the actual uncached file/subagent counts and get confirmation before dispatching semantic subagents. Only re-prompt for a different mode if the chosen option is unavailable (for example, Full semantic was chosen but detection finds zero docs/papers/images).
 
 ## Detect corpus
 
@@ -127,7 +125,7 @@ If the user asks to ignore a file class (for example images), exclude that class
 
 ## Mandatory graph refresh choice
 
-After detection, present these choices and wait for the user to choose one, unless the current clone-time triage already captured an explicit Full repo AST-only or no-graph choice. If clone-time triage captured Full repo semantic, present only a post-detection cost/count confirmation before any semantic subagents run:
+After detection, present these choices and wait for the user to choose one, unless the current request already captured an explicit Full repo AST-only or no-graph choice. If request captured Full repo semantic, present only a post-detection cost/count confirmation before any semantic subagents run:
 
 1. **Architecture graph** — recommended for large/noisy repos and daily navigation. Builds a smaller runtime-source graph by excluding tests, fixtures, generated files, docs/spec bulk, and build artifacts. Free/local.
 2. **Full repo AST-only** — official Graphify AST/code graph for every detected code file. Free/local, but can be noisy on large repos.
@@ -200,15 +198,9 @@ After build/refresh, verify:
 - semantic cache was preserved for Full mode
 - when labeling was requested, `graphify-out/.graphify_labels.json` exists and has complete, unique, non-placeholder, non-numbered labels for all communities; otherwise it is absent from the committed update
 
-## Global merge and git persistence
+## Repository persistence
 
-Merge into the global graph:
-
-```bash
-flock -w 5 /run/codeflare/locks/graphify-global.lock graphify global add graphify-out/graph.json --as "$(basename "$PWD")"
-```
-
-Commit only durable outputs when the user can push:
+Only build or update a repository graph on explicit request. Commit the durable outputs in that checkout, never in the Vault or another repository. Do not push without authorization:
 
 - `graphify-out/graph.json`
 - `graphify-out/GRAPH_REPORT.md`
@@ -217,8 +209,4 @@ Commit only durable outputs when the user can push:
 
 Keep regenerable `graphify-out/graph.html` and `graphify-out/callflow.html` local and ignored; never force-add them. This does not remove the HTML generation checks above. Do not commit caches, manifests, chunks, or `.graphify_*` intermediates other than `.graphify_labels.json` unless explicitly asked.
 
-Ensure `.gitattributes` contains:
-
-```gitattributes
-graphify-out/graph.json merge=graphify
-```
+Treat the generated graph as binary for Git conflicts. Never install a merge driver, watcher or hook that rewrites it automatically.

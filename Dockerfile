@@ -669,7 +669,7 @@ RUN if node /opt/codeflare/scripts/coding-agent-selection.mjs has "$CODEFLARE_CO
 # symlinks node_modules to this cache (instant, zero-copy).
 COPY preseed/agents/pi/package.json preseed/agents/pi/package-lock.json /opt/codeflare/pi-agent/npm/
 COPY scripts/patch-pi-hermes-live-index.mjs scripts/hermes-live-index.mjs scripts/hermes-live-index-worker.mjs scripts/patch-pi-smart-compact-repair.mjs /opt/codeflare/scripts/
-COPY scripts/verify-pi-lockstep.mjs scripts/patch-pi-goal-review-control.mjs scripts/patch-pi-plan-mode-tool-policy.mjs scripts/patch-pi-todo-loop-default-pause.mjs scripts/patch-pi-native-model-display.mjs scripts/patch-pi-subagents-notifications.mjs scripts/patch-rpiv-host-peers.mjs scripts/patch-rpiv-advisor-picker.mjs scripts/patch-rpiv-question-timeout.mjs scripts/rpiv-question-timeout.mjs /opt/codeflare/scripts/
+COPY scripts/verify-pi-lockstep.mjs scripts/patch-pi-goal-review-control.mjs scripts/patch-pi-plan-mode-tool-policy.mjs scripts/patch-pi-todo-loop-default-pause.mjs scripts/patch-pi-native-model-display.mjs scripts/patch-pi-tool-priority.mjs scripts/patch-pi-subagents-notifications.mjs scripts/patch-rpiv-host-peers.mjs scripts/patch-rpiv-advisor-picker.mjs scripts/patch-rpiv-question-timeout.mjs scripts/rpiv-question-timeout.mjs /opt/codeflare/scripts/
 # bufferutil / utf-8-validate are native (node-gyp) modules. Their
 # prebuilt-binary fetch is best-effort and falls back to a source compile, which needs
 # make + a C/C++ toolchain. stage-1 ships python3 but not make/gcc/g++ (those live only
@@ -700,12 +700,12 @@ RUN cd /opt/codeflare/pi-agent/npm && \
     node /opt/codeflare/scripts/verify-pi-lockstep.mjs \
       /opt/codeflare/npm-tools/package.json ./package.json \
       ./node_modules/@earendil-works/pi-coding-agent/package.json && \
-    node /opt/codeflare/scripts/patch-pi-native-model-display.mjs ./node_modules/@earendil-works/pi-coding-agent && \
+    node /opt/codeflare/scripts/patch-pi-tool-priority.mjs ./node_modules/@earendil-works/pi-coding-agent && \
     node /opt/codeflare/scripts/patch-rpiv-host-peers.mjs ./node_modules && \
     node /opt/codeflare/scripts/patch-rpiv-advisor-picker.mjs ./node_modules/@juicesharp/rpiv-advisor && \
     node /opt/codeflare/scripts/patch-rpiv-question-timeout.mjs ./node_modules/@juicesharp/rpiv-ask-user-question && \
     if [ -f /opt/codeflare/npm-tools/node_modules/@earendil-works/pi-coding-agent/package.json ]; then \
-      node /opt/codeflare/scripts/patch-pi-native-model-display.mjs /opt/codeflare/npm-tools/node_modules/@earendil-works/pi-coding-agent && \
+      node /opt/codeflare/scripts/patch-pi-tool-priority.mjs /opt/codeflare/npm-tools/node_modules/@earendil-works/pi-coding-agent && \
       node /opt/codeflare/scripts/verify-pi-lockstep.mjs --verify-runtime \
         /opt/codeflare/npm-tools/node_modules/@earendil-works/pi-coding-agent/package.json; \
     fi && \
@@ -869,14 +869,7 @@ rm -rf /var/lib/apt/lists/*
 # Drop installation cache in this layer, preserving the installed tool environment.
 uv cache clean
 
-# Expose the graphify CLI on the system PATH so non-interactive bash
-# subshells (hook scripts, memory-capture sonnet, vault-extract sonnet,
-# graphify-active-repo.sh) can resolve `command -v graphify`. uv installs
-# the shim at /root/.local/bin/graphify but that directory is not on the
-# default container PATH (/usr/local/bin:/usr/bin:/bin:...), so scripts
-# that gate on `command -v graphify` silently noop without this symlink.
-# Verified failure: graphify-active-repo.sh never seeds ~/.graphify/global-graph.json
-# in production prior to this fix.
+# Make Graphify available for explicit queries and repository builds.
 ln -sf /root/.local/share/uv/tools/graphifyy/bin/graphify /usr/local/bin/graphify
 
 # Smoke-test: ensure the CLI works and the MCP server module imports cleanly.
@@ -891,21 +884,6 @@ uv tool run --from graphifyy python3 -c "import graphify.serve; from importlib.m
 
 rm -f /tmp/graphify-plugin.json
 
-# Register the graphify semantic merge driver globally (REQ-AGENT-023).
-# When a repo's .gitattributes contains `graphify-out/graph.json merge=graphify`,
-# git hands conflicting graph.json files to this driver for semantic merge
-# instead of line-based merge (which would produce corrupt JSON). The driver
-# is part of the graphifyy install above; this just wires it into git config
-# globally so every repo in every session benefits with no per-clone setup.
-#
-# Tier independence is intentional: this lands in /etc/gitconfig (root user
-# global) regardless of session mode (default or advanced). Matches the
-# pattern that the graphify CLI + MCP server are also ambient capability
-# across modes per AD52 - only the discipline (hooks + rule + skill) is
-# advanced-gated. A default-mode session that never sees the graphify plugin
-# manifest still has a functional merge driver pointing at a real binary.
-git config --global merge.graphify.driver "graphify merge-driver %O %A %B"
-git config --global merge.graphify.name "graphify semantic graph.json merge"
 EOF
 
 # Make uv-installed shims available to all users (entrypoint runs as root)
@@ -1158,9 +1136,8 @@ COPY --chmod=0555 scripts/restore-operator-attachments.mjs scripts/materialize-o
 # Host-only fixed packet script and its adjacent evidence module; never sourced from a candidate checkout.
 COPY --chmod=0555 preseed/agents/claude/skills/review-scope/scripts/build-review-packet.mjs preseed/agents/claude/skills/review-scope/scripts/lane-evidence.mjs /opt/codeflare/operator-approved-packet/
 COPY transcript-retention.mjs /transcript-retention.mjs
-COPY --chmod=0555 scripts/publish-workspace-graphs.sh /opt/codeflare/scripts/
+COPY --chmod=0555 scripts/query_graph.py /opt/codeflare/scripts/
 COPY --chmod=0755 scripts/compact-session-captures.mjs /opt/codeflare/scripts/compact-session-captures.mjs
-COPY --chmod=0555 preseed/agents/pi/scripts/merge-vault-graph.py /opt/codeflare/scripts/merge-vault-graph.py
 RUN chmod +x /entrypoint.sh /transcript-retention.mjs && echo "Build timestamp $(date)" > /build-timestamp.txt
 
 # Qualify the Node 26-produced bundle on its declared Node 22 baseline.

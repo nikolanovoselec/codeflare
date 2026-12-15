@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { basename } from "node:path";
 import { executableShellCommands, shellCommandArguments, shellCommandExecutable } from "./guard-helpers";
@@ -34,65 +35,8 @@ export function clearCloneTargetState(): void {
   cloneTargetMap().clear();
 }
 
-export type GraphifyCloneAction = {
-  repo: string;
-  hasGraph: boolean;
-  mode: "existing-graph" | "missing-graph";
-  freshness?: "fresh" | "stale" | "unknown";
-  choices: string[];
-};
-
-export function graphifyCloneAction(repo: string, hasGraph: boolean, freshness?: "fresh" | "stale" | "unknown"): GraphifyCloneAction {
-  return {
-    repo,
-    hasGraph,
-    mode: hasGraph ? "existing-graph" : "missing-graph",
-    freshness: hasGraph ? (freshness ?? "unknown") : undefined,
-    choices: hasGraph
-      ? ["use existing graph as-is", "Full repo AST-only update", "Full repo semantic refresh"]
-      : ["Full repo AST-only build", "Full repo semantic build", "skip"],
-  };
-}
-
-export function renderGraphifyCloneDirective(action: GraphifyCloneAction): string {
-  if (action.mode === "existing-graph") {
-    const lead = action.freshness === "stale"
-      ? `Repository cloned at ${action.repo}; the existing graphify graph at ${action.repo}/graphify-out/graph.json is STALE (built at a commit other than git HEAD) and should be refreshed.`
-      : `Repository cloned at ${action.repo} and an existing graphify graph was found at ${action.repo}/graphify-out/graph.json.`;
-    return [
-      lead,
-      "Graph layout: repo graphs live under each checked-out repo's graphify-out/ directory; the Vault graph is the cumulative /home/user/Vault/graphify-out/vault-graph.json; the graph.json beside it is a copy each merge refreshes, empty until the first extraction, so never read or publish it as the vault graph; the merged global graph is /home/user/.graphify/global-graph.json. There is no /home/user/workspace/graphify-out graph.",
-      "Check freshness by comparing graph.json built_at_commit to git HEAD.",
-      "Do not update the graph automatically. If the graph is stale or freshness is unknown, ask the user which graph action to take before running any graph update:",
-      ...(action.freshness === "stale" ? ["Use the question ‘Graphify is stale. Refresh it?’ with the three choices below. Keep the graph paths, commit IDs, and internal instructions out of the visible question and option descriptions."] : []),
-      "1. Use the existing graph as-is. No files are modified.",
-      `2. Full repo AST-only update — run \`bash /home/user/.pi/agent/scripts/safe-graphify-update.sh ${action.repo}\` only after the user explicitly chooses this option.`,
-      "3. Full repo semantic refresh — invoke the `/graphify` skill from the repo root and tell it the user chose Full semantic intent at clone time; after detection, the skill must show the actual uncached file/subagent counts and get confirmation before dispatching semantic subagents. Semantic extraction must use Pi Agent subagents from this running session, never a headless backend/API-key extractor.",
-      `If fresh, print an information message only, then use \`graphify_query\`, \`graphify_path\`, and \`graphify_explain\` before broad text search. Codeflare Pi automatically retries those native tools against \`${action.repo}/graphify-out/graph.json\` if the first attempt looks at the workspace root; if that retry still fails, fall back to the CLI with \`--graph ${action.repo}/graphify-out/graph.json\`.`,
-      "Never run the AST update wrapper or a semantic refresh until the user has chosen the corresponding update option.",
-    ].join("\n");
-  }
-  return [
-    `Repository cloned at ${action.repo}; no graphify graph exists yet at ${action.repo}/graphify-out/graph.json.`,
-    "Graph layout: repo graphs live under each checked-out repo's graphify-out/ directory; the Vault graph is the cumulative /home/user/Vault/graphify-out/vault-graph.json; the graph.json beside it is a copy each merge refreshes, empty until the first extraction, so never read or publish it as the vault graph; the merged global graph is /home/user/.graphify/global-graph.json. There is no /home/user/workspace/graphify-out graph.",
-    "Before doing anything else with this repo, ask the user which graph action to take. Offer exactly these choices: Full repo AST-only build, Full repo semantic build, or no graph action.",
-    "If the user chooses Full repo AST-only build, invoke `/graphify` from the repo root and tell the skill the user already selected AST-only so it does not ask the same mode question again after detection.",
-    "If the user chooses Full repo semantic build, invoke `/graphify` from the repo root and tell the skill the user chose Full semantic intent at clone time; after detection, the skill must show the actual uncached file/subagent counts and get confirmation before dispatching semantic subagents.",
-    "If the user chooses no graph action, proceed without a graph and do not modify `graphify-out`. Do not use headless backend/API-key extraction for this interactive workflow; semantic extraction must use Pi Agent subagents from this running session.",
-  ].join("\n");
-}
-
-export function graphifyCloneDirective(repo: string, hasGraph: boolean): string {
-  return renderGraphifyCloneDirective(graphifyCloneAction(repo, hasGraph));
-}
-
 export function isFailedToolExecution(event: any): boolean {
   return event?.isError === true || event?.error === true || String(event?.status ?? "").toLowerCase() === "error";
-}
-
-export function graphifyPromptMarker(repo: string, sessionId = "default"): string {
-  const safe = `${sessionId}:${repo}`.replace(/[^A-Za-z0-9_.-]+/g, "_");
-  return `/tmp/codeflare-graphify-prompted-${safe}`;
 }
 
 // Retained for managed import compatibility; executable argv parsing owns clones.
@@ -169,56 +113,37 @@ export function cloneTargetPath(command: string, cwd: string, output?: string): 
   return resolveMaybeRelative(dest, effectiveCwd);
 }
 
-/** A parent's Git root is useful for graph triage, never for handover after clone. */
+/** Never offer a parent checkout for handover after a failed nested clone. */
 export function isNewCloneCheckout(target: string | undefined, root: string, hadGit: boolean | undefined): boolean {
   // Require a pre-tool observation of this exact destination; output alone cannot prove it was new.
   return target !== undefined && hadGit === false && target === root;
 }
 
-export type GraphifyClonePromptDecision = {
-  repo: string;
-  marker: string;
-  action: GraphifyCloneAction;
-};
-
-export function graphifyClonePromptDecision(options: {
-  command: string;
-  cwd: string;
-  sessionId: string;
-  failed: boolean;
-  output?: string;
-  findGitRoot: (path: string) => string | undefined;
-  hasGraph: (repo: string) => boolean;
-  exists: (path: string) => boolean;
-  freshness?: (repo: string) => "fresh" | "stale" | "unknown";
-}): GraphifyClonePromptDecision | undefined {
-  if (options.failed) return undefined;
-  const clonedPath = cloneTargetPath(options.command, options.cwd, options.output);
-  if (!clonedPath) return undefined;
-  if (!options.exists(clonedPath)) return undefined;          // target must exist on disk
-  const repo = options.findGitRoot(clonedPath);
-  if (!repo) return undefined;                                // must be a real git work-tree (no `?? clonedPath` fallback)
-  const freshness = options.hasGraph(repo) ? (options.freshness?.(repo) ?? "unknown") : undefined;
-  return {
-    repo,
-    marker: graphifyPromptMarker(repo, options.sessionId),
-    action: graphifyCloneAction(repo, options.hasGraph(repo), freshness),
-  };
+// Never run graph parsing on the interactive Pi thread.
+export function runGraphCommand(command: string, args: string[], cwd: string, signal?: AbortSignal): Promise<string> {
+  return new Promise((resolve, reject) => {
+    execFile("nice", ["-n", "19", command, ...args], {
+      cwd, encoding: "utf8", signal, timeout: 60_000, maxBuffer: 1024 * 1024,
+      env: { ...process.env, GRAPHIFY_NO_AUTO_REFRESH: "1", GRAPHIFY_QUERY_LOG_DISABLE: "1", GRAPHIFY_NO_TIPS: "1" },
+    }, (error, stdout, stderr) => {
+      if (error) reject(new Error(stderr.trim() || error.message));
+      else resolve(stdout.trim());
+    });
+  });
 }
 
-export type ResolvedGraph = { graphPath: string; cwd: string; scope: string };
+export type ResolvedGraph = { graphPath: string; cwd: string; scope: string; vaultGraph?: string };
 
-// Pure precedence (REQ-AGENT-023) behind graphify-native's graph resolution: the cwd repo graph
-// wins, then the active-repo sentinel's graph, then the merged global graph. cwd is FIRST because
-// graphify-native is ambient in every session mode and in review lanes — both run IN the repo,
-// where the advanced-only active-repo sentinel (written by codeflare-pi.ts) is absent or points at
-// a stale/other repo; trusting the sentinel first would query the wrong repo's (or the global) graph.
+// A known checkout excludes another checkout, never the canonical Vault.
 export function pickGraphSource(candidates: {
   cwdGraph?: ResolvedGraph;
   sentinelGraph?: ResolvedGraph;
-  globalGraph?: ResolvedGraph;
+  vaultGraph?: ResolvedGraph;
+  vaultOnly?: boolean;
 }): ResolvedGraph | undefined {
-  return candidates.cwdGraph || candidates.sentinelGraph || candidates.globalGraph;
+  const repo = candidates.cwdGraph ?? candidates.sentinelGraph;
+  if (candidates.vaultOnly || !repo) return candidates.vaultGraph;
+  return candidates.vaultGraph ? { ...repo, vaultGraph: candidates.vaultGraph.graphPath } : repo;
 }
 
 export default function () {

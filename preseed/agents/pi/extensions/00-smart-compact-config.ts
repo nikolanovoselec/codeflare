@@ -8,11 +8,12 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 
 // The extension fallback seeds absent settings; entrypoint owns startup enforcement.
 const defaults = {
-  "mode": "thorough",
+  "mode": "auto",
   "summaryThinkingLevel": "low",
   "autoTrigger": true,
   "autoTriggerStrategy": "background",
-  "minContextPercent": 80,
+  "minContextPercent": 75,
+  "prepareContextPercent": 70,
   "maxContextTokens": 0,
   "maxLlmCalls": 4,
   "maxLatencyMs": 240000,
@@ -39,10 +40,10 @@ const defaults = {
   "toolLoading": "off"
 };
 
-// Complete canonical settings for pi-smart-compact 10.8.1. Null model selectors
+// Complete canonical settings for pi-smart-compact 10.9.0. Null model selectors
 // inherit the session model; an empty backup path resolves under the active home.
 const startupProfile = {
-  mode: "thorough", profile: "balanced",
+  mode: "auto", profile: "balanced",
   profiles: {
     light: { summaryBudgetTokens: 10000, keepRecentTokens: 30000, minChunkTokens: 800, maxChunkTokens: 12000, singlePassMaxTokens: 40000, batchMaxTokens: 30000 },
     balanced: { summaryBudgetTokens: 6000, keepRecentTokens: 20000, minChunkTokens: 500, maxChunkTokens: 8000, singlePassMaxTokens: 30000, batchMaxTokens: 24000 },
@@ -52,7 +53,7 @@ const startupProfile = {
   summaryThinkingLevel: "low", segmentationThinkingLevel: "low",
   agentToolAccess: "inherit", toolLoading: "lazy", autoTrigger: true, showStatus: false,
   autoTriggerStrategy: "background", autoTriggerTimeoutMs: 300000,
-  backupEnabled: false, backupDir: "", minContextPercent: 80, prepareContextPercent: 70,
+  backupEnabled: false, backupDir: "", minContextPercent: 75, prepareContextPercent: 70,
   maxContextTokens: 0, requireApproval: false, scrubSecrets: true, scrubPii: false,
   maxLlmCalls: 10, maxLlmInputTokens: 0, codexMaxCallMs: 0, maxLatencyMs: 0,
   pendingTtlMs: 300000, pendingFingerprintTtlMs: 0, focusWeighting: true,

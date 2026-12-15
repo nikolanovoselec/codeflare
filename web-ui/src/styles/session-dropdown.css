@@ -6,24 +6,27 @@
   z-index: 49;
 }
 
-/* Desktop popover — background matches the dashboard panel so
-   SessionStatCard renders identically in both contexts.
-   No backdrop-filter: it creates a new stacking context that shifts
-   semi-transparent card backgrounds and breaks fixed-positioned children. */
+/* One backing across the cards and gaps. Keep the content fully opaque. */
+.session-dropdown {
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  background: rgba(31, 31, 34, 0.9);
+  border: 1px solid var(--color-border-default);
+  box-shadow: var(--shadow-lg);
+  animation: fadeInUp 200ms ease-out;
+}
+
 .session-dropdown--popover {
   position: absolute;
   top: calc(100% + 8px);
   left: 0;
-  width: calc(var(--dashboard-left-width, 280px) + 1px);
-  max-height: calc(100vh - 100px);
-  overflow-y: auto;
-  background: rgba(31, 31, 34, 1);
-  border: 1px solid var(--color-border-default);
+  /* A 468px Dashboard column plus the popover border and padding. */
+  --session-column: calc((var(--dashboard-max-width) - var(--dashboard-section-gap)) / 2);
+  width: min(var(--session-column) + 2 * var(--space-4) + 2px, 100dvw - 96px);
+  max-height: calc(100dvh - 100px);
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-lg);
   padding: var(--space-4);
   z-index: 80;
-  animation: fadeInUp 200ms ease-out;
 }
 
 /* Mobile bottom sheet */
@@ -34,24 +37,40 @@
   left: 0;
   right: 0;
   min-width: auto;
-  max-height: 60vh;
-  overflow-y: auto;
-  background: rgba(31, 31, 34, 1);
-  border: 1px solid var(--color-border-default);
+  max-height: 60dvh;
   border-radius: var(--radius-xl) var(--radius-xl) 0 0;
-  box-shadow: var(--shadow-lg);
   padding: var(--space-3);
+  padding-bottom: calc(var(--space-3) + env(safe-area-inset-bottom));
   z-index: 200;
-  animation: fadeInUp 200ms ease-out;
 }
 
-.session-dropdown__list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
+.session-dropdown__list:not(:empty) {
+  border: 1px solid #555;
+  border-radius: var(--radius-lg);
+}
+
+.session-dropdown__list .stat-card.session-stat-card {
+  border: none;
+  border-radius: 0;
+}
+
+.session-dropdown__selectable-card:first-child .session-stat-card {
+  border-start-start-radius: 7px;
+  border-start-end-radius: 7px;
+}
+
+.session-dropdown__selectable-card:last-child .session-stat-card {
+  border-end-start-radius: 7px;
+  border-end-end-radius: 7px;
+}
+
+.session-dropdown__selectable-card + .session-dropdown__selectable-card {
+  /* The card paints the divider above its fill, not behind it on the wrapper. */
+  --session-gap: 1px;
 }
 
 .session-dropdown__new-session {
+  text-transform: uppercase;
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -147,13 +166,9 @@
   display: block;
 }
 
-.session-dropdown__selectable-card {
-  border-radius: var(--radius-lg);
-}
-
-.session-dropdown__selectable-card--selected {
+.session-dropdown__selectable-card--selected .session-stat-card {
   outline: 2px solid var(--color-success);
-  outline-offset: 1px;
+  outline-offset: -4px;
 }
 
 .session-dropdown__selectable-card--disabled {

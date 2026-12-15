@@ -51,11 +51,11 @@ if [ -f "$LAST_MARKER" ] && [ ! "$VARS_FILE" -nt "$LAST_MARKER" ]; then
 fi
 
 # In-flight guard: prevent re-emitting while an extraction agent is
-# already running. Created here, deleted by the agent in step 7.
+# already running. Created here, deleted by the agent in step 4.
 # 30-minute TTL: real extraction runs measured at ~18 min on large change
 # sets (30+ files); the previous 5-minute TTL expired mid-run, so the hook
 # treated a live run as crashed and dispatched a second concurrent agent
-# that raced the first on the shared chunk file. A genuinely crashed run
+# that raced the first on the manifest. A genuinely crashed run
 # now delays re-extraction by up to 30 min; the daemon's high-water-mark
 # re-detection makes that eventual, not lost.
 IN_FLIGHT="$HOOK_CACHE/vault-extract.in-flight"

@@ -1,5 +1,5 @@
 # Graphify routing
 
-When a repository graph exists, use Graphify before broad architecture, dependency, ownership, call-flow, or where-implemented searches. Use available Graphify query tools; Pi activates hidden `graphify_query`, `graphify_path`, or `graphify_explain` tools through `capability`.
+Use Graphify only when the user explicitly requests it or invokes `/graphify`. Otherwise use source, tests, and decision records directly. Do not probe for graphs, prompt after a clone, or install watchers or rebuild hooks.
 
-Skip Graphify for known-file edits, Git or CI state, and code changed during the current task. Current source outranks stale graph evidence. Never build or refresh a graph without explicit user authorization; advanced sessions load `graphify` for that workflow.
+For requested queries, use the available Graphify tools. Pi can activate `graphify_query`, `graphify_path`, or `graphify_explain` through `capability`. Queries are read-only and use only the selected repo and Vault. Current source outranks stale graph evidence. Load `graphify` for explicitly requested repository builds; commit results only to that repo. Only semantic extraction of new or changed Vault files updates the Vault graph.

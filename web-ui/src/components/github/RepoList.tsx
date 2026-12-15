@@ -1,11 +1,24 @@
-import { Component, For, Show } from 'solid-js';
+import { Component, For, onCleanup, Show } from 'solid-js';
 import { githubStore } from '../../stores/github';
 import RepoRow from './RepoRow';
 import ConnectCard from './ConnectCard';
 
-// Renders the filtered repo list with loading / empty states and a
-// "Load more" affordance gated on hasMore. Pure composition over RepoRow.
-const RepoList: Component<{ vibeOnly?: boolean }> = (props) => {
+const RepoList: Component<{ dialogEpoch: number }> = (props) => {
+  const blockingError = () => githubStore.error && !githubStore.continuationFailed;
+  const unfiltered = () => !githubStore.searchQuery.trim();
+  const canContinue = () => githubStore.hasMore && unfiltered()
+    && !githubStore.loadingMore && !githubStore.continuationFailed;
+  const observeEnd = (target: HTMLSpanElement) => {
+    // Observe through both the inner scroller and the outer viewport. A
+    // non-overflowing list needs no scroll to reach its end; hidden faces do not intersect.
+    let observing = true;
+    const observer = new IntersectionObserver(entries => {
+      if (observing && canContinue() && target.getClientRects().length > 0 && !target.closest('[hidden], [inert]')
+        && entries.some(entry => entry.isIntersecting && entry.intersectionRatio >= 0.5)) void githubStore.loadMore();
+    }, { threshold: 0.5 });
+    observer.observe(target);
+    onCleanup(() => { observing = false; observer.disconnect(); });
+  };
   return (
     <div class="github-repo-list" data-testid="github-repo-list">
       <Show when={githubStore.loading}>
@@ -15,7 +28,7 @@ const RepoList: Component<{ vibeOnly?: boolean }> = (props) => {
         </div>
       </Show>
 
-      <Show when={!githubStore.loading && githubStore.error}>
+      <Show when={!githubStore.loading && blockingError()}>
         <div class="github-error" data-testid="github-error">
           <Show when={githubStore.repoErrorCode === 'GITHUB_CREDENTIAL_REJECTED' || githubStore.repoErrorCode === 'NOT_CONNECTED'} fallback={
             <>
@@ -27,41 +40,47 @@ const RepoList: Component<{ vibeOnly?: boolean }> = (props) => {
             <p role="status">{githubStore.repoErrorCode === 'NOT_CONNECTED'
               ? 'Connect GitHub to load your repositories.'
               : 'GitHub rejected your connection. Reconnect to load your repositories.'}</p>
-            <ConnectCard reconnect={githubStore.repoErrorCode !== 'NOT_CONNECTED'} />
+            <ConnectCard compact={githubStore.repoErrorCode === 'NOT_CONNECTED'}
+              reconnect={githubStore.repoErrorCode !== 'NOT_CONNECTED'} dialogEpoch={props.dialogEpoch} />
           </Show>
         </div>
       </Show>
 
-      <Show when={!githubStore.loading && !githubStore.error && githubStore.repos.length === 0}>
+      <Show when={!githubStore.loading && !blockingError() && githubStore.repos.length === 0}>
         <div class="github-empty" data-testid="github-empty" data-empty-state="no-repositories">
           You currently have no repositories, start a session and create one.
         </div>
       </Show>
 
-      <Show when={!githubStore.loading && !githubStore.error && githubStore.repos.length > 0 && githubStore.filteredRepos.length === 0}>
+      <Show when={!githubStore.loading && !blockingError() && githubStore.repos.length > 0 && githubStore.filteredRepos.length === 0}>
         <div class="github-empty" data-testid="github-empty" data-empty-state="no-search-results">
           No repositories found.
         </div>
       </Show>
 
-      <Show when={!githubStore.loading && !githubStore.error && githubStore.filteredRepos.length > 0}>
-        <div class="github-repo-rows" data-testid="github-repo-rows">
+      <Show when={!githubStore.loading && !blockingError() && githubStore.filteredRepos.length > 0}>
+        <div class="github-repo-rows" data-testid="github-repo-rows" role="region" aria-label="Repositories" tabIndex={0}>
           <For each={githubStore.filteredRepos}>
-            {(repo) => <RepoRow repo={repo} vibeOnly={props.vibeOnly} />}
+            {(repo) => <RepoRow repo={repo} dialogEpoch={props.dialogEpoch} />}
           </For>
+          <Show when={canContinue()}>
+            <span class="github-repo-end" aria-hidden="true" ref={observeEnd} />
+          </Show>
         </div>
+      </Show>
 
-        <Show when={githubStore.hasMore}>
-          <button
-            type="button"
-            class="github-load-more-btn"
-            data-testid="github-load-more-btn"
-            disabled={githubStore.loadingMore}
-            onClick={() => void githubStore.loadMore()}
-          >
-            {githubStore.loadingMore ? 'Loading...' : 'Load more'}
-          </button>
-        </Show>
+      <Show when={githubStore.loadingMore}>
+        <div class="github-pagination-status" role="status">Loading more repositories…</div>
+      </Show>
+      <Show when={githubStore.continuationFailed}>
+        <div class="github-pagination-status">
+          <p role="status">Couldn’t load more repositories.</p>
+          <Show when={unfiltered()}>
+            <button type="button" class="github-retry-btn" onClick={() => void githubStore.loadMore({ retry: true })}>
+              Retry loading more repositories
+            </button>
+          </Show>
+        </div>
       </Show>
     </div>
   );

@@ -124,15 +124,13 @@ describe('memory-capture.sh - input gating / REQ-MEM-002 (capture triggers every
 
 // REQ-MEM-002 AC2 / REQ-MEM-026 AC1 (no counter: distinguish brand-new from resumed)
 describe('memory-capture.sh - first-run baseline + resume detection / REQ-MEM-010 (memory capture hook plumbing)', () => {
-  // REQ-MEM-002 AC2 + REQ-MEM-010 AC3: brand-new session (1 prompt) baselines and emits directive
-  it('first run on a brand-new session baselines and emits memory-scan directive', () => {
+  // REQ-MEM-002 AC2 + REQ-MEM-010 AC3: brand-new session (1 prompt) baselines silently
+  it('first run on a brand-new session baselines without requesting graph access', () => {
     const fx = makeFixture();
     const t = writeTranscript(fx.home, [realUserLine('first message')]);
     const r = runHook(fx, { transcriptPath: t, sessionId: 'sess-first' });
     assert.equal(r.status, 0);
-    const out = JSON.parse(r.stdout);
-    assert.equal(out.hookSpecificOutput.hookEventName, 'UserPromptSubmit');
-    assert.match(out.hookSpecificOutput.additionalContext, /query the unified graph/i);
+    assert.equal(r.stdout, '');
     // Counter file written under MEMCAP_COUNTER_DIR (not $HOME/.memory)
     const counterFile = join(fx.counterDir, 'sess-first');
     assert.equal(existsSync(counterFile), true);
@@ -147,7 +145,7 @@ describe('memory-capture.sh - first-run baseline + resume detection / REQ-MEM-01
   });
 
   // REQ-MEM-026 AC1: resumed session (no counter + transcript has >1 prompt)
-  // force-fires capture from line 1 AND re-emits graph-query directive.
+  // force-fires capture from line 1 without instructing the model.
   // Models the canonical codeflare resume path: container recycled, /tmp wiped,
   // transcript restored on disk, CURRENT_COUNT reflects accumulated prior prompts.
   it('AC7 - missing counter + transcript with >1 prompt force-fires capture from line 1', () => {
@@ -164,14 +162,8 @@ describe('memory-capture.sh - first-run baseline + resume detection / REQ-MEM-01
     const v = JSON.parse(readFileSync(vars, 'utf-8'));
     assert.equal(v.last_line, '0', 'AC7: zero lines consumed means capture starts at transcript line 1');
     assert.equal(v.current_count, '8', 'AC7: capture covers all prior prompts');
-    // AC7 second contract: graph-query directive re-emitted
-    assert.match(
-      out.hookSpecificOutput.additionalContext,
-      /query the unified graph/i,
-      'AC7: must re-emit graph-query directive on resume',
-    );
-    // Capture directive also present, evidenced by the armed request rather
-    // than by matching the directive's wording back to itself.
+    assert.equal(out.hookSpecificOutput, undefined);
+    assert.match(out.systemMessage, /Memory capture started/);
     assert.equal(v.attempts, 1, 'AC7: the resume capture must be armed for delivery');
     assert.match(v.capture_file, /\/Vault\/Raw\/Sessions\/.+\.md$/);
     // The counter must NOT advance here. It used to, which meant a resume
@@ -200,9 +192,7 @@ describe('memory-capture.sh - first-run baseline + resume detection / REQ-MEM-01
     const t = writeTranscript(fx.home, [realUserLine('only prompt')]);
     const r = runHook(fx, { transcriptPath: t, sessionId: 'sess-edge' });
     assert.equal(r.status, 0);
-    // Directive emitted (graph-query nudge)
-    const out = JSON.parse(r.stdout);
-    assert.match(out.hookSpecificOutput.additionalContext, /query the unified graph/i);
+    assert.equal(r.stdout, '');
     // Capture must NOT have fired
     assert.equal(
       existsSync(join(fx.counterDir, 'sess-edge.vars')),
@@ -453,11 +443,12 @@ describe('memory-capture.sh - tilde expansion', () => {
 describe('memory-capture.sh - output protocol', () => {
   it('output is valid UserPromptSubmit JSON, never Stop-hook decision/block', () => {
     const fx = makeFixture();
-    const t = writeTranscript(fx.home, [realUserLine('first message')]);
+    const t = writeTranscript(fx.home, [realUserLine('first message'), realUserLine('second')]);
     const r = runHook(fx, { transcriptPath: t, sessionId: 'sess-p' });
     assert.equal(r.status, 0);
     const out = JSON.parse(r.stdout);
-    assert.equal(out.hookSpecificOutput.hookEventName, 'UserPromptSubmit');
+    assert.match(out.systemMessage, /Memory capture started/);
+    assert.equal(out.hookSpecificOutput, undefined);
     assert.equal(out.decision, undefined,
       'UserPromptSubmit hook must not emit decision field');
   });
@@ -563,9 +554,6 @@ const poll = setInterval(() => {
 // an artifact exists to prove it was.
 describe('memory-capture.sh - bounded re-delivery and giveup / REQ-MEM-020', () => {
   function armed(fx, sessionId = 'sess-redeliver') {
-    // A committed counter makes this a mid-session fixture. Without one the
-    // hook reads a fresh container and prepends the graph-query directive to
-    // every emission, which would mask what these tests are asserting.
     writeFileSync(join(fx.counterDir, sessionId), '0\n1\n');
     const lines = [];
     for (let i = 0; i < 21; i++) lines.push(realUserLine(`prompt ${i}`));
@@ -696,9 +684,6 @@ describe('memory-capture.sh - bounded re-delivery and giveup / REQ-MEM-020', () 
     const { transcriptPath, sessionId } = armed(fx);
     const second = runHook(fx, { transcriptPath, sessionId });
     assert.equal(second.status, 0);
-    // The relaunch is observable in the request's own attempt count. The
-    // hook's stdout is not the evidence here: it still carries the graph-scan
-    // context, which says nothing about whether a launch happened.
     assert.equal(varsOf(fx, sessionId).attempts, 2,
       'each launch must be counted, or the giveup latch can never be reached');
   });
@@ -803,7 +788,8 @@ describe('publish-memory-capture.sh - artifact-gated commit / REQ-MEM-020', () =
     const dir = tempDir('memcap-pub-');
     const counterFile = join(dir, 'sess-pub');
     const varsFile = join(dir, 'sess-pub.vars');
-    const captureFile = join(dir, 'capture.md');
+    const captureFile = join(dir, 'Vault', 'Raw', 'Sessions', '2026-01-02T03-04-05Z-sess-pub.md');
+    mkdirSync(dirname(captureFile), { recursive: true });
     writeFileSync(counterFile, '3\n9\n');
     writeFileSync(varsFile, JSON.stringify({
       capture_file: captureFile,
@@ -819,11 +805,7 @@ describe('publish-memory-capture.sh - artifact-gated commit / REQ-MEM-020', () =
       encoding: 'utf-8',
       env: {
         ...process.env,
-        MEMCAP_GRAPH_LOCK: join(fx.dir, 'lock'),
-        MEMCAP_PYTHON_BIN: '/bin/true',
-        MEMCAP_MERGE_SCRIPT: 'ignored',
-        MEMCAP_GRAPHIFY_BIN: '/bin/true',
-        MEMCAP_VAULT_GRAPH: 'ignored',
+        HOME: fx.dir,
       },
     });
   }

@@ -23,14 +23,6 @@ interface UploadItem {
   recovery?: { key: string; uploadId: string; discovered?: boolean; aborting?: boolean };
 }
 
-interface StorageStats {
-  totalFiles: number;
-  totalFolders: number;
-  totalSizeBytes: number;
-  bucketName?: string;
-  maxStorageBytes?: number | null;
-}
-
 interface PreviewFile {
   key: string;
   type: 'text' | 'image' | 'binary';
@@ -66,7 +58,8 @@ interface StorageState {
   selectedPrefixes: string[];
   isTruncated: boolean;
   nextContinuationToken: string | null;
-  stats: StorageStats | null;
+  stats: storageApi.StorageStatsResponse | null;
+  statsError: boolean;
   previewFile: PreviewFile | null;
   backgroundRefreshing: boolean;
   workerName: string;
@@ -104,6 +97,7 @@ const initialState: StorageState = {
   isTruncated: false,
   nextContinuationToken: null,
   stats: null,
+  statsError: false,
   previewFile: null,
   backgroundRefreshing: false,
   workerName: 'codeflare',
@@ -128,6 +122,7 @@ let syncResultClearTimer: number | null = null;
 let statsRequest: Promise<void> | undefined;
 let statsReadSequence = 0;
 let publishedStatsRead = 0;
+let staleTotalsThrough = 0;
 
 // REQ-STOR-015 AC6: after fan-out triggers SIGUSR1 on each daemon, poll
 // /api/container/startup-status until every triggered session has left
@@ -201,6 +196,17 @@ async function pollSessionSyncCompletion(sessionIds: string[]): Promise<void> {
 const [state, setState] = createStore<StorageState>({ ...initialState });
 let nextUploadId = 0;
 
+// A hard invalidation rejects the entire pending response, including metadata.
+function fenceStatsReads() {
+  publishedStatsRead = statsReadSequence;
+  statsRequest = undefined;
+}
+
+function invalidateFolderTotals() {
+  fenceStatsReads();
+  setState(produce(s => { if (s.stats) delete s.stats.folderTotals; }));
+}
+
 export const storageStore = {
   get objects() { return state.objects; },
   get prefixes() { return state.prefixes; },
@@ -218,6 +224,7 @@ export const storageStore = {
   get isTruncated() { return state.isTruncated; },
   get nextContinuationToken() { return state.nextContinuationToken; },
   get stats() { return state.stats; },
+  get statsError() { return state.statsError; },
   get previewFile() { return state.previewFile; },
   get backgroundRefreshing() { return state.backgroundRefreshing; },
   get workerName() { return state.workerName; },
@@ -367,6 +374,7 @@ export const storageStore = {
     const key = state.currentPrefix + name.replace(/\/+$/, '') + '/';
     try {
       await storageApi.uploadFile(key, '');
+      invalidateFolderTotals();
       await storageStore.refresh();
     } catch (e) {
       setState('error', e instanceof Error ? e.message : 'Failed to create folder');
@@ -434,6 +442,7 @@ export const storageStore = {
           }
         }));
 
+        invalidateFolderTotals();
         uploaded = true;
         // Auto-dismiss completed upload
         setTimeout(() => {
@@ -506,6 +515,7 @@ export const storageStore = {
       const keys = state.selectedKeys.length > 0 ? [...state.selectedKeys] : undefined;
       const prefixes = state.selectedPrefixes.length > 0 ? [...state.selectedPrefixes] : undefined;
       await storageApi.deleteFiles(keys, prefixes);
+      invalidateFolderTotals();
       storageStore.setSelection([], []);
       await storageStore.refresh();
     } catch (err) {
@@ -553,12 +563,35 @@ export const storageStore = {
   fetchStats({ fresh = false } = {}) {
     if (!fresh && statsRequest) return statsRequest;
     const sequence = ++statsReadSequence;
+    setState(produce(s => {
+      s.statsError = false;
+      if (s.stats) delete s.stats.folderTotals;
+    }));
     const request: Promise<void> = Promise.resolve(storageApi.getStats()).then(stats => {
       if (sequence <= publishedStatsRead) return;
       publishedStatsRead = sequence;
-      setState('stats', stats);
+      if (sequence <= staleTotalsThrough) {
+        // Ancillary polling superseded the counts, but cannot supply the bucket or quota.
+        const current = state.stats;
+        if (sequence !== statsReadSequence || !current || !stats.bucketName
+          || (current.bucketName && current.bucketName !== stats.bucketName)) return;
+        setState('stats', {
+          ...current,
+          bucketName: stats.bucketName,
+          maxStorageBytes: current.maxStorageBytes === undefined ? stats.maxStorageBytes : current.maxStorageBytes,
+        });
+        return;
+      }
+      // Replace the whole response: merging would retain another bucket's
+      // details when the new response omits optional fields.
+      setState(produce(s => {
+        s.stats = { ...stats };
+        if (sequence !== statsReadSequence) delete s.stats.folderTotals;
+        s.statsError = false;
+      }));
     }).catch(() => {
-      // Background quota updates must not replace the folder listing or its error.
+      // Keep errors separate from listing state, including on initial load.
+      if (sequence === statsReadSequence && sequence > publishedStatsRead) setState('statsError', true);
     }).finally(() => {
       if (statsRequest === request) statsRequest = undefined;
     });
@@ -667,17 +700,26 @@ export const storageStore = {
   },
 };
 
-/** Update stats from batch-status polling. Preserves maxStorageBytes and bucketName
- *  from the last fetchStats() call — batch-status doesn't include quota info. */
+/** Ancillary polling supplies only bucket totals. Unchanged totals retain detail. */
 export function updateStatsFromBatch(stats: { totalFiles: number; totalFolders: number; totalSizeBytes: number }): void {
-  setState('stats', (prev) => ({
-    ...prev,
-    ...stats,
+  const prev = state.stats;
+  if (prev && prev.totalFiles === stats.totalFiles && prev.totalFolders === stats.totalFolders
+    && prev.totalSizeBytes === stats.totalSizeBytes) return;
+  if (prev) {
+    // Keep an incomplete summary's in-flight hydration shared with overlapping entries.
+    if (!prev.bucketName || prev.maxStorageBytes === undefined) staleTotalsThrough = statsReadSequence;
+    else fenceStatsReads();
+  }
+  setState(produce(s => {
+    s.stats = { ...s.stats, ...stats };
+    delete s.stats.folderTotals;
   }));
 }
 
 /** @internal test-only */
 export function _resetForTests() {
+  publishedStatsRead = statsReadSequence;
+  statsRequest = undefined;
   setState(produce((s) => {
     Object.assign(s, { ...initialState, selectedKeys: [], selectedPrefixes: [], uploads: [], backgroundRefreshing: false });
   }));

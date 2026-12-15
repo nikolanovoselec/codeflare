@@ -84,6 +84,7 @@ it('selects Pi qualification for shared Host and container lifecycle changes', (
     'src/routes/container/lifecycle.ts',
     'src/routes/session/shutdown.ts',
     'scripts/ci/smoke-pi-web-services.mjs',
+    'scripts/patch-pi-tool-priority.mjs',
     'scripts/patch-pi-goal-review-control.mjs',
     'scripts/patch-pi-plan-mode-tool-policy.mjs',
     'scripts/patch-pi-todo-loop-default-pause.mjs',
@@ -110,7 +111,7 @@ describe('deployment container image input hash', () => {
       'entrypoint.sh',
       'transcript-retention.mjs',
       'scripts/compact-session-captures.mjs',
-      'scripts/publish-workspace-graphs.sh',
+      'scripts/query_graph.py',
       'scripts/rclone-conflict-cleanup.sh',
       'scripts/browser-run-attach.mjs',
       'scripts/merge-pi-mcp-portals.mjs',
@@ -147,6 +148,7 @@ describe('deployment container image input hash', () => {
       'scripts/patch-pi-plan-mode-tool-policy.mjs',
       'scripts/patch-pi-todo-loop-default-pause.mjs',
       'scripts/patch-pi-native-model-display.mjs',
+      'scripts/patch-pi-tool-priority.mjs',
       'scripts/patch-pi-subagents-notifications.mjs',
       'scripts/patch-rpiv-host-peers.mjs',
       'scripts/patch-rpiv-advisor-picker.mjs',
@@ -209,15 +211,15 @@ describe('deployment container image input hash', () => {
     const compactorTag = imageHashResult().tag;
     assert.notEqual(compactorTag, retentionTag);
 
-    write('scripts/publish-workspace-graphs.sh', 'publisher change\n');
-    commit('workspace publisher change');
-    const publisherTag = imageHashResult().tag;
-    assert.notEqual(publisherTag, compactorTag);
+    write('scripts/query_graph.py', 'query scope change\n');
+    commit('query scope change');
+    const queryTag = imageHashResult().tag;
+    assert.notEqual(queryTag, compactorTag);
 
     write('scripts/materialize-operator-inputs.mjs', 'approved input mapping change\n');
     commit('approved input mapping change');
     const materializerTag = imageHashResult().tag;
-    assert.notEqual(materializerTag, publisherTag);
+    assert.notEqual(materializerTag, queryTag);
 
     write('scripts/rclone-conflict-cleanup.sh', 'bounded cleanup change\n');
     commit('conflict cleanup change');

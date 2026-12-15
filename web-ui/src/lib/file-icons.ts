@@ -7,6 +7,7 @@ const EXTENSION_MAP: Record<string, FileIcon> = {
   '.jsx': { color: '#f7df1e', label: 'JavaScript' },
   '.json': { color: '#f59e0b', label: 'JSON' },
   '.md': { color: '#6b7280', label: 'Markdown' },
+  '.markdown': { color: '#6b7280', label: 'Markdown' },
   '.css': { color: '#3b82f6', label: 'CSS' },
   '.html': { color: '#e34f26', label: 'HTML' },
   '.py': { color: '#3572a5', label: 'Python' },
@@ -24,5 +25,9 @@ export function getFileIcon(filename: string, isFolder?: boolean): FileIcon {
   if (dotIndex <= 0) return DEFAULT_ICON;
 
   const ext = basename.slice(dotIndex).toLowerCase();
+  if (['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg'].includes(ext)) return { ...DEFAULT_ICON, label: 'Picture' };
+  if (['.zip', '.tar', '.gz', '.7z', '.rar'].includes(ext)) return { ...DEFAULT_ICON, label: 'Archive' };
+  if (ext === '.pdf') return { ...DEFAULT_ICON, label: 'PDF' };
+  if (ext === '.txt') return { ...DEFAULT_ICON, label: 'Plain text' };
   return EXTENSION_MAP[ext] ?? DEFAULT_ICON;
 }

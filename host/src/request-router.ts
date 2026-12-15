@@ -16,7 +16,7 @@ import type { PiWebProxy } from './pi-web-proxy.js';
 import { ownerInference, OperatorInferenceRefusal, type OperatorInferenceOwner,
   type OperatorInferenceOwnerResolver } from './operator-inference.js';
 import { emitRaw, type RawLogContext } from './operator-raw-logging.js';
-import { getRestoreWarning, getSyncStatus, getSystemMetrics, collectWorkspaceRepos, isWorkspaceInventoryReady, getRepositoryRestoreStatus, getRepositoryRestoreRepos } from './metrics.js';
+import { transcriptSize, type TranscriptSource, getRestoreWarning, getSyncStatus, getSystemMetrics, collectWorkspaceRepos, isWorkspaceInventoryReady, getRepositoryRestoreStatus, getRepositoryRestoreRepos } from './metrics.js';
 import { evaluateFinalSync } from './final-sync.js';
 import type { PiMemoryShutdown } from './pi-memory-shutdown.js';
 import type { createHermesShutdownService } from './hermes-shutdown-service.js';
@@ -97,6 +97,7 @@ export interface RequestRouterDeps {
   silverbullet: ProxyTarget;
   openvscode: ProxyTarget;
   piWeb?: PiWebProxy;
+  transcript?: TranscriptSource;
   /** Present only for a parent-configured restricted operator session; container auth remains outermost. */
   operatorPi?: OperatorPiHttpController;
   /** Configured owner SDK services; never supplied by an HTTP caller or a restricted Conductor profile. */
@@ -108,7 +109,7 @@ export interface RequestRouterDeps {
   /** Production composition and focused router tests can provide the queue owner directly. */
   drainAgentEvents?: AgentEventDrainer['drainAgentEvents'];
   enqueueAgentEvent?: (kind: AgentEventKind) => boolean;
-  workspaceReady?: () => Promise<boolean | 'restore-timeout'>;
+  workspaceReady?: () => Promise<boolean>;
   onRepositoryCloned?: (path: string) => void | Promise<void>;
   /** Quiesce registered foreground memory writers before the authoritative final sync. */
   prepareTranscriptSync?: () => Promise<void>;
@@ -287,7 +288,7 @@ function safeJsonResponseBody(body: string): string {
 
 export function createRequestHandler(deps: RequestRouterDeps): (req: http.IncomingMessage, res: http.ServerResponse) => Promise<void> {
   const { sessionManager, log } = deps;
-  let graphPublication: 'idle' | 'pending' | 'complete' | 'restore-timeout' = 'idle';
+  let readyMarker: 'idle' | 'pending' | 'complete' = 'idle';
 
   return async (req: http.IncomingMessage, res: http.ServerResponse): Promise<void> => {
     const { pathname, search } = parseUrl(req.url ?? '');
@@ -316,26 +317,25 @@ export function createRequestHandler(deps: RequestRouterDeps): (req: http.Incomi
     }
 
     if (pathname === '/internal/workspace-ready') {
-      const publish = deps.workspaceReady;
-      if (!publish || method !== 'POST' || search) { res.writeHead(404).end(); return; }
-      const readyToPublish = () => {
+      const markReady = deps.workspaceReady;
+      if (!markReady || method !== 'POST' || search) { res.writeHead(404).end(); return; }
+      const isReady = () => {
         const ready = deps.readiness();
         return ready.initFlagObserved && !ready.startupPolicyError && (ready.terminalServiceReady || ready.editorReady);
       };
-      if (!readyToPublish()) { res.writeHead(409).end(); return; }
-      if (graphPublication === 'idle') {
-        graphPublication = 'pending';
-        const attempt = () => Promise.resolve().then(publish).catch(() => false as const);
+      if (!isReady()) { res.writeHead(409).end(); return; }
+      if (readyMarker === 'idle') {
+        readyMarker = 'pending';
+        const attempt = () => Promise.resolve().then(markReady).catch(() => false as const);
         void (async () => {
           let result = await attempt();
           if (result === false) {
             await new Promise<void>(resolve => setTimeout(resolve, 1000).unref());
-            // Retry the accepted job, including a failed marker write or spawn.
-            if (readyToPublish()) result = await attempt();
+            // Retry a failed marker write only while the workspace is still ready.
+            if (isReady()) result = await attempt();
           }
-          // Restore expiry is terminal for this Host even if readiness is redelivered.
-          graphPublication = result === true ? 'complete' : result || 'idle';
-          if (result !== true) log('warn', 'Workspace graph publication did not complete');
+          readyMarker = result ? 'complete' : 'idle';
+          if (result !== true) log('warn', 'Could not mark the workspace ready');
         })();
       }
       res.writeHead(204).end();
@@ -557,7 +557,9 @@ export function createRequestHandler(deps: RequestRouterDeps): (req: http.Incomi
         && await fs.promises.readFile(`${SYNC_RUNTIME_DIR}/hermes-restore-synced`, 'utf8').catch(() => '') === `${receipt}\n`
         ? receipt : undefined;
       const syncInfo = getSyncStatus();
-      const sysMetrics = await getSystemMetrics(log);
+      const [sysMetrics, transcriptBytes] = await Promise.all([
+        getSystemMetrics(log), deps.transcript && transcriptSize(deps.transcript),
+      ]);
       const activity = deps.activityTracker.getActivityInfo(sessionManager);
       const inventoryFields = inventory === 'defer' ? { workspaceInventoryReady: inventoryReady }
         : { workspaceRepos: inventoryReady ? await collectWorkspaceRepos(resolveWorkspaceRoot(process.env), log) : undefined };
@@ -566,6 +568,7 @@ export function createRequestHandler(deps: RequestRouterDeps): (req: http.Incomi
       res.end(JSON.stringify({
         lastInputAt: activity.lastInputAt ?? null,
         cpu: sysMetrics.cpu,
+        transcriptBytes,
         memory: sysMetrics.mem,
         disk: sysMetrics.hdd,
         syncStatus: syncInfo.status,

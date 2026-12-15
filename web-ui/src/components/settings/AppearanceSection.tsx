@@ -92,10 +92,10 @@ const AppearanceSection: Component<AppearanceSectionProps> = (props) => {
         </a>
       </section>
 
-      {/* Tips & Tricks */}
+      {/* Dashboard tips */}
       <section class="settings-section">
         <div class="setting-row setting-row--clickable" onClick={(e) => {
-          if (!(e.target as HTMLElement).closest('.toggle')) props.updateSetting('showTips', !props.showTips());
+          if (!(e.target as HTMLElement).closest('.toggle, label')) props.updateSetting('showTips', !props.showTips());
         }}>
           <label class="type-label" for="settings-show-tips">Show tips on dashboard</label>
           <button
@@ -105,14 +105,15 @@ const AppearanceSection: Component<AppearanceSectionProps> = (props) => {
             onClick={() => props.updateSetting('showTips', !props.showTips())}
             role="switch"
             aria-checked={props.showTips()}
+            aria-describedby="settings-show-tips-hint"
             data-testid="settings-show-tips-toggle"
           >
             <span class="toggle-thumb" />
           </button>
         </div>
         <div class="setting-row setting-row--column-gap">
-          <span class="settings-hint type-hint">
-            Show rotating tips & tricks on the dashboard. When disabled, a welcome card is shown instead.
+          <span class="settings-hint type-hint" id="settings-show-tips-hint">
+            Show the tip strip and guides on Dashboard cards and browsers.
           </span>
         </div>
       </section>

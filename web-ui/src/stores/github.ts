@@ -15,6 +15,7 @@ interface GithubState {
   hasMore: boolean;
   loading: boolean;
   loadingMore: boolean;
+  continuationFailed: boolean;
   error: string | null;
   repoErrorCode?: string;
   initialRepoFailure: boolean;
@@ -29,6 +30,7 @@ const initialState: GithubState = {
   hasMore: false,
   loading: false,
   loadingMore: false,
+  continuationFailed: false,
   error: null,
   repoErrorCode: undefined,
   initialRepoFailure: false,
@@ -81,7 +83,7 @@ function resetRepos() {
   resetOwnedCounts();
   lastRepoAttemptAt = undefined;
   loadingFirstPage = false;
-  setState({ repos: [], page: 0, hasMore: false, loading: false, loadingMore: false, searchQuery: '', error: null, repoErrorCode: undefined, initialRepoFailure: false });
+  setState({ repos: [], page: 0, hasMore: false, loading: false, loadingMore: false, continuationFailed: false, searchQuery: '', error: null, repoErrorCode: undefined, initialRepoFailure: false });
 }
 
 export const githubStore = {
@@ -96,6 +98,7 @@ export const githubStore = {
   get hasMore() { return state.hasMore; },
   get loading() { return state.loading; },
   get loadingMore() { return state.loadingMore; },
+  get continuationFailed() { return state.continuationFailed; },
   get error() { return state.error; },
   get repoErrorCode() { return state.repoErrorCode; },
   get canRetryInitialRepos() {
@@ -129,7 +132,7 @@ export const githubStore = {
           || previous?.login !== status.login || previous?.source !== status.source) resetRepos();
         setState({ status, statusLoaded: true });
       });
-      if (status.enabled && status.connected && !loadingFirstPage && !state.loadingMore && state.page <= 1
+      if (status.enabled && status.connected && !loadingFirstPage && !state.loadingMore && !state.continuationFailed && state.page <= 1
         && state.repoErrorCode !== 'NOT_CONNECTED' && state.repoErrorCode !== 'GITHUB_CREDENTIAL_REJECTED'
         && (lastRepoAttemptAt === undefined || Date.now() - lastRepoAttemptAt >= DASHBOARD_LIST_FRESHNESS_MS)) {
         await githubStore.loadRepos({ silent: state.page === 1 });
@@ -146,7 +149,7 @@ export const githubStore = {
     const generation = ++repoGeneration;
     lastRepoAttemptAt = Date.now();
     loadingFirstPage = true;
-    setState({ loading: !silent, loadingMore: false, error: null, repoErrorCode: undefined, initialRepoFailure: false });
+    setState({ loading: !silent, loadingMore: false, continuationFailed: false, error: null, repoErrorCode: undefined, initialRepoFailure: false });
     try {
       const result = await githubApi.getGithubRepos(1);
       if (generation !== repoGeneration) return;
@@ -172,13 +175,15 @@ export const githubStore = {
   },
 
   // Fetch the next page and append (pagination via hasMore).
-  async loadMore() {
-    if (!state.hasMore || state.loadingMore || state.loading) return;
-    // An explicit continuation wins over a quiet page-one refresh.
+  async loadMore({ retry = false } = {}) {
+    if (!state.hasMore || !githubStore.connected || state.loadingMore || state.loading || state.searchQuery.trim()
+      || (state.error && !(retry && state.continuationFailed))) return;
+    // A continuation wins over a quiet page-one refresh.
     const generation = ++repoGeneration;
     loadingFirstPage = false;
     setState(produce((s) => {
       s.loadingMore = true;
+      s.continuationFailed = false;
       s.error = null;
       s.repoErrorCode = undefined;
       s.initialRepoFailure = false;
@@ -196,8 +201,10 @@ export const githubStore = {
       if (generation !== repoGeneration) return;
       const code = err instanceof ApiError ? err.code : undefined;
       batch(() => {
-        if (code === 'NOT_CONNECTED' || code === 'GITHUB_CREDENTIAL_REJECTED') resetOwnedCounts();
-        setState({ error: err instanceof Error ? err.message : String(err), repoErrorCode: code, loadingMore: false });
+        const reconnectRequired = code === 'NOT_CONNECTED' || code === 'GITHUB_CREDENTIAL_REJECTED';
+        if (reconnectRequired) resetOwnedCounts();
+        setState({ error: err instanceof Error ? err.message : String(err), repoErrorCode: code,
+          continuationFailed: !reconnectRequired, loadingMore: false });
       });
     }
   },

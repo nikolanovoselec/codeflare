@@ -1,4 +1,4 @@
-// Behavioral CLI coverage: a post-commit pair is a receipt, not permission to republish.
+// Behavioral CLI coverage: a saved note is a receipt, not permission to republish.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -9,7 +9,6 @@ import { fileURLToPath } from 'node:url';
 
 const scripts = fileURLToPath(new URL('../../preseed/agents/pi/scripts/', import.meta.url));
 const HELPER = path.join(scripts, 'recover-memory-capture.py');
-const BUILDER = path.join(scripts, 'build-memory-graph.py');
 
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-capture-recovery-'));
@@ -52,16 +51,8 @@ function fixture(t) {
   return { root, vault, varsFile, request, target, chunk, note };
 }
 
-function buildChunk(f) {
-  const result = spawnSync('python3', [BUILDER, f.target, f.target, f.chunk], {
-    encoding: 'utf8', timeout: 5_000, env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' },
-  });
-  assert.equal(result.status, 0, `real deterministic builder: ${result.stderr}`);
-}
-
-function publishPair(f, note = f.note) {
+function publishNote(f, note = f.note) {
   fs.writeFileSync(f.target, note);
-  buildChunk(f);
 }
 
 function snapshot(root) {
@@ -119,7 +110,7 @@ test('REQ-MEM-021: recovers a fingerprint-bound receipt read-only and idempotent
   const f = fixture(t);
   const fingerprint = 'a'.repeat(64);
   fs.writeFileSync(f.varsFile, JSON.stringify({ ...f.request, transcriptFingerprint: fingerprint }));
-  publishPair(f, f.note.replace('captured_chunks: 1', `captured_chunks: 1\ncaptured_prompt_fingerprint: ${fingerprint}`));
+  publishNote(f, f.note.replace('captured_chunks: 1', `captured_chunks: 1\ncaptured_prompt_fingerprint: ${fingerprint}`));
   const before = snapshot(f.root);
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const result = recover(f);
@@ -144,7 +135,7 @@ for (const variant of ['missing', 'mismatched', 'duplicate']) {
     const identity = variant === 'missing' ? '' : variant === 'mismatched'
       ? `\ncaptured_prompt_fingerprint: ${'b'.repeat(64)}`
       : `\ncaptured_prompt_fingerprint: ${'a'.repeat(64)}\ncaptured_prompt_fingerprint: ${'a'.repeat(64)}`;
-    publishPair(f, f.note.replace('captured_chunks: 1', `captured_chunks: 1${identity}`));
+    publishNote(f, f.note.replace('captured_chunks: 1', `captured_chunks: 1${identity}`));
     rejectUnchanged(f);
   });
 }
@@ -161,14 +152,14 @@ for (const variant of ['unknown field', 'missing transcript', 'non-string transc
   });
 }
 
-test('REQ-MEM-021: recovers an exact published note and real deterministic chunk read-only and idempotently', (t) => {
+test('REQ-MEM-021: recovers a matching Markdown note read-only and idempotently', (t) => {
   const f = fixture(t);
-  publishPair(f);
+  publishNote(f);
   // Recovery must not need Graphify, network publication, or even graph stores to be readable JSON.
   fs.writeFileSync(path.join(f.vault, 'graphify-out', 'vault-graph.json'), 'not consulted\n');
   fs.writeFileSync(path.join(f.vault, 'graphify-out', 'graph.json'), 'not consulted either\n');
   fs.chmodSync(f.target, 0o444);
-  fs.chmodSync(f.chunk, 0o444);
+  fs.writeFileSync(f.chunk, 'ignored legacy receipt');
   const before = snapshot(f.root);
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const result = recover(f);
@@ -178,7 +169,7 @@ test('REQ-MEM-021: recovers an exact published note and real deterministic chunk
   }
 });
 
-test('REQ-MEM-020: missing both published artifacts returns NOT_PUBLISHED without starting publication', (t) => {
+test('REQ-MEM-020: missing capture note returns NOT_PUBLISHED without starting publication', (t) => {
   const f = fixture(t);
   fs.writeFileSync(`${f.chunk}.work`, '{"unfinished":true}\n');
   fs.writeFileSync(path.join(path.dirname(f.chunk), '.graphify_chunk_00000000-0000-4000-8000-000000000002.json'), '{}\n');
@@ -189,24 +180,14 @@ test('REQ-MEM-020: missing both published artifacts returns NOT_PUBLISHED withou
   assert.deepEqual(snapshot(f.root), before);
 });
 
-for (const missing of ['note', 'chunk']) {
-  test(`REQ-MEM-021: rejects a partial post-commit receipt missing its ${missing}`, (t) => {
-    const f = fixture(t);
-    publishPair(f);
-    fs.unlinkSync(missing === 'note' ? f.target : f.chunk);
-    rejectUnchanged(f);
-  });
-}
-
 for (const [field, replacement] of [
   ['session_id', 'another-session'],
   ['captured_at', '2026-07-14T11-00-00'],
   ['captured_prompt_count', '21'],
 ]) {
-  test(`REQ-MEM-021: rejects a deterministic pair whose note ${field} differs from the frozen request`, (t) => {
+  test(`REQ-MEM-021: rejects a note whose ${field} differs from the frozen request`, (t) => {
     const f = fixture(t);
-    publishPair(f, f.note.replace(new RegExp(`^${field}:.*$`, 'm'), `${field}: ${replacement}`));
-    // The chunk is valid for this note, but the note is not valid for this request.
+    publishNote(f, f.note.replace(new RegExp(`^${field}:.*$`, 'm'), `${field}: ${replacement}`));
     rejectUnchanged(f);
   });
 }
@@ -220,32 +201,17 @@ for (const variant of ['missing identity', 'duplicate identity', 'body-only iden
       'body-only identity': f.note.replace(/^---\n[\s\S]*?\n---\n/, '# Not frontmatter\n'),
       'malformed count': f.note.replace('captured_prompt_count: 20', 'captured_prompt_count: 20.5'),
     };
-    publishPair(f, notes[variant]);
+    publishNote(f, notes[variant]);
     rejectUnchanged(f);
   });
 }
 
-for (const mutation of ['wrong source', 'missing concept', 'missing edge', 'extra edge', 'extra field', 'malformed JSON']) {
-  test(`REQ-MEM-021: rejects ${mutation} in the named chunk instead of accepting schema alone`, (t) => {
-    const f = fixture(t);
-    publishPair(f);
-    const graph = JSON.parse(fs.readFileSync(f.chunk, 'utf8'));
-    if (mutation === 'wrong source') graph.nodes[0].source_file = path.join(f.vault, 'Raw', 'Sessions', 'other.md');
-    if (mutation === 'missing concept') graph.nodes.pop();
-    if (mutation === 'missing edge') graph.edges.pop();
-    if (mutation === 'extra edge') graph.edges.push({ ...graph.edges[0], relation: 'cites' });
-    if (mutation === 'extra field') graph.untrusted_receipt = true;
-    fs.writeFileSync(f.chunk, mutation === 'malformed JSON' ? '{broken' : JSON.stringify(graph));
-    rejectUnchanged(f);
-  });
-}
-
-test('REQ-MEM-021: refuses reserved Archive.md even when its metadata and deterministic chunk match', (t) => {
+test('REQ-MEM-021: refuses reserved Archive.md even when its metadata matches', (t) => {
   const f = fixture(t);
   f.request.captureFilename = 'Archive.md';
   f.target = path.join(f.vault, 'Raw', 'Sessions', 'Archive.md');
   fs.writeFileSync(f.varsFile, JSON.stringify(f.request));
-  publishPair(f);
+  publishNote(f);
   rejectUnchanged(f);
 });
 
@@ -272,12 +238,11 @@ test('REQ-MEM-014: rejects malformed request JSON without changing root-owned fi
   rejectUnchanged(f);
 });
 
-for (const component of ['note', 'chunk', 'sessions directory', 'graph directory']) {
+for (const component of ['note', 'sessions directory']) {
   test(`REQ-MEM-021: rejects an outside-Vault symlink at the ${component} without touching its destination`, (t) => {
     const f = fixture(t);
-    publishPair(f);
-    const location = component === 'note' ? f.target : component === 'chunk' ? f.chunk
-      : component === 'sessions directory' ? path.dirname(f.target) : path.dirname(f.chunk);
+    publishNote(f);
+    const location = component === 'note' ? f.target : path.dirname(f.target);
     const outside = path.join(f.root, 'outside');
     fs.renameSync(location, outside);
     fs.symlinkSync(outside, location);
@@ -285,14 +250,14 @@ for (const component of ['note', 'chunk', 'sessions directory', 'graph directory
   });
 }
 
-for (const component of ['note', 'chunk']) {
+for (const component of ['note']) {
   test(`REQ-MEM-021: refuses an escaped ${component} FIFO before reading outside the Vault`, (t) => {
     const f = fixture(t);
-    publishPair(f);
+    publishNote(f);
     const fifo = path.join(f.root, 'outside-fifo');
     const made = spawnSync('mkfifo', [fifo], { encoding: 'utf8', timeout: 3_000 });
     assert.equal(made.status, 0, made.stderr);
-    const location = component === 'note' ? f.target : f.chunk;
+    const location = f.target;
     fs.unlinkSync(location);
     fs.symlinkSync(fifo, location);
     // Reading the escaped destination would block and time out, not return a normal refusal.

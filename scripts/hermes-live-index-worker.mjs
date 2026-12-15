@@ -3,7 +3,12 @@
 import { closeSync, constants, fstatSync, openSync, readSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { setTimeout as yieldToWriter } from 'node:timers/promises';
-import { parentPort, workerData } from 'node:worker_threads';
+import { setPriority } from 'node:os';
+import { isMainThread, parentPort, workerData } from 'node:worker_threads';
+
+// Linux nice is per-thread. Zero targets this worker; process.pid would
+// instead renice the interactive Pi thread sharing its process.
+if (process.platform === 'linux' && !isMainThread) setPriority(0, 19);
 
 const sdkRequire = createRequire(import.meta.resolve('@earendil-works/pi-coding-agent'));
 const jiti = sdkRequire('jiti').createJiti(import.meta.url);

@@ -16,29 +16,92 @@ For a direct wrapper accepting `code`, this JSON envelope illustrates invocation
 {"code":"async () => { const actualName = '<name returned by this portal search>'; const args = {}; return await codemode[actualName](args); }"}
 ```
 
-For dependent operations, use sequential `await`. Do not guess an upstream response property; inspect the discovered output contract or a bounded read result first:
+Use sequential `await` for dependent operations. Define inputs inside the submitted function; external imports, SDK replay and approval hooks are not part of this contract. Inspect the first result before using any field. A method may return structured data or MCP content blocks such as `[{type: "text", text: "..."}]`. Parse a text block with `JSON.parse` only when JSON is expected. Plain text, multiple blocks, malformed data and tool errors need separate handling. Never interpret a missing field or failed parse as an empty list or a successful write.
+
+## Multiple content blocks
+
+Only use this pattern for a read whose contract promises **one JSON result per text block**. Replace the method name and arguments from discovery. Check the whole envelope and every block before returning any result:
 
 ```javascript
 async () => {
-  const readName = '<actual sanitized read name returned by search>';
-  const readArgs = {}; // Replace with that method's schema-valid arguments.
-  const nextName = '<actual sanitized dependent method name>';
-  const outputField = '<verified first-result field>';
-  const inputField = '<corresponding next-input field>';
-  const first = await codemode[readName](readArgs);
-  if (first == null || typeof first !== 'object' || !(outputField in first)) throw new Error('Inspect the first result before continuing');
-  const next = await codemode[nextName]({ [inputField]: first[outputField] });
-  const fields = ['<relevant output field>'];
-  const project = (value) => Object.fromEntries(fields.filter(key => value != null && typeof value === 'object' && key in value).map(key => [key, value[key]]));
-  return { first: project(first), next: project(next) };
+  const raw = await codemode['<actual sanitized read name>']({});
+  if (raw?.isError) throw new Error('Portal reported a tool error');
+  const blocks = Array.isArray(raw) ? raw : raw?.content;
+  if (!Array.isArray(blocks) || !blocks.length) throw new Error('Expected content blocks');
+  return blocks.map((block, index) => {
+    if (block?.type !== 'text' || typeof block.text !== 'string') throw new Error(`Unexpected block ${index}`);
+    const item = JSON.parse(block.text);
+    if (item?.success !== true || item.error || typeof item.id !== 'string' || !item.id) {
+      throw new Error(`Invalid or failed result at block ${index}`);
+    }
+    return item.id;
+  });
 }
 ```
 
-Angle-bracket values and argument objects are substitution points, not invented method names or built-in globals. Populate every name, field and required argument from the live definitions/output contract before calling the wrapper. Keep concrete definitions inside the submitted function. External imports, SDK-only replay APIs, approval hooks and arbitrary `fetch` are not part of the portal contract.
+Adapt the success and ID checks to the actual schema. For plain text, keep the blocks separate without parsing. For `structuredContent`, validate the documented structure directly. Never concatenate fragments speculatively, skip a failed block, or treat a partial list as proof of a write.
+
+## Worked example: verify a Worker without changing it
+
+Each snippet is the **value of the named wrapper’s `code` string**. Use only a portal approved for the requested read. The names below are examples, not registrations to assume.
+
+**1. Portal search.** After the [name search](../mcp-portal-discovery/SKILL.md#two-discovery-layers), read both definitions in the same catalogue. Confirm their arguments, globals and return formats before continuing.
+
+```javascript
+async () => (await codemode.tools()).filter(t =>
+  t.name === 'cloudflare_search' || t.name === 'cloudflare_execute')
+```
+
+**2. Portal execute.** Use the discovered Cloudflare search method to confirm the GET paths and parameters. `spec` exists only inside its inner function.
+
+```javascript
+async () => codemode.cloudflare_search({
+  code: `async () => ['/accounts', '/accounts/{account_id}/workers/scripts'].map(path => {
+    const op = spec.paths[path].get;
+    return { path, summary: op.summary, parameters: op.parameters?.map(p => p.name) };
+  })`
+})
+```
+
+**3. Portal execute.** `GET /accounts` needs no `account_id`. If needed, page through the authorized accounts to match the approved target. Do not select the first result by default. With exactly one authorized account, `cloudflare_execute` can supply `accountId` automatically for account-scoped requests. Otherwise pass the confirmed `account_id` as a method argument, not a wrapper argument.
+
+```javascript
+async () => codemode.cloudflare_execute({
+  code: `async () => {
+    const r = await cloudflare.request({ method: 'GET', path: '/accounts', query: { page: 1 } });
+    if (!r.success) throw new Error('Account lookup failed');
+    return { accounts: r.result.map(({ id, name }) => ({ id, name })), page: r.result_info };
+  }`
+})
+```
+
+**4. Portal execute.** Replace the account placeholder and the example Worker name with the approved values. Serialize the name as data, never as raw code. Return only the match and page metadata. This method can return a structured result or a JSON text block.
+
+```javascript
+async () => {
+  const target = 'example-worker';
+  const raw = await codemode.cloudflare_execute({
+    account_id: '<confirmed account ID>',
+    code: `async () => {
+      const r = await cloudflare.request({ method: 'GET', path: '/accounts/' + accountId + '/workers/scripts' });
+      if (!r.success || !Array.isArray(r.result) || !r.result.every(w => typeof w?.id === 'string')) {
+        throw new Error('Worker lookup failed or returned an unexpected list');
+      }
+      return { listed: r.result.some(w => w.id === ${JSON.stringify(target)}), page: r.result_info };
+    }`
+  });
+  const data = Array.isArray(raw) && raw.length === 1 && raw[0]?.type === 'text'
+    ? JSON.parse(raw[0].text) : raw;
+  if (typeof data?.listed !== 'boolean') throw new Error('Inspect the Worker response');
+  return { target, listed: data.listed, page: data.page };
+}
+```
+
+`listed: false` means no match in the inspected results only. Confirm complete coverage before claiming absence. For a separately authorized deletion, verify the exact account and script first, inspect the API outcome, then read back the same target. An external HTTP 502 does not prove deletion. Do not replay an uncertain write.
 
 ## Independent parallel reads and partial failure
 
-Batch only independent operations that the user authorized. For example, after defining concrete read-only jobs from the live schema inside your function:
+Batch only independent operations that the user authorized. This example assumes structured object results. For content blocks, unwrap and validate each job’s result before projecting fields.
 
 ```javascript
 async () => {

@@ -3,9 +3,9 @@ import '@xterm/xterm/css/xterm.css';
 import { terminalStore } from '../stores/terminal';
 import { useTerminal } from '../hooks/useTerminal';
 import InitProgress from './InitProgress';
-import { isTouchDevice, getKeyboardHeight } from '../lib/mobile';
+import { isTouchDevice } from '../lib/mobile';
 import { focusMobileTerminal } from '../lib/terminal-mobile-input';
-import type { TerminalMode } from '../types';
+import type { AgentType, TerminalMode } from '../types';
 import '../styles/terminal.css';
 
 interface TerminalProps {
@@ -14,6 +14,7 @@ interface TerminalProps {
   sessionName?: string;
   userName?: string;
   terminalMode?: TerminalMode;
+  agentType?: AgentType;
   active: boolean;
   visible?: boolean;
   focused?: boolean;
@@ -32,6 +33,7 @@ interface TerminalProps {
 
 const TerminalInstance: Component<TerminalProps> = (props) => {
   const isVisible = () => props.visible ?? props.active;
+  const transparentBase = props.agentType === 'pi' && props.terminalMode !== 'herdr' && props.terminalId === '1';
   const {
     containerRef,
     terminal,
@@ -39,7 +41,7 @@ const TerminalInstance: Component<TerminalProps> = (props) => {
     connectionState,
     isInitializing,
     initProgress,
-  } = useTerminal(props);
+  } = useTerminal(props, transparentBase);
 
   // Host prewarm may finish before this browser has attached to the PTY.
   const showStartupQuestion = () => props.terminalId === '1' && isInitializing()
@@ -78,7 +80,6 @@ const TerminalInstance: Component<TerminalProps> = (props) => {
         overflow: isVisible() ? undefined : 'hidden',
         'flex-direction': 'column',
         'min-height': '0',
-        'padding-bottom': isTouchDevice() ? `${getKeyboardHeight()}px` : undefined,
       }}
     >
       {/* Per-session initialization progress overlay (hidden in tiled mode -- rendered at TerminalArea level instead) */}
@@ -109,6 +110,7 @@ const TerminalInstance: Component<TerminalProps> = (props) => {
       <div
         ref={(el) => { _containerEl = el; containerRef(el); }}
         class="terminal-container"
+        classList={{ 'terminal-container--pi': transparentBase }}
         on:click={() => {
           const term = terminal();
           if (isTouchDevice() && term) focusMobileTerminal(term);
@@ -117,12 +119,9 @@ const TerminalInstance: Component<TerminalProps> = (props) => {
           width: '100%',
           flex: '1',
           'min-height': '0',
-          // overflow:hidden prevents xterm's canvas from bleeding into the
-          // padding-bottom area during the brief window between keyboard height
-          // signal update (which shrinks this container via padding on the wrapper)
-          // and the fit() call that resizes the canvas to match.
+          // Clip the previous canvas until xterm refits to the new keyboard geometry.
           overflow: 'hidden',
-          'background-color': isInitializing() && !showStartupQuestion() ? 'transparent' : 'var(--color-terminal-theme-bg)',
+          'background-color': transparentBase || (isInitializing() && !showStartupQuestion()) ? 'transparent' : 'var(--color-terminal-theme-bg)',
           visibility: isInitializing() && !showStartupQuestion() ? 'hidden' : 'visible',
           'overflow-anchor': 'none',
           '-webkit-user-select': isTouchDevice() ? 'none' : undefined,

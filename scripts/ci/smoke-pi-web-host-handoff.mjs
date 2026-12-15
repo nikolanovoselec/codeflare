@@ -178,13 +178,15 @@ export default pi => {
   }
 }
 
-async function reopenTerminal(cwd, owner, released, readSwitch, exercise, expectedOutput = reply) {
+async function reopenTerminal(cwd, owner, released, readSwitch, exercise, expectedOutput = reply, withWrapper = false) {
   // Consume the exact issued ticket in a real PTY, without depending on the
   // full Classic launcher or Herdr pane setup in this minimal image.
   assert.ok(existsSync('/usr/bin/script'), 'isolated image must provide the script PTY driver');
   const terminalPath = join(process.env.CODEFLARE_RUNTIME_ROOT, 'pi-web/terminal.json');
+  const launch = 'export CODEFLARE_PI_TERMINAL_PID=$$; exec node --import /opt/codeflare/pi-web/native-preflight.mjs /usr/local/bin/pi --extension /opt/codeflare/pi-web/handoff-extension.ts --session "$CODEFLARE_PI_TERMINAL_SESSION_PATH"';
+  // The private mailbox verifies Pi's parent against the PTY session leader.
   const cli = spawn('/usr/bin/script', ['-q', '-e', '-c',
-    'export CODEFLARE_PI_TERMINAL_PID=$$; exec node --import /opt/codeflare/pi-web/native-preflight.mjs /usr/local/bin/pi --extension /opt/codeflare/pi-web/handoff-extension.ts --session "$CODEFLARE_PI_TERMINAL_SESSION_PATH"',
+    withWrapper ? `sh -c '${launch}'; exit $?` : launch,
     '/dev/null'], { cwd, env: { ...process.env, TERM: 'xterm-256color', SHELL: '/bin/sh',
     CODEFLARE_PI_TERMINAL_TICKET: owner.terminalTicket, CODEFLARE_PI_TERMINAL_SESSION_PATH: owner.binding.path,
   }, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -208,7 +210,7 @@ async function reopenTerminal(cwd, owner, released, readSwitch, exercise, expect
       for (let count = 0; leaf && leaf !== released.messageId && count < rows.size; count++) leaf = rows.get(leaf)?.parentId;
       assert.equal(leaf, released.messageId, 'the received message belongs to the active native branch');
     } else assert.equal(terminal.leaf, released.leaf);
-    const result = await exercise(cli.stdin, terminal);
+    const result = await exercise(cli.stdin, terminal, () => output);
     assert.deepEqual(await Promise.race([done, delay(5000, undefined, { ref: false })]), [0, null], 'native TUI must quit normally');
     return result;
   } catch (error) {
@@ -849,6 +851,16 @@ export default function (pi) {
         inactive.on('message', raw => peerFrames.push(JSON.parse(raw)));
         const initialFlags = { type: 'workflow-state', loop: 'paused', goal: 'none', todo: 'active' };
         assert.deepEqual(await workflowFrame(inactive), initialFlags);
+        const baseline = json(file);
+        for (const [activity, expected] of [
+          [{ running: 2, queued: 1, description: 'private' }, { running: 2, queued: 1 }],
+          [{ running: -1, queued: 1 }, {}],
+        ]) {
+          const frames = Promise.all([workflowFrame(client), workflowFrame(inactive)]);
+          writeFileSync(`${file}.tmp`, JSON.stringify({ ...baseline, ...activity }), { mode: 0o600 });
+          renameSync(`${file}.tmp`, file);
+          for (const frame of await frames) assert.deepEqual(frame, { ...initialFlags, ...expected });
+        }
         const response = workflowFrame(client);
         client.send(JSON.stringify({ type: 'todo-open', requestId: 'fixture-open' }));
         const view = await response;
@@ -856,27 +868,47 @@ export default function (pi) {
         assert.equal(view.requestId, 'fixture-open');
         assert.ok(view.revision);
         assert.deepEqual(view.tasks, [{ id: 1, subject: 'private fixture task', status: 'pending', blockedBy: [] }]);
-        const invalidated = workflowFrame(client);
+        // A flags change in the same receipt is a delivery barrier: any invalidation
+        // for its unchanged task projection would reach the requester first.
         const before = json(file);
-        const nextTasks = [{ id: 2, subject: 'Different branch task', status: 'pending', blockedBy: [] }];
-        writeFileSync(`${file}.tmp`, JSON.stringify({ ...before, todoView: { revision: randomUUID(), tasks: nextTasks } }), { mode: 0o600 });
+        assert.match(before.todoView.branchEpoch, /^[a-f0-9-]{36}$/);
+        assert.deepEqual(Object.keys(view).sort(), ['requestId', 'revision', 'tasks', 'type']);
+        const refreshed = workflowFrame(client);
+        const peerRefreshed = workflowFrame(inactive);
+        const refreshedFlags = { ...initialFlags, goal: 'resumable' };
+        writeFileSync(`${file}.tmp`, JSON.stringify({ ...before, goal: 'resumable',
+          todoView: { ...before.todoView, revision: randomUUID(), tasks: view.tasks } }), { mode: 0o600 });
         renameSync(`${file}.tmp`, file);
-        assert.deepEqual(await invalidated, { type: 'todo-invalidated', requestId: 'fixture-open' });
-        const next = workflowFrame(client);
+        assert.deepEqual(await refreshed, refreshedFlags, 'an identical confirmed projection does not invalidate the open list');
+        assert.deepEqual(await peerRefreshed, refreshedFlags);
+        const branchInvalidated = workflowFrame(client);
+        const branchView = { ...before.todoView, branchEpoch: randomUUID(), revision: randomUUID() };
+        writeFileSync(`${file}.tmp`, JSON.stringify({ ...before, goal: 'resumable', todoView: branchView }), { mode: 0o600 });
+        renameSync(`${file}.tmp`, file);
+        assert.deepEqual(await branchInvalidated, { type: 'todo-invalidated', requestId: 'fixture-open' },
+          'a branch switch invalidates even with identical rows');
+        const branchReply = workflowFrame(client);
         client.send(JSON.stringify({ type: 'todo-open', requestId: 'fixture-new-branch' }));
-        const replacement = await next;
-        assert.equal(replacement.type, 'todo-list');
-        assert.equal(replacement.requestId, 'fixture-new-branch');
-        assert.notEqual(replacement.revision, view.revision);
-        assert.deepEqual(replacement.tasks, nextTasks);
-        client.send(JSON.stringify({ type: 'todo-close', requestId: 'fixture-new-branch' }));
+        assert.deepEqual(await branchReply, { ...view, requestId: 'fixture-new-branch', revision: branchView.revision });
+        const invalidated = workflowFrame(client);
+        const nextTasks = [{ id: 2, subject: 'Updated branch task', status: 'pending', blockedBy: [] }];
+        const changedView = { ...branchView, revision: randomUUID(), tasks: nextTasks };
+        writeFileSync(`${file}.tmp`, JSON.stringify({ ...before, goal: 'resumable', todoView: changedView }), { mode: 0o600 });
+        renameSync(`${file}.tmp`, file);
+        assert.deepEqual(await invalidated, { type: 'todo-invalidated', requestId: 'fixture-new-branch' });
+        const next = workflowFrame(client);
+        client.send(JSON.stringify({ type: 'todo-open', requestId: 'fixture-task-change' }));
+        assert.deepEqual(await next, { ...view, requestId: 'fixture-task-change', revision: changedView.revision, tasks: nextTasks });
+        const reconfirmed = workflowFrame(client);
+        client.send(JSON.stringify({ type: 'todo-close', requestId: 'fixture-task-change', refreshWorkflow: true }));
+        assert.deepEqual(await reconfirmed, refreshedFlags, 'closing an exhausted read reconfirms unchanged flags on the same socket');
         const changed = workflowFrame(client);
         const inactiveChanged = workflowFrame(inactive);
         await api(`${ref}/commands/run`, 200, { cwd, text: '/codeflare-workflow-fixture' });
         const flags = { type: 'workflow-state', loop: 'paused', goal: 'active', todo: 'active' };
         assert.deepEqual(await changed, flags);
         assert.deepEqual(await inactiveChanged, flags);
-        assert.deepEqual(peerFrames, [initialFlags, flags], 'the unopened socket receives only workflow flags across the entire exchange');
+        assert.deepEqual(peerFrames, [initialFlags, { ...initialFlags, running: 2, queued: 1 }, initialFlags, refreshedFlags, flags], 'the unopened socket receives only workflow flags and counts');
         const report = json(file);
         for (const spoof of [{ instance: randomUUID() }, { id: 'foreign-transcript' }, { generation: generation - 1 }]) {
           const staleClient = connect();
@@ -1696,12 +1728,13 @@ export default function (pi) {
       assert.ok(savedEntries.some(entry => entry.type === 'message' && text(entry.message.content) === privateOutcomeMarker),
         'the persisted transcript contains the non-secret outcome marker');
       assert.equal(readFileSync(bindingFile, 'utf8'), `${id}\n`);
+      let terminalPtyPid;
       async function restoredRuntime(surface, nextGeneration, exercise, expectedCloseError, recordInput = () => {}) {
         const nextRoot = join(home, `run-${nextGeneration}`);
         const nextRuntimeDir = join(nextRoot, 'pi-web');
         Object.assign(process.env, { CODEFLARE_RUNTIME_ROOT: nextRoot, CODEFLARE_PI_GENERATION: String(nextGeneration), CODEFLARE_PI_SURFACE: surface });
         const resumed = createPiWebRuntime({ sessionId, generation: nextGeneration, initialSurface: surface,
-          terminalMode: 'classic', home, cwd, runtimeDir: nextRuntimeDir, profileRestored: () => true, cloneRestored: () => false });
+          terminalMode: 'classic', home, cwd, runtimeDir: nextRuntimeDir, terminalPtyPid: () => terminalPtyPid, profileRestored: () => true, cloneRestored: () => false });
         const resumedProxy = createPiWebProxy({ sessionId, runtime: resumed, recordInput });
         const server = createServer((req, res) => void resumedProxy.handle(req, res));
         const resumedOrigin = await listen(server);
@@ -1912,6 +1945,79 @@ export default function (pi) {
       rmSync(path);
       await verifyUnavailable();
       assert.equal(readFileSync(bindingFile, 'utf8'), `${id}\n`);
+      writeFileSync(path, committed, { flag: 'wx' });
+      await restoredRuntime('terminal', failedGeneration, async (resumed, _get, boot, dir, resumedProxy) => {
+        await boot;
+        const localId = randomUUID();
+        const now = Date.now();
+        const stamp = new Date(now).toISOString();
+        const name = `${stamp.replace(/[:.]/g, '-')}_${localId}.jsonl`;
+        const localPath = join(dirname(path), name);
+        const localOnly = 'Later local work';
+        const shared = [{ type: 'session', id: localId, cwd, version: 3, timestamp: stamp },
+          { type: 'message', timestamp: stamp, id: 'df2be7b0', parentId: null,
+            message: { role: 'user', content: 'Shared work', timestamp: now } }];
+        const tracked = shared.map(row => JSON.stringify(row)).join('\n') + '\n';
+        const bytes = tracked + JSON.stringify({ type: 'thinking_level_change', id: 'aa001122', parentId: 'df2be7b0',
+          timestamp: stamp, thinkingLevel: 'off' }) + '\n' + JSON.stringify({ type: 'message', timestamp: new Date(now + 1).toISOString(),
+          id: 'bca02111', parentId: 'aa001122', message: { role: 'user', content: localOnly, timestamp: now + 1 } }) + '\n';
+        writeFileSync(localPath, bytes, { flag: 'wx' });
+        const repo = join(cwd, 'local-winner');
+        mkdirSync(join(repo, 'transcript'), { recursive: true });
+        writeFileSync(join(repo, 'transcript', name), tracked);
+        const git = (...args) => execFileSync('git', args, { cwd: repo, stdio: 'pipe', timeout: 5000 });
+        git('init', '--template=');
+        git('add', '--', 'transcript');
+        git('-c', 'user.name=Handover Fixture', '-c', 'user.email=fixture@example.test', '-c', 'commit.gpgsign=false', 'commit', '-m', 'fixture');
+        const before = [...calls];
+        const files = readdirSync(dirname(path)).sort();
+        const prepare = prepareNativeHandover(dirname(path), cwd, '/opt/codeflare/pi-agent/extensions/session-handover.ts');
+        const mailbox = createPiWebTranscriptHandover(resumed, async (clone, active) => {
+          await delay(1200); // Keep the offer pending past the ingress timeout.
+          return prepare(clone, active);
+        }, () => assert.fail('local resume failed'));
+        let dropFirstReply = true;
+        let dropReadyReply = true;
+        const socket = listenForPiWebAttention(join(dirname(dir), 'pi-web-attention.sock'), () => undefined, () => {},
+          async (request, peer) => {
+            const result = await mailbox.request(request, peer);
+            if (request.op === 'offer-clone' && dropFirstReply) { dropFirstReply = false; return; }
+            if (request.op === 'offer-clone' && typeof result === 'string' && dropReadyReply) { dropReadyReply = false; return; }
+            return result;
+          });
+        try {
+          await once(socket, 'listening');
+          const ticket = json(join(dir, 'owner.json'));
+          await reopenTerminal(cwd, ticket, selected, async () => resumed.status(), async (stdin, native, output) => {
+            assert.notEqual(native.id, localId);
+            const fields = pid => readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1].split(' ');
+            const pid = Number(fields(native.pid)[1]);
+            terminalPtyPid = Number(fields(pid)[3]);
+            writeFileSync(join(dir, 'wrapper.json'), JSON.stringify({ generation: failedGeneration, pid, startTime: fields(pid)[19] }));
+            const tickets = join(dir, 'terminal-tickets', String(failedGeneration));
+            mkdirSync(tickets, { recursive: true });
+            writeFileSync(join(tickets, ticket.terminalTicket), String(native.pid));
+            mailbox.enqueue(repo);
+            mailbox.terminalOpened();
+            await until('Classic offers the saved local transcript', () => output().includes('Resume the saved local transcript'));
+            stdin.write('\x1b[B');
+            await delay(100);
+            stdin.write('\r');
+            await until('Yes releases the source for the local winner', () => resumed.status().phase === 'opening');
+          }, privateOutcomeMarker, true);
+          const next = json(join(dir, 'owner.json'));
+          assert.deepEqual(next.binding, { id: localId, cwd, path: localPath });
+          await reopenTerminal(cwd, next, { messageId: 'bca02111' }, async () => resumed.status(), async (_stdin, native) => {
+            assert.equal(resumed.status().phase, 'complete');
+            assert.equal(native.id, localId);
+            assert.equal(readFileSync(bindingFile, 'utf8').trim(), localId);
+            await resumedProxy.close();
+          }, localOnly);
+          assert.equal(readFileSync(localPath, 'utf8'), bytes);
+          assert.deepEqual(readdirSync(dirname(path)).sort(), files);
+          assert.deepEqual(calls, before, 'local resume must not replay a model request');
+        } finally { await new Promise(resolve => socket.close(resolve)); }
+      });
       console.log('PI_WEB_HOST_TRANSCRIPT_HISTORY_OK');
     }
 

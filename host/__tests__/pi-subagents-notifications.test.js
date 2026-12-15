@@ -445,13 +445,13 @@ test('Task118: image PREPARE is byte-idempotent and does not rewrite pristine pa
   patchPiSubagentsNotifications(root);
   for (const [path, bytes] of Object.entries(prepared)) {
     assert.deepEqual(readFileSync(join(root, path)), bytes, 'exact prepared artifact contract on repeat');
-    if (!['src/index.ts', 'src/observation/notification.ts'].includes(path)) {
+    if (!['src/index.ts', 'src/observation/notification.ts', 'src/lifecycle/subagent.ts'].includes(path)) {
       assert.equal(bytes.toString(), capture.sources[path], 'untouched upstream artifact contract');
     }
   }
 });
 
-for (const drift of ['name', 'version', 'manifest', 'index', 'notification', 'prepared', 'symlink']) {
+for (const drift of ['name', 'version', 'manifest', 'index', 'notification', 'run', 'prepared', 'symlink']) {
   test(`Task118: PREPARE rejects ${drift} drift without partially modifying the package`, t => {
     const root = fixture(t);
     let path = 'package.json';
@@ -468,6 +468,7 @@ for (const drift of ['name', 'version', 'manifest', 'index', 'notification', 'pr
     } else {
       if (drift === 'prepared') patchPiSubagentsNotifications(root);
       if (drift === 'index') path = 'src/index.ts';
+      if (drift === 'run') path = 'src/lifecycle/subagent.ts';
       if (drift === 'notification' || drift === 'prepared') path = 'src/observation/notification.ts';
       writeFileSync(join(root, path), readFileSync(join(root, path), 'utf8') + '\n// unreviewed drift\n');
     }

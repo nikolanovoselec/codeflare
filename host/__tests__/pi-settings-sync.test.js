@@ -61,7 +61,9 @@ it('REQ-AGENT-223 AC4: both R2 policies transfer user Pi settings and startup en
       assert.equal(configureSmartCompact(join(to, '.pi/agent'), true), true);
       const { smartCompact, ...preferences } = JSON.parse(readFileSync(restored, 'utf8'));
       assert.deepEqual(preferences, user);
-      assert.equal(smartCompact.mode, 'thorough');
+      assert.equal(smartCompact.mode, 'auto');
+      assert.equal(smartCompact.prepareContextPercent, 70);
+      assert.equal(smartCompact.minContextPercent, 75);
       assert.equal(readFileSync(join(to, '.pi/agent/unrelated.json'), 'utf8'), 'ordinary Pi data');
     }
   }

@@ -1,4 +1,4 @@
-import { Component, For, Show, createSignal, createEffect, onMount, onCleanup } from 'solid-js';
+import { Component, For, Show, type JSX, createSignal, createEffect, onMount, onCleanup } from 'solid-js';
 import Icon from './Icon';
 import type { AgentType, TabConfig } from '../types';
 import { sessionStore } from '../stores/session';
@@ -14,7 +14,7 @@ interface CreateSessionDialogProps {
 
 const CreateSessionDialog: Component<CreateSessionDialogProps> = (props) => {
   let dialogRef: HTMLDivElement | undefined;
-  const [position, setPosition] = createSignal<{ top: number; left: number; width: number }>({ top: 0, left: 0, width: 300 });
+  const [position, setPosition] = createSignal<JSX.CSSProperties>({});
 
   const lastAgentType = () => sessionStore.preferences.lastAgentType;
 
@@ -25,47 +25,38 @@ const CreateSessionDialog: Component<CreateSessionDialogProps> = (props) => {
     return allowed ? AGENT_OPTIONS.filter((agent) => allowed.includes(agent.type)) : [];
   };
 
-  // Compute fixed position from anchor button rect — dialog opens BELOW the button.
-  // If there isn't enough room below, flip it above the button instead.
-  const DIALOG_ESTIMATED_HEIGHT = 380; // Approximate height of 6 agent options + header
-  const GAP = 8;
-
-  const updatePosition = () => {
-    if (!props.anchorRef) return;
-    const rect = props.anchorRef.getBoundingClientRect();
-    const viewportHeight = window.innerHeight;
-
-    const dialogHeight = DIALOG_ESTIMATED_HEIGHT;
-    const spaceBelow = viewportHeight - rect.bottom - GAP;
-    const spaceAbove = rect.top - GAP;
-
-    let top: number;
-    if (spaceBelow >= dialogHeight) {
-      // Enough room below — open downward
-      top = rect.bottom + GAP;
-    } else if (spaceAbove >= dialogHeight) {
-      // Not enough room below but enough above — open upward
-      top = rect.top - GAP - dialogHeight;
-    } else {
-      // Neither direction has full room — pick the side with more space
-      // and clamp so the dialog stays within viewport
-      if (spaceBelow >= spaceAbove) {
-        top = rect.bottom + GAP;
-      } else {
-        top = Math.max(GAP, rect.top - GAP - dialogHeight);
-      }
-    }
-
-    setPosition({
-      top,
-      left: rect.left,
-      width: rect.width,
-    });
-  };
-
-  // Recompute position when dialog opens
+  // The Dashboard portals the picker outside its scrollable panel. Track the
+  // trigger while open, using the picker's own width rather than the button's.
   createEffect(() => {
-    if (props.isOpen) updatePosition();
+    if (!props.isOpen) return;
+    const anchor = props.anchorRef;
+    const dialog = dialogRef;
+    if (!anchor || !dialog) return;
+    const gap = 8;
+    const updatePosition = (event?: Event) => {
+      if (event?.type === 'scroll' && event.target instanceof Node && !event.target.contains(anchor)) return;
+      const rect = anchor.getBoundingClientRect();
+      const maxRight = window.innerWidth - dialog.offsetWidth - gap;
+      const right = Math.max(gap, Math.min(window.innerWidth - rect.right, maxRight));
+      const top = Math.max(gap, rect.bottom + gap);
+      const bottom = Math.max(gap, window.innerHeight - rect.top + gap);
+      const spaceBelow = window.innerHeight - top - gap;
+      const spaceAbove = window.innerHeight - bottom - gap;
+      const flip = spaceBelow < dialog.scrollHeight && spaceAbove > spaceBelow;
+      setPosition({
+        right: `${right}px`,
+        ...(flip ? { bottom: `${bottom}px` } : { top: `${top}px` }),
+        'max-height': `${Math.min(460, flip ? spaceAbove : spaceBelow)}px`,
+      });
+    };
+
+    updatePosition();
+    window.addEventListener('resize', updatePosition);
+    document.addEventListener('scroll', updatePosition, true);
+    onCleanup(() => {
+      window.removeEventListener('resize', updatePosition);
+      document.removeEventListener('scroll', updatePosition, true);
+    });
   });
 
   // Close on click outside
@@ -80,6 +71,7 @@ const CreateSessionDialog: Component<CreateSessionDialogProps> = (props) => {
   // Close on Escape
   const handleKeyDown = (e: KeyboardEvent) => {
     if (e.key === 'Escape' && props.isOpen) {
+      if (dialogRef?.contains(document.activeElement)) props.anchorRef?.focus({ preventScroll: true });
       props.onClose();
     }
   };
@@ -100,18 +92,14 @@ const CreateSessionDialog: Component<CreateSessionDialogProps> = (props) => {
 
   return (
     <Show when={props.isOpen}>
-      <div class="csd-backdrop" onClick={() => props.onClose()} />
+      <div class="csd-backdrop csd-backdrop--agent" onClick={() => props.onClose()} />
       <div
         ref={dialogRef}
-        class="create-session-dialog"
+        class="create-session-dialog create-session-dialog--agent"
         data-testid="create-session-dialog"
         role="dialog"
         aria-label="Create new session"
-        style={{
-          top: `${position().top}px`,
-          left: `${position().left}px`,
-          width: `${position().width}px`,
-        }}
+        style={position()}
       >
         {/* Agent selection */}
         <div class="csd-section">

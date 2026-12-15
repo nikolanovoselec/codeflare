@@ -138,6 +138,7 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
 
   beforeEach(() => {
     localStorageMock.clear();
+    localStorageMock.getItem.mockReset();
     vi.clearAllMocks();
     mockRecreateGettingStartedDocs.mockResolvedValue({
       success: true,
@@ -885,6 +886,23 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
       expect(toggle).toHaveAttribute('role', 'switch');
       expect(toggle).toHaveAttribute('aria-checked');
     });
+  });
+
+  it('REQ-AGENT-300: Appearance explains the dashboard strip and guides and remembers the tips switch', () => {
+    const open = () => render(() => <SettingsPanel isOpen={true} onClose={() => {}} />);
+    const toggle = () => screen.getByRole('switch', { name: 'Show tips on dashboard' });
+    const { unmount } = open();
+    expect(toggle()).toHaveAccessibleDescription('Show the tip strip and guides on Dashboard cards and browsers.');
+    expect(toggle()).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(screen.getByText('Show tips on dashboard'));
+    expect(toggle()).toHaveAttribute('aria-checked', 'false');
+    expect(loadSettings().showTips).toBe(false);
+    unmount();
+    open();
+    expect(toggle()).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(toggle());
+    expect(toggle()).toHaveAttribute('aria-checked', 'true');
+    expect(loadSettings().showTips).toBe(true);
   });
 
   describe('Group Structure', () => {

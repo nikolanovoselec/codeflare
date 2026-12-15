@@ -1,4 +1,4 @@
-import type { SessionWithStatus, ShutdownPhase } from '../types';
+import type { ActiveWorkspace, SessionWithStatus, ShutdownPhase, TerminalMode } from '../types';
 
 export type BackendLifecycle = 'stopped' | 'starting' | 'running' | 'unreachable' | 'stopping';
 
@@ -8,6 +8,16 @@ export function isVibeSession(session: Pick<SessionWithStatus, 'workspace' | 'ef
 
 export function isCodeSession(session: Pick<SessionWithStatus, 'workspace' | 'effectivePiSurface' | 'piSurface'>): boolean {
   return session.workspace !== 'vscode' && !isVibeSession(session);
+}
+
+/** Opening a picker or having several tabs does not activate a grid. */
+export function usesCodeFrame(view: {
+  phone: boolean;
+  kind: ActiveWorkspace['kind'];
+  mode: TerminalMode;
+  tiled: boolean;
+}): boolean {
+  return !view.phone && view.kind === 'session' && (view.mode === 'herdr' || !view.tiled);
 }
 
 export function isShutdownInProgress(phase: ShutdownPhase | undefined): boolean {
@@ -30,6 +40,22 @@ export function sessionCardStatus(session: SessionWithStatus): SessionWithStatus
   return session.status === 'running' && session.cardStoppedGeneration !== undefined
     && session.cardStoppedGeneration === session.generation && !isShutdownInProgress(session.shutdownPhase)
     ? 'stopped' : session.status;
+}
+
+/** Sort only the card views, never the underlying workspace or MultiView order. */
+export function orderedSessionCards(sessions: readonly SessionWithStatus[]): SessionWithStatus[] {
+  const timestamp = (value: string | undefined) => value ? Date.parse(value) : NaN;
+  const started = (s: SessionWithStatus) => timestamp(s.lastStartedAt) || timestamp(s.createdAt) || 0;
+  const activity = (s: SessionWithStatus) => {
+    // While restarting, lastActiveAt can still be the previous stop.
+    const lastActivity = timestamp(s.lastActiveAt) || timestamp(s.lastAccessedAt) || started(s);
+    return Math.max(lastActivity, timestamp(s.lastStartedAt) || 0);
+  };
+  return sessions.filter(isSessionCardVisible).sort((a, b) => {
+    const running = sessionCardStatus(a) === 'running';
+    if (running !== (sessionCardStatus(b) === 'running')) return running ? -1 : 1;
+    return (running ? started(a) - started(b) : activity(b) - activity(a)) || a.id.localeCompare(b.id);
+  });
 }
 
 export function canOpenBrowserIde(session: SessionWithStatus): boolean {
@@ -56,7 +82,7 @@ export interface OrderedProjection {
 export interface TerminalPresentation {
   lifecycle: BackendLifecycle;
   label: string;
-  color: string;
+  color: 'green' | 'blue' | 'yellow' | 'gray';
   mounted: boolean;
   dispose: boolean;
   deadlineExpired?: boolean;
@@ -76,6 +102,27 @@ export function terminalPresentation(projection: OrderedProjection, local: { ter
     };
   }
   return { lifecycle: projection.lifecycle, label: projection.lifecycle.toUpperCase(), color: 'gray', mounted: false, dispose: true };
+}
+
+const terminalVariants = { green: 'success', blue: 'idle', yellow: 'warning', gray: 'default' } as const;
+
+/** Resolve the dot and its accessible name together. Shutdown has its own live subtitle. */
+export function sessionCardIndicator(session: SessionWithStatus, connected: () => boolean) {
+  if (session.shutdownPhase) {
+    return { label: undefined, variant: isShutdownInProgress(session.shutdownPhase) ? 'warning' : 'error' };
+  }
+  const status = sessionCardStatus(session);
+  if (session.workspace === 'vscode') {
+    const label = `Session ${status}`;
+    if (status === 'error' || session.editorReadyError) return { label, variant: 'error' };
+    if (status === 'running' || status === 'unreachable') return { label, variant: session.editorReady ? 'success' : 'default' };
+    return { label, variant: status === 'stopped' ? 'default' : 'warning' };
+  }
+  if (status === 'error' || status === 'initializing') {
+    return { label: status.toUpperCase(), variant: status === 'error' ? 'error' : 'warning' };
+  }
+  const { label, color } = terminalPresentation({ lifecycle: status }, { terminalConnected: status === 'running' && connected() });
+  return { label, variant: terminalVariants[color] };
 }
 
 export function vscodePresentation(projection: OrderedProjection, local: { transportReachable: boolean }) {

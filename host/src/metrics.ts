@@ -7,9 +7,11 @@
 
 import fs from 'node:fs';
 import os from 'node:os';
+import { join } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
+import { piTranscriptId, resolveTranscriptBinding, type TranscriptSource } from './transcript-binding.js';
 import type { Logger, SyncStatus, SystemMetrics, CachedDiskMetrics } from './types.js';
 import { RESTORE_QUARANTINE_FILE, SYNC_STATUS_FILE } from './runtime-paths.js';
 import { parseWorkspaceRepo, type WorkspaceRepo } from './git-clone.js';
@@ -187,6 +189,61 @@ export function getRestoreWarning(): string | undefined {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return 'Workspace restore status unavailable.';
   }
+}
+
+export type { TranscriptSource } from './transcript-binding.js';
+
+/** Sample the exact resume binding, never the newest file in a shared store.
+ * Only bounded binding metadata is read. An unavailable sample must not fail health. */
+export async function transcriptSize(source: TranscriptSource): Promise<number | undefined> {
+  // An optional disk sample must not consume the runtime liveness budget.
+  const deadline = AbortSignal.timeout(250);
+  return Promise.race([readTranscriptSize(source, deadline), new Promise<undefined>(resolve => {
+    deadline.addEventListener('abort', () => resolve(undefined), { once: true });
+  })]);
+}
+
+async function readBinding(path: string, limit: number) {
+  // Only an absent binding can fall back to Herdr's native registration.
+  const info = await fs.promises.lstat(path).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENOENT') throw error;
+  });
+  if (!info) return;
+  if (!info.isFile() || info.size > limit || await fs.promises.realpath(path) !== path) throw new Error('Invalid binding');
+  const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
+  const handle = await fs.promises.open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+  try {
+    const opened = await handle.stat();
+    if (!opened.isFile() || opened.ino !== info.ino || opened.dev !== info.dev || opened.nlink !== 1) throw new Error('Invalid binding');
+    const bytes = Buffer.alloc(limit + 1);
+    const { bytesRead } = await handle.read(bytes, 0, bytes.length, 0);
+    if (bytesRead !== info.size) throw new Error('Binding changed');
+    return bytes.toString('utf8', 0, bytesRead);
+  } finally { await handle.close(); }
+}
+
+async function readTranscriptSize(source: TranscriptSource, deadline: AbortSignal) {
+  try {
+    const binding = await resolveTranscriptBinding(source, (key, limit) => readBinding(join(source.home, key), limit));
+    if (!binding || deadline.aborted) return;
+    const directory = join(source.home, binding.directory);
+    if (await fs.promises.realpath(directory) !== directory) return;
+    let file: string | undefined;
+    if ('piId' in binding) {
+      let scanned = 0;
+      for await (const entry of await fs.promises.opendir(directory)) {
+        if (deadline.aborted || ++scanned > 4096) return;
+        if (piTranscriptId(entry.name) !== binding.piId) continue;
+        if (file) return;
+        file = entry.name;
+      }
+    } else {
+      file = binding.file;
+    }
+    if (!file) return;
+    const info = await fs.promises.lstat(join(directory, file));
+    if (info.isFile() && info.nlink === 1) return info.size;
+  } catch { /* Missing, redirected or retired binding. */ }
 }
 
 // Cached disk metrics to avoid shelling out on every health check

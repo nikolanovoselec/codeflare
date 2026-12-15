@@ -85,22 +85,23 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 
 ### REQ-GITHUB-002: GitHub panel and repository listing
 
-**Intent:** A panel beside the R2 storage panel lets a user connect GitHub and browse the repositories they can access; it is the default right-column face on every session whenever GitHub is enabled, with no session-tier gate ([REQ-GITHUB-007](#req-github-007-broaden-the-panel-gate-beyond-enterprise)).
+**Intent:** A panel beside the R2 storage panel lets a user connect GitHub and browse the repositories they can access; it is the default Code browser face whenever GitHub is enabled, with no session-tier gate ([REQ-GITHUB-007](#req-github-007-broaden-the-panel-gate-beyond-enterprise)).
 
 **Applies To:** User
 
 **Acceptance Criteria:**
 
 1. Connection-status inspection reports connection state, connected account login and credential source without exposing the token. <!-- @impl: src/routes/github.ts::app --> <!-- @test: src/__tests__/routes/github.test.ts (REQ-GITHUB-002: reports connected with login + source when a token exists) -->
-2. The server fetches repository pages with the stored token, including accessible personal and organization repositories. The client filters loaded pages only; clear a zero-match filter to reveal Load more. The token never reaches the browser. <!-- @test: src/__tests__/routes/github.test.ts (REQ-GITHUB-002 AC2: lists accessible organization repositories across provider pages) --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (REQ-GITHUB-002 AC2: clearing zero matches restores Load more and appends organization rows inside the same panel) --> <!-- @impl: src/routes/github.ts::REPOS_PER_PAGE --> <!-- @test: src/__tests__/routes/github.test.ts (REQ-GITHUB-002: proxies the user repos with the stored token and never returns the token) -->
-3. GitHub and Storage share the dashboard's right-column panel area under [REQ-GITHUB-012](#req-github-012-responsive-github-and-storage-panel-allocation). The backend and no-tier dashboard gates belong to [REQ-GITHUB-007](#req-github-007-broaden-the-panel-gate-beyond-enterprise). <!-- @impl: web-ui/src/components/Dashboard.tsx::effectiveFace --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-002 AC5: flips one GitHub/storage face at a time on mobile) -->
-4. Not-connected shows a Connect GitHub action; connected shows the account, refresh, searchable repo list, and the connection control described in [REQ-GITHUB-336](#req-github-336-dashboard-corporate-github-sign-in). <!-- @impl: web-ui/src/components/github/ConnectedHeader.tsx::ConnectedHeader --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (GitHubPanel Component) -->
+2. The server lists accessible personal and organization repositories using the stored token, which never reaches the browser. <!-- @impl: src/routes/github.ts::REPOS_PER_PAGE --> <!-- @test: src/__tests__/routes/github.test.ts (REQ-GITHUB-002 AC2: lists accessible organization repositories across provider pages) --> <!-- @test: src/__tests__/routes/github.test.ts (REQ-GITHUB-002: proxies the user repos with the stored token and never returns the token) -->
+3. Code adds GitHub and Storage browsers below the shared Dashboard overview under [REQ-GITHUB-012](#req-github-012-responsive-github-and-storage-panel-allocation). Deployment gates follow [REQ-GITHUB-007](#req-github-007-broaden-the-panel-gate-beyond-enterprise). <!-- @impl: web-ui/src/components/Dashboard.tsx::effectiveFace --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-002 AC5: flips one GitHub/storage face at a time on mobile) -->
+4. Show the account and searchable repository list when connected, or Connect GitHub otherwise. <!-- @impl: web-ui/src/components/github/GitHubPanel.tsx::GitHubPanel --> <!-- @manual: documentation/lanes/terminal-and-ide.md#github-links-acceptance --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (GitHubPanel Component) --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (REQ-GITHUB-002: disconnected GitHub Browser offers one compact two-strip Connect action with tier selection) -->
 5. In the narrow Code Dashboard, the panel shows one flippable GitHub or storage face at a time. <!-- @impl: web-ui/src/components/Dashboard.tsx::effectiveFace --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-002 AC5: flips one GitHub/storage face at a time on mobile) -->
-6. The owner/login label and each repo name link to GitHub in a new tab; repo-name clicks do not trigger clone. <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (repo name links to the repo on GitHub in a new tab) --> <!-- @manual -->
+6. The login and repository names link to GitHub in a new tab without triggering clone. Browser links display the repository name alone and retain the full owner-qualified tooltip and accessible name even when truncated. <!-- @impl: web-ui/src/components/github/RepoRow.tsx::RepoRow --> <!-- @impl: web-ui/src/components/github/ConnectedHeader.tsx::ConnectedHeader --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (repo name links to the repo on GitHub in a new tab) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#github-links-acceptance --> <!-- @test: web-ui/src/__tests__/components/RepoRow.test.tsx (REQ-GITHUB-002 AC6: keeps the full repository link identity separate from cloning) -->
 7. Dashboard returns reuse loaded repositories and search. The first page refreshes quietly at most once per five minutes on return, never replacing accumulated pages. A credential rejection from the repository list stops quiet refresh. Manual reload and connection changes bypass the freshness window. <!-- @impl: web-ui/src/stores/github.ts::loadStatus --> <!-- @test: web-ui/src/__tests__/stores/github.test.ts (REQ-GITHUB-002 AC7: reuses fresh repositories and quietly refreshes stale results without clearing search) --> <!-- @test: web-ui/src/__tests__/stores/github.test.ts (REQ-GITHUB-002 AC7: preserves loaded pages until manual reload or account change) --> <!-- @test: web-ui/src/__tests__/stores/github.test.ts (surfaces a rejected credential during a quiet refresh after a successful list) -->
 
 **Constraints:**
 
+- Toolbar order: Search, Sync (refresh), Disconnect or [corporate sign-in](#req-github-336-dashboard-corporate-github-sign-in). <!-- @impl: web-ui/src/components/github/ConnectedHeader.tsx::ConnectedHeader --> <!-- @manual: documentation/lanes/terminal-and-ide.md#github-links-acceptance -->
 - Authenticated GitHub status omits an invalid corporate sign-in URL. <!-- @impl: src/routes/github.ts::app --> <!-- @test: src/__tests__/routes/github.test.ts (publishes only a safe configured corporate GitHub sign-in URL) -->
 - Panel controls follow the [shared control guidance](../../documentation/lanes/terminal-and-ide.md#github-and-storage-workspace), including the configured sign-in opener.
 - If no fresh grant is recovered, a temporary GitHub refresh failure returns `503 GITHUB_REFRESH_UNAVAILABLE`, even if the grant reread fails. Never forward an expired token. Keep a successfully stored OAuth rotation even if its access token expires before forwarding. <!-- @test: src/__tests__/routes/github.test.ts (keeps the rotated OAuth pair without forwarding a token expired at write completion (%s)) --> <!-- @impl: src/lib/github-token.ts::resolveGithubToken --> <!-- @impl: src/routes/github.ts::app --> <!-- @test: src/__tests__/routes/github.test.ts (REQ-GITHUB-002: retries repositories after a transient App token refresh failure (%s)) --> <!-- @test: src/__tests__/routes/github.test.ts (does not forward an expired OAuth App grant when renewal fails (%s)) -->
@@ -111,13 +112,14 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 - Assign a random grant revision on write and log it only after KV accepts the write. Existing untagged grants remain readable. <!-- @impl: src/lib/github-token.ts::writeDeployKeys --> <!-- @test: src/__tests__/routes/github.test.ts (correlates repository rejections to the encrypted grant actually sent (%s)) --> <!-- @test: src/__tests__/routes/github.test.ts (does not report a grant persisted when KV rejects the write) --> <!-- @test: src/__tests__/routes/github.test.ts (distinguishes a successful exchange from a failed replacement write without replaying) -->
 - `/repos` and `/connect` are rate-limited; repo responses never include the token.
 - If a signed-in user has no usable GitHub credential, repository listing reports a GitHub connection error without redirecting the Dashboard to Codeflare sign-in. <!-- @impl: src/routes/github.ts::app --> <!-- @test: src/__tests__/routes/github.test.ts (REQ-GITHUB-002: reports a connection conflict for an expired App connection after switching to OAuth) --> <!-- @test: src/__tests__/routes/github.test.ts (REQ-GITHUB-002: rejects malformed App refresh JSON without forwarding a repository request) --> <!-- @test: web-ui/src/__tests__/api/fetch-helper-401-redirect.test.ts (REQ-GITHUB-002: reports the GitHub connection error without navigating away from the Dashboard) -->
-- The panel is available in every mode and renders whenever GitHub is enabled — there is no session-tier gate; it is the default right-column face on every session (connected or not); See [REQ-GITHUB-007](#req-github-007-broaden-the-panel-gate-beyond-enterprise).
+- GitHub integration is available across deployment modes without a session-tier gate ([REQ-GITHUB-007](#req-github-007-broaden-the-panel-gate-beyond-enterprise)).
+- Only Code shows the enabled browser, first by default even when disconnected.
 
 **Priority:** P1
 
 **Dependencies:** [REQ-GITHUB-001](#req-github-001-github-token-capture-and-storage)
 
-**Verification:** Automated: [github.test.ts](../../src/__tests__/routes/github.test.ts), [Dashboard.test.tsx](../../web-ui/src/__tests__/components/Dashboard.test.tsx), [GitHubPanel.test.tsx](../../web-ui/src/__tests__/components/GitHubPanel.test.tsx), [GitHub store tests](../../web-ui/src/__tests__/stores/github.test.ts); Manual: [GitHub links acceptance](../../documentation/lanes/terminal-and-ide.md#github-links-acceptance)
+**Verification:** Automated: [github.test.ts](../../src/__tests__/routes/github.test.ts), [Dashboard.test.tsx](../../web-ui/src/__tests__/components/Dashboard.test.tsx), [GitHubPanel.test.tsx](../../web-ui/src/__tests__/components/GitHubPanel.test.tsx), [GitHub store tests](../../web-ui/src/__tests__/stores/github.test.ts), [Repository links](../../web-ui/src/__tests__/components/RepoRow.test.tsx); Manual: [GitHub links acceptance](../../documentation/lanes/terminal-and-ide.md#github-links-acceptance)
 
 **Status:** Implemented
 
@@ -133,7 +135,7 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 
 1. Dashboard Connect offers corporate sign-in only when configured. <!-- @impl: web-ui/src/components/github/ConnectCard.tsx::ConnectCard --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (handles the configured corporate sign-in flow (%s)) -->
 
-2. Escape dismisses the sign-in overlay without closing the Vibe browser drawer or starting authorization. <!-- @impl: web-ui/src/components/github/ConnectCard.tsx::ConnectCard --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (handles the configured corporate sign-in flow (%s)) --> <!-- @manual: documentation/lanes/configuration.md#corporate-github-sign-in-escape-acceptance -->
+2. Escape dismisses the sign-in overlay without leaving the Dashboard or starting authorization. <!-- @impl: web-ui/src/components/github/ConnectCard.tsx::ConnectCard --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (handles the configured corporate sign-in flow (%s)) --> <!-- @manual: documentation/lanes/configuration.md#corporate-github-sign-in-escape-acceptance -->
 
 3. With corporate sign-in configured, the connected Dashboard plug initially opens the overlay without disconnecting. <!-- @impl: web-ui/src/components/github/ConnectedHeader.tsx::ConnectedHeader --> <!-- @impl: web-ui/src/components/github/ConnectCard.tsx::ConnectCard --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (handles the configured corporate sign-in flow (%s)) -->
 4. With corporate sign-in configured, Disconnect is an explicit action in the overlay. Without a configured URL, the plug still disconnects directly. <!-- @impl: web-ui/src/components/github/ConnectedHeader.tsx::ConnectedHeader --> <!-- @impl: web-ui/src/components/github/ConnectCard.tsx::ConnectCard --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (handles the configured corporate sign-in flow (%s)) --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (clicking Disconnect calls the API and flips to the not-connected state) -->
@@ -151,7 +153,7 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 
 **Dependencies:** [REQ-GITHUB-002](#req-github-002-github-panel-and-repository-listing), [REQ-GITHUB-337](#req-github-337-corporate-github-sign-in-configuration)
 
-**Verification:** Automated: [GitHub panel tests](../../web-ui/src/__tests__/components/GitHubPanel.test.tsx); Manual: [Native Escape in the Vibe drawer](../../documentation/lanes/configuration.md#corporate-github-sign-in-escape-acceptance)
+**Verification:** Automated: [GitHub panel tests](../../web-ui/src/__tests__/components/GitHubPanel.test.tsx); Manual: [Native Escape on Dashboard](../../documentation/lanes/configuration.md#corporate-github-sign-in-escape-acceptance)
 
 **Status:** Implemented
 
@@ -223,7 +225,7 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 
 **Acceptance Criteria:**
 
-1. Clone offers running sessions first and a separated new-session option; all rows share the option layout and left edge, while running rows use their session agent icon and subtitle. <!-- @impl: web-ui/src/components/github/ClonePickerOptionRow.tsx::ClonePickerOptionRow --> <!-- @impl: web-ui/src/components/github/ClonePicker.tsx::ClonePicker --> <!-- @impl: web-ui/src/components/github/ClonePickerSessionRow.tsx::ClonePickerSessionRow --> <!-- @test: web-ui/src/__tests__/components/ClonePicker.test.tsx (renders the running group before the new-session group through shared option rows) -->
+1. Activating any part of the [browser metadata control](#req-github-329-repository-browser-row-metadata) opens the clone picker. <!-- @impl: web-ui/src/components/github/RepoRow.tsx::RepoRow --> <!-- @test: web-ui/src/__tests__/components/RepoRow.test.tsx (REQ-GITHUB-004: clicking %s opens the same clone picker) -->
 2. On session creation, startup attempts the `clone` without gating terminal readiness. VS Code retains its existing restore-before-release order. A running-session clone instead targets the authenticated live session. <!-- @test: src/__tests__/routes/github.test.ts (forwards to the container /internal/git-clone and relays a 200) --> <!-- @manual -->
 3. The validated repository basename is preserved verbatim as a direct child of the normalized user workspace; cloning refuses an existing target with a clear message. <!-- @test: host/__tests__/git-clone.test.js (REQ-GITHUB-014 AC6+AC7: rejects option-leading refs and refuses an existing target without invoking git) --> <!-- @impl: host/src/git-clone.ts::resolveGitClone --> <!-- @test: host/__tests__/git-clone.test.js (REQ-GITHUB-004: resolveGitClone validation + dir computation) -->
 4. Both live-session and new-session clone actions omit a ref and clone the repository's default branch. <!-- @test: web-ui/src/__tests__/components/GitHubCloneFlow.test.tsx (REQ-GITHUB-004 AC4: choosing a new-session agent sends the eventual creation request without a ref) --> <!-- @test: host/__tests__/git-clone.test.js (REQ-GITHUB-004 AC4: ${owner} clone checks out the local remote default branch without an explicit ref) --> <!-- @impl: web-ui/src/components/github/ClonePicker.tsx::ClonePicker --> <!-- @test: web-ui/src/__tests__/components/ClonePicker.test.tsx (selecting a running session clones with {repo, sessionId} and NO ref) --> <!-- @impl: host/src/git-clone.ts::buildCloneArgs -->
@@ -233,6 +235,8 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 
 **Constraints:**
 
+- Outside the mobile sheet, anchor below when possible, otherwise use the roomier side (below on ties) and scroll within the available space. <!-- @impl: web-ui/src/components/github/ClonePicker.tsx::ClonePicker --> <!-- @test: web-ui/src/__tests__/components/ClonePicker.test.tsx (REQ-GITHUB-004 AC1: fits the measured picker against its trigger on scroll and resize) -->
+- Running sessions appear first with agent icons and subtitles, followed by a separate new-session option with the same row layout and left alignment. <!-- @impl: web-ui/src/components/github/ClonePickerOptionRow.tsx::ClonePickerOptionRow --> <!-- @impl: web-ui/src/components/github/ClonePicker.tsx::ClonePicker --> <!-- @impl: web-ui/src/components/github/ClonePickerSessionRow.tsx::ClonePickerSessionRow --> <!-- @test: web-ui/src/__tests__/components/ClonePicker.test.tsx (renders the running group before the new-session group through shared option rows) -->
 - The running-session clone is authenticated by the existing `CONTAINER_AUTH_TOKEN` Worker→DO mechanism.
 - Enterprise egress injection and non-Enterprise human token transport retain the [GitHub credential boundaries](#req-github-006-other-mode-container-transport), including restricted-Operator placeholder isolation.
 - Backend clone transport accepts a supplied ref separately; that capability is not a branch-selection control in the panel.
@@ -242,7 +246,7 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 
 **Dependencies:** [REQ-GITHUB-001](#req-github-001-github-token-capture-and-storage), [REQ-SESSION-001](session-lifecycle.md#req-session-001-session-creation-with-name-and-agent-type)
 
-**Verification:** Automated: [git-clone.test.js](../../host/__tests__/git-clone.test.js), [github.test.ts](../../src/__tests__/routes/github.test.ts), [ClonePicker.test.tsx](../../web-ui/src/__tests__/components/ClonePicker.test.tsx), [GitHubCloneFlow.test.tsx](../../web-ui/src/__tests__/components/GitHubCloneFlow.test.tsx), [session.test.ts](../../web-ui/src/__tests__/stores/session.test.ts); Manual: [GitHub clone acceptance](../../documentation/lanes/architecture.md#github-clone-acceptance)
+**Verification:** Automated: [git-clone.test.js](../../host/__tests__/git-clone.test.js), [github.test.ts](../../src/__tests__/routes/github.test.ts), [ClonePicker.test.tsx](../../web-ui/src/__tests__/components/ClonePicker.test.tsx), [GitHubCloneFlow.test.tsx](../../web-ui/src/__tests__/components/GitHubCloneFlow.test.tsx), [session.test.ts](../../web-ui/src/__tests__/stores/session.test.ts), [Browser clone control](../../web-ui/src/__tests__/components/RepoRow.test.tsx); Manual: [GitHub clone acceptance](../../documentation/lanes/architecture.md#github-clone-acceptance)
 
 **Status:** Implemented
 
@@ -531,11 +535,11 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 ### REQ-GITHUB-007: Broaden the panel gate beyond enterprise
 
 <!-- Title retains "Broaden ... beyond enterprise" for anchor stability; the gate is now
-     broadened all the way — the GitHub panel renders whenever GitHub is enabled, with no
+     broadened all the way — the GitHub panel renders in Code whenever GitHub is enabled, with no
      session-tier (advanced) entitlement. Originally enterprise-only, then advanced-in-any-mode
      (REQ-GITHUB-007 v1), now enabled-in-any-mode. -->
 
-**Intent:** Make the GitHub repository panel + Storage browser available in every mode whenever GitHub is enabled — GitHub leads as the default right-column face for every session, with **no session-tier gate**. Enterprise is unchanged.
+**Intent:** Make the GitHub repository panel + Storage browser available in every mode whenever GitHub is enabled — GitHub leads as the default Code browser face for every session, with **no session-tier gate**. Enterprise is unchanged.
 
 **Applies To:** User
 
@@ -656,9 +660,10 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 1. A connected account with zero repositories shows the repository-panel empty state. <!-- @impl: web-ui/src/components/github/RepoList.tsx::RepoList --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (REQ-GITHUB-009: shows the no-repositories empty state only when the account has no repos) -->
 2. Search with no matching repositories shows the search-empty state. <!-- @impl: web-ui/src/components/github/RepoList.tsx::RepoList --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (REQ-GITHUB-009: keeps search-empty results distinct from the no-repositories empty state) -->
 3. The repo list renders every fetched repository inside a scroll container. <!-- @impl: web-ui/src/components/github/RepoList.tsx::RepoList --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (REQ-GITHUB-009: renders every repo inside the scroll container (the row cap is a CSS viewport, not truncation)) -->
-4. The repo list flexes to the height its panel is allotted by the adaptive GitHub/Storage split and scrolls the overflow, rather than capping at a fixed per-breakpoint row count. <!-- @manual: documentation/lanes/terminal-and-ide.md#github-panel-geometry-acceptance --> <!-- @impl: web-ui/src/styles/github-panel.css::.github-repo-rows --> <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard -->
-5. Missing or rejected GitHub credentials offer the existing connection flow instead of retrying the repository read. <!-- @impl: web-ui/src/components/github/RepoList.tsx::RepoList --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (REQ-GITHUB-009: rejected credentials offer reconnect instead of retry) --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (REQ-GITHUB-009: a missing list credential offers Connect GitHub) -->
-6. A temporary list failure explains that repositories could not be loaded and offers a list retry. <!-- @impl: web-ui/src/components/github/RepoList.tsx::RepoList --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (REQ-GITHUB-009: a temporary list failure can be retried) -->
+4. The repository list sizes to content up to the [browser viewport cap](#req-github-012-responsive-github-and-storage-panel-allocation) and scrolls the overflow without truncating results. <!-- @manual: documentation/lanes/terminal-and-ide.md#github-panel-geometry-acceptance --> <!-- @impl: web-ui/src/styles/github-panel.css::.github-repo-rows --> <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard -->
+5. Missing or rejected GitHub credentials offer the existing connection flow instead of retrying the repository read. <!-- @impl: web-ui/src/components/github/RepoList.tsx::RepoList --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (REQ-GITHUB-009: rejected credentials offer reconnect instead of retry) --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (REQ-GITHUB-009: a missing list credential offers Connect GitHub) --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (REQ-GITHUB-009: a rejected continuation asks for reconnection instead of paging again) -->
+6. A temporary first-page failure explains the error and offers first-page retry. A continuation failure retains loaded rows; that page is retried only when explicitly requested with an unfiltered list. <!-- @impl: web-ui/src/components/github/RepoList.tsx::RepoList --> <!-- @impl: web-ui/src/stores/github.ts::loadMore --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (REQ-GITHUB-009: a temporary list failure can be retried) --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (REQ-GITHUB-009: a failed append retains rows and permits same-page retry only after clearing search) --> <!-- @test: web-ui/src/__tests__/stores/github.test.ts (REQ-GITHUB-009: continuation retry cannot fetch under a nonblank search) -->
+7. When the end of the visible unfiltered list is in reach, append the next available page without a Load more button or scroll reset, even if the list already fits. <!-- @impl: web-ui/src/components/github/RepoList.tsx::RepoList --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (REQ-GITHUB-009 AC7: appends at the visible list end without Load more) --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (REQ-GITHUB-009 AC7: a queued intersection cannot page after flipping to Storage) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#github-panel-geometry-acceptance -->
 
 **Constraints:**
 
@@ -668,29 +673,37 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 
 **Dependencies:** [REQ-GITHUB-002](#req-github-002-github-panel-and-repository-listing)
 
-**Verification:** Automated: [Dashboard.test.tsx](../../web-ui/src/__tests__/components/Dashboard.test.tsx), [GitHubPanel.test.tsx](../../web-ui/src/__tests__/components/GitHubPanel.test.tsx); Manual: [GitHub workspace acceptance](../../documentation/lanes/terminal-and-ide.md#github-workspace-manual-acceptance)
+**Verification:** Automated: [Dashboard.test.tsx](../../web-ui/src/__tests__/components/Dashboard.test.tsx), [GitHubPanel.test.tsx](../../web-ui/src/__tests__/components/GitHubPanel.test.tsx), [GitHub store](../../web-ui/src/__tests__/stores/github.test.ts); Manual: [GitHub panel geometry](../../documentation/lanes/terminal-and-ide.md#github-panel-geometry-acceptance)
 
 **Status:** Implemented
 
 ---
 
-### REQ-GITHUB-329: Recent update label in repository browser
+<a id="req-github-329-recent-update-label-in-repository-browser"></a>
 
-**Intent:** Summarize recent repository updates in the browser list.
+### REQ-GITHUB-329: Repository browser row metadata
+
+**Intent:** Let users open or clone a repository from one compact browser row without extra metadata requests.
 
 **Applies To:** User
 
 **Acceptance Criteria:**
 
-1. Browser rows label updates under one day old `today`. <!-- @impl: web-ui/src/components/github/RepoRow.tsx::RepoRow --> <!-- @test: web-ui/src/__tests__/components/RepoRow.test.tsx (keeps a recent update labeled today in the repository browser) -->
+1. Each GitHub Browser row keeps the branch icon, repository link and actionable visibility on one 44 px line without subtitle, timestamp or clone icon. If size is absent, show visibility alone without a separator. <!-- @impl: web-ui/src/components/github/RepoRow.tsx::RepoRow --> <!-- @impl: web-ui/src/styles/github-panel.css::.github-repo-row = min-height: 44px --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyDashboardLayout) --> <!-- @test: web-ui/src/__tests__/components/RepoRow.test.tsx (REQ-GITHUB-329 AC1: omits the update age and keeps visibility actionable without a size or separator) --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (REQ-GITHUB-329: private rows show the repository name and clone metadata without an age) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#github-panel-geometry-acceptance -->
+2. Present `visibility | size` as one keyboard-accessible [clone control](#req-github-004-clone-a-repository-into-a-session). Preserve reported zero (`0 B`), use 1024-based units and describe the metadata accessibly without reading the separator. <!-- @impl: src/routes/github.ts::toRepoSummary --> <!-- @impl: web-ui/src/components/github/RepoRow.tsx::RepoRow --> <!-- @test: src/__tests__/routes/github.test.ts (REQ-GITHUB-002: passes through only valid GitHub size in KB from the authenticated list page) --> <!-- @test: web-ui/src/__tests__/stores/github.test.ts (REQ-GITHUB-002: validates optional GitHub size without losing legacy or malformed-size rows) --> <!-- @test: web-ui/src/__tests__/components/RepoRow.test.tsx (REQ-GITHUB-329 AC2: shows visibility and %i KB as %s in the clone control) -->
+3. Only when the repository name will not fit, replace its beginning with `...` and keep the suffix visible. Preserve the [full link identity](#req-github-002-github-panel-and-repository-listing). <!-- @impl: web-ui/src/styles/github-panel.css::.github-repo-name = text-overflow: ellipsis --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyDashboardLayout) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#github-panel-geometry-acceptance -->
 
-**Constraints:** Applies to browser rows, not Vibe shortcuts.
+**Constraints:**
+
+- Follow the [shared row alignment](#req-github-323-responsive-vibe-dashboard-layout).
+- [GitHub Latest](#req-github-327-vibe-repository-shortcuts) keeps its timestamps and actions.
+- Use only the authenticated repository list’s optional nonnegative size in KB, never a repository tree request.
 
 **Priority:** P1
 
 **Dependencies:** [REQ-GITHUB-002](#req-github-002-github-panel-and-repository-listing)
 
-**Verification:** Automated: [RepoRow](../../web-ui/src/__tests__/components/RepoRow.test.tsx)
+**Verification:** Automated: [RepoRow](../../web-ui/src/__tests__/components/RepoRow.test.tsx), [GitHub panel](../../web-ui/src/__tests__/components/GitHubPanel.test.tsx), [GitHub routes](../../src/__tests__/routes/github.test.ts), [GitHub store](../../web-ui/src/__tests__/stores/github.test.ts), [Browser geometry](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Browser rows and picker](../../documentation/lanes/terminal-and-ide.md#github-panel-geometry-acceptance)
 
 **Status:** Implemented
 
@@ -698,17 +711,18 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 
 ### REQ-GITHUB-010: Mobile GitHub and storage face switching
 
-**Intent:** GitHub leads the right column on every breakpoint. On mobile it is the single default face with a flip control to the R2 storage browser (and back); on tablet/desktop both stack as an anchoring split with no flip needed.
+**Intent:** In Code, put GitHub first alongside Storage on larger screens, or switch between them in place on mobile.
 
 **Applies To:** User
 
 **Acceptance Criteria:**
 
-1. In mobile Code, GitHub is the default right-column face and the header flip control swaps to the R2 storage browser (and back) in place whenever GitHub is enabled. <!-- @impl: web-ui/src/components/github/GitHubPanel.tsx::GitHubPanel --> <!-- @impl: web-ui/src/components/Dashboard.tsx::effectiveFace --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-010: flips GitHub <-> storage when enabled and the flip controls are used) -->
+1. In mobile Code, GitHub is the default Code browser face and the header flip control swaps to the R2 storage browser (and back) in place whenever GitHub is enabled. <!-- @impl: web-ui/src/components/github/GitHubPanel.tsx::GitHubPanel --> <!-- @impl: web-ui/src/components/Dashboard.tsx::effectiveFace --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-010: flips GitHub <-> storage when enabled and the flip controls are used) -->
 2. Flip controls appear only in the mobile layout. Desktop and tablet show both browsers without flip controls. <!-- @manual: documentation/lanes/terminal-and-ide.md#github-workspace-manual-acceptance --> <!-- @impl: web-ui/src/components/Dashboard.tsx::flipBrowsers --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-010: keeps both Code browsers without flip controls on %s) -->
-3. If GitHub is disabled, R2 storage is the sole right-column face. <!-- @impl: web-ui/src/components/Dashboard.tsx::effectiveFace --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-010: forces the storage face active when GitHub is disabled so the empty GitHub panel cannot cover R2) -->
+3. If GitHub is disabled, R2 storage is the sole Code browser face. <!-- @impl: web-ui/src/components/Dashboard.tsx::effectiveFace --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-010: forces the storage face active when GitHub is disabled so the empty GitHub panel cannot cover R2) -->
 4. In Code, when GitHub is enabled, the storage panel carries a matching header. The flip-back control appears only on mobile. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-010: defaults to the GitHub face and offers the storage back-button when GitHub is enabled) -->
 5. In mobile Code, flipping either way moves keyboard focus to the incoming panel’s flip control. <!-- @impl: web-ui/src/components/Dashboard.tsx::flipTo --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-010: flips GitHub <-> storage when enabled and the flip controls are used) -->
+6. When the layout narrows to one browser, keep the focused browser visible without moving focus from the overview. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-010: narrowing keeps the focused browser visible without taking overview focus) -->
 
 **Constraints:**
 
@@ -726,73 +740,89 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 
 ### REQ-GITHUB-321: Vibe Dashboard browser disclosure
 
-**Intent:** Keep the Vibe Dashboard focused on sessions until the user asks to browse GitHub or Storage.
+**Intent:** Keep one overview in both workspace modes. Only Code expands it with browsers.
 
 **Applies To:** User
 
 **Acceptance Criteria:**
 
-1. Vibe starts with the GitHub and Storage browsers hidden and unavailable to keyboard navigation. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (discloses the existing GitHub and Storage browsers together in Vibe on %s) -->
-2. One labeled grip opens and closes the browsers. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (discloses the existing GitHub and Storage browsers together in Vibe on %s) -->
-3. Escape from within the drawer closes it and returns focus to its control. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (closes the Vibe drawer from a focused browser and returns focus to the pull) -->
-4. Vibe GitHub Details reports account-owned counts from the matching authenticated profile. When the profile omits the private count, show only the public count. Use the [empty-list exception](#req-github-327-vibe-repository-shortcuts) once its conditions are met. <!-- @impl: src/routes/github.ts::app --> <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: src/__tests__/routes/github.test.ts (returns only account-owned totals from the authenticated profile) --> <!-- @test: src/__tests__/routes/github.test.ts (returns public counts without inventing private totals for GitHub App profiles) --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (shows authoritative owned totals for a connected GitHub App account) --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-321: shows a verified public zero and omits unknown private and total counts) -->
-5. Vibe GitHub Details opens the connected `@username` profile in a new tab. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-321: shows the connected account and external profile without verified counts (%#)) -->
-6. Opening or closing the Vibe browsers leaves Profile icon-only and the email inside its menu. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (shows the Profile email only at the top of the open Dashboard menu in %s) -->
-7. On desktop and tablet, a transparent double-chevron control sits on the summary’s right edge when closed and the browsers’ far right edge when open. It points right when closed and left when open, with a slow horizontal bounce unless reduced motion is enabled. <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-panel-pull --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
+1. Vibe offers neither browser to pointer, touch or keyboard users. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-321: Code appends browsers without replacing the shared overview on %s) -->
+2. Code adds the browser band after the overview, with GitHub first when enabled. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
+3. Returning to Vibe removes browser actions and focus targets without hiding the summaries. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-321: leaving Code restores browser focus without stealing overview focus or clearing search) --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-321: leaving Code dismisses the browser %s portal) -->
+4. GitHub Latest shows [repository shortcuts](#req-github-327-vibe-repository-shortcuts) instead of owned counts. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
+5. GitHub Latest and GitHub Browser show the same 16px GitHub icon in the selected accent before the regular-weight uppercase login without `@`. Both links preserve the original login and open its profile in a new tab. <!-- @impl: web-ui/src/components/github/ConnectedHeader.tsx::ConnectedHeader --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (REQ-GITHUB-009: initial loading and timeout never imply an empty or disconnected account) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) --> <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-321: GitHub Latest links the %s account without owned counts in either mode) --> <!-- @impl: web-ui/src/styles/dashboard.css::.stat-card__icon --> <!-- @impl: web-ui/src/styles/github-panel.css::.github-connected-login svg --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (connected login links out to the GitHub profile in a new tab) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyDashboardLayout) -->
+6. Both modes keep Profile icon-only and the email inside its menu. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (shows the Profile email only at the top of the open Dashboard menu in %s) -->
+7. Desktop and tablet provide no separate drawer or disclosure control. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
 
-**Constraints:** The desktop and tablet grip is 150px long with a 44px cross-axis hit target. <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance --> Code mode retains standard panel allocation. <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (keeps the existing browser controls without a drawer pull in Code mode) -->
+**Constraints:** Switching workspace mode is the only way to expose the browsers from Vibe.
 
 **Priority:** P1
 
 **Dependencies:** [REQ-GITHUB-012](#req-github-012-responsive-github-and-storage-panel-allocation)
 
-**Verification:** Automated: [Dashboard component tests](../../web-ui/src/__tests__/components/Dashboard.test.tsx), [GitHub route tests](../../src/__tests__/routes/github.test.ts); Manual: [Vibe drawer acceptance](../../documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance)
+**Verification:** Automated: [Dashboard component tests](../../web-ui/src/__tests__/components/Dashboard.test.tsx); Manual: [Dashboard acceptance](../../documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance)
 
-**Status:** Planned
+**Status:** Implemented
 
 ---
 
 ### REQ-GITHUB-323: Responsive Vibe Dashboard layout
 
-**Intent:** Keep both browsers available without crowding the Vibe summary.
+**Intent:** Fit the shared overview to the Pi workspace frame without crowding the summaries.
 
 **Applies To:** User
 
 **Acceptance Criteria:**
 
-1. On desktop and tablet, the open drawer stacks GitHub above Storage beside the summary. <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
-2. On mobile, only the active browser is visible and keyboard-reachable. <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
-3. On mobile, flipping moves focus to the destination face’s flip control. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (uses the existing single-face GitHub and Storage controls in the mobile Vibe drawer) -->
-4. Mobile face changes use the existing flip animation, except with reduced motion enabled. <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
-5. The closed desktop and tablet card is capped at 390 CSS px. <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
-6. GitHub Details, when present, sits directly above Storage Usage in the closed desktop and tablet summary. <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
-7. In both Vibe and Code, on desktop, tablet and mobile, the padding below New Session equals half the button's rendered height. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (adds half a New Session button height in both modes on %s) -->
+1. Desktop and tablet show the two Code browsers side by side below the overview. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
+2. On mobile Code, only the active browser is visible and keyboard-reachable. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
+3. On mobile Code, flipping moves focus to the destination flip control. <!-- @impl: web-ui/src/components/Dashboard.tsx::flipTo --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-010: flips GitHub <-> storage when enabled and the flip controls are used) -->
+4. The borderless 44 px mobile flip control has visible keyboard focus and switches instantly with reduced motion. <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) --> <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
+5. The borderless Dashboard aligns its logo and Settings icon with the centered card grid (up to 960 CSS px), with an edge-to-edge panel on phones. <!-- @impl: web-ui/src/styles/pi-web-chat.css::.dashboard-panel-wrapper --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyDashboardLayout) --> <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
+6. GitHub Latest and Storage Usage have matching dimensions, 16 px insets, 20 px heading-to-content gaps and 36 px row pitch at default scale, increasing to 45 px only beside Recent Sessions with tips off. Allow 24 px between stacked sections and 12 px below titles. <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-sessions-section + .dashboard-summaries:not(:has(.dashboard-guide)) = --summary-pitch: 45px --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) --> <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
+7. Center the shuffling CODEFLARE capitals vertically on the code icon at the GitHub Latest heading size. <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-panel-header .header-logo-text --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyDashboardLayout) --> <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-323: renders the shuffling CODEFLARE title in uppercase) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#unified-dashboard-acceptance -->
 
-**Constraints:** [REQ-GITHUB-338](#req-github-338-storage-navigation-in-the-vibe-drawer) owns Storage control visibility.
+**Constraints:**
+
+- JetBrains Mono throughout, default scale: 16px semibold uppercase headings; 14px regular names, values and tips. <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-browser-heading --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#unified-dashboard-acceptance -->
+- `#E8E8E8`: titles, names, profiles, buckets, Files/Folders/Storage/Transcript/Repos labels, and CPU/MEM/HDD labels and icons on stopped Dashboard and switcher cards. <!-- @impl: web-ui/src/styles/session-stat-card.css::.session-stat-card[data-status="stopped"] .stat-card__metric-label --> <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-container --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkInk) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#unified-dashboard-acceptance -->
+- Preserve semantic indicators and contrasting accent-fill text. <!-- @impl: web-ui/src/styles/session-stat-card.css::.stat-card.session-stat-card --> <!-- @manual: documentation/lanes/terminal-and-ide.md#unified-dashboard-acceptance -->
+- `#BCBCBC`: values including stopped readings, counts, metadata, tips and guides. <!-- @manual: documentation/lanes/terminal-and-ide.md#unified-dashboard-acceptance --> <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-container --> <!-- @impl: web-ui/src/styles/session-stat-card.css::.session-stat-card__details --> <!-- @impl: web-ui/src/styles/dashboard-card.css::.tips-card --> <!-- @impl: web-ui/src/styles/github-panel.css::.github-repo-clone-btn --> <!-- @impl: web-ui/src/styles/storage-browser.css::.storage-folder-totals --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkInk) -->
+- Uppercase session, account and bucket titles. <!-- @impl: web-ui/src/styles/dashboard.css::.stat-card__title --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#unified-dashboard-acceptance -->
+- Right-align [guides](agents.md#req-agent-300-dashboard-tip-rotation): two lines by default, 16px insets, 20px leading, no icon or gradient fill. <!-- @impl: web-ui/src/components/DashboardGuide.tsx::DashboardGuide --> <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-guide --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkGuide) -->
+- All guides, including Storage Browser, fade the selected accent to gray across the border’s unclipped rightmost 53.2%. <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-guide::before = 53.2% --> <!-- @manual: documentation/lanes/terminal-and-ide.md#dashboard-tips-acceptance -->
+- Right-align browser metadata 16px in, with 4px gaps around the 1ch separator. <!-- @impl: web-ui/src/styles/github-panel.css::.github-repo-clone-btn = gap: 4px --> <!-- @impl: web-ui/src/styles/storage-browser.css::.storage-folder-totals = gap: 4px --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkMetadata) -->
+- Align separators vertically: 10ch for right-aligned sizes through `1023.99 GB`, ≥3ch for Storage counts. <!-- @impl: web-ui/src/styles/github-panel.css::.github-repo-size = min-width: 10ch --> <!-- @impl: web-ui/src/styles/storage-browser.css::.storage-item-size = min-width: 10ch -->
+- Keep 44px targets and visible keyboard focus. <!-- @manual: documentation/lanes/terminal-and-ide.md#github-panel-geometry-acceptance -->
+- Hover shades whole browser rows, summary rows and selectable sessions 50% gray without cell shading or underlines. <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-summaries --> <!-- @impl: web-ui/src/styles/session-stat-card.css::.session-stat-card__selector --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyDashboardHover) -->
+- Preserve actions and noninteractive totals. <!-- @manual: documentation/lanes/terminal-and-ide.md#unified-dashboard-acceptance -->
+- [REQ-GITHUB-338](#req-github-338-storage-navigation-in-code) owns Storage control visibility.
 
 **Priority:** P1
 
 **Dependencies:** [REQ-GITHUB-321](#req-github-321-vibe-dashboard-browser-disclosure)
 
-**Verification:** Automated: [Dashboard component tests](../../web-ui/src/__tests__/components/Dashboard.test.tsx); Manual: [Vibe drawer acceptance](../../documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance)
+**Verification:** Automated: [Dashboard geometry and hover](../../scripts/ci/smoke-pi-web-system-rows.mjs), [Dashboard component tests](../../web-ui/src/__tests__/components/Dashboard.test.tsx); Manual: [Hover](../../documentation/lanes/terminal-and-ide.md#unified-dashboard-acceptance), [Dashboard acceptance](../../documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance), [Guides](../../documentation/lanes/terminal-and-ide.md#dashboard-tips-acceptance), [Browser metadata](../../documentation/lanes/terminal-and-ide.md#github-panel-geometry-acceptance)
 
-**Status:** Planned
+**Status:** Implemented
 
 ---
 
-### REQ-GITHUB-338: Storage navigation in the Vibe drawer
+<a id="req-github-338-storage-navigation-in-the-vibe-drawer"></a>
 
-**Intent:** Keep Storage actions and folder navigation usable when the Vibe drawer shares the screen with the summary.
+### REQ-GITHUB-338: Storage navigation in Code
+
+**Intent:** Keep Storage actions and nested folder navigation usable in the Code browser band.
 
 **Applies To:** User
 
 **Acceptance Criteria:**
 
-1. In the open desktop or tablet Vibe drawer, all Storage toolbar controls are fully visible. <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-panel-wrapper--disclosure --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStorageDrawerControls) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance -->
-2. In the open desktop or tablet Vibe drawer, a current folder name that fits the rail is fully visible at its scroll end. <!-- @impl: web-ui/src/styles/dashboard.css::.storage-breadcrumbs --> <!-- @impl: web-ui/src/components/storage/StorageBreadcrumbs.tsx::StorageBreadcrumbs --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStorageDrawerControls) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance -->
-3. In the open desktop or tablet Vibe drawer, users can scroll the breadcrumb rail when a folder name exceeds its width. <!-- @impl: web-ui/src/styles/storage-browser.css::.storage-breadcrumbs --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStorageDrawerControls) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance -->
+1. In the desktop or tablet Code browser, all Storage toolbar controls are fully visible. <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-browsers --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStorageBrowserControls) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance -->
+2. In the desktop or tablet Code browser, a current folder name that fits the rail is fully visible at its scroll end. <!-- @impl: web-ui/src/styles/storage-browser.css::.storage-breadcrumbs --> <!-- @impl: web-ui/src/components/storage/StorageBreadcrumbs.tsx::StorageBreadcrumbs --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStorageBrowserControls) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance -->
+3. In the desktop or tablet Code browser, users can scroll the breadcrumb rail when a folder name exceeds its width. <!-- @impl: web-ui/src/styles/storage-browser.css::.storage-breadcrumbs --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStorageBrowserControls) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance -->
 
-**Constraints:** Mobile and Code layouts are unchanged.
+**Constraints:** Preserve the independent in-session Storage panel.
 
 **Priority:** P1
 
@@ -800,7 +830,7 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 
 **Verification:** Manual: [Narrow-tablet and nested-folder checks](../../documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance)
 
-**Status:** Planned
+**Status:** Implemented
 
 ---
 
@@ -812,13 +842,25 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 
 **Acceptance Criteria:**
 
-1. The compact Vibe summary scrolls to GitHub and Storage below Recent Sessions instead of squeezing the cards. <!-- @manual: documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance -->
-2. Up to three session cards render at full height without an inner scrollbar. <!-- @manual: documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance -->
-3. With four or more cards, the list initially shows three complete cards and the top 30% of the fourth. Scroll within the list to reach later cards. <!-- @impl: web-ui/src/components/Dashboard.tsx::setSessionListLimit --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (sizes the Recent Sessions preview from the first four rendered cards on %s) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance -->
-4. On desktop and tablet, the Vibe Dashboard centers its content-sized panel on both axes. <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-panel-wrapper--disclosure --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyCompactVibeSummary) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance -->
-5. On desktop and tablet, the vertical gap above GitHub Details equals the summary column’s row gap, measured from the preceding New Session wrapper or populated Recent Sessions section. <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-panel-left--compact --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyCompactVibeSummary) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance -->
+1. Below 850 CSS px of usable content width, sessions scroll with the overview above the summaries. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @manual: documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance -->
+2. In both modes at every width, show **Scroll to see more** (14 px at default scale) exactly when Recent Sessions lists at least four cards, regardless of overflow or tips. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-session-heading small = font-size: var(--text-base) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyDashboardLayout) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-334: four visible sessions show the cue; only overflow adds a keyboard stop in %s) -->
+3. At 850 CSS px of usable width and above, align the session border with the summary stack even with one row. Keep the final row divider above any empty space. <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-session-frame --> <!-- @manual: documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) -->
+4. Center both Dashboard modes on desktop and tablet; on phones, center header and sections together within safe areas when they fit, otherwise top-align the header and allow scrolling to the last item. <!-- @impl: web-ui/src/styles/pi-web-chat.css::.dashboard-panel-wrapper --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyDashboardLayout) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#unified-dashboard-acceptance --> <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @manual: documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) -->
+5. Omit the session section when empty. Keep the launcher and place both available summaries side by side at desktop width. <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) --> <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @manual: documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-334: zero sessions omit the track without hiding launch, tips or populated summaries in %s) -->
+6. Keep the selected action accent with contrasting text and controls while running and through consolidation and shutdown. Remove the fill once stopped with no active shutdown phase. <!-- @impl: web-ui/src/styles/session-stat-card.css::.stat-card.session-stat-card --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkSessionCard) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance -->
+7. List running sessions first by earliest start, then other sessions by most recent activity, including a restart newer than the previous stop. <!-- @impl: web-ui/src/lib/session-presentation.ts::orderedSessionCards --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-334: running cards lead by start, then remaining cards by latest activity) --> <!-- @test: web-ui/src/__tests__/components/SessionDropdown.test.tsx (REQ-SESSION-243: uses start order for live work and recent activity for the rest) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance -->
 
-**Constraints:** Desktop and tablet keep the compact list with the drawer open. The mobile drawer and Code Dashboard layouts are unchanged.
+**Constraints:**
+
+- Within the existing row pitch, use a 3 px dark strip between consecutive accented rows (including consolidation and shutdown) and ordinary dividers elsewhere. <!-- @impl: web-ui/src/styles/session-stat-card.css::.session-stat-card::before --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkDivider) -->
+- Status dots remain independent of the fill and show amber during active shutdown phases. <!-- @impl: web-ui/src/lib/session-presentation.ts::sessionCardIndicator --> <!-- @manual: documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance -->
+- Only actual list overflow adds a keyboard scroll stop. <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-334: four visible sessions show the cue; only overflow adds a keyboard stop in %s) -->
+- At desktop reference size with both summaries and tips off, show three contiguous 124 px rows and 42 px of the fourth ordinary card. <!-- @impl: web-ui/src/styles/session-stat-card.css::.stat-card.session-stat-card = min-block-size: 124px -->
+- With tips on, expose more of the fourth card. <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) -->
+- Keep the final card reachable by scrolling. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @manual: documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance -->
+- Allow taller rows for wrapped content.
+- Preserve lifecycle actions.
+- Keep inactive card backgrounds clear.
 
 **Priority:** P1
 
@@ -826,41 +868,57 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 
 **Verification:** Manual: [Recent Sessions acceptance](../../documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance)
 
-**Status:** Planned
+**Status:** Implemented
 
 ---
 
-### REQ-GITHUB-331: Vibe drawer motion
+<a id="req-github-331-vibe-drawer-motion"></a>
 
-**Intent:** Keep the New Session control steady as the Vibe browser drawer moves.
+### REQ-GITHUB-331: Dashboard launcher across modes
+
+**Intent:** Keep the Dashboard launcher readable and steady when switching workspace modes.
 
 **Applies To:** User
 
 **Acceptance Criteria:**
 
-1. On desktop and tablet, closing the Vibe browser drawer reverses the opening motion, without a vertical jump of New Session in either direction. <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-panel-wrapper--disclosure --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
+1. At the top, [switching modes](#req-github-321-vibe-dashboard-browser-disclosure) keeps the launcher in place except for [phone recentering](#req-github-334-recent-sessions-in-the-vibe-summary). <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) -->
+2. When [tips](agents.md#req-agent-300-dashboard-tip-rotation) are on, place the 64 px strip 12 px above New Session on phones. Above 640 CSS px, center the 50 px strip vertically to the left of the button with a 16 px gap. Reserve room for two lines at intermediate widths. <!-- @impl: web-ui/src/styles/dashboard-card.css::.tips-card = min-height: 50px --> <!-- @impl: web-ui/src/styles/dashboard-card.css::.tips-card = min-height: 64px --> <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-launch = gap: 16px --> <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-launch = gap: 12px --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) --> <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
+3. The launcher uses white ink on deep blue by default and contrasting black or white ink on custom fills (at least 4.5:1). <!-- @impl: web-ui/src/lib/settings.ts::applyAccentColor --> <!-- @test: web-ui/src/__tests__/lib/settings.test.ts (keeps the Dashboard launch action readable for %s and restores the theme on reset) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
+4. At each width and text scale, balance two lines from measured final text and constrain shuffle glyphs to their final slots. Never clip glyphs, wrap to a third line or move the launch button or overview during rotation. <!-- @impl: web-ui/src/components/TipsRotator.tsx::RotatingText --> <!-- @impl: web-ui/src/lib/tip-layout.ts::fitTip --> <!-- @test: web-ui/src/__tests__/components/TipsRotator.test.tsx (balances two lines by final glyph widths even on a wide strip) --> <!-- @test: web-ui/src/__tests__/components/TipsRotator.test.tsx (fits a narrow or enlarged tip in two complete lines without dropping glyphs) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#dashboard-tips-acceptance --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) -->
+5. At default scale, New Session is full-width and 50 px high on phones and 162 × 50 px on tablets and desktops. Disabling tips keeps the action without a placeholder. <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-new-session-btn:not(.dashboard-recovery-btn) = min-height: 50px --> <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-new-session-btn:not(.dashboard-recovery-btn) = width: 162px --> <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-331: one preference controls the strip and all five guides without hiding actions) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
+6. The overview starts 24 px below the launcher. <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-shared = gap: var(--dashboard-section-gap) --> <!-- @impl: web-ui/src/styles/design-tokens.css::--dashboard-section-gap = var(--space-6) --> <!-- @impl: web-ui/src/styles/design-tokens.css::--space-6 = 1.5rem --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
+7. In Code the agent picker fits descriptions within a 90%-opaque panel. Above phone width it aligns to the button’s right edge unless constrained by the viewport. <!-- @impl: web-ui/src/components/CreateSessionDialog.tsx::CreateSessionDialog --> <!-- @test: web-ui/src/__tests__/components/CreateSessionDialog.test.tsx (opens wider than the compact launcher and tracks its lower right edge without losing focus or selecting) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) -->
 
-**Constraints:** Reduced motion skips the transition. <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
+**Constraints:**
+
+- Reduced motion skips the transition. <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
+- Render `+ NEW SESSION` and all replacement labels in uppercase without changing accessible names. <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-new-session-btn:not(.dashboard-recovery-btn) = text-transform: uppercase --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkLaunchLabels) -->
+- New Session never underlines on hover and retains a visible keyboard focus outline. <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-new-session-btn --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyDashboardHover) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#unified-dashboard-acceptance -->
+- Flank the tip with a 19 px outline bulb and an 18 px multiple-circle outline, without a heading or chevron. <!-- @impl: web-ui/src/components/TipsRotator.tsx::TipsRotator --> <!-- @test: web-ui/src/__tests__/components/TipsRotator.test.tsx (REQ-AGENT-300: one Next tip button describes the current tip between the bulb and circles) -->
+- Use regular 14 px JetBrains Mono on 20 px lines, inset 46 px from the left and clear of both icons. <!-- @impl: web-ui/src/styles/dashboard-card.css::.tips-card --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkLaunch) -->
+- Target 80–100% of the reserved text measure, not the outer strip width. <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkRotation) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#dashboard-tips-acceptance -->
 
 **Priority:** P2
 
 **Dependencies:** [REQ-GITHUB-323](#req-github-323-responsive-vibe-dashboard-layout)
 
-**Verification:** Manual: [Vibe drawer acceptance](../../documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance)
+**Verification:** Automated: [Dashboard geometry](../../scripts/ci/smoke-pi-web-system-rows.mjs), [agent picker](../../web-ui/src/__tests__/components/CreateSessionDialog.test.tsx), [Dashboard preference](../../web-ui/src/__tests__/components/Dashboard.test.tsx), [Tip layout](../../web-ui/src/__tests__/components/TipsRotator.test.tsx), [Launch contrast](../../web-ui/src/__tests__/lib/settings.test.ts); Manual: [Dashboard acceptance](../../documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance), [Launcher presentation](../../documentation/lanes/terminal-and-ide.md#unified-dashboard-acceptance), [Strip and rotation](../../documentation/lanes/terminal-and-ide.md#dashboard-tips-acceptance)
 
-**Status:** Planned
+**Status:** Implemented
 
 ---
 
 ### REQ-GITHUB-324: Dashboard repository loading during GitHub token renewal
 
-**Intent:** Keep optional profile counts from competing with repository renewal.
+**Intent:** Return only account-matched counts without competing with repository renewal.
 
 **Applies To:** User
 
 **Acceptance Criteria:**
 
 1. When a GitHub App or OAuth App grant needs renewal, optional owned counts report unavailable without starting an exchange; a repository request can renew the grant and later counts can use it. <!-- @impl: src/lib/github-token.ts::readGithubProfileGrant --> <!-- @impl: src/routes/github.ts::app --> <!-- @test: src/__tests__/routes/github.test.ts (REQ-GITHUB-324: counts do not renew an expiring grant; repositories can renew it (%s)) -->
+2. The counts endpoint reports only the matching account’s totals, omitting unavailable private and total counts. <!-- @impl: src/routes/github.ts::app --> <!-- @test: src/__tests__/routes/github.test.ts (returns only account-owned totals from the authenticated profile) --> <!-- @test: src/__tests__/routes/github.test.ts (returns public counts without inventing private totals for GitHub App profiles) -->
 
 **Constraints:** Optional counts never use a grant that needs renewal.
 
@@ -876,14 +934,14 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 
 ### REQ-GITHUB-325: Mobile Vibe browser disclosure gestures
 
-**Intent:** Open GitHub and Storage on phones without the desktop drawer trim.
+**Intent:** Keep ordinary touch navigation available without opening any browser in Vibe.
 
 **Applies To:** User
 
 **Acceptance Criteria:**
 
-1. A white double chevron toggles the mobile browsers from below the Dashboard column. It has no visible button background, points down when closed and up when open, and bounces slowly vertically unless reduced motion is enabled. <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
-2. An upward pull from the bottom opens the browsers. A downward pull from the top closes them. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (only lets mobile Vibe pull the browsers open and closed (%s)) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
+1. Vibe has no mobile browser-opening chevron. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
+2. Edge pulls do not open browsers or intercept scrolling in Vibe. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-325: mobile Vibe leaves edge swipes and wheel scrolling to the page) -->
 
 **Constraints:** Ordinary scroll and horizontal or multi-touch gestures must not toggle the browsers.
 
@@ -891,27 +949,27 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 
 **Dependencies:** [REQ-GITHUB-321](#req-github-321-vibe-dashboard-browser-disclosure)
 
-**Verification:** Manual: [Vibe drawer acceptance](../../documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance)
+**Verification:** Manual: [Dashboard acceptance](../../documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance)
 
-**Status:** Planned
+**Status:** Implemented
 
 ---
 
 ### REQ-GITHUB-012: Responsive GitHub and storage panel allocation
 
-**Intent:** In the standard Dashboard layout, GitHub and storage share the right column as an anchored split on desktop and tablet. Code uses one independently content-sized face only on mobile. The Vibe drawer has a separate disclosure contract.
+**Intent:** Size each Code browser to its own contents with a bounded scrollable list.
 
 **Applies To:** User
 
 **Acceptance Criteria:**
 
-1. In the desktop and tablet split, GitHub anchors to the top and Storage to the bottom. Both size to content, letting the longer list use spare height, including inside the open Vibe drawer. <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (updates the open Vibe browser split as content changes on %s) --> <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-panel-right --> <!-- @impl: web-ui/src/styles/dashboard.css::.panel-flip-face --> <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @impl: web-ui/src/components/Dashboard.tsx::measureLayout --> <!-- @impl: web-ui/src/components/Dashboard.tsx::measureNatural --> <!-- @manual: documentation/lanes/terminal-and-ide.md#github-panel-geometry-acceptance -->
+1. On desktop and tablet, both Code browsers align at the top and each list grows independently up to 264 CSS px. <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-browsers --> <!-- @manual: documentation/lanes/terminal-and-ide.md#github-panel-geometry-acceptance --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) -->
 2. In Code, use one browser face with a flip control on mobile. Desktop and tablet stay in split mode regardless of column height. Vibe follows [REQ-GITHUB-321](#req-github-321-vibe-dashboard-browser-disclosure). <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-010: keeps both Code browsers without flip controls on %s) --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-002 AC5: flips one GitHub/storage face at a time on mobile) -->
-3. In single-panel mobile/flip mode, the active face uses its own content height up to the current viewport cap, so short content stays compact. <!-- @impl: web-ui/src/components/Dashboard.tsx::activeFlipHeight --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-012: sizes each mobile flip face to its own capped content height) -->
-4. Flipping between unequal GitHub and Storage faces recomputes the used height from the newly active face. <!-- @impl: web-ui/src/components/Dashboard.tsx::activeFlipHeight --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-012: sizes each mobile flip face to its own capped content height) -->
-5. Resizing the viewport recomputes the active face's cap without requiring a face or content change. <!-- @impl: web-ui/src/components/Dashboard.tsx::measureLayout --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-012: sizes each mobile flip face to its own capped content height) -->
-6. Single-panel mobile/flip mode vertically centers the active panel. <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-panel:not(.dashboard-panel--expanded) --> <!-- @manual: On the protected integration deployment at a mobile viewport, confirm a short active face is vertically centered. -->
-7. Overflowing repository or storage content scrolls inside its list rather than expanding beyond the viewport cap. <!-- @impl: web-ui/src/styles/github-panel.css::.github-repo-rows --> <!-- @impl: web-ui/src/styles/storage-browser.css::.storage-drop-zone --> <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-panel-right --> <!-- @manual: On the protected integration deployment at a mobile viewport, confirm long GitHub and Storage lists remain inside the capped face with internal scrolling. -->
+3. In mobile Code, the active face fits its own contents up to 75% of viewport height, including its heading and controls. <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-browsers --> <!-- @manual: documentation/lanes/terminal-and-ide.md#github-panel-geometry-acceptance -->
+4. Switching mobile faces uses the incoming content height without a fixed minimum or extra spacer. <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-browsers --> <!-- @manual: documentation/lanes/terminal-and-ide.md#github-panel-geometry-acceptance -->
+5. The mobile cap tracks viewport height changes without requiring a face or content change. <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-browsers --> <!-- @manual: documentation/lanes/terminal-and-ide.md#github-panel-geometry-acceptance -->
+6. The mobile browser follows the overview in normal scroll order. <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-browsers --> <!-- @manual: documentation/lanes/terminal-and-ide.md#github-panel-geometry-acceptance -->
+7. Overflow scrolls inside each list; short lists end at normal card padding. <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-browsers --> <!-- @manual: documentation/lanes/terminal-and-ide.md#github-panel-geometry-acceptance --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) -->
 
 **Constraints:** None.
 
@@ -948,6 +1006,7 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 
 - Adapt list scrolling to available height per [REQ-GITHUB-009](#req-github-009-github-repository-list-viewport-and-empty-states) AC4, without a fixed complete-row cap.
 - Revealed search stays visible and reachable; every fetched repository remains accessible by scrolling.
+- Search filters only loaded pages. Clearing the query resumes [automatic continuation](#req-github-009-github-repository-list-viewport-and-empty-states), or restores [explicit same-page retry after a temporary append failure](#req-github-009-github-repository-list-viewport-and-empty-states) (AC6). This does not gate first-page refresh or retry. <!-- @impl: web-ui/src/stores/github.ts::filteredRepos --> <!-- @impl: web-ui/src/components/github/RepoList.tsx::RepoList --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (REQ-GITHUB-011: narrowing to a short match never pages until the filter is cleared) -->
 - The on-screen keyboard opens.
 - Touch detection uses `isTouchDevice()` (touch hardware + coarse pointer), the same gate as the rest of the mobile UI; capability is read once and never changes mid-session.
 - Reuses the shared `IconButton` primitive (magnify face, `active` state); no new control primitive.
@@ -956,7 +1015,7 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 
 **Dependencies:** [REQ-GITHUB-002](#req-github-002-github-panel-and-repository-listing), [REQ-GITHUB-009](#req-github-009-github-repository-list-viewport-and-empty-states)
 
-**Verification:** Automated: [GitHubPanel.test.tsx](../../web-ui/src/__tests__/components/GitHubPanel.test.tsx), [mobile.test.ts](../../web-ui/src/__tests__/lib/mobile.test.ts); Manual: [GitHub workspace acceptance](../../documentation/lanes/terminal-and-ide.md#github-workspace-manual-acceptance)
+**Verification:** Automated: [GitHubPanel.test.tsx](../../web-ui/src/__tests__/components/GitHubPanel.test.tsx), [mobile.test.ts](../../web-ui/src/__tests__/lib/mobile.test.ts); Manual: [Touch search acceptance](../../documentation/lanes/terminal-and-ide.md#github-workspace-manual-acceptance)
 
 **Status:** Implemented
 
@@ -990,38 +1049,41 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 
 ### REQ-GITHUB-327: Vibe repository shortcuts
 
-**Intent:** Keep GitHub Details useful when owned repository counts are unavailable.
+**Intent:** Offer the three most recently active accessible repositories in both workspace modes.
 
 **Applies To:** User
 
 **Acceptance Criteria:**
 
-1. When owned counts are unavailable and reconnect does not take precedence ([REQ-GITHUB-332 AC5](#req-github-332-vibe-repository-list-recovery)), GitHub Details shows up to three loaded accessible repositories newest first by valid last-push time, falling back to repository update time. The age uses the same timestamp. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-327: shows the three latest valid repository shortcuts with their relative ages and no Start Chat action) -->
+1. Unless reconnect takes precedence, GitHub Latest shows up to three loaded accessible repositories newest first by valid last push, falling back to update time. The age uses the same timestamp. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-327: shows the three latest valid repository shortcuts with their relative ages and no Start Chat action) -->
 2. A repository link opens that repository on GitHub without starting a session. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-327: shows the three latest valid repository shortcuts with their relative ages and no Start Chat action) -->
-3. With no eligible running Pi session, the repository age control creates a fresh Vibe Chat session with that repository selected for cloning. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (REQ-GITHUB-327: the age control starts a fresh Vibe session with the selected clone target) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
-4. With an eligible Pi session running, the age control opens the existing Clone picker. <!-- @impl: web-ui/src/components/github/ClonePicker.tsx::ClonePicker --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-327: the age action offers live and new sessions and clones into the selected live session) -->
+3. In Vibe with no eligible running Pi session, the age control creates a fresh Chat session with that repository selected for cloning. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (REQ-GITHUB-327: the age control starts a fresh Vibe session with the selected clone target) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
+4. With an eligible Pi session in Vibe, or always in Code, the age control opens the existing mode-specific clone picker without starting a session. <!-- @impl: web-ui/src/components/github/ClonePicker.tsx::ClonePicker --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-327: the age action offers live and new sessions and clones into the selected live session) --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-327: Code age opens the browser picker with policy-allowed targets (%s)) --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-327: cancels the %s age picker and drops stale choices on mode change) --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-327: appending older repositories preserves the open picker and its return target) -->
 5. Keyboard focus visibly outlines the repository age control. <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
-6. When the loaded repository list is confirmed empty and no verified count is positive, show **NOTHING TO SHOW.** and **GO BUILD SOMETHING.** on two lines instead of a zero count. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-327: only a settled empty repository list shows both empty-state lines (%#)) --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-327: retries an unavailable list after Dashboard return and restores both empty lines) -->
-7. Hover highlights only the enabled repository age pill, not the surrounding card. <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
+6. Only a confirmed empty list shows **NOTHING TO SHOW.** and **GO BUILD SOMETHING.** on two lines. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-327: only a settled empty repository list shows both empty-state lines (%#)) --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-327: retries an unavailable list after Dashboard return and restores both empty lines) -->
+7. Hovering the name or age highlights the same full repository row, not an individual cell or the entire card. Keep their actions separate. <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-summaries --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
 
 **Constraints:**
 
+- An appended page that leaves the shortcuts unchanged preserves the open picker and its focus return target.
 - Shortcuts reuse the loaded list without fetching repositories or inferring an owned count.
 - The age control is labeled **Clone into a session**; a successful fresh shortcut clone checks out the default branch. <!-- @impl: entrypoint.sh::restore_startup_repositories --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
 - Links show only the repository name while using the owner-qualified name for the tooltip and accessible name. <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-327: shows the three latest valid repository shortcuts with their relative ages and no Start Chat action) -->
-- Connected GitHub Details keeps the Storage Usage card’s dimensions and styling for repository and empty states. <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
+- Connected GitHub Latest keeps the Storage Usage card’s dimensions and styling for repository and empty states. <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
 
 **Priority:** P1
 
 **Dependencies:** [REQ-GITHUB-321](#req-github-321-vibe-dashboard-browser-disclosure), [REQ-GITHUB-004](#req-github-004-clone-a-repository-into-a-session), [REQ-AGENT-275](agents.md#req-agent-275-classic-pi-chat-startup)
 
-**Verification:** Automated: [Dashboard](../../web-ui/src/__tests__/components/Dashboard.test.tsx), [Layout](../../web-ui/src/__tests__/components/Layout.test.tsx); Manual: [Vibe drawer and clone acceptance](../../documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance)
+**Verification:** Automated: [Dashboard](../../web-ui/src/__tests__/components/Dashboard.test.tsx), [Layout](../../web-ui/src/__tests__/components/Layout.test.tsx); Manual: [Dashboard and clone acceptance](../../documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance)
 
-**Status:** Planned
+**Status:** Implemented
 
 ---
 
-### REQ-GITHUB-335: Quiet Vibe GitHub Details refresh
+<a id="req-github-335-quiet-vibe-github-details-refresh"></a>
+
+### REQ-GITHUB-335: Quiet GitHub Latest refresh
 
 **Intent:** Keep the GitHub card readable while its data refreshes after returning to Dashboard.
 
@@ -1029,11 +1091,11 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 
 **Acceptance Criteria:**
 
-1. Returning to Vibe Dashboard shows cached counts, shortcuts, or the confirmed empty state for the current connection without a loading flash. Fresh verified data updates the card in place. <!-- @impl: web-ui/src/components/Dashboard.tsx::countsLoading --> <!-- @impl: web-ui/src/stores/github.ts::refreshOwnedRepoCounts --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (keeps cached GitHub %s visible while Dashboard refreshes) --> <!-- @test: web-ui/src/__tests__/stores/github.test.ts (REQ-GITHUB-002 AC7: reuses fresh repositories and quietly refreshes stale results without clearing search) --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-327: retries an unavailable list after Dashboard return and restores both empty lines) -->
-2. A transient background refresh failure retains the last verified data for the same connection. <!-- @impl: web-ui/src/stores/github.ts::refreshOwnedRepoCounts --> <!-- @test: web-ui/src/__tests__/stores/github.test.ts (keeps confirmed counts through refresh failure but drops them and late results on a connection change) -->
-3. A connection change clears cached data and prevents old responses from replacing the new connection’s data. <!-- @impl: web-ui/src/stores/github.ts::resetRepos --> <!-- @impl: web-ui/src/stores/github.ts::refreshOwnedRepoCounts --> <!-- @test: web-ui/src/__tests__/stores/github.test.ts (keeps confirmed counts through refresh failure but drops them and late results on a connection change) --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (clears previous repo counts while a different connected account loads) -->
-4. An explicit upstream rejection of the GitHub credential invalidates cached counts without removing the stored connection. <!-- @impl: src/routes/github.ts::app --> <!-- @impl: web-ui/src/stores/github.ts::resetOwnedCounts --> <!-- @test: src/__tests__/routes/github.test.ts (distinguishes credential rejection from transient failure for %s (%s)) --> <!-- @test: web-ui/src/__tests__/stores/github.test.ts (clears cached counts when credential rejection is reported by %s) -->
-5. On a cold visit, the first nonempty list does not replace loading while owned counts are pending. <!-- @impl: web-ui/src/components/Dashboard.tsx::countsLoading --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (keeps initial counts loading when the first repository page arrives (%s)) -->
+1. Returning to either mode keeps shortcuts or a confirmed empty result visible during a quiet refresh. <!-- @impl: web-ui/src/stores/github.ts::loadStatus --> <!-- @test: web-ui/src/__tests__/stores/github.test.ts (REQ-GITHUB-002 AC7: reuses fresh repositories and quietly refreshes stale results without clearing search) --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-335: keeps cached shortcuts through refresh and transient failure in %s) -->
+2. A transient refresh failure retains the last confirmed repositories for the same connection. <!-- @impl: web-ui/src/stores/github.ts::loadStatus --> <!-- @test: web-ui/src/__tests__/stores/github.test.ts (REQ-GITHUB-002 AC7: a failed background refresh leaves rows visible and does not retry on the next return) -->
+3. Changing connections clears previous repositories and prevents stale reads from replacing new results. <!-- @impl: web-ui/src/stores/github.ts::loadStatus --> <!-- @test: web-ui/src/__tests__/stores/github.test.ts (REQ-GITHUB-002 AC7: preserves loaded pages until manual reload or account change) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (REQ-GITHUB-335: Latest shares pages with Code, ignores hidden continuation and clears stale account actions) -->
+4. Credential rejection takes priority over cached shortcuts without deleting the stored connection. <!-- @impl: web-ui/src/stores/github.ts::loadStatus --> <!-- @test: web-ui/src/__tests__/stores/github.test.ts (surfaces a rejected credential during a quiet refresh after a successful list) --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-332: shows reconnect over cached shortcuts after credential rejection in %s) -->
+5. The first valid list displays without waiting for owned counts. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-321: GitHub Latest links the %s account without owned counts in either mode) -->
 
 **Constraints:**
 
@@ -1045,9 +1107,9 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 
 **Dependencies:** [REQ-GITHUB-327](#req-github-327-vibe-repository-shortcuts), [REQ-GITHUB-332](#req-github-332-vibe-repository-list-recovery)
 
-**Verification:** Automated: [Dashboard](../../web-ui/src/__tests__/components/Dashboard.test.tsx), [GitHub store](../../web-ui/src/__tests__/stores/github.test.ts)
+**Verification:** Automated: [Dashboard](../../web-ui/src/__tests__/components/Dashboard.test.tsx), [GitHub store](../../web-ui/src/__tests__/stores/github.test.ts); Manual: [Dashboard acceptance](../../documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance)
 
-**Status:** Planned
+**Status:** Implemented
 
 ---
 
@@ -1059,13 +1121,13 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 
 **Acceptance Criteria:**
 
-1. With no counts or shortcuts to show, a transient initial-list failure and its pending retries show **CONNECTION TO GITHUB** and **FAILED. RETRYING.** on two centered lines in the empty-card style. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-327: retries an unavailable list after Dashboard return and restores both empty lines) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
-2. While Vibe Dashboard is open, transient initial-list failures retry automatically. Explicit credential rejection skips timed retry. <!-- @test: web-ui/src/__tests__/stores/github.test.ts (does not offer automatic first-page retry for a rejected GitHub credential) --> <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @impl: web-ui/src/stores/github.ts::retryInitialRepos --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-327: retries an unavailable list after Dashboard return and restores both empty lines) -->
+1. With no shortcuts to show, a transient initial-list failure and its pending retries show **CONNECTION TO GITHUB** and **FAILED. RETRYING.** on two centered lines in the empty-card style. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-327: retries an unavailable list after Dashboard return and restores both empty lines) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
+2. While the Dashboard is open, transient initial-list failures retry automatically. Explicit credential rejection skips timed retry. <!-- @test: web-ui/src/__tests__/stores/github.test.ts (does not offer automatic first-page retry for a rejected GitHub credential) --> <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @impl: web-ui/src/stores/github.ts::retryInitialRepos --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-327: retries an unavailable list after Dashboard return and restores both empty lines) -->
 3. A list response requiring reconnection offers the existing GitHub connection action and stops automatic list retry. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-332: offers reconnection instead of retrying a disconnected repository list) --> <!-- @test: web-ui/src/__tests__/stores/github.test.ts (REQ-GITHUB-332: preserves reconnect-required status without retrying the list) -->
-4. A failed continuation retains already loaded pages. <!-- @impl: web-ui/src/stores/github.ts::loadMore --> <!-- @test: web-ui/src/__tests__/stores/github.test.ts (REQ-GITHUB-332: a failed continuation keeps already loaded pages on automatic retry) -->
-5. A connected card shows **CLICK HERE TO** and **RECONNECT GITHUB** on two centered black strips when the repository list reports credential rejection, or when another non-retryable list failure leaves no counts or shortcuts to show. Activating it starts the existing connection flow. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @impl: web-ui/src/stores/github.ts::loadRepos --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-332: offers the existing reconnect flow for a non-retryable list failure) --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-332: shows reconnect over cached %s when GitHub rejects the credential) --> <!-- @test: web-ui/src/__tests__/stores/github.test.ts (surfaces a rejected credential during a quiet refresh after a successful list) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
-6. With no counts or shortcuts to show, the card shows loading while the initial request is pending. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-327: retries an unavailable list after Dashboard return and restores both empty lines) -->
-7. When status is disconnected or the list reports `NOT_CONNECTED`, GitHub Details offers **NOT CONNECTED** and **CONNECT GITHUB** on two centered lines in the empty-card style. Activating it starts the existing connection flow. <!-- @impl: web-ui/src/components/github/ConnectCard.tsx::ConnectCard --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (offers the existing GitHub connection flow from Vibe GitHub Details) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
+4. A failed continuation retains already loaded pages. <!-- @impl: web-ui/src/stores/github.ts::loadMore --> <!-- @test: web-ui/src/__tests__/stores/github.test.ts (REQ-GITHUB-332: initial-page retry does not replace loaded pages after a failed continuation) -->
+5. A connected card shows **CLICK HERE TO** and **RECONNECT GITHUB** on two centered black strips when the repository list reports credential rejection, or when another non-retryable list failure leaves no shortcuts to show. Activating it starts the existing connection flow. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @impl: web-ui/src/stores/github.ts::loadRepos --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-332: offers the existing reconnect flow for a non-retryable list failure) --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-332: shows reconnect over cached shortcuts after credential rejection in %s) --> <!-- @test: web-ui/src/__tests__/stores/github.test.ts (surfaces a rejected credential during a quiet refresh after a successful list) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
+6. With no shortcuts to show, the card shows loading while the initial request is pending. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-327: retries an unavailable list after Dashboard return and restores both empty lines) -->
+7. When status is disconnected or the list reports `NOT_CONNECTED`, GitHub Latest offers **NOT CONNECTED** and **CONNECT GITHUB** on two centered lines in the empty-card style. Activating it starts the existing connection flow. <!-- @impl: web-ui/src/components/github/ConnectCard.tsx::ConnectCard --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-332: offers the stock connection flow in GitHub Latest in %s) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
 
 **Constraints:** Never infer an empty account from a failed or pending request.
 
@@ -1073,9 +1135,9 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 
 **Dependencies:** [REQ-GITHUB-327](#req-github-327-vibe-repository-shortcuts)
 
-**Verification:** Automated: [Dashboard.test.tsx](../../web-ui/src/__tests__/components/Dashboard.test.tsx), [github.test.ts](../../web-ui/src/__tests__/stores/github.test.ts); Manual: [Vibe drawer and clone acceptance](../../documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance)
+**Verification:** Automated: [Dashboard.test.tsx](../../web-ui/src/__tests__/components/Dashboard.test.tsx), [github.test.ts](../../web-ui/src/__tests__/stores/github.test.ts); Manual: [Dashboard and clone acceptance](../../documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance)
 
-**Status:** Planned
+**Status:** Implemented
 
 ---
 
@@ -1087,7 +1149,7 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 
 **Acceptance Criteria:**
 
-1. Both Vibe clone entry points offer only compatible running Pi sessions. <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance --> <!-- @impl: web-ui/src/components/github/ClonePicker.tsx::ClonePicker --> <!-- @test: web-ui/src/__tests__/components/ClonePicker.test.tsx (Vibe offers only Pi destinations and never retries a non-Pi Code clone) -->
+1. The Vibe shortcut offers only compatible running Pi sessions. <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance --> <!-- @impl: web-ui/src/components/github/ClonePicker.tsx::ClonePicker --> <!-- @test: web-ui/src/__tests__/components/ClonePicker.test.tsx (Vibe offers only Pi destinations and never retries a non-Pi Code clone) -->
 2. The Vibe picker offers exactly one new Pi destination only when the authenticated profile enables Pi. <!-- @impl: web-ui/src/components/github/ClonePickerNewSession.tsx::ClonePickerNewSession --> <!-- @test: web-ui/src/__tests__/components/ClonePicker.test.tsx (Vibe offers only Pi destinations and never retries a non-Pi Code clone) --> <!-- @test: web-ui/src/__tests__/components/ClonePicker.test.tsx (offers no new Vibe destination when the profile excludes Pi) -->
 3. Code retains the authenticated profile’s enabled-agent choices for a new clone. <!-- @impl: web-ui/src/components/github/ClonePickerNewSession.tsx::agentOptions --> <!-- @test: web-ui/src/__tests__/components/ClonePicker.test.tsx (renders only the wizard-activated agents delivered by /api/user in enterprise mode) -->
 4. A failed or cancelled Vibe clone that returns to Dashboard restores the Dashboard URL only if it still owns the current route. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (navigates to the new Vibe clone from the %s picker (%s)) -->
@@ -1099,8 +1161,8 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 
 **Dependencies:** [REQ-GITHUB-004](#req-github-004-clone-a-repository-into-a-session)
 
-**Verification:** Automated: [ClonePicker](../../web-ui/src/__tests__/components/ClonePicker.test.tsx), [GitHub clone flow](../../web-ui/src/__tests__/components/GitHubCloneFlow.test.tsx), [Layout](../../web-ui/src/__tests__/components/Layout.test.tsx); Manual: [Vibe drawer acceptance](../../documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance)
+**Verification:** Automated: [ClonePicker](../../web-ui/src/__tests__/components/ClonePicker.test.tsx), [GitHub clone flow](../../web-ui/src/__tests__/components/GitHubCloneFlow.test.tsx), [Layout](../../web-ui/src/__tests__/components/Layout.test.tsx); Manual: [Dashboard acceptance](../../documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance)
 
-**Status:** Planned
+**Status:** Implemented
 
 ---

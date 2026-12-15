@@ -1,16 +1,18 @@
 import { Component, For, Show, createEffect, onCleanup } from 'solid-js';
 import { storageStore } from '../../stores/storage';
+import { getSpecialFolder } from '../../lib/special-folders';
 import Icon from '../Icon';
 import { mdiChevronRight, mdiArrowUp } from '@mdi/js';
 
 const getBreadcrumbName = (path: string): string => {
   const parts = path.split('/').filter(Boolean);
   const name = parts[parts.length - 1] || 'root';
-  return name === 'workspace' ? 'Workspace' : name;
+  return getSpecialFolder(path)?.label ?? name;
 };
 
 interface StorageBreadcrumbsProps {
   currentPrefix: string;
+  standalone?: boolean;
 }
 
 const StorageBreadcrumbs: Component<StorageBreadcrumbsProps> = (props) => {
@@ -37,6 +39,11 @@ const StorageBreadcrumbs: Component<StorageBreadcrumbsProps> = (props) => {
         </button>
       </Show>
       <nav ref={rail} class="storage-breadcrumbs" aria-label="Storage path" data-testid="storage-breadcrumbs">
+        <Show when={!props.standalone}>
+          <button type="button" class="breadcrumb-item breadcrumb-home" title="Storage home"
+            aria-current={props.currentPrefix === '' ? 'location' : undefined}
+            onClick={() => storageStore.navigateTo('')}>~/</button>
+        </Show>
         <For each={storageStore.breadcrumbs}>
           {(crumb, index) => (
             <>

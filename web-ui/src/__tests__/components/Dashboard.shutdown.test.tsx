@@ -22,6 +22,7 @@ const stamp = '2026-11-23T10:00:00.000Z';
 type Phase = 'queued' | 'saving' | 'consolidating' | 'finishing' | 'memory-not-merged';
 type Lifecycle = 'running' | 'stopping' | 'stopped';
 type Projection = { status: Lifecycle; lifecycle: Lifecycle; generation: number; revision: number;
+  transcriptBytes?: number; restoreRepoCount?: number; lastStartedAt?: string;
   shutdownPhase?: Phase; mergeDiagnostic?: string; mergeFailure?: 'default-model' | 'no-snapshot'; pendingDelete?: boolean; snapshotUnavailable?: boolean;
   metrics?: { cpu?: string; mem?: string; hdd?: string; updatedAt?: string; syncStatus?: string } };
 const otherId = 'othershutdownsession';
@@ -123,9 +124,53 @@ afterEach(() => {
   sessionStore.stopSessionListPolling();
   sessionStore.stopR2Polling();
   sessionStore.stopAllPolling();
+  // A guarded launch can retain an earlier case’s card ahead of the intended focus target.
+  sessionStore._resetStartupGuards();
   sessionStore.setActiveSession(null);
   vi.unstubAllGlobals();
   vi.useRealTimers();
+});
+
+function expectMessageOnly(view: ReturnType<typeof within>) {
+  for (const label of ['CPU', 'MEM', 'HDD', 'Transcript', 'Repos', '...']) {
+    expect(view.queryByText(label)).not.toBeInTheDocument();
+  }
+}
+
+it('REQ-SESSION-243: both surfaces swap resume details for progress and restore them after Stop', async () => {
+  project('running', 10);
+  catalog = { ...catalog!, transcriptBytes: 1572864, restoreRepoCount: 2, lastStartedAt: stamp };
+  polled = undefined;
+  await sessionStore.loadSessions();
+  renderDashboard();
+  render(() => <SessionDropdown isOpen sessions={sessionStore.sessions} activeSessionId={id}
+    onSelectSession={() => {}} onStopSession={() => {}} onDeleteSession={() => {}}
+    onCreateSession={() => {}} onClose={() => {}} isMobileView />);
+  const cards = () => screen.getAllByTestId(`session-stat-card-${id}`).map(node => within(node));
+  expect(cards()).toHaveLength(2);
+  for (const view of cards()) {
+    expect(view.getByText('Transcript')).toBeVisible();
+    expect(view.getByText('1.5 MB')).toBeVisible();
+    expect(view.getByText('Repos')).toBeVisible();
+    expect(view.getByText('2')).toBeVisible();
+  }
+  polled = { status: 'running', lifecycle: 'running', generation: 7, revision: 11, shutdownPhase: 'saving',
+    metrics: { cpu: '23%', mem: '1.1/4G', hdd: '4/10G' } };
+  await sessionStore.refreshSessionStatuses();
+  for (const view of cards()) {
+    expectMessageOnly(view);
+    expect(view.queryByText('1.5 MB')).toBeNull();
+    expect(view.getByRole('status', { name: 'Memory consolidation pending' })).toBeVisible();
+    expect(view.queryByText('23/100%')).toBeNull();
+  }
+  polled = { status: 'stopped', lifecycle: 'stopped', generation: 7, revision: 12, transcriptBytes: 2048, restoreRepoCount: 0 };
+  await sessionStore.refreshSessionStatuses();
+  for (const view of cards()) {
+    expect(view.queryByRole('status', { name: 'Memory consolidation pending' })).toBeNull();
+    for (const value of ['23/100%', '1.1/4G', '4/10G', 'Transcript', 'Repos']) expect(view.getByText(value)).toBeVisible();
+    expect(view.getByText('2 KB')).toBeVisible();
+    expect(view.getByText('0')).toBeVisible();
+  }
 });
 
 it.each(['Stop', 'Delete'] as const)('REQ-SESSION-043: accepted %s advances both card surfaces without reload or manual refresh', async action => {
@@ -150,7 +195,7 @@ it.each(['Stop', 'Delete'] as const)('REQ-SESSION-043: accepted %s advances both
   for (const view of cards()) {
     const label = within(view.getByRole('status', { name: 'Memory consolidation pending' }));
     for (const word of ['Memory', 'consolidation', 'pending']) expect(label.getByText(word)).toBeVisible();
-    expect(view.getByText('2%')).toBeVisible();
+    expectMessageOnly(view);
     expect(view.queryByRole('button', { name: /activate session/i })).not.toBeInTheDocument();
     expect(view.getByRole('button', { name: 'Session actions' })).toBeEnabled();
   }
@@ -163,7 +208,7 @@ it.each(['Stop', 'Delete'] as const)('REQ-SESSION-043: accepted %s advances both
   for (const view of cards()) {
     const label = within(view.getByRole('status', { name: 'Consolidating memory' }));
     for (const word of ['Consolidating', 'memory']) expect(label.getByText(word)).toBeVisible();
-    for (const metric of ['7%', '1.2G', '3.1G']) expect(view.getByText(metric)).toBeVisible();
+    expectMessageOnly(view);
     expect(view.queryByRole('button', { name: /activate session|resume session/i })).not.toBeInTheDocument();
   }
   polled = { ...polled, revision: 13, shutdownPhase: 'finishing' };
@@ -174,7 +219,7 @@ it.each(['Stop', 'Delete'] as const)('REQ-SESSION-043: accepted %s advances both
     for (const word of ['Shutting', 'down']) expect(label.getByText(word, { exact: true })).toBeVisible();
     expect(view.queryByRole('status', { name: /consolidat/i })).not.toBeInTheDocument();
     expect(view.queryByText(/Last known metrics|Metrics unavailable/)).not.toBeInTheDocument();
-    for (const metric of ['7%', '1.2G', '3.1G']) expect(view.getByText(metric)).toBeVisible();
+    expectMessageOnly(view);
     expect(view.queryByRole('button', { name: /activate session|resume session/i })).not.toBeInTheDocument();
   }
   if (action === 'Stop') {
@@ -282,7 +327,7 @@ it.each(['stopped', 'memory-not-merged'] as const)('REQ-SESSION-043: both cards 
     await sessionStore.refreshSessionStatuses();
     for (const view of cards()) {
       expect(view.getByRole('status', { name: 'Memory consolidation failed' })).toBeVisible();
-      for (const metric of ['CPU', 'MEM', 'HDD']) expect(view.getByText(metric)).toBeVisible();
+      expectMessageOnly(view);
       expect(view.getByRole('button', { name: 'Retry' })).toBeEnabled();
       fireEvent.click(view.getByRole('button', { name: 'Session actions' }));
       fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
@@ -385,6 +430,38 @@ it.each(['Dashboard', 'dropdown'] as const)('REQ-SESSION-244: %s discards Delete
   }
 });
 
+it('REQ-SESSION-043: confirmed recovery Delete restores focus to a remaining Dashboard card', async () => {
+  project('stopped', 12, 'memory-not-merged');
+  deleteResponse = Promise.resolve(Response.json({ id, success: true, deleted: true }));
+  await sessionStore.loadSessions();
+  const other: SessionWithStatus = {
+    id: otherId, name: 'Running workspace with a long title across multiple lines',
+    status: 'running', lifecycle: 'running', agentType: 'pi', createdAt: stamp, lastAccessedAt: stamp,
+  };
+  const dashboard = renderDashboard(other);
+  expect(retry()).toBeEnabled();
+  expect(resume()).toBeEnabled();
+  const actions = card().getByRole('button', { name: 'Session actions' });
+  actions.focus();
+  fireEvent.click(actions, { detail: 0 });
+  fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+  const confirm = screen.getByRole('button', { name: 'Delete without consolidating memory?' });
+  confirm.focus();
+  expect(operations).toEqual([]);
+  fireEvent.click(confirm, { detail: 0 });
+  await waitFor(() => expect(screen.queryByTestId(`session-stat-card-${id}`)).not.toBeInTheDocument());
+  expect(operations).toEqual([`DELETE ${sessionPath}?discardMemory=7%3A12`]);
+  expect(screen.queryByTestId('session-context-menu')).not.toBeInTheDocument();
+  const remaining = screen.getByTestId(`session-stat-card-${other.id}`);
+  await waitFor(() => expect(remaining.contains(document.activeElement)).toBe(true));
+  expect(document.activeElement).toBeVisible();
+  expect(dashboard.openTerminal).not.toHaveBeenCalled();
+  const select = within(remaining).getByRole('button', { name: `Activate session ${other.name}` });
+  select.focus();
+  fireEvent.click(select, { detail: 0 });
+  expect(dashboard.openTerminal).toHaveBeenCalledWith(other.id);
+});
+
 it('REQ-SESSION-043: an accepted Delete removes the card after a newer live read and no queued projection', async () => {
   vi.useFakeTimers();
   project('running', 10);
@@ -440,9 +517,9 @@ it('REQ-SESSION-043: a failed Delete without a shutdown phase returns to idle po
   await vi.advanceTimersByTimeAsync(0);
   polled = { ...polled!, revision: 12, metrics: { cpu: '26%', mem: '1G', hdd: '3G' } };
   await vi.advanceTimersByTimeAsync(SESSION_POLL_TRANSITION_MS);
-  expect(card().queryByText('26%')).not.toBeInTheDocument();
+  expect(card().queryByText('26/100%')).not.toBeInTheDocument();
   await vi.advanceTimersByTimeAsync(SESSION_POLL_STABLE_MS - SESSION_POLL_TRANSITION_MS);
-  expect(card().getByText('26%')).toBeVisible();
+  expect(card().getByText('26/100%')).toBeVisible();
 });
 
 it('REQ-SESSION-043: refresh called after Delete acceptance does not join a pre-command read', async () => {
@@ -461,7 +538,7 @@ it('REQ-SESSION-043: refresh called after Delete acceptance does not join a pre-
   expect(card().getByRole('status', { name: 'Memory consolidation pending' })).toBeVisible();
 });
 
-it.each(['consolidating', 'memory-not-merged'] as const)('REQ-SESSION-043: both cards use ordinary placeholders during %s', async phase => {
+it.each(['consolidating', 'memory-not-merged'] as const)('REQ-SESSION-043: both cards hide placeholders during %s', async phase => {
   project(phase === 'consolidating' ? 'stopping' : 'stopped', 10, phase);
   await sessionStore.loadSessions();
   renderDashboard();
@@ -472,7 +549,7 @@ it.each(['consolidating', 'memory-not-merged'] as const)('REQ-SESSION-043: both 
   expect(cards).toHaveLength(2);
   for (const view of cards) {
     expect(view.getByRole('status', { name: phase === 'consolidating' ? 'Consolidating memory' : 'Memory consolidation failed' })).toBeVisible();
-    expect(view.getAllByText('...')).toHaveLength(3);
+    expectMessageOnly(view);
     expect(view.queryByText(/Last known metrics|Metrics unavailable/)).not.toBeInTheDocument();
   }
 });
@@ -490,7 +567,7 @@ it.each(['poll', 'catalog'] as const)('REQ-SESSION-043: both cards hide the prev
     onCreateSession={() => {}} onClose={() => {}} isMobileView={false} />);
   const cards = () => screen.getAllByTestId(`session-stat-card-${id}`).map(node => within(node));
   expect(cards()).toHaveLength(2);
-  for (const view of cards()) expect(view.getByText('7%')).toBeVisible();
+  for (const view of cards()) expect(view.getByText('7/100%')).toBeVisible();
 
   project('stopping', 11);
   await sessionStore.refreshSessionStatuses();
@@ -501,7 +578,7 @@ it.each(['poll', 'catalog'] as const)('REQ-SESSION-043: both cards hide the prev
   const expectPlaceholders = () => {
     expect(cards()).toHaveLength(2);
     for (const view of cards()) {
-      for (const value of ['7%', '1.2G', '3.1G']) expect(view.queryByText(value)).not.toBeInTheDocument();
+      for (const value of ['7/100%', '1.2G', '3.1G']) expect(view.queryByText(value)).not.toBeInTheDocument();
       expect(view.getAllByText('...', { exact: true })).toHaveLength(3);
     }
   };
@@ -529,7 +606,7 @@ it.each(['poll', 'catalog'] as const)('REQ-SESSION-043: both cards hide the prev
   polled = { ...polled, revision: 14, metrics: { cpu: '21%', mem: '2.1G', hdd: '4.2G', updatedAt } };
   await sessionStore.refreshSessionStatuses();
   for (const view of cards()) {
-    for (const value of ['21%', '2.1G', '4.2G']) expect(view.getByText(value)).toBeVisible();
+    for (const value of ['21/100%', '2.1G', '4.2G']) expect(view.getByText(value)).toBeVisible();
   }
 });
 
@@ -558,9 +635,8 @@ it.each(['confirmed', 'omitted row', 'omitted metrics', 'failed', 'partial fallb
       if (outcome === 'failed') await within(observer.container).findByText('Saving workspace');
       else await within(observer.container).findByRole('status', { name: 'Consolidating memory' });
       if (outcome === 'partial fallback') {
-        for (const view of cards()) {
-          for (const value of ['15%', '1.2G', '3.1G']) expect(view.getByText(value)).toBeVisible();
-        }
+        for (const view of cards()) expectMessageOnly(view);
+        expect(sessionStore.getMetricsForSession(id)).toMatchObject({ cpu: '15%', mem: '1.2G', hdd: '3.1G' });
       }
       batchResponse = outcome === 'failed'
         ? Promise.resolve(Response.json({ error: 'Status unavailable' }, { status: 503 })) : undefined;
@@ -578,12 +654,20 @@ it.each(['confirmed', 'omitted row', 'omitted metrics', 'failed', 'partial fallb
     if (outcome === 'failed') expect(screen.getByText(unavailable)).toBeVisible();
     for (const view of cards()) {
       if (outcome === 'failed') expect(view.getByRole('status', { name: 'Consolidating memory' })).toBeVisible();
+      expectMessageOnly(view);
+    }
+    batchResponse = undefined;
+    project('stopped', 11);
+    await sessionStore.refreshSessionStatuses();
+    expect(cards()).toHaveLength(2);
+    for (const view of cards()) {
+      expect(view.getByRole('status', { name: 'STOPPED' })).toBeVisible();
       if (outcome === 'confirmed') {
-        expect(view.getByText('21%')).toBeVisible();
-        expect(view.queryByText('7%')).not.toBeInTheDocument();
+        expect(view.getByText('21/100%')).toBeVisible();
+        expect(view.queryByText('7/100%')).not.toBeInTheDocument();
         expect(view.queryByText('Last known metrics')).not.toBeInTheDocument();
       } else {
-        for (const value of ['7%', '1.2G', '3.1G']) expect(view.getByText(value)).toBeVisible();
+        for (const value of ['7/100%', '1.2G', '3.1G']) expect(view.getByText(value)).toBeVisible();
         expect(view.queryByText('Last known metrics')).not.toBeInTheDocument();
       }
     }

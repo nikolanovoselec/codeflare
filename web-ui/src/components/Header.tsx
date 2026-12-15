@@ -45,6 +45,7 @@ interface HeaderProps {
   activeSessionId: string | null;
   onSelectSession: (id: string) => void;
   onStopSession: (id: string) => void;
+  onKillSession?: (id: string) => void;
   onDeleteSession: (id: string, discardMemory?: string) => void;
   onCreateSession: (name: string, agentType?: AgentType, tabConfig?: TabConfig[]) => void;
   vibeLaunch?: VibeSessionLaunch;
@@ -284,6 +285,7 @@ const Header: Component<HeaderProps> = (props) => {
         activeSessionId={props.activeSessionId}
         onSelectSession={props.onSelectSession}
         onStopSession={props.onStopSession}
+        onKillSession={props.onKillSession}
         onDeleteSession={props.onDeleteSession}
         onCreateSession={props.onCreateSession}
         vibeLaunch={props.vibeLaunch}

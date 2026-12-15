@@ -425,14 +425,84 @@ describe('useTerminal hook', () => {
     });
   });
 
-  it.each(['interaction', 'blur', 'hide', 'hidden sign-in', 'activation', 'blurred initialization', 'Herdr tap', 'focus before visibility', 'preserve focus on return'] as const)(
+  it.each(['closed', 'stale open'])('REQ-TERM-016: mobile return publishes the fitted grid before a tap (keyboard: %s)', async state => {
+    const { terminalStore: transport } = await vi.importActual<typeof import('../../stores/terminal')>('../../stores/terminal');
+    const methods = ['connect', 'claimResizeAuthority', 'clearPendingResizeAuthority', 'resize', 'disposeLocalTerminal'] as const;
+    const previous = Object.fromEntries(methods.map(key => [key, terminalStore[key]]));
+    Object.assign(terminalStore, Object.fromEntries(methods.map(key => [key, transport[key]])));
+    vi.mocked(sessionStore.isSessionInitializing).mockReturnValue(false);
+    vi.mocked(isTouchDevice).mockReturnValue(true);
+    const [keyboardOpen, setKeyboardOpen] = createSignal(false);
+    vi.mocked(isVirtualKeyboardOpen).mockImplementation(keyboardOpen);
+    vi.mocked(getKeyboardHeight).mockImplementation(() => keyboardOpen() ? 300 : 0);
+    // The browser reports zero height on return, even if it missed the close event.
+    vi.mocked(mobileModule.resetKeyboardStateIfStale).mockImplementation(() => { setKeyboardOpen(false); });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    const OriginalWebSocket = globalThis.WebSocket;
+    const frames: string[] = [];
+    vi.stubGlobal('WebSocket', class extends OriginalWebSocket {
+      send(data: string) { frames.push(data); }
+    });
+    const [view, setView] = createSignal({ visible: true });
+    const sessionId = 'abcdef0123456789';
+    let pane!: ReturnType<typeof useTerminal>;
+    const dispose = createRoot(cleanup => {
+      pane = useTerminal({ ...defaultProps, sessionId, connect: true, get active() { return view().visible; } });
+      pane.containerRef(containerEl);
+      // Like Terminal.tsx, apply keyboard padding reactively, not inside fit().
+      createEffect(() => {
+        Object.defineProperty(containerEl, 'clientHeight', { configurable: true, value: 600 - getKeyboardHeight() });
+      });
+      return cleanup;
+    });
+    try {
+      await vi.advanceTimersByTimeAsync(200);
+      expect(transport.getConnectionState(sessionId, '1')).toBe('connected');
+      transport.setParked(sessionId, '1', true);
+      setView({ visible: false });
+      setKeyboardOpen(state === 'stale open');
+      frames.length = 0;
+      mockFit.mockImplementation(() => {
+        Object.assign(pane.terminal()!, { cols: 45, rows: containerEl.clientHeight === 600 ? 42 : 21 });
+      });
+      const pending: FrameRequestCallback[] = [];
+      vi.mocked(window.requestAnimationFrame).mockImplementation(callback => pending.push(callback));
+      transport.setParked(sessionId, '1', false);
+      setView({ visible: true });
+      await Promise.resolve();
+      for (const callback of pending.splice(0)) callback(0);
+      for (const callback of pending.splice(0)) callback(16);
+      await vi.advanceTimersByTimeAsync(200);
+      const current = JSON.stringify({ type: 'resize', cols: 45, rows: 42 });
+      expect(frames.slice(0, 2)).toEqual([JSON.stringify({ type: 'focus' }), current]);
+      expect(frames.slice(2).every(frame => frame === current)).toBe(true);
+      frames.length = 0;
+      setView({ visible: true });
+      await vi.advanceTimersByTimeAsync(200);
+      expect(frames.every(frame => frame === current)).toBe(true);
+      expect(document.activeElement).toBe(document.body);
+    } finally {
+      dispose();
+      transport.disposeAll();
+      Object.assign(terminalStore, previous);
+      vi.stubGlobal('WebSocket', OriginalWebSocket);
+      vi.useRealTimers();
+      vi.mocked(mobileModule.resetKeyboardStateIfStale).mockReset();
+      vi.mocked(isVirtualKeyboardOpen).mockReturnValue(false);
+      vi.mocked(getKeyboardHeight).mockReturnValue(0);
+      vi.mocked(isTouchDevice).mockReturnValue(false);
+    }
+  });
+
+  it.each(['interaction', 'blur', 'hide', 'hidden sign-in', 'activation', 'blurred initialization', 'awaiting OPEN', 'Herdr tap', 'focus before visibility', 'preserve focus on return'] as const)(
     'REQ-TERM-016: sends resize authority only for eligible browser activity (%s)', async scenario => {
       const { terminalStore: transport } = await vi.importActual<typeof import('../../stores/terminal')>('../../stores/terminal');
       const methods = ['connect', 'getConnectionState', 'claimResizeAuthority', 'clearPendingResizeAuthority',
         'resize', 'disposeLocalTerminal', 'setTerminal', 'startUrlDetection', 'stopUrlDetection'] as const;
       const previous = Object.fromEntries(methods.map(key => [key, terminalStore[key]]));
       Object.assign(terminalStore, Object.fromEntries(methods.map(key => [key, transport[key]])));
-      const [initializing, setInitializing] = createSignal(scenario === 'blurred initialization');
+      const [initializing, setInitializing] = createSignal(scenario === 'blurred initialization' || scenario === 'awaiting OPEN');
+      if (scenario === 'awaiting OPEN') vi.mocked(sessionStore.getInitProgressForSession).mockReturnValue({ stage: 'ready', progress: 100, message: 'Ready' });
       vi.mocked(sessionStore.isSessionInitializing).mockImplementation(initializing);
       const browserFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
       vi.mocked(isTouchDevice).mockReturnValue(scenario === 'Herdr tap');
@@ -487,7 +557,13 @@ describe('useTerminal hook', () => {
         await vi.advanceTimersByTimeAsync(0);
         expect(sent).toEqual(scenario === 'interaction' || scenario === 'Herdr tap' ? [focus, size] : [size]);
 
-        if (scenario === 'interaction') {
+        if (scenario === 'awaiting OPEN') {
+          sent.length = 0;
+          window.dispatchEvent(new Event('focus'));
+          expect(sent).not.toContain(focus);
+          setInitializing(false);
+          expect(sent).toContain(focus);
+        } else if (scenario === 'interaction') {
           sent.length = 0;
           observer!.callback([], observer!);
           expect(sent).toEqual([size]);
@@ -566,6 +642,7 @@ describe('useTerminal hook', () => {
         vi.stubGlobal('WebSocket', OriginalWebSocket);
         vi.useRealTimers();
         vi.mocked(sessionStore.isSessionInitializing).mockReturnValue(false);
+        if (scenario === 'awaiting OPEN') vi.mocked(sessionStore.getInitProgressForSession).mockReturnValue(null);
         vi.mocked(isTouchDevice).mockReturnValue(false);
       }
     },

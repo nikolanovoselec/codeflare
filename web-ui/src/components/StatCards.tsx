@@ -1,27 +1,21 @@
-import { Component, Show } from 'solid-js';
+import { Component, type JSX, Show } from 'solid-js';
 import Icon from './Icon';
-import { mdiFileDocumentOutline, mdiFolderOutline, mdiHarddisk, mdiCloudOutline } from '@mdi/js';
+import { mdiFileDocumentOutline, mdiFolderOutline, mdiHarddisk, mdiDatabase } from '@mdi/js';
 import { StatCard, StatCardMetric } from './StatCard';
 import { storageStore } from '../stores/storage';
 import { formatSize } from '../lib/format';
-
-interface StorageStats {
-  totalFiles: number;
-  totalFolders: number;
-  totalSizeBytes: number;
-  bucketName?: string;
-  maxStorageBytes?: number | null;
-}
+import type { StorageStatsResponse } from '../api/storage';
 
 interface StatCardsProps {
-  stats: StorageStats | null;
+  guide?: JSX.Element;
+  stats: StorageStatsResponse | null;
 }
 
 function formatBucketLabel(bucketName?: string): string {
   if (!bucketName) return 'R2 Storage';
   const prefix = `${storageStore.workerName}-`;
   const label = bucketName.startsWith(prefix) ? bucketName.slice(prefix.length) : bucketName;
-  return label.toUpperCase();
+  return label.toLowerCase() || 'R2 Storage';
 }
 
 const StatCards: Component<StatCardsProps> = (props) => {
@@ -29,8 +23,13 @@ const StatCards: Component<StatCardsProps> = (props) => {
     <div class="stat-cards" data-testid="stat-cards">
       <Show
         when={props.stats}
-        fallback={
+        fallback={storageStore.statsError ? (
+          <StatCard guide={props.guide} icon={mdiDatabase} title="R2 Storage">
+            <span role="status">Storage usage unavailable.</span>
+          </StatCard>
+        ) : (
           <div class="stat-card stat-card--skeleton" data-testid="stat-card-skeleton-0">
+            {props.guide}
             <div class="stat-card__header">
               <div class="stat-card__skeleton-icon" />
               <div class="stat-card__skeleton-label" />
@@ -41,10 +40,10 @@ const StatCards: Component<StatCardsProps> = (props) => {
               <div class="stat-card__skeleton-value" />
             </div>
           </div>
-        }
+        )}
       >
         {(stats) => (
-          <StatCard icon={mdiCloudOutline} testId="stat-card-storage"
+          <StatCard guide={props.guide} icon={mdiDatabase} testId="stat-card-storage"
             title={<span class="stat-card__title type-section-header">{formatBucketLabel(stats().bucketName)}</span>}>
             <div class="stat-card__metrics">
               <StatCardMetric testId="stat-card-files"

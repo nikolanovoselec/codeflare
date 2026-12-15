@@ -56,6 +56,7 @@ vi.mock('../../lib/r2-seed', () => ({
 
 // Import after mocks are set up
 import browseRoutes from '../../routes/storage/browse';
+import statsRoutes from '../../routes/storage/stats';
 
 // REQ-SEC-010: Path traversal prevention on storage endpoints
 // REQ-STOR-016: File browser presentation and traversal safety
@@ -127,15 +128,39 @@ describe('Storage Browse Routes / REQ-STOR-007 (web file browser: browse endpoin
       });
       app.use('*', requireActiveUser);
       app.route('/browse', browseRoutes);
-      const request = async (email: string) => {
+      app.route('/stats', statsRoutes);
+      const request = async (email: string, path = '/browse') => {
         const token = await signSessionJWT(
           { email, sub: email, ghLogin: 'fixture-user', aud: SESSION_JWT_AUD },
           secret,
         );
-        return app.request('/browse', { headers: { Cookie: `codeflare_session=${token}` } });
+        return app.request(path, { headers: { Cookie: `codeflare_session=${token}` } });
       };
       return { owners, request };
     }
+
+    it('REQ-STOR-014 AC6: owner claims isolate folder stats on misses and hits even for colliding legacy names', async () => {
+      const { request } = authenticatedApp();
+      const first = 'ab@example.com';
+      const second = 'a+b@example.com';
+      const reads: string[] = [];
+      mockFetch.mockImplementation(async (url: string) => {
+        reads.push(new URL(url).pathname.slice(1));
+        return new Response('<ListBucketResult/>');
+      });
+      mockParseListObjectsXml.mockReturnValueOnce({ objects: [{ key: 'first/a', size: 2 }], isTruncated: false })
+        .mockReturnValueOnce({ objects: [{ key: 'second/b', size: 7 }], isTruncated: false });
+      mockKV._set(`user:${first}`, { role: 'user', accessTier: 'standard' });
+      const a = await (await request(first, '/stats')).json() as { bucketName: string; folderTotals: unknown };
+      mockKV._set(`user:${second}`, { role: 'user', accessTier: 'standard' });
+      const b = await (await request(second, `/stats?bucketName=${a.bucketName}`)).json() as typeof a;
+      expect(a.folderTotals).toEqual({ 'first/': { count: 1, sizeBytes: 2 } });
+      expect(b.bucketName).not.toBe(a.bucketName);
+      expect(b.folderTotals).toEqual({ 'second/': { count: 1, sizeBytes: 7 } });
+      expect(await (await request(first, `/stats?bucketName=${b.bucketName}`)).json()).toEqual(a);
+      expect(await (await request(second, '/stats')).json()).toEqual(b);
+      expect(reads).toEqual([a.bucketName, b.bucketName]);
+    });
 
     it('selects distinct claimed owners before R2 reads and preserves the real per-owner request allowance', async () => {
       const { owners, request } = authenticatedApp();
@@ -238,6 +263,27 @@ describe('Storage Browse Routes / REQ-STOR-007 (web file browser: browse endpoin
       expect(body.objects[0].size).toBe(100);
       expect(body.prefixes).toEqual(['folder/']);
       expect(body.isTruncated).toBe(false);
+    });
+
+    it('REQ-STOR-007 AC1: browsing a page never expands prefixes or attaches the stats cache', async () => {
+      mockKV._set('storage-stats:test-bucket', {
+        totalFiles: 1, totalFolders: 1, totalSizeBytes: 7, cachedAt: Date.now(),
+        folderTotals: { 'folder/': { count: 1, sizeBytes: 7 } },
+      });
+      const page = { objects: [], prefixes: ['folder/', 'folder2/'], isTruncated: true, nextContinuationToken: 'more' };
+      mockParseListObjectsXml.mockReturnValueOnce(page);
+      const reads: { method: string; path: string; params: Record<string, string> }[] = [];
+      mockFetch.mockImplementation(async (input: string, init?: RequestInit) => {
+        const url = new URL(input);
+        reads.push({ method: init?.method ?? 'GET', path: url.pathname, params: Object.fromEntries(url.searchParams) });
+        return new Response('<ListBucketResult/>');
+      });
+      const response = await createApp().request('/browse?continuationToken=initial');
+      expect(await response.json()).toEqual(page);
+      expect(reads).toEqual([{
+        method: 'GET', path: '/test-bucket',
+        params: { 'list-type': '2', prefix: '', delimiter: '/', 'max-keys': '200', 'continuation-token': 'initial' },
+      }]);
     });
 
     it('uses default maxKeys=200 when not specified', async () => {

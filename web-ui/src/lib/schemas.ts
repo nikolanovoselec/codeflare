@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { validFolderTotals } from '../../../src/lib/storage-folder-totals';
 import { parseCapabilitySummary } from '../../../src/lib/ai-capability-discovery/contract';
 
 // REQ-ENTERPRISE-074: one strict shared decoder for current and historical evidence.
@@ -235,12 +236,20 @@ const shutdownProjection = {
   mergeFailure: z.enum(['default-model', 'no-snapshot']).optional(),
 };
 
+const cardSummary = {
+  transcriptBytes: z.number().int().nonnegative().optional(),
+  restoreRepoCount: z.number().int().min(0).max(21).optional(),
+  lastStartedAt: z.string().optional(),
+  lastActiveAt: z.string().optional(),
+};
+
 // Shared base schema for session objects (used by response schemas below)
 export const SessionSchema = z.object({
   id: z.string(),
   name: z.string(),
   createdAt: z.string(),
   lastAccessedAt: z.string(),
+  ...cardSummary,
   status: z.enum(['stopped', 'starting', 'running', 'unreachable', 'stopping']).optional(),
   lifecycle: z.enum(['stopped', 'starting', 'running', 'unreachable', 'stopping']).optional(),
   generation: z.number().int().nonnegative().optional(),
@@ -339,6 +348,8 @@ export const BatchSessionStatusResponseSchema = z.object({
     effectivePiSurface: z.enum(['terminal', 'chat']).optional(),
     ptyActive: z.boolean().optional(),
     startupStage: z.string().optional(),
+    ...cardSummary,
+    transcriptBytes: cardSummary.transcriptBytes.nullable(),
     lastStartedAt: z.string().nullable().optional(),
     lastActiveAt: z.string().nullable().optional(),
     editorReady: z.boolean().optional(),
@@ -551,6 +562,10 @@ export const StorageStatsResponseSchema = z.object({
   totalSizeBytes: z.number(),
   bucketName: z.string().optional(),
   maxStorageBytes: z.number().nullable().optional(),
+  folderTotals: z.unknown().optional(),
+}).transform(({ folderTotals, ...stats }) => {
+  const valid = stats.bucketName && validFolderTotals(folderTotals, stats);
+  return { ...stats, ...(valid ? { folderTotals: valid } : {}) };
 });
 
 export const RecreateGettingStartedDocsResponseSchema = z.object({
@@ -669,6 +684,8 @@ const GithubRepoSchema = z.object({
   default_branch: z.string(),
   updated_at: z.string(),
   pushed_at: z.string().optional(),
+  // Optional GitHub KB metadata must not invalidate an otherwise usable page.
+  size: z.int().nonnegative().optional().catch(undefined),
 });
 
 // Paginated repo listing. Matches GET /api/github/repos?page=N.

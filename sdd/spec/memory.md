@@ -9,20 +9,20 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 ### Key Concepts
 
 - **Vault** -- The persistent per-user vault directory. Holds agent-written session captures and user-curated notes, inbox, and journal entries. Attachment uploads land next to the note that referenced them. Bisynced to R2 so the vault survives across sessions.
-- **Unified Graph** -- The merged graph combining the vault's graph with every active repo's per-repo graph; merges are hash-keyed. Queryable through the graphify MCP surface so structural questions can span all sources in a single call.
-- **Capture** -- A background subagent runs every twenty real user messages and immediately on the first prompt after a resumed session has an uncaptured tail, strips tool I/O, synthesises a markdown capture into the vault's raw-sessions subdirectory, and merges its subgraph under a shared multi-writer lock. Claude retains its chunked scratchpad; Pi processes only the bounded uncaptured interval in one pass.
+- **Graph sources** -- The Vault and the active repository keep separate graphs. Only a query joins results when both exist; no persistent global graph is maintained.
+- **Capture** -- Every twenty real user messages or upon resume with an uncaptured tail, a background worker saves a Markdown note under `Raw/Sessions`. Capture does not generate graph inputs or change graph state.
 - **Session Mode** -- Pro mode enables R2 sync of the vault and capture hooks. Standard mode runs the in-session capture flow but the vault is not preserved across container recreations.
 
 ### Out of Scope
 
 - Cross-user memory sharing (each user's vault is isolated to their R2 bucket).
-- Semantic graph pruning remains out of scope. Deterministic session-file compaction may relocate graph provenance, but it never removes graph identities or evidence as a relevance judgment.
+- Semantic pruning is out of scope. Deterministic session-file compaction does not access graphs.
 - Legacy MCP server-memory migration (the subsystem has been removed; no historical graph is read or written).
 - Bulk memory export (vault files are plain markdown and can be copied with rclone or git).
 
 ### Domain Dependencies
 
-- **Vault** -- Capture writes ([REQ-MEM-001](#req-mem-001-conversation-context-automatically-captured-to-vault)) and global-graph merges depend on the vault skeleton and graph infrastructure from the Vault domain.
+- **Vault** -- [Capture](#req-mem-001-conversation-context-automatically-captured-to-vault) depends on the Vault skeleton. Only semantic Vault extraction may update its graph.
 - **Storage** -- R2 sync of the vault ([REQ-MEM-004](#req-mem-004-vault-contents-synced-to-r2-across-sessions)) depends on the bisync infrastructure from the Storage domain.
 - **Agents** -- Preseed delivery ([REQ-MEM-008](#req-mem-008-memory-prompt-files-preseeded-via-manifest-pipeline)) depends on the preseed pipeline from the Agents domain.
 - **Subscription** -- Mode gating ([REQ-MEM-006](#req-mem-006-memory-available-only-in-pro-advanced-mode)) depends on effective tier resolution and tier-allowed-session-modes from the Subscription domain.
@@ -39,7 +39,10 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 
 1. Each Claude capture launch notifies the user rather than sending the active model a launch instruction. <!-- @impl: preseed/agents/claude/plugins/codeflare-memory/scripts/memory-capture.sh::emit_context --> <!-- @test: host/__tests__/memory-capture-hook.test.js (names the first launch and the file the capture will write) --> <!-- @test: host/__tests__/memory-capture-hook.test.js (counts the retry it is announcing) -->
 
-**Constraints:** The active model never owns the capture launch; first-message graph guidance is independent.
+**Constraints:**
+
+- The active model never owns the capture launch.
+- Notices must not request graph access.
 
 **Priority:** P0
 
@@ -53,7 +56,7 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 
 ### REQ-MEM-001: Conversation context automatically captured to vault
 
-**Intent:** Important conversation context (decisions, debugging insights, observations) must be extracted from the transcript and persisted to the vault without manual intervention. This REQ covers the hook trigger, message-counting filter, and the capture pipeline. Hook plumbing (tilde expansion, vars file shape, first-message graphify hint, timezone resolution) is split into [REQ-MEM-010](#req-mem-010-memory-capture-hook-plumbing).
+**Intent:** Important conversation context (decisions, debugging insights, observations) must be extracted from the transcript and persisted to the vault without manual intervention. This REQ covers the hook trigger, message-counting filter, and the capture pipeline. Hook plumbing (tilde expansion, vars file shape, first-message behavior, timezone resolution) is split into [REQ-MEM-010](#req-mem-010-memory-capture-hook-plumbing).
 
 **Applies To:** User
 
@@ -64,7 +67,7 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 3. Each triggered Claude capture receives bounded uncaptured user/assistant content from the durable transcript. <!-- @impl: preseed/agents/claude/plugins/codeflare-memory/scripts/prefilter-transcript.sh::is_synthetic_marker --> <!-- @test: host/__tests__/memory-capture-pipeline.test.js (prefilter-transcript.sh (REQ-MEM-001 AC3) / REQ-VAULT-002 (conversation captures land in vault as markdown)) --> <!-- @test: host/__tests__/run-memory-capture.test.js (REQ-MEM-001 AC3 / MEM-026 AC2: hook-produced ${progress} resume cursor preserves the uncaptured payload) -->
 4. Capture-file timestamps use the configured user timezone, then the process timezone, then UTC, per [REQ-MEM-010](#req-mem-010-memory-capture-hook-plumbing) AC4. <!-- @test: host/__tests__/pi-capture-turn-boundary.test.js (REQ-MEM-001 AC4: Pi capture uses ${label}) --> <!-- @impl: preseed/agents/claude/plugins/codeflare-memory/scripts/assert-iso-ts.sh::RESOLVED --> <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::registerMemoryVault --> <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::captureTimestamp --> <!-- @test: host/__tests__/memory-iso-ts-script.test.js (assert-iso-ts.sh / REQ-MEM-010 AC5+AC6+AC7) --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (prefers USER_TIMEZONE over TZ when both are present) -->
 5. The capture file uses a YAML frontmatter template with session, capture-time, and capture-range fields followed by Context / Decisions / Observations / References sections. <!-- @impl: preseed/agents/claude/plugins/codeflare-memory/scripts/memory-agent-prompt.md::captured_at --> <!-- @test: host/__tests__/memory-capture-pipeline.test.js (REQ-MEM-001 AC5: parses a synthetic Claude capture artifact after runner publication) -->
-6. A capture is complete only after its required publication outputs are durably accepted; any failure remains incomplete and retryable without advancing the captured message range. <!-- @impl: preseed/agents/claude/plugins/codeflare-memory/scripts/publish-memory-capture.sh::VARS_FILE --> <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::memorySuccessQualifies --> <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::finalizeMemorySuccess --> <!-- @test: host/__tests__/memory-capture-pipeline.test.js (publish-memory-capture.sh (REQ-MEM-001 AC6)) --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (requires the post-commit note and chunk before exact success advances the frozen counter) -->
+6. Capture requires a saved Markdown note, not a graph artifact. Failures are retryable without advancing the captured range. <!-- @impl: preseed/agents/claude/plugins/codeflare-memory/scripts/publish-memory-capture.sh::VARS_FILE --> <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::memorySuccessQualifies --> <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::finalizeMemorySuccess --> <!-- @test: host/__tests__/memory-capture-pipeline.test.js (publish-memory-capture.sh (REQ-MEM-001 AC6)) --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (requires a nonempty regular note but no graph chunk for exact capture success) -->
 7. Pi builds each capture request from only the root-bounded uncaptured interval after the last successful counter. <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::compactMessages --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (captures only prompts after the root-owned successful counter) -->
 
 **Notes:** Pi's root-owned extraction lifecycle is documented in [AD102](../../documentation/decisions/README.md#ad102-pi-extraction-delivery-is-root-owned-visible-and-transactional); its bounded execution profile is [AD103](../../documentation/decisions/README.md#ad103-pi-extraction-agents-use-bounded-medium-reasoning-and-one-pass-inputs).
@@ -75,10 +78,10 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 - Memory capture requires advanced mode; only that mode receives the hook, plugin, and rule.
 - Claude uses Sonnet with medium reasoning per [AD58](../../documentation/decisions/README.md#ad58-sonnet-for-memory-capture-with-prefilter-and-scratchpad).
 - Pi uses its provider-neutral model lever with medium reasoning per [AD103](../../documentation/decisions/README.md#ad103-pi-extraction-agents-use-bounded-medium-reasoning-and-one-pass-inputs).
-- Capture agents produce graph output directly; the headless extraction CLI is not invoked.
-- First-message graph guidance ([REQ-MEM-010](#req-mem-010-memory-capture-hook-plumbing) AC3) remains separate from capture notifications ([REQ-MEM-038](#req-mem-038-claude-capture-launch-notice)).
-- Claude keeps its durable retry carrier until cumulative merge and global publication succeed; failures remain retryable without advancing capture progress.
-- Pi requires an exact successful call plus post-commit note and graph-chunk artifacts before advancing its root-owned counter.
+- Capture never reads, builds, queues, merges or publishes graph evidence.
+- Saved notes are eligible for separate semantic extraction.
+- Claude retains its retry carrier until note verification and counter commit.
+- Pi requires exact successful completion and the requested note before advancing its root-owned counter.
 - Claude reads hook-provided transcript JSONL; Pi reads persisted session messages.
 - Both skip capture for an empty transcript.
 
@@ -134,12 +137,12 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 
 **Acceptance Criteria:**
 
-1. The hook persists the number of user messages since the last capture for each session. <!-- @impl: preseed/agents/claude/plugins/codeflare-memory/scripts/memory-capture.sh::COUNTER_DIR --> <!-- @test: host/__tests__/memory-capture-hook.test.js (first run on a brand-new session baselines and emits memory-scan directive) -->
+1. The hook persists the number of user messages since the last capture for each session. <!-- @impl: preseed/agents/claude/plugins/codeflare-memory/scripts/memory-capture.sh::COUNTER_DIR --> <!-- @test: host/__tests__/memory-capture-hook.test.js (first run on a brand-new session baselines without requesting graph access) -->
 2. A first run with exactly one user prompt initializes the capture baseline and count without launching capture. <!-- @impl: preseed/agents/claude/plugins/codeflare-memory/scripts/memory-capture.sh::CURRENT_COUNT --> <!-- @test: host/__tests__/memory-capture-hook.test.js (AC7 boundary - missing counter + transcript with exactly 1 prompt is brand-new (no capture)) -->
 3. With an existing capture count, fewer than 20 messages since the last capture do not trigger another capture. <!-- @impl: preseed/agents/claude/plugins/codeflare-memory/scripts/memory-capture.sh::DELTA --> <!-- @test: host/__tests__/memory-capture-hook.test.js (does NOT trigger when 19 new real prompts (boundary, delta < 20)) -->
 4. When the delta reaches 20, capture is triggered. <!-- @impl: preseed/agents/claude/plugins/codeflare-memory/scripts/memory-capture.sh::DELTA --> <!-- @test: host/__tests__/memory-capture-hook.test.js (triggers capture when 20+ NEW real prompts since last_count) --> <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::registerMemoryVault --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-MEM-002 AC4: baselines the first prompt and arms all three jobs only after twenty new prompts) -->
 5. After a Pi memory request reaches GIVEUP, twenty later real-user prompts re-arm capture without allowing generated extraction follow-ups to advance the cadence. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::registerMemoryVault --> <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::isSyntheticPrompt --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-MEM-002 AC5: re-arms only after twenty later real prompts) -->
-6. Only the Pi root advances the prompt counter, after an exact correlated successful result and post-commit capture note/chunk; failed, late, incomplete, or superseded results cannot advance the counter or clear replacement work. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::memorySuccessQualifies --> <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::finalizeMemorySuccess --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (requires the post-commit note and chunk before exact success advances the frozen counter) -->
+6. Only the Pi root advances the prompt counter, after an exact correlated successful result and post-commit capture note; failed, late, incomplete, or superseded results cannot advance the counter or clear replacement work. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::memorySuccessQualifies --> <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::finalizeMemorySuccess --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (requires a nonempty regular note but no graph chunk for exact capture success) -->
 7. Normal completed assistant turns reconcile queued real-prompt crossings and deliver eligible or already-frozen Pi extraction work without requiring another agent start. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::registerMemoryVault --> <!-- @test: host/__tests__/pi-capture-turn-boundary.test.js (REQ-MEM-015 AC3: frozen capture dispatch and correlated finalization progress without settlement or duplicate queued launches) --> <!-- @test: host/__tests__/pi-transcript-agent.test.js (REQ-MEM-030 AC6: delivered unlaunched and altered running work remain pending without fresh requests) -->
 
 **Notes:** Pi delivery ownership and retry rationale are documented in [AD102](../../documentation/decisions/README.md#ad102-pi-extraction-delivery-is-root-owned-visible-and-transactional); request bounds and uncaptured-window compaction are in [AD103](../../documentation/decisions/README.md#ad103-pi-extraction-agents-use-bounded-medium-reasoning-and-one-pass-inputs).
@@ -149,7 +152,7 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 - Counter state MUST use ephemeral, session-scoped storage.
 - `CURRENT_COUNT` alone distinguishes first runs: 1 means a brand-new transcript containing only the submitted prompt; greater values mean prior prompts persisted from a resumed session.
 - Fresh/resume detection uses prompt history and counter state, not timestamps or mtimes.
-- First-message guidance follows [REQ-MEM-010](#req-mem-010-memory-capture-hook-plumbing) AC3.
+- First-message behavior follows [REQ-MEM-010](#req-mem-010-memory-capture-hook-plumbing) AC3.
 - Pi Vault checks and size-eligible maintenance share the capture baseline under [REQ-VAULT-031](vault.md#req-vault-031-vault-hash-checks-follow-successful-prompt-cadence) and [REQ-MEM-028](#req-mem-028-pi-active-transcript-size-retention).
 
 **Priority:** P0
@@ -206,7 +209,7 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 1. A missing counter with multiple real-user prompts triggers resumed-session capture immediately on the first new prompt. <!-- @impl: preseed/agents/claude/plugins/codeflare-memory/scripts/memory-capture.sh::FORCE_RESUME --> <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::latestCapturedPromptCount --> <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::registerMemoryVault --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (captures only the uncaptured tail and hash-checks Vault on the first resumed prompt) -->
 2. Resumed capture starts after durable successful progress only when that progress still belongs to the retained transcript. Claude requires an in-range saved count and matching SHA-256 of the retained real-prompt prefix; legacy or mismatched counts cannot skip unproven history. <!-- @impl: preseed/agents/claude/plugins/codeflare-memory/scripts/memory-capture.sh::FORCE_RESUME --> <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::latestCapturedPromptCount --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (captures only the uncaptured tail and hash-checks Vault on the first resumed prompt) --> <!-- @test: host/__tests__/memory-capture-hook.test.js (REQ-MEM-026 AC2: Claude durable retained-prefix recovery) --> <!-- @test: host/__tests__/run-memory-capture.test.js (REQ-MEM-001 AC3 / MEM-026 AC2: hook-produced ${progress} resume cursor preserves the uncaptured payload) -->
 3. Pi restores the most recent successful checkpoint by capture instant and name; an older, larger prompt count cannot override a later rebased capture. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::latestCapturedPromptCount --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-MEM-026: restores successful rebased progress ahead of an older larger count after restart) -->
-4. Only exact correlated success with the required note and graph chunk commits rebased Pi progress. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::finalizeMemorySuccess --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-MEM-026: does not commit rebased progress for a %s request) -->
+4. Only exact correlated success with the required note commits rebased Pi progress. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::finalizeMemorySuccess --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-MEM-026: does not commit rebased progress for a %s request) -->
 5. A successful Pi capture retains enough progress metadata to recover after all ephemeral state is lost. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::finalizeMemorySuccess --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-MEM-026: restores successful rebased progress ahead of an older larger count after restart) -->
 6. Ordinary appends after rebasing resume the twenty-prompt cadence without recapturing the unchanged prefix. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::finalizeMemorySuccess --> <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::registerMemoryVault --> <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::shouldCapture --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-MEM-026: keeps the twenty-prompt cadence for an unchanged captured prefix after rebasing) -->
 7. Legacy captures without a fingerprint remain readable. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::registerMemoryVault --> <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::latestCapturedPromptCount --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-MEM-025: resumes retained history when only a durable 1013 capture count survives) -->
@@ -238,7 +241,7 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 2. On container boot, R2 restore precedes Vault initialization so returning sessions inherit persisted Vault content without the skeleton overwriting it. <!-- @impl: entrypoint.sh::run_initial_r2_restore --> <!-- @impl: entrypoint.sh::complete_managed_curation_startup --> <!-- @test: host/__tests__/entrypoint-vault-boot.test.js (entrypoint.sh vault boot behavior (real) / REQ-MEM-004 (vault R2 sync + idempotent init) / REQ-VAULT-007 (preseeded plugs)) -->
 3. Vault directory initialization preserves existing user content while filling missing managed directories and the missing graph page. Repeating complete initialization creates neither further directories nor a graph page; populated but incomplete vaults may receive these missing resources. <!-- @impl: entrypoint.sh::init_user_vault --> <!-- @test: host/__tests__/entrypoint-vault-boot.test.js (init_user_vault does not clobber existing user vault content on re-run (REQ-MEM-004 AC3)) -->
 4. Vault changes are pushed back to R2 on three triggers: the regular sync cadence ([REQ-STOR-003](storage.md#req-stor-003-bidirectional-sync-every-15-minutes-with-manual-triggers)), the Sync-now button ([REQ-STOR-015](storage.md#req-stor-015-explicit-sync-trigger-from-ui)), and the final shutdown sync ([REQ-STOR-005](storage.md#req-stor-005-graceful-shutdown-performs-final-sync)). <!-- @impl: entrypoint.sh::bisync_with_r2 --> <!-- @test: host/__tests__/entrypoint-bisync-behavior.test.js (SIGUSR1 interrupts the cadence sleep and triggers bisync immediately (REQ-STOR-003 AC2 / REQ-STOR-015 AC5 / REQ-MEM-004 AC4: SIGUSR1 trigger)) -->
-5. The ephemeral unified-graph layer and derived Vault graph/visualization intermediates are rebuilt locally and not synced; the served visualization remains durably stored in the Vault. <!-- @impl: entrypoint.sh::RCLONE_FILTERS_COMMON --> <!-- @test: host/__tests__/entrypoint-rclone-filters.test.js (advanced mode: excludes the per-run derived vault graph.json but keeps the cumulative one (REQ-MEM-004 AC5: derived layer not synced)) -->
+5. Derived graph intermediates are not synced. The canonical Vault graph remains durable. <!-- @impl: entrypoint.sh::RCLONE_FILTERS_COMMON --> <!-- @test: host/__tests__/entrypoint-rclone-filters.test.js (advanced mode: excludes the per-run derived vault graph.json but keeps the cumulative one (REQ-MEM-004 AC5: derived layer not synced)) -->
 6. The shutdown handler watchdog allows the final bisync up to 120s to drain pending writes before forced termination. <!-- @test: host/__tests__/entrypoint-shutdown.test.js (REQ-STOR-005 AC4 / REQ-MEM-004 AC6: real watchdog signals and kills stuck sync after released 108s and 12s clock waits) --> <!-- @impl: entrypoint.sh::shutdown_handler --> <!-- @test: host/__tests__/entrypoint-shutdown.test.js (REQ-OPS-010: Graceful container shutdown preserves data) -->
 
 **Constraints:**
@@ -293,7 +296,7 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 
 1. The capture prompt is preseeded into the session-installed memory plugin alongside its scripts. <!-- @manual -->
 2. The memory plugin's scripts (hook, prompt, prefilter) and the capture subagent definition (with overridable Sonnet defaults per [AD124](../../documentation/decisions/README.md#ad124-bounded-re-delivery-replaces-the-memory-capture-hard-block)) are delivered through the managed manifest as installed content and a named subagent ([REQ-AGENT-008](agents.md#req-agent-008-preseed-deployed-to-container-on-start)). <!-- @impl: preseed/agents/claude/manifest.json::modes --> <!-- @manual -->
-3. All memory-plugin entries are marked advanced-only in the manifest. <!-- @manual -->
+3. All memory-plugin entries are marked advanced-only in the manifest. <!-- @impl: preseed/agents/claude/manifest.json::plugins/codeflare-memory/scripts/memory-agent-prompt.md --> <!-- @impl: preseed/agents/pi/manifest.json::prompts/memory-agent-prompt.md --> <!-- @test: src/__tests__/lib/agent-seed-pi-memory.test.ts (REQ-MEM-008: capture and semantic extraction prompts ship only in advanced mode) --> <!-- @manual: Check all remaining memory-plugin entries. -->
 4. The delivered plugin hook is registered only through the assembled session settings, not through the plugin loader. <!-- @manual -->
 5. Memory-plugin source lives in the single preseed source tree. <!-- @manual -->
 6. The manifest-derived runtime seed delivered by the Worker contains the memory-plugin files. <!-- @manual -->
@@ -316,65 +319,61 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 
 ### REQ-MEM-009: Vault graph accumulates monotonically across extractions
 
-**Intent:** Every vault writer, across extraction and capture in both agent runtimes, must add new nodes to one cumulative vault contribution without destroying knowledge from prior passes.
+**Intent:** Only semantic extraction of new or changed Vault files can update the cumulative Vault graph. Repository builds write only the selected repository. Queries join available sources without persisting the result.
 
 **Applies To:** System
 
 **Acceptance Criteria:**
 
-1. Successive vault graph merges preserve nodes from prior passes. <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/merge-vault-graph.py::merge_node_link_evidence --> <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::merge_node_link_evidence --> <!-- @test: host/__tests__/vault-extract-merge.test.js (REQ-MEM-009 AC1/AC2: successive merges preserve prior nodes and deduplicate IDs) -->
+1. Successive Vault merges preserve prior nodes and reject IDs shared by documents and non-documents. <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/merge-vault-graph.py::merge_node_link_evidence --> <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::merge_node_link_evidence --> <!-- @test: host/__tests__/vault-extract-merge.test.js (REQ-MEM-009 AC1/AC2: successive merges preserve prior nodes and deduplicate IDs) --> <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/merge-vault-graph.py::_document_sources --> <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::_document_sources --> <!-- @test: host/__tests__/memory-capture-pipeline.test.js (REQ-MEM-009: preserve graph and progress on identity conflict: ${scenario}) -->
 2. Each pass emits at most one graph node for each node ID. <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/merge-vault-graph.py::merge_node_link_evidence --> <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::merge_node_link_evidence --> <!-- @test: host/__tests__/vault-extract-merge.test.js (REQ-MEM-009 AC1/AC2: successive merges preserve prior nodes and deduplicate IDs) -->
-3. Duplicate ordinary edge evidence collapses. <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/merge-vault-graph.py::edge_evidence_key --> <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::edge_evidence_key --> <!-- @test: host/__tests__/vault-extract-merge.test.js (REQ-MEM-009 AC3: edge evidence is keyed by semantic tuple) -->
-4. The evidence fold ignores malformed edge entries. The preceding Graphify parser can reject non-object edges before that fold runs. <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/merge-vault-graph.py::node_link_edges --> <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::node_link_edges --> <!-- @test: host/__tests__/vault-extract-merge.test.js (REQ-MEM-009 AC4: malformed edge entries are ignored without crashing) -->
-5. Evidence from separate archived captures remains distinct through later merges. <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/merge-vault-graph.py::edge_evidence_key --> <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::edge_evidence_key --> <!-- @test: host/__tests__/vault-extract-merge.test.js (REQ-MEM-009: archived edge evidence survives relocation, repetition, and later merges) -->
+3. Duplicate ordinary edge evidence collapses even when one source path is absolute and the other is Vault-relative. <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/merge-vault-graph.py::edge_evidence_key --> <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::edge_evidence_key --> <!-- @test: host/__tests__/vault-extract-merge.test.js (REQ-MEM-009 AC3: edge evidence is keyed by semantic tuple) --> <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/merge-vault-graph.py::_source_key --> <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::_source_key --> <!-- @test: host/__tests__/memory-capture-pipeline.test.js (REQ-VAULT-016: successive Pi and Claude merges deduplicate equivalent relationship sources) -->
+4. The evidence fold ignores malformed edge entries, including those with a non-string source or target. <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/merge-vault-graph.py::node_link_edges --> <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::node_link_edges --> <!-- @test: host/__tests__/vault-extract-merge.test.js (REQ-MEM-009 AC4: malformed edge entries are ignored without crashing) -->
+5. Evidence from separate archived captures remains distinct through later merges. Reject a document ID shared by conflicting archive locations before selecting a record. <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/merge-vault-graph.py::edge_evidence_key --> <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::edge_evidence_key --> <!-- @test: host/__tests__/vault-extract-merge.test.js (REQ-MEM-009: semantic merges preserve separate historical archive evidence) --> <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/merge-vault-graph.py::_source_key --> <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::_source_key --> <!-- @test: host/__tests__/memory-capture-pipeline.test.js (REQ-MEM-009: preserve graph and progress on identity conflict: ${scenario}) --> <!-- @test: host/__tests__/memory-capture-pipeline.test.js (REQ-MEM-009: equivalent saved paths for one archived capture reserve one document ID) -->
+6. Recheck saved and incoming provenance before merging so a replacement cannot conceal missing evidence. <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::merge_semantic --> <!-- @test: host/__tests__/vault-extract-merge.test.js (REQ-MEM-009: a new record cannot mask invalid saved provenance after preflight) -->
 
 **Constraints:**
 
-- Vault-extract and memory-capture writers on both runtimes author request chunks and fold them through the shared merge path.
-- Vault is always-on in the global graph.
-- Vault graph merges share the capture-pipeline/global-graph lock with [REQ-MEM-001](#req-mem-001-conversation-context-automatically-captured-to-vault) publishers; its timeout bounds lock acquisition. <!-- @impl: preseed/agents/claude/plugins/codeflare-memory/scripts/publish-memory-capture.sh::LOCK_FILE -->
-- Missing or unreadable graph files retain the established fresh-graph recovery path.
-- Each merge copies the cumulative `vault-graph.json` to the sibling `graph.json`; only `vault-graph.json` is read back and published, and an empty `graph.json` at boot is not evidence there is nothing to publish.
-- No HTML visualization is generated for the unified global graph; structural queries are the interface; only the curated vault subset receives a rendered visualization shipped to users.
+- Both semantic workers run at nice 19 under the [bounded writer lock](vault.md#req-vault-014-graphify-active-repo-invariant-and-lock-serialisation).
+- Semantic workers atomically replace only `vault-graph.json`, never a derived sibling or a global graph. <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::merge_semantic --> <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/merge-vault-graph.py::merge_semantic --> <!-- @test: host/__tests__/memory-capture-pipeline.test.js (REQ-MEM-009: only complete semantic extraction updates the canonical graph before frozen hashes advance) -->
+- Failed merges do not advance the extraction manifest.
+- Initialize a missing graph from the extraction; never reset an unreadable graph. <!-- @test: host/__tests__/vault-extract-merge.test.js (REQ-MEM-009: semantic extraction initializes a missing graph but preserves a corrupt graph for retry) -->
 
 **Priority:** P0
 
 **Dependencies:** [REQ-MEM-001](#req-mem-001-conversation-context-automatically-captured-to-vault), [REQ-VAULT-002](vault.md#req-vault-002-conversation-captures-land-in-the-vault-as-markdown)
 
-**Verification:** Automated: [vault-extract-merge.test.js](../../host/__tests__/vault-extract-merge.test.js)
+**Verification:** Automated: [memory-capture-pipeline.test.js](../../host/__tests__/memory-capture-pipeline.test.js), [vault-extract-merge.test.js](../../host/__tests__/vault-extract-merge.test.js)
 
 **Status:** Implemented
 
 ---
 
+<a id="req-mem-034-background-graph-publication-when-ready-to-open"></a>
 <a id="req-mem-034-cumulative-vault-graph-boot-publication"></a>
-### REQ-MEM-034: Background Graph Publication When Ready to Open
+### REQ-MEM-034: Workspace readiness does not publish graphs
 
-**Intent:** Make restored graphs available without making the user wait to start working.
+**Intent:** Opening the workspace must not load, update, publish or queue either graph.
 
 **Applies To:** System
 
 **Acceptance Criteria:**
 
-1. Once the workspace is ready to open, publish the cumulative Vault graph under `user_vault`, never its derived sibling. Resolve the active checkout after clone restore under the shared lock. <!-- @impl: scripts/publish-workspace-graphs.sh::vault --> <!-- @test: host/__tests__/entrypoint-vault-boot.test.js (publishes vault-graph.json under the user_vault tag, never the empty scaffold (REQ-MEM-009)) --> <!-- @test: host/__tests__/entrypoint-vault-boot.test.js (waits for clone restore and resolves a changed active checkout under the shared lock) -->
-2. A missing cumulative Vault graph is a silent no-op for the Vault contribution. <!-- @impl: scripts/publish-workspace-graphs.sh::vault --> <!-- @test: host/__tests__/entrypoint-vault-boot.test.js (publishes nothing when no cumulative vault graph exists yet (REQ-MEM-009)) -->
-
-3. Notify in the background when **Open** becomes available in Vibe and Code or **Open VS Code** becomes available in Browser IDE, even for an openable unreachable editor. Neither startup nor first-prompt bookkeeping triggers publication. No click is needed; opening and input never wait. <!-- @impl: web-ui/src/components/Layout.tsx::publishReadyWorkspace --> <!-- @impl: web-ui/src/components/InitProgress.tsx::InitProgressComponent --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (groups the existing header with the same Chat frame only after Open) --> <!-- @test: web-ui/src/__tests__/components/InitProgress.test.tsx (notifies Code readiness when Open becomes available, without requiring a click) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (queues graph publication before opening a ready IDE (popup opens: %s)) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (rearms exhausted readiness delivery after a nested IDE status update (admitted: %s)) --> <!-- @test: host/__tests__/entrypoint-vault-boot.test.js (does not publish the restored graph during Vault initialization) -->
-4. Same-origin notices queue one job for the owner’s current unfenced running generation without container startup. Bound transient browser/Host retries while ready. IDE pauses preserve admission and spent attempts until generation change or removal. Unadmitted same-generation recovery permits one extra window. Restore expiry: terminal despite redelivery. <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (retries a transient ready notification without opening the IDE and stops on generation change) --> <!-- @impl: web-ui/src/components/Layout.tsx::publishReadyWorkspace --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (rearms exhausted readiness delivery after a nested IDE status update (admitted: %s)) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (keeps an IDE readiness admission received while paused) --> <!-- @impl: src/routes/session/lifecycle.ts::app.post('/:id/workspace-ready', --> <!-- @impl: src/container/index.ts::publishWorkspaceGraphs --> <!-- @impl: host/src/request-router.ts::createRequestHandler --> <!-- @test: src/__tests__/routes/session-lifecycle.test.ts (only accepts readiness for a same-origin running generation (%s, %s, %s)) --> <!-- @test: host/__tests__/request-router.test.js (admits one background graph job and recovers from rejected setup without another readiness event) --> <!-- @test: host/__tests__/request-router.test.js (does not restart an expired clone-restore wait after redelivery) -->
+1. Vault initialization leaves absent and restored graph contents untouched. <!-- @impl: entrypoint.sh::init_user_vault --> <!-- @test: host/__tests__/entrypoint-vault-boot.test.js (REQ-VAULT-010 AC4: leaves absent and populated graphs untouched on boot) -->
+2. Pi startup and prompt assembly never publish restored graphs. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::registerMemoryVault --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-MEM-034: startup and first prompt do not publish restored Vault or checkout graphs) -->
+3. Readiness marks the workspace ready for compaction only. Repeated notices do not duplicate successful marker writes. <!-- @impl: host/src/request-router.ts::readyMarker --> <!-- @test: host/__tests__/request-router.test.js (writes the workspace readiness marker once and recovers from rejected setup without another readiness event) -->
+4. Compaction waits for readiness and a successful natural sync. No graph access is required. <!-- @impl: entrypoint.sh::run_vault_session_compaction_after_sync --> <!-- @test: host/__tests__/entrypoint-session-capture-compaction.test.js (only compacts on natural sync after the workspace is ready to open) -->
 
 **Constraints:**
 
-- Retain the Vault contribution whenever it is available.
-- Missing or unreadable graph files retain the established fresh-graph recovery path.
-- Publication shares the capture-pipeline/global-graph lock with [REQ-MEM-001](#req-mem-001-conversation-context-automatically-captured-to-vault) publishers; its timeout bounds lock acquisition. <!-- @impl: scripts/publish-workspace-graphs.sh::flock -->
-- Each merge copies the cumulative `vault-graph.json` to the sibling `graph.json`; only `vault-graph.json` is read back and published, and an empty `graph.json` at boot is not evidence there is nothing to publish.
-- No HTML visualization is generated for the unified global graph; structural queries are the interface; only the curated vault subset receives a rendered visualization shipped to users.
+- Queries join Vault and the active checkout without modifying either.
+- Only semantic extraction writes Vault graph evidence.
 
 **Priority:** P0
 
-**Dependencies:** [REQ-MEM-001](#req-mem-001-conversation-context-automatically-captured-to-vault), [REQ-VAULT-002](vault.md#req-vault-002-conversation-captures-land-in-the-vault-as-markdown)
+**Dependencies:** [REQ-MEM-009](#req-mem-009-vault-graph-accumulates-monotonically-across-extractions)
 
-**Verification:** Automated: [Vault publication](../../host/__tests__/entrypoint-vault-boot.test.js), [Host readiness admission](../../host/__tests__/request-router.test.js), [session readiness route](../../src/__tests__/routes/session-lifecycle.test.ts), [workspace opening](../../web-ui/src/__tests__/components/Layout.test.tsx)
+**Verification:** Automated: [Vault initialization](../../host/__tests__/entrypoint-vault-boot.test.js), [Pi](../../src/__tests__/lib/pi-memory-vault-delivery.test.ts), [Host readiness](../../host/__tests__/request-router.test.js), [compaction](../../host/__tests__/entrypoint-session-capture-compaction.test.js)
 
 **Status:** Implemented
 ---
@@ -389,7 +388,7 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 
 1. The hook tolerates tilde-prefixed transcript paths. <!-- @test: host/__tests__/memory-capture-hook.test.js (expands ~ in transcript_path to $HOME) --> <!-- @manual -->
 2. The model receives bounded self-contained inline metadata and prefiltered uncaptured user/assistant content, not a raw transcript path to retrieve. <!-- @impl: preseed/agents/claude/plugins/codeflare-memory/scripts/run-memory-capture.sh::TASK --> <!-- @test: host/__tests__/run-memory-capture.test.js (hands the model a prepared payload instead of the raw transcript) --> <!-- @manual -->
-3. On the first message of a new container session, the hook injects graph-query guidance before the agent responds. <!-- @impl: preseed/agents/claude/plugins/codeflare-memory/scripts/memory-capture.sh::MEMORY_SCAN --> <!-- @test: host/__tests__/memory-capture-hook.test.js (AC7 boundary - missing counter + transcript with exactly 1 prompt is brand-new (no capture)) -->
+3. The first message baselines capture without requesting graph access or injecting graph content. <!-- @impl: preseed/agents/claude/plugins/codeflare-memory/scripts/memory-capture.sh::CURRENT_COUNT --> <!-- @test: host/__tests__/memory-capture-hook.test.js (AC7 boundary - missing counter + transcript with exactly 1 prompt is brand-new (no capture)) -->
 4. The hook resolves the capture timezone from the user preference ([REQ-SESSION-016](session-lifecycle.md#req-session-016-user-timezone-propagated-from-preferences-to-container-env)), falling back to the container default and finally to UTC. <!-- @test: src/__tests__/container/container-env.test.ts (buildEnvVars (REQ-SESSION-016 AC3) / REQ-MEM-010 AC4 (USER_TIMEZONE feeds capture pipeline) / REQ-AGENT-031 (LLM API keys + agent-specific keys propagated to container env)) --> <!-- @manual -->
 5. The capture timestamp is validated against the current wall clock and rejected if fabricated, missing a timezone offset, or mismatching the resolved timezone. <!-- @impl: preseed/agents/claude/plugins/codeflare-memory/scripts/assert-iso-ts.sh::RESOLVED --> <!-- @test: host/__tests__/memory-iso-ts-script.test.js (assert-iso-ts.sh / REQ-MEM-010 AC5+AC6+AC7) -->
 6. A timestamp whose offset does not match the resolved timezone is rejected; this catches dropped-timezone-wrapper bugs without false-positiving legitimately-UTC hosts. <!-- @impl: preseed/agents/claude/plugins/codeflare-memory/scripts/assert-iso-ts.sh::RESOLVED --> <!-- @test: host/__tests__/memory-iso-ts-script.test.js (AC6 #416 regression: Europe/Zurich + ISO_TS ending in +0000 rejected) -->
@@ -397,7 +396,7 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 
 **Constraints:**
 
-- Claude: the carrier file is retry state and remains until the locked merge/publication command removes it after success.
+- Claude: the carrier file is retry state and remains until the note commit command removes it after success.
 - Pi: the separate root-owned delivery contract is specified by [REQ-MEM-002](#req-mem-002-capture-triggers-every-20-user-messages-and-on-resume) AC5–AC7.
 
 **Priority:** P0
@@ -410,19 +409,20 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 
 ---
 
-### REQ-MEM-022: Resumed sessions re-emit memory graph guidance
+<a id="req-mem-022-resumed-sessions-re-emit-memory-graph-guidance"></a>
+### REQ-MEM-022: Resumed sessions do not request graph access
 
-**Intent:** A resumed conversation must consult durable graph context after its in-memory orientation was lost with the previous container.
+**Intent:** Resume must preserve capture progress without automatically requesting graph retrieval.
 
 **Applies To:** User
 
 **Acceptance Criteria:**
 
-1. On the first message of a resumed container session, the hook injects graph-query guidance before the agent responds. <!-- @impl: preseed/agents/claude/plugins/codeflare-memory/scripts/memory-capture.sh::MEMORY_SCAN --> <!-- @test: host/__tests__/memory-capture-hook.test.js (AC7 - missing counter + transcript with >1 prompt force-fires capture from line 1) -->
+1. The first resumed message may trigger an eligible capture but must not inject graph guidance. <!-- @impl: preseed/agents/claude/plugins/codeflare-memory/scripts/memory-capture.sh::CURRENT_COUNT --> <!-- @test: host/__tests__/memory-capture-hook.test.js (AC7 - missing counter + transcript with >1 prompt force-fires capture from line 1) -->
 
 **Constraints:**
 
-- Guidance reuses the existing first-message hook output; no separate retrieval service or launch is added.
+- User-facing notices are separate from prompt content.
 
 **Priority:** P0
 
@@ -506,9 +506,9 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 
 1. Publication refuses and retains the carrier when the request's capture file is absent. <!-- @impl: preseed/agents/claude/plugins/codeflare-memory/scripts/publish-memory-capture.sh::CAPTURE_FILE --> <!-- @test: host/__tests__/memory-capture-hook.test.js (refuses to publish and keeps the carrier when the capture file is absent) -->
 2. Publication commits the counter and drains the carrier once the capture file exists, and never moves the counter backwards. <!-- @impl: preseed/agents/claude/plugins/codeflare-memory/scripts/publish-memory-capture.sh::COUNTER_FILE --> <!-- @test: host/__tests__/memory-capture-hook.test.js (commits the counter and drains the carrier once the artifact exists) --> <!-- @test: host/__tests__/memory-capture-hook.test.js (never drags the committed counter backwards) -->
-3. A Pi retry recognizes an already-published note/chunk pair only when its frontmatter identity, including the prompt fingerprint when supplied, matches the frozen request and its chunk matches the deterministic graph. <!-- @impl: preseed/agents/pi/scripts/recover-memory-capture.py::main --> <!-- @test: host/__tests__/pi-memory-capture-recovery.test.js (REQ-MEM-021: recovers an exact published note and real deterministic chunk read-only and idempotently) --> <!-- @test: host/__tests__/pi-memory-capture-recovery.test.js (REQ-MEM-021: recovers a fingerprint-bound receipt read-only and idempotently) -->
-4. Recovery is read-only: it neither recaptures nor republishes. <!-- @impl: preseed/agents/pi/scripts/recover-memory-capture.py::main --> <!-- @test: host/__tests__/pi-memory-capture-recovery.test.js (REQ-MEM-021: recovers an exact published note and real deterministic chunk read-only and idempotently) -->
-5. Partial, mismatched or redirected receipts fail closed. <!-- @impl: preseed/agents/pi/scripts/recover-memory-capture.py::main --> <!-- @test: host/__tests__/pi-memory-capture-recovery.test.js (REQ-MEM-021: refuses an escaped ${component} FIFO before reading outside the Vault) --> <!-- @test: host/__tests__/pi-memory-capture-recovery.test.js (REQ-MEM-021: rejects a partial post-commit receipt missing its ${missing}) --> <!-- @test: host/__tests__/pi-memory-capture-recovery.test.js (REQ-MEM-021: rejects a deterministic pair whose note ${field} differs from the frozen request) -->
+3. A Pi retry recognizes an already-saved note only when its frontmatter identity, including the prompt fingerprint when supplied, matches the frozen request. <!-- @impl: preseed/agents/pi/scripts/recover-memory-capture.py::main --> <!-- @test: host/__tests__/pi-memory-capture-recovery.test.js (REQ-MEM-021: recovers a matching Markdown note read-only and idempotently) --> <!-- @test: host/__tests__/pi-memory-capture-recovery.test.js (REQ-MEM-021: recovers a fingerprint-bound receipt read-only and idempotently) -->
+4. Recovery is read-only: it neither recaptures nor republishes. <!-- @impl: preseed/agents/pi/scripts/recover-memory-capture.py::main --> <!-- @test: host/__tests__/pi-memory-capture-recovery.test.js (REQ-MEM-021: recovers a matching Markdown note read-only and idempotently) -->
+5. Partial, mismatched or redirected receipts fail closed. <!-- @impl: preseed/agents/pi/scripts/recover-memory-capture.py::main --> <!-- @test: host/__tests__/pi-memory-capture-recovery.test.js (REQ-MEM-021: refuses an escaped ${component} FIFO before reading outside the Vault) --> <!-- @test: host/__tests__/pi-memory-capture-recovery.test.js (REQ-MEM-021: rejects ${variant} rather than trusting plausible note prose) --> <!-- @test: host/__tests__/pi-memory-capture-recovery.test.js (REQ-MEM-021: rejects a note whose ${field} differs from the frozen request) -->
 6. Root progress still requires exact successful native completion. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::finalizeMemorySuccess --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-MEM-020 / REQ-MEM-021: published artifacts after a legacy abort wait for an exact completed retry) -->
 7. Pi memory workers accept the documented required fields and optional prompt fingerprint; malformed or unknown fields fail closed. <!-- @impl: preseed/agents/pi/prompts/memory-agent-prompt.md::pi-memory-capture-contract --> <!-- @impl: preseed/agents/pi/scripts/recover-memory-capture.py::main --> <!-- @test: host/__tests__/pi-memory-capture-recovery.test.js (REQ-MEM-014: worker contract declares the fingerprinted execution-snapshot wire fields) --> <!-- @test: host/__tests__/pi-memory-capture-recovery.test.js (REQ-MEM-014: accepts a fingerprinted fresh request without modifying root-owned state) -->
 
@@ -527,41 +527,28 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 
 ---
 
-### REQ-MEM-013: Proactive memory injection on first prompt
+<a id="req-mem-013-proactive-memory-injection-on-first-prompt"></a>
+### REQ-MEM-013: Prompts do not access graphs
 
-**Intent:** The agent receives relevant prior context (vault notes, code concepts, past decisions) automatically on the first user message of each session, without requiring an explicit tool call. Keywords are extracted from the user's prompt and matched against the unified graphify graph; matched nodes are injected as additionalContext in the hook response so the agent sees them before responding.
+**Intent:** Prompt submission neither queries graphs nor injects graph-derived content or query directives.
 
 **Applies To:** Agent
 
 **Acceptance Criteria:**
 
-1. On the first user message of a session, the hook extracts keywords from the prompt and queries the unified graph for matching nodes. <!-- @impl: preseed/agents/claude/plugins/codeflare-memory/scripts/memory-context-inject.sh::COUNTER_DIR --> <!-- @test: host/__tests__/memory-context-inject.test.js (AC1: injects matched nodes from global graph on first prompt) -->
-2. Matched nodes (up to 10) are injected as additionalContext in the UserPromptSubmit hook response, with labels, source paths, descriptions, framing, and truncation markers charged against one 4096-byte rendered UTF-8 budget. <!-- @impl: preseed/agents/claude/plugins/codeflare-memory/scripts/memory-context-inject.sh::MAX_RENDERED_BYTES --> <!-- @impl: preseed/agents/pi/extensions/memory-inject-helpers.ts::MEMORY_INJECT_MAX_RENDERED_BYTES --> <!-- @test: host/__tests__/memory-context-inject.test.js (AC2: bounds the complete rendered context in UTF-8 bytes) --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (bounds complete Pi injection and recall output with multibyte metadata) -->
-3. At most one successful injection is admitted per session, with eligibility consumed only after a successful graph query and independently of the capture count. <!-- @impl: preseed/agents/claude/plugins/codeflare-memory/scripts/memory-context-inject.sh::COUNTER_DIR --> <!-- @test: host/__tests__/memory-context-inject.test.js (AC3: fires at most once per session (sentinel directory prevents re-fire)) -->
-4. Prompts shorter than 20 characters are skipped (insufficient signal for keyword extraction). <!-- @test: host/__tests__/memory-context-inject.test.js (AC4: skips prompts shorter than 20 characters) --> <!-- @manual -->
-5. The unified graph is the only source queried; no per-repo graph is accepted as a substitute for it. <!-- @impl: preseed/agents/claude/plugins/codeflare-memory/scripts/memory-context-inject.sh::GLOBAL_GRAPH --> <!-- @impl: preseed/agents/pi/extensions/memory-inject.ts::resolveGraphPath --> <!-- @test: src/__tests__/lib/pi-memory-inject.test.ts (AC5: reads the unified graph only, and only within the ceiling) --> <!-- @test: src/__tests__/lib/pi-memory-inject.test.ts (AC5: substitutes no repo graph even when one sits in the working directory) -->
-6. Pi injects first-real-prompt results under the shared ranking, node cap and once-per-session guard. <!-- @impl: preseed/agents/pi/extensions/memory-inject.ts::registerMemoryInject --> <!-- @impl: preseed/agents/pi/extensions/memory-inject-helpers.ts::selectNodes --> <!-- @test: src/__tests__/lib/pi-memory-inject.test.ts (AC1: injects matched nodes into the turn as a message) --> <!-- @test: src/__tests__/lib/pi-memory-inject.test.ts (AC3: fires at most once per session) --> <!-- @test: src/__tests__/lib/pi-memory-inject.test.ts (AC2: at most ten nodes are carried) -->
-7. An oversized graph does not consume injection eligibility; a later prompt may qualify when the graph is readable again. <!-- @impl: preseed/agents/claude/plugins/codeflare-memory/scripts/memory-context-inject.sh::MAX_GRAPH_BYTES --> <!-- @test: host/__tests__/memory-context-inject.test.js (AC7: skips a graph past the ceiling without spending the session sentinel) -->
+1. Claude leaves even a matching prompt untouched. <!-- @impl: preseed/agents/claude/plugins/codeflare-memory/scripts/memory-context-inject.sh::exit 0 --> <!-- @test: host/__tests__/memory-context-inject.test.js (REQ-MEM-013: a matching prompt receives no graph context or query directive) -->
+2. Pi leaves first and subsequent prompts untouched and does not access graph storage. <!-- @impl: preseed/agents/pi/extensions/memory-inject.ts::memoryInject --> <!-- @test: src/__tests__/lib/pi-memory-inject.test.ts (REQ-MEM-013: Pi leaves matching first and later prompts untouched without accessing graph storage) -->
 
 **Constraints:**
 
-- Keyword preselection uses Claude’s first 200 bytes and Pi’s first 200 UTF-16 code units; multibyte keyword selection need not match. <!-- @impl: preseed/agents/pi/extensions/memory-inject-helpers.ts::PROMPT_SCAN_CHARS -->
-
-- The JSON ceiling defaults to 104857600 bytes (100 MiB); both runtimes accept positive decimal overrides from 1 through 1073741824 bytes (1 GiB), without guaranteeing resident-memory use or latency.
-- Apply the 100 MiB guard when the override is invalid or out of range. <!-- @test: src/__tests__/lib/pi-memory-inject.test.ts (REQ-MEM-013: accepts only positive decimal overrides up to 1 GiB) --> <!-- @test: host/__tests__/memory-context-inject.test.js (AC7: an out-of-range numeric ceiling falls back instead of voiding the guard) --> <!-- @test: src/__tests__/lib/pi-memory-inject.test.ts (AC5: an injected ceiling is not outranked by the ambient environment) -->
-- The hook plugin is advanced-session-only by manifest declaration (`preseed/agents/claude/manifest.json`); standard sessions never receive the plugin.
-- The hook reads graph JSON directly.
-- Claude and Pi use separate injection implementations.
-- Ranking weights, node cap, rendered shape, UTF-8 output ceiling and sentinel semantics are shared; keyword preselection uses AC6's runtime-specific units without guaranteed multibyte equivalence.
-- The Pi side skips synthetic prompts, which the hook runtime never delivers.
-- An injection error exits silently without output or blocking the session.
-- Keyword extraction strips non-alphanumerics and keeps words of at least four characters.
+- Only explicit queries may join Vault and active-repository results.
+- Post-compaction recall uses bounded Markdown extracts.
 
 **Priority:** P1
 
-**Dependencies:** [REQ-MEM-006](#req-mem-006-memory-available-only-in-pro-advanced-mode), [REQ-VAULT-004](vault.md#req-vault-004-unified-global-graph-merges-vault-and-active-repos)
+**Dependencies:** [REQ-MEM-010](#req-mem-010-memory-capture-hook-plumbing)
 
-**Verification:** Automated: [memory-context-inject.test.js](../../host/__tests__/memory-context-inject.test.js), [pi-memory-vault-delivery.test.ts](../../src/__tests__/lib/pi-memory-vault-delivery.test.ts), [pi-memory-inject.test.ts](../../src/__tests__/lib/pi-memory-inject.test.ts); Manual: [Memory hook and short prompt acceptance](../../documentation/lanes/vault.md#memory-hook-and-short-prompt-acceptance)
+**Verification:** Automated: [Claude](../../host/__tests__/memory-context-inject.test.js), [Pi](../../src/__tests__/lib/pi-memory-inject.test.ts)
 
 **Status:** Implemented
 
@@ -569,7 +556,7 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 
 ### REQ-MEM-019: Post-compaction recall of recent session extracts
 
-**Intent:** Compaction replaces the conversation with a summary while keeping the same session, so the first-prompt injection has already fired and never runs again. The agent then resumes from a summary of a summary, having lost the concrete decisions, corrections and identifiers of prior work — restating plans that were settled and to-do items that were finished. Recent session extracts are injected when a session resumes from compaction, so what was actually decided survives the boundary.
+**Intent:** A compacted conversation can regain concrete decisions and identifiers from bounded recent Markdown extracts, without accessing any graph.
 
 **Applies To:** Agent
 
@@ -578,8 +565,8 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 1. Post-compaction recall selects the most recent session extracts newest first under the configured count. Pi and Claude use the same selection, bounds and injected wording; Claude injects them as additionalContext. <!-- @impl: preseed/agents/claude/plugins/codeflare-memory/scripts/post-compaction-recall.sh::EXTRACT_COUNT --> <!-- @test: host/__tests__/post-compaction-recall.test.js (AC1: injects the N most recent extracts newest-first as SessionStart context) -->
 2. Recency is decided by the capture instant carried in the extract name rather than by modification time or by that name's text, so neither a file sync that rewrites timestamps nor a change of UTC offset can reorder or starve the selection. <!-- @impl: preseed/agents/claude/plugins/codeflare-memory/scripts/post-compaction-recall.sh::sort_key --> <!-- @test: host/__tests__/post-compaction-recall.test.js (AC2: orders by filename even when mtime disagrees) --> <!-- @test: host/__tests__/post-compaction-recall.test.js (AC2: orders by captured instant across a UTC-offset change) -->
 3. No context is injected for a session that did not resume from compaction, so sessions that never lost context pay nothing. <!-- @impl: preseed/agents/claude/plugins/codeflare-memory/scripts/post-compaction-recall.sh::SOURCE --> <!-- @test: host/__tests__/post-compaction-recall.test.js (AC3: stays silent unless the session started from compaction) -->
-4. Each extract's complete rendered contribution—title, source path, section bodies, and any truncation marker—fits one UTF-8 byte budget. Both runtimes reserve the exact Source path before title/body bytes and omit a block when even minimal source metadata cannot fit. <!-- @impl: preseed/agents/claude/plugins/codeflare-memory/scripts/post-compaction-recall.sh::PER_FILE_BYTES --> <!-- @impl: preseed/agents/pi/extensions/post-compaction-recall-helpers.ts::recallBlock --> <!-- @test: host/__tests__/memory-context-inject.test.js (REQ-MEM-019 AC4: charges title, multibyte source path, body, and marker to one extract budget) --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (bounds complete Pi injection and recall output with multibyte metadata) -->
-5. Content dropped by that bound is marked as truncated, with the exact multibyte source path retained so the remainder stays reachable. <!-- @test: src/__tests__/lib/pi-post-compaction-recall.test.ts (REQ-MEM-019 AC5: dropped body has a visible truncation marker and exact multibyte Source within the byte cap) --> <!-- @impl: preseed/agents/claude/plugins/codeflare-memory/scripts/post-compaction-recall.sh::PER_FILE_BYTES --> <!-- @impl: preseed/agents/pi/extensions/post-compaction-recall-helpers.ts::recallBlock --> <!-- @test: host/__tests__/memory-context-inject.test.js (REQ-MEM-019 AC4: charges title, multibyte source path, body, and marker to one extract budget) --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (bounds complete Pi injection and recall output with multibyte metadata) -->
+4. Each extract's complete rendered contribution—title, source path, section bodies, and any truncation marker—fits one UTF-8 byte budget. Both runtimes reserve the exact Source path before title/body bytes and omit a block when even minimal source metadata cannot fit. <!-- @impl: preseed/agents/claude/plugins/codeflare-memory/scripts/post-compaction-recall.sh::PER_FILE_BYTES --> <!-- @impl: preseed/agents/pi/extensions/post-compaction-recall-helpers.ts::recallBlock --> <!-- @test: host/__tests__/memory-context-inject.test.js (REQ-MEM-019 AC4: charges title, multibyte source path, body, and marker to one extract budget) --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (bounds complete Pi recall output with multibyte metadata) -->
+5. Content dropped by that bound is marked as truncated, with the exact multibyte source path retained so the remainder stays reachable. <!-- @test: src/__tests__/lib/pi-post-compaction-recall.test.ts (REQ-MEM-019 AC5: dropped body has a visible truncation marker and exact multibyte Source within the byte cap) --> <!-- @impl: preseed/agents/claude/plugins/codeflare-memory/scripts/post-compaction-recall.sh::PER_FILE_BYTES --> <!-- @impl: preseed/agents/pi/extensions/post-compaction-recall-helpers.ts::recallBlock --> <!-- @test: host/__tests__/memory-context-inject.test.js (REQ-MEM-019 AC4: charges title, multibyte source path, body, and marker to one extract budget) --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (bounds complete Pi recall output with multibyte metadata) -->
 6. Pi delivers recall as a persisted message on its compaction event, never in a child session. <!-- @impl: preseed/agents/pi/extensions/post-compaction-recall.ts::registerPostCompactionRecall --> <!-- @impl: preseed/agents/pi/extensions/post-compaction-recall.ts::buildRecall --> <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::captureFilenameAt --> <!-- @test: src/__tests__/lib/pi-post-compaction-recall.test.ts (delivers the recall on compaction as a persisted follow-up) --> <!-- @test: src/__tests__/lib/pi-post-compaction-recall.test.ts (stays out of a child session) --> <!-- @test: src/__tests__/lib/pi-post-compaction-recall.test.ts (AC1: builds the digest newest-first, bounded by the extract count) --> <!-- @test: src/__tests__/lib/pi-post-compaction-recall.test.ts (AC6: selects a filename produced by Pi capture alongside Claude extracts) -->
 7. The parser selects narrative and decision headings and treats backtick-fenced headings as content. Tilde fences are not recognized, so headings inside them can alter selection. The full extract remains reachable through the emitted source path. <!-- @impl: preseed/agents/pi/extensions/post-compaction-recall-helpers.ts::recallBlock --> <!-- @test: src/__tests__/lib/pi-post-compaction-recall.test.ts (AC1: carries Context and Decisions, and never Observations) --> <!-- @test: host/__tests__/post-compaction-recall.test.js (does not end a section at a "## " line inside a fenced block) -->
 
@@ -755,29 +742,29 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 
 ---
 
-### REQ-MEM-017: Session memory graph identity is deterministic
+<a id="req-mem-017-session-memory-graph-identity-is-deterministic"></a>
+### REQ-MEM-017: Session notes enter the ordinary semantic Vault scan
 
-**Intent:** Repeated Pi session capture must produce stable graph identities and evidence for the same note content.
+**Intent:** Saved Markdown can become semantic evidence without giving the capture worker a second graph-building path.
 
 **Applies To:** System
 
 **Acceptance Criteria:**
 
-1. A session document node uses the note H1 as its label. <!-- @impl: preseed/agents/pi/scripts/build-memory-graph.py::build_graph --> <!-- @test: host/__tests__/pi-memory-graph-builder.test.js (REQ-MEM-017: session graph uses its title, canonical concepts, and unique edges) -->
-2. A session document node uses a stable identifier derived from its Vault-relative path. <!-- @impl: preseed/agents/pi/scripts/build-memory-graph.py::build_graph --> <!-- @test: host/__tests__/pi-memory-graph-builder.test.js (REQ-MEM-017: session graph uses its title, canonical concepts, and unique edges) -->
-3. Repeated references to the same concept label produce one canonical concept identifier. <!-- @impl: preseed/agents/pi/scripts/build-memory-graph.py::build_graph --> <!-- @test: host/__tests__/pi-memory-graph-builder.test.js (REQ-MEM-017: session graph uses its title, canonical concepts, and unique edges) -->
-4. Exact duplicate source/target/relation/source-file edges collapse to one edge. <!-- @impl: preseed/agents/pi/scripts/build-memory-graph.py::build_graph --> <!-- @test: host/__tests__/pi-memory-graph-builder.test.js (REQ-MEM-017: session graph uses its title, canonical concepts, and unique edges) -->
+1. Claude commits Markdown alone and its scanner detects the new file. <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/vault-manifest.py::_excluded --> <!-- @test: host/__tests__/memory-capture-pipeline.test.js (REQ-MEM-001: capture commits Markdown only and becomes eligible for semantic extraction) -->
+2. Pi discovers saved captures at the next ordinary Vault check. <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::isVaultExcludedPath --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-MEM-017: a saved capture becomes semantic input at the next ordinary Vault check) -->
+3. `Raw/Sessions/Archive.md`, transient files, nested paths and symlinks remain excluded. <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::isVaultExcludedPath --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-MEM-017: saved Markdown captures are evidence but archive and transient files remain excluded) --> <!-- @test: src/__tests__/lib/vault-manifest-detection.test.ts (REQ-VAULT-026 AC5: Claude and Pi commit equivalent manifest content) -->
 
 **Constraints:**
 
-- The generated advanced Pi seed carries the same graph-builder source as the canonical preseed.
-- Graph output remains compatible with the cumulative Vault merge path.
+- Unchanged hashes do not trigger extraction.
+- Capture uses no graph builder or publication queue.
 
 **Priority:** P1
 
 **Dependencies:** [REQ-MEM-009](#req-mem-009-vault-graph-accumulates-monotonically-across-extractions)
 
-**Verification:** Automated: [pi-memory-graph-builder.test.js](../../host/__tests__/pi-memory-graph-builder.test.js)
+**Verification:** Automated: [Claude](../../host/__tests__/memory-capture-pipeline.test.js), [Pi](../../src/__tests__/lib/pi-memory-vault-delivery.test.ts), [manifest](../../src/__tests__/lib/vault-manifest-detection.test.ts), [evidence](../../host/__tests__/vault-extraction-evidence.test.js)
 
 **Status:** Implemented
 
@@ -792,15 +779,15 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 **Acceptance Criteria:**
 
 1. For each daily UTC compaction run, capture recency is derived from the leading calendar date in each session filename; files dated before the same UTC calendar date in the prior month are cold, while newer or unrecognized names remain hot. <!-- @impl: scripts/compact-session-captures.mjs::selectColdCaptures --> <!-- @test: host/__tests__/session-capture-compaction.test.js (REQ-MEM-023 AC1: accepts only actual capture timestamp shapes and compares their calendar days) -->
-2. Cumulative provenance moves to the archive without changing graph identities or evidence, and separate captures remain distinct. <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/merge-vault-graph.py::relocate_node_link_provenance --> <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::relocate_node_link_provenance --> <!-- @test: host/__tests__/vault-extract-merge.test.js (REQ-MEM-009: archived edge evidence survives relocation, repetition, and later merges) -->
-3. The complete cumulative Vault contribution is relocated and republished before source deletion and bisync. <!-- @impl: entrypoint.sh::run_daily_vault_session_compaction --> <!-- @test: host/__tests__/entrypoint-session-capture-compaction.test.js (archives, relocates, deletes, and bisyncs once per UTC day) -->
+2. Archiving does not access or modify graphs, queue relocations or publish graph updates. <!-- @impl: entrypoint.sh::run_daily_vault_session_compaction --> <!-- @test: host/__tests__/entrypoint-session-capture-compaction.test.js (archives once per UTC day without graph access or a publication queue) -->
+3. Compaction writes the archive, verifies its contents and completes deletion and sync without a graph dependency. <!-- @impl: entrypoint.sh::run_daily_vault_session_compaction --> <!-- @test: host/__tests__/entrypoint-session-capture-compaction.test.js (archives once per UTC day without graph access or a publication queue) -->
 4. Agent retrieval checks individual hot captures before archived history. Archive edits and capture deletion by agents are forbidden under [REQ-VAULT-032](vault.md#req-vault-032-session-archive-ownership-and-extraction-boundary) AC5. <!-- @impl: preseed/agents/claude/skills/vault-operations/SKILL.md::Reading --> <!-- @impl: preseed/agents/pi/skills/vault-operations/SKILL.md::Reading --> <!-- @manual -->
 5. Daily compaction runs in every session mode without an enable flag, after workspace readiness and a successful natural sync. <!-- @impl: entrypoint.sh::run_daily_vault_session_compaction --> <!-- @test: host/__tests__/entrypoint-session-capture-compaction.test.js (runs in the default session mode without a feature flag) --> <!-- @test: host/__tests__/entrypoint-session-capture-compaction.test.js (only compacts on natural sync after the workspace is ready to open) --> <!-- @impl: entrypoint.sh::run_vault_session_compaction_after_sync --> <!-- @impl: entrypoint.sh::start_sync_daemon -->
 
 **Constraints:**
 
 - `Archive.md` is deterministic image-owned output, not a user-curated note or an agent-authored capture.
-- Compaction changes storage shape and provenance only.
+- Compaction changes note storage only; graph provenance remains unchanged.
 - Semantic pruning, summarization, node deletion, edge deletion, and relevance-based retention remain out of scope.
 - A filename without a recognized leading calendar date is never deleted automatically.
 

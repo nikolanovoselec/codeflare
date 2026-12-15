@@ -1,36 +1,22 @@
 import { describe, it, expect } from 'vitest';
 import { pickGraphSource, cloneTargetPath, isNewCloneCheckout } from '../../../preseed/agents/pi/extensions/graphify-helpers';
 
-/**
- * pickGraphSource is the pure precedence behind graphify-native's graph resolution
- * (REQ-AGENT-023). The load-bearing property is that the CWD repo graph wins over the
- * active-repo sentinel and the global graph: graphify-native is ambient in every session
- * mode and in review lanes (both run IN the repo), where the advanced-only sentinel is
- * absent or points at a stale/other repo. These fail if that precedence regresses, which
- * would let a query run against the wrong repo's (or the global) graph.
- */
 describe('pickGraphSource (REQ-AGENT-023)', () => {
   const cwdGraph = { graphPath: '/repo/graphify-out/graph.json', cwd: '/repo', scope: 'repo repo' };
   const sentinelGraph = { graphPath: '/other/graphify-out/graph.json', cwd: '/other', scope: 'repo other' };
-  const globalGraph = { graphPath: '/home/user/.graphify/global-graph.json', cwd: '/home/user', scope: 'merged global graph (vault + all repos)' };
+  const vaultGraph = { graphPath: '/home/user/Vault/graphify-out/vault-graph.json', cwd: '/home/user/Vault', scope: 'vault' };
 
-  it('prefers the cwd repo graph over both the sentinel and the global graph', () => {
-    expect(pickGraphSource({ cwdGraph, sentinelGraph, globalGraph })).toBe(cwdGraph);
+  it('prefers the requested Vault even when there is a checkout', () => {
+    expect(pickGraphSource({ cwdGraph, sentinelGraph, vaultGraph, vaultOnly: true })).toBe(vaultGraph);
+    expect(pickGraphSource({ cwdGraph, vaultOnly: true })).toBeUndefined();
   });
-
-  it('falls back to the sentinel graph when the cwd has no repo graph', () => {
-    expect(pickGraphSource({ cwdGraph: undefined, sentinelGraph, globalGraph })).toBe(sentinelGraph);
-  });
-
-  it('falls back to the global graph when neither cwd nor sentinel has a repo graph', () => {
-    expect(pickGraphSource({ cwdGraph: undefined, sentinelGraph: undefined, globalGraph })).toBe(globalGraph);
-  });
-
-  it('returns undefined when no graph exists anywhere', () => {
+  it('joins the Vault with the cwd checkout, never with a second repository', () => {
+    expect(pickGraphSource({ cwdGraph, sentinelGraph, vaultGraph })).toEqual({ ...cwdGraph, vaultGraph: vaultGraph.graphPath });
+    expect(pickGraphSource({ sentinelGraph, vaultGraph })).toEqual({ ...sentinelGraph, vaultGraph: vaultGraph.graphPath });
+    expect(pickGraphSource({ vaultGraph })).toBe(vaultGraph);
     expect(pickGraphSource({})).toBeUndefined();
   });
 });
-
 
 describe('REQ-AGENT-025 AC1: clone target parser uses executable commands', () => {
   it.each(['echo "data; git clone https://x/a.git"', "printf '%s' 'data && gh repo clone owner/a'", "echo 'data | git clone https://x/a.git'"])(

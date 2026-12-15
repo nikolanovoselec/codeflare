@@ -28,8 +28,9 @@ describe('isVaultExcludedPath', () => {
     expect(isVaultExcludedPath(VAULT, '/home/user/Vault/graphify-out/vault-graph.json')).toBe(true);
   });
 
-  it('excludes agent-owned memory-capture sessions', () => {
-    expect(isVaultExcludedPath(VAULT, '/home/user/Vault/Raw/Sessions/2026-06-08-foo.md')).toBe(true);
+  it('includes saved capture notes but excludes the archive', () => {
+    expect(isVaultExcludedPath(VAULT, '/home/user/Vault/Raw/Sessions/2026-06-08-foo.md')).toBe(false);
+    expect(isVaultExcludedPath(VAULT, '/home/user/Vault/Raw/Sessions/Archive.md')).toBe(true);
   });
 
   it('excludes boot-preseeded SilverBullet plug bundles', () => {

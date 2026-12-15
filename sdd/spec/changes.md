@@ -4,6 +4,129 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-15: Give tablet Code the same keyboard clearance as populated Vibe
+
+- REQ-TERM-016 and REQ-MOB-002: fit the single Code frame above the keyboard without also shrinking the terminal inside it. Keep per-pane clearance on phones and grids.
+- REQ-GITHUB-323: match stopped resource labels and icons to the session name while keeping values gray.
+- REQ-GITHUB-331, REQ-AGENT-175, REQ-AGENT-213, REQ-STOR-260 and REQ-ENTERPRISE-304: uppercase the New Session action through pending, updating, writing, finalization, migration and retry without changing accessible names.
+
+## 2026-12-15: Retire exhausted Vault requests immediately
+
+- REQ-VAULT-038: revoke the worker snapshot before the final sweep at GIVEUP or ownership transfer. Keep unconfirmed retirement retryable without launching another worker.
+
+## 2026-12-15: Isolate Vault delivery attempts
+
+- REQ-VAULT-027 and REQ-VAULT-038: separate evidence, work chunks and receipts by attempt and retire abandoned pages even on audit failure.
+- REQ-VAULT-027 and REQ-VAULT-038: ignore replayed calls when reconstructing retries and prevent delayed workers from recreating retired evidence.
+
+## 2026-12-14: Validate Vault sources before extraction
+
+- REQ-VAULT-038 and REQ-MEM-009: report missing saved sources before evidence delivery and recheck attribution under the merge lock.
+- REQ-VAULT-027: only the latest exact attempt can qualify a receipt; stop or cancellation retires the request without promotion.
+
+## 2026-12-14: Resume Classic sessions with one tab
+
+- REQ-TERM-007: discard secondary tabs and tiling on Resume, not on live return or page reload.
+- REQ-AGENT-275 and REQ-TERM-016: frame the Vibe header during startup and show the gradient through the Pi terminal base.
+- REQ-GITHUB-004, REQ-STOR-264 and REQ-TERM-009: anchor the clone picker to the clicked control, use the database glyph for Storage Usage and match Pi’s icon to the summary accents and scale.
+
+## 2026-12-14: Restore Pi’s working spinner
+
+- [REQ-AGENT-056 AC5](agents.md#req-agent-056-pi-terminal-ui-and-session-status): the Code prompt uses Pi’s default animated Braille spinner instead of a static dot.
+
+## 2026-12-14: Align the Dashboard title and refine header accents
+
+- REQ-GITHUB-321 and REQ-STOR-261: match the GitHub icons before both logins and accent the Storage home breadcrumb without recoloring folder names.
+- REQ-STOR-264: use the accent-colored MDI server icon for the Storage Usage bucket.
+- REQ-GITHUB-323 and REQ-AGENT-278: center CODEFLARE on the code icon and replace the orbiting border with a text-only sweep, leaving the chevron and compact icon stationary.
+
+## 2026-12-14: Share populated workspace dimensions with Code
+
+- REQ-TERM-016 and REQ-AGENT-275: fit single Code sessions to the populated Vibe frame. Keep phones, MultiView and tiled tabs full screen.
+- REQ-GITHUB-323, REQ-GITHUB-331 and REQ-GITHUB-334: center the complete phone Dashboard when it fits. Distinguish white labels from gray values and guides.
+- REQ-AGENT-278 and REQ-TERM-052: limit the selector accent to its traveling segment and apply the floating surface to repository notices and in-session Storage.
+
+## 2026-12-14: Match Dashboard, Vibe and session switcher typography
+
+- REQ-AGENT-278, REQ-AGENT-322, REQ-GITHUB-323 and REQ-GITHUB-331: share JetBrains Mono, distinguish modes with an uppercase selector and opposite border motion, keep tips on two lines, restore the same border fade on every guide and align browser sizes and separators.
+- REQ-SESSION-248, REQ-GITHUB-334 and REQ-TERM-051: match session rows and label spacing in the Dashboard and switcher. Separate consecutive accented sessions without reducing the fourth-row preview.
+- REQ-STOR-260: keep the managed upgrade count together below the label.
+
+## 2026-12-14: Keep background graph work off the interactive Pi thread
+
+- REQ-AGENT-023, REQ-AGENT-024, REQ-AGENT-025, REQ-AGENT-091, REQ-AGENT-245, REQ-VAULT-004 and REQ-VAULT-014: Graphify is on demand. Startup, prompt assembly, ordinary tools and repository changes no longer inspect or reconcile graphs. Queries join the Vault and current checkout only for the lifetime of the request.
+- REQ-MEM-001, REQ-MEM-009, REQ-MEM-023, REQ-MEM-034, REQ-VAULT-002, REQ-VAULT-003, REQ-VAULT-016 and REQ-STOR-052: only semantic extraction updates the Vault graph. Capture and compaction write Markdown without invoking Graphify. Explicit repository builds commit to that checkout. Readiness marks the workspace for sync, not publication.
+- REQ-AGENT-271: Pi 1.10.0 shares its SDK with Pi Web and extensions. Run tool subprocesses and maintenance below interactive priority.
+
+## 2026-12-14: Keep session boundaries visible during shutdown
+
+- [Recent Sessions](github.md#req-github-334-recent-sessions-in-the-vibe-summary) retains the row divider over empty space and the accent through shutdown. The [Dashboard](github.md#req-github-323-responsive-vibe-dashboard-layout) shuffles CODEFLARE at the GitHub Latest heading size.
+
+## 2026-12-14: Isolate Vibe naming and defer Classic clone offers
+
+- [Vibe’s bundled naming extension](agents.md#req-agent-274-stock-pi-chat-controls) no longer receives the first prompt in Code, including after profile restoration.
+- Classic Code waits for **Open** before offering [clone handover](agents.md#req-agent-331-resume-a-shared-pi-transcript-after-clone) and protects newer local history from replacement.
+
+## 2026-12-14: Make Dashboard guidance optional and compact the browser rows
+
+- **Show tips on dashboard** now controls the [rotating strip and five guides](agents.md#req-agent-300-dashboard-tip-rotation). Switching it off leaves [New Session](github.md#req-github-331-dashboard-launcher-across-modes) without a Welcome card.
+- [Recent Sessions](github.md#req-github-334-recent-sessions-in-the-vibe-summary) says **Scroll to see more** at four or more cards, but adds a keyboard stop only on overflow. [CPU readings](session-lifecycle.md#req-session-248-session-card-summaries) use a common reference, e.g. `18/100%`.
+- [GitHub Browser](github.md#req-github-329-repository-browser-row-metadata) opens the clone picker from visibility or size, while GitHub Latest keeps timestamps. [Storage Browser](storage.md#req-stor-264-dashboard-storage-rows-and-bucket-usage) drops subtitles but keeps informational totals; both browsers use [aligned, single-line rows](github.md#req-github-323-responsive-vibe-dashboard-layout).
+
+## 2026-12-14: Give session readings and recovery more room
+
+- [Recent Sessions](github.md#req-github-334-recent-sessions-in-the-vibe-summary) keeps a fourth-row preview with taller cards. [Retry](session-lifecycle.md#req-session-045-shutdown-card-presentation) moves from the header to a full-width footer, separate from Resume.
+- [Tips and Welcome](github.md#req-github-331-dashboard-launcher-across-modes) share Dashboard typography. New Session highlights its edge instead of underlining the label.
+
+## 2026-12-14: Align startup, hover and floating surfaces with the Dashboard
+
+- [Dashboard rows](github.md#req-github-323-responsive-vibe-dashboard-layout) use a half-opacity gray hover shade. [Shutdown messages](session-lifecycle.md#req-session-045-shutdown-card-presentation) sit directly on the card.
+- [Workspace startup](terminal.md#req-term-050-workspace-startup-display) separates progress and details without a surrounding modal. [Dropdowns and popups](terminal.md#req-term-052-floating-panel-presentation) share the switcher’s 90% backing.
+
+## 2026-12-14: Align session readings with GitHub Latest
+
+- [Session cards](session-lifecycle.md#req-session-248-session-card-summaries) use the same text size as repository names for both metric rows and the same icon size for CPU, MEM and HDD.
+
+## 2026-12-14: Show background work in Vibe
+
+- The [composer badge](agents.md#req-agent-334-vibe-background-agent-activity) shows running and queued background agent counts when foreground activity clears. It does not change whether Pi accepts input or considers the session idle.
+
+## 2026-12-14: Give shutdown messages both metric rows
+
+- On Dashboard and switcher cards, the [shutdown message](session-lifecycle.md#req-session-045-shutdown-card-presentation) replaces both rows without moving the header. [Resource readings](session-lifecycle.md#req-session-243-ordered-lifecycle-presentation-and-read-availability) continue updating in the background and return with [resume details](session-lifecycle.md#req-session-248-session-card-summaries) when the message clears.
+
+## 2026-12-14: Align Dashboard cards and keep saved state visible
+
+- The [Dashboard launcher](github.md#req-github-331-dashboard-launcher-across-modes) stays right of Tips above phone width. The picker sizes independently. Header and cards share a borderless grid, with uppercase section and card titles, including [Storage Usage](storage.md#req-stor-264-dashboard-storage-rows-and-bucket-usage).
+- [Recent Sessions](github.md#req-github-334-recent-sessions-in-the-vibe-summary) uses one frame matching the desktop summary stack. With no sessions the summaries share a row. [Presence](terminal.md#req-term-045-local-terminal-presence-presents-active-or-idle) includes the connected Pi Web conversation, not parked history.
+- [Transcript sizes](session-lifecycle.md#req-session-248-session-card-summaries) can recover from owner-bound saved metadata and stay visible through shutdown. Missing values stay blank, distinct from zero.
+- [Private Input](agents.md#req-agent-333-vibe-private-input-presentation-and-lifetime) waits for status before displaying replayed requests so a completed form cannot flash during reconciliation.
+
+## 2026-12-14: Keep session cards stable through shutdown
+
+- [Recent Sessions](github.md#req-github-334-recent-sessions-in-the-vibe-summary) and the [switcher](terminal.md#req-term-051-session-switcher-cards) highlight running work and show the earliest start first. Remaining sessions follow by recent activity, including restarts still in progress.
+- [Card details](session-lifecycle.md#req-session-248-session-card-summaries) show transcript size and resume repository count below resource readings. [Shutdown messages](session-lifecycle.md#req-session-045-shutdown-card-presentation) take their place, with Retry in the header.
+
+## 2026-12-14: Keep Dashboard actions and returning terminals steady
+
+- The [launcher](github.md#req-github-331-dashboard-launcher-across-modes) puts Tips above New Session on phones and to its left on tablets. Rotating messages reserve space. Both GitHub surfaces show the same login without `@`; [Storage Usage](storage.md#req-stor-264-dashboard-storage-rows-and-bucket-usage) uses a lowercase bucket label.
+- [Terminal sizing](terminal.md#req-term-016-terminal-pane-reconnect-and-resize-authority) skips delayed refits while parked and publishes the current mobile grid on return without a keyboard tap.
+
+## 2026-12-13: Share one Dashboard and adjust Pi compaction defaults
+
+- Vibe and Code share the [overview](github.md#req-github-323-responsive-vibe-dashboard-layout) and a readable in-session [switcher](terminal.md#req-term-013-multiview-selection-flow). Only Code adds the browsers and full GitHub Latest clone picker; Vibe keeps the Pi shortcut.
+- GitHub shows reported repository sizes when available, and [Storage stats](storage.md#req-stor-014-r2-storage-stats-caching) can include bounded folder totals from the existing scan. Unknown values stay blank.
+- Both Pi modes use [Smart Compact Auto](agents.md#req-agent-222-pi-smart-compact-defaults), preparing at 70% and becoming eligible for idle compaction at 75%.
+
+## 2026-12-13: Auto-load GitHub repositories and recover unanswered Todo reads
+
+- The [GitHub Browser](github.md#req-github-009-github-repository-list-viewport-and-empty-states) appends pages when the visible unfiltered list reaches its end, even without scrolling. Temporary failures keep the loaded rows available for retry.
+- The [Vibe Todo recovery](agents.md#req-agent-317-native-workflow-state-for-vibe-chat) reconnects once after the first unanswered read and uses a new request only after fresh confirmation. If the replacement times out, the popup stays unavailable until dismissed, even if workflow controls recover.
+
+## 2026-12-13: Open workspace images from Vibe Files
+
+- [Open ↗ in Files](agents.md#req-agent-305-side-by-side-files-in-vibe) displays a supported workspace image instead of an origin error. If the browser blocks a new tab, Vibe shows the image in its existing viewer.
+
 ## 2026-12-12: Keep manual sync available between cycles
 
 - [Sync now](storage.md#req-stor-015-explicit-sync-trigger-from-ui) becomes available after active syncs settle. A stopped session’s old sync status no longer disables the button.

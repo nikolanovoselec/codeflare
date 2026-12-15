@@ -135,6 +135,11 @@ html, body {
 
 /* Bug 4 fix: layout-init-overlay removed - now handled per-terminal */
 
+/* Framed Code fits the workspace instead. Phones and grids keep per-pane clearance. */
+.layout-workspace:not(.layout-workspace--framed) .terminal-wrapper {
+  padding-bottom: var(--workspace-keyboard-inset, 0px);
+}
+
 .layout-terminal-container {
   flex: 1;
   position: relative;
@@ -186,7 +191,7 @@ html, body {
   padding: 0.625rem 0.875rem;
   border: 1px solid var(--color-border-default);
   border-radius: 0.5rem;
-  background: var(--color-bg-elevated);
+  background: var(--color-floating-panel);
   color: var(--color-text-primary);
   box-shadow: 0 4px 16px rgb(0 0 0 / 22%);
   overflow-wrap: anywhere;

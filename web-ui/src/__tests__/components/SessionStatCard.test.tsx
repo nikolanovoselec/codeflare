@@ -78,6 +78,7 @@ describe('SessionStatCard', () => {
       </>);
       // Intentional rendered glyph identity contract, not generic SVG presence.
       expect(screen.getByTestId('session-stat-card-pi-card').querySelector('.stat-card__icon path')).toHaveAttribute('d', mdiPi);
+      expect(screen.getByTestId('session-stat-card-pi-card').querySelector('.stat-card__icon svg')).toHaveAttribute('viewBox', '2 2 20 20');
       expect(screen.getByTestId('session-stat-card-claude-card').querySelector('.stat-card__icon path')).toHaveAttribute('d', mdiRobotOutline);
     });
 
@@ -87,9 +88,9 @@ describe('SessionStatCard', () => {
     });
   });
 
-  // REQ-TERM-011: the session status dot reflects WS connection health — green when
-  // running and connected, yellow when running but the WebSocket is disconnected.
   describe('Status indicators', () => {
+    beforeEach(() => { vi.mocked(terminalStore.getConnectionState).mockReturnValue('connected'); });
+
     it('shows green pulsing dot for running sessions', () => {
       render(() => <SessionStatCard {...defaultProps} session={createSession({ status: 'running' })} />);
       const dot = screen.getByTestId('session-stat-card-test-1').querySelector('.session-stat-card__dot--success');
@@ -130,6 +131,24 @@ describe('SessionStatCard', () => {
       expect(dot).toBeInTheDocument();
     });
 
+    it.each(['classic', 'herdr'] as const)('REQ-TERM-045 AC1: a connected %s session stays green without card selection', terminalMode => {
+      render(() => <SessionStatCard {...defaultProps} session={createSession({ status: 'running', terminalMode })} />);
+      expect(screen.getByRole('status', { name: 'ACTIVE' })).toHaveClass('session-stat-card__dot--success');
+      expect(screen.getByTestId('session-stat-card-test-1')).toHaveAttribute('data-status', 'running');
+    });
+
+    it('REQ-TERM-045 AC2: a selected Chat cannot borrow a connected terminal', () => {
+      render(() => <SessionStatCard {...defaultProps} isActive session={createSession({ status: 'running',
+        agentType: 'pi', piSurface: 'terminal', effectivePiSurface: 'chat', generation: 7 })} />);
+      expect(screen.getByRole('status', { name: 'IDLE' })).toHaveClass('session-stat-card__dot--idle');
+    });
+
+    it('REQ-TERM-045 AC1: effective Code uses its socket despite a saved Chat choice', () => {
+      render(() => <SessionStatCard {...defaultProps} session={createSession({ status: 'running',
+        agentType: 'pi', piSurface: 'chat', effectivePiSurface: 'terminal', generation: 7 })} />);
+      expect(screen.getByRole('status', { name: 'ACTIVE' })).toHaveClass('session-stat-card__dot--success');
+    });
+
     it.each(['2', '3'])('REQ-TERM-045 AC1/AC2: uses active classic tab %s rather than hidden terminal 1', (activeTabId) => {
       vi.mocked(sessionStore.getTerminalsForSession).mockReturnValue({ activeTabId } as ReturnType<typeof sessionStore.getTerminalsForSession>);
       vi.mocked(terminalStore.getConnectionState).mockImplementation((_sessionId, tabId) => tabId === activeTabId ? 'connected' : 'disconnected');
@@ -156,6 +175,8 @@ describe('SessionStatCard', () => {
     });
 
     it.each([
+      ['initializing', 'INITIALIZING', 'warning'],
+      ['error', 'ERROR', 'error'],
       ['starting', 'STARTING', 'warning'],
       ['unreachable', 'UNREACHABLE', 'warning'],
       ['stopping', 'STOPPING', 'warning'],
@@ -163,6 +184,16 @@ describe('SessionStatCard', () => {
     ] as const)('REQ-TERM-045 AC4: renders %s as %s with %s variant', (status, label, variant) => {
       render(() => <SessionStatCard {...defaultProps} session={createSession({ workspace: 'terminal', status })} />);
       expect(screen.getByRole('status', { name: label })).toHaveClass(`session-stat-card__dot--${variant}`);
+    });
+
+    it.each([
+      ['queued', 'Memory consolidation pending', 'warning'],
+      ['finishing', 'Shutting down', 'warning'],
+      ['memory-not-merged', 'Memory consolidation failed', 'error'],
+    ] as const)('REQ-TERM-045 AC4: %s overrides local presence with one accessible shutdown status', (shutdownPhase, label, variant) => {
+      render(() => <SessionStatCard {...defaultProps} session={createSession({ status: 'running', shutdownPhase })} />);
+      expect(screen.getByRole('status')).toHaveAccessibleName(label);
+      expect(screen.getByTestId('session-stat-card-test-1').querySelector('.session-stat-card__dot')).toHaveClass(`session-stat-card__dot--${variant}`);
     });
 
     it('uses the terminal lifecycle label for the status dot', () => {
@@ -187,11 +218,30 @@ describe('SessionStatCard', () => {
     });
   });
 
+  it('REQ-SESSION-243: distinguishes an empty transcript and zero repos from missing observations', () => {
+    render(() => <SessionStatCard {...defaultProps} session={createSession({ transcriptBytes: 0, restoreRepoCount: 0 })} />);
+    expect(screen.getByText('0 B')).toBeVisible();
+    expect(screen.getByText('0')).toBeVisible();
+    cleanup();
+    render(() => <SessionStatCard {...defaultProps} />);
+    expect(screen.getByTestId('session-stat-card-test-1')).not.toHaveTextContent('—');
+    expect(screen.queryByText('0 B')).toBeNull();
+    expect(screen.queryByText('0')).toBeNull();
+  });
+
   describe('Metrics for running sessions', () => {
     it('displays CPU metric', () => {
       render(() => <SessionStatCard {...defaultProps} session={createSession({ id: 's1', status: 'running' })} />);
       expect(screen.getByTestId('session-stat-card-s1-metric-cpu')).toBeInTheDocument();
     });
+
+    it.each([['0%', '0/100%'], ['18%', '18/100%'], ['124%', '124/100%'], ['...', '...']])(
+      'shows the CPU reference without clamping or inventing a reading for %s', (cpu, expected) => {
+        vi.mocked(sessionStore.getMetricsForSession).mockReturnValueOnce({ cpu, mem: '1G', hdd: '2G', bucketName: 'test', syncStatus: 'success' });
+        render(() => <SessionStatCard {...defaultProps} session={createSession({ id: 's1', status: 'running' })} />);
+        expect(screen.getByTestId('session-stat-card-s1-metric-cpu')).toHaveTextContent(expected);
+      },
+    );
 
     it('displays MEM metric', () => {
       render(() => <SessionStatCard {...defaultProps} session={createSession({ id: 's1', status: 'running' })} />);

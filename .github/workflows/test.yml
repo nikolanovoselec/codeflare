@@ -254,6 +254,8 @@ jobs:
               - 'scripts/patch-pi-plan-mode-tool-policy.mjs'
               - 'scripts/patch-pi-todo-loop-default-pause.mjs'
               - 'scripts/patch-pi-native-model-display.mjs'
+              - 'scripts/patch-pi-tool-priority.mjs'
+              - 'scripts/patch-pi-subagents-notifications.mjs'
               - 'scripts/verify-pi-lockstep.mjs'
               - 'scripts/update-pi-runtime-artifacts.mjs'
               - 'entrypoint.sh'
@@ -300,6 +302,8 @@ jobs:
               - 'scripts/patch-pi-plan-mode-tool-policy.mjs'
               - 'scripts/patch-pi-todo-loop-default-pause.mjs'
               - 'scripts/patch-pi-native-model-display.mjs'
+              - 'scripts/patch-pi-tool-priority.mjs'
+              - 'scripts/patch-pi-subagents-notifications.mjs'
               - 'scripts/update-pi-runtime-artifacts.mjs'
               - 'scripts/patch-chrome-devtools-timeouts.mjs'
               - 'scripts/patch-rclone-bisync.py'
@@ -1294,9 +1298,9 @@ jobs:
         if: matrix.lane == 'handoff-retry'
         run: node scripts/qualify-pi-mcp.mjs
 
-      - name: Prepare native Pi model display for interoperability and Classic launcher checks
+      - name: Prepare Pi display and tool priorities for interoperability and Classic launcher checks
         if: matrix.lane == 'services' || matrix.lane == 'handoff-retry'
-        run: node scripts/patch-pi-native-model-display.mjs "$GITHUB_WORKSPACE/preseed/agents/pi/node_modules/@earendil-works/pi-coding-agent"
+        run: node scripts/patch-pi-tool-priority.mjs "$GITHUB_WORKSPACE/preseed/agents/pi/node_modules/@earendil-works/pi-coding-agent"
 
       - name: Verify native Pi and stock pi-web transcript interoperability
         if: matrix.lane == 'services'

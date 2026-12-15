@@ -28,6 +28,7 @@ function row(ownerKey: string, session: Record<string, any>): Record<string, unk
     editor_ready_error: session.editorReadyError ? 1 : 0,
     cpu: session.metrics?.cpu ?? null,
     memory: session.metrics?.mem ?? null,
+    transcript_bytes: session.transcriptBytes ?? null,
     disk: session.metrics?.hdd ?? null,
     sync_status: session.metrics?.syncStatus ?? null,
     metrics_observed_at: session.metrics?.updatedAt ?? null,
@@ -77,6 +78,8 @@ export function createMockSessionD1(kv: MockKV): D1Database {
                 || (args[3] != null && (session.lifecycleGeneration ?? 0) !== args[3])) return null;
             session.status = 'starting'; session.lifecycleGeneration = (session.lifecycleGeneration ?? 0) + 1;
             if (sql.includes('effective_pi_surface=CASE')) {
+              session.lastStartedAt = args[2];
+              session.transcriptBytes = undefined;
               session.effectivePiSurface = args[4] === 'saved' ? session.piSurface ?? 'terminal' : args[4] ?? undefined;
             }
             session.observationSequence = -1; session.responseRevision = (session.responseRevision ?? 0) + 1;
@@ -192,7 +195,8 @@ export function createMockSessionD1(kv: MockKV): D1Database {
             session.editorReady = args[10] === 1;
             session.editorReadyError = args[11] === 1;
             session.observationSequence = args[3];
-            if (args[13] != null && `fixed:${session.mergedSnapshotId}` === args[13]) delete session.mergedSnapshotId;
+            session.transcriptBytes = args[13] ?? session.transcriptBytes;
+            if (args[14] != null && `fixed:${session.mergedSnapshotId}` === args[14]) delete session.mergedSnapshotId;
           } else if (sql.includes('lifecycle_state=COALESCE')) {
             if (!['starting', 'running', 'unreachable'].includes(session.status) || session.terminationIntentId) return { success: true, meta: { changes: 0 } };
             if (args[3] != null) session.status = args[3];

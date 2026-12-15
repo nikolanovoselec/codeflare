@@ -19,6 +19,8 @@ import boundaryMigration from '../../../migrations/usage/0004_boundary_activity.
 import surfaceMigration from '../../../migrations/usage/0006_session_pi_surface.sql?raw';
 // @ts-expect-error Workers test loader supports raw SQL fixtures.
 import effectiveSurfaceMigration from '../../../migrations/usage/0007_session_effective_pi_surface.sql?raw';
+// @ts-expect-error Workers test loader supports raw SQL fixtures.
+import transcriptMigration from '../../../migrations/usage/0009_session_transcript_bytes.sql?raw';
 
 const trust = vi.hoisted(() => ({ signed: true, audience: true, current: true, human: true,
   selection: true, workflowRevision: 'd'.repeat(40), baseRef: 'main',
@@ -52,7 +54,7 @@ beforeAll(async () => {
   for (const sql of migration.split(';').map((part: string) => part.trim()).filter(Boolean)) {
     await db.prepare(sql).run();
   }
-  for (const source of [boundaryMigration, surfaceMigration, effectiveSurfaceMigration]) {
+  for (const source of [boundaryMigration, surfaceMigration, effectiveSurfaceMigration, transcriptMigration]) {
     for (const sql of source.split(';').map((part: string) => part.trim()).filter(Boolean)) await db.prepare(sql).run();
   }
 });

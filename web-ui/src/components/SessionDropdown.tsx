@@ -5,24 +5,14 @@ import SelectableSessionCard from './SelectableSessionCard';
 import MultiViewActionRow from './MultiViewActionRow';
 import SessionContextMenu from './SessionContextMenu';
 import CreateSessionDialog from './CreateSessionDialog';
-import type { MultiViewWorkspace, SessionWithStatus, SessionStatus, AgentType, TabConfig } from '../types';
+import type { MultiViewWorkspace, SessionWithStatus, AgentType, TabConfig } from '../types';
 import { sessionStore } from '../stores/session';
-import { isCodeSession, isSessionCardVisible, isShutdownInProgress, isVibeSession, recoveryDeleteFence, sessionCardStatus } from '../lib/session-presentation';
+import { isCodeSession, orderedSessionCards, isShutdownInProgress, isVibeSession, recoveryDeleteFence, sessionCardStatus } from '../lib/session-presentation';
 import { generateSessionName } from '../lib/session-utils';
 import '../styles/session-dropdown.css';
 
 const canSelectForMultiView = (session: SessionWithStatus) => isCodeSession(session) && !isShutdownInProgress(session.shutdownPhase)
   && ['running', 'initializing'].includes(sessionCardStatus(session));
-
-const STATUS_ORDER: Record<SessionStatus, number> = {
-  running: 0,
-  unreachable: 1,
-  starting: 2,
-  initializing: 2,
-  stopping: 3,
-  stopped: 4,
-  error: 5,
-};
 
 export interface VibeSessionLaunch {
   disabled: boolean;
@@ -35,6 +25,7 @@ interface SessionDropdownProps {
   activeSessionId: string | null;
   onSelectSession: (id: string) => void;
   onStopSession: (id: string) => void;
+  onKillSession?: (id: string) => void;
   onDeleteSession: (id: string, discardMemory?: string) => void;
   onCreateSession: (name: string, agentType?: AgentType, tabConfig?: TabConfig[]) => void;
   vibeLaunch?: VibeSessionLaunch;
@@ -55,7 +46,7 @@ const SessionDropdown: Component<SessionDropdownProps> = (props) => {
     position: { x: 0, y: 0 },
     session: null,
   });
-  const visibleSessions = createMemo(() => props.sessions.filter(isSessionCardVisible));
+  const visibleSessions = createMemo(() => orderedSessionCards(props.sessions));
   const [selectingMultiView, setSelectingMultiView] = createSignal(false);
   const modeDisabled = (session: SessionWithStatus) => selectingMultiView() && isVibeSession(session);
   const menuSession = createMemo(() => visibleSessions().find(session =>
@@ -70,10 +61,6 @@ const SessionDropdown: Component<SessionDropdownProps> = (props) => {
   const [createBtnRef, setCreateBtnRef] = createSignal<HTMLButtonElement>();
   const [selectedMultiViewIds, setSelectedMultiViewIds] = createSignal<string[]>([]);
   const [limitHit, setLimitHit] = createSignal(false);
-
-  const sortedSessions = createMemo(() =>
-    [...visibleSessions()].sort((a, b) => STATUS_ORDER[sessionCardStatus(a)] - STATUS_ORDER[sessionCardStatus(b)])
-  );
 
   const liveSessions = createMemo(() =>
     visibleSessions().filter(canSelectForMultiView)
@@ -171,6 +158,14 @@ const SessionDropdown: Component<SessionDropdownProps> = (props) => {
     setMenuState({ isOpen: false, position: { x: 0, y: 0 }, session: null });
   };
 
+  const submitSessionAction = (id: string, submit: () => void) => {
+    if (id === props.activeSessionId) {
+      handleMenuClose();
+      props.onClose();
+    }
+    submit();
+  };
+
   createEffect(() => {
     if (menuState().isOpen && !menuSession()) handleMenuClose();
   });
@@ -236,7 +231,7 @@ const SessionDropdown: Component<SessionDropdownProps> = (props) => {
         </Show>
 
         <div class="session-dropdown__list">
-          <For each={sortedSessions()}>
+          <For each={visibleSessions()}>
             {(session) => {
               const selected = createMemo(() => liveSelection().includes(session.id));
               const disabled = createMemo(() =>
@@ -251,8 +246,8 @@ const SessionDropdown: Component<SessionDropdownProps> = (props) => {
                   disabled={disabled()}
                   modeDisabled={modeDisabled(session)}
                   onSelect={() => handleCardSelect(session)}
-                  onStop={() => props.onStopSession(session.id)}
-                  onDelete={() => props.onDeleteSession(session.id)}
+                  onStop={() => submitSessionAction(session.id, () => props.onStopSession(session.id))}
+                  onDelete={() => submitSessionAction(session.id, () => props.onDeleteSession(session.id))}
                   onMenuClick={handleMenuClick}
                 />
               );
@@ -278,15 +273,17 @@ const SessionDropdown: Component<SessionDropdownProps> = (props) => {
                 || (menuSession()?.workspace === 'vscode' && menuStatus() === 'error'))}
             canKill={isShutdownInProgress(menuSession()?.shutdownPhase)
               || ['starting', 'running', 'unreachable', 'stopping'].includes(menuStatus() ?? '')}
-            onKill={() => { if (menuSession()?.id === id) void sessionStore.killSession(id); }}
+            onKill={() => { if (menuSession()?.id === id) submitSessionAction(id, () => {
+              if (props.onKillSession) props.onKillSession(id); else void sessionStore.killSession(id);
+            }); }}
             stopLabel={menuStatus() === 'stopping' ? 'Retry Stop' : 'Stop'}
             sessionName={menuSession()?.name ?? ''}
-            onStop={() => { if (menuSession()?.id === id) props.onStopSession(id); }}
+            onStop={() => { if (menuSession()?.id === id) submitSessionAction(id, () => props.onStopSession(id)); }}
             canDelete={menuSession()?.shutdownPhase !== 'memory-not-merged' || !!recoveryDeleteToken()}
             discardMemory={recoveryDeleteToken()}
-            onDelete={token => { if (menuSession()?.id === id) {
+            onDelete={token => { if (menuSession()?.id === id) submitSessionAction(id, () => {
               if (token) props.onDeleteSession(id, token); else props.onDeleteSession(id);
-            } }}
+            }); }}
             onRename={name => { if (menuSession()?.id === id) void sessionStore.renameSession(id, name); }}
             onClose={handleMenuClose}
           />

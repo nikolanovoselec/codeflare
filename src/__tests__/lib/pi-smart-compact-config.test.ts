@@ -9,11 +9,12 @@ import piPreseedManifest from '../../../preseed/agents/pi/package.json';
 
 // Intentional managed settings contract. Explicit user settings are not merged.
 const MANAGED_DEFAULTS = {
-  "mode": "thorough",
+  "mode": "auto",
   "summaryThinkingLevel": "low",
   "autoTrigger": true,
   "autoTriggerStrategy": "background",
-  "minContextPercent": 80,
+  "minContextPercent": 75,
+  "prepareContextPercent": 70,
   "maxContextTokens": 0,
   "maxLlmCalls": 4,
   "maxLatencyMs": 240000,
@@ -62,7 +63,7 @@ function readSettings(): PiSettings {
 }
 
 describe('REQ-AGENT-223: provider-neutral Smart Compact settings preparation', () => {
-  it('REQ-AGENT-223: initializes an absent settings file with the full managed Thorough preset', async () => {
+  it('REQ-AGENT-223: initializes an absent settings file with the managed Auto preset', async () => {
     await configureSmartCompact(agentDir);
 
     expect(readSettings()).toEqual({ smartCompact: MANAGED_DEFAULTS });

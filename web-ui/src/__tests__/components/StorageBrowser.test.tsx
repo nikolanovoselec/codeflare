@@ -30,7 +30,6 @@ let mockSyncing = false;
 // blocked and any attempt opens a notice instead of hitting the server.
 let mockDownloadsDisabled = false;
 
-const mockBrowse = vi.fn();
 const mockRefreshListingOnReturn = vi.fn();
 const mockNavigateTo = vi.fn();
 const mockNavigateUp = vi.fn();
@@ -80,12 +79,12 @@ vi.mock('../../stores/storage', () => ({
     get selectedPrefixes() { return mockSelectedPrefixes; },
     get breadcrumbs() { return mockBreadcrumbs(); },
     get stats() { return mockStats; },
+    workerName: 'codeflare',
     get previewFile() { return mockPreviewFile; },
     get syncing() { return mockSyncing; },
     get downloadsDisabled() { return mockDownloadsDisabled; },
     showDownloadsNotice: (...args: any[]) => mockShowDownloadsNotice(...args),
     refreshMultipartRecovery: vi.fn(),
-    browse: (...args: any[]) => mockBrowse(...args),
     refreshListingOnReturn: () => mockRefreshListingOnReturn(),
     syncNow: (...args: any[]) => mockSyncNow(...args),
     navigateTo: (...args: any[]) => mockNavigateTo(...args),
@@ -182,6 +181,8 @@ vi.mock('../../lib/file-upload', () => ({
 }));
 
 import StorageBrowser from '../../components/StorageBrowser';
+import StatCards from '../../components/StatCards';
+import { githubStore } from '../../stores/github';
 
 describe('StorageBrowser / REQ-STOR-016 AC1/AC2 (file browser drawer/bottom-sheet presentation, R2 as source of truth via Worker API)', () => {
   const enableSelectionMode = () => {
@@ -229,6 +230,33 @@ describe('StorageBrowser / REQ-STOR-016 AC1/AC2 (file browser drawer/bottom-shee
   });
 
   describe('Rendering', () => {
+    it.each([true, false])('REQ-STOR-264 AC4: populated R2 with no sessions and disconnected GitHub (enabled=%s)', enabled => {
+      vi.spyOn(githubStore, 'enabled', 'get').mockReturnValue(enabled);
+      vi.spyOn(githubStore, 'connected', 'get').mockReturnValue(false);
+      mockActiveSessionId = null;
+      mockWorkspaceSyncEnabled = false;
+      mockPrefixes = ['.hidden/', 'workspace/', 'Reports/'];
+      mockStats = {
+        bucketName: 'codeflare-reader', maxStorageBytes: 8192, totalFiles: 8, totalFolders: 3, totalSizeBytes: 4096,
+        folderTotals: {
+          '.hidden/': { count: 3, sizeBytes: 1024 }, 'workspace/': { count: 3, sizeBytes: 1536 },
+          'Reports/': { count: 2, sizeBytes: 1536 },
+        },
+      };
+      render(() => <><StatCards stats={mockStats} /><StorageBrowser /></>);
+      expect(screen.getByTestId('stat-card-storage')).toHaveTextContent('reader');
+      expect(screen.getByTestId('stat-card-files')).toHaveTextContent('8');
+      expect(screen.getByTestId('stat-card-size')).toHaveTextContent('4 KB / 8 KB');
+      expect(screen.getByTestId('folder-Reports')).toHaveTextContent(/2\s*\|\s*1\.5 KB/);
+      expect(screen.getByTestId('folder-Vault')).not.toHaveTextContent(/\||\d/);
+      expect(screen.queryByTestId('folder-.hidden')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByTitle('Show Hidden Items'));
+      expect(screen.getByTestId('folder-.hidden')).toHaveTextContent(/3\s*\|\s*1 KB/);
+      expect(screen.queryByTestId('folder-workspace')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('folder-Reports'));
+      expect(mockNavigateTo).toHaveBeenCalledWith('Reports/');
+    });
+
     it('renders the storage browser container', () => {
       render(() => <StorageBrowser />);
       expect(screen.getByTestId('storage-browser')).toBeInTheDocument();
@@ -316,6 +344,22 @@ describe('StorageBrowser / REQ-STOR-016 AC1/AC2 (file browser drawer/bottom-shee
       expect(scrollTo).not.toHaveBeenCalledWith(expect.objectContaining({ behavior: 'smooth' }));
     });
 
+    it('REQ-STOR-261 AC4: the toolbar shows home at root and keeps canonical segments and raw ancestor targets at depth', () => {
+      mockNavigateTo.mockImplementationOnce((prefix: string) => showLocation(prefix, ['workspace/', prefix]));
+      render(() => <StorageBrowser />);
+      const rail = screen.getByRole('navigation', { name: 'Storage path' });
+      expect(rail).toHaveTextContent('~/');
+      showLocation('workspace/workspace/notes/', ['workspace/', 'workspace/workspace/', 'workspace/workspace/notes/']);
+      expect(rail).toHaveTextContent('~/');
+      expect(within(rail).getByRole('button', { name: 'Workspace' })).toBeVisible();
+      const ancestor = within(rail).getByRole('button', { name: 'workspace' });
+      ancestor.focus();
+      expect(ancestor).toHaveFocus();
+      fireEvent.click(ancestor);
+      expect(within(rail).getByRole('button', { name: 'workspace' })).toHaveAttribute('title', 'workspace/workspace/');
+      expect(within(rail).queryByText('notes')).not.toBeInTheDocument();
+    });
+
     it('REQ-STOR-261: the current folder exposes its full path on a focusable crumb and ancestors still navigate', () => {
       showLocation(directory, [...ancestorPaths, directory]);
       mockNavigateTo.mockImplementationOnce((prefix: string) => showLocation(prefix, [prefix]));
@@ -395,11 +439,11 @@ describe('StorageBrowser / REQ-STOR-016 AC1/AC2 (file browser drawer/bottom-shee
       expect(screen.getByTestId('file-medium.txt')).toHaveTextContent('1.5 KB');
     });
 
-    it('renders file type icon color from file-icons utility', () => {
+    it('standalone drawer renders file type icon color from file-icons utility', () => {
       mockObjects = [
         { key: 'workspace/index.ts', size: 2048, lastModified: '2024-01-15T11:00:00Z' },
       ];
-      render(() => <StorageBrowser />);
+      render(() => <StorageBrowser standalone />);
 
       const fileRow = screen.getByTestId('file-index.ts');
       // The icon dot should have the TypeScript color
@@ -408,9 +452,9 @@ describe('StorageBrowser / REQ-STOR-016 AC1/AC2 (file browser drawer/bottom-shee
       expect((iconDot as HTMLElement).style.backgroundColor).toBe('rgb(49, 120, 198)'); // #3178c6
     });
 
-    it('folder dot has no hardcoded colour so it inherits the accent theme', () => {
+    it('standalone drawer folder dot has no hardcoded colour so it inherits the accent theme', () => {
       mockPrefixes = ['workspace/src/'];
-      render(() => <StorageBrowser />);
+      render(() => <StorageBrowser standalone />);
 
       const folderRow = screen.getByTestId('folder-src');
       const iconDot = folderRow.querySelector('.storage-item-icon-dot');
@@ -533,10 +577,7 @@ describe('StorageBrowser / REQ-STOR-016 AC1/AC2 (file browser drawer/bottom-shee
       render(() => <StorageBrowser />);
 
       const workspaceFolder = screen.getByTestId('folder-workspace');
-      expect(workspaceFolder).toHaveTextContent('Workspace');
-      // Make sure it's not lowercase
-      const nameSpan = workspaceFolder.querySelector('.storage-item-name');
-      expect(nameSpan?.textContent).toBe('Workspace');
+      expect(workspaceFolder).toHaveTextContent(/^~\/Workspace$/);
     });
 
     it('shows container sync icon next to Workspace folder', () => {
@@ -827,7 +868,11 @@ describe('StorageBrowser / REQ-STOR-016 AC1/AC2 (file browser drawer/bottom-shee
       mockObjects = [];
       mockWorkspaceSyncEnabled = false;
       setMockCurrentPrefix('some-folder/');
-      render(() => <StorageBrowser />);
+      mockStats = { totalFiles: 9, totalFolders: 3, totalSizeBytes: 2048, bucketName: 'codeflare-reader' };
+      render(() => <><StatCards stats={mockStats} /><StorageBrowser /></>);
+
+      expect(screen.getByTestId('stat-card-files')).toHaveTextContent('9');
+      expect(screen.getByTestId('stat-card-size')).toHaveTextContent('2 KB');
 
       expect(screen.getByTestId('storage-empty')).toBeInTheDocument();
       expect(screen.getByText(/No files found/)).toBeInTheDocument();
@@ -904,21 +949,6 @@ describe('StorageBrowser / REQ-STOR-016 AC1/AC2 (file browser drawer/bottom-shee
       const svgPath = syncBtn.querySelector('svg path');
       expect(svgPath).toBeInTheDocument();
       expect(svgPath?.getAttribute('d')).toBe(mdiSync);
-    });
-
-    it('refresh button calls browse() to reload file listing', () => {
-      render(() => <StorageBrowser />);
-      const syncBtn = screen.getByTestId('storage-sync-btn');
-      fireEvent.click(syncBtn);
-      expect(mockBrowse).toHaveBeenCalledTimes(1);
-    });
-
-    it('refresh button works the same with or without active session', () => {
-      mockActiveSessionId = null;
-      render(() => <StorageBrowser />);
-      const syncBtn = screen.getByTestId('storage-sync-btn');
-      fireEvent.click(syncBtn);
-      expect(mockBrowse).toHaveBeenCalledTimes(1);
     });
   });
 

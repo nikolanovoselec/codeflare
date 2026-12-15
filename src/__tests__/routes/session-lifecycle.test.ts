@@ -10,7 +10,7 @@ vi.mock('../../middleware/rate-limit', () => ({
 const dispatchReady = vi.hoisted(() => vi.fn(async () => new Response(null, { status: 204 })));
 
 vi.mock('@cloudflare/containers', () => ({
-  getContainer: vi.fn(() => ({ destroy: vi.fn(async () => undefined), publishWorkspaceGraphs: dispatchReady })),
+  getContainer: vi.fn(() => ({ destroy: vi.fn(async () => undefined), markWorkspaceReady: dispatchReady })),
 }));
 
 describe('REQ-SESSION-006: D1 session lifecycle routes', () => {

@@ -22,12 +22,9 @@ export const NODE_SUITE_FILES = [
   'src/__tests__/lib/local-statusline-repo.test.ts',
   // Pi extension coverage that requires native filesystem behavior.
   'src/__tests__/lib/pi-classic-session-binding.test.ts',
-  // All three drive real temp trees through node:fs, and pi-memory-inject also
-  // stands in a working directory to prove no repo graph is substituted -
-  // neither capability exists under the Workers pool.
-  // Imports codeflare-pi.ts, whose execFileSync reconcile has no workerd
-  // equivalent; under the Workers pool the file crashed collection outright.
-  'src/__tests__/lib/pi-global-graph-reconcile.test.ts',
+  // Pi graph tools use Node filesystem and subprocess APIs.
+  'src/__tests__/lib/graphify-native.test.ts',
+  'src/__tests__/lib/pi-read-only-graph.test.ts',
   'src/__tests__/lib/pi-vault-repository.test.ts',
   'src/__tests__/lib/pi-memory-inject.test.ts',
   'src/__tests__/lib/pi-memory-vault-delivery.test.ts',

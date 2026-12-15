@@ -121,7 +121,7 @@ const chatInstances = globalInstances[chatInstancesKey] ??= new WeakMap<object, 
 
 type TodoState = "active" | "none" | "unavailable";
 type TodoTask = { id: number; subject: string; status: "pending" | "in_progress" | "completed"; blockedBy: number[] };
-type TodoView = { revision: string; tasks: TodoTask[] | null };
+type TodoView = { revision: string; branchEpoch: string; tasks: TodoTask[] | null };
 const maxTodoViewBytes = 64 * 1024;
 
 // RPIV Todo 2.15 persists every mutation, including nested tool calls, on
@@ -188,6 +188,8 @@ export default function (pi: ExtensionAPI) {
 	const workflowPath = join(stateDir, "chat-workflow.json");
 	const observedWorkflows = new WeakMap<object, Partial<WorkflowState> & { todoView?: TodoView }>();
 	let publishedWorkflow: string | undefined;
+	let agents: { running: number; queued: number } | undefined;
+	let refreshAgents: (() => void) | undefined;
 	const home = process.env.HOME ?? "";
 	const agentDir = process.env.PI_CODING_AGENT_DIR || join(home, ".pi/agent");
 	const sessionId = process.env.SESSION_ID ?? "";
@@ -240,14 +242,33 @@ export default function (pi: ExtensionAPI) {
 		const manager = context.sessionManager;
 		const active = manager.getSessionId() === saved.id;
 		const leaf = manager.getLeafId();
-		const comparedStamp = helpers.snapshotHandoverTarget(manager.getSessionDir(), saved.id).stamp;
-		const local = active ? { id: saved.id, branch: manager.getBranch(), active: true, openedOldest: reply.oldest }
-			: (await helpers.findLocalHandover(manager.getSessionDir(), saved.id))?.saved;
-		const action = helpers.decideTranscriptHandover(saved, local && { ...local, active });
+		const warn = () => {
+			if (context === ctx && !offerAbort.signal.aborted) {
+				context.ui.notify("Pi transcript offer could not be verified; the clone is unchanged.", "warning");
+			}
+		};
+		let comparedStamp: string;
+		let action: ReturnType<typeof helpers.decideTranscriptHandover>;
+		try {
+			comparedStamp = helpers.snapshotHandoverTarget(manager.getSessionDir(), saved.id).stamp;
+			const local = active ? { id: saved.id, branch: manager.getBranch(), active: true, openedOldest: reply.oldest }
+				: (await helpers.findLocalHandover(manager.getSessionDir(), saved.id))?.saved;
+			action = helpers.decideTranscriptHandover(saved, local && { ...local, active });
+		} catch { return warn(); }
 		if (action === "none" || context !== ctx) return;
-		const token = await helpers.requestHandoverMailbox<string>(runtime,
-			{ op: "offer-clone", repo, id: saved.id, blob: saved.blob, action, writer, comparedStamp, leaf });
-		if (!token || context !== ctx || offerAbort.signal.aborted) return;
+		const request = { op: "offer-clone", repo, id: saved.id, blob: saved.blob, action, writer, comparedStamp, leaf };
+		const deadline = Date.now() + 30_000;
+		let token: string | undefined;
+		let missed = 0;
+		while (Date.now() < deadline) {
+			const result = await helpers.requestHandoverMailbox<string | false | { pending: true }>(runtime, request);
+			if (context !== ctx || offerAbort.signal.aborted) return;
+			if (typeof result === "string") { token = result; break; }
+			if (result === false || (!result && ++missed >= 3)) break;
+			await new Promise(resolve => setTimeout(resolve, 250));
+		}
+		if (context !== ctx || offerAbort.signal.aborted) return;
+		if (!token) return warn();
 		const yes = await helpers.confirmTranscriptHandover(context.ui, action, repo, offerAbort.signal)
 			&& (!active || manager.getLeafId() === leaf);
 		if (context !== ctx) return;
@@ -401,7 +422,7 @@ export default function (pi: ExtensionAPI) {
 			const { id, cwd, path } = binding;
 			const state = observedWorkflows.get(ctx.sessionManager);
 			const report = JSON.stringify({ generation, pid: process.pid, startTime, instance, id, cwd, path,
-				loop: state?.loop ?? "unavailable", goal: state?.goal ?? "unavailable", todo: state?.todo ?? "unavailable", todoView: state?.todoView }) + "\n";
+				loop: state?.loop ?? "unavailable", goal: state?.goal ?? "unavailable", todo: state?.todo ?? "unavailable", todoView: state?.todoView, ...agents }) + "\n";
 			if (report === publishedWorkflow) return;
 			atomicWrite(workflowPath, report);
 			publishedWorkflow = report;
@@ -435,6 +456,30 @@ export default function (pi: ExtensionAPI) {
 		});
 	}
 	const stopObserving = terminal ? [] : [observeWorkflow("loop"), observeWorkflow("goal")];
+	async function observeAgents(context: ExtensionContext) {
+		// Capture the root service at startup, before a child can publish its own.
+		const entry = "/opt/codeflare/pi-agent/npm/node_modules/@gotgenes/pi-subagents/src/service/service.ts";
+		const api = await import(entry).catch(() => undefined);
+		const service = api?.getSubagentsService?.();
+		if (!service || ctx !== context) return;
+		refreshAgents = () => {
+			if (ctx !== context) return;
+			let running = 0, queued = 0;
+			try {
+				for (const record of service.listAgents()) {
+					if (!record.isBackground) continue;
+					if (record.status === "running") running++;
+					if (record.status === "queued") queued++;
+				}
+				agents = running || queued ? { running, queued } : undefined;
+			} catch { agents = undefined; }
+			publishWorkflow();
+		};
+		for (const event of ["created", "started", "completed", "failed", "resuming", "resumed"]) {
+			stopObserving.push(pi.events.on(`subagents:${event}`, refreshAgents));
+		}
+		refreshAgents();
+	}
 	if (advancedHandover) stopObserving.push(pi.events.on("codeflare:repository-cloned", repo => {
 		if (typeof repo === "string" && cloneOffers.size < 8) cloneOffers.add(repo);
 	}));
@@ -449,7 +494,8 @@ export default function (pi: ExtensionAPI) {
 			catch { value = { state: "unavailable", tasks: null }; }
 			state.todo = value.state;
 			if (branchChanged || !state.todoView || JSON.stringify(state.todoView.tasks) !== JSON.stringify(value.tasks)) {
-				state.todoView = { revision: randomUUID(), tasks: value.tasks };
+				state.todoView = { revision: randomUUID(),
+					branchEpoch: branchChanged ? randomUUID() : state.todoView?.branchEpoch ?? randomUUID(), tasks: value.tasks };
 			}
 			observedWorkflows.set(session, state);
 			publishWorkflow();
@@ -457,6 +503,8 @@ export default function (pi: ExtensionAPI) {
 	}
 	pi.on("tool_result", (event, context) => {
 		if (event.toolName === "todo") updateTodo(context);
+		// A queued resume has no created event and only emits resuming on admission.
+		if (event.toolName === "subagent" && context.sessionManager === ctx?.sessionManager) refreshAgents?.();
 		// Direct tool results already persist. Nested calls have no transcript result.
 		if (terminal || context.sessionManager !== ctx?.sessionManager || event.toolName !== "ask_user_question"
 			|| !event.parentToolCallId || event.isError !== false) return;
@@ -478,7 +526,7 @@ export default function (pi: ExtensionAPI) {
 			...(codeflareDialogIds.length && { codeflareDialogIds }) }); }
 		catch { /* Display history must not interrupt the tool result. */ }
 	});
-	pi.on("session_tree", (_event, context) => updateTodo(context, true));
+	pi.on("session_tree", (event, context) => updateTodo(context, event.oldLeafId !== event.newLeafId));
 	pi.on("session_compact", (_event, context) => updateTodo(context));
 
 	function fenceEditor(context: ExtensionContext) {
@@ -547,7 +595,7 @@ export default function (pi: ExtensionAPI) {
 		});
 	}
 
-	pi.on("session_start", (event, context) => {
+	pi.on("session_start", async (event, context) => {
 		if (context.mode !== (terminal ? "tui" : "rpc") || claims.has(context.sessionManager)) return;
 		claims.add(context.sessionManager);
 		if (!terminal) {
@@ -566,6 +614,7 @@ export default function (pi: ExtensionAPI) {
 		everPersisted = event.reason === "resume" || (event.reason === "startup" && !!path && path === initialPath);
 		try { inspect(context); } catch { /* withhold until the identity can be inspected */ }
 		if (terminal && event.reason === "startup") restoreDraft(context);
+		if (!terminal) await observeAgents(context);
 	});
 	pi.on("resources_discover", () => {
 		if (!ctx || ready) return;

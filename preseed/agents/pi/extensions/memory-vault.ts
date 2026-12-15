@@ -1,15 +1,22 @@
 /**
- * Codeflare Pi memory/Vault graph automation.
+ * Codeflare Pi memory/Vault extraction.
  *
  * The root session owns durable extraction requests and high-water state. Background
- * agents only produce notes/graphs and report native completion.
+ * agents only produce notes and request receipts and report native completion.
  */
+import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { registerActiveSessionTranscriptTrimming, type TranscriptTrimIdentity } from "./active-session-transcript-trimming";
-import { execFileSync } from "node:child_process";
 import {
+  closeSync,
+  constants,
   existsSync,
+  fstatSync,
+  linkSync,
+  lstatSync,
   mkdirSync,
+  openSync,
+  realpathSync,
   readdirSync,
   readFileSync,
   renameSync,
@@ -18,7 +25,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import {
   buildPublicExtractionRequest,
@@ -33,6 +40,7 @@ import {
   isFirstMessage,
   isRealUserPrompt,
   isGraphifyExtractionChunk,
+  vaultAttemptId,
   vaultEvidenceSpoolRoot,
   isResumedSession,
   isSyntheticPrompt,
@@ -54,7 +62,6 @@ import {
   type VaultExtractRequest,
 } from "./memory-vault-helpers";
 import { activateRegisteredTools, type ToolActivationPi } from "./capability-helpers";
-import { isVaultRepository } from "./graphify-helpers";
 import {
   collectVaultFileHashes,
   commitVaultManifestTo,
@@ -99,7 +106,6 @@ const VAULT_ROOT = join(USER_HOME, "Vault");
 const CACHE_DIR = join(USER_HOME, ".cache", "codeflare-hooks");
 const MEMORY_COUNTER_DIR = "/tmp/.memory-counter";
 const PROMPTS_DIR = join(USER_HOME, ".pi", "agent", "prompts");
-const GLOBAL_GRAPH_LOCK = "/run/codeflare/locks/graphify-global.lock";
 
 const defaultDependencies: MemoryVaultDependencies = {
   paths: {
@@ -134,30 +140,6 @@ function ensureDirs(paths: MemoryVaultPaths): void {
   mkdirSync(join(paths.vaultRoot, "Raw", "Sessions"), { recursive: true });
   mkdirSync(join(paths.vaultRoot, "Notes"), { recursive: true });
   mkdirSync(join(paths.vaultRoot, "graphify-out"), { recursive: true });
-}
-
-export function addGraphToGlobal(graph: string, tag: string, cwd: string): void {
-  execFileSync("flock", ["-w", "5", GLOBAL_GRAPH_LOCK, "graphify", "global", "add", graph, "--as", tag], {
-    cwd,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-}
-
-function vaultGraphPath(paths: MemoryVaultPaths): string {
-  return join(paths.vaultRoot, "graphify-out", "vault-graph.json");
-}
-
-function bestEffortMergeGraphs(paths: MemoryVaultPaths): void {
-  const vaultGraph = vaultGraphPath(paths);
-  if (existsSync(vaultGraph)) {
-    try { addGraphToGlobal(vaultGraph, "user_vault", paths.vaultRoot); } catch { /* best effort on session start */ }
-  }
-  try {
-    const repo = readFileSync(join(paths.cacheDir, "graphify-active-cwd"), "utf8").trim();
-    const repoGraph = join(repo, "graphify-out", "graph.json");
-    if (repo && !isVaultRepository(repo) && existsSync(repoGraph)) addGraphToGlobal(repoGraph, basename(repo), repo);
-  } catch { /* no active repo graph */ }
 }
 
 function isChildSession(ctx: any): boolean {
@@ -269,12 +251,8 @@ function stagedManifestPath(paths: MemoryVaultPaths, requestId: string): string 
   return join(paths.vaultRoot, "graphify-out", `vault-extract-manifest.${requestId}.pending.json`);
 }
 
-function requestChunkPath(paths: MemoryVaultPaths, requestId: string): string {
-  return join(paths.vaultRoot, "graphify-out", `.graphify_chunk_${requestId}.json`);
-}
-
-function requestWorkingChunkPath(paths: MemoryVaultPaths, requestId: string): string {
-  return `${requestChunkPath(paths, requestId)}.work`;
+function requestChunkPath(paths: MemoryVaultPaths, requestId: string, reminder: number): string {
+  return join(paths.vaultRoot, "graphify-out", `.graphify_chunk_${vaultAttemptId(requestId, reminder)}.json`);
 }
 
 function captureOutputPath(paths: MemoryVaultPaths, request: MemoryCaptureRequest): string {
@@ -330,18 +308,13 @@ function readActiveMemoryRequest(paths: MemoryVaultPaths, session: string): Acti
 }
 
 function readActiveVaultRequest(paths: MemoryVaultPaths): ActiveVaultRequest | undefined {
-  const pointerPath = vaultActiveVarsPath(paths);
-  const pointer = readActivePointer(pointerPath);
-  if (!pointer) {
-    if (existsSync(pointerPath)) safeUnlink(pointerPath);
-    return undefined;
-  }
+  // A missing snapshot can mean another root is retiring the predecessor.
+  // Observers must never unlink the pointer, even on a failed read.
+  const pointer = readActivePointer(vaultActiveVarsPath(paths));
+  if (!pointer) return undefined;
   const executionPath = vaultExecutionVarsPath(paths, pointer.requestId);
   const request = parseVaultExtractRequest(readJson(executionPath));
-  if (!request || request.requestId !== pointer.requestId) {
-    safeUnlink(pointerPath);
-    return undefined;
-  }
+  if (!request || request.requestId !== pointer.requestId) return undefined;
   return { pointer, request, executionPath };
 }
 
@@ -390,7 +363,6 @@ function stageVaultRequest(
   hashes: Record<string, string>,
   changedFiles: string[],
   requestId: string,
-  replacePointer = true,
   ownerSessionId?: string,
   createdAt?: number,
 ): VaultExtractRequest {
@@ -404,7 +376,6 @@ function stageVaultRequest(
     ...(typeof createdAt === "number" ? { createdAt } : {}),
   };
   writeJsonAtomic(vaultExecutionVarsPath(paths, requestId), request);
-  if (replacePointer) writeJsonAtomic(vaultActiveVarsPath(paths), { version: 1, requestId });
   return request;
 }
 
@@ -413,41 +384,64 @@ function absoluteChangedFiles(paths: MemoryVaultPaths, hashes: Record<string, st
 }
 
 function cleanupVaultEvidence(requestId: string): void {
+  for (let reminder = 0; reminder <= 5; reminder++) {
+    try {
+      rmSync(vaultEvidenceSpoolRoot(tmpdir(), requestId, reminder), { force: true, recursive: true });
+    } catch {
+      // A cleanup error must not strand the other attempts or block retirement.
+      console.warn("Could not remove temporary Vault extraction evidence.");
+    }
+  }
+}
+
+function cleanupVaultRequest(paths: MemoryVaultPaths, active: ActiveVaultRequest): boolean {
+  // Workers recheck the frozen bytes before publication. A failed unlink is
+  // not retirement: atomically invalidate those bytes or keep ownership.
   try {
-    rmSync(vaultEvidenceSpoolRoot(tmpdir(), requestId), { force: true, recursive: true });
-  } catch {
-    // Temporary filesystem trouble cannot block retirement or the next extraction.
-    console.warn("Could not remove temporary Vault extraction evidence.");
+    unlinkSync(active.executionPath);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+      try {
+        writeJsonAtomic(active.executionPath, null);
+      } catch {
+        console.warn("Vault snapshot retirement failed; retaining the request for cleanup.");
+        return false;
+      }
+      console.warn("Vault snapshot removal failed; retired the snapshot by invalidating it.");
+      safeUnlink(active.executionPath); // Only inert data remains.
+    }
   }
-}
-
-function cleanupVaultRequest(paths: MemoryVaultPaths, active: ActiveVaultRequest, removePointer: boolean): void {
   cleanupVaultEvidence(active.request.requestId);
-  if (removePointer) {
-    const current = readActivePointer(vaultActiveVarsPath(paths));
-    if (current?.requestId === active.pointer.requestId) safeUnlink(vaultActiveVarsPath(paths));
-  }
-  safeUnlink(active.executionPath);
+  const released = removeVaultPointer(paths, active.pointer.requestId);
   safeUnlink(stagedManifestPath(paths, active.request.requestId));
-  safeUnlink(requestChunkPath(paths, active.request.requestId));
-  safeUnlink(requestWorkingChunkPath(paths, active.request.requestId));
+  for (let reminder = 0; reminder <= 5; reminder++) {
+    const receipt = requestChunkPath(paths, active.request.requestId, reminder);
+    safeUnlink(receipt);
+    safeUnlink(`${receipt}.work`);
+  }
+  return released;
 }
 
-function requestChunkQualifies(paths: MemoryVaultPaths, requestId: string, requiredFiles: string[] = []): boolean {
-  const chunk = readJson(requestChunkPath(paths, requestId));
-  if (!isGraphifyExtractionChunk(chunk)) return false;
-  const nodes = (chunk as { nodes: Array<Record<string, unknown>> }).nodes;
-  const documents = new Set(nodes.filter((node) => node.file_type === "document").map((node) => node.source_file));
-  return nodes.length > 0 && requiredFiles.every((path) => documents.has(path));
+function regularVaultFile(path: string): boolean {
+  try { return realpathSync(path) === path && lstatSync(path).isFile(); } catch { return false; }
 }
 
 function memorySuccessQualifies(paths: MemoryVaultPaths, request: MemoryCaptureRequest): boolean {
-  return existsSync(captureOutputPath(paths, request))
-    && requestChunkQualifies(paths, request.requestId);
+  const target = captureOutputPath(paths, request);
+  try { return regularVaultFile(target) && readFileSync(target, "utf8").trim().length > 0; } catch { return false; }
 }
 
-function vaultSuccessQualifies(paths: MemoryVaultPaths, request: VaultExtractRequest): boolean {
-  return request.changedFiles.length === 0 || requestChunkQualifies(paths, request.requestId, request.changedFiles);
+function vaultSuccessQualifies(paths: MemoryVaultPaths, request: VaultExtractRequest, reminder: number): boolean {
+  if (!request.changedFiles.length) return true;
+  const path = requestChunkPath(paths, request.requestId, reminder);
+  if (!regularVaultFile(path)) return false;
+  const chunk = readJson(path);
+  if (!isGraphifyExtractionChunk(chunk)) return false;
+  const { nodes, edges, hyperedges } = chunk as Record<string, Array<Record<string, unknown>>>;
+  const sources = new Set<unknown>(request.changedFiles);
+  if ([...nodes, ...edges, ...hyperedges].some(item => item.source_file !== null && !sources.has(item.source_file))) return false;
+  const documents = new Set(nodes.filter(node => node.file_type === "document").map(node => node.source_file));
+  return request.changedFiles.every(file => documents.has(file));
 }
 
 function persistCaptureProgress(paths: MemoryVaultPaths, request: Pick<MemoryCaptureRequest,
@@ -514,8 +508,6 @@ function finalizeMemorySuccess(
   });
   safeUnlink(memoryActiveVarsPath(paths, active.request.sessionId));
   safeUnlink(active.executionPath);
-  safeUnlink(requestChunkPath(paths, active.request.requestId));
-  safeUnlink(requestWorkingChunkPath(paths, active.request.requestId));
   return progress !== active.request ? progress : undefined;
 }
 
@@ -537,10 +529,10 @@ function refreshPendingVaultRequest(
     requestId: active.request.requestId,
     job: "vault-extract",
     now: dependencies.now(),
-    successQualifies: () => vaultSuccessQualifies(paths, active.request),
+    successQualifies: reminder => vaultSuccessQualifies(paths, active.request, reminder),
   });
-  if (facts.giveup) {
-    cleanupVaultRequest(paths, active, true);
+  if (facts.giveup || facts.stopped) {
+    cleanupVaultRequest(paths, active);
     return;
   }
   if (facts.attemptCount === 0) {
@@ -554,7 +546,6 @@ function refreshPendingVaultRequest(
       current,
       absoluteChangedFiles(paths, current),
       active.request.requestId,
-      false,
       active.request.ownerSessionId,
       active.request.createdAt,
     );
@@ -577,17 +568,17 @@ function finalizeVaultSuccess(
   entries: any[],
   session: string,
   ctx: any,
-): void {
+): boolean {
   const active = readActiveVaultRequest(paths);
-  if (!active || (active.request.ownerSessionId && active.request.ownerSessionId !== session)) return;
+  if (!active || (active.request.ownerSessionId && active.request.ownerSessionId !== session)) return true;
   const facts = extractionTranscriptFacts({
     entries,
     requestId: active.request.requestId,
     job: "vault-extract",
     now: dependencies.now(),
-    successQualifies: () => vaultSuccessQualifies(paths, active.request),
+    successQualifies: reminder => vaultSuccessQualifies(paths, active.request, reminder),
   });
-  if (facts.state !== "succeeded") return;
+  if (facts.giveup || facts.stopped || facts.state !== "succeeded") return true;
 
   const promotion = promoteVaultManifest(
     stagedManifestPath(paths, active.request.requestId),
@@ -596,21 +587,93 @@ function finalizeVaultSuccess(
   );
   if (promotion === "promoted" || promotion === "already-promoted") {
     touchVaultMarker(paths);
-    cleanupVaultRequest(paths, active, true);
-    return;
+    cleanupVaultRequest(paths, active);
+    return true;
   }
 
+  return replaceVaultRequest(paths, dependencies, session, ctx, active);
+}
+
+// A corrupt stage and a stale foreign owner both require a complete scan.
+// Prepare the successor first but never publish it over a live predecessor.
+function replaceVaultRequest(
+  paths: MemoryVaultPaths,
+  dependencies: MemoryVaultDependencies,
+  session: string,
+  ctx: any,
+  active: ActiveVaultRequest | undefined,
+): boolean {
   let current: Record<string, string>;
   try { current = collectVaultFileHashes(paths.vaultRoot); } catch {
     warnIncompleteVaultScan(ctx);
-    return;
+    return false;
   }
   const changedFiles = absoluteChangedFiles(paths, current);
-  if (changedFiles.length > 0) {
-    stageVaultRequest(paths, current, changedFiles, dependencies.randomUUID(), true, session, dependencies.now());
-    cleanupVaultRequest(paths, active, false);
-  } else {
-    cleanupVaultRequest(paths, active, true);
+  if (!changedFiles.length) return !active || cleanupVaultRequest(paths, active);
+
+  const requestId = dependencies.randomUUID();
+  stageVaultRequest(paths, current, changedFiles, requestId, session, dependencies.now());
+  const pointer = vaultActiveVarsPath(paths);
+  const prepared = `${pointer}.tmp.${requestId}`;
+  let published = false;
+  try {
+    writeFileSync(prepared, JSON.stringify({ version: 1, requestId }), { flag: "wx" });
+    if (active && !cleanupVaultRequest(paths, active)) return false;
+    // Publish complete bytes only into a vacant slot. A different root can
+    // claim it during retirement; a check followed by rename would overwrite it.
+    linkSync(prepared, pointer);
+    published = true;
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+      console.warn("Vault request publication failed; retaining the scan for retry.");
+    }
+    return false;
+  } finally {
+    safeUnlink(prepared);
+    if (!published) {
+      safeUnlink(vaultExecutionVarsPath(paths, requestId));
+      safeUnlink(stagedManifestPath(paths, requestId));
+    }
+  }
+}
+
+// Retirement and cadence reclamation must exclude each other on the same
+// pointer inode. Publication only links into an empty slot, never over it.
+function removeVaultPointer(paths: MemoryVaultPaths, retiringId?: string): boolean {
+  const path = vaultActiveVarsPath(paths);
+  let fd: number | undefined;
+  try {
+    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const generation = fstatSync(fd);
+    if (!generation.isFile()) return false;
+    // Linux flock follows the open file description shared with child fd 3.
+    // The parent retains the claim until close, including after flock exits.
+    const claim = spawnSync("/usr/bin/flock", ["-n", "3"], {
+      stdio: ["ignore", "ignore", "ignore", fd], timeout: 1000,
+    });
+    if (claim.status !== 0) return false;
+    const current = lstatSync(path);
+    if (current.dev !== generation.dev || current.ino !== generation.ino) return false;
+    try {
+      const pointer = parseActiveExtractionRequest(JSON.parse(readFileSync(path, "utf8")));
+      if (retiringId !== undefined) {
+        if (pointer?.requestId !== retiringId) return false;
+      } else if (pointer) {
+        const snapshot = readFileSync(vaultExecutionVarsPath(paths, pointer.requestId), "utf8");
+        if (parseVaultExtractRequest(JSON.parse(snapshot))?.requestId === pointer.requestId) return false;
+      }
+    } catch (error) {
+      // Only a recovery scan may reclaim malformed or dangling state.
+      if (retiringId !== undefined || (!(error instanceof SyntaxError)
+        && (error as NodeJS.ErrnoException).code !== "ENOENT")) return false;
+    }
+    unlinkSync(path);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT";
+  } finally {
+    if (fd !== undefined) closeSync(fd);
   }
 }
 
@@ -626,18 +689,8 @@ function detectNewVaultRequestWhenNoneExists(
     const stale = typeof active.request.createdAt === "number"
       && dependencies.now() - active.request.createdAt >= EXTRACTION_RUNNING_TTL_MS;
     if (!foreign || !stale) return true;
-  }
-  let current: Record<string, string>;
-  try { current = collectVaultFileHashes(paths.vaultRoot); } catch {
-    warnIncompleteVaultScan(ctx);
-    return false;
-  }
-  const changedFiles = absoluteChangedFiles(paths, current);
-  if (changedFiles.length > 0) {
-    stageVaultRequest(paths, current, changedFiles, dependencies.randomUUID(), true, session, dependencies.now());
-  }
-  if (active) cleanupVaultRequest(paths, active, changedFiles.length === 0);
-  return true;
+  } else if (!removeVaultPointer(paths)) return false;
+  return replaceVaultRequest(paths, dependencies, session, ctx, active);
 }
 
 function dueItem(
@@ -655,6 +708,7 @@ function dueItem(
     reminder,
     request: buildPublicExtractionRequest({
       job,
+      reminder,
       requestId: request.requestId,
       promptFile: job === "memory-capture" ? paths.memoryPromptFile : paths.vaultPromptFile,
       varsFile,
@@ -669,7 +723,7 @@ function sendDueExtractionMessages(
   dependencies: MemoryVaultDependencies,
   entries: any[],
   memory: MemoryCaptureRequest | undefined,
-  vault: VaultExtractRequest | undefined,
+  vault: ActiveVaultRequest | undefined,
   queued: Set<string>,
   trim: Record<string, unknown> | undefined,
 ): void {
@@ -677,7 +731,7 @@ function sendDueExtractionMessages(
   const giveups: Array<Record<string, unknown>> = [];
   for (const item of [
     memory ? { request: memory, job: "memory-capture" as const } : undefined,
-    vault ? { request: vault, job: "vault-extract" as const } : undefined,
+    vault ? { request: vault.request, job: "vault-extract" as const } : undefined,
   ]) {
     if (!item) continue;
     const facts = extractionTranscriptFacts({
@@ -685,17 +739,18 @@ function sendDueExtractionMessages(
       requestId: item.request.requestId,
       job: item.job,
       now: dependencies.now(),
-      successQualifies: () => item.job === "memory-capture"
+      successQualifies: reminder => item.job === "memory-capture"
         ? memorySuccessQualifies(paths, item.request as MemoryCaptureRequest)
-        : vaultSuccessQualifies(paths, item.request as VaultExtractRequest),
+        : vaultSuccessQualifies(paths, item.request as VaultExtractRequest, reminder),
     });
     for (let reminder = 0; reminder < facts.launchCount; reminder++) queued.delete(`${item.job}:${item.request.requestId}:${reminder}`);
+    if (item.job === "vault-extract" && facts.stopped) continue;
     const due = extractionDue(facts);
     if (due.kind === "launch" && !queued.has(`${item.job}:${item.request.requestId}:${due.reminder}`)) {
       launches.push(dueItem(paths, item.request, item.job, due.reminder));
     }
     if (due.kind === "giveup") {
-      if (item.job === "vault-extract") cleanupVaultEvidence(item.request.requestId);
+      if (item.job === "vault-extract" && vault) cleanupVaultRequest(paths, vault);
       giveups.push({ requestId: item.request.requestId, jobType: item.job });
     }
   }
@@ -854,7 +909,6 @@ export function registerMemoryVault(pi: MemoryVaultPi, dependencies: MemoryVault
     queuedLaunches.clear();
     const vaultExisted = existsSync(paths.vaultRoot);
     ensureDirs(paths);
-    if (process.env.CODEFLARE_GRAPH_PUBLICATION_ON_READY !== "1") bestEffortMergeGraphs(paths);
     // Entrypoint owns production first initialization. The fallback below keeps
     // the extension independently usable in tests/development, while the durable
     // marker prevents a later missing or corrupt R2 restore from being rebaselined.
@@ -940,8 +994,6 @@ export function registerMemoryVault(pi: MemoryVaultPi, dependencies: MemoryVault
             else queuedLaunches.add(vaultRetryKey);
           }
           safeUnlink(active.executionPath);
-          safeUnlink(requestChunkPath(paths, active.request.requestId));
-          safeUnlink(requestWorkingChunkPath(paths, active.request.requestId));
         }
       }
       return;
@@ -949,7 +1001,6 @@ export function registerMemoryVault(pi: MemoryVaultPi, dependencies: MemoryVault
 
     if (!rebased && isFirstMessage(counterExists, currentCount) && progress.promptCount === 0) {
       writeFileSync(countFile, String(currentCount), "utf8");
-      if (process.env.CODEFLARE_GRAPH_PUBLICATION_ON_READY !== "1") bestEffortMergeGraphs(paths);
       return;
     }
     if (!rebased && !resumed && !shouldCapture(currentCount - lastCount)) return;
@@ -977,13 +1028,15 @@ export function registerMemoryVault(pi: MemoryVaultPi, dependencies: MemoryVault
       aliasServicedWindow(session, beforeTranslation, count, translatedSuccess, count);
     }
     if (translatedCapture && !readActiveMemoryRequest(paths, session)) translatedCapture = undefined;
-    finalizeVaultSuccess(paths, dependencies, entries, session, ctx);
+    if (!finalizeVaultSuccess(paths, dependencies, entries, session, ctx)) {
+      queuedLaunches.add(`vault-scan:${session}`);
+    }
     // Queued real prompts may cross a boundary inside the current agent run.
     // Reconcile at the existing completed-turn/settlement owner, without a new wakeup.
     reconcileEligibility(ctx);
     const memory = readActiveMemoryRequest(paths, session)?.request;
-    const activeVault = readActiveVaultRequest(paths)?.request;
-    const vault = !activeVault?.ownerSessionId || activeVault.ownerSessionId === session
+    const activeVault = readActiveVaultRequest(paths);
+    const vault = !activeVault?.request.ownerSessionId || activeVault.request.ownerSessionId === session
       ? activeVault
       : undefined;
     sendDueExtractionMessages(pi, paths, dependencies, entries, memory, vault, queuedLaunches, trimming.collect(ctx));

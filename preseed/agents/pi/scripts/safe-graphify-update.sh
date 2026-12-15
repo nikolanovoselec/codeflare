@@ -21,6 +21,6 @@ export GRAPHIFY_NO_TIPS=1
 export GRAPHIFY_NO_AUTO_REFRESH=1
 export GRAPHIFY_VIZ_NODE_LIMIT="${GRAPHIFY_VIZ_NODE_LIMIT:-100000}"
 
-timeout "${GRAPHIFY_BUILD_TIMEOUT:-600}" graphify update "$@"
+nice -n 19 timeout "${GRAPHIFY_BUILD_TIMEOUT:-600}" graphify update "$@"
 
 echo "safe-graphify-update: official unlabeled graph/report/HTML generated; export callflow.html directly or optionally apply local community labels"

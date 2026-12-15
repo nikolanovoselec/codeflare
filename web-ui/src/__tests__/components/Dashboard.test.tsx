@@ -1,14 +1,14 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, within } from '@solidjs/testing-library';
 import { createRoot, createSignal } from 'solid-js';
-import { mdiChevronDoubleLeft, mdiChevronDoubleRight, mdiReflectHorizontal, mdiViewCompactOutline, mdiXml } from '@mdi/js';
+import { mdiReflectHorizontal, mdiViewCompactOutline, mdiXml } from '@mdi/js';
+import { loadSettings, saveSettings } from '../../lib/settings';
 import Dashboard from '../../components/Dashboard';
 import { createMigrationRetry, MigrationRetryNotice } from '../../components/MigrationRetryNotice';
 import { sessionStore } from '../../stores/session';
 import { storageStore } from '../../stores/storage';
 import { _resetForTests as resetGithubCache, githubStore } from '../../stores/github';
 import * as storageApi from '../../api/storage';
-import * as githubApi from '../../api/github';
 import type { GithubRepo } from '../../api/github';
 import { ApiError } from '../../api/fetch-helper';
 import * as vaultCache from '../../lib/vault-cache';
@@ -46,28 +46,13 @@ vi.mock('../../components/SessionStatCard', () => ({
   )
 }));
 
-vi.mock('../../components/ScrambleText', () => ({
-  default: (props: any) => <span class={props.class}>{props.text}</span>
-}));
-
 vi.mock('../../components/StorageBrowser', () => ({
-  default: (props: { hidden?: boolean }) => <div data-testid="storage-browser" hidden={props.hidden} />
-}));
-
-// Stub GitHubPanel so its onMount status load does not run; expose the flip
-// callback so the mobile face-swap can be exercised structurally.
-vi.mock('../../components/github/GitHubPanel', () => ({
-  default: (props: any) => (
-    <div data-testid="github-panel-stub">
-      <button data-testid="gh-stub-repo">Example repository</button>
-      {props.onFlip && <button class="github-flip-btn" data-testid="gh-stub-flip" onClick={() => props.onFlip()}>Show storage</button>}
-    </div>
-  )
+  default: (props: { hidden?: boolean; guide?: import('solid-js').JSX.Element }) => <div data-testid="storage-browser" hidden={props.hidden}>{props.guide}<button type="button">Refresh storage</button></div>
 }));
 
 const initialRepoPage = vi.hoisted(() => ({ page: 0, hasMore: false, loading: false, error: null as string | null, canRetryInitialRepos: false, repoErrorCode: undefined as string | undefined }));
 
-// Controllable GitHub enablement for the right-column face logic. `enabled` is a real
+// Exercise the real GitHub browser and picker with controllable account and page state. `enabled` is a real
 // reactive signal so a test can flip it DURING mount (e.g. from inside loadStatus) and
 // watch the GitHub face appear — proving the deadlock fix end-to-end, not just the call.
 vi.mock('../../stores/github', async importOriginal => {
@@ -77,11 +62,16 @@ vi.mock('../../stores/github', async importOriginal => {
   const [login, setLogin] = createSignal<string>();
   const [source, setSource] = createSignal<'app' | 'oauth'>('oauth');
   const [repos, setRepos] = createSignal<GithubRepo[]>([]);
+  const [search, setSearch] = createSignal('');
   const [repoPage, setRepoPage] = createSignal(initialRepoPage);
   return {
     ...actual,
     githubStore: {
+      statusLoaded: true,
       get enabled() { return enabled(); },
+      get searchQuery() { return search(); },
+      setSearchQuery: setSearch,
+      get filteredRepos() { return repos().filter(repo => repo.full_name.includes(search().trim())); },
       get connected() { return !!login(); },
       get login() { return login(); },
       get source() { return login() ? source() : undefined; },
@@ -94,7 +84,7 @@ vi.mock('../../stores/github', async importOriginal => {
       get repoErrorCode() { return repoPage().repoErrorCode; },
       _setEnabled: (v: boolean) => {
         setEnabled(v);
-        if (!v) { setLogin(undefined); setSource('oauth'); setRepos([]); setRepoPage(initialRepoPage); }
+        if (!v) { setLogin(undefined); setSearch(''); setSource('oauth'); setRepos([]); setRepoPage(initialRepoPage); }
       },
       _setRepoPage: setRepoPage,
       _setSource: setSource,
@@ -155,6 +145,7 @@ vi.mock('../../stores/session', async () => {
     sessionStore: {
       get sessions() { return sessions(); },
       _setSessions: setSessions,
+      createSessionWithClone: vi.fn().mockResolvedValue({ sessionId: 'created', started: true }),
       cloneRepositoryIntoSession: vi.fn().mockResolvedValue({ outcome: 'cloned', path: '/home/user/workspace/newest' }),
       get maxSessions() { return _maxSessions; },
       get r2Ready() { return r2Ready(); },
@@ -280,6 +271,9 @@ vi.mock('../../stores/terminal-workspace', () => ({
 }));
 
 const githubFixture = githubStore as typeof githubStore & {
+  _setEnabled: (enabled: boolean) => void;
+  _setLogin: (login: string) => void;
+  _setSource: (source: 'oauth' | 'app') => void;
   _setRepos: (repos: GithubRepo[]) => void;
   _setRepoPage: (page: typeof initialRepoPage) => void;
 };
@@ -290,6 +284,17 @@ const newestRepo: GithubRepo = {
   name: 'newest', full_name: 'team/newest', owner: 'team', private: true,
   visibility: 'private', default_branch: 'trunk', updated_at: '2026-03-04T11:48:00Z',
 };
+
+function connectedGithub(repos: GithubRepo[] = [newestRepo]) {
+  githubFixture._setEnabled(true);
+  githubFixture._setLogin('octocat');
+  githubFixture._setRepos(repos);
+  githubFixture._setRepoPage({ ...initialRepoPage, page: 1 });
+}
+
+const latest = () => within(screen.getByRole('region', { name: 'GitHub Latest' }));
+const ageAction = () => latest().getByRole('button', { name: 'Clone into a session: team/newest' });
+const cloneDialog = () => screen.queryByRole('dialog', { name: 'Clone repository' });
 
 const mockSessions: SessionWithStatus[] = [
   { id: 'sess1', name: 'Test Session 1', createdAt: '2024-01-15T10:00:00Z', lastAccessedAt: '2024-01-15T12:00:00Z', status: 'running' },
@@ -362,16 +367,33 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     disposeMigrationRetry();
     vi.useRealTimers();
     resetGithubCache();
-    (githubStore as any)._setEnabled(false);
+    githubFixture._setEnabled(false);
     (sessionStore as any)._setEnterpriseMode(false);
     (sessionStore as any)._setSessionMode('advanced');
     (sessionStore as any)._setHerdrEnabled(false);
     (sessionStore as any)._setDefaultWorkspace();
     setStoreSessions([]);
+    (sessionStore as any)._setAllowedAgents(['pi']);
     showRealCreateDialog = false;
     (sessionStore as any)._setManagedReleaseStatus(null);
     (sessionStore as any)._setManagedReleaseProgress(null);
     mockMultiView = null;
+  });
+
+  it('REQ-GITHUB-334: running cards lead by start, then remaining cards by latest activity', () => {
+    const early = '2026-01-02T10:00:00Z';
+    const late = '2026-01-02T12:00:00Z';
+    const [sessions, update] = createSignal<SessionWithStatus[]>([
+      { ...mockSessions[0]!, id: 'a', name: 'Retained', lastActiveAt: early, generation: 1, cardStoppedGeneration: 1 },
+      { ...mockSessions[0]!, id: 'b', name: 'Second', lastStartedAt: late, lastActiveAt: late },
+      { ...mockSessions[1]!, id: 'c', name: 'Stopped', lastActiveAt: late },
+      { ...mockSessions[0]!, id: 'd', name: 'First', lastStartedAt: early, lastActiveAt: early },
+    ]);
+    render(() => <Dashboard {...defaultProps} sessions={sessions()} />);
+    const names = () => screen.getAllByTestId('session-name').map(node => node.textContent);
+    expect(names()).toEqual(['First', 'Second', 'Stopped', 'Retained']);
+    update(list => list.map(s => s.id === 'd' ? { ...s, status: 'stopped', lastActiveAt: '2026-01-02T15:00:00Z' } : s));
+    expect(names()).toEqual(['Second', 'First', 'Stopped', 'Retained']);
   });
 
   it.each(['desktop', 'mobile'] as const)('REQ-SESSION-010/029: %s announces unavailable status without replacing cards and clears on recovery', async viewport => {
@@ -571,99 +593,76 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     }
   });
 
-  it.each(['desktop', 'tablet'] as const)('discloses the existing GitHub and Storage browsers together in Vibe on %s', viewport => {
+  it.each(['desktop', 'tablet', 'mobile'] as const)('REQ-GITHUB-321: Code appends browsers without replacing the shared overview on %s', viewport => {
     viewportMock.setViewport?.(viewport);
-    (githubStore as any)._setEnabled(true);
-    render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'chat', onSelect: () => {} }} />);
-
-    const pull = screen.getByRole('button', { name: 'Show GitHub & Storage' });
-    const browsers = screen.getByTestId('dashboard-panel-right');
-    const github = screen.getByTestId('github-panel-stub');
-    const storage = screen.getByTestId('storage-browser');
-    expect(pull).toHaveAttribute('aria-expanded', 'false');
-    expect(pull.querySelector('svg path')).toHaveAttribute('d', mdiChevronDoubleRight);
-    expect(pull).toHaveAttribute('aria-controls', browsers.id);
-    expect(browsers).toHaveAttribute('inert');
-    expect(github).not.toBeVisible();
-    expect(storage).not.toBeVisible();
-
-    fireEvent.click(pull);
-    expect(screen.getByRole('button', { name: 'Hide GitHub & Storage' })).toBe(pull);
-    expect(pull).toHaveAttribute('aria-expanded', 'true');
-    expect(pull.querySelector('svg path')).toHaveAttribute('d', mdiChevronDoubleLeft);
-    expect(browsers).not.toHaveAttribute('inert');
-    expect(github).toBeVisible();
-    expect(storage).toBeVisible();
-    fireEvent.click(pull);
-    expect(pull).toHaveAttribute('aria-expanded', 'false');
-    expect(browsers).toHaveAttribute('inert');
-    expect(github).not.toBeVisible();
-    expect(storage).not.toBeVisible();
+    connectedGithub();
+    const [mode, setMode] = createSignal<'chat' | 'terminal'>('chat');
+    render(() => <Dashboard {...defaultProps} workspaceMode={{ value: mode(), onSelect: setMode }} />);
+    const frame = screen.getByTestId('dashboard-floating-panel');
+    const overview = screen.getByTestId('dashboard-panel-left');
+    const launch = screen.getByRole('button', { name: 'Create new session' });
+    const tips = screen.getByTestId('tips-card');
+    const card = screen.getByTestId('session-card-sess1');
+    const github = screen.getByRole('region', { name: 'GitHub Latest' });
+    const usage = screen.getByTestId('stat-cards');
+    const checkOverview = () => {
+      expect(screen.getByTestId('dashboard-floating-panel')).toBe(frame);
+      expect(within(frame).getByTestId('dashboard-panel-left')).toBe(overview);
+      expect(screen.getByTestId('dashboard-new-session')).toBe(launch);
+      expect(launch).toHaveTextContent('New Session');
+      expect(screen.getByTestId('tips-card')).toBe(tips);
+      expect(screen.getByTestId('session-card-sess1')).toBe(card);
+      expect(screen.getByRole('region', { name: 'GitHub Latest' })).toBe(github);
+      expect(screen.getByTestId('stat-cards')).toBe(usage);
+      for (const element of [launch, tips, card, github, usage]) {
+        expect(overview).toContainElement(element);
+        expect(element).toBeVisible();
+      }
+      for (const name of ['Recent Sessions', 'GitHub Latest', 'Storage Usage']) {
+        expect(within(overview).getByRole('heading', { name })).toBeVisible();
+      }
+      expect(github.compareDocumentPosition(usage) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(screen.queryByRole('button', { name: /^(Show|Hide) GitHub & Storage$/ })).not.toBeInTheDocument();
+    };
+    checkOverview();
+    expect(screen.queryByTestId('dashboard-panel-right')).not.toBeInTheDocument();
+    setMode('terminal');
+    checkOverview();
+    const browsers = within(frame).getByTestId('dashboard-panel-right');
+    expect(overview.compareDocumentPosition(browsers) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(browsers).getByRole('heading', { name: 'GitHub Browser' })).toBeVisible();
+    expect(within(browsers).getByRole('region', { name: 'Repositories' })).toBeVisible();
+    setMode('chat');
+    checkOverview();
+    expect(browsers).not.toBeInTheDocument();
+    expect(defaultProps.onCreateSession).not.toHaveBeenCalled();
+    expect(defaultProps.onStartSession).not.toHaveBeenCalled();
   });
 
-  it.each(['mobile', 'desktop'] as const)('only lets mobile Vibe pull the browsers open and closed (%s)', viewport => {
-    viewportMock.setViewport?.(viewport);
-    (githubStore as any)._setEnabled(true);
+  it('REQ-GITHUB-325: mobile Vibe leaves edge swipes and wheel scrolling to the page', () => {
+    viewportMock.setViewport?.('mobile');
+    connectedGithub();
     render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'chat', onSelect: () => {} }} />);
     const page = screen.getByTestId('dashboard');
     page.style.overflowY = 'auto';
     Object.defineProperties(page, { clientHeight: { value: 250 }, scrollHeight: { value: 500 } });
-    page.scrollTop = 100;
-    const start = (x: number, y: number) => fireEvent.touchStart(page, { touches: [{ identifier: 1, clientX: x, clientY: y }] });
-    const finish = (x: number, y: number) => {
-      const point = { identifier: 1, clientX: x, clientY: y };
-      fireEvent.touchMove(page, { touches: [point] });
-      fireEvent.touchEnd(page, { changedTouches: [point] });
-    };
-    const closed = () => screen.getByRole('button', { name: 'Show GitHub & Storage' });
-    start(100, 220);
-    finish(100, 140);
-    expect(closed()).toHaveAttribute('aria-expanded', 'false');
-    page.scrollTop = 250;
-    start(100, 220);
-    finish(200, 190);
-    expect(closed()).toHaveAttribute('aria-expanded', 'false');
-    start(100, 220);
-    finish(100, 140);
-    if (viewport === 'mobile') {
-      const open = () => screen.getByRole('button', { name: 'Hide GitHub & Storage' });
-      expect(open()).toHaveAttribute('aria-expanded', 'true');
-      start(100, 140);
-      finish(100, 220);
-      expect(open()).toHaveAttribute('aria-expanded', 'true');
-      page.scrollTop = 0;
-      start(100, 140);
-      finish(100, 220);
+    const target = screen.getByTestId('session-card-sess1');
+    for (const [top, start, end] of [[250, 220, 140], [0, 140, 220], [100, 220, 140]] as const) {
+      page.scrollTop = top;
+      const point = { identifier: 1, clientX: 100, clientY: end };
+      fireEvent.touchStart(target, { touches: [{ ...point, clientY: start }] });
+      expect(fireEvent.touchMove(target, { cancelable: true, touches: [point] })).toBe(true);
+      fireEvent.touchEnd(target, { changedTouches: [point] });
+      expect(fireEvent.wheel(target, { cancelable: true, deltaY: start - end })).toBe(true);
+      expect(screen.queryByRole('heading', { name: /Browser$/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^(Show|Hide) GitHub & Storage$/ })).not.toBeInTheDocument();
     }
-    expect(closed()).toHaveAttribute('aria-expanded', 'false');
-  });
-
-  it('uses the existing single-face GitHub and Storage controls in the mobile Vibe drawer', async () => {
-    viewportMock.setViewport?.('mobile');
-    (githubStore as any)._setEnabled(true);
-    render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'chat', onSelect: () => {} }} />);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Show GitHub & Storage' }));
-    const storageHeading = () => screen.queryByRole('heading', { name: 'Storage Browser' });
-    expect(storageHeading()).not.toBeInTheDocument();
-    const showStorage = screen.getByRole('button', { name: 'Show storage' });
-    showStorage.focus();
-    fireEvent.click(showStorage, { detail: 0 });
-    expect(screen.queryByRole('button', { name: 'Example repository' })).not.toBeInTheDocument();
-    expect(storageHeading()).toBeVisible();
-    const showGitHub = screen.getByRole('button', { name: 'Show GitHub' });
-    await waitFor(() => expect(showGitHub).toHaveFocus());
-    fireEvent.click(showGitHub, { detail: 0 });
-    expect(screen.getByRole('button', { name: 'Example repository' })).toBeVisible();
-    expect(storageHeading()).not.toBeInTheDocument();
-    await waitFor(() => expect(showStorage).toHaveFocus());
-    fireEvent.keyDown(showStorage, { key: 'Escape' });
-    expect(screen.getByRole('button', { name: 'Show GitHub & Storage' })).toHaveFocus();
   });
 
   it.each(['chat', 'terminal'] as const)('shows the Profile email only at the top of the open Dashboard menu in %s', mode => {
     const email = 'long.account.address.for.profile.acceptance@example.com';
-    render(() => <Dashboard {...defaultProps} userName={email} workspaceMode={{ value: mode, onSelect: () => {} }} />);
+    const [current, setMode] = createSignal<'chat' | 'terminal'>(mode);
+    render(() => <Dashboard {...defaultProps} userName={email} workspaceMode={{ value: current(), onSelect: setMode }} />);
     const profile = screen.getByRole('button', { name: 'User menu' });
     const verifyMenu = () => {
       expect(screen.queryByText(email)).not.toBeInTheDocument();
@@ -676,10 +675,8 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
       fireEvent.click(screen.getByTestId('header-user-dropdown-overlay'));
     };
     verifyMenu();
-    if (mode === 'chat') {
-      fireEvent.click(screen.getByRole('button', { name: 'Show Storage' }));
-      verifyMenu();
-    }
+    setMode(mode === 'chat' ? 'terminal' : 'chat');
+    verifyMenu();
   });
 
   it('keeps Dashboard Profile actions reachable after the email is removed', () => {
@@ -693,174 +690,270 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     expect(within(screen.getByRole('group', { name: 'Account actions' })).getByRole('link', { name: /Usage/ })).toBeVisible();
   });
 
-  it('closes the Vibe drawer from a focused browser and returns focus to the pull', () => {
-    (githubStore as any)._setEnabled(true);
-    render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'chat', onSelect: () => {} }} />);
-    const pull = screen.getByRole('button', { name: 'Show GitHub & Storage' });
-    fireEvent.click(pull);
-    const browserControl = screen.getByTestId('gh-stub-repo');
-    browserControl.focus();
-    expect(browserControl).toHaveFocus();
-    fireEvent.keyDown(browserControl, { key: 'Escape' });
-    expect(pull).toHaveFocus();
-    expect(pull).toHaveAttribute('aria-expanded', 'false');
-    expect(browserControl).not.toBeVisible();
+  it('REQ-GITHUB-010: narrowing keeps the focused browser visible without taking overview focus', () => {
+    connectedGithub();
+    render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'terminal', onSelect: () => {} }} />);
+    const storage = screen.getByRole('button', { name: 'Refresh storage' });
+    const github = screen.getByRole('button', { name: 'Search repositories' });
+    for (const control of [storage, github, screen.getByTestId('dashboard-new-session')]) {
+      viewportMock.setViewport?.('desktop');
+      control.focus();
+      viewportMock.setViewport?.('mobile');
+      expect(control).toBeVisible();
+      expect(control).toHaveFocus();
+    }
+  });
+
+  it('REQ-GITHUB-321: leaving Code restores browser focus without stealing overview focus or clearing search', async () => {
+    connectedGithub();
+    const [mode, setMode] = createSignal<'terminal' | 'chat'>('terminal');
+    render(() => <Dashboard {...defaultProps} workspaceMode={{ value: mode(), onSelect: setMode }} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Search repositories' }));
+    const search = screen.getByTestId('github-search-input');
+    expect(search).toHaveFocus();
+    fireEvent.input(search, { target: { value: 'no matches' } });
+    expect(screen.getByText('No repositories found.')).toBeVisible();
+    expect(ageAction()).toBeVisible();
+    setMode('chat');
+    expect(search).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Workspace mode: Vibe Mode' })).toHaveFocus());
+    const profile = screen.getByRole('button', { name: 'User menu' });
+    profile.focus();
+    setMode('terminal');
+    expect(screen.getByTestId('github-search-input')).toHaveValue('no matches');
+    expect(profile).toHaveFocus();
+    setMode('chat');
+    await Promise.resolve();
+    expect(profile).toHaveFocus();
+  });
+
+  it.each(['clone', 'connect'])('REQ-GITHUB-321: leaving Code dismisses the browser %s portal', async kind => {
+    if (kind === 'clone') connectedGithub();
+    else githubFixture._setEnabled(true);
+    const [mode, setMode] = createSignal<'terminal' | 'chat'>('terminal');
+    render(() => <Dashboard {...defaultProps} workspaceMode={{ value: mode(), onSelect: setMode }} />);
+    const browser = within(screen.getByTestId('dashboard-panel-right'));
+    const trigger = kind === 'clone' ? browser.getByTestId('github-repo-clone-btn')
+      : browser.getByRole('button', { name: 'NOT CONNECTED CONNECT GITHUB' });
+    trigger.focus();
+    fireEvent.click(trigger);
+    const portal = await screen.findByTestId(kind === 'clone' ? 'clone-picker' : 'github-tier-dialog');
+    expect(portal).toBeVisible();
+    setMode('chat');
+    expect(portal).not.toBeInTheDocument();
+    expect(screen.queryByTestId('clone-picker-backdrop')).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(sessionStore.createSessionWithClone).not.toHaveBeenCalled();
   });
 
   it('keeps the existing browser controls without a drawer pull in Code mode', () => {
-    (githubStore as any)._setEnabled(true);
+    githubFixture._setEnabled(true);
     render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'terminal', onSelect: () => {} }} />);
     expect(screen.queryByRole('button', { name: 'Show GitHub & Storage' })).not.toBeInTheDocument();
     expect(screen.getByTestId('dashboard-panel-right')).not.toHaveAttribute('inert');
-    expect(screen.getByTestId('github-panel-stub')).toBeInTheDocument();
+    expect(screen.getByTestId('github-panel')).toBeInTheDocument();
     expect(screen.getByTestId('storage-browser')).toBeInTheDocument();
   });
 
-  it('REQ-GITHUB-321: shows verified private, public and total repository counts in Vibe', async () => {
-    (githubStore as any)._setEnabled(true);
-    (githubStore as any)._setLogin('octocat');
-    githubFixture._setRepoPage({ ...initialRepoPage, page: 1 });
-    const counts = vi.spyOn(githubApi, 'getGithubOwnedRepoCounts').mockResolvedValue({
-      login: 'Octocat', counts: { private: 8, public: 3, total: 11 },
-    });
-    try {
-      render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'chat', onSelect: () => {} }} />);
-      const details = within(screen.getByRole('region', { name: 'GitHub Details' }));
-      for (const [label, value] of [['Private repos', '8'], ['Public repos', '3'], ['Repos', '11']]) {
-        const name = await details.findByText(label, { exact: true });
-        expect(within(name.parentElement!).getByText(value, { exact: true })).toBeVisible();
-      }
-      expect(details.queryByText('NOTHING TO SHOW.')).not.toBeInTheDocument();
-      expect(details.queryByText('GO BUILD SOMETHING.')).not.toBeInTheDocument();
-    } finally { counts.mockRestore(); }
-  });
-
-  it.each([
-    { counts: null },
-    { login: 'hubot', counts: { public: 1, private: 2, total: 3 } },
-  ])('REQ-GITHUB-321: shows the connected account and external profile without verified counts (%#)', async result => {
-    (githubStore as any)._setEnabled(true);
-    (githubStore as any)._setLogin('octocat');
-    const counts = vi.spyOn(githubApi, 'getGithubOwnedRepoCounts').mockResolvedValue(result);
-    try {
-      render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'chat', onSelect: () => {} }} />);
-      const details = within(screen.getByRole('region', { name: 'GitHub Details' }));
-      const profile = await details.findByRole('link', { name: '@octocat' });
+  it.each(['oauth', 'app'] as const)('REQ-GITHUB-321: GitHub Latest links the %s account without owned counts in either mode', source => {
+    connectedGithub();
+    githubFixture._setSource(source);
+    githubFixture._setLogin('OctoCat');
+    const [mode, setMode] = createSignal<'terminal' | 'chat'>('terminal');
+    render(() => <Dashboard {...defaultProps} workspaceMode={{ value: mode(), onSelect: setMode }} />);
+    for (const value of ['terminal', 'chat'] as const) {
+      setMode(value);
+      const details = latest();
+      const profile = details.getByRole('link', { name: 'OctoCat' });
       expect(profile).toBeVisible();
-      expect(details.queryByRole('link', { name: 'View GitHub profile' })).not.toBeInTheDocument();
-      expect(profile).toHaveAttribute('href', 'https://github.com/octocat');
+      expect(profile).toHaveAttribute('href', 'https://github.com/OctoCat');
       expect(profile).toHaveAttribute('target', '_blank');
-      expect(details.queryByText('Connected', { exact: true })).not.toBeInTheDocument();
-      expect(details.queryByRole('button', { name: 'Browse repositories' })).not.toBeInTheDocument();
-      expect(details.queryByRole('button', { name: 'NOT CONNECTED CONNECT GITHUB' })).not.toBeInTheDocument();
-      await waitFor(() => expect(details.queryByText(/loading owned repository counts/i)).not.toBeInTheDocument());
-      expect(details.queryByText(/^(?:Private repos|Public repos|Repos)$/)).not.toBeInTheDocument();
-    } finally { counts.mockRestore(); }
+      expect(profile).toHaveAttribute('rel', expect.stringContaining('noopener'));
+      expect(details.queryByText(/^(?:Private repos|Public repos|Repos|Connected|0)$|owned repository counts/i)).not.toBeInTheDocument();
+      expect(details.queryByRole('button', { name: /Browse repositories|CONNECT GITHUB/ })).not.toBeInTheDocument();
+      expect(details.getByRole('link', { name: 'team/newest' })).toBeVisible();
+    }
   });
 
-  it('REQ-GITHUB-327: shows the three latest valid repository shortcuts with their relative ages and no Start Chat action', async () => {
-    (githubStore as any)._setEnabled(true);
-    (githubStore as any)._setLogin('octocat');
+  it('REQ-GITHUB-327: shows the three latest valid repository shortcuts with their relative ages and no Start Chat action', () => {
+    connectedGithub([]);
+    githubFixture._setRepoPage({ ...initialRepoPage, loading: true });
     const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-03-04T12:00:00Z'));
-    const requestUrl = (input: RequestInfo | URL) => new URL(input instanceof Request ? input.url : input, window.location.href);
-    const countsUrl = new URL('/api/github/owned-repo-counts', window.location.origin).href;
-    let settleCounts!: (response: Response) => void;
-    const pendingCounts = new Promise<Response>(resolve => { settleCounts = resolve; });
-    const requests = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
-      const url = requestUrl(input);
-      if (url.href === countsUrl) return pendingCounts;
-      throw new Error(`Unexpected request: ${url.pathname}${url.search}`);
-    });
     const repo = (name: string, updated_at: string, pushed_at?: string): GithubRepo => ({
       ...newestRepo, name, owner: 'octocat', full_name: `octocat/${name}`, updated_at, pushed_at,
     });
     try {
-      render(() => <Dashboard {...defaultProps} userName={undefined} workspaceMode={{ value: 'chat', onSelect: () => {} }} />);
-      const details = within(screen.getByRole('region', { name: 'GitHub Details' }));
-      expect(await details.findByText(/loading owned repository counts/i)).toBeVisible();
-      expect(details.queryByText('NOTHING TO SHOW.')).not.toBeInTheDocument();
+      const [mode, setMode] = createSignal<'chat' | 'terminal'>('chat');
+      render(() => <Dashboard {...defaultProps} userName={undefined} workspaceMode={{ value: mode(), onSelect: setMode }} />);
+      expect(latest().getByRole('status')).toHaveTextContent('Loading repositories');
+      const invalid = repo('invalid', 'not a date', 'invalid push time');
+      const first = { ...newestRepo, updated_at: '2026-02-01T12:00:00Z', pushed_at: '2026-03-04T11:48:00Z' };
+      const second = repo('second', '2026-03-04T07:00:00Z');
+      githubFixture._setRepos([invalid, first]);
+      githubFixture._setRepoPage({ ...initialRepoPage, page: 1 });
+      expect(latest().getAllByRole('button')).toHaveLength(1);
+      expect(ageAction()).toHaveTextContent('12m ago');
+      githubFixture._setRepos([invalid, second, first]);
+      expect(latest().getAllByRole('button')).toHaveLength(2);
       githubFixture._setRepos([
         repo('older', '2026-03-04T11:58:00Z', '2026-02-28T12:00:00Z'),
-        repo('third', '2026-03-01T12:00:00Z', 'invalid push time'),
-        { ...newestRepo, updated_at: '2026-02-01T12:00:00Z', pushed_at: '2026-03-04T11:48:00Z' },
-        repo('invalid', 'not a date'), repo('second', '2026-03-04T07:00:00Z'),
+        repo('third', '2026-03-01T12:00:00Z', 'invalid push time'), invalid, first, second,
       ]);
-      const repoLinks = () => details.getAllByRole('link').filter(link => link !== details.getByRole('link', { name: '@octocat' }));
-      expect(repoLinks()).toHaveLength(0);
-      settleCounts(Response.json({ counts: null }));
-
-      await details.findByRole('link', { name: 'team/newest' });
-      const links = repoLinks();
-      expect(links.map(link => link.textContent)).toEqual(['newest', 'second', 'third']);
-      for (const [index, name, age] of [[0, 'team/newest', '12m ago'], [1, 'octocat/second', '5h ago'], [2, 'octocat/third', '3d ago']] as const) {
-        expect(links[index]).toHaveAttribute('href', `https://github.com/${name}`);
-        expect(links[index]).toHaveAccessibleName(name);
-        expect(links[index]).toHaveAttribute('title', name);
-        expect(links[index]).toHaveAttribute('target', '_blank');
-        const label = `Clone into a session: ${name}`;
-        const action = details.getByRole('button', { name: label });
-        expect(action).toHaveAttribute('aria-label', label);
-        expect(action).toHaveAttribute('title', 'Clone into a session');
-        expect(action).toHaveTextContent(age);
+      for (const value of ['chat', 'terminal'] as const) {
+        setMode(value);
+        const details = latest();
+        const links = details.getAllByRole('link').filter(link => link !== details.getByRole('link', { name: 'octocat' }));
+        expect(links.map(link => link.textContent)).toEqual(['newest', 'second', 'third']);
+        const actions = details.getAllByRole('button');
+        expect(actions).toHaveLength(3);
+        for (const [index, name, age] of [[0, 'team/newest', '12m ago'], [1, 'octocat/second', '5h ago'], [2, 'octocat/third', '3d ago']] as const) {
+          expect(links[index]).toHaveAttribute('href', `https://github.com/${name}`);
+          expect(links[index]).toHaveAccessibleName(name);
+          expect(links[index]).toHaveAttribute('title', name);
+          expect(links[index]).toHaveAttribute('target', '_blank');
+          expect(actions[index]).toHaveAccessibleName(`Clone into a session: ${name}`);
+          expect(actions[index]).toHaveAttribute('title', 'Clone into a session');
+          expect(actions[index]).toHaveTextContent(age);
+        }
+        expect(details.queryByText(/Start Chat/i)).not.toBeInTheDocument();
+        links[0]!.addEventListener('click', event => event.preventDefault(), { once: true });
+        fireEvent.click(links[0]!);
+        expect(defaultProps.onCreateSession).not.toHaveBeenCalled();
+        expect(sessionStore.cloneRepositoryIntoSession).not.toHaveBeenCalled();
+        expect(sessionStore.createSessionWithClone).not.toHaveBeenCalled();
+        expect(cloneDialog()).not.toBeInTheDocument();
       }
-      expect(details.queryByRole('button', { name: /Start Chat/i })).not.toBeInTheDocument();
-      expect(details.queryByText(/Start Chat/i)).not.toBeInTheDocument();
-
-      // Suppress test-environment navigation, but let a click bubble to any card handler.
-      const preventNavigation = (event: Event) => event.preventDefault();
-      document.addEventListener('click', preventNavigation, { once: true });
-      try { fireEvent.click(links[0]); }
-      finally { document.removeEventListener('click', preventNavigation); }
-      expect(defaultProps.onCreateSession).not.toHaveBeenCalled();
-      expect(screen.queryByRole('dialog', { name: 'Clone repository' })).not.toBeInTheDocument();
-      // The existing verified count read is allowed; repo shortcuts add no GitHub API reads.
-      const githubRequests = requests.mock.calls.map(([input]) => requestUrl(input))
-        .filter(({ pathname }) => pathname.startsWith('/api/github/'))
-        .map(({ href }) => href);
-      expect(githubRequests).toEqual([countsUrl]);
-    } finally { requests.mockRestore(); clock.mockRestore(); }
+    } finally { clock.mockRestore(); }
   });
 
-  it.each(['non-Pi', 'queued shutdown', 'card stopped'] as const)('REQ-GITHUB-327: the age action starts a Vibe session with the repository when no Pi session is running (%s)', async scenario => {
-    (githubStore as any)._setEnabled(true);
-    (githubStore as any)._setLogin('octocat');
-    githubFixture._setRepos([newestRepo]);
-    const unavailable: SessionWithStatus[] = mockSessions.map(session => ({ ...session, agentType: 'codex' }));
+  it.each(['non-Pi', 'queued shutdown', 'card stopped', 'none'] as const)('REQ-GITHUB-327: the age action starts a Vibe session with the repository when no Pi session is running (%s)', scenario => {
+    connectedGithub();
+    const unavailable: SessionWithStatus[] = scenario === 'none' ? [] : mockSessions.map(session => ({ ...session, agentType: 'codex' }));
     const target = { ...mockSessions[0]!, agentType: 'pi' as const, generation: 7 };
     if (scenario === 'queued shutdown') unavailable[0] = { ...target, shutdownPhase: 'queued' };
     if (scenario === 'card stopped') unavailable[0] = { ...target, lifecycle: 'stopped', cardStoppedGeneration: 7 };
     setStoreSessions(unavailable);
-    const counts = vi.spyOn(githubApi, 'getGithubOwnedRepoCounts').mockResolvedValue({ counts: null });
-    try {
-      render(() => <Dashboard {...defaultProps} sessions={unavailable} workspaceMode={{ value: 'chat', onSelect: () => {} }} />);
-      const details = within(screen.getByRole('region', { name: 'GitHub Details' }));
-      fireEvent.click(await details.findByRole('button', { name: 'Clone into a session: team/newest' }));
-      expect(defaultProps.onCreateSession).toHaveBeenCalledWith('pi', undefined, 'chat', true, 'team/newest');
-      expect(screen.queryByRole('dialog', { name: 'Clone repository' })).not.toBeInTheDocument();
-    } finally { counts.mockRestore(); }
+    render(() => <Dashboard {...defaultProps} sessions={unavailable} workspaceMode={{ value: 'chat', onSelect: () => {} }} />);
+    const age = ageAction();
+    expect(age).not.toHaveAttribute('aria-haspopup');
+    age.focus();
+    fireEvent.click(age, { detail: 0 });
+    expect(defaultProps.onCreateSession).toHaveBeenCalledWith('pi', undefined, 'chat', true, 'team/newest');
+    expect(cloneDialog()).not.toBeInTheDocument();
   });
 
   it('REQ-GITHUB-327: the age action offers live and new sessions and clones into the selected live session', async () => {
-    (githubStore as any)._setEnabled(true);
-    (githubStore as any)._setLogin('octocat');
-    githubFixture._setRepos([newestRepo]);
+    connectedGithub();
+    (sessionStore as any)._setAllowedAgents(['pi', 'codex']);
     setStoreSessions([{ ...mockSessions[0]!, agentType: 'pi' },
       { ...mockSessions[1]!, status: 'running', agentType: 'codex' }]);
-    const counts = vi.spyOn(githubApi, 'getGithubOwnedRepoCounts').mockResolvedValue({ counts: null });
-    try {
-      render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'chat', onSelect: () => {} }} />);
-      const details = within(screen.getByRole('region', { name: 'GitHub Details' }));
-      fireEvent.click(await details.findByRole('button', { name: 'Clone into a session: team/newest' }));
-      const picker = within(await screen.findByRole('dialog', { name: 'Clone repository' }));
-      expect(picker.getByText('Clone into a running session')).toBeVisible();
-      expect(picker.getByText('Clone into a new session')).toBeVisible();
-      expect(picker.getByRole('button', { name: /^New Pi session/ })).toBeEnabled();
-      expect(picker.queryByRole('button', { name: /^Test Session 2|^Codex/ })).not.toBeInTheDocument();
-      fireEvent.click(picker.getByRole('button', { name: /^Test Session 1\s*Running in Pi$/ }));
+    render(() => <Dashboard {...defaultProps} sessions={sessionStore.sessions} workspaceMode={{ value: 'chat', onSelect: () => {} }} />);
+    const age = ageAction();
+    fireEvent.click(age);
+    const picker = within(await screen.findByRole('dialog', { name: 'Clone repository' }));
+    expect(picker.getByText('Clone into a running session')).toBeVisible();
+    expect(picker.getByText('Clone into a new session')).toBeVisible();
+    expect(picker.getByRole('button', { name: /^New Pi session/ })).toBeEnabled();
+    expect(picker.queryByRole('button', { name: /^Test Session 2|^Codex/ })).not.toBeInTheDocument();
+    fireEvent.click(picker.getByRole('button', { name: /^Test Session 1\s*Running in Pi$/ }));
+    expect(sessionStore.cloneRepositoryIntoSession).toHaveBeenCalledWith({ repo: 'team/newest', sessionId: 'sess1' });
+    expect(cloneDialog()).not.toBeInTheDocument();
+    expect(age).toHaveFocus();
+    expect(defaultProps.onCreateSession).not.toHaveBeenCalled();
+  });
+
+  it('REQ-GITHUB-327: appending older repositories preserves the open picker and its return target', async () => {
+    connectedGithub();
+    render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'terminal', onSelect: () => {} }} />);
+    const age = ageAction();
+    age.focus();
+    fireEvent.click(age);
+    const picker = await screen.findByRole('dialog', { name: 'Clone repository' });
+    githubFixture._setRepos([newestRepo, { ...newestRepo, name: 'older', full_name: 'team/older', updated_at: '2025-01-01T00:00:00Z' }]);
+    expect(latest().getByRole('link', { name: 'team/older' })).toBeVisible();
+    expect(picker).toBeVisible();
+    fireEvent.click(within(picker).getByRole('button', { name: 'Close clone picker' }));
+    expect(age).toHaveFocus();
+  });
+
+  it.each(['none', 'non-Pi', 'mixed'] as const)('REQ-GITHUB-327: Code age opens the browser picker with policy-allowed targets (%s)', async targets => {
+    connectedGithub();
+    (sessionStore as any)._setAllowedAgents(['codex', 'pi']);
+    const sessions: SessionWithStatus[] = [{ ...mockSessions[1]!, agentType: 'pi' }];
+    if (targets !== 'none') sessions.push({ ...mockSessions[0]!, agentType: 'codex' });
+    if (targets === 'mixed') sessions.push({ ...mockSessions[0]!, id: 'pi', name: 'Live Pi', agentType: 'pi' });
+    setStoreSessions(sessions);
+    render(() => <Dashboard {...defaultProps} sessions={sessions} workspaceMode={{ value: 'terminal', onSelect: () => {} }} />);
+    const age = ageAction();
+    expect(age).toBeInstanceOf(HTMLButtonElement);
+    expect(age).toHaveAttribute('aria-haspopup', 'dialog');
+    expect(age).toHaveAttribute('aria-expanded', 'false');
+    age.getBoundingClientRect = () => new DOMRect(500, 60, 60, 24);
+    age.focus();
+    // Native buttons dispatch a zero-detail click for keyboard activation.
+    fireEvent.click(age, { detail: 0 });
+    const dialog = await screen.findByRole('dialog', { name: 'Clone repository' });
+    expect(dialog).toHaveAttribute('data-repo', 'team/newest');
+    expect(dialog).toHaveStyle({ left: '240px', top: '92px' });
+    expect(dialog).toContainElement(document.activeElement as HTMLElement);
+    expect(age).toHaveAttribute('aria-expanded', 'true');
+    const picker = within(dialog);
+    expect(picker.getByRole('button', { name: /^Codex/ })).toBeEnabled();
+    expect(picker.getByRole('button', { name: /^Pi/ })).toBeEnabled();
+    expect(picker.queryByRole('button', { name: /Claude Code|New Pi session|Test Session 2/ })).not.toBeInTheDocument();
+    if (targets === 'none') expect(picker.queryByText('Clone into a running session')).not.toBeInTheDocument();
+    else expect(picker.getByRole('button', { name: /^Test Session 1\s*Running in Codex$/ })).toBeEnabled();
+    if (targets === 'mixed') expect(picker.getByRole('button', { name: /^Live Pi\s*Running in Pi$/ })).toBeEnabled();
+    const choices = picker.getAllByRole('button').map(button => button.textContent);
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(dialog).not.toBeInTheDocument();
+    expect(age).toHaveFocus();
+    expect(age).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(screen.getByTestId('github-repo-clone-btn'));
+    const browserPicker = await screen.findByRole('dialog', { name: 'Clone repository' });
+    expect(within(browserPicker).getAllByRole('button').map(button => button.textContent)).toEqual(choices);
+    fireEvent.click(within(browserPicker).getByRole('button', { name: 'Close clone picker' }));
+    expect(sessionStore.createSessionWithClone).not.toHaveBeenCalled();
+    expect(sessionStore.cloneRepositoryIntoSession).not.toHaveBeenCalled();
+    expect(defaultProps.onCreateSession).not.toHaveBeenCalled();
+    fireEvent.click(age);
+    const reopened = within(await screen.findByRole('dialog', { name: 'Clone repository' }));
+    if (targets === 'none') {
+      fireEvent.click(reopened.getByRole('button', { name: /^Codex/ }));
+      expect(sessionStore.createSessionWithClone).toHaveBeenCalledWith('team/newest', 'codex');
+    } else {
+      fireEvent.click(reopened.getByRole('button', { name: /^Test Session 1/ }));
       expect(sessionStore.cloneRepositoryIntoSession).toHaveBeenCalledWith({ repo: 'team/newest', sessionId: 'sess1' });
-      expect(screen.queryByRole('dialog', { name: 'Clone repository' })).not.toBeInTheDocument();
-      expect(defaultProps.onCreateSession).not.toHaveBeenCalled();
-    } finally { counts.mockRestore(); }
+    }
+    await waitFor(() => expect(cloneDialog()).not.toBeInTheDocument());
+    expect(defaultProps.onCreateSession).not.toHaveBeenCalled();
+  });
+
+  it.each(['chat', 'terminal'] as const)('REQ-GITHUB-327: cancels the %s age picker and drops stale choices on mode change', async initial => {
+    connectedGithub();
+    (sessionStore as any)._setAllowedAgents(['codex', 'pi']);
+    setStoreSessions([{ ...mockSessions[0]!, agentType: 'pi' }]);
+    const [mode, setMode] = createSignal<'chat' | 'terminal'>(initial);
+    render(() => <Dashboard {...defaultProps} sessions={sessionStore.sessions} workspaceMode={{ value: mode(), onSelect: setMode }} />);
+    const age = ageAction();
+    age.focus();
+    fireEvent.click(age, { detail: 0 });
+    const dialog = await screen.findByRole('dialog', { name: 'Clone repository' });
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(age).toHaveFocus();
+    fireEvent.click(age);
+    expect(cloneDialog()).toBeVisible();
+    setMode(initial === 'chat' ? 'terminal' : 'chat');
+    await waitFor(() => expect(cloneDialog()).not.toBeInTheDocument());
+    expect(ageAction()).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('clone-picker-backdrop')).not.toBeInTheDocument();
+    fireEvent.click(ageAction());
+    const choices = within(await screen.findByRole('dialog', { name: 'Clone repository' }));
+    if (initial === 'chat') expect(choices.getByRole('button', { name: /^Codex/ })).toBeEnabled();
+    else expect(choices.queryByRole('button', { name: /^Codex/ })).not.toBeInTheDocument();
+    expect(sessionStore.createSessionWithClone).not.toHaveBeenCalled();
+    expect(sessionStore.cloneRepositoryIntoSession).not.toHaveBeenCalled();
+    expect(defaultProps.onCreateSession).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -868,28 +961,22 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     { ...initialRepoPage, page: 1, loading: true },
     { ...initialRepoPage, page: 1, error: 'GitHub returned a server error' },
     { ...initialRepoPage, page: 1, hasMore: true },
-  ])('REQ-GITHUB-327: only a settled empty repository list shows both empty-state lines (%#)', async page => {
-    (githubStore as any)._setEnabled(true);
-    (githubStore as any)._setLogin('octocat');
+  ])('REQ-GITHUB-327: only a settled empty repository list shows both empty-state lines (%#)', page => {
+    githubFixture._setEnabled(true);
+    githubFixture._setLogin('octocat');
     githubFixture._setRepoPage(page);
-    const counts = vi.spyOn(githubApi, 'getGithubOwnedRepoCounts').mockResolvedValue({ counts: null });
-    try {
-      render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'chat', onSelect: () => {} }} />);
-      const details = within(screen.getByRole('region', { name: 'GitHub Details' }));
-      await waitFor(() => expect(details.queryByText(/loading owned repository counts/i)).not.toBeInTheDocument());
-      expect(details.queryByText('NOTHING TO SHOW.')).not.toBeInTheDocument();
-      expect(details.queryByText('GO BUILD SOMETHING.')).not.toBeInTheDocument();
-
-      githubFixture._setRepoPage({ ...initialRepoPage, page: 1 });
-      expect(details.getByText('NOTHING TO SHOW.', { exact: true })).toBeVisible();
-      expect(details.getByText('GO BUILD SOMETHING.', { exact: true })).toBeVisible();
-    } finally { counts.mockRestore(); }
+    render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'chat', onSelect: () => {} }} />);
+    const details = latest();
+    expect(details.queryByText('NOTHING TO SHOW.')).not.toBeInTheDocument();
+    expect(details.queryByText('GO BUILD SOMETHING.')).not.toBeInTheDocument();
+    githubFixture._setRepoPage({ ...initialRepoPage, page: 1 });
+    expect(details.getByText('NOTHING TO SHOW.', { exact: true })).toBeVisible();
+    expect(details.getByText('GO BUILD SOMETHING.', { exact: true })).toBeVisible();
   });
 
   it('REQ-GITHUB-327: retries an unavailable list after Dashboard return and restores both empty lines', async () => {
-    (githubStore as any)._setEnabled(true);
-    (githubStore as any)._setLogin('octocat');
-    const counts = vi.spyOn(githubApi, 'getGithubOwnedRepoCounts').mockResolvedValue({ counts: null });
+    githubFixture._setEnabled(true);
+    githubFixture._setLogin('octocat');
     let finishRetry!: () => void;
     const pendingRetry = new Promise<void>(resolve => { finishRetry = resolve; });
     vi.mocked(githubStore.retryInitialRepos).mockImplementationOnce(async () => {
@@ -906,7 +993,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
       vi.useFakeTimers();
       githubFixture._setRepoPage({ ...initialRepoPage, error: 'GitHub returned a server error', canRetryInitialRepos: true });
       const returnVisit = render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'chat', onSelect: () => {} }} />);
-      const details = within(screen.getByRole('region', { name: 'GitHub Details' }));
+      const details = latest();
       await vi.advanceTimersByTimeAsync(0);
       expect(details.getByText('CONNECTION TO GITHUB', { exact: true })).toBeVisible();
       expect(details.getByText('FAILED. RETRYING.', { exact: true })).toBeVisible();
@@ -921,21 +1008,20 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
       expect(details.getByText('GO BUILD SOMETHING.', { exact: true })).toBeVisible();
       returnVisit.unmount();
 
-      // The confirmed empty list is still usable while owned counts refresh.
-      counts.mockImplementationOnce(() => new Promise(() => {}));
+      // A confirmed empty list is still usable while status refreshes.
       render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'chat', onSelect: () => {} }} />);
-      const reopened = within(screen.getByRole('region', { name: 'GitHub Details' }));
+      const reopened = latest();
       expect(reopened.getByText('NOTHING TO SHOW.', { exact: true })).toBeVisible();
       expect(reopened.getByText('GO BUILD SOMETHING.', { exact: true })).toBeVisible();
-    } finally { vi.useRealTimers(); counts.mockRestore(); }
+    } finally { vi.useRealTimers(); }
   });
 
   it('REQ-GITHUB-332: offers the existing reconnect flow for a non-retryable list failure', async () => {
-    (githubStore as any)._setEnabled(true);
-    (githubStore as any)._setLogin('octocat');
+    githubFixture._setEnabled(true);
+    githubFixture._setLogin('octocat');
     githubFixture._setRepoPage({ ...initialRepoPage, error: 'Repository listing forbidden' });
     render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'chat', onSelect: () => {} }} />);
-    const details = within(screen.getByRole('region', { name: 'GitHub Details' }));
+    const details = latest();
     const reconnect = await details.findByRole('button', { name: 'CLICK HERE TO RECONNECT GITHUB' });
     expect(within(reconnect).getByText('CLICK HERE TO', { exact: true })).toBeVisible();
     expect(within(reconnect).getByText('RECONNECT GITHUB', { exact: true })).toBeVisible();
@@ -945,32 +1031,27 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     expect(await screen.findByTestId('github-tier-dialog')).toBeVisible();
   });
 
-  it.each(['shortcuts', 'counts'])('REQ-GITHUB-332: shows reconnect over cached %s when GitHub rejects the credential', async cached => {
-    (githubStore as any)._setEnabled(true);
-    (githubStore as any)._setLogin('octocat');
-    githubFixture._setRepos([newestRepo]);
-    githubFixture._setRepoPage({ ...initialRepoPage, page: 1 });
-    const counts = vi.spyOn(githubApi, 'getGithubOwnedRepoCounts').mockResolvedValue({ login: 'octocat', counts: cached === 'counts' ? { public: 3, private: 8, total: 11 } : null });
-    try {
-      render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'chat', onSelect: () => {} }} />);
-      const details = within(screen.getByRole('region', { name: 'GitHub Details' }));
-      if (cached === 'counts') expect(await details.findByText('11', { exact: true })).toBeVisible();
-      else expect(await details.findByRole('button', { name: 'Clone into a session: team/newest' })).toBeVisible();
-      githubFixture._setRepoPage({ ...initialRepoPage, page: 1, error: 'GitHub repo list failed', repoErrorCode: 'GITHUB_CREDENTIAL_REJECTED' });
-      expect(await details.findByRole('button', { name: 'CLICK HERE TO RECONNECT GITHUB' })).toBeVisible();
-      expect(details.queryByRole('button', { name: 'Clone into a session: team/newest' })).not.toBeInTheDocument();
-      expect(details.queryByText('11', { exact: true })).not.toBeInTheDocument();
-    } finally { counts.mockRestore(); }
+  it.each(['chat', 'terminal'] as const)('REQ-GITHUB-332: shows reconnect over cached shortcuts after credential rejection in %s', async mode => {
+    connectedGithub();
+    setStoreSessions([{ ...mockSessions[0]!, agentType: 'pi' }]);
+    render(() => <Dashboard {...defaultProps} workspaceMode={{ value: mode, onSelect: () => {} }} />);
+    fireEvent.click(ageAction());
+    expect(cloneDialog()).toBeVisible();
+    githubFixture._setRepoPage({ ...initialRepoPage, page: 1, error: 'GitHub repo list failed', repoErrorCode: 'GITHUB_CREDENTIAL_REJECTED' });
+    expect(await latest().findByRole('button', { name: 'CLICK HERE TO RECONNECT GITHUB' })).toBeVisible();
+    expect(latest().queryByRole('link', { name: 'team/newest' })).not.toBeInTheDocument();
+    expect(latest().queryByRole('button', { name: /Clone into a session/ })).not.toBeInTheDocument();
+    expect(cloneDialog()).not.toBeInTheDocument();
   });
 
   it('REQ-GITHUB-332: offers reconnection instead of retrying a disconnected repository list', async () => {
     vi.useFakeTimers();
-    (githubStore as any)._setEnabled(true);
-    (githubStore as any)._setLogin('octocat');
+    githubFixture._setEnabled(true);
+    githubFixture._setLogin('octocat');
     githubFixture._setRepoPage({ ...initialRepoPage, error: 'GitHub is not connected', repoErrorCode: 'NOT_CONNECTED' });
     try {
       render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'chat', onSelect: () => {} }} />);
-      const details = within(screen.getByRole('region', { name: 'GitHub Details' }));
+      const details = latest();
       expect(details.getByRole('button', { name: 'NOT CONNECTED CONNECT GITHUB' })).toBeVisible();
       await vi.advanceTimersByTimeAsync(5000);
       expect(details.queryByText('FAILED. RETRYING.')).not.toBeInTheDocument();
@@ -978,204 +1059,50 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     } finally { vi.useRealTimers(); }
   });
 
-  it('announces a GitHub authorization failure while the Vibe drawer stays closed', async () => {
-    (githubStore as any)._setEnabled(true);
+  it('announces a GitHub authorization failure in Vibe without a browser', async () => {
+    githubFixture._setEnabled(true);
     const previous = window.location.href;
     window.history.replaceState(window.history.state, '', '/app/?github=denied#dashboard');
     try {
       render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'chat', onSelect: () => {} }} />);
-      const details = within(screen.getByRole('region', { name: 'GitHub Details' }));
+      const details = latest();
       expect(await details.findByRole('status')).toHaveTextContent('GitHub authorization was denied.');
-      expect(screen.getByRole('button', { name: 'Show GitHub & Storage' })).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.queryByTestId('dashboard-panel-right')).not.toBeInTheDocument();
       expect(window.location.search).toBe('');
       expect(window.location.hash).toBe('#dashboard');
     } finally { window.history.replaceState(window.history.state, '', previous); }
   });
 
-  it.each(['desktop', 'tablet', 'mobile'] as const)('adds half a New Session button height in both modes on %s', async viewport => {
-    viewportMock.setViewport?.(viewport);
-    (githubStore as any)._setEnabled(false);
-    const previous = window.location.href;
-    window.history.replaceState(window.history.state, '', '/app/?github=denied');
-    const original = HTMLElement.prototype.getBoundingClientRect;
-    const measure = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      return this.dataset.testid === 'dashboard-new-session' ? new DOMRect(0, 0, 100, 40) : original.call(this);
+  it.each(['chat', 'terminal'] as const)('REQ-GITHUB-335: keeps cached shortcuts through refresh and transient failure in %s', async mode => {
+    connectedGithub();
+    const mount = () => render(() => <Dashboard {...defaultProps} workspaceMode={{ value: mode, onSelect: () => {} }} />);
+    const visit = mount();
+    expect(ageAction()).toBeVisible();
+    visit.unmount();
+    let settle!: () => void;
+    const pending = new Promise<void>(resolve => { settle = resolve; });
+    vi.mocked(githubStore.loadStatus).mockImplementationOnce(async () => {
+      await pending;
+      githubFixture._setRepoPage({ ...initialRepoPage, page: 1, error: 'GitHub temporarily unavailable', repoErrorCode: 'UPSTREAM_ERROR' });
     });
-    try {
-      const [mode, setMode] = createSignal<'chat' | 'terminal'>('chat');
-      render(() => <Dashboard {...defaultProps} workspaceMode={{ value: mode(), onSelect: setMode }} />);
-      const details = await screen.findByRole('region', { name: 'GitHub Details' });
-      expect(within(details).getByRole('status')).toHaveTextContent('GitHub authorization was denied.');
-      const padding = () => getComputedStyle(screen.getByTestId('dashboard-new-session').parentElement!).paddingBlockEnd;
-      expect(padding()).toBe('20px');
-      setMode('terminal');
-      expect(padding()).toBe('20px');
-    } finally {
-      measure.mockRestore();
-      window.history.replaceState(window.history.state, '', previous);
-    }
-  });
-
-  it.each(['mobile', 'tablet', 'desktop'] as const)('sizes the Recent Sessions preview from the first four rendered cards on %s', viewport => {
-    viewportMock.setViewport?.(viewport);
-    (githubStore as any)._setEnabled(false);
-    const cards = [48, 72, 60, 80];
-    const sessions = cards.map((_, i) => ({ ...mockSessions[0]!, id: `preview-${i}` }));
-    const [visible, setVisible] = createSignal(sessions.slice(0, 3));
-    const resize = new EventTarget();
-    vi.stubGlobal('ResizeObserver', class {
-      constructor(private callback: () => void) {}
-      observe() { resize.addEventListener('resize', this.callback); }
-      disconnect() { resize.removeEventListener('resize', this.callback); }
-    });
-    const original = HTMLElement.prototype.getBoundingClientRect;
-    const measure = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      const index = Number(this.dataset.testid?.split('session-card-preview-')[1]);
-      return Number.isInteger(index) ? new DOMRect(0, cards.slice(0, index).reduce((sum, height) => sum + height + 8, 0), 200, cards[index]!) : original.call(this);
-    });
-    try {
-      render(() => <Dashboard {...defaultProps} sessions={visible()} workspaceMode={{ value: 'chat', onSelect: () => {} }} />);
-      const list = screen.getByTestId('session-card-preview-0').parentElement!;
-      const previewHeight = () => list.style.getPropertyValue('--dashboard-session-limit');
-      expect(previewHeight()).toBe('');
-      setVisible(sessions);
-      expect(previewHeight()).toBe('228px');
-      cards[1] = 92;
-      cards[3] = 100;
-      resize.dispatchEvent(new Event('resize'));
-      expect(previewHeight()).toBe('254px');
-      setVisible(sessions.map((session, index) => index === 0 ? { ...session, cardMisses: 3 } : session));
-      expect(screen.queryByTestId('session-card-preview-0')).not.toBeInTheDocument();
-      expect(previewHeight()).toBe('');
-      setVisible(sessions);
-      expect(previewHeight()).toBe('254px');
-      fireEvent.click(screen.getByRole('button', { name: 'Show Storage' }));
-      expect(previewHeight()).toBe(viewport === 'mobile' ? '' : '254px');
-    } finally { measure.mockRestore(); vi.unstubAllGlobals(); }
-  });
-
-  it('shows authoritative owned totals for a connected GitHub App account', async () => {
-    (githubStore as any)._setEnabled(true);
-    (githubStore as any)._setLogin('octocat');
-    (githubStore as any)._setSource('app');
-    const counts = vi.spyOn(githubApi, 'getGithubOwnedRepoCounts')
-      .mockResolvedValue({ login: 'octocat', counts: { private: 8, public: 3, total: 11 } });
-    try {
-      render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'chat', onSelect: () => {} }} />);
-      const details = within(screen.getByRole('region', { name: 'GitHub Details' }));
-      expect(await details.findByText('11', { exact: true })).toBeVisible();
-    } finally { counts.mockRestore(); }
-  });
-
-  it('REQ-GITHUB-321: shows a verified public zero and omits unknown private and total counts', async () => {
-    (githubStore as any)._setEnabled(true);
-    (githubStore as any)._setLogin('octocat');
-    (githubStore as any)._setSource('app');
-    const counts = vi.spyOn(githubApi, 'getGithubOwnedRepoCounts')
-      .mockResolvedValue({ login: 'octocat', counts: { public: 0, private: null, total: null } });
-    try {
-      render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'chat', onSelect: () => {} }} />);
-      const details = within(screen.getByRole('region', { name: 'GitHub Details' }));
-      const publicLabel = await details.findByText('Public repos', { exact: true });
-      expect(within(publicLabel.parentElement!).getByText('0', { exact: true })).toBeVisible();
-      expect(details.queryByText(/^(?:Private repos|Repos|Unavailable)$/)).not.toBeInTheDocument();
-
-      githubFixture._setRepoPage({ ...initialRepoPage, page: 1 });
-      expect(details.getByText('NOTHING TO SHOW.')).toBeVisible();
-      expect(details.getByText('GO BUILD SOMETHING.')).toBeVisible();
-      expect(details.queryByText('Public repos', { exact: true })).not.toBeInTheDocument();
-    } finally { counts.mockRestore(); }
-  });
-
-  it.each(['valid timestamp', 'invalid timestamp'])('keeps initial counts loading when the first repository page arrives (%s)', async kind => {
-    (githubStore as any)._setEnabled(true);
-    (githubStore as any)._setLogin('octocat');
-    const snapshot = { login: 'octocat', counts: { private: 8, public: 3, total: 11 } };
-    let settle!: (value: typeof snapshot) => void;
-    const counts = vi.spyOn(githubApi, 'getGithubOwnedRepoCounts').mockReturnValue(new Promise(resolve => { settle = resolve; }));
-    try {
-      render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'chat', onSelect: () => {} }} />);
-      const details = within(screen.getByRole('region', { name: 'GitHub Details' }));
-      expect(await details.findByText('Loading owned repository counts…')).toBeVisible();
-      githubFixture._setRepos([kind === 'valid timestamp' ? newestRepo : { ...newestRepo, updated_at: 'unknown' }]);
-      githubFixture._setRepoPage({ ...initialRepoPage, page: 1 });
-      expect(details.getByText('Loading owned repository counts…')).toBeVisible();
-      expect(details.queryByRole('button', { name: 'CLICK HERE TO RECONNECT GITHUB' })).not.toBeInTheDocument();
-      expect(details.queryByRole('button', { name: 'Clone into a session: team/newest' })).not.toBeInTheDocument();
-      settle(snapshot);
-      expect(await details.findByText('11', { exact: true })).toBeVisible();
-    } finally { counts.mockRestore(); }
-  });
-
-  it.each(['counts', 'shortcuts'])('keeps cached GitHub %s visible while Dashboard refreshes', async kind => {
-    (githubStore as any)._setEnabled(true);
-    (githubStore as any)._setLogin('octocat');
-    githubFixture._setRepos([newestRepo]);
+    mount();
+    const region = screen.getByRole('region', { name: 'GitHub Latest' });
+    expect(ageAction()).toBeVisible();
+    expect(latest().queryByText(/loading .*repositor/i)).not.toBeInTheDocument();
+    settle();
+    await pending;
+    expect(ageAction()).toBeVisible();
+    expect(latest().queryByText(/RECONNECT GITHUB/)).not.toBeInTheDocument();
     githubFixture._setRepoPage({ ...initialRepoPage, page: 1 });
-    const snapshot = (total: number) => ({ login: 'octocat', counts: { private: total - 3, public: 3, total } });
-    let settleCounts!: (value: ReturnType<typeof snapshot>) => void;
-    const refreshing = new Promise<ReturnType<typeof snapshot>>(resolve => { settleCounts = resolve; });
-    const counts = vi.spyOn(githubApi, 'getGithubOwnedRepoCounts').mockResolvedValue({ counts: null });
-    const updatedRepo = { ...newestRepo, name: 'updated', full_name: 'team/updated' };
-    let settleList!: () => void;
-    const refreshingList = new Promise<void>(resolve => { settleList = resolve; });
-    if (kind === 'counts') counts.mockResolvedValueOnce(snapshot(11)).mockReturnValueOnce(refreshing);
-    const mount = () => render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'chat', onSelect: () => {} }} />);
-    const current = () => within(screen.getByRole('region', { name: 'GitHub Details' }));
-    try {
-      const first = mount();
-      if (kind === 'counts') await current().findByText('11', { exact: true });
-      else await current().findByRole('link', { name: 'team/newest' });
-      first.unmount();
-      if (kind === 'counts') {
-        githubFixture._setRepoPage({ ...initialRepoPage, page: 1, error: 'GitHub temporarily unavailable', repoErrorCode: 'UPSTREAM_ERROR' });
-      } else {
-        vi.mocked(githubStore.loadStatus).mockImplementationOnce(async () => {
-          await refreshingList;
-          githubFixture._setRepos([updatedRepo]);
-        });
-      }
-      mount();
-      if (kind === 'counts') expect(current().getByText('11', { exact: true })).toBeVisible();
-      else expect(current().getByRole('link', { name: 'team/newest' })).toBeVisible();
-      expect(current().queryByText(/loading .*repositor/i)).not.toBeInTheDocument();
-      if (kind === 'counts') {
-        // Quiet list refresh clears its transient error without changing the account.
-        githubFixture._setRepoPage({ ...initialRepoPage, page: 1 });
-        expect(current().getByText('11', { exact: true })).toBeVisible();
-        expect(current().queryByText(/loading .*repositor/i)).not.toBeInTheDocument();
-        settleCounts(snapshot(12));
-        expect(await current().findByText('12', { exact: true })).toBeVisible();
-      } else {
-        settleList();
-        expect(await current().findByRole('link', { name: 'team/updated' })).toBeVisible();
-        expect(current().queryByRole('link', { name: 'team/newest' })).not.toBeInTheDocument();
-      }
-    } finally { counts.mockRestore(); }
+    githubFixture._setRepos([{ ...newestRepo, name: 'updated', full_name: 'team/updated' }]);
+    expect(within(region).getByRole('link', { name: 'team/updated' })).toBeVisible();
+    expect(latest().queryByRole('link', { name: 'team/newest' })).not.toBeInTheDocument();
   });
 
-  it('clears previous repo counts while a different connected account loads', async () => {
-    (githubStore as any)._setEnabled(true);
-    (githubStore as any)._setLogin('octocat');
-    const counts = vi.spyOn(githubApi, 'getGithubOwnedRepoCounts')
-      .mockResolvedValueOnce({ login: 'octocat', counts: { private: 8, public: 3, total: 11 } })
-      .mockImplementationOnce(() => new Promise(() => {}));
-    try {
-      render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'chat', onSelect: () => {} }} />);
-      const details = within(screen.getByRole('region', { name: 'GitHub Details' }));
-      expect(await details.findByText('11', { exact: true })).toBeVisible();
-      (githubStore as any)._setLogin('hubot');
-      expect(details.getByRole('link', { name: '@hubot' })).toBeVisible();
-      expect(details.getByRole('status')).toHaveTextContent('Loading owned repository counts');
-      expect(details.queryByText('11', { exact: true })).not.toBeInTheDocument();
-    } finally { counts.mockRestore(); }
-  });
-
-  it('offers the existing GitHub connection flow from Vibe GitHub Details', async () => {
-    (githubStore as any)._setEnabled(true);
-    render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'chat', onSelect: () => {} }} />);
-    const details = screen.getByRole('region', { name: 'GitHub Details' });
-    const connect = within(details).getByRole('button', { name: 'NOT CONNECTED CONNECT GITHUB' });
+  it.each(['chat', 'terminal'] as const)('REQ-GITHUB-332: offers the stock connection flow in GitHub Latest in %s', async mode => {
+    githubFixture._setEnabled(true);
+    render(() => <Dashboard {...defaultProps} sessions={[]} workspaceMode={{ value: mode, onSelect: () => {} }} />);
+    const connect = latest().getByRole('button', { name: 'NOT CONNECTED CONNECT GITHUB' });
     expect(within(connect).getByText('NOT CONNECTED', { exact: true })).toBeVisible();
     expect(within(connect).getByText('CONNECT GITHUB', { exact: true })).toBeVisible();
     fireEvent.click(connect);
@@ -1375,7 +1302,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
       await vi.advanceTimersByTimeAsync(0);
       expect(within(screen.getByTestId('stat-card-files')).getByText('7')).toBeVisible();
       expect(within(screen.getByTestId('stat-card-size')).getByText('4 KB / 8 KB')).toBeVisible();
-      expect(screen.getByText('FIXTURE')).toBeVisible();
+      expect(screen.getByText('fixture')).toBeVisible();
       await vi.advanceTimersByTimeAsync(360_000);
       expect(requests).toEqual(['/api/storage/stats']);
       (storageStore as typeof storageStore & { _setStats: (stats: unknown) => void })._setStats({ totalFiles: 9, totalFolders: 2, totalSizeBytes: 8192 });
@@ -1410,13 +1337,12 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     // the face would never appear). The mocked loadStatus stands in for the real one —
     // when the Dashboard calls it on mount it flips enabled false→true, exactly as the
     // real store does after GET /status — and the GitHub face must then appear as default.
-    (githubStore as any)._setEnabled(false);
-    (githubStore.loadStatus as any).mockImplementationOnce(() => { (githubStore as any)._setEnabled(true); });
+    githubFixture._setEnabled(false);
+    (githubStore.loadStatus as any).mockImplementationOnce(() => { githubFixture._setEnabled(true); });
     render(() => <Dashboard {...defaultProps} />);
 
     const right = screen.getByTestId('dashboard-panel-right');
-    expect(right.querySelector('.panel-flip-face--github')).not.toBeNull();
-    expect(right.getAttribute('data-face')).toBe('github');
+    expect(within(right).getByRole('heading', { name: 'GitHub Browser' })).toBeVisible();
   });
 
   it('does not sweep Vault IndexedDB caches from the non-authoritative dashboard session props', () => {
@@ -1445,10 +1371,23 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     expect(screen.queryByTestId('splash-cursor')).not.toBeInTheDocument();
   });
 
-  it('renders integrated header with logo text "Codeflare"', () => {
-    render(() => <Dashboard {...defaultProps} />);
-
-    expect(screen.getByText('Codeflare')).toBeInTheDocument();
+  it('REQ-GITHUB-323: renders the shuffling CODEFLARE title in uppercase', () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('matchMedia', (media: string) => ({ media, matches: false }));
+    const random = vi.spyOn(Math, 'random');
+    try {
+      render(() => <Dashboard {...defaultProps} />);
+      const title = screen.getByText('CODEFLARE');
+      random.mockReturnValue(0.1);
+      vi.advanceTimersByTime(3500);
+      expect(title.textContent).toHaveLength('CODEFLARE'.length);
+      expect(title.textContent).not.toBe('CODEFLARE');
+      vi.advanceTimersByTime(3500);
+      expect(title.textContent).toBe('CODEFLARE');
+    } finally {
+      random.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 
   it('REQ-AUTH-017 AC5: Enterprise uses a local avatar without contacting Gravatar', () => {
@@ -1533,29 +1472,158 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     expect(screen.getByTestId('header-user-dropdown-logout')).toBeInTheDocument();
   });
 
-  it('renders tips rotator in left column', () => {
-    render(() => <Dashboard {...defaultProps} />);
-
-    expect(screen.getByTestId('tips-card')).toBeInTheDocument();
+  it('REQ-GITHUB-331: one preference controls the strip and all five guides without hiding actions', () => {
+    connectedGithub();
+    const saved = loadSettings();
+    const guides = [/Open or resume a session/i, /timestamp to clone/i, /how much space/i, /visibility or size/i, /file counts and sizes/i];
+    try {
+      saveSettings({ ...saved, showTips: false });
+      render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'terminal', onSelect: () => {} }} />);
+      const launch = screen.getByTestId('dashboard-new-session');
+      const checkHidden = () => {
+        expect(screen.queryByTestId('tips-card')).toBeNull();
+        expect(screen.queryByText(/Welcome Back/i)).toBeNull();
+        for (const guide of guides) expect(screen.queryByText(guide)).toBeNull();
+        expect(launch).toBeEnabled();
+        expect(screen.getByRole('button', { name: 'Search repositories' })).toBeVisible();
+        expect(screen.getByText('Refresh storage')).toBeVisible();
+      };
+      checkHidden();
+      saveSettings({ ...saved, showTips: true });
+      expect(screen.getByTestId('tips-card')).toBeVisible();
+      for (const guide of guides) {
+        const tip = screen.getByText(guide);
+        expect(tip).toBeVisible();
+        expect(tip.textContent?.split('\n')).toEqual([expect.stringMatching(/\S/), expect.stringMatching(/\S/)]);
+      }
+      saveSettings({ ...saved, showTips: false });
+      checkHidden();
+    } finally {
+      saveSettings(saved);
+    }
   });
 
-  it('renders "+ New Session" button in left column', () => {
-    render(() => <Dashboard {...defaultProps} />);
-
-    expect(screen.getByTestId('dashboard-new-session')).toBeInTheDocument();
+  it.each(['chat', 'terminal'] as const)('REQ-GITHUB-334: zero sessions omit the track without hiding launch, tips or populated summaries in %s', mode => {
+    githubFixture._setEnabled(true);
+    (storageStore as any)._setStats({ totalFiles: 17, totalFolders: 2, totalSizeBytes: 4096, bucketName: 'fixture', maxStorageBytes: null });
+    render(() => <Dashboard {...defaultProps} sessions={[]} workspaceMode={{ value: mode, onSelect: () => {} }} />);
+    expect(screen.queryByText('Recent Sessions')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('dashboard-session-list')).not.toBeInTheDocument();
+    expect(screen.queryByText('Scroll to see more')).not.toBeInTheDocument();
+    expect(screen.getByTestId('tips-card')).toBeVisible();
+    expect(screen.getByTestId('dashboard-new-session')).toBeEnabled();
+    expect(latest().getByRole('button', { name: 'NOT CONNECTED CONNECT GITHUB' })).toBeVisible();
+    expect(screen.getByTestId('stat-card-files')).toHaveTextContent('17');
+    if (mode === 'terminal') expect(screen.getByTestId('storage-browser')).toBeVisible();
   });
 
-  it('renders session cards in left column', () => {
-    render(() => <Dashboard {...defaultProps} />);
-
-    expect(screen.getByTestId('session-card-sess1')).toBeInTheDocument();
-    expect(screen.getByTestId('session-card-sess2')).toBeInTheDocument();
+  it.each(['chat', 'terminal'] as const)('REQ-GITHUB-334: four visible sessions show the cue; only overflow adds a keyboard stop in %s', async mode => {
+    connectedGithub();
+    const rows = Array.from({ length: 12 }, (_, i) => ({ ...mockSessions[0]!, id: `row-${i}`, name: `Workspace ${i}` }));
+    const [sessions, setSessions] = createSignal<SessionWithStatus[]>(rows.slice(0, 1));
+    // jsdom has no layout engine. Supply the settled scrollport measurements,
+    // including content changes without a change in session count.
+    const resize = new EventTarget();
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(private callback: () => void) {}
+      observe() { resize.addEventListener('resize', this.callback); }
+      unobserve() {}
+      disconnect() { resize.removeEventListener('resize', this.callback); }
+    });
+    try {
+      render(() => <Dashboard {...defaultProps} sessions={sessions()} workspaceMode={{ value: mode, onSelect: () => {} }} />);
+      const list = screen.getByTestId('dashboard-session-list');
+      let viewport = 368;
+      let content = 100;
+      Object.defineProperties(list, {
+        clientHeight: { get: () => viewport },
+        scrollHeight: { get: () => Math.max(viewport, content) },
+      });
+      const settle = async (overflow: boolean) => {
+        resize.dispatchEvent(new Event('resize'));
+        await waitFor(() => {
+          expect(screen.getByTestId('dashboard-session-list')).toBe(list);
+          if (within(list).getAllByTestId('session-name').length > 3) {
+            expect(screen.getByText('Scroll to see more')).toBeVisible();
+          } else {
+            expect(screen.queryByText('Scroll to see more')).not.toBeInTheDocument();
+          }
+          if (overflow) {
+            expect(screen.getByRole('region', { name: 'Recent Sessions' })).toBe(list);
+            expect(list.tabIndex).toBe(0);
+          } else {
+            expect(list.tabIndex).toBeLessThan(0);
+          }
+        });
+      };
+      await settle(false);
+      setSessions(rows.slice(0, 3));
+      content = 316;
+      await settle(false);
+      content = 400; // wrapped metrics can overflow with just three cards
+      await settle(true);
+      content = 316;
+      await settle(false);
+      setSessions(rows.slice(0, 4));
+      content = 424;
+      await settle(true);
+      viewport = 424;
+      await settle(false);
+      viewport = 368;
+      await settle(true);
+      setSessions([{ ...rows[0]!, cardMisses: 3 }, ...rows.slice(1, 4)]);
+      content = 316;
+      await settle(false);
+      expect(screen.queryByTestId('session-card-row-0')).not.toBeInTheDocument();
+      setSessions(rows);
+      content = 1288;
+      await settle(true);
+      list.focus();
+      expect(list).toHaveFocus();
+      expect(fireEvent.keyDown(list, { key: 'End', cancelable: true })).toBe(true);
+      expect(fireEvent.wheel(list, { deltaY: 400, cancelable: true })).toBe(true);
+      list.scrollTop = content - viewport;
+      fireEvent.scroll(list);
+      const last = within(list).getByTestId('select-row-11');
+      last.focus();
+      expect(last).toHaveFocus();
+      fireEvent.click(last, { detail: 0 });
+      expect(defaultProps.onOpenSessionById).toHaveBeenCalledWith('row-11');
+      for (const narrow of ['tablet', 'mobile'] as const) {
+        viewportMock.setViewport?.(narrow);
+        viewport = content;
+        await settle(false);
+        expect(last).toBeVisible();
+      }
+      setSessions([]);
+      expect(list).not.toBeInTheDocument();
+      expect(screen.queryByText('Recent Sessions')).not.toBeInTheDocument();
+    } finally { cleanup(); vi.unstubAllGlobals(); }
   });
 
-  it('renders StorageBrowser in right column', () => {
-    render(() => <Dashboard {...defaultProps} />);
-
-    expect(screen.getByTestId('storage-browser')).toBeInTheDocument();
+  it.each(['desktop', 'mobile'] as const)('REQ-ENTERPRISE-019: rechecks download policy only on visible Storage entry on %s', viewport => {
+    viewportMock.setViewport?.(viewport);
+    connectedGithub();
+    const [mode, setMode] = createSignal<'chat' | 'terminal'>('chat');
+    const policyEntries: string[] = [];
+    render(() => <Dashboard {...defaultProps} workspaceMode={{ value: mode(), onSelect: setMode }}
+      onStorageEntry={async () => { policyEntries.push(mode()); return true; }} />);
+    expect(policyEntries).toEqual([]);
+    setMode('terminal');
+    if (viewport === 'mobile') {
+      expect(policyEntries).toEqual([]);
+      fireEvent.click(screen.getByRole('button', { name: 'Show storage' }));
+    }
+    expect(policyEntries).toEqual(['terminal']);
+    setMode('chat');
+    (sessionStore as any)._setR2Ready(false);
+    (sessionStore as any)._setR2Ready(true);
+    expect(policyEntries).toEqual(['terminal']);
+    setMode('terminal');
+    const flip = screen.queryByRole('button', { name: 'Show storage' });
+    if (flip) fireEvent.click(flip);
+    expect(screen.getByRole('heading', { name: 'Storage Browser' })).toBeVisible();
+    expect(policyEntries).toEqual(['terminal', 'terminal']);
   });
 
   it('REQ-STOR-015 AC6: returns from a dashboard file preview to the mounted Storage browser', () => {
@@ -1571,447 +1639,109 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     } finally { storageStore.closePreview(); }
   });
 
-  it('renders StatCards in footer', () => {
+  it('REQ-GITHUB-002 AC5: flips one GitHub/storage face at a time on mobile', async () => {
+    viewportMock.setViewport?.('mobile');
+    connectedGithub();
     render(() => <Dashboard {...defaultProps} />);
-
-    expect(screen.getByTestId('stat-cards')).toBeInTheDocument();
+    const browsers = within(screen.getByTestId('dashboard-panel-right'));
+    const expectGithub = () => {
+      expect(browsers.getByRole('heading', { name: 'GitHub Browser' })).toBeVisible();
+      expect(browsers.getByRole('button', { name: 'Show storage' })).toBeVisible();
+      expect(browsers.queryByRole('heading', { name: 'Storage Browser' })).not.toBeInTheDocument();
+      expect(browsers.queryByRole('button', { name: 'Show GitHub' })).not.toBeInTheDocument();
+    };
+    expectGithub();
+    const repos = browsers.getByRole('region', { name: 'Repositories' });
+    Object.defineProperties(repos, { clientHeight: { value: 264 }, scrollHeight: { value: 800 } });
+    repos.scrollTop = 132;
+    fireEvent.scroll(repos);
+    fireEvent.click(browsers.getByRole('button', { name: 'Show storage' }));
+    expect(browsers.queryByRole('region', { name: 'Repositories' })).not.toBeInTheDocument();
+    expect(browsers.queryByRole('button', { name: 'Show storage' })).not.toBeInTheDocument();
+    expect(browsers.getByRole('heading', { name: 'Storage Browser' })).toBeVisible();
+    const back = browsers.getByRole('button', { name: 'Show GitHub' });
+    await waitFor(() => expect(back).toHaveFocus());
+    fireEvent.click(back);
+    expectGithub();
+    expect(browsers.getByRole('region', { name: 'Repositories' }).scrollTop).toBe(132);
   });
 
-  it('left column has dashboard-panel-left class', () => {
-    render(() => <Dashboard {...defaultProps} />);
-
-    const left = screen.getByTestId('dashboard-panel-left');
-    expect(left.classList.contains('dashboard-panel-left')).toBe(true);
-  });
-
-  it('right column has dashboard-panel-right class', () => {
-    render(() => <Dashboard {...defaultProps} />);
-
-    const right = screen.getByTestId('dashboard-panel-right');
-    expect(right.classList.contains('dashboard-panel-right')).toBe(true);
-  });
-
-  // === Mobile right-column flip face (REQ-GITHUB-010) ===
-
-  it('REQ-GITHUB-002 AC5: flips one GitHub/storage face at a time on mobile', () => {
-    const RealRO = (globalThis as any).ResizeObserver;
-    const RealRAF = globalThis.requestAnimationFrame;
-    const RealCAF = globalThis.cancelAnimationFrame;
-    const realInnerWidth = window.innerWidth;
-    class CapRO { observe() {} unobserve() {} disconnect() {} }
-    (globalThis as any).ResizeObserver = CapRO;
-    (globalThis as any).requestAnimationFrame = (cb: FrameRequestCallback) => { cb(0); return 0; };
-    (globalThis as any).cancelAnimationFrame = () => {};
-    (window as any).innerWidth = 500;
-    const bounds = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      return { height: this.matches('.panel-flip-face') ? 180 : 0 } as DOMRect;
-    });
-    try {
-      viewportMock.setViewport?.('mobile');
-      (githubStore as any)._setEnabled(true);
-      const [mode, setMode] = createSignal<'terminal' | 'chat'>('terminal');
-      render(() => <Dashboard {...defaultProps} workspaceMode={{ value: mode(), onSelect: setMode }} />);
-
-      const right = screen.getByTestId('dashboard-panel-right') as HTMLElement;
-      const githubFace = right.querySelector('.panel-flip-face--github')!;
-      const storageFace = right.querySelector('.panel-flip-face--storage')!;
-      expect(right.getAttribute('data-layout')).toBe('flip');
-      expect(right.style.height).toBe('180px');
-      expect(githubFace.getAttribute('data-active')).toBe('true');
-      expect(storageFace.getAttribute('data-active')).toBe('false');
-
-      fireEvent.click(screen.getByTestId('gh-stub-flip'));
-      expect(githubFace.getAttribute('data-active')).toBe('false');
-      expect(storageFace.getAttribute('data-active')).toBe('true');
-
-      fireEvent.click(screen.getByTestId('storage-flip-btn'));
-      expect(githubFace.getAttribute('data-active')).toBe('true');
-      expect(storageFace.getAttribute('data-active')).toBe('false');
-
-      setMode('chat');
-      fireEvent.click(screen.getByRole('button', { name: 'Show GitHub & Storage' }));
-      expect(right.style.height).toBe('180px');
-      expect(screen.getByRole('button', { name: 'Example repository' })).toBeVisible();
-      fireEvent.click(screen.getByRole('button', { name: 'Show storage' }));
-      expect(screen.queryByRole('button', { name: 'Example repository' })).not.toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Show GitHub' })).toBeVisible();
-    } finally {
-      bounds.mockRestore();
-      (globalThis as any).ResizeObserver = RealRO;
-      (globalThis as any).requestAnimationFrame = RealRAF;
-      (globalThis as any).cancelAnimationFrame = RealCAF;
-      (window as any).innerWidth = realInnerWidth;
+  it.each(['mobile', 'tablet', 'desktop'] as const)('REQ-GITHUB-010: forces the storage face active when GitHub is disabled so the empty GitHub panel cannot cover R2', viewport => {
+    viewportMock.setViewport?.(viewport);
+    const [mode, setMode] = createSignal<'terminal' | 'chat'>('terminal');
+    render(() => <Dashboard {...defaultProps} sessions={[]} workspaceMode={{ value: mode(), onSelect: setMode }} />);
+    expect(screen.getByRole('heading', { name: 'Storage Browser' })).toBeVisible();
+    expect(screen.getByTestId('storage-browser')).toBeVisible();
+    for (const value of ['terminal', 'chat'] as const) {
+      setMode(value);
+      expect(screen.getByTestId('stat-cards')).toBeVisible();
+      expect(screen.queryByRole('region', { name: 'GitHub Latest' })).not.toBeInTheDocument();
+      expect(screen.queryByTestId('github-panel')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /show github|show storage|connect github/i })).not.toBeInTheDocument();
     }
-  });
-
-  it('REQ-GITHUB-010: forces the storage face active when GitHub is disabled so the empty GitHub panel cannot cover R2', () => {
-    (githubStore as any)._setEnabled(false);
-    render(() => <Dashboard {...defaultProps} />);
-
-    const right = screen.getByTestId('dashboard-panel-right');
-    // GitHub unavailable: its face is not rendered at all, so it cannot cover R2.
-    expect(right.querySelector('.panel-flip-face--github')).toBeNull();
-    const storageFace = right.querySelector('.panel-flip-face--storage')!;
-    expect(storageFace.getAttribute('data-active')).toBe('true');
-    expect(right.getAttribute('data-face')).toBe('storage');
-    // Nothing to flip to, so no "Show GitHub" back control is offered.
-    expect(screen.queryByTestId('storage-flip-btn')).not.toBeInTheDocument();
-    // No GitHub panel => the storage panel carries no STORAGE header either
-    // (the header is the parity row that only exists in enterprise mode).
-    expect(screen.queryByTestId('files-panel-title')).not.toBeInTheDocument();
   });
 
   it('REQ-GITHUB-010: defaults to the GitHub face and offers the storage back-button when GitHub is enabled', () => {
     viewportMock.setViewport?.('mobile');
-    (githubStore as any)._setEnabled(true);
+    githubFixture._setEnabled(true);
     render(() => <Dashboard {...defaultProps} />);
-
-    const right = screen.getByTestId('dashboard-panel-right');
-    const githubFace = right.querySelector('.panel-flip-face--github')!;
-    const storageFace = right.querySelector('.panel-flip-face--storage')!;
-    expect(githubFace.getAttribute('data-active')).toBe('true');
-    expect(storageFace.getAttribute('data-active')).toBe('false');
-    expect(right.getAttribute('data-face')).toBe('github');
-    expect(screen.getByTestId('storage-flip-btn')).toBeInTheDocument();
-    // The storage panel gets a STORAGE header mirroring the GitHub panel header.
-    expect(screen.getByTestId('files-panel-title')).toBeInTheDocument();
-    expect(screen.getByTestId('files-panel-header')).toBeInTheDocument();
+    const browsers = within(screen.getByTestId('dashboard-panel-right'));
+    expect(browsers.getByRole('button', { name: 'NOT CONNECTED CONNECT GITHUB' })).toBeVisible();
+    fireEvent.click(browsers.getByRole('button', { name: 'Show storage' }));
+    expect(browsers.getByRole('button', { name: 'Show GitHub' })).toBeEnabled();
+    expect(browsers.getByTestId('files-panel-title')).toHaveTextContent('Storage Browser');
+    expect(browsers.getByTestId('files-panel-header')).toBeVisible();
   });
 
   it('REQ-GITHUB-007: renders the GitHub face as the default for a standard (non-advanced, non-enterprise) session whenever GitHub is enabled — no session-tier gate', () => {
-    (githubStore as any)._setEnabled(true);
+    githubFixture._setEnabled(true);
     (sessionStore as any)._setSessionMode('standard'); // not advanced, not enterprise
     render(() => <Dashboard {...defaultProps} />);
 
     const right = screen.getByTestId('dashboard-panel-right');
     // The GitHub face is rendered and leads — the advanced/enterprise gate is gone,
     // so a plain enabled session still gets the GitHub browser (connect card included).
-    expect(right.querySelector('.panel-flip-face--github')).not.toBeNull();
-    expect(right.getAttribute('data-face')).toBe('github');
+    expect(within(right).getByRole('heading', { name: 'GitHub Browser' })).toBeVisible();
     expect(screen.queryByTestId('storage-flip-btn')).not.toBeInTheDocument();
   });
 
   it('REQ-GITHUB-007: shows the GitHub face for an enterprise session regardless of session mode', () => {
-    (githubStore as any)._setEnabled(true);
+    githubFixture._setEnabled(true);
     (sessionStore as any)._setSessionMode('standard');
     (sessionStore as any)._setEnterpriseMode(true);
     render(() => <Dashboard {...defaultProps} />);
 
     const right = screen.getByTestId('dashboard-panel-right');
-    expect(right.querySelector('.panel-flip-face--github')).not.toBeNull();
-    expect(right.getAttribute('data-face')).toBe('github');
+    expect(within(right).getByRole('heading', { name: 'GitHub Browser' })).toBeVisible();
   });
 
   it('REQ-GITHUB-010: flips GitHub <-> storage when enabled and the flip controls are used', async () => {
     viewportMock.setViewport?.('mobile');
-    (githubStore as any)._setEnabled(true);
+    githubFixture._setEnabled(true);
     render(() => <Dashboard {...defaultProps} />);
 
     const right = screen.getByTestId('dashboard-panel-right');
-    const showStorage = screen.getByTestId('gh-stub-flip');
+    const showStorage = screen.getByTestId('github-flip-btn');
     showStorage.focus();
     fireEvent.click(showStorage, { detail: 0 });
-    expect(right.getAttribute('data-face')).toBe('storage');
+    expect(within(right).getByRole('heading', { name: 'Storage Browser' })).toBeVisible();
     const showGitHub = screen.getByTestId('storage-flip-btn');
     await waitFor(() => expect(showGitHub).toHaveFocus());
     fireEvent.click(showGitHub, { detail: 0 });
-    expect(right.getAttribute('data-face')).toBe('github');
+    expect(within(right).getByRole('heading', { name: 'GitHub Browser' })).toBeVisible();
     await waitFor(() => expect(showStorage).toHaveFocus());
-  });
-
-  it('REQ-GITHUB-010: wires the re-measure observers on the column box + row mutations, never watching the max-height (style) it writes (loop-free observer config)', () => {
-    const roTargets: Element[] = [];
-    const moCalls: Array<{ target: Element; options?: MutationObserverInit }> = [];
-    const RealRO = (globalThis as any).ResizeObserver;
-    const RealMO = (globalThis as any).MutationObserver;
-    class SpyRO { observe(el: Element) { roTargets.push(el); } unobserve() {} disconnect() {} }
-    class SpyMO {
-      observe(el: Element, options?: MutationObserverInit) { moCalls.push({ target: el, options }); }
-      disconnect() {} takeRecords() { return [] as MutationRecord[]; }
-    }
-    (globalThis as any).ResizeObserver = SpyRO;
-    (globalThis as any).MutationObserver = SpyMO;
-    try {
-      (githubStore as any)._setEnabled(true);
-      render(() => <Dashboard {...defaultProps} />);
-      const right = screen.getByTestId('dashboard-panel-right');
-      const githubFace = right.querySelector('.panel-flip-face--github')!;
-      const storageFace = right.querySelector('.panel-flip-face--storage')!;
-
-      // The re-measure IS wired — gutting the observers entirely must fail this test.
-      expect(roTargets).toContain(right);
-      const columnMO = moCalls.filter((c) => c.target === right);
-      expect(columnMO.length).toBeGreaterThan(0);
-
-      // ...but never resize-observe the faces whose max-height we set: a ResizeObserver
-      // on a face we resize WOULD fire on our own writes (a loop edge we must not add).
-      expect(roTargets).not.toContain(githubFace);
-      expect(roTargets).not.toContain(storageFace);
-
-      // The column MutationObserver watches row add/remove only, NEVER attributes —
-      // the max-height we write is a style attribute, so attribute observation would
-      // feed our own writes back as re-measures.
-      for (const c of columnMO) {
-        expect(c.options?.childList).toBe(true);
-        expect(c.options?.attributes).not.toBe(true);
-      }
-    } finally {
-      (globalThis as any).ResizeObserver = RealRO;
-      (globalThis as any).MutationObserver = RealMO;
-    }
-  });
-
-  it('REQ-GITHUB-010: applies the measured natural height as a face max-height, holds steady on a redundant observer callback, and updates only when content height changes (behavioral fixed point — proves no thrash)', () => {
-    let natural = 300;
-    let roCb: () => void = () => {};
-    const measuredWith = { maxHeight: '', flex: '', flexGrow: '' };
-    const RealRO = (globalThis as any).ResizeObserver;
-    const RealRAF = globalThis.requestAnimationFrame;
-    const RealCAF = globalThis.cancelAnimationFrame;
-    const origGBCR = HTMLElement.prototype.getBoundingClientRect;
-    class CapRO { constructor(cb: () => void) { roCb = cb; } observe() {} unobserve() {} disconnect() {} }
-    (globalThis as any).ResizeObserver = CapRO;
-    // Run the rAF-debounced measure synchronously so we can drive it deterministically.
-    (globalThis as any).requestAnimationFrame = (cb: FrameRequestCallback) => { cb(0); return 0; };
-    (globalThis as any).cancelAnimationFrame = () => {};
-    // Stub the face's content height, AND capture its style at the moment it is
-    // measured — so we can prove measureNatural actually neutralized the face
-    // (dropped max-height + flex) before reading the box. Asserting only the height
-    // would still pass if the neutralization were removed; capturing the style makes
-    // the test fail when the fix is reverted.
-    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
-      if (this.classList?.contains('panel-flip-face--github')) {
-        measuredWith.maxHeight = this.style.maxHeight;
-        measuredWith.flex = this.style.flex;
-        measuredWith.flexGrow = this.style.flexGrow;
-      }
-      return { height: natural, width: 0, top: 0, left: 0, right: 0, bottom: 0, x: 0, y: 0, toJSON() {} } as DOMRect;
-    };
-    try {
-      (githubStore as any)._setEnabled(true);
-      render(() => <Dashboard {...defaultProps} />);
-      const right = screen.getByTestId('dashboard-panel-right');
-      const githubFace = right.querySelector('.panel-flip-face--github') as HTMLElement;
-
-      // Initial measure applied the natural content height...
-      expect(githubFace.style.maxHeight).toBe('300px');
-      // ...and it measured UNCONSTRAINED — proving the production fixed point rather
-      // than assuming it (fails if measureNatural stops neutralizing the face).
-      expect(measuredWith.maxHeight).toBe('none');
-      expect(measuredWith.flex === '0 0 auto' || measuredWith.flexGrow === '0').toBe(true);
-      // Redundant observer callback, unchanged content: stays put (idempotent / no thrash).
-      natural = 300;
-      roCb();
-      expect(githubFace.style.maxHeight).toBe('300px');
-      // Content grew: the next callback re-measures and updates.
-      natural = 400;
-      roCb();
-      expect(githubFace.style.maxHeight).toBe('400px');
-    } finally {
-      HTMLElement.prototype.getBoundingClientRect = origGBCR;
-      (globalThis as any).ResizeObserver = RealRO;
-      (globalThis as any).requestAnimationFrame = RealRAF;
-      (globalThis as any).cancelAnimationFrame = RealCAF;
-    }
-  });
-
-  it('REQ-GITHUB-010: sizes the GitHub face to its FULL list content (chrome + scroller.scrollHeight), not the collapsed scroller box — a long repo list is never undercounted', () => {
-    let roCb: () => void = () => {};
-    const CHROME = 120;    // header + search: the face box minus the (collapsed) scroller box
-    const CONTENT = 1200;  // full scroll content of a long repo list (e.g. 20 rows)
-    const RealRO = (globalThis as any).ResizeObserver;
-    const RealRAF = globalThis.requestAnimationFrame;
-    const RealCAF = globalThis.cancelAnimationFrame;
-    const origGBCR = HTMLElement.prototype.getBoundingClientRect;
-    class CapRO { constructor(cb: () => void) { roCb = cb; } observe() {} unobserve() {} disconnect() {} }
-    (globalThis as any).ResizeObserver = CapRO;
-    (globalThis as any).requestAnimationFrame = (cb: FrameRequestCallback) => { cb(0); return 0; };
-    (globalThis as any).cancelAnimationFrame = () => {};
-    // Under the neutralized (flex:0 0 auto) measure the overflow:auto list lays out
-    // COLLAPSED: the face box reports only its chrome and the scroller box reports ~0,
-    // while the list's true height lives in scrollHeight. measureNatural must add
-    // scrollHeight — reading the collapsed box is the undercount that showed 2 of 20 repos.
-    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
-      const height = this.classList?.contains('github-repo-rows')
-        ? 0
-        : this.classList?.contains('panel-flip-face--github')
-          ? CHROME
-          : 0;
-      return { height, width: 0, top: 0, left: 0, right: 0, bottom: 0, x: 0, y: 0, toJSON() {} } as DOMRect;
-    };
-    try {
-      (githubStore as any)._setEnabled(true);
-      render(() => <Dashboard {...defaultProps} />);
-      const right = screen.getByTestId('dashboard-panel-right');
-      const githubFace = right.querySelector('.panel-flip-face--github') as HTMLElement;
-      // The real GitHubPanel renders `.github-repo-rows`; the stub omits it, so inject
-      // the scroller with a large scroll content but a collapsed laid-out box.
-      const scroller = document.createElement('div');
-      scroller.className = 'github-repo-rows';
-      Object.defineProperty(scroller, 'scrollHeight', { value: CONTENT, configurable: true });
-      githubFace.appendChild(scroller);
-      // Re-measure now that the list content exists.
-      roCb();
-      // chrome (120) + full content (1200) = 1320 — NOT the collapsed 120-only box.
-      expect(githubFace.style.maxHeight).toBe(`${CHROME + CONTENT}px`);
-    } finally {
-      HTMLElement.prototype.getBoundingClientRect = origGBCR;
-      (globalThis as any).ResizeObserver = RealRO;
-      (globalThis as any).requestAnimationFrame = RealRAF;
-      (globalThis as any).cancelAnimationFrame = RealCAF;
-    }
-  });
-
-  it('REQ-GITHUB-010: sizes the Storage face to its full list content (chrome + scroller.scrollHeight) via the .storage-drop-zone selector', () => {
-    let roCb: () => void = () => {};
-    const CHROME = 90;
-    const CONTENT = 1500;
-    const RealRO = (globalThis as any).ResizeObserver;
-    const RealRAF = globalThis.requestAnimationFrame;
-    const RealCAF = globalThis.cancelAnimationFrame;
-    const origGBCR = HTMLElement.prototype.getBoundingClientRect;
-    class CapRO { constructor(cb: () => void) { roCb = cb; } observe() {} unobserve() {} disconnect() {} }
-    (globalThis as any).ResizeObserver = CapRO;
-    (globalThis as any).requestAnimationFrame = (cb: FrameRequestCallback) => { cb(0); return 0; };
-    (globalThis as any).cancelAnimationFrame = () => {};
-    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
-      const height = this.classList?.contains('storage-drop-zone')
-        ? 0
-        : this.classList?.contains('panel-flip-face--storage')
-          ? CHROME
-          : 0;
-      return { height, width: 0, top: 0, left: 0, right: 0, bottom: 0, x: 0, y: 0, toJSON() {} } as DOMRect;
-    };
-    try {
-      (githubStore as any)._setEnabled(true);
-      render(() => <Dashboard {...defaultProps} />);
-      const right = screen.getByTestId('dashboard-panel-right');
-      const storageFace = right.querySelector('.panel-flip-face--storage') as HTMLElement;
-      const scroller = document.createElement('div');
-      scroller.className = 'storage-drop-zone';
-      Object.defineProperty(scroller, 'scrollHeight', { value: CONTENT, configurable: true });
-      storageFace.appendChild(scroller);
-      roCb();
-      expect(storageFace.style.maxHeight).toBe(`${CHROME + CONTENT}px`);
-    } finally {
-      HTMLElement.prototype.getBoundingClientRect = origGBCR;
-      (globalThis as any).ResizeObserver = RealRO;
-      (globalThis as any).requestAnimationFrame = RealRAF;
-      (globalThis as any).cancelAnimationFrame = RealCAF;
-    }
-  });
-
-  it('REQ-GITHUB-010: GitHub unavailable → GitHub face is not rendered and Storage is the sole face with no max-height cap (single-panel fills the full-height column)', () => {
-    let roCb: () => void = () => {};
-    const RealRO = (globalThis as any).ResizeObserver;
-    const RealRAF = globalThis.requestAnimationFrame;
-    const RealCAF = globalThis.cancelAnimationFrame;
-    class CapRO { constructor(cb: () => void) { roCb = cb; } observe() {} unobserve() {} disconnect() {} }
-    (globalThis as any).ResizeObserver = CapRO;
-    (globalThis as any).requestAnimationFrame = (cb: FrameRequestCallback) => { cb(0); return 0; };
-    (globalThis as any).cancelAnimationFrame = () => {};
-    try {
-      (githubStore as any)._setEnabled(false);
-      render(() => <Dashboard {...defaultProps} />);
-      const right = screen.getByTestId('dashboard-panel-right');
-      // No empty GitHub face left in the column to push Storage down...
-      expect(right.querySelector('.panel-flip-face--github')).toBeNull();
-      // ...and Storage carries no measured cap, so it fills the full-height column
-      // instead of capping to its content and pinning to the bottom with a gap above.
-      const storageFace = right.querySelector('.panel-flip-face--storage') as HTMLElement;
-      expect(storageFace).not.toBeNull();
-      roCb();
-      expect(storageFace.style.maxHeight).toBe('');
-    } finally {
-      (globalThis as any).ResizeObserver = RealRO;
-      (globalThis as any).requestAnimationFrame = RealRAF;
-      (globalThis as any).cancelAnimationFrame = RealCAF;
-    }
-  });
-
-  it.each(['desktop', 'tablet'] as const)('updates the open Vibe browser split as content changes on %s', async viewport => {
-    viewportMock.setViewport?.(viewport);
-    (githubStore as any)._setEnabled(true);
-    let githubHeight = 180;
-    let storageHeight = 580;
-    const bounds = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      const height = this.matches('.panel-flip-face--github') ? githubHeight
-        : this.matches('.panel-flip-face--storage') ? storageHeight : 0;
-      return { height } as DOMRect;
-    });
-    try {
-      render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'chat', onSelect: () => {} }} />);
-      fireEvent.click(screen.getByRole('button', { name: 'Show GitHub & Storage' }));
-      const browsers = screen.getByTestId('dashboard-panel-right');
-      const github = browsers.querySelector<HTMLElement>('.panel-flip-face--github');
-      const storage = browsers.querySelector<HTMLElement>('.panel-flip-face--storage');
-      const repo = document.createElement('div');
-      repo.textContent = 'Sample repository';
-      screen.getByTestId('github-panel-stub').append(repo);
-      await waitFor(() => {
-        expect(github).toHaveStyle({ maxHeight: '180px' });
-        expect(storage).toHaveStyle({ maxHeight: '580px' });
-      });
-      githubHeight = 560;
-      storageHeight = 150;
-      const nextRepo = document.createElement('div');
-      nextRepo.textContent = 'Another repository';
-      repo.after(nextRepo);
-      await waitFor(() => {
-        expect(github).toHaveStyle({ maxHeight: '560px' });
-        expect(storage).toHaveStyle({ maxHeight: '150px' });
-      });
-    } finally {
-      cleanup();
-      bounds.mockRestore();
-    }
   });
 
   it.each(['desktop', 'tablet'] as const)('REQ-GITHUB-010: keeps both Code browsers without flip controls on %s', viewport => {
     viewportMock.setViewport?.(viewport);
-    (githubStore as any)._setEnabled(true);
+    githubFixture._setEnabled(true);
     render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'terminal', onSelect: () => {} }} />);
-    expect(screen.getByTestId('github-panel-stub')).toBeVisible();
-    expect(screen.getByTestId('storage-browser')).toBeVisible();
-    expect(screen.queryByTestId('gh-stub-flip')).not.toBeInTheDocument();
+    const browsers = within(screen.getByTestId('dashboard-panel-right'));
+    expect(browsers.getByRole('heading', { name: 'GitHub Browser' })).toBeVisible();
+    expect(browsers.getByRole('heading', { name: 'Storage Browser' })).toBeVisible();
+    expect(browsers.getByTestId('storage-browser')).toBeVisible();
+    expect(screen.queryByTestId('github-flip-btn')).not.toBeInTheDocument();
     expect(screen.queryByTestId('storage-flip-btn')).not.toBeInTheDocument();
-  });
-
-  it('REQ-GITHUB-012: sizes each mobile flip face to its own capped content height', () => {
-    viewportMock.setViewport?.('mobile');
-    const RealRAF = globalThis.requestAnimationFrame;
-    const RealCAF = globalThis.cancelAnimationFrame;
-    const origGBCR = HTMLElement.prototype.getBoundingClientRect;
-    const realInnerWidth = window.innerWidth;
-    const realInnerHeight = window.innerHeight;
-    (globalThis as any).requestAnimationFrame = (cb: FrameRequestCallback) => { cb(0); return 0; };
-    (globalThis as any).cancelAnimationFrame = () => {};
-    (window as any).innerWidth = 500;
-    (window as any).innerHeight = 400;
-    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
-      const height = this.classList?.contains('panel-flip-face--github') ? 180
-        : this.classList?.contains('panel-flip-face--storage') ? 420 : 0;
-      return { height, width: 0, top: 0, left: 0, right: 0, bottom: 0, x: 0, y: 0, toJSON() {} } as DOMRect;
-    };
-    try {
-      (githubStore as any)._setEnabled(true);
-      render(() => <Dashboard {...defaultProps} />);
-      const right = screen.getByTestId('dashboard-panel-right') as HTMLElement;
-      expect(right.style.height).toBe('180px');
-      fireEvent.click(screen.getByTestId('gh-stub-flip'));
-      expect(right.style.height).toBe('300px');
-      (window as any).innerHeight = 600;
-      window.dispatchEvent(new Event('resize'));
-      expect(right.style.height).toBe('420px');
-      fireEvent.click(screen.getByTestId('storage-flip-btn'));
-      expect(right.style.height).toBe('180px');
-    } finally {
-      HTMLElement.prototype.getBoundingClientRect = origGBCR;
-      (globalThis as any).requestAnimationFrame = RealRAF;
-      (globalThis as any).cancelAnimationFrame = RealCAF;
-      (window as any).innerWidth = realInnerWidth;
-      (window as any).innerHeight = realInnerHeight;
-    }
   });
 
   // === Expansion Tests ===
@@ -2236,7 +1966,8 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     render(() => <Dashboard {...defaultProps} />);
 
     const btn = screen.getByTestId('dashboard-new-session');
-    expect(btn.textContent).toBe('+ New Session');
+    expect(btn).toHaveTextContent('New Session');
+    expect(btn).toHaveAccessibleName('Create new session');
 
     cleanup();
   });
@@ -2279,7 +2010,8 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
 
     (sessionStore as any)._setManagedReleaseStatus('current');
     await waitFor(() => expect(screen.getByTestId('dashboard-new-session')).toBeEnabled());
-    expect(screen.getByTestId('dashboard-new-session')).toHaveTextContent('+ New Session');
+    expect(screen.getByTestId('dashboard-new-session')).toHaveTextContent('New Session');
+    expect(screen.getByTestId('dashboard-new-session')).toHaveAccessibleName('Create new session');
     expect(screen.getByTestId('create-session-dialog')).toHaveAttribute('data-open', 'false');
   });
 
@@ -2387,7 +2119,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
 
     const button = screen.getByTestId('dashboard-new-session');
     expect(button).toBeDisabled();
-    expect(button.textContent).toBe('Upgrading 25 / 100');
+    expect(button.textContent).toBe('UPGRADING\n25/100');
     expect(button).toHaveAttribute('aria-label', 'Upgrading managed resources, 25 of 100 complete');
     expect(button.getAttribute('style')).toContain('linear-gradient');
     expect(button.getAttribute('style')).toContain('var(--color-accent) 0%');
@@ -2398,6 +2130,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     (sessionStore as any)._setManagedReleaseProgress({ phase: 'writing', completed: 100, total: 100 });
     render(() => <Dashboard {...defaultProps} />);
     const complete = screen.getByTestId('dashboard-new-session');
+    expect(complete.textContent).toBe('UPGRADING\n100/100');
     expect(complete.getAttribute('style')).toContain('var(--color-accent) 100%');
   });
 

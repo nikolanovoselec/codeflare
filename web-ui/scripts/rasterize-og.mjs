@@ -13,12 +13,12 @@ const svgPath = resolve(here, '../public/og.svg');
 const pngPath = resolve(here, '../public/og.png');
 
 // og.svg references "JetBrains Mono" by name; resvg has no system fonts in CI,
-// so the font files are committed under scripts/fonts and loaded explicitly.
+// so the font files are committed under public/fonts and loaded explicitly.
 // Without these the text silently drops out of the render.
 const fontFiles = [
-  resolve(here, 'fonts/JetBrainsMono-Regular.ttf'),
-  resolve(here, 'fonts/JetBrainsMono-SemiBold.ttf'),
-  resolve(here, 'fonts/JetBrainsMono-Bold.ttf'),
+  resolve(here, '../public/fonts/JetBrainsMono-Regular.ttf'),
+  resolve(here, '../public/fonts/JetBrainsMono-SemiBold.ttf'),
+  resolve(here, '../public/fonts/JetBrainsMono-Bold.ttf'),
 ];
 
 // The OG card is authored at 1200x630; render at 1200px width.

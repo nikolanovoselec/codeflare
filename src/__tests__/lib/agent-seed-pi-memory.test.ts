@@ -323,18 +323,24 @@ describe('Pi memory-vault behavioral tests (REQ-MEM-001/002/010, REQ-VAULT-003/0
   it('REQ-VAULT-007: Pi is self-contained - merge-vault-graph.py is preseeded into .pi/agent/scripts', () => {
     const piScript = AGENTS_SEEDED_CONFIGS.find((d) => d.key === '.pi/agent/scripts/merge-vault-graph.py');
     expect(piScript, 'merge-vault-graph.py must be preseeded for Pi').toBeTruthy();
-    expect(piScript?.content).toContain('REQ-MEM-009');
-    expect(piScript?.content).toContain('nx.compose');
+    expect(piScript?.modes).toContain('advanced');
+    expect(AGENTS_SEEDED_CONFIGS.filter(document => document.key.endsWith('/build-memory-graph.py'))).toEqual([]);
   });
 
-  it('REQ-AGENT-023 AC4: codeflare-pi.ts tolerates missing graph and reports present graph', () => {
-    const cp = AGENTS_SEEDED_CONFIGS.find((d) => d.key === '.pi/agent/extensions/codeflare-pi.ts');
-    expect(cp?.content).toContain('graphSummary');
-    expect(cp?.content).toContain('Graphify repo graph available');
-    expect(cp?.content).toContain('graphify-out');
-    expect(cp?.content).toContain('fallbackGraphifyToolResult');
-    expect(cp?.content).toContain('/home/user/workspace/graphify-out');
-    expect(cp?.content).toContain('--graph');
+  it('REQ-MEM-008: capture and semantic extraction prompts ship only in advanced mode', () => {
+    for (const key of [
+      '.pi/agent/prompts/memory-agent-prompt.md', '.pi/agent/prompts/vault-extract-prompt.md',
+      '.claude/plugins/codeflare-memory/scripts/memory-agent-prompt.md',
+      '.claude/plugins/codeflare-vault/scripts/vault-extract-prompt.md',
+    ]) {
+      const contract = AGENTS_SEEDED_CONFIGS.find(document => document.key === key);
+      expect(contract?.modes).toEqual(['advanced']);
+    }
+  });
+
+  it('REQ-AGENT-023 AC4: both Pi modes include the on-demand graph tools', () => {
+    const tools = AGENTS_SEEDED_CONFIGS.find(d => d.key === '.pi/agent/extensions/graphify-native.ts');
+    expect(tools?.modes).toEqual(['default', 'advanced']);
   });
 
   it('REQ-AGENT-023 / REQ-AGENT-043: Pi graphify scripts split initial build from refresh and keep memory caps', () => {

@@ -30,9 +30,9 @@ If none of the three exist, the project is greenfield; proceed from the conversa
 - Plan for future growth
 - Ensure consistency across codebase
 
-## Graph-first for system orientation
+## Optional Graphify queries for system orientation
 
-When `graphify-out/graph.json` exists, the graph is your first read. Architecture proposals built without first looking at what already exists drift into "Not Invented Here" within a few iterations.
+Use source and tests directly. Only if the user explicitly requests Graphify, supplement them with these queries:
 
 - `mcp__graphify__god_nodes(top_k=20)` + `mcp__graphify__get_community(<god_node>)` — the system's actual structural backbone. Use as the input to "what does this codebase already do" before proposing additions.
 - `mcp__graphify__query_graph("<feature concept>")` — find existing analogues before introducing a new abstraction. If a similar pattern already exists, the right move is usually "extend the existing one" rather than "add a parallel one".
@@ -40,11 +40,11 @@ When `graphify-out/graph.json` exists, the graph is your first read. Architectur
 - `mcp__graphify__shortest_path(<entry>, <data store>)` — concrete proof of a data-flow path; cite it in the ADR rather than describing the path in prose.
 - `mcp__graphify__graph_stats()` — sanity-check the scope ("3 modules touched" vs "47 modules touched") before deciding architecture vs surgical fix.
 
-Fall back to Read for full file content when designing concrete contracts.
+Verify all conclusions against current source.
 
 ## Cross-session signals (user preferences and prior decisions)
 
-Before proposing a structural change, query the unified global graph:
+Check existing ADRs and user preferences. Only on explicit Graphify request:
 
 - `mcp__graphify__query_graph("user preferences architecture")` and `query_graph("<project> conventions")` — surface accumulated user decisions across sessions. A user who has previously rejected "extract this into a service" in five different forms is not going to accept it in the sixth.
 - `mcp__graphify__query_graph("ADR")` — surface ADR-tagged nodes that may already settle the trade-off you are about to evaluate. Never propose a structure that contradicts a Status: Accepted ADR without explicitly opening a "supersedes AD-N" entry.
@@ -59,7 +59,7 @@ When the user pushes back on a proposal, sparring is welcome — defend it with 
 - If neither exists, proceed with requirements from conversation (projects without SDD are fully supported)
 
 ### 1. Current State Analysis
-- Run the Graph-first queries above first
+- Read the existing implementation and trace relevant callers
 - Identify patterns and conventions
 - Assess scalability limitations
 
@@ -122,7 +122,7 @@ For each design decision, document:
 
 ## Pattern selection
 
-Apply patterns (Repository, Service Layer, CQRS, Event-Driven, Container/Presenter, etc.) only when the codebase already has at least one analogous use OR the AC explicitly needs the pattern's guarantees. New patterns introduced for "future flexibility" without a concrete second call site become dead abstractions within a few iterations. Use `mcp__graphify__query_graph("<pattern name>")` to verify the codebase has — or doesn't have — analogues before proposing one.
+Apply patterns (Repository, Service Layer, CQRS, Event-Driven, Container/Presenter, etc.) only when the codebase already has at least one analogous use OR the AC explicitly needs the pattern's guarantees. New patterns introduced for "future flexibility" without a concrete second call site become dead abstractions within a few iterations. Search current source to verify the codebase has — or doesn't have — analogues before proposing one.
 
 ## Architecture Decision Records (ADRs)
 
@@ -164,14 +164,14 @@ When designing a new system or feature:
 
 ## Known failure modes (watch yourself here)
 
-- **Proposing parallel abstractions** instead of extending existing ones. Run `mcp__graphify__query_graph("<feature concept>")` before proposing a new module; if an analogue exists, default to extending it.
+- **Proposing parallel abstractions** instead of extending existing ones. Search for existing analogues before proposing a new module; if an analogue exists, default to extending it.
 - **Contradicting Accepted ADRs without an explicit "supersedes" entry**. Re-read `documentation/decisions/README.md` before proposing; if your design rejects a settled trade-off, open a new ADR that names AD-N and explains why the trade-off changed.
 - **Over-engineering for scale that won't be reached**. Treat scale tiers as hypotheses, not requirements. "10K users" architecture today, "100K" when there's evidence of 10K. Don't pre-build for 1M.
 - **Mistaking textbook patterns for solutions**. CQRS, Event Sourcing, microservices solve specific problems. Cite the concrete problem the pattern addresses in the AC or reject the pattern.
 
 ## Exit checklist (verify before reporting done)
 
-- [ ] Proposal is grounded in `mcp__graphify__god_nodes()` + `get_community()` reads of the existing codebase, not in textbook defaults
+- [ ] Proposal is grounded in direct reads of the existing codebase, not in textbook defaults
 - [ ] Every new abstraction has at least two real call sites it serves (or one with a documented second arriving within the AC scope)
 - [ ] No proposed structure contradicts an Accepted ADR without an explicit `supersedes AD-N` entry
 - [ ] Trade-off table written with concrete Pros/Cons/Alternatives — not just "yes we should do this"

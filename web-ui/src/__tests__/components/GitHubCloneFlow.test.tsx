@@ -8,10 +8,33 @@ vi.mock('../../stores/terminal', () => ({
     ownsSession: () => false, registerSessionStoppedCallback: vi.fn() },
   registerProcessNameCallback: vi.fn(), sendInputToTerminal: () => false,
 }));
+import ClonePicker from '../../components/github/ClonePicker';
 import RepoRow from '../../components/github/RepoRow';
 import { sessionStore } from '../../stores/session';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); sessionStore.setAllowedAgents(null); });
+
+it('REQ-GITHUB-328: cancelling the browser clone picker restores focus without creating or starting a session', () => {
+  sessionStore.setAllowedAgents(['codex']);
+  const requests: string[] = [];
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+    requests.push(String(input));
+    return Response.json({ error: 'Unexpected request' }, { status: 400 });
+  });
+  const repo = { full_name: 'team/docs', name: 'docs', owner: 'team', size: 0,
+    private: true, visibility: 'private', default_branch: 'trunk', updated_at: '2026-01-01T00:00:00Z' };
+  render(() => <RepoRow repo={repo} />);
+  const trigger = screen.getByRole('button', { name: /clone.*docs/i });
+  trigger.focus();
+  fireEvent.click(trigger, { detail: 0 });
+  const choice = screen.getByRole('button', { name: /^Codex/ });
+  expect(choice).toBeEnabled();
+  expect(screen.queryByRole('button', { name: /^New Pi session/ })).not.toBeInTheDocument();
+  fireEvent.keyDown(choice, { key: 'Escape' });
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(trigger).toHaveFocus();
+  expect(requests).toEqual([]);
+});
 
 it('REQ-GITHUB-004 AC4: choosing a new-session agent sends the eventual creation request without a ref', async () => {
   await verifyCloneLaunch(false);
@@ -47,14 +70,13 @@ it('retries a saved Vibe clone from Code on its original Chat surface', async ()
     });
     throw new Error(`Unexpected clone peer: ${url}`);
   });
-  render(() => <RepoRow repo={repo} vibeOnly />);
-  fireEvent.click(screen.getByRole('button', { name: 'Clone' }));
+  render(() => <ClonePicker repo={repo} vibeOnly onClose={() => {}} />);
   fireEvent.click(screen.getByRole('button', { name: /^New Pi session/ }));
   await screen.findByRole('button', { name: 'Retry Start' });
   cleanup();
   sessionStore.setActiveSession(null);
   render(() => <RepoRow repo={repo} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Clone' }));
+  fireEvent.click(screen.getByRole('button', { name: /clone.*retry/i }));
   fireEvent.click(screen.getByRole('button', { name: 'Retry Start' }));
   try {
     await waitFor(() => expect(startRequests).toEqual([{ surface: 'chat' }, { surface: 'chat' }]));
@@ -90,13 +112,15 @@ async function verifyCloneLaunch(vibeOnly: boolean) {
     if (url === '/api/preferences') return Response.json({ lastAgentType: agentType });
     throw new Error(`Unexpected creation peer: ${url}`);
   });
-  render(() => <RepoRow vibeOnly={vibeOnly} repo={{ full_name: 'octocat/hello', name: 'hello', owner: 'octocat',
-    private: false, visibility: 'public', default_branch: 'trunk', updated_at: '2026-01-01T00:00:00Z' }} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Clone' }));
+  const repo = { full_name: 'octocat/hello', name: 'hello', owner: 'octocat', size: 1536,
+    private: false, visibility: 'public', default_branch: 'trunk', updated_at: '2026-01-01T00:00:00Z' };
   if (vibeOnly) {
+    render(() => <ClonePicker repo={repo} vibeOnly onClose={() => {}} />);
     expect(screen.queryByTestId('clone-picker-agent-codex')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^New Pi session/ }));
   } else {
+    render(() => <RepoRow repo={repo} />);
+    fireEvent.click(screen.getByRole('button', { name: /clone.*hello/i }));
     expect(screen.getByTestId('clone-picker-agent-pi')).toBeEnabled();
     fireEvent.click(screen.getByTestId('clone-picker-agent-codex'));
   }

@@ -390,6 +390,29 @@ describe('Storage Store', () => {
       expect(storageStore.loadMoreError).toBeNull();
     });
 
+    it('REQ-STOR-018 AC4: returning to the same prefix cannot let an old append settle a new one', async () => {
+      const stale = deferred<typeof pageTwo>();
+      const current = deferred<typeof pageTwo>();
+      mockBrowseStorage.mockResolvedValueOnce(pageOne).mockReturnValueOnce(stale.promise)
+        .mockResolvedValueOnce({ objects: [], prefixes: [], isTruncated: false })
+        .mockResolvedValueOnce(pageOne).mockReturnValueOnce(current.promise);
+      await storageStore.browse('Notes/');
+      const firstAppend = storageStore.loadMore();
+      await storageStore.navigateTo('Other/');
+      await storageStore.navigateTo('Notes/');
+      const latestAppend = storageStore.loadMore();
+      stale.resolve(pageTwo);
+      await firstAppend;
+      expect(storageStore.objects).toEqual(pageOne.objects);
+      expect(storageStore.prefixes).toEqual(pageOne.prefixes);
+      expect(storageStore.loadingMore).toBe(true);
+      current.resolve({ ...pageTwo, objects: [], prefixes: ['Notes/latest/'] });
+      await latestAppend;
+      expect(storageStore.prefixes).toEqual(['Notes/archive/', 'Notes/latest/']);
+      expect(storageStore.objects).toEqual(pageOne.objects);
+      expect(storageStore.loadingMore).toBe(false);
+    });
+
     it('ignores a continuation failure after a replacement browse', async () => {
       const oldPage = deferred<typeof pageTwo>();
       mockBrowseStorage
@@ -960,6 +983,160 @@ describe('Storage Store', () => {
   // fetchStats
   // ==========================================================================
   describe('fetchStats()', () => {
+    const usage = { totalFiles: 3, totalFolders: 1, totalSizeBytes: 120, bucketName: 'owner-a', maxStorageBytes: 4096 };
+    const details = { ...usage, folderTotals: { 'Reports/': { count: 2, sizeBytes: 81 } } };
+
+    it('REQ-STOR-056 AC6: coarse polling cannot supply folder totals and a changed summary invalidates them', async () => {
+      mockGetStats.mockResolvedValueOnce(structuredClone(details));
+      await storageStore.fetchStats();
+      updateStatsFromBatch({ totalFiles: 3, totalFolders: 1, totalSizeBytes: 120 });
+      expect(storageStore.stats).toEqual(details);
+      updateStatsFromBatch({ totalFiles: 3, totalFolders: 1, totalSizeBytes: 141 });
+      expect(storageStore.stats).toEqual({ ...usage, totalSizeBytes: 141 });
+    });
+
+    it('REQ-STOR-056 AC6: changed ancillary totals fence an older pending detailed response', async () => {
+      const pending = deferred<typeof details>();
+      mockGetStats.mockResolvedValueOnce(structuredClone(details)).mockReturnValueOnce(pending.promise);
+      await storageStore.fetchStats();
+      const read = storageStore.fetchStats();
+      updateStatsFromBatch({ totalFiles: 3, totalFolders: 1, totalSizeBytes: 141 });
+      pending.resolve(structuredClone(details));
+      await read;
+      expect(storageStore.stats).toEqual({ ...usage, totalSizeBytes: 141 });
+    });
+
+    it('REQ-STOR-056 AC6: initial ancillary totals allow pending bucket and quota hydration', async () => {
+      const pending = deferred<typeof details>();
+      mockGetStats.mockReturnValueOnce(pending.promise);
+      const read = storageStore.fetchStats();
+      updateStatsFromBatch({ totalFiles: 3, totalFolders: 1, totalSizeBytes: 120 });
+      pending.resolve(structuredClone(details));
+      await read;
+      expect(storageStore.stats).toEqual(details);
+    });
+
+    it('REQ-STOR-056 AC3/AC6: changed totals keep initial bucket and quota hydration on one request', async () => {
+      const client = await vi.importActual<typeof import('../../api/storage')>('../../api/storage');
+      const response = deferred<Response>();
+      const requests: string[] = [];
+      const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(input => {
+        requests.push(String(input));
+        return response.promise;
+      });
+      const prior = mockGetStats.getMockImplementation();
+      mockGetStats.mockImplementation(client.getStats);
+      try {
+        updateStatsFromBatch({ totalFiles: 3, totalFolders: 1, totalSizeBytes: 120 });
+        const initial = storageStore.fetchStats();
+        const latest = { totalFiles: 4, totalFolders: 2, totalSizeBytes: 141 };
+        updateStatsFromBatch(latest);
+        const overlappingEntry = storageStore.fetchStats();
+        response.resolve(Response.json(details));
+        await Promise.all([initial, overlappingEntry]);
+        expect(storageStore.stats).toEqual({ ...latest, bucketName: 'owner-a', maxStorageBytes: 4096 });
+        expect(requests).toEqual(['/api/storage/stats']);
+      } finally {
+        fetch.mockRestore();
+        mockGetStats.mockReset();
+        if (prior) mockGetStats.mockImplementation(prior);
+      }
+    });
+
+    it('REQ-STOR-056 AC6: changed totals never hydrate a known bucket with another owner’s quota', async () => {
+      const pending = deferred<typeof details>();
+      mockGetStats.mockResolvedValueOnce({ ...usage, bucketName: 'owner-b', maxStorageBytes: undefined })
+        .mockReturnValueOnce(pending.promise);
+      await storageStore.fetchStats();
+      const read = storageStore.fetchStats();
+      updateStatsFromBatch({ totalFiles: 3, totalFolders: 1, totalSizeBytes: 141 });
+      pending.resolve(structuredClone(details));
+      await read;
+      expect(storageStore.stats).toEqual({ totalFiles: 3, totalFolders: 1, totalSizeBytes: 141, bucketName: 'owner-b' });
+    });
+
+    it('REQ-STOR-056 AC6: legacy refresh removes old details even when bucket totals are identical', async () => {
+      mockGetStats.mockResolvedValueOnce(structuredClone(details)).mockResolvedValueOnce({ ...usage });
+      await storageStore.fetchStats();
+      expect(storageStore.stats).toEqual(details);
+      await storageStore.fetchStats({ fresh: true });
+      expect(storageStore.stats).toEqual(usage);
+    });
+
+    it('REQ-STOR-056 AC6: a late old bucket read cannot restore its prefix map over the next owner', async () => {
+      const pending = deferred<typeof details>();
+      const other = { ...usage, bucketName: 'owner-b', maxStorageBytes: null };
+      mockGetStats.mockResolvedValueOnce(structuredClone(details)).mockReturnValueOnce(pending.promise).mockResolvedValueOnce({ ...other });
+      await storageStore.fetchStats();
+      const delayed = storageStore.fetchStats();
+      await storageStore.fetchStats({ fresh: true });
+      const beforeLateRead = storageStore.stats?.bucketName;
+      pending.resolve(structuredClone(details));
+      await delayed;
+      expect(beforeLateRead).toBe('owner-b');
+      expect(storageStore.stats).toEqual(other);
+    });
+
+    it('REQ-STOR-056 AC6: deletion invalidates details even if refresh fails and an earlier read finishes late', async () => {
+      const pending = deferred<typeof details>();
+      mockGetStats.mockResolvedValueOnce(structuredClone(details)).mockReturnValueOnce(pending.promise).mockRejectedValueOnce(new Error('offline'));
+      mockDeleteFiles.mockResolvedValueOnce({ deleted: ['Reports/a'], errors: [] });
+      mockBrowseStorage.mockResolvedValueOnce({ objects: [], prefixes: ['Reports/'], isTruncated: false });
+      await storageStore.fetchStats();
+      const delayed = storageStore.fetchStats();
+      storageStore.toggleSelect('Reports/a');
+      await storageStore.deleteSelected();
+      const afterDelete = { ...storageStore.stats };
+      pending.resolve(structuredClone(details));
+      await delayed;
+      expect(afterDelete).toEqual(usage);
+      expect(storageStore.stats).toEqual(usage);
+      expect(storageStore.prefixes).toEqual(['Reports/']);
+    });
+
+    it('REQ-STOR-056 AC4: Refresh replaces the visible listing and folder totals without a running session', async () => {
+      mockBrowseStorage.mockResolvedValueOnce({ objects: [], prefixes: ['Old/'], isTruncated: false })
+        .mockResolvedValueOnce({ objects: [], prefixes: ['Reports/'], isTruncated: false });
+      mockGetStats.mockResolvedValueOnce({ ...usage }).mockResolvedValueOnce(structuredClone(details));
+      try {
+        render(() => createComponent(StorageBrowser, {}));
+        expect(await screen.findByTestId('folder-Old')).toBeVisible();
+        fireEvent.click(screen.getByTitle('Refresh'));
+        await waitFor(() => expect(screen.getByTestId('folder-Reports')).toHaveTextContent(/2\s*\|\s*81 B/));
+        expect(screen.queryByTestId('folder-Old')).not.toBeInTheDocument();
+      } finally {
+        cleanup();
+      }
+    });
+
+    it('REQ-STOR-056 AC5: folders stay navigable with blank metadata during a pending and then failed stats read', async () => {
+      const pending = deferred<typeof details>();
+      mockGetStats.mockReturnValueOnce(pending.promise);
+      mockBrowseStorage.mockResolvedValueOnce({ objects: [], prefixes: ['Reports/'], isTruncated: false })
+        .mockResolvedValueOnce({ objects: [], prefixes: ['Reports/Current/'], isTruncated: false })
+        .mockResolvedValueOnce({ objects: [], prefixes: [], isTruncated: false });
+      const read = storageStore.fetchStats();
+      try {
+        render(() => createComponent(StorageBrowser, {}));
+        const reports = await screen.findByTestId('folder-Reports');
+        expect(reports).not.toHaveTextContent(/\||\d/);
+        fireEvent.click(reports);
+        expect(await screen.findByTestId('folder-Current')).toBeVisible();
+        pending.reject(new Error('offline'));
+        await read;
+        expect(storageStore.error).toBeNull();
+        const current = screen.getByTestId('folder-Current');
+        expect(current).not.toHaveTextContent(/\||\d/);
+        fireEvent.click(current);
+        expect(await screen.findByTestId('storage-empty')).toBeVisible();
+        expect(storageStore.currentPrefix).toBe('Reports/Current/');
+      } finally {
+        pending.resolve(structuredClone(details));
+        await read;
+        cleanup();
+      }
+    });
+
     it('should call getStats API and set stats state', async () => {
       mockGetStats.mockResolvedValue({
         totalFiles: 42,
@@ -1011,7 +1188,7 @@ describe('Storage Store', () => {
     it('REQ-STOR-056 AC1: reads Storage on visible entry, not on an idle timer', async () => {
       const client = await vi.importActual<typeof import('../../api/storage')>('../../api/storage');
       const file = { key: 'example.txt', size: 1, lastModified: '2026-11-20T12:00:00Z' };
-      const stats = { totalFiles: 42, totalFolders: 5, totalSizeBytes: 1048576 };
+      const stats = details;
       const priorBrowse = mockBrowseStorage.getMockImplementation();
       const priorStats = mockGetStats.getMockImplementation();
       mockBrowseStorage.mockImplementation(client.browseStorage);
@@ -1020,7 +1197,7 @@ describe('Storage Store', () => {
       const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
         const path = String(input);
         requests.push(path);
-        if (path === '/api/storage/browse') return Response.json({ objects: [file], prefixes: [], isTruncated: false });
+        if (path === '/api/storage/browse') return Response.json({ objects: [file], prefixes: ['Reports/'], isTruncated: false });
         if (path === '/api/storage/stats') return Response.json(stats);
         throw new Error(`Unexpected request: ${path}`);
       });
@@ -1034,6 +1211,7 @@ describe('Storage Store', () => {
         await vi.advanceTimersByTimeAsync(1);
         expect(screen.getByText('example.txt')).toBeVisible();
         expect(storageStore.stats).toEqual(stats);
+        expect(screen.getByTestId('folder-Reports')).toHaveTextContent(/2\s*\|\s*81 B/);
         expect([...requests].sort()).toEqual(['/api/storage/browse', '/api/storage/stats']);
         requests.length = 0;
         await vi.advanceTimersByTimeAsync(360_000);

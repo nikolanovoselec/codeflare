@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { createSignal } from 'solid-js';
 import { render, screen, fireEvent, cleanup } from '@solidjs/testing-library';
 import { mdiRobotOutline, mdiRobotIndustrial, mdiGithub } from '@mdi/js';
 import CreateSessionDialog from '../../components/CreateSessionDialog';
@@ -380,99 +382,113 @@ describe('CreateSessionDialog', () => {
     });
   });
 
-  describe('Positioning', () => {
-    it('positions dialog below the anchor button (downward)', () => {
-      const mockAnchor = document.createElement('button');
-      Object.defineProperty(mockAnchor, 'getBoundingClientRect', {
-        value: () => ({
-          top: 100, bottom: 140, left: 50, right: 250,
-          width: 200, height: 40, x: 50, y: 100, toJSON: () => {},
-        }),
-      });
-      document.body.appendChild(mockAnchor);
+  describe('Code agent picker', () => {
+    let style: HTMLStyleElement;
+    let anchor: HTMLButtonElement;
+    let rect: DOMRect;
 
-      render(() => (
-        <CreateSessionDialog
-          isOpen={true}
-          onClose={() => {}}
-          onSelect={() => {}}
-          anchorRef={mockAnchor}
-        />
-      ));
-
-      const dialog = screen.getByTestId('create-session-dialog');
-      // Dialog should use top positioning (opens downward)
-      // top = rect.bottom + 8 = 140 + 8 = 148
-      expect(dialog.style.top).toBe('148px');
-      expect(dialog.style.left).toBe('50px');
-      expect(dialog.style.width).toBe('200px');
-
-      document.body.removeChild(mockAnchor);
+    beforeEach(() => {
+      // Vitest strips CSS imports. Apply the actual picker styles; browser smoke
+      // covers line wrapping, media queries and compositing.
+      style = document.createElement('style');
+      style.textContent = readFileSync('src/styles/create-session-dialog.css', 'utf8');
+      document.head.append(style);
+      vi.stubGlobal('innerWidth', 1024);
+      vi.stubGlobal('innerHeight', 768);
+      rect = new DOMRect(800, 100, 160, 44);
+      anchor = document.createElement('button');
+      anchor.getBoundingClientRect = () => rect;
+      document.body.append(anchor);
+      anchor.focus();
     });
 
-    it('clamps dialog within viewport when it would overflow bottom', () => {
-      // Simulate a viewport height of 768px (jsdom default)
-      Object.defineProperty(window, 'innerHeight', { value: 768, writable: true });
-
-      const mockAnchor = document.createElement('button');
-      // Button near the bottom of viewport: bottom at 750px
-      Object.defineProperty(mockAnchor, 'getBoundingClientRect', {
-        value: () => ({
-          top: 710, bottom: 750, left: 50, right: 250,
-          width: 200, height: 40, x: 50, y: 710, toJSON: () => {},
-        }),
-      });
-      document.body.appendChild(mockAnchor);
-
-      render(() => (
-        <CreateSessionDialog
-          isOpen={true}
-          onClose={() => {}}
-          onSelect={() => {}}
-          anchorRef={mockAnchor}
-        />
-      ));
-
-      const dialog = screen.getByTestId('create-session-dialog');
-      const topValue = parseInt(dialog.style.top, 10);
-      // The dialog should NOT be positioned at 758px (750 + 8) because that
-      // would extend well past the viewport. It should be clamped.
-      expect(topValue).toBeLessThan(750);
-
-      document.body.removeChild(mockAnchor);
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      style.remove();
+      anchor.remove();
     });
 
-    it('uses DIALOG_ESTIMATED_HEIGHT of 380 for positioning calculations', () => {
-      // DIALOG_ESTIMATED_HEIGHT = 380. When anchor is near the bottom,
-      // the dialog flips upward: top = rect.top - GAP - 380
-      Object.defineProperty(window, 'innerHeight', { value: 500, writable: true });
+    function openPicker() {
+      const selections: string[] = [];
+      const [open, setOpen] = createSignal(true);
+      render(() => <CreateSessionDialog isOpen={open()} anchorRef={anchor} onClose={() => setOpen(false)}
+        onSelect={agent => selections.push(agent)} />);
+      return { dialog: screen.getByRole('dialog'), selections };
+    }
 
-      const mockAnchor = document.createElement('button');
-      // Anchor near bottom: bottom at 490, only 2px space below (not enough for 380)
-      // Space above: top at 450, which is > 380 so it flips upward
-      Object.defineProperty(mockAnchor, 'getBoundingClientRect', {
-        value: () => ({
-          top: 450, bottom: 490, left: 50, right: 250,
-          width: 200, height: 40, x: 50, y: 450, toJSON: () => {},
-        }),
-      });
-      document.body.appendChild(mockAnchor);
+    it('opens wider than the compact launcher and tracks its lower right edge without losing focus or selecting', () => {
+      const { dialog, selections } = openPicker();
+      const width = parseFloat(getComputedStyle(dialog).width);
+      expect(width).toBeGreaterThan(rect.width);
+      expect(dialog.style.top).toBe('152px');
+      expect(dialog.style.right).toBe('64px');
+      expect(anchor).toHaveFocus();
 
-      render(() => (
-        <CreateSessionDialog
-          isOpen={true}
-          onClose={() => {}}
-          onSelect={() => {}}
-          anchorRef={mockAnchor}
-        />
-      ));
+      const pi = screen.getByTestId('csd-agent-pi');
+      pi.focus();
+      vi.stubGlobal('innerWidth', 768);
+      rect = new DOMRect(560, 72, 176, 52);
+      window.dispatchEvent(new Event('resize'));
+      expect(parseFloat(getComputedStyle(dialog).width)).toBe(width);
+      expect(dialog.style.top).toBe('132px');
+      expect(dialog.style.right).toBe('32px');
+      expect(pi).toHaveFocus();
+      expect(selections).toEqual([]);
+      fireEvent.click(pi);
+      expect(selections).toEqual(['pi']);
+    });
 
-      const dialog = screen.getByTestId('create-session-dialog');
-      const topValue = parseInt(dialog.style.top, 10);
-      // Should flip upward: top = 450 - 8 - 380 = 62
-      expect(topValue).toBe(62);
+    it('keeps the picker inside either viewport edge as its anchor moves', () => {
+      const { dialog } = openPicker();
+      // jsdom does not lay out the dialog. Supply its styled border-box width.
+      const width = parseFloat(getComputedStyle(dialog).width);
+      Object.defineProperty(dialog, 'offsetWidth', { value: width });
+      rect = new DOMRect(16, 100, 180, 44);
+      fireEvent.scroll(anchor);
+      const right = window.innerWidth - parseFloat(dialog.style.right);
+      expect(right - width).toBe(8);
+      rect = new DOMRect(900, 100, 180, 44);
+      window.dispatchEvent(new Event('resize'));
+      expect(dialog.style.right).toBe('8px');
+    });
 
-      document.body.removeChild(mockAnchor);
+    it('opens above a low button and limits scrolling to the available height on short screens', () => {
+      const { dialog } = openPicker();
+      Object.defineProperty(dialog, 'scrollHeight', { value: 500 });
+      vi.stubGlobal('innerHeight', 500);
+      rect = new DOMRect(800, 450, 160, 40);
+      window.dispatchEvent(new Event('resize'));
+      expect(dialog.style.bottom).toBe('58px');
+      expect(dialog.style.top).toBe('');
+      expect(dialog.style.maxHeight).toBe('434px');
+
+      rect = new DOMRect(800, 160, 160, 40);
+      window.dispatchEvent(new Event('resize'));
+      expect(dialog.style.top).toBe('208px');
+      expect(dialog.style.bottom).toBe('');
+      expect(dialog.style.maxHeight).toBe('284px');
+    });
+
+    it('returns keyboard focus to New Session on Escape without choosing an agent', () => {
+      const { selections } = openPicker();
+      const pi = screen.getByTestId('csd-agent-pi');
+      pi.focus();
+      fireEvent.keyDown(pi, { key: 'Escape' });
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(anchor).toHaveFocus();
+      expect(selections).toEqual([]);
+    });
+
+    it('uses a single 90% opaque backing without blur or faded foreground', () => {
+      const { dialog } = openPicker();
+      expect(getComputedStyle(dialog).backgroundColor).toBe('rgba(31, 31, 34, 0.9)');
+      const pi = screen.getByTestId('csd-agent-pi');
+      for (const element of [dialog, pi, ...pi.querySelectorAll('*')]) {
+        const rendered = getComputedStyle(element);
+        expect(Number(rendered.opacity || '1')).toBe(1);
+        expect(rendered.getPropertyValue('backdrop-filter') || 'none').toBe('none');
+        if (element !== dialog) expect(rendered.backgroundColor).toBe('rgba(0, 0, 0, 0)');
+      }
     });
   });
 

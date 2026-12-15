@@ -10,22 +10,22 @@ import { scrollBufferToBottom, resyncViewportScrollState } from '../lib/xterm-in
  *
  * Manages FitAddon registration and layout-change-triggered refits.
  * Uses dependency injection (registerLayoutDeps) to receive references
- * to the terminals and connections Maps from the terminal store.
+ * to eligible terminals and the connections Map from the terminal store.
  */
 
 // ─── Dependency Injection ────────────────────────────────────────────────────
 
-type TerminalsGetter = () => Map<string, Terminal>;
+type TerminalGetter = (key: string) => Terminal | undefined;
 type ConnectionsGetter = () => Map<string, WebSocket>;
 
-let getTerminals: TerminalsGetter = () => new Map();
+let getVisibleTerminal: TerminalGetter = () => undefined;
 let getConnections: ConnectionsGetter = () => new Map();
 
 export function registerLayoutDeps(
-  terminals: TerminalsGetter,
+  visibleTerminal: TerminalGetter,
   connections: ConnectionsGetter,
 ): void {
-  getTerminals = terminals;
+  getVisibleTerminal = visibleTerminal;
   getConnections = connections;
 }
 
@@ -68,16 +68,14 @@ export function getLayoutChangeCounter(): number {
 /** Refit all registered terminals (fit + send resize to PTY if changed).
  *  Preserves scroll position: only follows output if user was already at bottom. */
 function refitAllTerminals(): void {
-  const terminals = getTerminals();
   const connections = getConnections();
 
   for (const [key, fitAddon] of fitAddons) {
     try {
-      const terminal = terminals.get(key);
-      if (!terminal) {
-        fitAddon.fit();
-        continue;
-      }
+      // Either delayed pass can land after the pane has been parked or hidden.
+      // Do not reflow xterm itself to the collapsed box, even without a socket.
+      const terminal = getVisibleTerminal(key);
+      if (!terminal) continue;
 
       const wasAtBottom = terminal.buffer.active.viewportY >= terminal.buffer.active.baseY;
       const prevCols = terminal.cols;

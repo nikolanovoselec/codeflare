@@ -653,8 +653,7 @@ RCLONE_FILTERS_COMMON=(
 
     "${VAULT_FILTER[@]}"
 
-    # Global graphify graph is rebuilt at boot from per-project graphs and
-    # the vault. Keep it ephemeral; it has no R2 round-trip value.
+    # Legacy global graph state must not be restored.
     --filter "- .graphify/**"
 
     # graphify (REQ-AGENT-023) - knowledge-graph outputs live in the repo,
@@ -1647,13 +1646,10 @@ repair_unavailable_restore_files() {
 
 # Compact cold session captures as a serial extension of an already-successful
 # sync cycle. No separate daemon, credential surface, or lock exists beyond the
-# normal bisync state and the existing global-graph lock.
+# normal bisync state. Archiving never modifies graphs.
 run_daily_vault_session_compaction() {
     local today stamp state_dir sessions_dir manifest prepare_result prepare_status
     local compactor="/opt/codeflare/scripts/compact-session-captures.mjs"
-    local merge_script="/opt/codeflare/scripts/merge-vault-graph.py"
-    local vault_graph="$USER_HOME/Vault/graphify-out/vault-graph.json"
-    local graph_copy="$USER_HOME/Vault/graphify-out/graph.json"
     today="$(date -u +%F)" || return 1
     stamp="$SYNC_RUNTIME_DIR/vault-session-compaction.utc-day"
     [ "$(cat "$stamp" 2>/dev/null || true)" != "$today" ] || return 0
@@ -1678,18 +1674,6 @@ run_daily_vault_session_compaction() {
     fi
     if [ "$prepare_status" != "prepared" ] || [ ! -f "$manifest" ]; then
         echo "[session-compaction] WARNING: compactor returned an invalid prepare outcome" >&2
-        return 1
-    fi
-
-    if ! (
-        exec 9>"$CODEFLARE_GRAPH_LOCK" || exit 1
-        flock -w 5 9 || exit 1
-        python3 "$merge_script" \
-            "$USER_HOME/Vault/graphify-out/.graphify_chunk_01.json" \
-            "$vault_graph" "$graph_copy" --relocate "$manifest" \
-            && graphify global add "$vault_graph" --as user_vault
-    ); then
-        echo "[session-compaction] WARNING: graph provenance relocation/publication failed" >&2
         return 1
     fi
 
@@ -1960,7 +1944,7 @@ start_sync_daemon() {
 # Polls Vault/ every 60s for user edits (curated notes, pasted
 # files) and signals the UserPromptSubmit hook by writing a marker file.
 # The hook spawns a background sonnet that runs graphify extraction on
-# the changed files and merges them into the global graph.
+# the changed files and updates only the cumulative Vault graph.
 #
 # Content-hash change detection (REQ-VAULT-026): each tick hashes the
 # vault's files and compares them against a durable manifest, NOT file
@@ -1978,8 +1962,8 @@ start_sync_daemon() {
 # If extraction fails the manifest is not committed; next tick re-discovers
 # the same files (eventual consistency, no work lost).
 #
-# Excluded paths: Raw/Sessions/ (agent-owned, written by capture hook
-# which already merges), Raw/Graphs/ (the served viz copy the extractor
+# Excluded paths: Raw/Sessions/Archive.md (not the individual captures),
+# Raw/Graphs/ (the served viz copy the extractor
 # itself re-renders in its final step - detecting it re-triggers the
 # extractor on its own output whenever a mid-contract failure leaves the
 # marker stale), graphify-out/ (derived), .silverbullet/ (config
@@ -3010,7 +2994,7 @@ BASHRC_FOOTER
 # ============================================================================
 # Idempotent on every boot. Creates the Vault/ skeleton if absent, copies
 # preseeded SilverBullet config + (best-effort) Atlas plug from
-# /opt/silverbullet-preseed/, seeds the global graphify graph with the vault,
+# /opt/silverbullet-preseed/, preserves the canonical Vault graph,
 # and initializes the vault-monitor two-marker filesystem state so the daemon
 # (started later in this entrypoint) has sensible baselines.
 #
@@ -3137,15 +3121,6 @@ init_user_vault() {
     # tick would not treat the agent cp as a user edit. That is obsolete under
     # content-hash detection: the four pages are excluded by vault-manifest.py,
     # and an unchanged page's bytes never register as a change regardless of mtime.)
-
-    # Vault knowledge graph. Recreate-if-missing only - never overwrite
-    # the populated graph (graphify-out is build output that survives
-    # across sessions and is rebuilt by graphify, not the entrypoint).
-    if [ ! -f "$VAULT/graphify-out/graph.json" ]; then
-        printf '{"directed":true,"multigraph":false,"graph":{},"nodes":[],"links":[]}' \
-            > "$VAULT/graphify-out/graph.json"
-        echo "[entrypoint] Vault graph.json stub created"
-    fi
 
     # SilverBullet bootstrap config + Atlas plug. Editor config is preseed-
     # authoritative; overwrites user hand-edits to .silverbullet/ on every
@@ -3297,7 +3272,6 @@ if { [ "${ENTERPRISE_MODE:-}" = active ] || [ "${CODEFLARE_HERMES_CONSOLIDATION:
 fi
 
 if [ "${CODEFLARE_OPERATOR_SESSION:-}" != true ]; then
-    export CODEFLARE_GRAPH_PUBLICATION_ON_READY=1
     rm -f -- "$CODEFLARE_RUNTIME_ROOT/services/workspace-ready"
 fi
 echo "[entrypoint] Starting terminal server on port 8080..."
@@ -4380,7 +4354,7 @@ update_pi_and_codex_when_fast_start_disabled() {
         fi
     fi
     if [ "$pi_installed" = true ]; then
-        # Reinstallation can restore upstream UI bytes in either SDK copy.
+        # Reinstallation can restore upstream UI and tool dispatch in either SDK copy.
         # Reuse the image-build admission guard only after every npm repair.
         agent_npm_dir="${PI_NPM_DIR:-$USER_HOME/.pi/agent/npm}"
         pi_display_roots=("$npm_tools_dir")
@@ -4388,8 +4362,8 @@ update_pi_and_codex_when_fast_start_disabled() {
             pi_display_roots+=("$agent_npm_dir")
         fi
         for pi_display_root in "${pi_display_roots[@]}"; do
-            if ! node /opt/codeflare/scripts/patch-pi-native-model-display.mjs "$pi_display_root/node_modules/@earendil-works/pi-coding-agent"; then
-                echo "[entrypoint] ERROR: Pi native model display preparation failed"
+            if ! node /opt/codeflare/scripts/patch-pi-tool-priority.mjs "$pi_display_root/node_modules/@earendil-works/pi-coding-agent"; then
+                echo "[entrypoint] ERROR: Pi native model display preparation failed or tool priority drifted"
                 pi_display_prepared=false
                 update_failed=1
             fi
@@ -5476,10 +5450,7 @@ GRAPHIFY_WRAPPER="$USER_HOME/.claude/plugins/graphify/scripts/graphify-mcp-lazy.
 # Defensive self-heal: ensure the graphify CLI shim is on the system PATH.
 # The Dockerfile creates this symlink, but older images (or any container
 # whose /usr/local/bin was overwritten by a bisync round-trip) will be
-# missing it. Without the symlink, every bash subshell launched by a hook
-# (graphify-active-repo.sh, memory-capture sonnet, vault-extract sonnet)
-# sees `command -v graphify` return false and silently noops the global-add
-# step, leaving ~/.graphify/global-graph.json unseeded.
+# missing it. Explicit repository builds and queries still need the CLI.
 ensure_graphify_cli_path() {
     local graphify_bin_src="${GRAPHIFY_BIN_SRC:-/root/.local/share/uv/tools/graphifyy/bin/graphify}"
     local graphify_bin_dst="${GRAPHIFY_BIN_DST:-/usr/local/bin/graphify}"
@@ -5734,7 +5705,7 @@ if [ "${SESSION_MODE:-default}" = "advanced" ]; then
     # setting on and watching background subagents spawn and complete. The
     # capture hooks depend on that half, and it fails silently if it breaks,
     # so re-check it when the pinned CLI version moves.
-    SETTINGS_CONFIG='{"skipDangerousModePermissionPrompt":true,"disableAgentView":true,"preferredNotifChannel":"ghostty","hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"if":"Bash(git *)","type":"command","command":"bash '"$PLUGIN_DIR"'/codeflare-hooks/scripts/block-attributed-commits.sh"},{"if":"Bash(gh *)","type":"command","command":"bash '"$PLUGIN_DIR"'/codeflare-hooks/scripts/block-attributed-commits.sh"},{"type":"command","command":"bash '"$PLUGIN_DIR"'/codeflare-hooks/scripts/block-local-builds.sh"},{"type":"command","command":"bash '"$PLUGIN_DIR"'/codeflare-hooks/scripts/git-push-review-reminder.sh"}]},{"matcher":"mcp__context-mode__ctx_execute|mcp__context-mode__ctx_batch","hooks":[{"type":"command","command":"bash '"$PLUGIN_DIR"'/codeflare-hooks/scripts/block-attributed-commits.sh"},{"type":"command","command":"bash '"$PLUGIN_DIR"'/codeflare-hooks/scripts/git-push-review-reminder.sh"}]},{"matcher":"mcp__context-mode__ctx_execute|mcp__context-mode__ctx_batch","hooks":[{"type":"command","command":"bash '"$PLUGIN_DIR"'/codeflare-hooks/scripts/block-local-builds.sh"}]}],"PostToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"bash '"$PLUGIN_DIR"'/codeflare-hooks/scripts/git-push-review-reminder.sh"}]},{"matcher":"mcp__context-mode__ctx_execute|mcp__context-mode__ctx_batch","hooks":[{"type":"command","command":"bash '"$PLUGIN_DIR"'/codeflare-hooks/scripts/git-push-review-reminder.sh"}]}],"PostToolUseFailure":[{"matcher":"Bash","hooks":[{"type":"command","command":"bash '"$PLUGIN_DIR"'/codeflare-hooks/scripts/git-push-review-reminder.sh"}]},{"matcher":"mcp__context-mode__ctx_execute|mcp__context-mode__ctx_batch","hooks":[{"type":"command","command":"bash '"$PLUGIN_DIR"'/codeflare-hooks/scripts/git-push-review-reminder.sh"}]}],"Stop":[{"matcher":"","hooks":[{"type":"command","command":"bash '"$PLUGIN_DIR"'/codeflare-hooks/scripts/enforce-review-spawn.sh","asyncRewake":true,"rewakeSummary":"Review directive","rewakeMessage":"Review directive from the SDD review gate (working as designed):"}]}],"SessionStart":[{"matcher":"","hooks":[{"type":"command","command":"bash '"$PLUGIN_DIR"'/codeflare-hooks/scripts/git-push-review-reminder.sh"}]},{"matcher":"compact","hooks":[{"type":"command","command":"bash '"$PLUGIN_DIR"'/codeflare-memory/scripts/post-compaction-recall.sh"}]}],"UserPromptSubmit":[{"matcher":"","hooks":[{"type":"command","command":"bash '"$PLUGIN_DIR"'/codeflare-memory/scripts/memory-context-inject.sh"},{"type":"command","command":"bash '"$PLUGIN_DIR"'/codeflare-memory/scripts/memory-capture.sh"},{"type":"command","command":"bash '"$PLUGIN_DIR"'/codeflare-vault/scripts/vault-monitor-hook.sh"}]}]}}'
+    SETTINGS_CONFIG='{"skipDangerousModePermissionPrompt":true,"disableAgentView":true,"preferredNotifChannel":"ghostty","hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"if":"Bash(git *)","type":"command","command":"bash '"$PLUGIN_DIR"'/codeflare-hooks/scripts/block-attributed-commits.sh"},{"if":"Bash(gh *)","type":"command","command":"bash '"$PLUGIN_DIR"'/codeflare-hooks/scripts/block-attributed-commits.sh"},{"type":"command","command":"bash '"$PLUGIN_DIR"'/codeflare-hooks/scripts/block-local-builds.sh"},{"type":"command","command":"bash '"$PLUGIN_DIR"'/codeflare-hooks/scripts/git-push-review-reminder.sh"}]},{"matcher":"mcp__context-mode__ctx_execute|mcp__context-mode__ctx_batch","hooks":[{"type":"command","command":"bash '"$PLUGIN_DIR"'/codeflare-hooks/scripts/block-attributed-commits.sh"},{"type":"command","command":"bash '"$PLUGIN_DIR"'/codeflare-hooks/scripts/git-push-review-reminder.sh"}]},{"matcher":"mcp__context-mode__ctx_execute|mcp__context-mode__ctx_batch","hooks":[{"type":"command","command":"bash '"$PLUGIN_DIR"'/codeflare-hooks/scripts/block-local-builds.sh"}]}],"PostToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"bash '"$PLUGIN_DIR"'/codeflare-hooks/scripts/git-push-review-reminder.sh"}]},{"matcher":"mcp__context-mode__ctx_execute|mcp__context-mode__ctx_batch","hooks":[{"type":"command","command":"bash '"$PLUGIN_DIR"'/codeflare-hooks/scripts/git-push-review-reminder.sh"}]}],"PostToolUseFailure":[{"matcher":"Bash","hooks":[{"type":"command","command":"bash '"$PLUGIN_DIR"'/codeflare-hooks/scripts/git-push-review-reminder.sh"}]},{"matcher":"mcp__context-mode__ctx_execute|mcp__context-mode__ctx_batch","hooks":[{"type":"command","command":"bash '"$PLUGIN_DIR"'/codeflare-hooks/scripts/git-push-review-reminder.sh"}]}],"Stop":[{"matcher":"","hooks":[{"type":"command","command":"bash '"$PLUGIN_DIR"'/codeflare-hooks/scripts/enforce-review-spawn.sh","asyncRewake":true,"rewakeSummary":"Review directive","rewakeMessage":"Review directive from the SDD review gate (working as designed):"}]}],"SessionStart":[{"matcher":"","hooks":[{"type":"command","command":"bash '"$PLUGIN_DIR"'/codeflare-hooks/scripts/git-push-review-reminder.sh"}]},{"matcher":"compact","hooks":[{"type":"command","command":"bash '"$PLUGIN_DIR"'/codeflare-memory/scripts/post-compaction-recall.sh"}]}],"UserPromptSubmit":[{"matcher":"","hooks":[{"type":"command","command":"bash '"$PLUGIN_DIR"'/codeflare-memory/scripts/memory-capture.sh"},{"type":"command","command":"bash '"$PLUGIN_DIR"'/codeflare-vault/scripts/vault-monitor-hook.sh"}]}]}}'
     # context-mode hooks (Custom tier only, gated on plugin manifest presence).
     # Implements REQ-AGENT-005. Same four hooks the upstream context-mode
     # plugin would self-register via hooks.json — we wire them through
@@ -5765,46 +5736,15 @@ if [ "${SESSION_MODE:-default}" = "advanced" ]; then
         ')
         echo "[entrypoint] Advanced mode: context-mode hooks added to settings.json (version $CONTEXT_MODE_VERSION)"
     fi
-    # graphify hooks (advanced session mode + plugin manifest present).
-    # Implements REQ-AGENT-023 AC3 + AC4:
-    #   - PostToolUse on Bash + the two MCP shell tools detects
-    #     `git clone` / `gh repo clone` and injects an AskUserQuestion
-    #     triage directive. Idempotent per cloned dir.
-    #   - PreToolUse on Grep|Glob (non-custom tier) and on the two ctx
-    #     grep-equivalents ctx_search|ctx_batch (custom tier)
-    #     injects a soft nudge to use mcp__graphify__* when a graph
-    #     exists in cwd. Never blocks - the use/don't-use call requires
-    #     semantic judgment a hook can't reliably make.
-    # The MCP server itself is registered above unconditionally; these
-    # hooks are the load-bearing discipline pieces, gated on advanced.
+    # Path-only checkout hint. No graph access until a Graphify tool is called.
     if [ -f "$GRAPHIFY_MANIFEST" ]; then
-        # active-repo hook: tracks current repo for the MCP wrapper.
-        # Ships to ADVANCED ONLY (per AD52 / REQ-AGENT-023: MCP server +
-        # wrapper register in both modes, but all hooks - including this
-        # one - stay in advanced). Matchers cover Bash, Edit/Write/Read/
-        # NotebookEdit (universal across tiers), and the three ctx_execute
-        # variants (custom-tier users where `cd` happens inside ctx_execute
-        # shells that Claude Code's session cwd never sees).
-        GRAPHIFY_HOOKS=$(jq -n --arg dir "$PLUGIN_DIR" '{
-          PostToolUse: [
-            {matcher:"Bash",hooks:[{type:"command",command:("bash " + $dir + "/graphify/scripts/graphify-clone-prompt.sh")}]},
-            {matcher:"mcp__context-mode__ctx_execute|mcp__context-mode__ctx_batch",hooks:[{type:"command",command:("bash " + $dir + "/graphify/scripts/graphify-clone-prompt.sh")}]},
-            {matcher:"Bash|Edit|Write|Read|NotebookEdit",hooks:[{type:"command",command:("bash " + $dir + "/graphify/scripts/graphify-active-repo.sh")}]},
-            {matcher:"mcp__context-mode__ctx_execute|mcp__context-mode__ctx_batch",hooks:[{type:"command",command:("bash " + $dir + "/graphify/scripts/graphify-active-repo.sh")}]}
-          ],
-          PreToolUse: [
-            {matcher:"Grep|Glob",hooks:[{type:"command",command:("bash " + $dir + "/graphify/scripts/graph-first-nudge.sh")}]},
-            {matcher:"mcp__context-mode__ctx_search|mcp__context-mode__ctx_batch",hooks:[{type:"command",command:("bash " + $dir + "/graphify/scripts/graph-first-nudge.sh")}]}
+        SETTINGS_CONFIG=$(echo "$SETTINGS_CONFIG" | jq --arg dir "$PLUGIN_DIR" '
+          {type:"command",command:("bash " + $dir + "/graphify/scripts/graphify-active-repo.sh")} as $track |
+          .hooks.PostToolUse += [
+            {matcher:"Bash|Edit|Write|Read|NotebookEdit",hooks:[$track]},
+            {matcher:"mcp__context-mode__ctx_execute|mcp__context-mode__ctx_batch",hooks:[$track]}
           ]
-        }')
-        SETTINGS_CONFIG=$(echo "$SETTINGS_CONFIG" | jq --argjson gf "$GRAPHIFY_HOOKS" '
-          .hooks as $h | .hooks = (
-            ($h | keys) + ($gf | keys) | unique |
-            map(. as $k | {key: $k, value: (($h[$k] // []) + ($gf[$k] // []))}) |
-            from_entries
-          )
         ')
-        echo "[entrypoint] Advanced mode: graphify hooks added (PostToolUse on clone + PreToolUse graph-first nudge)"
     fi
     # Hardening: validate SETTINGS_CONFIG is well-formed JSON before it
     # reaches the settings.json merge below. The literal heredoc-style

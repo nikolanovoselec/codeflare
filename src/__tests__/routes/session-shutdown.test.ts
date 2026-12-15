@@ -11,6 +11,8 @@ import migration from '../../../migrations/usage/0002_runtime_sessions.sql?raw';
 import surfaceMigration from '../../../migrations/usage/0006_session_pi_surface.sql?raw';
 // @ts-expect-error Workers test loader supports raw SQL fixtures.
 import effectiveSurfaceMigration from '../../../migrations/usage/0007_session_effective_pi_surface.sql?raw';
+// @ts-expect-error Workers test loader supports raw SQL fixtures.
+import transcriptMigration from '../../../migrations/usage/0009_session_transcript_bytes.sql?raw';
 // @ts-expect-error Vite raw-loader module used by the Workers test runtime.
 import completion from '../../../migrations/usage/0003_complete_session_cutover.sql?raw';
 // @ts-expect-error Vite raw-loader module used by the Workers test runtime.
@@ -53,7 +55,7 @@ const stamp = '2026-11-23T10:00:00.000Z';
 const gates: Array<() => void> = [];
 
 beforeAll(async () => {
-  for (const source of [migration, completion, boundary, shutdown, surfaceMigration, effectiveSurfaceMigration]) {
+  for (const source of [migration, completion, boundary, shutdown, surfaceMigration, effectiveSurfaceMigration, transcriptMigration]) {
     for (const statement of source.split(';').map((part: string) => part.trim()).filter(Boolean)) await db.prepare(statement).run();
   }
 });

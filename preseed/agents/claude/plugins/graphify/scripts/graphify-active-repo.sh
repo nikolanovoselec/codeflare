@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
-# Track which repo the agent is currently working in. Writes the resolved
-# repo root to ~/.cache/codeflare-hooks/graphify-active-cwd; the graphify
-# MCP wrapper (graphify-mcp-lazy.py) polls that file and rebinds its
-# in-memory graph to <repo>/graphify-out/graph.json.
+# Track the checkout path for consumers of the shared active-repo hint.
+# This hook never inspects branch state or graph files.
 #
 # Fires PostToolUse on multiple matchers because the active-repo signal
 # differs by tool surface and tier:
@@ -144,20 +142,14 @@ esac
 
 # Resolve. `cd` to the candidate may fail (e.g. spaces with bad quoting,
 # dir does not exist); tolerate explicitly with `|| exit 0`.
-CANDIDATE=$(cd "$CANDIDATE" 2>/dev/null && pwd) || exit 0
+CANDIDATE=$(cd -- "$CANDIDATE" 2>/dev/null && pwd -P) || exit 0
 [ -z "$CANDIDATE" ] && exit 0
 
 DIR="$CANDIDATE"
 REPO=""
 while [ "$DIR" != "/" ] && [ -n "$DIR" ]; do
-    # A checkout is identified by .git and nothing else. Accepting a bare
-    # graphify-out/ here let any directory that happened to hold graph output
-    # mint a repo tag from its basename, and since that tag is what the
-    # reconcile below adds and removes, a stray graphify-out/ next to the
-    # clones was enough to evict the real repo from the global graph.
-    # .git is a directory in a normal clone and a file in a worktree or
-    # submodule; both are checkouts.
-    if [ -e "$DIR/.git" ]; then
+    # Normal checkouts have a .git directory; worktrees have a .git file.
+    if [ -d "$DIR/.git" ] || [ -f "$DIR/.git" ]; then
         REPO="$DIR"
         break
     fi
@@ -166,170 +158,18 @@ done
 
 [ -z "$REPO" ] && exit 0
 
-# Vault is always-on in the global graph under the tag `user_vault`,
-# seeded by init_user_vault() at boot and refreshed by the capture and
-# vault-extract pipelines. It is never the active repo. A `git init` in
-# the vault would otherwise make the walk-up resolve $HOME/Vault as a
-# checkout and re-tag it with its basename (Vault) on every tool call
-# that touches a vault file, duplicating the vault in the global manifest
-# under a tag the reconcile below is free to remove. Exit silently when
-# the resolved REPO is the vault root.
-#
-# Two guards: REPO is already canonicalized via `cd ... && pwd`, so we
-# canonicalize $HOME the same way (symlinks, trailing slashes, mount
-# differences). Basename check is belt-and-suspenders in case a symlink
-# points at the vault from outside $HOME.
-HOME_RESOLVED=$(cd "$HOME" 2>/dev/null && pwd)
-# `[ -n "$HOME_RESOLVED" ] &&` guard: if $HOME is unset or unreadable, the
-# canonicalized compare would degrade to `[ "$REPO" = "/Vault" ]`
-# (silently inert). The basename fallback still catches the common case.
-if { [ -n "$HOME_RESOLVED" ] && [ "$REPO" = "$HOME_RESOLVED/Vault" ]; } || [ "$(basename "$REPO")" = "Vault" ]; then
-    exit 0
-fi
+# Vault is never a checkout candidate.
+case "${REPO##*/}" in Vault) exit 0 ;; esac
+[[ "$REPO" != *$'\n'* ]] || exit 0
 
 SENTINEL_DIR="${GRAPHIFY_SENTINEL_DIR:-$HOME/.cache/codeflare-hooks}"
-mkdir -p "$SENTINEL_DIR" 2>/dev/null || true
 SENTINEL="$SENTINEL_DIR/graphify-active-cwd"
-# Second sentinel, because the first one's format is a contract: the MCP
-# wrapper reads its first line as the active repo path.
-STATE_SENTINEL="$SENTINEL_DIR/graphify-active-state"
-
-OLD=$(cat "$SENTINEL" 2>/dev/null || true)
-GRAPH_JSON="$REPO/graphify-out/graph.json"
-GLOBAL_MANIFEST="${GRAPHIFY_GLOBAL_MANIFEST:-$HOME/.graphify/global-manifest.json}"
-
-# Current branch, read straight out of HEAD rather than by shelling out to
-# git, which the fast path exists to avoid. Detached HEAD yields the raw SHA,
-# which is fine: it only has to differ when the checkout differs.
-#
-# In a worktree or submodule, .git is a file holding `gitdir: <path>` and HEAD
-# lives at that path, so resolving it is what makes the branch compare work
-# for those checkouts at all. An empty BRANCH compares equal to an empty
-# OLD_BRANCH, so failing to resolve here would silently disable the branch
-# trigger rather than fall back to reconciling.
-GIT_DIR="$REPO/.git"
-if [ -f "$GIT_DIR" ]; then
-    GITDIR_LINE=$(cat "$GIT_DIR" 2>/dev/null || true)
-    case "$GITDIR_LINE" in
-        "gitdir: "*)
-            GIT_DIR="${GITDIR_LINE#gitdir: }"
-            # A relative gitdir is relative to the checkout that named it.
-            case "$GIT_DIR" in
-                /*) ;;
-                *) GIT_DIR="$REPO/$GIT_DIR" ;;
-            esac
-            ;;
-    esac
-fi
-
-BRANCH=""
-if [ -f "$GIT_DIR/HEAD" ]; then
-    HEAD_REF=$(cat "$GIT_DIR/HEAD" 2>/dev/null || true)
-    case "$HEAD_REF" in
-        "ref: refs/heads/"*) BRANCH="${HEAD_REF#ref: refs/heads/}" ;;
-        *) BRANCH="$HEAD_REF" ;;
-    esac
-fi
-
-# What the checkout looks like now, versus what it looked like when we last
-# reconciled. Tab-separated because git forbids control characters in ref
-# names, so a branch name can never contain the separator.
-if [ -f "$GRAPH_JSON" ]; then
-    GRAPH_STATE="graph"
-else
-    GRAPH_STATE="nograph"
-fi
-TAB=$(printf '\t')
-OLD_STATE=$(cat "$STATE_SENTINEL" 2>/dev/null || true)
-OLD_BRANCH="${OLD_STATE%%"$TAB"*}"
-OLD_GRAPH_STATE="${OLD_STATE#*"$TAB"}"
-STATE="${BRANCH}${TAB}${GRAPH_STATE}"
-
-# Cheap fast-path: same repo as last fire, same branch, graph still in the
-# same presence state, AND graph.json hasn't been rebuilt since we last
-# touched the sentinel -> nothing to do. Without this, every
-# Bash/Edit/Write/ctx_execute call would spawn graphify (hundreds of MB of
-# Python imports). The sentinel's mtime is the implicit "last reconciled at"
-# timestamp; we touch it whenever we finish a global-graph update below.
-#
-# Branch and graph-presence are here because mtime alone cannot see either.
-# A branch switch is a reconcile trigger, not a rebuild trigger: it re-runs
-# the invariant below so a branch whose graph is absent stops publishing the
-# previous branch's nodes, while rebuilding the graph itself stays manual per
-# REQ-VAULT-004. A graph deleted in place moves mtime backwards to 0, which
-# compares as "not rebuilt" and would otherwise leave the dead tag published
-# forever.
-SENTINEL_MTIME=$(stat -c '%Y' "$SENTINEL" 2>/dev/null || echo 0)
-GRAPH_MTIME=$(stat -c '%Y' "$GRAPH_JSON" 2>/dev/null || echo 0)
-if [ "$OLD" = "$REPO" ] && [ "$GRAPH_MTIME" -le "$SENTINEL_MTIME" ] \
-   && [ "$OLD_BRANCH" = "$BRANCH" ] && [ "$OLD_GRAPH_STATE" = "$GRAPH_STATE" ]; then
+if IFS= read -r OLD 2>/dev/null < "$SENTINEL" && [ "$OLD" = "$REPO" ]; then
     exit 0
 fi
-
-# Manifest/hash decisions and their writes share one bounded writer lock.
-# A timeout or failed transaction leaves the prior sentinel retryable.
-RECONCILED=1
-REPO_BASENAME=$(basename "$REPO")
-if command -v graphify >/dev/null 2>&1; then
-    if ! flock -w 5 /run/codeflare/locks/graphify-global.lock bash -s -- "$GRAPH_JSON" "$REPO_BASENAME" "$GLOBAL_MANIFEST" <<'RECONCILE'
-set -e
-graph_json="$1"
-repo_tag="$2"
-manifest="$3"
-command -v graphify >/dev/null 2>&1 || exit 127
-keep_tag=""
-need_add=0
-current_hash=""
-if [ -f "$graph_json" ]; then
-    keep_tag="$repo_tag"
-    need_add=1
-    current_hash=$(sha256sum "$graph_json" | awk '{print substr($1,1,16)}')
-    if [ -f "$manifest" ]; then
-        stored_hash=$(jq -r --arg tag "$repo_tag" '.repos[$tag].source_hash // empty' "$manifest")
-        stored_path=$(jq -r --arg tag "$repo_tag" '.repos[$tag].source_path // empty' "$manifest")
-        if [ "$stored_hash" = "$current_hash" ] && [ "$stored_path" = "$graph_json" ]; then
-            need_add=0
-        fi
-    fi
-fi
-# Decide from the manifest ONLY AFTER acquiring the shared writer lock.
-STALE_TAGS=()
-if [ -f "$manifest" ]; then
-    stale=$(jq -r --arg keep "$keep_tag" '.repos // {} | keys[] | select(. != "user_vault" and . != $keep)' "$manifest")
-    while IFS= read -r tag; do
-        [ -z "$tag" ] || STALE_TAGS+=("$tag")
-    done <<< "$stale"
-fi
-for tag in "${STALE_TAGS[@]}"; do
-    graphify global remove "$tag" >/dev/null 2>&1 || exit 1
-done
-if [ "$need_add" = "1" ]; then
-    graphify global add "$graph_json" --as "$repo_tag" >/dev/null 2>&1 || exit 1
-    # Upstream global_add returns on equal hash before updating source_path.
-    # Compatibility repair: identical bytes need only atomic provenance rebinding,
-    # never removal/re-addition or a graph rebuild. Preserve every other field.
-    if [ -f "$manifest" ] && jq -e --arg tag "$repo_tag" --arg hash "$current_hash" --arg path "$graph_json" \
-        '.repos[$tag].source_hash == $hash and .repos[$tag].source_path != $path' "$manifest" >/dev/null; then
-        temporary=$(mktemp "${manifest}.tmp.XXXXXX")
-        trap 'rm -f -- "$temporary"' EXIT
-        jq --arg tag "$repo_tag" --arg path "$graph_json" '.repos[$tag].source_path = $path' "$manifest" > "$temporary"
-        chmod --reference="$manifest" "$temporary"
-        mv -f -- "$temporary" "$manifest"
-    fi
-fi
-RECONCILE
-    then
-        RECONCILED=0
-    fi
-fi
-
-if [ "$RECONCILED" = "1" ]; then
-    # Writer-must-write-newline contract: `read -r` readers treat an unterminated
-    # first line as failure and otherwise clobber the active path.
-    printf '%s\n' "$REPO" > "$SENTINEL"
-    printf '%s\n' "$STATE" > "$STATE_SENTINEL"
-    # Bump mtime only after the global graph and sentinel describe the same state.
-    touch "$SENTINEL" 2>/dev/null || true
-fi
-
+mkdir -p "$SENTINEL_DIR" 2>/dev/null || exit 0
+# Preserve the newline-terminated first-line contract even for concurrent readers.
+temporary=$(mktemp "$SENTINEL.XXXXXX") || exit 0
+trap 'rm -f -- "$temporary"' EXIT
+printf '%s\n' "$REPO" > "$temporary" && mv -f -- "$temporary" "$SENTINEL"
 exit 0

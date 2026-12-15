@@ -32,6 +32,19 @@ If the hint is absent or access is uncertain, use the supported managed credenti
 
 Connect, disconnect and account selection take effect in shell metadata after session restart. Existing shells can be stale; live discovery may be needed. Keep Browser Run's account and credential routing independent. The Connect account list is for connection and selection; it does not narrow the Cloudflare grant. Use `GET /client/v4/zones` with `account.id` when discovery is for a known management account. Older deployments that enforce the Connect policy on API requests can require that filter. Treat `CF_ACCOUNT_BLOCKED` as a Codeflare policy response, not a missing OAuth scope. Do not use the Browser Run account as a substitute.
 
+## Git identity preflight
+
+Before committing, check `git config --get user.name` and `git config --get user.email` in the intended checkout. A fresh clone can fetch successfully without a Git author. Preserve approved settings.
+
+If either value is missing, use `gh api user --jq '{login, id, name}'` to check the connected account. Confirm it is the intended author, not a bot or another user. Use the approved commit name and exact GitHub noreply address. If unclear, ask. Never guess, copy another commit's author or use a private email.
+
+Set only missing values in this checkout, substituting the approved values:
+
+```bash
+git config --local user.name 'Approved commit name'
+git config --local user.email 'Approved GitHub noreply address'
+```
+
 ## What you can do with GH_TOKEN
 
 When `GH_TOKEN` is set, all of the following work without any manual auth:
@@ -67,6 +80,12 @@ Use the configured credential and the appropriate account purpose above for auth
 
 **Deploy:**
 Use the existing required workflow when the project deploys through CI. The examples below assume the project's pinned Wrangler is already installed and direct deployment is both authorized and permitted for the exact target. A blocked local build belongs in approved CI. Do not install an unpinned CLI or change invocation to bypass a guard. For a build-free static Workers site, see Ship's approved [direct deployment recovery](../ship/references/wrangler-templates.md#direct-deployment-recovery).
+
+A fresh clone may lack `node_modules/.bin/wrangler`. Check the package manifest, lockfile and deployment workflow. Restore the pinned tool with the project's locked install step in approved CI (for example, `npm ci` for an npm lockfile). Do not assume a global Wrangler or run a blocked local install.
+
+If install policy skips `workerd` postinstall, that warning alone need not block an assets-only deploy with a working pinned Wrangler. Do not enable scripts to silence it. If the operation needs a missing binary, use the approved CI or recovery route.
+
+Verify the approved HTTPS hostname and intended content. A sandbox `502 EGRESS_FETCH_FAILED` on `workers.dev` can reflect an egress failure, not a failed deploy. If the approved hostname itself is unreachable, report live verification as unconfirmed rather than substituting another hostname.
 
 - `./node_modules/.bin/wrangler deploy` (deploy Worker to Cloudflare)
 - `./node_modules/.bin/wrangler pages deploy <dir>` (deploy Pages project)

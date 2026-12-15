@@ -554,6 +554,8 @@ Setup retry and domain-recovery implementation belongs to [Configuration](config
 
 ### GitHub clone acceptance
 
+For REQ-GITHUB-004 AC1, open the picker from visibility or size near the top and bottom of GitHub Browser. Outside the mobile bottom sheet, its edge stays 8px from the clicked control, below when it fits and above when space is greater there. Resize the window and check long lists scroll within the viewport.
+
 For REQ-GITHUB-004 AC6, inspect the open Clone picker for an existing accessible repository: it displays the repository's default branch and offers no branch selector. Close the picker without submitting if clone is not authorized.
 
 For REQ-GITHUB-004 AC2/AC5, obtain separate approval for disposable session creation/start, workspace writes, GitHub reads and any R2 sync. Use an existing accessible repository and the Clone picker for a new session and an existing running session. Observe startup ordering and the authenticated Worker-to-container path: new-session clone runs before normal agent release, while degraded prewarm can release without waiting for it. Record which path occurred; degraded prewarm cannot qualify normal ordering. Running clone must require owner-scoped access and internal authentication. Do not start inference merely to prove ordering.

@@ -5,11 +5,13 @@ import { formatRelativeTime, formatSize } from '../../lib/format';
 import { isTouchDevice } from '../../lib/mobile';
 import Icon from '../Icon';
 import Button from '../ui/Button';
-import { mdiTrainCarContainer } from '@mdi/js';
+import { mdiFileDocumentOutline, mdiFolderOutline, mdiTrainCarContainer } from '@mdi/js';
 import { SpecialFolder, getSpecialFolder } from '../../lib/special-folders';
 import { getViewUrl } from '../../api/storage';
 
 interface FileListProps {
+  standalone?: boolean;
+  active?: boolean;
   displayedItems: Accessor<{ objects: Array<{ key: string; size: number; lastModified: string }>; prefixes: string[] }>;
   isDragOver: Accessor<boolean>;
   selectionModeEnabled: Accessor<boolean>;
@@ -47,22 +49,14 @@ const formatLastModified = (raw: string): string => {
   return formatRelativeTime(d);
 };
 
-const getFolderName = (prefix: string): string => {
-  const special = getSpecialFolder(prefix);
-  if (special) return special.label;
-  const parts = prefix.split('/').filter(Boolean);
-  return parts[parts.length - 1] || prefix;
-};
-
-// Display form of a special folder's in-container path: /home/user/Vault → ~/Vault.
 const shortContainerPath = (path: string): string => path.replace(/^\/home\/user\//, '~/');
 
-// Every folder maps to a real in-container directory: the R2 bucket bisyncs to the
-// home root, so a folder's container path is just ~/<prefix>. Works at any depth
-// (subfolders carry their full prefix) and for dotfolders (~/.claude/...). Special
-// folders keep their exact containerPath instead (its case can differ, e.g. the
-// R2 prefix workspace/ materialises at ~/Workspace).
-const folderShortPath = (prefix: string): string => `~/${prefix.replace(/\/+$/, '')}`;
+// Only the root has a display mapping. Navigation and totals always use the raw prefix.
+function folderShortPath(prefix: string): string {
+  const [root, ...rest] = prefix.replace(/\/+$/, '').split('/');
+  const special = getSpecialFolder(`${root}/`);
+  return [special ? shortContainerPath(special.containerPath) : `~/${root}`, ...rest].join('/');
+}
 
 const FileList: Component<FileListProps> = (props) => {
   return (
@@ -74,6 +68,7 @@ const FileList: Component<FileListProps> = (props) => {
       onDragLeave={props.handleDragLeave}
       onDrop={props.handleDrop}
       onScroll={(event) => {
+        if (props.active === false) return;
         const element = event.currentTarget;
         if (element.scrollTop + element.clientHeight >= element.scrollHeight - 1) {
           void storageStore.loadMore();
@@ -89,7 +84,7 @@ const FileList: Component<FileListProps> = (props) => {
             const timer = setTimeout(() => {
               if (!pathLabel) return;
               const end = pathLabel.scrollWidth - pathLabel.clientWidth;
-              if (end > 0) pathLabel.scrollTo({ left: end, behavior: 'smooth' });
+              if (end > 0) pathLabel.scrollTo({ left: end, behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
             }, 2_000);
             onCleanup(() => clearTimeout(timer));
           });
@@ -117,47 +112,52 @@ const FileList: Component<FileListProps> = (props) => {
                   }}
                 />
               </Show>
-              <span class="storage-item-icon-dot" />
-              <span class="storage-item-name">{getFolderName(prefix)}</span>
-              <Show when={special} keyed>
+              <Show when={props.standalone}>
+                <span class="storage-item-icon-dot" />
+                <span class="storage-item-name">{special?.label ?? rawName}</span>
+              </Show>
+              <Show when={special} keyed fallback={!props.standalone && <Icon path={mdiFolderOutline} size={16} class="storage-item-icon" />}>
                 {(sf: SpecialFolder) => (
-                  <>
-                    <span
-                      class="workspace-container-icon"
-                      data-testid={`special-folder-icon-${sf.id}`}
-                      title={`About ${sf.label}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        props.setOpenSpecialTooltip(
-                          props.openSpecialTooltip() === prefix ? null : prefix,
-                        );
-                      }}
-                    >
-                      <Icon path={mdiTrainCarContainer} size={14} />
-                    </span>
-                    <Show when={props.openSpecialTooltip() === prefix}>
-                      <span
-                        class="workspace-sync-tooltip"
-                        data-testid={`special-folder-tooltip-${sf.id}`}
-                      >
-                        {sf.description}
-                        <span class="workspace-sync-tooltip-path">
-                          Container path: <code>{sf.containerPath}</code>
-                        </span>
-                      </span>
-                    </Show>
-                  </>
+                  <button
+                    type="button"
+                    class="workspace-container-icon"
+                    data-testid={`special-folder-icon-${sf.id}`}
+                    title={`About ${sf.label}`}
+                    aria-expanded={props.openSpecialTooltip() === prefix}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      props.setOpenSpecialTooltip(props.openSpecialTooltip() === prefix ? null : prefix);
+                    }}
+                  >
+                    <Icon path={props.standalone ? mdiTrainCarContainer : mdiFolderOutline} size={props.standalone ? 14 : 16} />
+                  </button>
                 )}
               </Show>
               <span
                 ref={pathLabel}
                 class="storage-item-folder-meta"
-                data-testid={
-                  special ? `special-folder-path-${special.id}` : `folder-path-${rawName}`
-                }
-              >
-                {special ? shortContainerPath(special.containerPath) : folderShortPath(prefix)}
-              </span>
+                data-testid={special ? `special-folder-path-${special.id}` : `folder-path-${rawName}`}
+              >{folderShortPath(prefix)}</span>
+              <Show when={!props.standalone && prefix.endsWith('/') ? storageStore.stats?.folderTotals?.[prefix] : undefined}>
+                {(total) => (
+                  <span class="storage-folder-totals"
+                    title={`${total().count} files including subfolders; ${formatSize(total().sizeBytes)} stored`}>
+                    <span>{total().count}</span>
+                    <span aria-hidden="true">|</span>
+                    <span class="storage-item-size">{formatSize(total().sizeBytes)}</span>
+                  </span>
+                )}
+              </Show>
+              <Show when={props.openSpecialTooltip() === prefix ? special : null} keyed>
+                {(sf: SpecialFolder) => (
+                  <span class="workspace-sync-tooltip" data-testid={`special-folder-tooltip-${sf.id}`}>
+                    {sf.description}
+                    <span class="workspace-sync-tooltip-path">
+                      Container path: <code>{sf.containerPath}</code>
+                    </span>
+                  </span>
+                )}
+              </Show>
             </div>
           );
         }}
@@ -165,11 +165,11 @@ const FileList: Component<FileListProps> = (props) => {
 
       <For each={props.displayedItems().objects}>
         {(obj) => {
-          const icon = getFileIcon(getFileName(obj.key));
+          const name = getFileName(obj.key);
           return (
             <div
               class="storage-item storage-item--file"
-              data-testid={`file-${getFileName(obj.key)}`}
+              data-testid={`file-${name}`}
               classList={{ 'storage-item--selected': props.selectedKeySet().has(obj.key) }}
               draggable="true"
               onDragStart={(e) => props.handleFileDragStart(obj.key, e)}
@@ -185,7 +185,9 @@ const FileList: Component<FileListProps> = (props) => {
                   }}
                 />
               </Show>
-              <span class="storage-item-icon-dot" style={{ "background-color": icon.color }} />
+              <Show when={props.standalone} fallback={<Icon path={mdiFileDocumentOutline} size={16} class="storage-item-icon" />}>
+                <span class="storage-item-icon-dot" style={{ "background-color": getFileIcon(name).color }} />
+              </Show>
               <span
                 class="storage-item-name"
                 onClick={(e) => {
@@ -198,11 +200,9 @@ const FileList: Component<FileListProps> = (props) => {
                     window.open(getViewUrl(obj.key), '_blank', 'noopener,noreferrer');
                   }
                 }}
-              >
-                {getFileName(obj.key)}
-              </span>
-              <span class="storage-item-size">{formatSize(obj.size)}</span>
-              <span class="storage-item-modified">{formatLastModified(obj.lastModified)}</span>
+              >{name}</span>
+              <span class="storage-item-size">{formatSize(obj.size, props.standalone ? 1 : 2)}</span>
+              <Show when={props.standalone}><span class="storage-item-modified">{formatLastModified(obj.lastModified)}</span></Show>
             </div>
           );
         }}

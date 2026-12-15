@@ -905,6 +905,56 @@ describe('Terminal Store / REQ-TERM-003 (WS reconnect with exponential backoff (
     });
   });
 
+  it('REQ-TERM-016: a socket opening before layout does not publish the stale grid', async () => {
+    const terminal = createMockTerminal();
+    const parent = document.createElement('div');
+    Object.assign(terminal, { element: parent.appendChild(document.createElement('div')) });
+    const frames: string[] = [];
+    vi.stubGlobal('WebSocket', class extends WebSocket {
+      send(data: string) { frames.push(data); }
+    });
+    terminalStore.connect(sessionId, terminalId, terminal);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(frames).toEqual([]);
+    Object.defineProperties(parent, { clientWidth: { value: 390 }, clientHeight: { value: 760 } });
+    terminalStore.resize(sessionId, terminalId, 45, 42);
+    expect(frames).toEqual([JSON.stringify({ type: 'resize', cols: 45, rows: 42 })]);
+  });
+
+  it.each(['parked', 'preparing', 'zero height'])('REQ-TERM-016: delayed layout cannot resize a %s pane', async state => {
+    const terminal = createMockTerminal();
+    const parent = document.createElement('div');
+    const element = parent.appendChild(document.createElement('div'));
+    Object.assign(terminal, { element });
+    let visible = true;
+    Object.defineProperties(parent, {
+      clientWidth: { value: 390 },
+      clientHeight: { get: () => visible || state !== 'zero height' ? 600 : 0 },
+    });
+    const frames: string[] = [];
+    vi.stubGlobal('WebSocket', class extends WebSocket {
+      send(data: string) { frames.push(data); }
+    });
+    terminalStore.connect(sessionId, terminalId, terminal, undefined, false, true, false,
+      () => state !== 'preparing' || visible);
+    await vi.advanceTimersByTimeAsync(0);
+    frames.length = 0;
+    terminalStore.registerFitAddon(sessionId, terminalId, {
+      fit: () => { Object.assign(terminal, visible ? { cols: 46, rows: 35 } : { cols: 2, rows: 1 }); },
+    } as import('@xterm/addon-fit').FitAddon);
+    terminalStore.triggerLayoutResize();
+    visible = false;
+    if (state === 'parked') terminalStore.setParked(sessionId, terminalId, true);
+    await vi.advanceTimersByTimeAsync(50);
+    expect([terminal.cols, terminal.rows]).toEqual([80, 24]);
+    expect(frames).toEqual([]);
+    visible = true;
+    terminalStore.setParked(sessionId, terminalId, false);
+    terminalStore.triggerLayoutResize();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(frames.map(frame => JSON.parse(frame))).toEqual([{ type: 'resize', cols: 46, rows: 35 }]);
+  });
+
   it('keeps only the parked socket past Dashboard disconnect and suppresses its input and resize', async () => {
     const terminal = createMockTerminal();
     let input: ((data: string) => void) | undefined;

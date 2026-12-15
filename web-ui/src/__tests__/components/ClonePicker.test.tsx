@@ -94,6 +94,60 @@ describe('ClonePicker', () => {
     setCloneAttempt(REPO.full_name, undefined, 'chat');
   });
 
+  it('REQ-GITHUB-004 AC1: fits the measured picker against its trigger on scroll and resize', () => {
+    const trigger = document.createElement('button');
+    let top = 520;
+    const rect = () => new DOMRect(370, top, 100, 32);
+    trigger.getBoundingClientRect = rect;
+    const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(160);
+    vi.stubGlobal('innerHeight', 600);
+    vi.stubGlobal('innerWidth', 800);
+    try {
+      render(() => <ClonePicker repo={REPO} anchorRef={trigger} onClose={() => {}} />);
+      const picker = screen.getByRole('dialog');
+      expect(picker.style.top).toBe('352px');
+      expect(picker.style.left).toBe('150px');
+      top = 345;
+      fireEvent.scroll(document);
+      expect(picker.style.top).toBe('385px');
+      height.mockReturnValue(225);
+      fireEvent.resize(window);
+      expect(picker.style.top).toBe('112px');
+      top = 200;
+      height.mockReturnValue(400);
+      fireEvent.resize(window);
+      expect(picker.style.top).toBe('240px');
+      expect(picker.style.getPropertyValue('--picker-space')).toBe('352px');
+      top = 8;
+      trigger.getBoundingClientRect = () => new DOMRect(0, top, 100, 32);
+      fireEvent.scroll(document);
+      expect(picker.style.left).toBe('8px');
+    } finally {
+      height.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('REQ-GITHUB-330: Code offers eligible non-Pi targets and only allowed new agents without a running Pi', () => {
+    sessionStoreState.allowedAgents = ['codex'];
+    const [sessions, setSessions] = createSignal([
+      { id: 'dev', name: 'Development', status: 'running', agentType: 'codex' },
+      { id: 'chat', name: 'Chat', status: 'stopped', agentType: 'pi' },
+    ]);
+    sessionStoreState.readSessions = sessions;
+    renderPicker();
+    const liveTarget = screen.getByRole('button', { name: /^Development.*Running in Codex/ });
+    expect(liveTarget).toHaveFocus();
+    const newTarget = screen.getByRole('button', { name: /^Codex/ });
+    expect(newTarget).toBeEnabled();
+    expect(screen.getAllByRole('button')).toEqual([
+      screen.getByRole('button', { name: 'Close clone picker' }), liveTarget, newTarget,
+    ]);
+    setSessions(rows => rows.map(row => ({ ...row, status: 'stopping' })));
+    expect(screen.queryByRole('button', { name: /^Development/ })).not.toBeInTheDocument();
+    expect(newTarget).toBeEnabled();
+  });
+
   it('Vibe offers only Pi destinations and never retries a non-Pi Code clone', async () => {
     sessionStoreState.enterpriseMode = true;
     sessionStoreState.allowedAgents = ['copilot', 'pi', 'bash'];
@@ -324,7 +378,7 @@ describe('ClonePicker', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
 
-  it.each(['cloned', 'exists', 'failed'] as const)('REQ-GITHUB-320 AC6: closes immediately and stays closed after a %s clone outcome', async outcome => {
+  it.each(['cloned', 'exists', 'tracking-unconfirmed', 'failed'] as const)('REQ-GITHUB-320 AC6: closes immediately and stays closed after a %s clone outcome', async outcome => {
     sessionStoreState.sessions = [{ id: 's1', name: 'Pi #1', status: 'running' }];
     let resolveClone!: (value: unknown) => void;
     const pending = new Promise(resolve => { resolveClone = resolve; });

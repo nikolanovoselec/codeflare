@@ -128,13 +128,20 @@ describe('vault-manifest content-hash detection', () => {
     expect(changed).toEqual(['Notes/new.md']);
   });
 
-  it('REQ-VAULT-032 AC3: excludes individual captures and Archive.md from semantic extraction', () => {
+  it('REQ-VAULT-032 AC3: detects new and changed captures without extracting Archive.md or transient files', () => {
     commitVaultManifestTo(vault, manifest);
-    write('Raw/Sessions/2026-07-05-foo.md', 'agent-owned capture');
+    const note = write('Raw/Sessions/2026-07-05T00-00-00Z-foo.md', 'agent-owned capture');
+    write('Raw/Sessions/working.md.work', 'transient');
+    write('Raw/Sessions/.editing.md', 'transient');
     write('Raw/Sessions/Archive.md', 'machine-owned archive');
     write('graphify-out/graph.json', '{"nodes":[]}');
     write('Library/Codeflare/treeview.plug.js', 'bundle');
-    // The manifest lives under graphify-out/, so writing it must not self-trigger.
+    expect(changedVaultFilesIn(vault, manifest)).toEqual([note]);
+    commitVaultManifestTo(vault, manifest);
+    expect(changedVaultFilesIn(vault, manifest)).toEqual([]);
+    writeFileSync(note, 'edited');
+    expect(changedVaultFilesIn(vault, manifest)).toEqual([note]);
+    commitVaultManifestTo(vault, manifest);
     expect(changedVaultFilesIn(vault, manifest)).toEqual([]);
   });
 
@@ -191,8 +198,10 @@ describe('vault-manifest content-hash detection', () => {
     const claudeManifest = join(vault, 'graphify-out', 'claude-manifest.json');
     const piManifest = join(vault, 'graphify-out', 'pi-manifest.json');
     write('Index.md', 'excluded root page');
-    write('Raw/Sessions/generated.md', 'excluded generated note');
+    write('Raw/Sessions/generated.md', 'saved capture');
     write('Raw/Sessions/Archive.md', 'excluded machine archive');
+    write('Raw/Sessions/Archive.mdX/test.md', 'nested');
+    write('Raw/Sessions/Archive.md-copy.md', 'direct note');
     // Both contained and outside file/directory links are ineligible in both runtimes.
     symlinkSync(join(vault, 'Notes/a.md'), join(vault, 'Notes/contained-link.md'));
     outside = mkdtempSync(join(tmpdir(), 'vault-symlink-outside-'));
@@ -212,10 +221,10 @@ describe('vault-manifest content-hash detection', () => {
 
     const piContent = JSON.parse(readFileSync(piManifest, 'utf8'));
     expect(piContent).toEqual(JSON.parse(readFileSync(claudeManifest, 'utf8')));
-    expect(Object.keys(piContent.files).sort()).toEqual(['Inbox/c.md', 'Notes/a.md', 'Notes/sub/b.md']);
+    expect(Object.keys(piContent.files).sort()).toEqual(['Inbox/c.md', 'Notes/a.md', 'Notes/sub/b.md', 'Raw/Sessions/Archive.md-copy.md', 'Raw/Sessions/generated.md']);
     expect(Object.keys(piContent.files)).not.toContain('Index.md');
-    expect(Object.keys(piContent.files)).not.toContain('Raw/Sessions/generated.md');
     expect(Object.keys(piContent.files)).not.toContain('Raw/Sessions/Archive.md');
+    expect(Object.keys(piContent.files)).not.toContain('Raw/Sessions/Archive.mdX/test.md');
   });
 
   it('REQ-VAULT-026/027: returns the SHA of the exact atomically written manifest bytes', () => {

@@ -4,7 +4,7 @@
 import { env } from 'cloudflare:test';
 import { Hono } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AccessUser, Env } from '../../types';
 import type { AuthVariables } from '../../middleware/auth';
 import { AppError } from '../../lib/error-types';
@@ -19,6 +19,8 @@ import migration from '../../../migrations/usage/0002_runtime_sessions.sql?raw';
 import surfaceMigration from '../../../migrations/usage/0006_session_pi_surface.sql?raw';
 // @ts-expect-error Workers test loader supports raw SQL fixtures.
 import effectiveSurfaceMigration from '../../../migrations/usage/0007_session_effective_pi_surface.sql?raw';
+// @ts-expect-error Workers test loader supports raw SQL fixtures.
+import transcriptMigration from '../../../migrations/usage/0009_session_transcript_bytes.sql?raw';
 // @ts-expect-error Vite raw-loader module used only by the Workers test runtime.
 import completion from '../../../migrations/usage/0003_complete_session_cutover.sql?raw';
 // @ts-expect-error Vite raw-loader module used only by the Workers test runtime.
@@ -47,7 +49,7 @@ const request = (application: ReturnType<typeof app>, path: string, method: stri
   application.request(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
 beforeAll(async () => {
-  for (const source of [migration, completion, boundary, surfaceMigration, effectiveSurfaceMigration]) {
+  for (const source of [migration, completion, boundary, surfaceMigration, effectiveSurfaceMigration, transcriptMigration]) {
     for (const statement of source.split(';').map((part: string) => part.trim()).filter(Boolean)) await db.prepare(statement).run();
   }
 });
@@ -225,6 +227,138 @@ describe('REQ-SESSION-028/030: legacy session records have no authority', () => 
   });
 });
 
+describe('REQ-SESSION-248: saved transcript metadata', () => {
+  const now = '2027-01-01T00:00:00.000Z';
+  const repo = new D1SessionRepository(db);
+  const prefix = '.pi/agent/sessions/--home-user-workspace--/';
+  const claude = 'a1000000-0000-4000-8000-000000000001';
+  const storage = { R2_ACCOUNT_ID: 'test', R2_ACCESS_KEY_ID: 'test', R2_SECRET_ACCESS_KEY: 'test' };
+  const saved = async (sessionId: string, agentType: 'pi' | 'claude-code' = 'pi', terminalMode: 'classic' | 'herdr' = 'classic',
+    transcriptBytes?: number, running = false) => {
+    await repo.create({ ownerKey: owner, sessionId, agentType, terminalMode, workspace: 'terminal', name: sessionId,
+      createdAt: now, lastAccessedAt: now, ...(agentType === 'pi' && terminalMode === 'classic' ? { piSurface: 'chat' as const } : {}) });
+    await repo.start(owner, sessionId, now);
+    await repo.project(owner, sessionId, 1, 0, { observedAt: now, lifecycleState: 'running', transcriptBytes });
+    if (!running) {
+      await repo.claimStop(owner, sessionId, 'stop', now, 1);
+      await repo.confirmStopped(owner, sessionId, 1, 'stop', now);
+    }
+  };
+  const page = (files: [string, number][], more = false) => new Response(`<ListBucketResult><IsTruncated>${more}</IsTruncated>
+    ${more ? '<NextContinuationToken>next</NextContinuationToken>' : ''}
+    ${files.map(([name, size]) => `<Contents><Key>${prefix}${name}</Key><Size>${size}</Size><LastModified>${now}</LastModified></Contents>`).join('')}
+    </ListBucketResult>`);
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('REQ-SESSION-248: first catalog and reload recover bound sizes, including zero, without transcript GETs or batch storage I/O', async () => {
+    await saved('session01');
+    await saved('session02', 'pi', 'herdr');
+    await saved('session03', 'claude-code', 'classic', 999);
+    await saved('session04', 'pi', 'classic', 7, true);
+    await saved('session05', 'pi', 'classic', undefined, true);
+    const forbidden: string[] = [];
+    let polling = false;
+    vi.stubGlobal('fetch', async (input: Request) => {
+      const url = new URL(input.url);
+      const key = url.pathname.slice(owner.length + 2);
+      if (!polling && url.pathname === `/${owner}` && url.searchParams.get('prefix') === prefix) {
+        return url.searchParams.get('continuation-token') === 'next' ? page([['stamp_picked.jsonl', 2345], ['stamp_active.jsonl', 8]])
+          : page([['stamp_other_picked.jsonl', 11], ['tasks/stamp_picked.jsonl', 99]], true);
+      }
+      if (!polling && url.pathname.startsWith(`/${owner}/`)) {
+        if (input.method === 'GET') {
+          if (key === '.codeflare/classic/sessions/cf-session01/agent-session-id') return new Response('picked\n');
+          if (key === '.codeflare/classic/sessions/cf-session05/agent-session-id') return new Response('active');
+          if (key === '.codeflare/classic/sessions/cf-session03/agent-session-id') return new Response(claude);
+          if (key === '.codeflare/herdr/sessions/cf-session02/agent-session-id') return new Response(null, { status: 404 });
+          if (key === '.codeflare/herdr/sessions/cf-session02/session.json') return Response.json({ version: 3, workspaces: [{
+            tabs: [{ panes: { a: { agent_session: { source: 'herdr:pi', agent: 'pi', kind: 'path', value: `/home/user/${prefix}stamp_native.jsonl` } } } }],
+          }] });
+        }
+        if (input.method === 'HEAD' && key === `${prefix}stamp_native.jsonl`) return new Response(null, { headers: { 'Content-Length': '0' } });
+        if (input.method === 'HEAD' && key === `.claude/projects/-home-user-workspace/${claude}.jsonl`) {
+          return new Response(null, { headers: { 'Content-Length': '111' } });
+        }
+      }
+      forbidden.push(`${input.method} ${url.pathname}`);
+      return new Response(null, { status: 403 });
+    });
+    for (let reload = 0; reload < 2; reload++) {
+      polling = false;
+      const application = app(storage);
+      const catalog = await (await application.request('/sessions')).json() as { sessions: { id: string; transcriptBytes?: number }[] };
+      expect(Object.fromEntries(catalog.sessions.map(s => [s.id, s.transcriptBytes])))
+        .toEqual({ session01: 2345, session02: 0, session03: 111, session04: 7, session05: 8 });
+      expect(JSON.stringify(catalog)).not.toMatch(/picked|native|jsonl|a1000000/);
+      polling = true;
+      expect(await (await application.request('/sessions/batch-status')).json()).toMatchObject({ statuses: {
+        session01: { transcriptBytes: 2345 }, session02: { transcriptBytes: 0 }, session03: { transcriptBytes: 111 },
+      } });
+    }
+    expect(forbidden).toEqual([]);
+  });
+
+  it('REQ-SESSION-248: ambiguous, oversized and unavailable metadata stay unknown without erasing a real sample', async () => {
+    await saved('session01');
+    await saved('session02');
+    await saved('session03', 'pi', 'classic', 0);
+    vi.stubGlobal('fetch', async (input: Request) => {
+      const url = new URL(input.url);
+      if (url.searchParams.get('prefix') === prefix) return page([['one_id.jsonl', 1], ['two_id.jsonl', 2], ['three_alt.jsonl', 3]]);
+      if (url.pathname.includes('session01')) return new Response('id');
+      if (url.pathname.includes('session02')) return new Response('alt'.padEnd(300));
+      throw new Error('offline');
+    });
+    const result = await (await app(storage).request('/sessions')).json() as { sessions: { transcriptBytes?: number }[] };
+    expect(result.sessions.map(session => session.transcriptBytes)).toEqual([undefined, undefined, 0]);
+  });
+
+  it('REQ-SESSION-248: an older missing size takes priority over twenty sampled stopped sessions', async () => {
+    for (let n = 10; n < 30; n++) await saved(`session${n}`, 'pi', 'classic', 0);
+    await saved('session30');
+    vi.stubGlobal('fetch', async (input: Request) => {
+      const url = new URL(input.url);
+      if (url.searchParams.get('prefix') === prefix) return page([['stamp_older.jsonl', 123]]);
+      return url.pathname.includes('session30') ? new Response('older') : new Response(null, { status: 404 });
+    });
+    const result = await (await app(storage).request('/sessions')).json() as { sessions: { transcriptBytes?: number }[] };
+    expect(result.sessions.map(row => row.transcriptBytes)).toEqual([...Array(20).fill(0), 123]);
+  });
+
+  it('REQ-SESSION-248: unavailable bindings cannot permanently exclude older requests on reload', async () => {
+    for (let n = 10; n <= 30; n++) await saved(`session${n}`);
+    vi.stubGlobal('fetch', async (input: Request) => {
+      const url = new URL(input.url);
+      if (url.searchParams.get('prefix') === prefix) return page([['stamp_older.jsonl', 0]]);
+      return url.pathname.includes('session30') ? new Response('older') : new Response(null, { status: 404 });
+    });
+    const start = vi.spyOn(Math, 'random').mockReturnValue(0);
+    try {
+      const reload = async () => {
+        const result = await (await app(storage).request('/sessions')).json() as { sessions: { transcriptBytes?: number }[] };
+        return result.sessions.at(-1)?.transcriptBytes;
+      };
+      expect(await reload()).toBeUndefined();
+      start.mockReturnValue(0.99);
+      expect(await reload()).toBe(0);
+    } finally { start.mockRestore(); }
+  });
+
+  it('REQ-SESSION-248: delayed storage cannot overwrite a restarted generation or a newer live observation', async () => {
+    await saved('session01');
+    vi.stubGlobal('fetch', async (input: Request) => {
+      if (new URL(input.url).searchParams.get('prefix') !== prefix) return new Response('id');
+      await repo.start(owner, 'session01', now);
+      await repo.project(owner, 'session01', 2, 0, { observedAt: now, lifecycleState: 'running', transcriptBytes: 0 });
+      return page([['stamp_id.jsonl', 99]]);
+    });
+    expect(await (await app(storage).request('/sessions')).json()).toMatchObject({ sessions: [{ generation: 2, transcriptBytes: 0 }] });
+    expect(await repo.getSession(owner, 'session01')).toMatchObject({ lifecycleGeneration: 2, transcriptBytes: 0 });
+    await repo.project(owner, 'session01', 2, 1, { observedAt: now });
+    expect(await repo.getSession(owner, 'session01')).toMatchObject({ transcriptBytes: 0 });
+  });
+});
+
 describe('REQ-SESSION-010 subsets: real D1 batch route with supplied owner context', () => {
   it('REQ-SESSION-010 AC1: multi-session batch uses one owner-bound direct D1 read and no KV or container probe', async () => {
     const repository = new D1SessionRepository(db);
@@ -266,6 +400,29 @@ describe('REQ-SESSION-010 subsets: real D1 batch route with supplied owner conte
     const queryPlan = await db.prepare(`EXPLAIN QUERY PLAN ${reads[0]!.sql}`).bind(...reads[0]!.args).all<{ detail: string }>();
     expect(queryPlan.results.some(step => /SEARCH runtime_sessions USING (?:COVERING )?INDEX runtime_sessions_owner_activity \(owner_key=\?\)/.test(step.detail))).toBe(true);
     // Direct D1 binding access uses the primary by default; hosted replica routing is not simulated here.
+  });
+
+  it('REQ-SESSION-243: resume summaries follow the exact restore set and last accepted size through Stop', async () => {
+    const repository = new D1SessionRepository(db);
+    const now = '2027-01-01T00:00:00.000Z';
+    const started = '2027-01-02T00:00:00.000Z';
+    await repository.create({ ownerKey: owner, sessionId: 'session01', name: 'Pi', createdAt: now,
+      lastAccessedAt: now, agentType: 'pi', workspace: 'terminal', terminalMode: 'classic',
+      clone: { repo: 'org/primary' }, clones: [{ repo: 'org/primary', ref: 'branch' }, { repo: 'org/extra' },
+        { repo: 'org/extra' }, { repo: '../..' }] });
+    await repository.start(owner, 'session01', started);
+    await repository.project(owner, 'session01', 1, 1, { lifecycleState: 'running', observedAt: started, transcriptBytes: 8192 });
+    expect(await repository.project(owner, 'session01', 1, 0, { observedAt: now, transcriptBytes: 1 })).toBe(false);
+    await repository.claimStop(owner, 'session01', 'stop', started, 1);
+    await repository.confirmStopped(owner, 'session01', 1, 'stop', started);
+    const application = app();
+    const summary = { status: 'stopped', lastStartedAt: started, restoreRepoCount: 2, transcriptBytes: 8192 };
+    expect(await (await application.request('/sessions')).json()).toMatchObject({ sessions: [summary] });
+    const batch = await (await application.request('/sessions/batch-status')).json();
+    expect(batch).toMatchObject({ statuses: { session01: summary } });
+    expect(JSON.stringify(batch)).not.toContain('org/');
+    await repository.start(owner, 'session01', '2027-01-03T00:00:00.000Z');
+    expect((await repository.getSession(owner, 'session01'))?.transcriptBytes).toBeUndefined();
   });
 
   it('projects the effective Pi surface separately from the saved preference in catalog and polling', async () => {

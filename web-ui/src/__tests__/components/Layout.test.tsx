@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, within } from '@solidjs/testing-library';
 import { createSignal, For, Show } from 'solid-js';
@@ -188,6 +189,7 @@ let mockMigrationHalt: string | null = null;
 let mockSessionError: string | null = null;
 let mockActiveSessionId: string | null = null;
 let mockPhone = false;
+let mockKeyboardHeight: (() => number) | undefined;
 let mockFreshChatStart: { id: string; generation: number } | undefined;
 let mockPreferences: Record<string, any> = {};
 let mockAllowedAgents = ['bash', 'pi'];
@@ -228,6 +230,7 @@ vi.mock('../../stores/session', () => ({
     }),
     startSession: vi.fn(),
     stopSession: vi.fn(),
+    killSession: vi.fn(),
     deleteSession: vi.fn(),
     createSession: vi.fn(),
     createSessionWithClone: vi.fn(),
@@ -249,7 +252,7 @@ vi.mock('../../stores/session', () => ({
     cleanupTerminalsForSession: vi.fn(),
     reorderTerminalTabs: vi.fn(),
     setTilingLayout: vi.fn(),
-    getTilingForSession: vi.fn(() => mockTilingForSession),
+    getTilingForSession: vi.fn(() => { readSessionStoreVersion(); return mockTilingForSession; }),
     getTabOrder: vi.fn(() => mockTabOrder),
     renameSession: vi.fn(),
     loadPreferences: vi.fn(),
@@ -281,11 +284,12 @@ vi.mock('../../stores/terminal-workspace', () => ({
     getVisiblePanes: vi.fn(() => {
       readSessionStoreVersion();
       return navigationRendering.realTerminalArea
-        ? mockVisiblePanes.map(pane => ({ ...pane, id: `${pane.sessionId}:${pane.terminalId}`, source: 'session' }))
+        ? mockVisiblePanes.map(pane => ({ ...pane, id: `${pane.sessionId}:${pane.terminalId}`,
+          source: mockActiveWorkspace.kind === 'multiview' ? 'multiview' : 'session' }))
         : mockVisiblePanes;
     }),
     getFocusedPaneId: vi.fn(() => null),
-    getLayout: vi.fn(() => 'tabbed'),
+    getLayout: vi.fn(() => mockActiveWorkspace.kind === 'multiview' ? '2-split' : 'tabbed'),
     isTerminalSession: vi.fn((session: SessionWithStatus | undefined) => !!session && session.workspace !== 'vscode'),
     setDashboardWorkspace: vi.fn(() => { mockActiveWorkspace = { kind: 'dashboard' }; mockVisiblePanes = []; bumpSessionStoreVersion(); }),
     setSingleSessionWorkspace: vi.fn((sessionId: string, terminalId = '1') => {
@@ -313,7 +317,8 @@ let mockIsSamsungBrowser = false;
 vi.mock('../../lib/mobile', async importOriginal => ({
   ...await importOriginal<typeof import('../../lib/mobile')>(),
   isMobile: () => mockPhone,
-  isTouchDevice: () => mockPhone,
+  isTouchDevice: () => mockPhone || mockKeyboardHeight !== undefined,
+  getKeyboardHeight: () => mockKeyboardHeight?.() ?? 0,
   forceResetKeyboardState: vi.fn(),
   enableVirtualKeyboardOverlay: vi.fn(),
   cleanupDebugOverlay: vi.fn(),
@@ -358,6 +363,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     mockRepositoryNotices = {};
     mockActiveSessionId = null;
     mockPhone = false;
+    mockKeyboardHeight = undefined;
     mockFreshChatStart = undefined;
     mockPreferences = {};
     mockAllowedAgents = ['bash', 'pi'];
@@ -694,11 +700,11 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     } finally { cleanup(); vi.unstubAllGlobals(); vi.mocked(sessionStore.updatePreferences).mockReset(); }
   });
 
-  it('keeps Code startup visible while the Host has not identified a writer', async () => {
+  it.each(['terminal', 'chat'] as const)('keeps Code startup visible while the Host has not identified a writer (Dashboard: %s)', async defaultPiSurface => {
     navigationRendering.realTerminalArea = true;
     const id = 'abcdef0123456789';
-    mockPreferences = { defaultPiSurface: 'terminal' };
-    mockSessions = [createMockSession({ id, agentType: 'pi', workspace: 'terminal', terminalMode: 'classic', status: 'stopped', generation: 1 })];
+    mockPreferences = { defaultPiSurface };
+    mockSessions = [createMockSession({ id, agentType: 'pi', workspace: 'terminal', terminalMode: 'classic', piSurface: defaultPiSurface === 'chat' ? 'terminal' : undefined, status: 'stopped', generation: 1 })];
     const starting = vi.mocked(sessionStore.startSession);
     const original = starting.getMockImplementation();
     starting.mockImplementation(async () => {
@@ -767,17 +773,22 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     }
   });
 
-  it('saves the mode from Dashboard without selecting a session', async () => {
-    const { sessionStore } = await import('../../stores/session');
-    navigationRendering.realTerminalArea = true;
-    render(() => <Layout />);
+  async function chooseDashboardMode(target: 'Vibe' | 'Code') {
+    const trigger = await screen.findByRole('button', { name: /^Workspace mode:/ });
     vi.mocked(sessionStore.updatePreferences).mockImplementationOnce(async preferences => {
       mockPreferences = { ...mockPreferences, ...preferences };
       bumpSessionStoreVersion();
     });
-    fireEvent.click(await screen.findByRole('button', { name: 'Workspace mode: Code Mode' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Vibe Mode' }));
-    expect(await screen.findByRole('button', { name: 'Workspace mode: Vibe Mode' })).toBeVisible();
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole('button', { name: `${target} Mode` }));
+    expect(await screen.findByRole('button', { name: `Workspace mode: ${target} Mode` })).toBeVisible();
+  }
+
+  it('saves the mode from Dashboard without selecting a session', async () => {
+    const { sessionStore } = await import('../../stores/session');
+    navigationRendering.realTerminalArea = true;
+    render(() => <Layout />);
+    await chooseDashboardMode('Vibe');
     expect(screen.getByRole('region', { name: 'Session dashboard' })).toBeVisible();
     expect(sessionStore.startSession).not.toHaveBeenCalled();
   });
@@ -846,7 +857,115 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     } finally { vi.mocked(terminalStore.getConnectionState).mockReturnValue('disconnected'); }
   });
 
-  it('groups the existing header with the same Chat frame only after Open', async () => {
+  it('REQ-TERM-045 AC1/AC2: only the selected open Chat and current generation can supply live presence', async () => {
+    navigationRendering.realHeader = navigationRendering.realTerminalArea = navigationRendering.realDashboard = true;
+    const id = 'abcdef0123456789';
+    const other = 'fedcba9876543210';
+    mockSessions = [createMockSession({ id, name: 'Chat', workspace: 'terminal', agentType: 'pi', generation: 7 }),
+      createMockSession({ id: other, name: 'Shell', workspace: 'terminal', agentType: 'bash', generation: 7 })];
+    window.history.replaceState(null, '', `/app/session/${id}`);
+    // Even a connected native socket must not stand in for the displayed Chat.
+    const [oldSocket, setOldSocket] = createSignal(true);
+    vi.mocked(terminalStore.getConnectionState).mockImplementation(sid => sid === id && !oldSocket() ? 'disconnected' : 'connected');
+    const [initializing, setInitializing] = createSignal(true);
+    vi.mocked(sessionStore.isSessionInitializing).mockImplementation(initializing);
+    vi.mocked(sessionStore.getInitProgressForSession).mockReturnValue({ stage: 'ready', progress: 100, message: 'Container ready' });
+    vi.stubGlobal('fetch', async (url: string) => {
+      const generation = /_switch\?generation=(7|8)$/.exec(url)?.[1];
+      return Response.json(generation ? { phase: 'active', surface: 'chat',
+        chatUrl: `/api/pi-web/${id}/g/${generation}/a/00000000-0000-4000-8000-000000000001/?session=native&view=chat` } : {});
+    });
+    const toggle = () => fireEvent.click(screen.getByTestId('session-switcher'));
+    const expectPresence = (sid: string, label: 'ACTIVE' | 'IDLE') => {
+      const card = within(screen.getByTestId(`session-stat-card-${sid}`));
+      expect(card.getByRole('status', { name: label })).toHaveClass(`session-stat-card__dot--${label === 'ACTIVE' ? 'success' : 'idle'}`);
+    };
+    const load = (frame: HTMLIFrameElement) => {
+      const doc = document.implementation.createHTMLDocument();
+      Object.defineProperty(doc, 'URL', { value: frame.src });
+      doc.documentElement.setAttribute('data-codeflare-transcript-readiness', '');
+      const state = { selectedSession: { id: 'native' }, conversationSync: 'checked' };
+      type Controller = { hostUpdated(): void };
+      const controllers = new Set<Controller>();
+      const app = Object.assign(doc.createElement('pi-web-app'), { state,
+        addController: (value: Controller) => controllers.add(value), removeController: (value: Controller) => controllers.delete(value) });
+      doc.body.append(app);
+      const shell = app.attachShadow({ mode: 'open' });
+      shell.innerHTML = '<main class="chat-view"><conversation-layout><chat-view></chat-view></conversation-layout></main>';
+      Object.assign(shell.querySelector('chat-view')!, { sessionId: 'native', historyReady: true });
+      Object.defineProperty(frame, 'contentDocument', { value: doc });
+      fireEvent.load(frame);
+      return (sync: string, selectedId = 'native') => {
+        state.conversationSync = sync;
+        state.selectedSession.id = selectedId;
+        controllers.forEach(controller => controller.hostUpdated());
+      };
+    };
+    try {
+      render(() => <Layout />);
+      const frame = await screen.findByTitle('Pi Chat') as HTMLIFrameElement;
+      const update = load(frame);
+      toggle();
+      expect(frame).not.toBeVisible();
+      expectPresence(id, 'IDLE');
+      setInitializing(false);
+      expect(frame).toBeVisible();
+      expectPresence(id, 'ACTIVE');
+      expectPresence(other, 'ACTIVE');
+      update('stale');
+      expectPresence(id, 'IDLE');
+      update('checked', 'other-conversation');
+      expectPresence(id, 'IDLE');
+      setOldSocket(false);
+      update('checked');
+      expectPresence(id, 'ACTIVE');
+      setOldSocket(true);
+      toggle();
+      fireEvent.click(screen.getByRole('button', { name: 'Dashboard' }));
+      await screen.findByTestId(`session-stat-card-${id}`);
+      expect(frame).not.toBeVisible();
+      expectPresence(id, 'IDLE');
+      expectPresence(other, 'ACTIVE');
+      fireEvent.click(screen.getByRole('button', { name: 'Activate session Chat' }));
+      toggle();
+      expectPresence(id, 'ACTIVE');
+      mockSessions = [{ ...mockSessions[0], generation: 8 }, mockSessions[1]];
+      bumpSessionStoreVersion();
+      const next = await screen.findByTitle('Pi Chat') as HTMLIFrameElement;
+      expect(next).not.toBe(frame);
+      update('checked');
+      expectPresence(id, 'IDLE');
+      load(next);
+      expectPresence(id, 'ACTIVE');
+    } finally {
+      cleanup(); vi.unstubAllGlobals();
+      vi.mocked(terminalStore.getConnectionState).mockReturnValue('disconnected');
+      vi.mocked(sessionStore.isSessionInitializing).mockReturnValue(false);
+      vi.mocked(sessionStore.getInitProgressForSession).mockReturnValue(null);
+    }
+  });
+
+  it('REQ-TERM-007 AC2: Dashboard return keeps the running Classic split and active tab', async () => {
+    navigationRendering.realTerminalArea = true;
+    const id = 'abcdef0123456789';
+    mockSessions = [createMockSession({ id, workspace: 'terminal', terminalMode: 'classic', agentType: 'bash' })];
+    mockTabOrder = ['1', '2'];
+    mockTerminalsForSession = { tabs: mockTabOrder.map(id => ({ id })), activeTabId: '2' };
+    mockTilingForSession = { enabled: true, layout: '2-split' };
+    render(() => <Layout />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Return to session' }));
+    expect(await screen.findByTestId('workspace-content-1')).toBeVisible();
+    const second = screen.getByTestId('workspace-content-2');
+    expect(second).toBeVisible();
+    await waitFor(() => expect(second).toHaveAttribute('data-focused', 'true'));
+    expect(terminalWorkspaceStore.getVisiblePanes()[0].terminalId).toBe('2');
+  });
+
+  it.each([false, true])('fits the Vibe startup header and retains the same Chat frame through Open (phone: %s)', async phone => {
+    mockPhone = phone;
+    const style = document.createElement('style');
+    style.textContent = readFileSync('src/styles/pi-web-chat.css', 'utf8');
+    document.head.append(style);
     navigationRendering.realTerminalArea = true;
     navigationRendering.realHeader = true;
     const id = 'abcdef0123456789';
@@ -854,19 +973,28 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     vi.mocked(sessionStore.isSessionInitializing).mockImplementation(initializing);
     vi.mocked(sessionStore.getInitProgressForSession).mockReturnValue({ stage: 'ready', progress: 100, message: 'Container ready' });
     vi.mocked(sessionStore.dismissInitProgressForSession).mockImplementation(() => setInitializing(false));
-    mockSessions = [createMockSession({ id, workspace: 'terminal', agentType: 'pi', generation: 7 })];
+    mockSessions = [createMockSession({ id, workspace: 'terminal', agentType: 'pi', generation: 7, piSurface: 'chat' })];
     window.history.replaceState(null, '', `/app/session/${id}`);
-    const graphOpen = vi.fn(() => new Promise<Response>(() => {}));
-    vi.stubGlobal('fetch', async (url: string) => url.endsWith('/workspace-ready?generation=7') ? graphOpen() : Response.json(url.endsWith('/_switch?generation=7')
-      ? { phase: 'active', surface: 'chat', chatUrl: `/api/pi-web/${id}/g/7/a/00000000-0000-4000-8000-000000000001/?view=chat` } : {}));
+    const workspaceNotice = vi.fn(() => new Promise<Response>(() => {}));
+    let confirmSurface!: (response: Response) => void;
+    const pending = new Promise<Response>(resolve => { confirmSurface = resolve; });
+    vi.stubGlobal('fetch', async (url: string) => url.endsWith('/workspace-ready?generation=7') ? workspaceNotice()
+      : url.endsWith('/_switch?generation=7') ? pending : Response.json({}));
     try {
       render(() => <Layout />);
+      const header = await screen.findByRole('banner');
+      const workspace = header.parentElement!;
+      const startupDisplay = phone ? 'contents' : 'flex';
+      expect(getComputedStyle(workspace).display).toBe(startupDisplay);
+      confirmSurface(Response.json({ phase: 'active', surface: 'chat',
+        chatUrl: `/api/pi-web/${id}/g/7/a/00000000-0000-4000-8000-000000000001/?view=chat` }));
       const frame = await screen.findByTitle('Pi Chat');
       if (!(frame instanceof HTMLIFrameElement)) throw new Error('Expected the stock Chat frame');
-      const header = screen.getByRole('banner');
+      expect(getComputedStyle(workspace).display).toBe(startupDisplay);
+      if (!phone) expect(getComputedStyle(frame).inlineSize).toBe('100%');
       expect(frame).not.toBeVisible();
       expect(screen.queryByRole('group', { name: 'Vibe Chat' })).not.toBeInTheDocument();
-      expect(graphOpen).not.toHaveBeenCalled();
+      expect(workspaceNotice).not.toHaveBeenCalled();
 
       vi.useFakeTimers();
       const doc = document.implementation.createHTMLDocument();
@@ -875,16 +1003,19 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       Object.defineProperty(frame, 'contentDocument', { value: doc });
       fireEvent.load(frame);
       await vi.advanceTimersByTimeAsync(5000);
-      expect(graphOpen).toHaveBeenCalledOnce();
+      expect(workspaceNotice).toHaveBeenCalledOnce();
+      expect(getComputedStyle(workspace).display).toBe(startupDisplay);
       fireEvent.click(screen.getByRole('button', { name: 'Open' }));
-      expect(graphOpen).toHaveBeenCalledOnce();
+      expect(workspaceNotice).toHaveBeenCalledOnce();
 
       const panel = within(screen.getByRole('group', { name: 'Vibe Chat' }));
       expect(screen.getAllByRole('banner')).toEqual([header]);
       expect(panel.getByRole('banner')).toBe(header);
       expect(panel.getByTitle('Pi Chat')).toBe(frame);
+      expect(getComputedStyle(workspace).display).toBe('flex');
       expect(frame).toBeVisible();
     } finally {
+      style.remove();
       cleanup();
       vi.useRealTimers();
       vi.unstubAllGlobals();
@@ -1153,7 +1284,8 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
   });
 
   it.each(['generation replacement', 'page exit'])('reuses the open Chat frame on Dashboard return and discards it on %s', async invalidation => {
-    navigationRendering.realTerminalArea = true;
+    navigationRendering.realTerminalArea = navigationRendering.realDashboard = true;
+    mockPreferences = { defaultPiSurface: 'chat' };
     const id = 'abcdef0123456789';
     mockSessions = [createMockSession({ id, workspace: 'terminal', agentType: 'pi', generation: 7 })];
     window.history.replaceState(null, '', `/app/session/${id}`);
@@ -1175,9 +1307,24 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       expect(frame).toBeInTheDocument();
       expect(frame).not.toBeVisible();
       expect(screen.queryByRole('group', { name: 'Vibe Chat' })).not.toBeInTheDocument();
-      mockPreferences = { defaultPiSurface: 'terminal' };
-      bumpSessionStoreVersion();
-      fireEvent.click(await screen.findByRole('button', { name: 'Return to session' }));
+      const panel = await screen.findByTestId('dashboard-floating-panel');
+      const launch = within(panel).getByTestId('dashboard-new-session');
+      const select = within(panel).getByTestId(`session-stat-card-${id}-select`);
+      for (const target of ['Code', 'Vibe', 'Code'] as const) {
+        await chooseDashboardMode(target);
+        expect(screen.getByTestId('dashboard-floating-panel')).toBe(panel);
+        expect(screen.getByTestId('dashboard-new-session')).toBe(launch);
+        expect(screen.getByTestId(`session-stat-card-${id}-select`)).toBe(select);
+        if (target === 'Code') expect(within(panel).getByTestId('dashboard-panel-right')).toBeVisible();
+        else expect(screen.queryByTestId('dashboard-panel-right')).not.toBeInTheDocument();
+        expect(screen.getByTitle('Pi Chat')).toBe(frame);
+        expect(frame).not.toBeVisible();
+        expect(switches).toEqual([]);
+        expect(sessionStore.startSession).not.toHaveBeenCalled();
+        expect(sessionStore.createSession).not.toHaveBeenCalled();
+        expect(window.location.pathname).toBe('/app/');
+      }
+      fireEvent.click(select);
       expect(screen.getByTitle('Pi Chat')).toBe(frame);
       expect(frame).toBeVisible();
       expect(within(screen.getByRole('group', { name: 'Vibe Chat' })).getByTitle('Pi Chat')).toBe(frame);
@@ -1988,6 +2135,43 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     vi.useRealTimers();
   });
 
+  it('REQ-STOR-264: returning to Code cannot delete a previously selected hidden folder', async () => {
+    navigationRendering.realTerminalArea = navigationRendering.realDashboard = true;
+    mockPreferences = { defaultPiSurface: 'chat' };
+    appAuth.getUser.mockResolvedValue({ email: 'owner@example.com', role: 'user', authenticated: true, enterpriseMode: true });
+    const { _resetForTests } = await import('../../stores/storage');
+    _resetForTests();
+    const deletions: unknown[] = [];
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      if (String(input) === '/api/storage/browse') return Response.json({
+        objects: [{ key: 'visible.txt', size: 2, lastModified: '2026-01-01T00:00:00Z' }], prefixes: ['.hidden/'], isTruncated: false,
+      });
+      if (String(input) === '/api/storage/stats') return Response.json({ totalFiles: 2, totalFolders: 1, totalSizeBytes: 3 });
+      if (String(input) === '/api/storage/delete') {
+        deletions.push(JSON.parse(String(init?.body)));
+        return Response.json({ deleted: ['visible.txt'], errors: [] });
+      }
+      return Response.json({});
+    });
+    window.history.replaceState(null, '', '/app/');
+    try {
+      render(() => <App />);
+      await chooseDashboardMode('Code');
+      fireEvent.click(await screen.findByTitle('Show Hidden Items'));
+      fireEvent.click(screen.getByTitle('Selection mode'));
+      const folder = await screen.findByTestId('folder-.hidden');
+      fireEvent.click(folder);
+      expect(within(folder).getByRole('checkbox')).toBeChecked();
+      await chooseDashboardMode('Vibe');
+      await chooseDashboardMode('Code');
+      expect(screen.queryByTestId('folder-.hidden')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByTitle('Selection mode'));
+      fireEvent.click(await screen.findByText('visible.txt'));
+      fireEvent.click(screen.getByTitle('Delete selected'));
+      await waitFor(() => expect(deletions).toEqual([{ keys: ['visible.txt'] }]));
+    } finally { cleanup(); fetch.mockRestore(); _resetForTests(); }
+  });
+
   it.each(['blocked', 'retargeted', 'closed while allowed', 'closed while blocked', 'retry'] as const)('REQ-ENTERPRISE-019 AC2: reopening a cached preview checks the current policy before downloading (%s)', async outcome => {
     navigationRendering.realTerminalArea = navigationRendering.realDashboard = true;
     mockPreferences = { defaultPiSurface: 'chat' };
@@ -2011,13 +2195,14 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     window.history.replaceState(null, '', '/app/');
     try {
       render(() => <App />);
-      fireEvent.click(await screen.findByRole('button', { name: /^Show (?:GitHub & )?Storage$/ }));
+      await chooseDashboardMode('Code');
       await waitFor(() => expect(appAuth.getUser).toHaveBeenCalledTimes(2));
       await storageStore.openPreview('example.txt');
       expect(await screen.findByTestId('file-preview-download')).toBeVisible();
-      fireEvent.click(screen.getByRole('button', { name: /^Hide (?:GitHub & )?Storage$/ }));
+      await chooseDashboardMode('Vibe');
+      expect(screen.queryByTestId('file-preview-download')).not.toBeInTheDocument();
       appAuth.getUser.mockReturnValueOnce(policy);
-      fireEvent.click(screen.getByRole('button', { name: /^Show (?:GitHub & )?Storage$/ }));
+      await chooseDashboardMode('Code');
       fireEvent.click(screen.getByTestId('file-preview-download'));
       expect(screen.queryByRole('alertdialog', { name: 'Downloads disabled' })).not.toBeInTheDocument();
       expect(requests.some(url => url.startsWith('/api/storage/download?'))).toBe(false);
@@ -2036,7 +2221,8 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
         await new Promise(resolve => setTimeout(resolve, 0));
         expect(screen.queryByRole('alertdialog', { name: 'Downloads disabled' })).not.toBeInTheDocument();
       } else if (outcome === 'closed while allowed' || outcome === 'closed while blocked') {
-        fireEvent.click(screen.getByRole('button', { name: /^Hide (?:GitHub & )?Storage$/ }));
+        await chooseDashboardMode('Vibe');
+        expect(screen.queryByTestId('file-preview-download')).not.toBeInTheDocument();
         publishPolicy({ ...profile, downloadsDisabled: outcome === 'closed while blocked' });
         await new Promise(resolve => setTimeout(resolve, 0));
         expect(screen.queryByTestId('downloads-disabled-popup')).not.toBeInTheDocument();
@@ -2219,30 +2405,77 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     }
   });
 
-  it.each(['Stop', 'Delete'] as const)('REQ-SESSION-006: dropdown %s returns to Dashboard before the request settles', async action => {
+  it.each([
+    ['Stop', 'running'], ['Delete', 'running'], ['Kill', 'running'],
+    ['Kill while stopping', 'stopping'], ['Kill while unreachable', 'unreachable'], ['Recovery Delete', 'running'],
+  ] as const)('REQ-SESSION-006: dropdown %s returns to Dashboard before the request settles', async (action, initialStatus) => {
+    mockPhone = true;
     navigationRendering.realHeader = true;
     navigationRendering.realTerminalArea = true;
     const id = 'abcdef0123456789';
-    mockSessions = [createMockSession({ id, status: 'running' })];
+    const recovery = action === 'Recovery Delete';
+    const killing = action.startsWith('Kill');
+    const deleting = action === 'Delete' || recovery;
+    mockSessions = [createMockSession({ id, workspace: 'terminal', agentType: 'bash', generation: 7, revision: 11 })];
+    if (killing) vi.mocked(terminalStore.getConnectionState).mockReturnValue('connected');
     window.history.replaceState(null, '', `/app/session/${id}`);
     const { sessionStore } = await import('../../stores/session');
     let finish!: () => void;
     const pending = new Promise<void>(resolve => { finish = resolve; });
-    const command = vi.mocked(action === 'Stop' ? sessionStore.stopSession : sessionStore.deleteSession);
-    command.mockReturnValueOnce(pending);
+    const command = vi.mocked(action === 'Stop' ? sessionStore.stopSession : deleting
+      ? sessionStore.deleteSession : sessionStore.killSession);
+    command.mockImplementationOnce(() => {
+      expect(screen.queryByTestId('session-dropdown')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('session-context-menu')).not.toBeInTheDocument();
+      expect(window.location.pathname).toBe('/app/');
+      if (killing) {
+        mockSessions = [{ ...mockSessions[0], status: 'stopping' }];
+        bumpSessionStoreVersion();
+      }
+      return pending;
+    });
     try {
       render(() => <Layout />);
       await waitFor(() => expect(mockActiveSessionId).toBe(id));
+      const pane = killing ? await screen.findByTestId('workspace-content') : undefined;
+      if (initialStatus !== 'running') {
+        mockSessions = [{ ...mockSessions[0], status: initialStatus, lifecycle: initialStatus }];
+        bumpSessionStoreVersion();
+        expect(screen.getByTestId('workspace-content')).toBe(pane);
+      }
+      if (recovery) {
+        mockSessions = [{ ...mockSessions[0], lifecycle: 'stopped', revision: 12, status: 'stopped', shutdownPhase: 'memory-not-merged' }];
+        bumpSessionStoreVersion();
+      }
       fireEvent.click(screen.getByTestId('session-switcher'));
       fireEvent.click(within(screen.getByTestId('session-dropdown')).getByRole('button', { name: 'Session actions' }));
-      fireEvent.click(screen.getByRole('button', { name: action }));
-      if (action === 'Delete') fireEvent.click(screen.getByRole('button', { name: 'Are you sure?' }));
+      fireEvent.click(screen.getByRole('button', { name: deleting ? 'Delete' : killing ? 'Kill' : action }));
+      if (deleting) {
+        expect(command).not.toHaveBeenCalled();
+        expect(window.location.pathname).toBe(`/app/session/${id}`);
+        fireEvent.click(screen.getByRole('button', { name: recovery ? 'Delete without consolidating memory?' : 'Are you sure?' }));
+      }
+      expect(screen.queryByTestId('session-dropdown')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('session-context-menu')).not.toBeInTheDocument();
       expect(window.location.pathname).toBe('/app/');
       expect(screen.getByRole('region', { name: 'Session dashboard' })).toBeVisible();
       expect(mockActiveSessionId).toBeNull();
       expect(mockActiveWorkspace).toEqual({ kind: 'dashboard' });
-      expect(command).toHaveBeenCalledWith(id);
-    } finally { finish(); }
+      expect(command).toHaveBeenCalledWith(...(recovery ? [id, '7:12'] : [id]));
+      if (pane) {
+        expect(screen.getByTestId('workspace-content')).toBe(pane);
+        expect(pane).not.toBeVisible();
+        finish();
+        await pending;
+        expect(pane).toBeInTheDocument();
+        mockSessions = [{ ...mockSessions[0], status: 'stopped', lifecycle: 'stopped', revision: 12 }];
+        bumpSessionStoreVersion();
+        expect(pane).not.toBeInTheDocument();
+      }
+    } finally {
+      finish();
+      if (killing) vi.mocked(terminalStore.getConnectionState).mockReturnValue('disconnected');
+    }
   });
 
   describe('REQ-TERM-027 AC3: canonical session deep links', () => {
@@ -2608,7 +2841,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       }
     });
 
-    it.each([true, false])('queues graph publication before opening a ready IDE (popup opens: %s)', opened => {
+    it.each([true, false])('notifies readiness before opening a ready IDE (popup opens: %s)', opened => {
       const id = 'abcdef0123456789';
       mockSessions = [createMockSession({ id, workspace: 'vscode', status: 'running', generation: 7, editorReady: true })];
       mockActiveSessionId = id;
@@ -2616,15 +2849,15 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       const focus = vi.fn();
       const open = vi.spyOn(window, 'open').mockReturnValue(opened
         ? { closed: false, location: new URL(`/api/vscode/${id}/`, window.location.origin), focus } as unknown as Window : null);
-      const graphOpen = vi.fn(() => new Promise<Response>(() => {}));
-      vi.stubGlobal('fetch', async (url: string) => url.endsWith('/workspace-ready?generation=7') ? graphOpen() : Response.json({}));
+      const workspaceNotice = vi.fn(() => new Promise<Response>(() => {}));
+      vi.stubGlobal('fetch', async (url: string) => url.endsWith('/workspace-ready?generation=7') ? workspaceNotice() : Response.json({}));
       try {
         render(() => <Layout />);
-        expect(graphOpen).toHaveBeenCalledOnce();
+        expect(workspaceNotice).toHaveBeenCalledOnce();
         (window as any).__terminalAreaProps.onOpenVscodeSession(id);
         expect(open).toHaveBeenCalledOnce();
         if (opened) expect(focus).toHaveBeenCalledOnce();
-        expect(graphOpen).toHaveBeenCalledOnce();
+        expect(workspaceNotice).toHaveBeenCalledOnce();
       } finally { open.mockRestore(); }
     });
 
@@ -3484,20 +3717,89 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       mockActiveWorkspace = { kind: 'session', sessionId: 'abcdef0123456789' };
       mockVisiblePanes = [{ sessionId: 'abcdef0123456789', terminalId: '1' }];
 
-      const graphOpen = vi.fn(() => new Promise<Response>(() => {}));
-      vi.stubGlobal('fetch', async (url: string) => url.endsWith('/workspace-ready?generation=7') ? graphOpen() : Response.json({}));
+      const workspaceNotice = vi.fn(() => new Promise<Response>(() => {}));
+      vi.stubGlobal('fetch', async (url: string) => url.endsWith('/workspace-ready?generation=7') ? workspaceNotice() : Response.json({}));
       render(() => <Layout />);
       await waitFor(() => expect((window as any).__terminalAreaProps?.onOpenSessionById).toBeTypeOf('function'));
       vi.mocked(reconnectDisconnectedTerminals).mockClear();
       vi.mocked(reconnectOnVisibilityReturn).mockClear();
 
-      expect(graphOpen).not.toHaveBeenCalled();
+      expect(workspaceNotice).not.toHaveBeenCalled();
       (window as any).__terminalAreaProps.onOpenSessionById('abcdef0123456789');
 
-      expect(graphOpen).not.toHaveBeenCalled();
+      expect(workspaceNotice).not.toHaveBeenCalled();
       expect(sessionStore.dismissInitProgressForSession).toHaveBeenCalledWith('abcdef0123456789');
       expect(reconnectOnVisibilityReturn).not.toHaveBeenCalled();
       expect(reconnectDisconnectedTerminals).not.toHaveBeenCalled();
+    });
+
+    it('REQ-TERM-016: fits tablet Code to the keyboard and recenters on close', async () => {
+      mockSessions = [createMockSession({ id: 'sess1', terminalMode: 'classic' })];
+      mockActiveSessionId = 'sess1';
+      mockActiveWorkspace = { kind: 'session', sessionId: 'sess1' };
+      mockVisiblePanes = [{ sessionId: 'sess1', terminalId: '1' }];
+      const [inset, setInset] = createSignal(0);
+      mockKeyboardHeight = inset;
+      const style = document.createElement('style');
+      style.textContent = readFileSync('src/styles/pi-web-chat.css', 'utf8');
+      document.head.append(style);
+      try {
+        render(() => <Layout />);
+        const workspace = (await screen.findByTestId('header')).parentElement!;
+        for (const height of [0, 360, 390, 0]) {
+          setInset(height);
+          const layout = getComputedStyle(workspace);
+          expect(layout.justifyContent).toBe(height ? 'flex-start' : 'center');
+          expect(layout.getPropertyValue('--workspace-keyboard-inset')).toBe(`${height}px`);
+        }
+      } finally {
+        style.remove();
+      }
+    });
+
+    it('REQ-TERM-016: restores the single Code frame after tiling and MultiView', async () => {
+      navigationRendering.realTerminalArea = true;
+      mockSessions = ['sess1', 'sess2'].map(id => createMockSession({ id, terminalMode: 'classic' }));
+      mockActiveSessionId = 'sess1';
+      mockActiveWorkspace = { kind: 'session', sessionId: 'sess1' };
+      mockVisiblePanes = [{ sessionId: 'sess1', terminalId: '1' }];
+      mockTabOrder = ['1', '2'];
+      mockTerminalsForSession = { tabs: mockTabOrder.map(id => ({ id })), activeTabId: '1' };
+      const choose: typeof sessionStore.setTilingLayout = (_id, layout) => {
+        mockTilingForSession = { enabled: layout !== 'tabbed', layout };
+        bumpSessionStoreVersion();
+        return true;
+      };
+      vi.mocked(sessionStore.setTilingLayout).mockImplementationOnce(choose).mockImplementationOnce(choose);
+
+      // Exercise the real frame cascade on mounted Layout. Chromium measures its pixel bounds.
+      const style = document.createElement('style');
+      style.textContent = readFileSync('src/styles/pi-web-chat.css', 'utf8');
+      document.head.append(style);
+      try {
+        render(() => <Layout />);
+        const toggle = () => fireEvent.click(screen.getByRole('button', { name: 'Toggle terminal tiling layout' }));
+        const workspace = (await screen.findByTestId('header')).parentElement!;
+        const checkFrame = (framed: boolean) => {
+          expect(workspace).toContainElement(screen.getByRole('main'));
+          expect(getComputedStyle(workspace).display).toBe(framed ? 'flex' : 'contents');
+          expect(screen.getAllByText('Workspace')).toHaveLength(framed ? 1 : 2);
+        };
+        checkFrame(true);
+        toggle();
+        checkFrame(true);
+        fireEvent.click(screen.getByRole('menuitem', { name: '2 Split layout' }));
+        checkFrame(false);
+        toggle();
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Tabbed layout' }));
+        checkFrame(true);
+        (window as any).__headerProps.onOpenMultiView();
+        checkFrame(false);
+        (window as any).__headerProps.onSelectSession('sess1');
+        checkFrame(true);
+      } finally {
+        style.remove();
+      }
     });
 
     it('REQ-TERM-012: activates MultiView from the header callback', async () => {
@@ -4112,6 +4414,83 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       } finally { finish(); await pending; }
     });
 
+    it('REQ-GITHUB-335: Latest shares pages with Code, ignores hidden continuation and clears stale account actions', async () => {
+      navigationRendering.realTerminalArea = navigationRendering.realDashboard = true;
+      mockPreferences = { defaultPiSurface: 'chat' };
+      const { githubStore, _resetForTests } = await import('../../stores/github');
+      _resetForTests();
+      let login = 'octocat';
+      const requests: string[] = [];
+      const first = { name: 'first', full_name: 'team/first', owner: 'team', private: true,
+        visibility: 'private', default_branch: 'main', updated_at: '2026-03-01T00:00:00Z' };
+      const next = { ...first, name: 'next', full_name: 'team/next', updated_at: '2026-03-02T00:00:00Z' };
+      let finish!: (response: Response) => void;
+      const newAccount = new Promise<Response>(resolve => { finish = resolve; });
+      vi.stubGlobal('fetch', async (input: string | URL | Request) => {
+        const url = new URL(input instanceof Request ? input.url : input, location.origin);
+        if (url.pathname.startsWith('/api/github/')) requests.push(url.pathname + url.search);
+        if (url.pathname === '/api/github/status') return Response.json({ enabled: true, connected: true, login, source: 'app' });
+        if (url.pathname === '/api/github/repos') {
+          if (login !== 'octocat') return newAccount;
+          const page = Number(url.searchParams.get('page'));
+          return Response.json({ repos: [page === 1 ? first : next], page, hasMore: page === 1 });
+        }
+        return Response.json({});
+      });
+      // Deliver even a queued intersection after leaving Code. No continuation
+      // may escape from the retired list, regardless of the old target's bounds.
+      let reachEnd: () => void = () => {};
+      vi.stubGlobal('IntersectionObserver', class {
+        constructor(private callback: IntersectionObserverCallback) {}
+        observe(target: Element) {
+          target.getClientRects = () => [new DOMRect(0, 0, 1, 1)] as unknown as DOMRectList;
+          reachEnd = () => this.callback([{ target, isIntersecting: true, intersectionRatio: 1 } as IntersectionObserverEntry], this as unknown as IntersectionObserver);
+        }
+        disconnect() {}
+        unobserve() {}
+      });
+      try {
+        render(() => <Layout />);
+        const summary = within(await screen.findByRole('region', { name: 'GitHub Latest' }));
+        expect(await summary.findByRole('link', { name: 'team/first' })).toBeVisible();
+        reachEnd();
+        const initial = ['/api/github/status', '/api/github/repos?page=1'];
+        expect(requests).toEqual(initial);
+        await chooseDashboardMode('Code');
+        expect(await screen.findByTestId('github-repo-row')).toBeVisible();
+        const stale = reachEnd;
+        await chooseDashboardMode('Vibe');
+        stale();
+        expect(requests).toEqual(initial);
+        await chooseDashboardMode('Code');
+        const browser = within(screen.getByRole('region', { name: 'Repositories' }));
+        reachEnd();
+        await waitFor(() => expect(browser.getAllByTestId('github-repo-row')).toHaveLength(2));
+        expect(await summary.findByRole('link', { name: 'team/next' })).toBeVisible();
+        await chooseDashboardMode('Vibe');
+        await chooseDashboardMode('Code');
+        expect(screen.getAllByTestId('github-repo-row')).toHaveLength(2);
+        expect(requests).toEqual([...initial, '/api/github/repos?page=2']);
+        fireEvent.click(summary.getByRole('button', { name: 'Clone into a session: team/next' }));
+        expect(screen.getByRole('dialog', { name: 'Clone repository' })).toBeVisible();
+        login = 'hubot';
+        const switching = githubStore.loadStatus();
+        expect(await summary.findByRole('link', { name: 'hubot' })).toBeVisible();
+        expect(summary.queryByRole('link', { name: /^team\// })).not.toBeInTheDocument();
+        expect(summary.getByRole('status')).toHaveTextContent('Loading repositories');
+        expect(screen.queryByRole('dialog', { name: 'Clone repository' })).not.toBeInTheDocument();
+        finish(Response.json({ repos: [], page: 1, hasMore: false }));
+        await switching;
+        expect(summary.getByText('NOTHING TO SHOW.')).toBeVisible();
+        expect(sessionStore.createSessionWithClone).not.toHaveBeenCalled();
+      } finally {
+        finish(Response.json({ repos: [], page: 1, hasMore: false }));
+        cleanup();
+        _resetForTests();
+        vi.unstubAllGlobals();
+      }
+    });
+
     it('REQ-GITHUB-327: the age control starts a fresh Vibe session with the selected clone target', async () => {
       navigationRendering.realTerminalArea = true;
       navigationRendering.realDashboard = true;
@@ -4123,7 +4502,6 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
         if (url === '/api/github/status') {
           return Response.json({ enabled: true, connected: true, login: 'octocat', source: 'app' });
         }
-        if (url === '/api/github/owned-repo-counts') return Response.json({ counts: null });
         if (url === '/api/github/repos?page=1') {
           return Response.json({ repos: [{
             name: 'newest', full_name: 'team/newest', owner: 'team', private: true,
@@ -4150,7 +4528,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       }
     });
 
-    it.each([['age', 'ready'], ['drawer', 'ready'], ['age', 'error'], ['drawer', 'stopped'], ['age', 'newer route'], ['age', 'back then forward']] as const)('navigates to the new Vibe clone from the %s picker (%s)', async (entry, outcome) => {
+    it.each([['age', 'ready'], ['keyboard', 'ready'], ['age', 'error'], ['keyboard', 'stopped'], ['age', 'newer route'], ['age', 'back then forward']] as const)('navigates to the new Vibe clone from the %s picker (%s)', async (entry, outcome) => {
       navigationRendering.realTerminalArea = true;
       navigationRendering.realDashboard = true;
       mockPreferences = { defaultPiSurface: 'chat' };
@@ -4163,7 +4541,6 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       resetGithub();
       vi.stubGlobal('fetch', async (url: string) => {
         if (url === '/api/github/status') return Response.json({ enabled: true, connected: true, login: 'octocat', source: 'app' });
-        if (url === '/api/github/owned-repo-counts') return Response.json({ counts: null });
         if (url === '/api/github/repos?page=1') return Response.json({ repos: [{
           name: 'newest', full_name: 'team/newest', owner: 'team', private: true,
           visibility: 'private', default_branch: 'main', updated_at: '2026-03-01T00:00:00Z',
@@ -4178,7 +4555,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       const [initializing, setInitializing] = createSignal(false);
       vi.mocked(sessionStore.isSessionInitializing).mockImplementation(sessionId => sessionId === id && initializing());
       const expectPendingStartup = async () => {
-        expect(await screen.findByRole('heading', { name: 'Starting "Vibe clone"' })).toBeVisible();
+        expect(await screen.findByRole('heading', { name: 'Starting session Vibe clone' })).toBeVisible();
         if (verifiesProfile) {
           const details = within(screen.getByTestId('init-progress'));
           expect(details.getByText('User')).toBeVisible();
@@ -4206,10 +4583,11 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       });
       try {
         render(() => verifiesProfile ? <App /> : <Layout />);
-        if (entry === 'drawer') {
-          fireEvent.click(await screen.findByRole('button', { name: 'Show GitHub & Storage' }));
-          fireEvent.click(await screen.findByRole('button', { name: 'Clone' }));
-        } else fireEvent.click(await screen.findByRole('button', { name: 'Clone into a session: team/newest' }));
+        const age = await screen.findByRole('button', { name: 'Clone into a session: team/newest' });
+        age.focus();
+        fireEvent.click(age, { detail: entry === 'keyboard' ? 0 : 1 });
+        expect(window.location.pathname).toBe('/app/');
+        expect(sessionStore.createSessionWithClone).not.toHaveBeenCalled();
         fireEvent.click(await screen.findByRole('button', { name: /^New Pi session/ }));
         await waitFor(() => expect(window.location.pathname).toBe(`/app/session/${id}`));
         await expectPendingStartup();

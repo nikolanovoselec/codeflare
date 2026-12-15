@@ -24,6 +24,48 @@ describe('Dashboard GitHub listing freshness', () => {
   });
   afterEach(() => vi.useRealTimers());
 
+  it('REQ-GITHUB-002: validates optional GitHub size without losing legacy or malformed-size rows', async () => {
+    const api = await vi.importActual<typeof import('../../api/github')>('../../api/github');
+    repos.mockImplementation(api.getGithubRepos);
+    const requests: Array<[string, RequestCredentials | undefined]> = [];
+    const transport = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      requests.push([String(input), init?.credentials]);
+      if (String(input) === '/api/github/repos?page=1') return Response.json({
+        page: 1, hasMore: true, repos: [{ ...repo('team/first'), size: 1537 }, repo('team/legacy')],
+      });
+      return Response.json({ page: 2, hasMore: false, repos: [0, -1, null, '13', 2.5, false, Number.MAX_SAFE_INTEGER + 1]
+        .map((size, index) => ({ ...repo(`team/next-${index}`), size })) });
+    });
+    try {
+      await githubStore.loadStatus();
+      await githubStore.loadMore();
+      expect(githubStore.error).toBeNull();
+      expect(githubStore.repos).toEqual([
+        { ...repo('team/first'), size: 1537 }, repo('team/legacy'), { ...repo('team/next-0'), size: 0 },
+        ...[1, 2, 3, 4, 5, 6].map(index => repo(`team/next-${index}`)),
+      ]);
+      expect(requests).toEqual([['/api/github/repos?page=1', 'same-origin'], ['/api/github/repos?page=2', 'same-origin']]);
+    } finally { transport.mockRestore(); }
+  });
+
+  it('REQ-GITHUB-002 AC7: ignores late repository sizes from a previous connection', async () => {
+    let deliver!: (page: Awaited<ReturnType<typeof getGithubRepos>>) => void;
+    const latePage = new Promise<Awaited<ReturnType<typeof getGithubRepos>>>(resolve => { deliver = resolve; });
+    const previous = { ...repo('team/shared'), size: 1234 };
+    repos.mockResolvedValueOnce({ repos: [previous], page: 1, hasMore: true }).mockReturnValueOnce(latePage)
+      .mockResolvedValueOnce({ repos: [repo('team/shared')], page: 1, hasMore: false });
+    await githubStore.loadStatus();
+    const append = githubStore.loadMore();
+    status.mockResolvedValueOnce({ enabled: true, connected: true, login: 'other', source: 'oauth' });
+    await githubStore.loadStatus();
+    const privateRepo = { ...repo('owner/private'), size: 987, private: true, visibility: 'private' };
+    deliver({ repos: [privateRepo], page: 2, hasMore: false });
+    await append;
+    expect(githubStore.login).toBe('other');
+    expect(githubStore.repos).toEqual([repo('team/shared')]);
+    expect(githubStore.page).toBe(1);
+  });
+
   it('REQ-GITHUB-002 AC7: reuses fresh repositories and quietly refreshes stale results without clearing search', async () => {
     let finishRefresh!: (page: Awaited<ReturnType<typeof getGithubRepos>>) => void;
     const pendingPage = new Promise<Awaited<ReturnType<typeof getGithubRepos>>>(resolve => { finishRefresh = resolve; });
@@ -152,7 +194,7 @@ describe('Dashboard GitHub listing freshness', () => {
     expect(githubStore.repos).toEqual([]);
   });
 
-  it('REQ-GITHUB-332: a failed continuation keeps already loaded pages on automatic retry', async () => {
+  it('REQ-GITHUB-332: initial-page retry does not replace loaded pages after a failed continuation', async () => {
     repos.mockResolvedValueOnce({ repos: [repo('owner/first')], page: 1, hasMore: true })
       .mockResolvedValueOnce({ repos: [repo('owner/second')], page: 2, hasMore: true })
       .mockRejectedValueOnce(new Error('GitHub unavailable'))
@@ -163,6 +205,22 @@ describe('Dashboard GitHub listing freshness', () => {
     await githubStore.retryInitialRepos();
     expect(githubStore.repos.map(row => row.full_name)).toEqual(['owner/first', 'owner/second']);
     expect(githubStore.error).toBe('GitHub unavailable');
+  });
+
+  it('REQ-GITHUB-009: continuation retry cannot fetch under a nonblank search', async () => {
+    repos.mockResolvedValueOnce({ repos: [repo('owner/first')], page: 1, hasMore: true })
+      .mockRejectedValueOnce(new Error('GitHub unavailable'))
+      .mockResolvedValueOnce({ repos: [repo('owner/second')], page: 2, hasMore: false });
+    await githubStore.loadStatus();
+    await githubStore.loadMore();
+    githubStore.setSearchQuery(' first ');
+    await githubStore.loadMore({ retry: true });
+    expect(githubStore.repos.map(row => row.full_name)).toEqual(['owner/first']);
+    expect(githubStore.error).toBe('GitHub unavailable');
+    githubStore.setSearchQuery('');
+    await githubStore.loadMore({ retry: true });
+    expect(githubStore.repos.map(row => row.full_name)).toEqual(['owner/first', 'owner/second']);
+    expect(repos.mock.calls.flat()).toEqual([1, 2, 2]);
   });
 
   it('REQ-GITHUB-002 AC7: preserves loaded pages until manual reload or account change', async () => {

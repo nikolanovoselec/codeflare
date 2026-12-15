@@ -106,10 +106,10 @@ case "$*" in
   *) exit 64 ;;
 esac
 `);
-      writeFileSync(join(scriptsDirectory, 'patch-pi-native-model-display.mjs'), `import { readFileSync } from 'node:fs';
+      writeFileSync(join(scriptsDirectory, 'patch-pi-tool-priority.mjs'), `import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 const state = readFileSync(join(process.argv[2], 'upstream-state'), 'utf8');
-if (state !== 'reviewed-display') throw Error('Unqualified native display artifacts');
+if (state !== 'reviewed-display') throw Error('Unqualified native display or tool artifacts');
 `);
       chmodSync(fakeNpm, 0o755);
       writeFileSync(join(scriptsDirectory, 'apply-npm-security-lock-pins.mjs'), `import { readFileSync, writeFileSync } from 'node:fs';\nconst path = process.argv[2];\nconst lock = JSON.parse(readFileSync(path, 'utf8'));\nwriteFileSync(path, JSON.stringify({ ...lock, securityPinned: true }) + '\\n');\n`);
@@ -130,7 +130,7 @@ if (state !== 'reviewed-display') throw Error('Unqualified native display artifa
       assert.deepEqual(readJson(prewarmLock), { generated: 'prewarm', securityPinned: true });
       assert.equal(readFileSync(seed, 'utf8'), 'export const generated = true;\n');
 
-      // Refuse to generate publishable seed output for unqualified display bytes.
+      // Refuse to generate publishable seed output for unqualified display or tool bytes.
       writeFileSync(seed, 'retained seed before rejected candidate\n');
       writeFileSync(join(prewarmDirectory, 'upstream-state'), 'unqualified-display');
       assert.throws(

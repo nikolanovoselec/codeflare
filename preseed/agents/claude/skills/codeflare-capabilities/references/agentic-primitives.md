@@ -22,11 +22,11 @@ Durability depends on the configured persistence scope. A local note that has no
 
 ## Follow relationships across knowledge and code
 
-Graphify maintains the Knowledge Graph that joins cumulative Vault knowledge with the source and architecture of the checked-out repository and branch. I query relationships, follow paths, and explain connections between a prior incident, an architectural decision, a requirement, and the function that implements it.
+When you request Graphify, I can query the active repository graph and Vault graph together. Their combined view lasts only for that query.
 
 That is different from receiving a list of documents that happen to contain the same word. The relationship itself guides the investigation: what depends on this component, what decision constrained it, and what earlier evidence might explain the failure?
 
-I use the Knowledge Graph for relevant architecture and dependency work. Building or refreshing one requires your authorization. A stale graph remains stale evidence; current source takes precedence. The global view combines the active repository contribution with cumulative Vault knowledge rather than silently retaining every old checkout as current architecture.
+Queries are read-only. I build a repository graph only when you request it, and its artifacts stay in that repository. Only semantic extraction of new or changed Vault files updates the Vault graph. Current source takes precedence over stale graph evidence.
 
 ## Decide the approach before executing it
 

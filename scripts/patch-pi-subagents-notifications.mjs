@@ -98,6 +98,40 @@ const layouts = [
    * The trailing pointer lines:`],
     ],
   },
+  // Pi children share their parent's process. Scope only child setup and the
+  // initial/resumed turn loop, not parent observers or queue handoff. A reload
+  // and either Pi SDK copy must see the same async-local lane, never a global
+  // current priority or an environment change.
+  {
+    path: 'src/lifecycle/subagent.ts',
+    pristine: 'f52bfe4a4a286e3b58b493a084b4fe4b9c3aed99c1328518fc78432d98adb490',
+    prepared: 'f2a44870ac32c79e7a2c6123a89c800c70da0324b184d2ca9a08dd4f0bf1d1e9',
+    replacements: [
+      ['export class Subagent {',
+        `import { AsyncLocalStorage } from "node:async_hooks";
+const priorityKey = Symbol.for("codeflare.pi.toolPriority");
+const shared = globalThis as typeof globalThis & { [priorityKey]?: AsyncLocalStorage<number> };
+const toolPriority = shared[priorityKey] ??= new AsyncLocalStorage<number>();
+
+export class Subagent {
+\tprivate withToolPriority<T>(start: () => T): T {
+\t\tconst maintenance = ["memory-capture", "vault-extract", "transcript-trim"].includes(this.type);
+\t\treturn toolPriority.run(maintenance ? 19 : this.isBackground ? 15 : 5, start);
+\t}
+`],
+      ['await this.execution.createSubagentSession({',
+        `await this.withToolPriority(() => this.execution.createSubagentSession({`],
+      ['wrapUpTurns: runConfig?.wrapUpTurns,\n\t\t\t\t},\n\t\t\t});',
+        `wrapUpTurns: runConfig?.wrapUpTurns,
+\t\t\t\t},
+\t\t\t}));`],
+      ['await session.runTurnLoop(prompt, {',
+        `await this.withToolPriority(() => session.runTurnLoop(prompt, {`],
+      ['onTurnBudget: (budget) => { run.setTurnBudget(budget); },\n\t\t\t}));',
+        `onTurnBudget: (budget) => { run.setTurnBudget(budget); },
+\t\t\t})));`],
+    ],
+  },
 ];
 const manifestDigest = 'df909f1c8dc560a63702f60ef205cf3a6244b4e3a1916103eac17a2374c0f224';
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -109,7 +143,7 @@ function readRegular(path) {
 }
 
 export function patchPiSubagentsNotifications(root) {
-  for (const path of [root, join(root, 'src'), join(root, 'src/observation')]) {
+  for (const path of [root, join(root, 'src'), join(root, 'src/observation'), join(root, 'src/lifecycle')]) {
     const info = lstatSync(path);
     if (!info.isDirectory() || info.isSymbolicLink()) throw new Error(`Unsafe subagents directory: ${path}`);
   }
@@ -121,7 +155,7 @@ export function patchPiSubagentsNotifications(root) {
   if (digest(manifestBytes) !== manifestDigest) throw new Error('Subagents manifest digest changed');
 
   // Authentic npm file hashes, with only the exact prepared hashes allowed on
-  // repeat. Calculate and validate BOTH changes before the first write.
+  // repeat. Calculate and validate all changes before the first write.
   const files = layouts.map(layout => {
     const path = join(root, layout.path);
     const bytes = readRegular(path);

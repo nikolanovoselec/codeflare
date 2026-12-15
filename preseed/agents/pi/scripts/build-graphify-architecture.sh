@@ -31,7 +31,7 @@ if [ -z "$GRAPHIFY_PYTHON" ]; then
 fi
 [ -n "$GRAPHIFY_PYTHON" ] || { echo "build-graphify-architecture: graphify Python interpreter not found" >&2; exit 127; }
 
-timeout "${GRAPHIFY_BUILD_TIMEOUT:-240}" "$GRAPHIFY_PYTHON" - <<'PY'
+nice -n 19 timeout "${GRAPHIFY_BUILD_TIMEOUT:-240}" "$GRAPHIFY_PYTHON" - <<'PY'
 import json
 import os
 import shlex

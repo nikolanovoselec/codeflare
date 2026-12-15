@@ -1,4 +1,4 @@
-import { Component, batch, createSignal, createMemo, createEffect, createRoot, mapArray, on, onMount, onCleanup, For, Show, untrack } from 'solid-js';
+import { Component, batch, createSignal, createMemo, createEffect, createRoot, mapArray, on, onMount, onCleanup, For, Show, untrack, type Signal } from 'solid-js';
 import Header from './Header';
 import TerminalArea from './TerminalArea';
 import PiWebChat, { type ChatConversationAction, type ChatPanelSize } from './PiWebChat';
@@ -18,7 +18,7 @@ import { isStartingChatClone } from '../stores/clone-attempts';
 import { clearVibeStartWarning, getVibeStartWarning, withVibeStartWarning } from '../stores/vibe-start-warnings';
 import { terminalStore, reconnectDisconnectedTerminals, reconnectOnVisibilityReturn, scheduleDisconnect, cancelScheduledDisconnect } from '../stores/terminal';
 import { terminalWorkspaceStore } from '../stores/terminal-workspace';
-import { forceResetKeyboardState, enableVirtualKeyboardOverlay, isSamsungBrowser, cleanupDebugOverlay } from '../lib/mobile';
+import { forceResetKeyboardState, enableVirtualKeyboardOverlay, getKeyboardHeight, isMobile, isTouchDevice, isSamsungBrowser, cleanupDebugOverlay } from '../lib/mobile';
 import { logger } from '../lib/logger';
 import { loadSettings, applyAccentColor, loadSplashCursorEnabled, saveSplashCursorEnabled } from '../lib/settings';
 import { resolveTerminalMode, type TileLayout, type AgentType, type TabConfig, type SessionWithStatus, type PiSurface, type VisibleTerminalPane } from '../types';
@@ -30,7 +30,8 @@ import VaultButton, { type VaultButtonStatus } from './VaultButton';
 import { requestBrowserStoragePersistence } from '../lib/browser-storage-persistence';
 import { dashboardPath, parseSessionPath, sessionPath } from '../lib/session-path';
 import { createBrowserIdeWindowOpener } from '../lib/browser-ide-window';
-import { canOpenBrowserIde, isMountedLifecycle, isSessionCardVisible, isShutdownInProgress, sessionCardStatus } from '../lib/session-presentation';
+import { canOpenBrowserIde, isMountedLifecycle, isSessionCardVisible, isShutdownInProgress, isVibeSession, sessionCardStatus, usesCodeFrame } from '../lib/session-presentation';
+import { SessionPresence, terminalIdForSession, type PresenceSource } from '../lib/session-presence';
 import { cloudflareRetryMessage, parseCloudflareReturn, type CloudflareReturnOutcome } from '../lib/cloudflare-oauth-return';
 
 type ViewState = 'dashboard' | 'expanding' | 'terminal' | 'collapsing';
@@ -117,7 +118,10 @@ const Layout: Component<LayoutProps> = (props) => {
     setStartupSurface(selection);
     return () => setStartupSurface(current => current === selection ? undefined : current);
   };
-  type ChatFrame = { scope: ReturnType<typeof createPiWebSurface>; id: string; generation: number; url: string; requestId?: string };
+  type ChatFrame = {
+    scope: ReturnType<typeof createPiWebSurface>; id: string; generation: number; url: string; requestId?: string;
+    connection: Signal<boolean>;
+  };
   type RetainedChat = { frame: ChatFrame; status: PiWebStatus };
   type FreshChatStart = NonNullable<typeof sessionStore.freshChatStart>;
   let pageHiddenChatStart: FreshChatStart | undefined;
@@ -144,7 +148,7 @@ const Layout: Component<LayoutProps> = (props) => {
     chatRecovery.delete(id);
     setRetainedChats(entries => entries.filter(entry => entry.frame.id !== id));
   };
-  const [retainedTerminal, setRetainedTerminal] = createSignal<{ pane: VisibleTerminalPane; generation: number }>();
+  const [retainedTerminal, setRetainedTerminal] = createSignal<{ pane: VisibleTerminalPane; generation: number; awaitingKillExit: boolean }>();
   const clearRetainedTerminal = () => {
     const pane = retainedTerminal()?.pane;
     if (!pane) return;
@@ -283,24 +287,30 @@ const Layout: Component<LayoutProps> = (props) => {
     const retained = retainedTerminal();
     if (!retained) return;
     const session = sessionStore.sessions.find(row => row.id === retained.pane.sessionId);
-    if (!session || session.generation !== retained.generation || session.status !== 'running' || session.lifecycle === 'stopping'
+    if (!session || session.generation !== retained.generation) return;
+    // Kill publishes local stopping intent before the request settles. Keep
+    // the connected pane parked until the ordered catalog confirms exit.
+    if (retained.awaitingKillExit) return session.status !== 'stopped' ? retained.pane : undefined;
+    if (session.status !== 'running' || session.lifecycle === 'stopping'
       || (isPiWebSession(session) && piWebStatus()?.surface !== 'terminal')) return;
     return retained.pane;
   });
   createEffect(() => {
     if (!showTerminal() && retainedTerminal() && !parkedTerminalPane()) clearRetainedTerminal();
   });
-  const rememberOpenTerminal = () => {
+  const rememberOpenTerminal = (awaitingKillExit = false) => {
     const session = sessionStore.getActiveSession();
     const workspace = terminalWorkspaceStore.getActiveWorkspace();
-    if (!showTerminal() || workspace.kind !== 'session' || !session?.generation || session.status !== 'running'
-      || session.lifecycle === 'stopping' || sessionStore.isSessionInitializing(session.id)
-      || (isPiWebSession(session) && piWebStatus()?.surface !== 'terminal')
+    if (!showTerminal() || workspace.kind !== 'session' || !session?.generation || sessionStore.isSessionInitializing(session.id)
       || (resolveTerminalMode(session.terminalMode) !== 'herdr' && sessionStore.getTilingForSession(session.id)?.enabled)) return;
+    if (awaitingKillExit) {
+      if (!['running', 'unreachable', 'stopping'].includes(session.status) || showPiWebPanel()) return;
+    } else if (session.status !== 'running' || session.lifecycle === 'stopping'
+      || (isPiWebSession(session) && piWebStatus()?.surface !== 'terminal')) return;
     const pane = terminalWorkspaceStore.getVisiblePanes().find(row => row.source === 'session' && row.sessionId === session.id);
     if (!pane || terminalStore.getConnectionState(pane.sessionId, pane.terminalId) !== 'connected') return;
     terminalStore.setParked(pane.sessionId, pane.terminalId, true);
-    setRetainedTerminal({ pane, generation: session.generation });
+    setRetainedTerminal({ pane, generation: session.generation, awaitingKillExit });
   };
   const piWebSwitchingTarget = () => piWeb()?.switchingTarget();
   const modeAvailable = () => canChoosePiSurface(sessionStore.preferences, sessionStore.allowedAgents);
@@ -310,10 +320,6 @@ const Layout: Component<LayoutProps> = (props) => {
   };
   const awaitingChatStart = () => selectedStartupSurface() === 'chat';
   const expectedPiSurface = () => selectedStartupSurface() ?? piWebSession()?.effectivePiSurface ?? piWebSession()?.piSurface;
-  const terminalIdForSession = (session: Pick<SessionWithStatus, 'id' | 'terminalMode'>) =>
-    resolveTerminalMode(session.terminalMode) === 'herdr'
-      ? '1'
-      : sessionStore.getTerminalsForSession(session.id)?.activeTabId || '1';
 
   const tiledSlotCount = (layout: TileLayout) => {
     if (layout === '4-grid') return 4;
@@ -423,7 +429,7 @@ const Layout: Component<LayoutProps> = (props) => {
       const old = previous?.frame?.scope === scope ? previous.frame
         : retainedChats().find(entry => entry.frame.scope === scope)?.frame;
       const frame = old?.scope === scope && old.url === status.chatUrl && (!requestId || requestId === old.requestId)
-        ? old : { scope, id: active.id, generation: active.generation, url: status.chatUrl, requestId };
+        ? old : { scope, id: active.id, generation: active.generation, url: status.chatUrl, requestId, connection: createSignal(false) };
       return { frame, status };
     }
     if (previous?.frame?.scope === scope && displayedPi().surface === 'chat'
@@ -510,7 +516,6 @@ const Layout: Component<LayoutProps> = (props) => {
     const frame = shownChatStatus().frame;
     return frame && chatPanelSizes().get(frame);
   };
-  const activeChatCompactHeight = () => activeChatPanelSize()?.compactHeight;
   const reportChatPanelSize = (frame: ChatFrame, size?: ChatPanelSize) => setChatPanelSizes(current => {
     if (!size && !current.has(frame)) return current;
     const next = new Map(current);
@@ -523,11 +528,43 @@ const Layout: Component<LayoutProps> = (props) => {
     return !!id && showTerminal() && showPiWebPanel() && displayedPi().surface === 'chat'
       && !!shownChatStatus().frame && !sessionStore.isSessionInitializing(id);
   });
+  const activeChatCompactHeight = () => showOpenChatPanel() ? activeChatPanelSize()?.compactHeight : undefined;
+  // Share the populated Chat frame, never a retained conversation's compact height.
+  const framedWorkspace = createMemo(() => {
+    if (showOpenChatPanel()) return true;
+    if (!showTerminal()) return false;
+    const session = sessionStore.getActiveSession();
+    if (showPiWebPanel()) {
+      return !isMobile() && !!session && (awaitingChatStart() || sessionStore.isSessionInitializing(session.id));
+    }
+    return !!session && usesCodeFrame({
+      phone: isMobile(), kind: terminalWorkspaceStore.getActiveWorkspace().kind,
+      mode: resolveTerminalMode(session.terminalMode), tiled: !!sessionStore.getTilingForSession(session.id)?.enabled,
+    });
+  });
+  const presenceSource = (session: SessionWithStatus): PresenceSource => {
+    if (!isPiWebSession(session)) return 'terminal';
+    if (showTerminal() && sessionStore.activeSessionId === session.id) {
+      const status = piWebStatus();
+      if (!showPiWebPanel() && status?.surface !== 'chat') return 'terminal';
+      const frame = shownChatStatus().frame;
+      if (!showOpenChatPanel() || handoffTarget() || conversationChange() || status?.surface !== 'chat'
+        || frame?.id !== session.id || frame.generation !== session.generation) return 'chat-disconnected';
+      const [connected] = frame.connection;
+      return connected() ? 'chat-connected' : 'chat-disconnected';
+    }
+    if (parkedTerminalPane()?.sessionId === session.id) return 'terminal';
+    const parkedChat = retainedChats().some(({ frame }) => frame.id === session.id && frame.generation === session.generation);
+    return parkedChat || isVibeSession(session) ? 'chat-disconnected' : 'terminal';
+  };
   const [chatKeyboardFit, setChatKeyboardFit] = createSignal<{ frame: ChatFrame; inset: number }>();
-  const visibleChatKeyboardInset = () => {
+  // Only the visible surface owns the inset. A parked Chat must not size Code.
+  const workspaceKeyboardInset = createMemo(() => {
+    if (!showTerminal()) return 0;
+    if (!showPiWebPanel()) return isTouchDevice() ? getKeyboardHeight() : 0;
     const fit = chatKeyboardFit();
     return fit && showOpenChatPanel() && fit.frame === shownChatStatus().frame ? fit.inset : 0;
-  };
+  });
   const piWebProblem = () => piWebStatus()?.recovery === 'reopen-session'
     ? 'Stop and reopen the session to continue.'
     : piWeb()?.mutationError()
@@ -815,19 +852,19 @@ const Layout: Component<LayoutProps> = (props) => {
     window.open(`/api/vault/${sid}/.codeflare-bootstrap`, '_blank', 'noopener');
   };
 
-  type GraphNotification = { generation: number; pending?: ReturnType<typeof setTimeout>; abort: AbortController;
+  type ReadinessNotification = { generation: number; pending?: ReturnType<typeof setTimeout>; abort: AbortController;
     recover?: () => void; resume?: () => void };
-  const graphNotifications = new Map<string, GraphNotification>();
-  const clearGraphNotification = (id: string) => {
-    const request = graphNotifications.get(id);
+  const readinessNotifications = new Map<string, ReadinessNotification>();
+  const clearReadinessNotification = (id: string) => {
+    const request = readinessNotifications.get(id);
     if (!request) return;
     clearTimeout(request.pending);
     request.abort.abort();
-    graphNotifications.delete(id);
+    readinessNotifications.delete(id);
   };
-  onCleanup(() => { for (const id of graphNotifications.keys()) clearGraphNotification(id); });
+  onCleanup(() => { for (const id of readinessNotifications.keys()) clearReadinessNotification(id); });
   const editorOpenReady = (session: SessionWithStatus) => canOpenBrowserIde(session) && isSessionCardVisible(session);
-  const graphReady = (id: string, generation: number) => {
+  const workspaceReadyForGeneration = (id: string, generation: number) => {
     const session = sessionStore.sessions.find(item => item.id === id);
     if (session?.generation !== generation || isShutdownInProgress(session.shutdownPhase)) return false;
     if (session.workspace === 'vscode') return editorOpenReady(session);
@@ -843,11 +880,11 @@ const Layout: Component<LayoutProps> = (props) => {
     [session.id, { generation: session.generation, status: session.status, workspace: session.workspace,
       editorReady: editorOpenReady(session) }] as const));
   createEffect(on(readinessStates, (sessions, previous) => {
-    for (const [id, request] of graphNotifications) {
+    for (const [id, request] of readinessNotifications) {
       const current = sessions.get(id);
-      if (!current || current.generation !== request.generation) { clearGraphNotification(id); continue; }
+      if (!current || current.generation !== request.generation) { clearReadinessNotification(id); continue; }
       if (current.workspace !== 'vscode') {
-        if (!graphReady(id, request.generation)) clearGraphNotification(id);
+        if (!workspaceReadyForGeneration(id, request.generation)) clearReadinessNotification(id);
         continue;
       }
       const before = previous?.get(id);
@@ -864,14 +901,14 @@ const Layout: Component<LayoutProps> = (props) => {
   }));
   const publishReadyWorkspace = (id: string) => {
     const generation = sessionStore.sessions.find(item => item.id === id)?.generation;
-    if (!SESSION_ID_RE.test(id) || !generation || !Number.isSafeInteger(generation) || generation < 1 || !graphReady(id, generation)) return;
-    if (graphNotifications.get(id)?.generation === generation) return;
-    clearGraphNotification(id);
-    const request: GraphNotification = { generation, abort: new AbortController() };
-    graphNotifications.set(id, request);
+    if (!SESSION_ID_RE.test(id) || !generation || !Number.isSafeInteger(generation) || generation < 1 || !workspaceReadyForGeneration(id, generation)) return;
+    if (readinessNotifications.get(id)?.generation === generation) return;
+    clearReadinessNotification(id);
+    const request: ReadinessNotification = { generation, abort: new AbortController() };
+    readinessNotifications.set(id, request);
     let exhausted = false;
     let recovered = false;
-    const activeAndReady = () => !request.abort.signal.aborted && graphReady(id, generation);
+    const activeAndReady = () => !request.abort.signal.aborted && workspaceReadyForGeneration(id, generation);
     const queueAttempt = (attempt: number, delay: number) => {
       request.resume = () => {
         if (request.pending !== undefined || !activeAndReady()) return;
@@ -1215,9 +1252,9 @@ const Layout: Component<LayoutProps> = (props) => {
     }
   };
 
-  const keepDashboardOwnership = (historyMode?: 'push' | 'replace') => batch(() => {
+  const keepDashboardOwnership = (historyMode?: 'push' | 'replace', awaitingKillExit = false) => batch(() => {
     rememberOpenChat();
-    rememberOpenTerminal();
+    rememberOpenTerminal(awaitingKillExit);
     setViewState('dashboard');
     terminalWorkspaceStore.setDashboardWorkspace();
     setShowTilingOverlay(false);
@@ -1296,13 +1333,13 @@ const Layout: Component<LayoutProps> = (props) => {
     const status = sessionCardStatus(session);
     if (status === 'stopped') {
       // A stopped workspace needs a full Start to restore saved files.
-      openSessionWorkspace(id, { shouldStart: true });
+      batch(() => openSessionWorkspace(id, { shouldStart: true }));
     } else if (status === 'initializing' || (status !== 'error' && isMountedLifecycle(status))) {
       openSessionWorkspace(id);
     }
   };
 
-  const handleStartSession = async (id: string) => {
+  const handleStartSession = (id: string) => batch(async () => {
     const session = sessionStore.sessions.find((candidate) => candidate.id === id);
     if (!session || shutdownBlocksSelection(session)) return;
     clearVibeStartWarning(id);
@@ -1313,7 +1350,7 @@ const Layout: Component<LayoutProps> = (props) => {
       keepDashboardOwnership('push');
     } else {
       sessionStore.setActiveSession(id);
-      terminalWorkspaceStore.setSingleSessionWorkspace(id, terminalIdForSession(session), session);
+      terminalWorkspaceStore.setSingleSessionWorkspace(id, '1', session);
       enterTerminalView();
       writeSessionHistoryPath(id, 'push');
     }
@@ -1324,7 +1361,7 @@ const Layout: Component<LayoutProps> = (props) => {
       clearStartup();
       logger.error('Failed to start session:', err);
     }
-  };
+  });
 
   const handleStopSession = async (id: string) => {
     forgetChat(id);
@@ -1651,10 +1688,14 @@ const Layout: Component<LayoutProps> = (props) => {
         </div>
       </Show>
 
-      <div class="layout-workspace" classList={{ 'layout-workspace--chat': showOpenChatPanel() }}
-        data-chat-keyboard={visibleChatKeyboardInset() > 0 ? 'open' : undefined}
+      <SessionPresence.Provider value={presenceSource}>
+      <div class="layout-workspace" classList={{
+        'layout-workspace--framed': framedWorkspace(),
+        'layout-workspace--chat': showOpenChatPanel(),
+      }}
+        data-workspace-keyboard={workspaceKeyboardInset() > 0 ? 'open' : undefined}
         data-chat-compact={activeChatCompactHeight() === undefined ? undefined : ''}
-        style={{ '--chat-keyboard-inset': `${visibleChatKeyboardInset()}px`,
+        style={{ '--workspace-keyboard-inset': `${workspaceKeyboardInset()}px`,
           '--chat-compact-height': activeChatCompactHeight() === undefined ? undefined : `${activeChatCompactHeight()}px` }}
         role={showOpenChatPanel() ? 'group' : undefined} aria-label={showOpenChatPanel() ? 'Vibe Chat' : undefined}>
         {/* Header - only shown when not on dashboard */}
@@ -1680,8 +1721,12 @@ const Layout: Component<LayoutProps> = (props) => {
             activeSessionId={sessionStore.activeSessionId}
             onSelectSession={handleSelectSession}
             onStopSession={id => batch(() => { keepDashboardOwnership('replace'); void handleStopSession(id); })}
+            onKillSession={id => batch(() => {
+              if (sessionStore.activeSessionId === id) keepDashboardOwnership('replace', true);
+              void sessionStore.killSession(id);
+            })}
             onDeleteSession={(id, discardMemory) => batch(() => {
-              if (discardMemory === undefined) keepDashboardOwnership('replace');
+              if (discardMemory === undefined || sessionStore.activeSessionId === id) keepDashboardOwnership('replace');
               void handleDeleteSession(id, discardMemory);
             })}
             onCreateSession={handleCreateSession}
@@ -1749,6 +1794,7 @@ const Layout: Component<LayoutProps> = (props) => {
                 </div>
               </Show>
               <For each={chatFrames()}>{frame => {
+                const [, setConnected] = frame.connection;
                 const selected = () => shownChatStatus().frame === frame;
                 const outgoing = () => conversationChange()?.frame;
                 const transferring = () => outgoing()?.scope === frame.scope && outgoing() !== shownChatStatus().frame;
@@ -1759,7 +1805,7 @@ const Layout: Component<LayoutProps> = (props) => {
                 const retryBudget = frames.get(attachment) ?? { attempts: 0 };
                 frames.set(attachment, retryBudget);
                 const parked = untrack(() => retainedChats().find(entry => entry.frame === frame)?.status ?? shownChatStatus().status!);
-                return <div class="pi-web-chat" classList={{ 'layout-hidden-handoff-pane': preloading() }}
+                return <div class="pi-web-chat" classList={{ 'layout-hidden-handoff-pane': preloading(), 'pi-web-chat--active': selected() && !preloading() }}
                   style={{ display: selected() || showOutgoing() ? undefined : 'none', visibility: preloading() ? 'hidden' : undefined }}
                   inert={preloading() || showOutgoing()}>
                   <PiWebChat sessionId={frame.id} generation={frame.generation} status={selected() ? shownChatStatus().status! : showOutgoing() ? conversationChange()!.status : parked}
@@ -1775,6 +1821,7 @@ const Layout: Component<LayoutProps> = (props) => {
                     fitTabletKeyboard={selected() && showOpenChatPanel()}
                     onKeyboardInset={inset => { if (selected()) setChatKeyboardFit(inset > 0 ? { frame, inset } : undefined); }}
                     recoveryEnabled={selected() && showTerminal()} retryBudget={retryBudget}
+                    onConnectionChange={setConnected}
                     onStartupReady={(ready, focus) => reportChatLoad(frame, ready, focus)}
                     onFrameExhausted={() => { if (selected()) setExhaustedChatFrame(frame); }}
                     problem={selected() ? piWebProblem() : undefined}
@@ -1814,6 +1861,7 @@ const Layout: Component<LayoutProps> = (props) => {
           )}</Show>
         </div>
       </div>
+      </SessionPresence.Provider>
 
       {/* Settings Panel - slides in from right */}
       <SettingsPanel isOpen={isSettingsOpen()} onClose={handleSettingsClose} currentUserEmail={props.userName} currentUserRole={props.userRole} enterpriseMode={props.enterpriseMode} mcpReturnOutcome={props.mcpReturnOutcome} cloudflareReturn={cloudflareReturn()} splashCursorPreference={splashCursorPreference} />

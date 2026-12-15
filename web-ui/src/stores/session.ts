@@ -24,6 +24,7 @@ import {
   loadTerminalsFromStorage,
   saveTerminalsToStorage,
   registerTabsDeps,
+  resetTerminalsForSession,
   initializeTerminalsForSession,
   addTerminalTab,
   removeTerminalTab,
@@ -607,6 +608,8 @@ async function loadSessions(): Promise<void> {
       if (batchStatus.piSurface !== undefined) setState('sessions', idx, 'piSurface', batchStatus.piSurface);
       if (batchStatus.lastActiveAt) setState('sessions', idx, 'lastActiveAt', batchStatus.lastActiveAt);
       if (batchStatus.lastStartedAt) setState('sessions', idx, 'lastStartedAt', batchStatus.lastStartedAt);
+      if (batchStatus.restoreRepoCount !== undefined) setState('sessions', idx, 'restoreRepoCount', batchStatus.restoreRepoCount);
+      if (batchStatus.transcriptBytes !== undefined) setState('sessions', idx, 'transcriptBytes', batchStatus.transcriptBytes ?? undefined);
       setState('sessions', idx, 'startupStage', batchStatus.startupStage);
       if (batchStatus.editorReady !== undefined) setState('sessions', idx, 'editorReady', batchStatus.editorReady);
       setState('sessions', idx, 'editorReadyError', batchStatus.editorReadyError === true);
@@ -950,6 +953,12 @@ function startSession(id: string, surface?: PiSurface, freshChat = false): Promi
 
   startupCleanups.get(id)?.();
   startupCleanups.delete(id);
+  // Reset before startup can attach a saved secondary tab. Live returns and
+  // page reloads do not start a stopped workspace.
+  if (session && sessionCardStatus(session) === 'stopped' && session.workspace !== 'vscode'
+    && session.terminalMode !== 'herdr' && (getTerminalsForSession(id) || loadTerminalsFromStorage()[id])) {
+    resetTerminalsForSession(id);
+  }
   // The first D1 launch advances generation zero to one. The Ready receipt
   // below must confirm that same generation before Open can use this intent.
   const launch = freshChat && surface === 'chat' && state.activeSessionId === id

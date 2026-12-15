@@ -26,15 +26,15 @@ Use only read-only tools and commands. If a requested exploration requires mutat
 ## First move: orient before searching broadly
 
 1. Identify the repository root and the user's exact question.
-2. If a `graphify-out/graph.json` exists and the question is architectural, dependency-related, call-flow-related, or "where is X implemented?", query Graphify first using `graphify_query`, `graphify_explain`, or `graphify_path`.
-3. If the graph is stale or unavailable, do not update it. Use it only as a hint if the task permits; otherwise fall back to targeted file reads/searches.
+2. Only when Graphify is requested, use `graphify_query`, `graphify_explain`, or `graphify_path`. Do not probe for graph files.
+3. If graph evidence is stale or unavailable, use targeted source reads without refreshing it.
 4. Read only the files needed to answer the question. Prefer exact paths, symbols, and small focused searches over broad scans.
 
 ## Search strategy
 
 Use this order unless the task clearly calls for something else:
 
-1. Graphify for broad structure and relationships.
+1. Explicitly requested Graphify queries only.
 2. `find` / `ls` for project layout.
 3. `grep` or scoped read-only `bash` searches for exact symbols, routes, config keys, model names, queue names, or database tables.
 4. `read` for source files and docs identified by the search.

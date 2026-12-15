@@ -291,6 +291,7 @@ const TerminalArea: Component<TerminalAreaProps> = (props) => {
                   <Terminal
                     sessionId={session.id}
                     terminalId={tabId}
+                    agentType={session.agentType}
                     sessionName={activeTerminalSession()?.name || session.name}
                     terminalMode={resolveTerminalMode(activeTerminalSession()?.terminalMode ?? session.terminalMode)}
                     active={nativeInteractive()}
@@ -322,6 +323,7 @@ const TerminalArea: Component<TerminalAreaProps> = (props) => {
                 <Terminal
                   sessionId={pane.data.sessionId}
                   terminalId={pane.data.terminalId}
+                  agentType={terminalSessionsById().get(pane.data.sessionId)?.agentType}
                   sessionName={sessionName()}
                   terminalMode={resolveTerminalMode(terminalSessionsById().get(pane.data.sessionId)?.terminalMode)}
                   active={true}
@@ -346,7 +348,7 @@ const TerminalArea: Component<TerminalAreaProps> = (props) => {
           return (
             <Terminal sessionId={pane.sessionId} terminalId={pane.terminalId}
               sessionName={session()?.name || 'Terminal'} userName={props.userName}
-              terminalMode={resolveTerminalMode(session()?.terminalMode)}
+              agentType={session()?.agentType} terminalMode={resolveTerminalMode(session()?.terminalMode)}
               active={nativeInteractive()} visible={showNativeTerminal()}
               focused={nativeInteractive() && pane.id === focusedPaneId()} connect={nativeConnect(pane.terminalId)}
               preserveDomFocus={props.preserveDomFocus}

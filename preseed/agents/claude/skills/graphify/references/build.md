@@ -6,7 +6,7 @@ Load this after extraction (Step 2 / `references/extraction-spec.md`) produces `
 
 ```bash
 mkdir -p graphify-out
-/root/.local/share/uv/tools/graphifyy/bin/python - '<scan-root>' <<'PY'
+nice -n 19 /root/.local/share/uv/tools/graphifyy/bin/python - '<scan-root>' <<'PY'
 import json
 import sys
 from graphify.build import build_from_json
@@ -59,7 +59,7 @@ Skip this step when the user does not request community naming. The graph remain
 When labels are requested, read `.graphify_analysis.json`. For each community key, look at its node labels and write a 2-5 word plain-language name (e.g. "Attention Mechanism", "Training Pipeline", "Data Loading"). Then regenerate the report and save the labels for the visualizer:
 
 ```bash
-/root/.local/share/uv/tools/graphifyy/bin/python - '<scan-root>' <<'PY'
+nice -n 19 /root/.local/share/uv/tools/graphifyy/bin/python - '<scan-root>' <<'PY'
 import json
 import sys
 from graphify.build import build_from_json
@@ -97,7 +97,7 @@ Replace `LABELS_DICT` with the actual dict you constructed (e.g. `{0: "Attention
 **Always generate the Obsidian vault and HTML** - they are the primary visualizations. Skip both if `--no-viz` (report + JSON only).
 
 ```bash
-/root/.local/share/uv/tools/graphifyy/bin/python -c "
+nice -n 19 /root/.local/share/uv/tools/graphifyy/bin/python -c "
 import json
 from graphify.build import build_from_json
 from graphify.export import to_obsidian, to_canvas
@@ -128,7 +128,7 @@ print(' _COMMUNITY_* - overview notes with cohesion scores and dataview queries'
 Also generate the HTML graph (always, unless `--no-viz`):
 
 ```bash
-/root/.local/share/uv/tools/graphifyy/bin/python -c "
+nice -n 19 /root/.local/share/uv/tools/graphifyy/bin/python -c "
 import json
 from graphify.build import build_from_json
 from graphify.export import to_html
@@ -145,7 +145,7 @@ labels = {int(k): v for k, v in labels_raw.items()}
 to_html(G, communities, 'graphify-out/graph.html', community_labels=labels or None)
 print('graph.html written - open in any browser, no server needed')
 "
-graphify export callflow-html --graph graphify-out/graph.json --output graphify-out/callflow.html
+nice -n 19 graphify export callflow-html --graph graphify-out/graph.json --output graphify-out/callflow.html
 ```
 
 ## Step 6 - Token reduction benchmark (only if total_words > 5000)
@@ -153,7 +153,7 @@ graphify export callflow-html --graph graphify-out/graph.json --output graphify-
 If `total_words` from `.graphify_detect.json` is greater than 5,000, run:
 
 ```bash
-/root/.local/share/uv/tools/graphifyy/bin/python -c "
+nice -n 19 /root/.local/share/uv/tools/graphifyy/bin/python -c "
 import json
 from graphify.benchmark import run_benchmark, print_benchmark
 from pathlib import Path
@@ -169,7 +169,7 @@ Print the output directly in chat. If `total_words <= 5000`, skip silently - the
 ## Step 7 - Save manifest, update cost tracker, clean up, and report
 
 ```bash
-/root/.local/share/uv/tools/graphifyy/bin/python - '<scan-root>' <<'PY'
+nice -n 19 /root/.local/share/uv/tools/graphifyy/bin/python - '<scan-root>' <<'PY'
 import json
 import sys
 from pathlib import Path

@@ -333,11 +333,6 @@
       "advanced"
     ]
   },
-  "scripts/build-memory-graph.py": {
-    "modes": [
-      "advanced"
-    ]
-  },
   "scripts/local-graphify-labels.sh": {
     "modes": [
       "advanced"

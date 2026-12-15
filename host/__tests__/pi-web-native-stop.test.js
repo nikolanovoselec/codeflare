@@ -4,12 +4,13 @@ import { registerHooks } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { questionnaireDisplay, withQuestionnaireDeadline } from '../../scripts/rpiv-question-timeout.mjs';
 
 const extensionUrl = new URL('../../image/pi-web/handoff-extension.ts', import.meta.url);
 // Exercise the real extension against Pi's public extension boundary without a TUI or installed image.
-async function fixture(t, { ticket = 'terminal-ticket', surface = 'terminal', branch: initialBranch = [], storage = 'saved' } = {}) {
-  t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: 1_800_000_000_000 });
+async function fixture(t, { ticket = 'terminal-ticket', surface = 'terminal', branch: initialBranch = [], storage = 'saved', comparison } = {}) {
+  t.mock.timers.enable({ apis: comparison ? ['Date', 'setInterval', 'setTimeout'] : ['Date', 'setInterval'], now: 1_800_000_000_000 });
   const home = mkdtempSync(join(tmpdir(), 'native-pi-stop-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const cwd = join(home, 'workspace');
@@ -27,6 +28,7 @@ async function fixture(t, { ticket = 'terminal-ticket', surface = 'terminal', br
   } else if (storage === 'redirected') symlinkSync(join(home, 'missing'), join(agentDir, 'sessions'));
 
   const env = {
+    ...(comparison && { SESSION_MODE: 'advanced' }),
     HOME: home, PI_CODING_AGENT_DIR: agentDir, CODEFLARE_RUNTIME_ROOT: home, HERDR_ENV: '0',
     CODEFLARE_PI_GENERATION: '7', CODEFLARE_PI_TERMINAL_TICKET: ticket, CODEFLARE_PI_SURFACE: surface,
     CODEFLARE_PI_TERMINAL_PID: surface === 'terminal' ? String(process.pid) : '',
@@ -40,15 +42,39 @@ async function fixture(t, { ticket = 'terminal-ticket', surface = 'terminal', br
 
   const url = new URL(extensionUrl);
   url.searchParams.set('fixture', home);
+  const serviceUrl = pathToFileURL(join(home, 'fixture-agents.mjs'));
+  writeFileSync(serviceUrl, `export const agents = [];
+    export function getSubagentsService() { return { listAgents: () => agents }; }`);
+  const { agents } = await import(serviceUrl.href);
+  const helper = pathToFileURL(join(home, 'mailbox.mjs'));
+  if (comparison) {
+    const source = new URL('../../preseed/agents/pi/extensions/session-handover.ts', import.meta.url);
+    writeFileSync(helper, `export * from '${source.href}';
+      export const readCloneHandover = () => ({ id: 'target', branch: [{ type: 'message', id: 'shared', message: { role: 'user' } }] });
+      export function requestHandoverMailbox(_, request) {
+        if (request.op === 'next-clone') return {};
+        if (request.op === 'offer-clone') return ${comparison === 'pending' ? '{ pending: true }' : 'undefined'};
+        throw Error('unexpected consent');
+      }`);
+    await import(helper.href);
+  }
+  const notices = [], questions = [];
   const hooks = registerHooks({
     resolve(specifier, context, next) {
+      if (comparison && context.parentURL === url.href && specifier.endsWith('/session-handover.ts')) {
+        return { url: helper.href, shortCircuit: true };
+      }
+      if (context.parentURL === url.href && specifier.endsWith('/@gotgenes/pi-subagents/src/service/service.ts')) {
+        return { url: serviceUrl.href, shortCircuit: true };
+      }
       if (context.parentURL === url.href && specifier === '@earendil-works/pi-coding-agent') {
         return { url: 'data:text/javascript,export class CustomEditor {}', shortCircuit: true };
       }
       return next(specifier, context);
     },
   });
-  const { default: install } = await import(url).finally(() => hooks.deregister());
+  t.after(() => hooks.deregister());
+  const { default: install } = await import(url);
 
   const owner = (phase, overrides = {}) => writeFileSync(join(dir, 'owner.json'), JSON.stringify({
     generation: 7, terminalTicket: ticket, surface, binding, phase,
@@ -75,11 +101,14 @@ async function fixture(t, { ticket = 'terminal-ticket', surface = 'terminal', br
   const emit = (name, details, caller = context) => handlers.get(name)?.(details, caller);
   let branch = initialBranch;
   const context = {
+    hasUI: Boolean(comparison),
     mode: surface === 'chat' ? 'rpc' : 'tui',
     sessionManager: {
-      getHeader: () => header, getCwd: () => cwd, getSessionFile: () => path, getSessionId: () => id, getLeafId: () => null, getBranch: () => branch, getEntries: () => branch,
+      getSessionDir: () => dirname(path), getHeader: () => header, getCwd: () => cwd, getSessionFile: () => path, getSessionId: () => id, getLeafId: () => null, getBranch: () => branch, getEntries: () => branch,
     },
     ui: {
+      notify: (message, level) => notices.push({ message, level }),
+      select: async title => { questions.push(title); return 'No'; },
       getEditorComponent: () => factory,
       setEditorComponent(next) {
         factory = next;
@@ -112,19 +141,19 @@ async function fixture(t, { ticket = 'terminal-ticket', surface = 'terminal', br
     },
   };
   owner('active');
-  const start = (reason) => {
-    install({ on: (event, handler) => handlers.set(event, handler), events: { on: () => () => {} },
+  const start = async (reason) => {
+    install({ on: (event, handler) => handlers.set(event, handler), events: { on: (name, handler) => { handlers.set(name, handler); return () => handlers.delete(name); } },
       getAllTools: () => [{ name: 'todo' }], appendEntry: (type, data) => appendedEntries.push({ type, data }) });
-    emit('session_start', { reason });
+    await emit('session_start', { reason });
     emit('resources_discover');
   };
-  start('startup');
+  await start('startup');
   return {
-    owner, receipt, binding, emit, appendedEntries,
+    owner, receipt, binding, emit, appendedEntries, agents, notices, questions,
     workflow: () => JSON.parse(readFileSync(join(dir, 'chat-workflow.json'), 'utf8')),
     commitTodoEntry: (entry) => { branch = [...branch, entry]; },
     foreign: { ...context, sessionManager: { ...context.sessionManager } },
-    resume: () => { emit('session_shutdown', { reason: 'resume' }); start('resume'); },
+    resume: () => { emit('session_shutdown', { reason: 'resume' }); return start('resume'); },
     questionReceipt: () => JSON.parse(readFileSync(join(dir, 'terminal-startup-question.json'), 'utf8')),
     render: () => editor.render(80),
     flushFrame() {
@@ -149,6 +178,65 @@ async function fixture(t, { ticket = 'terminal-ticket', surface = 'terminal', br
   };
 }
 
+for (const comparison of ['missing', 'pending', 'ambiguous']) {
+  test(`REQ-AGENT-331: ${comparison} comparison warns without changing the active writer`, async t => {
+    const f = await fixture(t, { comparison });
+    const target = join(dirname(f.binding.path), 'saved_target.jsonl');
+    if (comparison === 'ambiguous') {
+      writeFileSync(target, 'preserved');
+      writeFileSync(join(dirname(target), 'other_target.jsonl'), 'also preserved');
+    }
+    const advance = async ms => {
+      t.mock.timers.tick(ms);
+      await new Promise(resolve => setImmediate(resolve));
+    };
+    f.emit('codeflare:repository-cloned', join(f.binding.cwd, 'clone'));
+    await advance(250);
+    const limit = comparison === 'pending' ? 30_000 : comparison === 'missing' ? 500 : 0;
+    if (limit) {
+      for (let elapsed = 250; elapsed < limit; elapsed += 250) await advance(250);
+      assert.deepEqual(f.notices, []);
+      await advance(250);
+    }
+    assert.equal(f.notices.length, 1);
+    assert.equal(f.notices[0].level, 'warning');
+    assert.match(f.notices[0].message, /transcript.*verified/i);
+    assert.deepEqual(f.questions, []);
+    assert.equal(f.receipt().id, f.binding.id);
+    assert.equal(f.readTranscript(), f.transcript);
+    if (comparison === 'ambiguous') assert.equal(readFileSync(target, 'utf8'), 'preserved');
+    await f.submit('still available');
+    assert.deepEqual(f.submitted, ['still available']);
+  });
+}
+
+test('REQ-AGENT-334: Vibe counts only live background work through resume and settlement', async t => {
+  const f = await fixture(t, { surface: 'chat' });
+  const counts = () => [f.workflow().running, f.workflow().queued];
+  const first = { id: 'private-id', description: 'private prompt', status: 'running', isBackground: true };
+  const second = { status: 'queued', isBackground: true };
+  f.agents.push(first, second, { status: 'running', isBackground: false });
+  f.emit('subagents:created', second);
+  f.emit('subagents:started', first);
+  assert.deepEqual(counts(), [1, 1]);
+  assert.doesNotMatch(JSON.stringify(f.workflow()), /private-id|private prompt/);
+  first.status = 'completed';
+  f.emit('subagents:completed', first);
+  assert.deepEqual(counts(), [0, 1]);
+  second.status = 'stopped';
+  f.emit('subagents:failed', second);
+  assert.deepEqual(counts(), [undefined, undefined]);
+  first.status = 'queued';
+  f.emit('tool_result', { toolName: 'subagent' });
+  assert.deepEqual(counts(), [0, 1]);
+  first.status = 'running';
+  f.emit('subagents:resuming', first);
+  assert.deepEqual(counts(), [1, 0]);
+  first.status = 'completed';
+  f.emit('subagents:resumed', first);
+  assert.deepEqual(counts(), [undefined, undefined]);
+});
+
 test('REQ-AGENT-317: publishes committed Todo state on tool results and resumes from the same branch', async t => {
   const state = (...statuses) => ({ tasks: statuses.map((status, i) => ({ id: i + 1, subject: 'private todo', status })), nextId: statuses.length + 1 });
   const entry = (...statuses) => ({ type: 'custom', customType: 'rpiv-todo-state', data: state(...statuses) });
@@ -160,7 +248,7 @@ test('REQ-AGENT-317: publishes committed Todo state on tool results and resumes 
   f.emit('tool_result', { toolName: 'todo', parentToolCallId: 'fixture-codemode' });
   assert.equal(f.workflow().todo, 'active');
   assert.ok(!JSON.stringify(f.workflow()).includes('private description'));
-  f.resume();
+  await f.resume();
   assert.equal(f.workflow().todo, 'active');
   f.commitTodoEntry(entry('completed'));
   f.emit('tool_result', { toolName: 'todo' });
@@ -172,7 +260,7 @@ test('REQ-AGENT-317: publishes committed Todo state on tool results and resumes 
   f.commitTodoEntry({ type: 'message', message: { role: 'toolResult', toolName: 'todo', details: state('in_progress') } });
   f.emit('tool_result', { toolName: 'todo' });
   assert.equal(f.workflow().todo, 'none', 'latest committed snapshot wins over a tool result');
-  f.resume();
+  await f.resume();
   assert.equal(f.workflow().todo, 'none', 'resume does not reactivate completed work');
 });
 
@@ -189,7 +277,7 @@ test('Vibe Todo is unavailable when the newest native snapshot is invalid', asyn
   assert.notEqual(f.workflow().todoView.revision, previous);
   f.commitTodoEntry(entry({ tasks: [] }));
   f.emit('tool_result', { toolName: 'todo' });
-  f.resume();
+  await f.resume();
   assert.equal(f.workflow().todo, 'unavailable');
   assert.equal(f.workflow().todoView.tasks, null);
 });
@@ -202,15 +290,25 @@ test('Vibe Todo private receipt projects only committed current-branch task fiel
   const f = await fixture(t, { surface: 'chat', branch: [entry(tasks)] });
   const first = f.workflow().todoView;
   assert.ok(first?.revision);
+  assert.match(first.branchEpoch, /^[a-f0-9-]{36}$/);
   assert.deepEqual(first.tasks, [
     { id: 1, subject: 'Ship <review>', status: 'pending', blockedBy: [2] },
     { id: 2, subject: 'Review', status: 'in_progress', blockedBy: [] },
   ]);
-  f.emit('session_tree', {});
+  f.emit('tool_result', { toolName: 'todo' });
+  assert.deepEqual(f.workflow().todoView, first, 'equal rows on the same branch keep their receipt');
+  f.emit('session_tree', { oldLeafId: 'leaf-a', newLeafId: 'leaf-a' });
+  assert.deepEqual(f.workflow().todoView, first, 'same-leaf navigation with equal rows keeps the receipt');
+  f.emit('session_tree', { oldLeafId: 'leaf-a', newLeafId: 'leaf-b' });
+  const switched = f.workflow().todoView;
+  assert.notEqual(switched.branchEpoch, first.branchEpoch);
+  assert.deepEqual(switched.tasks, first.tasks);
   assert.notEqual(f.workflow().todoView.revision, first.revision, 'same task view on another branch still invalidates');
   assert.equal(f.workflow().todo, 'active');
   f.commitTodoEntry(entry([{ ...tasks[0], subject: 'x'.repeat(65_536) }]));
-  f.emit('tool_result', { toolName: 'todo' });
+  f.emit('session_tree', { oldLeafId: 'leaf-b', newLeafId: 'leaf-b' });
+  assert.notEqual(f.workflow().todoView.revision, switched.revision, 'same-leaf navigation still refreshes changed tasks');
+  assert.equal(f.workflow().todoView.branchEpoch, switched.branchEpoch, 'task changes do not change branch identity');
   assert.equal(f.workflow().todo, 'active', 'oversized list must not affect the flag');
   assert.equal(f.workflow().todoView.tasks, null, 'oversized list is unavailable, not truncated or empty');
 });

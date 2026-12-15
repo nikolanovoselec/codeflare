@@ -69,11 +69,11 @@ START_LINE=$((LAST_LINE + 1))
 PROMPT_FILE="$SCRIPT_DIR/memory-agent-prompt.md"
 [ -r "$PROMPT_FILE" ] || { echo "run-memory-capture: missing $PROMPT_FILE" >&2; exit 3; }
 
-# The prompt mandates this helper for the graph chunk, so it belongs in the
-# same cheap gate as the tools above. Discovering it missing inside the
-# turn budget costs the whole capture; discovering it here costs nothing.
-GRAPH_BUILDER="$SCRIPT_DIR/build-memory-graph.py"
-[ -r "$GRAPH_BUILDER" ] || { echo "run-memory-capture: missing $GRAPH_BUILDER" >&2; exit 3; }
+# A previous attempt can leave a completed note when counter commit failed.
+# Retry the commit without paying for another capture or overwriting its note.
+if [[ -f "$CAPTURE_FILE" ]]; then
+  exec bash "$SCRIPT_DIR/publish-memory-capture.sh" "$VARS_FILE"
+fi
 
 # The payload directory is the one the prompt already names, derived the same
 # way (`/tmp/memory-capture-{first 8 of SESSION_ID}`), so the capture reads its

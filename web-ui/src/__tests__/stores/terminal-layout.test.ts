@@ -75,7 +75,7 @@ describe('terminal-layout', () => {
 
     afterEach(() => {
       // Reset injected deps so other tests in the file see empty maps.
-      registerLayoutDeps(() => new Map(), () => new Map());
+      registerLayoutDeps(() => undefined, () => new Map());
       unregisterFitAddon('sess-mob010', 'term-1');
     });
 
@@ -85,7 +85,7 @@ describe('terminal-layout', () => {
         scrollToBottom: () => { active.viewportY = active.baseY; },
       } as unknown as Terminal;
       const frames: string[] = [];
-      registerLayoutDeps(() => new Map([[KEY, terminal]]),
+      registerLayoutDeps(key => key === KEY ? terminal : undefined,
         () => new Map([[KEY, { readyState: WebSocket.OPEN, send: (frame: string) => { frames.push(frame); } } as unknown as WebSocket]]));
       registerFitAddon('sess-mob010', 'term-1', { fit: () => {
         (terminal as { cols: number }).cols = 100;
@@ -105,7 +105,7 @@ describe('terminal-layout', () => {
       const ws = { readyState: WebSocket.OPEN, send } as unknown as WebSocket;
 
       registerLayoutDeps(
-        () => new Map([[KEY, terminal]]),
+        key => key === KEY ? terminal : undefined,
         () => new Map([[KEY, ws]]),
       );
       registerFitAddon('sess-mob010', 'term-1', fitAddon);
@@ -129,7 +129,7 @@ describe('terminal-layout', () => {
       const ws = { readyState: WebSocket.OPEN, send } as unknown as WebSocket;
 
       registerLayoutDeps(
-        () => new Map([[KEY, terminal]]),
+        key => key === KEY ? terminal : undefined,
         () => new Map([[KEY, ws]]),
       );
       registerFitAddon('sess-mob010', 'term-1', fitAddon);
@@ -152,7 +152,7 @@ describe('terminal-layout', () => {
       const ws = { readyState: WebSocket.CLOSED, send } as unknown as WebSocket;
 
       registerLayoutDeps(
-        () => new Map([[KEY, terminal]]),
+        key => key === KEY ? terminal : undefined,
         () => new Map([[KEY, ws]]),
       );
       registerFitAddon('sess-mob010', 'term-1', fitAddon);

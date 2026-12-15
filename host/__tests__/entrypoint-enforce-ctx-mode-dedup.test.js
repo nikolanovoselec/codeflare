@@ -240,10 +240,14 @@ function accumulatedVaultGraphifySettingsFixture() {
   return JSON.stringify({
     skipDangerousModePermissionPrompt: true,
     hooks: {
+      PreToolUse: [{ matcher: 'Grep|Glob', hooks: [
+        { type: 'command', command: 'bash /home/user/.claude/plugins/graphify/scripts/graph-first-nudge.sh' },
+      ] }],
       UserPromptSubmit: [
         {
           matcher: '',
           hooks: [
+            { type: 'command', command: 'bash /home/user/.claude/plugins/codeflare-memory/scripts/memory-context-inject.sh' },
             { type: 'command', command: vaultHook },
             { type: 'command', command: memoryHook },
             { type: 'command', command: vaultHook },
@@ -289,7 +293,7 @@ function accumulatedVaultGraphifySettingsFixture() {
 function advancedVaultGraphifySettingsConfig() {
   const vaultHook = 'bash /home/user/.claude/plugins/codeflare-vault/scripts/vault-monitor-hook.sh';
   const memoryHook = 'bash /home/user/.claude/plugins/codeflare-memory/scripts/memory-capture.sh';
-  const graphifyClone = 'bash /home/user/.claude/plugins/graphify/scripts/graphify-clone-prompt.sh';
+  const activeRepo = 'bash /home/user/.claude/plugins/graphify/scripts/graphify-active-repo.sh';
   return {
     skipDangerousModePermissionPrompt: true,
     hooks: {
@@ -305,7 +309,7 @@ function advancedVaultGraphifySettingsConfig() {
       PostToolUse: [
         {
           matcher: 'Bash',
-          hooks: [{ type: 'command', command: graphifyClone }],
+          hooks: [{ type: 'command', command: activeRepo }],
         },
       ],
     },
@@ -334,17 +338,10 @@ describe('entrypoint settings.json hook merge - vault + graphify dedup', () => {
     assert.equal(memCount, 1, 'memory-capture.sh should remain exactly 1 after dedup');
   });
 
-  it('graphify-clone-prompt.sh duplicated 10x collapses to exactly 1 on PostToolUse[Bash]', () => {
+  it('removes all persisted clone, search and prompt injection hooks while keeping checkout tracking', () => {
     const merged = runJqMerge(accumulatedVaultGraphifySettingsFixture(), advancedVaultGraphifySettingsConfig());
-    const post = merged?.hooks?.PostToolUse ?? [];
-    const bashMatcher = post.find((e) => e.matcher === 'Bash');
-    assert.ok(bashMatcher, 'PostToolUse Bash matcher must exist after merge');
-    const cloneCount = bashMatcher.hooks.filter((h) => h.command.includes('graphify-clone-prompt.sh')).length;
-    assert.equal(
-      cloneCount,
-      1,
-      `expected exactly 1 graphify-clone-prompt.sh entry, got ${cloneCount}`,
-    );
+    assert.doesNotMatch(JSON.stringify(merged.hooks), /graphify-clone-prompt|graph-first-nudge|memory-context-inject/);
+    assert.match(JSON.stringify(merged.hooks.PostToolUse), /graphify-active-repo/);
   });
 
   it('retires every persisted graphify SessionStart registration', () => {

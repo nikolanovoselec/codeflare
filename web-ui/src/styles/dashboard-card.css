@@ -1,37 +1,65 @@
-/* ==========================================================================
-   Dashboard Card — Tips & Welcome card overrides on .stat-card base
-   ========================================================================== */
-
-.tips-card,
-.welcome-card {
+.tips-card {
+  display: grid;
+  grid-template-columns: 19px minmax(0, 1fr) 18px;
+  align-items: center;
+  gap: 11px;
+  flex: 1;
+  min-width: 0;
+  min-height: 50px;
+  padding: 0 15px;
+  border: 1px solid #28424f;
+  border-radius: 7px;
+  background: #12252f;
+  color: var(--color-text-secondary);
+  font: 400 var(--text-base)/1.25rem var(--font-mono);
+  text-align: start;
   cursor: pointer;
+  touch-action: pan-y pinch-zoom;
   user-select: none;
   -webkit-user-select: none;
 }
 
+.tips-card > svg:first-child { color: #74d5ff; }
+.tips-card > svg:last-child { color: #bed4df; }
+.tips-card:hover { border-color: #54717f; }
+.tips-card:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+
+/* The launch row reserves both lines before measuring the glyphs. */
 .dashboard-card__content {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  height: 2lh;
 }
 
-.dashboard-card__text {
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  line-height: 1.4;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
+.dashboard-card__ruler {
+  position: absolute;
+  width: 100%;
   overflow: hidden;
+  visibility: hidden;
+  white-space: pre;
 }
 
-.dashboard-card__text--static {
-  font-size: var(--text-xs);
-  letter-spacing: 0.02em;
-  line-height: 1.4;
-  color: var(--color-text-secondary);
-  display: -webkit-box;
-  -webkit-line-clamp: 1;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+.dashboard-card__ruler > span,
+.dashboard-card__slot {
+  display: inline-block;
+  vertical-align: top;
+  white-space: pre;
+}
+
+.dashboard-card__text { white-space: nowrap; }
+.dashboard-card__slot { height: 1lh; }
+.dashboard-card__slot > span {
+  display: inline-block;
+  transform-origin: left;
+  transform: scaleX(var(--tip-scale, 1));
+}
+.dashboard-card__break { display: block; height: 0; visibility: hidden; }
+
+/* SVG text fits each unresolved glyph to its slot instead of clipping it. */
+.dashboard-card__slot svg { display: block; fill: currentColor; font-size: 14px; }
+
+@media (max-width: 640px) {
+  .tips-card { flex: none; width: 100%; min-height: 64px; }
 }

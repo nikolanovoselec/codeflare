@@ -11,9 +11,9 @@ Unlike `context-mode`, graphify uses a discipline-vs-capability split:
 | Plugin folder + `plugin.json` (MCP-server sentinel) | Default and advanced modes |
 | `~/.claude/rules/graphify-routing.md` (conditional query routing) | Advanced session mode only |
 | `~/.claude/skills/graphify/SKILL.md` (build and update workflow) | Advanced session mode only |
-| PostToolUse-on-clone + PreToolUse graph-first hooks | Advanced session mode only |
+| Path-only checkout tracking | Advanced session mode only |
 
-Rationale: query capability is ambient, while proactive routing and graph workflows are advanced. Known-file edits and live Git/CI work pay no mandatory query cost. See AD52.
+Query capability is ambient, but only requested graph calls read graph data. Advanced sessions also support explicit repository builds.
 
 Mode gating is enforced via per-file entries in `preseed/agents/claude/manifest.json`. There is no `r2-seed.ts` filter for graphify (unlike `context-mode`, which gates the whole subtree on tier+mode); graphify ships at the manifest-mode granularity.
 
@@ -21,13 +21,9 @@ Mode gating is enforced via per-file entries in `preseed/agents/claude/manifest.
 
 The plugin folder ships a bare manifest (`name`, `description`, `version`), this README, and its hook scripts. The actual wiring is done by `entrypoint.sh` at session start, mirroring how `codeflare-memory`, `codeflare-hooks`, and `context-mode` are wired:
 
-- The `graphify` MCP server is registered in `~/.claude.json` under `mcpServers` (always, when the manifest is present), invoking `python3 -m graphify.serve` against the build-time-installed `graphifyy` package.
-- In advanced session mode only, graphify hooks are appended to `~/.claude/settings.json`:
-  - **PostToolUse** (matchers: `Bash`, `mcp__context-mode__ctx_execute|mcp__context-mode__ctx_batch_execute`) - detects `git clone` and `gh repo clone` invocations and injects a directive instructing the agent to ask the user via AskUserQuestion whether to build a graph for the cloned repo.
-  - **PreToolUse** (grep-class matchers) - gives a non-blocking graph-first reminder when a graph exists.
-- In advanced mode, `graphify-routing.md` directs broad architecture, dependency, ownership, call-flow, and where-implemented searches to the existing graph while excluding known-file edits, Git/CI state, and code changed during the current task.
-
-The former prompt-independent `SessionStart[startup]` structural summary is retired. Prompt-aware first-turn context comes from the memory plugin, while graph-first use remains covered by the rule and soft nudge.
+- MCP loads upstream Graphify through the lazy wrapper. Discovery never reads graph data.
+- Advanced checkout tracking records a path only. There are no graph prompts on clone, startup, search, or ordinary tool use.
+- Queries read the selected checkout and the canonical Vault graph. A private joined view exists only during the call. Neither source is updated.
 
 graphify is installed globally during the Docker image build via `uv tool install graphifyy[mcp,sql,pdf]==<ver>`, version read from this plugin's `plugin.json`. The `graphify` CLI shim lands at `/root/.local/bin/graphify`; the MCP server entry-point is `python3 -m graphify.serve` from the same isolated venv. Provider/backend extras are intentionally omitted; interactive semantic extraction and community labels are produced by the active agent session, not Graphify provider backends.
 
@@ -56,6 +52,6 @@ We deliver the plugin folder as a preseed asset (R2 bisync) rather than installi
 
 ## Persistence across sessions
 
-Repo graph persistence lives in git, not R2. When the user can push, commit `graphify-out/graph.json`, `graphify-out/GRAPH_REPORT.md`, `graphify-out/graph.html`, `graphify-out/callflow.html`, and `.graphify_labels.json` (plus optional `wiki/`) with `graphify-out/graph.json merge=graphify` in `.gitattributes`; caches and intermediates stay ignored. R2 bisync excludes `graphify-out/` so large graph artifacts do not churn session storage.
+Commit durable graph data and the report to the repository after an explicitly requested build. Keep regenerable HTML and caches out of Git. Do not install Git graph drivers, watchers or automatic rebuild hooks. Only semantic Vault extraction writes the Vault graph.
 
 See `documentation/decisions/README.md` for the full architecture decision record (AD52).

@@ -340,6 +340,16 @@ describe('Fuzz: isVaultExcludedPath segment awareness', () => {
     .array(fc.constantFrom(...'abcdefghijklmnopqrstuvwxyz0123456789-'.split('')), { minLength: 1, maxLength: 24 })
     .map((a) => a.join(''));
 
+  it('keeps direct archive lookalikes eligible without scanning nested session files', () => {
+    const sessions = `${VAULT}/Raw/Sessions`;
+    expect(isVaultExcludedPath(VAULT, `${sessions}/Archive.md`)).toBe(true);
+    fc.assert(fc.property(nameArb, name => {
+      expect(isVaultExcludedPath(VAULT, `${sessions}/Archive.md-${name}.md`)).toBe(false);
+      expect(isVaultExcludedPath(VAULT, `${sessions}/Archive.mdX/${name}.md`)).toBe(true);
+      expect(isVaultExcludedPath(VAULT, `${sessions}/${name}.md.work`)).toBe(true);
+    }), { numRuns: NUM_RUNS });
+  });
+
   it('excludes everything under a generated prefix, but never a prefix-similar sibling directory', () => {
     fc.assert(
       fc.property(fc.constantFrom(...VAULT_GENERATED_PREFIXES), nameArb, (prefix, name) => {

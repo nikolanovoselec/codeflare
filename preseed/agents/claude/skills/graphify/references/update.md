@@ -1,6 +1,6 @@
 # Incremental Updates and --cluster-only
 
-Load this for the `--update` and `--cluster-only` flows. Both are non-default subcommands; `--update` re-extracts only new or changed files, `--cluster-only` reruns clustering on the existing graph. For repeat runs, bias toward these over a full LLM rebuild (operational note 4).
+Load this only for an explicitly requested repository rebuild using `--update` or `--cluster-only`, never for queries or the Vault. Both are non-default subcommands; `--update` re-extracts only new or changed files, `--cluster-only` reruns clustering on the existing graph. For repeat runs, bias toward these over a full LLM rebuild (operational note 4).
 
 ## Incremental Updates
 
@@ -14,7 +14,7 @@ Three modes:
 Use when you've added or modified files since the last run. Only re-extracts changed files - saves tokens and time. Replace `'<scan-root>'` with the selected root as one shell-quoted literal argument, using Step 1's quoting rules; never substitute it into Python source.
 
 ```bash
-/root/.local/share/uv/tools/graphifyy/bin/python - '<scan-root>' <<'PY'
+nice -n 19 /root/.local/share/uv/tools/graphifyy/bin/python - '<scan-root>' <<'PY'
 import json
 import sys
 from graphify.detect import detect_incremental, save_manifest
@@ -33,7 +33,7 @@ PY
 If new files exist, first check whether all changed files are code files:
 
 ```bash
-/root/.local/share/uv/tools/graphifyy/bin/python -c "
+nice -n 19 /root/.local/share/uv/tools/graphifyy/bin/python -c "
 import json
 from pathlib import Path
 
@@ -53,7 +53,7 @@ If `code_only` is False (any changed file is a doc/paper/image): run the full St
 Then:
 
 ```bash
-/root/.local/share/uv/tools/graphifyy/bin/python -c "
+nice -n 19 /root/.local/share/uv/tools/graphifyy/bin/python -c "
 import json
 from graphify.build import build_from_json
 from graphify.export import to_json
@@ -80,7 +80,7 @@ Then run Steps 3-7 on the merged graph as normal (see `references/build.md`).
 After Step 3, show the graph diff:
 
 ```bash
-/root/.local/share/uv/tools/graphifyy/bin/python -c "
+nice -n 19 /root/.local/share/uv/tools/graphifyy/bin/python -c "
 import json
 from graphify.analyze import graph_diff
 from graphify.build import build_from_json
@@ -112,7 +112,7 @@ Clean up after: `rm -f .graphify_old.json`
 Skip Steps 1-2. Load the existing graph from `graphify-out/graph.json` and re-run clustering:
 
 ```bash
-/root/.local/share/uv/tools/graphifyy/bin/python -c "
+nice -n 19 /root/.local/share/uv/tools/graphifyy/bin/python -c "
 import json
 from graphify.cluster import cluster, score_all
 from graphify.analyze import god_nodes, surprising_connections

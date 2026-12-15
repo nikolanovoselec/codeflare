@@ -20,6 +20,7 @@ export interface TerminalWsDeps {
   logWsEvent: WsEventLogger;
   /** Live readiness flags owned by server.ts's prewarm lifecycle. */
   readiness(): { initFlagObserved: boolean; terminalServiceReady: boolean };
+  onTerminalFocus?(sessionId: string): void;
   primaryAttachment?(sessionId: string, generation: number): string | undefined;
   keepalivePingMs: number;
   maxControlMsgLength: number;
@@ -118,6 +119,7 @@ export function attachTerminalConnectionHandler(wss: WebSocketServer, deps: Term
 
           if (msg.type === 'focus') {
             session.claimResizeAuthority(ws);
+            if (!attachOnly && !session.manual && session.clients.has(ws)) deps.onTerminalFocus?.(sessionId);
             return;
           }
 

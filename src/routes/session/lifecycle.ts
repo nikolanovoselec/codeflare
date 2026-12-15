@@ -12,6 +12,7 @@ import { getContainerId } from '../../lib/container-helpers';
 import { getBucketOwnerStub } from '../../lib/access';
 import { NotFoundError, ValidationError } from '../../lib/error-types';
 import { fanOutBisyncTrigger } from '../../lib/sync-fanout';
+import { restoreTargets } from '../../lib/clone-targets';
 import { D1SessionRepository } from '../../lib/session-repository';
 import { hasConfirmedRetrySnapshot, mergeNeedsRetry, shutdownProjection, terminalFenced } from '../../lib/session-shutdown';
 import { maybeQueueShutdown } from './shutdown';
@@ -81,6 +82,8 @@ app.get('/batch-status', async (c) => {
         ? session.transitionedAt : (session.lastInputAt ?? session.lastActiveAt))
       : session.lastActiveAt,
     lastStartedAt: session.lastStartedAt,
+    restoreRepoCount: restoreTargets(session.clones, session.clone).length,
+    transcriptBytes: session.transcriptBytes ?? null,
     editorReady: session.editorReady,
     editorReadyError: session.editorReadyError,
     unreachableIncidentId: session.unreachableIncidentId,
@@ -204,7 +207,13 @@ app.get('/ancillary-status', async (c) => {
   c.header('Cache-Control', 'no-store');
   c.header('Pragma', 'no-cache');
   return c.json({
-    maxSessions, storageStats: storageStats ?? undefined, usage,
+    maxSessions, usage,
+    // Never forward the KV envelope: folder names belong only on the stats endpoint.
+    storageStats: storageStats ? {
+      totalFiles: storageStats.totalFiles,
+      totalFolders: storageStats.totalFolders,
+      totalSizeBytes: storageStats.totalSizeBytes,
+    } : undefined,
     preseedNeedsUpgrade, preseedUpgradeTarget, managedReleaseStatus, managedReleaseProgress, managedReleaseBlockedReason,
     bucketMigrating, bucketMigrationPending, bucketMigrationPercent, bucketMigrationHaltedAt,
   });
@@ -275,9 +284,9 @@ app.post('/:id/workspace-ready', async (c) => {
   if (session.lifecycleGeneration !== generation || session.lifecycleState !== 'running'
     || session.terminationIntentId || session.boundaryActivityId || terminalFenced(session.shutdown)) return c.body(null, 409);
   const container = getContainer(c.env.CONTAINER, getContainerId(bucket, id)) as unknown as {
-    publishWorkspaceGraphs(ref: SessionStopRequest): Promise<Response>;
+    markWorkspaceReady(ref: SessionStopRequest): Promise<Response>;
   };
-  return container.publishWorkspaceGraphs({ bucket, sessionId: id, generation });
+  return container.markWorkspaceReady({ bucket, sessionId: id, generation });
 });
 
 /** KILL is a separate DO-owned force-destroy lane, never a join of Stop. */

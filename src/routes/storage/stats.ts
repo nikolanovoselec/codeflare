@@ -8,6 +8,7 @@ import { ContainerError } from '../../lib/error-types';
 import { createLogger } from '../../lib/logger';
 import { getTierConfig, getUserTier, getEffectiveTier } from '../../lib/subscription';
 import { isSaasModeActive } from '../../lib/onboarding';
+import { MAX_FOLDER_TOTAL_BYTES, MAX_FOLDER_TOTALS, validFolderTotals, type FolderTotals } from '../../lib/storage-folder-totals';
 
 const logger = createLogger('storage-stats');
 
@@ -25,6 +26,7 @@ interface CachedStats {
   totalFolders: number;
   totalSizeBytes: number;
   maxStorageBytes?: number | null;
+  folderTotals?: FolderTotals;
   cachedAt: number;
 }
 
@@ -32,6 +34,7 @@ const app = new Hono<{ Bindings: Env; Variables: AuthVariables }>();
 app.use('*', storageStatsRateLimiter);
 
 app.get('/', async (c) => {
+  c.header('Cache-Control', 'no-store');
   const bucketName = c.get('bucketName');
   const cacheKey = `storage-stats:${bucketName}`;
 
@@ -43,6 +46,7 @@ app.get('/', async (c) => {
       totalFolders: cached.totalFolders,
       totalSizeBytes: cached.totalSizeBytes,
       bucketName,
+      folderTotals: validFolderTotals(cached.folderTotals, cached),
       maxStorageBytes: cached.maxStorageBytes ?? null,
     });
   }
@@ -63,6 +67,9 @@ app.get('/', async (c) => {
   let totalFiles = 0;
   let totalSizeBytes = 0;
   const folderSet = new Set<string>();
+  let details: FolderTotals | undefined = {};
+  let prefixBytes = 0;
+  const encoder = new TextEncoder();
   let continuationToken: string | undefined;
   const seenTokens = new Set<string>();
 
@@ -104,34 +111,37 @@ app.get('/', async (c) => {
     }
 
     for (const obj of result.objects) {
-      // Folder markers are zero-byte objects ending with '/' — count as folders, not files
-      if (obj.key.endsWith('/') && obj.size === 0) {
-        folderSet.add(obj.key);
-      } else {
+      const marker = obj.size === 0 && obj.key.endsWith('/');
+      if (!marker) {
         totalFiles++;
         totalSizeBytes += obj.size;
       }
-      // Derive implicit parent folders from the key path
-      const parts = obj.key.split('/');
-      for (let i = 1; i < parts.length; i++) {
-        folderSet.add(parts.slice(0, i).join('/') + '/');
+      // Account for implicit ancestors and explicit markers in this same pass.
+      // Only the optional detail is dropped on overflow; finish counting the bucket.
+      for (let slash = obj.key.indexOf('/'); slash !== -1; slash = obj.key.indexOf('/', slash + 1)) {
+        const prefix = obj.key.slice(0, slash + 1);
+        folderSet.add(prefix);
+        if (!details) continue;
+        if (!details[prefix]) {
+          prefixBytes += encoder.encode(prefix).length;
+          if (folderSet.size > MAX_FOLDER_TOTALS || prefixBytes > MAX_FOLDER_TOTAL_BYTES) {
+            details = undefined;
+            continue;
+          }
+          details[prefix] = { count: 0, sizeBytes: 0 };
+        }
+        if (!marker) {
+          details[prefix].count++;
+          details[prefix].sizeBytes += obj.size;
+        }
       }
     }
   } while (continuationToken);
 
-  const totalFolders = folderSet.size;
-
-  // Cache the result in KV
-  const statsToCache: CachedStats = {
-    totalFiles,
-    totalFolders,
-    totalSizeBytes,
-    maxStorageBytes,
-    cachedAt: Date.now(),
-  };
-  await c.env.KV.put(cacheKey, JSON.stringify(statsToCache));
-
-  return c.json({ totalFiles, totalFolders, totalSizeBytes, bucketName, maxStorageBytes });
+  const totals = { totalFiles, totalFolders: folderSet.size, totalSizeBytes, maxStorageBytes };
+  const stats = { ...totals, folderTotals: validFolderTotals(details, totals) };
+  await c.env.KV.put(cacheKey, JSON.stringify({ ...stats, cachedAt: Date.now() }));
+  return c.json({ ...stats, bucketName });
 });
 
 export default app;

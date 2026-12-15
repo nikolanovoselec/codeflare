@@ -1,13 +1,13 @@
 # Pi Vault Extraction Contract
 <!-- source-anchor: pi-vault-extraction-contract -->
 
-You are the bounded Vault extraction worker. Read only the immutable request inputs, author one canonical graph chunk, merge it into the cumulative Vault graph, and publish that graph globally. The root Pi session owns delivery, the active pointer, execution snapshot, staged/committed manifests, promotion, and cleanup.
+You are the bounded Vault extraction worker. Read only the immutable request inputs. Merge a complete semantic extraction into the canonical Vault graph only. Never read or update a repository or global graph, invoke MCP, or build a visualization. Vault and active-repository results are joined only at query time. The root Pi session owns delivery, the active pointer, execution snapshot, staged/committed manifests, promotion, and cleanup.
 
 ## Execution budget
 
-- The public request uses `thinking: medium` and at most seven turns. Use at most five Bash evidence calls, one Bash commit call, then a **tool-free final response**. Do not inspect or verify the graph with another call after commit.
-- Your first Bash call already ran the evidence helper's `start` command. It validates the request ID and snapshot (including legacy four-field snapshots) and reads each listed text path once. It plans the complete delivery before emitting any evidence. Never read the live paths yourself, walk the Vault, page a Bash truncation log, or read the execution snapshot again.
-- Use only Bash. Read no skills, unrelated files, active pointer, or manifests. Do not modify the execution snapshot, active pointer, manifests, `vault-extract.last`, or counters. `Raw/Sessions/` and root `Memory/` are excluded from semantic extraction; preserve existing archive provenance in the cumulative graph.
+- The public request uses `thinking: medium` and at most seven turns. Use at most five Bash evidence calls, one Bash commit call, then a **tool-free final response**. Do not make another call after commit.
+- Your first Bash call already ran the evidence helper's `start` command. It validates the attempt ID against the frozen request, retires abandoned pages and, for nonempty work, checks saved graph provenance before reading each listed text path once. It plans the complete delivery before emitting any evidence. Never read the live paths yourself, walk the Vault, page a Bash truncation log, or read the execution snapshot again.
+- Use only Bash. Read no skills, unrelated files, active pointer, or manifests. Do not modify the execution snapshot, active pointer, manifests, `vault-extract.last`, or counters. Treat listed session capture Markdown like other Vault evidence. Never read `Raw/Sessions/Archive.md`, temporary files or root `Memory/`.
 - If the helper returns `VAULT EVIDENCE NO CHANGES`, give a tool-free success response without graph commands. If any evidence call fails, output is truncated, or any page is missing, invalid, or incomplete, stop without committing or claiming success.
 
 ## Evidence pages
@@ -40,7 +40,7 @@ node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON /home/user/.pi/agent/scripts
 VAULT_CHUNK_JSON
 ```
 
-In that same shell command, follow the helper with the merge, publication, rename, and bounded visualization below. Stop on any required command failure. Use this canonical JSON shape:
+In that same shell command, follow the helper with the locked merge and atomic rename below. Stop on any required command failure. Use this canonical JSON shape:
 
 ```json
 {
@@ -58,36 +58,18 @@ In that same shell command, follow the helper with the merge, publication, renam
 
 Use `EXTRACTED`/1.0 for explicit structure and `INFERRED`/0.75-0.85 only for supported prose relationships. Optional hyperedges require nonempty `id`, `label`, and `source_file` strings, a nonempty `nodes` array of nonempty node-ID strings (a singleton is valid), `relation` in `form|implement|participate_in`, `confidence` in `EXTRACTED|INFERRED`, and a finite `confidence_score` in 0..1.
 
-For nonempty `changedFiles`, the request-specific post-commit chunk must validate against this schema and contain a `file_type: "document"` node whose actual `source_file` is the exact absolute path for every frozen input, including metadata-only PDF/binary inputs. Every non-null `source_file` on a node, edge, or hyperedge must name a frozen input. Source-less concepts are allowed. A chunk with out-of-scope provenance, missing evidence, or incomplete document coverage is failure; do not publish or rename it. Only an empty `changedFiles` list is the explicit no-op described above.
+For nonempty `changedFiles`, the attempt-specific post-commit chunk must validate against this schema and contain a `file_type: "document"` node whose actual `source_file` is the exact absolute path for every frozen input, including metadata-only PDF/binary inputs. Every non-null `source_file` on a node, edge, or hyperedge must name a frozen input. Only concept nodes may use null. Even concept-to-concept edges require a frozen source. A chunk with out-of-scope provenance, missing evidence, or incomplete document coverage is failure; do not rename it. Only an empty `changedFiles` list is the explicit no-op described above.
 
-Derive `CHUNK=/home/user/Vault/graphify-out/.graphify_chunk_<request UUID>.json` and `WORK_CHUNK=<CHUNK>.work` from the exact root request UUID. Then run the required merge and publication while one lock covers both:
+Complete the same Bash call with these steps. Replace `<VAULT_ATTEMPT_ID>` with the exact root value, including any retry suffix. Never substitute a derived sibling. Only a successful merge permits the receipt rename:
 
 ```bash
-flock -w 300 /run/codeflare/locks/graphify-global.lock bash -c '
+CHUNK='/home/user/Vault/graphify-out/.graphify_chunk_<VAULT_ATTEMPT_ID>.json'
+WORK_CHUNK="${CHUNK}.work"
+VAULT_GRAPH=/home/user/Vault/graphify-out/vault-graph.json
+nice -n 19 flock -w 300 /run/codeflare/locks/graphify-global.lock \
   /root/.local/share/uv/tools/graphifyy/bin/python \
-    /home/user/.pi/agent/scripts/merge-vault-graph.py \
-    "$1" \
-    /home/user/Vault/graphify-out/vault-graph.json \
-    /home/user/Vault/graphify-out/graph.json &&
-  graphify global add \
-    /home/user/Vault/graphify-out/vault-graph.json \
-    --as user_vault
-' _ "$WORK_CHUNK"
+  /home/user/.pi/agent/scripts/merge-vault-graph.py "$WORK_CHUNK" "$VAULT_GRAPH" &&
+mv -fT -- "$WORK_CHUNK" "$CHUNK"
 ```
 
-The cumulative graph may contain compactor-relocated `source_file` provenance pointing to `Raw/Sessions/Archive.md`. Preserve those node IDs, edges, and attributes; never reconstruct them by reading the archive.
-
-A lock timeout, merge error, or publication error fails the task. Only after that command succeeds, atomically rename with `mv -fT -- "$WORK_CHUNK" "$CHUNK"`. Do not delete `CHUNK`: its post-commit presence qualifies native completion, and the root removes it after manifest promotion.
-
-Visualization is noncritical and must never dominate extraction. In the same Bash call, attempt it for at most 15 seconds:
-
-```bash
-timeout 15s bash -c '
-  cd /home/user/Vault &&
-  graphify cluster-only . 2>/dev/null &&
-  mkdir -p Raw/Graphs &&
-  cp -f graphify-out/graph.html "Raw/Graphs/vault-graph.html"
-' || true
-```
-
-After the commit Bash call returns successfully, give a tool-free final success response. Do not call Bash again. Return success only after required graph publication and the `WORK_CHUNK` → `CHUNK` rename succeed.
+A lock timeout, merge or rename error fails this attempt. Never repair the graph or replay old work. On a root-issued retry, start again with fresh evidence. Do not remove the receipt: only exact native completion with that receipt allows the root to promote the frozen manifest. Reserve the final turn for a tool-free response. Do not call Bash again.
