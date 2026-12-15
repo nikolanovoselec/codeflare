@@ -527,7 +527,7 @@ const requestRouter = {
     }
 
     if (request.method === 'GET' && path.startsWith('/branding/')) {
-      return withSecurityHeaders(await mobileBrandIcon(path, env.KV));
+      return withSecurityHeaders(await mobileBrandIcon(path, env.USAGE_DB));
     }
 
     // Root behavior is mode-dependent (REQ-LANDING-001):
@@ -638,11 +638,11 @@ const requestRouter = {
     }
     if (request.method === 'GET' && path === '/manifest.webmanifest' && assetResponse.status === 200
       && !secureResponse.headers.get('Content-Type')?.startsWith('text/html')) {
-      return brandedManifest(secureResponse, env.KV);
+      return brandedManifest(secureResponse, env.USAGE_DB);
     }
     if (request.method === 'GET' && assetResponse.status === 200 && assetRequest.url === request.url
       && secureResponse.headers.get('Content-Type')?.startsWith('text/html') && !path.startsWith('/landing/')) {
-      return brandedDocument(secureResponse, env.KV);
+      return brandedDocument(secureResponse, env.USAGE_DB);
     }
     return secureResponse;
   },

@@ -1,7 +1,9 @@
 // @ts-expect-error Vite raw-loader module used only by the Workers test runtime.
 import bootScript from '../../web-ui/boot.js?raw';
 import { createHash } from 'node:crypto';
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { brandingDb, initializeBranding } from './helpers/branding-db';
+import { patchBranding } from '../lib/branding-storage';
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import { Hono } from 'hono';
 import type { Env } from '../types';
 import { AppError } from '../lib/error-types';
@@ -54,6 +56,8 @@ import { validateWebSocketRoute, handleWebSocketUpgrade } from '../routes/termin
 import { createMockKV } from './helpers/mock-kv';
 import { signSessionJWT, SESSION_JWT_AUD } from '../lib/session-jwt';
 
+beforeAll(initializeBranding);
+
 function createMockEnv(): { env: Env; mockKV: ReturnType<typeof createMockKV>; mockAssets: { fetch: ReturnType<typeof vi.fn> } } {
   const mockKV = createMockKV();
   const mockAssets = {
@@ -61,6 +65,7 @@ function createMockEnv(): { env: Env; mockKV: ReturnType<typeof createMockKV>; m
   };
 
   const env = {
+    USAGE_DB: brandingDb,
     KV: mockKV as unknown as KVNamespace,
     ASSETS: mockAssets as unknown as Fetcher,
     ONBOARDING_LANDING_PAGE: 'inactive',
@@ -468,12 +473,12 @@ describe('Edge-level setup redirect', () => {
     expect((await send('admin/configuration/branding', 88 * 1024)).status).not.toBe(413);
   });
 
-  it('REQ-SETUP-032: deliver safe branding before the startup script without stale HTML validators', async () => {
+  it('REQ-SETUP-034: deliver safe branding before the startup script without stale HTML validators', async () => {
     const { env, mockKV, mockAssets } = createMockEnv();
     await mockKV.put('setup:complete', 'true');
-    await mockKV.put('admin:branding', 'not-public', { metadata: {
-      title: 'A & B "<studio>"', accentColor: '#123456', iconVersion: 'a'.repeat(64),
-    } });
+    await patchBranding(brandingDb, {
+      icon: 'not-public', title: 'A & B "<studio>"', accentColor: '#123456', iconVersion: 'a'.repeat(64),
+    });
     mockAssets.fetch.mockResolvedValue(new Response('<html data-wordmark="CODEFLARE"><head><title>Codeflare</title><link rel="apple-touch-icon" href="/apple-touch-icon.png"><script>init()</script></head></html>', {
       headers: { 'Content-Type': 'text/html', ETag: 'unbranded' },
     }));
@@ -495,7 +500,7 @@ describe('Edge-level setup redirect', () => {
       const { env, mockKV, mockAssets } = createMockEnv();
       await mockKV.put('setup:complete', 'true');
       const version = 'a'.repeat(64);
-      await mockKV.put('admin:branding', '', { metadata: { title: title ? 'Studio' : '', accentColor: '', iconVersion: icon ? version : '' } });
+      await patchBranding(brandingDb, { title: title ? 'Studio' : '', icon: icon ? 'image' : '', iconVersion: icon ? version : '' });
       const original = { name: 'Codeflare', short_name: 'Codeflare', start_url: '/', display: 'standalone', icons: [{ src: '/icon-192.png' }] };
       mockAssets.fetch.mockResolvedValue(new Response(JSON.stringify(original), { headers: { 'Content-Type': 'application/manifest+json' } }));
       const url = 'https://example.com/manifest.webmanifest';
@@ -510,14 +515,14 @@ describe('Edge-level setup redirect', () => {
     const { env, mockKV } = createMockEnv();
     await mockKV.put('setup:complete', 'true');
     const version = 'c'.repeat(64);
-    await mockKV.put('admin:branding', 'iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAAO0lEQVR4nO3BMQEAAADCoPVPbQhfoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgNcAkGAAAR9NKNUAAAAASUVORK5CYII=', { metadata: { title: '', accentColor: '', iconVersion: version } });
+    await patchBranding(brandingDb, { icon: 'iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAAO0lEQVR4nO3BMQEAAADCoPVPbQhfoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgNcAkGAAAR9NKNUAAAAASUVORK5CYII=', iconVersion: version });
     const fetchIcon = (id: string, size: number) => worker.fetch(new Request(`https://example.com/branding/${id}/${size}.png`), env, createMockCtx());
     expect((await fetchIcon(version, 999)).status).toBe(404);
     const response = await fetchIcon(version, 192);
     expect(response.headers.get('Content-Type')).toBe('image/png');
     expect(response.headers.get('Cache-Control')).toContain('immutable');
     expect(new DataView(await response.arrayBuffer()).getUint32(16)).toBe(192);
-    await mockKV.delete('admin:branding');
+    await patchBranding(brandingDb, { icon: '', iconVersion: '' });
     expect((await fetchIcon(version, 192)).status).toBe(404);
   });
 

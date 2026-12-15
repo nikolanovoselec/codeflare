@@ -62,7 +62,7 @@ test('REQ-AUTH-029: blocked storage and reduced motion keep a static readable lo
 });
 
 
-test('REQ-SETUP-032: branding wins over personal color and the default wordmark from first paint', t => {
+test('REQ-SETUP-034: branding wins over personal color and the default wordmark from first paint', t => {
   const { word, style } = boot(t, '#ff0000', true, { brandTitle: 'Studio%20%26%20Co', brandAccent: '#112233' });
   assert.equal(style.get('--boot-accent'), '#112233');
   t.mock.timers.tick(150);

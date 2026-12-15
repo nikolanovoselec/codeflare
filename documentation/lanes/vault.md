@@ -264,7 +264,9 @@ If the verifier cannot establish supported options, Pi displays **Vault indexing
 
 After upgrade, earlier missing-source and context pauses receive one fresh check ([REQ-VAULT-040 AC6](../../sdd/spec/vault.md#req-vault-040-unresolved-vault-provenance)). Other pauses, including unsupported worker judgments, remain in force.
 
-The [provenance blocker](../../sdd/spec/vault.md#req-vault-040-unresolved-vault-provenance) survives reloads. If no passage supports a question, the worker reports that separately for human review. Changing the graph or a reviewed candidate reopens delivery. To request another check without editing either, run `node ~/.pi/agent/scripts/vault-extraction-evidence.mjs recheck`. The next root check still requires verified evidence. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::registerMemoryVault -->
+The [provenance blocker](../../sdd/spec/vault.md#req-vault-040-unresolved-vault-provenance) survives reloads. If no passage supports a question, the worker reports that separately for human review. Changing the graph or a reviewed candidate reopens delivery. For an unsupported fallback, correcting a tracked higher-priority Markdown source also triggers a retry, even though it was not a review choice. Unrelated edits do not.
+
+If the combined set exceeds 64 distinct paths, only a graph change or explicit recheck reopens delivery. To request another check, run `node ~/.pi/agent/scripts/vault-extraction-evidence.mjs recheck`. The next root check still requires verified evidence. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::registerMemoryVault -->
 
 A retry starts with fresh evidence, never an abandoned receipt. A stop or cancellation retires the request. After six retryable failures the next eligible hash check can rediscover uncommitted edits. See [Pi delivery](../../sdd/spec/vault.md#req-vault-027-pi-vault-extraction-delivery-is-visible-and-transactional).
 

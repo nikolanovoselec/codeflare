@@ -1853,7 +1853,7 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
     expect(existsSync(vaultPointerPath(harness))).toBe(true);
   });
 
-  it.each(['empty', 'unsupported', 'explicit', 'budget', 'oversized', 'invalid', 'fallback'])('REQ-VAULT-040: suppress repeated recovery failures until relevant change: %s', async mode => {
+  it.each(['empty', 'unsupported', 'explicit', 'budget', 'oversized', 'invalid', 'fallback', '64 paths', '64 verified', '65 paths'])('REQ-VAULT-040: suppress repeated recovery failures until relevant change: %s', async mode => {
     const h = makeHarness();
     vi.stubEnv('TMPDIR', h.root);
     const { vaultRoot, vaultPromptFile, vaultManifestFile, cacheDir } = h.paths;
@@ -1863,18 +1863,29 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
     writeFileSync(policy, mode === 'empty' ? '' : mode === 'invalid' ? Buffer.from([0xff])
       : mode === 'oversized' ? 'x'.repeat(8 * 1024 * 1024 + 1) : 'Review and release are listed separately.');
     const fallback = join(vaultRoot, 'fallback.md');
-    if (mode === 'fallback') {
+    const atLimit = mode === '64 paths' || mode === '64 verified';
+    const useFallback = mode === 'fallback' || atLimit || mode === '65 paths';
+    if (useFallback) {
       writeFileSync(policy, 'Review only.');
       writeFileSync(fallback, 'Both review and release are mentioned.');
     }
+    // One rejected policy plus short, distinct extracted misses and one selectable fallback.
+    // Keep the serialized preview well below the independent 16 KiB limit.
+    const misses = Array.from({ length: mode === '65 paths' ? 63 : atLimit ? 62 : 0 }, (_, n) => {
+      const path = join(vaultRoot, `${n}.md`);
+      writeFileSync(path, 'Unrelated text.');
+      return { id: `m${n}`, file_type: 'document', source_file: path };
+    });
     const graph = join(vaultRoot, 'graphify-out/vault-graph.json');
     writeFileSync(graph, JSON.stringify({ nodes: [
-      ...(mode === 'fallback' ? [{ id: 'fallback', file_type: 'document', source_file: fallback }] : []),
+      ...misses,
+      ...(useFallback ? [{ id: 'fallback', file_type: 'document', source_file: fallback }] : []),
       { id: 'policy', file_type: 'document', source_file: policy },
       ...['review', 'release'].map(id => ({ id, file_type: 'concept', source_file: null })),
     ], links: [
       ...['review', 'release'].map(target => ({ source: 'policy', target, relation: 'references', confidence: 'EXTRACTED', source_file: policy })),
-      ...(mode === 'fallback' ? ['review', 'release'].map(target => ({ source: 'fallback', target, relation: 'references', confidence: 'INFERRED', source_file: fallback })) : []),
+      ...misses.flatMap(doc => ['review', 'release'].map(target => ({ source: doc.id, target, relation: 'references', confidence: 'EXTRACTED', source_file: doc.source_file }))),
+      ...(useFallback ? ['review', 'release'].map(target => ({ source: 'fallback', target, relation: 'references', confidence: 'INFERRED', source_file: fallback })) : []),
       ...Array.from({ length: mode === 'budget' ? 300 : 1 }, () => ({ source: 'review', target: 'release', relation: 'conceptually_related_to', confidence: 'INFERRED', source_file: null })),
     ] }));
     const original = readFileSync(graph), committed = readFileSync(vaultManifestFile);
@@ -1883,21 +1894,28 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
     const launch = latestLaunch(h.pi, 'vault-extract');
     const execution = activeExecutionPath(h, 'vault-extract');
     let output = '';
-    const run = (args: string[]) => runVaultEvidence(args, { vaultRoot, tempRoot: h.root, cacheDir,
-      emit: (s: string) => { output += s; }, chunk: () => '' });
+    const run = (args: string[], chunk = '') => runVaultEvidence(args, { vaultRoot, tempRoot: h.root, cacheDir,
+      emit: (s: string) => { output += s; }, chunk: () => chunk });
     const start = () => run(['start', vaultPromptFile, execution, launch.requestId]);
-    const overBudget = mode === 'budget' || mode === 'oversized';
+    const overBudget = mode === 'budget' || mode === 'oversized' || mode === '65 paths';
     const unreadable = mode === 'empty' || mode === 'invalid';
     if (overBudget) expect(start).toThrow(/budget/);
     else if (unreadable) expect(start).toThrow(/unreadable/);
     else {
       start();
-      if (mode === 'fallback') {
-        const review = JSON.parse(/^VAULT RECOVERY (.+)$/m.exec(output)![1]);
-        expect(review.questions[0].sources).toEqual([fallback]);
-      }
       const spool = /^VAULT SPOOL (.+)$/m.exec(output)![1];
       const receipt = /^VAULT EVIDENCE 1\/1 (\w+)$/m.exec(output)![1];
+      if (useFallback) {
+        const review = JSON.parse(/^VAULT RECOVERY (.+)$/m.exec(output)![1]);
+        expect(review.questions.map((q: { sources: string[] }) => q.sources)).toEqual([[fallback]]);
+        if (mode === '64 verified') {
+          const chunk = JSON.parse(vaultChunk(launch.requestId, readJson(execution).changedFiles));
+          chunk.recovery = { digest: review.digest, choices: [0] };
+          run(['prepare', spool, receipt], JSON.stringify(chunk));
+          expect(Object.keys(readJson(`${vaultChunkPath(h, launch.requestId)}.work`).recovery.revisions)).toEqual([fallback]);
+          return;
+        }
+      }
       expect(() => run(['unsupported', spool, 'wrong'])).toThrow(/receipt/);
       run(['unsupported', spool, receipt]);
     }
@@ -1912,7 +1930,17 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
     expect(notices[0].message.content).toMatch(overBudget ? /budget/ : unreadable ? /unreadable/ : /human review/i);
     expect(readFileSync(graph)).toEqual(original);
     expect(readFileSync(vaultManifestFile)).toEqual(committed);
-    if (mode === 'explicit' || mode === 'budget') run(['recheck']);
+    if (mode === '65 paths') {
+      expect(output).toBe('');
+      const marker = readJson(join(cacheDir, 'vault-extract.pi.blocked.json'));
+      expect(marker.reason).toBe('budget');
+      expect(marker.revisions).toEqual({});
+      writeFileSync(policy, 'Each release requires review.');
+      await triggerVaultCheck(h);
+      await h.emit('agent_settled');
+      expect(deliveredItems(h).filter(i => i.jobType === 'vault-extract')).toHaveLength(1);
+    }
+    if (mode === 'explicit' || mode === 'budget' || mode === '65 paths') run(['recheck']);
     else writeFileSync(policy, 'Each release requires review.');
     await h.emit('agent_settled');
     const fresh = latestLaunch(h.pi, 'vault-extract');

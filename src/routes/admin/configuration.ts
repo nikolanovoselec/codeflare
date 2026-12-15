@@ -1,6 +1,7 @@
 import { readCloudflareOAuthAccountIds } from '../../lib/cloudflare-oauth-account-policy';
 import { Hono } from 'hono';
-import { brandingPatch, parseBranding, readBranding } from '../../lib/branding';
+import { brandingPatch } from '../../lib/branding';
+import { patchBranding, readBranding } from '../../lib/branding-storage';
 import { validateBrandIcon } from '../../lib/brand-icon';
 import { inspectGithubProviderSource, readGithubSignInUrl } from '../../lib/github-token';
 import { readSyncPolicyMode } from '../../lib/sync-policy';
@@ -273,30 +274,23 @@ app.put('/mcp-portals', requireAdmin, async (c) => {
 
 app.get('/branding', requireAdmin, async c => {
   c.header('Cache-Control', 'no-store');
-  return c.json(await readBranding(c.env.KV));
+  return c.json(await readBranding(c.env.USAGE_DB));
 });
 
 app.put('/branding', requireAdmin, async c => {
   const patch = brandingPatch.safeParse(await c.req.json().catch(() => null));
   if (!patch.success || !Object.keys(patch.data).length) return c.json({ error: 'Invalid branding settings.', code: 'VALIDATION_ERROR' }, 400);
   const { icon, ...fields } = patch.data;
-  const key = ADMIN_CONFIGURATION_KEYS.BRANDING;
-  const kv = c.env.KV;
-  const saved = await kv.getWithMetadata(key, 'text');
-  const next = { ...parseBranding(saved.metadata), ...fields };
-  let encoded = saved.value ?? '';
-  if (icon === '') {
-    next.iconVersion = '';
-    encoded = '';
-  } else if (icon) {
+  const db = c.env.USAGE_DB;
+  if (icon === undefined) return c.json(await patchBranding(db, fields));
+  let iconVersion = '';
+  if (icon) {
     const bytes = await validateBrandIcon(icon).catch(() => null);
     if (!bytes) return c.json({ error: 'Expected a static 96 × 96 PNG up to 64 KiB.', code: 'VALIDATION_ERROR' }, 400);
     const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array(bytes)));
-    next.iconVersion = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
-    encoded = icon.slice('data:image/png;base64,'.length);
+    iconVersion = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
   }
-  await kv.put(key, encoded, { metadata: next });
-  return c.json(next);
+  return c.json(await patchBranding(db, { ...fields, iconVersion, icon: icon.slice('data:image/png;base64,'.length) }));
 });
 
 export default app;

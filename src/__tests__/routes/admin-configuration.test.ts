@@ -1,6 +1,7 @@
 import { brandingIcons } from '../../routes/branding';
 import { mockCloudflareOAuthAccountPolicy } from '../helpers/mock-cloudflare-oauth-account-policy';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { brandingDb, initializeBranding } from '../helpers/branding-db';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import type { Env } from '../../types';
@@ -352,6 +353,7 @@ describe('GET /admin/configuration (REQ-SETUP-017)', () => {
 
 
 describe('REQ-SETUP-032: independent deployment branding', () => {
+  beforeAll(initializeBranding);
   const path = '/admin/configuration/branding';
   const save = (app: ReturnType<typeof createApp>['app'], patch: unknown) => app.request(path, {
     method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch),
@@ -359,7 +361,7 @@ describe('REQ-SETUP-032: independent deployment branding', () => {
   beforeEach(() => { mockRole = 'admin'; mockAuthReject = false; });
 
   it('restricts branding reads and writes to administrators', async () => {
-    const { app } = createApp();
+    const { app } = createApp({ USAGE_DB: brandingDb });
     mockRole = 'user';
     expect((await app.request(path)).status).toBe(403);
     expect((await save(app, { title: 'No' })).status).toBe(403);
@@ -368,7 +370,7 @@ describe('REQ-SETUP-032: independent deployment branding', () => {
   });
 
   it('saves and clears branding independently without touching DNS', async () => {
-    const { app, kv } = createApp();
+    const { app, kv } = createApp({ USAGE_DB: brandingDb });
     await kv.put(SETUP_KEYS.CUSTOM_DOMAIN, 'admin.example.com');
     const blank = { title: '', accentColor: '', iconVersion: '' };
     expect(await (await app.request(path)).json()).toEqual(blank);
@@ -383,9 +385,20 @@ describe('REQ-SETUP-032: independent deployment branding', () => {
     expect(await kv.get(SETUP_KEYS.CUSTOM_DOMAIN)).toBe('admin.example.com');
   });
 
+  const first = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAAO0lEQVR4nO3BMQEAAADCoPVPbQhfoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgNcAkGAAAR9NKNUAAAAASUVORK5CYII=';
+  it('preserves both edits when title and icon removal overlap', async () => {
+    const { app } = createApp({ USAGE_DB: brandingDb });
+    const initial = await save(app, { title: 'Old', accentColor: '#123456', icon: first });
+    const { iconVersion } = await initial.json() as { iconVersion: string };
+    expect(iconVersion).toMatch(/^[a-f0-9]{64}$/);
+    const edits = await Promise.all([save(app, { icon: '' }), save(app, { title: 'New' })]);
+    expect(edits.map(response => response.status)).toEqual([200, 200]);
+    expect(await (await app.request(path)).json()).toEqual({ title: 'New', accentColor: '#123456', iconVersion: '' });
+    expect((await app.request('/branding/icon/' + iconVersion)).status).toBe(404);
+  });
+
   it('caches only the current normalized icon under its digest', async () => {
-    const { app } = createApp();
-    const first = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAAO0lEQVR4nO3BMQEAAADCoPVPbQhfoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgNcAkGAAAR9NKNUAAAAASUVORK5CYII=';
+    const { app } = createApp({ USAGE_DB: brandingDb });
     const next = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAAwElEQVR4nO3RoQ0AMBDEsNt/6XaMBzEIj+S97emuXQ/UAwCgHQAA7QAAaAcAQDsAANoBANAOAIB2AAC0AwCgHQAA7QAAaAcAQDsAANoBANAOAIB2AAC0AwCgHQAA7QAAaAcAQDsAANoBANAOAIB2AAC0AwCgHQAA7QAAaAcAQDsAANoBANAOAIB2AAC0AwCgHQAA7QAAaAcAQDsAANoBANAOAIB2AAC0AwCgHQAA7QAAaAcAQDsAANoBANAOAIB2H3wevCrp+YlQAAAAAElFTkSuQmCC';
     const upload = async (icon: string) => {
       const saved = await save(app, { icon });

@@ -18,7 +18,6 @@ type MockDelete = Mock<(key: string) => Promise<void>>;
 type MockList = Mock<(opts?: { prefix?: string; cursor?: string }) => Promise<{ keys: Array<{ name: string; metadata: unknown }>; list_complete: boolean }>>;
 
 export interface MockKV {
-  getWithMetadata: (key: string, type: string) => Promise<{ value: string | ReadableStream | null; metadata: unknown }>;
   get: MockGet;
   put: MockPut;
   delete: MockDelete;
@@ -94,11 +93,6 @@ export function createMockKV(): MockKV {
   });
 
   return {
-    async getWithMetadata(key, type) {
-      const entry = entries.get(key);
-      if (!entry) return { value: null, metadata: null };
-      return { value: type === 'stream' ? new Response(entry.value).body : entry.value, metadata: entry.metadata ?? null };
-    },
     get: vi.fn(async (key: string, type?: string): Promise<unknown> => {
       const entry = entries.get(key);
       if (!entry) return null;

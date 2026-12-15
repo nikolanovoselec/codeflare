@@ -1841,7 +1841,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     expect(onSettingsClick).toHaveBeenCalledTimes(1);
   });
 
-  it('REQ-SETUP-032: shows the configured title and only an uploaded Dashboard icon', () => {
+  it('REQ-SETUP-034: shows the configured title and only an uploaded Dashboard icon', () => {
     render(() => <Dashboard {...defaultProps} />);
     const logo = document.querySelector('.header-logo')!;
     expect(logo.querySelector('img,svg')).toBeNull();

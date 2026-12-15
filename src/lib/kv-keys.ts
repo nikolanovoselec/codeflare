@@ -99,7 +99,6 @@ export function getTiersConfigKey(): string {
 }
 
 export const ADMIN_CONFIGURATION_KEYS = {
-  BRANDING: 'admin:branding',
   REVISION: 'admin:configuration:revision',
   ACTIVE_RUN: 'admin:configuration:active-run',
   RUN_PREFIX: 'admin:configuration:run:',

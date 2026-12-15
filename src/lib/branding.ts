@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ADMIN_CONFIGURATION_KEYS } from './kv-keys';
+import { readBranding } from './branding-storage';
 
 const fields = z.object({
   title: z.string().trim().regex(/^[ -~]{0,32}$/),
@@ -9,27 +9,15 @@ const maxDataUrl = 'data:image/png;base64,'.length + 4 * Math.ceil(65536 / 3);
 export const brandingPatch = fields.extend({ icon: z.string().max(maxDataUrl) }).partial().strict();
 const metadata = fields.extend({ iconVersion: z.string().regex(/^[0-9a-f]{64}$/).or(z.literal('')) });
 
-export function parseBranding(saved: unknown) {
-  return saved ? metadata.parse(saved) : { title: '', accentColor: '', iconVersion: '' };
-}
-
-// One KV write publishes the presentation and icon together. A document needs
-// only the metadata; don't buffer or inline the image on the startup path.
-export async function readBranding(kv: KVNamespace) {
-  const { value, metadata: saved } = await kv.getWithMetadata(ADMIN_CONFIGURATION_KEYS.BRANDING, 'stream');
-  await value?.cancel();
-  return parseBranding(saved);
-}
-
 // The static validators describe the unbranded bytes, not this deployment.
-async function shellBranding(response: Response, kv: KVNamespace) {
+async function shellBranding(response: Response, db: D1Database) {
   response.headers.set('Cache-Control', 'private, no-store');
   for (const header of ['ETag', 'Last-Modified', 'Content-Length']) response.headers.delete(header);
-  return readBranding(kv);
+  return metadata.parse(await readBranding(db));
 }
 
-export async function brandedDocument(response: Response, kv: KVNamespace): Promise<Response> {
-  const brand = await shellBranding(response, kv);
+export async function brandedDocument(response: Response, db: D1Database): Promise<Response> {
+  const brand = await shellBranding(response, db);
   if (!brand.title && !brand.accentColor && !brand.iconVersion) return response;
   const html = new HTMLRewriter().on('html[data-wordmark]', {
     element(root) {
@@ -54,8 +42,8 @@ export async function brandedDocument(response: Response, kv: KVNamespace): Prom
 }
 
 // Keep the manifest URL, start_url and scope stable across brand changes.
-export async function brandedManifest(response: Response, kv: KVNamespace): Promise<Response> {
-  const brand = await shellBranding(response, kv);
+export async function brandedManifest(response: Response, db: D1Database): Promise<Response> {
+  const brand = await shellBranding(response, db);
   if (!brand.title && !brand.iconVersion) return response;
   const manifest = await response.json<Record<string, unknown>>();
   if (brand.title) {
