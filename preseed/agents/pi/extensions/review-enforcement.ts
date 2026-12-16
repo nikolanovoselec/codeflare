@@ -678,7 +678,7 @@ type ActiveRound = {
   ciEvent?: ReviewBoundaryEvent;
   ignoreAgentEnds: number;
   triageReminderDelivered?: boolean;
-  ciRecoveryNoticeDelivered?: boolean;
+  ciRecoveryNoticeDelivered?: string;
   deliveryCommand?: string;
   submission?: TriageSubmission;
   fixEligible?: boolean;
@@ -697,6 +697,7 @@ type ReviewerAttempt = {
   timedOut?: boolean;
   incompleteNoticeSent?: boolean;
   recoveringIncomplete?: boolean;
+  previousStalls?: number;
 };
 
 function liveEntries(ctx: ReviewContext): Record<string, any>[] | undefined {
@@ -828,6 +829,13 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     }
     const requestedType = event.input?.subagent_type;
     if (typeof requestedType !== "string" || typeof event.toolCallId !== "string") return;
+    if (requestedType === "ci-monitor" && round.ciEvent) {
+      const facts = roundFacts(ctx, round);
+      if (facts.ciTerminal || (facts.ciLaunched && !facts.ciMonitorSettled)) {
+        return { block: true, reason: "The current CI monitor is still running or already supplied a verdict." };
+      }
+      if ((facts.ciStalls ?? 0) >= 3) return { block: true, reason: "CI monitor stalled three times. Hold triage." };
+    }
     // Native lookup is case-insensitive, but review credit still requires the plan's exact name.
     const lane = ALL_REVIEW_LANES.find(candidate => candidate === requestedType.toLowerCase());
     if (!lane) return;
@@ -849,10 +857,15 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     }
     if (event.parentToolCallId) return { block: true, reason: "Launch the exact reviewer as a public top-level tool call." };
     let recoveringIncomplete = false;
+    let previousStalls = 0;
     if (current) {
       const finished = current.agentId ? settledReviewer(ctx, lane, current.agentId) : undefined;
       const fact = roundFacts(ctx, round).lanes[lane];
       const incomplete = fact.state === "incomplete" && fact.toolUseId === current.callId;
+      if (incomplete && fact.stalled) {
+        previousStalls = (current.previousStalls ?? 0) + 1;
+        if (previousStalls >= 3) return { block: true, reason: `${lane} stalled three times. Hold triage.` };
+      }
       recoveringIncomplete = incomplete || current.recoveringIncomplete === true;
       const failedInRetainedRound = finished && finished.status !== "completed" && fact.state !== "terminal"
         && (round.reviewerTimedOut || current.recoveringIncomplete);
@@ -865,7 +878,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     // Put the receipt contract on the actual isolated launch, not just in the root plan.
     event.input.prompt += "\n\nReturn the full review in your final answer. Use exactly `REVIEW_RESULT clean` as the first line if there are no findings, or `REVIEW_RESULT findings` if there are findings."
       + " Do not include backticks. Follow with the report, including the normal lane verdict and scope. Never use either header for unfinished work or a progress update.";
-    round.reviewerAttempts.set(lane, { callId: event.toolCallId, recoveringIncomplete });
+    round.reviewerAttempts.set(lane, { callId: event.toolCallId, recoveringIncomplete, previousStalls });
   });
 
   pi.on("tool_result", async (event, ctx) => {
@@ -1328,13 +1341,15 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       if (fact.state !== "incomplete" || fact.toolUseId !== attempt.callId || attempt.incompleteNoticeSent) continue;
       clearTimeout(attempt.timer);
       attempt.incompleteNoticeSent = true;
+      const exhausted = fact.stalled && (attempt.previousStalls ?? 0) >= 2;
       pi.sendMessage({ customType: "pr-boundary-triage-correction", display: true,
-        content: `PR #${round.pr.number} at ${round.identity.head}: ${lane} completed without a valid report and verdict. No review credit was awarded. Use the original plan to replace only ${lane} in this round. Do not resume the old run, repeat other reviewers, restart CI, or submit triage yet.` },
+        content: exhausted ? `PR #${round.pr.number} at ${round.identity.head}: ${lane} stalled three times. Hold triage; do not retry.`
+          : `PR #${round.pr.number} at ${round.identity.head}: ${lane} ${fact.stalled ? "timed out" : "completed without a valid report and verdict"}. No review credit was awarded. Use the original plan to replace only ${lane} in this round. Do not resume the old run, repeat other reviewers, restart CI, or submit triage yet.` },
         { deliverAs: "followUp", triggerTurn: true });
     }
     if (facts.ciRequired && !facts.ciTerminal && facts.ciMonitorSettled) {
-      if (!round.ciRecoveryNoticeDelivered) {
-        round.ciRecoveryNoticeDelivered = true;
+      if (round.ciRecoveryNoticeDelivered !== facts.ciAttempt) {
+        round.ciRecoveryNoticeDelivered = facts.ciAttempt;
         if (round.ciEvent && round.deliveryCommand) {
           pi.appendEntry("pr-boundary-launch-blocked", { repo: round.repo, branch: round.identity.branch, head: round.identity.head,
             repository: round.repository, pr: round.pr.number, boundaryToolUseId: round.boundaryToolUseId,
@@ -1342,7 +1357,8 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
             ...(round.createdPr && { createdPrRevision: round.createdPr.revision ?? null }) });
         }
         pi.sendMessage({ customType: "pr-boundary-triage-correction", display: true,
-          content: `PR #${round.pr.number} CI monitor ended without a verified verdict. Retrieve the completed monitor result first. If none is recoverable, stay in this round and use step 2 of the original plan to replace only that monitor for ${round.identity.head}. No review completion or Remediation was recorded.` }, { deliverAs: "followUp", triggerTurn: false });
+          content: (facts.ciStalls ?? 0) >= 3 ? `PR #${round.pr.number} CI monitor stalled three times. Hold triage; do not retry.`
+            : `PR #${round.pr.number} CI monitor ended without a verified verdict. Retrieve the completed monitor result first. If none is recoverable, stay in this round and use step 2 of the original plan to replace only that monitor for ${round.identity.head}. No review completion or Remediation was recorded.` }, { deliverAs: "followUp", triggerTurn: false });
       }
     }
     const unresolvedLaunchIssues = facts.launchIssues.filter((issue) => issue.target === "ci-monitor"

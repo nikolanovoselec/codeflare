@@ -189,7 +189,7 @@ test('REQ-AGENT-177: reserve report assignments without blocking read-only refer
 const cleanResult = 'REVIEW_RESULT clean\nNo findings in the assigned diff.';
 
 test('REQ-AGENT-053: a completed reviewer without a verdict can be replaced without repeating siblings or CI', async t => {
-  for (const carrier of ['record', 'notification', 'retrieval']) await t.test(carrier, async t => {
+  for (const carrier of ['record', 'notification', 'retrieval', 'watchdog', 'repeated stalls']) await t.test(carrier, async t => {
     const f = fixture(t);
     const app = f.application({ loadReviewerService: async () => undefined });
     await app.emit('session_start');
@@ -220,6 +220,13 @@ test('REQ-AGENT-053: a completed reviewer without a verdict can be replaced with
     const finish = (lane, id, result) => {
       const agent = `agent-${id}`;
       const timestamp = new Date().toISOString();
+      if (carrier === 'watchdog' || carrier === 'repeated stalls') {
+        const stalled = lane === target && id !== 'replacement';
+        f.entries.push({ type: 'custom', customType: 'subagents:record', data: {
+          id: agent, type: lane, completedAt: Date.now(),
+          ...(stalled ? { status: 'error', error: 'Watchdog timeout: first tool' } : { status: 'completed', result }),
+        } });
+      }
       if (carrier === 'record') f.entries.push(
         { type: 'custom_message', customType: 'subagent-notification', timestamp,
           content: `<task-notification><tool-use-id>${id}</tool-use-id><status>Done</status><result>...(truncated, use get_subagent_result for full output)</result></task-notification>` },
@@ -251,6 +258,16 @@ test('REQ-AGENT-053: a completed reviewer without a verdict can be replaced with
     assert.ok(notices[0].content.includes(target) && notices[0].content.includes(plan.details.head));
     assert.equal(notices[0].options.triggerTurn, true);
     await launch('code-reviewer', 'duplicate', true);
+    if (carrier === 'repeated stalls') {
+      for (const id of ['second-stall', 'third-stall']) {
+        await launch(target, id);
+        finish(target, id);
+        await app.emit('agent_end');
+      }
+      await launch(target, 'fourth-attempt', true);
+      await app.submit({ expectError: true });
+      return;
+    }
     if (carrier === 'record') {
       await launch(target, 'failed-replacement');
       f.entries.push({ type: 'custom_message', customType: 'subagent-notification',
@@ -554,6 +571,26 @@ test('REQ-AGENT-170: a review opened during a run can submit triage without a se
   ]);
 });
 
+test('REQ-AGENT-170: a stalled CI monitor cannot overlap or launch a fourth attempt', async t => {
+  const f = fixture(t);
+  const app = f.application({ loadReviewerService: async () => undefined });
+  await app.emit('session_start');
+  await app.emit('tool_result', f.push('watch-ci'));
+  await app.emit('agent_end');
+  const plan = app.messages.find(m => m.customType === 'pr-boundary-launch-plan');
+  for (let i = 1; i <= 3; i++) {
+    f.terminalCi({ ...plan, details: { ...plan.details, boundaryToolUseId: `monitor-${i}` } }, 'success');
+    const notice = f.entries.pop();
+    const input = f.entries.at(-2).message.content[0].arguments;
+    const attempt = () => app.emit('tool_call', { toolName: 'subagent', toolCallId: `new-${i}`, input });
+    assert.equal((await attempt())?.block, true);
+    notice.content = notice.content.replace('<status>Done</status>', '<status>Error: Watchdog timeout: next response</status>');
+    f.entries.push(notice);
+    assert.equal((await attempt())?.block === true, i === 3);
+  }
+  await app.submit({ expectError: true });
+});
+
 test('REQ-AGENT-098/170: generic CI completion waits for the exact merge-conflict verdict, then releases one FIX', async t => {
   for (const replaceMonitor of [false, true]) await t.test(replaceMonitor ? 'replacement' : 'original', async t => {
     const f = fixture(t);
@@ -563,6 +600,7 @@ test('REQ-AGENT-098/170: generic CI completion waits for the exact merge-conflic
     f.terminal(app.messages[0], 'failure');
     const verdict = f.entries.at(-1);
     const generic = { ...verdict, content: '<task-notification><tool-use-id>round-ci</tool-use-id><status>Done</status><result>Could not run monitor.</result></task-notification>' };
+    if (replaceMonitor) generic.content = generic.content.replace('Done', 'Error: Watchdog timeout: first tool');
     f.entries.splice(f.entries.length - 1, 0, generic);
     app.ctx.sessionManager.getBranch = () => f.entries.filter(entry => entry !== verdict);
     await app.submit({ expectError: true });

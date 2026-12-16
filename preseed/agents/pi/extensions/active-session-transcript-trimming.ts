@@ -514,7 +514,7 @@ export function registerActiveSessionTranscriptTrimming(pi: ExtensionAPI, io: ty
         const next = extractionDue({...facts,attemptCount:totalAttempts});
         if (next.kind === "giveup") {
           const requestId = request.requestId; cancel();
-          return { requestId, jobType: "transcript-trim", giveup: true };
+          return { requestId, jobType: "transcript-trim", giveup: true, ...(facts.stalledOut && { stalledOut: true }) };
         }
         // Running native work and pending delivery keep their exact scope. A
         // later SDK compaction is useful coverage only after that work settles.

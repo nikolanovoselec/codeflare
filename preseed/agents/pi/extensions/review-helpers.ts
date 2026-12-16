@@ -18,7 +18,7 @@ type BoundarySurfaces = {
   clone?: boolean;
   kind?: ReviewExposureKind;
 };
-type LaneFact = { state: "missing" | "in-flight" | "incomplete" | "terminal"; toolUseId?: string };
+type LaneFact = { stalled?: boolean; state: "missing" | "in-flight" | "incomplete" | "terminal"; toolUseId?: string };
 export type ReviewLaunchIssue = {
   toolUseId: string;
   target: ReviewLane | "ci-monitor";
@@ -45,6 +45,8 @@ export type TranscriptFacts = {
   bypassed: boolean;
   ciLaunched: boolean;
   ciMonitorSettled: boolean;
+  ciAttempt?: string;
+  ciStalls?: number;
   ciRequired: boolean;
   ciTerminal: boolean;
   ciResult?: "success" | "failure" | "timeout";
@@ -833,14 +835,15 @@ function userText(entry: Record<string, any>): string {
 
 const stoppedStatus = /^Stopped(?: \([^\r\n]*\))?$/i;
 
-function nativeNotification(entry: Record<string, any>): { toolUseId: string; succeeded: boolean; stopped: boolean; settled: boolean; text: string } | undefined {
+function nativeNotification(entry: Record<string, any>): { toolUseId: string; succeeded: boolean; stopped: boolean; stalled: boolean; settled: boolean; text: string } | undefined {
   if (entry.type !== "custom_message" || entry.customType !== "subagent-notification" || typeof entry.content !== "string") return undefined;
   const toolUseId = /<tool-use-id>([^<]+)<\/tool-use-id>/.exec(entry.content)?.[1];
   if (!toolUseId) return undefined;
   const status = /<status>([^<]+)<\/status>/.exec(entry.content)?.[1]?.trim() ?? "";
   const stopped = stoppedStatus.test(status);
   return { toolUseId, succeeded: /^(?:Done|Completed)$/i.test(status), stopped,
-    settled: stopped || /^(?:Done|Completed|Failed|Error|Canceled|Cancelled|Aborted|Interrupted|Timed out)$/i.test(status), text: entry.content };
+    stalled: status.startsWith("Error: Watchdog timeout:"),
+    settled: stopped || status.startsWith("Error: ") || /^(?:Done|Completed|Failed|Error|Canceled|Cancelled|Aborted|Interrupted|Timed out)$/i.test(status), text: entry.content };
 }
 
 // The verdict comes first so a long report still identifies itself in a native preview.
@@ -1131,6 +1134,14 @@ export function reviewTranscriptFacts(input: {
           continue;
         }
       }
+      // A watchdog error is published only after the cancelled turn loop settles.
+      if (deadline && !Number.isFinite(terminalIndex) && (notifications.some(({ value }) => value?.stalled) || later.slice(entryIndex + 1).some(entry =>
+        entry.type === "custom" && entry.customType === "subagents:record" && entry.data?.id === launchedAgent
+        && entry.data.type === lane && entry.data.status === "error" && Number.isFinite(entry.data.completedAt)
+        && typeof entry.data.error === "string" && entry.data.error.startsWith("Watchdog timeout:")))) {
+        lanes[lane] = { state: "incomplete", toolUseId: call.id, stalled: true };
+        continue;
+      }
       const failed = notifications.some((candidate) => candidate.value?.succeeded === false);
       if (Number.isFinite(terminalIndex)) {
         lanes[lane] = { state: "terminal", toolUseId: call.id };
@@ -1146,6 +1157,8 @@ export function reviewTranscriptFacts(input: {
   const ciRequired = Boolean(window?.ciEvent);
   let ciLaunched = false;
   let ciMonitorSettled = false;
+  let ciAttempt: string | undefined;
+  let ciStalls = 0;
   let ciTerminalIndex: number | undefined;
   let ciResult: CiTerminalResult | undefined;
   if (ci) {
@@ -1177,6 +1190,9 @@ export function reviewTranscriptFacts(input: {
         }
         if (!successfulSubagentToolIds.has(call.id)) continue;
         ciLaunched = true;
+        ciAttempt = call.id;
+        ciMonitorSettled = false;
+        let stalled = false;
 
         const terminal = (index: number, result: CiTerminalResult | undefined) => {
           if (result !== undefined && (ciTerminalIndex === undefined || index < ciTerminalIndex)) {
@@ -1188,6 +1204,7 @@ export function reviewTranscriptFacts(input: {
           const notification = nativeNotification(later[index]!);
           if (!notification || notification.toolUseId !== call.id) continue;
           ciMonitorSettled ||= notification.settled;
+          stalled ||= notification.stalled;
           if (!notification.succeeded && !notification.stopped) continue;
           const result = /<result>([\s\S]*?)<\/result>/.exec(notification.text)?.[1];
           if (!result) continue;
@@ -1196,6 +1213,7 @@ export function reviewTranscriptFacts(input: {
           terminal(index, ciTerminalResult(result, ci) ?? (notification.succeeded && !/\bCI_RESULT\b/i.test(result)
             && /^Command timed out after \d+ seconds\.?\s*$/m.test(result) ? "timeout" : undefined));
         }
+        ciStalls = stalled ? ciStalls + 1 : 0;
         const launchResult = later.find((candidate) => candidate.type === "message"
           && candidate.message?.role === "toolResult"
           && candidate.message?.toolCallId === call.id
@@ -1257,6 +1275,7 @@ export function reviewTranscriptFacts(input: {
     bypassed,
     ciLaunched,
     ciMonitorSettled,
+    ...(ciAttempt && { ciAttempt, ciStalls }),
     ciRequired,
     ciTerminal: ciTerminalIndex !== undefined,
     ciResult,

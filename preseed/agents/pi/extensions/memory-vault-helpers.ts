@@ -122,6 +122,7 @@ export interface PublicExtractionRequest {
 
 export interface ExtractionTranscriptFacts {
   stopped?: true;
+  stalledOut?: true;
   launchCount: number;
   lastVaultReminder?: number;
   giveup: boolean;
@@ -447,8 +448,10 @@ export function extractionTranscriptFacts(input: {
 
   let succeeded = false;
   let running = false;
+  let consecutiveStalls = 0;
   for (const call of calls) {
     const status = notifications.get(call.id);
+    consecutiveStalls = status?.startsWith("Error: Watchdog timeout:") ? consecutiveStalls + 1 : 0;
     if (isCompletedNotification(status)) {
       const launch = launches.at(-1)!;
       if (input.job === "vault-extract") {
@@ -479,6 +482,7 @@ export function extractionTranscriptFacts(input: {
     launchCount, giveup, attemptCount: calls.length, pendingLaunch, state,
     ...(input.job === "vault-extract" && launchCount ? { lastVaultReminder: launches[launchCount - 1].reminder } : {}),
     ...(stopped ? { stopped: true as const } : {}),
+    ...(consecutiveStalls >= 3 ? { stalledOut: true as const } : {}),
   };
 }
 
@@ -512,8 +516,8 @@ export function transcriptTrimLaunchNeedsRecovery(entries: any[], requestId: str
 }
 
 export function extractionDue(facts: ExtractionTranscriptFacts): ExtractionDue {
-  if (facts.giveup || facts.pendingLaunch || facts.state === "running" || facts.state === "succeeded") return { kind: "none" };
-  if (facts.attemptCount < 6) return { kind: "launch", reminder: facts.attemptCount as 0 | 1 | 2 | 3 | 4 | 5 };
+  if (facts.stopped || facts.giveup || facts.pendingLaunch || facts.state === "running" || facts.state === "succeeded") return { kind: "none" };
+  if (!facts.stalledOut && facts.attemptCount < 6) return { kind: "launch", reminder: facts.attemptCount as 0 | 1 | 2 | 3 | 4 | 5 };
   return { kind: "giveup" };
 }
 

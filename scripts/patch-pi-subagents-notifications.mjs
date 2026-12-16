@@ -105,7 +105,7 @@ const layouts = [
   {
     path: 'src/lifecycle/subagent.ts',
     pristine: 'f52bfe4a4a286e3b58b493a084b4fe4b9c3aed99c1328518fc78432d98adb490',
-    prepared: 'f2a44870ac32c79e7a2c6123a89c800c70da0324b184d2ca9a08dd4f0bf1d1e9',
+    prepared: 'ea309879a5183901e7656ee2b85aa61bbc926eb9cdd6026e69b3ee03ee3c66e7',
     replacements: [
       ['export class Subagent {',
         `import { AsyncLocalStorage } from "node:async_hooks";
@@ -114,6 +114,45 @@ const shared = globalThis as typeof globalThis & { [priorityKey]?: AsyncLocalSto
 const toolPriority = shared[priorityKey] ??= new AsyncLocalStorage<number>();
 
 export class Subagent {
+\tprivate milestone?: number;
+
+\t// Abort the run signal, not the public stop action. The existing turn loop
+\t// must settle before its owner can observe an error and consider a retry.
+\tprivate async watchPrompt<T>(run: SubagentRun, session: SubagentSession, prompt: () => Promise<T>): Promise<T> {
+\t\tthis.milestone = undefined;
+\t\tif (!this.isBackground || !['memory-capture', 'vault-extract', 'transcript-trim',
+\t\t\t'code-reviewer', 'spec-reviewer', 'doc-updater', 'ci-monitor'].includes(this.type)) return prompt();
+
+\t\tthis.milestone = run.startedAt;
+\t\tlet timeout: Error | undefined;
+\t\tconst expire = (phase: string) => {
+\t\t\tif (run.aborted) return;
+\t\t\ttimeout = new Error('Watchdog timeout: ' + phase);
+\t\t\trun.abort();
+\t\t};
+\t\tconst elapsed = Date.now() - run.startedAt;
+\t\tconst total = this.type === 'ci-monitor' ? undefined : setTimeout(expire, 600_000 - elapsed, 'total');
+\t\tlet inference = setTimeout(expire, 90_000 - elapsed, 'first tool');
+\t\tconst unsubscribe = session.subscribe(event => {
+\t\t\tif (event.type !== 'tool_execution_start' && event.type !== 'tool_execution_end') return;
+\t\t\tthis.milestone = Date.now();
+\t\t\tclearTimeout(inference);
+\t\t\t// The native observer has already updated the set, including parallel tools.
+\t\t\tif (!this.activeTools.size) inference = setTimeout(expire, 180_000, 'next response');
+\t\t});
+\t\ttry {
+\t\t\tconst result = await prompt();
+\t\t\tif (timeout) throw timeout;
+\t\t\treturn result;
+\t\t} catch (error) {
+\t\t\tthrow timeout ?? error;
+\t\t} finally {
+\t\t\tclearTimeout(inference);
+\t\t\tclearTimeout(total);
+\t\t\tunsubscribe();
+\t\t}
+\t}
+
 \tprivate withToolPriority<T>(start: () => T): T {
 \t\tconst maintenance = ["memory-capture", "vault-extract", "transcript-trim"].includes(this.type);
 \t\treturn toolPriority.run(maintenance ? 19 : this.isBackground ? 15 : 5, start);
@@ -125,11 +164,13 @@ export class Subagent {
         `wrapUpTurns: runConfig?.wrapUpTurns,
 \t\t\t\t},
 \t\t\t}));`],
+      ['get lastProgressAt(): number { return this.state.lastProgressAt; }',
+        'get lastProgressAt(): number { return this.milestone ?? this.state.lastProgressAt; }'],
       ['await session.runTurnLoop(prompt, {',
-        `await this.withToolPriority(() => session.runTurnLoop(prompt, {`],
+        `await this.watchPrompt(run, session, () => this.withToolPriority(() => session.runTurnLoop(prompt, {`],
       ['onTurnBudget: (budget) => { run.setTurnBudget(budget); },\n\t\t\t}));',
         `onTurnBudget: (budget) => { run.setTurnBudget(budget); },
-\t\t\t})));`],
+\t\t\t}))));`],
     ],
   },
 ];

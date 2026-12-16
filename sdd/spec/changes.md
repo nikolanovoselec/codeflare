@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-16
 
+- REQ-AGENT-337, REQ-AGENT-053 and REQ-MEM-015: bound stalled Pi maintenance, review and CI inference without duplicating recovery or treating timeouts as verdicts.
+
 - REQ-OPS-054: exclude vulnerable `semver` range parsers from all six affected npm locks, including development and optional dependencies. Preserve the 6.x and 7.x release lines and override Pi’s exact vulnerable request in both installations.
 - REQ-AGENT-278, REQ-VAULT-022 and REQ-VAULT-037: match neutral workspace icons to the mode trigger’s white base. Preserve the Dashboard shortcut accent, state colors and the available Vault icon’s contrast on running cards.
 - REQ-AGENT-321 and REQ-AGENT-324: match both Vibe history edges, including saved questionnaire summaries, to the 2 CSS px prompt outline.
