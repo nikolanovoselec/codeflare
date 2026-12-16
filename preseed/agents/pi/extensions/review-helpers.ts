@@ -957,6 +957,7 @@ export function ciLaunchProblems(args: Record<string, unknown> | undefined, ci: 
   return [
     ...(args?.subagent_type === "ci-monitor" ? [] : ["subagent_type must be ci-monitor"]),
     ...(args?.resume === undefined ? [] : ["resume must be omitted"]),
+    ...(["max_turns", "thinking", "model"].filter(key => args?.[key] !== undefined).map(key => `${key} must be omitted`)),
     ...(args?.run_in_background === true ? [] : ["run_in_background must be true"]),
     ...(args?.inherit_context === false ? [] : ["inherit_context must be false"]),
     ...(request && Object.keys(request).length === 4 ? [] : ["prompt must be exact resolver JSON"]),
@@ -1204,6 +1205,23 @@ export function reviewTranscriptFacts(input: {
         ciStopped = false;
         let stalled = false;
 
+        const launchResult = later.find((candidate) => candidate.type === "message"
+          && candidate.message?.role === "toolResult"
+          && candidate.message?.toolCallId === call.id
+          && candidate.message?.toolName === "subagent"
+          && candidate.message?.isError !== true);
+        const launchedAgent = typeof launchResult?.message?.details?.agentId === "string"
+          ? launchResult.message.details.agentId
+          : undefined;
+        // The native spawner returns only a text result when no worker was created.
+        const receipt = launchResult?.message;
+        if (!receipt?.details && receipt?.content?.length === 1 && receipt.content[0]?.type === "text"
+          && typeof receipt.content[0].text === "string" && receipt.content[0].text.trim()
+          && !/^Agent ID:/m.test(receipt.content[0].text)) {
+          ciMonitorSettled = true;
+          continue;
+        }
+
         const terminal = (index: number, result: CiTerminalResult | undefined) => {
           if (result !== undefined && (ciTerminalIndex === undefined || index < ciTerminalIndex)) {
             ciTerminalIndex = index;
@@ -1224,20 +1242,15 @@ export function reviewTranscriptFacts(input: {
           terminal(index, ciTerminalResult(result, ci) ?? (notification.succeeded && !/\bCI_RESULT\b/i.test(result)
             && /^Command timed out after \d+ seconds\.?\s*$/m.test(result) ? "timeout" : undefined));
         }
-        const launchResult = later.find((candidate) => candidate.type === "message"
-          && candidate.message?.role === "toolResult"
-          && candidate.message?.toolCallId === call.id
-          && candidate.message?.toolName === "subagent"
-          && candidate.message?.isError !== true);
-        const launchedAgent = typeof launchResult?.message?.details?.agentId === "string"
-          ? launchResult.message.details.agentId
-          : undefined;
         for (let index = entryIndex + 1; launchedAgent && index < later.length; index += 1) {
           const candidate = later[index]!;
           if (candidate.type === "custom" && candidate.customType === "subagents:record"
             && candidate.data?.id === launchedAgent && candidate.data.type === "ci-monitor"
-            && Number.isFinite(candidate.data.completedAt) && ["error", "stopped", "aborted"].includes(candidate.data.status)) {
+            && Number.isFinite(candidate.data.completedAt) && ["completed", "error", "stopped", "aborted"].includes(candidate.data.status)) {
             ciMonitorSettled = true;
+            if (candidate.data.status === "completed" && typeof candidate.data.result === "string") {
+              terminal(index, ciTerminalResult(candidate.data.result, ci));
+            }
             ciStopped ||= candidate.data.status === "stopped";
             stalled ||= candidate.data.status === "error" && typeof candidate.data.error === "string"
               && candidate.data.error.startsWith("Watchdog timeout:");

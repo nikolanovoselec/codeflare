@@ -155,7 +155,7 @@ function appendRoundLaunches(input: ReturnType<typeof fixture>, lanes: ReviewLan
       subagent_type: 'ci-monitor', run_in_background: true, inherit_context: false,
       prompt: JSON.stringify({ repo: 'owner/repo', pr: input.pr.number, head: input.head, cwd: input.repo }),
     }),
-    toolResult(`${prefix}-ci`, 'subagent'),
+    toolResult(`${prefix}-ci`, 'subagent', { status: 'background', agentId: `${prefix}-ci`, subagentType: 'ci-monitor' }),
   );
 }
 
@@ -1569,7 +1569,7 @@ describe('Pi marker-or-dialog review ingress', () => {
         inherit_context: false,
         prompt: JSON.stringify({ repo: 'owner/repo', pr: 42, head: input.head, cwd: input.repo }),
       }),
-      toolResult(ciId, 'subagent'),
+      toolResult(ciId, 'subagent', { status: 'background', agentId: ciId, subagentType: 'ci-monitor' }),
       notification(ciId, `<result>CI_RESULT success\npr=42 head=${input.head} repo=owner/repo</result>`),
     );
     const root = join(input.home, '.codeflare/review-state/v1');
@@ -1653,7 +1653,7 @@ describe('Pi marker-or-dialog review ingress', () => {
           inherit_context: false,
           prompt: JSON.stringify({ repo: 'owner/repo', pr: 42, head: input.head, cwd: input.repo }),
         }),
-        toolResult(`${result}-ci`, 'subagent'),
+        toolResult(`${result}-ci`, 'subagent', { status: 'background', agentId: `${result}-ci`, subagentType: 'ci-monitor' }),
         notification(`${result}-ci`, `<result>CI_RESULT ${result}\npr=42 head=${input.head} repo=owner/repo</result>`),
       );
       await app.submit();
@@ -1776,7 +1776,7 @@ describe('Pi marker-or-dialog review ingress', () => {
       toolResult('current-review', 'subagent', { agentId, subagentType: lane }),
       toolCall('current-ci', 'subagent', { subagent_type: 'ci-monitor', run_in_background: true, inherit_context: false,
         prompt: JSON.stringify({ repo: 'owner/repo', pr: 42, head: input.head, cwd: input.repo }) }),
-      toolResult('current-ci', 'subagent'),
+      toolResult('current-ci', 'subagent', { status: 'background', agentId: 'current-ci', subagentType: 'ci-monitor' }),
       notification('current-ci', `<result>CI_RESULT success\npr=42 head=${input.head} repo=owner/repo</result>`),
       record('earlier-head', lane), record(agentId, lane === 'doc-updater' ? 'code-reviewer' : 'doc-updater'),
       record(agentId, lane, 'stopped'), abandoned,

@@ -6670,9 +6670,9 @@ None.
 - Reviewer and CI lifecycles remain independent.
 - The root launches every reviewer together before any required CI monitoring.
 - Submit the resolver's unchanged request once per authorized attempt as a fresh `ci-monitor`. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::ciLaunchProblems --> <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-170: only the exact CI request can reserve the round before a receipt) -->
-- The active round blocks resumes of its reviewer and CI monitor IDs even after settlement, regardless of declared type, without restricting unrelated resumes. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-080: retained monitor identity prevents disguised resume but allows a fresh replacement) -->
+- The active round blocks resumes of its reviewer and CI monitor IDs even after settlement, regardless of declared type, without restricting unrelated resumes. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-080: retained monitor identity prevents disguised resume but allows a fresh replacement) --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-053: a completed reviewer without a verdict can be replaced without repeating siblings or CI) -->
 - CI attempts must not overlap. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-170: a stalled CI monitor cannot overlap or launch a fourth attempt) -->
-- Replace a settled monitor only without a recoverable verdict, never after a user stop or three consecutive watchdog stalls. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-170: a stalled CI monitor cannot overlap or launch a fourth attempt) --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-170: consumed CI errors settle once and a user stop ends replacement) -->
+- Replace a settled monitor only without a recoverable verdict, never after a user stop or three consecutive watchdog stalls. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-170: a stalled CI monitor cannot overlap or launch a fourth attempt) --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-170: consumed CI errors settle once and a user stop ends replacement) --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-170: recover persisted CI verdicts and release rejected spawns) -->
 - Git commands create no second CI trigger.
 - All launches use isolated public background subagents.
 - The dispatcher stores no durable job or result state.
@@ -6681,7 +6681,7 @@ None.
 
 **Dependencies:** [REQ-AGENT-036](#req-agent-036-pr-boundary-review-trigger-conditions), [REQ-AGENT-053](#req-agent-053-pi-native-review-result-correlation), [REQ-AGENT-068](#req-agent-068-independent-pi-ci-monitoring), [REQ-AGENT-170](#req-agent-170-joint-review-and-ci-triage)
 
-**Verification:** Automated: [review-enforcement.test.ts](../../src/__tests__/lib/review-enforcement.test.ts), [review-helpers.test.ts](../../src/__tests__/lib/review-helpers.test.ts)
+**Verification:** Automated: [review-enforcement.test.ts](../../src/__tests__/lib/review-enforcement.test.ts), [review-helpers.test.ts](../../src/__tests__/lib/review-helpers.test.ts), [pi-review-protocol.test.js](../../host/__tests__/pi-review-protocol.test.js)
 
 **Status:** Implemented
 
@@ -8356,7 +8356,7 @@ None.
 - Local Pi reviewer eligibility and timeout recovery follow [REQ-AGENT-053](#req-agent-053-pi-native-review-result-correlation). CI monitoring keeps its own deadline.
 - Generic completion, turn exhaustion or a stop settles the CI attempt without supplying a verdict. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewTranscriptFacts --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-170: replace consumed CI turn exhaustion once) -->
 - An already emitted verdict remains valid after a stop only for the exact monitor, repository, PR, and head. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewTranscriptFacts --> <!-- @test: src/__tests__/lib/review-helpers.test.ts (REQ-AGENT-098: credits only positive CI evidence (%s)) -->
-- Watchdog timeout evidence requires successful native completion. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewTranscriptFacts --> <!-- @test: src/__tests__/lib/review-helpers.test.ts (REQ-AGENT-098: credits only positive CI evidence (%s)) -->
+- Only a successfully completed monitor can report a Bash command timeout as a verdict; an inference stall supplies none. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewTranscriptFacts --> <!-- @test: src/__tests__/lib/review-helpers.test.ts (REQ-AGENT-098: credits only positive CI evidence (%s)) -->
 - The triage tool stays available when the owning root round opens and across its later runs, not in child sessions or exclusive tool modes. <!-- @impl: preseed/agents/pi/extensions/capability-helpers.ts::registerInitialToolFilter --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-170/214: the finalizer exposes triage only in the owning root round) --> <!-- @impl: preseed/agents/pi/extensions/capability-helpers.ts::exposeReviewTriageInCurrentRun --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-170: a review opened during a run can submit triage without a second run start) -->
 
 **Priority:** P1

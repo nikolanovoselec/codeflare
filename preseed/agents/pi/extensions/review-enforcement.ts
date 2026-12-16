@@ -700,6 +700,7 @@ type ReviewerAttempt = {
   incompleteNoticeSent?: boolean;
   recoveringIncomplete?: boolean;
   previousStalls?: number;
+  previous?: ReviewerAttempt;
 };
 
 function liveEntries(ctx: ReviewContext): Record<string, any>[] | undefined {
@@ -887,12 +888,12 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
         return { block: true, reason: "This lane already has a reviewer. Use the existing plan to replace a settled timed-out or failed lane in a retained round." };
       }
       clearTimeout(current.timer);
-      round.reviewerDeadlines.delete(current.callId); // Superseded evidence cannot complete the replacement.
+      // Keep the settled receipt until the replacement actually launches.
     }
     // Put the receipt contract on the actual isolated launch, not just in the root plan.
     event.input.prompt += "\n\nReturn the full review in your final answer. Use exactly `REVIEW_RESULT clean` as the first line if there are no findings, or `REVIEW_RESULT findings` if there are findings."
       + " Do not include backticks. Follow with the report, including the normal lane verdict and scope. Never use either header for unfinished work or a progress update.";
-    round.reviewerAttempts.set(lane, { callId: event.toolCallId, recoveringIncomplete, previousStalls });
+    round.reviewerAttempts.set(lane, { callId: event.toolCallId, recoveringIncomplete, previousStalls, previous: current });
   });
 
   pi.on("tool_result", async (event, ctx) => {
@@ -908,6 +909,10 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     const lane = event.input?.subagent_type as ReviewLane;
     const attempt = round.reviewerAttempts.get(lane);
     if (!attempt || attempt.callId !== event.toolCallId || attempt.agentId || subagentType !== lane) return;
+    if (attempt.previous) {
+      round.reviewerDeadlines.delete(attempt.previous.callId);
+      delete attempt.previous;
+    }
     const expiresAt = Date.now() + REVIEWER_DEADLINE_MS;
     attempt.agentId = agentId;
     round.protectedAgentIds.add(agentId);
@@ -923,7 +928,9 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     if (!round?.reviewerDeadlines || !ownsRound(ctx, round) || event.toolName !== "subagent") return;
     if (round.pendingMonitor === event.toolCallId && !successful(event)) round.pendingMonitor = undefined;
     for (const [lane, attempt] of round.reviewerAttempts) {
-      if (attempt.callId === event.toolCallId && !attempt.agentId) round.reviewerAttempts.delete(lane);
+      if (attempt.callId !== event.toolCallId || attempt.agentId) continue;
+      if (attempt.previous) round.reviewerAttempts.set(lane, attempt.previous);
+      else round.reviewerAttempts.delete(lane);
     }
   });
   const triageReady = (round: ActiveRound, facts: ReturnType<typeof roundFacts>) => facts.triageReady

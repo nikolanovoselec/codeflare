@@ -118,6 +118,7 @@ export interface TranscriptTrimRequest {
   feedback: string;
   policy?: "oldest-prefix-percent";
   attemptOffset?: number;
+  stallOffset?: number;
   committed?: { sha256: string; bytes: number; before: number; warning?: string };
 }
 const digest = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
@@ -508,7 +509,7 @@ export function registerActiveSessionTranscriptTrimming(pi: ExtensionAPI, io: ty
         const entries = ctx.sessionManager.getEntries?.()
           ?? ctx.sessionManager.getBranch();
         const facts = extractionTranscriptFacts({ entries: entries as any[], requestId: request.requestId, job: "transcript-trim", now: Date.now(),
-          successQualifies: () => false });
+          stallOffset: request.stallOffset, successQualifies: () => false });
         if (facts.stopped) { cancel(); return; }
         const totalAttempts = (request.attemptOffset ?? 0) + facts.attemptCount;
         const next = extractionDue({...facts,attemptCount:totalAttempts});
@@ -531,6 +532,7 @@ export function registerActiveSessionTranscriptTrimming(pi: ExtensionAPI, io: ty
           request=createSimpleTrimRequest(ctx,due.threshold,freshCoverage?"new-native-compaction-coverage":"source-or-branch-changed");
           if(!request){due=undefined;return;}
           request.attemptOffset=totalAttempts;
+          request.stallOffset=facts.consecutiveStalls;
           io.writeFileSync(request.varsFile,JSON.stringify(request),{mode:0o600});
         }
         // A retry must produce its own candidate, never inherit a prior attempt's staging.

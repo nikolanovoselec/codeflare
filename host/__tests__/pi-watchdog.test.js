@@ -128,6 +128,11 @@ test('REQ-MEM-015: maintenance owners count consecutive stalls once across dupli
     const notices = entries.splice(-2);
     entries.at(-1).timestamp = new Date(Date.now() - 3_600_000).toISOString();
     assert.equal(due().kind, 'none');
+    const rejected = { type: 'message', message: { role: 'toolResult', toolName: 'subagent', toolCallId: 'call-0',
+      content: [{ type: 'text', text: 'Cannot spawn: agent disabled' }] } };
+    entries.push(rejected, rejected);
+    assert.deepEqual(due(), { kind: 'launch', reminder: 1 });
+    entries.splice(-2);
     entries.push(...notices);
     assert.deepEqual(due(), { kind: 'launch', reminder: 1 });
     entries.length = 0;
@@ -169,6 +174,9 @@ test('REQ-MEM-015: consumed maintenance outcomes require an exact receipt and co
           entries.push(carrier('completed'));
           assert.equal(facts(true).state, 'succeeded');
           assert.equal(facts().state, 'failed');
+          entries.pop();
+          entries.push(carrier('aborted'));
+          assert.deepEqual(extractionDue(facts(true)), { kind: 'launch', reminder: 1 }, job);
           entries.pop();
           entries.push(carrier('stopped'));
           assert.equal(extractionDue(facts()).kind, 'none');

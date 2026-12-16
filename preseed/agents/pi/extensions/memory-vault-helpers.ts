@@ -123,6 +123,7 @@ export interface PublicExtractionRequest {
 export interface ExtractionTranscriptFacts {
   stopped?: true;
   stalledOut?: true;
+  consecutiveStalls?: number;
   launchCount: number;
   lastVaultReminder?: number;
   giveup: boolean;
@@ -409,6 +410,7 @@ export function extractionTranscriptFacts(input: {
   requestId: string;
   job: ExtractionJob | "transcript-trim";
   now: number;
+  stallOffset?: number;
   successQualifies: (reminder: number) => boolean;
 }): ExtractionTranscriptFacts {
   const launches = input.entries.flatMap((entry, index) => launchItems(entry).filter((item) => (
@@ -461,6 +463,12 @@ export function extractionTranscriptFacts(input: {
     const message = entry?.type === "message" && entry.message?.role === "toolResult" && !entry.message.isError
       ? entry.message : undefined;
     const details = message?.details;
+    // A native background spawn refusal returns only text, not a worker ID.
+    if (message?.toolName === "subagent" && !details && message.content?.length === 1
+      && message.content[0]?.type === "text" && typeof message.content[0].text === "string"
+      && message.content[0].text.trim() && !/^Agent ID:/m.test(message.content[0].text)) {
+      notifications.set(message.toolCallId, "Failed");
+    }
     const native = entry?.type === "custom" && entry.customType === "subagents:record" && entry.data?.type === input.job
       && Number.isFinite(entry.data.completedAt);
     const retrieved = message?.toolName === "get_subagent_result" && details?.displayName === input.job
@@ -472,14 +480,14 @@ export function extractionTranscriptFacts(input: {
     switch (outcome.status) {
       case "completed": notifications.set(id, "Done"); break;
       case "stopped": notifications.set(id, "Stopped"); break;
-      case "aborted": notifications.set(id, "Aborted"); break;
+      case "aborted": notifications.set(id, "Aborted (turn limit reached, output may be incomplete)"); break;
       case "error": notifications.set(id, `Error: ${outcome.error ?? "unknown"}`); break;
     }
   }
 
   let succeeded = false;
   let running = false;
-  let consecutiveStalls = 0;
+  let consecutiveStalls = input.stallOffset ?? 0;
   for (const call of calls) {
     const status = notifications.get(call.id);
     consecutiveStalls = status?.startsWith("Error: Watchdog timeout:") ? consecutiveStalls + 1 : 0;
@@ -516,6 +524,7 @@ export function extractionTranscriptFacts(input: {
     launchCount, giveup, attemptCount: calls.length, pendingLaunch, state,
     ...(input.job === "vault-extract" && launchCount ? { lastVaultReminder: launches[launchCount - 1].reminder } : {}),
     ...(stopped ? { stopped: true as const } : {}),
+    ...(input.job === "transcript-trim" && consecutiveStalls ? { consecutiveStalls } : {}),
     ...(consecutiveStalls >= 3 ? { stalledOut: true as const } : {}),
   };
 }

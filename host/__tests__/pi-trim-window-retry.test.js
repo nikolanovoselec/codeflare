@@ -46,7 +46,7 @@ function fixture(t,userBytes=0){
  // Intentionally invalid sizes still preserve all protected source records.
  const stageBytes=bytes=>fs.writeFileSync(request.candidateFile,Buffer.alloc(bytes,32));
  const unchanged=action=>{const before=fingerprint(file);const value=action();assert.equal(fingerprint(file),before,'parent must not replace source for an unqualified attempt');return value;};
- return{root,file,rows,recoveryDone,historical,user,controller,ctx,first,request,deliver,call,done,collect,stage,stageBytes,unchanged,outcomes,failNextReadback(){failReadback=true;},restoreReadback(){failReadback=false;}};
+ return{root,file,rows,append,recoveryDone,historical,user,controller,ctx,first,request,deliver,call,done,collect,stage,stageBytes,unchanged,outcomes,failNextReadback(){failReadback=true;},restoreReadback(){failReadback=false;}};
 }
 
 function assertCompletion(f){
@@ -106,4 +106,23 @@ test('REQ-MEM-030 AC7: postcommit readback resumes only receipt verification wit
  const inode=fs.statSync(f.file).ino,committed=fingerprint(f.file);f.restoreReadback();assert.equal(f.collect(),undefined,'read-only receipt is not an extraction launch');
  await f.recoveryDone;assert.equal(fs.statSync(f.file).ino,inode,'receipt must not atomically replace the committed file again');assert.equal(fingerprint(f.file),committed);assertCompletion(f);
  assert.equal(f.collect(),undefined);assert.equal(f.outcomes.filter(message=>message.details?.status==='trimmed').length,1);
+});
+
+test('REQ-MEM-030 AC6: a refreshed trim keeps consecutive stalls until a non-stall outcome', t => {
+  const f = fixture(t);
+  const stall = 'Error: Watchdog timeout: first tool';
+  let item = f.first;
+  for (const [index, status] of [stall, 'Failed', stall, stall, stall].entries()) {
+    f.done(f.call(item), status);
+    if (index === 0 || index === 3) f.append({ type: 'compaction', firstKeptEntryId: f.user.id, summary: 'Updated coverage' });
+    const next = f.collect();
+    if (index === 4) {
+      assert.deepEqual(next, { requestId: item.requestId, jobType: 'transcript-trim', giveup: true, stalledOut: true });
+      assert.equal(f.collect(), undefined);
+    } else {
+      if (index === 0 || index === 3) assert.notEqual(next.requestId, item.requestId);
+      assert.equal(next.reminder, index + 1);
+      item = f.deliver(next);
+    }
+  }
 });

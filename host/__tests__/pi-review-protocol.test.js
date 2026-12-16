@@ -142,7 +142,7 @@ function fixture(t) {
         subagent_type: 'ci-monitor', run_in_background: true, inherit_context: false,
         prompt: JSON.stringify({ repo: identity.repository, pr: identity.pr, head: plan.details.head, cwd: repo }),
       } }] } },
-      { type: 'message', message: { role: 'toolResult', toolCallId: ci, toolName: 'subagent', content: [{ type: 'text', text: 'accepted' }], isError: false } },
+      { type: 'message', message: { role: 'toolResult', toolCallId: ci, toolName: 'subagent', details: { status: 'background', subagentType: 'ci-monitor', agentId: `agent-${ci}` }, content: [{ type: 'text', text: 'accepted' }], isError: false } },
       { type: 'custom_message', customType: 'subagent-notification', content: `<task-notification><tool-use-id>${ci}</tool-use-id><status>Done</status><result>CI_RESULT ${ciResult}\npr=42 head=${plan.details.head} repo=owner/repo${ciResult === 'failure' ? ' merge_conflict' : ''}</result></task-notification>` },
     );
   };
@@ -269,6 +269,12 @@ test('REQ-AGENT-053: a completed reviewer without a verdict can be replaced with
     }
     if (carrier === 'repeated stalls') {
       for (const id of ['second-stall', 'third-stall']) {
+        if (id === 'third-stall') {
+          const event = { toolName: 'subagent', toolCallId: 'rejected', input: { ...original(target).arguments } };
+          assert.equal((await app.emit('tool_call', event))?.block, undefined);
+          await app.emit('tool_result', { ...event, content: [{ type: 'text', text: 'Cannot spawn: disabled' }] });
+          await app.emit('tool_execution_end', event);
+        }
         await launch(target, id);
         finish(target, id);
         await app.emit('agent_end');
@@ -291,6 +297,10 @@ test('REQ-AGENT-053: a completed reviewer without a verdict can be replaced with
       await app.submit({ expectError: true });
     }
     await launch(target, 'replacement');
+    const resume = id => app.emit('tool_call', { toolName: 'subagent', toolCallId: `resume-${id}`,
+      input: { subagent_type: 'general-purpose', resume: id, prompt: 'continue' } });
+    assert.equal((await resume(`agent-${original(target).id}`))?.block, true);
+    assert.equal((await resume('unrelated'))?.block, undefined);
     await launch(target, 'overlap', true);
     finish(target, original(target).id, cleanResult);
     await app.submit({ expectError: true });
@@ -616,6 +626,9 @@ test('REQ-AGENT-170: only the exact CI request can reserve the round before a re
     input: { subagent_type: 'ci-monitor', run_in_background: true, inherit_context: false, prompt, ...overrides } });
   assert.equal((await launch('malformed', '{'))?.block, true);
   assert.equal((await launch('wrong-head', JSON.stringify({ ...request, head: 'bad' })))?.block, true);
+  for (const override of [{ max_turns: 1 }, { thinking: 'low' }, { model: 'other' }]) {
+    assert.equal((await launch('override', JSON.stringify(request), override))?.block, true);
+  }
   const alias = { subagent_type: 'CI-MONITOR' };
   assert.equal((await launch('mixed-wrong', JSON.stringify({ ...request, head: 'bad' }), alias))?.block, true);
   assert.equal((await launch('mixed', JSON.stringify(request), alias))?.block, true);
@@ -646,8 +659,56 @@ test('REQ-AGENT-080: retained monitor identity prevents disguised resume but all
   const resume = id => call(`resume-${id}`, { subagent_type: 'general-purpose', resume: id, prompt: 'continue' });
   assert.equal((await resume('old-monitor'))?.block, true);
   assert.equal((await resume('unrelated'))?.block, undefined);
+  for (const override of [{ max_turns: 1 }, { thinking: 'low' }, { model: 'other' }]) {
+    assert.equal((await call('override', { ...input, ...override }))?.block, true);
+  }
   assert.equal((await call('fresh'))?.block, undefined);
   assert.equal((await call('duplicate'))?.block, true);
+});
+
+test('REQ-AGENT-170: recover persisted CI verdicts and release rejected spawns', async t => {
+  for (const kind of ['rejected', 'record', 'generic', 'wrong head']) await t.test(kind, async t => {
+    const f = fixture(t);
+    const app = f.application({ loadReviewerService: async () => undefined });
+    await app.emit('session_start');
+    await app.emit('tool_result', f.push('persisted'));
+    await app.emit('agent_end');
+    const plan = app.messages.find(m => m.customType === 'pr-boundary-launch-plan');
+    f.terminal(plan);
+    for (const lane of plan.details.requiredLanes) {
+      const id = `${plan.details.boundaryToolUseId}-${lane}`;
+      const event = { toolName: 'subagent', toolCallId: id, input: f.reviewerCall(plan, lane, id).arguments };
+      await app.emit('tool_call', event);
+      const details = { agentId: `agent-${id}`, subagentType: lane, status: 'background' };
+      await app.emit('tool_result', { ...event, details });
+      f.entries.find(entry => entry.message?.toolCallId === id).message.details = details;
+      const reply = f.entries.find(entry => entry.content?.includes(`<tool-use-id>${id}</tool-use-id>`));
+      reply.timestamp = new Date().toISOString();
+      reply.content = reply.content.replace('</task-notification>', '<result>REVIEW_RESULT clean\nNo findings.</result></task-notification>');
+    }
+    const notice = f.entries.pop();
+    const receipt = f.entries.pop();
+    const request = f.entries.pop();
+    const input = request.message.content[0].arguments;
+    const launch = toolCallId => app.emit('tool_call', { toolCallId, toolName: 'subagent', input });
+    assert.equal((await launch(receipt.message.toolCallId))?.block, undefined);
+    if (kind === 'rejected') {
+      delete receipt.message.details;
+      receipt.message.content = [{ type: 'text', text: 'Cannot spawn: agent disabled' }];
+    }
+    await app.emit('tool_result', { ...receipt.message, input });
+    f.entries.push(request, receipt);
+    if (kind === 'generic') f.entries.push({ ...notice, content: notice.content.replace(/<result>[\s\S]*<\/result>/, '') });
+    if (kind !== 'rejected') f.entries.push({ type: 'custom', customType: 'subagents:record', data: {
+      id: receipt.message.details.agentId, type: 'ci-monitor', status: 'completed', completedAt: Date.now(),
+      result: `CI_RESULT success\npr=42 head=${kind === 'wrong head' ? 'b'.repeat(40) : plan.details.head} repo=owner/repo`,
+    } });
+    await app.emit('agent_settled');
+    const credit = kind === 'record' || kind === 'generic';
+    assert.equal((await launch('replacement'))?.block === true, credit);
+    if (!credit) assert.equal((await launch('overlap'))?.block, true);
+    await app.submit({ expectError: !credit });
+  });
 });
 
 test('REQ-AGENT-170: replace consumed CI turn exhaustion once', async t => {

@@ -921,7 +921,7 @@ describe('native Pi transcript review facts', () => {
         inherit_context: false,
         prompt: JSON.stringify({ repo: 'owner/repo', pr: 42, head, cwd: '/repo with spaces' }),
       }),
-      toolResult('ci-current', 'subagent'),
+      toolResult('ci-current', 'subagent', false, { details: { status: 'background', agentId: 'agent-ci', subagentType: 'ci-monitor' } }),
     ]);
 
     const facts = reviewTranscriptFacts({
@@ -953,7 +953,7 @@ describe('native Pi transcript review facts', () => {
           inherit_context: false,
           prompt: JSON.stringify({ repo: 'owner/repo', pr: 42, head, cwd: '/repo with spaces' }),
         }),
-        toolResult('ci-current', 'subagent'),
+        toolResult('ci-current', 'subagent', false, { details: { status: 'background', agentId: 'agent-ci', subagentType: 'ci-monitor' } }),
       ];
       const facts = (...tail: Record<string, unknown>[]) => reviewTranscriptFacts({
         sessionFile: writeSession([...common, ...tail]),
