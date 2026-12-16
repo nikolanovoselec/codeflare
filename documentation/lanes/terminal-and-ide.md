@@ -1213,7 +1213,7 @@ Compare both modes with [Recent Sessions](#recent-sessions-acceptance). Verify m
 2. Near the viewport edge, open **Session actions**. The menu must sit above the picker and workspace, remain reachable and use its own 90%-opaque background.
 3. Choose **Rename** and verify the name receives focus. Escape cancels the draft without closing the menu.
 4. Choose **Delete**, then dismiss outside the menu without confirming. The picker stays open; reopening the menu requires fresh confirmation.
-5. In Code, open **New Session** and press Escape without choosing an agent. The inline list collapses, focus returns to New Session and the switcher stays open. The separate Delete menu retains its 90%-opaque surface.
+5. In Code, open [**New Session**](../../sdd/spec/terminal.md#req-term-053-inline-code-session-launch) and press Escape without choosing an agent. The inline list collapses, focus returns to New Session and the switcher stays open. The separate Delete menu retains its 90%-opaque surface.
 6. Dismiss outside the picker and verify the same workspace remains usable.
 
 <a id="req-term-032-manual-qualification"></a>

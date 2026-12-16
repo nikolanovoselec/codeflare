@@ -399,6 +399,29 @@ describe('SessionDropdown', () => {
           expect(Number(surface.opacity || '1')).toBe(1);
           expect(surface.getPropertyValue('backdrop-filter') || 'none').toBe('none');
         }
+
+        const middle = layout.querySelector('.layout-middle')!;
+        const tile = document.createElement('div');
+        tile.className = 'tiled-terminal-slot';
+        const chat = document.createElement('section');
+        chat.className = 'pi-web-chat--active';
+        const frame = document.createElement('div');
+        frame.className = 'pi-web-chat__frame';
+        chat.append(frame);
+        middle.append(tile, chat);
+        tile.getBoundingClientRect = () => new DOMRect(300, 240, 320, 420);
+        frame.getBoundingClientRect = () => new DOMRect(40, 80, 520, 400);
+        Object.defineProperty(menu, 'offsetWidth', { value: 300 });
+        tile.dataset.active = 'true';
+        await vi.waitFor(() => expect(menu.style.top).toBe('248px'));
+        expect(menu.style.right).toBe('33px');
+        expect(menu.style.maxWidth).toBe('304px');
+        expect(menu.style.maxHeight).toBe('344px');
+        tile.dataset.active = 'false';
+        await vi.waitFor(() => expect(menu.style.top).toBe('88px'));
+        expect(menu.style.right).toBe('293px');
+        expect(menu.style.maxWidth).toBe('504px');
+        expect(menu.style.maxHeight).toBe('384px');
       } finally {
         vi.unstubAllGlobals();
         style.remove();

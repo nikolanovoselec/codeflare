@@ -803,9 +803,6 @@ None.
 2. Both modes match Dashboard order: running sessions by earliest start, followed by all other sessions by most recent activity. <!-- @impl: web-ui/src/lib/session-presentation.ts::orderedSessionCards --> <!-- @test: web-ui/src/__tests__/components/SessionDropdown.test.tsx (REQ-SESSION-243: uses start order for live work and recent activity for the rest) -->
 3. The current workspace has a complete outline on all four sides below any divider. <!-- @impl: web-ui/src/components/SessionStatCard.tsx::SessionStatCard --> <!-- @impl: web-ui/src/styles/session-stat-card.css::.session-stat-card--active::after --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkCurrentOutline) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#req-term-013-manual-qualification -->
 4. Uppercase the closed switcher’s running session label visually. Preserve original names in the menu, MultiView and storage, and the phone icon-only trigger. <!-- @impl: web-ui/src/components/SessionSwitcher.tsx::SessionSwitcher --> <!-- @impl: web-ui/src/styles/session-switcher.css::.session-switcher__name--uppercase --> <!-- @test: web-ui/src/__tests__/components/SessionSwitcher.test.tsx (uppercases only the closed running session label on %s) --> <!-- @test: web-ui/src/__tests__/components/SessionSwitcher.test.tsx (preserves MultiView label case with a running session focused) --> <!-- @test: web-ui/src/__tests__/components/SessionSwitcher.test.tsx (shows layers icon instead of session name on mobile) -->
-5. In Code, New Session toggles the allowed choices inline above the cards. <!-- @impl: web-ui/src/components/SessionDropdown.tsx::SessionDropdown --> <!-- @test: web-ui/src/__tests__/components/SessionDropdown.test.tsx (toggles allowed Code agents inline without another dialog (mobile: %s)) -->
-6. Escape collapses the choices and returns focus to New Session without closing the switcher. <!-- @impl: web-ui/src/components/SessionDropdown.tsx::SessionDropdown --> <!-- @test: web-ui/src/__tests__/components/SessionDropdown.test.tsx (collapses the inline picker on Escape and returns focus to New Session without closing the switcher) -->
-7. Selecting an agent launches once and closes the switcher. <!-- @impl: web-ui/src/components/SessionDropdown.tsx::SessionDropdown --> <!-- @test: web-ui/src/__tests__/components/SessionDropdown.test.tsx (launches the chosen inline agent in one click and closes the switcher) -->
 
 **Constraints:** None.
 
@@ -814,6 +811,30 @@ None.
 **Dependencies:** [REQ-GITHUB-334](github.md#req-github-334-recent-sessions-in-the-vibe-summary), [REQ-SESSION-248](session-lifecycle.md#req-session-248-session-card-summaries)
 
 **Verification:** Automated: [Switcher label](../../web-ui/src/__tests__/components/SessionSwitcher.test.tsx), [Switcher order](../../web-ui/src/__tests__/components/SessionDropdown.test.tsx), [card layout](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Switcher presentation](../../documentation/lanes/terminal-and-ide.md#req-term-013-manual-qualification)
+
+**Status:** Implemented
+
+---
+
+### REQ-TERM-053: Inline Code session launch
+
+**Intent:** Start a session from the Code switcher without opening a second dialog.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. In Code, New Session toggles the allowed choices inline above the cards. <!-- @impl: web-ui/src/components/SessionDropdown.tsx::SessionDropdown --> <!-- @test: web-ui/src/__tests__/components/SessionDropdown.test.tsx (toggles allowed Code agents inline without another dialog (mobile: %s)) -->
+2. Escape collapses the choices and returns focus to New Session without closing the switcher. <!-- @impl: web-ui/src/components/SessionDropdown.tsx::SessionDropdown --> <!-- @test: web-ui/src/__tests__/components/SessionDropdown.test.tsx (collapses the inline picker on Escape and returns focus to New Session without closing the switcher) -->
+3. Selecting an agent launches once and closes the switcher. <!-- @impl: web-ui/src/components/SessionDropdown.tsx::SessionDropdown --> <!-- @test: web-ui/src/__tests__/components/SessionDropdown.test.tsx (launches the chosen inline agent in one click and closes the switcher) -->
+
+**Constraints:** Vibe keeps its direct launch flow.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AGENT-002](agents.md#req-agent-002-agent-selection-at-session-creation)
+
+**Verification:** Automated: [Inline choices, dismissal and launch](../../web-ui/src/__tests__/components/SessionDropdown.test.tsx)
 
 **Status:** Implemented
 

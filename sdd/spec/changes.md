@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-16
 
+- REQ-TERM-051 and REQ-TERM-053: separate inline Code launch from card presentation.
+- REQ-STOR-265: keep listing errors, Retry and files reachable when the keyboard leaves too little room for pinned controls.
 - REQ-TERM-052 and REQ-STOR-265: bound the Code switcher to the unobscured pane and keep files reachable during sync failures.
 - REQ-AGENT-002, REQ-GITHUB-331, REQ-TERM-013, REQ-TERM-051 and REQ-TERM-052: mark the last-used choice and keep Code launch surfaces opaque, with inline choices in the switcher.
 - REQ-STOR-016 and REQ-STOR-265: replace the standalone drawer with an opaque, workspace-bounded popover or phone sheet.

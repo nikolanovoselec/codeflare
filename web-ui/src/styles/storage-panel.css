@@ -22,13 +22,19 @@
   --storage-title-height: clamp(44px, var(--storage-available, 100dvh) - 160px, 56px);
   --storage-foot: 16px;
   --storage-handle: 0px;
-  padding: 0 16px var(--storage-foot);
+  padding: 0 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   border: 1px solid #53656d;
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
   background: #191f23;
   color: var(--color-text-primary);
   font: var(--text-base)/var(--leading-normal) var(--font-mono);
+}
+.storage-panel::after {
+  content: '';
+  flex: 0 0 var(--storage-foot);
 }
 .storage-panel-header {
   display: flex;
@@ -59,7 +65,9 @@
 .storage-panel-content {
   display: flex;
   flex-direction: column;
-  min-height: 0;
+  /* Below one control (44px), one file (52px) and the two browser borders,
+     let the panel scroll instead of collapsing either region. */
+  min-height: 98px;
 }
 .storage-panel-content .storage-browser {
   flex: 0 1 auto;
@@ -68,7 +76,14 @@
   border-radius: var(--radius-lg);
   background: #141c20;
 }
-.storage-panel .storage-drop-zone { flex: 0 1 auto; overscroll-behavior: contain; }
+.storage-panel .storage-drop-zone { flex: 0 1 auto; }
+.storage-panel .storage-error {
+  min-height: 0;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  padding: var(--space-2);
+}
+.storage-panel .storage-error > * { flex: none; }
 @media (max-width: 640px) {
   .storage-panel {
     width: 100%;
@@ -98,7 +113,6 @@
   box-sizing: border-box;
   max-height: max(44px, calc(var(--storage-available, 100dvh) - var(--storage-title-height) - var(--storage-foot) - var(--storage-handle) - 56px));
   overflow-y: auto;
-  overscroll-behavior: contain;
   padding: 5px 0;
   gap: 0;
   background: #202e35;

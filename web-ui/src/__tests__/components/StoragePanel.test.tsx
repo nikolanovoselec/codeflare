@@ -87,6 +87,8 @@ describe('Storage placement', () => {
     const layout = workspace.parentElement!;
     layout.style.setProperty('--workspace-keyboard-inset', '300px');
     await waitFor(() => expect(panel.style.maxHeight).toBe('184px'));
+    layout.style.setProperty('--workspace-keyboard-inset', '380px');
+    await waitFor(() => expect(panel.style.maxHeight).toBe('104px'));
     layout.style.removeProperty('--workspace-keyboard-inset');
     await waitFor(() => expect(panel.style.maxHeight).toBe('384px'));
   });

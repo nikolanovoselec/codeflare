@@ -861,9 +861,9 @@ describe('StorageBrowser / REQ-STOR-016 (standalone and Dashboard R2 browsing)',
       expect(screen.getByText('Failed to load files')).toBeInTheDocument();
     });
 
-    it('shows retry button in error state', () => {
+    it.each([false, true])('shows retry button in error state (standalone: %s)', standalone => {
       mockError = 'Network error';
-      render(() => <StorageBrowser />);
+      render(() => <StorageBrowser standalone={standalone} />);
 
       const retryBtn = screen.getByText('Retry');
       expect(retryBtn).toBeInTheDocument();

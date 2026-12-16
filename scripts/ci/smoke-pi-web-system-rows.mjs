@@ -1663,6 +1663,47 @@ try {
         || zone.lastElementChild.getBoundingClientRect().bottom > storage.getBoundingClientRect().bottom + 1) {
       throw Error(width + ': short Storage pane must keep the last file reachable');
     }
+    // A keyboard can leave less room than the title, controls and one file.
+    const resizeStorage = height => {
+      storage.style.maxHeight = height + 'px';
+      storage.style.setProperty('--storage-available', height + 'px');
+    };
+    resizeStorage(104);
+    controls.scrollTop += selection.getBoundingClientRect().top - controls.getBoundingClientRect().top - 1;
+    storage.scrollTop += controls.getBoundingClientRect().top - storage.getBoundingClientRect().top - 2;
+    const inside = (child, parent) => {
+      const rect = child.getBoundingClientRect(), bounds = parent.getBoundingClientRect();
+      return rect.height > 0 && rect.top >= bounds.top - 1 && rect.bottom <= bounds.bottom + 1;
+    };
+    for (const action of controls.querySelectorAll('.storage-action-btn')) {
+      if (!inside(action, controls) || !inside(action, storage)) throw Error(width + ': compact selection clipped');
+    }
+    controls.scrollTop = controls.scrollHeight;
+    if (notice.getBoundingClientRect().bottom > controls.getBoundingClientRect().bottom + 1) {
+      throw Error(width + ': compact sync notice clipped');
+    }
+    storage.scrollTop = storage.scrollHeight;
+    zone.scrollTop = zone.scrollHeight;
+    if (storage.offsetHeight > 104 || zone.clientHeight < 44 || !inside(zone.lastElementChild.firstElementChild, zone)
+        || !inside(zone.lastElementChild.firstElementChild, storage)) {
+      throw Error(width + ': compact listing clipped');
+    }
+    resizeStorage(184);
+    if (storage.scrollTop || storage.offsetHeight > 184 || controls.getBoundingClientRect().top !== controlTop) {
+      throw Error(width + ': pinned layout did not recover');
+    }
+    const failure = doc.createElement('div');
+    failure.className = 'storage-error';
+    failure.innerHTML = '<p>' + 'Folder listing temporarily unavailable. '.repeat(5) + '</p><button>Retry</button>';
+    zone.replaceWith(failure);
+    failure.scrollTop = 0;
+    if (failure.firstElementChild.getBoundingClientRect().top < failure.getBoundingClientRect().top - 1) {
+      throw Error(width + ': listing error start clipped');
+    }
+    failure.scrollTop = failure.scrollHeight;
+    if (!failure.scrollTop || !inside(failure.lastElementChild, failure) || !inside(failure.lastElementChild, storage)) {
+      throw Error(width + ': listing Retry clipped');
+    }
     storage.remove();
     verifyCodeFrame(doc, width, fullFrame);
     verifyDashboardLayout(doc, width, fullFrame, false);
