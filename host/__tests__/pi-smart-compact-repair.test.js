@@ -145,7 +145,7 @@ async function runner(t, settings) {
   const active = { ...codex, id: 'active', contextWindow: 500_000, maxTokens: 32_000 };
   return async function run({ route, mode = 'balanced', automatic = true, skipCompact = false, delays = [],
     outputs = [good], timeoutMs = 300_000, maxCalls, prepareMs = 0, alternate, target = 40_000,
-    mapped = false, stopReason = 'stop', abort = false, routes = [] } = {}) {
+    mapped = false, firstMapMs = 0, stopReason = 'stop', abort = false, routes = [] } = {}) {
     const config = compact.loadConfig();
     const model = route ? { ...active, reasoning: false, id: 'fixture/custom', ...route } : active;
     if (route) config.summaryModel = `${model.provider}/${model.id}`;
@@ -164,7 +164,8 @@ async function runner(t, settings) {
         routes.push(`${selected.provider}/${selected.id}`);
         const n = map ? -1 : index++;
         const text = map ? '{"done":["audit complete"]}' : outputs[n] ?? invalid;
-        t.mock.timers.tick(delays[n] ?? 0);
+        t.mock.timers.tick(map ? firstMapMs : delays[n] ?? 0);
+        if (map) firstMapMs = 0;
         if (abort) controller.abort();
         if (options.signal.aborted) throw new Error('Request aborted');
         return { role: 'assistant', content: [{ type: 'text', text }], stopReason: n === 0 ? stopReason : 'stop',
@@ -199,7 +200,9 @@ async function runner(t, settings) {
         allowRung2: async () => services.budget.remainingCalls() >= 1,
         complete: (selected, body, opts) => compact.trackedComplete(opts.phase, selected, body, opts, services),
       });
-      return { ...result.rc.details, summary: result.rc.finalSummary, routes, counters: result.counters };
+      return { ...result.rc.details, summary: result.rc.finalSummary, routes, counters: result.counters,
+        metrics: services.metrics.snapshot(), remainingCalls: services.budget.remainingCalls(),
+        inputTokens: services.budget.inputTokenCount(), outputTokens: services.budget.outputTokenCount() };
     } finally { clearTimeout(rc.cancellation.timeoutId); }
   };
 }
@@ -220,24 +223,50 @@ test('REQ-AGENT-335: slow Block reduction and repair across providers and custom
   }
 });
 
-test('REQ-AGENT-335: honor explicit limits and reserve time after request preparation', async t => {
-  await t.test('deadline and reserve', async sub => {
+test('REQ-AGENT-335 AC2: honor stored limits on automatic and manual reductions and maps', async t => {
+  await t.test('manual and map defaults remain provider-derived', async sub => {
     const run = await runner(sub);
-    assert.equal((await run({ delays: [150_001] })).summarySource, 'fallback');
-    assert.equal((await run({ timeoutMs: 40_000, prepareMs: 29_900, delays: [99] })).engineRung, 1);
-    assert.equal((await run({ timeoutMs: 40_000, prepareMs: 29_900, delays: [101] })).summarySource, 'fallback');
-    const late = await run({ timeoutMs: 40_000, prepareMs: 30_001 });
+    assert.equal((await run({ automatic: false, delays: [110_000] })).summarySource, 'fallback');
+    assert.equal((await run({ mapped: true, firstMapMs: 110_000 })).counters.mapFallbacks, 1);
+  });
+  await t.test('a shorter limit bounds each reducer', async sub => {
+    const run = await runner(sub, { codexMaxCallMs: 30_000 });
+    for (const automatic of [true, false]) {
+      assert.equal((await run({ automatic, delays: [30_001] })).summarySource, 'fallback');
+      assert.equal((await run({ automatic, delays: [29_999] })).summarySource, 'llm');
+    }
+  });
+  await t.test('a longer limit lets manual summaries finish', async sub => {
+    const run = await runner(sub, { codexMaxCallMs: 120_000 });
+    assert.equal((await run({ automatic: false, delays: [110_000] })).summarySource, 'llm');
+  });
+  await t.test('maps honor the stored limit instead of either reducer default', async sub => {
+    const run = await runner(sub, { codexMaxCallMs: 120_000 });
+    assert.equal((await run({ mapped: true, firstMapMs: 110_000 })).counters.mapFallbacks, 0);
+    assert.equal((await run({ mapped: true, firstMapMs: 120_001 })).counters.mapFallbacks, 1);
+  });
+});
+
+test('REQ-AGENT-335 AC4: reserve fallback time after preparation and charge only dispatched calls', async t => {
+  const run = await runner(t);
+  assert.equal((await run({ delays: [150_001] })).summarySource, 'fallback');
+  assert.equal((await run({ timeoutMs: 40_000, prepareMs: 29_900, delays: [99] })).engineRung, 1);
+  const dispatched = await run({ timeoutMs: 40_000, prepareMs: 29_900, delays: [101], maxCalls: 1 });
+  assert.equal(dispatched.summarySource, 'fallback');
+  assert.equal(dispatched.remainingCalls, 0);
+  assert.deepEqual(dispatched.metrics.map(call => call.success), [false]);
+  for (const prepareMs of [30_000, 30_001]) {
+    const late = await run({ timeoutMs: 40_000, prepareMs, maxCalls: 1 });
     assert.deepEqual(late.routes, []);
     assert.equal(late.summarySource, 'fallback');
-    const lateRepair = await run({ timeoutMs: 40_000, outputs: [invalid, good], delays: [29_900, 101] });
-    assert.equal(lateRepair.summarySource, 'fallback');
-    assert.equal((await run({ automatic: false, delays: [110_000] })).summarySource, 'fallback');
-  });
-  await t.test('stored override', async sub => {
-    const run = await runner(sub, { codexMaxCallMs: 30_000 });
-    assert.equal((await run({ delays: [30_001] })).summarySource, 'fallback');
-    assert.equal((await run({ delays: [29_999] })).summarySource, 'llm');
-  });
+    assert.equal(late.llmCalls, 0);
+    assert.deepEqual(late.metrics, []);
+    assert.equal(late.remainingCalls, 1);
+    assert.equal(late.inputTokens, 0);
+    assert.equal(late.outputTokens, 0);
+  }
+  const lateRepair = await run({ timeoutMs: 40_000, outputs: [invalid, good], delays: [29_900, 101] });
+  assert.equal(lateRepair.summarySource, 'fallback');
 });
 
 test('REQ-AGENT-335: repair only rejected drafts with spare capacity and preserve alternative routes', async t => {
@@ -294,7 +323,7 @@ test('REQ-AGENT-222 AC7: notifier warns with simulated consecutive applied fallb
   assert.match(receipts[1].text, /2 summaries in a row fell back.*reducer output invalid/);
 });
 
-test('REQ-AGENT-222 AC4: retain local project memory and session navigation without a second compactor', async t => {
+test('REQ-AGENT-336: retain local project memory and session navigation without a second compactor', async t => {
   const { compact, temp, legacy } = await fixture(t, {
     zeroCallEnabled: false, contextAnchorStatusEnabled: false, adaptiveDamageFeedback: true,
   });

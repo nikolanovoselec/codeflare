@@ -7,7 +7,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 ## 2026-12-16
 
 - REQ-OPS-025 and REQ-OPS-178: keep both isolated output streams inert and report rejected Smart Compact and Smart Session versions and the patch after command restoration.
-- REQ-AGENT-222 and REQ-AGENT-335: move to Block and separate session navigation, retaining local project memory. Bound automatic reducer recovery across providers by spare calls and time remaining at dispatch.
+- REQ-AGENT-222 and REQ-AGENT-336: move to Block and separate session navigation, retaining project-scoped SQLite memory and existing anchors.
+- REQ-AGENT-335: honor explicit timeouts on reductions and maps. Bound automatic recovery by spare calls and time remaining at dispatch, without charging for refused requests.
 - REQ-TERM-051 and REQ-TERM-053: separate inline Code launch from card presentation.
 - REQ-STOR-265: keep listing errors, Retry and files reachable when the keyboard leaves too little room for pinned controls.
 - REQ-TERM-052 and REQ-STOR-265: bound the Code switcher to the unobscured pane and keep files reachable during sync failures.

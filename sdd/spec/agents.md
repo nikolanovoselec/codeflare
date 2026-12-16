@@ -6464,9 +6464,9 @@ None.
 **Acceptance Criteria:**
 
 1. Both Pi modes install the integrity-locked Smart Compact and Smart Session packages once each. <!-- @impl: entrypoint.sh::configure_pi_packages_and_review_inventory --> <!-- @test: host/__tests__/pi-settings-packages.test.js (REQ-AGENT-222 AC1: activate Smart Compact and Session exactly once) --> <!-- @test: host/__tests__/pi-smart-compact-repair.test.js (REQ-AGENT-222 AC1: offline Pi loads one owner for each Smart tool on startup and reload) -->
-2. Startup applies the complete pinned configuration, including all three budget profiles, model selectors, thinking, tool settings, and advanced limits. It keeps [lost-detail monitoring](https://github.com/alpertarhan/pi-smart-compact/blob/v11.0.0/packages/compact/src/app/steps/persist.ts#L100-L141) and secret scrubbing enabled and disables approval prompts and backups. <!-- @impl: preseed/agents/pi/extensions/00-smart-compact-config.ts::configureSmartCompact --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-223 AC1: enforces Smart Compact before Pi discovery and preserves unrelated settings) -->
+2. Startup applies the complete pinned configuration: all three budget profiles, model selectors, thinking, tool settings and advanced limits, with [lost-detail monitoring](https://github.com/alpertarhan/pi-smart-compact/blob/v11.0.0/packages/compact/src/app/steps/persist.ts#L100-L141), secret scrubbing and context hygiene enabled, and approval prompts, backups and the footer disabled. <!-- @impl: preseed/agents/pi/extensions/00-smart-compact-config.ts::configureSmartCompact --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-223 AC1: enforces Smart Compact before Pi discovery and preserves unrelated settings) -->
 3. Startup and missing-settings defaults use Auto mode with background preparation at 70% and idle compaction eligibility at 75% of the active context window. <!-- @test: src/__tests__/lib/pi-smart-compact-config.test.ts (REQ-AGENT-223: initializes an absent settings file with the managed Auto preset) --> <!-- @impl: preseed/agents/pi/extensions/00-smart-compact-config.ts::configureSmartCompact --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-223 AC1: enforces Smart Compact before Pi discovery and preserves unrelated settings) -->
-4. Local Smart Compact recall, save and history load through `capability`, not at bootstrap. `smart_compact` remains unavailable through `capability`. The footer stays disabled and context hygiene enabled. Smart Session reads existing anchors without migration warnings. <!-- @impl: scripts/patch-pi-smart-compact-repair.mjs::managedSettings --> <!-- @impl: preseed/agents/pi/extensions/00-smart-compact-config.ts::configureSmartCompact --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-223 AC1: enforces Smart Compact before Pi discovery and preserves unrelated settings) --> <!-- @impl: scripts/patch-pi-smart-compact-repair.mjs::prepareMemoryTools --> <!-- @test: host/__tests__/pi-smart-compact-repair.test.js (REQ-AGENT-222 AC4: retain local project memory and session navigation without a second compactor) --> <!-- @test: src/__tests__/lib/pi-capabilities.test.ts (REQ-AGENT-222 AC4: discovers and activates Smart Compact recall, save, and history after bootstrap) -->
+4. After bootstrap, `capability` allows discovery and activation of Smart Compact’s initially hidden recall, save and history tools but excludes `smart_compact`. <!-- @impl: preseed/agents/pi/extensions/capability-helpers.ts::activateRegisteredTools --> <!-- @impl: preseed/agents/pi/extensions/capability-helpers.ts::isToolDisabledByPolicy --> <!-- @test: src/__tests__/lib/pi-capabilities.test.ts (REQ-AGENT-222 AC4: discovers and activates Smart Compact recall, save, and history after bootstrap) -->
 5. Automatic Thorough retains the four-call cap. After required map calls and reduction, up to two spare calls can correct invalid or truncated output on the inherited model. <!-- @impl: scripts/patch-pi-smart-compact-repair.mjs::patchSmartCompact --> <!-- @test: host/__tests__/pi-smart-compact-repair.test.js (REQ-AGENT-222 AC5: Thorough preserves maps and bounds same-model recovery) -->
 6. Block fallback must pass the [yield gate](https://github.com/alpertarhan/pi-smart-compact/blob/v11.0.0/packages/compact/src/engine/run.ts#L395-L415). Rejection leaves [native Pi compaction](https://github.com/alpertarhan/pi-smart-compact/blob/v11.0.0/packages/compact/src/index.ts#L495-L541) available. <!-- @test: host/__tests__/pi-smart-compact-repair.test.js (REQ-AGENT-222 AC6: carry user evidence through fallback and reject insufficient savings) --> <!-- @manual: Inspect the pinned yield and application boundary. -->
 7. Consecutive applied fallbacks trigger the pinned Smart Compact release’s existing [warning](https://github.com/alpertarhan/pi-smart-compact/blob/v11.0.0/packages/compact/src/ui/overlays.ts#L145-L173). <!-- @test: host/__tests__/pi-smart-compact-repair.test.js (REQ-AGENT-222 AC7: notifier warns with simulated consecutive applied fallback history) --> <!-- @manual: Inspect the pinned applied-result notification path. -->
@@ -6494,8 +6494,9 @@ None.
 **Acceptance Criteria:**
 
 1. Automatic Block reducer calls across providers and custom models default to 150 seconds, including single-pass summaries and repairs. <!-- @impl: scripts/patch-pi-smart-compact-repair.mjs::CODEFLARE_FINAL_CALL_MS = 150000 --> <!-- @impl: scripts/patch-pi-smart-compact-repair.mjs::patchSmartCompact --> <!-- @test: host/__tests__/pi-smart-compact-repair.test.js (REQ-AGENT-335: slow Block reduction and repair across providers and custom models) -->
-2. Explicit call timeouts override the default. At dispatch, reserve ten seconds of remaining automatic run time for fallback; do not send a request if preparation consumed the allowance. <!-- @impl: scripts/patch-pi-smart-compact-repair.mjs::CODEFLARE_FINAL_RESERVE_MS = 10000 --> <!-- @impl: scripts/patch-pi-smart-compact-repair.mjs::codeflareDispatchOptions --> <!-- @test: host/__tests__/pi-smart-compact-repair.test.js (REQ-AGENT-335: honor explicit limits and reserve time after request preparation) -->
+2. Explicit call timeouts take precedence over defaults for automatic and manual reductions and map calls. <!-- @impl: scripts/patch-pi-smart-compact-repair.mjs::patchSmartCompact --> <!-- @test: host/__tests__/pi-smart-compact-repair.test.js (REQ-AGENT-335 AC2: honor stored limits on automatic and manual reductions and maps) -->
 3. Automatic Fast and Balanced may use one spare call to repair invalid or truncated reducer output on the inherited model. Retain the configured alternate route and validate all results. <!-- @impl: scripts/patch-pi-smart-compact-repair.mjs::patchSmartCompact --> <!-- @test: host/__tests__/pi-smart-compact-repair.test.js (REQ-AGENT-335: repair only rejected drafts with spare capacity and preserve alternative routes) -->
+4. At dispatch, automatic reductions reserve ten seconds for fallback. If preparation leaves no allowance, skip the request without charging the run budget or recording a provider failure. <!-- @impl: scripts/patch-pi-smart-compact-repair.mjs::CODEFLARE_FINAL_RESERVE_MS = 10000 --> <!-- @impl: scripts/patch-pi-smart-compact-repair.mjs::codeflareDispatchOptions --> <!-- @test: host/__tests__/pi-smart-compact-repair.test.js (REQ-AGENT-335 AC4: reserve fallback time after preparation and charge only dispatched calls) -->
 
 **Constraints:**
 
@@ -6506,6 +6507,30 @@ None.
 **Dependencies:** [REQ-AGENT-222](#req-agent-222-pi-smart-compact-defaults)
 
 **Verification:** Automated: [Smart Compact recovery](../../host/__tests__/pi-smart-compact-repair.test.js)
+
+**Status:** Implemented
+
+---
+
+### REQ-AGENT-336: Smart Compact memory and session compatibility
+
+**Intent:** Users keep their local project memories and session checkpoints across the Smart Compact upgrade.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. With `memoryBackend: local`, recall returns existing SQLite memories only within their original project. <!-- @impl: scripts/patch-pi-smart-compact-repair.mjs::prepareMemoryTools --> <!-- @test: host/__tests__/pi-smart-compact-repair.test.js (REQ-AGENT-336: retain local project memory and session navigation without a second compactor) -->
+2. New memories saved locally remain available through recall in the same project. <!-- @impl: scripts/patch-pi-smart-compact-repair.mjs::prepareMemoryTools --> <!-- @test: host/__tests__/pi-smart-compact-repair.test.js (REQ-AGENT-336: retain local project memory and session navigation without a second compactor) -->
+3. Smart Session reads existing anchors without migration warnings under the managed local profile. <!-- @impl: scripts/patch-pi-smart-compact-repair.mjs::managedSettings --> <!-- @test: host/__tests__/pi-smart-compact-repair.test.js (REQ-AGENT-336: retain local project memory and session navigation without a second compactor) -->
+
+**Constraints:** The compatibility library must not register a second compactor.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AGENT-222](#req-agent-222-pi-smart-compact-defaults)
+
+**Verification:** Automated: [Local memory and navigation](../../host/__tests__/pi-smart-compact-repair.test.js)
 
 **Status:** Implemented
 

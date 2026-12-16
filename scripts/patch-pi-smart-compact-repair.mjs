@@ -57,13 +57,11 @@ function patchSmartCompact(expected, directory) {
   // v11 composes the provider client for each run. Its minified identifiers are
   // private to the digest above. Keep the clock and budget owned by prepareRun.
   replace('let i=Dd(t,e.mode,e);', `let i=Dd(t,e.mode,e);
-    if (e.flags.autoTriggered && !e.flags.skipCompact) {
-      e.services.codeflareAutomatic = true;
-      const limit = t.codexMaxCallMs;
-      if (Number.isSafeInteger(limit) && limit >= 5000 && limit <= 3600000) e.services.codeflareFinalCallMs = limit;
-    }`);
-  // trackedComplete has already scrubbed and priced the request. Apply the
-  // remaining allowance at dispatch, not when entering the Block engine.
+    const limit = t.codexMaxCallMs;
+    if (Number.isSafeInteger(limit) && limit >= 5000 && limit <= 3600000) e.services.codexWatchdogMs = limit;
+    e.services.codeflareAutomatic = e.flags.autoTriggered && !e.flags.skipCompact;`);
+  // cacheOpts already resolves per-call overrides ahead of the run watchdog.
+  // Only automatic reduction gets a different default and a fallback reserve.
   replace('async function ka(e,t,n,o,r){', `
 const CODEFLARE_FINAL_CALL_MS = 150000;
 const CODEFLARE_FINAL_RESERVE_MS = 10000;
@@ -74,11 +72,17 @@ function codeflareDispatchOptions(phase, services, options) {
     ? budget.maxLatencyMs - (budget.clock.now() - budget.startedAt) - CODEFLARE_FINAL_RESERVE_MS
     : Infinity;
   if (remaining <= 0) throw new Nn("latency");
-  const timeout = options.codexWatchdogMs || services.codeflareFinalCallMs || CODEFLARE_FINAL_CALL_MS;
+  const timeout = options.codexWatchdogMs || CODEFLARE_FINAL_CALL_MS;
   return { ...options, codexWatchdogMs: Math.min(timeout, remaining) };
 }
 async function ka(e,t,n,o,r){`);
-  replace('b=await s.llm.complete(t,i,f)', 'b=await s.llm.complete(t,i,codeflareDispatchOptions(e,s,f))');
+  // Finish request preparation before charging calls or tokens. A refusal here
+  // is a budget decision, not a failed provider attempt in the metrics sink.
+  replace('let m=s.budget.reserveCall(l,c??0),d=Date.now(),p=s.isUsingOAuth?.(t)??!1;try{let h=',
+    'let p=s.isUsingOAuth?.(t)??!1,h=');
+  replace('f=ob(y,t.provider,e,s),b=await s.llm.complete(t,i,f)', `f=codeflareDispatchOptions(e,s,ob(y,t.provider,e,s));
+    const m=s.budget.reserveCall(l,c??0),d=Date.now();
+    try{let b=await s.llm.complete(t,i,f)`);
 
   // The reducer ladder already validates each attempt. Keep the native second
   // route when configured; only repair malformed drafts on the inherited model.
