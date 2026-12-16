@@ -44,8 +44,10 @@ async function terminal(t, { mode = 'tui' } = {}) {
   let header, footer, editor, indicator, usageReads = 0;
   let usage = { percent: 25, tokens: 25000, contextWindow: 100000 };
   const theme = { fg: (_color, text) => `\x1b[36m${text}\x1b[39m`, bold: text => text };
-  const ctx = { mode, hasUI: true, cwd: dir, model: { id: 'fixture-model' },
-    sessionManager: { getCwd: () => dir, getLeafId: () => 'same-leaf', getEntries: () => [], getSessionName: () => undefined },
+  const ctx = { mode, hasUI: true, cwd: dir,
+    model: { id: 'fixture-model', api: 'openai-responses', contextWindow: 100000 },
+    sessionManager: { getCwd: () => dir, getSessionId: () => 'same-session', getLeafId: () => 'same-leaf',
+      getEntries: () => [], getSessionName: () => undefined },
     getContextUsage() { usageReads++; return usage; },
     ui: {
       theme,
@@ -112,7 +114,7 @@ test('REQ-AGENT-056 AC5: keeps Pi’s default working spinner in Code', async t 
 
 test('REQ-AGENT-056 AC6: shows fresh context and the bar with one usage read per footer draw', async t => {
   const { footer, usageReads, setUsage } = await terminal(t);
-  const draw = () => footer.render(80).map(stripTerminalSequences).join('\n');
+  const draw = (width = 80) => footer.render(width).map(stripTerminalSequences).join('\n');
   const before = usageReads();
   const first = draw();
   assert.match(first, /\[.+\].*25\.0%/);
@@ -123,4 +125,10 @@ test('REQ-AGENT-056 AC6: shows fresh context and the bar with one usage read per
   assert.match(second, /\[.+\].*75\.0%/);
   assert.notEqual(first.match(/\[.+?\]/)?.[0], second.match(/\[.+?\]/)?.[0]);
   assert.equal(usageReads() - before, 2, 'the next draw reads current usage even with the same leaf');
+  setUsage(undefined);
+  assert.doesNotMatch(draw(), /75\.0%/);
+  assert.equal(usageReads() - before, 3, 'an unavailable sample is also shared within the draw');
+  setUsage({ percent: 50, tokens: 50000, contextWindow: 100000 });
+  assert.match(draw(20), /50\.0%/);
+  assert.equal(usageReads() - before, 4, 'the compact footer refreshes after unavailable usage');
 });

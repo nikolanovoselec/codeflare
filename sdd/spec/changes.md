@@ -4,6 +4,10 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-16
+
+- REQ-IDE-059: require the official Claude startup loader and its separate extension bundle before staging.
+
 ## 2026-12-15
 
 - REQ-VAULT-016: reject ambiguous references to a shared heading instead of silently assigning them to the first capture.
