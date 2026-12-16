@@ -20,6 +20,47 @@ interface StorageBrowserProps {
   verifyPolicy?: () => boolean | Promise<boolean>;
 }
 
+const SyncNotices: Component = () => (
+  <>
+    <Show when={sessionStore.sessions.some((session) => session.status === 'running' && sessionStore.getMetricsForSession(session.id)?.syncStatus === 'failed')}>
+      <div class="storage-sync-notice storage-sync-notice--error" role="status" aria-live="polite">
+        Sync failed. If local disk is full, free local space, then click the cloud Sync now button to retry. Deleting only from R2 does not immediately free local disk space.
+      </div>
+    </Show>
+
+    {/* REQ-STOR-015: ephemeral notice for sync results that the user
+        should see beyond a tooltip-on-hover. Only renders for the
+        two non-trivial outcomes: no running sessions (the trigger
+        was a no-op), and failures. Successful syncs stay silent
+        because the listing refresh is the visible confirmation. The
+        store auto-clears syncResult after SYNC_RESULT_DISPLAY_MS so
+        the notice disappears on its own. */}
+    <Show
+      when={
+        !storageStore.syncing &&
+        storageStore.syncResult &&
+        (storageStore.syncResult.total === 0 || storageStore.syncResult.failed > 0)
+      }
+    >
+      <div
+        class="storage-sync-notice"
+        classList={{
+          'storage-sync-notice--info': storageStore.syncResult?.total === 0,
+          'storage-sync-notice--error': (storageStore.syncResult?.failed ?? 0) > 0,
+        }}
+        role="status"
+        aria-live="polite"
+      >
+        {storageStore.syncResult?.total === 0
+          ? 'No running sessions to sync. Start a session to push files to the container.'
+          : `Sync failed on ${storageStore.syncResult?.failed} session${storageStore.syncResult?.failed === 1 ? '' : 's'}${
+              storageStore.syncResult?.lastError ? `: ${storageStore.syncResult.lastError}` : '.'
+            }`}
+      </div>
+    </Show>
+  </>
+);
+
 const StorageBrowser: Component<StorageBrowserProps> = (props) => {
   const [isDragOver, setIsDragOver] = createSignal(false);
   // SEARCH UI DISABLED 2026-05-18 (sync-v2): the setter is unused at
@@ -314,44 +355,9 @@ const StorageBrowser: Component<StorageBrowserProps> = (props) => {
           }}
           onDownloadSelected={handleDownloadSelected}
         />
+        <Show when={props.standalone}><SyncNotices /></Show>
       </div>
-
-      <Show when={sessionStore.sessions.some((session) => session.status === 'running' && sessionStore.getMetricsForSession(session.id)?.syncStatus === 'failed')}>
-        <div class="storage-sync-notice storage-sync-notice--error" role="status" aria-live="polite">
-          Sync failed. If local disk is full, free local space, then click the cloud Sync now button to retry. Deleting only from R2 does not immediately free local disk space.
-        </div>
-      </Show>
-
-      {/* REQ-STOR-015: ephemeral notice for sync results that the user
-          should see beyond a tooltip-on-hover. Only renders for the
-          two non-trivial outcomes: no running sessions (the trigger
-          was a no-op), and failures. Successful syncs stay silent
-          because the listing refresh is the visible confirmation. The
-          store auto-clears syncResult after SYNC_RESULT_DISPLAY_MS so
-          the notice disappears on its own. */}
-      <Show
-        when={
-          !storageStore.syncing &&
-          storageStore.syncResult &&
-          (storageStore.syncResult.total === 0 || storageStore.syncResult.failed > 0)
-        }
-      >
-        <div
-          class="storage-sync-notice"
-          classList={{
-            'storage-sync-notice--info': storageStore.syncResult?.total === 0,
-            'storage-sync-notice--error': (storageStore.syncResult?.failed ?? 0) > 0,
-          }}
-          role="status"
-          aria-live="polite"
-        >
-          {storageStore.syncResult?.total === 0
-            ? 'No running sessions to sync. Start a session to push files to the container.'
-            : `Sync failed on ${storageStore.syncResult?.failed} session${storageStore.syncResult?.failed === 1 ? '' : 's'}${
-                storageStore.syncResult?.lastError ? `: ${storageStore.syncResult.lastError}` : '.'
-              }`}
-        </div>
-      </Show>
+      <Show when={!props.standalone}><SyncNotices /></Show>
 
       <input
         ref={fileInputRef}

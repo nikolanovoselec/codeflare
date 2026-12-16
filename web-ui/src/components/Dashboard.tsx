@@ -128,6 +128,11 @@ const Dashboard: Component<DashboardProps> = (props) => {
     : sessionStore.bucketMigrating
       ? (sessionStore.bucketMigrationPercent != null ? `Migrating ${sessionStore.bucketMigrationPercent}%` : 'Migrating')
       : null;
+  createEffect(() => {
+    if (showCreateDialog() && (sessionCreateDisabled() || sessionStore.isAtSessionLimit() || sessionStore.preseedUpgradeFailed || directPiLaunch())) {
+      setShowCreateDialog(false);
+    }
+  });
   const showUpgradeRecovery = () => sessionStore.preseedUpgradeFailed
     && !sessionStore.preseedUpgrading
     && !migrationStatus()

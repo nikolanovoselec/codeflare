@@ -113,7 +113,7 @@ const FileList: Component<FileListProps> = (props) => {
                 />
               </Show>
               <Show when={props.standalone}>
-                <span class="storage-item-icon-dot" />
+                <Icon path={mdiFolderOutline} size={19} class="storage-item-icon" aria-hidden="true" />
                 <span class="storage-item-name">{special?.label ?? rawName}</span>
               </Show>
               <Show when={special} keyed fallback={!props.standalone && <Icon path={mdiFolderOutline} size={16} class="storage-item-icon" />}>
@@ -185,11 +185,11 @@ const FileList: Component<FileListProps> = (props) => {
                   }}
                 />
               </Show>
-              <Show when={props.standalone} fallback={<Icon path={mdiFileDocumentOutline} size={16} class="storage-item-icon" />}>
-                <span class="storage-item-icon-dot" style={{ "background-color": getFileIcon(name).color }} />
-              </Show>
+              <Icon path={mdiFileDocumentOutline} size={props.standalone ? 19 : 16} class="storage-item-icon"
+                aria-label={props.standalone ? getFileIcon(name).label : undefined} />
               <span
                 class="storage-item-name"
+                title={props.standalone ? name : undefined}
                 onClick={(e) => {
                   if (props.selectionModeEnabled()) {
                     props.applySelection(`f:${obj.key}`, e.shiftKey);

@@ -831,11 +831,11 @@ set -e
 UV_ARCHIVE=/tmp/uv-x86_64-unknown-linux-gnu.tar.gz
 curl -fsSL "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-x86_64-unknown-linux-gnu.tar.gz" -o "$UV_ARCHIVE"
 echo "${UV_X86_64_LINUX_SHA256}  $UV_ARCHIVE" | sha256sum -c -
-mkdir -p /root/.local/bin
 tar -xzf "$UV_ARCHIVE" -C /tmp
-install -m 0755 /tmp/uv-x86_64-unknown-linux-gnu/uv /root/.local/bin/uv
+install -m 0755 /tmp/uv-x86_64-unknown-linux-gnu/uv /usr/local/bin/uv
 rm -rf "$UV_ARCHIVE" /tmp/uv-x86_64-unknown-linux-gnu
-export PATH="/root/.local/bin:$PATH"
+test "$(command -v uv)" = /usr/local/bin/uv
+test "$(uv --version | cut -d ' ' -f 2)" = "$UV_VERSION"
 
 VER=$(jq -r '.version // empty' /tmp/graphify-plugin.json)
 if [ -z "$VER" ]; then
@@ -885,9 +885,6 @@ uv tool run --from graphifyy python3 -c "import graphify.serve; from importlib.m
 rm -f /tmp/graphify-plugin.json
 
 EOF
-
-# Make uv-installed shims available to all users (entrypoint runs as root)
-ENV PATH="/root/.local/bin:${PATH}"
 
 # V8 compile cache warm-up: Pre-populate Node.js V8 compile cache at Docker build time.
 # Running --version triggers V8 to compile and cache bytecode for each CLI's JavaScript.
