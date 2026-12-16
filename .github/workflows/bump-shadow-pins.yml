@@ -1510,8 +1510,8 @@ jobs:
             local status=$?
             # Keep candidate output inert, even if it ended without a newline.
             printf '\n::%s::\n' "$marker"
-            if [[ "$status" != 0 && "$PKG" == pi-smart-compact ]]; then
-              printf '::error title=Smart Compact qualification failed::pi-smart-compact@%s blocked. Check the isolated log, scripts/patch-pi-smart-compact-repair.mjs and its recovery tests before updating the pin.\n' "$LAT"
+            if [[ "$status" != 0 && ( "$PKG" == pi-smart-compact || "$PKG" == pi-smart-session ) ]]; then
+              printf '::error title=Smart Compact qualification failed::%s@%s blocked. Check the isolated log, scripts/patch-pi-smart-compact-repair.mjs and its recovery tests before updating the pin.\n' "$PKG" "$LAT"
             fi
             exit "$status"
           }
@@ -1524,7 +1524,7 @@ jobs:
               tar -C /source --exclude=./.git -cf - . | tar -C "$work" -xf -
               cd "$work"
               bash scripts/ci/qualify-pi-extension.sh
-            '
+            ' 2>&1
 
       - name: Retain qualification receipt
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

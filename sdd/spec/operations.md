@@ -910,7 +910,7 @@ CI/CD pipeline, testing strategy, deployment workflow, container sizing, and cos
 3. Those jobs regenerate the embedded agent seed from the updated manifest and lockfile. <!-- @impl: .github/workflows/bump-shadow-pins.yml::context-mode --> <!-- @impl: .github/workflows/bump-shadow-pins.yml::pi-extensions-publish --> <!-- @manual -->
 4. A Pi runtime-agent bump updates the shared image-tools lock, both prewarm dependency/override pins and lock, bundled-dependency integrity corrections, and embedded seed atomically. <!-- @impl: .github/workflows/bump-shadow-pins.yml::agent-clis --> <!-- @impl: scripts/update-pi-runtime-artifacts.mjs::updatePiRuntimeArtifacts --> <!-- @test: host/__tests__/npm-tool-manifest-update.test.js (REQ-OPS-025 AC4: updates every Pi runtime and prewarm artifact through one fail-closed operation) -->
 5. A Pi-extension bump aligns matching pins in both runtime manifests and installation specifications, preserving unrelated dependencies. <!-- @impl: .github/workflows/bump-shadow-pins.yml::pi-extensions --> <!-- @test: src/__tests__/ci/suite-gates.test.ts (REQ-OPS-025 AC5: Pi extension bumps align both runtime manifests and install specs) -->
-6. Plan Mode, Goal, Todo Loop, Subagents and Smart Compact bumps require exact locked image transforms. Todo Loop’s default-pause and Smart Compact’s transforms check version and source. Smart Compact requires the reviewed bundle as sole entrypoint and passing behavior tests. Its failed isolated qualification names the version and patch in an Actions error after restoring commands. Rejection blocks receipt upload, branch push and PR creation. <!-- @test: host/__tests__/pi-shadow-pin-update.test.js (REQ-OPS-025 AC6: Shadow Pins reports Smart Compact qualification failure after restoring Actions commands) --> <!-- @impl: .github/workflows/bump-shadow-pins.yml::pi-extensions --> <!-- @impl: scripts/ci/qualify-pi-extension.sh::pi-smart-compact --> <!-- @test: host/__tests__/pi-smart-compact-repair.test.js (REQ-OPS-025: Smart Compact rejects incompatible candidates without writing) --> <!-- @manual: Inspect hosted transform acceptance and rejection on exact locked candidates; local fixtures do not establish non-publication. -->
+6. Plan Mode, Goal, Todo Loop, Subagents, Smart Compact and Smart Session require exact locked image transforms. Rejection blocks receipt upload, push and PR creation. Todo Loop and both Smart packages check version and source; each Smart entrypoint must be exclusive and behavior-tested. <!-- @impl: .github/workflows/bump-shadow-pins.yml::pi-extensions --> <!-- @impl: scripts/ci/qualify-pi-extension.sh::pi-smart-compact --> <!-- @test: host/__tests__/pi-smart-compact-repair.test.js (REQ-OPS-025: Smart Compact rejects incompatible candidates without writing) --> <!-- @manual: Inspect hosted transform acceptance and rejection on exact locked candidates; local fixtures do not establish non-publication. -->
 7. Generated-artifact validation rejects drift in context-mode bump candidates. <!-- @impl: .github/workflows/test.yml::agent-seed.generated.ts is stale --> <!-- @manual -->
 
 **Notes:** See [Shadow pin acceptance record inspection](../../documentation/lanes/ci-cd.md#shadow-pin-acceptance-record-inspection).
@@ -932,7 +932,30 @@ CI/CD pipeline, testing strategy, deployment workflow, container sizing, and cos
 
 **Dependencies:** [REQ-OPS-020](#req-ops-020-shadow-pin-version-bump-automation), [REQ-OPS-033](#req-ops-033-lock-backed-npm-bump-coherence), [REQ-AGENT-006](agents.md#req-agent-006-preseed-configs-generated-from-single-source-of-truth)
 
-**Verification:** Automated: [npm-package-lock-regeneration.test.js](../../host/__tests__/npm-package-lock-regeneration.test.js), [npm-tool-manifest-update.test.js](../../host/__tests__/npm-tool-manifest-update.test.js), [suite-gates.test.ts](../../src/__tests__/ci/suite-gates.test.ts), [semver-forward.test.js](../../host/__tests__/semver-forward.test.js), [pi-shadow-pin-update.test.js](../../host/__tests__/pi-shadow-pin-update.test.js), [pi-smart-compact-repair.test.js](../../host/__tests__/pi-smart-compact-repair.test.js); Manual: [Shadow pin acceptance record inspection](../../documentation/lanes/ci-cd.md#shadow-pin-acceptance-record-inspection)
+**Verification:** Automated: [npm-package-lock-regeneration.test.js](../../host/__tests__/npm-package-lock-regeneration.test.js), [npm-tool-manifest-update.test.js](../../host/__tests__/npm-tool-manifest-update.test.js), [suite-gates.test.ts](../../src/__tests__/ci/suite-gates.test.ts), [semver-forward.test.js](../../host/__tests__/semver-forward.test.js), [pi-smart-compact-repair.test.js](../../host/__tests__/pi-smart-compact-repair.test.js); Manual: [Shadow pin acceptance record inspection](../../documentation/lanes/ci-cd.md#shadow-pin-acceptance-record-inspection)
+
+**Status:** Implemented
+
+---
+
+### REQ-OPS-178: Smart Compact qualification diagnostics
+
+**Intent:** Operators can identify a blocked Smart Compact bump without treating candidate output as workflow commands.
+
+**Applies To:** Operator
+
+**Acceptance Criteria:**
+
+1. Both candidate output streams remain inside the suspended Actions command region, even without trailing newlines. <!-- @impl: .github/workflows/bump-shadow-pins.yml::pi-extensions --> <!-- @test: host/__tests__/pi-shadow-pin-update.test.js (REQ-OPS-178: Shadow Pins reports Smart Compact qualification failure after restoring Actions commands) -->
+2. A failed isolated Smart Compact or Smart Session qualification reports the package, version and patch in an Actions error after command restoration and retains the failure status. <!-- @impl: .github/workflows/bump-shadow-pins.yml::finish_qualification --> <!-- @test: host/__tests__/pi-shadow-pin-update.test.js (REQ-OPS-178: Shadow Pins reports Smart Compact qualification failure after restoring Actions commands) -->
+
+**Constraints:** None.
+
+**Priority:** P2
+
+**Dependencies:** [REQ-OPS-025](#req-ops-025-pi-preseed-bump-artifact-coherence)
+
+**Verification:** Automated: [pi-shadow-pin-update.test.js](../../host/__tests__/pi-shadow-pin-update.test.js)
 
 **Status:** Implemented
 
