@@ -950,7 +950,6 @@ function sendDueExtractionMessages(
         : vaultSuccessQualifies(paths, item.request as VaultExtractRequest, reminder),
     });
     for (let reminder = 0; reminder < facts.launchCount; reminder++) queued.delete(`${item.job}:${item.request.requestId}:${reminder}`);
-    if (item.job === "vault-extract" && facts.stopped) continue;
     const due = extractionDue(facts);
     if (due.kind === "launch" && !queued.has(`${item.job}:${item.request.requestId}:${due.reminder}`)) {
       launches.push(dueItem(paths, item.request, item.job, due.reminder));
@@ -961,10 +960,10 @@ function sendDueExtractionMessages(
         cleanupVaultRequest(paths, vault);
         return true;
       })) continue;
-      giveups.push({ requestId: item.request.requestId, jobType: item.job });
+      giveups.push({ requestId: item.request.requestId, jobType: item.job, ...(facts.stalledOut && { stalledOut: true }) });
     }
   }
-  if (trim?.giveup === true) giveups.push({ requestId: trim.requestId, jobType: "transcript-trim" });
+  if (trim?.giveup === true) giveups.push({ requestId: trim.requestId, jobType: "transcript-trim", ...(trim.stalledOut === true && { stalledOut: true }) });
   else if (trim && !queued.has(`${String(trim.jobType)}:${String(trim.requestId)}:${String(trim.reminder)}`)) launches.push(trim);
   const dispatch = (items: Array<Record<string, unknown>>) => {
     if (!items.length) return;
@@ -1038,7 +1037,7 @@ function sendDueExtractionMessages(
   }
   if (giveups.length > 0) {
     const jobs = giveups.map((item) => (
-      `- \`${String(item.jobType)}\` · request \`${String(item.requestId)}\` · 6/6 failed calls`
+      `- \`${String(item.jobType)}\` · request \`${String(item.requestId)}\` · ${item.stalledOut ? "3 consecutive watchdog timeouts" : "6/6 failed calls"}`
     ));
     const next = giveups.flatMap((item) => item.jobType === "memory-capture"
       ? [`- \`memory-capture\`: a new request may re-arm after ${MEMORY_EVERY_N_PROMPTS} later real user prompts`]

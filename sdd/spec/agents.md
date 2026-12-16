@@ -1561,6 +1561,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 - Center the Vibe Mode and Code Mode capitals vertically on the chevron and adjacent header icons. <!-- @impl: web-ui/src/styles/header.css::.session-switcher[data-workspace-mode]:not(.session-switcher--mobile) > span = text-box: trim-both cap alphabetic --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkCapCenter) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#workspace-header-acceptance -->
 - Dashboard Settings, Profile fallback and operator icons match the mode trigger’s white base color. <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-panel-header :is(.header-settings-button, .header-user-menu, .operator-activity-trigger) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyDashboardLayout) -->
+- The visible workspace session name matches the mode trigger’s font size and weight. <!-- @impl: web-ui/src/styles/session-switcher.css::.session-switcher__name --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyWorkspaceHeaderIcons) -->
 - The session switcher and neutral workspace action icons match the mode trigger’s white base without changing the Dashboard shortcut’s accent or action state colors. <!-- @impl: web-ui/src/styles/header.css::.header .session-switcher[role="button"] svg --> <!-- @impl: web-ui/src/styles/header.css::.header .header-actions :where( --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyWorkspaceHeaderIcons) -->
 - Sweep the selected accent across the label letters or compact mode icon, without a border or moving chevron. <!-- @impl: web-ui/src/components/PiWorkspaceMode.tsx::PiWorkspaceMode --> <!-- @impl: web-ui/src/styles/header.css::.session-switcher[data-workspace-mode] > span --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyDashboardLayout) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#workspace-header-acceptance -->
 - The sweep runs left to right in Code and right to left in Vibe every 9.6 seconds, with static text and icon under reduced motion or forced colors. <!-- @impl: web-ui/src/styles/header.css::mode-sweep --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyDashboardLayout) -->
@@ -4866,6 +4867,37 @@ None.
 
 ---
 
+### REQ-AGENT-337: Pi background inference watchdog
+
+**Intent:** Bound stalled inference without mistaking streaming activity for progress or duplicating recovery.
+
+**Applies To:** Agent
+
+**Acceptance Criteria:**
+
+1. A monitored run still awaiting its first tool after 90 seconds of execution requests cancellation. <!-- @test: host/__tests__/pi-watchdog.test.js (REQ-AGENT-337: session setup consumes the first-tool deadline and settles before failure) --> <!-- @impl: scripts/patch-pi-subagents-notifications.mjs::layouts = 90_000 --> <!-- @test: host/__tests__/pi-watchdog.test.js (REQ-MEM-016: streaming does not extend first-tool time or release an unsettled worker) -->
+2. After active tools finish, a monitored run has 180 seconds to start another tool or finish. <!-- @impl: scripts/patch-pi-subagents-notifications.mjs::layouts = 180_000 --> <!-- @test: host/__tests__/pi-watchdog.test.js (REQ-AGENT-068: active tools suspend inference time and healthy CI can exceed ten minutes) -->
+3. Maintenance and reviewer runs request cancellation at ten minutes of execution, including tool time. <!-- @impl: scripts/patch-pi-subagents-notifications.mjs::layouts = 600_000 --> <!-- @test: host/__tests__/pi-watchdog.test.js (REQ-AGENT-068: active tools suspend inference time and healthy CI can exceed ten minutes) -->
+4. A timeout reaches the existing recovery owner as a failure only after the cancelled attempt settles. <!-- @impl: scripts/patch-pi-subagents-notifications.mjs::layouts = const result = await this.withToolPriority --> <!-- @test: host/__tests__/pi-watchdog.test.js (REQ-MEM-016: streaming does not extend first-tool time or release an unsettled worker) -->
+5. Three consecutive watchdog timeouts stop replacement of the affected request or review lane. <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::extractionDue --> <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewTranscriptFacts --> <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: host/__tests__/pi-watchdog.test.js (REQ-MEM-015: maintenance owners count consecutive stalls once across duplicate delivery and respect stop) --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-053: a completed reviewer without a verdict can be replaced without repeating siblings or CI) --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-170: a stalled CI monitor cannot overlap or launch a fourth attempt) -->
+
+**Constraints:**
+
+- Only background `memory-capture`, `vault-extract`, `transcript-trim`, `code-reviewer`, `spec-reviewer`, `doc-updater` and `ci-monitor` runs are monitored.
+- Streaming activity does not advance tool progress or extend deadlines.
+- Reviewers retain the 15-minute launch limit; CI retains its independent command limit.
+- Cancellation cannot authorize overlapping attempts, replay committed work or supply a verdict.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AGENT-053](#req-agent-053-pi-native-review-result-correlation), [REQ-AGENT-068](#req-agent-068-independent-pi-ci-monitoring), [REQ-MEM-015](memory.md#req-mem-015-pi-extraction-transcript-visibility-and-child-session-guard)
+
+**Verification:** Automated: [watchdog](../../host/__tests__/pi-watchdog.test.js), [review protocol](../../host/__tests__/pi-review-protocol.test.js)
+
+**Status:** Implemented
+
+---
+
 ### REQ-AGENT-053: Pi Native Review Result Correlation
 
 **Intent:** Pi review completion must be proven only by visible public reviewer calls and their correlated successful terminal evidence in the root transcript.
@@ -4876,7 +4908,7 @@ None.
 
 1. Only eligible public reviewer calls after the latest successful delivery-or-clone boundary can satisfy its review window; ordinary activity remains inside that window. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewTranscriptFacts --> <!-- @test: src/__tests__/lib/review-helpers.test.ts (REQ-AGENT-055/REQ-AGENT-063: keeps ordinary GitHub activity inside the active delivery window) -->
 2. An exact reviewer launch on the active branch becomes terminal at the first correlated successful notification, public result retrieval, or persisted native completion. Local review credits only on-time finishes with a verdict and report body; equivalent evidence does not reopen the boundary. <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-053: a completed reviewer without a verdict can be replaced without repeating siblings or CI) --> <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewTranscriptFacts --> <!-- @test: src/__tests__/lib/review-helpers.test.ts (REQ-AGENT-053/REQ-AGENT-059: correlates successful native notifications by XML tool-use-id) --> <!-- @test: src/__tests__/lib/review-helpers.test.ts (REQ-AGENT-098: first public reviewer result keeps published triage eligible after later terminal evidence) --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (REQ-AGENT-053 AC2: recovers an exact reviewer completion without its notification) --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-053: completion credit uses finish time rather than timer callback order) -->
-3. Each standard local Pi reviewer has 15 minutes from its individual launch receipt, including queue time and blocked tools. At expiry Pi requests cancellation if still running or queued and alerts the owning session with the lane, PR, and exact head. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-053: a queued reviewer times out before a blocked sibling finishes) --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-053: completion credit uses finish time rather than timer callback order) -->
+3. Each standard local Pi reviewer has an outer limit of 15 minutes from its individual launch receipt, including queue time and blocked tools. At expiry Pi requests cancellation if still running or queued and alerts the owning session with the lane, PR, and exact head. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-053: a queued reviewer times out before a blocked sibling finishes) --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-053: completion credit uses finish time rather than timer callback order) -->
 4. A successful completion, even if delayed, acknowledges only the exact reviewed head while it remains authoritative, never a replacement head. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (stamps completion only after terminal evidence and canonical triage, then emits FIX) --> <!-- @test: host/__tests__/enforce-review-spawn.test.js (does not emit FIX when exact head drifts before marker write) -->
 5. Pi notifies the owner once per incomplete reviewer attempt, including each incomplete reviewer launched in the same message. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-053: reviewers launched in one message recover independently across the original deadlines) -->
 6. After each completed tool batch, native terminal announcements for runs that are neither claimed, consumed, nor superseded reach the next model request despite queued follow-ups. <!-- @impl: scripts/patch-pi-subagents-notifications.mjs::patchPiSubagentsNotifications --> <!-- @test: host/__tests__/pi-subagents-notifications.test.js (REQ-AGENT-053: queued parent follow-ups cannot starve completion past the next safe turn) --> <!-- @test: host/__tests__/pi-subagents-notifications.test.js (Task118: result consumed by a tool in the same batch is not announced) --> <!-- @test: host/__tests__/pi-subagents-notifications.test.js (Task118: claimed and consumed outcomes are suppressed both at enqueue and at flush) --> <!-- @test: host/__tests__/pi-subagents-notifications.test.js (REQ-AGENT-053: a resume does not announce a superseded run as live progress) -->
@@ -6637,7 +6669,10 @@ None.
 
 - Reviewer and CI lifecycles remain independent.
 - The root launches every reviewer together before any required CI monitoring.
-- When CI monitoring is required, the resolver's request is submitted unchanged once.
+- Submit the resolver's unchanged request once per authorized attempt as a fresh `ci-monitor`. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::ciLaunchProblems --> <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-170: only the exact CI request can reserve the round before a receipt) -->
+- The active round blocks resumes of its reviewer and CI monitor IDs even after settlement, regardless of declared type, without restricting unrelated resumes. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-080: retained monitor identity prevents disguised resume but allows a fresh replacement) --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-053: a completed reviewer without a verdict can be replaced without repeating siblings or CI) -->
+- CI attempts must not overlap. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-170: a stalled CI monitor cannot overlap or launch a fourth attempt) -->
+- Replace a settled monitor only without a recoverable verdict, never after a user stop or three consecutive watchdog stalls. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-170: a stalled CI monitor cannot overlap or launch a fourth attempt) --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-170: consumed CI errors settle once and a user stop ends replacement) --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-170: recover persisted CI verdicts and release rejected spawns) -->
 - Git commands create no second CI trigger.
 - All launches use isolated public background subagents.
 - The dispatcher stores no durable job or result state.
@@ -6646,7 +6681,7 @@ None.
 
 **Dependencies:** [REQ-AGENT-036](#req-agent-036-pr-boundary-review-trigger-conditions), [REQ-AGENT-053](#req-agent-053-pi-native-review-result-correlation), [REQ-AGENT-068](#req-agent-068-independent-pi-ci-monitoring), [REQ-AGENT-170](#req-agent-170-joint-review-and-ci-triage)
 
-**Verification:** Automated: [review-enforcement.test.ts](../../src/__tests__/lib/review-enforcement.test.ts), [review-helpers.test.ts](../../src/__tests__/lib/review-helpers.test.ts)
+**Verification:** Automated: [review-enforcement.test.ts](../../src/__tests__/lib/review-enforcement.test.ts), [review-helpers.test.ts](../../src/__tests__/lib/review-helpers.test.ts), [pi-review-protocol.test.js](../../host/__tests__/pi-review-protocol.test.js)
 
 **Status:** Implemented
 
@@ -8048,7 +8083,7 @@ None.
 **Acceptance Criteria:**
 
 1. Resume attempts for queued or running retained subagents are rejected before their state can be mutated. <!-- @impl: preseed/agents/pi/extensions/subagent-resume-guard.ts::subagentResumeGuard --> <!-- @test: src/__tests__/lib/pi-subagent-resume-guard.test.ts (REQ-AGENT-159: active subagent resume guard) -->
-2. Settled and unknown records retain upstream resume and not-found behavior. <!-- @impl: preseed/agents/pi/extensions/subagent-resume-guard.ts::subagentResumeBlockReason --> <!-- @test: src/__tests__/lib/pi-subagent-resume-guard.test.ts (allows upstream resume handling for %s records) --> <!-- @test: src/__tests__/lib/pi-subagent-resume-guard.test.ts (allows upstream not-found handling for an unknown record) -->
+2. The generic guard leaves settled and unknown records to upstream resume and not-found handling, subject to the [active round’s protected IDs](#req-agent-080-unified-pi-pr-boundary-launch-plan). <!-- @impl: preseed/agents/pi/extensions/subagent-resume-guard.ts::subagentResumeBlockReason --> <!-- @test: src/__tests__/lib/pi-subagent-resume-guard.test.ts (allows upstream resume handling for %s records) --> <!-- @test: src/__tests__/lib/pi-subagent-resume-guard.test.ts (allows upstream not-found handling for an unknown record) -->
 
 **Constraints:**
 
@@ -8319,7 +8354,9 @@ None.
 
 - Reviewer and CI execution remain independent and concurrent.
 - Local Pi reviewer eligibility and timeout recovery follow [REQ-AGENT-053](#req-agent-053-pi-native-review-result-correlation). CI monitoring keeps its own deadline.
-- A generic CI completion or stop supplies no verdict. An already emitted verdict remains valid after a stop only for the exact monitor, repository, PR, and head. Watchdog timeout evidence still requires successful native completion. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewTranscriptFacts --> <!-- @test: src/__tests__/lib/review-helpers.test.ts (REQ-AGENT-098: credits only positive CI evidence (%s)) -->
+- Generic completion, turn exhaustion or a stop settles the CI attempt without supplying a verdict. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewTranscriptFacts --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-170: replace consumed CI turn exhaustion once) -->
+- An already emitted verdict remains valid after a stop only for the exact monitor, repository, PR, and head. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewTranscriptFacts --> <!-- @test: src/__tests__/lib/review-helpers.test.ts (REQ-AGENT-098: credits only positive CI evidence (%s)) -->
+- Only a successfully completed monitor can report a Bash command timeout as a verdict; an inference stall supplies none. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewTranscriptFacts --> <!-- @test: src/__tests__/lib/review-helpers.test.ts (REQ-AGENT-098: credits only positive CI evidence (%s)) -->
 - The triage tool stays available when the owning root round opens and across its later runs, not in child sessions or exclusive tool modes. <!-- @impl: preseed/agents/pi/extensions/capability-helpers.ts::registerInitialToolFilter --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-170/214: the finalizer exposes triage only in the owning root round) --> <!-- @impl: preseed/agents/pi/extensions/capability-helpers.ts::exposeReviewTriageInCurrentRun --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-170: a review opened during a run can submit triage without a second run start) -->
 
 **Priority:** P1

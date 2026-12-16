@@ -55,6 +55,7 @@ import {
   type CreatedPrTarget,
   reviewTranscriptFacts,
   ALL_REVIEW_LANES,
+  ciLaunchProblems,
   reviewerLaunchProblems,
   reviewerOutputAssignments,
   type ReviewBoundaryEvent,
@@ -678,7 +679,8 @@ type ActiveRound = {
   ciEvent?: ReviewBoundaryEvent;
   ignoreAgentEnds: number;
   triageReminderDelivered?: boolean;
-  ciRecoveryNoticeDelivered?: boolean;
+  ciRecoveryNoticeDelivered?: string;
+  pendingMonitor?: string;
   deliveryCommand?: string;
   submission?: TriageSubmission;
   fixEligible?: boolean;
@@ -686,7 +688,7 @@ type ActiveRound = {
   launchRejectionsDelivered: Set<string>;
   reviewerAttempts: Map<ReviewLane, ReviewerAttempt>;
   reviewerDeadlines?: Map<string, { agentId: string; expiresAt: number }>;
-  reviewerAgentIds: Set<string>;
+  protectedAgentIds: Set<string>;
   reviewerTimedOut: boolean;
 };
 
@@ -697,6 +699,8 @@ type ReviewerAttempt = {
   timedOut?: boolean;
   incompleteNoticeSent?: boolean;
   recoveringIncomplete?: boolean;
+  previousStalls?: number;
+  previous?: ReviewerAttempt;
 };
 
 function liveEntries(ctx: ReviewContext): Record<string, any>[] | undefined {
@@ -823,11 +827,28 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
   pi.on("tool_call", (event, ctx) => {
     const round = activeRound;
     if (!round?.reviewerDeadlines || !ownsRound(ctx, round) || event.toolName !== "subagent") return;
-    if (typeof event.input?.resume === "string" && round.reviewerAgentIds.has(event.input.resume.trim())) {
-      return { block: true, reason: "Do not resume an exact-round reviewer; use the existing plan for a settled timed-out or failed lane replacement." };
+    if (typeof event.input?.resume === "string" && event.input.resume) {
+      if (!round.protectedAgentIds.has(event.input.resume.trim())) return;
+      return { block: true, reason: "Do not resume a reviewer or CI monitor from this round. Use the existing plan for an authorized fresh replacement." };
     }
     const requestedType = event.input?.subagent_type;
     if (typeof requestedType !== "string" || typeof event.toolCallId !== "string") return;
+    if (requestedType.toLowerCase() === "ci-monitor" && round.ciEvent) {
+      const problems = ciLaunchProblems(event.input, { repository: round.repository, repo: round.repo,
+        prNumber: round.pr.number, head: round.identity.head });
+      if (problems.length) return { block: true, reason: `Use the original CI resolver request: ${problems.join("; ")}.` };
+      const facts = roundFacts(ctx, round);
+      if (round.pendingMonitor && round.pendingMonitor !== facts.ciAttempt) {
+        return { block: true, reason: "The CI monitor launch is still pending." };
+      }
+      if (facts.ciStopped) return { block: true, reason: "The CI monitor was stopped. Do not retry." };
+      if (facts.ciTerminal || (facts.ciLaunched && !facts.ciMonitorSettled)) {
+        return { block: true, reason: "The current CI monitor is still running or already supplied a verdict." };
+      }
+      if ((facts.ciStalls ?? 0) >= 3) return { block: true, reason: "CI monitor stalled three times. Hold triage." };
+      round.pendingMonitor = event.toolCallId;
+      return;
+    }
     // Native lookup is case-insensitive, but review credit still requires the plan's exact name.
     const lane = ALL_REVIEW_LANES.find(candidate => candidate === requestedType.toLowerCase());
     if (!lane) return;
@@ -849,10 +870,18 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     }
     if (event.parentToolCallId) return { block: true, reason: "Launch the exact reviewer as a public top-level tool call." };
     let recoveringIncomplete = false;
+    let previousStalls = 0;
     if (current) {
       const finished = current.agentId ? settledReviewer(ctx, lane, current.agentId) : undefined;
+      if (finished?.status === "stopped" && !current.timedOut) {
+        return { block: true, reason: "The reviewer was stopped. Do not retry." };
+      }
       const fact = roundFacts(ctx, round).lanes[lane];
       const incomplete = fact.state === "incomplete" && fact.toolUseId === current.callId;
+      if (incomplete && fact.stalled) {
+        previousStalls = (current.previousStalls ?? 0) + 1;
+        if (previousStalls >= 3) return { block: true, reason: `${lane} stalled three times. Hold triage.` };
+      }
       recoveringIncomplete = incomplete || current.recoveringIncomplete === true;
       const failedInRetainedRound = finished && finished.status !== "completed" && fact.state !== "terminal"
         && (round.reviewerTimedOut || current.recoveringIncomplete);
@@ -860,25 +889,34 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
         return { block: true, reason: "This lane already has a reviewer. Use the existing plan to replace a settled timed-out or failed lane in a retained round." };
       }
       clearTimeout(current.timer);
-      round.reviewerDeadlines.delete(current.callId); // Superseded evidence cannot complete the replacement.
+      // Keep the settled receipt until the replacement actually launches.
     }
     // Put the receipt contract on the actual isolated launch, not just in the root plan.
     event.input.prompt += "\n\nReturn the full review in your final answer. Use exactly `REVIEW_RESULT clean` as the first line if there are no findings, or `REVIEW_RESULT findings` if there are findings."
       + " Do not include backticks. Follow with the report, including the normal lane verdict and scope. Never use either header for unfinished work or a progress update.";
-    round.reviewerAttempts.set(lane, { callId: event.toolCallId, recoveringIncomplete });
+    round.reviewerAttempts.set(lane, { callId: event.toolCallId, recoveringIncomplete, previousStalls, previous: current });
   });
 
   pi.on("tool_result", async (event, ctx) => {
     const round = activeRound;
     if (!round?.reviewerDeadlines || !ownsRound(ctx, round) || event.toolName !== "subagent") return;
+    if (round.pendingMonitor === event.toolCallId && !successful(event)) round.pendingMonitor = undefined;
+    const { agentId, subagentType, status } = event.details ?? {};
+    if (!successful(event) || status !== "background" || typeof agentId !== "string" || !agentId) return;
+    if (round.pendingMonitor === event.toolCallId && subagentType === "ci-monitor") {
+      round.protectedAgentIds.add(agentId);
+      return;
+    }
     const lane = event.input?.subagent_type as ReviewLane;
     const attempt = round.reviewerAttempts.get(lane);
-    if (!attempt || attempt.callId !== event.toolCallId || attempt.agentId) return;
-    const { agentId, subagentType, status } = event.details ?? {};
-    if (!successful(event) || status !== "background" || subagentType !== lane || typeof agentId !== "string" || !agentId) return;
+    if (!attempt || attempt.callId !== event.toolCallId || attempt.agentId || subagentType !== lane) return;
+    if (attempt.previous) {
+      round.reviewerDeadlines.delete(attempt.previous.callId);
+      delete attempt.previous;
+    }
     const expiresAt = Date.now() + REVIEWER_DEADLINE_MS;
     attempt.agentId = agentId;
-    round.reviewerAgentIds.add(agentId);
+    round.protectedAgentIds.add(agentId);
     round.reviewerDeadlines.set(attempt.callId, { agentId, expiresAt });
     const service = await reviewerService;
     if (!ownsRound(ctx, round)) return;
@@ -889,8 +927,11 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
   pi.on("tool_execution_end", (event, ctx) => {
     const round = activeRound;
     if (!round?.reviewerDeadlines || !ownsRound(ctx, round) || event.toolName !== "subagent") return;
+    if (round.pendingMonitor === event.toolCallId && !successful(event)) round.pendingMonitor = undefined;
     for (const [lane, attempt] of round.reviewerAttempts) {
-      if (attempt.callId === event.toolCallId && !attempt.agentId) round.reviewerAttempts.delete(lane);
+      if (attempt.callId !== event.toolCallId || attempt.agentId) continue;
+      if (attempt.previous) round.reviewerAttempts.set(lane, attempt.previous);
+      else round.reviewerAttempts.delete(lane);
     }
   });
   const triageReady = (round: ActiveRound, facts: ReturnType<typeof roundFacts>) => facts.triageReady
@@ -1109,7 +1150,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
         ...refreshed,
         reviewerAttempts: new Map(),
         reviewerDeadlines: dependencies.loadReviewerService ? new Map() : undefined,
-        reviewerAgentIds: new Set(),
+        protectedAgentIds: new Set(),
         reviewerTimedOut: false,
         boundaryToolUseId,
         ackHead,
@@ -1328,13 +1369,16 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       if (fact.state !== "incomplete" || fact.toolUseId !== attempt.callId || attempt.incompleteNoticeSent) continue;
       clearTimeout(attempt.timer);
       attempt.incompleteNoticeSent = true;
+      const exhausted = fact.stalled && (attempt.previousStalls ?? 0) >= 2;
       pi.sendMessage({ customType: "pr-boundary-triage-correction", display: true,
-        content: `PR #${round.pr.number} at ${round.identity.head}: ${lane} completed without a valid report and verdict. No review credit was awarded. Use the original plan to replace only ${lane} in this round. Do not resume the old run, repeat other reviewers, restart CI, or submit triage yet.` },
+        content: exhausted ? `PR #${round.pr.number} at ${round.identity.head}: ${lane} stalled three times. Hold triage; do not retry.`
+          : `PR #${round.pr.number} at ${round.identity.head}: ${lane} ${fact.stalled ? "timed out" : "completed without a valid report and verdict"}. No review credit was awarded. Use the original plan to replace only ${lane} in this round. Do not resume the old run, repeat other reviewers, restart CI, or submit triage yet.` },
         { deliverAs: "followUp", triggerTurn: true });
     }
-    if (facts.ciRequired && !facts.ciTerminal && facts.ciMonitorSettled) {
-      if (!round.ciRecoveryNoticeDelivered) {
-        round.ciRecoveryNoticeDelivered = true;
+    if (facts.ciAttempt === round.pendingMonitor) round.pendingMonitor = undefined;
+    if (facts.ciRequired && !facts.ciTerminal && facts.ciMonitorSettled && !facts.ciStopped && !round.pendingMonitor) {
+      if (round.ciRecoveryNoticeDelivered !== facts.ciAttempt) {
+        round.ciRecoveryNoticeDelivered = facts.ciAttempt;
         if (round.ciEvent && round.deliveryCommand) {
           pi.appendEntry("pr-boundary-launch-blocked", { repo: round.repo, branch: round.identity.branch, head: round.identity.head,
             repository: round.repository, pr: round.pr.number, boundaryToolUseId: round.boundaryToolUseId,
@@ -1342,7 +1386,8 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
             ...(round.createdPr && { createdPrRevision: round.createdPr.revision ?? null }) });
         }
         pi.sendMessage({ customType: "pr-boundary-triage-correction", display: true,
-          content: `PR #${round.pr.number} CI monitor ended without a verified verdict. Retrieve the completed monitor result first. If none is recoverable, stay in this round and use step 2 of the original plan to replace only that monitor for ${round.identity.head}. No review completion or Remediation was recorded.` }, { deliverAs: "followUp", triggerTurn: false });
+          content: (facts.ciStalls ?? 0) >= 3 ? `PR #${round.pr.number} CI monitor stalled three times. Hold triage; do not retry.`
+            : `PR #${round.pr.number} CI monitor ended without a verified verdict. Retrieve the completed monitor result first. If none is recoverable, stay in this round and use step 2 of the original plan to replace only that monitor for ${round.identity.head}. No review completion or Remediation was recorded.` }, { deliverAs: "followUp", triggerTurn: false });
       }
     }
     const unresolvedLaunchIssues = facts.launchIssues.filter((issue) => issue.target === "ci-monitor"

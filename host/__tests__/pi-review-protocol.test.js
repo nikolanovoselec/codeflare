@@ -142,7 +142,7 @@ function fixture(t) {
         subagent_type: 'ci-monitor', run_in_background: true, inherit_context: false,
         prompt: JSON.stringify({ repo: identity.repository, pr: identity.pr, head: plan.details.head, cwd: repo }),
       } }] } },
-      { type: 'message', message: { role: 'toolResult', toolCallId: ci, toolName: 'subagent', content: [{ type: 'text', text: 'accepted' }], isError: false } },
+      { type: 'message', message: { role: 'toolResult', toolCallId: ci, toolName: 'subagent', details: { status: 'background', subagentType: 'ci-monitor', agentId: `agent-${ci}` }, content: [{ type: 'text', text: 'accepted' }], isError: false } },
       { type: 'custom_message', customType: 'subagent-notification', content: `<task-notification><tool-use-id>${ci}</tool-use-id><status>Done</status><result>CI_RESULT ${ciResult}\npr=42 head=${plan.details.head} repo=owner/repo${ciResult === 'failure' ? ' merge_conflict' : ''}</result></task-notification>` },
     );
   };
@@ -189,7 +189,7 @@ test('REQ-AGENT-177: reserve report assignments without blocking read-only refer
 const cleanResult = 'REVIEW_RESULT clean\nNo findings in the assigned diff.';
 
 test('REQ-AGENT-053: a completed reviewer without a verdict can be replaced without repeating siblings or CI', async t => {
-  for (const carrier of ['record', 'notification', 'retrieval']) await t.test(carrier, async t => {
+  for (const carrier of ['record', 'notification', 'retrieval', 'watchdog', 'repeated stalls', 'user stop']) await t.test(carrier, async t => {
     const f = fixture(t);
     const app = f.application({ loadReviewerService: async () => undefined });
     await app.emit('session_start');
@@ -220,6 +220,13 @@ test('REQ-AGENT-053: a completed reviewer without a verdict can be replaced with
     const finish = (lane, id, result) => {
       const agent = `agent-${id}`;
       const timestamp = new Date().toISOString();
+      if (carrier === 'watchdog' || carrier === 'repeated stalls' || carrier === 'user stop') {
+        const stalled = lane === target && id !== 'replacement';
+        f.entries.push({ type: 'custom', customType: 'subagents:record', data: {
+          id: agent, type: lane, completedAt: Date.now(),
+          ...(stalled ? { status: 'error', error: 'Watchdog timeout: first tool' } : { status: 'completed', result }),
+        } });
+      }
       if (carrier === 'record') f.entries.push(
         { type: 'custom_message', customType: 'subagent-notification', timestamp,
           content: `<task-notification><tool-use-id>${id}</tool-use-id><status>Done</status><result>...(truncated, use get_subagent_result for full output)</result></task-notification>` },
@@ -251,6 +258,31 @@ test('REQ-AGENT-053: a completed reviewer without a verdict can be replaced with
     assert.ok(notices[0].content.includes(target) && notices[0].content.includes(plan.details.head));
     assert.equal(notices[0].options.triggerTurn, true);
     await launch('code-reviewer', 'duplicate', true);
+    if (carrier === 'user stop') {
+      await launch(target, 'retry');
+      f.entries.push({ type: 'custom', customType: 'subagents:record', data: {
+        id: 'agent-retry', type: target, status: 'stopped', completedAt: Date.now(),
+      } });
+      await app.emit('agent_settled');
+      await launch(target, 'after-stop', true);
+      return;
+    }
+    if (carrier === 'repeated stalls') {
+      for (const id of ['second-stall', 'third-stall']) {
+        if (id === 'third-stall') {
+          const event = { toolName: 'subagent', toolCallId: 'rejected', input: { ...original(target).arguments } };
+          assert.equal((await app.emit('tool_call', event))?.block, undefined);
+          await app.emit('tool_result', { ...event, content: [{ type: 'text', text: 'Cannot spawn: disabled' }] });
+          await app.emit('tool_execution_end', event);
+        }
+        await launch(target, id);
+        finish(target, id);
+        await app.emit('agent_end');
+      }
+      await launch(target, 'fourth-attempt', true);
+      await app.submit({ expectError: true });
+      return;
+    }
     if (carrier === 'record') {
       await launch(target, 'failed-replacement');
       f.entries.push({ type: 'custom_message', customType: 'subagent-notification',
@@ -265,6 +297,10 @@ test('REQ-AGENT-053: a completed reviewer without a verdict can be replaced with
       await app.submit({ expectError: true });
     }
     await launch(target, 'replacement');
+    const resume = id => app.emit('tool_call', { toolName: 'subagent', toolCallId: `resume-${id}`,
+      input: { subagent_type: 'general-purpose', resume: id, prompt: 'continue' } });
+    assert.equal((await resume(`agent-${original(target).id}`))?.block, true);
+    assert.equal((await resume('unrelated'))?.block, undefined);
     await launch(target, 'overlap', true);
     finish(target, original(target).id, cleanResult);
     await app.submit({ expectError: true });
@@ -554,6 +590,193 @@ test('REQ-AGENT-170: a review opened during a run can submit triage without a se
   ]);
 });
 
+test('REQ-AGENT-170: a stalled CI monitor cannot overlap or launch a fourth attempt', async t => {
+  const f = fixture(t);
+  const app = f.application({ loadReviewerService: async () => undefined });
+  await app.emit('session_start');
+  await app.emit('tool_result', f.push('watch-ci'));
+  await app.emit('agent_end');
+  const plan = app.messages.find(m => m.customType === 'pr-boundary-launch-plan');
+  for (let i = 1; i <= 3; i++) {
+    f.terminalCi({ ...plan, details: { ...plan.details, boundaryToolUseId: `monitor-${i}` } }, 'success');
+    const notice = f.entries.pop();
+    const input = f.entries.at(-2).message.content[0].arguments;
+    const attempt = () => app.emit('tool_call', { toolName: 'subagent', toolCallId: `new-${i}`, input });
+    assert.equal((await attempt())?.block, true);
+    notice.content = notice.content.replace('<status>Done</status>', '<status>Error: Watchdog timeout: next response</status>');
+    f.entries.push(notice);
+    assert.equal((await attempt())?.block === true, i === 3);
+    if (i < 3) {
+      assert.equal((await app.emit('tool_call', { toolName: 'subagent', toolCallId: 'overlap', input }))?.block, true);
+      await app.emit('tool_result', { toolName: 'subagent', toolCallId: `new-${i}`, input, isError: true });
+    }
+  }
+  await app.submit({ expectError: true });
+});
+
+test('REQ-AGENT-170: only the exact CI request can reserve the round before a receipt', async t => {
+  const f = fixture(t);
+  const app = f.application({ loadReviewerService: async () => undefined });
+  await app.emit('session_start');
+  await app.emit('tool_result', f.push('dispatch'));
+  await app.emit('agent_end');
+  const plan = app.messages.find(m => m.customType === 'pr-boundary-launch-plan');
+  const request = { repo: f.identity.repository, pr: f.identity.pr, head: plan.details.head, cwd: f.repo };
+  const launch = (toolCallId, prompt, overrides = {}) => app.emit('tool_call', { toolName: 'subagent', toolCallId,
+    input: { subagent_type: 'ci-monitor', run_in_background: true, inherit_context: false, prompt, ...overrides } });
+  assert.equal((await launch('malformed', '{'))?.block, true);
+  assert.equal((await launch('wrong-head', JSON.stringify({ ...request, head: 'bad' })))?.block, true);
+  for (const override of [{ max_turns: 1 }, { thinking: 'low' }, { model: 'other' }]) {
+    assert.equal((await launch('override', JSON.stringify(request), override))?.block, true);
+  }
+  const alias = { subagent_type: 'CI-MONITOR' };
+  assert.equal((await launch('mixed-wrong', JSON.stringify({ ...request, head: 'bad' }), alias))?.block, true);
+  assert.equal((await launch('mixed', JSON.stringify(request), alias))?.block, true);
+  assert.equal((await launch('resume', JSON.stringify(request), { resume: 'unrelated' }))?.block, undefined);
+  assert.equal((await launch('valid', JSON.stringify(request)))?.block, undefined);
+  assert.equal((await launch('duplicate', JSON.stringify(request)))?.block, true);
+  assert.equal((await launch('mixed-duplicate', JSON.stringify(request), alias))?.block, true);
+});
+
+test('REQ-AGENT-080: retained monitor identity prevents disguised resume but allows a fresh replacement', async t => {
+  const f = fixture(t);
+  const app = f.application({ loadReviewerService: async () => undefined });
+  await app.emit('session_start');
+  await app.emit('tool_result', f.push('retained'));
+  await app.emit('agent_end');
+  const plan = app.messages.find(m => m.customType === 'pr-boundary-launch-plan');
+  const input = { subagent_type: 'ci-monitor', run_in_background: true, inherit_context: false,
+    prompt: JSON.stringify({ repo: f.identity.repository, pr: f.identity.pr, head: plan.details.head, cwd: f.repo }) };
+  const call = (toolCallId, args = input) => app.emit('tool_call', { toolName: 'subagent', toolCallId, input: args });
+  const toolCallId = `${plan.details.boundaryToolUseId}-ci`;
+  assert.equal((await call(toolCallId))?.block, undefined);
+  const details = { agentId: 'old-monitor', status: 'background', subagentType: 'ci-monitor' };
+  await app.emit('tool_result', { toolName: 'subagent', toolCallId, input, details });
+  f.terminalCi(plan, 'success');
+  f.entries.at(-2).message.details = details;
+  f.entries.at(-1).content = `<tool-use-id>${toolCallId}</tool-use-id><status>Done</status>`;
+  await app.emit('agent_settled');
+  const resume = id => call(`resume-${id}`, { subagent_type: 'general-purpose', resume: id, prompt: 'continue' });
+  assert.equal((await resume('old-monitor'))?.block, true);
+  assert.equal((await call('protected', { ...input, resume: 'old-monitor' }))?.block, true);
+  assert.equal((await call('other', { ...input, resume: 'unrelated' }))?.block, undefined);
+  assert.equal((await resume('unrelated'))?.block, undefined);
+  for (const override of [{ max_turns: 1 }, { thinking: 'low' }, { model: 'other' }]) {
+    assert.equal((await call('override', { ...input, ...override }))?.block, true);
+  }
+  assert.equal((await call('fresh'))?.block, undefined);
+  assert.equal((await call('duplicate'))?.block, true);
+});
+
+test('REQ-AGENT-170: recover persisted CI verdicts and release rejected spawns', async t => {
+  for (const kind of ['rejected', 'record', 'generic', 'wrong head', 'stopped', 'stopped wrong head', 'stopped empty', 'stopped timeout']) await t.test(kind, async t => {
+    const f = fixture(t);
+    const app = f.application({ loadReviewerService: async () => undefined });
+    await app.emit('session_start');
+    await app.emit('tool_result', f.push('persisted'));
+    await app.emit('agent_end');
+    const plan = app.messages.find(m => m.customType === 'pr-boundary-launch-plan');
+    f.terminal(plan);
+    for (const lane of plan.details.requiredLanes) {
+      const id = `${plan.details.boundaryToolUseId}-${lane}`;
+      const event = { toolName: 'subagent', toolCallId: id, input: f.reviewerCall(plan, lane, id).arguments };
+      await app.emit('tool_call', event);
+      const details = { agentId: `agent-${id}`, subagentType: lane, status: 'background' };
+      await app.emit('tool_result', { ...event, details });
+      f.entries.find(entry => entry.message?.toolCallId === id).message.details = details;
+      const reply = f.entries.find(entry => entry.content?.includes(`<tool-use-id>${id}</tool-use-id>`));
+      reply.timestamp = new Date().toISOString();
+      reply.content = reply.content.replace('</task-notification>', '<result>REVIEW_RESULT clean\nNo findings.</result></task-notification>');
+    }
+    const notice = f.entries.pop();
+    const receipt = f.entries.pop();
+    const request = f.entries.pop();
+    const input = request.message.content[0].arguments;
+    const launch = toolCallId => app.emit('tool_call', { toolCallId, toolName: 'subagent', input });
+    assert.equal((await launch(receipt.message.toolCallId))?.block, undefined);
+    if (kind === 'rejected') {
+      delete receipt.message.details;
+      receipt.message.content = [{ type: 'text', text: 'Cannot spawn: agent disabled' }];
+    }
+    await app.emit('tool_result', { ...receipt.message, input });
+    f.entries.push(request, receipt);
+    if (kind === 'generic') f.entries.push({ ...notice, content: notice.content.replace(/<result>[\s\S]*<\/result>/, '') });
+    const stopped = kind.startsWith('stopped');
+    const head = kind.endsWith('wrong head') ? 'b'.repeat(40) : plan.details.head;
+    if (kind !== 'rejected') f.entries.push({ type: 'custom', customType: 'subagents:record', data: {
+      id: receipt.message.details.agentId, type: 'ci-monitor', status: stopped ? 'stopped' : 'completed', completedAt: Date.now(),
+      result: kind === 'stopped empty' ? undefined : kind === 'stopped timeout' ? 'Command timed out after 900 seconds'
+        : `CI_RESULT success\npr=42 head=${head} repo=owner/repo`,
+    } });
+    await app.emit('agent_settled');
+    const credit = kind === 'record' || kind === 'generic' || kind === 'stopped';
+    assert.equal((await launch('replacement'))?.block === true, credit || stopped);
+    if (!credit) assert.equal((await launch('overlap'))?.block, true);
+    await app.submit({ expectError: !credit });
+  });
+});
+
+test('REQ-AGENT-170: replace consumed CI turn exhaustion once', async t => {
+  for (const carrier of ['record', 'retrieval']) await t.test(carrier, async t => {
+    const f = fixture(t);
+    const app = f.application({ loadReviewerService: async () => undefined });
+    await app.emit('session_start');
+    await app.emit('tool_result', f.push('budget'));
+    await app.emit('agent_end');
+    const plan = app.messages.find(m => m.customType === 'pr-boundary-launch-plan');
+    f.terminal(plan);
+    f.entries.pop();
+    f.entries.at(-1).message.details = { agentId: 'exhausted' };
+    const input = f.entries.at(-2).message.content[0].arguments;
+    if (carrier === 'record') f.entries.push({ type: 'custom', customType: 'subagents:record', data: {
+      id: 'exhausted', type: 'ci-monitor', status: 'aborted', completedAt: Date.now(),
+    } });
+    else f.entries.push(
+      { type: 'message', message: { role: 'assistant', content: [{ type: 'toolCall', id: 'pull', name: 'get_subagent_result', arguments: { agent_id: 'exhausted' } }] } },
+      { type: 'message', message: { role: 'toolResult', toolName: 'get_subagent_result', toolCallId: 'pull', content: [
+        { type: 'text', text: `Agent: exhausted\nType: ci-monitor | Status: aborted (aborted — turn limit reached, output may be incomplete) | Tool uses: 1\nCI_RESULT success\npr=42 head=${plan.details.head} repo=owner/repo` },
+      ] } },
+    );
+    await app.submit({ expectError: true });
+    const launch = (toolCallId, prompt = input.prompt) => app.emit('tool_call', { toolName: 'subagent', toolCallId, input: { ...input, prompt } });
+    assert.equal((await launch('correct'))?.block, undefined);
+    assert.equal((await launch('duplicate'))?.block, true);
+  });
+});
+
+test('REQ-AGENT-170: consumed CI errors settle once and a user stop ends replacement', async t => {
+  const f = fixture(t);
+  const app = f.application({ loadReviewerService: async () => undefined });
+  await app.emit('session_start');
+  await app.emit('tool_result', f.push('consumed'));
+  await app.emit('agent_end');
+  const plan = app.messages.find(m => m.customType === 'pr-boundary-launch-plan');
+  f.terminal(plan);
+  const notice = f.entries.pop();
+  f.entries.at(-1).message.details = { agentId: 'monitor' };
+  const input = f.entries.at(-2).message.content[0].arguments;
+  f.entries.push(
+    { type: 'message', message: { role: 'assistant', content: [{ type: 'toolCall', id: 'get', name: 'get_subagent_result', arguments: { agent_id: 'monitor' } }] } },
+    { type: 'message', message: { role: 'toolResult', toolName: 'get_subagent_result', toolCallId: 'get', content: [
+      { type: 'text', text: 'Agent: monitor\nType: ci-monitor | Status: error | Tool uses: 0\nDescription: CI\n\nError: Watchdog timeout: first tool' },
+    ] } },
+  );
+  await app.emit('agent_settled');
+  const corrections = () => app.messages.filter(m => m.customType === 'pr-boundary-triage-correction');
+  assert.equal(corrections().length, 1);
+  f.entries.push({ ...notice, content: notice.content.replace('Done', 'Error: Watchdog timeout: first tool') });
+  const event = { toolName: 'subagent', toolCallId: 'retry-ci', input };
+  assert.equal((await app.emit('tool_call', event))?.block, undefined);
+  await app.emit('tool_result', { ...event, details: { agentId: 'replacement', status: 'background', subagentType: 'ci-monitor' } });
+  const duplicate = { ...event, toolCallId: 'duplicate' };
+  assert.equal((await app.emit('tool_call', duplicate))?.block, true);
+  f.terminalCi({ ...plan, details: { ...plan.details, boundaryToolUseId: 'retry' } }, 'success');
+  f.entries.at(-1).content = '<tool-use-id>retry-ci</tool-use-id><status>Stopped (user request)</status>';
+  await app.emit('agent_settled');
+  assert.equal(corrections().length, 1);
+  assert.equal((await app.emit('tool_call', duplicate))?.block, true);
+});
+
 test('REQ-AGENT-098/170: generic CI completion waits for the exact merge-conflict verdict, then releases one FIX', async t => {
   for (const replaceMonitor of [false, true]) await t.test(replaceMonitor ? 'replacement' : 'original', async t => {
     const f = fixture(t);
@@ -563,6 +786,7 @@ test('REQ-AGENT-098/170: generic CI completion waits for the exact merge-conflic
     f.terminal(app.messages[0], 'failure');
     const verdict = f.entries.at(-1);
     const generic = { ...verdict, content: '<task-notification><tool-use-id>round-ci</tool-use-id><status>Done</status><result>Could not run monitor.</result></task-notification>' };
+    if (replaceMonitor) generic.content = generic.content.replace('Done', 'Error: Watchdog timeout: first tool');
     f.entries.splice(f.entries.length - 1, 0, generic);
     app.ctx.sessionManager.getBranch = () => f.entries.filter(entry => entry !== verdict);
     await app.submit({ expectError: true });

@@ -105,7 +105,7 @@ const layouts = [
   {
     path: 'src/lifecycle/subagent.ts',
     pristine: 'f52bfe4a4a286e3b58b493a084b4fe4b9c3aed99c1328518fc78432d98adb490',
-    prepared: 'f2a44870ac32c79e7a2c6123a89c800c70da0324b184d2ca9a08dd4f0bf1d1e9',
+    prepared: 'dfb482048f0a6a25d9bd4d34d572f90b47dcff2842b03573b4e99ac9bc8f0fd9',
     replacements: [
       ['export class Subagent {',
         `import { AsyncLocalStorage } from "node:async_hooks";
@@ -114,6 +114,43 @@ const shared = globalThis as typeof globalThis & { [priorityKey]?: AsyncLocalSto
 const toolPriority = shared[priorityKey] ??= new AsyncLocalStorage<number>();
 
 export class Subagent {
+\tprivate milestone?: number;
+\tprivate watchdog?: ReturnType<Subagent["startWatchdog"]>;
+
+\t// Start before setup. Abort only the run signal: the normal setup and turn
+\t// awaits retain ownership until the original work has actually settled.
+\tprivate startWatchdog(run: SubagentRun) {
+\t\tthis.milestone = undefined;
+\t\tif (run.aborted || !this.isBackground || !['memory-capture', 'vault-extract', 'transcript-trim',
+\t\t\t'code-reviewer', 'spec-reviewer', 'doc-updater', 'ci-monitor'].includes(this.type)) return;
+\t\tthis.milestone = run.startedAt;
+\t\tlet timeout: Error | undefined;
+\t\tconst expire = (phase: string) => {
+\t\t\tif (run.aborted) return;
+\t\t\ttimeout = new Error('Watchdog timeout: ' + phase);
+\t\t\trun.abort();
+\t\t};
+\t\tconst total = this.type === 'ci-monitor' ? undefined : setTimeout(expire, 600_000, 'total');
+\t\tlet inference = setTimeout(expire, 90_000, 'first tool');
+\t\tlet unsubscribe: (() => void) | undefined;
+\t\treturn {
+\t\t\tget timeout() { return timeout; },
+\t\t\tobserve: (session: SubagentSession) => {
+\t\t\t\tunsubscribe = session.subscribe(event => {
+\t\t\t\t\tif (event.type !== 'tool_execution_start' && event.type !== 'tool_execution_end') return;
+\t\t\t\t\tthis.milestone = Date.now();
+\t\t\t\t\tclearTimeout(inference);
+\t\t\t\t\tif (!this.activeTools.size) inference = setTimeout(expire, 180_000, 'next response');
+\t\t\t\t});
+\t\t\t},
+\t\t\tclose() {
+\t\t\t\tclearTimeout(inference);
+\t\t\t\tclearTimeout(total);
+\t\t\t\tunsubscribe?.();
+\t\t\t},
+\t\t};
+\t}
+
 \tprivate withToolPriority<T>(start: () => T): T {
 \t\tconst maintenance = ["memory-capture", "vault-extract", "transcript-trim"].includes(this.type);
 \t\treturn toolPriority.run(maintenance ? 19 : this.isBackground ? 15 : 5, start);
@@ -125,11 +162,26 @@ export class Subagent {
         `wrapUpTurns: runConfig?.wrapUpTurns,
 \t\t\t\t},
 \t\t\t}));`],
-      ['await session.runTurnLoop(prompt, {',
-        `await this.withToolPriority(() => session.runTurnLoop(prompt, {`],
+      ['get lastProgressAt(): number { return this.state.lastProgressAt; }',
+        'get lastProgressAt(): number { return this.milestone ?? this.state.lastProgressAt; }'],
+      ['run.start(startedAt, callerSignal, () => this.abort());',
+        `run.start(startedAt, callerSignal, () => this.abort());
+\t\tthis.watchdog = this.startWatchdog(run);`],
+      ['this.flushPendingSteers();',
+        `if (this.watchdog?.timeout) return this.fail(run, this.watchdog.timeout);
+\t\tthis.flushPendingSteers();`],
+      ['this.complete(run, await session.runTurnLoop(prompt, {',
+        `this.watchdog?.observe(session);
+\t\t\tconst result = await this.withToolPriority(() => session.runTurnLoop(prompt, {`],
       ['onTurnBudget: (budget) => { run.setTurnBudget(budget); },\n\t\t\t}));',
         `onTurnBudget: (budget) => { run.setTurnBudget(budget); },
-\t\t\t})));`],
+\t\t\t}));
+\t\t\tif (this.watchdog?.timeout) throw this.watchdog.timeout;
+\t\t\tthis.watchdog?.close();
+\t\t\tthis.complete(run, result);`],
+      ['run.markError(err);',
+        `this.watchdog?.close();
+\t\trun.markError(this.watchdog?.timeout ?? err);`],
     ],
   },
 ];

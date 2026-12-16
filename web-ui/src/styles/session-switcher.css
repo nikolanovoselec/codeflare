@@ -46,8 +46,8 @@
 }
 
 .session-switcher__name {
-  font-size: var(--text-sm);
-  font-weight: var(--font-medium);
+  font-size: var(--text-lg);
+  font-weight: var(--font-semibold);
   color: var(--color-text-primary);
   max-width: 200px;
   white-space: nowrap;

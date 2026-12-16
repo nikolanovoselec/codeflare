@@ -122,6 +122,8 @@ export interface PublicExtractionRequest {
 
 export interface ExtractionTranscriptFacts {
   stopped?: true;
+  stalledOut?: true;
+  consecutiveStalls?: number;
   launchCount: number;
   lastVaultReminder?: number;
   giveup: boolean;
@@ -408,6 +410,7 @@ export function extractionTranscriptFacts(input: {
   requestId: string;
   job: ExtractionJob | "transcript-trim";
   now: number;
+  stallOffset?: number;
   successQualifies: (reminder: number) => boolean;
 }): ExtractionTranscriptFacts {
   const launches = input.entries.flatMap((entry, index) => launchItems(entry).filter((item) => (
@@ -423,9 +426,23 @@ export function extractionTranscriptFacts(input: {
     item?.requestId === input.requestId && item?.jobType === input.job
   )));
 
-  const calls = [];
+  const calls: Array<{ id: string; arguments: { prompt: string } }> = [];
+  // Retrieval consumes the announcement. Index exact receipts first because a
+  // fast worker can settle before the launch tool batch enters the transcript.
+  const launchesByAgent = new Map<string, string>();
+  const pulls = new Map<string, string>();
   for (const [index, entry] of input.entries.entries()) {
+    const message = entry?.type === "message" ? entry.message : undefined;
+    const details = message?.details;
+    if (message?.role === "toolResult" && message.toolName === "subagent" && !message.isError
+      && details?.status === "background" && details.subagentType === input.job
+      && typeof details.agentId === "string" && details.agentId && calls.some(call => call.id === message.toolCallId)) {
+      launchesByAgent.set(details.agentId, message.toolCallId);
+    }
     for (const part of toolCallParts(entry)) {
+      if (part.name === "get_subagent_result" && typeof part.id === "string" && typeof part.arguments?.agent_id === "string") {
+        pulls.set(part.id, part.arguments.agent_id);
+      }
       if (typeof part?.id !== "string" || !part.id || part.name !== "subagent"
         || !publicRequestMatches(part.arguments, input.requestId, input.job)) continue;
       const payload = JSON.stringify(part.arguments);
@@ -435,7 +452,7 @@ export function extractionTranscriptFacts(input: {
         const pending = launches[calls.length];
         if (!pending || index <= pending.index || pending.payload !== payload) continue;
       } else if (!launches.some(launch => launch.payload === payload)) continue;
-      calls.push({ id: part.id, timestamp: entry.timestamp, arguments: part.arguments });
+      calls.push({ id: part.id, arguments: part.arguments });
     }
   }
   const pendingLaunch = launchCount > calls.length;
@@ -443,12 +460,37 @@ export function extractionTranscriptFacts(input: {
   for (const entry of input.entries) {
     const notification = notificationFacts(entry);
     if (notification) notifications.set(notification.toolUseId, notification.status);
+    const message = entry?.type === "message" && entry.message?.role === "toolResult" && !entry.message.isError
+      ? entry.message : undefined;
+    const details = message?.details;
+    // A native background spawn refusal returns only text, not a worker ID.
+    if (message?.toolName === "subagent" && !details && message.content?.length === 1
+      && message.content[0]?.type === "text" && typeof message.content[0].text === "string"
+      && message.content[0].text.trim() && !/^Agent ID:/m.test(message.content[0].text)) {
+      notifications.set(message.toolCallId, "Failed");
+    }
+    const native = entry?.type === "custom" && entry.customType === "subagents:record" && entry.data?.type === input.job
+      && Number.isFinite(entry.data.completedAt);
+    const retrieved = message?.toolName === "get_subagent_result" && details?.displayName === input.job
+      && pulls.get(message.toolCallId) === details.agentId;
+    if (!native && !retrieved) continue;
+    const outcome = native ? entry.data : details;
+    const id = launchesByAgent.get(native ? outcome.id : outcome.agentId);
+    if (!id || notifications.has(id)) continue;
+    switch (outcome.status) {
+      case "completed": notifications.set(id, "Done"); break;
+      case "stopped": notifications.set(id, "Stopped"); break;
+      case "aborted": notifications.set(id, "Aborted (turn limit reached, output may be incomplete)"); break;
+      case "error": notifications.set(id, `Error: ${outcome.error ?? "unknown"}`); break;
+    }
   }
 
   let succeeded = false;
   let running = false;
+  let consecutiveStalls = input.stallOffset ?? 0;
   for (const call of calls) {
     const status = notifications.get(call.id);
+    consecutiveStalls = status?.startsWith("Error: Watchdog timeout:") ? consecutiveStalls + 1 : 0;
     if (isCompletedNotification(status)) {
       const launch = launches.at(-1)!;
       if (input.job === "vault-extract") {
@@ -461,10 +503,8 @@ export function extractionTranscriptFacts(input: {
       }
       if (input.successQualifies(launch.reminder)) succeeded = true;
     }
-    if (status === undefined) {
-      const timestamp = Date.parse(String(call.timestamp ?? ""));
-      if (!Number.isFinite(timestamp) || input.now - timestamp < EXTRACTION_RUNNING_TTL_MS) running = true;
-    }
+    // A deadline requests cancellation; elapsed time cannot prove the worker exited.
+    if (status === undefined) running = true;
   }
 
   const state: ExtractionState = succeeded
@@ -474,11 +514,18 @@ export function extractionTranscriptFacts(input: {
       : calls.length > 0
         ? "failed"
         : "missing";
-  const stopped = calls.some(call => /^(Stopped(?: \(user request\))?|Aborted|Cancelled|Canceled)$/i.test(notifications.get(call.id) ?? ""));
+  const stopped = calls.some(call => {
+    const status = notifications.get(call.id) ?? "";
+    // Legacy memory workers reported Aborted on retryable turn exhaustion.
+    return /^(Stopped(?: \(user request\)| before starting)?|Cancelled|Canceled)$/i.test(status)
+      || (input.job !== "memory-capture" && /^Aborted$/i.test(status));
+  });
   return {
     launchCount, giveup, attemptCount: calls.length, pendingLaunch, state,
     ...(input.job === "vault-extract" && launchCount ? { lastVaultReminder: launches[launchCount - 1].reminder } : {}),
     ...(stopped ? { stopped: true as const } : {}),
+    ...(input.job === "transcript-trim" && consecutiveStalls ? { consecutiveStalls } : {}),
+    ...(consecutiveStalls >= 3 ? { stalledOut: true as const } : {}),
   };
 }
 
@@ -512,8 +559,8 @@ export function transcriptTrimLaunchNeedsRecovery(entries: any[], requestId: str
 }
 
 export function extractionDue(facts: ExtractionTranscriptFacts): ExtractionDue {
-  if (facts.giveup || facts.pendingLaunch || facts.state === "running" || facts.state === "succeeded") return { kind: "none" };
-  if (facts.attemptCount < 6) return { kind: "launch", reminder: facts.attemptCount as 0 | 1 | 2 | 3 | 4 | 5 };
+  if (facts.stopped || facts.giveup || facts.pendingLaunch || facts.state === "running" || facts.state === "succeeded") return { kind: "none" };
+  if (!facts.stalledOut && facts.attemptCount < 6) return { kind: "launch", reminder: facts.attemptCount as 0 | 1 | 2 | 3 | 4 | 5 };
   return { kind: "giveup" };
 }
 
