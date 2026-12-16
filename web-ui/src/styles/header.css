@@ -414,6 +414,16 @@
           box-shadow: var(--glow-accent);
         }
 
+        /* Neutral workspace actions only. The mode trigger is a separate native button. */
+        .header .session-switcher[role="button"] svg,
+        .header .header-actions :where(
+          .header-user-menu, .header-vscode-button, .header-icon-button.operator-activity-trigger,
+          .header-vault-button[aria-disabled="false"]:not(.header-vault-button--armed),
+          .header-storage-button[aria-expanded="false"], .header-settings-button
+        ) {
+          color: var(--color-text-primary);
+        }
+
         /* Open-intent "breathing" states (Layout click guard).
            preparing -> accent (theme) colour; armed -> green = ready to open.
            The aria-disabled dimming above is overridden so the pulse stays
