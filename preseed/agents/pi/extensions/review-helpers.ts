@@ -18,7 +18,7 @@ type BoundarySurfaces = {
   clone?: boolean;
   kind?: ReviewExposureKind;
 };
-type LaneFact = { state: "missing" | "in-flight" | "incomplete" | "terminal"; toolUseId?: string };
+type LaneFact = { stalled?: boolean; state: "missing" | "in-flight" | "incomplete" | "terminal"; toolUseId?: string };
 export type ReviewLaunchIssue = {
   toolUseId: string;
   target: ReviewLane | "ci-monitor";
@@ -45,6 +45,9 @@ export type TranscriptFacts = {
   bypassed: boolean;
   ciLaunched: boolean;
   ciMonitorSettled: boolean;
+  ciAttempt?: string;
+  ciStopped?: boolean;
+  ciStalls?: number;
   ciRequired: boolean;
   ciTerminal: boolean;
   ciResult?: "success" | "failure" | "timeout";
@@ -831,16 +834,17 @@ function userText(entry: Record<string, any>): string {
   return entry.type === "message" && entry.message?.role === "user" ? messageContentText(entry) : "";
 }
 
-const stoppedStatus = /^Stopped(?: \([^\r\n]*\))?$/i;
+const stoppedStatus = /^Stopped(?: \([^\r\n]*\)| before starting)?$/i;
 
-function nativeNotification(entry: Record<string, any>): { toolUseId: string; succeeded: boolean; stopped: boolean; settled: boolean; text: string } | undefined {
+function nativeNotification(entry: Record<string, any>): { toolUseId: string; succeeded: boolean; stopped: boolean; stalled: boolean; settled: boolean; text: string } | undefined {
   if (entry.type !== "custom_message" || entry.customType !== "subagent-notification" || typeof entry.content !== "string") return undefined;
   const toolUseId = /<tool-use-id>([^<]+)<\/tool-use-id>/.exec(entry.content)?.[1];
   if (!toolUseId) return undefined;
   const status = /<status>([^<]+)<\/status>/.exec(entry.content)?.[1]?.trim() ?? "";
   const stopped = stoppedStatus.test(status);
   return { toolUseId, succeeded: /^(?:Done|Completed)$/i.test(status), stopped,
-    settled: stopped || /^(?:Done|Completed|Failed|Error|Canceled|Cancelled|Aborted|Interrupted|Timed out)$/i.test(status), text: entry.content };
+    stalled: status.startsWith("Error: Watchdog timeout:"),
+    settled: stopped || status.startsWith("Error: ") || /^(?:Done|Completed|Failed|Error|Canceled|Cancelled|Aborted|Interrupted|Timed out)$/i.test(status), text: entry.content };
 }
 
 // The verdict comes first so a long report still identifies itself in a native preview.
@@ -869,10 +873,9 @@ export function escapeReviewTriageCell(text: string): string {
   return text.replace(/\s+/g, " ").replace(/[\x00-\x1f\x7f]/g, "").trim().replace(/[!-/:-@[-`{-~]/g, "\\$&");
 }
 
-function terminalPublicCiMonitor(text: string, agentId: string): boolean {
-  const status = /^Type:[ \t]*ci-monitor[ \t]*\|[ \t]*Status:[ \t]*([^\r\n]+)/mi.exec(text)?.[1]?.trim();
-  return /^Agent:\s*([^\r\n]+)/m.exec(text)?.[1]?.trim() === agentId
-    && status !== undefined && (/^(?:completed|done)$/i.test(status) || stoppedStatus.test(status));
+function publicCiMonitorStatus(text: string, agentId: string): string | undefined {
+  const header = /^Agent:[ \t]*([^\r\n]+)\r?\nType:[ \t]*ci-monitor[ \t]*\|[ \t]*Status:[ \t]*([^|\r\n]+)/i.exec(text);
+  return header?.[1].trim() === agentId ? header[2].trim().toLowerCase() : undefined;
 }
 
 type ReviewWindow = {
@@ -940,12 +943,36 @@ export function reviewerLaunchProblems(args: Record<string, unknown> | undefined
   ];
 }
 
+type CiTarget = { repository: string; repo: string; prNumber: number; head: string };
+
+export function ciLaunchProblems(args: Record<string, unknown> | undefined, ci: CiTarget): string[] {
+  let request: Record<string, unknown> | undefined;
+  if (typeof args?.prompt === "string") {
+    try {
+      request = JSON.parse(args.prompt);
+    } catch {
+      // Report the malformed resolver payload below.
+    }
+  }
+  return [
+    ...(args?.subagent_type === "ci-monitor" ? [] : ["subagent_type must be ci-monitor"]),
+    ...(args?.resume === undefined ? [] : ["resume must be omitted"]),
+    ...(args?.run_in_background === true ? [] : ["run_in_background must be true"]),
+    ...(args?.inherit_context === false ? [] : ["inherit_context must be false"]),
+    ...(request && Object.keys(request).length === 4 ? [] : ["prompt must be exact resolver JSON"]),
+    ...(!request || request.repo === ci.repository ? [] : [`prompt repo must equal ${ci.repository}`]),
+    ...(!request || request.pr === ci.prNumber ? [] : [`prompt pr must equal ${ci.prNumber}`]),
+    ...(!request || request.head === ci.head ? [] : [`prompt head must equal ${ci.head}`]),
+    ...(!request || request.cwd === ci.repo ? [] : [`prompt cwd must equal ${ci.repo}`]),
+  ];
+}
+
 export function reviewTranscriptFacts(input: {
   sessionFile: string;
   entries?: Record<string, any>[];
   activeBranchKnown?: boolean;
   requiredLanes: ReviewLane[];
-  ci?: { repository: string; repo: string; prNumber: number; head: string };
+  ci?: CiTarget;
   reviewHead?: string;
   activeBoundaryToolUseId?: string;
   activeTriageToolUseId?: string;
@@ -1131,6 +1158,14 @@ export function reviewTranscriptFacts(input: {
           continue;
         }
       }
+      // A watchdog error is published only after the cancelled turn loop settles.
+      if (deadline && !Number.isFinite(terminalIndex) && (notifications.some(({ value }) => value?.stalled) || later.slice(entryIndex + 1).some(entry =>
+        entry.type === "custom" && entry.customType === "subagents:record" && entry.data?.id === launchedAgent
+        && entry.data.type === lane && entry.data.status === "error" && Number.isFinite(entry.data.completedAt)
+        && typeof entry.data.error === "string" && entry.data.error.startsWith("Watchdog timeout:")))) {
+        lanes[lane] = { state: "incomplete", toolUseId: call.id, stalled: true };
+        continue;
+      }
       const failed = notifications.some((candidate) => candidate.value?.succeeded === false);
       if (Number.isFinite(terminalIndex)) {
         lanes[lane] = { state: "terminal", toolUseId: call.id };
@@ -1146,29 +1181,16 @@ export function reviewTranscriptFacts(input: {
   const ciRequired = Boolean(window?.ciEvent);
   let ciLaunched = false;
   let ciMonitorSettled = false;
+  let ciAttempt: string | undefined;
+  let ciStalls = 0;
+  let ciStopped = false;
   let ciTerminalIndex: number | undefined;
   let ciResult: CiTerminalResult | undefined;
   if (ci) {
     later.forEach((entry, entryIndex) => {
       for (const call of toolCalls(entry)) {
         if (call.name !== "subagent" || call.arguments?.subagent_type !== "ci-monitor") continue;
-        let request: Record<string, unknown> | undefined;
-        if (typeof call.arguments?.prompt === "string") {
-          try {
-            request = JSON.parse(call.arguments.prompt);
-          } catch {
-            // Report the malformed resolver payload below.
-          }
-        }
-        const problems = [
-          ...(call.arguments?.run_in_background === true ? [] : ["run_in_background must be true"]),
-          ...(call.arguments?.inherit_context === false ? [] : ["inherit_context must be false"]),
-          ...(request ? [] : ["prompt must be exact resolver JSON"]),
-          ...(!request || request.repo === ci.repository ? [] : [`prompt repo must equal ${ci.repository}`]),
-          ...(!request || request.pr === ci.prNumber ? [] : [`prompt pr must equal ${ci.prNumber}`]),
-          ...(!request || request.head === ci.head ? [] : [`prompt head must equal ${ci.head}`]),
-          ...(!request || request.cwd === ci.repo ? [] : [`prompt cwd must equal ${ci.repo}`]),
-        ];
+        const problems = ciLaunchProblems(call.arguments, ci);
         if (problems.length > 0) {
           if (ciRequired && successfulSubagentToolIds.has(call.id)) {
             launchIssues.push({ toolUseId: call.id, target: "ci-monitor", problems });
@@ -1177,6 +1199,10 @@ export function reviewTranscriptFacts(input: {
         }
         if (!successfulSubagentToolIds.has(call.id)) continue;
         ciLaunched = true;
+        ciAttempt = call.id;
+        ciMonitorSettled = false;
+        ciStopped = false;
+        let stalled = false;
 
         const terminal = (index: number, result: CiTerminalResult | undefined) => {
           if (result !== undefined && (ciTerminalIndex === undefined || index < ciTerminalIndex)) {
@@ -1188,6 +1214,8 @@ export function reviewTranscriptFacts(input: {
           const notification = nativeNotification(later[index]!);
           if (!notification || notification.toolUseId !== call.id) continue;
           ciMonitorSettled ||= notification.settled;
+          stalled ||= notification.stalled;
+          ciStopped ||= notification.stopped;
           if (!notification.succeeded && !notification.stopped) continue;
           const result = /<result>([\s\S]*?)<\/result>/.exec(notification.text)?.[1];
           if (!result) continue;
@@ -1204,17 +1232,32 @@ export function reviewTranscriptFacts(input: {
         const launchedAgent = typeof launchResult?.message?.details?.agentId === "string"
           ? launchResult.message.details.agentId
           : undefined;
-        if (!launchedAgent) continue;
-        for (let index = entryIndex + 1; index < later.length; index += 1) {
+        for (let index = entryIndex + 1; launchedAgent && index < later.length; index += 1) {
           const candidate = later[index]!;
+          if (candidate.type === "custom" && candidate.customType === "subagents:record"
+            && candidate.data?.id === launchedAgent && candidate.data.type === "ci-monitor"
+            && Number.isFinite(candidate.data.completedAt) && ["error", "stopped", "aborted"].includes(candidate.data.status)) {
+            ciMonitorSettled = true;
+            ciStopped ||= candidate.data.status === "stopped";
+            stalled ||= candidate.data.status === "error" && typeof candidate.data.error === "string"
+              && candidate.data.error.startsWith("Watchdog timeout:");
+          }
           if (candidate.type !== "message" || candidate.message?.role !== "toolResult"
             || candidate.message?.toolName !== "get_subagent_result" || candidate.message?.isError === true
             || resultRequests.get(candidate.message.toolCallId) !== launchedAgent) continue;
           const text = messageContentText(candidate);
-          if (!terminalPublicCiMonitor(text, launchedAgent)) continue;
+          const status = publicCiMonitorStatus(text, launchedAgent);
+          if (status && /^aborted(?: \([^)]*\))?$/.test(status)) {
+            ciMonitorSettled = true;
+            continue; // Turn exhaustion is not a verdict, even if the body contains one.
+          }
+          if (!status || (!stoppedStatus.test(status) && !["completed", "done", "error"].includes(status))) continue;
           ciMonitorSettled = true;
-          terminal(index, ciTerminalResult(text, ci));
+          ciStopped ||= stoppedStatus.test(status);
+          if (status === "error") stalled ||= /^Error: Watchdog timeout:/m.test(text);
+          else terminal(index, ciTerminalResult(text, ci));
         }
+        ciStalls = stalled ? ciStalls + 1 : 0;
       }
     });
   }
@@ -1257,6 +1300,7 @@ export function reviewTranscriptFacts(input: {
     bypassed,
     ciLaunched,
     ciMonitorSettled,
+    ...(ciAttempt && { ciAttempt, ciStalls, ciStopped }),
     ciRequired,
     ciTerminal: ciTerminalIndex !== undefined,
     ciResult,

@@ -3173,7 +3173,7 @@ Pi owns native reviewer agents, engineering rules, and spec/document enforcement
 
 The dedicated agent runs one attached Node process and returns `CI_RESULT` through native task notification. Script timeouts bound runtime; no agent turn cap may replace the verbatim result with a wrapper summary. Malformed and superseded heads fail closed. [REQ-AGENT-090](../../sdd/spec/agents.md#req-agent-090-ci-monitor-head-correction-is-authoritative-and-fail-closed) permits only the remote-qualified 41-character transcription correction. <!-- @impl: preseed/agents/pi/skills/ci-monitoring/scripts/monitor-ci.mjs::monitorCi -->
 
-AD144 removes the durable CI-head checkpoint and settled recovery. Current rounds correlate one exact-head CI launch and terminal result ephemerally; interrupted rounds retain no progress. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement -->
+AD144 removes the durable CI-head checkpoint; interrupted rounds retain no progress. Within an active round, only one exact-head monitor may run at a time. Invoke the resolver once per authorized attempt. A fresh replacement requires confirmed settlement without a recoverable verdict and is barred after a user stop or three consecutive watchdog stalls. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement -->
 
 **Alternatives considered:** Repair the shared review/CI handoff; add a durable CI claim; keep the detached shell and watch its log; monitor hard-coded workflows or `gh run list --commit`; or auto-restart after reload. These retain the failures caused by conflicting ownership or disconnected lifecycles. One attached process and one native result path are sufficient.
 

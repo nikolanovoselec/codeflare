@@ -1724,12 +1724,20 @@ try {
   function verifyWorkspaceHeaderIcons(doc, width) {
     const header = doc.querySelector('.layout-workspace > .header');
     const icon = '<svg width="20" height="20" fill="currentColor"></svg>';
-    const sessions = width <= 640 ? '<span>' + icon + '</span>' : '<span class="session-switcher__chevron">' + icon + '</span>';
+    const sessions = width <= 640 ? '<span>' + icon + '</span>'
+      : '<span class="session-switcher__name">CODEFLARE</span><span class="session-switcher__chevron">' + icon + '</span>';
     header.innerHTML = '<div class="header-navigation"><div class="header-logo"><svg class="header-logo-icon" width="22" height="22" fill="currentColor"></svg></div>'
       + '<div class="session-switcher-wrapper"><div class="session-switcher' + (width <= 640 ? ' session-switcher--mobile' : '') + '" role="button">' + sessions + '</div></div></div>'
       + '<div class="header-actions"><button class="session-switcher" data-workspace-mode="chat">Vibe Mode</button></div>';
     const actions = header.querySelector('.header-actions');
-    const primary = doc.defaultView.getComputedStyle(actions.firstElementChild).color;
+    const modeStyle = doc.defaultView.getComputedStyle(actions.firstElementChild);
+    if (width > 640) {
+      const name = doc.defaultView.getComputedStyle(header.querySelector('.session-switcher__name'));
+      if (name.fontSize !== modeStyle.fontSize || name.fontWeight !== modeStyle.fontWeight) {
+        throw Error(width + ': session name must match workspace mode size and weight');
+      }
+    }
+    const primary = modeStyle.color;
     if (primary !== 'rgb(250, 250, 250)') throw Error(width + ': workspace mode must retain its white base');
     const accent = 'rgb(255, 153, 0)';
     header.style.setProperty('--color-accent', accent);
