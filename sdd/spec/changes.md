@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-16
 
+- REQ-AGENT-278: match the workspace session name to the mode trigger and Dashboard wordmark in size and weight.
+
 - REQ-AGENT-337, REQ-AGENT-053, REQ-AGENT-080, REQ-AGENT-170, REQ-MEM-015 and REQ-VAULT-038: bound stalled Pi maintenance, review and CI inference without duplicating recovery or treating timeouts as verdicts.
 
 - REQ-OPS-054: exclude vulnerable `semver` range parsers from all six affected npm locks, including development and optional dependencies. Preserve the 6.x and 7.x release lines and override Pi’s exact vulnerable request in both installations.

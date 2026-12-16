@@ -688,7 +688,7 @@ type ActiveRound = {
   launchRejectionsDelivered: Set<string>;
   reviewerAttempts: Map<ReviewLane, ReviewerAttempt>;
   reviewerDeadlines?: Map<string, { agentId: string; expiresAt: number }>;
-  reviewerAgentIds: Set<string>;
+  protectedAgentIds: Set<string>;
   reviewerTimedOut: boolean;
 };
 
@@ -826,8 +826,8 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
   pi.on("tool_call", (event, ctx) => {
     const round = activeRound;
     if (!round?.reviewerDeadlines || !ownsRound(ctx, round) || event.toolName !== "subagent") return;
-    if (typeof event.input?.resume === "string" && round.reviewerAgentIds.has(event.input.resume.trim())) {
-      return { block: true, reason: "Do not resume an exact-round reviewer; use the existing plan for a settled timed-out or failed lane replacement." };
+    if (typeof event.input?.resume === "string" && round.protectedAgentIds.has(event.input.resume.trim())) {
+      return { block: true, reason: "Do not resume a reviewer or CI monitor from this round. Use the existing plan for an authorized fresh replacement." };
     }
     const requestedType = event.input?.subagent_type;
     if (typeof requestedType !== "string" || typeof event.toolCallId !== "string") return;
@@ -899,14 +899,18 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     const round = activeRound;
     if (!round?.reviewerDeadlines || !ownsRound(ctx, round) || event.toolName !== "subagent") return;
     if (round.pendingMonitor === event.toolCallId && !successful(event)) round.pendingMonitor = undefined;
+    const { agentId, subagentType, status } = event.details ?? {};
+    if (!successful(event) || status !== "background" || typeof agentId !== "string" || !agentId) return;
+    if (round.pendingMonitor === event.toolCallId && subagentType === "ci-monitor") {
+      round.protectedAgentIds.add(agentId);
+      return;
+    }
     const lane = event.input?.subagent_type as ReviewLane;
     const attempt = round.reviewerAttempts.get(lane);
-    if (!attempt || attempt.callId !== event.toolCallId || attempt.agentId) return;
-    const { agentId, subagentType, status } = event.details ?? {};
-    if (!successful(event) || status !== "background" || subagentType !== lane || typeof agentId !== "string" || !agentId) return;
+    if (!attempt || attempt.callId !== event.toolCallId || attempt.agentId || subagentType !== lane) return;
     const expiresAt = Date.now() + REVIEWER_DEADLINE_MS;
     attempt.agentId = agentId;
-    round.reviewerAgentIds.add(agentId);
+    round.protectedAgentIds.add(agentId);
     round.reviewerDeadlines.set(attempt.callId, { agentId, expiresAt });
     const service = await reviewerService;
     if (!ownsRound(ctx, round)) return;
@@ -1138,7 +1142,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
         ...refreshed,
         reviewerAttempts: new Map(),
         reviewerDeadlines: dependencies.loadReviewerService ? new Map() : undefined,
-        reviewerAgentIds: new Set(),
+        protectedAgentIds: new Set(),
         reviewerTimedOut: false,
         boundaryToolUseId,
         ackHead,

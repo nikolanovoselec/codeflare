@@ -625,6 +625,31 @@ test('REQ-AGENT-170: only the exact CI request can reserve the round before a re
   assert.equal((await launch('mixed-duplicate', JSON.stringify(request), alias))?.block, true);
 });
 
+test('REQ-AGENT-080: retained monitor identity prevents disguised resume but allows a fresh replacement', async t => {
+  const f = fixture(t);
+  const app = f.application({ loadReviewerService: async () => undefined });
+  await app.emit('session_start');
+  await app.emit('tool_result', f.push('retained'));
+  await app.emit('agent_end');
+  const plan = app.messages.find(m => m.customType === 'pr-boundary-launch-plan');
+  const input = { subagent_type: 'ci-monitor', run_in_background: true, inherit_context: false,
+    prompt: JSON.stringify({ repo: f.identity.repository, pr: f.identity.pr, head: plan.details.head, cwd: f.repo }) };
+  const call = (toolCallId, args = input) => app.emit('tool_call', { toolName: 'subagent', toolCallId, input: args });
+  const toolCallId = `${plan.details.boundaryToolUseId}-ci`;
+  assert.equal((await call(toolCallId))?.block, undefined);
+  const details = { agentId: 'old-monitor', status: 'background', subagentType: 'ci-monitor' };
+  await app.emit('tool_result', { toolName: 'subagent', toolCallId, input, details });
+  f.terminalCi(plan, 'success');
+  f.entries.at(-2).message.details = details;
+  f.entries.at(-1).content = `<tool-use-id>${toolCallId}</tool-use-id><status>Done</status>`;
+  await app.emit('agent_settled');
+  const resume = id => call(`resume-${id}`, { subagent_type: 'general-purpose', resume: id, prompt: 'continue' });
+  assert.equal((await resume('old-monitor'))?.block, true);
+  assert.equal((await resume('unrelated'))?.block, undefined);
+  assert.equal((await call('fresh'))?.block, undefined);
+  assert.equal((await call('duplicate'))?.block, true);
+});
+
 test('REQ-AGENT-170: replace consumed CI turn exhaustion once', async t => {
   for (const carrier of ['record', 'retrieval']) await t.test(carrier, async t => {
     const f = fixture(t);
