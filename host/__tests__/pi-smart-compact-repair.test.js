@@ -144,7 +144,7 @@ async function runner(t, settings) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
   const active = { ...codex, id: 'active', contextWindow: 500_000, maxTokens: 32_000 };
   return async function run({ route, mode = 'balanced', automatic = true, skipCompact = false, delays = [],
-    outputs = [good], timeoutMs = 300_000, maxCalls, prepareMs = 0, alternate, target = 40_000,
+    outputs = [good], timeoutMs = 300_000, perCallMs, maxCalls, prepareMs = 0, alternate, target = 40_000,
     mapped = false, firstMapMs = 0, stopReason = 'stop', abort = false, routes = [] } = {}) {
     const config = compact.loadConfig();
     const model = route ? { ...active, reasoning: false, id: 'fixture/custom', ...route } : active;
@@ -198,7 +198,8 @@ async function runner(t, settings) {
         batchMaxTokens: mapped ? 1000 : 24000, singlePassMaxTokens: mapped ? 0 : 30000,
         navigationEnabled: true, anchors: [], focus: null, userNote: null,
         allowRung2: async () => services.budget.remainingCalls() >= 1,
-        complete: (selected, body, opts) => compact.trackedComplete(opts.phase, selected, body, opts, services),
+        complete: (selected, body, opts) => compact.trackedComplete(opts.phase, selected, body,
+          perCallMs === undefined ? opts : { ...opts, codexWatchdogMs: perCallMs }, services),
       });
       return { ...result.rc.details, summary: result.rc.finalSummary, routes, counters: result.counters,
         metrics: services.metrics.snapshot(), remainingCalls: services.budget.remainingCalls(),
@@ -245,6 +246,19 @@ test('REQ-AGENT-335 AC2: honor stored limits on automatic and manual reductions 
     assert.equal((await run({ mapped: true, firstMapMs: 110_000 })).counters.mapFallbacks, 0);
     assert.equal((await run({ mapped: true, firstMapMs: 120_001 })).counters.mapFallbacks, 1);
   });
+});
+
+test('REQ-AGENT-335 AC2: per-call limits override shorter and longer stored timeouts', async t => {
+  const run = await runner(t, { codexMaxCallMs: 60_000 });
+  // Both limits fit within the run budget, even with the automatic fallback reserve.
+  for (const perCallMs of [30_000, 120_000]) {
+    for (const automatic of [true, false]) {
+      assert.equal((await run({ automatic, perCallMs, delays: [perCallMs - 1] })).summarySource, 'llm');
+      assert.equal((await run({ automatic, perCallMs, delays: [perCallMs + 1] })).summarySource, 'fallback');
+    }
+    assert.equal((await run({ mapped: true, perCallMs, firstMapMs: perCallMs - 1 })).counters.mapFallbacks, 0);
+    assert.equal((await run({ mapped: true, perCallMs, firstMapMs: perCallMs + 1 })).counters.mapFallbacks, 1);
+  }
 });
 
 test('REQ-AGENT-335 AC4: reserve fallback time after preparation and charge only dispatched calls', async t => {
