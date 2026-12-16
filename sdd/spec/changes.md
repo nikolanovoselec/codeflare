@@ -4,6 +4,10 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-17
+
+- REQ-SUB-027, REQ-SUB-029, REQ-SUB-031 and REQ-SUB-039: show recorded usage by default, select calendar months explicitly and calculate company spend from exact runtime for Analytics, manual downloads and opt-in monthly emails.
+
 ## 2026-12-16
 
 - REQ-AGENT-278: match the workspace session name to the mode trigger and Dashboard wordmark in size and weight.

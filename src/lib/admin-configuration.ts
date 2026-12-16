@@ -12,6 +12,7 @@ import { isOnboardingLandingPageActive, isSaasModeActive, isSessionOidcMode } fr
 import { isEnterpriseMode } from './subscription';
 import { parseGithubSignInUrl, readGithubSignInUrl } from './github-token';
 import { nextReportDelivery, normalizeReportSettings, type EnabledReportSettings, type ReportSettingsInput } from './usage-reports';
+import { isUsageRate, type UsageRate } from './usage-rate';
 import { handleCreateAccessApp } from '../routes/setup/access';
 import { handleConfigureCustomDomain } from '../routes/setup/custom-domain';
 import { getWorkerNameFromHostname } from '../routes/setup/shared';
@@ -176,6 +177,7 @@ const aiRoutingSchema = z.object({
 });
 
 const syncOnlyGovernanceSchema = z.object({ syncPolicyMode: syncPolicyModeSchema.optional() }).strict();
+const reportRate = z.custom<UsageRate>(isUsageRate, 'Invalid usage rate').optional();
 
 const sectionSchemas: Record<ConfigurationSection, z.ZodType<ConfigurationValues>> = {
   access: accessSchema,
@@ -221,9 +223,10 @@ const sectionSchemas: Record<ConfigurationSection, z.ZodType<ConfigurationValues
     }).nullable().optional(),
   }).strict(),
   usageReports: z.discriminatedUnion('enabled', [
-    z.object({ enabled: z.literal(false) }).strict(),
+    z.object({ enabled: z.literal(false), rate: reportRate }).strict(),
     z.object({
       enabled: z.literal(true),
+      rate: reportRate,
       recipients: z.array(email).min(1).max(25),
       day: z.number().int().min(1).max(31),
       hour: z.number().int().min(0).max(23),
@@ -867,6 +870,9 @@ export async function buildConfigurationPreview(
   const proposed = section === 'aiRouting' ? aiRoutingComparison(values) : values;
   const secretFields = new Set(SECRET_FIELDS[section] ?? []);
   const changes: ConfigurationChange[] = [];
+  if (section === 'usageReports' && current.rate !== undefined && proposed.rate === undefined) {
+    changes.push({ field: 'rate', before: current.rate, after: null });
+  }
   for (const [field, after] of Object.entries(proposed)) {
     if (section === 'aiRouting' && (field === 'routeChecks' || field === 'nativeChecks')) continue;
     if (secretFields.has(field)) {

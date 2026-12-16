@@ -1,7 +1,8 @@
 import { Buffer } from 'node:buffer';
 import { readUsageCells, readUsagePage, readUsageSeries, selectUsage } from '../../lib/analytics-query';
 import { retentionCutoffs } from '../../lib/usage-report-scheduler';
-import { emailFromKvKey, listAllKvKeys } from '../../lib/kv-keys';
+import { isUsageRate, spendColumns, type UsageRate } from '../../lib/usage-rate';
+import { ADMIN_CONFIGURATION_KEYS, emailFromKvKey, listAllKvKeys } from '../../lib/kv-keys';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { calendarBounds, resolvePeriod, usageCsvLine } from '../../lib/usage-periods';
@@ -32,7 +33,9 @@ const querySchema = z.object({
   direction: z.enum(directions).default('desc'),
   cursor: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
-  format: z.enum(['json', 'csv']).default('json'),
+  format: z.enum(['json', 'csv', 'spend']).default('json'),
+  revision: z.coerce.number().int().positive().optional(),
+  roster: z.enum(['recorded', 'all']).optional(),
 }).strict();
 
 const cursorSchema = z.object({
@@ -46,7 +49,7 @@ const cursorSchema = z.object({
 }).strict();
 
 const reportCursor = cursorSchema.extend({
-  v: z.literal(2), period: querySchema.shape.period, end: z.string().optional(),
+  v: z.literal(2), roster: querySchema.shape.roster, period: querySchema.shape.period, end: z.string().optional(),
   view: z.enum(['report', 'compare', 'breakdown']), source: z.enum(periods), rosterComplete: z.boolean(), missing: z.boolean(),
   lastValue: z.union([z.string(), z.number().int().nonnegative(), z.null()]),
 });
@@ -76,7 +79,7 @@ function cursorValue(row: AdminUsageRow, sort: UsageSort): string | number {
 type ExportRow = AdminUsageRow | Awaited<ReturnType<typeof readUsagePage>>['users'][number];
 type History = Awaited<ReturnType<typeof datedHistory>>;
 
-async function usageCsv(db: D1Database, query: Query, users: ExportRow[], history?: History) {
+async function usageCsv(db: D1Database, query: Query, users: ExportRow[], history?: History, rate?: UsageRate) {
   const { period, metadata } = query;
   const { periodStart, periodEnd, generatedAt } = metadata;
   const header = 'userKey,email,accountStatus,dataSince,deletedAt,runtimeSeconds,sessionCount,historyUpdatedAt,'
@@ -85,7 +88,7 @@ async function usageCsv(db: D1Database, query: Query, users: ExportRow[], histor
   // string. Finish all reads before returning success, including the last column.
   const chunks: Uint8Array[] = [];
   const encoder = new TextEncoder();
-  let pending = header + (history ? ',rangeStart,rangeEnd' : '') + '\r\n';
+  let pending = header + (history ? ',rangeStart,rangeEnd' : '') + (rate ? `,${spendColumns}` : '') + '\r\n';
   function append(line: string) {
     pending += line;
     if (pending.length >= 65536) {
@@ -95,7 +98,10 @@ async function usageCsv(db: D1Database, query: Query, users: ExportRow[], histor
   }
   if (!history) {
     const total = users.reduce((sum, user) => sum + (user.runtimeSeconds ?? 0), 0);
-    for (const user of users) append(usageCsvLine(user, user, total, { period, ...metadata }));
+    for (const user of users) {
+      if (rate && user.runtimeSeconds === null) continue;
+      append(usageCsvLine(user, user, total, { period, ...metadata }, undefined, rate));
+    }
   } else {
     const { series, window } = history;
     const range: [string, string] = [period === 'custom' ? periodStart : series[0]?.periodStart ?? periodStart, periodEnd];
@@ -109,7 +115,7 @@ async function usageCsv(db: D1Database, query: Query, users: ExportRow[], histor
     }
   }
   chunks.push(encoder.encode(pending));
-  const filename = `codeflare-usage-${history ? 'breakdown-' : ''}${period}-${periodStart}-to-${periodEnd}-UTC.csv`;
+  const filename = `codeflare-${rate ? 'spend' : 'usage'}-${history ? 'breakdown-' : ''}${period}-${periodStart}-to-${periodEnd}-UTC.csv`;
   return new Response(new Blob(chunks), { headers: {
     'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${filename}"`,
   } });
@@ -124,6 +130,8 @@ function parseQuery(url: string, detail = false) {
   const query = parsed.data;
   const custom = query.period === 'custom';
   const view = query.view ?? (custom ? 'report' : undefined);
+  if (query.roster && (detail || !view || query.format !== 'json')) return null;
+  if (query.format === 'spend' ? (detail || view !== 'report' || !query.revision) : query.revision !== undefined) return null;
   if ((custom && (view === 'compare' || query.sort === 'sessionCount')) || (!custom && view === 'breakdown')) return null;
   if (detail && view && (query.format !== 'json' || view !== 'report' || query.cursor !== undefined)) return null;
   const now = new Date();
@@ -180,7 +188,7 @@ app.get('/', requireAdmin, async (c) => {
   if (query.cursor !== undefined && query.format === 'json') {
     cursor = decodeCursor(query.cursor) ?? undefined;
     if (!cursor
-      || (cursor.v === 1 ? !!query.view : cursor.view !== query.view || cursor.end !== query.end)
+      || (cursor.v === 1 ? !!query.view : cursor.view !== query.view || cursor.end !== query.end || cursor.roster !== query.roster)
       || cursor.period !== query.period
       || cursor.start !== query.start
       || cursor.sort !== query.sort
@@ -191,12 +199,20 @@ app.get('/', requireAdmin, async (c) => {
 
   if (query.view) {
     const { period, start, end, view, sort, direction } = query;
+    let rate: UsageRate | undefined;
+    if (query.format === 'spend') {
+      const settings = await c.env.KV.get<{ settingsRevision: number; rate?: unknown }>(ADMIN_CONFIGURATION_KEYS.USAGE_REPORT_SETTINGS, 'json');
+      if (!settings || settings.settingsRevision !== query.revision || !isUsageRate(settings.rate)) {
+        return c.json({ error: 'Reload Analytics to use the current company rate.', code: 'usage_rate_changed' }, 409);
+      }
+      rate = settings.rate;
+    }
     const db = c.env.USAGE_DB;
     const selection = await selectUsage(db, query.range, period === 'custom');
     const source = selection.source;
     const directory = await usageDirectory(c.env.KV).catch(() => null);
     const rosterComplete = directory !== null;
-    if (!rosterComplete && query.format === 'csv') {
+    if (!rosterComplete && query.format !== 'json') {
       return c.json({ error: 'User directory unavailable. Retry the export.', code: 'usage_directory_unavailable' }, 503);
     }
     if (cursor && (cursor.v !== 2 || cursor.source !== source || cursor.rosterComplete !== rosterComplete)) {
@@ -209,9 +225,9 @@ app.get('/', requireAdmin, async (c) => {
       ? { source: window.source, from: window.from ?? series[0].start, to: window.to } : undefined;
     const { next, ...page } = await readUsagePage(db, selection, {
       sort, direction, comparison, limit: query.format === 'json' ? query.limit : undefined, after: cursor,
-    }, directory ?? {});
+    }, query.roster === 'recorded' || rate ? {} : directory ?? {});
     const filters = { period, start, end, view, sort, direction, source, rosterComplete };
-    if (query.format === 'csv') return usageCsv(db, query, page.users, view === 'report' ? undefined : { series, window });
+    if (query.format !== 'json') return usageCsv(db, query, page.users, view === 'report' ? undefined : { series, window }, rate);
     if (view !== 'report' && series.length) {
       const cells = await readUsageCells(db, { source: window.source, from: window.from ?? series[0].start, to: window.to,
         monthly: window.monthly }, page.users.map(user => user.userKey));
@@ -219,7 +235,7 @@ app.get('/', requireAdmin, async (c) => {
       for (const user of page.users) user.cells = series.map(point => values.get(`${user.userKey}:${point.start}`) ?? null);
     }
     return c.json({ ...filters, ...query.metadata, ...page, series,
-      nextCursor: next ? encodeCursor({ v: 2, ...filters, ...next }) : null });
+      nextCursor: next ? encodeCursor({ v: 2, roster: query.roster, ...filters, ...next }) : null });
   }
   if (query.period === 'custom' || cursor?.v === 2) return c.json({ error: 'Invalid usage query', code: 'validation_error' }, 400);
 

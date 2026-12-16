@@ -5,7 +5,22 @@ import { getAnalyticsDetail, getAnalyticsReport } from '../../api/analytics';
 import AnalyticsPage from '../../components/admin/AnalyticsPage';
 import AnalyticsUserDetail from '../../components/admin/AnalyticsUserDetail';
 
-// Keep the real CSV and navigation URL builders. Only replace the two remote reads.
+import { UsageRateProvider } from '../../components/admin/UsageRate';
+
+let settings: Record<string, unknown>;
+let acceptSave: boolean;
+vi.mock('../../components/admin/AdministrationLayout', () => ({
+  useAdministration: () => ({ revision: 3, sections: { usageReports: settings } }),
+  useAdministrationRefresh: () => () => {},
+}));
+vi.mock('../../api/client', () => ({
+  previewConfiguration: async () => ({ baseRevision: 3, changes: [{ field: 'rate' }], warnings: [] }),
+  startConfigurationRun: async (section: string, revision: number, values: Record<string, unknown>) => {
+    if (!acceptSave || revision !== 3 || section !== 'usageReports') throw new Error('conflicting edit');
+    settings = { ...values, settingsRevision: 4 };
+    return new Response(JSON.stringify({ type: 'snapshot', run: { section, state: 'succeeded', resultingRevision: 4 } }) + '\n');
+  },
+}));
 vi.mock('../../api/analytics', async (importOriginal) => ({
   ...await importOriginal<typeof import('../../api/analytics')>(),
   getAnalyticsReport: vi.fn(),
@@ -90,13 +105,17 @@ function serve(...pages: { report: Report; view?: 'compare'; cursor?: string; pe
       query.cursor === cursor);
     if (!page) throw new Error(`Unexpected Analytics query: ${JSON.stringify(query)}`);
     await page.pending;
-    return page.report;
+    if (query.roster === 'all') return page.report;
+    const recorded = (user: User) => user.runtimeSeconds !== null || user.cells.some(cell => cell !== null);
+    const following = page.report.nextCursor && pages.find(candidate => candidate.cursor === page.report.nextCursor);
+    return { ...page.report, users: page.report.users.filter(recorded),
+      nextCursor: following && !following.report.users.some(recorded) ? null : page.report.nextCursor };
   });
 }
 
 function mount(search = '', path = '/admin/analytics') {
   history.replaceState({}, '', `${path}?${search}`);
-  return render(() => <Router>
+  return render(() => <Router root={UsageRateProvider}>
     <Route path="/admin/analytics" component={AnalyticsPage} />
     <Route path="/admin/analytics/users/:userKey" component={AnalyticsUserDetail} />
   </Router>);
@@ -124,6 +143,8 @@ function noDownloads() {
 }
 
 beforeEach(() => {
+  settings = { enabled: false };
+  acceptSave = false;
   vi.setSystemTime(new Date(generatedAt));
   vi.stubGlobal('scrollTo', vi.fn());
   serve({ report: december });
@@ -148,7 +169,8 @@ describe('Analytics historical usage presentation', () => {
     expect(document.body).toHaveTextContent(/through 15 Dec/i);
     expect(document.body).toHaveTextContent(/latest record.*11:54/i);
     expect(within(table).getByRole('columnheader', { name: /^runtime/i })).toHaveAttribute('aria-sort', 'descending');
-    expect(row(table, /alex@/)).toHaveTextContent(/active.*9h 33m.*100%/i);
+    expect(row(table, /alex@/)).toHaveTextContent(/9h 33m.*100%/i);
+    expect(table).not.toHaveTextContent(missing.email);
     expect(row(table, /all users/i)).toHaveTextContent(/9h 33m.*100%.*2/);
     const historyHeading = screen.getByRole('heading', { name: /period history|runtime history/i });
     expect(table.compareDocumentPosition(historyHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -223,6 +245,8 @@ describe('Analytics historical usage presentation', () => {
     expect(document.body).not.toHaveTextContent(/no historical usage yet/i);
     expect(document.body).toHaveTextContent(/no (selected-period row|matching usage|usage recorded|recorded usage)/i);
     expect(document.body).not.toHaveTextContent(/latest record[^:]*:\s*(30 Sep|2026-09-30)/i);
+    fireEvent.click(screen.getByRole('checkbox', { name: /show all accounts/i }));
+    await screen.findByText(missing.email);
     expect(row(await users(), /roster@/)).toHaveTextContent(/no record/i);
   });
 
@@ -230,6 +254,9 @@ describe('Analytics historical usage presentation', () => {
     serve({ report: { ...december, dataSince: null, historyUpdatedAt: null, users: [missing], totalUsers: 1,
       summary: { runtimeSeconds: 0, activeUsers: 0, sessionCount: 0, daysUsed: null }, series: [] } });
     mount();
+    expect(await users()).not.toHaveTextContent(missing.email);
+    fireEvent.click(screen.getByRole('checkbox', { name: /show all accounts/i }));
+    await screen.findByText(missing.email);
     const roster = row(await users(), /roster@/);
     expect(roster).toHaveTextContent(/no record/i);
     expect(roster).not.toHaveTextContent(/0m|0%/);
@@ -249,8 +276,11 @@ describe('Analytics historical usage presentation', () => {
     expect(row(table, /alex@/)).toHaveTextContent(/partial|since 10 Dec|since 2026-12-10/i);
     expect(row(table, /zero@/)).toHaveTextContent(/0[ms].*0%/);
     expect(row(table, /zero@/)).not.toHaveTextContent(/no record/i);
-    const roster = row(table, /roster@/);
-    expect(roster).toHaveTextContent(/active.*no record/i);
+    expect(table).not.toHaveTextContent(missing.email);
+    fireEvent.click(screen.getByRole('checkbox', { name: /show all accounts/i }));
+    await screen.findByText(missing.email);
+    const roster = row(await users(), /roster@/);
+    expect(roster).toHaveTextContent(/no record/i);
     expect(within(roster).queryByRole('link')).toBeNull();
   });
 
@@ -563,7 +593,7 @@ describe('Dated Analytics history, comparison and exports (REQ-SUB-029)', () => 
 
   it('resets the cursor on sort and history navigation and exports all pages in the applied order', async () => {
     const first = { ...december, users: [alex], nextCursor: 'second' };
-    const second = { ...december, users: [missing] };
+    const second = { ...december, users: [{ ...missing, runtimeSeconds: 0, sessionCount: 0, historyUpdatedAt }] };
     const sorted: Report = { ...first, direction: 'asc', nextCursor: 'ascending' };
     serve({ report: first }, { report: second, cursor: 'second' }, { report: sorted },
       { report: { ...second, direction: 'asc' }, cursor: 'ascending' }, { report: { ...past, direction: 'asc' } });
@@ -643,5 +673,121 @@ describe('Analytics user detail and return navigation (REQ-SUB-026, REQ-SUB-029)
     expect(document.body).toHaveTextContent('9h 33m');
     expect(document.body).toHaveTextContent(/daily.*(retention|expired|unavailable|not retained)/i);
     expect(document.body).not.toHaveTextContent(/no historical usage yet/i);
+  });
+});
+
+describe('Company spend and period controls', () => {
+  const saved = { amount: '1.80', unit: 'hour', currency: 'CHF' };
+  const rateField = () => screen.getByLabelText(/^usage rate$/i);
+  const chooseUnit = (value: string) => fireEvent.change(screen.getByLabelText(/^rate unit$/i), { target: { value } });
+  const summary = () => screen.getByRole('region', { name: /usage summary/i });
+  it('chooses a named month in a specific year and restores focus on Escape', async () => {
+    serve({ report: december }, { report: past });
+    mount();
+    await users();
+    const trigger = button(/^December 2026$/);
+    fireEvent.click(trigger);
+    fireEvent.click(button(/^previous year$/i));
+    expect(screen.getByRole('dialog')).toHaveTextContent('2025');
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(trigger).toHaveFocus();
+    fireEvent.click(trigger);
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /September 2026/i }));
+    expect(await screen.findByRole('table', { name: /usage by user.*30 Sep/i })).toHaveTextContent(deleted.email);
+    expect(params().start).toBe('2026-09');
+  });
+  it('does not lead to an empty roster-only page after a full recorded page', async () => {
+    serve({ report: { ...december, users: [alex], nextCursor: 'rest' } }, { cursor: 'rest', report: { ...december, users: [missing] } });
+    mount();
+    await users();
+    expect(screen.queryByRole('button', { name: /next page/i })).toBeNull();
+    fireEvent.click(screen.getByRole('checkbox', { name: /show all accounts/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /next page/i }));
+    expect(await screen.findByText(missing.email)).toBeVisible();
+  });
+  it('shows one saved company price across periods and exports the selected spend without price in URLs', async () => {
+    settings = { enabled: false, rate: saved, settingsRevision: 3 };
+    serve({ report: december }, { report: week });
+    mount();
+    const table = await users();
+    expect(summary()).toHaveTextContent(/CHF\s*17\.19/);
+    expect(row(table, /alex@/)).toHaveTextContent('17.19');
+    expect(button(/Sep.*2h 00m/i)).toHaveTextContent('3.60');
+    expect(screen.getByRole('link', { name: /monthly email reports/i })).toHaveAttribute('href', '/admin/environment/usageReports');
+    fireEvent.click(button(/^week$/i));
+    await screen.findByRole('table', { name: /14.*20 Dec/i });
+    expect(summary()).toHaveTextContent(/CHF\s*2\.70/);
+    const link = screen.getByRole('link', { name: /export spend csv/i }) as HTMLAnchorElement;
+    expect(Object.fromEntries(new URL(link.href).searchParams)).toEqual({ view: 'report', period: 'week', start: week.start,
+      ...ordering, format: 'spend', revision: '3' });
+  });
+  it('saves the original price without changing a configured delivery schedule', async () => {
+    acceptSave = true;
+    const schedule = { enabled: true, day: 3, hour: 5, timezone: 'UTC', recipients: ['person@example.test'] };
+    settings = { ...schedule, settingsRevision: 1 };
+    mount();
+    await users();
+    chooseUnit('hour');
+    fireEvent.change(screen.getByLabelText('Currency'), { target: { value: 'CHF' } });
+    fireEvent.input(rateField(), { target: { value: '1' } });
+    chooseUnit('minute');
+    fireEvent.click(button(/^save rate$/i));
+    const download = await screen.findByRole('link', { name: /export spend csv/i });
+    expect(download.getAttribute('href')).toContain('revision=4');
+    expect(settings).toEqual({ ...schedule, settingsRevision: 4, rate: { ...saved, amount: '1' } });
+  });
+  it('resets a draft and clears only the rate while keeping monthly email enabled', async () => {
+    acceptSave = true;
+    const schedule = { enabled: true, day: 3, hour: 5, timezone: 'UTC', recipients: ['person@example.test'] };
+    settings = { ...schedule, rate: saved, settingsRevision: 3 };
+    mount();
+    await users();
+    fireEvent.input(rateField(), { target: { value: '2' } });
+    fireEvent.click(button(/^reset$/i));
+    expect(summary()).toHaveTextContent(/CHF\s*17\.19/);
+    fireEvent.input(rateField(), { target: { value: '' } });
+    fireEvent.click(button(/^clear rate$/i));
+    await waitFor(() => expect(settings).toEqual({ ...schedule, settingsRevision: 4 }));
+    expect(screen.queryByRole('link', { name: /export spend/i })).toBeNull();
+    expect(screen.getByRole('link', { name: /^export csv$/i })).toBeVisible();
+  });
+  it('retains the exact price through repeating conversions, invalid edits and save failure', async () => {
+    settings = { enabled: false, rate: saved, settingsRevision: 3 };
+    mount();
+    await users();
+    fireEvent.input(rateField(), { target: { value: '1' } });
+    for (const unit of ['minute', 'second', 'hour']) {
+      chooseUnit(unit);
+      fireEvent.blur(rateField());
+      expect(summary()).toHaveTextContent(/CHF\s*9\.55/);
+    }
+    expect(rateField()).toHaveValue('1');
+    expect(screen.queryByRole('link', { name: /export spend/i })).toBeNull();
+    fireEvent.click(button(/^save rate$/i));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/not saved|could not save|couldn.t save/i);
+    fireEvent.input(rateField(), { target: { value: '-1' } });
+    expect(rateField()).toHaveAttribute('aria-invalid', 'true');
+    expect(summary()).not.toHaveTextContent('9.55');
+    fireEvent.input(rateField(), { target: { value: '0' } });
+    expect(summary()).toHaveTextContent(/CHF\s*0\.00/);
+  });
+  it('retains a preview in user detail and clears it on a fresh company context', async () => {
+    vi.mocked(getAnalyticsDetail).mockResolvedValue({ ...december, ...alex });
+    const view = mount();
+    await users();
+    fireEvent.change(screen.getByLabelText('Currency'), { target: { value: 'CHF' } });
+    chooseUnit('hour');
+    fireEvent.input(rateField(), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('link', { name: alex.email }));
+    await screen.findByRole('heading', { name: alex.email });
+    expect(document.body).toHaveTextContent(/CHF\s*19\.10/);
+    fireEvent.click(screen.getByRole('link', { name: /back to analytics/i }));
+    await users();
+    expect(rateField()).toHaveValue('2');
+    view.unmount();
+    mount();
+    await users();
+    expect(rateField()).toHaveValue('');
+    expect(summary()).not.toHaveTextContent('19.10');
   });
 });

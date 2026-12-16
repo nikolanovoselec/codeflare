@@ -2,6 +2,7 @@ import type { Env } from '../types';
 import { createLogger } from './logger';
 import { sendUsageReportEmail } from './email';
 import { getUsageReportNextKey } from './kv-keys';
+import { isUsageRate, type UsageRate } from './usage-rate';
 import {
   buildReportArtifacts,
   latestClosedMonth,
@@ -17,6 +18,7 @@ export interface ReportDeliveryRow {
   dispatch_id: string;
   settings_revision: number;
   report_month: string;
+  usage_rate: string | null;
   recipient: string;
   state: 'pending' | 'sending' | 'accepted' | 'failed';
   attempt: number;
@@ -41,7 +43,7 @@ export async function completeReportDelivery(
   db: D1Database,
   id: string,
   claimToken: string,
-  result: 'accepted' | 'attachment_too_large' | 'provider_unavailable',
+  result: 'accepted' | 'attachment_too_large' | 'provider_unavailable' | 'invalid_usage_rate',
   now: Date,
 ): Promise<boolean> {
   const state = result === 'accepted' ? 'accepted' : 'failed';
@@ -142,13 +144,25 @@ export async function createReportDispatch(
   reportMonth: string,
   recipients: string[],
   now: Date,
+  rate?: UsageRate,
 ): Promise<void> {
   if (recipients.length === 0) return;
+  if (rate !== undefined && !isUsageRate(rate)) throw new Error('Invalid usage report rate');
+  const snapshot = rate ? JSON.stringify({ amount: rate.amount, unit: rate.unit, currency: rate.currency }) : null;
   const timestamp = now.toISOString();
   await db.batch(recipients.map((recipient) => db.prepare(`INSERT OR IGNORE INTO report_deliveries
-    (id, delivery_kind, dispatch_id, settings_revision, report_month, recipient, state, attempt, created_at, updated_at)
-    VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'pending', 0, ?7, ?7)`)
-    .bind(crypto.randomUUID(), kind, dispatchId, settingsRevision, reportMonth, recipient, timestamp)));
+    (id, delivery_kind, dispatch_id, settings_revision, report_month, recipient, state, attempt, created_at, updated_at, usage_rate)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'pending', 0, ?7, ?7, ?8)`)
+    .bind(crypto.randomUUID(), kind, dispatchId, settingsRevision, reportMonth, recipient, timestamp, snapshot)));
+}
+
+function parseRateSnapshot(raw: string): UsageRate | undefined {
+  try {
+    const rate: unknown = JSON.parse(raw);
+    return isUsageRate(rate) ? rate : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 async function reportRows(db: D1Database, reportMonth: string): Promise<Array<{ email: string; runtimeSeconds: number; sessionCount: number }>> {
@@ -168,10 +182,16 @@ export async function recoverReportDeliveries(env: Env, now: Date): Promise<void
     const claimToken = crypto.randomUUID();
     const claimed = await claimReportDelivery(env.USAGE_DB, candidate.id, now, claimToken);
     if (!claimed) continue;
-    let report = artifacts.get(claimed.report_month);
+    const key = claimed.usage_rate === null ? claimed.report_month : `${claimed.report_month}:${claimed.usage_rate}`;
+    let report = artifacts.get(key);
     if (!report) {
-      report = buildReportArtifacts(claimed.report_month, await reportRows(env.USAGE_DB, claimed.report_month));
-      artifacts.set(claimed.report_month, report);
+      const rate = claimed.usage_rate === null ? undefined : parseRateSnapshot(claimed.usage_rate);
+      if (claimed.usage_rate !== null && !rate) {
+        await completeReportDelivery(env.USAGE_DB, claimed.id, claimToken, 'invalid_usage_rate', now);
+        continue;
+      }
+      report = buildReportArtifacts(claimed.report_month, await reportRows(env.USAGE_DB, claimed.report_month), rate);
+      artifacts.set(key, report);
     }
     const result = await sendUsageReportEmail({
       recipient: claimed.recipient,
@@ -210,6 +230,7 @@ export async function createDueScheduledDispatch(env: Env, now: Date): Promise<v
     reportMonth,
     settings.recipients,
     now,
+    settings.rate,
   );
   await env.KV.put(cursorKey, JSON.stringify({
     settingsRevision: settings.settingsRevision,

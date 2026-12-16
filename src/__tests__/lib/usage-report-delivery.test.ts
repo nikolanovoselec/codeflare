@@ -12,6 +12,7 @@ describe('usage report artifacts and email boundary (REQ-SUB-027)', () => {
     ]);
     expect(report.html).toContain('&lt;ops&gt;@example.com');
     expect(report.html).not.toContain('<ops>');
+    expect(report.html).not.toMatch(/spend|currency|\brate\b/i);
     expect(report.csv).toBe('email,runtime_seconds,session_count,period_start,period_end,timezone,runtime_duration,runtime_hours\r\n'
       + '<ops>@example.com,3600,1,2027-07-01,2027-07-31,UTC,1h 00m 00s,1.0000\r\n'
       + 'a+one@example.com,61,2,2027-07-01,2027-07-31,UTC,0h 01m 01s,0.0169\r\n');
@@ -19,6 +20,35 @@ describe('usage report artifacts and email boundary (REQ-SUB-027)', () => {
       .toContain('"ops,team@example.com",1,1');
     expect(buildReportArtifacts('2027-07', [{ email: '=2+2@example.com', runtimeSeconds: 1, sessionCount: 1 }]).csv)
       .toContain("'=2+2@example.com,1,1");
+  });
+
+  it.each([
+    { amount: '1.80', unit: 'hour', currency: 'CHF' },
+    { amount: '0.03', unit: 'minute', currency: 'CHF' },
+    { amount: '0.000500000000', unit: 'second', currency: 'CHF' },
+  ] as const)('prices seconds per $unit and repeats the whole company spend beyond the HTML top ten', rate => {
+    // 10 × 1.354 plus 0.22 is 13.76, not the sum of the displayed user amounts.
+    const rows = Array.from({ length: 10 }, (_, i) => ({ email: `user${i}@example.com`, runtimeSeconds: 2708, sessionCount: 1 }));
+    rows.unshift({ email: 'last@example.com', runtimeSeconds: 440, sessionCount: 2 });
+    const { csv, html } = buildReportArtifacts('2027-07', rows, rate);
+    expect(csv.split('\r\n')).toEqual([
+      'email,runtime_seconds,session_count,period_start,period_end,timezone,runtime_duration,runtime_hours,rate,rate_unit,currency,spend,company_spend',
+      ...Array.from({ length: 10 }, (_, i) => `user${i}@example.com,2708,1,2027-07-01,2027-07-31,UTC,0h 45m 08s,0.7522,${rate.amount},${rate.unit},CHF,1.35,13.76`),
+      `last@example.com,440,2,2027-07-01,2027-07-31,UTC,0h 07m 20s,0.1222,${rate.amount},${rate.unit},CHF,0.22,13.76`, '',
+    ]);
+    expect(html).toContain(rate.amount);
+    expect(html).toContain(rate.unit);
+    expect(html).toContain('CHF');
+    expect(html).toContain('13.76');
+    expect(html).toContain('1.35');
+    expect(html).not.toContain('last@example.com');
+  });
+
+  it('distinguishes a zero rate from an unpriced report without adding a company row', () => {
+    const rate = { amount: '0.00', unit: 'second', currency: 'CHF' } as const;
+    const { csv } = buildReportArtifacts('2027-07', [{ email: 'ops@example.com', runtimeSeconds: 1, sessionCount: 1 }], rate);
+    expect(csv).toContain(',0.00,second,CHF,0.00,0.00\r\n');
+    expect(buildReportArtifacts('2027-07', [], rate).csv.split('\r\n')).toEqual([expect.stringMatching(/,company_spend$/), '']);
   });
 
   it('uses the calendar report month and unwrapped hours even across leap and year boundaries', () => {
