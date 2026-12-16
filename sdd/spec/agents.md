@@ -4874,10 +4874,10 @@ None.
 
 **Acceptance Criteria:**
 
-1. A monitored run still awaiting its first tool after 90 seconds of execution requests cancellation. <!-- @impl: scripts/patch-pi-subagents-notifications.mjs::patchPiSubagentsNotifications --> <!-- @test: host/__tests__/pi-watchdog.test.js (REQ-MEM-016: streaming does not extend first-tool time or release an unsettled worker) -->
-2. After active tools finish, a monitored run has 180 seconds to start another tool or finish. <!-- @impl: scripts/patch-pi-subagents-notifications.mjs::patchPiSubagentsNotifications --> <!-- @test: host/__tests__/pi-watchdog.test.js (REQ-AGENT-068: active tools suspend inference time and healthy CI can exceed ten minutes) -->
-3. Maintenance and reviewer runs request cancellation at ten minutes of execution, including tool time. <!-- @impl: scripts/patch-pi-subagents-notifications.mjs::patchPiSubagentsNotifications --> <!-- @test: host/__tests__/pi-watchdog.test.js (REQ-AGENT-068: active tools suspend inference time and healthy CI can exceed ten minutes) -->
-4. A timeout reaches the existing recovery owner as a failure only after the cancelled attempt settles. <!-- @impl: scripts/patch-pi-subagents-notifications.mjs::patchPiSubagentsNotifications --> <!-- @test: host/__tests__/pi-watchdog.test.js (REQ-MEM-016: streaming does not extend first-tool time or release an unsettled worker) -->
+1. A monitored run still awaiting its first tool after 90 seconds of execution requests cancellation. <!-- @test: host/__tests__/pi-watchdog.test.js (REQ-AGENT-337: session setup consumes the first-tool deadline and settles before failure) --> <!-- @impl: scripts/patch-pi-subagents-notifications.mjs::layouts = 90_000 --> <!-- @test: host/__tests__/pi-watchdog.test.js (REQ-MEM-016: streaming does not extend first-tool time or release an unsettled worker) -->
+2. After active tools finish, a monitored run has 180 seconds to start another tool or finish. <!-- @impl: scripts/patch-pi-subagents-notifications.mjs::layouts = 180_000 --> <!-- @test: host/__tests__/pi-watchdog.test.js (REQ-AGENT-068: active tools suspend inference time and healthy CI can exceed ten minutes) -->
+3. Maintenance and reviewer runs request cancellation at ten minutes of execution, including tool time. <!-- @impl: scripts/patch-pi-subagents-notifications.mjs::layouts = 600_000 --> <!-- @test: host/__tests__/pi-watchdog.test.js (REQ-AGENT-068: active tools suspend inference time and healthy CI can exceed ten minutes) -->
+4. A timeout reaches the existing recovery owner as a failure only after the cancelled attempt settles. <!-- @impl: scripts/patch-pi-subagents-notifications.mjs::layouts = const result = await this.withToolPriority --> <!-- @test: host/__tests__/pi-watchdog.test.js (REQ-MEM-016: streaming does not extend first-tool time or release an unsettled worker) -->
 5. Three consecutive watchdog timeouts stop replacement of the affected request or review lane. <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::extractionDue --> <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewTranscriptFacts --> <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: host/__tests__/pi-watchdog.test.js (REQ-MEM-015: maintenance owners count consecutive stalls once across duplicate delivery and respect stop) --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-053: a completed reviewer without a verdict can be replaced without repeating siblings or CI) --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-170: a stalled CI monitor cannot overlap or launch a fourth attempt) -->
 
 **Constraints:**
@@ -4891,7 +4891,7 @@ None.
 
 **Dependencies:** [REQ-AGENT-053](#req-agent-053-pi-native-review-result-correlation), [REQ-AGENT-068](#req-agent-068-independent-pi-ci-monitoring), [REQ-MEM-015](memory.md#req-mem-015-pi-extraction-transcript-visibility-and-child-session-guard)
 
-**Verification:** Automated: [watchdog](../../host/__tests__/pi-watchdog.test.js) and [review protocol](../../host/__tests__/pi-review-protocol.test.js).
+**Verification:** Automated: [watchdog](../../host/__tests__/pi-watchdog.test.js), [review protocol](../../host/__tests__/pi-review-protocol.test.js)
 
 **Status:** Implemented
 

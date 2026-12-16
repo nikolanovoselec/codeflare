@@ -46,6 +46,7 @@ export type TranscriptFacts = {
   ciLaunched: boolean;
   ciMonitorSettled: boolean;
   ciAttempt?: string;
+  ciStopped?: boolean;
   ciStalls?: number;
   ciRequired: boolean;
   ciTerminal: boolean;
@@ -872,10 +873,9 @@ export function escapeReviewTriageCell(text: string): string {
   return text.replace(/\s+/g, " ").replace(/[\x00-\x1f\x7f]/g, "").trim().replace(/[!-/:-@[-`{-~]/g, "\\$&");
 }
 
-function terminalPublicCiMonitor(text: string, agentId: string): boolean {
-  const status = /^Type:[ \t]*ci-monitor[ \t]*\|[ \t]*Status:[ \t]*([^\r\n]+)/mi.exec(text)?.[1]?.trim();
-  return /^Agent:\s*([^\r\n]+)/m.exec(text)?.[1]?.trim() === agentId
-    && status !== undefined && (/^(?:completed|done)$/i.test(status) || stoppedStatus.test(status));
+function publicCiMonitorStatus(text: string, agentId: string): string | undefined {
+  const header = /^Agent:[ \t]*([^\r\n]+)\r?\nType:[ \t]*ci-monitor[ \t]*\|[ \t]*Status:[ \t]*([^|\r\n]+)/i.exec(text);
+  return header?.[1].trim() === agentId ? header[2].trim().toLowerCase() : undefined;
 }
 
 type ReviewWindow = {
@@ -1159,6 +1159,7 @@ export function reviewTranscriptFacts(input: {
   let ciMonitorSettled = false;
   let ciAttempt: string | undefined;
   let ciStalls = 0;
+  let ciStopped = false;
   let ciTerminalIndex: number | undefined;
   let ciResult: CiTerminalResult | undefined;
   if (ci) {
@@ -1192,6 +1193,7 @@ export function reviewTranscriptFacts(input: {
         ciLaunched = true;
         ciAttempt = call.id;
         ciMonitorSettled = false;
+        ciStopped = false;
         let stalled = false;
 
         const terminal = (index: number, result: CiTerminalResult | undefined) => {
@@ -1205,6 +1207,7 @@ export function reviewTranscriptFacts(input: {
           if (!notification || notification.toolUseId !== call.id) continue;
           ciMonitorSettled ||= notification.settled;
           stalled ||= notification.stalled;
+          ciStopped ||= notification.stopped;
           if (!notification.succeeded && !notification.stopped) continue;
           const result = /<result>([\s\S]*?)<\/result>/.exec(notification.text)?.[1];
           if (!result) continue;
@@ -1213,7 +1216,6 @@ export function reviewTranscriptFacts(input: {
           terminal(index, ciTerminalResult(result, ci) ?? (notification.succeeded && !/\bCI_RESULT\b/i.test(result)
             && /^Command timed out after \d+ seconds\.?\s*$/m.test(result) ? "timeout" : undefined));
         }
-        ciStalls = stalled ? ciStalls + 1 : 0;
         const launchResult = later.find((candidate) => candidate.type === "message"
           && candidate.message?.role === "toolResult"
           && candidate.message?.toolCallId === call.id
@@ -1222,17 +1224,28 @@ export function reviewTranscriptFacts(input: {
         const launchedAgent = typeof launchResult?.message?.details?.agentId === "string"
           ? launchResult.message.details.agentId
           : undefined;
-        if (!launchedAgent) continue;
-        for (let index = entryIndex + 1; index < later.length; index += 1) {
+        for (let index = entryIndex + 1; launchedAgent && index < later.length; index += 1) {
           const candidate = later[index]!;
+          if (candidate.type === "custom" && candidate.customType === "subagents:record"
+            && candidate.data?.id === launchedAgent && candidate.data.type === "ci-monitor"
+            && Number.isFinite(candidate.data.completedAt) && ["error", "stopped"].includes(candidate.data.status)) {
+            ciMonitorSettled = true;
+            ciStopped ||= candidate.data.status === "stopped";
+            stalled ||= candidate.data.status === "error" && typeof candidate.data.error === "string"
+              && candidate.data.error.startsWith("Watchdog timeout:");
+          }
           if (candidate.type !== "message" || candidate.message?.role !== "toolResult"
             || candidate.message?.toolName !== "get_subagent_result" || candidate.message?.isError === true
             || resultRequests.get(candidate.message.toolCallId) !== launchedAgent) continue;
           const text = messageContentText(candidate);
-          if (!terminalPublicCiMonitor(text, launchedAgent)) continue;
+          const status = publicCiMonitorStatus(text, launchedAgent);
+          if (!status || (!stoppedStatus.test(status) && !["completed", "done", "error"].includes(status))) continue;
           ciMonitorSettled = true;
-          terminal(index, ciTerminalResult(text, ci));
+          ciStopped ||= stoppedStatus.test(status);
+          if (status === "error") stalled ||= /^Error: Watchdog timeout:/m.test(text);
+          else terminal(index, ciTerminalResult(text, ci));
         }
+        ciStalls = stalled ? ciStalls + 1 : 0;
       }
     });
   }
@@ -1275,7 +1288,7 @@ export function reviewTranscriptFacts(input: {
     bypassed,
     ciLaunched,
     ciMonitorSettled,
-    ...(ciAttempt && { ciAttempt, ciStalls }),
+    ...(ciAttempt && { ciAttempt, ciStalls, ciStopped }),
     ciRequired,
     ciTerminal: ciTerminalIndex !== undefined,
     ciResult,

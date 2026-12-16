@@ -22,18 +22,21 @@ async function lifecycle(t) {
   patchPiSubagentsNotifications(agents);
   const { createJiti } = createRequire(join(deps, '@earendil-works/pi-coding-agent/package.json'))('jiti');
   const { Subagent } = await createJiti(import.meta.url, { fsCache: false }).import(join(agents, 'src/lifecycle/subagent.ts'));
-  return async (type, isBackground = true) => {
+  return async (type, isBackground = true, setup) => {
     const listeners = new Set();
     const started = Promise.withResolvers();
     const answer = Promise.withResolvers();
     const agent = new Subagent({ id: type, type, isBackground, execution: {
-      prompt: 'fixture', createSubagentSession: async () => ({
-        subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
-        runTurnLoop(_, { signal }) { started.resolve(signal); return answer.promise; },
-      }),
+      prompt: 'fixture', createSubagentSession: async () => {
+        if (setup) await setup.promise;
+        return {
+          subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+          runTurnLoop(_, { signal }) { started.resolve(signal); return answer.promise; },
+        };
+      },
     } });
     agent.start();
-    return { agent, signal: await started.promise,
+    return { agent, signal: setup ? undefined : await started.promise,
       emit(event) { for (const fn of listeners) fn({ type: event, toolName: 'bash', assistantMessageEvent: { type: 'thinking_delta' } }); },
       async finish(error) {
         if (error) answer.reject(error);
@@ -121,6 +124,13 @@ test('REQ-MEM-015: maintenance owners count consecutive stalls once across dupli
         { type: 'message', timestamp: new Date().toISOString(), message: { role: 'assistant', content: [{ type: 'toolCall', id, name: 'subagent', arguments: request }] } }, notice, notice);
     };
     const stall = 'Error: Watchdog timeout: first tool';
+    add(0, stall);
+    const notices = entries.splice(-2);
+    entries.at(-1).timestamp = new Date(Date.now() - 3_600_000).toISOString();
+    assert.equal(due().kind, 'none');
+    entries.push(...notices);
+    assert.deepEqual(due(), { kind: 'launch', reminder: 1 });
+    entries.length = 0;
     [stall, 'Error: ordinary failure', stall, stall].forEach((status, i) => {
       add(i, status);
       assert.deepEqual(due(), { kind: 'launch', reminder: i + 1 });
@@ -131,4 +141,24 @@ test('REQ-MEM-015: maintenance owners count consecutive stalls once across dupli
     add(0, 'Stopped (user request)');
     assert.equal(due().kind, 'none');
   }
+});
+
+test('REQ-AGENT-337: session setup consumes the first-tool deadline and settles before failure', async t => {
+  const start = await lifecycle(t);
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
+  const setup = Promise.withResolvers();
+  const run = await start('vault-extract', true, setup);
+  t.mock.timers.tick(90_000);
+  assert.equal(run.agent.status, 'running');
+  assert.equal(run.agent.latestRun.aborted, true);
+  setup.resolve();
+  await run.agent.promise;
+  assert.match(run.agent.error, /^Watchdog timeout: first tool/);
+  const failed = Promise.withResolvers();
+  const early = await start('vault-extract', true, failed);
+  failed.reject(new Error('setup failed'));
+  await early.agent.promise;
+  t.mock.timers.tick(600_000);
+  assert.equal(early.agent.error, 'setup failed');
+  assert.equal(early.agent.latestRun.aborted, false);
 });

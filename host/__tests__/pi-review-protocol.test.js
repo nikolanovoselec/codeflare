@@ -189,7 +189,7 @@ test('REQ-AGENT-177: reserve report assignments without blocking read-only refer
 const cleanResult = 'REVIEW_RESULT clean\nNo findings in the assigned diff.';
 
 test('REQ-AGENT-053: a completed reviewer without a verdict can be replaced without repeating siblings or CI', async t => {
-  for (const carrier of ['record', 'notification', 'retrieval', 'watchdog', 'repeated stalls']) await t.test(carrier, async t => {
+  for (const carrier of ['record', 'notification', 'retrieval', 'watchdog', 'repeated stalls', 'user stop']) await t.test(carrier, async t => {
     const f = fixture(t);
     const app = f.application({ loadReviewerService: async () => undefined });
     await app.emit('session_start');
@@ -220,7 +220,7 @@ test('REQ-AGENT-053: a completed reviewer without a verdict can be replaced with
     const finish = (lane, id, result) => {
       const agent = `agent-${id}`;
       const timestamp = new Date().toISOString();
-      if (carrier === 'watchdog' || carrier === 'repeated stalls') {
+      if (carrier === 'watchdog' || carrier === 'repeated stalls' || carrier === 'user stop') {
         const stalled = lane === target && id !== 'replacement';
         f.entries.push({ type: 'custom', customType: 'subagents:record', data: {
           id: agent, type: lane, completedAt: Date.now(),
@@ -258,6 +258,15 @@ test('REQ-AGENT-053: a completed reviewer without a verdict can be replaced with
     assert.ok(notices[0].content.includes(target) && notices[0].content.includes(plan.details.head));
     assert.equal(notices[0].options.triggerTurn, true);
     await launch('code-reviewer', 'duplicate', true);
+    if (carrier === 'user stop') {
+      await launch(target, 'retry');
+      f.entries.push({ type: 'custom', customType: 'subagents:record', data: {
+        id: 'agent-retry', type: target, status: 'stopped', completedAt: Date.now(),
+      } });
+      await app.emit('agent_settled');
+      await launch(target, 'after-stop', true);
+      return;
+    }
     if (carrier === 'repeated stalls') {
       for (const id of ['second-stall', 'third-stall']) {
         await launch(target, id);
@@ -587,8 +596,45 @@ test('REQ-AGENT-170: a stalled CI monitor cannot overlap or launch a fourth atte
     notice.content = notice.content.replace('<status>Done</status>', '<status>Error: Watchdog timeout: next response</status>');
     f.entries.push(notice);
     assert.equal((await attempt())?.block === true, i === 3);
+    if (i < 3) {
+      assert.equal((await app.emit('tool_call', { toolName: 'subagent', toolCallId: 'overlap', input }))?.block, true);
+      await app.emit('tool_result', { toolName: 'subagent', toolCallId: `new-${i}`, input, isError: true });
+    }
   }
   await app.submit({ expectError: true });
+});
+
+test('REQ-AGENT-170: consumed CI errors settle once and a user stop ends replacement', async t => {
+  const f = fixture(t);
+  const app = f.application({ loadReviewerService: async () => undefined });
+  await app.emit('session_start');
+  await app.emit('tool_result', f.push('consumed'));
+  await app.emit('agent_end');
+  const plan = app.messages.find(m => m.customType === 'pr-boundary-launch-plan');
+  f.terminal(plan);
+  const notice = f.entries.pop();
+  f.entries.at(-1).message.details = { agentId: 'monitor' };
+  const input = f.entries.at(-2).message.content[0].arguments;
+  f.entries.push(
+    { type: 'message', message: { role: 'assistant', content: [{ type: 'toolCall', id: 'get', name: 'get_subagent_result', arguments: { agent_id: 'monitor' } }] } },
+    { type: 'message', message: { role: 'toolResult', toolName: 'get_subagent_result', toolCallId: 'get', content: [
+      { type: 'text', text: 'Agent: monitor\nType: ci-monitor | Status: error | Tool uses: 0\nDescription: CI\n\nError: Watchdog timeout: first tool' },
+    ] } },
+  );
+  await app.emit('agent_settled');
+  const corrections = () => app.messages.filter(m => m.customType === 'pr-boundary-triage-correction');
+  assert.equal(corrections().length, 1);
+  f.entries.push({ ...notice, content: notice.content.replace('Done', 'Error: Watchdog timeout: first tool') });
+  const event = { toolName: 'subagent', toolCallId: 'retry-ci', input };
+  assert.equal((await app.emit('tool_call', event))?.block, undefined);
+  await app.emit('tool_result', { ...event, details: { agentId: 'replacement', status: 'background', subagentType: 'ci-monitor' } });
+  const duplicate = { ...event, toolCallId: 'duplicate' };
+  assert.equal((await app.emit('tool_call', duplicate))?.block, true);
+  f.terminalCi({ ...plan, details: { ...plan.details, boundaryToolUseId: 'retry' } }, 'success');
+  f.entries.at(-1).content = '<tool-use-id>retry-ci</tool-use-id><status>Stopped (user request)</status>';
+  await app.emit('agent_settled');
+  assert.equal(corrections().length, 1);
+  assert.equal((await app.emit('tool_call', duplicate))?.block, true);
 });
 
 test('REQ-AGENT-098/170: generic CI completion waits for the exact merge-conflict verdict, then releases one FIX', async t => {

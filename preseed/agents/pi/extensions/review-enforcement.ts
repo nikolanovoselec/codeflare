@@ -679,6 +679,7 @@ type ActiveRound = {
   ignoreAgentEnds: number;
   triageReminderDelivered?: boolean;
   ciRecoveryNoticeDelivered?: string;
+  pendingMonitor?: string;
   deliveryCommand?: string;
   submission?: TriageSubmission;
   fixEligible?: boolean;
@@ -831,10 +832,17 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     if (typeof requestedType !== "string" || typeof event.toolCallId !== "string") return;
     if (requestedType === "ci-monitor" && round.ciEvent) {
       const facts = roundFacts(ctx, round);
+      if (round.pendingMonitor && round.pendingMonitor !== facts.ciAttempt
+        && !facts.launchIssues.some(issue => issue.toolUseId === round.pendingMonitor)) {
+        return { block: true, reason: "The CI monitor launch is still pending." };
+      }
+      if (facts.ciStopped) return { block: true, reason: "The CI monitor was stopped. Do not retry." };
       if (facts.ciTerminal || (facts.ciLaunched && !facts.ciMonitorSettled)) {
         return { block: true, reason: "The current CI monitor is still running or already supplied a verdict." };
       }
       if ((facts.ciStalls ?? 0) >= 3) return { block: true, reason: "CI monitor stalled three times. Hold triage." };
+      round.pendingMonitor = event.toolCallId;
+      return;
     }
     // Native lookup is case-insensitive, but review credit still requires the plan's exact name.
     const lane = ALL_REVIEW_LANES.find(candidate => candidate === requestedType.toLowerCase());
@@ -860,6 +868,9 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     let previousStalls = 0;
     if (current) {
       const finished = current.agentId ? settledReviewer(ctx, lane, current.agentId) : undefined;
+      if (finished?.status === "stopped" && !current.timedOut) {
+        return { block: true, reason: "The reviewer was stopped. Do not retry." };
+      }
       const fact = roundFacts(ctx, round).lanes[lane];
       const incomplete = fact.state === "incomplete" && fact.toolUseId === current.callId;
       if (incomplete && fact.stalled) {
@@ -884,6 +895,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
   pi.on("tool_result", async (event, ctx) => {
     const round = activeRound;
     if (!round?.reviewerDeadlines || !ownsRound(ctx, round) || event.toolName !== "subagent") return;
+    if (round.pendingMonitor === event.toolCallId && !successful(event)) round.pendingMonitor = undefined;
     const lane = event.input?.subagent_type as ReviewLane;
     const attempt = round.reviewerAttempts.get(lane);
     if (!attempt || attempt.callId !== event.toolCallId || attempt.agentId) return;
@@ -902,6 +914,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
   pi.on("tool_execution_end", (event, ctx) => {
     const round = activeRound;
     if (!round?.reviewerDeadlines || !ownsRound(ctx, round) || event.toolName !== "subagent") return;
+    if (round.pendingMonitor === event.toolCallId && !successful(event)) round.pendingMonitor = undefined;
     for (const [lane, attempt] of round.reviewerAttempts) {
       if (attempt.callId === event.toolCallId && !attempt.agentId) round.reviewerAttempts.delete(lane);
     }
@@ -1347,7 +1360,8 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
           : `PR #${round.pr.number} at ${round.identity.head}: ${lane} ${fact.stalled ? "timed out" : "completed without a valid report and verdict"}. No review credit was awarded. Use the original plan to replace only ${lane} in this round. Do not resume the old run, repeat other reviewers, restart CI, or submit triage yet.` },
         { deliverAs: "followUp", triggerTurn: true });
     }
-    if (facts.ciRequired && !facts.ciTerminal && facts.ciMonitorSettled) {
+    if (facts.ciAttempt === round.pendingMonitor) round.pendingMonitor = undefined;
+    if (facts.ciRequired && !facts.ciTerminal && facts.ciMonitorSettled && !facts.ciStopped && !round.pendingMonitor) {
       if (round.ciRecoveryNoticeDelivered !== facts.ciAttempt) {
         round.ciRecoveryNoticeDelivered = facts.ciAttempt;
         if (round.ciEvent && round.deliveryCommand) {

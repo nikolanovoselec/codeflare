@@ -684,7 +684,7 @@ describe('REQ-MEM-014/REQ-MEM-015: public extraction transcript contracts', () =
       job: 'memory-capture',
       now: NOW + (30 * 60 * 1000),
       successQualifies: () => true,
-    }).state).toBe('failed');
+    }).state).toBe('running');
 
     expect(extractionTranscriptFacts({
       entries: [...entries, notification('exact-call')],
@@ -1005,6 +1005,29 @@ describe('REQ-MEM-001/REQ-MEM-002: root-owned memory delivery lifecycle', () => 
       expect(modelVisibleLaunchItems(sent)).toEqual(sent.message.details?.items);
     }
     expect(harness.pi.sent.filter((sent) => sent.message.customType === 'background-extraction-giveup')).toHaveLength(1);
+  });
+
+  it('REQ-MEM-015 AC7: three consecutive stalls emit one visible terminal notice', async () => {
+    const harness = makeHarness();
+    await harness.emit('session_start');
+    mkdirSync(dirname(memoryCounterPath(harness)), { recursive: true });
+    writeFileSync(memoryCounterPath(harness), '0', 'utf8');
+    for (let ordinal = 1; ordinal <= 20; ordinal++) await appendPrompt(harness, ordinal);
+    await harness.emit('agent_settled');
+    for (let i = 0; i < 3; i++) {
+      const launch = latestLaunch(harness.pi, 'memory-capture');
+      expect(launch.reminder).toBe(i);
+      const id = nextId('stalled');
+      const status = 'Error: Watchdog timeout: first tool';
+      appendEntry(harness.sessionFile, toolCall(id, 'memory-capture', launch.request), notification(id, status), notification(id, status));
+      await harness.emit('agent_settled');
+    }
+    await harness.emit('agent_settled');
+    expect(latestLaunch(harness.pi, 'memory-capture').reminder).toBe(2);
+    const notices = harness.pi.sent.filter(sent => sent.message.customType === 'background-extraction-giveup');
+    expect(notices).toHaveLength(1);
+    expect(notices[0]?.message.display).toBe(true);
+    expect(notices[0]?.message.content).toMatch(/memory-capture.*3 consecutive watchdog timeouts[\s\S]*20 later real user prompts/);
   });
 
   it('REQ-MEM-015 AC7: identifies the failed job and next automatic opportunity', async () => {
@@ -2462,7 +2485,7 @@ def to_json(g, c, path, **kwargs):
     const first = latestLaunch(harness.pi, 'vault-extract');
     const stage = join(harness.paths.vaultRoot, 'graphify-out', `vault-extract-manifest.${first.requestId}.pending.json`);
     const frozen = readFileSync(stage);
-    appendEntry(harness.sessionFile, toolCall('expired', 'vault-extract', first.request, '2026-07-14T09:00:00.000Z'));
+    appendEntry(harness.sessionFile, toolCall('expired', 'vault-extract', first.request, '2026-07-14T09:00:00.000Z'), notification('expired', 'Timed out'));
     await harness.emit('agent_settled');
     const retry = latestLaunch(harness.pi, 'vault-extract');
     expect(retry.reminder).toBe(1);
@@ -2499,7 +2522,7 @@ def to_json(g, c, path, **kwargs):
     const first = latestLaunch(harness.pi, 'vault-extract');
     const stage = join(harness.paths.vaultRoot, 'graphify-out', `vault-extract-manifest.${first.requestId}.pending.json`);
     const frozen = readFileSync(stage);
-    appendEntry(harness.sessionFile, toolCall('expired', 'vault-extract', first.request, '2026-07-14T09:00:00.000Z'));
+    appendEntry(harness.sessionFile, toolCall('expired', 'vault-extract', first.request, '2026-07-14T09:00:00.000Z'), notification('expired', 'Timed out'));
     await harness.emit('agent_settled');
     const retry = latestLaunch(harness.pi, 'vault-extract');
     expect(retry).toMatchObject({ reminder: 1, requestId: first.requestId });
@@ -2615,7 +2638,7 @@ def to_json(g, c, path, **kwargs):
     for (let reminder = 0; reminder < 6; reminder++) {
       const launch = latestLaunch(harness.pi, 'vault-extract');
       expect(launch.reminder).toBe(reminder);
-      appendEntry(harness.sessionFile, toolCall(`timeout-${reminder}`, 'vault-extract', launch.request, '2026-07-14T09:00:00.000Z'));
+      appendEntry(harness.sessionFile, toolCall(`timeout-${reminder}`, 'vault-extract', launch.request, '2026-07-14T09:00:00.000Z'), notification(`timeout-${reminder}`, 'Timed out'));
       await harness.emit('agent_settled');
     }
     const last = latestLaunch(harness.pi, 'vault-extract');

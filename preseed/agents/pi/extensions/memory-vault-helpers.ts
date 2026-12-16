@@ -436,7 +436,7 @@ export function extractionTranscriptFacts(input: {
         const pending = launches[calls.length];
         if (!pending || index <= pending.index || pending.payload !== payload) continue;
       } else if (!launches.some(launch => launch.payload === payload)) continue;
-      calls.push({ id: part.id, timestamp: entry.timestamp, arguments: part.arguments });
+      calls.push({ id: part.id, arguments: part.arguments });
     }
   }
   const pendingLaunch = launchCount > calls.length;
@@ -464,10 +464,8 @@ export function extractionTranscriptFacts(input: {
       }
       if (input.successQualifies(launch.reminder)) succeeded = true;
     }
-    if (status === undefined) {
-      const timestamp = Date.parse(String(call.timestamp ?? ""));
-      if (!Number.isFinite(timestamp) || input.now - timestamp < EXTRACTION_RUNNING_TTL_MS) running = true;
-    }
+    // A deadline requests cancellation; elapsed time cannot prove the worker exited.
+    if (status === undefined) running = true;
   }
 
   const state: ExtractionState = succeeded
@@ -477,7 +475,12 @@ export function extractionTranscriptFacts(input: {
       : calls.length > 0
         ? "failed"
         : "missing";
-  const stopped = calls.some(call => /^(Stopped(?: \(user request\))?|Aborted|Cancelled|Canceled)$/i.test(notifications.get(call.id) ?? ""));
+  const stopped = calls.some(call => {
+    const status = notifications.get(call.id) ?? "";
+    // Legacy memory workers reported Aborted on retryable turn exhaustion.
+    return /^(Stopped(?: \(user request\))?|Cancelled|Canceled)$/i.test(status)
+      || (input.job !== "memory-capture" && /^Aborted$/i.test(status));
+  });
   return {
     launchCount, giveup, attemptCount: calls.length, pendingLaunch, state,
     ...(input.job === "vault-extract" && launchCount ? { lastVaultReminder: launches[launchCount - 1].reminder } : {}),
