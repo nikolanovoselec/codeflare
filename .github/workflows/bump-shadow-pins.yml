@@ -822,13 +822,14 @@ jobs:
 
           The version is pinned in \`Dockerfile\` with a SHA256 checksum - Dependabot can't see it, so \`bump-shadow-pins.yml\` opens this PR weekly.
 
-          **Action required before merge:** Update the SHA256 checksum in Dockerfile:
+          **Action required before merge:** Resolve tag \`v${LAT}\` to its full commit SHA. Review that source and set \`LAZYGIT_COMMIT\` to the verified commit. Hash the source archive, not the prebuilt binary:
           \`\`\`bash
-          curl -fsSL "https://github.com/jesseduffield/lazygit/releases/download/v${LAT}/lazygit_${LAT}_linux_x86_64.tar.gz" | sha256sum
+          set -o pipefail
+          curl -fsSL "https://codeload.github.com/jesseduffield/lazygit/tar.gz/\${LAZYGIT_COMMIT:?}" | sha256sum
           \`\`\`
 
           ## Test plan
-          - [ ] Update \`LAZYGIT_SHA256\` in Dockerfile
+          - [ ] Update \`LAZYGIT_COMMIT\` and \`LAZYGIT_SHA256\` in Dockerfile
           - [ ] CI green (Docker build verifies checksum)
           EOF
           )"

@@ -19,9 +19,9 @@ function fixture(t) {
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const imageModules = join(home, 'image', 'node_modules');
   const pkg = join(imageModules, name);
-  const archive = fileURLToPath(new URL('../__fixtures__/dumbmice-pi-todo-loop-0.4.1.tgz', import.meta.url));
+  const archive = fileURLToPath(new URL('../__fixtures__/dumbmice-pi-todo-loop-0.4.2.tgz', import.meta.url));
   assert.equal(`sha512-${createHash('sha512').update(readFileSync(archive)).digest('base64')}`,
-    'sha512-bxQ0P3C1MHQSZuydOzQK6lQlWkw7RmobT/tSfXUj5TGDpW0OWbjpOy5X2faZG4896XNSiJD4T+3Wgv1R2YauiA==');
+    'sha512-iLJvv8ZrqFJ06BXqRaChdJwqOcYaifChIk1JCL4GmjpJE78d8alxexVyZUrOuruq0StdJkLXjoVAbCiJ9uw3DA==');
   mkdirSync(pkg, { recursive: true });
   execFileSync('tar', ['-xzf', archive, '-C', pkg, '--strip-components=1', '--no-same-owner']);
   return { home, imageModules, pkg };
@@ -65,7 +65,7 @@ test('REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed 
   // Same resolver path as a restored profile: settings are synced, npm modules are image-owned.
   symlinkSync(imageModules, join(npmDir, 'node_modules'), 'dir');
   writeFileSync(join(agentDir, 'settings.json'), JSON.stringify({
-    packages: [`npm:${name}@0.4.1`], retry: { enabled: false }, compaction: { enabled: false },
+    packages: [`npm:${name}@0.4.2`], retry: { enabled: false }, compaction: { enabled: false },
   }));
   writeFileSync(join(agentDir, 'todo-loop.json'), '{"maxRounds":1}');
   for (const [key, value] of Object.entries({ HOME: home, PI_CODING_AGENT_DIR: agentDir, PI_OFFLINE: '1', TMPDIR: home })) {

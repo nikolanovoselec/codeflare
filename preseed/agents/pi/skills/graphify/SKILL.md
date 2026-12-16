@@ -47,9 +47,9 @@ Existing flat semantic cache entries remain readable; new entries are sharded by
 
 [Graphify 0.9.124](https://github.com/Graphify-Labs/graphify/releases/tag/v0.9.124) advances the AST cache schema from 59 to 60 and extracts script calls from supported GitHub Actions `run:` steps. A separately authorized refresh may re-extract affected sources and change edges or counts. Do not clear caches or regenerate stored graphs just to adopt the pin.
 
-## Graphify 0.9.129 compatibility
+## Graphify 0.9.130 compatibility
 
-[Graphify 0.9.128](https://github.com/Graphify-Labs/graphify/releases/tag/v0.9.128) and [0.9.129](https://github.com/Graphify-Labs/graphify/releases/tag/v0.9.129) advance the AST cache schema from 63 to 66. The next explicitly authorized refresh may re-extract affected sources and change edges or counts. Do not clear caches or refresh graphs just to adopt the pin; keep `GRAPHIFY_NO_AUTO_REFRESH=1` and the existing managed query tools.
+[Graphify 0.9.130](https://github.com/Graphify-Labs/graphify/releases/tag/v0.9.130) advances the AST cache schema from 66 to 67. The next explicitly authorized refresh may re-extract affected sources, including Markdown image references, and change edges or counts. Do not clear caches or refresh graphs just to adopt the pin; keep `GRAPHIFY_NO_AUTO_REFRESH=1` and the existing managed query tools.
 
 ## Graph paths
 

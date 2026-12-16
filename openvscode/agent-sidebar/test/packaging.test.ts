@@ -40,9 +40,10 @@ async function fixture(): Promise<{ source: string; claudeSource: string; target
     name: officialClaude.name,
     publisher: officialClaude.namespace,
     version: officialClaude.version,
-    main: officialClaude.main,
+    main: './start.js',
     engines: { vscode: officialClaude.vscodeEngine },
   }));
+  await writeFile(join(claudeSource, 'start.js'), "module.exports = require('./extension.js')\n");
   await writeFile(join(claudeSource, 'extension.js'), 'module.exports = {}\n');
   await writeFile(join(claudeSource, 'resources', 'native-binary', 'claude'), 'official-binary-fixture\n', { mode: 0o755 });
   return { source, claudeSource, target };
@@ -118,6 +119,27 @@ test('REQ-IDE-005 AC1: stages native Pi, official Claude, and empty unsupported 
   assert.equal(claudeManifest.name, officialClaude.name);
   assert.equal(claudeManifest.publisher, officialClaude.namespace);
   assert.equal(claudeManifest.version, officialClaude.version);
+  assert.equal(claudeManifest.main, officialClaude.main);
+});
+
+test('REQ-IDE-059 AC2: rejects bypassing the official Claude startup loader', async () => {
+  const { source, claudeSource, target } = await fixture();
+  const path = join(claudeSource, 'package.json');
+  const manifest = JSON.parse(await readFile(path, 'utf8')) as Record<string, unknown>;
+  await writeFile(path, JSON.stringify({ ...manifest, main: './extension.js' }));
+
+  await assert.rejects(stageFixture(source, claudeSource, target), /identity/);
+  await assert.rejects(stat(target), { code: 'ENOENT' });
+});
+
+test.each(['start.js', 'extension.js'])('REQ-IDE-059 AC2: requires a regular Claude %s file', async (asset) => {
+  const { source, claudeSource, target } = await fixture();
+  const path = join(claudeSource, asset);
+  await rm(path);
+  await assert.rejects(stageFixture(source, claudeSource, target), { code: 'ENOENT' });
+  await mkdir(path);
+  await assert.rejects(stageFixture(source, claudeSource, target), /entry point/);
+  await assert.rejects(stat(target), { code: 'ENOENT' });
 });
 
 test('REQ-OPS-039 AC3: omitting Claude leaves native Pi and editor-only inventories intact', async () => {
@@ -136,8 +158,10 @@ test('staged Pi and Claude extension files are immutable', async () => {
   const staged = await stageFixture(source, claudeSource, target);
   const piFile = join(staged.inventories.pi, 'codeflare-agent-sidebar', 'dist', 'extension.cjs');
   const claudeFile = join(staged.inventories.claude, 'anthropic.claude-code', 'extension.js');
+  const claudeMain = join(staged.inventories.claude, 'anthropic.claude-code', officialClaude.main);
 
   assert.equal((await stat(piFile)).mode & 0o222, 0);
+  assert.equal((await stat(claudeMain)).mode & 0o222, 0);
   assert.equal((await stat(claudeFile)).mode & 0o222, 0);
   assert.notEqual((await stat(piFile)).ino, (await stat(claudeFile)).ino);
 });

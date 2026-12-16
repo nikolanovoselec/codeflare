@@ -2,7 +2,7 @@
   "//pi-coding-agent-override": "Must match preseed/npm-tools/package.json. The Docker build consumes this committed lockfile with npm ci and fails if the runtime and prewarm Pi versions drift.",
   "dependencies": {
     "@calesennett/pi-codex-fast": "0.1.14",
-    "@dumbmice/pi-todo-loop": "0.4.1",
+    "@dumbmice/pi-todo-loop": "0.4.2",
     "@earendil-works/pi-coding-agent": "1.10.0",
     "@gotgenes/pi-subagents": "26.0.2",
     "@juicesharp/rpiv-advisor": "2.16.0",
@@ -10,11 +10,11 @@
     "@juicesharp/rpiv-todo": "2.16.0",
     "@narumitw/pi-goal": "0.55.13",
     "@narumitw/pi-plan-mode": "0.62.0",
-    "context-mode": "2.2.5",
+    "context-mode": "2.2.11",
     "pi-evaluate": "0.1.5",
     "pi-hermes-memory": "0.13.0",
     "pi-mcp-adapter": "7.0.1",
-    "pi-open-tui": "0.4.9",
+    "pi-open-tui": "0.4.10",
     "pi-smart-compact": "10.9.0",
     "pi-web-access": "0.48.0"
   },
@@ -35,12 +35,12 @@
     "@modelcontextprotocol/sdk": "1.32.2",
     "@mozilla/readability": "0.6.0",
     "body-parser": "2.4.0",
-    "brace-expansion": "5.1.2",
+    "brace-expansion": "5.1.4",
     "fast-uri": "3.1.9",
-    "hono": "^4.13.23",
+    "hono": "^4.13.24",
     "ip-address": "10.7.7",
     "protobufjs": "7.6.6",
-    "undici": "8.14.0",
+    "undici": "8.14.1",
     "ws": "8.23.0"
   },
   "private": true

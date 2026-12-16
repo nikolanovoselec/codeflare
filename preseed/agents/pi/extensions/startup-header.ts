@@ -69,13 +69,12 @@ function brandHeaderLine(line: string, index: number, width: number, accent: (te
 }
 
 function terminalContext<T extends ExtensionContext>(ctx: T): T {
-	// Open TUI can ask for both full and compact context labels in one draw.
-	// Share a lazy snapshot for that synchronous draw only; Pi owns freshness.
-	let footerUsage: { value?: ReturnType<ExtensionContext["getContextUsage"]> } | undefined;
+	// Older Open TUI versions ask separately for full and compact labels.
+	let footerDraw: { model: ExtensionContext["model"]; usage?: ReturnType<ExtensionContext["getContextUsage"]> } | undefined;
 	const getContextUsage = () => {
-		if (!footerUsage) return ctx.getContextUsage();
-		if (!("value" in footerUsage)) footerUsage.value = ctx.getContextUsage();
-		return footerUsage.value;
+		if (!footerDraw) return ctx.getContextUsage();
+		if (!("usage" in footerDraw)) footerDraw.usage = ctx.getContextUsage();
+		return footerDraw.usage;
 	};
 	const ui = new Proxy(ctx.ui, {
 		get(target, key) {
@@ -89,14 +88,19 @@ function terminalContext<T extends ExtensionContext>(ctx: T): T {
 							return (width: number) => {
 								if (width <= 0) return [];
 								const accent = (text: string) => ui.theme.fg("accent", text);
-								const previous = footerUsage;
-								if (key === "setFooter") footerUsage = {};
+								const previous = footerDraw;
+								if (key === "setFooter") {
+									// 0.4.10 keys context on model identity. A draw-local view keeps
+									// the same leaf fresh without evicting cached session totals.
+									const model = ctx.model;
+									footerDraw = { model: model && new Proxy(model, {}) };
+								}
 								try {
 									return target.render(width).map((line, index) => truncateToWidth(
 										key === "setHeader" ? brandHeaderLine(line, index, width, accent) : line, width, "",
 									));
 								} finally {
-									footerUsage = previous;
+									footerDraw = previous;
 								}
 							};
 						},
@@ -108,6 +112,7 @@ function terminalContext<T extends ExtensionContext>(ctx: T): T {
 	return new Proxy(ctx, {
 		get(target, key) {
 			if (key === "ui") return ui;
+			if (key === "model" && footerDraw) return footerDraw.model;
 			if (key === "getContextUsage") return getContextUsage;
 			return boundProperty(target, key);
 		},

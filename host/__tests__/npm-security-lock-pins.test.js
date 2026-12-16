@@ -81,23 +81,25 @@ describe('REQ-OPS-003 AC5: bounded npm security lock pins', () => {
       assert.equal(result.status, 0, result.stderr);
 
       const lock = JSON.parse(readFileSync(lockPath, 'utf8'));
-      const patched = lock.packages['node_modules/vendor/node_modules/brace-expansion'];
-      assert.equal(patched.version, '5.1.2');
-      assert.equal(
-        patched.integrity,
-        'sha512-ELhY3JEerIBbhgW+rh0/8glkZAaMqn1x3BAvp3yTULSEGozMK/5PT6WTdBgsdvJqwwmv7MAQNOydfYbvK1Vgfw==',
-      );
+      assert.deepEqual(lock.packages['node_modules/vendor/node_modules/brace-expansion'], {
+        version: '5.1.4',
+        resolved: 'https://registry.npmjs.org/brace-expansion/-/brace-expansion-5.1.4.tgz',
+        integrity: 'sha512-67xbBmHsLUybwUsV3GakzDq/IcaE7bdwqj3BVasf47RkxthHS8jWUTDVydoODGiIUJbsgqDlII9SAIA83YlfHQ==',
+        license: 'MIT',
+        engines: { node: '20 || >=22' },
+        dependencies: { 'balanced-match': '^4.0.2' },
+      });
       assert.deepEqual(lock.packages['node_modules/vendor-7/node_modules/undici'], {
-        version: '7.30.3',
-        resolved: 'https://registry.npmjs.org/undici/-/undici-7.30.3.tgz',
-        integrity: 'sha512-Zlb+QdzEW3+j3Yt5GyAycC7nFHhrGQaZhK0C65WWslTvEh11sN3G5EkBkboFt+dcNZEGSFuK3XoDSq6YqmXo5Q==',
+        version: '7.30.5',
+        resolved: 'https://registry.npmjs.org/undici/-/undici-7.30.5.tgz',
+        integrity: 'sha512-i3Q7zyqV+qOwVSWUtILr0mXTQt0oUevFobbyCKiQ2MZKgYufbel4+RtdTcfvFt89g0kIaLkTzuYsNZNrUNnwHA==',
         license: 'MIT',
         engines: { node: '>=20.18.1' },
       });
       assert.deepEqual(lock.packages['node_modules/vendor-8/node_modules/undici'], {
-        version: '8.14.0',
-        resolved: 'https://registry.npmjs.org/undici/-/undici-8.14.0.tgz',
-        integrity: 'sha512-MqM6wqORYo0jb1WFUwFKZTFWFz6VeBMPj9op5Hq+RvlrQjISQCyLEfx5+/iqOLWC/LL1HliJ5t0NP1BgYpXeVQ==',
+        version: '8.14.1',
+        resolved: 'https://registry.npmjs.org/undici/-/undici-8.14.1.tgz',
+        integrity: 'sha512-mZ8eZekRw1Cv94xAigmXNwZJqvLz8VSt4w61TYkf61twqjTMog818vNzOIbnnuUeyWE5VrKQHG3607WVwRHEGQ==',
         license: 'MIT',
         engines: { node: '>=22.19.0' },
         dev: true,
