@@ -93,6 +93,32 @@
   border-color: var(--color-accent);
 }
 
+/* Code reveals its choices in the same scrolling surface as the cards. */
+.session-dropdown--code {
+  position: fixed;
+  left: auto;
+  top: auto;
+  background: #191f23;
+  border-color: #53656d;
+  overscroll-behavior: contain;
+}
+.session-dropdown--code.session-dropdown--bottom-sheet { width: 100%; }
+.session-dropdown--code .session-dropdown__new-session {
+  min-height: 52px;
+  color: var(--dashboard-action-ink, #fff);
+  background: var(--dashboard-action-fill, #26598d);
+  border: 1px solid #6991b4;
+  font: 600 0.9375rem var(--font-mono);
+}
+.session-dropdown--code .session-dropdown__new-session:enabled:hover { filter: brightness(1.12); }
+.session-dropdown--code .session-dropdown__new-session:disabled { cursor: not-allowed; background: var(--color-bg-muted); }
+.session-dropdown--code .session-dropdown__new-session > :last-child { margin-left: auto; }
+.session-dropdown--code .session-agent-choices {
+  border: 1px solid #53656d;
+  border-radius: var(--radius-lg);
+  margin-bottom: 14px;
+}
+
 .session-dropdown__multiview-row {
   display: flex;
   align-items: stretch;

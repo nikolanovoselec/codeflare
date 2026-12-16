@@ -35,7 +35,8 @@ interface HeaderProps {
   userName?: string;
   enterpriseMode?: boolean;
   onSettingsClick?: () => void;
-  onStoragePanelToggle?: () => void;
+  onStoragePanelToggle?: (button: HTMLButtonElement) => void;
+  storageOpen?: boolean;
   onVaultOpen?: () => void;
   vaultReady?: boolean;
   vaultStatus?: VaultButtonStatus;
@@ -425,7 +426,9 @@ const Header: Component<HeaderProps> = (props) => {
           data-testid="header-storage-button"
           title="Storage"
           type="button"
-          onClick={() => props.onStoragePanelToggle?.()}
+          aria-haspopup="dialog"
+          aria-expanded={!!props.storageOpen}
+          onClick={event => props.onStoragePanelToggle?.(event.currentTarget)}
         >
           <Icon path={mdiFileCabinet} size={20} />
         </button>

@@ -1599,7 +1599,7 @@ try {
     function checkFloatingPanels() {
       for (const classes of ['operator-activity-panel operator-dropdown', 'header-user-dropdown', 'header-user-profile-actions',
         'header-timer-dropdown', 'create-session-dialog', 'clone-picker', 'session-context-menu', 'session-limit-popup',
-        'downloads-disabled-popup', 'terminal-tab-close-popup', 'operator-role-help', 'repository-restore-notice', 'storage-panel open']) {
+        'downloads-disabled-popup', 'terminal-tab-close-popup', 'operator-role-help', 'repository-restore-notice']) {
         const popup = doc.body.appendChild(doc.createElement('div'));
         popup.className = classes;
         popup.style.animation = 'none';
@@ -1611,6 +1611,28 @@ try {
       }
     }
     checkFloatingPanels();
+    const storage = doc.body.appendChild(doc.createElement('aside'));
+    storage.className = 'storage-panel open';
+    storage.style.cssText = 'max-height:300px;transition:none;animation:none';
+    storage.innerHTML = '<header class="storage-panel-header">Storage</header>'
+      + '<div class="storage-panel-content"><div class="storage-browser"><div class="storage-browser-header">'
+      + '<nav class="storage-breadcrumbs">Uploads</nav><div class="storage-actions"><button class="storage-icon-btn">+</button></div></div>'
+      + '<div class="storage-drop-zone"></div></div></div>';
+    const zone = storage.querySelector('.storage-drop-zone');
+    const toolbar = storage.querySelector('.storage-actions');
+    const file = '<div class="storage-item storage-item--file"><span class="storage-item-name">Getting Started.md</span></div>';
+    zone.innerHTML = file;
+    const small = storage.offsetHeight;
+    zone.innerHTML = file.repeat(30);
+    const top = toolbar.getBoundingClientRect().top;
+    zone.scrollTop = zone.scrollHeight;
+    if (!doc.defaultView.getComputedStyle(storage).backgroundColor.startsWith('rgb(')
+        || storage.offsetHeight <= small || storage.offsetHeight > 301 || !zone.scrollTop
+        || zone.lastElementChild.getBoundingClientRect().bottom > storage.getBoundingClientRect().bottom + 1
+        || toolbar.getBoundingClientRect().top !== top) throw Error(width + ': Storage must grow, then scroll files only');
+    zone.innerHTML = file;
+    if (storage.offsetHeight !== small) throw Error(width + ': Storage did not shrink after navigating back');
+    storage.remove();
     verifyCodeFrame(doc, width, fullFrame);
     verifyDashboardLayout(doc, width, fullFrame, false);
     verifyDashboardLayout(doc, width, fullFrame, true);
@@ -1924,7 +1946,7 @@ try {
     const agent = doc.createElement('div');
     agent.className = 'create-session-dialog create-session-dialog--agent';
     agent.style.boxSizing = 'border-box';
-    agent.innerHTML = '<div class="csd-section"><div class="csd-agents"><button class="csd-agent-btn"><span class="csd-agent-icon">π</span>'
+    agent.innerHTML = '<div class="csd-section"><div class="csd-agents session-agent-choices"><button class="csd-agent-btn"><span class="csd-agent-icon">π</span>'
       + '<span class="csd-agent-info"><span class="csd-agent-label">Pi</span><span class="csd-agent-desc">Minimal, extensible coding harness</span></span></button></div></div>';
     doc.body.append(agent);
     if (phone) {
@@ -1938,8 +1960,15 @@ try {
     const description = agent.querySelector('.csd-agent-desc');
     if (box(agent).width > width || (!phone && box(agent).width <= box(button).width)
         || description.scrollWidth > description.clientWidth + 1 || agent.scrollWidth > agent.clientWidth + 1
-        || textStyle(agent).backgroundColor !== 'rgba(31, 31, 34, 0.9)' || textStyle(agent).opacity !== '1') {
+        || !textStyle(agent).backgroundColor.startsWith('rgb(') || textStyle(agent).opacity !== '1') {
       throw Error(width + ': agent picker width, text wrapping or backing');
+    }
+    agent.style.setProperty('max-height', '240px', 'important');
+    const agents = agent.querySelector('.csd-agents');
+    agents.innerHTML = agents.innerHTML.repeat(7);
+    agents.scrollTop = agents.scrollHeight;
+    if (!agents.scrollTop || box(agents.lastElementChild).bottom > box(agent).bottom + 1) {
+      throw Error(width + ': final agent unreachable');
     }
     agent.remove();
     if (phone) {
@@ -2148,13 +2177,14 @@ try {
     }
     checkSessionCard(list.firstElementChild);
     const picker = doc.createElement('div');
-    picker.className = 'session-dropdown session-dropdown--' + (phone ? 'bottom-sheet' : 'popover');
+    picker.className = 'session-dropdown session-dropdown--code session-dropdown--' + (phone ? 'bottom-sheet' : 'popover');
     picker.style.cssText = 'position:fixed;top:0;bottom:auto;left:0;box-sizing:border-box';
     picker.innerHTML = '<div class="session-dropdown__list">' + ('<div class="session-dropdown__selectable-card">' + card + '</div>').repeat(2) + '</div>';
     doc.body.append(picker);
     const create = doc.createElement('button');
     create.className = 'session-dropdown__new-session';
     picker.prepend(create);
+    if (!textStyle(picker).backgroundColor.startsWith('rgb(')) throw Error(width + ': translucent session switcher');
     checkLaunchLabels(create, ['New Session', 'Updating', 'Update pending']);
     create.remove();
     const [current, nextCard] = picker.querySelectorAll('.session-stat-card');

@@ -14,30 +14,6 @@
   scrollbar-width: none;
 }
 
-/* The access-tier chooser shares the base dialog. Only the Code agent picker
-   needs room for the full agent descriptions. */
-.create-session-dialog.create-session-dialog--agent {
-  width: 360px;
-  max-width: calc(100vw - 16px);
-  overscroll-behavior-y: contain;
-}
-
-@media (width > 640px) {
-  .create-session-dialog--agent { animation: none; }
-}
-
-.create-session-dialog--agent .csd-agent-info {
-  overflow-wrap: anywhere;
-}
-
-.create-session-dialog--agent .csd-agent-label {
-  flex-wrap: wrap;
-}
-
-.create-session-dialog--agent :is(.csd-section-header, .csd-agent-desc) {
-  color: var(--color-text-secondary);
-}
-
 @keyframes csd-slide-in {
   from {
     opacity: 0;
@@ -146,7 +122,7 @@
    Mobile: full-width bottom sheet dialog
    ====================================== */
 @media (max-width: 640px) {
-  .create-session-dialog {
+  .create-session-dialog:not(.create-session-dialog--agent) {
     position: fixed !important;
     top: auto !important;
     bottom: 0 !important;
@@ -159,11 +135,6 @@
     animation: csd-slide-up 200ms ease-out;
     z-index: 210;
     overflow-y: auto;
-  }
-
-  .create-session-dialog--agent {
-    max-height: 70dvh !important;
-    padding-bottom: calc(var(--space-2) + env(safe-area-inset-bottom));
   }
 
   @keyframes csd-slide-up {
@@ -184,8 +155,96 @@
     background: rgba(0, 0, 0, 0.4);
     z-index: 209;
   }
+}
 
-  .csd-backdrop--agent:not(.session-switcher-wrapper *) {
-    background: transparent;
+/* Code launcher and inline switcher share rows, not the access-tier chooser. */
+.csd-backdrop--agent {
+  display: block;
+  position: fixed;
+  inset: 0;
+  z-index: 99;
+  background: rgb(0 0 0 / 28%);
+}
+.create-session-dialog--agent {
+  display: flex;
+  width: 390px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 16px);
+  padding: 0;
+  background: #191f23;
+  border-color: #53656d;
+  overflow: hidden;
+  animation: none;
+}
+.create-session-dialog--agent .csd-section {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+}
+.create-session-dialog--agent .csd-section-header { display: none; }
+.session-agent-choices {
+  gap: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.session-agent-choices .csd-agent-btn {
+  flex: none;
+  min-height: 68px;
+  padding: 10px 14px;
+  border: none;
+  border-radius: 0;
+  font-family: var(--font-mono);
+  background: transparent;
+}
+.session-agent-choices .csd-agent-btn + .csd-agent-btn { border-top: 1px solid #354044; }
+.session-agent-choices .csd-agent-info { flex: 1; gap: 4px; overflow-wrap: anywhere; }
+.session-agent-choices .csd-agent-label { flex-wrap: wrap; font-size: 0.9375rem; font-weight: 600; }
+.session-agent-choices .csd-agent-label > :first-child { text-transform: uppercase; }
+.session-agent-choices .csd-agent-desc { color: #b9c3c8; font-size: 0.8125rem; }
+.csd-agent-arrow { flex: none; color: #a7b3b9; }
+.csd-last-used { color: var(--color-accent); font: 400 var(--text-xs) var(--font-mono); }
+.session-agent-choices .csd-agent-btn--last-used {
+  background: var(--color-accent-muted);
+  box-shadow: inset 3px 0 var(--color-accent);
+}
+.session-agent-choices .csd-agent-btn--last-used :is(.csd-agent-icon, .csd-agent-arrow) { color: var(--color-accent); }
+.session-agent-choices .csd-agent-btn:hover { background: hsla(var(--accent-hsl), 0.22); }
+.session-agent-choices .csd-agent-btn:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+
+@media (max-width: 640px) {
+  .csd-backdrop--agent { background: rgb(0 0 0 / 50%); z-index: 209; }
+  .create-session-dialog--agent {
+    width: 100%;
+    max-width: 100%;
+    right: 0;
+    bottom: 0;
+    padding: 10px 14px max(16px, env(safe-area-inset-bottom));
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+    z-index: 210;
   }
+  .create-session-dialog--agent .csd-section::before {
+    content: '';
+    align-self: center;
+    flex: none;
+    width: 36px;
+    height: 4px;
+    border-radius: 2px;
+    background: #59666a;
+  }
+  .create-session-dialog--agent .csd-section-header {
+    display: flex;
+    flex: none;
+    justify-content: space-between;
+    padding: 4px 0;
+    font: 600 var(--text-lg) var(--font-mono);
+    color: var(--color-text-primary);
+  }
+  .create-session-dialog--agent .csd-section-header button { display: grid; place-items: center; width: 44px; height: 44px; }
+  .create-session-dialog--agent .csd-agents { border: 1px solid #53656d; border-radius: var(--radius-lg); }
+  .session-agent-choices .csd-agent-btn { min-height: 74px; }
+}
+@media (max-width: 640px) and (prefers-reduced-motion: no-preference) {
+  .create-session-dialog--agent { animation: csd-slide-up 200ms ease-out; }
 }

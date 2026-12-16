@@ -40,6 +40,16 @@ function inImage(check) {
   }
 }
 
+it('REQ-AGENT-023 AC7: uv resolves to the pinned system executable without root-local PATH', imageOnly, () => {
+  const pin = readFileSync(new URL('../../Dockerfile', import.meta.url), 'utf8')
+    .match(/^ARG UV_VERSION=(\S+)$/m)?.[1];
+  assert.ok(pin, 'missing uv version pin');
+  inImage(({ run }) => {
+    assert.equal(run('/bin/sh', ['-c', 'command -v uv']).trim(), '/usr/local/bin/uv');
+    assert.equal(run('uv', ['--version']).trim().split(/\s+/)[1], pin);
+  });
+});
+
 it('REQ-AGENT-023 AC1: packaged Graphify distribution and CLI match the tracked version', imageOnly, () => {
   inImage(({ run, python }) => {
     const installed = python("from importlib.metadata import version\nprint(version('graphifyy'))").trim();

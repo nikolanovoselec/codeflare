@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { render, screen, fireEvent, cleanup } from '@solidjs/testing-library';
+import { render, screen, fireEvent, cleanup, within } from '@solidjs/testing-library';
 import { createSignal } from 'solid-js';
 import { mdiViewCompactOutline } from '@mdi/js';
 import SessionDropdown from '../../components/SessionDropdown';
@@ -32,16 +32,6 @@ vi.mock('../../components/SessionStatCard', () => ({
   ),
 }));
 
-vi.mock('../../components/CreateSessionDialog', () => ({
-  default: (props: any) => (
-    <div data-testid="create-session-dialog" data-open={String(props.isOpen)}>
-      <button data-testid="csd-select-agent" onClick={() => props.onSelect('claude-code')}>
-        Select Agent
-      </button>
-    </div>
-  ),
-}));
-
 vi.mock('../../stores/session', () => {
   let _preseedUpgrading = false;
   let _preseedUpgradeFailed = false;
@@ -54,6 +44,8 @@ vi.mock('../../stores/session', () => {
       renameSession: vi.fn(),
       killSession: vi.fn().mockResolvedValue(undefined),
       sessions: [],
+      allowedAgents: ['pi', 'bash'],
+      preferences: { lastAgentType: 'pi' },
       get preseedUpgrading() { return _preseedUpgrading; },
       get preseedUpgradeFailed() { return _preseedUpgradeFailed; },
       _setPreseedUpgradeFailed: (v: boolean) => { _preseedUpgradeFailed = v; },
@@ -148,38 +140,54 @@ describe('SessionDropdown', () => {
   });
 
   describe('New Session button', () => {
-    it('shows "+ New Session" button', () => {
-      render(() => <SessionDropdown {...defaultProps} />);
-      expect(screen.getByTestId('session-dropdown-new')).toBeInTheDocument();
+    it.each([false, true])('toggles allowed Code agents inline without another dialog (mobile: %s)', isMobileView => {
+      render(() => <SessionDropdown {...defaultProps} isMobileView={isMobileView} />);
+      const menu = within(screen.getByTestId('session-dropdown'));
+      const toggle = menu.getByRole('button', { name: 'New Session', expanded: false });
+      expect(menu.queryByRole('button', { name: /^Pi\b/ })).not.toBeInTheDocument();
+
+      fireEvent.click(toggle);
+      expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      const pi = menu.getByRole('button', { name: /^Pi\b/ });
+      expect(pi).toContainElement(menu.getByText('Last used'));
+      expect(menu.getByRole('button', { name: /^Bash\b/ })).toBeEnabled();
+      expect(menu.queryByRole('button', { name: /^Codex\b/ })).not.toBeInTheDocument();
+      expect(menu.getByText('Running Session')).toBeVisible();
+
+      fireEvent.click(toggle);
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      expect(menu.queryByRole('button', { name: /^Pi\b/ })).not.toBeInTheDocument();
+      expect(defaultProps.onCreateSession).not.toHaveBeenCalled();
+      expect(defaultProps.onClose).not.toHaveBeenCalled();
     });
 
-    it('opens CreateSessionDialog when clicked', async () => {
-      render(() => <SessionDropdown {...defaultProps} />);
-
-      // Before clicking, the dialog should be closed
-      const dialogBefore = screen.getByTestId('create-session-dialog');
-      expect(dialogBefore).toHaveAttribute('data-open', 'false');
-
-      // Click the "+ New Session" button
-      await fireEvent.click(screen.getByTestId('session-dropdown-new'));
-
-      // After clicking, the dialog should be open
-      const dialogAfter = screen.getByTestId('create-session-dialog');
-      expect(dialogAfter).toHaveAttribute('data-open', 'true');
+    it('collapses the inline picker on Escape and returns focus to New Session without closing the switcher', () => {
+      render(() => <SessionSwitcher {...defaultProps} />);
+      fireEvent.click(screen.getByTestId('session-switcher'));
+      const toggle = screen.getByRole('button', { name: 'New Session' });
+      fireEvent.click(toggle);
+      const bash = screen.getByRole('button', { name: /^Bash\b/ });
+      bash.focus();
+      fireEvent.keyDown(bash, { key: 'Escape' });
+      expect(screen.queryByRole('button', { name: /^Bash\b/ })).not.toBeInTheDocument();
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      expect(toggle).toHaveFocus();
+      expect(screen.getByText('Stopped Session')).toBeVisible();
+      expect(defaultProps.onCreateSession).not.toHaveBeenCalled();
+      expect(defaultProps.onSelectSession).not.toHaveBeenCalled();
     });
 
-    it('renders CreateSessionDialog outside the popover container', async () => {
-      render(() => <SessionDropdown {...defaultProps} />);
-
-      await fireEvent.click(screen.getByTestId('session-dropdown-new'));
-
-      const dialog = screen.getByTestId('create-session-dialog');
-      const popover = screen.getByTestId('session-dropdown');
-
-      // The dialog must NOT be a descendant of the popover div
-      // This prevents backdrop-filter from creating a new containing block
-      // that breaks position:fixed on the dialog
-      expect(popover.contains(dialog)).toBe(false);
+    it('launches the chosen inline agent in one click and closes the switcher', () => {
+      const launches: Array<[string, string | undefined]> = [];
+      render(() => <SessionSwitcher {...defaultProps}
+        onCreateSession={(name, type) => launches.push([name, type])} />);
+      fireEvent.click(screen.getByTestId('session-switcher'));
+      fireEvent.click(screen.getByRole('button', { name: 'New Session' }));
+      fireEvent.click(screen.getByRole('button', { name: /^Bash\b/ }));
+      expect(launches).toEqual([['Bash #1', 'bash']]);
+      expect(screen.queryByTestId('session-dropdown')).not.toBeInTheDocument();
+      expect(defaultProps.onSelectSession).not.toHaveBeenCalled();
     });
   });
 
@@ -362,7 +370,7 @@ describe('SessionDropdown', () => {
       expect(actions).toEqual([]);
     });
 
-    it.each([false, true])('renders a 90% opaque background without fading the picker (mobile: %s)', isMobileView => {
+    it.each([false, true])('renders a fully opaque background without fading the picker (mobile: %s)', isMobileView => {
       // Vitest strips CSS imports. Exercise the cascade; actual compositing is a browser check.
       const style = document.createElement('style');
       style.textContent = readFileSync(resolve('src/styles/session-dropdown.css'), 'utf8');
@@ -370,7 +378,7 @@ describe('SessionDropdown', () => {
       try {
         render(() => <SessionDropdown {...defaultProps} isMobileView={isMobileView} />);
         const surface = getComputedStyle(screen.getByTestId('session-dropdown'));
-        expect(surface.backgroundColor).toMatch(/^rgba\(.+,\s*0\.9\)$/);
+        expect(surface.backgroundColor).toMatch(/^rgb\(/);
         expect(Number(surface.opacity || '1')).toBe(1);
         expect(surface.getPropertyValue('backdrop-filter') || 'none').toBe('none');
       } finally {
@@ -423,7 +431,8 @@ describe('SessionDropdown', () => {
       expect(button).toHaveTextContent('Update pending');
       expect(button).toHaveAttribute('aria-label', 'Session environment update pending until session stops');
       fireEvent.click(button);
-      expect(screen.getByTestId('create-session-dialog')).toHaveAttribute('data-open', 'false');
+      expect(screen.queryByRole('button', { name: /^Pi\b/ })).not.toBeInTheDocument();
+      expect(defaultProps.onCreateSession).not.toHaveBeenCalled();
     });
 
     it('REQ-AGENT-175: a failed baked upgrade cannot be bypassed through New Session', () => {
@@ -432,7 +441,7 @@ describe('SessionDropdown', () => {
       const button = screen.getByTestId('session-dropdown-new');
       expect(button).toBeDisabled();
       fireEvent.click(button);
-      expect(screen.getByTestId('create-session-dialog')).toHaveAttribute('data-open', 'false');
+      expect(screen.queryByRole('button', { name: /^Pi\b/ })).not.toBeInTheDocument();
       expect(defaultProps.onCreateSession).not.toHaveBeenCalled();
     });
 

@@ -1,10 +1,11 @@
-import { Component, Show, For, createSignal, createMemo, createEffect } from 'solid-js';
-import { mdiPlus } from '@mdi/js';
+import { Component, Show, For, createSignal, createMemo, createEffect, onCleanup } from 'solid-js';
+import { mdiChevronDown, mdiChevronUp, mdiPlus } from '@mdi/js';
 import Icon from './Icon';
 import SelectableSessionCard from './SelectableSessionCard';
 import MultiViewActionRow from './MultiViewActionRow';
 import SessionContextMenu from './SessionContextMenu';
-import CreateSessionDialog from './CreateSessionDialog';
+import { createOverlayPosition } from '../lib/overlay-position';
+import { SessionAgentChoices } from './CreateSessionDialog';
 import type { MultiViewWorkspace, SessionWithStatus, AgentType, TabConfig } from '../types';
 import { sessionStore } from '../stores/session';
 import { isCodeSession, orderedSessionCards, isShutdownInProgress, isVibeSession, recoveryDeleteFence, sessionCardStatus } from '../lib/session-presentation';
@@ -20,6 +21,7 @@ export interface VibeSessionLaunch {
 }
 
 interface SessionDropdownProps {
+  anchorRef?: HTMLElement;
   isOpen: boolean;
   sessions: SessionWithStatus[];
   activeSessionId: string | null;
@@ -57,8 +59,37 @@ const SessionDropdown: Component<SessionDropdownProps> = (props) => {
     return fence && session && !sessionStore.isMemoryRetryPending(session.id) ? fence : undefined;
   };
   const menuStatus = () => { const session = menuSession(); return session && sessionCardStatus(session); };
-  const [showCreateDialog, setShowCreateDialog] = createSignal(false);
-  const [createBtnRef, setCreateBtnRef] = createSignal<HTMLButtonElement>();
+  const [expanded, setExpanded] = createSignal(false);
+  let createButton!: HTMLButtonElement;
+  const [panel, setPanel] = createSignal<HTMLDivElement>();
+  const position = createOverlayPosition(() => {
+    const anchor = props.anchorRef;
+    const menu = panel();
+    if (!props.isOpen || props.vibeLaunch || !anchor || !menu) return;
+    const bounds = anchor.closest('.layout-workspace')?.querySelector<HTMLElement>('.layout-middle');
+    return { anchor, panel: menu, bounds, placement: 'switcher' };
+  });
+  const launchDisabled = () => props.vibeLaunch?.disabled || sessionStore.preseedUpgrading
+    || sessionStore.preseedUpgradeFailed || sessionStore.managedReleaseStatus === 'upgrading'
+    || sessionStore.managedReleaseStatus === 'update_pending';
+  createEffect(() => {
+    if (!props.isOpen || props.vibeLaunch || launchDisabled()) setExpanded(false);
+  });
+  createEffect(() => {
+    if (!props.isOpen || props.vibeLaunch) return;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || menuState().isOpen) return;
+      if (expanded()) {
+        setExpanded(false);
+        createButton.focus();
+      } else {
+        props.onClose();
+        props.anchorRef?.focus({ preventScroll: true });
+      }
+    };
+    document.addEventListener('keydown', escape);
+    onCleanup(() => document.removeEventListener('keydown', escape));
+  });
   const [selectedMultiViewIds, setSelectedMultiViewIds] = createSignal<string[]>([]);
   const [limitHit, setLimitHit] = createSignal(false);
 
@@ -171,7 +202,7 @@ const SessionDropdown: Component<SessionDropdownProps> = (props) => {
   });
 
   const handleAgentSelect = (agentType: AgentType, tabConfig?: TabConfig[]) => {
-    setShowCreateDialog(false);
+    setExpanded(false);
     const name = generateSessionName(agentType, props.sessions);
     props.onCreateSession(name, agentType, tabConfig);
     props.onClose();
@@ -180,9 +211,9 @@ const SessionDropdown: Component<SessionDropdownProps> = (props) => {
   const handleNewSession = () => {
     const vibe = props.vibeLaunch;
     if (!vibe) {
-      setShowCreateDialog(!showCreateDialog());
+      setExpanded(!expanded());
     } else if (!vibe.disabled) {
-      setShowCreateDialog(false);
+      setExpanded(false);
       props.onClose();
       vibe.create(generateSessionName('pi', props.sessions));
     }
@@ -193,20 +224,30 @@ const SessionDropdown: Component<SessionDropdownProps> = (props) => {
       <div class="session-dropdown__backdrop" onClick={props.onClose} />
       <div
         class={`session-dropdown ${props.isMobileView ? 'session-dropdown--bottom-sheet' : 'session-dropdown--popover'}`}
+        ref={setPanel}
+        classList={{ 'session-dropdown--code': !props.vibeLaunch }}
+        style={position()}
         data-testid="session-dropdown"
       >
         <button
           type="button"
-          ref={setCreateBtnRef}
+          ref={createButton}
+          aria-expanded={props.vibeLaunch ? undefined : expanded()}
           class="session-dropdown__new-session"
           data-testid="session-dropdown-new"
-          disabled={props.vibeLaunch?.disabled || sessionStore.preseedUpgrading || sessionStore.preseedUpgradeFailed || sessionStore.managedReleaseStatus === 'upgrading' || sessionStore.managedReleaseStatus === 'update_pending'}
+          disabled={launchDisabled()}
           aria-label={sessionStore.managedReleaseStatus === 'update_pending' ? 'Session environment update pending until session stops' : sessionStore.preseedUpgrading || sessionStore.managedReleaseStatus === 'upgrading' ? 'Updating session environment' : 'New Session'}
           onClick={handleNewSession}
         >
           <Icon path={mdiPlus} size={16} />
           <span>{sessionStore.managedReleaseStatus === 'update_pending' ? 'Update pending' : sessionStore.preseedUpgrading || sessionStore.managedReleaseStatus === 'upgrading' ? 'Updating' : 'New Session'}</span>
+          <Show when={!props.vibeLaunch}>
+            <Icon path={expanded() ? mdiChevronUp : mdiChevronDown} size={20} aria-hidden="true" />
+          </Show>
         </button>
+        <Show when={expanded() && !launchDisabled() && !props.vibeLaunch}>
+          <SessionAgentChoices onSelect={handleAgentSelect} />
+        </Show>
 
         <Show when={showMultiViewRow()}>
           <MultiViewActionRow
@@ -255,13 +296,6 @@ const SessionDropdown: Component<SessionDropdownProps> = (props) => {
           </For>
         </div>
       </div>
-
-      <CreateSessionDialog
-        isOpen={showCreateDialog() && !props.vibeLaunch}
-        onClose={() => setShowCreateDialog(false)}
-        onSelect={handleAgentSelect}
-        anchorRef={createBtnRef()}
-      />
 
       <Show when={menuState().isOpen && menuSession()?.id} keyed>
         {id => (

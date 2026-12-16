@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, within } from '@solidjs/testing-library';
-import { mdiSync } from '@mdi/js';
+import { mdiFileDocumentOutline, mdiFolderOutline, mdiSync } from '@mdi/js';
 import { batch, createSignal } from 'solid-js';
 
 // Mutable state for mock store -- individual tests can override these
@@ -164,15 +164,6 @@ vi.mock('../../lib/mobile', async original => {
   };
 });
 
-vi.mock('../../lib/file-icons', () => ({
-  getFileIcon: (filename: string, isFolder?: boolean) => {
-    if (isFolder) return { color: '#3b82f6', label: 'Folder' };
-    if (filename.endsWith('.ts')) return { color: '#3178c6', label: 'TypeScript' };
-    if (filename.endsWith('.md')) return { color: '#6b7280', label: 'Markdown' };
-    return { color: '#9ca3af', label: 'File' };
-  },
-}));
-
 const { mockExtractFilesFromDrop } = vi.hoisted(() => ({
   mockExtractFilesFromDrop: vi.fn((): Promise<any[]> => Promise.resolve([])),
 }));
@@ -181,10 +172,11 @@ vi.mock('../../lib/file-upload', () => ({
 }));
 
 import StorageBrowser from '../../components/StorageBrowser';
+import StoragePanel from '../../components/StoragePanel';
 import StatCards from '../../components/StatCards';
 import { githubStore } from '../../stores/github';
 
-describe('StorageBrowser / REQ-STOR-016 AC1/AC2 (file browser drawer/bottom-sheet presentation, R2 as source of truth via Worker API)', () => {
+describe('StorageBrowser / REQ-STOR-016 (standalone and Dashboard R2 browsing)', () => {
   const enableSelectionMode = () => {
     fireEvent.click(screen.getByTitle('Selection mode'));
   };
@@ -273,6 +265,40 @@ describe('StorageBrowser / REQ-STOR-016 AC1/AC2 (file browser drawer/bottom-shee
     });
   });
 
+  describe('Standalone Storage', () => {
+    it('REQ-STOR-016: the panel keeps all six toolbar actions and reveals hidden files for selection', () => {
+      mockObjects = [{ key: '.notes.md', size: 1024, lastModified: '2024-01-15T11:00:00Z' }];
+      render(() => <StoragePanel isOpen onClose={() => {}} />);
+      const panel = within(screen.getByRole('dialog', { name: 'Storage' }));
+      for (const name of [/^Sync/i, /Show Hidden Items/i, /Selection mode/i, /New Folder/i, /^Upload$/i, /^Refresh$/i]) {
+        expect(panel.getByRole('button', { name })).toBeEnabled();
+      }
+      expect(panel.queryByText('.notes.md')).not.toBeInTheDocument();
+      fireEvent.click(panel.getByRole('button', { name: /Show Hidden Items/i }));
+      fireEvent.click(panel.getByRole('button', { name: /Selection mode/i }));
+      const file = panel.getByTestId('file-.notes.md');
+      expect(within(file).getByRole('checkbox')).toBeEnabled();
+    });
+
+    it('REQ-STOR-016: standalone rows use folder and document glyphs with separate special-folder help', () => {
+      mockPrefixes = ['Documentation/'];
+      mockObjects = [{ key: 'Getting Started.md', size: 4915, lastModified: '2024-01-15T11:00:00Z' }];
+      render(() => <StorageBrowser standalone />);
+      // The displayed folder and document outlines replace the former coloured dots.
+      for (const id of ['folder-Documentation', 'folder-Vault']) {
+        expect(screen.getByTestId(id).querySelector('svg path')).toHaveAttribute('d', mdiFolderOutline);
+      }
+      const file = screen.getByTestId('file-Getting Started.md');
+      expect(file.querySelector('svg path')).toHaveAttribute('d', mdiFileDocumentOutline);
+      expect(file).toHaveTextContent('4.8 KB');
+      const vault = within(screen.getByTestId('folder-Vault'));
+      const info = vault.getByRole('button', { name: 'About Vault' });
+      fireEvent.click(info);
+      expect(info).toHaveAttribute('aria-expanded', 'true');
+      expect(vault.getByText('/home/user/Vault')).toBeVisible();
+    });
+  });
+
   describe('Breadcrumb Navigation', () => {
     const parent = 'workspace/project-snapshots/';
     const directory = `${parent}quarterly-results/`;
@@ -342,6 +368,23 @@ describe('StorageBrowser / REQ-STOR-016 AC1/AC2 (file browser drawer/bottom-shee
       const { rail, scrollTo, end } = await openOverflowingDirectory(width, true);
       expect(rail.scrollLeft).toBe(end);
       expect(scrollTo).not.toHaveBeenCalledWith(expect.objectContaining({ behavior: 'smooth' }));
+    });
+
+    it('REQ-STOR-016: standalone navigation keeps the canonical Workspace path and raw R2 breadcrumb target', () => {
+      mockNavigateTo.mockImplementation((prefix: string) => {
+        mockPrefixes = prefix === 'workspace/' ? ['workspace/notes/'] : [];
+        showLocation(prefix, prefix === 'workspace/' ? [prefix] : ['workspace/', prefix]);
+      });
+      render(() => <StorageBrowser standalone />);
+      fireEvent.click(screen.getByTestId('folder-workspace'));
+      const folder = screen.getByTestId('folder-notes');
+      expect(folder).toHaveTextContent('~/Workspace/notes');
+      fireEvent.click(folder);
+      const path = within(screen.getByRole('navigation', { name: 'Storage path' }));
+      expect(path.getByRole('button', { name: 'notes' })).toHaveAttribute('title', 'workspace/notes/');
+      fireEvent.click(path.getByRole('button', { name: 'Workspace' }));
+      expect(path.getByRole('button', { name: 'Workspace' })).toHaveAttribute('title', 'workspace/');
+      expect(path.queryByText('notes')).not.toBeInTheDocument();
     });
 
     it('REQ-STOR-261 AC4: the toolbar shows home at root and keeps canonical segments and raw ancestor targets at depth', () => {
@@ -437,32 +480,6 @@ describe('StorageBrowser / REQ-STOR-016 AC1/AC2 (file browser drawer/bottom-shee
 
       expect(screen.getByTestId('file-small.txt')).toHaveTextContent('512 B');
       expect(screen.getByTestId('file-medium.txt')).toHaveTextContent('1.5 KB');
-    });
-
-    it('standalone drawer renders file type icon color from file-icons utility', () => {
-      mockObjects = [
-        { key: 'workspace/index.ts', size: 2048, lastModified: '2024-01-15T11:00:00Z' },
-      ];
-      render(() => <StorageBrowser standalone />);
-
-      const fileRow = screen.getByTestId('file-index.ts');
-      // The icon dot should have the TypeScript color
-      const iconDot = fileRow.querySelector('.storage-item-icon-dot');
-      expect(iconDot).toBeInTheDocument();
-      expect((iconDot as HTMLElement).style.backgroundColor).toBe('rgb(49, 120, 198)'); // #3178c6
-    });
-
-    it('standalone drawer folder dot has no hardcoded colour so it inherits the accent theme', () => {
-      mockPrefixes = ['workspace/src/'];
-      render(() => <StorageBrowser standalone />);
-
-      const folderRow = screen.getByTestId('folder-src');
-      const iconDot = folderRow.querySelector('.storage-item-icon-dot');
-      expect(iconDot).toBeInTheDocument();
-      // No inline background: the folder dot is coloured in CSS by
-      // .storage-item--folder .storage-item-icon-dot { background: var(--color-accent) },
-      // so it tracks the Appearance accent instead of a static blue.
-      expect((iconDot as HTMLElement).style.backgroundColor).toBe('');
     });
 
     it('file checkbox toggles selection via storageStore.toggleSelect', () => {

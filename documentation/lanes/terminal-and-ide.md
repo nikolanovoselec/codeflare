@@ -676,7 +676,7 @@ In [Storage Browser](../../sdd/spec/storage.md#req-stor-261-storage-breadcrumb-n
 
 Check white (`#E8E8E8`) headings, profile, bucket, session, repository, file and folder names, plus Files, Folders, Storage, Transcript and Repos labels. On stopped Dashboard and switcher cards, CPU, MEM and HDD labels and icons match the white session name. Check gray (`#BCBCBC`) readings, other values, counts, timestamps, public visibility, separators, sizes, tips and guides. Check `private` and `internal` in the selected accent at rest. Running rows keep contrasting ink on their accent fill.
 
-In Code, open the agent picker. Its right edge follows the launcher where space allows. Descriptions fit inside their rows, and its 90%-opaque background leaves text and icons opaque, including on the phone sheet.
+In Code, open the agent picker. Its right edge follows the launcher where space allows. The picker is opaque. Check the last-used label and scroll to the last allowed choice on both the phone sheet and the anchored menu.
 
 Move the pointer across GitHub Latest, Storage Usage, both Code browsers and Recent Sessions. Scroll under a stationary pointer. Check that the 50% gray shade follows the whole row without separate cell shading or underlined links, with the running accent still visible. Storage counts remain informational. Check the separate clone, session menu and keyboard focus actions still work.
 
@@ -1201,9 +1201,9 @@ AC7 and [REQ-TERM-051](../../sdd/spec/terminal.md#req-term-051-session-switcher-
 
 On desktop and tablet check that a mixed-case running session name appears in capitals on the closed trigger but keeps its original case in the list. The phone trigger remains icon-only.
 
-After opening motion settles, inspect the painted layers from workspace to picker. Check exposed padding and inactive cards for a single picker background at alpha 0.90 (10% transparent). Exclude the opaque 3 px strips between accented rows. Reject a second backing, blur or reduced group opacity.
+After opening motion settles, inspect the painted layers from workspace to picker. Check exposed padding and inactive cards for a single picker background at full opacity in Code and 90% opacity in Vibe. Exclude the opaque 3 px strips between accented rows. Reject a second backing, blur or reduced group opacity.
 
-Open Operators, Profile, workspace mode, session, clone and header popups. After motion settles, check each [floating panel](../../sdd/spec/terminal.md#req-term-052-floating-panel-presentation), including phone sheets, has a 90%-opaque background without blur or faded controls. In Profile inspect the action panel, not its wrapper. Check the same backing on clone and restore notices and on the Storage drawer and phone sheet opened in a running session. Check the panel itself, not the outside dimmer.
+Open Operators, Profile, workspace mode, clone and other header popups. After motion settles, check each [floating panel](../../sdd/spec/terminal.md#req-term-052-floating-panel-presentation), including phone sheets, has a 90%-opaque background without blur or faded controls. In Profile inspect the action panel, not its wrapper. Clone and restore notices use that same backing. Standalone Storage, Code’s session switcher and its agent picker use fully opaque backgrounds. Check the panel itself, not the outside dimmer.
 
 Ordinary text and icons stay opaque. Running cards retain the Dashboard accent. Current, hover, selected and disabled states remain distinguishable.
 
@@ -1213,7 +1213,7 @@ Compare both modes with [Recent Sessions](#recent-sessions-acceptance). Verify m
 2. Near the viewport edge, open **Session actions**. The menu must sit above the picker and workspace, remain reachable and use its own 90%-opaque background.
 3. Choose **Rename** and verify the name receives focus. Escape cancels the draft without closing the menu.
 4. Choose **Delete**, then dismiss outside the menu without confirming. The picker stays open; reopening the menu requires fresh confirmation.
-5. In Code, open **New Session** and press Escape without choosing an agent. The dialog and Delete menu each have their own 90%-opaque surface without fading the controls.
+5. In Code, open **New Session** and press Escape without choosing an agent. The inline list collapses, focus returns to New Session and the switcher stays open. The separate Delete menu retains its 90%-opaque surface.
 6. Dismiss outside the picker and verify the same workspace remains usable.
 
 <a id="req-term-032-manual-qualification"></a>
