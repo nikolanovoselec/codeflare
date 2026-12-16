@@ -604,6 +604,50 @@ test('REQ-AGENT-170: a stalled CI monitor cannot overlap or launch a fourth atte
   await app.submit({ expectError: true });
 });
 
+test('REQ-AGENT-170: only the exact CI request can reserve the round before a receipt', async t => {
+  const f = fixture(t);
+  const app = f.application({ loadReviewerService: async () => undefined });
+  await app.emit('session_start');
+  await app.emit('tool_result', f.push('dispatch'));
+  await app.emit('agent_end');
+  const plan = app.messages.find(m => m.customType === 'pr-boundary-launch-plan');
+  const request = { repo: f.identity.repository, pr: f.identity.pr, head: plan.details.head, cwd: f.repo };
+  const launch = (toolCallId, prompt) => app.emit('tool_call', { toolName: 'subagent', toolCallId,
+    input: { subagent_type: 'ci-monitor', run_in_background: true, inherit_context: false, prompt } });
+  assert.equal((await launch('malformed', '{'))?.block, true);
+  assert.equal((await launch('wrong-head', JSON.stringify({ ...request, head: 'bad' })))?.block, true);
+  assert.equal((await launch('valid', JSON.stringify(request)))?.block, undefined);
+  assert.equal((await launch('duplicate', JSON.stringify(request)))?.block, true);
+});
+
+test('REQ-AGENT-170: replace consumed CI turn exhaustion once', async t => {
+  for (const carrier of ['record', 'retrieval']) await t.test(carrier, async t => {
+    const f = fixture(t);
+    const app = f.application({ loadReviewerService: async () => undefined });
+    await app.emit('session_start');
+    await app.emit('tool_result', f.push('budget'));
+    await app.emit('agent_end');
+    const plan = app.messages.find(m => m.customType === 'pr-boundary-launch-plan');
+    f.terminal(plan);
+    f.entries.pop();
+    f.entries.at(-1).message.details = { agentId: 'exhausted' };
+    const input = f.entries.at(-2).message.content[0].arguments;
+    if (carrier === 'record') f.entries.push({ type: 'custom', customType: 'subagents:record', data: {
+      id: 'exhausted', type: 'ci-monitor', status: 'aborted', completedAt: Date.now(),
+    } });
+    else f.entries.push(
+      { type: 'message', message: { role: 'assistant', content: [{ type: 'toolCall', id: 'pull', name: 'get_subagent_result', arguments: { agent_id: 'exhausted' } }] } },
+      { type: 'message', message: { role: 'toolResult', toolName: 'get_subagent_result', toolCallId: 'pull', content: [
+        { type: 'text', text: `Agent: exhausted\nType: ci-monitor | Status: aborted (aborted — turn limit reached, output may be incomplete) | Tool uses: 1\nCI_RESULT success\npr=42 head=${plan.details.head} repo=owner/repo` },
+      ] } },
+    );
+    await app.submit({ expectError: true });
+    const launch = (toolCallId, prompt = input.prompt) => app.emit('tool_call', { toolName: 'subagent', toolCallId, input: { ...input, prompt } });
+    assert.equal((await launch('correct'))?.block, undefined);
+    assert.equal((await launch('duplicate'))?.block, true);
+  });
+});
+
 test('REQ-AGENT-170: consumed CI errors settle once and a user stop ends replacement', async t => {
   const f = fixture(t);
   const app = f.application({ loadReviewerService: async () => undefined });

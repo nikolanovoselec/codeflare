@@ -2611,7 +2611,10 @@ def to_json(g, c, path, **kwargs):
     expect(existsSync(vaultEvidenceSpoolRoot(harness.root, requestId, reminder))).toBe(false);
   }
 
-  it('REQ-VAULT-038: sixth delivery timeout retires the snapshot without a wakeup', async () => {
+  it('REQ-VAULT-038: sixth delivery timeout retires the snapshot without a wakeup', () => verifyRetirement(6, 'Timed out'));
+  it('REQ-VAULT-038: third watchdog stall retires the snapshot without a wakeup', () => verifyRetirement(3, 'Error: Watchdog timeout: first tool'));
+
+  async function verifyRetirement(limit: number, status: string) {
     const harness = makeHarness();
     vi.stubEnv('TMPDIR', harness.root);
     await harness.emit('session_start');
@@ -2621,7 +2624,7 @@ def to_json(g, c, path, **kwargs):
     const execution = activeExecutionPath(harness, 'vault-extract');
     await harness.emit('agent_settled');
     const requestId = latestLaunch(harness.pi, 'vault-extract').requestId;
-    const spool = vaultEvidenceSpoolRoot(harness.root, requestId, 5);
+    const spool = vaultEvidenceSpoolRoot(harness.root, requestId, limit - 1);
     mkdirSync(spool, { recursive: true });
     writeFileSync(join(spool, 'unread'), 'private');
     const output: string[] = [];
@@ -2629,19 +2632,21 @@ def to_json(g, c, path, **kwargs):
     sweep.path = spool;
     sweep.afterRemoval = () => {
       try {
-        runVaultEvidence(['start', harness.paths.vaultPromptFile, execution, `${requestId}.5`], {
+        runVaultEvidence(['start', harness.paths.vaultPromptFile, execution, `${requestId}.${limit - 1}`], {
           vaultRoot: harness.paths.vaultRoot, tempRoot: harness.root,
           emit: (page: string) => output.push(page), chunk: () => '',
         });
       } catch (error) { rejection = error; }
     };
-    for (let reminder = 0; reminder < 6; reminder++) {
+    for (let reminder = 0; reminder < limit; reminder++) {
       const launch = latestLaunch(harness.pi, 'vault-extract');
       expect(launch.reminder).toBe(reminder);
-      appendEntry(harness.sessionFile, toolCall(`timeout-${reminder}`, 'vault-extract', launch.request, '2026-07-14T09:00:00.000Z'), notification(`timeout-${reminder}`, 'Timed out'));
+      appendEntry(harness.sessionFile, toolCall(`timeout-${reminder}`, 'vault-extract', launch.request, '2026-07-14T09:00:00.000Z'), notification(`timeout-${reminder}`, status));
       await harness.emit('agent_settled');
     }
+    await harness.emit('agent_settled');
     const last = latestLaunch(harness.pi, 'vault-extract');
+    expect(last.reminder).toBe(limit - 1);
     const notices = harness.pi.sent.filter(sent => sent.message.customType === 'background-extraction-giveup');
     expect(notices).toMatchObject([{ message: { display: true, details: { items: [{ jobType: 'vault-extract', requestId: last.requestId }] } },
       options: { triggerTurn: false } }]);
@@ -2649,9 +2654,9 @@ def to_json(g, c, path, **kwargs):
     expect(String(rejection)).toMatch(/ENOENT|snapshot/i);
     expect(output).toEqual([]);
     expect(existsSync(spool)).toBe(false);
-    expectDelayedWorkerRejected(harness, execution, last.requestId, 5);
+    expectDelayedWorkerRejected(harness, execution, last.requestId, limit - 1);
     expect(existsSync(vaultPointerPath(harness))).toBe(false);
-  });
+  }
 
   it('REQ-VAULT-038: failed revocation retains stopped work for cleanup without relaunch', async () => {
     const harness = makeHarness();

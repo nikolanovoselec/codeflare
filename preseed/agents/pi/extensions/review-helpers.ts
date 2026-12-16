@@ -834,7 +834,7 @@ function userText(entry: Record<string, any>): string {
   return entry.type === "message" && entry.message?.role === "user" ? messageContentText(entry) : "";
 }
 
-const stoppedStatus = /^Stopped(?: \([^\r\n]*\))?$/i;
+const stoppedStatus = /^Stopped(?: \([^\r\n]*\)| before starting)?$/i;
 
 function nativeNotification(entry: Record<string, any>): { toolUseId: string; succeeded: boolean; stopped: boolean; stalled: boolean; settled: boolean; text: string } | undefined {
   if (entry.type !== "custom_message" || entry.customType !== "subagent-notification" || typeof entry.content !== "string") return undefined;
@@ -943,12 +943,34 @@ export function reviewerLaunchProblems(args: Record<string, unknown> | undefined
   ];
 }
 
+type CiTarget = { repository: string; repo: string; prNumber: number; head: string };
+
+export function ciLaunchProblems(args: Record<string, unknown> | undefined, ci: CiTarget): string[] {
+  let request: Record<string, unknown> | undefined;
+  if (typeof args?.prompt === "string") {
+    try {
+      request = JSON.parse(args.prompt);
+    } catch {
+      // Report the malformed resolver payload below.
+    }
+  }
+  return [
+    ...(args?.run_in_background === true ? [] : ["run_in_background must be true"]),
+    ...(args?.inherit_context === false ? [] : ["inherit_context must be false"]),
+    ...(request && Object.keys(request).length === 4 ? [] : ["prompt must be exact resolver JSON"]),
+    ...(!request || request.repo === ci.repository ? [] : [`prompt repo must equal ${ci.repository}`]),
+    ...(!request || request.pr === ci.prNumber ? [] : [`prompt pr must equal ${ci.prNumber}`]),
+    ...(!request || request.head === ci.head ? [] : [`prompt head must equal ${ci.head}`]),
+    ...(!request || request.cwd === ci.repo ? [] : [`prompt cwd must equal ${ci.repo}`]),
+  ];
+}
+
 export function reviewTranscriptFacts(input: {
   sessionFile: string;
   entries?: Record<string, any>[];
   activeBranchKnown?: boolean;
   requiredLanes: ReviewLane[];
-  ci?: { repository: string; repo: string; prNumber: number; head: string };
+  ci?: CiTarget;
   reviewHead?: string;
   activeBoundaryToolUseId?: string;
   activeTriageToolUseId?: string;
@@ -1166,23 +1188,7 @@ export function reviewTranscriptFacts(input: {
     later.forEach((entry, entryIndex) => {
       for (const call of toolCalls(entry)) {
         if (call.name !== "subagent" || call.arguments?.subagent_type !== "ci-monitor") continue;
-        let request: Record<string, unknown> | undefined;
-        if (typeof call.arguments?.prompt === "string") {
-          try {
-            request = JSON.parse(call.arguments.prompt);
-          } catch {
-            // Report the malformed resolver payload below.
-          }
-        }
-        const problems = [
-          ...(call.arguments?.run_in_background === true ? [] : ["run_in_background must be true"]),
-          ...(call.arguments?.inherit_context === false ? [] : ["inherit_context must be false"]),
-          ...(request ? [] : ["prompt must be exact resolver JSON"]),
-          ...(!request || request.repo === ci.repository ? [] : [`prompt repo must equal ${ci.repository}`]),
-          ...(!request || request.pr === ci.prNumber ? [] : [`prompt pr must equal ${ci.prNumber}`]),
-          ...(!request || request.head === ci.head ? [] : [`prompt head must equal ${ci.head}`]),
-          ...(!request || request.cwd === ci.repo ? [] : [`prompt cwd must equal ${ci.repo}`]),
-        ];
+        const problems = ciLaunchProblems(call.arguments, ci);
         if (problems.length > 0) {
           if (ciRequired && successfulSubagentToolIds.has(call.id)) {
             launchIssues.push({ toolUseId: call.id, target: "ci-monitor", problems });
@@ -1228,7 +1234,7 @@ export function reviewTranscriptFacts(input: {
           const candidate = later[index]!;
           if (candidate.type === "custom" && candidate.customType === "subagents:record"
             && candidate.data?.id === launchedAgent && candidate.data.type === "ci-monitor"
-            && Number.isFinite(candidate.data.completedAt) && ["error", "stopped"].includes(candidate.data.status)) {
+            && Number.isFinite(candidate.data.completedAt) && ["error", "stopped", "aborted"].includes(candidate.data.status)) {
             ciMonitorSettled = true;
             ciStopped ||= candidate.data.status === "stopped";
             stalled ||= candidate.data.status === "error" && typeof candidate.data.error === "string"
@@ -1239,6 +1245,10 @@ export function reviewTranscriptFacts(input: {
             || resultRequests.get(candidate.message.toolCallId) !== launchedAgent) continue;
           const text = messageContentText(candidate);
           const status = publicCiMonitorStatus(text, launchedAgent);
+          if (status && /^aborted(?: \([^)]*\))?$/.test(status)) {
+            ciMonitorSettled = true;
+            continue; // Turn exhaustion is not a verdict, even if the body contains one.
+          }
           if (!status || (!stoppedStatus.test(status) && !["completed", "done", "error"].includes(status))) continue;
           ciMonitorSettled = true;
           ciStopped ||= stoppedStatus.test(status);

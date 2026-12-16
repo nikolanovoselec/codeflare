@@ -424,9 +424,23 @@ export function extractionTranscriptFacts(input: {
     item?.requestId === input.requestId && item?.jobType === input.job
   )));
 
-  const calls = [];
+  const calls: Array<{ id: string; arguments: { prompt: string } }> = [];
+  // Retrieval consumes the announcement. Index exact receipts first because a
+  // fast worker can settle before the launch tool batch enters the transcript.
+  const launchesByAgent = new Map<string, string>();
+  const pulls = new Map<string, string>();
   for (const [index, entry] of input.entries.entries()) {
+    const message = entry?.type === "message" ? entry.message : undefined;
+    const details = message?.details;
+    if (message?.role === "toolResult" && message.toolName === "subagent" && !message.isError
+      && details?.status === "background" && details.subagentType === input.job
+      && typeof details.agentId === "string" && details.agentId && calls.some(call => call.id === message.toolCallId)) {
+      launchesByAgent.set(details.agentId, message.toolCallId);
+    }
     for (const part of toolCallParts(entry)) {
+      if (part.name === "get_subagent_result" && typeof part.id === "string" && typeof part.arguments?.agent_id === "string") {
+        pulls.set(part.id, part.arguments.agent_id);
+      }
       if (typeof part?.id !== "string" || !part.id || part.name !== "subagent"
         || !publicRequestMatches(part.arguments, input.requestId, input.job)) continue;
       const payload = JSON.stringify(part.arguments);
@@ -444,6 +458,23 @@ export function extractionTranscriptFacts(input: {
   for (const entry of input.entries) {
     const notification = notificationFacts(entry);
     if (notification) notifications.set(notification.toolUseId, notification.status);
+    const message = entry?.type === "message" && entry.message?.role === "toolResult" && !entry.message.isError
+      ? entry.message : undefined;
+    const details = message?.details;
+    const native = entry?.type === "custom" && entry.customType === "subagents:record" && entry.data?.type === input.job
+      && Number.isFinite(entry.data.completedAt);
+    const retrieved = message?.toolName === "get_subagent_result" && details?.displayName === input.job
+      && pulls.get(message.toolCallId) === details.agentId;
+    if (!native && !retrieved) continue;
+    const outcome = native ? entry.data : details;
+    const id = launchesByAgent.get(native ? outcome.id : outcome.agentId);
+    if (!id || notifications.has(id)) continue;
+    switch (outcome.status) {
+      case "completed": notifications.set(id, "Done"); break;
+      case "stopped": notifications.set(id, "Stopped"); break;
+      case "aborted": notifications.set(id, "Aborted"); break;
+      case "error": notifications.set(id, `Error: ${outcome.error ?? "unknown"}`); break;
+    }
   }
 
   let succeeded = false;
@@ -478,7 +509,7 @@ export function extractionTranscriptFacts(input: {
   const stopped = calls.some(call => {
     const status = notifications.get(call.id) ?? "";
     // Legacy memory workers reported Aborted on retryable turn exhaustion.
-    return /^(Stopped(?: \(user request\))?|Cancelled|Canceled)$/i.test(status)
+    return /^(Stopped(?: \(user request\)| before starting)?|Cancelled|Canceled)$/i.test(status)
       || (input.job !== "memory-capture" && /^Aborted$/i.test(status));
   });
   return {

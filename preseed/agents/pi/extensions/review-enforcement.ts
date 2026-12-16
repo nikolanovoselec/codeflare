@@ -55,6 +55,7 @@ import {
   type CreatedPrTarget,
   reviewTranscriptFacts,
   ALL_REVIEW_LANES,
+  ciLaunchProblems,
   reviewerLaunchProblems,
   reviewerOutputAssignments,
   type ReviewBoundaryEvent,
@@ -831,9 +832,11 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     const requestedType = event.input?.subagent_type;
     if (typeof requestedType !== "string" || typeof event.toolCallId !== "string") return;
     if (requestedType === "ci-monitor" && round.ciEvent) {
+      const problems = ciLaunchProblems(event.input, { repository: round.repository, repo: round.repo,
+        prNumber: round.pr.number, head: round.identity.head });
+      if (problems.length) return { block: true, reason: `Use the original CI resolver request: ${problems.join("; ")}.` };
       const facts = roundFacts(ctx, round);
-      if (round.pendingMonitor && round.pendingMonitor !== facts.ciAttempt
-        && !facts.launchIssues.some(issue => issue.toolUseId === round.pendingMonitor)) {
+      if (round.pendingMonitor && round.pendingMonitor !== facts.ciAttempt) {
         return { block: true, reason: "The CI monitor launch is still pending." };
       }
       if (facts.ciStopped) return { block: true, reason: "The CI monitor was stopped. Do not retry." };

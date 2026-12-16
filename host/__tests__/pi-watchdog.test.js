@@ -137,9 +137,49 @@ test('REQ-MEM-015: maintenance owners count consecutive stalls once across dupli
     });
     add(4, stall);
     assert.equal(due().kind, 'giveup', job);
-    entries.length = 0;
-    add(0, 'Stopped (user request)');
-    assert.equal(due().kind, 'none');
+    for (const status of ['Stopped (user request)', 'Stopped before starting']) {
+      entries.length = 0;
+      add(0, status);
+      assert.equal(due().kind, 'none');
+    }
+  }
+});
+
+test('REQ-MEM-015: consumed maintenance outcomes require an exact receipt and count once', async () => {
+  const { buildPublicExtractionRequest, buildPublicTranscriptTrimRequest, extractionTranscriptFacts, extractionDue } = await importPiExtension('memory-vault-helpers');
+  const requestId = 'c11bfbe1-7e00-4aad-97dd-855139c31175';
+  for (const job of ['memory-capture', 'vault-extract', 'transcript-trim']) {
+    const entries = [];
+    const facts = (qualified = false) => extractionTranscriptFacts({ entries, requestId, job, now: Date.now(), successQualifies: () => qualified });
+    for (let reminder = 0; reminder < 3; reminder++) {
+      const input = { job, requestId, reminder, promptFile: '/p', varsFile: '/v' };
+      const request = job === 'transcript-trim' ? buildPublicTranscriptTrimRequest(input) : buildPublicExtractionRequest(input);
+      const agentId = `agent-${reminder}`;
+      const call = (name, id, args) => ({ type: 'message', message: { role: 'assistant', content: [{ type: 'toolCall', id, name, arguments: args }] } });
+      const result = (toolName, toolCallId, details) => ({ type: 'message', message: { role: 'toolResult', toolName, toolCallId, details } });
+      const record = (status, error) => ({ type: 'custom', customType: 'subagents:record', data: { id: agentId, type: job, completedAt: Date.now(), status, error } });
+      entries.push({ type: 'custom_message', customType: 'background-extraction-launch', details: { items: [{ jobType: job, requestId, reminder, request }] } },
+        call('subagent', `launch-${reminder}`, request), result('subagent', `launch-${reminder}`, { agentId, subagentType: job, status: 'background' }),
+        call('get_subagent_result', `get-${reminder}`, { agent_id: agentId }));
+      const pulled = (status, error) => result('get_subagent_result', `get-${reminder}`, { agentId, displayName: job, status, error });
+      entries.push(pulled('running'), result('get_subagent_result', 'unknown', { agentId, status: 'completed' }));
+      assert.equal(facts(true).state, 'running');
+      if (!reminder) {
+        for (const carrier of [record, pulled]) {
+          entries.push(carrier('completed'));
+          assert.equal(facts(true).state, 'succeeded');
+          assert.equal(facts().state, 'failed');
+          entries.pop();
+          entries.push(carrier('stopped'));
+          assert.equal(extractionDue(facts()).kind, 'none');
+          entries.pop();
+        }
+      }
+      const error = 'Watchdog timeout: first tool';
+      if (reminder !== 1) entries.push(record('error', error));
+      if (reminder !== 0) entries.push(pulled('error', error));
+      assert.deepEqual(extractionDue(facts()), reminder === 2 ? { kind: 'giveup' } : { kind: 'launch', reminder: reminder + 1 });
+    }
   }
 });
 
