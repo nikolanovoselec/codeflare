@@ -22,8 +22,11 @@ export const SessionAgentChoices: Component<Pick<CreateSessionDialogProps, 'onSe
     <div class="csd-agents session-agent-choices">
       <For each={agents()}>{agent => {
         const last = () => sessionStore.preferences.lastAgentType === agent.type;
+        const description = agent.type === 'pi' ? 'Work with an AI coding agent'
+          : agent.type === 'bash' ? 'Open a plain terminal' : agent.description;
         return (
           <button type="button" class="csd-agent-btn" classList={{ 'csd-agent-btn--last-used': last() }}
+            aria-label={[agent.label, agent.badge, last() && 'Last used', description].filter(Boolean).join(' ')}
             data-testid={`csd-agent-${agent.type}`} onClick={() => props.onSelect(agent.type)}>
             <Icon path={agent.icon} size={22} class="csd-agent-icon" aria-hidden="true" />
             <span class="csd-agent-info">
@@ -32,8 +35,7 @@ export const SessionAgentChoices: Component<Pick<CreateSessionDialogProps, 'onSe
                 <Show when={agent.badge}><span class="csd-agent-badge">{agent.badge}</span></Show>
                 <Show when={last()}><span class="csd-last-used">Last used</span></Show>
               </span>
-              <span class="csd-agent-desc">{agent.type === 'pi' ? 'Work with an AI coding agent'
-                : agent.type === 'bash' ? 'Open a plain terminal' : agent.description}</span>
+              <span class="csd-agent-desc">{description}</span>
             </span>
             <Icon path={mdiArrowRight} size={19} class="csd-agent-arrow" aria-hidden="true" />
           </button>

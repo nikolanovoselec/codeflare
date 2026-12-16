@@ -577,7 +577,7 @@ R2 persistence, rclone bisync, quotas, and file browser.
 
 **Acceptance Criteria:**
 
-1. Standalone Storage opens below the header button on tablets and desktops (468 px maximum width) or as a phone bottom sheet. It grows and shrinks within the active workspace without resizing it. Only the listing scrolls beneath the controls. <!-- @impl: web-ui/src/lib/overlay-position.ts::createOverlayPosition --> <!-- @test: web-ui/src/__tests__/components/StoragePanel.test.tsx (REQ-STOR-016: bounds the popover by the visible pane as focus and viewport change) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) --> <!-- @impl: web-ui/src/components/StoragePanel.tsx::StoragePanel --> <!-- @manual: documentation/lanes/storage-and-sync.md#standalone-storage-placement -->
+1. Standalone Storage opens below the header button on tablets and desktops (468 px maximum width) or as a phone bottom sheet. <!-- @impl: web-ui/src/lib/overlay-position.ts::createOverlayPosition --> <!-- @test: web-ui/src/__tests__/components/StoragePanel.test.tsx (REQ-STOR-016: bounds the popover by the visible pane as focus and viewport change) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) --> <!-- @impl: web-ui/src/components/StoragePanel.tsx::StoragePanel --> <!-- @manual: documentation/lanes/storage-and-sync.md#standalone-storage-placement -->
 2. The file browser lists persisted R2 content, not the live container filesystem. <!-- @impl: web-ui/src/components/StorageBrowser.tsx::StorageBrowser --> <!-- @test: web-ui/src/__tests__/components/StorageBrowser.test.tsx (StorageBrowser / REQ-STOR-016 (standalone and Dashboard R2 browsing)) --> <!-- @impl: src/routes/storage/browse.ts::app -->
 3. The browse endpoint validates the requested prefix against directory-traversal probes and rejects parent-directory references. <!-- @impl: src/routes/storage/validation.ts::validateKey --> <!-- @test: src/__tests__/routes/storage-browse.test.ts (Storage Browse Routes / REQ-STOR-007 (web file browser: browse endpoint with prefix validation, rate-limited)) -->
 4. Clicking a file in the browser opens it inline in a new browser tab (view) rather than downloading it. <!-- @impl: web-ui/src/components/storage/FileList.tsx::FileList --> <!-- @test: web-ui/src/__tests__/components/FileList.test.tsx (FileList — clicking a file opens it in a new tab (not download)) -->
@@ -591,6 +591,29 @@ R2 persistence, rclone bisync, quotas, and file browser.
 **Dependencies:** [REQ-STOR-007](#req-stor-007-web-file-browser)
 
 **Verification:** Automated: [storage-browse.test.ts](../../src/__tests__/routes/storage-browse.test.ts), [FileList.test.tsx](../../web-ui/src/__tests__/components/FileList.test.tsx), [StorageBrowser.test.tsx](../../web-ui/src/__tests__/components/StorageBrowser.test.tsx); Manual: [Standalone panel placement](../../documentation/lanes/storage-and-sync.md#standalone-storage-placement)
+
+**Status:** Implemented
+
+---
+
+### REQ-STOR-265: Standalone Storage sizing and scrolling
+
+**Intent:** Keep files and actions reachable in the visible session pane.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. The panel grows and shrinks with its listing within the unobscured active pane, without resizing the workspace. <!-- @impl: web-ui/src/lib/overlay-position.ts::createOverlayPosition --> <!-- @test: web-ui/src/__tests__/components/StoragePanel.test.tsx (keeps a lower Classic split above an overlay keyboard without resizing the viewport) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) -->
+2. Files scroll beneath the pinned controls. In short panes the controls can scroll independently so both selection actions remain reachable. <!-- @impl: web-ui/src/styles/storage-panel.css::.storage-panel .storage-browser-header --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) -->
+
+**Constraints:** Dashboard browser sizing remains separate.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-STOR-016](#req-stor-016-file-browser-presentation-and-traversal-safety)
+
+**Verification:** Automated: [Pane bounds](../../web-ui/src/__tests__/components/StoragePanel.test.tsx), [Browser geometry](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Standalone panel placement](../../documentation/lanes/storage-and-sync.md#standalone-storage-placement)
 
 **Status:** Implemented
 

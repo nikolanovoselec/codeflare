@@ -1632,6 +1632,27 @@ try {
         || toolbar.getBoundingClientRect().top !== top) throw Error(width + ': Storage must grow, then scroll files only');
     zone.innerHTML = file;
     if (storage.offsetHeight !== small) throw Error(width + ': Storage did not shrink after navigating back');
+    storage.style.maxHeight = '184px';
+    storage.style.setProperty('--storage-available', '184px');
+    const controls = storage.querySelector('.storage-browser-header');
+    controls.innerHTML = '<button class="storage-icon-btn">Up</button><nav class="storage-breadcrumbs"><button>Uploads</button></nav>'
+      + '<div class="storage-actions">' + '<button class="storage-icon-btn">+</button>'.repeat(6)
+      + '<button class="storage-action-btn">Delete 1</button><button class="storage-action-btn">Download 1</button></div>';
+    zone.innerHTML = file.repeat(30);
+    controls.scrollTop = controls.scrollHeight;
+    const controlTop = controls.getBoundingClientRect().top;
+    for (const action of controls.querySelectorAll('.storage-action-btn')) {
+      const rect = action.getBoundingClientRect();
+      if (rect.top < controlTop - 1 || rect.bottom > controls.getBoundingClientRect().bottom + 1) {
+        throw Error(width + ': selection action clipped in a short pane');
+      }
+    }
+    zone.scrollTop = zone.scrollHeight;
+    if (storage.offsetHeight > 184 || zone.clientHeight < 44 || !zone.scrollTop
+        || controls.getBoundingClientRect().top !== controlTop
+        || zone.lastElementChild.getBoundingClientRect().bottom > storage.getBoundingClientRect().bottom + 1) {
+      throw Error(width + ': short Storage pane must keep the last file reachable');
+    }
     storage.remove();
     verifyCodeFrame(doc, width, fullFrame);
     verifyDashboardLayout(doc, width, fullFrame, false);
@@ -1946,7 +1967,8 @@ try {
     const agent = doc.createElement('div');
     agent.className = 'create-session-dialog create-session-dialog--agent';
     agent.style.boxSizing = 'border-box';
-    agent.innerHTML = '<div class="csd-section"><div class="csd-agents session-agent-choices"><button class="csd-agent-btn"><span class="csd-agent-icon">π</span>'
+    agent.innerHTML = '<div class="csd-section"><div class="csd-section-header">New session<button aria-label="Close new session">×</button></div>'
+      + '<div class="csd-agents session-agent-choices"><button class="csd-agent-btn"><span class="csd-agent-icon">π</span>'
       + '<span class="csd-agent-info"><span class="csd-agent-label">Pi</span><span class="csd-agent-desc">Minimal, extensible coding harness</span></span></button></div></div>';
     doc.body.append(agent);
     if (phone) {
@@ -1956,6 +1978,10 @@ try {
         throw Error(width + ': agent sheet motion preference');
       }
       for (const animation of agent.getAnimations()) animation.finish();
+    }
+    const close = agent.querySelector('[aria-label="Close new session"]');
+    if ((box(close).height > 0) !== phone || (box(close.parentElement).height > 0) !== phone) {
+      throw Error(width + ': only the phone sheet should expose the Close control');
     }
     const description = agent.querySelector('.csd-agent-desc');
     if (box(agent).width > width || (!phone && box(agent).width <= box(button).width)

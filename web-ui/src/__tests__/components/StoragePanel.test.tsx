@@ -15,7 +15,7 @@ function renderStorage() {
   render(() => (
     <>
       <button ref={anchor} type="button" onClick={() => setOpen(true)}>Storage</button>
-      <main ref={workspace} tabIndex={-1} />
+      <div class="layout-workspace"><main ref={workspace} tabIndex={-1} /></div>
       <StoragePanel anchorRef={anchor} workspaceRef={workspace} isOpen={open()} onClose={() => setOpen(false)} />
     </>
   ));
@@ -72,6 +72,24 @@ describe('StoragePanel Component', () => {
 
 describe('Storage placement', () => {
   afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+  it('keeps a lower Classic split above an overlay keyboard without resizing the viewport', async () => {
+    vi.stubGlobal('innerWidth', 1200);
+    vi.stubGlobal('innerHeight', 900);
+    const { anchor, workspace, panel } = renderStorage();
+    const tile = document.createElement('div');
+    tile.className = 'tiled-terminal-slot';
+    tile.dataset.active = 'true';
+    tile.getBoundingClientRect = () => new DOMRect(200, 400, 360, 400);
+    workspace.append(tile);
+    fireEvent.click(anchor);
+    expect(panel.style.maxHeight).toBe('384px');
+    const layout = workspace.parentElement!;
+    layout.style.setProperty('--workspace-keyboard-inset', '300px');
+    await waitFor(() => expect(panel.style.maxHeight).toBe('184px'));
+    layout.style.removeProperty('--workspace-keyboard-inset');
+    await waitFor(() => expect(panel.style.maxHeight).toBe('384px'));
+  });
 
   it('REQ-STOR-016: bounds the popover by the visible pane as focus and viewport change', () => {
     vi.stubGlobal('innerWidth', 1200);

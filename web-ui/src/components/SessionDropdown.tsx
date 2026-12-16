@@ -223,9 +223,13 @@ const SessionDropdown: Component<SessionDropdownProps> = (props) => {
     <Show when={props.isOpen}>
       <div class="session-dropdown__backdrop" onClick={props.onClose} />
       <div
-        class={`session-dropdown ${props.isMobileView ? 'session-dropdown--bottom-sheet' : 'session-dropdown--popover'}`}
+        class="session-dropdown"
         ref={setPanel}
-        classList={{ 'session-dropdown--code': !props.vibeLaunch }}
+        classList={{
+          'session-dropdown--bottom-sheet': props.isMobileView,
+          'session-dropdown--popover': !props.isMobileView,
+          'session-dropdown--code': !props.vibeLaunch,
+        }}
         style={position()}
         data-testid="session-dropdown"
       >

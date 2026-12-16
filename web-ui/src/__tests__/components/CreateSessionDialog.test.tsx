@@ -421,7 +421,8 @@ describe('CreateSessionDialog', () => {
       vi.stubGlobal('innerWidth', 640);
       rect = new DOMRect(16, 100, 608, 50);
       const { dialog, selections } = openPicker();
-      const close = within(dialog).getByRole('button', { name: 'Close new session' });
+      // jsdom does not apply the phone media query; Chromium checks visibility.
+      const close = within(dialog).getByLabelText('Close new session');
       fireEvent.click(close);
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
       expect(selections).toEqual([]);

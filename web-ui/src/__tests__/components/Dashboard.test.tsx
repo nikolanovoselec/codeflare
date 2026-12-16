@@ -1152,7 +1152,10 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
       if (agents) {
         fireEvent.click(picker.getByRole('button', { name: /^Codex/ }));
         expect(defaultProps.onCreateSession).toHaveBeenCalledWith('codex', undefined);
-      } else expect(picker.queryAllByRole('button')).toHaveLength(0);
+      } else {
+        const close = picker.queryByRole('button', { name: 'Close new session' });
+        expect(picker.queryAllByRole('button').filter(button => button !== close)).toHaveLength(0);
+      }
     } finally { (sessionStore as any)._setAllowedAgents(['pi']); }
   });
 

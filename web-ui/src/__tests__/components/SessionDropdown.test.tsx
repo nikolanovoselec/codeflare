@@ -370,18 +370,37 @@ describe('SessionDropdown', () => {
       expect(actions).toEqual([]);
     });
 
-    it.each([false, true])('renders a fully opaque background without fading the picker (mobile: %s)', isMobileView => {
-      // Vitest strips CSS imports. Exercise the cascade; actual compositing is a browser check.
+    it('keeps the open Code switcher opaque and above the keyboard across phone breakpoints', async () => {
       const style = document.createElement('style');
       style.textContent = readFileSync(resolve('src/styles/session-dropdown.css'), 'utf8');
       document.head.append(style);
       try {
-        render(() => <SessionDropdown {...defaultProps} isMobileView={isMobileView} />);
-        const surface = getComputedStyle(screen.getByTestId('session-dropdown'));
-        expect(surface.backgroundColor).toMatch(/^rgb\(/);
-        expect(Number(surface.opacity || '1')).toBe(1);
-        expect(surface.getPropertyValue('backdrop-filter') || 'none').toBe('none');
+        vi.stubGlobal('innerHeight', 800);
+        vi.stubGlobal('innerWidth', 641);
+        const [mobile, setMobile] = createSignal(false);
+        let anchor!: HTMLButtonElement;
+        let layout!: HTMLDivElement;
+        render(() => <div class="layout-workspace" ref={layout}>
+          <button ref={anchor}>Sessions</button>
+          <div class="layout-middle" />
+          <SessionDropdown {...defaultProps} anchorRef={anchor} isMobileView={mobile()} />
+        </div>);
+        const menu = screen.getByTestId('session-dropdown');
+        layout.style.setProperty('--workspace-keyboard-inset', '200px');
+        await vi.waitFor(() => expect(menu.style.maxHeight).toBe('584px'));
+        for (const width of [640, 641]) {
+          vi.stubGlobal('innerWidth', width);
+          setMobile(width === 640);
+          fireEvent.resize(window);
+          const surface = getComputedStyle(menu);
+          expect(surface.backgroundColor).toMatch(/^rgb\(/);
+          expect(surface.position).toBe('fixed');
+          expect(menu.style.maxHeight).toBe(width === 640 ? '600px' : '584px');
+          expect(Number(surface.opacity || '1')).toBe(1);
+          expect(surface.getPropertyValue('backdrop-filter') || 'none').toBe('none');
+        }
       } finally {
+        vi.unstubAllGlobals();
         style.remove();
       }
     });

@@ -19,7 +19,10 @@
   width: 468px;
   max-width: calc(100vw - 16px);
   max-height: calc(100dvh - 16px);
-  padding: 0 16px 16px;
+  --storage-title-height: clamp(44px, var(--storage-available, 100dvh) - 160px, 56px);
+  --storage-foot: 16px;
+  --storage-handle: 0px;
+  padding: 0 16px var(--storage-foot);
   border: 1px solid #53656d;
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
@@ -31,7 +34,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 56px;
+  min-height: var(--storage-title-height);
   flex: none;
 }
 .storage-panel-title {
@@ -72,7 +75,8 @@
     max-width: 100%;
     bottom: 0;
     right: 0;
-    padding-bottom: max(16px, env(safe-area-inset-bottom));
+    --storage-foot: max(16px, env(safe-area-inset-bottom));
+    --storage-handle: 14px;
     border-radius: var(--radius-xl) var(--radius-xl) 0 0;
   }
   .storage-panel::before {
@@ -89,6 +93,12 @@
 
 .storage-panel .storage-browser-header {
   flex: none;
+  /* Keep a 52px file row plus both panels' borders below a pinned toolbar.
+     Only scroll the controls themselves when the full stack cannot fit. */
+  box-sizing: border-box;
+  max-height: max(44px, calc(var(--storage-available, 100dvh) - var(--storage-title-height) - var(--storage-foot) - var(--storage-handle) - 56px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 5px 0;
   gap: 0;
   background: #202e35;

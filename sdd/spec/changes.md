@@ -7,7 +7,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 ## 2026-12-16
 
 - REQ-AGENT-002, REQ-GITHUB-331, REQ-TERM-013, REQ-TERM-051 and REQ-TERM-052: mark the last-used choice and keep Code launch surfaces opaque, with inline choices in the switcher.
-- REQ-STOR-016: replace the standalone drawer with an opaque, workspace-bounded popover or phone sheet.
+- REQ-STOR-016 and REQ-STOR-265: replace the standalone drawer with an opaque, workspace-bounded popover or phone sheet.
 - REQ-AGENT-023: expose pinned uv on the system path independently of root’s private tools.
 - REQ-IDE-059: require the official Claude startup loader and its separate extension bundle before staging.
 

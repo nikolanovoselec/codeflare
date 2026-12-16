@@ -27,6 +27,7 @@ export function createOverlayPosition(open: () => Overlay | undefined) {
     }
     const { anchor, panel, bounds, placement } = overlay;
     const viewport = window.visualViewport;
+    const workspace = placement !== 'launcher' ? bounds?.closest<HTMLElement>('.layout-workspace') : null;
     let observed: HTMLElement | undefined;
     const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => update());
     function update() {
@@ -41,7 +42,11 @@ export function createOverlayPosition(open: () => Overlay | undefined) {
       const left = viewport?.offsetLeft ?? 0;
       const top = viewport?.offsetTop ?? 0;
       const right = left + (viewport?.width ?? window.innerWidth);
-      const bottom = top + (viewport?.height ?? window.innerHeight);
+      // Classic can overlay the keyboard without resizing the viewport or tile.
+      // Intersect absolute edges so an already resized pane never pays twice.
+      const inset = workspace && !workspace.classList.contains('layout-workspace--framed')
+        ? parseFloat(workspace.style.getPropertyValue('--workspace-keyboard-inset')) || 0 : 0;
+      const bottom = Math.min(top + (viewport?.height ?? window.innerHeight), window.innerHeight - inset);
       const sheet = window.innerWidth <= 640;
       const gap = sheet ? 0 : 8;
       const x = Math.max(left, area?.width ? area.left : left) + gap;
@@ -61,6 +66,7 @@ export function createOverlayPosition(open: () => Overlay | undefined) {
         right: `${window.innerWidth - (sheet ? end : edge)}px`,
         'max-width': `${width}px`,
         'max-height': `${Math.max(0, available)}px`,
+        ...(placement === 'storage' ? { '--storage-available': `${Math.max(0, available)}px` } : {}),
         ...(sheet || flip ? { bottom: `${window.innerHeight - (sheet ? floor : above)}px` } : { top: `${below}px` }),
       });
     }
@@ -73,6 +79,7 @@ export function createOverlayPosition(open: () => Overlay | undefined) {
     if (bounds) resize?.observe(bounds);
     const panes = bounds && placement !== 'launcher' ? new MutationObserver(update) : undefined;
     if (bounds) panes?.observe(bounds, { subtree: true, attributes: true, attributeFilter: ['data-active', 'inert'] });
+    if (workspace) panes?.observe(workspace, { attributes: true, attributeFilter: ['style', 'class'] });
     window.addEventListener('resize', update);
     document.addEventListener('scroll', onScroll, true);
     viewport?.addEventListener('resize', update);
