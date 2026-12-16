@@ -860,6 +860,7 @@ CI/CD pipeline, testing strategy, deployment workflow, container sizing, and cos
 - Landing devalue resolves 5.9.3 or later, excluding the reviewed serialization advisory ranges.
 - Root, workflow Wrangler and Landing sharp resolve 0.35.5 or later with bundled libvips 1.3.4 or later, excluding the reviewed librsvg advisory GHSA-wq5f-xc86-pv6w.
 - Every resolved source-map-js copy in the root and Host locks is 1.2.2 or later, excluding indexed source-map denial of service GHSA-68fv-2mgg-jv7q.
+- For GHSA-rfgr-cjwv-66j6, root, workflow Wrangler, Landing, Pi prewarm and shared npm-tools resolve `semver` 7.8.6 or later within 7.x. Web UI resolves 6.3.2 or later within 6.x. This includes development and optional copies. <!-- @impl: preseed/agents/pi/package.json::overrides --> <!-- @impl: preseed/npm-tools/package.json::overrides --> <!-- @impl: package-lock.json::node_modules/semver --> <!-- @impl: .github/npm-tools/wrangler/package-lock.json::node_modules/semver --> <!-- @impl: landing/package-lock.json::node_modules/semver --> <!-- @impl: web-ui/package-lock.json::node_modules/semver --> <!-- @test: host/__tests__/npm-security-lock-pins.test.js (REQ-OPS-054: excludes vulnerable semver range parsers from all six affected locks) -->
 
 **Priority:** P2
 
