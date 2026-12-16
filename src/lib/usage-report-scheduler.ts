@@ -9,7 +9,7 @@ import {
   nextReportDelivery,
   reportIdempotencyKey,
   scheduledDispatchId,
-  type EnabledReportSettings,
+  type StoredReportSettings,
 } from './usage-reports';
 
 export interface ReportDeliveryRow {
@@ -127,10 +127,6 @@ export async function runUsageRetention(db: D1Database, now: Date, claimToken: s
   await db.batch(statements);
 }
 
-interface StoredReportSettings extends EnabledReportSettings {
-  settingsRevision: number;
-}
-
 interface ReportCursor {
   settingsRevision: number;
   nextDeliveryAt: string;
@@ -210,11 +206,12 @@ export async function recoverReportDeliveries(env: Env, now: Date): Promise<void
 export async function createDueScheduledDispatch(env: Env, now: Date): Promise<void> {
   const settings = await env.KV.get<StoredReportSettings>('admin:usage-reports:settings', 'json');
   if (!settings?.enabled) return;
-  const cursorKey = getUsageReportNextKey(settings.settingsRevision);
+  const scheduleRevision = settings.scheduleRevision ?? settings.settingsRevision;
+  const cursorKey = getUsageReportNextKey(scheduleRevision);
   const cursor = await env.KV.get<ReportCursor>(cursorKey, 'json');
-  if (!cursor || cursor.settingsRevision !== settings.settingsRevision) {
+  if (!cursor || cursor.settingsRevision !== scheduleRevision) {
     await env.KV.put(cursorKey, JSON.stringify({
-      settingsRevision: settings.settingsRevision,
+      settingsRevision: scheduleRevision,
       nextDeliveryAt: nextReportDelivery(settings, now).toISOString(),
       updatedAt: now.toISOString(),
     }), { expirationTtl: 90 * 24 * 60 * 60 });
@@ -225,15 +222,15 @@ export async function createDueScheduledDispatch(env: Env, now: Date): Promise<v
   await createReportDispatch(
     env.USAGE_DB,
     'scheduled',
-    scheduledDispatchId(settings.settingsRevision, reportMonth),
-    settings.settingsRevision,
+    scheduledDispatchId(scheduleRevision, reportMonth),
+    scheduleRevision,
     reportMonth,
     settings.recipients,
     now,
     settings.rate,
   );
   await env.KV.put(cursorKey, JSON.stringify({
-    settingsRevision: settings.settingsRevision,
+    settingsRevision: scheduleRevision,
     nextDeliveryAt: nextReportDelivery(settings, now).toISOString(),
     updatedAt: now.toISOString(),
   }), { expirationTtl: 90 * 24 * 60 * 60 });

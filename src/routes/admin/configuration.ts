@@ -115,6 +115,9 @@ app.get('/', requireAdmin, async (c) => {
   const githubProviderSource = githubCustomScopes !== null ? await inspectGithubProviderSource(c.env) : null;
   const githubCustomScopesActive = githubProviderSource === undefined ? null : githubProviderSource === 'oauth';
 
+  const usageReports = parseObject(usageReportsRaw);
+  // Cursor ownership is internal, not an editable report setting.
+  if (usageReports) delete usageReports.scheduleRevision;
   const sections: Partial<Record<ConfigurationSection, unknown>> = {
     access: {
       adminUsers: allUsers.filter((user) => user.role === 'admin').map((user) => user.email),
@@ -139,7 +142,7 @@ app.get('/', requireAdmin, async (c) => {
       ...(cloudflareCustomScopes !== null && { customScopes: cloudflareCustomScopes }),
       ...(cloudflareAllowedAccountIds !== null && { allowedAccountIds: cloudflareAllowedAccountIds }),
     },
-    usageReports: parseObject(usageReportsRaw),
+    usageReports,
   };
 
   if (mode !== 'enterprise') {

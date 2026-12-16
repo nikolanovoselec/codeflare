@@ -1,7 +1,7 @@
 import { Buffer } from 'node:buffer';
 import { readUsageCells, readUsagePage, readUsageSeries, selectUsage } from '../../lib/analytics-query';
 import { retentionCutoffs } from '../../lib/usage-report-scheduler';
-import { isUsageRate, spendColumns, type UsageRate } from '../../lib/usage-rate';
+import { isUsageRate, spendColumns, spendFields, type UsageRate } from '../../lib/usage-rate';
 import { ADMIN_CONFIGURATION_KEYS, emailFromKvKey, listAllKvKeys } from '../../lib/kv-keys';
 import { Hono } from 'hono';
 import { z } from 'zod';
@@ -100,7 +100,8 @@ async function usageCsv(db: D1Database, query: Query, users: ExportRow[], histor
     const total = users.reduce((sum, user) => sum + (user.runtimeSeconds ?? 0), 0);
     for (const user of users) {
       if (rate && user.runtimeSeconds === null) continue;
-      append(usageCsvLine(user, user, total, { period, ...metadata }, undefined, rate));
+      const pricing = rate ? spendFields(rate, user.runtimeSeconds!, total) : undefined;
+      append(usageCsvLine(user, user, total, { period, ...metadata }, pricing));
     }
   } else {
     const { series, window } = history;

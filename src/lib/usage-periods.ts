@@ -1,4 +1,3 @@
-import { spendFields, type UsageRate } from './usage-rate';
 import type { UsagePeriod } from './admin-usage';
 
 const DAY = 86_400_000;
@@ -92,7 +91,7 @@ interface ExportUsage {
 }
 
 export function usageCsvLine(owner: ExportOwner, usage: ExportUsage | undefined, total: number,
-  { period, periodStart, periodEnd, generatedAt, outsideRetention }: ExportPeriod, range?: [string, string], rate?: UsageRate) {
+  { period, periodStart, periodEnd, generatedAt, outsideRetention }: ExportPeriod, extraFields: readonly (string | null)[] = []) {
   const runtime = usage?.runtimeSeconds ?? null;
   const today = generatedAt.slice(0, 10);
   const late = owner.dataSince && owner.dataSince.slice(0, 10) > periodStart;
@@ -101,7 +100,6 @@ export function usageCsvLine(owner: ExportOwner, usage: ExportUsage | undefined,
   return [owner.userKey, owner.email, owner.accountStatus, owner.dataSince, owner.deletedAt,
     runtime, usage?.sessionCount, usage?.historyUpdatedAt, period, periodStart, periodEnd, 'UTC', ...durationFields(runtime),
     usage?.daysUsed, runtime === null || !total ? null : runtime * 100 / total, sessionStatus, coverage,
-    periodStart <= today && today <= periodEnd, generatedAt, ...(range ?? []),
-    ...(rate && runtime !== null ? spendFields(rate, runtime, total) : []),
+    periodStart <= today && today <= periodEnd, generatedAt, ...extraFields,
   ].map(csvCell).join(',') + '\r\n';
 }

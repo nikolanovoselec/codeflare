@@ -1,6 +1,7 @@
 {
   "$schema": "https://unpkg.com/knip@5/schema.json",
   "entry": [
+    "src/lib/usage-rate.ts",
     "scripts/operator-boundary-action.mjs"
   ],
   "project": [

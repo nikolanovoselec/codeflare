@@ -425,6 +425,38 @@ describe('usage report delivery claims (REQ-SUB-027)', () => {
     }
   });
 
+  it('keeps one due dispatch per recipient across price edits before and after the scheduler runs', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const kv = createMockKV();
+    const reportEnv = { KV: kv, USAGE_DB: db } as unknown as Env;
+    const recipients = ['a@example.com', 'b@example.com'];
+    const save = (resultingRevision: number, amount?: string) => executeConfigurationTask(
+      reportEnv, 'configure_usage_reports', { enabled: true, day: 1, hour: 9, timezone: 'UTC', recipients,
+        ...(amount && { rate: { amount, unit: 'hour', currency: 'CHF' } }) },
+      { mode: 'default', requestUrl: 'https://example.com', resultingRevision });
+    vi.setSystemTime(new Date('2027-08-01T08:30:00Z'));
+    await save(1, '1');
+    const cursor = 'admin:usage-reports:next:1';
+    const due = await kv.get(cursor, 'json');
+    vi.setSystemTime(new Date('2027-08-01T09:05:00Z'));
+    await save(2, '2');
+    await createDueScheduledDispatch(reportEnv, new Date());
+    const deliveries = async () => (await db.prepare(
+      'SELECT recipient, report_month, dispatch_id, usage_rate FROM report_deliveries ORDER BY recipient, report_month',
+    ).all<{ recipient: string; report_month: string; dispatch_id: string; usage_rate: string | null }>()).results;
+    const july = await deliveries();
+    expect(july.map(row => [row.recipient, row.report_month, JSON.parse(row.usage_rate!).amount]))
+      .toEqual(recipients.map(email => [email, '2027-07', '2']));
+    // Model a successful D1 insert whose next-cursor write was lost.
+    kv._set(cursor, due);
+    await save(3);
+    await createDueScheduledDispatch(reportEnv, new Date('2027-08-01T09:15:00Z'));
+    expect(await deliveries()).toEqual(july);
+    await createDueScheduledDispatch(reportEnv, new Date('2027-09-01T09:00:00Z'));
+    expect((await deliveries()).filter(row => row.report_month === '2027-08').map(row => [row.recipient, row.usage_rate]))
+      .toEqual(recipients.map(email => [email, null]));
+  });
+
   it('REQ-SUB-027/030: retries test and scheduled mail at their own rates and recipients as July usage changes', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2027-07-31T23:45:00Z'));

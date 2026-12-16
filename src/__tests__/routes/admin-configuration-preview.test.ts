@@ -367,6 +367,17 @@ describe('POST /admin/configuration-previews (REQ-SETUP-018)', () => {
       expect(kv._store.has('admin:usage-reports:next:1')).toBe(values.enabled);
     });
 
+    it('advances the public report revision on rate changes without exposing internal schedule ownership', async () => {
+      const { app } = createApp();
+      for (const [baseRevision, values] of [schedule, { ...schedule, rate }, schedule].entries()) {
+        const response = await apply(app, { section: 'usageReports', baseRevision, values });
+        expect(response.status).toBe(200);
+        await response.text();
+        const current = await (await app.request('/admin/configuration')).json() as { sections: { usageReports: unknown } };
+        expect(current.sections.usageReports).toEqual({ ...values, settingsRevision: baseRevision + 1 });
+      }
+    });
+
     it.each([schedule, { enabled: false }])('rejects invalid rates in preview and direct Apply without mutation: %j', async settings => {
       const { app, kv } = createApp();
       for (const invalid of [

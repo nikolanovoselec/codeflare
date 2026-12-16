@@ -11,7 +11,7 @@ import { encryptAndStore, getOrImportKey, readCredentialValue } from './kv-crypt
 import { isOnboardingLandingPageActive, isSaasModeActive, isSessionOidcMode } from './onboarding';
 import { isEnterpriseMode } from './subscription';
 import { parseGithubSignInUrl, readGithubSignInUrl } from './github-token';
-import { nextReportDelivery, normalizeReportSettings, type EnabledReportSettings, type ReportSettingsInput } from './usage-reports';
+import { nextReportDelivery, normalizeReportSettings, type EnabledReportSettings, type ReportSettingsInput, type StoredReportSettings } from './usage-reports';
 import { isUsageRate, type UsageRate } from './usage-rate';
 import { handleCreateAccessApp } from '../routes/setup/access';
 import { handleConfigureCustomDomain } from '../routes/setup/custom-domain';
@@ -1193,9 +1193,15 @@ export async function executeConfigurationTask(
       return;
     }
     case 'configure_usage_reports': {
-      const settings = { ...values, settingsRevision: context.resultingRevision };
+      // Price edits advance the export revision without resetting an outstanding or already dispatched month.
+      const previous = values.enabled === true
+        ? await env.KV.get<StoredReportSettings>(ADMIN_CONFIGURATION_KEYS.USAGE_REPORT_SETTINGS, 'json') : null;
+      const sameSchedule = previous?.enabled && previous.day === values.day && previous.hour === values.hour
+        && previous.timezone === values.timezone && same(previous.recipients, values.recipients);
+      const settings = { ...values, settingsRevision: context.resultingRevision,
+        ...(sameSchedule && { scheduleRevision: previous.scheduleRevision ?? previous.settingsRevision }) };
       await env.KV.put(ADMIN_CONFIGURATION_KEYS.USAGE_REPORT_SETTINGS, JSON.stringify(settings));
-      if (values.enabled === true) {
+      if (values.enabled === true && !sameSchedule) {
         const now = new Date();
         await env.KV.put(getUsageReportNextKey(context.resultingRevision), JSON.stringify({
           settingsRevision: context.resultingRevision,

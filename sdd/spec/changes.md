@@ -6,7 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-17
 
-- REQ-SUB-027, REQ-SUB-029, REQ-SUB-031 and REQ-SUB-039: show recorded usage by default, select calendar months explicitly and calculate company spend from exact runtime for Analytics, manual downloads and opt-in monthly emails.
+- REQ-SUB-026, REQ-SUB-031, REQ-SUB-039 and REQ-SUB-040: select calendar months explicitly, show recorded usage by default and reconcile each CSV with its matching roster.
+- REQ-SUB-030 and REQ-SUB-042: calculate company spend from exact runtime for Analytics, downloads and opt-in monthly emails. Price edits preserve due reports and dispatch identity.
 
 ## 2026-12-16
 

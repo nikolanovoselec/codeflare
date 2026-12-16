@@ -546,8 +546,16 @@ describe('Customer spend downloads', () => {
     expect(lines).toHaveLength(3);
     expect(lines[0]).toMatch(/,rate,rate_unit,currency,spend,company_spend$/);
     for (const line of lines.slice(1)) expect(line).toMatch(/,0\.45,hour,CHF,0\.23,0\.45$/);
+    const recorded = `view=report&${december}&roster=recorded&limit=1`;
+    const first = await report(recorded);
+    const second = await report(`${recorded}&cursor=${first.nextCursor}`);
+    expect(lines.slice(1).map(line => [line.split(',')[0], Number(line.split(',')[5])]))
+      .toEqual([...first.users, ...second.users].map(user => [user.userKey, user.runtimeSeconds]));
+    const all = await report(`view=report&${december}&roster=all`);
+    const usage = await download(`view=report&${december}`, 'month-2026-12-01-to-2026-12-31');
+    expect(usage.map(row => [row.userKey, row.runtimeSeconds])).toEqual(all.users.map(user => [user.userKey, String(user.runtimeSeconds ?? '')]));
+    expect(usage.map(row => row.email)).toContain(cara);
     expect(lines.join()).not.toContain(cara);
-    expect((await request(`view=report&${december}&format=csv`)).status).toBe(200);
   });
   it('rejects stale pricing, unpriced downloads, detail, and non-administrators', async () => {
     expect((await request(query)).status).toBe(409);
