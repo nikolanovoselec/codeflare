@@ -955,6 +955,8 @@ export function ciLaunchProblems(args: Record<string, unknown> | undefined, ci: 
     }
   }
   return [
+    ...(args?.subagent_type === "ci-monitor" ? [] : ["subagent_type must be ci-monitor"]),
+    ...(args?.resume === undefined ? [] : ["resume must be omitted"]),
     ...(args?.run_in_background === true ? [] : ["run_in_background must be true"]),
     ...(args?.inherit_context === false ? [] : ["inherit_context must be false"]),
     ...(request && Object.keys(request).length === 4 ? [] : ["prompt must be exact resolver JSON"]),

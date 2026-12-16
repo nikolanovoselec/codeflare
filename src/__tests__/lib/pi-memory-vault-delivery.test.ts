@@ -2644,7 +2644,6 @@ def to_json(g, c, path, **kwargs):
       appendEntry(harness.sessionFile, toolCall(`timeout-${reminder}`, 'vault-extract', launch.request, '2026-07-14T09:00:00.000Z'), notification(`timeout-${reminder}`, status));
       await harness.emit('agent_settled');
     }
-    await harness.emit('agent_settled');
     const last = latestLaunch(harness.pi, 'vault-extract');
     expect(last.reminder).toBe(limit - 1);
     const notices = harness.pi.sent.filter(sent => sent.message.customType === 'background-extraction-giveup');
@@ -2656,6 +2655,10 @@ def to_json(g, c, path, **kwargs):
     expect(existsSync(spool)).toBe(false);
     expectDelayedWorkerRejected(harness, execution, last.requestId, limit - 1);
     expect(existsSync(vaultPointerPath(harness))).toBe(false);
+
+    await harness.emit('agent_settled');
+    expect(harness.pi.sent.filter(sent => sent.message.customType === 'background-extraction-giveup')).toHaveLength(1);
+    expect(latestLaunch(harness.pi, 'vault-extract')).toEqual(last);
   }
 
   it('REQ-VAULT-038: failed revocation retains stopped work for cleanup without relaunch', async () => {

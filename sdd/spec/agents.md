@@ -6668,7 +6668,7 @@ None.
 
 - Reviewer and CI lifecycles remain independent.
 - The root launches every reviewer together before any required CI monitoring.
-- When CI monitoring is required, the resolver's request is submitted unchanged once.
+- Submit the resolver's unchanged request once per authorized attempt as a fresh `ci-monitor`. Never overlap attempts. Replace only after settlement without a recoverable verdict, never after a user stop or three consecutive watchdog stalls. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::ciLaunchProblems --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-170: only the exact CI request can reserve the round before a receipt) --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-170: a stalled CI monitor cannot overlap or launch a fourth attempt) -->
 - Git commands create no second CI trigger.
 - All launches use isolated public background subagents.
 - The dispatcher stores no durable job or result state.
@@ -8350,7 +8350,7 @@ None.
 
 - Reviewer and CI execution remain independent and concurrent.
 - Local Pi reviewer eligibility and timeout recovery follow [REQ-AGENT-053](#req-agent-053-pi-native-review-result-correlation). CI monitoring keeps its own deadline.
-- A generic CI completion or stop supplies no verdict. An already emitted verdict remains valid after a stop only for the exact monitor, repository, PR, and head. Watchdog timeout evidence still requires successful native completion. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewTranscriptFacts --> <!-- @test: src/__tests__/lib/review-helpers.test.ts (REQ-AGENT-098: credits only positive CI evidence (%s)) -->
+- Generic completion, turn exhaustion or a stop settles the CI attempt without supplying a verdict. An already emitted verdict remains valid after a stop only for the exact monitor, repository, PR, and head. Watchdog timeout evidence still requires successful native completion. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewTranscriptFacts --> <!-- @test: src/__tests__/lib/review-helpers.test.ts (REQ-AGENT-098: credits only positive CI evidence (%s)) --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-170: replace consumed CI turn exhaustion once) -->
 - The triage tool stays available when the owning root round opens and across its later runs, not in child sessions or exclusive tool modes. <!-- @impl: preseed/agents/pi/extensions/capability-helpers.ts::registerInitialToolFilter --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-170/214: the finalizer exposes triage only in the owning root round) --> <!-- @impl: preseed/agents/pi/extensions/capability-helpers.ts::exposeReviewTriageInCurrentRun --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-170: a review opened during a run can submit triage without a second run start) -->
 
 **Priority:** P1

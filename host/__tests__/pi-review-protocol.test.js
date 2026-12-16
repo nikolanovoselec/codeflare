@@ -612,12 +612,17 @@ test('REQ-AGENT-170: only the exact CI request can reserve the round before a re
   await app.emit('agent_end');
   const plan = app.messages.find(m => m.customType === 'pr-boundary-launch-plan');
   const request = { repo: f.identity.repository, pr: f.identity.pr, head: plan.details.head, cwd: f.repo };
-  const launch = (toolCallId, prompt) => app.emit('tool_call', { toolName: 'subagent', toolCallId,
-    input: { subagent_type: 'ci-monitor', run_in_background: true, inherit_context: false, prompt } });
+  const launch = (toolCallId, prompt, overrides = {}) => app.emit('tool_call', { toolName: 'subagent', toolCallId,
+    input: { subagent_type: 'ci-monitor', run_in_background: true, inherit_context: false, prompt, ...overrides } });
   assert.equal((await launch('malformed', '{'))?.block, true);
   assert.equal((await launch('wrong-head', JSON.stringify({ ...request, head: 'bad' })))?.block, true);
+  const alias = { subagent_type: 'CI-MONITOR' };
+  assert.equal((await launch('mixed-wrong', JSON.stringify({ ...request, head: 'bad' }), alias))?.block, true);
+  assert.equal((await launch('mixed', JSON.stringify(request), alias))?.block, true);
+  assert.equal((await launch('resume', JSON.stringify(request), { resume: 'unrelated' }))?.block, true);
   assert.equal((await launch('valid', JSON.stringify(request)))?.block, undefined);
   assert.equal((await launch('duplicate', JSON.stringify(request)))?.block, true);
+  assert.equal((await launch('mixed-duplicate', JSON.stringify(request), alias))?.block, true);
 });
 
 test('REQ-AGENT-170: replace consumed CI turn exhaustion once', async t => {

@@ -831,7 +831,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     }
     const requestedType = event.input?.subagent_type;
     if (typeof requestedType !== "string" || typeof event.toolCallId !== "string") return;
-    if (requestedType === "ci-monitor" && round.ciEvent) {
+    if (requestedType.toLowerCase() === "ci-monitor" && round.ciEvent) {
       const problems = ciLaunchProblems(event.input, { repository: round.repository, repo: round.repo,
         prNumber: round.pr.number, head: round.identity.head });
       if (problems.length) return { block: true, reason: `Use the original CI resolver request: ${problems.join("; ")}.` };
