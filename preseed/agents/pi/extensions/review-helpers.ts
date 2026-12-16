@@ -1111,7 +1111,7 @@ export function reviewTranscriptFacts(input: {
   later.forEach((entry, entryIndex) => {
     for (const call of toolCalls(entry)) {
       const lane = call.arguments?.subagent_type as ReviewLane;
-      if (call.name !== "subagent" || !input.requiredLanes.includes(lane)) continue;
+      if (call.name !== "subagent" || call.arguments?.resume || !input.requiredLanes.includes(lane)) continue;
       const problems = reviewerLaunchProblems(call.arguments, window, lane);
       if (problems.length > 0) {
         if (successfulSubagentToolIds.has(call.id)) launchIssues.push({ toolUseId: call.id, target: lane, problems });
@@ -1190,7 +1190,7 @@ export function reviewTranscriptFacts(input: {
   if (ci) {
     later.forEach((entry, entryIndex) => {
       for (const call of toolCalls(entry)) {
-        if (call.name !== "subagent" || call.arguments?.subagent_type !== "ci-monitor") continue;
+        if (call.name !== "subagent" || call.arguments?.resume || call.arguments?.subagent_type !== "ci-monitor") continue;
         const problems = ciLaunchProblems(call.arguments, ci);
         if (problems.length > 0) {
           if (ciRequired && successfulSubagentToolIds.has(call.id)) {
@@ -1248,7 +1248,8 @@ export function reviewTranscriptFacts(input: {
             && candidate.data?.id === launchedAgent && candidate.data.type === "ci-monitor"
             && Number.isFinite(candidate.data.completedAt) && ["completed", "error", "stopped", "aborted"].includes(candidate.data.status)) {
             ciMonitorSettled = true;
-            if (candidate.data.status === "completed" && typeof candidate.data.result === "string") {
+            if ((candidate.data.status === "completed" || candidate.data.status === "stopped")
+              && typeof candidate.data.result === "string") {
               terminal(index, ciTerminalResult(candidate.data.result, ci));
             }
             ciStopped ||= candidate.data.status === "stopped";

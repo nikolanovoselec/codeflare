@@ -532,7 +532,7 @@ export function registerActiveSessionTranscriptTrimming(pi: ExtensionAPI, io: ty
           request=createSimpleTrimRequest(ctx,due.threshold,freshCoverage?"new-native-compaction-coverage":"source-or-branch-changed");
           if(!request){due=undefined;return;}
           request.attemptOffset=totalAttempts;
-          request.stallOffset=facts.consecutiveStalls;
+          request.stallOffset = facts.consecutiveStalls ?? 0;
           io.writeFileSync(request.varsFile,JSON.stringify(request),{mode:0o600});
         }
         // A retry must produce its own candidate, never inherit a prior attempt's staging.

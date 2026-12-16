@@ -827,7 +827,8 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
   pi.on("tool_call", (event, ctx) => {
     const round = activeRound;
     if (!round?.reviewerDeadlines || !ownsRound(ctx, round) || event.toolName !== "subagent") return;
-    if (typeof event.input?.resume === "string" && round.protectedAgentIds.has(event.input.resume.trim())) {
+    if (typeof event.input?.resume === "string" && event.input.resume) {
+      if (!round.protectedAgentIds.has(event.input.resume.trim())) return;
       return { block: true, reason: "Do not resume a reviewer or CI monitor from this round. Use the existing plan for an authorized fresh replacement." };
     }
     const requestedType = event.input?.subagent_type;

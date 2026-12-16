@@ -632,7 +632,7 @@ test('REQ-AGENT-170: only the exact CI request can reserve the round before a re
   const alias = { subagent_type: 'CI-MONITOR' };
   assert.equal((await launch('mixed-wrong', JSON.stringify({ ...request, head: 'bad' }), alias))?.block, true);
   assert.equal((await launch('mixed', JSON.stringify(request), alias))?.block, true);
-  assert.equal((await launch('resume', JSON.stringify(request), { resume: 'unrelated' }))?.block, true);
+  assert.equal((await launch('resume', JSON.stringify(request), { resume: 'unrelated' }))?.block, undefined);
   assert.equal((await launch('valid', JSON.stringify(request)))?.block, undefined);
   assert.equal((await launch('duplicate', JSON.stringify(request)))?.block, true);
   assert.equal((await launch('mixed-duplicate', JSON.stringify(request), alias))?.block, true);
@@ -658,6 +658,8 @@ test('REQ-AGENT-080: retained monitor identity prevents disguised resume but all
   await app.emit('agent_settled');
   const resume = id => call(`resume-${id}`, { subagent_type: 'general-purpose', resume: id, prompt: 'continue' });
   assert.equal((await resume('old-monitor'))?.block, true);
+  assert.equal((await call('protected', { ...input, resume: 'old-monitor' }))?.block, true);
+  assert.equal((await call('other', { ...input, resume: 'unrelated' }))?.block, undefined);
   assert.equal((await resume('unrelated'))?.block, undefined);
   for (const override of [{ max_turns: 1 }, { thinking: 'low' }, { model: 'other' }]) {
     assert.equal((await call('override', { ...input, ...override }))?.block, true);
@@ -667,7 +669,7 @@ test('REQ-AGENT-080: retained monitor identity prevents disguised resume but all
 });
 
 test('REQ-AGENT-170: recover persisted CI verdicts and release rejected spawns', async t => {
-  for (const kind of ['rejected', 'record', 'generic', 'wrong head']) await t.test(kind, async t => {
+  for (const kind of ['rejected', 'record', 'generic', 'wrong head', 'stopped', 'stopped wrong head', 'stopped empty', 'stopped timeout']) await t.test(kind, async t => {
     const f = fixture(t);
     const app = f.application({ loadReviewerService: async () => undefined });
     await app.emit('session_start');
@@ -699,13 +701,16 @@ test('REQ-AGENT-170: recover persisted CI verdicts and release rejected spawns',
     await app.emit('tool_result', { ...receipt.message, input });
     f.entries.push(request, receipt);
     if (kind === 'generic') f.entries.push({ ...notice, content: notice.content.replace(/<result>[\s\S]*<\/result>/, '') });
+    const stopped = kind.startsWith('stopped');
+    const head = kind.endsWith('wrong head') ? 'b'.repeat(40) : plan.details.head;
     if (kind !== 'rejected') f.entries.push({ type: 'custom', customType: 'subagents:record', data: {
-      id: receipt.message.details.agentId, type: 'ci-monitor', status: 'completed', completedAt: Date.now(),
-      result: `CI_RESULT success\npr=42 head=${kind === 'wrong head' ? 'b'.repeat(40) : plan.details.head} repo=owner/repo`,
+      id: receipt.message.details.agentId, type: 'ci-monitor', status: stopped ? 'stopped' : 'completed', completedAt: Date.now(),
+      result: kind === 'stopped empty' ? undefined : kind === 'stopped timeout' ? 'Command timed out after 900 seconds'
+        : `CI_RESULT success\npr=42 head=${head} repo=owner/repo`,
     } });
     await app.emit('agent_settled');
-    const credit = kind === 'record' || kind === 'generic';
-    assert.equal((await launch('replacement'))?.block === true, credit);
+    const credit = kind === 'record' || kind === 'generic' || kind === 'stopped';
+    assert.equal((await launch('replacement'))?.block === true, credit || stopped);
     if (!credit) assert.equal((await launch('overlap'))?.block, true);
     await app.submit({ expectError: !credit });
   });

@@ -906,6 +906,26 @@ describe('native Pi transcript review facts', () => {
     expect(facts.boundary?.toolUseId).toBe('status-new-cycle');
   });
 
+  it('REQ-AGENT-080: unrelated resumes neither claim a lane nor count as launch issues', async () => {
+    const { reviewTranscriptFacts } = await plannedHelpers();
+    const head = 'b'.repeat(40);
+    const range = `${'a'.repeat(40)}..${head}`;
+    const sessionFile = writeSession([
+      assistantTool('push-1', 'bash', { command: 'git push origin pi' }), toolResult('push-1', 'bash'),
+      reviewReminder(head, range, 'main', 'push-1', 'push'),
+      assistantTool('review', 'subagent', { subagent_type: 'code-reviewer', resume: 'other', run_in_background: true,
+        inherit_context: false, prompt: reviewerPrompt('code-reviewer', head, `review_range=${range}`) }),
+      toolResult('review'), notification('review'),
+      assistantTool('ci', 'subagent', { subagent_type: 'ci-monitor', resume: 'other-ci', run_in_background: true,
+        inherit_context: false, prompt: JSON.stringify({ repo: 'owner/repo', pr: 42, head, cwd: '/repo' }) }),
+      toolResult('ci'), ciNotification('ci', 'success', head),
+    ]);
+    const facts = reviewTranscriptFacts({ sessionFile, requiredLanes: ALL_LANES,
+      ci: { repository: 'owner/repo', repo: '/repo', prNumber: 42, head } });
+    expect(facts).toMatchObject({ ciRequired: true, ciLaunched: false, ciTerminal: false, launchIssues: [] });
+    expect(facts.lanes['code-reviewer'].state).toBe('missing');
+  });
+
   it('REQ-AGENT-068: recognizes one matching CI launch independently of reviewer completion', async () => {
     const { reviewTranscriptFacts } = await plannedHelpers();
     const head = 'b'.repeat(40);
