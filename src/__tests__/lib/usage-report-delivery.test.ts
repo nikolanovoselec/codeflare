@@ -12,11 +12,20 @@ describe('usage report artifacts and email boundary (REQ-SUB-027)', () => {
     ]);
     expect(report.html).toContain('&lt;ops&gt;@example.com');
     expect(report.html).not.toContain('<ops>');
-    expect(report.csv).toBe('email,runtime_seconds,session_count\r\n<ops>@example.com,3600,1\r\na+one@example.com,61,2\r\n');
+    expect(report.csv).toBe('email,runtime_seconds,session_count,period_start,period_end,timezone,runtime_duration,runtime_hours\r\n'
+      + '<ops>@example.com,3600,1,2027-07-01,2027-07-31,UTC,1h 00m 00s,1.0000\r\n'
+      + 'a+one@example.com,61,2,2027-07-01,2027-07-31,UTC,0h 01m 01s,0.0169\r\n');
     expect(buildReportArtifacts('2027-07', [{ email: 'ops,team@example.com', runtimeSeconds: 1, sessionCount: 1 }]).csv)
       .toContain('"ops,team@example.com",1,1');
     expect(buildReportArtifacts('2027-07', [{ email: '=2+2@example.com', runtimeSeconds: 1, sessionCount: 1 }]).csv)
       .toContain("'=2+2@example.com,1,1");
+  });
+
+  it('uses the calendar report month and unwrapped hours even across leap and year boundaries', () => {
+    for (const [month, last] of [['2024-02', '29'], ['2026-02', '28'], ['2026-12', '31']]) {
+      const report = buildReportArtifacts(month, [{ email: '@ops,"team"\nunit', runtimeSeconds: 226800, sessionCount: 3 }]);
+      expect(report.csv).toContain(`"'@ops,""team""\nunit",226800,3,${month}-01,${month}-${last},UTC,63h 00m 00s,63.0000\r\n`);
+    }
   });
 
   it('separates scheduled and repeated test dispatch identities', () => {

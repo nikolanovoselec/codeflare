@@ -385,6 +385,28 @@ describe('usage report delivery claims (REQ-SUB-027)', () => {
       { recipient: 'test@example.com', state: 'accepted', attempt: 1, claim_token: null, lease_expires_at: null },
     ]);
   });
+  it('attaches only persisted users and the exact UTC month to scheduled and test messages', async () => {
+    for (const [kind, month] of [['scheduled', '2026-12'], ['test', '2027-01']] as const) {
+      await writeUsageHistory(db, `${kind}@example.com`, [{ kind: 'month', start: month, runtimeSeconds: 1,
+        sessionCount: 1, sourceSequence: 1, snapshotAt: `${month}-01T00:01:00.000Z` }]);
+      await createReportDispatch(db, kind, `${kind}:dates`, 1, month, ['ops@example.com'], now);
+    }
+    const kv = createMockKV();
+    kv._set('user:roster@example.com', { role: 'user' });
+    const attachments = new Map<string, string>();
+    vi.stubGlobal('fetch', vi.fn(async (_url, init) => {
+      const [attachment] = JSON.parse(String(init?.body)).attachments;
+      attachments.set(attachment.filename, atob(attachment.content));
+      return new Response('{}', { status: 200 });
+    }));
+    await runUsageReportScheduler({ KV: kv, USAGE_DB: db, RESEND_API_KEY: 'test-email-key' } as unknown as Env, now);
+    for (const [kind, month] of [['scheduled', '2026-12'], ['test', '2027-01']]) {
+      expect(attachments.get(`codeflare-usage-${month}.csv`)?.split('\r\n').slice(1)).toEqual([
+        `${kind}@example.com,1,1,${month}-01,${month}-31,UTC,0h 00m 01s,0.0003`, '',
+      ]);
+    }
+  });
+
   it('REQ-SUB-027 AC2: recovery regenerates current persisted usage but keeps identity and records provider rejection as failure', async () => {
     await writeUsageHistory(db, 'alice@example.com', [{ kind: 'month', start: '2027-07', runtimeSeconds: 60, sessionCount: 1, sourceSequence: 1, snapshotAt: now.toISOString() }]);
     await createReportDispatch(db, 'test', 'test:recover-body', 7, '2027-07', ['ops@example.com'], now);

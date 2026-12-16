@@ -105,17 +105,74 @@ def merge_node_link_evidence(
     return dedupe_node_link_edges(merged, vault=vault)
 
 
-def _document_sources(vault: Path, *batches) -> None:
-    """Reserve document IDs across the saved graph and the entire incoming chunk."""
-    identities = {}
-    for nodes in batches:
-        for node in nodes:
-            key = node.get("id")
-            if not isinstance(key, str) or not key.strip():
-                raise ValueError("invalid node identity")
-            identity = _source_key(vault, node) if node.get("file_type") == "document" else None
-            if identities.setdefault(key, identity) != identity:
-                raise ValueError("conflicting document identity")
+def _document_sources(vault, saved, chunk):
+    """Keep saved IDs. Scope colliding headings and their references to the containing file."""
+    owners = {}
+    def reserve(node):
+        key = node.get('id')
+        if not isinstance(key, str) or not key.strip():
+            raise ValueError('invalid node identity')
+        owner = _source_key(vault, node) if node.get('file_type') == 'document' else None
+        if owners.setdefault(key, owner) != owner:
+            raise ValueError('conflicting document identity')
+
+    def scoped_id(owner, key):
+        path = owner[0].relative_to(vault).as_posix()
+        return 'heading_' + hashlib.sha256(f'{path}\0{key}'.encode()).hexdigest()
+
+    saved_scopes = set()
+    for node in saved:
+        reserve(node)
+        owner = owners[node['id']]
+        if (owner and len(owner) == 1 and owner[0].is_relative_to(vault)
+                and re.fullmatch(r'heading_[0-9a-f]{64}', node['id'])):
+            saved_scopes.add(owner)
+    documents = {(_source_key(vault, n), n['id']) for n in chunk['nodes'] if n.get('file_type') == 'document'}
+    headings = {(_source_key(vault, edge), edge['target']) for edge in chunk['edges']
+                if edge['relation'] == 'contains' and edge['source'] != edge['target']
+                and (_source_key(vault, edge), edge['source']) in documents}
+    renamed = {}
+    for node in chunk['nodes']:
+        if node.get('file_type') == 'document':
+            owner, key = _source_key(vault, node), node.get('id')
+            if (owner, key) in headings and len(owner) == 1 and owner[0].is_relative_to(vault):
+                scoped = scoped_id(owner, key)
+                if owners.get(scoped) == owner or (owners.get(key) is not None and owners[key] != owner):
+                    if (owner, scoped) in documents:
+                        raise ValueError('conflicting document identity')
+                    node['id'] = renamed[owner, key] = scoped
+        reserve(node)
+    if not renamed and not saved_scopes:
+        return
+
+    collisions = {key for _, key in renamed}
+    checked = set()
+
+    def resolve(owner, key):
+        if owner == owners.get(key):
+            return key
+        # A later batch may reference a bare ID without re-emitting its headings.
+        # Check only foreign document references, once per distinct ID.
+        if key not in checked and (owner, key) not in renamed and owners.get(key) is not None:
+            checked.add(key)
+            for candidate in saved_scopes:
+                scoped = scoped_id(candidate, key)
+                if owners.get(scoped) == candidate:
+                    renamed[candidate, key] = scoped
+                    collisions.add(key)
+        if (owner, key) in renamed:
+            return renamed[owner, key]
+        if key in collisions:
+            raise ValueError('ambiguous Vault heading reference')
+        return key
+
+    for edge in chunk['edges']:
+        owner = _source_key(vault, edge)
+        for field in ('source', 'target'):
+            edge[field] = resolve(owner, edge[field])
+    for group in chunk.get('hyperedges', []):
+        owner = _source_key(vault, group)
+        group['nodes'] = [resolve(owner, key) for key in group['nodes']]
 
 
 def _group_key(group):
@@ -600,7 +657,7 @@ def _cumulative_evidence(vault, prior, extraction):
     if ("links" in extraction or "graph" in extraction
             or any("also_seen" in edge for edge in extraction.get("edges", []))):
         raise ValueError("unexpected graph export evidence in extraction")
-    _document_sources(vault, prior["nodes"], extraction["nodes"])
+    _document_sources(vault, prior["nodes"], extraction)
     groups = {}
     for container in (extraction, prior, prior.get("graph", {})):
         for group in container.get("hyperedges", []):

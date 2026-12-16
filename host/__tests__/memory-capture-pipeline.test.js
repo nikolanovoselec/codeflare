@@ -587,3 +587,81 @@ it('REQ-VAULT-016: successive Pi and Claude merges deduplicate equivalent relati
     [other.source_file]: createHash('sha256').update('other').digest('hex'),
   });
 });
+
+it('REQ-VAULT-016: ambiguous third-file edges and groups cannot publish a colliding heading', t => {
+  const { root, vault, graph, manifest, command } = semanticFixture(t);
+  substituteGraphEngine(root);
+  assert.equal(command('commit').status, 0);
+  const doc = (id, source_file) => ({ id, label: id, file_type: 'document', source_file });
+  const contains = (source, source_file) => ({ source, target: 'context', relation: 'contains', source_file });
+  const a = 'Notes/changed.md', b = 'Notes/second.md', c = 'Notes/third.md';
+  writeFileSync(graph, JSON.stringify({ nodes: [doc('first', a), doc('context', a)], links: [contains('first', a)] }));
+  writeFileSync(join(vault, b), '# Second\n## Context');
+  writeFileSync(join(vault, c), '# Third');
+  const publish = chunk => {
+    assert.equal(command('snapshot').status, 0);
+    return command('accept', JSON.stringify(chunk));
+  };
+  const third = doc('third', c);
+  const crossFile = { source: 'third', target: 'first', relation: 'references', source_file: c };
+  const batch = { nodes: [doc('second', b), doc('context', b), third], edges: [contains('second', b), crossFile], hyperedges: [] };
+  const reject = chunk => {
+    const prior = readFileSync(graph, 'utf8');
+    const progress = readFileSync(manifest, 'utf8');
+    const result = publish(chunk);
+    assert.equal(result.status, 1, result.stderr);
+    assert.equal(readFileSync(graph, 'utf8'), prior);
+    assert.equal(readFileSync(manifest, 'utf8'), progress);
+  };
+  for (const field of ['source', 'target']) {
+    reject({ ...batch, edges: [...batch.edges, { ...crossFile, [field]: 'context' }] });
+  }
+  reject({ ...batch, hyperedges: [{ id: 'group', nodes: ['third', 'context'], relation: 'form', source_file: c }] });
+  const accepted = publish(batch);
+  assert.equal(accepted.status, 0, accepted.stderr);
+  const saved = JSON.parse(readFileSync(graph, 'utf8'));
+  assert.equal(saved.nodes.find(node => node.id === 'context').source_file, a);
+  assert.ok(saved.links.some(edge => edge.source === 'third' && edge.target === 'first'));
+  writeFileSync(join(vault, c), '# Third\nSee context');
+  reject({ nodes: [third], edges: [{ ...crossFile, target: 'context' }], hyperedges: [] });
+});
+
+it('REQ-VAULT-016: repeated heading IDs stay attached to their own captures across batches and retries', t => {
+  const { root, vault, graph, manifest, command } = semanticFixture(t);
+  substituteGraphEngine(root);
+  assert.equal(command('commit').status, 0);
+  mkdirSync(join(vault, 'Raw/Sessions'), { recursive: true });
+  const files = ['10', '12', '14'].map(hour => `Raw/Sessions/2026-12-15T${hour}-00-00Z-abcdef12.md`);
+  const heading = 'raw_sessions_abcdef12_context';
+  const publish = batch => {
+    const nodes = [], edges = [], hyperedges = [];
+    for (const source_file of batch) {
+      const id = `capture_${files.indexOf(source_file)}`;
+      writeFileSync(join(vault, source_file), `# ${id}\n## Context\n${batch.length}`);
+      nodes.push({ id, label: id, file_type: 'document', source_file },
+        { id: heading, label: 'Context', file_type: 'document', source_file });
+      edges.push({ source: id, target: heading, relation: 'contains', source_file, confidence: 'EXTRACTED' },
+        { source: heading, target: id, relation: 'references', source_file });
+      hyperedges.push({ id: 'group', nodes: [id, heading], relation: 'form', source_file });
+    }
+    assert.equal(command('snapshot').status, 0);
+    const result = command('accept', JSON.stringify({ nodes, edges, hyperedges }));
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(readFileSync(graph));
+  };
+  publish(files.slice(0, 1));
+  const saved = publish(files.slice(1));
+  const retried = publish([files[1]]);
+  assert.equal(retried.nodes.length, 6);
+  assert.equal(retried.links.length, 6);
+  assert.equal(retried.hyperedges.length, 3);
+  for (const [i, file] of files.entries()) {
+    const key = saved.nodes.find(n => n.source_file === file && n.label === 'Context').id;
+    if (!i) assert.equal(key, heading);
+    assert.equal(retried.nodes.find(n => n.id === key).source_file, file);
+    assert.equal(retried.links.find(e => e.source_file === file && e.relation === 'contains').target, key);
+    assert.equal(retried.links.find(e => e.source_file === file && e.relation === 'references').source, key);
+    assert.deepEqual(retried.hyperedges.find(g => g.source_file === file).nodes, [`capture_${i}`, key]);
+    assert.ok(JSON.parse(readFileSync(manifest)).files[file]);
+  }
+});
