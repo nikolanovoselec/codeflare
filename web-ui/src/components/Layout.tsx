@@ -107,7 +107,8 @@ const Layout: Component<LayoutProps> = (props) => {
     },
   };
   const [cloudflareReturn, setCloudflareReturn] = createSignal<CloudflareReturnOutcome>();
-  const [isStoragePanelOpen, setIsStoragePanelOpen] = createSignal(false);
+  let workspaceRef!: HTMLDivElement;
+  const [storageAnchor, setStorageAnchor] = createSignal<HTMLButtonElement>();
   const [showTilingOverlay, setShowTilingOverlay] = createSignal(false);
   const [viewState, setViewState] = createSignal<ViewState>('dashboard');
   const [startupSurface, setStartupSurface] = createSignal<{ id: string; surface: PiSurface; stoppedGeneration?: number }>();
@@ -1543,7 +1544,7 @@ const Layout: Component<LayoutProps> = (props) => {
   };
 
   const handleSettingsClick = () => {
-    setIsStoragePanelOpen(false);
+    setStorageAnchor(undefined);
     setIsSettingsOpen(true);
   };
 
@@ -1552,13 +1553,13 @@ const Layout: Component<LayoutProps> = (props) => {
     setCloudflareReturn(undefined);
   };
 
-  const handleStoragePanelToggle = () => {
+  const handleStoragePanelToggle = (button: HTMLButtonElement) => {
     handleSettingsClose();
-    setIsStoragePanelOpen(!isStoragePanelOpen());
+    setStorageAnchor(current => current ? undefined : button);
   };
 
   const handleStoragePanelClose = () => {
-    setIsStoragePanelOpen(false);
+    setStorageAnchor(undefined);
   };
 
   // Tiling handlers
@@ -1706,6 +1707,7 @@ const Layout: Component<LayoutProps> = (props) => {
             enterpriseMode={props.enterpriseMode}
             onSettingsClick={handleSettingsClick}
             onStoragePanelToggle={handleStoragePanelToggle}
+            storageOpen={!!storageAnchor()}
             onVaultOpen={sessionStore.activeSessionId && advancedVaultMode()
               ? () => handleVaultOpen(sessionStore.activeSessionId)
               : undefined}
@@ -1747,7 +1749,7 @@ const Layout: Component<LayoutProps> = (props) => {
         </Show>
 
         {/* Middle section - main content */}
-        <div class="layout-middle" classList={{ 'layout-middle--chat-expanding': !!activeChatPanelSize()?.expanding }}>
+        <div ref={workspaceRef} class="layout-middle" classList={{ 'layout-middle--chat-expanding': !!activeChatPanelSize()?.expanding }}>
           <p class="pi-web-conversation-announcement" role="status">{conversationChange()?.action === 'new'
             ? 'Creating conversation…' : conversationChange()?.action === 'select' ? 'Opening conversation…' : ''}</p>
           {/* Main content */}
@@ -1867,8 +1869,9 @@ const Layout: Component<LayoutProps> = (props) => {
       {/* Settings Panel - slides in from right */}
       <SettingsPanel isOpen={isSettingsOpen()} onClose={handleSettingsClose} currentUserEmail={props.userName} currentUserRole={props.userRole} enterpriseMode={props.enterpriseMode} mcpReturnOutcome={props.mcpReturnOutcome} cloudflareReturn={cloudflareReturn()} splashCursorPreference={splashCursorPreference} />
 
-      {/* Storage Panel - slides in from right */}
-      <StoragePanel isOpen={isStoragePanelOpen()} onClose={handleStoragePanelClose} onStorageEntry={props.onStorageEntry} />
+      {/* Standalone Storage stays outside the clipped workspace */}
+      <StoragePanel isOpen={!!storageAnchor()} anchorRef={storageAnchor()} workspaceRef={workspaceRef}
+        onClose={handleStoragePanelClose} onStorageEntry={props.onStorageEntry} />
 
     </div>
   );

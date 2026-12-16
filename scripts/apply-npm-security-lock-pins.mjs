@@ -3,10 +3,10 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-const BRACE_EXPANSION_5_1_2 = Object.freeze({
-  version: "5.1.2",
-  resolved: "https://registry.npmjs.org/brace-expansion/-/brace-expansion-5.1.2.tgz",
-  integrity: "sha512-ELhY3JEerIBbhgW+rh0/8glkZAaMqn1x3BAvp3yTULSEGozMK/5PT6WTdBgsdvJqwwmv7MAQNOydfYbvK1Vgfw==",
+const BRACE_EXPANSION_5_1_4 = Object.freeze({
+  version: "5.1.4",
+  resolved: "https://registry.npmjs.org/brace-expansion/-/brace-expansion-5.1.4.tgz",
+  integrity: "sha512-67xbBmHsLUybwUsV3GakzDq/IcaE7bdwqj3BVasf47RkxthHS8jWUTDVydoODGiIUJbsgqDlII9SAIA83YlfHQ==",
   license: "MIT",
   engines: {
     node: "20 || >=22"
@@ -44,20 +44,20 @@ const NONRECURSIVE_GLOB_MATCH_1_1_0 = Object.freeze({
   license: "BlueOak-1.0.0"
 });
 
-const UNDICI_7_30_3 = Object.freeze({
-  version: "7.30.3",
-  resolved: "https://registry.npmjs.org/undici/-/undici-7.30.3.tgz",
-  integrity: "sha512-Zlb+QdzEW3+j3Yt5GyAycC7nFHhrGQaZhK0C65WWslTvEh11sN3G5EkBkboFt+dcNZEGSFuK3XoDSq6YqmXo5Q==",
+const UNDICI_7_30_5 = Object.freeze({
+  version: "7.30.5",
+  resolved: "https://registry.npmjs.org/undici/-/undici-7.30.5.tgz",
+  integrity: "sha512-i3Q7zyqV+qOwVSWUtILr0mXTQt0oUevFobbyCKiQ2MZKgYufbel4+RtdTcfvFt89g0kIaLkTzuYsNZNrUNnwHA==",
   license: "MIT",
   engines: {
     node: ">=20.18.1"
   }
 });
 
-const UNDICI_8_14_0 = Object.freeze({
-  version: "8.14.0",
-  resolved: "https://registry.npmjs.org/undici/-/undici-8.14.0.tgz",
-  integrity: "sha512-MqM6wqORYo0jb1WFUwFKZTFWFz6VeBMPj9op5Hq+RvlrQjISQCyLEfx5+/iqOLWC/LL1HliJ5t0NP1BgYpXeVQ==",
+const UNDICI_8_14_1 = Object.freeze({
+  version: "8.14.1",
+  resolved: "https://registry.npmjs.org/undici/-/undici-8.14.1.tgz",
+  integrity: "sha512-mZ8eZekRw1Cv94xAigmXNwZJqvLz8VSt4w61TYkf61twqjTMog818vNzOIbnnuUeyWE5VrKQHG3607WVwRHEGQ==",
   license: "MIT",
   engines: {
     node: ">=22.19.0"
@@ -107,7 +107,7 @@ function main() {
 
     let securityPin;
     if (packagePath === 'node_modules/brace-expansion' || packagePath.endsWith('/node_modules/brace-expansion')) {
-      securityPin = BRACE_EXPANSION_5_1_2;
+      securityPin = BRACE_EXPANSION_5_1_4;
     } else if (/(?:^|\/)node_modules\/dompurify$/.test(packagePath) && metadata.version.startsWith('3.')) {
       securityPin = DOMPURIFY_3_5_1;
     } else if (/(?:^|\/)node_modules\/minimatch$/.test(packagePath) && metadata.version.startsWith('11.')) {
@@ -115,8 +115,8 @@ function main() {
     } else if (hasMinimatch11 && /(?:^|\/)node_modules\/@isaacs\/nonrecursive-glob-match$/.test(packagePath) && metadata.version.startsWith('1.')) {
       securityPin = NONRECURSIVE_GLOB_MATCH_1_1_0;
     } else if (packagePath === 'node_modules/undici' || packagePath.endsWith('/node_modules/undici')) {
-      if (metadata.version.startsWith('7.')) securityPin = UNDICI_7_30_3;
-      if (metadata.version.startsWith('8.')) securityPin = UNDICI_8_14_0;
+      if (metadata.version.startsWith('7.')) securityPin = UNDICI_7_30_5;
+      if (metadata.version.startsWith('8.')) securityPin = UNDICI_8_14_1;
     } else if (packagePath === 'node_modules/ip-address' || packagePath.endsWith('/node_modules/ip-address')) {
       if (metadata.version.startsWith('10.')) securityPin = IP_ADDRESS_10_7_7;
     }

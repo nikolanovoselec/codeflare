@@ -315,6 +315,11 @@ try {
   if (!beginning || !(parseFloat(getComputedStyle(beginning).paddingBlockStart) > 0)) {
     throw Error('Session beginning needs top padding');
   }
+  if (getComputedStyle(root.querySelector('article.msg.user')).borderRightWidth !== '4px'
+      || getComputedStyle(root.querySelector('article.msg.assistant')).borderLeftWidth !== '4px') {
+    throw Error('Standalone Pi Web must retain its original speaker edges');
+  }
+  chat.setAttribute('data-codeflare-embedded-vibe', '');
   document.documentElement.setAttribute('data-codeflare-vibe-events', '');
   const { observeUserRowSpacing } = await import('/pi-web-plugins/codeflare-chrome/index.js');
   const stopSpacing = observeUserRowSpacing(root);
@@ -337,7 +342,7 @@ try {
     };
     function checkTurns() {
       if (color(user.backgroundColor) !== color('#00baff30') || agent.backgroundColor !== 'rgba(0, 0, 0, 0)'
-          || user.borderRightWidth !== '4px' || agent.borderLeftWidth !== user.borderRightWidth
+          || user.borderRightWidth !== '2px' || agent.borderLeftWidth !== user.borderRightWidth
           || user.borderLeftWidth !== '0px' || agent.borderRightWidth !== '0px'
           || user.borderRadius !== '0px' || agent.borderRadius !== '0px'
           || !(agentRow.getBoundingClientRect().top > userRow.getBoundingClientRect().bottom)
@@ -1251,11 +1256,16 @@ try {
   notices.remove();
   await verifyVibeComposerFocus();
   async function verifyVibeComposerFocus() {
+    const user = getComputedStyle(root.querySelector('article.msg.user'));
+    const agent = getComputedStyle(root.querySelector('article.msg.assistant'));
     const checkOutline = (accent, focused) => {
       const style = getComputedStyle(prompt.closest('.editor-input'), '::after');
       if (prompt.matches(':focus-within') !== focused || style.outlineColor !== accent || style.outlineWidth !== '2px'
           || style.outlineStyle === 'none' || getComputedStyle(prompt).borderColor !== restingBorder) {
         throw Error('Vibe composer must retain its 2px selected-accent outline and unchanged border with focus=' + focused);
+      }
+      if (user.borderRightWidth !== style.outlineWidth || agent.borderLeftWidth !== style.outlineWidth) {
+        throw Error('Both Vibe history edges must match the prompt outline');
       }
     };
     try {
@@ -1599,7 +1609,7 @@ try {
     function checkFloatingPanels() {
       for (const classes of ['operator-activity-panel operator-dropdown', 'header-user-dropdown', 'header-user-profile-actions',
         'header-timer-dropdown', 'create-session-dialog', 'clone-picker', 'session-context-menu', 'session-limit-popup',
-        'downloads-disabled-popup', 'terminal-tab-close-popup', 'operator-role-help', 'repository-restore-notice', 'storage-panel open']) {
+        'downloads-disabled-popup', 'terminal-tab-close-popup', 'operator-role-help', 'repository-restore-notice']) {
         const popup = doc.body.appendChild(doc.createElement('div'));
         popup.className = classes;
         popup.style.animation = 'none';
@@ -1611,9 +1621,143 @@ try {
       }
     }
     checkFloatingPanels();
+    const storage = doc.body.appendChild(doc.createElement('aside'));
+    storage.className = 'storage-panel open';
+    storage.style.cssText = 'max-height:300px;transition:none;animation:none';
+    storage.innerHTML = '<header class="storage-panel-header">Storage</header>'
+      + '<div class="storage-panel-content"><div class="storage-browser"><div class="storage-browser-header">'
+      + '<nav class="storage-breadcrumbs">Uploads</nav><div class="storage-actions"><button class="storage-icon-btn">+</button></div></div>'
+      + '<div class="storage-drop-zone"></div></div></div>';
+    const zone = storage.querySelector('.storage-drop-zone');
+    const toolbar = storage.querySelector('.storage-actions');
+    const file = '<div class="storage-item storage-item--file"><span class="storage-item-name">Getting Started.md</span></div>';
+    zone.innerHTML = file;
+    const small = storage.offsetHeight;
+    zone.innerHTML = file.repeat(30);
+    const top = toolbar.getBoundingClientRect().top;
+    zone.scrollTop = zone.scrollHeight;
+    if (!doc.defaultView.getComputedStyle(storage).backgroundColor.startsWith('rgb(')
+        || storage.offsetHeight <= small || storage.offsetHeight > 301 || !zone.scrollTop
+        || zone.lastElementChild.getBoundingClientRect().bottom > storage.getBoundingClientRect().bottom + 1
+        || toolbar.getBoundingClientRect().top !== top) throw Error(width + ': Storage must grow, then scroll files only');
+    zone.innerHTML = file;
+    if (storage.offsetHeight !== small) throw Error(width + ': Storage did not shrink after navigating back');
+    storage.style.width = '360px';
+    storage.style.maxHeight = '184px';
+    storage.style.setProperty('--storage-available', '184px');
+    const controls = storage.querySelector('.storage-browser-header');
+    controls.innerHTML = '<button class="storage-icon-btn">Up</button><nav class="storage-breadcrumbs"><button>Uploads</button></nav>'
+      + '<div class="storage-actions">' + '<button class="storage-icon-btn">+</button>'.repeat(6)
+      + '<button class="storage-action-btn">Delete 1</button><button class="storage-action-btn">Download 1</button></div>'
+      + '<div class="storage-sync-notice storage-sync-notice--error" role="status">Sync failed. If local disk is full, free local space, then click the cloud Sync now button to retry. Deleting only from R2 does not immediately free local disk space.</div>';
+    zone.innerHTML = file.repeat(30);
+    const notice = controls.querySelector('[role="status"]');
+    const controlTop = controls.getBoundingClientRect().top;
+    controls.scrollTop = controls.scrollHeight;
+    if (!notice.offsetHeight || notice.getBoundingClientRect().bottom > controls.getBoundingClientRect().bottom + 1) {
+      throw Error(width + ': sync recovery message clipped in a short pane');
+    }
+    controls.scrollTop += notice.getBoundingClientRect().top - controlTop;
+    if (notice.getBoundingClientRect().top < controlTop - 1) throw Error(width + ': sync error start unreachable');
+    const selection = controls.querySelector('.storage-action-btn');
+    controls.scrollTop += selection.getBoundingClientRect().top - controlTop - 2;
+    for (const action of controls.querySelectorAll('.storage-action-btn')) {
+      const rect = action.getBoundingClientRect();
+      if (rect.top < controlTop - 1 || rect.bottom > controls.getBoundingClientRect().bottom + 1) {
+        throw Error(width + ': selection action clipped in a short pane');
+      }
+    }
+    zone.scrollTop = zone.scrollHeight;
+    if (storage.offsetHeight > 184 || zone.clientHeight < 44 || !zone.scrollTop
+        || controls.getBoundingClientRect().top !== controlTop
+        || zone.lastElementChild.getBoundingClientRect().bottom > storage.getBoundingClientRect().bottom + 1) {
+      throw Error(width + ': short Storage pane must keep the last file reachable');
+    }
+    // A keyboard can leave less room than the title, controls and one file.
+    const resizeStorage = height => {
+      storage.style.maxHeight = height + 'px';
+      storage.style.setProperty('--storage-available', height + 'px');
+    };
+    resizeStorage(104);
+    controls.scrollTop += selection.getBoundingClientRect().top - controls.getBoundingClientRect().top - 1;
+    storage.scrollTop += controls.getBoundingClientRect().top - storage.getBoundingClientRect().top - 2;
+    const inside = (child, parent) => {
+      const rect = child.getBoundingClientRect(), bounds = parent.getBoundingClientRect();
+      return rect.height > 0 && rect.top >= bounds.top - 1 && rect.bottom <= bounds.bottom + 1;
+    };
+    for (const action of controls.querySelectorAll('.storage-action-btn')) {
+      if (!inside(action, controls) || !inside(action, storage)) throw Error(width + ': compact selection clipped');
+    }
+    controls.scrollTop = controls.scrollHeight;
+    if (notice.getBoundingClientRect().bottom > controls.getBoundingClientRect().bottom + 1) {
+      throw Error(width + ': compact sync notice clipped');
+    }
+    storage.scrollTop = storage.scrollHeight;
+    zone.scrollTop = zone.scrollHeight;
+    if (storage.offsetHeight > 104 || zone.clientHeight < 44 || !inside(zone.lastElementChild.firstElementChild, zone)
+        || !inside(zone.lastElementChild.firstElementChild, storage)) {
+      throw Error(width + ': compact listing clipped');
+    }
+    resizeStorage(184);
+    if (storage.scrollTop || storage.offsetHeight > 184 || controls.getBoundingClientRect().top !== controlTop) {
+      throw Error(width + ': pinned layout did not recover');
+    }
+    const failure = doc.createElement('div');
+    failure.className = 'storage-error';
+    failure.innerHTML = '<p>' + 'Folder listing temporarily unavailable. '.repeat(5) + '</p><button>Retry</button>';
+    zone.replaceWith(failure);
+    failure.scrollTop = 0;
+    if (failure.firstElementChild.getBoundingClientRect().top < failure.getBoundingClientRect().top - 1) {
+      throw Error(width + ': listing error start clipped');
+    }
+    failure.scrollTop = failure.scrollHeight;
+    if (!failure.scrollTop || !inside(failure.lastElementChild, failure) || !inside(failure.lastElementChild, storage)) {
+      throw Error(width + ': listing Retry clipped');
+    }
+    storage.remove();
+    verifyWorkspaceHeaderIcons(doc, width);
     verifyCodeFrame(doc, width, fullFrame);
     verifyDashboardLayout(doc, width, fullFrame, false);
     verifyDashboardLayout(doc, width, fullFrame, true);
+  }
+  // REQ-AGENT-278, REQ-VAULT-022 AC4: compare the rendered icon fills, including state colors.
+  function verifyWorkspaceHeaderIcons(doc, width) {
+    const header = doc.querySelector('.layout-workspace > .header');
+    const icon = '<svg width="20" height="20" fill="currentColor"></svg>';
+    const sessions = width <= 640 ? '<span>' + icon + '</span>' : '<span class="session-switcher__chevron">' + icon + '</span>';
+    header.innerHTML = '<div class="header-navigation"><div class="header-logo"><svg class="header-logo-icon" width="22" height="22" fill="currentColor"></svg></div>'
+      + '<div class="session-switcher-wrapper"><div class="session-switcher' + (width <= 640 ? ' session-switcher--mobile' : '') + '" role="button">' + sessions + '</div></div></div>'
+      + '<div class="header-actions"><button class="session-switcher" data-workspace-mode="chat">Vibe Mode</button></div>';
+    const actions = header.querySelector('.header-actions');
+    const primary = doc.defaultView.getComputedStyle(actions.firstElementChild).color;
+    if (primary !== 'rgb(250, 250, 250)') throw Error(width + ': workspace mode must retain its white base');
+    const accent = 'rgb(255, 153, 0)';
+    header.style.setProperty('--color-accent', accent);
+    function checkIcon(svg, expected) {
+      const fill = doc.defaultView.getComputedStyle(svg).fill;
+      if (fill !== expected) throw Error(width + ': ' + svg.parentElement.className + ' expected ' + expected + ', got ' + fill);
+    }
+    checkIcon(header.querySelector('.header-logo-icon'), accent);
+    checkIcon(header.querySelector('.session-switcher svg'), primary);
+    function checkAction(name, expected, attributes = {}) {
+      const action = doc.createElement('button');
+      action.className = name;
+      for (const [key, value] of Object.entries(attributes)) action.setAttribute(key, value);
+      action.innerHTML = icon;
+      actions.append(action);
+      checkIcon(action.firstElementChild, expected);
+      action.remove();
+    }
+    for (const name of ['header-user-menu', 'header-vscode-button', 'header-icon-button operator-activity-trigger', 'header-settings-button']) {
+      checkAction(name, primary);
+    }
+    checkAction('header-storage-button', primary, { 'aria-expanded': 'false' });
+    checkAction('header-storage-button', accent, { 'aria-expanded': 'true' });
+    for (const status of ['available', 'timeout', 'error']) {
+      checkAction('header-vault-button header-vault-button--' + status, primary, { 'aria-disabled': 'false' });
+    }
+    checkAction('header-vault-button header-vault-button--preparing', accent, { 'aria-disabled': 'true' });
+    checkAction('header-vault-button header-vault-button--armed', 'rgb(34, 197, 94)', { 'aria-disabled': 'false' });
   }
   function verifyCodeFrame(doc, width, fullFrame) {
     const layout = doc.querySelector('.layout');
@@ -1924,7 +2068,8 @@ try {
     const agent = doc.createElement('div');
     agent.className = 'create-session-dialog create-session-dialog--agent';
     agent.style.boxSizing = 'border-box';
-    agent.innerHTML = '<div class="csd-section"><div class="csd-agents"><button class="csd-agent-btn"><span class="csd-agent-icon">π</span>'
+    agent.innerHTML = '<div class="csd-section"><div class="csd-section-header">New session<button aria-label="Close new session">×</button></div>'
+      + '<div class="csd-agents session-agent-choices"><button class="csd-agent-btn"><span class="csd-agent-icon">π</span>'
       + '<span class="csd-agent-info"><span class="csd-agent-label">Pi</span><span class="csd-agent-desc">Minimal, extensible coding harness</span></span></button></div></div>';
     doc.body.append(agent);
     if (phone) {
@@ -1935,11 +2080,22 @@ try {
       }
       for (const animation of agent.getAnimations()) animation.finish();
     }
+    const close = agent.querySelector('[aria-label="Close new session"]');
+    if ((box(close).height > 0) !== phone || (box(close.parentElement).height > 0) !== phone) {
+      throw Error(width + ': only the phone sheet should expose the Close control');
+    }
     const description = agent.querySelector('.csd-agent-desc');
     if (box(agent).width > width || (!phone && box(agent).width <= box(button).width)
         || description.scrollWidth > description.clientWidth + 1 || agent.scrollWidth > agent.clientWidth + 1
-        || textStyle(agent).backgroundColor !== 'rgba(31, 31, 34, 0.9)' || textStyle(agent).opacity !== '1') {
+        || !textStyle(agent).backgroundColor.startsWith('rgb(') || textStyle(agent).opacity !== '1') {
       throw Error(width + ': agent picker width, text wrapping or backing');
+    }
+    agent.style.setProperty('max-height', '240px', 'important');
+    const agents = agent.querySelector('.csd-agents');
+    agents.innerHTML = agents.innerHTML.repeat(7);
+    agents.scrollTop = agents.scrollHeight;
+    if (!agents.scrollTop || box(agents.lastElementChild).bottom > box(agent).bottom + 1) {
+      throw Error(width + ': final agent unreachable');
     }
     agent.remove();
     if (phone) {
@@ -2049,6 +2205,18 @@ try {
         }
         row.style.setProperty('--dashboard-action-ink', ink);
         checkInk(piIcon, textStyle(row).color);
+        // REQ-VAULT-037 AC4: only Dashboard cards carry the available Vault action.
+        if (row.parentElement === list) {
+          const vault = doc.createElement('div');
+          vault.className = 'session-stat-card__vault';
+          vault.innerHTML = '<div class="header-vault-button-wrap"><button class="header-vault-button header-vault-button--available" aria-disabled="false">'
+            + '<svg fill="currentColor" width="20" height="20"></svg></button></div>';
+          dot.before(vault);
+          if (textStyle(vault.querySelector('svg')).fill !== textStyle(row.querySelector('.session-stat-card__name')).color) {
+            throw Error(width + ': available Vault icon must match the running card text on ' + ink + ' foreground');
+          }
+          vault.remove();
+        }
       }
       row.style.removeProperty('--dashboard-action-ink');
       row.style.removeProperty('--dashboard-action-fill');
@@ -2148,13 +2316,14 @@ try {
     }
     checkSessionCard(list.firstElementChild);
     const picker = doc.createElement('div');
-    picker.className = 'session-dropdown session-dropdown--' + (phone ? 'bottom-sheet' : 'popover');
+    picker.className = 'session-dropdown session-dropdown--code session-dropdown--' + (phone ? 'bottom-sheet' : 'popover');
     picker.style.cssText = 'position:fixed;top:0;bottom:auto;left:0;box-sizing:border-box';
     picker.innerHTML = '<div class="session-dropdown__list">' + ('<div class="session-dropdown__selectable-card">' + card + '</div>').repeat(2) + '</div>';
     doc.body.append(picker);
     const create = doc.createElement('button');
     create.className = 'session-dropdown__new-session';
     picker.prepend(create);
+    if (!textStyle(picker).backgroundColor.startsWith('rgb(')) throw Error(width + ': translucent session switcher');
     checkLaunchLabels(create, ['New Session', 'Updating', 'Update pending']);
     create.remove();
     const [current, nextCard] = picker.querySelectorAll('.session-stat-card');
@@ -5179,7 +5348,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           swatch.remove();
           const prompt = chat?.shadowRoot?.querySelector('article[data-speaker="user"]');
           const userMenu = prompt?.querySelector('pi-message-actions-menu');
-          if (!userMenu?.checkVisibility()) return false;
+          if (!userMenu?.checkVisibility() || getComputedStyle(prompt).borderRightWidth !== '2px') return false;
           const promptBounds = prompt.getBoundingClientRect();
           const userMenuBounds = userMenu.getBoundingClientRect();
           const userTheme = [...choices, ...summaries].every(part => {
@@ -5194,7 +5363,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
               && Math.abs((bounds.bottom - menuBounds.bottom) - (promptBounds.bottom - userMenuBounds.bottom)) <= 1
               && getComputedStyle(rendered).textAlign === 'right'
               && row.backgroundColor === tint && row.borderRightColor === edge
-              && row.borderRightWidth === '4px' && row.borderLeftWidth === '0px';
+              && row.borderRightWidth === getComputedStyle(prompt).borderRightWidth && row.borderLeftWidth === '0px';
           });
           return userTheme && choices.length === 1 && direct.includes('Automatic answer: Blue')
             && direct.includes('Choose any extras?') && direct.includes('No options selected')

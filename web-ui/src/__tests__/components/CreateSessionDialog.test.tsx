@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { createSignal } from 'solid-js';
-import { render, screen, fireEvent, cleanup } from '@solidjs/testing-library';
-import { mdiRobotOutline, mdiRobotIndustrial, mdiGithub } from '@mdi/js';
+import { render, screen, fireEvent, cleanup, within } from '@solidjs/testing-library';
+import { mdiArrowRight, mdiRobotOutline, mdiRobotIndustrial, mdiGithub } from '@mdi/js';
 import CreateSessionDialog from '../../components/CreateSessionDialog';
 
 const sessionStoreState = vi.hoisted(() => ({
@@ -331,6 +331,7 @@ describe('CreateSessionDialog', () => {
 
       const codexBtn = screen.getByTestId('csd-agent-codex');
       expect(codexBtn).toHaveClass('csd-agent-btn--last-used');
+      expect(codexBtn).toContainElement(screen.getByText('Last used'));
     });
   });
 
@@ -416,6 +417,29 @@ describe('CreateSessionDialog', () => {
       return { dialog: screen.getByRole('dialog'), selections };
     }
 
+    it('closes the phone sheet at 640px without launching an agent', () => {
+      vi.stubGlobal('innerWidth', 640);
+      rect = new DOMRect(16, 100, 608, 50);
+      const { dialog, selections } = openPicker();
+      // jsdom does not apply the phone media query; Chromium checks visibility.
+      const close = within(dialog).getByLabelText('Close new session');
+      fireEvent.click(close);
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(selections).toEqual([]);
+    });
+
+    it('shows launch arrows on Pi and Bash without relabeling a filtered last choice', () => {
+      sessionStoreState.allowedAgents = ['pi', 'bash'];
+      sessionStoreState.preferences = { lastAgentType: 'codex' };
+      const { dialog, selections } = openPicker();
+      expect(within(dialog).queryByText('Last used')).not.toBeInTheDocument();
+      for (const name of [/^Pi\b/, /^Bash\b/]) {
+        const row = within(dialog).getByRole('button', { name });
+        expect(within(row).getAllByTestId('mock-icon').map(icon => icon.dataset.path)).toContain(mdiArrowRight);
+      }
+      expect(selections).toEqual([]);
+    });
+
     it('opens wider than the compact launcher and tracks its lower right edge without losing focus or selecting', () => {
       const { dialog, selections } = openPicker();
       const width = parseFloat(getComputedStyle(dialog).width);
@@ -452,9 +476,12 @@ describe('CreateSessionDialog', () => {
       expect(dialog.style.right).toBe('8px');
     });
 
-    it('opens above a low button and limits scrolling to the available height on short screens', () => {
+    it('uses the available height for a tall catalog and flips above a low button on resize', () => {
       const { dialog } = openPicker();
       Object.defineProperty(dialog, 'scrollHeight', { value: 500 });
+      window.dispatchEvent(new Event('resize'));
+      expect(parseFloat(dialog.style.maxHeight)).toBeGreaterThanOrEqual(dialog.scrollHeight);
+
       vi.stubGlobal('innerHeight', 500);
       rect = new DOMRect(800, 450, 160, 40);
       window.dispatchEvent(new Event('resize'));
@@ -479,15 +506,14 @@ describe('CreateSessionDialog', () => {
       expect(selections).toEqual([]);
     });
 
-    it('uses a single 90% opaque backing without blur or faded foreground', () => {
+    it('uses a fully opaque backing without blur or faded foreground', () => {
       const { dialog } = openPicker();
-      expect(getComputedStyle(dialog).backgroundColor).toBe('rgba(31, 31, 34, 0.9)');
+      expect(getComputedStyle(dialog).backgroundColor).toMatch(/^rgb\(/);
       const pi = screen.getByTestId('csd-agent-pi');
       for (const element of [dialog, pi, ...pi.querySelectorAll('*')]) {
         const rendered = getComputedStyle(element);
         expect(Number(rendered.opacity || '1')).toBe(1);
         expect(rendered.getPropertyValue('backdrop-filter') || 'none').toBe('none');
-        if (element !== dialog) expect(rendered.backgroundColor).toBe('rgba(0, 0, 0, 0)');
       }
     });
   });

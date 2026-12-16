@@ -4,68 +4,149 @@ import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const reviewed = new Map([
-  ['10.9.0', '03bb5d30e7bf776873e9583885655f7291cc895bcfc87e4b4f57b257604120bf'],
-]);
+const compactDigest = '529fe222028987f507c9d26a02c64e10aefa9fe2f694d455c32f3a953f05a172';
+const sessionDigest = '3f6543cf3bebd30f219c12f8fb4f2203d2b1ff0db9d9654d4c0ee50dd5362783';
 
-function patchSmartCompact(expected, directory) {
-  const digest = reviewed.get(expected);
-  if (!digest || !directory) throw new Error(`Unsupported Smart Compact candidate ${expected ?? '(missing version)'}; review the repair-budget transform before bumping`);
-  const { name, version, pi } = JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8'));
-  if (name !== 'pi-smart-compact' || version !== expected) throw new Error(`Installed package does not match pi-smart-compact@${expected}`);
-  const entrypoint = './dist/index.js';
-  if (!Array.isArray(pi?.extensions) || pi.extensions.length !== 1 || pi.extensions[0] !== entrypoint) {
-    throw new Error(`Smart Compact ${expected} Pi entrypoint must register only ${entrypoint}; review the repair-budget transform`);
+function readBundle(directory, name, version, entrypoint, digest) {
+  const manifest = JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8'));
+  if (manifest.name !== name || manifest.version !== version) throw new Error(`Installed package does not match ${name}@${version}`);
+  const extensions = manifest.pi?.extensions;
+  if (!Array.isArray(extensions) || extensions.length !== 1 || extensions[0] !== entrypoint) {
+    throw new Error(`Smart Compact ${name} Pi entrypoint must register only ${entrypoint}; review the image transform`);
   }
   const path = join(directory, entrypoint);
-  if (!lstatSync(path).isFile()) throw new Error('Smart Compact entrypoint must be a regular file');
+  if (!lstatSync(path).isFile()) throw new Error(`${name} entrypoint must be a regular file`);
   const bytes = readFileSync(path);
   if (createHash('sha256').update(bytes).digest('hex') !== digest) {
-    throw new Error(`Smart Compact ${expected} source drift; review the repair-budget transform before bumping`);
+    throw new Error(`Smart Compact ${name}@${version} source drift; review the image transform before bumping`);
   }
-  let source = bytes.toString('utf8');
-  function replace(from, to) {
-    if (!source.includes(from) || source.indexOf(from) !== source.lastIndexOf(from)) {
-      throw new Error(`Smart Compact ${expected} repair-budget anchor changed: ${from.split('\n')[0]}`);
-    }
-    source = source.replace(from, to);
-  }
-
-  // Keep the upstream automatic budget and count repairs against it. Reserve
-  // capacity before optional exploration; never take a required synthesis slot.
-  replace('async function summarizeConversation(rc) {', `const CODEFLARE_AUTOMATIC_REPAIR_CALLS = 2;
-function codeflareAutomaticRepairCalls(rc, mode) {
-  return rc.flags.autoTriggered && !rc.flags.skipCompact && MODE_POLICIES[mode].allowLlmPatch
-    ? CODEFLARE_AUTOMATIC_REPAIR_CALLS : 0;
+  return { path, source: bytes.toString('utf8') };
 }
-async function summarizeConversation(rc) {`);
-  replace('  const shouldSkipExplore = !policy.explore;', `  const repairTarget = codeflareAutomaticRepairCalls(rc, rc.mode);
-  const shouldSkipExplore = !policy.explore;`);
-  replace('synthesisCallReserve);\n        explorationReport = expResult.report;',
-    'synthesisCallReserve + repairTarget);\n        explorationReport = expResult.report;');
-  replace(`    const plan = batches.length > batchCallAllowance ? repackBatchesForCallBudget(batches, extraction, rc.summaryModel, rc.mode, rc.providerCaps.maxOutputTokens, rc.services, batchCallAllowance) : batches;`, `    // The upstream repacker retains every chunk and respects request capacity.
-    const preferredBatchCalls = repairTarget ? Math.max(1, batchCallAllowance - repairTarget) : batchCallAllowance;
-    const plan = batches.length > preferredBatchCalls ? repackBatchesForCallBudget(batches, extraction, rc.summaryModel, rc.mode, rc.providerCaps.maxOutputTokens, rc.services, preferredBatchCalls) : batches;
-    const repairReserve = Math.min(repairTarget, Math.max(0, batchCallAllowance - plan.length));`);
 
-  // Optional length retries may not spend assembly, repair or pending batch calls.
-  replace('async function summarizeBatch(batch, extraction, model, auth, signal, services, maxOutputTokens, cacheScope) {',
-    'async function summarizeBatch(batch, extraction, model, auth, signal, services, maxOutputTokens, cacheScope, reservedCalls = () => 1) {');
-  replace('&& svc.budget.remainingCalls() > 1) {\n      debug("Batch synthesis',
-    '&& svc.budget.remainingCalls() > reservedCalls()) {\n      debug("Batch synthesis');
-  replace('rc.providerCaps.maxOutputTokens), rc.sessionId));',
-    'rc.providerCaps.maxOutputTokens), rc.sessionId, () => 1 + repairReserve));');
-  replace('rc.providerCaps.maxOutputTokens), rc.sessionId);',
-    'rc.providerCaps.maxOutputTokens), rc.sessionId, repairTarget ? () => 1 + repairReserve + Math.max(0, batchCallLimit - nextBatch) : undefined);');
+function substitute(source, from, to) {
+  if (!source.includes(from) || source.indexOf(from) !== source.lastIndexOf(from)) {
+    throw new Error(`Smart Compact image transform anchor changed: ${from.split('\n')[0]}`);
+  }
+  return source.replace(from, () => to);
+}
 
-  // Re-run the same verifier after each attempt. Manual mode retains its one
-  // upstream attempt; invalid repairs still reach the unchanged quality floor.
-  replace('  if (MODE_POLICIES[mode].allowLlmPatch && !verification.ok) {', `  const automaticRepairCalls = codeflareAutomaticRepairCalls(rc, mode);
-  for (let attempt = 0; MODE_POLICIES[mode].allowLlmPatch && !verification.ok
-    && attempt < (automaticRepairCalls || 1)
-    && (!automaticRepairCalls || (rc.services.budget.remainingCalls() > 0 && !rc.services.budget.reason() && !rc.cancellation.signal.aborted)); attempt++) {`);
-  writeFileSync(path, source);
-  console.log(`Smart Compact ${expected}: verified and applied automatic repair-budget transform`);
+// Both packages bundle the same settings reader. Preserve local SQLite, still
+// validate remote settings and accept the old managed defaults without rewriting
+// settings.json or reporting the retired v10 switches on every session start.
+function managedSettings(source) {
+  const start = source.indexOf('if(e.memoryBackend==="local")');
+  const end = source.indexOf('"memoryBackend"in e', start);
+  if (start < 0 || end < 0) throw new Error('Smart Compact memory validation changed');
+  source = substitute(source, source.slice(start, end), 'if(e.memoryBackend!=="local"&&');
+  source = substitute(source, 'memoryBackend:"mnemopi",hindsightBaseUrl:', 'memoryBackend:"local",hindsightBaseUrl:');
+  source = substitute(source, "must be mnemopi|hindsight; using 'mnemopi'", "must be local|mnemopi|hindsight; using 'local'");
+  source = substitute(source, '["codexMaxCallMs",0],', '');
+  source = substitute(source, '["contextAnchorStatusEnabled",!0]', '["contextAnchorStatusEnabled",!1]');
+  source = substitute(source, '["adaptiveDamageFeedback",!1]', '["adaptiveDamageFeedback",!0]');
+  return substitute(source, '["zeroCallEnabled",!0]', '["zeroCallEnabled",!1]');
+}
+
+function patchSmartCompact(expected, directory) {
+  if (expected !== '11.0.0' || !directory) throw new Error(`Unsupported Smart Compact candidate ${expected ?? '(missing version)'}; review the repair-budget transform before bumping`);
+  const compact = readBundle(directory, 'pi-smart-compact', expected, './dist/index.js', compactDigest);
+  const session = readBundle(join(directory, '../pi-smart-session'), 'pi-smart-session', '0.1.0', './dist/extension.js', sessionDigest);
+  const navigation = managedSettings(session.source);
+  let source = managedSettings(compact.source);
+  function replace(from, to) { source = substitute(source, from, to); }
+
+  // v11 composes the provider client for each run. Its minified identifiers are
+  // private to the digest above. Keep the clock and budget owned by prepareRun.
+  replace('let i=Dd(t,e.mode,e);', `let i=Dd(t,e.mode,e);
+    const limit = t.codexMaxCallMs;
+    if (Number.isSafeInteger(limit) && limit >= 5000 && limit <= 3600000) e.services.codexWatchdogMs = limit;
+    e.services.codeflareAutomatic = e.flags.autoTriggered && !e.flags.skipCompact;`);
+  // cacheOpts already resolves per-call overrides ahead of the run watchdog.
+  // Only automatic reduction gets a different default and a fallback reserve.
+  replace('async function ka(e,t,n,o,r){', `
+const CODEFLARE_FINAL_CALL_MS = 150000;
+const CODEFLARE_FINAL_RESERVE_MS = 10000;
+function codeflareDispatchOptions(phase, services, options) {
+  if (!services.codeflareAutomatic || phase !== "assemble") return options;
+  const { budget } = services;
+  const remaining = budget.maxLatencyMs > 0
+    ? budget.maxLatencyMs - (budget.clock.now() - budget.startedAt) - CODEFLARE_FINAL_RESERVE_MS
+    : Infinity;
+  if (remaining <= 0) throw new Nn("latency");
+  const timeout = options.codexWatchdogMs || CODEFLARE_FINAL_CALL_MS;
+  return { ...options, codexWatchdogMs: Math.min(timeout, remaining) };
+}
+async function ka(e,t,n,o,r){`);
+  // Finish request preparation before charging calls or tokens. A refusal here
+  // is a budget decision, not a failed provider attempt in the metrics sink.
+  replace('let m=s.budget.reserveCall(l,c??0),d=Date.now(),p=s.isUsingOAuth?.(t)??!1;try{let h=',
+    'let p=s.isUsingOAuth?.(t)??!1,h=');
+  replace('f=ob(y,t.provider,e,s),b=await s.llm.complete(t,i,f)', `f=codeflareDispatchOptions(e,s,ob(y,t.provider,e,s));
+    const m=s.budget.reserveCall(l,c??0),d=Date.now();
+    try{let b=await s.llm.complete(t,i,f)`);
+
+  // The reducer ladder already validates each attempt. Keep the native second
+  // route when configured; only repair malformed drafts on the inherited model.
+  replace('t.allowRung2(),f);t.signal?.throwIfAborted()', 't.allowRung2(),f,e);t.signal?.throwIfAborted()');
+  replace('async function sf(e,t,n,o,r,s,i){', 'async function sf(e,t,n,o,r,s,i,run){');
+  replace('let u=n&&(n.id!==t.id||n.provider!==t.provider)?await l(n):null;', `
+    let u = null;
+    if (n && (n.id !== t.id || n.provider !== t.provider)) u = await l(n);
+    else if (run.services.codeflareAutomatic) {
+      const budget = run.services.budget;
+      const repairs = run.mode === "thorough" ? 2 : 1;
+      for (let retry = 0; retry < repairs && budget.remainingCalls() && !budget.reason(); retry++) {
+        const failure = (u ?? c).failure;
+        if (failure !== "reducer output invalid" && failure !== "truncated") break;
+        run.cancellation.signal.throwIfAborted();
+        u = await l(t);
+      }
+    }`);
+
+  // v11 moved navigation into Session and removed SQLite. Use only the locked
+  // memory API, never the older extension factory or a second compaction hook.
+  const tools = prepareMemoryTools(directory);
+  replace('values:["mnemopi","hindsight"],labels:{hindsight:',
+    'values:["local","mnemopi","hindsight"],labels:{local:"Local project graph",hindsight:');
+  replace('function Mh(e){let t=Yf(e);', `import { registerMemory } from './codeflare-memory.mjs';
+function Mh(e){let t=Yf(e);
+  if (Ih(e, "memory")) t.memory = registerMemory(e);
+`);
+  writeFileSync(join(directory, 'dist/codeflare-memory.mjs'), tools, { flag: 'wx' });
+  writeFileSync(session.path, navigation);
+  writeFileSync(compact.path, source);
+  console.log(`Smart Compact ${expected}: verified and applied Block recovery and local memory compatibility`);
+}
+
+function prepareMemoryTools(directory) {
+  const path = join(directory, '../codeflare-smart-memory/dist/index.js');
+  if (!lstatSync(path).isFile()) throw new Error('Smart Compact memory library must be a regular file');
+  const bytes = readFileSync(path);
+  if (createHash('sha256').update(bytes).digest('hex') !== '03bb5d30e7bf776873e9583885655f7291cc895bcfc87e4b4f57b257604120bf') {
+    throw new Error('Smart Compact memory library source drift');
+  }
+  const source = bytes.toString('utf8');
+  // The memory library uses the original project IDs, database and reference
+  // checks. Respect isolated Pi homes just as the v11 settings reader does.
+  const boundary = source.indexOf('function smartCompactExtension(pi) {');
+  if (boundary < 0) throw new Error('Smart Compact memory library boundary changed');
+  const library = substitute(source.slice(0, boundary), 'return path2.join(home(), ".pi", "agent");', `
+    const configured = process.env.PI_CODING_AGENT_DIR?.trim();
+    if (!configured) return path2.join(home(), ".pi", "agent");
+    return configured === "~" ? home() : configured.startsWith("~/") ? path2.join(home(), configured.slice(2)) : configured;`);
+  return library + `
+export function registerMemory(pi) {
+  registerContextTools(pi);
+  return {
+    recall: recallForHandoff,
+    readiness: () => describeMemoryBackendReadiness(loadConfig()),
+    destination(config, projectId) {
+      if (config.memoryBackend === "local") return { dbPath: contextGraphFile() };
+      if (config.memoryBackend === "mnemopi" && projectId) return mnemopiTarget(config, projectId);
+      return { baseUrl: config.hindsightBaseUrl, bankId: config.hindsightBankId };
+    },
+  };
+}
+`;
 }
 
 try {

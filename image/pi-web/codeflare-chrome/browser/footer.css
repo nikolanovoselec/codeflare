@@ -19,6 +19,11 @@
   display: none;
 }
 
+/* Match the prompt outline in embedded Vibe only. */
+:host(chat-view[data-codeflare-embedded-vibe]) {
+  --codeflare-speaker-edge: 2px;
+}
+
 /* Keep the stock full-width tint and mirror the two speaker edges. */
 :host(chat-view) article[data-speaker="user"],
 :host(chat-view) article[data-speaker="assistant"] {
@@ -29,7 +34,7 @@
 }
 
 :host(chat-view) article:is([data-speaker="user"], :has(formatted-text.codeflare-questionnaire)) {
-  border-right: 4px solid var(--codeflare-prompt-focus, #00baff);
+  border-right: var(--codeflare-speaker-edge, 4px) solid var(--codeflare-prompt-focus, #00baff);
 }
 
 /* Match the user tint without changing the saved summary's projected role. */
@@ -83,7 +88,7 @@
 
 :host(chat-view) article[data-speaker="assistant"]:not(:has(formatted-text.codeflare-questionnaire)) {
   --ui-transcript-bg: transparent;
-  border-left: 4px solid #818181;
+  border-left: var(--codeflare-speaker-edge, 4px) solid #818181;
 }
 
 :host(chat-view) article[data-speaker="user"] formatted-text.part,

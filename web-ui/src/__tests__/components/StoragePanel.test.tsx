@@ -1,133 +1,135 @@
-import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@solidjs/testing-library';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { render, screen, fireEvent, cleanup, waitFor, within } from '@solidjs/testing-library';
+import { createSignal } from 'solid-js';
 import StoragePanel from '../../components/StoragePanel';
 
-// Mock StorageBrowser
+// Keep a focusable descendant here; StorageBrowser.test exercises the real toolbar and rows.
 vi.mock('../../components/StorageBrowser', () => ({
-  default: () => <div data-testid="storage-browser">StorageBrowser</div>,
+  default: () => <button type="button">Refresh</button>,
 }));
 
+function renderStorage() {
+  const [open, setOpen] = createSignal(false);
+  let anchor!: HTMLButtonElement;
+  let workspace!: HTMLElement;
+  render(() => (
+    <>
+      <button ref={anchor} type="button" onClick={() => setOpen(true)}>Storage</button>
+      <div class="layout-workspace"><main ref={workspace} tabIndex={-1} /></div>
+      <StoragePanel anchorRef={anchor} workspaceRef={workspace} isOpen={open()} onClose={() => setOpen(false)} />
+    </>
+  ));
+  return { anchor, workspace, backdrop: screen.getByTestId('storage-panel-backdrop'), panel: screen.getByTestId('storage-panel') };
+}
+
 describe('StoragePanel Component', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
+  afterEach(cleanup);
+
+  it('REQ-STOR-016: the closed dialog is inert and ignores Escape without disturbing workspace focus', () => {
+    const { workspace, backdrop, panel } = renderStorage();
+    expect(panel).toHaveAttribute('aria-hidden', 'true');
+    expect(panel).toHaveAttribute('inert');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(backdrop).not.toHaveClass('open');
+    workspace.focus();
+    fireEvent.keyDown(workspace, { key: 'Escape' });
+    expect(workspace).toHaveFocus();
   });
 
-  afterEach(() => {
-    cleanup();
-  });
-
-  describe('Panel Visibility', () => {
-    it('should have open class when isOpen is true', () => {
-      render(() => <StoragePanel isOpen={true} onClose={() => {}} />);
-
-      const panel = screen.getByTestId('storage-panel');
-      expect(panel).toBeInTheDocument();
-      expect(panel).toHaveClass('open');
-    });
-
-    it('should not have open class when isOpen is false', () => {
-      render(() => <StoragePanel isOpen={false} onClose={() => {}} />);
-
-      const panel = screen.getByTestId('storage-panel');
-      expect(panel).toBeInTheDocument();
-      expect(panel).not.toHaveClass('open');
-    });
-
-    it('should show backdrop when open', () => {
-      render(() => <StoragePanel isOpen={true} onClose={() => {}} />);
-
-      const backdrop = screen.getByTestId('storage-panel-backdrop');
-      expect(backdrop).toHaveClass('open');
-    });
-
-    it('should hide backdrop when closed', () => {
-      render(() => <StoragePanel isOpen={false} onClose={() => {}} />);
-
-      const backdrop = screen.getByTestId('storage-panel-backdrop');
-      expect(backdrop).not.toHaveClass('open');
-    });
-  });
-
-  describe('Contains Child Components', () => {
-    it('should contain StorageBrowser', () => {
-      render(() => <StoragePanel isOpen={true} onClose={() => {}} />);
-
-      expect(screen.getByTestId('storage-browser')).toBeInTheDocument();
-    });
-  });
-
-  describe('Dismiss Behavior', () => {
-    it('should call onClose when backdrop is clicked', () => {
-      const handleClose = vi.fn();
-      render(() => <StoragePanel isOpen={true} onClose={handleClose} />);
-
-      const backdrop = screen.getByTestId('storage-panel-backdrop');
-      fireEvent.click(backdrop);
-
-      expect(handleClose).toHaveBeenCalledTimes(1);
-    });
-
-    it('should call onClose when close button is clicked', () => {
-      const handleClose = vi.fn();
-      render(() => <StoragePanel isOpen={true} onClose={handleClose} />);
-
-      const closeButton = screen.getByTestId('storage-panel-close-button');
-      fireEvent.click(closeButton);
-
-      expect(handleClose).toHaveBeenCalledTimes(1);
-    });
-
-    it('should call onClose when Escape key is pressed on backdrop', () => {
-      const handleClose = vi.fn();
-      render(() => <StoragePanel isOpen={true} onClose={handleClose} />);
-
-      const backdrop = screen.getByTestId('storage-panel-backdrop');
-      fireEvent.keyDown(backdrop, { key: 'Escape' });
-
-      expect(handleClose).toHaveBeenCalledTimes(1);
-    });
-
-    it('should not call onClose on Escape when panel is closed', () => {
-      const handleClose = vi.fn();
-      render(() => <StoragePanel isOpen={false} onClose={handleClose} />);
-
-      const backdrop = screen.getByTestId('storage-panel-backdrop');
-      fireEvent.keyDown(backdrop, { key: 'Escape' });
-
-      expect(handleClose).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('Accessibility', () => {
-    it('should have correct ARIA attributes', () => {
-      render(() => <StoragePanel isOpen={true} onClose={() => {}} />);
-
-      const panel = screen.getByTestId('storage-panel');
-      expect(panel).toHaveAttribute('role', 'dialog');
-      expect(panel).toHaveAttribute('aria-label', 'Storage');
-    });
-
-    it('should have aria-hidden when closed', () => {
-      render(() => <StoragePanel isOpen={false} onClose={() => {}} />);
-
-      const panel = screen.getByTestId('storage-panel');
-      expect(panel).toHaveAttribute('aria-hidden', 'true');
-    });
-
-    it('should not be aria-hidden when open', () => {
-      render(() => <StoragePanel isOpen={true} onClose={() => {}} />);
-
-      const panel = screen.getByTestId('storage-panel');
+  it.each(['Escape inside Storage', 'Escape on the backdrop', 'Backdrop click', 'Close button'])(
+    'REQ-STOR-016: %s dismisses Storage, restores trigger focus and leaves the dialog inert until reopened',
+    async dismissal => {
+      const { anchor, backdrop, panel } = renderStorage();
+      anchor.focus();
+      fireEvent.click(anchor);
+      expect(screen.getByRole('dialog', { name: 'Storage' })).toBe(panel);
       expect(panel).toHaveAttribute('aria-hidden', 'false');
-    });
+      expect(panel).not.toHaveAttribute('inert');
+      expect(backdrop).toHaveClass('open');
 
-    it('is inert when closed and not inert when open (focus cannot be retained under aria-hidden)', () => {
-      const { unmount } = render(() => <StoragePanel isOpen={false} onClose={() => {}} />);
-      expect(screen.getByTestId('storage-panel')).toHaveAttribute('inert');
-      unmount();
+      const refresh = within(panel).getByRole('button', { name: 'Refresh' });
+      refresh.focus();
+      fireEvent.click(refresh);
+      expect(refresh).toHaveFocus();
+      expect(screen.getByRole('dialog')).toBe(panel);
 
-      render(() => <StoragePanel isOpen={true} onClose={() => {}} />);
-      expect(screen.getByTestId('storage-panel')).not.toHaveAttribute('inert');
-    });
+      if (dismissal === 'Escape inside Storage') fireEvent.keyDown(refresh, { key: 'Escape' });
+      else if (dismissal === 'Escape on the backdrop') fireEvent.keyDown(backdrop, { key: 'Escape' });
+      else if (dismissal === 'Backdrop click') fireEvent.click(backdrop);
+      else fireEvent.click(within(panel).getByRole('button', { name: /close storage/i }));
+
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(panel).toHaveAttribute('aria-hidden', 'true');
+      expect(panel).toHaveAttribute('inert');
+      expect(backdrop).not.toHaveClass('open');
+      await waitFor(() => expect(anchor).toHaveFocus());
+
+      fireEvent.click(anchor);
+      expect(screen.getByRole('dialog', { name: 'Storage' })).not.toHaveAttribute('inert');
+    },
+  );
+});
+
+describe('Storage placement', () => {
+  afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+  it('keeps a lower Classic split above an overlay keyboard without resizing the viewport', async () => {
+    vi.stubGlobal('innerWidth', 1200);
+    vi.stubGlobal('innerHeight', 900);
+    const { anchor, workspace, panel } = renderStorage();
+    const tile = document.createElement('div');
+    tile.className = 'tiled-terminal-slot';
+    tile.dataset.active = 'true';
+    tile.getBoundingClientRect = () => new DOMRect(200, 400, 360, 400);
+    workspace.append(tile);
+    fireEvent.click(anchor);
+    expect(panel.style.maxHeight).toBe('384px');
+    const layout = workspace.parentElement!;
+    layout.style.setProperty('--workspace-keyboard-inset', '300px');
+    await waitFor(() => expect(panel.style.maxHeight).toBe('184px'));
+    layout.style.setProperty('--workspace-keyboard-inset', '380px');
+    await waitFor(() => expect(panel.style.maxHeight).toBe('104px'));
+    layout.style.removeProperty('--workspace-keyboard-inset');
+    await waitFor(() => expect(panel.style.maxHeight).toBe('384px'));
+  });
+
+  it('REQ-STOR-016: bounds the popover by the visible pane as focus and viewport change', () => {
+    vi.stubGlobal('innerWidth', 1200);
+    vi.stubGlobal('innerHeight', 900);
+    const { anchor, workspace, panel } = renderStorage();
+    anchor.getBoundingClientRect = () => new DOMRect(904, 40, 44, 44);
+    workspace.getBoundingClientRect = () => new DOMRect(200, 88, 800, 600);
+    fireEvent.click(anchor);
+    expect(panel.style.top).toBe('96px');
+    expect(panel.style.right).toBe('252px');
+    expect(panel.style.maxHeight).toBe('584px');
+
+    const tile = document.createElement('div');
+    tile.className = 'tiled-terminal-slot';
+    tile.dataset.active = 'true';
+    tile.getBoundingClientRect = () => new DOMRect(200, 388, 360, 300);
+    workspace.append(tile);
+    fireEvent.resize(window);
+    expect(panel.style.maxWidth).toBe('344px');
+    expect(panel.style.right).toBe('648px');
+    expect(panel.style.maxHeight).toBe('284px');
+    tile.dataset.active = 'false';
+    const frame = document.createElement('section');
+    frame.className = 'pi-web-chat--active';
+    const chat = document.createElement('div');
+    chat.className = 'pi-web-chat__frame';
+    chat.getBoundingClientRect = () => new DOMRect(200, 88, 800, 360);
+    frame.append(chat);
+    workspace.append(frame);
+    fireEvent.resize(window);
+    expect(panel.style.maxHeight).toBe('344px');
+    frame.setAttribute('inert', '');
+    const classic = document.createElement('div');
+    classic.className = 'layout-terminal-container';
+    classic.getBoundingClientRect = () => new DOMRect(200, 120, 800, 568);
+    workspace.append(classic);
+    vi.stubGlobal('innerHeight', 408);
+    fireEvent.resize(window);
+    expect(panel.style.maxHeight).toBe('272px');
   });
 });

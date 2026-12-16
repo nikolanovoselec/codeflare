@@ -577,8 +577,8 @@ R2 persistence, rclone bisync, quotas, and file browser.
 
 **Acceptance Criteria:**
 
-1. Standalone Storage renders as a slide-in side drawer on desktop and a bottom-sheet on mobile. <!-- @impl: web-ui/src/components/StoragePanel.tsx::StoragePanel --> <!-- @manual: documentation/lanes/storage-and-sync.md#standalone-storage-placement -->
-2. The file browser lists persisted R2 content, not the live container filesystem. <!-- @impl: web-ui/src/components/StorageBrowser.tsx::StorageBrowser --> <!-- @test: web-ui/src/__tests__/components/StorageBrowser.test.tsx (StorageBrowser / REQ-STOR-016 AC1/AC2 (file browser drawer/bottom-sheet presentation, R2 as source of truth via Worker API)) --> <!-- @impl: src/routes/storage/browse.ts::app -->
+1. Standalone Storage opens below the header button on tablets and desktops (468 px maximum width) or as a phone bottom sheet. <!-- @impl: web-ui/src/lib/overlay-position.ts::createOverlayPosition --> <!-- @test: web-ui/src/__tests__/components/StoragePanel.test.tsx (REQ-STOR-016: bounds the popover by the visible pane as focus and viewport change) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) --> <!-- @impl: web-ui/src/components/StoragePanel.tsx::StoragePanel --> <!-- @manual: documentation/lanes/storage-and-sync.md#standalone-storage-placement -->
+2. The file browser lists persisted R2 content, not the live container filesystem. <!-- @impl: web-ui/src/components/StorageBrowser.tsx::StorageBrowser --> <!-- @test: web-ui/src/__tests__/components/StorageBrowser.test.tsx (StorageBrowser / REQ-STOR-016 (standalone and Dashboard R2 browsing)) --> <!-- @impl: src/routes/storage/browse.ts::app -->
 3. The browse endpoint validates the requested prefix against directory-traversal probes and rejects parent-directory references. <!-- @impl: src/routes/storage/validation.ts::validateKey --> <!-- @test: src/__tests__/routes/storage-browse.test.ts (Storage Browse Routes / REQ-STOR-007 (web file browser: browse endpoint with prefix validation, rate-limited)) -->
 4. Clicking a file in the browser opens it inline in a new browser tab (view) rather than downloading it. <!-- @impl: web-ui/src/components/storage/FileList.tsx::FileList --> <!-- @test: web-ui/src/__tests__/components/FileList.test.tsx (FileList — clicking a file opens it in a new tab (not download)) -->
 5. Every folder row surfaces its in-container path in `~/<prefix>` form so the user can see where it maps, at any depth and including dotfolders. An overflowing path scrolls to its end two seconds after the row appears. <!-- @impl: web-ui/src/components/storage/FileList.tsx::FileList --> <!-- @test: web-ui/src/__tests__/components/FileList.test.tsx (REQ-STOR-016: long folder paths reveal their end two seconds after appearing) --> <!-- @impl: web-ui/src/components/storage/FileList.tsx::folderShortPath --> <!-- @test: web-ui/src/__tests__/components/FileList.test.tsx (FileList — every folder surfaces its ~/ container path (REQ-STOR-016)) -->
@@ -591,6 +591,30 @@ R2 persistence, rclone bisync, quotas, and file browser.
 **Dependencies:** [REQ-STOR-007](#req-stor-007-web-file-browser)
 
 **Verification:** Automated: [storage-browse.test.ts](../../src/__tests__/routes/storage-browse.test.ts), [FileList.test.tsx](../../web-ui/src/__tests__/components/FileList.test.tsx), [StorageBrowser.test.tsx](../../web-ui/src/__tests__/components/StorageBrowser.test.tsx); Manual: [Standalone panel placement](../../documentation/lanes/storage-and-sync.md#standalone-storage-placement)
+
+**Status:** Implemented
+
+---
+
+### REQ-STOR-265: Standalone Storage sizing and scrolling
+
+**Intent:** Keep files and actions reachable in the visible session pane.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. The panel grows and shrinks with its listing within the unobscured active pane, without resizing the workspace. <!-- @impl: web-ui/src/lib/overlay-position.ts::createOverlayPosition --> <!-- @test: web-ui/src/__tests__/components/StoragePanel.test.tsx (keeps a lower Classic split above an overlay keyboard without resizing the viewport) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) --> <!-- @manual: documentation/lanes/storage-and-sync.md#standalone-storage-placement -->
+2. Files scroll beneath pinned controls. Controls scroll independently during sync failures. If both regions cannot fit together, the panel scrolls to keep both selection actions and files reachable. <!-- @impl: web-ui/src/styles/storage-panel.css::.storage-panel-content --> <!-- @impl: web-ui/src/components/StorageBrowser.tsx::SyncNotices --> <!-- @test: web-ui/src/__tests__/components/StorageBrowser.test.tsx (keeps standalone files and Sync available alongside a running session failure) --> <!-- @impl: web-ui/src/styles/storage-panel.css::.storage-panel .storage-browser-header --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) --> <!-- @manual: documentation/lanes/storage-and-sync.md#standalone-storage-placement -->
+3. A long listing error can be scrolled to its Retry action without leaving the pane. <!-- @impl: web-ui/src/styles/storage-panel.css::.storage-panel .storage-error --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) --> <!-- @test: web-ui/src/__tests__/components/StorageBrowser.test.tsx (shows retry button in error state (standalone: %s)) --> <!-- @manual: documentation/lanes/storage-and-sync.md#standalone-storage-placement -->
+
+**Constraints:** Dashboard browser sizing remains separate.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-STOR-016](#req-stor-016-file-browser-presentation-and-traversal-safety)
+
+**Verification:** Manual: [Standalone panel placement](../../documentation/lanes/storage-and-sync.md#standalone-storage-placement)
 
 **Status:** Implemented
 
@@ -2101,7 +2125,7 @@ The migration integrity, safe retry, termination and session-creation constraint
 **Acceptance Criteria:**
 
 1. Active enterprise view-only policy runs before R2 access: attachments and non-viewable inline types return distinct `403 DOWNLOADS_DISABLED`; text, Markdown, HTML-as-text, images, and PDF remain inline. <!-- @impl: src/routes/storage/download.ts::isInlineViewable --> <!-- @impl: src/lib/error-types.ts::DownloadsDisabledError --> <!-- @impl: src/lib/downloads-policy.ts::isDownloadsDisabled --> <!-- @test: src/__tests__/routes/storage-download.test.ts (Storage Download Routes) -->
-2. With verified view-only policy, Storage keeps download controls visible, blocked-looking, and tappable; clicking opens the administrator-disabled notice without fetching the file. <!-- @test: web-ui/src/__tests__/stores/storage.test.ts (REQ-ENTERPRISE-019 AC2: fetched user-profile policy reaches storage controls and opens the blocked-download notice) --> <!-- @impl: web-ui/src/lib/schemas.ts::UserResponseSchema --> <!-- @impl: web-ui/src/lib/download.ts::downloadFile --> <!-- @impl: web-ui/src/stores/storage.ts::storageStore --> <!-- @impl: web-ui/src/App.tsx::AppContent --> <!-- @test: web-ui/src/__tests__/components/StorageBrowser.test.tsx (StorageBrowser / REQ-STOR-016 AC1/AC2 (file browser drawer/bottom-sheet presentation, R2 as source of truth via Worker API)) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (REQ-ENTERPRISE-019 AC2: reopening a cached preview checks the current policy before downloading (%s)) --> <!-- @test: web-ui/src/__tests__/stores/storage.test.ts (REQ-ENTERPRISE-019 AC2: rebuilding the selection with %s cancels a pending download) --> <!-- @impl: web-ui/src/components/FilePreview.tsx::FilePreview --> <!-- @impl: web-ui/src/components/storage/StorageToolbar.tsx::StorageToolbar --> <!-- @test: web-ui/src/__tests__/components/FilePreview.test.tsx (renders the download control blocked when downloadsDisabled, still invoking onDownload) --> <!-- @test: web-ui/src/__tests__/components/StorageBrowser.test.tsx (renders the download control blocked (visible, not the disabled attribute) when downloads are disabled) -->
+2. With verified view-only policy, Storage keeps download controls visible, blocked-looking, and tappable; clicking opens the administrator-disabled notice without fetching the file. <!-- @test: web-ui/src/__tests__/stores/storage.test.ts (REQ-ENTERPRISE-019 AC2: fetched user-profile policy reaches storage controls and opens the blocked-download notice) --> <!-- @impl: web-ui/src/lib/schemas.ts::UserResponseSchema --> <!-- @impl: web-ui/src/lib/download.ts::downloadFile --> <!-- @impl: web-ui/src/stores/storage.ts::storageStore --> <!-- @impl: web-ui/src/App.tsx::AppContent --> <!-- @test: web-ui/src/__tests__/components/StorageBrowser.test.tsx (StorageBrowser / REQ-STOR-016 (standalone and Dashboard R2 browsing)) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (REQ-ENTERPRISE-019 AC2: reopening a cached preview checks the current policy before downloading (%s)) --> <!-- @test: web-ui/src/__tests__/stores/storage.test.ts (REQ-ENTERPRISE-019 AC2: rebuilding the selection with %s cancels a pending download) --> <!-- @impl: web-ui/src/components/FilePreview.tsx::FilePreview --> <!-- @impl: web-ui/src/components/storage/StorageToolbar.tsx::StorageToolbar --> <!-- @test: web-ui/src/__tests__/components/FilePreview.test.tsx (renders the download control blocked when downloadsDisabled, still invoking onDownload) --> <!-- @test: web-ui/src/__tests__/components/StorageBrowser.test.tsx (renders the download control blocked (visible, not the disabled attribute) when downloads are disabled) -->
 3. The resolver never reads policy KV outside enterprise; enterprise reads the stored toggle. <!-- @impl: src/lib/downloads-policy.ts::isDownloadsDisabled --> <!-- @test: src/__tests__/routes/storage-download.test.ts (REQ-ENTERPRISE-019 AC5: enterprise mode %s never enters the policy KV boundary) --> <!-- @test: src/__tests__/routes/storage-download.test.ts (blocks a non-inline (attachment) download with 403 and the DOWNLOADS_DISABLED code) -->
 
 **Constraints:**

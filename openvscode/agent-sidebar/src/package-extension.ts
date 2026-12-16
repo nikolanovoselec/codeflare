@@ -145,10 +145,16 @@ async function validateOfficialClaudeSource(sourceDirectory: string): Promise<vo
   ) {
     throw new Error('Official Claude extension identity or version is invalid');
   }
-  const main = await lstat(join(sourceDirectory, 'extension.js'));
+  // The pinned startup loader compiles or requires the separate extension.js bundle.
+  for (const asset of [OFFICIAL_CLAUDE_EXTENSION.main, 'extension.js']) {
+    const file = await lstat(join(sourceDirectory, asset));
+    if (!file.isFile() || file.isSymbolicLink()) {
+      throw new Error(`Official Claude extension entry point asset is invalid: ${asset}`);
+    }
+  }
   const binary = await lstat(join(sourceDirectory, 'resources', 'native-binary', 'claude'));
-  if (!main.isFile() || main.isSymbolicLink() || !binary.isFile() || binary.isSymbolicLink() || !(binary.mode & 0o111)) {
-    throw new Error('Official Claude extension entry point or binary is invalid');
+  if (!binary.isFile() || binary.isSymbolicLink() || !(binary.mode & 0o111)) {
+    throw new Error('Official Claude extension binary is invalid');
   }
   await rejectForbiddenEntries(sourceDirectory);
 }

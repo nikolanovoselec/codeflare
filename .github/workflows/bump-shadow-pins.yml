@@ -822,13 +822,14 @@ jobs:
 
           The version is pinned in \`Dockerfile\` with a SHA256 checksum - Dependabot can't see it, so \`bump-shadow-pins.yml\` opens this PR weekly.
 
-          **Action required before merge:** Update the SHA256 checksum in Dockerfile:
+          **Action required before merge:** Resolve tag \`v${LAT}\` to its full commit SHA. Review that source and set \`LAZYGIT_COMMIT\` to the verified commit. Hash the source archive, not the prebuilt binary:
           \`\`\`bash
-          curl -fsSL "https://github.com/jesseduffield/lazygit/releases/download/v${LAT}/lazygit_${LAT}_linux_x86_64.tar.gz" | sha256sum
+          set -o pipefail
+          curl -fsSL "https://codeload.github.com/jesseduffield/lazygit/tar.gz/\${LAZYGIT_COMMIT:?}" | sha256sum
           \`\`\`
 
           ## Test plan
-          - [ ] Update \`LAZYGIT_SHA256\` in Dockerfile
+          - [ ] Update \`LAZYGIT_COMMIT\` and \`LAZYGIT_SHA256\` in Dockerfile
           - [ ] CI green (Docker build verifies checksum)
           EOF
           )"
@@ -1505,7 +1506,16 @@ jobs:
           # host paths, or Docker socket are passed to candidate execution.
           marker=$(cat /proc/sys/kernel/random/uuid)
           echo "::stop-commands::$marker"
-          trap 'printf "::%s::\n" "$marker"' EXIT
+          finish_qualification() {
+            local status=$?
+            # Keep candidate output inert, even if it ended without a newline.
+            printf '\n::%s::\n' "$marker"
+            if [[ "$status" != 0 && ( "$PKG" == pi-smart-compact || "$PKG" == pi-smart-session ) ]]; then
+              printf '::error title=Smart Compact qualification failed::%s@%s blocked. Check the isolated log, scripts/patch-pi-smart-compact-repair.mjs and its recovery tests before updating the pin.\n' "$PKG" "$LAT"
+            fi
+            exit "$status"
+          }
+          trap finish_qualification EXIT
           docker run --rm --init --cap-drop=ALL --security-opt=no-new-privileges \
             --user 1000:1000 --env HOME=/tmp --env PKG --env LAT \
             --mount "type=bind,src=$GITHUB_WORKSPACE,dst=/source,readonly" \
@@ -1514,7 +1524,7 @@ jobs:
               tar -C /source --exclude=./.git -cf - . | tar -C "$work" -xf -
               cd "$work"
               bash scripts/ci/qualify-pi-extension.sh
-            '
+            ' 2>&1
 
       - name: Retain qualification receipt
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

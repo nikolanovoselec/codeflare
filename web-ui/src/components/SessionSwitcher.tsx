@@ -33,6 +33,7 @@ interface SessionSwitcherProps {
 }
 
 const SessionSwitcher: Component<SessionSwitcherProps> = (props) => {
+  let trigger!: HTMLDivElement;
   const [isOpen, setIsOpen] = createSignal(false);
   createEffect(() => {
     if (!isOpen()) return;
@@ -78,6 +79,16 @@ const SessionSwitcher: Component<SessionSwitcherProps> = (props) => {
     <div class="session-switcher-wrapper">
       <div
         class={`session-switcher ${isMobile() ? 'session-switcher--mobile' : ''}`}
+        ref={trigger}
+        tabIndex={0}
+        aria-expanded={isOpen()}
+        aria-label={isMobile() ? 'Sessions' : undefined}
+        onKeyDown={event => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            handleToggle();
+          }
+        }}
         data-testid="session-switcher"
         onClick={handleToggle}
         role="button"
@@ -103,6 +114,7 @@ const SessionSwitcher: Component<SessionSwitcherProps> = (props) => {
       </div>
 
       <SessionDropdown
+        anchorRef={trigger}
         isOpen={isOpen()}
         sessions={props.sessions}
         activeSessionId={props.activeSessionId}

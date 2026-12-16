@@ -4,6 +4,21 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-16
+
+- REQ-AGENT-278, REQ-VAULT-022 and REQ-VAULT-037: match neutral workspace icons to the mode trigger’s white base. Preserve the Dashboard shortcut accent, state colors and the available Vault icon’s contrast on running cards.
+- REQ-AGENT-321 and REQ-AGENT-324: match both Vibe history edges, including saved questionnaire summaries, to the 2 CSS px prompt outline.
+- REQ-OPS-025 and REQ-OPS-178: keep both isolated output streams inert and report rejected Smart Compact and Smart Session versions and the patch after command restoration.
+- REQ-AGENT-222 and REQ-AGENT-336: move to Block and separate session navigation, retaining project-scoped SQLite memory and existing anchors.
+- REQ-AGENT-335: honor explicit timeouts on reductions and maps. Bound automatic recovery by spare calls and time remaining at dispatch, without charging for refused requests.
+- REQ-TERM-051 and REQ-TERM-053: separate inline Code launch from card presentation.
+- REQ-STOR-265: keep listing errors, Retry and files reachable when the keyboard leaves too little room for pinned controls.
+- REQ-TERM-052 and REQ-STOR-265: bound the Code switcher to the unobscured pane and keep files reachable during sync failures.
+- REQ-AGENT-002, REQ-GITHUB-331, REQ-TERM-013, REQ-TERM-051 and REQ-TERM-052: mark the last-used choice and keep Code launch surfaces opaque, with inline choices in the switcher.
+- REQ-STOR-016 and REQ-STOR-265: replace the standalone drawer with an opaque, workspace-bounded popover or phone sheet.
+- REQ-AGENT-023: expose pinned uv on the system path independently of root’s private tools.
+- REQ-IDE-059: require the official Claude startup loader and its separate extension bundle before staging.
+
 ## 2026-12-15
 
 - REQ-VAULT-016: reject ambiguous references to a shared heading instead of silently assigning them to the first capture.

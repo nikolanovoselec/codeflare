@@ -1,142 +1,167 @@
-/* Storage Panel Styles — mirrors settings-panel.css pattern */
-
-/* Backdrop */
+/* Standalone session storage. Dashboard browser sizing is independent. */
 .storage-panel-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.5);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity var(--transition-base);
   z-index: 94;
+  background: rgb(0 0 0 / 50%);
 }
-
-.storage-panel-backdrop.open {
-  opacity: 1;
-  pointer-events: auto;
+.storage-panel-backdrop:not(.open), .storage-panel:not(.open) { display: none; }
+.header-storage-button[aria-expanded="true"] {
+  background: var(--color-accent-muted);
+  color: var(--color-accent);
 }
-
-/* Panel */
 .storage-panel {
   position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: 400px;
-  background: var(--color-floating-panel);
-  border-left: 1px solid var(--color-border-subtle);
-  transform: translateX(100%);
-  transition: transform var(--transition-slow);
   z-index: 95;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  box-sizing: border-box;
+  width: 468px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 16px);
+  --storage-title-height: clamp(44px, var(--storage-available, 100dvh) - 160px, 56px);
+  --storage-foot: 16px;
+  --storage-handle: 0px;
+  padding: 0 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid #53656d;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  background: #191f23;
+  color: var(--color-text-primary);
+  font: var(--text-base)/var(--leading-normal) var(--font-mono);
 }
-
-.storage-panel.open {
-  transform: translateX(0);
+.storage-panel::after {
+  content: '';
+  flex: 0 0 var(--storage-foot);
 }
-
-/* Header */
 .storage-panel-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: var(--space-4);
-  border-bottom: 1px solid var(--color-border-subtle);
-  flex-shrink: 0;
+  min-height: var(--storage-title-height);
+  flex: none;
 }
-
 .storage-panel-title {
-  margin: 0;
-  font-size: var(--text-lg);
-  font-weight: var(--font-semibold);
-  color: var(--color-text-primary);
-}
-
-.storage-panel-close-button {
   display: flex;
   align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
+  gap: 10px;
+  margin: 0;
+  font: 600 var(--text-lg) var(--font-mono);
+  text-transform: uppercase;
+}
+.storage-panel-title svg { color: var(--color-accent); }
+.storage-panel-close-button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-right: -10px;
   border-radius: var(--radius-md);
   color: var(--color-text-secondary);
-  transition: all var(--transition-fast);
 }
-
-.storage-panel-close-button:hover {
-  background: var(--color-bg-muted);
-  color: var(--color-text-primary);
-}
-
-/* Content */
+.storage-panel-close-button:hover { background: var(--color-bg-muted); color: var(--color-text-primary); }
 .storage-panel-content {
-  flex: 1;
-  overflow-y: auto;
   display: flex;
   flex-direction: column;
+  /* Below one control (44px), one file (52px) and the two browser borders,
+     let the panel scroll instead of collapsing either region. */
+  min-height: 98px;
 }
-
 .storage-panel-content .storage-browser {
-  flex: 1;
+  flex: 0 1 auto;
   min-height: 0;
+  border: 1px solid #526169;
+  border-radius: var(--radius-lg);
+  background: #141c20;
 }
-
-.storage-panel-content .file-preview {
-  border-top: 1px solid var(--color-border-subtle);
+.storage-panel .storage-drop-zone { flex: 0 1 auto; }
+.storage-panel .storage-error {
+  min-height: 0;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  padding: var(--space-2);
 }
-
-/* Scrollbar styling */
-.storage-panel-content::-webkit-scrollbar {
-  width: 6px;
-}
-
-.storage-panel-content::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.storage-panel-content::-webkit-scrollbar-thumb {
-  background: var(--color-border-subtle);
-  border-radius: var(--radius-full);
-}
-
-.storage-panel-content::-webkit-scrollbar-thumb:hover {
-  background: var(--color-border-default);
-}
-
-/* ======================================
-   Mobile: bottom sheet
-   ====================================== */
+.storage-panel .storage-error > * { flex: none; }
 @media (max-width: 640px) {
   .storage-panel {
-    width: 100vw;
-    top: auto;
+    width: 100%;
+    max-width: 100%;
     bottom: 0;
-    max-height: 70vh;
-    border-left: none;
-    border-top: 1px solid var(--color-border-subtle);
+    right: 0;
+    --storage-foot: max(16px, env(safe-area-inset-bottom));
+    --storage-handle: 14px;
     border-radius: var(--radius-xl) var(--radius-xl) 0 0;
-    transform: translateY(100%);
   }
-
-  .storage-panel.open {
-    transform: translateY(0);
-  }
-
-  .storage-panel-close-button {
-    width: 44px;
-    height: 44px;
+  .storage-panel::before {
+    content: '';
+    flex: none;
+    align-self: center;
+    margin-top: 10px;
+    width: 36px;
+    height: 4px;
+    border-radius: 2px;
+    background: #59666a;
   }
 }
 
-/* Reduced motion */
-@media (prefers-reduced-motion: reduce) {
-  .storage-panel {
-    transition: none;
-  }
-
-  .storage-panel-backdrop {
-    transition: none;
-  }
+.storage-panel .storage-browser-header {
+  flex: none;
+  /* Keep a 52px file row plus both panels' borders below a pinned toolbar.
+     Only scroll the controls themselves when the full stack cannot fit. */
+  box-sizing: border-box;
+  max-height: max(44px, calc(var(--storage-available, 100dvh) - var(--storage-title-height) - var(--storage-foot) - var(--storage-handle) - 56px));
+  overflow-y: auto;
+  padding: 5px 0;
+  gap: 0;
+  background: #202e35;
+  border-color: #44545c;
+}
+.storage-panel .storage-sync-notice {
+  flex: 0 0 calc(100% - 2 * var(--space-3));
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+}
+.storage-panel .storage-breadcrumbs:not(:has(button)) { display: none; }
+.storage-panel .storage-actions {
+  flex-basis: 100%;
+  gap: 0;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.storage-panel .storage-icon-btn {
+  border: none;
+  width: 44px;
+  height: 44px;
+}
+.storage-panel .storage-actions .storage-icon-btn { flex: 1 0 15%; }
+.storage-panel .storage-icon-btn svg { width: 19px; height: 19px; }
+.storage-panel .storage-toolbar-separator { height: 20px; background: #4e6069; }
+.storage-panel .storage-action-btn { flex: 1 1 42%; min-height: 40px; }
+.storage-panel :is(button, .storage-drop-zone):focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+.storage-panel .storage-drop-zone { padding: 0; }
+.storage-panel .storage-item {
+  border-radius: 0;
+  padding: 6px 15px;
+  min-height: 46px;
+  gap: 10px;
+}
+.storage-panel .storage-item + .storage-item { border-top: 1px solid #2c3a40; }
+.storage-panel .storage-item--folder .storage-item-icon { color: var(--color-accent); }
+.storage-panel .storage-item-folder-meta, .storage-panel .storage-item-size {
+  color: #afbec5;
+  font-size: 0.8125rem;
+}
+.storage-panel .storage-item-folder-meta { max-width: 46%; }
+.storage-panel .storage-item-size { width: auto; order: 1; }
+.storage-panel .storage-item-modified { width: auto; }
+.storage-panel .workspace-container-icon { padding: 8px; margin: -8px; opacity: 1; }
+.storage-panel .storage-item:has(.workspace-sync-tooltip) { flex-wrap: wrap; }
+.storage-panel .workspace-sync-tooltip { flex-basis: 100%; max-width: 100%; overflow-wrap: anywhere; }
+@media (max-width: 1023px) {
+  .storage-panel .storage-item { min-height: 52px; }
 }

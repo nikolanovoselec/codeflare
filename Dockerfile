@@ -42,7 +42,7 @@ WORKDIR /src/rclone
 RUN curl -fsSL https://codeload.github.com/rclone/rclone/tar.gz/refs/tags/v1.76.1 -o /tmp/rclone.tar.gz \
     && echo "5fc4291ed3323bf39ea073b030b02afecf0b016d9e465b66d59f03781877cdaf  /tmp/rclone.tar.gz" | sha256sum -c - \
     && tar --strip-components=1 -xzf /tmp/rclone.tar.gz && rm /tmp/rclone.tar.gz \
-    && go mod edit -require=google.golang.org/grpc@v1.85.1 -require=github.com/klauspost/compress@v1.20.5 -require=golang.org/x/net@v0.62.0 \
+    && go mod edit -require=google.golang.org/grpc@v1.86.0 -require=github.com/klauspost/compress@v1.21.0 -require=golang.org/x/net@v0.62.0 \
     && go mod tidy
 COPY scripts/patch-rclone-bisync.py /tmp/patch-rclone-bisync.py
 COPY scripts/prepare-rclone-s3-fixture.py /tmp/prepare-rclone-s3-fixture.py
@@ -67,22 +67,22 @@ RUN mkdir -p /out \
 # ---- Same gh release with the fixed HTML parser dependency (CVE-2026-78661) ----
 FROM rclone-builder AS gh-builder
 WORKDIR /src/gh
-RUN curl -fsSL "https://codeload.github.com/cli/cli/tar.gz/9171e63e7e6028db976bd064d9f65ce62c93d2ff" -o /tmp/gh-src.tar.gz && \
-    echo "f5fd1f9c4ebf2fef092074c4fd032c8d92475c046eb06cbe1da71860dfd5f4e4  /tmp/gh-src.tar.gz" | sha256sum -c - && \
+RUN curl -fsSL "https://codeload.github.com/cli/cli/tar.gz/402901daf95f1035868ff9b3ca73ed4e5a9c9e5c" -o /tmp/gh-src.tar.gz && \
+    echo "59a7bcf13f91b10d83998c8a5d34728377c1bde2d92570902ff36d0f83d94953  /tmp/gh-src.tar.gz" | sha256sum -c - && \
     tar --strip-components=1 -xzf /tmp/gh-src.tar.gz && rm /tmp/gh-src.tar.gz && \
-    go mod edit -require=golang.org/x/net@v0.62.0 && go mod tidy && \
-    GH_VERSION=2.106.1-codeflare-xnet1 SOURCE_DATE_EPOCH=1796342185 GO_LDFLAGS="-s -w" go run script/build.go bin/gh && \
+    go mod edit -require=golang.org/x/net@v0.63.0 && go mod tidy && \
+    GH_VERSION=2.107.0-codeflare-xnet1 SOURCE_DATE_EPOCH=1796924727 GO_LDFLAGS="-s -w" go run script/build.go bin/gh && \
     cp bin/gh /out/gh && \
     go version -m /out/gh | grep -E '^/out/gh: go1\.27\.5$' && \
-    go version -m /out/gh | grep -E 'dep[[:space:]]+golang.org/x/net[[:space:]]+v0\.62\.0([[:space:]]|$)' && \
+    go version -m /out/gh | grep -E 'dep[[:space:]]+golang.org/x/net[[:space:]]+v0\.63\.0([[:space:]]|$)' && \
     /out/gh --version
 
 # ---- Unchanged lazygit release rebuilt with the pinned, fixed Go toolchain ----
 FROM rclone-builder AS lazygit-builder
 WORKDIR /src/lazygit
-RUN LAZYGIT_VERSION="0.67.0" && \
-    LAZYGIT_COMMIT="22173ce7dd3b29cb1c78dee762666de5b243f0e2" && \
-    LAZYGIT_SHA256="9d722c2e10695c42272a9ed9c46c1023bb73f7faf469ccd4874d0726f34cd2bf" && \
+RUN LAZYGIT_VERSION="0.68.0" && \
+    LAZYGIT_COMMIT="3cabfd90fd2eef7dac055785277f80218f880cd4" && \
+    LAZYGIT_SHA256="d679e810cdbc3b0ba3619f065d43d06952237733f51a3b4b06c27cde847d5d40" && \
     curl -fsSL "https://codeload.github.com/jesseduffield/lazygit/tar.gz/${LAZYGIT_COMMIT}" -o /tmp/lazygit-src.tar.gz && \
     echo "${LAZYGIT_SHA256}  /tmp/lazygit-src.tar.gz" | sha256sum -c - && \
     tar --strip-components=1 -xzf /tmp/lazygit-src.tar.gz && rm /tmp/lazygit-src.tar.gz && \
@@ -362,12 +362,12 @@ RUN CODE_SERVER_VERSION="4.150.0" && \
     IDE_TAR_OVERLAY_SHA512="898ae8487bff895b3905fcbbb97099553c9eeb8a1e72a1044cfde3bf192c0dc2657fc13786b787632853f90bbb6fe2609e2762b4b6906e4e19ba33409cf117f7" && \
     CODE_SERVER_WS_VERSION="8.23.1" && \
     CODE_SERVER_WS_SHA512="d6bcd60d237434e8b7b69c201ec404c63591a0a506b630a427681945a691b738582dba0ccad388f698fd3d4ef20a0637edabaa75de0ec8ba1f6436e47ae6663c" && \
-    BRACE_EXPANSION_VERSION="5.1.2" && \
-    BRACE_EXPANSION_SHA512="10b858dc911eac805b8605beae1d3ff2096464068caa7d71dc102fa77c9350b4841a8ccc2bfe4f4fa59374182c76f26ac309afecc01034ec9d7d86ef2b55607f" && \
-    UNDICI_NPM_VERSION="6.29.1" && \
-    UNDICI_NPM_SHA512="12f46552dfd0a8012f5dd41e44c6147f0390b1fce90f3b7292b1b6a3018413fac1381a18bfdb85dfd673b0d0e1e254c51e14ebd973998ca91882e783d7666618" && \
-    UNDICI_IDE_VERSION="7.30.3" && \
-    UNDICI_IDE_SHA512="6656fe41dcc45b7fa3dd8b791b2032702ee714786b19069984ad02eb9596b254ef121d75b0ddc6e4490191ba05b7e75c359106485b8add7a034aae98aa65e8e5" && \
+    BRACE_EXPANSION_VERSION="5.1.4" && \
+    BRACE_EXPANSION_SHA512="ebbc5b0661ec2d4c9bc14b15dc66a4cc3abf21c684edb770aa3dc155ab1fe3b464c6d8474bc8d65130d5c9da0e0c68885096ec82a0e5208f5200803cdd895f1d" && \
+    UNDICI_NPM_VERSION="6.29.2" && \
+    UNDICI_NPM_SHA512="0be5268f28485fa93d32daf756dc683d4e859b1578e0c4845ffcbf4d2246ebb3a400061dac253205ff55f561867a38a72a6ff1def8fd098093985e4d57472adb" && \
+    UNDICI_IDE_VERSION="7.30.5" && \
+    UNDICI_IDE_SHA512="8b743bcf2a95faa3b0552594b482ebd265d342dd2851ebc5a1b6f208a890d8c64a818b9f6de978f91b5d4dc7ef16df3d83490868b913cee62c35936b50d9f01c" && \
     PACOTE_VERSION="21.5.3" && \
     PACOTE_SHA512="5c01e7c51cc444f5bf637b0b68281f51575f3f90e2d4ad308945ac0da2b8adea1dbb6d0a974a5565cc3c31d7762da2ec529a2de982d538482622a3042fd4e3a2" && \
     BASIC_FTP_VERSION="6.2.6" && \
@@ -560,8 +560,8 @@ COPY .cache-bust /tmp/.cache-bust
 COPY preseed/silverbullet/ /opt/silverbullet-preseed/
 
 # Install an integrity-pinned gh release built with Go 1.27.3 (CVE-2026-111943).
-RUN GH_VERSION="2.106.1" && \
-    GH_SHA256="a59bff59fb9652db1047e4574d0cdfb8be907fbc46921edea60555b3a43abcf8" && \
+RUN GH_VERSION="2.107.0" && \
+    GH_SHA256="eef63efde703127117947baa68b4b21d29b3959a839a5ff131bcbad5e1967ba2" && \
     curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 30 \
       "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_amd64.deb" \
       -o /tmp/gh.deb && \
@@ -571,7 +571,7 @@ RUN GH_VERSION="2.106.1" && \
     rm /tmp/gh.deb /usr/bin/gh
 # Retain official support files; replace only the dependency-rebuilt executable.
 COPY --from=gh-builder /out/gh /usr/bin/gh
-RUN gh --version | grep -F "gh version 2.106.1-codeflare-xnet1"
+RUN gh --version | grep -F "gh version 2.107.0-codeflare-xnet1"
 
 # Privileged npm tools execute user code, hold OAuth tokens, or participate in
 # image builds. Install from one committed lock so exact package bytes and
@@ -649,9 +649,9 @@ RUN --mount=from=openvscode-official-claude-extension,source=/out,target=/codefl
 # only in bump-shadow-pins.yml; image builds consume this committed identity,
 # never the mutable manifest or installer. Verify before reading archive members.
 # The 512 MiB extraction ceiling is a resource bound, not a per-release size pin.
-ARG ANTIGRAVITY_VERSION=1.5.28
-ARG ANTIGRAVITY_URL=https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.28-5974023193100288/linux-x64/cli_linux_x64.tar.gz
-ARG ANTIGRAVITY_SHA512=011437903a2f6ecd91e7ad84730a8601429ae143efdbd3ffe1878147674bd5d083a692d6af5324dd85bb81806d7e78deacf0b97b2cb24e5a75711699597ebc11
+ARG ANTIGRAVITY_VERSION=1.5.31
+ARG ANTIGRAVITY_URL=https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.31-6688508300099584/linux-x64/cli_linux_x64.tar.gz
+ARG ANTIGRAVITY_SHA512=b9ac5518d117a83a2e785a9d8e82f923a3b90fc2babf412fce90d374d82627a1b40e3b54896420e70b2cb2ecbdd92ba83f14b1400ca543d377da1ade3437bb9b
 RUN if node /opt/codeflare/scripts/coding-agent-selection.mjs has "$CODEFLARE_CODING_AGENTS" antigravity; then \
       curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 30 --max-time 300 --max-filesize 268435456 "$ANTIGRAVITY_URL" -o /tmp/agy.tar.gz && \
       printf '%s  %s\n' "$ANTIGRAVITY_SHA512" /tmp/agy.tar.gz | sha512sum -c - && \
@@ -821,8 +821,8 @@ RUN node -e "import('/opt/codeflare/browser-run-mcp/index.mjs').then(() => conso
 # ---------------------------------------------------------------------------
 # Upstream 0.9.72+ auto-refresh must not replace signed managed skills.
 ENV GRAPHIFY_NO_AUTO_REFRESH=1
-ARG UV_VERSION=0.13.12
-ARG UV_X86_64_LINUX_SHA256=0bc2e0afabc7791518b20545e54bc5dec8c401b4063ce4b5060133a73210f8ee
+ARG UV_VERSION=0.13.13
+ARG UV_X86_64_LINUX_SHA256=f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9
 COPY preseed/agents/claude/plugins/graphify/.claude-plugin/plugin.json /tmp/graphify-plugin.json
 RUN <<'EOF'
 set -e
@@ -831,11 +831,11 @@ set -e
 UV_ARCHIVE=/tmp/uv-x86_64-unknown-linux-gnu.tar.gz
 curl -fsSL "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-x86_64-unknown-linux-gnu.tar.gz" -o "$UV_ARCHIVE"
 echo "${UV_X86_64_LINUX_SHA256}  $UV_ARCHIVE" | sha256sum -c -
-mkdir -p /root/.local/bin
 tar -xzf "$UV_ARCHIVE" -C /tmp
-install -m 0755 /tmp/uv-x86_64-unknown-linux-gnu/uv /root/.local/bin/uv
+install -m 0755 /tmp/uv-x86_64-unknown-linux-gnu/uv /usr/local/bin/uv
 rm -rf "$UV_ARCHIVE" /tmp/uv-x86_64-unknown-linux-gnu
-export PATH="/root/.local/bin:$PATH"
+test "$(command -v uv)" = /usr/local/bin/uv
+test "$(uv --version | cut -d ' ' -f 2)" = "$UV_VERSION"
 
 VER=$(jq -r '.version // empty' /tmp/graphify-plugin.json)
 if [ -z "$VER" ]; then
@@ -885,9 +885,6 @@ uv tool run --from graphifyy python3 -c "import graphify.serve; from importlib.m
 rm -f /tmp/graphify-plugin.json
 
 EOF
-
-# Make uv-installed shims available to all users (entrypoint runs as root)
-ENV PATH="/root/.local/bin:${PATH}"
 
 # V8 compile cache warm-up: Pre-populate Node.js V8 compile cache at Docker build time.
 # Running --version triggers V8 to compile and cache bytecode for each CLI's JavaScript.
@@ -983,11 +980,12 @@ RUN --network=none mkdir -p /opt/codeflare/jiti-warm-tmp /home/user/.pi/agent &&
     ask_user_source="/opt/codeflare/pi-agent/npm/node_modules/@juicesharp/rpiv-ask-user-question/index.ts" && \
     todo_source="/opt/codeflare/pi-agent/npm/node_modules/@juicesharp/rpiv-todo/index.ts" && \
     web_source="/opt/codeflare/pi-agent/npm/node_modules/pi-web-access/dist/index.js" && \
+    smart_session_source="/opt/codeflare/pi-agent/npm/node_modules/pi-smart-session/dist/extension.js" && \
     smart_compact_source="/opt/codeflare/pi-agent/npm/node_modules/pi-smart-compact/dist/index.js" && \
     context_source="/opt/codeflare/pi-agent/npm/node_modules/context-mode/pi/index.js" && \
     hermes_source="/opt/codeflare/pi-agent/npm/node_modules/pi-hermes-memory/src/index.ts" && \
     set -- "$todo_loop_source" "$goal_source" "$plan_source" "$open_tui_source" "$evaluate_source" "$codex_fast_source" "$subagents_source" "$mcp_source" \
-      "$advisor_source" "$ask_user_source" "$todo_source" "$web_source" "$smart_compact_source" "$context_source" && \
+      "$advisor_source" "$ask_user_source" "$todo_source" "$web_source" "$smart_compact_source" "$smart_session_source" "$context_source" && \
     HOME=/home/user PI_OFFLINE=1 node /opt/codeflare/scripts/verify-pi-lockstep.mjs --verify-jiti-inventory \
       /opt/codeflare/pi-agent/npm/node_modules/@earendil-works/pi-coding-agent/dist/index.js /home/user/.pi/agent "$@" "$hermes_source" && \
     pi_warm=/opt/codeflare/pi-agent/npm/node_modules/.bin/pi && \

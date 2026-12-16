@@ -736,7 +736,8 @@ None.
 
 **Acceptance Criteria:**
 
-1. Codeflare dropdowns and popups, including Operators, nested action menus, repository clone and restore notifications, the in-session Storage drawer and phone sheets, use a 90%-opaque background without backdrop blur or fading ordinary text, icons or controls. <!-- @impl: web-ui/src/styles/layout.css::.repository-restore-notice --> <!-- @impl: web-ui/src/styles/storage-panel.css::.storage-panel --> <!-- @impl: web-ui/src/styles/design-tokens.css::--color-floating-panel = rgba(31, 31, 34, 0.9) --> <!-- @impl: web-ui/src/styles/header.css::.operator-activity-panel --> <!-- @impl: web-ui/src/styles/session-context-menu.css::.session-context-menu --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkFloatingPanels) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#req-term-013-manual-qualification -->
+1. Codeflare dropdowns, popups and sheets use a 90%-opaque background except standalone Storage, Code’s agent picker and Code’s session switcher, which are fully opaque. Do not blur the backdrop or fade ordinary text, icons or controls. <!-- @impl: web-ui/src/styles/create-session-dialog.css::.create-session-dialog--agent --> <!-- @impl: web-ui/src/styles/session-dropdown.css::.session-dropdown--code --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) --> <!-- @impl: web-ui/src/styles/layout.css::.repository-restore-notice --> <!-- @impl: web-ui/src/styles/storage-panel.css::.storage-panel --> <!-- @impl: web-ui/src/styles/design-tokens.css::--color-floating-panel = rgba(31, 31, 34, 0.9) --> <!-- @impl: web-ui/src/styles/header.css::.operator-activity-panel --> <!-- @impl: web-ui/src/styles/session-context-menu.css::.session-context-menu --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkFloatingPanels) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#req-term-013-manual-qualification -->
+2. The open Code session switcher stays within the unobscured active pane as the keyboard or viewport changes. <!-- @impl: web-ui/src/lib/overlay-position.ts::createOverlayPosition --> <!-- @test: web-ui/src/__tests__/components/SessionDropdown.test.tsx (keeps the open Code switcher opaque and above the keyboard across phone breakpoints) -->
 
 **Constraints:** [REQ-AGENT-297](agents.md#req-agent-297-readable-chat-overlays) governs Chat’s own overlays.
 
@@ -744,7 +745,7 @@ None.
 
 **Dependencies:** None.
 
-**Verification:** Manual: [Desktop and phone panels](../../documentation/lanes/terminal-and-ide.md#req-term-013-manual-qualification)
+**Verification:** Automated: [Switcher bounds](../../web-ui/src/__tests__/components/SessionDropdown.test.tsx), [Panel presentation](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Desktop and phone panels](../../documentation/lanes/terminal-and-ide.md#req-term-013-manual-qualification)
 
 **Status:** Implemented
 
@@ -764,7 +765,7 @@ None.
 4. The control launches MultiView when at least two sessions are selected. <!-- @impl: web-ui/src/components/SessionDropdown.tsx::SessionDropdown --> <!-- @test: web-ui/src/__tests__/components/SessionSwitcher.test.tsx (REQ-TERM-013: creates MultiView from selected session ids and delegates opening to Layout) -->
 5. Selecting beyond the viewport capacity is rejected without changing the existing selected set. <!-- @impl: web-ui/src/components/SessionDropdown.tsx::SessionDropdown --> <!-- @test: web-ui/src/__tests__/components/SessionDropdown.test.tsx (REQ-TERM-013: rejects selection beyond desktop capacity without changing selected sessions) -->
 6. Selected session rows expose a selected state using the success visual variant. <!-- @impl: web-ui/src/components/SelectableSessionCard.tsx::SelectableSessionCard --> <!-- @impl: web-ui/src/styles/session-dropdown.css::.session-dropdown__selectable-card--selected --> <!-- @manual -->
-7. Over Chat, terminal and IDE, the in-session popover and mobile sheet use a single [REQ-TERM-052](#req-term-052-floating-panel-presentation) background behind both cards and gaps. <!-- @impl: web-ui/src/styles/session-dropdown.css::.session-dropdown = rgba(31, 31, 34, 0.9) --> <!-- @test: web-ui/src/__tests__/components/SessionDropdown.test.tsx (REQ-TERM-013 AC7: switcher backing) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#req-term-013-manual-qualification -->
+7. Over Chat, terminal and IDE, the in-session popover and mobile sheet use a single [REQ-TERM-052](#req-term-052-floating-panel-presentation) background behind both cards and gaps. <!-- @impl: web-ui/src/styles/session-dropdown.css::.session-dropdown --> <!-- @impl: web-ui/src/styles/session-dropdown.css::.session-dropdown--code --> <!-- @test: web-ui/src/__tests__/components/SessionDropdown.test.tsx (keeps the open Code switcher opaque and above the keyboard across phone breakpoints) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#req-term-013-manual-qualification -->
 
 **Constraints:**
 
@@ -810,6 +811,30 @@ None.
 **Dependencies:** [REQ-GITHUB-334](github.md#req-github-334-recent-sessions-in-the-vibe-summary), [REQ-SESSION-248](session-lifecycle.md#req-session-248-session-card-summaries)
 
 **Verification:** Automated: [Switcher label](../../web-ui/src/__tests__/components/SessionSwitcher.test.tsx), [Switcher order](../../web-ui/src/__tests__/components/SessionDropdown.test.tsx), [card layout](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Switcher presentation](../../documentation/lanes/terminal-and-ide.md#req-term-013-manual-qualification)
+
+**Status:** Implemented
+
+---
+
+### REQ-TERM-053: Inline Code session launch
+
+**Intent:** Start a session from the Code switcher without opening a second dialog.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. In Code, New Session toggles the allowed choices inline above the cards. <!-- @impl: web-ui/src/components/SessionDropdown.tsx::SessionDropdown --> <!-- @test: web-ui/src/__tests__/components/SessionDropdown.test.tsx (toggles allowed Code agents inline without another dialog (mobile: %s)) -->
+2. Escape collapses the choices and returns focus to New Session without closing the switcher. <!-- @impl: web-ui/src/components/SessionDropdown.tsx::SessionDropdown --> <!-- @test: web-ui/src/__tests__/components/SessionDropdown.test.tsx (collapses the inline picker on Escape and returns focus to New Session without closing the switcher) -->
+3. Selecting an agent launches once and closes the switcher. <!-- @impl: web-ui/src/components/SessionDropdown.tsx::SessionDropdown --> <!-- @test: web-ui/src/__tests__/components/SessionDropdown.test.tsx (launches the chosen inline agent in one click and closes the switcher) -->
+
+**Constraints:** Vibe keeps its direct launch flow.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AGENT-002](agents.md#req-agent-002-agent-selection-at-session-creation)
+
+**Verification:** Automated: [Inline choices, dismissal and launch](../../web-ui/src/__tests__/components/SessionDropdown.test.tsx)
 
 **Status:** Implemented
 
