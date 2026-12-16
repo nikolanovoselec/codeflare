@@ -6669,7 +6669,8 @@ None.
 
 - Reviewer and CI lifecycles remain independent.
 - The root launches every reviewer together before any required CI monitoring.
-- Submit the resolver's unchanged request once per authorized attempt as a fresh `ci-monitor`. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::ciLaunchProblems --> <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-170: only the exact CI request can reserve the round before a receipt) --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-080: retained monitor identity prevents disguised resume but allows a fresh replacement) -->
+- Submit the resolver's unchanged request once per authorized attempt as a fresh `ci-monitor`. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::ciLaunchProblems --> <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-170: only the exact CI request can reserve the round before a receipt) -->
+- The active round blocks resumes of its reviewer and CI monitor IDs even after settlement, regardless of declared type, without restricting unrelated resumes. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-080: retained monitor identity prevents disguised resume but allows a fresh replacement) -->
 - CI attempts must not overlap. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-170: a stalled CI monitor cannot overlap or launch a fourth attempt) -->
 - Replace a settled monitor only without a recoverable verdict, never after a user stop or three consecutive watchdog stalls. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-170: a stalled CI monitor cannot overlap or launch a fourth attempt) --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-170: consumed CI errors settle once and a user stop ends replacement) -->
 - Git commands create no second CI trigger.
@@ -8082,7 +8083,7 @@ None.
 **Acceptance Criteria:**
 
 1. Resume attempts for queued or running retained subagents are rejected before their state can be mutated. <!-- @impl: preseed/agents/pi/extensions/subagent-resume-guard.ts::subagentResumeGuard --> <!-- @test: src/__tests__/lib/pi-subagent-resume-guard.test.ts (REQ-AGENT-159: active subagent resume guard) -->
-2. Settled and unknown records retain upstream resume and not-found behavior. <!-- @impl: preseed/agents/pi/extensions/subagent-resume-guard.ts::subagentResumeBlockReason --> <!-- @test: src/__tests__/lib/pi-subagent-resume-guard.test.ts (allows upstream resume handling for %s records) --> <!-- @test: src/__tests__/lib/pi-subagent-resume-guard.test.ts (allows upstream not-found handling for an unknown record) -->
+2. The generic guard leaves settled and unknown records to upstream resume and not-found handling, subject to the [active round’s protected IDs](#req-agent-080-unified-pi-pr-boundary-launch-plan). <!-- @impl: preseed/agents/pi/extensions/subagent-resume-guard.ts::subagentResumeBlockReason --> <!-- @test: src/__tests__/lib/pi-subagent-resume-guard.test.ts (allows upstream resume handling for %s records) --> <!-- @test: src/__tests__/lib/pi-subagent-resume-guard.test.ts (allows upstream not-found handling for an unknown record) -->
 
 **Constraints:**
 
