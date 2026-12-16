@@ -737,6 +737,7 @@ None.
 **Acceptance Criteria:**
 
 1. Codeflare dropdowns, popups and sheets use a 90%-opaque background except standalone Storage, Code’s agent picker and Code’s session switcher, which are fully opaque. Do not blur the backdrop or fade ordinary text, icons or controls. <!-- @impl: web-ui/src/styles/create-session-dialog.css::.create-session-dialog--agent --> <!-- @impl: web-ui/src/styles/session-dropdown.css::.session-dropdown--code --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) --> <!-- @impl: web-ui/src/styles/layout.css::.repository-restore-notice --> <!-- @impl: web-ui/src/styles/storage-panel.css::.storage-panel --> <!-- @impl: web-ui/src/styles/design-tokens.css::--color-floating-panel = rgba(31, 31, 34, 0.9) --> <!-- @impl: web-ui/src/styles/header.css::.operator-activity-panel --> <!-- @impl: web-ui/src/styles/session-context-menu.css::.session-context-menu --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkFloatingPanels) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#req-term-013-manual-qualification -->
+2. The open Code session switcher stays within the unobscured active pane as the keyboard or viewport changes. <!-- @impl: web-ui/src/lib/overlay-position.ts::createOverlayPosition --> <!-- @test: web-ui/src/__tests__/components/SessionDropdown.test.tsx (keeps the open Code switcher opaque and above the keyboard across phone breakpoints) -->
 
 **Constraints:** [REQ-AGENT-297](agents.md#req-agent-297-readable-chat-overlays) governs Chat’s own overlays.
 
@@ -744,7 +745,7 @@ None.
 
 **Dependencies:** None.
 
-**Verification:** Manual: [Desktop and phone panels](../../documentation/lanes/terminal-and-ide.md#req-term-013-manual-qualification)
+**Verification:** Automated: [Switcher bounds](../../web-ui/src/__tests__/components/SessionDropdown.test.tsx), [Panel presentation](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Desktop and phone panels](../../documentation/lanes/terminal-and-ide.md#req-term-013-manual-qualification)
 
 **Status:** Implemented
 

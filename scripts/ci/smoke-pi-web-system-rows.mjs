@@ -1632,15 +1632,25 @@ try {
         || toolbar.getBoundingClientRect().top !== top) throw Error(width + ': Storage must grow, then scroll files only');
     zone.innerHTML = file;
     if (storage.offsetHeight !== small) throw Error(width + ': Storage did not shrink after navigating back');
+    storage.style.width = '360px';
     storage.style.maxHeight = '184px';
     storage.style.setProperty('--storage-available', '184px');
     const controls = storage.querySelector('.storage-browser-header');
     controls.innerHTML = '<button class="storage-icon-btn">Up</button><nav class="storage-breadcrumbs"><button>Uploads</button></nav>'
       + '<div class="storage-actions">' + '<button class="storage-icon-btn">+</button>'.repeat(6)
-      + '<button class="storage-action-btn">Delete 1</button><button class="storage-action-btn">Download 1</button></div>';
+      + '<button class="storage-action-btn">Delete 1</button><button class="storage-action-btn">Download 1</button></div>'
+      + '<div class="storage-sync-notice storage-sync-notice--error" role="status">Sync failed. If local disk is full, free local space, then click the cloud Sync now button to retry. Deleting only from R2 does not immediately free local disk space.</div>';
     zone.innerHTML = file.repeat(30);
-    controls.scrollTop = controls.scrollHeight;
+    const notice = controls.querySelector('[role="status"]');
     const controlTop = controls.getBoundingClientRect().top;
+    controls.scrollTop = controls.scrollHeight;
+    if (!notice.offsetHeight || notice.getBoundingClientRect().bottom > controls.getBoundingClientRect().bottom + 1) {
+      throw Error(width + ': sync recovery message clipped in a short pane');
+    }
+    controls.scrollTop += notice.getBoundingClientRect().top - controlTop;
+    if (notice.getBoundingClientRect().top < controlTop - 1) throw Error(width + ': sync error start unreachable');
+    const selection = controls.querySelector('.storage-action-btn');
+    controls.scrollTop += selection.getBoundingClientRect().top - controlTop - 2;
     for (const action of controls.querySelectorAll('.storage-action-btn')) {
       const rect = action.getBoundingClientRect();
       if (rect.top < controlTop - 1 || rect.bottom > controls.getBoundingClientRect().bottom + 1) {

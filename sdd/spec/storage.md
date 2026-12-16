@@ -604,8 +604,8 @@ R2 persistence, rclone bisync, quotas, and file browser.
 
 **Acceptance Criteria:**
 
-1. The panel grows and shrinks with its listing within the unobscured active pane, without resizing the workspace. <!-- @impl: web-ui/src/lib/overlay-position.ts::createOverlayPosition --> <!-- @test: web-ui/src/__tests__/components/StoragePanel.test.tsx (keeps a lower Classic split above an overlay keyboard without resizing the viewport) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) -->
-2. Files scroll beneath the pinned controls. In short panes the controls can scroll independently so both selection actions remain reachable. <!-- @impl: web-ui/src/styles/storage-panel.css::.storage-panel .storage-browser-header --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) -->
+1. The panel grows and shrinks with its listing within the unobscured active pane, without resizing the workspace. <!-- @impl: web-ui/src/lib/overlay-position.ts::createOverlayPosition --> <!-- @test: web-ui/src/__tests__/components/StoragePanel.test.tsx (keeps a lower Classic split above an overlay keyboard without resizing the viewport) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) --> <!-- @manual: documentation/lanes/storage-and-sync.md#standalone-storage-placement -->
+2. Files scroll beneath the pinned controls. In short panes the controls can scroll independently so both selection actions and the file list remain reachable even during sync failures. <!-- @impl: web-ui/src/components/StorageBrowser.tsx::SyncNotices --> <!-- @test: web-ui/src/__tests__/components/StorageBrowser.test.tsx (keeps standalone files and Sync available alongside a running session failure) --> <!-- @impl: web-ui/src/styles/storage-panel.css::.storage-panel .storage-browser-header --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) --> <!-- @manual: documentation/lanes/storage-and-sync.md#standalone-storage-placement -->
 
 **Constraints:** Dashboard browser sizing remains separate.
 
@@ -613,7 +613,7 @@ R2 persistence, rclone bisync, quotas, and file browser.
 
 **Dependencies:** [REQ-STOR-016](#req-stor-016-file-browser-presentation-and-traversal-safety)
 
-**Verification:** Automated: [Pane bounds](../../web-ui/src/__tests__/components/StoragePanel.test.tsx), [Browser geometry](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Standalone panel placement](../../documentation/lanes/storage-and-sync.md#standalone-storage-placement)
+**Verification:** Automated: [Sync feedback](../../web-ui/src/__tests__/components/StorageBrowser.test.tsx), [Pane bounds](../../web-ui/src/__tests__/components/StoragePanel.test.tsx), [Browser geometry](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Standalone panel placement](../../documentation/lanes/storage-and-sync.md#standalone-storage-placement)
 
 **Status:** Implemented
 

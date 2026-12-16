@@ -104,6 +104,11 @@
   background: #202e35;
   border-color: #44545c;
 }
+.storage-panel .storage-sync-notice {
+  flex: 0 0 calc(100% - 2 * var(--space-3));
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+}
 .storage-panel .storage-breadcrumbs:not(:has(button)) { display: none; }
 .storage-panel .storage-actions {
   flex-basis: 100%;

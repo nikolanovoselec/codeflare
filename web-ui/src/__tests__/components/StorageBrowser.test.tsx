@@ -1249,6 +1249,16 @@ describe('StorageBrowser / REQ-STOR-016 (standalone and Dashboard R2 browsing)',
       expect(mockSyncNow).toHaveBeenCalledTimes(1);
     });
 
+    it('keeps standalone files and Sync available alongside a running session failure', () => {
+      mockSessionSyncStatus = 'failed';
+      mockObjects = [{ key: 'notes.md', size: 1024, lastModified: '2024-01-15T11:00:00Z' }];
+      render(() => <StorageBrowser standalone />);
+      expect(screen.getByText(/If local disk is full, free local space/)).toBeVisible();
+      expect(screen.getByTestId('storage-sync-now-btn')).toBeEnabled();
+      fireEvent.click(screen.getByTitle('Selection mode'));
+      expect(within(screen.getByTestId('file-notes.md')).getByRole('checkbox')).toBeEnabled();
+    });
+
     it('shows a recovery notice and leaves the cloud button usable after sync failure', () => {
     // REQ-STOR-041: disk-space recovery remains explicit and observable.
       mockSessionSyncStatus = 'failed';
