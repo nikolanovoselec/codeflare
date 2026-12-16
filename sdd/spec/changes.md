@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-16
 
+- REQ-OPS-025: identify the blocked Smart Compact version and image patch in a trusted Shadow Pins error annotation.
+- REQ-AGENT-335: give automatic summaries and repairs more time across providers and custom models. Fast and Balanced can repair a rejected draft with one unused call.
 - REQ-TERM-051 and REQ-TERM-053: separate inline Code launch from card presentation.
 - REQ-STOR-265: keep listing errors, Retry and files reachable when the keyboard leaves too little room for pinned controls.
 - REQ-TERM-052 and REQ-STOR-265: bound the Code switcher to the unobscured pane and keep files reachable during sync failures.

@@ -55,7 +55,7 @@ test('REQ-OPS-025: Smart Compact rejects incompatible candidates without writing
   assert.equal(readFileSync(entry, 'utf8'), drift);
 });
 
-async function createFixture(t) {
+async function createFixture(t, customModel) {
   const { temp, pkg, entry } = copyBundle(t);
   const prepared = prepare(pkg);
   assert.equal(prepared.status, 0, prepared.stderr);
@@ -70,18 +70,20 @@ async function createFixture(t) {
   symlinkSync(deps, join(temp, 'node_modules'), 'dir');
   const path = join(pkg, 'dist/index.mjs');
   const code = readFileSync(entry, 'utf8');
-  const symbols = 'summarizeConversation, verifyAndPatch, assembleFallback, makeTokenEstimator, createServices, resolveCallBudget, BudgetGuard, PROFILES, notifySummaryFallback, summarySourceOf, previewMergedContinuity';
+  const symbols = 'createModelRuntimeLlmClient, summarizeConversation, verifyAndPatch, assembleFallback, makeTokenEstimator, createServices, resolveCallBudget, resolveOutputBudget, BudgetGuard, MODE_POLICIES, PROFILES, notifySummaryFallback, summarySourceOf, previewMergedContinuity';
   writeFileSync(path, `${code}\nexport {${symbols}};\n`);
-  const { summarizeConversation, verifyAndPatch, assembleFallback, makeTokenEstimator,
-    createServices, resolveModels, resolveCallBudget, BudgetGuard, PROFILES,
+  const { createModelRuntimeLlmClient, summarizeConversation, verifyAndPatch, assembleFallback, makeTokenEstimator,
+    createServices, resolveModels, resolveCallBudget, resolveOutputBudget, BudgetGuard, MODE_POLICIES, PROFILES,
     notifySummaryFallback, summarySourceOf, previewMergedContinuity } = await import(pathToFileURL(path).href);
   assert.equal(resolveCallBudget(10, 'thorough', undefined, true), 4);
-  const model = { provider: 'openai-codex', id: 'fixture-active', api: 'openai-codex-responses', contextWindow: 500_000, maxTokens: 32_000 };
-  const ctx = { cwd: temp, hasUI: false, model, modelRegistry: {
+  const active = { provider: 'openai-codex', id: 'fixture-active', api: 'openai-codex-responses',
+    reasoning: true, contextWindow: 500_000, maxTokens: 32_000 };
+  const model = customModel ? { ...active, id: 'fixture/custom', ...customModel } : active;
+  const ctx = { cwd: temp, hasUI: false, model: active, modelRegistry: {
     getAvailable: () => [{ ...model, id: 'fixture-registry-default' }, model],
-    find: (_provider, id) => id === model.id ? model : undefined,
+    find: (provider, id) => provider === model.provider && id === model.id ? model : undefined,
   } };
-  const config = { zeroCallEnabled: false, maxLlmCalls: 10, summaryModel: null,
+  const config = { zeroCallEnabled: false, maxLlmCalls: 10, summaryModel: customModel ? `${model.provider}/${model.id}` : null,
     segmentationModel: null, verificationModel: null };
   const { sumModel, segModel, verifyModel } = resolveModels(ctx, undefined, config);
   const constraint = 'Do not publish without explicit approval';
@@ -98,6 +100,7 @@ async function createFixture(t) {
     stopReason: 'stop', usage: { input: 100, output: 50, totalTokens: 150 } });
   async function run(name, draft, repairs, {
     size = 8, batchMaxTokens = 400, singlePass = false, automatic = true, truncateFirstBatch = false,
+    mode = 'thorough', delays, codexWatchdogMs = 0, timeoutMs = 300_000, separateVerifier = false,
     maxCalls = config.maxLlmCalls, constraints = extraction.constraints, previousState = null,
   } = {}) {
     const messages = Array.from({ length: size }, (_, index) => ({ role: 'user', timestamp: 100 + index,
@@ -108,8 +111,10 @@ async function createFixture(t) {
     const covered = new Set();
     const providerRoutes = [];
     let exploration = 0, repair = 0, batch = 0;
-    const budget = new BudgetGuard(resolveCallBudget(maxCalls, 'thorough', undefined, automatic), 300_000, undefined, 300_000, 80_000);
-    const services = createServices({ budget, llm: { complete: async (route, body) => {
+    const calls = resolveCallBudget(maxCalls, mode, undefined, automatic);
+    const budget = new BudgetGuard(calls, timeoutMs, undefined, MODE_POLICIES[mode].maxInputTokens,
+      resolveOutputBudget(mode, calls, [sumModel, segModel, verifyModel]));
+    function complete(route, body) {
       providerRoutes.push(`${route.provider}/${route.id}`);
       const prompt = JSON.stringify(body.messages);
       if (body.tools?.length) {
@@ -125,10 +130,23 @@ async function createFixture(t) {
         return response(chunks.map(id => `### CHUNK ${id}: Section\n**Priority**: normal\n**Summary**: Attempted release preparation\n**Decisions**: None\n**Modified**: None\n**Deleted**: None\n**Read**: None`).join('\n\n'));
       }
       return response(draft);
-    } } });
+    }
+    // Exercise both upstream watchdogs with synthetic time and no network.
+    function stream(route, body, options) {
+      const result = async () => {
+        const message = complete(route, body);
+        t.mock.timers.tick(delays[budget.callCount() - 1] ?? 0);
+        if (options.signal.aborted) throw new Error('Request aborted');
+        return message;
+      };
+      return { result, async *[Symbol.asyncIterator]() { yield { type: 'done', message: await result() }; } };
+    }
+    const llm = delays ? createModelRuntimeLlmClient({ stream, streamSimple: stream }) : { complete };
+    const services = createServices({ budget, llm, codexWatchdogMs });
+    const profile = MODE_POLICIES[mode].profile;
     const rc = { _prepared: true, _windowed: true, _recovered: true, _tiered: true, _extracted: true,
-      config, profile: 'light', profileCfg: { ...PROFILES.light, minChunkTokens: 1, batchMaxTokens },
-      mode: 'thorough', requestedMode: 'thorough', flags: { autoTriggered: automatic, skipCompact: false },
+      config, profile, profileCfg: { ...PROFILES[profile], minChunkTokens: 1, batchMaxTokens },
+      mode, requestedMode: mode, flags: { autoTriggered: automatic, skipCompact: false },
       ctx, cancellation: { signal: new AbortController().signal }, services,
       estimator: makeTokenEstimator(sumModel.provider, sumModel.id, services.tokenCalibration),
       notify: () => {}, vlog: () => {},
@@ -136,12 +154,12 @@ async function createFixture(t) {
       extraction: facts, verificationContinuity: previousState && previewMergedContinuity(facts, previousState, []),
       convText: messages.map(m => m.content[0].text).join('\n'),
       convTokens: singlePass ? 10_000 : 50_000, prevContext: '', projectCtx: '', sessionId: name,
-      summaryModel: sumModel, segModel, verifyModel, modelLabel: `${sumModel.provider}/${sumModel.id}`,
+      summaryModel: sumModel, segModel, verifyModel: separateVerifier ? { ...verifyModel, id: 'other' } : verifyModel, modelLabel: `${sumModel.provider}/${sumModel.id}`,
       summaryAuth: { apiKey: 'fixture-only' }, segAuth: { apiKey: 'fixture-only' }, verifyAuth: { apiKey: 'fixture-only' },
       providerCaps: { maxOutputTokens: 32_000, concurrencyLimit: 1, singlePassTokenMultiplier: 1 } };
     const summarized = await summarizeConversation(rc);
     const verified = await verifyAndPatch(summarized);
-    if (!automatic && !singlePass) assert.ok(exploration > 0, 'manual batch runs still explore');
+    if (!automatic && !singlePass && mode === 'thorough') assert.ok(exploration > 0, 'manual batch runs still explore');
     const result = { repairs: services.metrics.snapshot().filter(m => m.phase === 'patch').length,
       calls: budget.callCount(), covered: covered.size, floor: verified.verificationProvenance.qualityFloorUsed };
     assert.equal(verified.verified, true);
@@ -179,6 +197,82 @@ test('REQ-AGENT-222: automatic Smart Compact protects synthesis and up to two re
   assert.deepEqual(await outcome('manual-batches', inadequate, [good], {
     size: 18, batchMaxTokens: 1_000, automatic: false, maxCalls: 7,
   }), { repairs: 1, calls: 7, covered: 18, floor: false });
+});
+
+test('REQ-AGENT-335: automatic Codex assembly and repair can finish after 90 seconds', async t => {
+  const { run, good, inadequate } = await createFixture(t);
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
+  const slow = await run('slow-assembly', good, [], { delays: [25_000, 110_000] });
+  assert.equal(slow.details.summarySource, 'llm');
+  const single = await run('slow-single-pass', good, [], { singlePass: true, delays: [149_999] });
+  assert.equal(single.details.summarySource, 'llm');
+  const repaired = await run('slow-repair', inadequate, [good], { delays: [25_000, 60_000, 105_000] });
+  assert.equal(repaired.details.summarySource, 'llm');
+  assert.equal(repaired.details.provenance.llmPatched, true);
+});
+
+test('REQ-AGENT-335: automatic Fast uses only spare capacity and still verifies repairs', async t => {
+  const { run, good, inadequate } = await createFixture(t);
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
+  const fast = { mode: 'fast', batchMaxTokens: 24_000 };
+  const patchedLocally = await run('fast-omission', good.replace('Do not publish without explicit approval', ''), [], fast);
+  assert.equal(patchedLocally.details.summarySource, 'llm');
+  assert.equal(patchedLocally.result.repairs, 0);
+  const repaired = await run('fast-repair', inadequate, [good], { ...fast, delays: [25_000, 75_000, 105_000] });
+  assert.equal(repaired.details.summarySource, 'llm');
+  assert.equal(repaired.details.provenance.llmPatched, true);
+  const separate = await run('fast-separate', inadequate, [good], { ...fast, separateVerifier: true });
+  assert.equal(separate.details.summarySource, 'fallback');
+  const failed = await run('fast-invalid', inadequate, [inadequate, good], fast);
+  assert.equal(failed.details.summarySource, 'fallback');
+  assert.equal(failed.result.repairs, 1);
+  const full = await run('fast-full', inadequate, [good], { ...fast, maxCalls: 2 });
+  assert.equal(full.result.covered, 8);
+  assert.equal(full.details.summarySource, 'fallback');
+  const slowManual = await run('slow-manual', good, [], { ...fast, automatic: false, delays: [25_000, 110_000] });
+  assert.equal(slowManual.details.summarySource, 'fallback');
+  const manual = await run('fast-manual', inadequate, [good], { ...fast, automatic: false });
+  assert.equal(manual.details.summarySource, 'fallback');
+});
+
+test('REQ-AGENT-335: bound final calls by explicit limits and remaining run time', async t => {
+  const { run, good, inadequate } = await createFixture(t);
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
+  for (const [name, options] of [
+    ['explicit-limit', { codexWatchdogMs: 30_000, delays: [1000, 31_000] }],
+    ['auto-limit', { delays: [1000, 150_001] }],
+    ['short-run', { timeoutMs: 100_000, delays: [25_000, 70_000] }],
+  ]) {
+    assert.equal((await run(name, good, [], options)).details.summarySource, 'fallback');
+  }
+  const noTime = await run('no-time-for-assembly', good, [], { timeoutMs: 40_000, delays: [30_000, 0] });
+  assert.equal(noTime.details.summarySource, 'fallback');
+  assert.equal(noTime.result.calls, 1);
+  const late = await run('late-repair', inadequate, [good], { timeoutMs: 100_000, delays: [25_000, 60_000, 10_000] });
+  assert.equal(late.details.summarySource, 'fallback');
+  assert.equal(late.result.floor, true);
+});
+
+test('REQ-AGENT-335: recover slow drafts and repairs on configured providers and custom models', async t => {
+  for (const route of [
+    { provider: 'anthropic', api: 'anthropic-messages' },
+    { provider: 'google', api: 'google-generative-ai' },
+    { provider: 'private', api: 'openai-completions', baseUrl: 'https://fixture.invalid', reasoning: false },
+    { provider: 'gateway', api: 'openai-codex-responses', baseUrl: 'https://fixture.invalid' },
+  ]) {
+    await t.test(route.provider, async subtest => {
+      const { run, good, inadequate } = await createFixture(subtest, route);
+      subtest.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
+      for (const mode of ['fast', 'balanced']) {
+        const options = { mode, batchMaxTokens: 24_000, delays: [5000, 130_000, 130_000] };
+        const repaired = await run(mode, inadequate, [good], options);
+        assert.equal(repaired.details.summarySource, 'llm');
+        assert.equal(repaired.details.provenance.llmPatched, true);
+        const limited = await run(mode + '-limited', good, [], { ...options, codexWatchdogMs: 60_000 });
+        assert.equal(limited.details.summarySource, 'fallback');
+      }
+    });
+  }
 });
 
 test('REQ-AGENT-222 AC6: returns only a verified deterministic fallback', async t => {

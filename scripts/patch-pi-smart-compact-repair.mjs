@@ -38,6 +38,19 @@ function codeflareAutomaticRepairCalls(rc, mode) {
   return rc.flags.autoTriggered && !rc.flags.skipCompact && MODE_POLICIES[mode].allowLlmPatch
     ? CODEFLARE_AUTOMATIC_REPAIR_CALLS : 0;
 }
+const CODEFLARE_FINAL_CALL_MS = 150000;
+const CODEFLARE_FINAL_RESERVE_MS = 10000;
+// In 10.9.0 codexWatchdogMs controls the shared provider deadline as well
+// as the Codex stream timer. Keep batch and exploration deadlines unchanged.
+function codeflareFinalServices(rc) {
+  const { services, flags } = rc;
+  if (!flags.autoTriggered || flags.skipCompact) return services;
+  const { budget } = services;
+  if (!(budget.maxLatencyMs > 0)) return services;
+  const remaining = budget.maxLatencyMs - (budget.clock.now() - budget.startedAt) - CODEFLARE_FINAL_RESERVE_MS;
+  if (remaining <= 0) throw new BudgetExceededError("latency");
+  return { ...services, codexWatchdogMs: Math.min(services.codexWatchdogMs || CODEFLARE_FINAL_CALL_MS, remaining) };
+}
 async function summarizeConversation(rc) {`);
   replace('  const shouldSkipExplore = !policy.explore;', `  const repairTarget = codeflareAutomaticRepairCalls(rc, rc.mode);
   const shouldSkipExplore = !policy.explore;`);
@@ -58,11 +71,20 @@ async function summarizeConversation(rc) {`);
   replace('rc.providerCaps.maxOutputTokens), rc.sessionId);',
     'rc.providerCaps.maxOutputTokens), rc.sessionId, repairTarget ? () => 1 + repairReserve + Math.max(0, batchCallLimit - nextBatch) : undefined);');
 
-  // Re-run the same verifier after each attempt. Manual mode retains its one
-  // upstream attempt; invalid repairs still reach the unchanged quality floor.
-  replace('  if (MODE_POLICIES[mode].allowLlmPatch && !verification.ok) {', `  const automaticRepairCalls = codeflareAutomaticRepairCalls(rc, mode);
-  for (let attempt = 0; MODE_POLICIES[mode].allowLlmPatch && !verification.ok
-    && attempt < (automaticRepairCalls || 1)
+  replace('singlePassCompact(singleRequest, rc.summaryModel, summaryAuth, rc.cancellation.signal, rc.services);',
+    'singlePassCompact(singleRequest, rc.summaryModel, summaryAuth, rc.cancellation.signal, codeflareFinalServices(rc));');
+  replace('rc.prevContext, rc.cancellation.signal, rc.services, rc.config.focusWeighting',
+    'rc.prevContext, rc.cancellation.signal, codeflareFinalServices(rc), rc.config.focusWeighting');
+  replace('verifyAuth, rc.cancellation.signal, rc.services);',
+    'verifyAuth, rc.cancellation.signal, codeflareFinalServices(rc));');
+
+  // Fast and Balanced get no reserved calls: use a spare only after a real draft fails
+  // verification. Never open a separate verification route for them.
+  replace('  if (MODE_POLICIES[mode].allowLlmPatch && !verification.ok) {', `  const spareRepair = (mode === "fast" || mode === "balanced")
+    && rc.flags.autoTriggered && !rc.flags.skipCompact && !synthesisOwned && rc.verifyModel === rc.summaryModel;
+  const automaticRepairCalls = spareRepair ? 1 : codeflareAutomaticRepairCalls(rc, mode);
+  const attempts = automaticRepairCalls || (MODE_POLICIES[mode].allowLlmPatch ? 1 : 0);
+  for (let attempt = 0; !verification.ok && attempt < attempts
     && (!automaticRepairCalls || (rc.services.budget.remainingCalls() > 0 && !rc.services.budget.reason() && !rc.cancellation.signal.aborted)); attempt++) {`);
   writeFileSync(path, source);
   console.log(`Smart Compact ${expected}: verified and applied automatic repair-budget transform`);

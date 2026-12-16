@@ -6485,6 +6485,32 @@ None.
 
 ---
 
+### REQ-AGENT-335: Automatic Smart Compact summary recovery
+
+**Intent:** Retain verified summaries across providers when generation is slow or the first draft needs correction.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Across providers and custom models, automatic single-pass summaries, final assembly and verification repairs get a default timeout of 150 seconds per call. <!-- @impl: scripts/patch-pi-smart-compact-repair.mjs::CODEFLARE_FINAL_CALL_MS = 150000 --> <!-- @impl: scripts/patch-pi-smart-compact-repair.mjs::codeflareFinalServices --> <!-- @test: host/__tests__/pi-smart-compact-repair.test.js (REQ-AGENT-335: automatic Codex assembly and repair can finish after 90 seconds) --> <!-- @test: host/__tests__/pi-smart-compact-repair.test.js (REQ-AGENT-335: recover slow drafts and repairs on configured providers and custom models) -->
+2. An explicit call timeout overrides the default. Final calls reserve ten seconds of the remaining automatic run for verification and fallback. <!-- @impl: scripts/patch-pi-smart-compact-repair.mjs::CODEFLARE_FINAL_RESERVE_MS = 10000 --> <!-- @impl: scripts/patch-pi-smart-compact-repair.mjs::codeflareFinalServices --> <!-- @test: host/__tests__/pi-smart-compact-repair.test.js (REQ-AGENT-335: bound final calls by explicit limits and remaining run time) -->
+3. After deterministic repair fails, automatic Fast and Balanced may use one spare call to repair a draft when the verifier inherits the summary model. Unverified results still require a verified fallback. <!-- @impl: scripts/patch-pi-smart-compact-repair.mjs::patchSmartCompact --> <!-- @test: host/__tests__/pi-smart-compact-repair.test.js (REQ-AGENT-335: automatic Fast uses only spare capacity and still verifies repairs) --> <!-- @test: host/__tests__/pi-smart-compact-repair.test.js (REQ-AGENT-335: recover slow drafts and repairs on configured providers and custom models) -->
+
+**Constraints:**
+
+- Preserve manual behavior, model selection, synthesis coverage and overall call, token and time limits.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AGENT-222](#req-agent-222-pi-smart-compact-defaults)
+
+**Verification:** Automated: [Smart Compact recovery](../../host/__tests__/pi-smart-compact-repair.test.js)
+
+**Status:** Implemented
+
+---
+
 ### REQ-AGENT-223: Pi Smart Compact settings preservation
 
 **Intent:** Startup applies the managed compaction profile while preserving unrelated settings; reload alone does not reset valid preferences.

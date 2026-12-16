@@ -1506,7 +1506,16 @@ jobs:
           # host paths, or Docker socket are passed to candidate execution.
           marker=$(cat /proc/sys/kernel/random/uuid)
           echo "::stop-commands::$marker"
-          trap 'printf "::%s::\n" "$marker"' EXIT
+          finish_qualification() {
+            local status=$?
+            # Keep candidate output inert, even if it ended without a newline.
+            printf '\n::%s::\n' "$marker"
+            if [[ "$status" != 0 && "$PKG" == pi-smart-compact ]]; then
+              printf '::error title=Smart Compact qualification failed::pi-smart-compact@%s blocked. Check the isolated log, scripts/patch-pi-smart-compact-repair.mjs and its recovery tests before updating the pin.\n' "$LAT"
+            fi
+            exit "$status"
+          }
+          trap finish_qualification EXIT
           docker run --rm --init --cap-drop=ALL --security-opt=no-new-privileges \
             --user 1000:1000 --env HOME=/tmp --env PKG --env LAT \
             --mount "type=bind,src=$GITHUB_WORKSPACE,dst=/source,readonly" \
