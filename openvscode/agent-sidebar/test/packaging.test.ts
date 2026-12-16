@@ -122,7 +122,7 @@ test('REQ-IDE-005 AC1: stages native Pi, official Claude, and empty unsupported 
   assert.equal(claudeManifest.main, officialClaude.main);
 });
 
-test('REQ-IDE-059 AC2: rejects bypassing the official Claude startup loader', async () => {
+test('REQ-IDE-059 AC4: rejects bypassing the official Claude startup loader', async () => {
   const { source, claudeSource, target } = await fixture();
   const path = join(claudeSource, 'package.json');
   const manifest = JSON.parse(await readFile(path, 'utf8')) as Record<string, unknown>;
@@ -132,7 +132,7 @@ test('REQ-IDE-059 AC2: rejects bypassing the official Claude startup loader', as
   await assert.rejects(stat(target), { code: 'ENOENT' });
 });
 
-test.each(['start.js', 'extension.js'])('REQ-IDE-059 AC2: requires a regular Claude %s file', async (asset) => {
+test.each(['start.js', 'extension.js'])('REQ-IDE-059 AC4: requires a regular Claude %s file', async (asset) => {
   const { source, claudeSource, target } = await fixture();
   const path = join(claudeSource, asset);
   await rm(path);
