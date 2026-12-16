@@ -315,6 +315,11 @@ try {
   if (!beginning || !(parseFloat(getComputedStyle(beginning).paddingBlockStart) > 0)) {
     throw Error('Session beginning needs top padding');
   }
+  if (getComputedStyle(root.querySelector('article.msg.user')).borderRightWidth !== '4px'
+      || getComputedStyle(root.querySelector('article.msg.assistant')).borderLeftWidth !== '4px') {
+    throw Error('Standalone Pi Web must retain its original speaker edges');
+  }
+  chat.setAttribute('data-codeflare-embedded-vibe', '');
   document.documentElement.setAttribute('data-codeflare-vibe-events', '');
   const { observeUserRowSpacing } = await import('/pi-web-plugins/codeflare-chrome/index.js');
   const stopSpacing = observeUserRowSpacing(root);
@@ -337,7 +342,7 @@ try {
     };
     function checkTurns() {
       if (color(user.backgroundColor) !== color('#00baff30') || agent.backgroundColor !== 'rgba(0, 0, 0, 0)'
-          || user.borderRightWidth !== '4px' || agent.borderLeftWidth !== user.borderRightWidth
+          || user.borderRightWidth !== '2px' || agent.borderLeftWidth !== user.borderRightWidth
           || user.borderLeftWidth !== '0px' || agent.borderRightWidth !== '0px'
           || user.borderRadius !== '0px' || agent.borderRadius !== '0px'
           || !(agentRow.getBoundingClientRect().top > userRow.getBoundingClientRect().bottom)
@@ -1251,11 +1256,16 @@ try {
   notices.remove();
   await verifyVibeComposerFocus();
   async function verifyVibeComposerFocus() {
+    const user = getComputedStyle(root.querySelector('article.msg.user'));
+    const agent = getComputedStyle(root.querySelector('article.msg.assistant'));
     const checkOutline = (accent, focused) => {
       const style = getComputedStyle(prompt.closest('.editor-input'), '::after');
       if (prompt.matches(':focus-within') !== focused || style.outlineColor !== accent || style.outlineWidth !== '2px'
           || style.outlineStyle === 'none' || getComputedStyle(prompt).borderColor !== restingBorder) {
         throw Error('Vibe composer must retain its 2px selected-accent outline and unchanged border with focus=' + focused);
+      }
+      if (user.borderRightWidth !== style.outlineWidth || agent.borderLeftWidth !== style.outlineWidth) {
+        throw Error('Both Vibe history edges must match the prompt outline');
       }
     };
     try {
@@ -1705,9 +1715,49 @@ try {
       throw Error(width + ': listing Retry clipped');
     }
     storage.remove();
+    verifyWorkspaceHeaderIcons(doc, width);
     verifyCodeFrame(doc, width, fullFrame);
     verifyDashboardLayout(doc, width, fullFrame, false);
     verifyDashboardLayout(doc, width, fullFrame, true);
+  }
+  // REQ-AGENT-278, REQ-VAULT-022 AC4: compare the rendered icon fills, including state colors.
+  function verifyWorkspaceHeaderIcons(doc, width) {
+    const header = doc.querySelector('.layout-workspace > .header');
+    const icon = '<svg width="20" height="20" fill="currentColor"></svg>';
+    const sessions = width <= 640 ? '<span>' + icon + '</span>' : '<span class="session-switcher__chevron">' + icon + '</span>';
+    header.innerHTML = '<div class="header-navigation"><div class="header-logo"><svg class="header-logo-icon" width="22" height="22" fill="currentColor"></svg></div>'
+      + '<div class="session-switcher-wrapper"><div class="session-switcher' + (width <= 640 ? ' session-switcher--mobile' : '') + '" role="button">' + sessions + '</div></div></div>'
+      + '<div class="header-actions"><button class="session-switcher" data-workspace-mode="chat">Vibe Mode</button></div>';
+    const actions = header.querySelector('.header-actions');
+    const primary = doc.defaultView.getComputedStyle(actions.firstElementChild).color;
+    if (primary !== 'rgb(250, 250, 250)') throw Error(width + ': workspace mode must retain its white base');
+    const accent = 'rgb(255, 153, 0)';
+    header.style.setProperty('--color-accent', accent);
+    function checkIcon(svg, expected) {
+      const fill = doc.defaultView.getComputedStyle(svg).fill;
+      if (fill !== expected) throw Error(width + ': ' + svg.parentElement.className + ' expected ' + expected + ', got ' + fill);
+    }
+    checkIcon(header.querySelector('.header-logo-icon'), accent);
+    checkIcon(header.querySelector('.session-switcher svg'), primary);
+    function checkAction(name, expected, attributes = {}) {
+      const action = doc.createElement('button');
+      action.className = name;
+      for (const [key, value] of Object.entries(attributes)) action.setAttribute(key, value);
+      action.innerHTML = icon;
+      actions.append(action);
+      checkIcon(action.firstElementChild, expected);
+      action.remove();
+    }
+    for (const name of ['header-user-menu', 'header-vscode-button', 'header-icon-button operator-activity-trigger', 'header-settings-button']) {
+      checkAction(name, primary);
+    }
+    checkAction('header-storage-button', primary, { 'aria-expanded': 'false' });
+    checkAction('header-storage-button', accent, { 'aria-expanded': 'true' });
+    for (const status of ['available', 'timeout', 'error']) {
+      checkAction('header-vault-button header-vault-button--' + status, primary, { 'aria-disabled': 'false' });
+    }
+    checkAction('header-vault-button header-vault-button--preparing', accent, { 'aria-disabled': 'true' });
+    checkAction('header-vault-button header-vault-button--armed', 'rgb(34, 197, 94)', { 'aria-disabled': 'false' });
   }
   function verifyCodeFrame(doc, width, fullFrame) {
     const layout = doc.querySelector('.layout');
@@ -5286,7 +5336,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           swatch.remove();
           const prompt = chat?.shadowRoot?.querySelector('article[data-speaker="user"]');
           const userMenu = prompt?.querySelector('pi-message-actions-menu');
-          if (!userMenu?.checkVisibility()) return false;
+          if (!userMenu?.checkVisibility() || getComputedStyle(prompt).borderRightWidth !== '2px') return false;
           const promptBounds = prompt.getBoundingClientRect();
           const userMenuBounds = userMenu.getBoundingClientRect();
           const userTheme = [...choices, ...summaries].every(part => {
@@ -5301,7 +5351,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
               && Math.abs((bounds.bottom - menuBounds.bottom) - (promptBounds.bottom - userMenuBounds.bottom)) <= 1
               && getComputedStyle(rendered).textAlign === 'right'
               && row.backgroundColor === tint && row.borderRightColor === edge
-              && row.borderRightWidth === '4px' && row.borderLeftWidth === '0px';
+              && row.borderRightWidth === getComputedStyle(prompt).borderRightWidth && row.borderLeftWidth === '0px';
           });
           return userTheme && choices.length === 1 && direct.includes('Automatic answer: Blue')
             && direct.includes('Choose any extras?') && direct.includes('No options selected')

@@ -407,7 +407,7 @@ In a clean browser profile, check that **Show pointer splash animation** starts 
 
 Turn the splash off. Pointer movement and clicks no longer animate the background. Reload to verify it stays off, then turn it back on and confirm the animation returns.
 
-For [Vibe speaker presentation](../../sdd/spec/agents.md#req-agent-321-vibe-transcript-speaker-presentation), change the accent with a prompt and an ordinary agent reply visible. Without reopening Chat, verify that the prompt’s right edge matches the selected accent. The ordinary reply’s left edge stays neutral gray and its background stays transparent.
+For [Vibe speaker presentation](../../sdd/spec/agents.md#req-agent-321-vibe-transcript-speaker-presentation), change the accent with a prompt and an ordinary agent reply visible. Without reopening Chat, verify that the prompt’s right edge matches the selected accent. The ordinary reply’s left edge stays neutral gray and its background stays transparent. Both edges match the 2 CSS px prompt outline. Saved questionnaire summaries use the same right edge as user messages.
 
 #### Check Vibe composer shortcuts
 
@@ -616,6 +616,8 @@ At 390px verify the icon-only dropdown sits before Profile and opens the same ch
 Use an authorized running Enterprise workspace with the mode selector, VS Code, Vault, and the sleep countdown visible. Check uppercase mode labels in both headers and menus. At default scale the text trigger uses 16 px at weight 600. On Dashboard and in the workspace, compare the vertical center of each mode’s capitals with the chevron and neighboring icons.
 
 Check both triggers are borderless. The selected accent crosses the letters or compact icon every 9.6 seconds: left to right in Code, right to left in Vibe. The chevron stays still. Reduced motion and forced colors keep both triggers static. On Dashboard, Settings, the Profile fallback and the operator icon match the mode trigger’s white base.
+
+In a running workspace, compare the session switcher icon or chevron, Profile fallback, VS Code, Operators, available Vault, closed Storage and Settings with the mode trigger’s white base. The Dashboard shortcut keeps the selected accent, as does open Storage. Check that the profile photo and mode sweep are unchanged.
 
 Narrow the viewport and verify VS Code, then Operators, then Vault enter Profile as needed. Check each moved action remains reachable. See [Operators](../../sdd/spec/operators.md#req-operator-040-owned-activity-control-presentation) and [Vault](../../sdd/spec/vault.md#req-vault-033-vault-button-availability-and-opening).
 
