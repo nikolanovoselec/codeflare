@@ -6,7 +6,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-16
 
-- REQ-AGENT-278 and REQ-VAULT-022: match neutral workspace header icons to the mode trigger’s white base while preserving the Dashboard shortcut and state colors.
+- REQ-AGENT-278, REQ-VAULT-022 and REQ-VAULT-037: match neutral workspace icons to the mode trigger’s white base. Preserve the Dashboard shortcut accent, state colors and the available Vault icon’s contrast on running cards.
 - REQ-AGENT-321 and REQ-AGENT-324: match both Vibe history edges, including saved questionnaire summaries, to the 2 CSS px prompt outline.
 - REQ-OPS-025 and REQ-OPS-178: keep both isolated output streams inert and report rejected Smart Compact and Smart Session versions and the patch after command restoration.
 - REQ-AGENT-222 and REQ-AGENT-336: move to Block and separate session navigation, retaining project-scoped SQLite memory and existing anchors.

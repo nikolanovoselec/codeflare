@@ -761,7 +761,7 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 1. In Advanced mode, only VS Code session cards show the Vault control. <!-- @impl: web-ui/src/components/Layout.tsx::renderDashboardVault --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (prepares and opens only the selected card’s Vault (REQ-VAULT-018/019/022/036)) -->
 2. Clicking an available card control requests preparation for its own running session. <!-- @impl: web-ui/src/components/Layout.tsx::renderDashboardVault --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (prepares and opens only the selected card’s Vault (REQ-VAULT-018/019/022/036)) -->
 3. A key-recovery timeout releases the preparation slot. Explicit retry starts a fresh attempt. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (prepares and opens only the selected card’s Vault (REQ-VAULT-018/019/022/036)) -->
-4. Dashboard Vault controls retain accessible state labels and the same colors and motion without tooltips. <!-- @impl: web-ui/src/components/VaultButton.tsx::VaultButton --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (prepares and opens only the selected card’s Vault (REQ-VAULT-018/019/022/036)) --> <!-- @manual: documentation/lanes/vault.md#vault-control-presentation -->
+4. The available Vault icon matches the running Dashboard card’s contrasting text on light and dark accents. Controls retain accessible labels and state colors without tooltips. Preparation and readiness still pulse unless reduced motion is enabled. <!-- @impl: web-ui/src/styles/session-stat-card.css::.stat-card.session-stat-card:not(.session-stat-card--recovery):is( --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkSessionCard) --> <!-- @impl: web-ui/src/components/VaultButton.tsx::VaultButton --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (prepares and opens only the selected card’s Vault (REQ-VAULT-018/019/022/036)) --> <!-- @manual: documentation/lanes/vault.md#vault-control-presentation -->
 5. An admitted armed click opens that card’s Vault in a new tab without selecting the card. If another Vault owns preparation, opening requires a fresh click after the preparation slot is free. <!-- @impl: web-ui/src/components/Layout.tsx::renderDashboardVault --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (prepares and opens only the selected card’s Vault (REQ-VAULT-018/019/022/036)) --> <!-- @manual: documentation/lanes/vault.md#vault-control-presentation -->
 6. Hovering the enabled card Vault button with a mouse highlights its background without changing its ready color or opening Vault. <!-- @manual: documentation/lanes/vault.md#vault-control-presentation -->
 
@@ -771,7 +771,7 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 
 **Dependencies:** [REQ-VAULT-022](#req-vault-022-vault-armed-state-open-flow-and-persistence)
 
-**Verification:** Automated: [Layout.test.tsx](../../web-ui/src/__tests__/components/Layout.test.tsx); Manual: [Vault control presentation](../../documentation/lanes/vault.md#vault-control-presentation)
+**Verification:** Automated: [Layout.test.tsx](../../web-ui/src/__tests__/components/Layout.test.tsx), [packaged Dashboard cards](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Vault control presentation](../../documentation/lanes/vault.md#vault-control-presentation)
 
 **Status:** Planned
 

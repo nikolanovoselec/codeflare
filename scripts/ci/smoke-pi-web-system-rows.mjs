@@ -2205,6 +2205,18 @@ try {
         }
         row.style.setProperty('--dashboard-action-ink', ink);
         checkInk(piIcon, textStyle(row).color);
+        // REQ-VAULT-037 AC4: only Dashboard cards carry the available Vault action.
+        if (row.parentElement === list) {
+          const vault = doc.createElement('div');
+          vault.className = 'session-stat-card__vault';
+          vault.innerHTML = '<div class="header-vault-button-wrap"><button class="header-vault-button header-vault-button--available" aria-disabled="false">'
+            + '<svg fill="currentColor" width="20" height="20"></svg></button></div>';
+          dot.before(vault);
+          if (textStyle(vault.querySelector('svg')).fill !== textStyle(row.querySelector('.session-stat-card__name')).color) {
+            throw Error(width + ': available Vault icon must match the running card text on ' + ink + ' foreground');
+          }
+          vault.remove();
+        }
       }
       row.style.removeProperty('--dashboard-action-ink');
       row.style.removeProperty('--dashboard-action-fill');
