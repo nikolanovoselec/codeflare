@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-for (const name of ['pi-mcp-adapter', 'pi-open-tui', 'pi-smart-compact', 'pi-hermes-memory']) {
+for (const name of ['pi-mcp-adapter', 'pi-open-tui', 'pi-smart-compact', 'pi-smart-session', 'pi-hermes-memory']) {
 test(`REQ-OPS-054 AC6: the real Pi updater preserves aligned pins and startup filters (${name})`, () => {
   const updater = fileURLToPath(new URL('../../scripts/ci/apply-pi-extension-pin.mjs', import.meta.url));
   const root = mkdtempSync(join(tmpdir(), 'pi-shadow-pin-'));
@@ -56,5 +56,35 @@ test('REQ-OPS-054 AC6: workflow discovery includes Open TUI and Hermes and exclu
   assert.ok(names.includes('pi-hermes-memory'));
   for (const name of ['@narumitw/pi-usage', 'context-mode', '@earendil-works/pi-coding-agent']) {
     assert.ok(!names.includes(name), `${name} must not get an extension bump leg`);
+  }
+});
+
+test('REQ-OPS-178: Shadow Pins reports Smart Compact qualification failure after restoring Actions commands', t => {
+  const workflow = readFileSync(new URL('../../.github/workflows/bump-shadow-pins.yml', import.meta.url), 'utf8');
+  const step = workflow.split('      - name: Qualify candidate in isolated container\n')[1]?.split('\n      - name:')[0];
+  const script = step?.split('        run: |\n')[1]?.replace(/^          /gm, '');
+  if (!script) throw Error('Cannot run the isolated qualification step');
+  const cwd = fileURLToPath(new URL('../../', import.meta.url));
+  const bin = mkdtempSync(join(tmpdir(), 'shadow-pins-runner-'));
+  t.after(() => rmSync(bin, { recursive: true, force: true }));
+  // Model the isolation boundary: candidate output is untrusted, exit status is authoritative.
+  writeFileSync(join(bin, 'docker'), '#!/bin/sh\nprintf candidate-log\nprintf candidate-stderr >&2\nexit "$RESULT"\n', { mode: 0o755 });
+  for (const [pkg, status] of [['pi-smart-compact', 1], ['pi-smart-session', 1], ['pi-smart-compact', 0], ['pi-web-access', 1]]) {
+    const result = spawnSync('bash', ['-e', '-c', script], { cwd, encoding: 'utf8', env: {
+      PATH: `${bin}:/usr/bin:/bin`, GITHUB_WORKSPACE: cwd, PKG: pkg, LAT: '999.0.0', RESULT: String(status),
+    } });
+    assert.equal(result.status, status, result.stderr);
+    const marker = result.stdout.match(/^::stop-commands::([a-f0-9-]+)$/m)?.[1];
+    assert.ok(marker);
+    const [muted, restored] = result.stdout.split(`\n::${marker}::\n`);
+    assert.match(muted, /candidate-logcandidate-stderr$/);
+    assert.equal(result.stderr, '');
+    assert.doesNotMatch(muted, /::error/);
+    if (pkg.startsWith('pi-smart-') && status !== 0) {
+      assert.match(restored, /::error.*patch-pi-smart-compact-repair\.mjs/);
+      assert.ok(restored.includes(`${pkg}@999.0.0`));
+    } else {
+      assert.doesNotMatch(restored, /::error/);
+    }
   }
 });

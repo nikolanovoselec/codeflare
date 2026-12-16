@@ -1450,7 +1450,10 @@ esac`);
           const result = run(step.run!, goalSkip && step.name === 'Qualify candidate in isolated container' ? { LAT: env.CUR } : {});
           const failsGate = step.name === 'Qualify candidate in isolated container'
             && (goalMismatch || ['policy', 'load'].includes(failure));
-          if (goalMismatch && failsGate) expect(result.stderr).toContain('Goal lock version does not match the manifest');
+          if (goalMismatch && failsGate) {
+            const muted = result.stdout.match(/^::stop-commands::([a-f0-9-]+)\n([\s\S]*?)\n::\1::$/m);
+            expect(muted?.[2]).toContain('Goal lock version does not match the manifest');
+          }
           expect(result.status, result.stderr).toBe(failsGate ? 1 : 0);
           succeeded = result.status === 0;
         }
