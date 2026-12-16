@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { describe, it } from 'node:test';
+import { strictSemverUpgrade } from '../../scripts/ci/semver-forward.mjs';
 
 const script = fileURLToPath(new URL('../../scripts/apply-npm-security-lock-pins.mjs', import.meta.url));
 
@@ -197,6 +198,28 @@ describe('REQ-OPS-003 AC5: bounded npm security lock pins', () => {
         assert.match(integrity, /^sha512-[A-Za-z0-9+/]{86}==$/, label);
       }
       assert.match(packages['node_modules/@isaacs/nonrecursive-glob-match'].version, /^1\.[1-9]\d*\.\d+$/);
+    }
+  });
+
+  it('REQ-OPS-054: excludes vulnerable semver range parsers from all six affected locks', () => {
+    const trees = ['.', '.github/npm-tools/wrangler', 'landing', 'preseed/agents/pi', 'preseed/npm-tools', 'web-ui'];
+    for (const tree of trees) {
+      const base = new URL(`../../${tree}/`, import.meta.url);
+      const { packages } = JSON.parse(readFileSync(new URL('package-lock.json', base), 'utf8'));
+      const floor = tree === 'web-ui' ? '6.3.2' : '7.8.6';
+      const copies = Object.entries(packages).filter(([path]) => /(?:^|\/)node_modules\/semver$/.test(path));
+      assert.ok(copies.length > 0, `${tree}: missing audited semver dependency`);
+      for (const [path, { version, resolved, integrity }] of copies) {
+        const label = `${tree}/${path}: semver ${version}`;
+        assert.equal(version.split('.')[0], floor.split('.')[0], label);
+        assert.ok(!strictSemverUpgrade(version, floor), `${label} is below ${floor} (GHSA-rfgr-cjwv-66j6)`);
+        assert.equal(resolved, `https://registry.npmjs.org/semver/-/semver-${version}.tgz`, label);
+        assert.match(integrity, /^sha512-[A-Za-z0-9+/]{86}==$/, label);
+      }
+      if (packages['node_modules/@earendil-works/pi-coding-agent']?.dependencies.semver === '7.8.5') {
+        const { overrides } = JSON.parse(readFileSync(new URL('package.json', base), 'utf8'));
+        assert.equal(overrides['semver@7.8.5'], packages['node_modules/semver'].version, `${tree}: Pi override`);
+      }
     }
   });
 

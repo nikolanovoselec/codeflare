@@ -852,14 +852,15 @@ CI/CD pipeline, testing strategy, deployment workflow, container sizing, and cos
 
 - Runtime-lock changes remain subject to normal PR review.
 
-- The root and workflow Wrangler locks resolve patched `ws` 8.x (8.23.0 or later). <!-- @impl: package.json::overrides --> <!-- @impl: .github/npm-tools/wrangler/package.json::overrides --> <!-- @test: host/__tests__/npm-security-lock-pins.test.js (keeps ws outside the advisory range in the root and workflow Wrangler locks) -->
-- The root, Pi agent, shared npm-tools, and Pi Web image locks resolve minimatch 11.0.10 or later within 11.x, excluding GHSA-3924-r96c-gp9w. <!-- @impl: scripts/apply-npm-security-lock-pins.mjs::main --> <!-- @impl: image/pi-web/package-lock.json::node_modules/minimatch --> <!-- @test: host/__tests__/npm-security-lock-pins.test.js (locks patched minimatch and its compatible matcher in all four affected trees) -->
+- Root and workflow Wrangler require `ws` 8.x ≥8.23.0. <!-- @impl: package.json::overrides --> <!-- @impl: .github/npm-tools/wrangler/package.json::overrides --> <!-- @test: host/__tests__/npm-security-lock-pins.test.js (keeps ws outside the advisory range in the root and workflow Wrangler locks) -->
+- Root, Pi agent, shared npm-tools and Pi Web image locks require minimatch 11.x ≥11.0.10 (GHSA-3924-r96c-gp9w). <!-- @impl: scripts/apply-npm-security-lock-pins.mjs::main --> <!-- @impl: image/pi-web/package-lock.json::node_modules/minimatch --> <!-- @test: host/__tests__/npm-security-lock-pins.test.js (locks patched minimatch and its compatible matcher in all four affected trees) -->
 - Landing and Pi preseed resolve only `css-what` 8.1.0 or later, excluding GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942, and GHSA-9j36-46c5-8qff. <!-- @impl: landing/package.json::overrides --> <!-- @impl: preseed/agents/pi/package.json::overrides --> <!-- @test: host/__tests__/dockerfile-dependency-integrity.test.js (REQ-OPS-054: keeps every Landing and Pi css-what resolution above the advisory floor) -->
 - Security floors: affected ip-address 10.x ≥10.5.1 for NAT64 local-use classification; Pi undici 8.x ≥8.10.2 for decompression error handling.
 - Host DOMPurify resolves 3.5.0 or later, excluding GHSA-p98j-92pf-mc4p, GHSA-qm7q-q8h9-jg8q, and GHSA-hrxw-jjj6-2g2j.
 - Landing devalue resolves 5.9.3 or later, excluding the reviewed serialization advisory ranges.
-- Root, workflow Wrangler and Landing sharp resolve 0.35.5 or later with bundled libvips 1.3.4 or later, excluding the reviewed librsvg advisory GHSA-wq5f-xc86-pv6w.
-- Every resolved source-map-js copy in the root and Host locks is 1.2.2 or later, excluding indexed source-map denial of service GHSA-68fv-2mgg-jv7q.
+- Root, workflow Wrangler and Landing require sharp ≥0.35.5 with bundled libvips ≥1.3.4 (librsvg GHSA-wq5f-xc86-pv6w).
+- Root and Host require every source-map-js resolution ≥1.2.2 (indexed source-map denial of service GHSA-68fv-2mgg-jv7q).
+- All `semver` copies, including development and optional dependencies, must resolve to 7.x ≥7.8.6 in root, workflow Wrangler, Landing, Pi prewarm and shared npm-tools or 6.x ≥6.3.2 in Web UI (GHSA-rfgr-cjwv-66j6). <!-- @impl: preseed/agents/pi/package.json::overrides --> <!-- @impl: preseed/npm-tools/package.json::overrides --> <!-- @impl: package-lock.json::node_modules/semver --> <!-- @impl: .github/npm-tools/wrangler/package-lock.json::node_modules/semver --> <!-- @impl: landing/package-lock.json::node_modules/semver --> <!-- @impl: web-ui/package-lock.json::node_modules/semver --> <!-- @test: host/__tests__/npm-security-lock-pins.test.js (REQ-OPS-054: excludes vulnerable semver range parsers from all six affected locks) -->
 
 **Priority:** P2
 
