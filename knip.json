@@ -17,7 +17,8 @@
     "rclone"
   ],
   "ignoreIssues": {
-    "host/src/pi-web-proxy.ts": ["unlisted"]
+    "host/src/pi-web-proxy.ts": ["unlisted"],
+    "scripts/ci/smoke-pi-web-analytics.mjs": ["unlisted"]
   },
   "ignoreDependencies": [
     "cloudflare",
