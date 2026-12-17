@@ -238,7 +238,8 @@ Check centering without an active [repository restore notice](#repository-restor
 - For [Vibe text size](../../sdd/spec/agents.md#req-agent-322-vibe-text-size), check 14 CSS px in the header, tabs, notices, transcript, expanded events and Message Info, composer and footer. Include shell and compaction hints and notice sources and paths.
 - Attach a non-image file. Check that its filename is 14 CSS px and does not overlap the file-type badge.
 - Check that attachment errors and prompt-chip errors are 14 CSS px. The [packaged browser fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) shows how to render both states with disposable inputs.
-- Switch from Codeflare to a retained theme and back. With default branding, verify JetBrains Mono loads from the app origin. With a [custom font](configuration.md#branding-and-domain), check that messages, composer, menus, dialogs and the footer follow the selection while code remains monospaced. Check that icon dimensions and text weights stay unchanged.
+- With default branding, verify JetBrains Mono loads from the app origin. Switch from Codeflare to a retained theme and back.
+- Repeat with a [custom font](configuration.md#branding-and-domain). Messages, composer, menus, dialogs and footer follow the selection. Code stays monospaced. Icon dimensions and text weights stay unchanged.
 - Above the phone breakpoint, compare workspace widths of 760 and 761 CSS px at a height above 480 px. Expect 12 px gutters plus safe-area insets at 760 px and proportional sizing at 761 px.
 - With workspace width above 760 px, compare workspace heights of 480 and 481 CSS px. Expect gutters at 480 px and proportional sizing at 481 px. Both cases retain the size caps.
 - In the narrower header, verify Profile overflow actions and keyboard focus remain usable. Select Code and verify focus returns to the same mode trigger once Code attaches.
@@ -397,6 +398,12 @@ For the empty-Chat comparison, keep the same ready, empty conversation with no d
 - **Record the result:** If you cannot capture the shortfall and observe the resulting fallback, mark the case unexercised. An unset cap alone is not a pass.
 
 Dismiss the keyboard and compare the frame bounds to the starting size. Check that the same composer remains focused, then reopen the keyboard and verify the draft and transcript are unchanged. Check for jumps or reloads during both transitions. Repeat with reduced motion: Chat should follow the keyboard’s viewport changes without its own eased sizing transition or continued settling after the viewport stops changing. Mark unavailable device cases unexercised.
+
+#### Check terminal and editor fonts
+
+1. Record the test deployment’s [branding font](configuration.md#branding-and-domain). With default branding, display `iiii` and `WWWW` on separate lines in a terminal and a VS Code editor. Record each surface’s font family, size and column alignment.
+2. Save Georgia and reload at unchanged zoom. Verify the Dashboard changes family. In both terminal and editor, confirm the family and size match their respective baselines and both lines end at the same column.
+3. Restore the original branding font. Mark any unavailable surface unverified.
 
 #### Check accent preferences
 
@@ -663,7 +670,7 @@ For [Dashboard tips](../../sdd/spec/agents.md#req-agent-300-dashboard-tip-rotati
 11. Leave it alone for two 15-second changes. With reduced motion expect the same changes without scrambling.
 12. Compare complete cycles on touch and non-touch devices. Expect 32 and 28 distinct tips respectively before repetition, with 26 shared. Check the paste shortcut only on touch and tiling only on desktop. Compare fresh visits for shuffled order.
 13. Measure the rendered strip: no heading, a 19 px outline bulb on the left and 18 px multiple-circle outline on the right, no tip chevron.
-14. Check a 46 px left inset, regular 14 px text in the deployment font (default JetBrains Mono) and 20 px leading. Vertically center one line if it fits, otherwise two balanced lines. The longest settled line fills 80–100% of its reserved text width.
+14. Check 46 px left inset, regular 14 px deployment font (default JetBrains Mono) and 20 px leading. Vertically center one line if possible, otherwise two balanced lines. Longest settled line: 80–100% of reserved width.
 15. Inspect transition frames for short and long messages at each width and after zooming. Glyphs must stay in the final text’s slots and lines, clear both icons and remain legible.
 16. Reject clipping, a third line, changing line breaks during a scramble or movement of New Session or the overview. Mark missing device or font cases unverified.
 

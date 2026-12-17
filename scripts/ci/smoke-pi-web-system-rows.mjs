@@ -3353,6 +3353,29 @@ function connectDevTools(child, onEvent, progress) {
   });
 }
 
+// REQ-SETUP-034: run in the real app frame and the embedded Chat document.
+function verifyFixedWidthCode(prose, ...samples) {
+  const doc = prose.ownerDocument;
+  const style = node => doc.defaultView.getComputedStyle(node);
+  const type = node => [style(node).fontFamily, style(node).fontSize];
+  const [family, size] = type(prose);
+  const original = samples.map(type);
+  doc.documentElement.dataset.brandFont = 'system';
+  try {
+    const [branded, currentSize] = type(prose);
+    if (branded === family || !branded.includes('system-ui') || currentSize !== size) {
+      throw Error('Proportional branding must change only the interface family');
+    }
+    samples.forEach((node, index) => {
+      const [mono, pixels] = original[index];
+      const [current, currentPixels] = type(node);
+      if (!node.checkVisibility() || !mono.includes('JetBrains Mono') || current !== mono || currentPixels !== pixels) {
+        throw Error(node.tagName + ' must retain its fixed-width family and size: ' + original[index] + ' -> ' + type(node));
+      }
+    });
+  } finally { delete doc.documentElement.dataset.brandFont; }
+}
+
 // REQ-SUB-029/031/038/039: exercise the routed Solid page, not a copy of its DOM.
 async function verifyAnalyticsLayout(page, send) {
   const frame = `document.getElementById('analytics-check')`;
@@ -3383,6 +3406,16 @@ async function verifyAnalyticsLayout(page, send) {
           await writeFile(join(directory, `${width}-${textScale}-${zoom}.png`), Buffer.from(data, 'base64'));
         }
         await page(`${frame}.contentWindow.analytics.verify()`);
+        // Unlike the isolated Dashboard fixture, this frame loads the production index.css reset.
+        if (width === 1024) await page(`(() => {
+          const doc = ${frame}.contentDocument;
+          const shell = doc.querySelector('.admin-shell');
+          const pre = shell.appendChild(doc.createElement('pre'));
+          const code = shell.appendChild(doc.createElement('code'));
+          pre.textContent = 'const width = 42;';
+          code.textContent = 'width';
+          (${verifyFixedWidthCode.toString()})(shell, pre, code);
+        })()`);
         console.log(`${label} passed: ${touch ? '44px touch targets, ' : ''}keyboard focus, month grid, UTC bounds, saved rate and aligned user rows`);
       } catch (error) {
         throw Error(`${label}: ${error.message}`, { cause: error });
@@ -4747,6 +4780,19 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           && Math.abs(prompt.getBoundingClientRect().top - saved.getBoundingClientRect().bottom - 3) <= 0.1;
       })()`), Boolean);
       await runSeparately('Vibe history menus', verifyVibeHistoryMenus);
+      const markdown = 'Example:\n\n~~~\nconst width = 42;\n~~~';
+      await page(`(() => {
+        const chat = ${appRoot}.querySelector('chat-view');
+        chat.messages = [{ role: 'assistant', entryId: 'branding-code', parts: [{ type: 'text', text: ${JSON.stringify(markdown)} }] }];
+      })()`);
+      await until('Chat code retains its font beside branded prose', () => page(`(() => {
+        const chat = ${appRoot}.querySelector('chat-view');
+        const reply = chat.shadowRoot.querySelector('article[data-speaker="assistant"] formatted-text')?.shadowRoot;
+        const code = reply?.querySelector('pre code');
+        if (!code?.checkVisibility()) return false;
+        (${verifyFixedWidthCode.toString()})(reply.querySelector('.enhanced-content p'), code);
+        return true;
+      })()`), Boolean);
     } finally {
       await page(`(${appRoot}).querySelector('chat-view').messages = ${JSON.stringify(setupEvents)}`);
     }
