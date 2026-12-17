@@ -500,7 +500,7 @@ jobs:
         timeout-minutes: 5
 
   backend-tests:
-    name: Backend tests (${{ matrix.slug }})
+    name: Backend tests (shard-${{ matrix.shard }})
     needs: changes
     if: >-
       needs.changes.outputs.full == 'true' ||
@@ -509,27 +509,10 @@ jobs:
     timeout-minutes: 10
     strategy:
       fail-fast: false
-      max-parallel: 11
+      max-parallel: 12
       matrix:
-        # Recorded Worker file timings in backend-test-weights.json supply
-        # collection and execution costs for eleven longest-first groups.
-        # The Node runtime remains separate from this Workers-only population.
-        include:
-          # Generated seed files are committed and drift-checked in Quality. Running
-          # npm's `test` lifecycle here would regenerate them in all eleven isolated
-          # runners before every weighted group, adding duplicated startup work but
-          # no coverage. `test:worker` runs the same Workers suite without that hook.
-          - { balance-group: '1/11', slug: shard-1, script: 'test:worker', tolerate-pool-crash: 'true', pre-run: '', coverage: 'true' }
-          - { balance-group: '2/11', slug: shard-2, script: 'test:worker', tolerate-pool-crash: 'true', pre-run: '', coverage: 'true' }
-          - { balance-group: '3/11', slug: shard-3, script: 'test:worker', tolerate-pool-crash: 'true', pre-run: '', coverage: 'true' }
-          - { balance-group: '4/11', slug: shard-4, script: 'test:worker', tolerate-pool-crash: 'true', pre-run: '', coverage: 'true' }
-          - { balance-group: '5/11', slug: shard-5, script: 'test:worker', tolerate-pool-crash: 'true', pre-run: '', coverage: 'true' }
-          - { balance-group: '6/11', slug: shard-6, script: 'test:worker', tolerate-pool-crash: 'true', pre-run: '', coverage: 'true' }
-          - { balance-group: '7/11', slug: shard-7, script: 'test:worker', tolerate-pool-crash: 'true', pre-run: '', coverage: 'true' }
-          - { balance-group: '8/11', slug: shard-8, script: 'test:worker', tolerate-pool-crash: 'true', pre-run: '', coverage: 'true' }
-          - { balance-group: '9/11', slug: shard-9, script: 'test:worker', tolerate-pool-crash: 'true', pre-run: '', coverage: 'true' }
-          - { balance-group: '10/11', slug: shard-10, script: 'test:worker', tolerate-pool-crash: 'true', pre-run: '', coverage: 'true' }
-          - { balance-group: '11/11', slug: shard-11, script: 'test:worker', tolerate-pool-crash: 'true', pre-run: '', coverage: 'true' }
+        # Borrow one frontend slot only when both suites run (14 combined).
+        shard: ${{ fromJSON((needs.changes.outputs.full == 'true' || needs.changes.outputs.webui == 'true') && '[1,2,3,4,5,6,7,8,9,10,11,12]' || '[1,2,3,4,5,6,7,8,9,10,11]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -549,13 +532,13 @@ jobs:
       - name: Run suite (fail-closed gate)
         uses: $/.github/actions/vitest-suite
         with:
-          balance-group: ${{ matrix.balance-group }}
-          script: ${{ matrix.script }}
-          artifact-name: backend-${{ matrix.slug }}
+          balance-group: ${{ matrix.shard }}/${{ strategy.job-total }}
+          # Quality checks seed drift once; skip redundant per-shard pretest generation.
+          script: test:worker
+          artifact-name: backend-shard-${{ matrix.shard }}
           timing-reporter: 'true'
-          pre-run: ${{ matrix.pre-run }}
-          tolerate-pool-crash: ${{ matrix.tolerate-pool-crash }}
-          coverage: ${{ matrix.coverage }}
+          tolerate-pool-crash: 'true'
+          coverage: 'true'
 
   backend-node-tests:
     name: Backend tests (node-${{ matrix.slug }})
@@ -901,7 +884,7 @@ jobs:
       - uses: $/.github/actions/merge-coverage
         with:
           artifact-prefix: 'backend-shard'
-          expected-shards: '11'
+          expected-shards: ${{ (needs.changes.outputs.full == 'true' || needs.changes.outputs.webui == 'true') && '12' || '11' }}
           slug: backend
           package-root: .
           changed-base: ${{ github.event.pull_request.base.sha }}
@@ -951,7 +934,7 @@ jobs:
       - uses: $/.github/actions/merge-coverage
         with:
           artifact-prefix: 'frontend-shard'
-          expected-shards: '3'
+          expected-shards: ${{ (needs.changes.outputs.full == 'true' || needs.changes.outputs.backend == 'true') && '2' || '3' }}
           slug: frontend
           package-root: web-ui
           changed-base: ${{ github.event.pull_request.base.sha }}
@@ -998,7 +981,7 @@ jobs:
         working-directory: web-ui
 
   frontend-tests:
-    name: Frontend tests (${{ matrix.slug }})
+    name: Frontend tests (shard-${{ matrix.shard }})
     needs: changes
     if: >-
       needs.changes.outputs.full == 'true' ||
@@ -1009,13 +992,7 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        include:
-          - group: '1/3'
-            slug: shard-1
-          - group: '2/3'
-            slug: shard-2
-          - group: '3/3'
-            slug: shard-3
+        shard: ${{ fromJSON((needs.changes.outputs.full == 'true' || needs.changes.outputs.backend == 'true') && '[1,2]' || '[1,2,3]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1034,9 +1011,9 @@ jobs:
         uses: $/.github/actions/vitest-suite
         with:
           working-directory: web-ui
-          balance-group: ${{ matrix.group }}
+          balance-group: ${{ matrix.shard }}/${{ strategy.job-total }}
           balance-suite: frontend
-          artifact-name: frontend-${{ matrix.slug }}
+          artifact-name: frontend-shard-${{ matrix.shard }}
           coverage: 'true'
 
   landing-tests:
@@ -1241,26 +1218,17 @@ jobs:
           key-prefix: root
 
       - name: Prepare locked Pi Web artifacts
+        id: prepare
         uses: $/.github/actions/prepare-pi-web
         with:
-          qualify-candidate: ${{ matrix.lane == 'services' }}
+          lane: ${{ matrix.lane }}
 
       - name: Qualify the locked Pi Web artifacts
         env:
           PI_WEB_LANE: ${{ matrix.lane }}
+          QUALIFICATION_IMAGE: ${{ steps.prepare.outputs.image }}
         run: |
           set -euo pipefail
-          node_image=$(awk '$1 == "FROM" && NF == 2 && $2 ~ /^mirror[.]gcr[.]io\/library\/node:/ { print $2 }' Dockerfile)
-          [[ "$node_image" =~ ^mirror\.gcr\.io/library/node:[^@[:space:]]+@sha256:[0-9a-f]{64}$ ]]
-          # Only the existing handoff lane uses real Git blobs and Unix peer credentials.
-          qualification_image="$node_image"
-          if [[ "$PI_WEB_LANE" == handoff ]]; then
-            qualification_image="pi-web-handoff:${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-            docker build --tag "$qualification_image" - <<DOCKERFILE
-          FROM $node_image
-          RUN apt-get update && apt-get install -y --no-install-recommends git python3 && rm -rf /var/lib/apt/lists/*
-          DOCKERFILE
-          fi
           # Transpile, do not bundle: production relative .js imports remain usable by other smoke modules.
           host_dist=$(mktemp -d "$RUNNER_TEMP/pi-web-host.XXXXXXXX")
           chmod 0755 "$host_dist" # Readable by the container without DAC override.
@@ -1280,7 +1248,7 @@ jobs:
               --mount "type=bind,src=$GITHUB_WORKSPACE/host/__fixtures__/pi-mcp-extension-server.mjs,dst=/qualification/pi-mcp-extension-server.mjs,readonly" \
               --mount "type=bind,src=$GITHUB_WORKSPACE/image/pi-web/node_modules/ws,dst=/qualification/host/node_modules/ws,readonly" \
               --mount "type=bind,src=$host_dist,dst=/qualification/host/dist,readonly" \
-              "$qualification_image" sh -euc '
+              "${QUALIFICATION_IMAGE:?}" sh -euc '
                 # Exercise file preservation on the disposable container filesystem.
                 mkdir -p /opt/codeflare/pi-web
                 cp -R /qualification/pi-web/. /opt/codeflare/pi-web/

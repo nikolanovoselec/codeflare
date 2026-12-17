@@ -22,11 +22,12 @@ export function selectHostGroup(group, directory = HOST_TESTS) {
   for (const [index, name] of files.entries()) {
     // Keep the native modulo-five owners, including the persistence file's
     // index in the baseline, and move only the measured whole files.
-    // Move the OpenVSCode suite off the slowest Host leg in run 45879732842.
+    // Runs 50056163222 and 50057036245: separate Hermes storage and the
+    // entrypoint helpers from long transcript cases on legs 4 and 3.
     const owner = name === 'entrypoint-rclone-filters.test.js' ? 6
-      : name === 'enforce-review-spawn.test.js' ? 2
+      : ['enforce-review-spawn.test.js', 'hermes-merge-storage.test.js'].includes(name) ? 2
       : ['herdr-launcher.test.js', 'entrypoint-openvscode.test.js'].includes(name) ? 5
-      : name === 'pi-lockstep.test.js' ? 1 : index % 5 + 1;
+      : ['pi-lockstep.test.js', 'entrypoint-runtime-behavior.test.js'].includes(name) ? 1 : index % 5 + 1;
     groups[owner - 1].push(name);
   }
   if (groups.some(files => files.length === 0)) throw new Error('host group is empty');

@@ -1,26 +1,19 @@
 name: Prepare locked Pi Web artifacts
 description: Install and patch the lock-matched Pi and stock Pi Web fixtures.
 inputs:
-  qualify-candidate:
-    description: Run the offline client patch compatibility and drift check before patching.
-    default: 'false'
+  lane:
+    description: Pi Web qualification lane. Leave empty for standalone Chromium preparation.
+    default: ''
+outputs:
+  image:
+    description: Pinned runtime or disposable handoff image for offline qualification.
+    value: ${{ steps.prepare.outputs.image }}
 runs:
   using: composite
   steps:
-    - name: Install lock-matched Pi dependencies and prepare Advisor
+    - name: Prepare locked dependencies, client and qualification image in parallel
+      id: prepare
       shell: bash
-      working-directory: preseed/agents/pi
-      run: |
-        npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
-        node ../../../scripts/patch-rpiv-host-peers.mjs node_modules
-        node ../../../scripts/patch-rpiv-advisor-picker.mjs node_modules/@juicesharp/rpiv-advisor
-
-    - name: Prepare the locked Pi Web client
-      shell: bash
-      working-directory: image/pi-web
       env:
-        QUALIFY_CANDIDATE: ${{ inputs.qualify-candidate }}
-      run: |
-        npm ci --omit=dev --omit=peer --no-audit --no-fund
-        if [[ "$QUALIFY_CANDIDATE" == true ]]; then node ../../scripts/ci/smoke-pi-web-candidate.mjs; fi
-        node prepare-client.mjs
+        PI_WEB_LANE: ${{ inputs.lane }}
+      run: bash "$GITHUB_ACTION_PATH/prepare.sh"

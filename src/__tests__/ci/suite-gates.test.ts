@@ -17,7 +17,7 @@ import { CLOUDFLARE_TEST_OPTIONS } from '../../../vitest.config';
 import { NODE_SUITE_FILES, nodeSuiteFiles } from '../../../vitest.node-suite.mjs';
 import { sharedCacheEnabled } from '../../../scripts/ci/container-build-cache-policy.mjs';
 import { SUITES } from '../../../scripts/ci/suites.mjs';
-import { assignWeightedFiles } from '../../../scripts/ci/select-weighted-backend-tests.mjs';
+import { assignWeightedFiles, selectBackendGroup } from '../../../scripts/ci/select-weighted-backend-tests.mjs';
 import { updateCodeServerPins } from '../../../scripts/ci/update-code-server-pins.mjs';
 import { updateSilverBulletPins } from '../../../scripts/ci/update-silverbullet-pins.mjs';
 
@@ -455,7 +455,11 @@ describe('REQ-OPS-003 AC6: Browser IDE extension suite ownership', () => {
 
   it('REQ-OPS-045 AC3: exposes every backend, frontend, and host matrix leg concurrently', () => {
     const { testWorkflow } = readCacheWorkflowContract();
-    for (const name of ['backend-tests', 'backend-node-tests', 'frontend-tests', 'host-tests']) {
+    // ci-workflow-hardening also verifies each affected and full-run allocation.
+    for (const [name, maximum] of [['backend-tests', 12], ['frontend-tests', 3]] as const) {
+      expect(testWorkflow.jobs[name].strategy?.['max-parallel']).toBe(maximum);
+    }
+    for (const name of ['backend-node-tests', 'host-tests']) {
       const strategy = (testWorkflow.jobs[name] as {
         strategy?: { 'max-parallel'?: number; matrix?: { include?: unknown[] } };
       }).strategy;
@@ -509,27 +513,20 @@ describe('REQ-OPS-003 AC6: Browser IDE extension suite ownership', () => {
     const nodeFiles = new Set(NODE_SUITE_FILES);
     const expectedWorkers = collect(join(REPO, 'src')).filter((file) => !nodeFiles.has(file)).sort();
     const { testWorkflow } = readCacheWorkflowContract();
-    const backend = testWorkflow.jobs['backend-tests'] as {
-      strategy: { matrix: { include: Array<Record<string, string>> } };
-    };
-    const backendLegs = backend.strategy.matrix.include;
-    const workerGroups = backendLegs.map((leg) => leg['balance-group']);
-    expect(workerGroups).toEqual(Array.from({ length: 11 }, (_, index) => `${index + 1}/11`));
-    expect(backendLegs.every((leg) => leg.script === 'test:worker' && leg['pre-run'] === '' && leg.coverage === 'true')).toBe(true);
-    const groups = workerGroups.map((group) => {
-      const selected = spawnSync(process.execPath, [WEIGHTED_SELECTOR, group], {
-        cwd: REPO,
-        encoding: 'utf8',
-      });
-      expect(selected.status, selected.stderr).toBe(0);
-      const files = selected.stdout.trim().split('\n').filter(Boolean);
-      expect(files.length).toBeGreaterThan(0);
-      return files;
-    });
-    const selectedWorkers = groups.flat();
-    expect(new Set(selectedWorkers).size).toBe(selectedWorkers.length);
-    expect(selectedWorkers.sort()).toEqual(expectedWorkers);
-    expect(selectedWorkers.some((file) => nodeFiles.has(file))).toBe(false);
+    const backend = testWorkflow.jobs['backend-tests'];
+    const inputs = backend.steps?.find(step => step.uses === '$/.github/actions/vitest-suite')?.with;
+    expect(inputs?.script).toBe('test:worker');
+    expect(inputs?.['pre-run'] ?? '').toBe('');
+    expect(inputs?.coverage).toBe('true');
+    for (const count of [11, 12]) {
+      const groups = Array.from({ length: count }, (_, index) => selectBackendGroup(`${index + 1}/${count}`));
+      expect(groups.every(files => files.length > 0)).toBe(true);
+      expect(groups.flat().sort()).toEqual(expectedWorkers);
+      expect(new Set(groups.flat()).size).toBe(expectedWorkers.length);
+    }
+    const selected = spawnSync(process.execPath, [WEIGHTED_SELECTOR, '1/12'], { cwd: REPO, encoding: 'utf8' });
+    expect(selected.status, selected.stderr).toBe(0);
+    expect(selected.stdout.trim().split('\n')).toEqual(selectBackendGroup('1/12'));
 
     const node = testWorkflow.jobs['backend-node-tests'] as {
       strategy: { matrix: { include: Array<Record<string, string>> } };
@@ -550,11 +547,6 @@ describe('REQ-OPS-003 AC6: Browser IDE extension suite ownership', () => {
     expect(nodeGroups.flat().sort()).toEqual([...NODE_SUITE_FILES].sort());
     expect(new Set(nodeGroups.flat()).size).toBe(NODE_SUITE_FILES.length);
     expect(() => nodeSuiteFiles('unknown')).toThrow('Unsupported Node test group');
-    const coverageBackend = testWorkflow.jobs['coverage-backend'] as {
-      steps: Array<{ uses?: string; with?: Record<string, string> }>;
-    };
-    const coverageMerge = coverageBackend.steps.find((step) => step.uses === '$/.github/actions/merge-coverage');
-    expect(coverageMerge?.with?.['expected-shards']).toBe(String(workerGroups.length));
 
     const host = testWorkflow.jobs['host-tests'] as {
       strategy: { matrix: { include: Array<{ shards: string }> } };
