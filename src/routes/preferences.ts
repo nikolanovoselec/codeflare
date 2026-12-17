@@ -443,9 +443,10 @@ app.patch('/', preferencesPatchRateLimiter, async (c) => {
     }
   }
 
-  // Finish any general preference reconciliation before committing the independent choice.
-  // Use the stamped policy in the reply: no fallible reads after a successful tips write.
-  const current = tipsOnly ? existing : await c.env.KV.get<UserPreferences>(key, 'json') ?? updated;
+  // For tips saves, use the merged values unless reconciliation could have changed them.
+  // KV may still return the previous record. Finish all reads before writing the choice.
+  const useMerged = showTips !== undefined && (!body.sessionMode || body.sessionMode === existing.sessionMode);
+  const current = useMerged ? updated : await c.env.KV.get<UserPreferences>(key, 'json') ?? updated;
   if (showTips !== undefined && policy) {
     const choice = { showTips, tipsRevision: policy.tipsRevision };
     await c.env.KV.put(tipsKey, JSON.stringify(choice));

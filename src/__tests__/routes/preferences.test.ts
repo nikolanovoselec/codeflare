@@ -171,6 +171,19 @@ describe('Preferences Routes', () => {
       expect(await request('alice')).toMatchObject(choice);
     });
 
+    it('returns both saved values even when the previous general preferences are still cached', async () => {
+      const previous = { fastStartEnabled: false, herdrEnabled: true };
+      mockKV._set('user-prefs:alice', previous);
+      const get = mockKV.get.getMockImplementation()!;
+      mockKV.get.mockImplementation(async (key, type) => key === 'user-prefs:alice' ? previous : get(key, type));
+
+      const edits = { showTips: false, fastStartEnabled: true };
+      const expected = { ...previous, ...edits, tipsRevision: 0 };
+      expect(await request('alice', edits)).toMatchObject(expected);
+      mockKV.get.mockImplementation(get);
+      expect(await request('alice')).toMatchObject(expected);
+    });
+
     it('saves combined edits and keeps the choice on an unrelated patch', async () => {
       const both = { showTips: false, fastStartEnabled: true };
       expect(await request('alice', both)).toMatchObject(both);
