@@ -1,5 +1,6 @@
 /* Match the embedding app across palette changes, keeping code fixed-width. */
 :root[data-codeflare-vibe-events] {
+  --codeflare-chrome-ready: 1;
   --pi-font: var(--brand-font, 'JetBrains Mono', monospace);
   --pi-mono: 'JetBrains Mono', monospace;
   --pi-control-font-family: var(--pi-font);

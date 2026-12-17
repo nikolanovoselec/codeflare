@@ -179,7 +179,7 @@ for (const [failure, diagnostic] of [
   ['advisor-source', /RPIV Advisor Vibe picker layout changed|RPIV Advisor Vibe picker source changed/],
   ['advisor-behavior', /Vibe Advisor must not require the terminal picker/],
 ]) {
-  it(`REQ-AGENT-210 AC8: Shadow Pins rejects incompatible Advisor ${failure} before publication`, () => {
+  it(`REQ-AGENT-307 AC1: Shadow Pins rejects incompatible Advisor ${failure} before publication`, () => {
     const { result, published } = runBump(failure);
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, diagnostic);

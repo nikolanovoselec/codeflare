@@ -1544,7 +1544,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     if (mode === 'terminal') expect(screen.getByTestId('storage-browser')).toBeVisible();
   });
 
-  it.each(['chat', 'terminal'] as const)('REQ-GITHUB-334: four visible sessions show the cue; only overflow adds a keyboard stop in %s', async mode => {
+  it.each(['chat', 'terminal'] as const)('REQ-GITHUB-334: no scroll hint; only overflow adds a keyboard stop in %s', async mode => {
     connectedGithub();
     const rows = Array.from({ length: 12 }, (_, i) => ({ ...mockSessions[0]!, id: `row-${i}`, name: `Workspace ${i}` }));
     const [sessions, setSessions] = createSignal<SessionWithStatus[]>(rows.slice(0, 1));
@@ -1570,11 +1570,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
         resize.dispatchEvent(new Event('resize'));
         await waitFor(() => {
           expect(screen.getByTestId('dashboard-session-list')).toBe(list);
-          if (within(list).getAllByTestId('session-name').length > 3) {
-            expect(screen.getByText('Scroll to see more')).toBeVisible();
-          } else {
-            expect(screen.queryByText('Scroll to see more')).not.toBeInTheDocument();
-          }
+          expect(screen.queryByText('Scroll to see more')).not.toBeInTheDocument();
           if (overflow) {
             expect(screen.getByRole('region', { name: 'Recent Sessions' })).toBe(list);
             expect(list.tabIndex).toBe(0);

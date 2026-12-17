@@ -133,7 +133,47 @@ function focusStockStartupPrompt(frame: HTMLIFrameElement, doc: Document, src: s
   } catch { /* The normal Open already revealed Chat. Never retry focus. */ }
 }
 
-function StockChatFrame(props: ConversationFeedback & { onConnectionChange?: PiWebChatProps['onConnectionChange']; src: string; workflowState?: WorkflowState; workflowBlocked: boolean; onTodoIntent: (source: string, frame: HTMLIFrameElement, doc: Document, type: 'todo-open' | 'todo-close', requestId: string, allowReconnect?: boolean) => void; keyboardInset: number; startupQuestion?: boolean; onStartupReady?: PiWebChatProps['onStartupReady']; onStartupFailure?: (failed: boolean) => void; onPanelSize?: PiWebChatProps['onPanelSize'] }) {
+// The plugin adopts constructed sheets, so DOM mutations alone cannot signal
+// that the controls and local @font-face declarations have both taken effect.
+function waitForChatStyles(doc: Document, historyReady: () => boolean, ready: () => void) {
+  let stopped = false;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  let layoutFrame: number | undefined;
+  const cancel = () => {
+    stopped = true;
+    if (layoutFrame !== undefined) cancelAnimationFrame(layoutFrame);
+    clearTimeout(retry);
+    clearTimeout(deadline);
+  };
+  const finish = () => {
+    if (stopped) return;
+    cancel();
+    ready();
+  };
+  const deadline = setTimeout(finish, 1500);
+  const checkStyles = () => {
+    // Sample used faces only after the selected transcript can contribute code.
+    const style = historyReady() ? doc.defaultView?.getComputedStyle(doc.documentElement) : undefined;
+    const family = style?.getPropertyValue('--pi-font').trim();
+    if (!style || !family || style.getPropertyValue('--codeflare-chrome-ready').trim() !== '1'
+        || style.getPropertyValue('--codeflare-fonts-ready').trim() !== '1') {
+      retry = setTimeout(checkStyles, 50);
+      return;
+    }
+    // The parent can report history before its descendants render code. Flush
+    // their layout before capturing the current (possibly replaced) ready promise.
+    layoutFrame = requestAnimationFrame(() => {
+      layoutFrame = undefined;
+      if (!historyReady()) return checkStyles();
+      doc.documentElement.getBoundingClientRect();
+      void Promise.allSettled([doc.fonts.load(`400 14px ${family}`), doc.fonts.ready]).then(finish);
+    });
+  };
+  checkStyles();
+  return cancel;
+}
+
+function StockChatFrame(props: ConversationFeedback & { onConnectionChange?: PiWebChatProps['onConnectionChange']; src: string; workflowState?: WorkflowState; workflowBlocked: boolean; onTodoIntent: (source: string, frame: HTMLIFrameElement, doc: Document, type: 'todo-open' | 'todo-close', requestId: string, allowReconnect?: boolean) => void; keyboardInset: number; startupQuestion?: boolean; showFailure: boolean; onStartupReady?: PiWebChatProps['onStartupReady']; onStartupFailure?: (failed: boolean) => void; onPanelSize?: PiWebChatProps['onPanelSize'] }) {
   // Pi Web 1.202611.5 prefers a saved browser theme to the gateway default.
   // Return to the Codeflare default once per origin, before the stock frame reads storage.
   try {
@@ -143,6 +183,10 @@ function StockChatFrame(props: ConversationFeedback & { onConnectionChange?: PiW
       localStorage.setItem(migrationKey, '1');
     }
   } catch { /* Stock also tolerates unavailable browser storage. */ }
+
+  // Warm only the selected shell face while the scoped document navigates.
+  const family = getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim();
+  if (family && document.fonts) void document.fonts.load(`400 14px ${family}`).catch(() => {});
 
   // Seed navigation before the same-origin frame starts, preserving existing choices.
   try {
@@ -168,12 +212,16 @@ function StockChatFrame(props: ConversationFeedback & { onConnectionChange?: PiW
   let stopCompactWatch: (() => void) | undefined;
   let sampleCompactHistory: (() => void) | undefined;
   createEffect(on(() => props.keyboardInset, () => sampleCompactHistory?.()));
+  const [styling, setStyling] = createSignal(false);
+  let stopStyling: (() => void) | undefined;
   let brandingObserver: MutationObserver | undefined;
   let stopBootstrapWatch: (() => void) | undefined;
   let updateBootstrapWatch: (() => void) | undefined;
   createEffect(on(() => props.startupQuestion, () => updateBootstrapWatch?.()));
   const cancel = () => {
     observer?.disconnect(); brandingObserver?.disconnect(); clearTimeout(timer); clearInterval(transcriptPoll);
+    stopStyling?.(); stopStyling = undefined;
+    setStyling(false);
     stopHistorySignal?.(); stopHistorySignal = undefined;
     stopConnectionWatch?.(); stopConnectionWatch = undefined;
     stopBootstrapWatch?.(); stopBootstrapWatch = undefined;
@@ -265,7 +313,13 @@ function StockChatFrame(props: ConversationFeedback & { onConnectionChange?: PiW
         compact();
         return;
       }
-      const frameHeight = frame.getBoundingClientRect().height;
+      // A parked/hidden iframe has no reliable measurements. Keep its known
+      // empty layout until visibility or ResizeObserver supplies real geometry.
+      if (measuredCompactHeight !== undefined && document.hidden) return;
+      const { height: frameHeight, width: frameWidth } = frame.getBoundingClientRect();
+      // A visible phone can temporarily have zero height until we add the
+      // keyboard inset to its cap. Only a parked frame loses both dimensions.
+      if (!frameHeight && !frameWidth && measuredCompactHeight !== undefined) return;
       const historyHeight = chat.getBoundingClientRect().height;
       const composerHeight = parts.find(part => part.slot === 'composer')?.offsetHeight ?? 0;
       const status = parts.find(part => part.slot === 'status');
@@ -290,9 +344,12 @@ function StockChatFrame(props: ConversationFeedback & { onConnectionChange?: PiW
     const modalFocusChanged = () => queueMicrotask(sample);
     doc.addEventListener('focusin', modalFocusChanged);
     doc.addEventListener('focusout', modalFocusChanged);
+    const resampleVisible = () => { if (!document.hidden) sample(); };
+    document.addEventListener('visibilitychange', resampleVisible);
     sampleCompactHistory = sample;
     stopCompactWatch = () => {
       disposed = true;
+      document.removeEventListener('visibilitychange', resampleVisible);
       sampleCompactHistory = undefined;
       stopSampling();
       dom.disconnect();
@@ -495,6 +552,7 @@ function StockChatFrame(props: ConversationFeedback & { onConnectionChange?: PiW
       document.addEventListener('visibilitychange', update);
       update();
     }
+    let styled = !reportsTranscriptReadiness || !doc.fonts || !doc.defaultView;
     let transcriptReady = false;
     let observedShell: ShadowRoot | null = null;
     let observedChat: StockHistory | null = null;
@@ -522,6 +580,16 @@ function StockChatFrame(props: ConversationFeedback & { onConnectionChange?: PiW
         };
       }
       readyForPresence = !bootstrapPending();
+      // Running sessions have no outer startup overlay. Cover the first paint
+      // as soon as the stock loader clears, even if history is still pending.
+      if (!styled && !stopStyling && !root.hasAttribute('data-pi-web-loading')) {
+        setStyling(true);
+        stopStyling = waitForChatStyles(doc, () => readyForPresence, () => {
+          styled = true;
+          setStyling(false);
+          check(); // The presentation deadline never grants transcript readiness.
+        });
+      }
       if (stopConnectionWatch) connection.hostUpdated();
       if (!readyForPresence) {
         if (!reportsTranscriptReadiness || transcriptReady) props.onStartupReady?.(false);
@@ -532,6 +600,7 @@ function StockChatFrame(props: ConversationFeedback & { onConnectionChange?: PiW
         props.onStartupFailure?.(false);
         if (reportsTranscriptReadiness) {
           clearInterval(transcriptPoll);
+          if (!styled) return;
           if (!transcriptReady) {
             // Size the confirmed-empty frame before the parent can enable Open.
             // This also catches a chat-view that mounted after layout sampling ended.
@@ -564,6 +633,7 @@ function StockChatFrame(props: ConversationFeedback & { onConnectionChange?: PiW
     check();
   };
   return <iframe class="pi-web-chat__frame" title="Pi Chat" src={props.src}
+    style={{ visibility: styling() && !props.startupQuestion && !props.showFailure ? 'hidden' : undefined }}
     onLoad={event => loaded(event.currentTarget)} />;
 }
 
@@ -814,7 +884,9 @@ export default function PiWebChat(props: PiWebChatProps) {
       <div class="pi-web-chat__space">
         <Show when={frame()} keyed
           fallback={<p role="status">{props.status.chatUrl ? 'Chat could not be opened.' : 'Preparing Chat…'}</p>}>
-          {source => <StockChatFrame src={source.src} onConnectionChange={props.onConnectionChange} workflowState={workflowSnapshot()?.source === source.src ? workflowSnapshot()?.state : undefined}
+          {source => <StockChatFrame src={source.src}
+            showFailure={!!props.problem || props.status.phase === 'failed' || props.status.phase === 'uncertain'}
+            onConnectionChange={props.onConnectionChange} workflowState={workflowSnapshot()?.source === source.src ? workflowSnapshot()?.state : undefined}
             workflowBlocked={!!props.switchingTarget || props.status.surface !== 'chat'
               || !['active', 'complete', 'cancelled', 'failed'].includes(props.status.phase)}
             onTodoIntent={(src, frame, doc, type, requestId, allowReconnect) => {

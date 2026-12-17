@@ -69,7 +69,7 @@ export interface PiWebServices {
 /** Host-supervised stock processes; never expose their private API or socket directly. */
 export function createPiWebServices(options: {
   runtimeDir: string; cwd: string; profileRestored: () => boolean;
-  observeBuildStderr?: (launcher: string, stderr: Readable) => void;
+  observeBuildOutput?: (launcher: string, stderr: Readable, stdout: Readable) => void;
   onProcessClose?: () => void;
 }): PiWebServices {
   let starting: Promise<void> | undefined;
@@ -109,9 +109,9 @@ export function createPiWebServices(options: {
 
   function launch(name: string, env: NodeJS.ProcessEnv, isListenMarker: (line: string) => boolean, onListen: () => void): void {
     const child = spawn(`${dist}/bin/${name}`, [], {
-      env, cwd: options.cwd, stdio: ['ignore', 'pipe', options.observeBuildStderr ? 'pipe' : 'ignore'],
+      env, cwd: options.cwd, stdio: ['ignore', 'pipe', options.observeBuildOutput ? 'pipe' : 'ignore'],
     });
-    if (child.stderr) options.observeBuildStderr?.(name, child.stderr);
+    if (child.stderr && child.stdout) options.observeBuildOutput?.(name, child.stderr, child.stdout);
     // Never forward child output. Retain only a bounded partial line until the
     // first matching stock marker, then drain without inspecting further output.
     const stdout = child.stdout;

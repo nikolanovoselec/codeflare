@@ -1035,6 +1035,8 @@ AC2: Confirm the complete extraction merged successfully before the frozen hashe
 
 ### Vault control presentation
 
+For [REQ-VAULT-033 AC5](../../sdd/spec/vault.md#req-vault-033-vault-button-availability-and-opening), check the header’s preparation and ready messages on a phone. Both must fit without clipping at 14 px (default scale).
+
 For [REQ-VAULT-022](../../sdd/spec/vault.md#req-vault-022-vault-armed-state-open-flow-and-persistence) AC4 and [REQ-VAULT-037](../../sdd/spec/vault.md#req-vault-037-vault-on-vs-code-dashboard-cards), inspect authorized browser observations of the ordinary prepare/open sequence in the open-session header and on an Advanced mode VS Code Dashboard card. In the workspace header, check that the Vault icon is white before hover or focus, both when available and when offering a retry after a timeout or error. Verify that accent preparation and green readiness retain their state colors under reduced motion without breathing; on a touch browser, check that sticky hover does not overwrite armed green.
 
 Before hover or focus, compare the available Vault icon with the session name on a running Dashboard card. Both use the same contrasting foreground on light and dark accents. The first click on an available card control prepares that session's Vault; further clicks during preparation do not launch it again. Once ready and no other card is preparing, the next activation opens Vault in a new tab without opening the editor or selecting the session.

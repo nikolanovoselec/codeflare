@@ -6,6 +6,10 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-17
 
+- REQ-TERM-051: Vibe’s New Session switcher action matches the white 14 px session labels.
+- REQ-AGENT-339, REQ-AGENT-284: prewarm the managed Classic CLI, installed handover and lazy MCP dependencies, and verify Pi Web service transforms against the runtime cache.
+- REQ-AGENT-340, REQ-AGENT-288: bundle the plugin, apply the theme before activation and bound the wait for rendered Chat fonts on new documents without delaying retained returns.
+- REQ-VAULT-033, REQ-AGENT-278 and REQ-GITHUB-334: Workspace Vault messages use 14 px, disabled header icons share one gray and Recent Sessions keeps its scrollable preview without a hint.
 - REQ-SETUP-034, REQ-SETUP-035, REQ-AGENT-300 and REQ-AGENT-338: Branding sets the dashboard tips default, initially off. Personal choices follow the account until an administrator confirms a separate reset.
 - REQ-SETUP-032 and REQ-SETUP-034: Branding offers ten more font families served by Codeflare, bringing the picker to 15 choices including the default.
 - REQ-STOR-016 and REQ-STOR-265: Dashboard and standalone Storage reveal overflowing folder paths and filenames after two seconds in view. Standalone file dates match the text size of filenames and file sizes.
