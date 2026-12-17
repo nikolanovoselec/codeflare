@@ -34,6 +34,7 @@ async function http(input: RequestInfo | URL, init?: RequestInit): Promise<Respo
       const patch = JSON.parse(String(init.body)) as Partial<UserPreferences>;
       writes.push(patch);
       saved = { ...saved, ...patch };
+      if (patch.showTips !== undefined) saved.tipsRevision = 0;
     }
     return Response.json(invalidReply === undefined ? saved : invalidReply);
   }
@@ -91,6 +92,54 @@ afterEach(() => {
 });
 
 describe('REQ-SESSION-014 / REQ-VAULT-033 / REQ-IDE-003: HTTP preference hydration', () => {
+  it('REQ-AGENT-300: saves only the manual toggle and forgets it on a fresh read without an override', async () => {
+    localStorage.setItem('codeflare-settings', JSON.stringify({ showTips: true }));
+    mount();
+    fireEvent.click(await screen.findByTestId('header-settings-button'));
+    const toggle = screen.getByRole('switch', { name: 'Show tips on dashboard' });
+    await waitFor(() => expect(toggle).toBeEnabled());
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    await waitFor(() => expect(sessionStore.preferences.showTips).toBe(true));
+    expect(writes).toContainEqual({ showTips: true });
+    await sessionStore.loadPreferences();
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    saved = {};
+    await sessionStore.loadPreferences();
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+  });
+
+  it('REQ-AGENT-300: rolls back a failed save and ignores late replies from a previous account', async () => {
+    saved = { showTips: true, tipsRevision: 0 };
+    mount();
+    fireEvent.click(await screen.findByTestId('header-settings-button'));
+    const toggle = screen.getByRole('switch', { name: 'Show tips on dashboard' });
+    await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'true'));
+    let release!: (response: Response) => void;
+    const delayed = new Promise<Response>(resolve => { release = resolve; });
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/preferences') && init?.method === 'PATCH') return delayed;
+      return http(input, init);
+    });
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+    expect(toggle).toBeDisabled();
+    release(new Response('Unavailable', { status: 503 }));
+    expect(await screen.findByText(/could not save dashboard tips/i)).toBeVisible();
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    const oldRead = new Promise<Response>(resolve => { release = resolve; });
+    vi.stubGlobal('fetch', () => oldRead);
+    const prior = sessionStore.loadPreferences('owner@example.com');
+    saved = {};
+    vi.stubGlobal('fetch', http);
+    await sessionStore.loadPreferences('next@example.com');
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+    release(Response.json({ showTips: true, tipsRevision: 0 }));
+    await prior;
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+  });
+
   it.each(['8h', '12h'] as const)('hydrates saved %s through real Layout/Header/Settings, including the already-started countdown', async sleepAfter => {
     saved = { ...saved, sessionMode: 'advanced', sleepAfter };
     // This owned run already started under this long policy; saving a new policy

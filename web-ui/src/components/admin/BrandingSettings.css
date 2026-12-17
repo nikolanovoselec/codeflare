@@ -30,6 +30,7 @@
 }
 
 .admin-branding .admin-help-text { margin: 0; }
+.admin-branding .admin-toggle-field input { flex: none; min-height: 0; padding: 0; }
 .admin-branding .admin-inline-error { margin: var(--space-4); }
 .admin-branding input[aria-invalid="true"] { border-color: var(--color-error); }
 .admin-branding .admin-form-actions { align-items: center; }

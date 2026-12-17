@@ -11,6 +11,8 @@ const [branding, setBranding] = createSignal<Branding>({
   fontFamily: brandFonts.find(font => font === data?.brandFont) ?? '',
   accentColor: data?.brandAccent || '',
   iconVersion: data?.brandIcon || '',
+  tipsDefault: data?.brandTips === 'true',
+  tipsRevision: Number(data?.brandTipsRevision ?? 0),
 });
 export { branding };
 

@@ -6,6 +6,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-17
 
+- REQ-SETUP-032, REQ-SETUP-034 and REQ-AGENT-300: dashboard tips start off. Branding sets the shared default. Personal choices follow the account until an administrator confirms a separate reset.
 - REQ-SETUP-032 and REQ-SETUP-034: Branding offers ten more font families served by Codeflare, bringing the picker to 15 choices including the default.
 - REQ-STOR-016 and REQ-STOR-265: Dashboard and standalone Storage reveal overflowing folder paths and filenames after two seconds in view. Standalone file dates match the text size of filenames and file sizes.
 - REQ-SETUP-032, REQ-SETUP-034, REQ-GITHUB-323, REQ-GITHUB-331, REQ-TERM-050 and REQ-AGENT-322: administrators can preview and set a shared UI font without changing text sizes or fixed-width code.

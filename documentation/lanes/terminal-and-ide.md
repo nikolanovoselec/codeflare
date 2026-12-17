@@ -587,7 +587,7 @@ Notification delivery coordinates event-specific suppression, a single local gra
 
 ## GitHub and Storage workspace
 
-In **Settings → Appearance**, turn off **Show tips on dashboard** to hide both the rotating strip and the guides above Dashboard rows. The setting is on by default and survives reload. There is no replacement Welcome card. With tips on, select **Next tip** anywhere on the strip or swipe horizontally to advance before the next 15-second change. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @impl: web-ui/src/lib/settings.ts::saveSettings -->
+In **Settings → Appearance**, turn off **Show tips on dashboard** to hide both the rotating strip and the guides above Dashboard rows. Tips start off unless an administrator enables them in [Branding](configuration.md#branding-and-domain). Your choice is saved in your account’s KV preferences, not in a cookie. It follows you across devices even if the default changes. A confirmed administrator reset restores the saved default on reload. You can then choose again. Older browser-only choices aren’t imported because a browser may be shared. There is no replacement Welcome card. With tips on, select **Next tip** anywhere on the strip or swipe horizontally to advance before the next 15-second change. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @impl: web-ui/src/stores/preferences.ts::dashboardTipsEnabled -->
 
 In **GitHub Latest**, open a repository by name or use its timestamp to clone. In **GitHub Browser**, `private` and `internal` use the selected accent in resting metadata. The name still opens GitHub, but the entire **visibility | size** control opens the picker for a new or running session. If GitHub omits size, select visibility alone. In **Storage Browser**, counts and sizes are [informational](storage-and-sync.md#dashboard-storage-row-acceptance). <!-- @impl: web-ui/src/components/github/RepoRow.tsx::RepoRow -->
 
@@ -657,14 +657,14 @@ With [Branding and Domain](configuration.md#branding-and-domain) set, compare an
 
 For [Dashboard tips](../../sdd/spec/agents.md#req-agent-300-dashboard-tip-rotation) and the [launcher](../../sdd/spec/github.md#req-github-331-dashboard-launcher-across-modes), use a clean test profile with sessions, connected GitHub and populated Storage. Record browser, device, actual system font, CSS width and zoom. Try 390, 820 and 1280 px as examples, not breakpoints. Also check a narrow phone, widths around 640 px, a two-line tablet layout and browser zoom up to 200%.
 
-1. In Appearance, verify **Show tips on dashboard** starts on and its description reads “Show the tip strip and guides on Dashboard cards and browsers.”
+1. With no personal choice and the original Branding default, verify **Show tips on dashboard** starts off in Appearance. Its description reads “Show the tip strip and guides on Dashboard cards and browsers.” Enable the default in Branding, reload and verify tips appear.
 2. In Code, check five guides: opening or managing sessions, using GitHub names and timestamps, understanding bucket totals, cloning by visibility or size, and browsing folders and totals.
 3. On mobile flip to inspect both browsers. Vibe keeps the overview only. Check disconnected GitHub guidance, then repeat with GitHub disabled and with no sessions: absent sections have no guide.
 4. Compare two non-blue accents. Guides sit above the rows, right-aligned with a 16 px inset, two lines at 20 px leading at default scale. Allow extra wrapping for enlarged text.
 5. Check the right edge matches the selected accent and fades to the normal border 53.2% of the way left. Reject an icon, gradient behind the text, or a guide that scrolls away inside a list.
 6. Turn tips off while the strip is rotating. In both modes verify no strip, guide, Welcome card, gap, guide accent or extra tab stop. In a timer trace confirm rotation stops, including after reload.
 7. Keep New Session, headings, data, toolbars and browser switching usable. Repeat with a status notice and an error visible: neither may disappear.
-8. Turn tips on again; verify one strip, one rotation schedule and the applicable guides return without reloading. Reload and verify the on choice too.
+8. Verify the off choice in another browser for the same account. A different account without a choice still follows Branding. Turn tips back on and verify one strip, one rotation schedule and the applicable guides return immediately. Save an off default and reload: the personal on choice must still win. In an isolated test deployment, cancel the reset, verify no change, then confirm it. Reload both accounts, verify tips are off and turn them back on in Appearance.
 9. Tab to the single **Next tip** button. Confirm visible focus and that assistive technology receives the final message, not random characters.
 10. Test Enter, Space, clicks on both icons and text, a tap and horizontal swipes both ways between timer ticks. Each advances just once and retains keyboard focus; vertical scrolling must not advance.
 11. Leave it alone for two 15-second changes. With reduced motion expect the same changes without scrambling.

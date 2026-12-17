@@ -214,6 +214,8 @@ export const UserPreferencesSchema = z.object({
   herdrEnabled: z.boolean().optional(),
   workspaceSyncEnabled: z.boolean().optional(),
   fastStartEnabled: z.boolean().optional(),
+  showTips: z.boolean().optional(),
+  tipsRevision: z.number().int().nonnegative().optional(),
   sessionMode: SessionModeSchema.optional(),
   defaultWorkspace: SessionWorkspaceSchema.optional(),
   defaultPiSurface: z.enum(['chat', 'terminal']).optional(),

@@ -2630,7 +2630,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       const tips = appearance.getByRole('switch', { name: 'Show tips on dashboard' });
       const splash = appearance.getByRole('switch', { name: 'Show pointer splash animation' });
       expect(switches[switches.indexOf(tips) + 1]).toBe(splash);
-      expect(tips).toHaveAttribute('aria-checked', 'true');
+      expect(tips).toHaveAttribute('aria-checked', 'false');
       return splash;
     };
     try {

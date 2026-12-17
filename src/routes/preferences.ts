@@ -6,6 +6,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { AgentTypeSchema, PiSurfaceSchema, SessionModeSchema, SessionWorkspaceSchema, SleepAfterOptions, type Env, type UserPreferences } from '../types';
 import { getPreferencesKey } from '../lib/kv-keys';
+import { readTipsRevision } from '../lib/branding-storage';
 import { authMiddleware, AuthVariables } from '../middleware/auth';
 import { ValidationError, BucketMigratingError, ManagedEnvironmentUpdatePendingError } from '../lib/error-types';
 import { parseJsonBody } from '../lib/request-helpers';
@@ -61,6 +62,7 @@ const UpdatePreferencesBody = z.object({
   herdrEnabled: z.boolean().optional(),
   workspaceSyncEnabled: z.boolean().optional(),
   fastStartEnabled: z.boolean().optional(),
+  showTips: z.boolean().optional(),
   sessionMode: SessionModeSchema.optional(),
   defaultWorkspace: SessionWorkspaceSchema.optional(),
   defaultPiSurface: PiSurfaceSchema.optional(),
@@ -80,6 +82,16 @@ function withoutManagedReconciliation(preferences: UserPreferences): UserPrefere
   return Object.fromEntries(
     Object.entries(preferences).filter(([key]) => key !== 'managedEnvironmentReconciliation'),
   ) as UserPreferences;
+}
+
+// A reset invalidates older choices without scanning or rewriting users' KV records.
+async function visiblePreferences(stored: UserPreferences, env: Env): Promise<UserPreferences> {
+  const prefs = withoutManagedReconciliation(withoutLegacyPresetId(stored));
+  if (prefs.showTips !== undefined && prefs.tipsRevision !== await readTipsRevision(env.USAGE_DB)) {
+    delete prefs.showTips;
+    delete prefs.tipsRevision;
+  }
+  return withEffectiveSessionMode(prefs, env);
 }
 
 function mergePreferences(
@@ -110,7 +122,7 @@ app.get('/', async (c) => {
   // REQ-ENTERPRISE-001 AC2: surface the enterprise-forced Pro mode to the client
   // (computed, not stored) so advanced-gated dashboard surfaces render for JIT
   // users who never wrote a preference. Byte-identical when the flag is unset.
-  return c.json(withEffectiveSessionMode(withoutManagedReconciliation(withoutLegacyPresetId(stored)), c.env));
+  return c.json(await visiblePreferences(stored, c.env));
 });
 
 /**
@@ -199,6 +211,7 @@ app.patch('/', preferencesPatchRateLimiter, async (c) => {
     ? codingAgentProjectionIdentity(c.env.CODING_AGENTS)
     : undefined;
   const updated = mergePreferences(existing, body);
+  if (body.showTips !== undefined) updated.tipsRevision = await readTipsRevision(c.env.USAGE_DB);
 
   await c.env.KV.put(key, JSON.stringify(updated));
 
@@ -427,8 +440,10 @@ app.patch('/', preferencesPatchRateLimiter, async (c) => {
   // REQ-ENTERPRISE-001 AC2: the response reports the enterprise-forced Pro mode.
   // Non-sessionMode fields keep the raw client value; sessionMode itself is
   // coerced to Pro at the top of this handler under enterprise.
-  const current = await c.env.KV.get<UserPreferences>(key, 'json') ?? updated;
-  return c.json(withEffectiveSessionMode(withoutManagedReconciliation(current), c.env));
+  // Reconciliation can update the record. For a tips-only save, don't re-read a cached older choice.
+  const current = body.showTips !== undefined && !body.sessionMode
+    ? updated : await c.env.KV.get<UserPreferences>(key, 'json') ?? updated;
+  return c.json(await visiblePreferences(current, c.env));
 });
 
 export default app;

@@ -751,7 +751,7 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
   describe('LocalStorage Persistence', () => {
     it('REQ-SETUP-034: hides the managed accent and restores the saved personal choice after clearing', () => {
       localStorageMock.getItem.mockReturnValue(JSON.stringify({ accentColor: '#ff0000' }));
-      const blank = { title: '', accentColor: '', iconVersion: '', fontFamily: '' } as const;
+      const blank = { tipsDefault: false, tipsRevision: 0, title: '', accentColor: '', iconVersion: '', fontFamily: '' } as const;
       try {
         applyBranding({ ...blank, accentColor: '#00ff00' });
         render(() => <SettingsPanel isOpen={true} onClose={() => {}} />);
@@ -914,21 +914,24 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
     });
   });
 
-  it('REQ-AGENT-300: Appearance explains the dashboard strip and guides and remembers the tips switch', () => {
+  it('REQ-AGENT-300: Appearance explains the dashboard strip and guides and remembers the tips switch', async () => {
     const open = () => render(() => <SettingsPanel isOpen={true} onClose={() => {}} />);
     const toggle = () => screen.getByRole('switch', { name: 'Show tips on dashboard' });
     const { unmount } = open();
     expect(toggle()).toHaveAccessibleDescription('Show the tip strip and guides on Dashboard cards and browsers.');
-    expect(toggle()).toHaveAttribute('aria-checked', 'true');
+    expect(toggle()).toHaveAttribute('aria-checked', 'false');
     fireEvent.click(screen.getByText('Show tips on dashboard'));
-    expect(toggle()).toHaveAttribute('aria-checked', 'false');
-    expect(loadSettings().showTips).toBe(false);
+    expect(sessionStoreState.updatePreferences).toHaveBeenCalledWith({ showTips: true });
+    await waitFor(() => expect(toggle()).toBeEnabled());
     unmount();
+    sessionStoreState.preferences = { showTips: true, tipsRevision: 0 };
     open();
-    expect(toggle()).toHaveAttribute('aria-checked', 'false');
-    fireEvent.click(toggle());
     expect(toggle()).toHaveAttribute('aria-checked', 'true');
-    expect(loadSettings().showTips).toBe(true);
+    sessionStoreState.updatePreferences.mockRejectedValueOnce(new Error('offline'));
+    fireEvent.click(toggle());
+    expect(sessionStoreState.updatePreferences).toHaveBeenCalledWith({ showTips: false });
+    expect(await screen.findByText(/could not save dashboard tips/i)).toBeVisible();
+    expect(toggle()).toHaveAttribute('aria-checked', 'true');
   });
 
   describe('Group Structure', () => {

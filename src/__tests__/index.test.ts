@@ -2,7 +2,7 @@
 import bootScript from '../../web-ui/boot.js?raw';
 import { createHash } from 'node:crypto';
 import { brandingDb, initializeBranding } from './helpers/branding-db';
-import { patchBranding } from '../lib/branding-storage';
+import { patchBranding, resetDashboardTips } from '../lib/branding-storage';
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import { Hono } from 'hono';
 import type { Env } from '../types';
@@ -471,6 +471,24 @@ describe('Edge-level setup redirect', () => {
     expect((await send('admin/configuration/branding', 88 * 1024 + 1)).status).toBe(413);
     expect((await send('admin/configuration/mcp-portals', 64 * 1024 + 1)).status).toBe(413);
     expect((await send('admin/configuration/branding', 88 * 1024)).status).not.toBe(413);
+  });
+
+  it('REQ-SETUP-034: the launch document carries the saved tips default and reset revision', async () => {
+    const { env, mockKV, mockAssets } = createMockEnv();
+    await mockKV.put('setup:complete', 'true');
+    const launch = async () => {
+      mockAssets.fetch.mockResolvedValueOnce(new Response('<html data-wordmark="CODEFLARE"></html>', {
+        headers: { 'Content-Type': 'text/html' },
+      }));
+      return (await worker.fetch(new Request('https://example.com/app/'), env, createMockCtx())).text();
+    };
+    await patchBranding(brandingDb, { tipsDefault: true });
+    expect(await launch()).toContain('data-brand-tips="true"');
+    await patchBranding(brandingDb, { tipsDefault: false });
+    await resetDashboardTips(brandingDb);
+    const reset = await launch();
+    expect(reset).not.toContain('data-brand-tips="true"');
+    expect(reset).toContain('data-brand-tips-revision="1"');
   });
 
   it('REQ-SETUP-034: a font alone reaches the launch document and clears on reset', async () => {

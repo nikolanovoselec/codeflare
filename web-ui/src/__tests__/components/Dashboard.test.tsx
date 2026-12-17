@@ -3,7 +3,6 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, within } from '@solidjs/testing-library';
 import { createRoot, createSignal } from 'solid-js';
 import { mdiReflectHorizontal, mdiViewCompactOutline } from '@mdi/js';
-import { loadSettings, saveSettings } from '../../lib/settings';
 import Dashboard from '../../components/Dashboard';
 import { createMigrationRetry, MigrationRetryNotice } from '../../components/MigrationRetryNotice';
 import { sessionStore } from '../../stores/session';
@@ -139,6 +138,7 @@ vi.mock('../../stores/session', async () => {
   let _managedReleaseProgress: { phase: 'planning' | 'writing' | 'finalizing'; completed: number; total: number } | null = null;
   let _enterpriseMode = false;
   let _sessionMode = 'advanced';
+  const [tips, setTips] = createSignal<{ showTips?: boolean; tipsRevision?: number }>({});
   let _herdrEnabled = false;
   let defaultWorkspace: 'terminal' | 'vscode' | undefined;
   let agents: AgentType[] | null = ['pi'];
@@ -163,7 +163,8 @@ vi.mock('../../stores/session', async () => {
       get managedReleaseStatus() { return _managedReleaseStatus(); },
       get managedReleaseProgress() { return _managedReleaseProgress; },
       get enterpriseMode() { return _enterpriseMode; },
-      get preferences() { return { sessionMode: _sessionMode, herdrEnabled: _herdrEnabled, defaultWorkspace }; },
+      _setTips: setTips,
+      get preferences() { return { ...tips(), sessionMode: _sessionMode, herdrEnabled: _herdrEnabled, defaultWorkspace }; },
       get allowedAgents() { return agents; },
       _setAllowedAgents: (value: AgentType[] | null) => { agents = value; },
       isAtSessionLimit: () => _isAtLimit,
@@ -337,6 +338,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
       disposeMigrationRetry = dispose;
       return createMigrationRetry();
     });
+    (sessionStore as any)._setTips({ showTips: true, tipsRevision: 0 });
     vi.clearAllMocks();
     // clearAllMocks clears call history but NOT a queued mockImplementationOnce, so
     // reset loadStatus fully — otherwise an unconsumed once-impl from one test could
@@ -1476,12 +1478,33 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     expect(screen.getByTestId('header-user-dropdown-logout')).toBeInTheDocument();
   });
 
+  it('REQ-AGENT-300: inherits branding only without a current personal choice', () => {
+    const blank = { tipsDefault: false, tipsRevision: 0, fontFamily: '', title: '', accentColor: '', iconVersion: '' } as const;
+    const visible = () => screen.queryByTestId('tips-card') !== null;
+    try {
+      (sessionStore as any)._setTips({});
+      render(() => <Dashboard {...defaultProps} />);
+      expect(visible()).toBe(false);
+      applyBranding({ ...blank, tipsDefault: true });
+      expect(visible()).toBe(true);
+      (sessionStore as any)._setTips({ showTips: false, tipsRevision: 0 });
+      expect(visible()).toBe(false);
+      applyBranding({ ...blank, tipsDefault: true, tipsRevision: 1 });
+      expect(visible()).toBe(true);
+      applyBranding({ ...blank, tipsRevision: 1 });
+      (sessionStore as any)._setTips({ showTips: true, tipsRevision: 1 });
+      expect(visible()).toBe(true);
+      (sessionStore as any)._setTips({});
+      expect(visible()).toBe(false);
+    } finally { applyBranding(blank); }
+  });
+
   it('REQ-GITHUB-331: one preference controls the strip and all five guides without hiding actions', () => {
     connectedGithub();
-    const saved = loadSettings();
+    const setTips = (showTips: boolean) => (sessionStore as any)._setTips({ showTips, tipsRevision: 0 });
     const guides = [/Open or resume a session/i, /timestamp to clone/i, /how much space/i, /visibility or size/i, /file counts and sizes/i];
     try {
-      saveSettings({ ...saved, showTips: false });
+      setTips(false);
       render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'terminal', onSelect: () => {} }} />);
       const launch = screen.getByTestId('dashboard-new-session');
       const checkHidden = () => {
@@ -1493,17 +1516,17 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
         expect(screen.getByText('Refresh storage')).toBeVisible();
       };
       checkHidden();
-      saveSettings({ ...saved, showTips: true });
+      setTips(true);
       expect(screen.getByTestId('tips-card')).toBeVisible();
       for (const guide of guides) {
         const tip = screen.getByText(guide);
         expect(tip).toBeVisible();
         expect(tip.textContent?.split('\n')).toEqual([expect.stringMatching(/\S/), expect.stringMatching(/\S/)]);
       }
-      saveSettings({ ...saved, showTips: false });
+      setTips(false);
       checkHidden();
     } finally {
-      saveSettings(saved);
+      (sessionStore as any)._setTips({});
     }
   });
 
@@ -1849,11 +1872,11 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     const logo = document.querySelector('.header-logo')!;
     expect(logo.querySelector('img,svg')).toBeNull();
     try {
-      applyBranding({ fontFamily: '', title: 'Studio', accentColor: '', iconVersion: 'a'.repeat(64) });
+      applyBranding({ tipsDefault: false, tipsRevision: 0, fontFamily: '', title: 'Studio', accentColor: '', iconVersion: 'a'.repeat(64) });
       expect(logo).toHaveTextContent('Studio');
       expect(logo.querySelector('img')).toHaveAttribute('src', '/api/branding/icon/' + 'a'.repeat(64));
     } finally {
-      applyBranding({ fontFamily: '', title: '', accentColor: '', iconVersion: '' });
+      applyBranding({ tipsDefault: false, tipsRevision: 0, fontFamily: '', title: '', accentColor: '', iconVersion: '' });
     }
     expect(logo).toHaveTextContent('CODEFLARE');
     expect(logo.querySelector('img,svg')).toBeNull();

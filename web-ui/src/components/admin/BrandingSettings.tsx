@@ -1,5 +1,5 @@
 import { type Component, Show, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
-import { brandColorPattern, brandTitlePattern, getBranding, saveBranding, type Branding, type BrandingPatch } from '../../api/branding';
+import { brandColorPattern, brandTitlePattern, getBranding, resetDashboardTips, saveBranding, type Branding, type BrandingPatch } from '../../api/branding';
 import { apiErrorMessage } from '../../api/fetch-helper';
 import { applyBranding } from '../../lib/brand';
 import { normalizeBrandIcon } from '../../lib/brand-icon';
@@ -28,6 +28,8 @@ const BrandingSettings: Component = () => {
   const [title, setTitle] = createSignal('');
   const [font, setFont] = createSignal<Branding['fontFamily']>('');
   const [color, setColor] = createSignal('');
+  const [tipsDefault, setTipsDefault] = createSignal(false);
+  const [resettingTips, setResettingTips] = createSignal(false);
   // Undefined keeps the stored icon, an empty string explicitly removes it.
   const [icon, setIcon] = createSignal<string>();
   const [processing, setProcessing] = createSignal(false);
@@ -50,23 +52,27 @@ const BrandingSettings: Component = () => {
     if (title().trim() !== saved.title) changes.title = title().trim();
     if (color().toUpperCase() !== saved.accentColor.toUpperCase()) changes.accentColor = color();
     if (font() !== saved.fontFamily) changes.fontFamily = font();
+    if (tipsDefault() !== saved.tipsDefault) changes.tipsDefault = tipsDefault();
     const upload = icon();
     if (upload !== undefined && (upload || saved.iconVersion)) changes.icon = upload;
     return changes;
   });
-  const canSave = () => !saving() && !processing() && !invalidTitle() && !invalidColor() && Object.keys(patch()).length > 0;
+  const canSave = () => !saving() && !resettingTips() && !processing() && !invalidTitle() && !invalidColor() && Object.keys(patch()).length > 0;
   const feedback = () => {
+    if (resettingTips()) return 'Resetting dashboard tips…';
     if (saving()) return 'Saving branding…';
     if (processing()) return 'Converting icon…';
+    if (status()) return status();
     if (invalidTitle()) return 'Use at most 32 printable ASCII characters for the title.';
     if (invalidColor()) return 'Enter a six-digit hex color starting with # or leave it blank.';
-    return status();
+    return '';
   };
   const edited = () => { setError(''); setStatus(''); };
   const reset = (settings: Branding) => {
     setTitle(settings.title);
     setColor(settings.accentColor);
     setFont(settings.fontFamily);
+    setTipsDefault(settings.tipsDefault);
     setIcon(undefined);
     setCurrent(settings);
   };
@@ -102,6 +108,18 @@ const BrandingSettings: Component = () => {
     setError('');
     setStatus(current()?.iconVersion ? 'Save to remove the icon.' : '');
   };
+  const resetTips = async () => {
+    if (!confirm('Reset dashboard tips for all users? Everyone will use the saved default until they choose again. Unsaved changes won’t be applied.')) return;
+    edited();
+    setResettingTips(true);
+    try {
+      const result = await resetDashboardTips();
+      applyBranding(result);
+      setStatus('Dashboard tips reset for all users.');
+    } catch (reason) {
+      setError(apiErrorMessage(reason, 'Could not reset dashboard tips. Try again.'));
+    } finally { setResettingTips(false); }
+  };
   const save = async (event: SubmitEvent) => {
     event.preventDefault();
     if (!canSave()) return;
@@ -128,7 +146,7 @@ const BrandingSettings: Component = () => {
         <button type="button" class="admin-secondary-button" onClick={() => void load()}>Retry</button>
       </Show>
     </div>}>
-      <fieldset class="admin-branding-fields" disabled={saving()}>
+      <fieldset class="admin-branding-fields" disabled={saving() || resettingTips()}>
         <div class="admin-form-field">
           <label for="branding-title">Title</label>
           <input id="branding-title" placeholder="CODEFLARE" value={title()} aria-describedby="branding-title-help"
@@ -169,6 +187,17 @@ const BrandingSettings: Component = () => {
             <Show when={preview() || processing()}>
               <button type="button" class="admin-secondary-button" onClick={removeIcon}>{preview() ? 'Remove icon' : 'Cancel upload'}</button>
             </Show>
+          </div>
+        </div>
+        <div class="admin-form-field">
+          <label class="admin-toggle-field">
+            <input type="checkbox" role="switch" checked={tipsDefault()} aria-describedby="branding-tips-help"
+              onChange={event => { edited(); setTipsDefault(event.currentTarget.checked); }} />
+            <span>Show dashboard tips by default</span>
+          </label>
+          <span id="branding-tips-help" class="admin-help-text">Saving keeps personal choices. Resetting replaces them with the saved default.</span>
+          <div class="admin-branding-row">
+            <button type="button" class="admin-secondary-button" disabled={processing()} onClick={() => void resetTips()}>Reset dashboard tips for all users</button>
           </div>
         </div>
       </fieldset>

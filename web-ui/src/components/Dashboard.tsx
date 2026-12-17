@@ -28,7 +28,7 @@ import SessionLimitPopup from './SessionLimitPopup';
 import ScrambleText from './ScrambleText';
 import TipsRotator from './TipsRotator';
 import DashboardGuide from './DashboardGuide';
-import { loadSettings, DASHBOARD_TIPS_CHANGED } from '../lib/settings';
+import { dashboardTipsEnabled } from '../stores/preferences';
 import { sessionStore, isAtUsageQuota } from '../stores/session';
 import { terminalWorkspaceStore } from '../stores/terminal-workspace';
 import { canOpenBrowserIde, fitRecentSessions, orderedSessionCards, isSessionCloneTarget, isShutdownInProgress, recoveryDeleteFence, sessionCardStatus } from '../lib/session-presentation';
@@ -66,12 +66,7 @@ interface DashboardProps {
 }
 
 const Dashboard: Component<DashboardProps> = (props) => {
-  const [showTips, setShowTips] = createSignal(loadSettings().showTips !== false);
-  const syncTips = (event: Event) => {
-    if (event instanceof CustomEvent && typeof event.detail === 'boolean') setShowTips(event.detail);
-  };
-  window.addEventListener(DASHBOARD_TIPS_CHANGED, syncTips);
-  onCleanup(() => window.removeEventListener(DASHBOARD_TIPS_CHANGED, syncTips));
+  const showTips = () => dashboardTipsEnabled(sessionStore.preferences);
   const [collapseReady, setCollapseReady] = createSignal(false);
   const viewport = createTerminalViewportClass();
   const [panelFace, setPanelFace] = createSignal<'github' | 'storage'>('github');

@@ -7,6 +7,16 @@ describe('settings', () => {
   });
 
   describe('loadSettings', () => {
+    it.each([true, false])('does not carry a browser-only tips value (%s) into unrelated saves', showTips => {
+      localStorage.setItem('codeflare-settings', JSON.stringify({ showTips, accentColor: '#ff0000' }));
+      const settings = loadSettings();
+      expect(settings).not.toHaveProperty('showTips');
+      saveSettings({ ...settings, clipboardAccess: true });
+      const saved = JSON.parse(localStorage.getItem('codeflare-settings')!);
+      expect(saved).toMatchObject({ clipboardAccess: true, accentColor: '#ff0000' });
+      expect(saved).not.toHaveProperty('showTips');
+    });
+
     it('returns defaults when localStorage is empty', () => {
       const settings = loadSettings();
       expect(settings).toEqual(defaultSettings);

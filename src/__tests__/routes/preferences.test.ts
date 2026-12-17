@@ -1,4 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { brandingDb, initializeBranding } from '../helpers/branding-db';
+import { patchBranding, resetDashboardTips } from '../../lib/branding-storage';
+import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 import { Hono } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import type { Env } from '../../types';
@@ -12,7 +14,7 @@ import preferencesRoutes from '../../routes/preferences';
 vi.mock('../../middleware/auth', () => ({
   authMiddleware: vi.fn(async (c: any, next: any) => {
     c.set('user', { email: 'test@example.com', authenticated: true, role: 'user' });
-    c.set('bucketName', 'codeflare-test-user');
+    c.set('bucketName', c.req.header('X-Test-Owner') ?? 'codeflare-test-user');
     return next();
   }),
 }));
@@ -98,6 +100,42 @@ describe('Preferences Routes', () => {
 
     return app;
   }
+
+  describe('REQ-AGENT-300: personal dashboard tips', () => {
+    beforeAll(initializeBranding);
+    it('keeps explicit choices across devices and default changes until a reset', async () => {
+      const request = async (owner: string, patch?: object) => {
+        const app = createTestApp({ USAGE_DB: brandingDb });
+        const response = await app.request('/preferences', {
+          method: patch ? 'PATCH' : 'GET', headers: { 'Content-Type': 'application/json', 'X-Test-Owner': owner },
+          body: patch && JSON.stringify(patch),
+        });
+        expect(response.status).toBe(200);
+        return response.json();
+      };
+      expect(await request('alice', { fastStartEnabled: true })).not.toHaveProperty('showTips');
+      await request('alice', { showTips: true });
+      await request('bob', { showTips: false });
+      await patchBranding(brandingDb, { tipsDefault: true });
+      expect(await request('bob')).toMatchObject({ showTips: false, tipsRevision: 0 });
+      await patchBranding(brandingDb, { tipsDefault: false });
+      expect(await request('alice')).toMatchObject({ showTips: true, fastStartEnabled: true, tipsRevision: 0 });
+      await resetDashboardTips(brandingDb);
+      expect(await request('alice')).toEqual({ fastStartEnabled: true });
+      expect(await request('bob', { workspaceSyncEnabled: true })).not.toHaveProperty('showTips');
+      expect(await request('bob')).toEqual({ workspaceSyncEnabled: true });
+      expect(await request('bob', { showTips: true })).toMatchObject({ showTips: true, tipsRevision: 1 });
+      expect(await request('bob')).toMatchObject({ showTips: true, tipsRevision: 1 });
+    });
+    it('rejects invalid tips flags and client-supplied revisions', async () => {
+      const app = createTestApp({ USAGE_DB: brandingDb });
+      for (const patch of [{ showTips: 'true' }, { showTips: null }, { showTips: true, tipsRevision: 1 }]) {
+        expect((await app.request('/preferences', { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(patch) })).status).toBe(400);
+      }
+      expect(await (await app.request('/preferences')).json()).toEqual({});
+    });
+  });
 
   // REQ-SESSION-014 (preferences endpoint; GET/PATCH for KV-backed user prefs)
   describe('GET /preferences / REQ-SESSION-014 (user-configurable auto-sleep timeout in settings)', () => {
