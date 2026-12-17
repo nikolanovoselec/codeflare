@@ -390,18 +390,22 @@ try {
     }
 
     const execution = { type: 'toolExecution', toolName: 'bash', toolCallId: 'fixture', args: { command: 'echo ' + 'sample'.repeat(30) } };
-    chat.messages = [line('user', 'text', 'A long prompt that should wrap without widening the conversation. '.repeat(16)),
-      line('assistant', 'thinking', 'Checking the file'),
+    const longPrompt = line('user', 'text', 'A long prompt that should wrap without widening the conversation. '.repeat(16));
+    const replyWithActivity = { role: 'assistant', parts: [{ type: 'toolCall', toolName: 'read', summary: 'Grouped activity' },
+      { type: 'text', text: '# Reply after activity' }] };
+    // Saved disclosure state falls back to the last message index. Index 3 was
+    // opened by the SYSTEM fixture, so give each saved group its own identity.
+    chat.messages = [longPrompt, line('assistant', 'thinking', 'Checking the file'),
       { role: 'tool', parts: [{ ...execution, status: 'success', resultText: 'ready' }] },
-      { role: 'assistant', parts: [{ type: 'toolCall', toolName: 'read', summary: 'Grouped activity' }, { type: 'text', text: '# Reply after activity' }] }];
+      { ...replyWithActivity, entryId: 'saved-multi-event' }];
     chat.messageTotal = chat.messages.length;
     await chat.updateComplete;
     await verifyVibeEventBars(root.querySelector('details.event-group'));
-    const prompt = root.querySelector('article[data-speaker="user"]');
-    const activity = root.querySelector('details.event-group');
-    const reply = root.querySelector('article[data-speaker="assistant"]');
-    if (!prompt || !activity || !reply) throw Error('Expected prompt, collapsed activity, and reply in the transcript');
     const viewport = root.querySelector('.chat');
+    await checkCollapsedLayout('saved multi-event');
+    chat.messages = [longPrompt, { ...replyWithActivity, entryId: 'saved-single-event' }];
+    chat.messageTotal = chat.messages.length;
+    await chat.updateComplete;
     if (getComputedStyle(viewport).scrollbarWidth !== 'none' || getComputedStyle(viewport).overflowY !== 'auto') {
       throw Error('Vibe transcript must scroll without a visible scrollbar');
     }
@@ -578,21 +582,37 @@ try {
     if (viewport.scrollTop <= 0) throw Error('Transcript still scrolls when the scrollbar is hidden');
     viewport.scrollTop = 0;
     chat.style.removeProperty('block-size');
-    for (const width of [390, 1000]) {
-      chat.style.inlineSize = width + 'px';
-      const p = prompt.getBoundingClientRect(), a = activity.getBoundingClientRect(), r = reply.getBoundingClientRect();
+    async function checkCollapsedLayout(label) {
+      const prompt = root.querySelector('article[data-speaker="user"]');
+      const activity = root.querySelector('details.event-group');
+      const reply = root.querySelector('article[data-speaker="assistant"]');
+      if (!prompt || !activity || !reply) throw Error(label + ': expected prompt, activity and reply');
       const menuBounds = row => row.querySelector('pi-message-actions-menu').getBoundingClientRect();
-      const userMenu = menuBounds(prompt), agentMenu = menuBounds(reply);
-      if (userMenu.left > p.left + 20 || agentMenu.right < r.right - 20
-          || Math.abs((p.bottom - userMenu.bottom) - (r.bottom - agentMenu.bottom)) > 1) {
-        throw Error('Message menus must stay at opposite corners and share their bottom offset at ' + width + 'px');
+      for (const width of [390, 1000]) {
+        chat.style.inlineSize = width + 'px';
+        await new Promise(requestAnimationFrame);
+        await chat.updateComplete;
+        const p = prompt.getBoundingClientRect(), a = activity.getBoundingClientRect(), r = reply.getBoundingClientRect();
+        const userMenu = menuBounds(prompt), agentMenu = menuBounds(reply);
+        if (userMenu.left > p.left + 20 || agentMenu.right < r.right - 20
+            || Math.abs((p.bottom - userMenu.bottom) - (r.bottom - agentMenu.bottom)) > 1) {
+          throw Error(label + ': message menus must stay at opposite corners and share their bottom offset at ' + width + 'px');
+        }
+        const chatWidth = chat.getBoundingClientRect().width;
+        const { clientWidth, scrollWidth } = viewport;
+        const above = a.top - p.bottom, below = r.top - a.bottom;
+        if (Math.abs(chatWidth - width) > 1 || Math.abs(p.width - clientWidth) > 1
+            || scrollWidth > clientWidth + 1 || Math.abs(r.width - p.width) > 1 || Math.abs(r.left - p.left) > 1
+            || above <= 0 || Math.abs(above - below) > 1 || activity.open) {
+          throw Error(label + ': expected full-width turns and equal gaps around collapsed activity: ' + JSON.stringify({
+            width, chatWidth, clientWidth, scrollWidth, promptWidth: p.width, replyWidth: r.width,
+            leftOffset: r.left - p.left, above, below, open: activity.open,
+          }));
+        }
       }
-      if (Math.abs(chat.getBoundingClientRect().width - width) > 1 || Math.abs(p.width - viewport.clientWidth) > 1
-          || viewport.scrollWidth > viewport.clientWidth + 1 || Math.abs(r.width - p.width) > 1 || Math.abs(r.left - p.left) > 1
-          || a.top <= p.bottom || Math.abs((a.top - p.bottom) - (r.top - a.bottom)) > 1 || activity.open) {
-        throw Error('At ' + width + 'px, prompt and reply must stay full width and the collapsed activity must stay with its reply');
-      }
+      return { activity, reply };
     }
+    const { activity, reply } = await checkCollapsedLayout('saved single-event');
     activity.open = true;
     activity.dispatchEvent(new Event('toggle'));
     await chat.updateComplete;
