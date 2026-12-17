@@ -307,8 +307,6 @@ These compatibility anchors resolve dated changelog references to retired review
 6. Packaged startup loads advisor, questionnaire and todo tools without dependency warnings or extension errors. <!-- @impl: scripts/ci/smoke-openvscode-sidebar-image.mjs::verifyRpivExtensionStartup --> <!-- @test: preseed/agents/pi/test/enterprise-routing.test.mjs (REQ-AGENT-210 AC6: image-prepared RPIV packages load actual pinned tools without warnings) -->
 7. Incompatible managed-extension candidates fail before remote branch publication. <!-- @impl: .github/workflows/bump-shadow-pins.yml::pi-extensions --> <!-- @test: host/__tests__/rpiv-bump-gate.test.js (RPIV bump leaves the remote branch absent when qualification fails: ${failure} (${packageName})) -->
 
-8. For Classic Code, warm the shipped CLI with its managed preflight. A fresh process must reuse the Node entrypoints and the Jiti transforms for the installed Advanced handover and lazy MCP onboarding dependencies without running their actions. <!-- @impl: image/pi-web/warm-compile-cache.mjs::warmClassic --> <!-- @test: image/pi-web/warm-compile-cache.mjs (verifyClassicReplay) -->
-
 **Constraints:**
 
 - Image warming loads resources without requesting model completions.
@@ -325,6 +323,29 @@ These compatibility anchors resolve dated changelog references to retired review
 
 ---
 
+### REQ-AGENT-339: Classic Code image prewarm
+
+**Intent:** Avoid recompiling managed startup resources when a fresh Classic Code process launches.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. A fresh launch of the shipped CLI with its managed preflight accepts the baked Node entrypoints and CLI chunks. <!-- @impl: image/pi-web/warm-compile-cache.mjs::warmClassic --> <!-- @test: image/pi-web/warm-compile-cache.mjs (verifyClassicReplay) -->
+2. The same launch reuses the installed Jiti transforms for Pi Web handoff, Advanced handover and the MCP adapter’s lazy onboarding dependencies without a cache miss. <!-- @impl: image/pi-web/warm-compile-cache.mjs::warmClassic --> <!-- @test: image/pi-web/warm-compile-cache.mjs (verifyClassicReplay) -->
+
+**Constraints:** Load resources offline without invoking handover or onboarding actions, opening a writer or calling a model.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AGENT-210](#req-agent-210-managed-extension-startup-preparation)
+
+**Verification:** Automated: [Classic cache replay](../../image/pi-web/warm-compile-cache.mjs)
+
+**Status:** Implemented
+
+---
+
 ### REQ-AGENT-307: Advisor release qualification
 
 **Intent:** Publish only Advisor candidates compatible with the managed Vibe picker.
@@ -333,7 +354,7 @@ These compatibility anchors resolve dated changelog references to retired review
 
 **Acceptance Criteria:**
 
-1. Before publishing an Advisor bump, Shadow Pins requires the compatibility transform and verifies paging, save and cancel without mutation in both SDK trees. Failure publishes no branch. <!-- @impl: scripts/patch-rpiv-advisor-picker.mjs::patchRpivAdvisorPicker --> <!-- @impl: .github/workflows/bump-shadow-pins.yml::pi-extensions --> <!-- @impl: scripts/verify-rpiv-host-peers.mjs::verifyRpivExtensionStartup --> <!-- @test: scripts/ci/smoke-openvscode-sidebar-image.mjs (verifyRpivAdvisorPicker) --> <!-- @test: host/__tests__/rpiv-bump-gate.test.js (REQ-AGENT-210 AC8: Shadow Pins rejects incompatible Advisor ${failure} before publication) -->
+1. Before publishing an Advisor bump, Shadow Pins requires the compatibility transform and verifies paging, save and cancel without mutation in both SDK trees. Failure publishes no branch. <!-- @impl: scripts/patch-rpiv-advisor-picker.mjs::patchRpivAdvisorPicker --> <!-- @impl: .github/workflows/bump-shadow-pins.yml::pi-extensions --> <!-- @impl: scripts/verify-rpiv-host-peers.mjs::verifyRpivExtensionStartup --> <!-- @test: scripts/ci/smoke-openvscode-sidebar-image.mjs (verifyRpivAdvisorPicker) --> <!-- @test: host/__tests__/rpiv-bump-gate.test.js (REQ-AGENT-307 AC1: Shadow Pins rejects incompatible Advisor ${failure} before publication) -->
 
 **Constraints:** Qualification does not request inference.
 
@@ -1335,8 +1356,6 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 6. Chat automatically retries at most twice per consecutive outage on the same attachment after a failed frame navigation or a client still loading after 30 seconds in the foreground, excluding confirmed startup questions. It keeps the same conversation and shows no recovery button or message. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @impl: web-ui/src/components/PiWebChat.tsx::PiWebChat --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (recovers failed navigation at the same Chat URL without switching writers) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (recovers a stalled Chat client after its foreground bootstrap budget) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (opens the retained Chat in place: %s) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (does not reset an exhausted Chat frame on Dashboard return) -->
 7. Verified native question evidence for the same opening attempt pauses attachment timeout within the stock question-time allowance. Writer confirmation and the single-writer fence still apply. <!-- @impl: image/pi-web/handoff-extension.ts::publishStartupQuestion --> <!-- @impl: host/src/pi-web-runtime.ts::createPiWebRuntime --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-stale-frames-and-native-questions -->
 
-8. On a new embedded Chat document, allow the Codeflare styles and selected font to settle before reveal. A failed presentation resource must not indefinitely block access or relax writer and history checks. A retained document does not repeat this wait on foreground return. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (keeps the first Chat reveal stable across background return: %s) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#compare-vibe-startup-and-return -->
-
 **Constraints:**
 
 - Chat-first services start after profile restore without opening a writer.
@@ -1361,6 +1380,34 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 **Verification:** Automated: [Ready and Open](../../web-ui/src/__tests__/components/TerminalArea.test.tsx), [Chat frame](../../web-ui/src/__tests__/components/PiWebChat.test.tsx), [Restore notification](../../web-ui/src/__tests__/components/Layout.test.tsx), [Stock document preparation](../../scripts/ci/smoke-pi-web-candidate.mjs), [Stock startup discovery](../../scripts/ci/smoke-pi-web-system-rows.mjs), [Packaged Host handoff](../../scripts/ci/smoke-pi-web-host-handoff.mjs); Manual: [Choose the starting writer](../../documentation/lanes/terminal-and-ide.md#choose-the-starting-writer), [Held startup question](../../documentation/lanes/terminal-and-ide.md#check-stale-frames-and-native-questions)
 
 **Status:** Planned
+
+---
+
+### REQ-AGENT-340: Embedded Chat first reveal
+
+**Intent:** Show a stable composer and transcript on new Chat documents without delaying a retained conversation.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Once the stock loader clears, keep the first reveal covered while the Codeflare styles, selected face and fonts used by the rendered transcript settle, even if the selected history arrives later. <!-- @impl: web-ui/src/components/PiWebChat.tsx::waitForChatStyles --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (keeps the first Chat reveal stable across background return: %s) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#compare-vibe-startup-and-return -->
+2. Release the presentation hold within 1.5 seconds of loader clearance even if an asset stalls or history is late. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (keeps the first Chat reveal stable across background return: %s) -->
+3. Returning to a retained document skips this hold and preserves the draft and scroll position. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (keeps the first Chat reveal stable across background return: %s) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#compare-vibe-startup-and-return -->
+4. Load the Codeflare browser plugin without secondary script requests. <!-- @impl: Dockerfile::/tmp/codeflare-chrome.js --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeComposerHint) -->
+
+**Constraints:**
+
+- The presentation hold never hides a startup question or failure.
+- Open still requires writer confirmation and the matching conversation’s history.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AGENT-275](#req-agent-275-classic-pi-chat-startup), [REQ-AGENT-288](#req-agent-288-codeflare-chat-theme)
+
+**Verification:** Automated: [Chat frame](../../web-ui/src/__tests__/components/PiWebChat.test.tsx), [Plugin delivery](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Compare Vibe startup and return](../../documentation/lanes/terminal-and-ide.md#compare-vibe-startup-and-return)
+
+**Status:** Implemented
 
 ---
 
@@ -1597,7 +1644,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 - Dashboard Settings, Profile fallback and operator icons match the mode trigger’s white base color. <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-panel-header :is(.header-settings-button, .header-user-menu, .operator-activity-trigger) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyDashboardLayout) -->
 - The visible workspace session name matches the mode trigger’s font size and weight. <!-- @impl: web-ui/src/styles/session-switcher.css::.session-switcher__name --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyWorkspaceHeaderIcons) -->
 - The session switcher and neutral workspace action icons match the mode trigger’s white base without changing the Dashboard shortcut’s accent or action state colors. <!-- @impl: web-ui/src/styles/header.css::.header .session-switcher[role="button"] svg --> <!-- @impl: web-ui/src/styles/header.css::.header .header-actions :where( --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyWorkspaceHeaderIcons) -->
-- Unavailable Vault and disabled mode controls share one solid gray in the workspace header. Active Vault preparation retains its accent. <!-- @impl: web-ui/src/styles/header.css::.header .session-switcher[data-workspace-mode]:disabled --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyWorkspaceHeaderIcons) -->
+- Unavailable Vault and disabled mode controls share one solid gray in the workspace header, except that active Vault preparation retains its accent. <!-- @impl: web-ui/src/styles/header.css::.header .session-switcher[data-workspace-mode]:disabled --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyWorkspaceHeaderIcons) -->
 - Sweep the selected accent across the enabled label letters or compact mode icon, without a border or moving chevron. <!-- @impl: web-ui/src/components/PiWorkspaceMode.tsx::PiWorkspaceMode --> <!-- @impl: web-ui/src/styles/header.css::.session-switcher[data-workspace-mode]:enabled > span --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyDashboardLayout) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#workspace-header-acceptance -->
 - The sweep runs left to right in Code and right to left in Vibe every 9.6 seconds, with static text and icon under reduced motion or forced colors. <!-- @impl: web-ui/src/styles/header.css::mode-sweep --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyDashboardLayout) -->
 
@@ -2225,7 +2272,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 **Acceptance Criteria:**
 
-1. In a fresh browser, embedded Vibe opens with the Codeflare palette. The default theme supplies dark loading colors and initial Chat typography before browser plugin activation. Load Codeflare’s browser plugin without secondary script requests. <!-- @impl: Dockerfile::/tmp/codeflare-chrome.js --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeComposerHint) --> <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::--pi-font --> <!-- @test: scripts/ci/smoke-pi-web-services.mjs (checkReady) --> <!-- @impl: host/src/pi-web-services.ts::createPiWebServices --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+1. In a fresh browser, embedded Vibe shows the default Codeflare palette, dark loading screen and initial Chat typography before the browser plugin activates. <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeComposerHint) --> <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::--pi-font --> <!-- @test: scripts/ci/smoke-pi-web-services.mjs (checkReady) --> <!-- @impl: host/src/pi-web-services.ts::createPiWebServices --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 2. On first open after the change, the Chat wrapper clears any earlier stored theme override so the configured default can apply. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (returns a previously saved alternate theme to the gateway default on first open) -->
 3. A browser theme preference stored after that first open remains unchanged when Chat reopens. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (keeps a later browser theme choice on reopening Chat (%s)) -->
 4. The active Codeflare theme has a dark, 80%-transparent base. <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::--pi-bg = #18181833 --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
@@ -2241,7 +2288,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 **Dependencies:** [REQ-AGENT-274](#req-agent-274-stock-pi-chat-controls)
 
-**Verification:** Automated: [Stock preview rendering](../../scripts/ci/smoke-pi-web-system-rows.mjs), [Chat wrapper preference tests](../../web-ui/src/__tests__/components/PiWebChat.test.tsx); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout), [Prompt outline accent](../../documentation/lanes/terminal-and-ide.md#check-accent-preferences)
+**Verification:** Automated: [Startup theme](../../scripts/ci/smoke-pi-web-services.mjs), [Stock preview rendering](../../scripts/ci/smoke-pi-web-system-rows.mjs), [Chat wrapper preference tests](../../web-ui/src/__tests__/components/PiWebChat.test.tsx); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout), [Prompt outline accent](../../documentation/lanes/terminal-and-ide.md#check-accent-preferences)
 
 **Status:** Planned
 

@@ -64,9 +64,13 @@ When the parent is idle, Vibe shows [background agent activity](../../sdd/spec/a
 
 #### Compare Vibe startup and return
 
-Use disposable sessions and the same profile, history size, viewport and network conditions before and after the change. Keep fresh Start and stopped Resume separate. Record the **Loading Vibes** row’s frozen duration (through **Open** becoming available) and, separately, time from tapping **Open** to a styled, interactive composer. Exclude time waiting for the tap. A dash is not zero. Correlate with the [Host milestones](container.md#stock-pi-web-and-the-native-pi-writer); writer and transcript work can overlap.
+For [REQ-AGENT-340](../../sdd/spec/agents.md#req-agent-340-embedded-chat-first-reveal), compare disposable sessions with the same profile, history size, viewport and network conditions before and after the change. Keep fresh Start and stopped Resume separate.
 
-For running reopen, retained background return and a discarded page, time from selection or foregrounding to usable Chat instead. Note whether the document survived. With slow network, check the selected font, prompt, accent and geometry from the first visible frame. A retained Chat must not restart its loader, discard unsent text or jump in history. Repeat with a saved theme and block the font or plugin stylesheet separately: after matching history arrives the remaining style and font wait is capped at 1.5 seconds and must not hide a startup question or bypass writer and history checks. Report unobserved cases separately.
+Record the **Loading Vibes** row’s frozen duration through **Open** becoming available. Separately time from tapping **Open** to a styled, interactive composer. Exclude time waiting for the tap. A dash is not zero. Correlate with the [Host milestones](container.md#stock-pi-web-and-the-native-pi-writer); writer and transcript work can overlap.
+
+For running reopen, retained background return and a discarded page, time from selection or foregrounding to usable Chat. Note whether the document survived. A retained Chat must not restart its loader, discard unsent text or jump in history.
+
+On a slow network, check the selected font, fixed-width code, prompt, accent and geometry from the first visible frame. Repeat with a saved theme. Block the font and plugin stylesheet separately. When the stock loader clears, [`waitForChatStyles`](../../web-ui/src/components/PiWebChat.tsx) allows up to 1.5 seconds for presentation, not a target for time to **Open**. Startup questions and failures must remain accessible. The fallback cannot bypass writer or history checks. Report unobserved cases separately.
 
 #### Choose the starting writer
 
@@ -263,7 +267,9 @@ Check centering without an active [repository restore notice](#repository-restor
 - For [REQ-AGENT-282 AC3](../../sdd/spec/agents.md#req-agent-282-stock-pi-chat-navigation-and-footer-defaults), verify context usage remains visible without cumulative input/output token totals or a USD amount.
 - On a disposable session, queue a harmless message during a turn and verify the nonzero queued count remains visible.
 - In the disposable Chat frame’s DevTools network log, inspect the successful scoped `GET …/api/machines` response. Verify the local machine is named **Codeflare**; the embedded label is hidden ([REQ-AGENT-274 AC5](../../sdd/spec/agents.md#req-agent-274-stock-pi-chat-controls)).
-- In a fresh browser, open embedded Vibe. Check the stock loading screen starts dark and the Codeflare theme delivers the base font and 14 px composer controls with the palette before plugin activation. The image bundles the Codeflare plugin’s two local JS dependencies into its entry module. Scoped assets stay `no-store`: never reuse a prior attachment’s responses or treat prepared stock filenames as content hashes. Inside the Chat iframe, verify `--pi-bg` is `#18181833` or equivalent ([REQ-AGENT-288 AC1](../../sdd/spec/agents.md#req-agent-288-codeflare-chat-theme)).
+- Open embedded Vibe in a fresh browser. Before plugin activation, check the dark loader, base font, 14 px composer controls and `--pi-bg` of `#18181833` or equivalent ([REQ-AGENT-288 AC1](../../sdd/spec/agents.md#req-agent-288-codeflare-chat-theme)).
+- Check the network log for one Codeflare plugin script. Its two local dependencies ship in the entry module ([REQ-AGENT-340 AC4](../../sdd/spec/agents.md#req-agent-340-embedded-chat-first-reveal)).
+- Verify scoped assets remain `no-store` across attachments. Never reuse a previous attachment’s responses or treat prepared stock filenames as content hashes.
 - Check that the iframe’s `pi-web-app` has computed `background-color: rgba(24, 24, 24, 0.2)` or equivalent and that the outer gradient shows through ([REQ-AGENT-288 AC4](../../sdd/spec/agents.md#req-agent-288-codeflare-chat-theme)).
 - With the Codeflare theme active, open a TOML file in **Files** that contains a section, a quoted string, and a number. Choose **Highlighted** and check that these tokens have distinct colors from each other and from plain text ([REQ-AGENT-288 AC7](../../sdd/spec/agents.md#req-agent-288-codeflare-chat-theme)).
 - In Vibe **Files**, select a PNG and press **Open ↗**. The new tab should show the image, not an origin error. Close the tab to return to Files ([REQ-AGENT-305 AC6](../../sdd/spec/agents.md#req-agent-305-side-by-side-files-in-vibe)).

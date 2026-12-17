@@ -313,8 +313,6 @@ Sync completion is accepted only from the currently controlling canonical worker
 
 While the active view stays open, a timeout or error stays visible until the next click starts a new bounded attempt. Returning to a running session can also resume or retry preparation if the earlier request and server-ready latch remain. A fresh Dashboard load mounts no prewarm iframe automatically, even when the canonical worker and databases already exist. This preserves explicit user control and prevents a stale browser marker from bypassing full current content proof ([REQ-VAULT-022](../../sdd/spec/vault.md#req-vault-022-vault-armed-state-open-flow-and-persistence) AC2-AC3).
 
-On a phone, check the header’s preparation and ready messages at 14 px (default scale). Both must fit without clipping.
-
 The button surfaces the flow as a breathing affordance (`VaultButton.tsx`, the same breathing the "Return to Dashboard" icon uses). Server-ready is `available`: neutral at rest, clickable, no breathing. The first click breathes the codeflare accent while preparation runs. When the proof and key-recoverability check complete, the icon breathes green. The open-session control shows a five-second ready tooltip; Dashboard cards show no tooltip. An armed click opens immediately unless another Dashboard card owns preparation. `prefers-reduced-motion` keeps the state colours without animation.
 
 Once ready in the current dashboard lifetime (`pw === 'ready'`), the button stays green across dashboard departure/return while the session remains running, and admitted clicks open directly with no re-verification. A Dashboard card waiting on another preparation needs a fresh click after the wait. Reload clears the armed state. Once the server-readiness probe succeeds, the control is neutral and available, but preparation still requires an explicit click ([REQ-VAULT-022 AC2 and AC4](../../sdd/spec/vault.md#req-vault-022-vault-armed-state-open-flow-and-persistence)). SilverBullet can still reuse the permanent v3 scope and local stores.
@@ -1036,6 +1034,8 @@ AC1: Inspect an authorized successful extraction's canonical chunk and cumulativ
 AC2: Confirm the complete extraction merged successfully before the frozen hashes advanced. Compare the extraction with the frozen inputs and committed manifest. Individual changed captures must be eligible; the archive must not be an input. Confirm that only `vault-graph.json` is updated as graph data. A visualization, if present, is not a query source or evidence of extraction success.
 
 ### Vault control presentation
+
+For [REQ-VAULT-033 AC5](../../sdd/spec/vault.md#req-vault-033-vault-button-availability-and-opening), check the header’s preparation and ready messages on a phone. Both must fit without clipping at 14 px (default scale).
 
 For [REQ-VAULT-022](../../sdd/spec/vault.md#req-vault-022-vault-armed-state-open-flow-and-persistence) AC4 and [REQ-VAULT-037](../../sdd/spec/vault.md#req-vault-037-vault-on-vs-code-dashboard-cards), inspect authorized browser observations of the ordinary prepare/open sequence in the open-session header and on an Advanced mode VS Code Dashboard card. In the workspace header, check that the Vault icon is white before hover or focus, both when available and when offering a retry after a timeout or error. Verify that accent preparation and green readiness retain their state colors under reduced motion without breathing; on a touch browser, check that sticky hover does not overwrite armed green.
 

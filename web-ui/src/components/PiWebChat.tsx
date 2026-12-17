@@ -135,7 +135,7 @@ function focusStockStartupPrompt(frame: HTMLIFrameElement, doc: Document, src: s
 
 // The plugin adopts constructed sheets, so DOM mutations alone cannot signal
 // that the controls and local @font-face declarations have both taken effect.
-function waitForChatStyles(doc: Document, ready: () => void) {
+function waitForChatStyles(doc: Document, historyReady: () => boolean, ready: () => void) {
   let stopped = false;
   let retry: ReturnType<typeof setTimeout> | undefined;
   const cancel = () => {
@@ -150,14 +150,17 @@ function waitForChatStyles(doc: Document, ready: () => void) {
   };
   const deadline = setTimeout(finish, 1500);
   const checkStyles = () => {
-    const style = doc.defaultView?.getComputedStyle(doc.documentElement);
+    // Sample used faces only after the selected transcript can contribute code.
+    const style = historyReady() ? doc.defaultView?.getComputedStyle(doc.documentElement) : undefined;
     const family = style?.getPropertyValue('--pi-font').trim();
     if (!style || !family || style.getPropertyValue('--codeflare-chrome-ready').trim() !== '1'
         || style.getPropertyValue('--codeflare-fonts-ready').trim() !== '1') {
       retry = setTimeout(checkStyles, 50);
       return;
     }
-    void doc.fonts.load(`400 14px ${family}`).then(finish, finish);
+    // FontFaceSet.ready covers faces used by layout (including fixed-width
+    // code) without requesting every declared branding family or weight.
+    void Promise.allSettled([doc.fonts.load(`400 14px ${family}`), doc.fonts.ready]).then(finish);
   };
   checkStyles();
   return cancel;
@@ -306,8 +309,10 @@ function StockChatFrame(props: ConversationFeedback & { onConnectionChange?: PiW
       // A parked/hidden iframe has no reliable measurements. Keep its known
       // empty layout until visibility or ResizeObserver supplies real geometry.
       if (measuredCompactHeight !== undefined && document.hidden) return;
-      const frameHeight = frame.getBoundingClientRect().height;
-      if (!frameHeight && measuredCompactHeight !== undefined) return;
+      const { height: frameHeight, width: frameWidth } = frame.getBoundingClientRect();
+      // A visible phone can temporarily have zero height until we add the
+      // keyboard inset to its cap. Only a parked frame loses both dimensions.
+      if (!frameHeight && !frameWidth && measuredCompactHeight !== undefined) return;
       const historyHeight = chat.getBoundingClientRect().height;
       const composerHeight = parts.find(part => part.slot === 'composer')?.offsetHeight ?? 0;
       const status = parts.find(part => part.slot === 'status');
@@ -568,6 +573,16 @@ function StockChatFrame(props: ConversationFeedback & { onConnectionChange?: PiW
         };
       }
       readyForPresence = !bootstrapPending();
+      // Running sessions have no outer startup overlay. Cover the first paint
+      // as soon as the stock loader clears, even if history is still pending.
+      if (!styled && !stopStyling && !root.hasAttribute('data-pi-web-loading')) {
+        setStyling(true);
+        stopStyling = waitForChatStyles(doc, () => readyForPresence, () => {
+          styled = true;
+          setStyling(false);
+          check(); // The presentation deadline never grants transcript readiness.
+        });
+      }
       if (stopConnectionWatch) connection.hostUpdated();
       if (!readyForPresence) {
         if (!reportsTranscriptReadiness || transcriptReady) props.onStartupReady?.(false);
@@ -578,19 +593,7 @@ function StockChatFrame(props: ConversationFeedback & { onConnectionChange?: PiW
         props.onStartupFailure?.(false);
         if (reportsTranscriptReadiness) {
           clearInterval(transcriptPoll);
-          // Assets load alongside the transcript. Bound only the remaining wait
-          // once history is usable, never the stock loader or a retained return.
-          if (!styled) {
-            if (!stopStyling) {
-              setStyling(true);
-              stopStyling = waitForChatStyles(doc, () => {
-                styled = true;
-                setStyling(false);
-                check(); // Revalidate the attachment and history, even on timeout.
-              });
-            }
-            return;
-          }
+          if (!styled) return;
           if (!transcriptReady) {
             // Size the confirmed-empty frame before the parent can enable Open.
             // This also catches a chat-view that mounted after layout sampling ended.

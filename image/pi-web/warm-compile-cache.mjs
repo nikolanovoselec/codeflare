@@ -69,7 +69,7 @@ async function verifyBakedCache(transforms) {
   return elapsed;
 }
 
-// REQ-AGENT-210 AC8: check consumption, not just files left by the preceding run.
+// REQ-AGENT-339: check consumption, not just files left by the preceding run.
 function verifyClassicReplay(replay, dependencies) {
   const trace = stripVTControlCharacters(replay.stdout).split('\n');
   assert.ok(!trace.some(line => line.startsWith('[jiti] [cache] [miss] ')), 'Classic Jiti replay missed');

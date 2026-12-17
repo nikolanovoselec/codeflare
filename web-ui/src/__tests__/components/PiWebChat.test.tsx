@@ -518,7 +518,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
     }
   });
 
-  it.each(['ready', 'missing CSS', 'failed font', 'stalled font'])('keeps the first Chat reveal stable across background return: %s', async outcome => {
+  it.each(['ready', 'missing CSS', 'failed font', 'stalled font', 'code font', 'late history'])('keeps the first Chat reveal stable across background return: %s', async outcome => {
     vi.useFakeTimers();
     const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
     try {
@@ -530,16 +530,27 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       const doc = document.implementation.createHTMLDocument();
       const root = doc.documentElement;
       let finishFont!: () => void;
-      const font = new Promise<FontFace[]>((resolve, reject) => {
-        finishFont = () => outcome === 'failed font' ? reject(new Error('unavailable')) : resolve([]);
-      });
+      let finishCode!: () => void;
+      const fonts = {
+        load: () => new Promise<FontFace[]>((resolve, reject) => {
+          finishFont = () => outcome === 'failed font' ? reject(new Error('unavailable')) : resolve([]);
+        }),
+        ready: new Promise<void>(resolve => { finishCode = resolve; }),
+      };
+      if (outcome !== 'code font') finishCode();
+      // A detached document has no style engine. Reflect its live declarations,
+      // rather than asking the parent window to compute another document's CSS.
       Object.defineProperties(doc, {
-        URL: { value: frame.src }, defaultView: { value: window }, fonts: { value: { load: () => font } },
+        URL: { value: frame.src }, fonts: { value: fonts },
+        defaultView: { value: { getComputedStyle: (element: HTMLElement) => element.style } },
       });
       root.setAttribute('data-codeflare-transcript-readiness', '');
       const shell = doc.body.appendChild(doc.createElement('pi-web-app')).attachShadow({ mode: 'open' });
       shell.innerHTML = '<main class="chat-view"><conversation-layout><chat-view></chat-view></conversation-layout></main>';
-      const chat = Object.assign(shell.querySelector('chat-view')!, { sessionId: 'native-pi-a', historyReady: true });
+      const chat = Object.assign(shell.querySelector('chat-view')!, {
+        sessionId: 'native-pi-a', historyReady: outcome !== 'ready' && outcome !== 'late history',
+      });
+      if (outcome === 'code font') chat.appendChild(doc.createElement('code')).textContent = 'const value = 1;';
       const draft = chat.appendChild(doc.createElement('textarea'));
       draft.value = 'unsent';
       chat.scrollTop = 42;
@@ -551,10 +562,22 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
         expect(open).toBe(false);
         root.removeAttribute('data-pi-web-loading');
         await vi.advanceTimersByTimeAsync(100);
+        expect(frame).not.toBeVisible(); // The stock loader can clear before the selected history arrives.
+        expect(open).toBe(false);
+        chat.historyReady = true;
+        chat.setAttribute('data-codeflare-history-ready', '');
+        await vi.advanceTimersByTimeAsync(0);
       }
       expect(open).toBe(false);
       expect(frame).not.toBeVisible();
-      if (outcome === 'missing CSS') {
+      if (outcome === 'late history') {
+        await vi.advanceTimersByTimeAsync(1500);
+        expect(frame).toBeVisible();
+        expect(open).toBe(false);
+        chat.historyReady = true;
+        chat.setAttribute('data-codeflare-history-ready', '');
+        await vi.advanceTimersByTimeAsync(100);
+      } else if (outcome === 'missing CSS') {
         setQuestion(true);
         expect(frame).toBeVisible();
         setQuestion(false);
@@ -564,11 +587,21 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
         await vi.advanceTimersByTimeAsync(100);
         expect(open).toBe(false);
         root.style.setProperty('--codeflare-fonts-ready', '1');
-        root.style.setProperty('--pi-font', '"JetBrains Mono", monospace');
+        root.style.setProperty('--pi-font', outcome === 'code font' ? 'system-ui' : '"JetBrains Mono", monospace');
         await vi.advanceTimersByTimeAsync(100);
         expect(open).toBe(false);
-        if (outcome !== 'stalled font') finishFont();
-        await vi.advanceTimersByTimeAsync(outcome === 'stalled font' ? 2000 : 0);
+        if (outcome === 'stalled font') {
+          await vi.advanceTimersByTimeAsync(1300);
+        } else {
+          finishFont();
+          await vi.advanceTimersByTimeAsync(0);
+          if (outcome === 'code font') {
+            expect(frame).not.toBeVisible();
+            expect(open).toBe(false);
+            finishCode();
+            await vi.advanceTimersByTimeAsync(0);
+          }
+        }
       }
       expect(open).toBe(true);
       expect(frame).toBeVisible();
