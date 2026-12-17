@@ -35,6 +35,7 @@ const TIER_ORDER: ScopeTier[] = ['minimal', 'recommended', 'advanced'];
 
 const ProviderRow: Component<ProviderRowProps> = (props) => {
   const ProviderIcon = props.icon;
+  let connectButton: HTMLButtonElement | undefined;
   const [expanded, setExpanded] = createSignal(false);
   const [tokenValue, setTokenValue] = createSignal('');
   const [selectedTier, setSelectedTier] = createSignal<ScopeTier>('recommended');
@@ -69,7 +70,11 @@ const ProviderRow: Component<ProviderRowProps> = (props) => {
 
   const handleKeyDown = (e: KeyboardEvent) => {
     if (e.key === 'Enter') handleSave();
-    if (e.key === 'Escape') setExpanded(false);
+    if (e.key === 'Escape' && !e.isComposing) {
+      e.preventDefault();
+      setExpanded(false);
+      connectButton?.focus();
+    }
   };
 
   return (
@@ -101,7 +106,7 @@ const ProviderRow: Component<ProviderRowProps> = (props) => {
             </button>
           </Show>
           <Show when={!props.connected && !expanded()}>
-            <button type="button" class="oauth-connect-btn oauth-connect-btn--connect settings-action settings-action--accent" aria-label={`Connect to ${props.name}`} onClick={handleConnect}>Connect</button>
+            <button type="button" class="oauth-connect-btn oauth-connect-btn--connect settings-action settings-action--accent" ref={connectButton} aria-label={`Connect to ${props.name}`} onClick={handleConnect}>Connect</button>
           </Show>
         </div>
       </Show>
@@ -191,6 +196,7 @@ const ProviderRow: Component<ProviderRowProps> = (props) => {
             <input
               type="password"
               class="provider-row-token-input"
+              aria-label={`${props.name} API key`}
               value={tokenValue()}
               placeholder={props.placeholder || 'Paste token...'}
               autocomplete="off"

@@ -2226,7 +2226,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 4. With Events hidden, visible user-side rows and ordinary agent replies have an 8 px gap at each transition, even across hidden system and Events rows. [REQ-AGENT-326](#req-agent-326-vibe-history-and-events-spacing) covers Events and user-side spacing. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::[data-codeflare-speaker-transition] --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
 5. History triggers overlay full-width text and scrollable tables at the existing speaker corners. Their background is 10% transparent and half as tall as it is wide; the glyph, focus indicator, and hit target are unchanged. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.message-frame--corner --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeHistoryMenus) -->
 6. The transcript scrolls without displaying a scrollbar. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::scrollbar-width --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
-7. Expanded Events and Live events retain their existing details styling and have no left accent. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::details.event-group --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeEventBars) -->
+7. Expanded Events and Live events show tool and Thinking rows on the conversation background with subtle separators and no left accent. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::details.event-group --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeEventBars) -->
 
 **Constraints:** Embedded Vibe only; preserve standalone Pi Web. [Saved questionnaire summaries](#req-agent-324-vibe-saved-questionnaire-presentation) use the user theme rather than the ordinary agent reply theme.
 
@@ -2234,7 +2234,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 **Dependencies:** [REQ-AGENT-288](#req-agent-288-codeflare-chat-theme)
 
-**Verification:** Automated: [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Accent preferences](../../documentation/lanes/terminal-and-ide.md#check-accent-preferences)
+**Verification:** Automated: [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
 
 **Status:** Implemented
 
@@ -2397,7 +2397,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 3. Single-line prompts and replies are vertically centered without reserving space for the history trigger. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::align-content = center --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
 4. Saved questionnaire text is vertically centered as a block in its content area. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::align-content = center --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
-**Constraints:** Embedded Vibe only; preserve the expanded Events details and existing disclosure behavior.
+**Constraints:** Embedded Vibe only; preserve expanded Events content, order and disclosure behavior.
 
 **Priority:** P2
 
@@ -3186,6 +3186,7 @@ None.
 3. Appearance offers an accent picker that defaults to cyan and preserves a saved custom color. <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (shows the cyan default accent swatch when no accent is saved or after reset) --> <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (should load accent color from localStorage on mount) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-accent-preferences -->
 4. Session section with a session-mode toggle and a sleep-timeout select; agent type is chosen at session creation, not here. <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (SettingsPanel Component / REQ-AGENT-019 (branded settings UI)) --> <!-- @manual -->
 5. The pointer splash switch sits immediately below dashboard tips in Appearance and uses the same switch and help style. It defaults on, applies immediately, and remembers an off choice in a cookie. <!-- @impl: web-ui/src/components/settings/AppearanceSection.tsx::AppearanceSection --> <!-- @impl: web-ui/src/lib/settings.ts::saveSplashCursorEnabled --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (REQ-AGENT-019: Appearance controls pointer splash and remembers the choice after remount) -->
+6. Escape in Settings closes the panel and returns focus to its opener unless an inline editor handles Escape first. <!-- @impl: web-ui/src/components/SettingsPanel.tsx::SettingsPanel --> <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (returns focus to the opener when Escape dismisses Settings from the accent field) -->
 
 **Constraints:**
 
@@ -3195,7 +3196,7 @@ None.
 
 **Dependencies:** None.
 
-**Verification:** Automated: [Settings panel](../../web-ui/src/__tests__/components/SettingsPanel.test.tsx), [Splash switch and persistence](../../web-ui/src/__tests__/components/Layout.test.tsx); Manual: [Agent settings and seed acceptance](../../documentation/lanes/preseed.md#agent-settings-and-seed-acceptance), [Accent and splash preferences](../../documentation/lanes/terminal-and-ide.md#check-accent-preferences)
+**Verification:** Automated: [Key entry](../../web-ui/src/__tests__/components/settings/LlmKeysSection.test.tsx), [Settings panel](../../web-ui/src/__tests__/components/SettingsPanel.test.tsx), [Splash switch and persistence](../../web-ui/src/__tests__/components/Layout.test.tsx); Manual: [Agent settings and seed acceptance](../../documentation/lanes/preseed.md#agent-settings-and-seed-acceptance), [Accent and splash preferences](../../documentation/lanes/terminal-and-ide.md#check-accent-preferences)
 
 **Status:** Implemented
 

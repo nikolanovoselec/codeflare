@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, cleanup, waitFor } from '@solidjs/testing-library';
+import { render, cleanup, screen, waitFor } from '@solidjs/testing-library';
 import { mdiXml } from '@mdi/js';
 import SetupWizard from '../../components/setup/SetupWizard';
 import ProgressStep from '../../components/setup/ProgressStep';
@@ -131,6 +131,8 @@ describe('SetupWizard', () => {
       render(() => <SetupWizard />);
       await waitFor(() => expect(document.body.textContent).toContain('Review initialization'));
       expect(document.body.textContent).not.toContain('Start setup');
+      expect(screen.getByRole('heading', { name: 'Initialization', level: 1 })).toBeVisible();
+      expect(screen.getByRole('link', { name: 'Back to Administration' })).toHaveAttribute('href', '/admin');
     });
 
     it('REQ-SETUP-022 AC5: retains the first-run setup action', async () => {

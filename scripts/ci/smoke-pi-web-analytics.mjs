@@ -228,6 +228,8 @@ window.analytics = {
     checkTarget(button('Apply'));
     checkFit(document.querySelector('.admin-shell'));
     // The schedule must use the saved price, not the unsaved preview. No delivery is queued.
+    const shell = document.querySelector('.admin-shell');
+    shell.scrollTop = shell.scrollHeight;
     within(page()).getByRole('link', { name: 'Monthly email reports' }).click();
     const ui = within(document.body);
     const enable = await ui.findByRole('checkbox', { name: 'Enable monthly reports' });
@@ -238,5 +240,25 @@ window.analytics = {
     const values = new FormData(enable.form);
     check(values.has('enabled') && values.get('recipients') === 'reports@example.test' && values.get('timezone') === 'UTC'
       && JSON.parse(values.get('rate')).amount === '1.80', 'Email settings must retain the saved price and selected recipient');
+    const menu = ui.queryByRole('button', { name: 'Open administration navigation' });
+    if (menu) {
+      menu.focus();
+      menu.click();
+      const drawer = await ui.findByRole('dialog', { name: 'Administration' });
+      check(drawer.contains(document.activeElement), 'Opening navigation must focus its controls');
+      within(drawer).getByRole('button', { name: 'Close navigation' }).click();
+      check(document.activeElement === menu, 'Dismissal must return focus to the menu');
+    }
+    shell.scrollTop = shell.scrollHeight;
+    if (menu) menu.click();
+    const navigation = menu ? await ui.findByRole('dialog', { name: 'Administration' }) : document.body;
+    within(navigation).getByRole('link', { name: 'Environment' }).click();
+    const heading = await ui.findByRole('heading', { name: 'Environment', level: 1 });
+    await new Promise(requestAnimationFrame);
+    const title = rect(heading);
+    check(title.top >= (menu ? rect(menu).bottom : 0) && heading.contains(document.elementFromPoint(title.left + 2, title.top + 2)),
+      'Route changes must show the destination title below navigation, even after scrolling');
+    checkFit(shell);
+
   },
 };

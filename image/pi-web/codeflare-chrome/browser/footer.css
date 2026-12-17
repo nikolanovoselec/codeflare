@@ -184,8 +184,27 @@
   background-color: transparent;
 }
 
-:host-context(html[data-codeflare-vibe-events]) details.event-group > .group-body {
-  background: var(--pi-bg-overlay);
+/* Stock activity parts set their own paint tokens, including the execution
+   card inside its shadow root. Clear those layers, not the status colors. */
+:host-context(html[data-codeflare-vibe-events]) details.event-group > .group-body,
+:host-context(html[data-codeflare-vibe-events]) .group-body :is(.thinking, .tool-line, .tool-result),
+:host-context(html[data-codeflare-vibe-events]):host-context(.event-group) .tool-card {
+  --ui-transcript-bg: transparent;
+  --ui-transcript-heading-bg: transparent;
+}
+
+:host-context(html[data-codeflare-vibe-events]) .group-body .group-msg + .group-msg {
+  border-block-start-color: var(--pi-border-muted);
+}
+
+:host-context(html[data-codeflare-vibe-events]) .group-body .thinking > summary,
+:host-context(html[data-codeflare-vibe-events]):host-context(.event-group) .tool-card .ui-transcript-disclosure {
+  color: var(--pi-text-secondary);
+}
+
+:host-context(html[data-codeflare-vibe-events]):host-context(.event-group) .tool-card
+  :is(.summary, .path, .tool-meta, .ui-transcript-disclosure, .detail-label, .text-body pre, .error-text) {
+  font-size: 14px;
 }
 
 :host-context(html[data-codeflare-vibe-events]) details.event-group > summary {
@@ -207,7 +226,8 @@
 }
 
 :host-context(html[data-codeflare-vibe-events]) details.event-group[open] > summary {
-  background-color: var(--pi-surface-hover);
+  /* Keep the sticky summary opaque even with translucent palette colors. */
+  background-color: rgb(from color-mix(in srgb, rgb(from var(--pi-bg) r g b / 1), var(--codeflare-prompt-focus, var(--pi-accent)) 7%) r g b / 1);
 }
 
 :host-context(html[data-codeflare-vibe-events]) details.event-group > summary:focus-visible {

@@ -683,6 +683,8 @@ Additional details:
 
 Administration is the routine control surface after Setup. Setup owns first claim and first-run orchestration; the progressive operator experience retains readiness, mode-applicable settings, review, apply, and result stages. Completed deployments keep **Initialization** in Administration navigation; after existing values load it shows Completed and effective mode. Failed hydration shows retryable Unavailable without recovery defaults. ([REQ-SETUP-019](../../sdd/spec/setup.md#req-setup-019-administration-and-analytics-shell), [REQ-SETUP-022](../../sdd/spec/setup.md#req-setup-022-initialization-presentation-and-hydration)) <!-- @impl: web-ui/src/components/setup/SetupWizard.tsx::SetupWizard -->
 
+Overview groups deployment details above today’s collected UTC runtime, user and session counts, and the last update time. Open Analytics for period details ([REQ-SETUP-019 AC8](../../sdd/spec/setup.md#req-setup-019-administration-and-analytics-shell)).
+
 Workspace settings point only to Administration at `/admin` in every deployment mode. Its routes include `/admin/environment`, `/admin/analytics`, `/admin/reports` and `/admin/activity`; `/admin/configuration` is not a user-facing page. Routine changes use bounded Environment sections, not full first-run provisioning to edit one recipient. ([REQ-SETUP-019](../../sdd/spec/setup.md#req-setup-019-administration-and-analytics-shell), [REQ-SETUP-026](../../sdd/spec/setup.md#req-setup-026-workspace-administration-entry)) <!-- @impl: web-ui/src/components/SettingsPanel.tsx::SettingsPanel --> <!-- @impl: web-ui/src/components/admin/EnvironmentIndex.tsx::EnvironmentIndex -->
 
 <a id="mcp-portal-registration"></a>
@@ -720,7 +722,7 @@ Methods for [Setup](../../sdd/spec/setup.md), using existing readonly UI control
 | SETUP-019 AC6; ENTERPRISE-017 AC6 | Inspect one existing first-run capture through applicable setup stages, review, apply and result. Match executed Access/routing/Gateway/Browser/egress NDJSON steps with their friendly Configuring Codeflare labels. Inapplicable stages need not appear; final success alone proves no sequence. |
 | SETUP-028 | Follow the [Data governance inspection](#data-governance-inspection), comparing authoritative policy, mode-specific controls and consequence/help text without applying changes. |
 | SETUP-023 | Filter loaded Environment by label, description, summary, mixed case and a no-match string, then clear. Require stable match order, case-insensitive results, visible empty state and restored catalog. |
-| SETUP-025 | At mobile/tablet/desktop widths, reach the final control on a long Administration page with pointer/touch scrolling and keyboard focus. No clipping, trapped scrolling or inaccessible content. Record dimensions; an empty page does not qualify. |
+| SETUP-025 | At mobile/tablet/desktop widths, reach the final control on a long Administration page with pointer/touch scrolling and keyboard focus. Navigate to Environment and Activity after scrolling. Each title should appear below navigation. On narrow screens, open the drawer and dismiss it with Escape; focus should enter it and then return to the opener. No clipping, trapped scrolling or inaccessible content. Record dimensions; an empty page does not qualify. |
 
 ### Share-card interface acceptance
 

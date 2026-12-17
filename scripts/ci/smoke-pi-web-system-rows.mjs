@@ -390,7 +390,9 @@ try {
     }
 
     chat.messages = [line('user', 'text', 'A long prompt that should wrap without widening the conversation. '.repeat(16)),
-      { role: 'assistant', parts: [{ type: 'toolCall', toolName: 'read', summary: 'Grouped activity' }, { type: 'text', text: '# Reply after activity' }] }];
+      { role: 'assistant', parts: [{ type: 'thinking', text: 'Checking the file' },
+        { type: 'toolExecution', toolName: 'bash', toolCallId: 'fixture', args: { command: 'echo ' + 'sample'.repeat(30) }, status: 'success', resultText: 'ready' },
+        { type: 'toolCall', toolName: 'read', summary: 'Grouped activity' }, { type: 'text', text: '# Reply after activity' }] }];
     chat.messageTotal = chat.messages.length;
     await chat.updateComplete;
     await verifyVibeEventBars(root.querySelector('details.event-group'));
@@ -489,11 +491,51 @@ try {
               throw Error(label + ' must retain header styling at full content width and reveal its details');
             }
             const body = group.querySelector('.group-body');
-            const surface = body.querySelector('.group-msg:not(.system)');
-            const baselinePaint = getComputedStyle(header).backgroundColor;
-            if (getComputedStyle(body).backgroundColor !== baselinePaint || !surface
-                || getComputedStyle(surface).backgroundColor !== baselinePaint) {
-              throw Error(label + ' must preserve both expanded background layers');
+            // Check the paint that reaches the user, including the nested renderer.
+            const quiet = node => {
+              if (!node?.checkVisibility() || getComputedStyle(node).backgroundColor !== 'rgba(0, 0, 0, 0)') {
+                throw Error(label + ' must not paint an opaque stripe at ' + (node?.className ?? 'missing activity'));
+              }
+            };
+            // Compare actual foregrounds with the opaque Graphite base beneath
+            // the translucent conversation, not with the notification tray.
+            const luminance = paint => {
+              const [r, g, b] = color(paint).split(',').map(channel => {
+                const value = Number(channel) / 255;
+                return value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4;
+              });
+              return .2126 * r + .7152 * g + .0722 * b;
+            };
+            const readable = (node, name) => {
+              assertTextSize(node, name);
+              const ink = luminance(getComputedStyle(node).color);
+              if ((ink + .05) / (luminance('#181818') + .05) < 4.5) throw Error(name + ' has insufficient contrast');
+            };
+            quiet(body);
+            quiet(body.querySelector('.group-msg:not(.system)'));
+            quiet(body.querySelector('.tool-line'));
+            quiet(body.querySelector('.tool-line > .ui-transcript-heading'));
+            if (group === completed) {
+              quiet(body.querySelector('.thinking'));
+              quiet(body.querySelector('.thinking > summary'));
+              const tool = body.querySelector('tool-execution-view');
+              await tool.updateComplete;
+              const details = tool.shadowRoot;
+              details.adoptedStyleSheets = [...details.adoptedStyleSheets, sheet];
+              quiet(details.querySelector('.tool-card'));
+              quiet(details.querySelector('.tool-header'));
+              const toggle = details.querySelector('details.text-body > summary');
+              quiet(toggle);
+              readable(details.querySelector('.tool-title .summary'), 'Tool command');
+              readable(details.querySelector('.status-label'), 'Tool status');
+              readable(toggle, 'Tool disclosure');
+              const toggled = new Promise(resolve => toggle.parentElement.addEventListener('toggle', resolve, { once: true }));
+              toggle.click();
+              await toggled;
+              await tool.updateComplete;
+              const output = details.querySelector('.detail-result pre');
+              if (!output?.checkVisibility() || output.textContent !== 'ready') throw Error('Tool details must still reveal the result');
+              readable(output, 'Tool result');
             }
           } finally { await setDisclosure(initiallyOpen); }
         }

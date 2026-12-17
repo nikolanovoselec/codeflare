@@ -7,7 +7,7 @@
 
         .welcome-title {
           margin: 0;
-          font-size: clamp(24px, 2.6vw, 32px);
+          font-size: 24px;
           font-weight: 600;
           color: var(--color-text-primary);
           text-align: left;
@@ -16,7 +16,7 @@
 
         .welcome-description {
           margin: 0;
-          font-size: 16px;
+          font-size: var(--text-base);
           color: var(--color-text-secondary);
           text-align: left;
           line-height: 1.6;
@@ -78,6 +78,8 @@
           animation: spin 1s linear infinite;
         }
 
+        .token-status-text, .token-error-help { min-width: 0; overflow-wrap: anywhere; }
+
         .token-status-text {
           display: flex;
           flex-direction: column;
@@ -127,6 +129,9 @@
 
         .welcome-step .button {
           align-self: flex-start;
+          font-family: inherit;
+          white-space: normal;
+          min-height: 44px;
         }
 
         @media (max-width: 640px) {
@@ -148,6 +153,15 @@
 .readiness-facts > div + div { border-left: 1px solid var(--color-border-subtle); }
 .readiness-facts span { color: var(--color-text-muted); font-size: var(--text-xs); }
 .readiness-facts strong { color: var(--color-text-primary); font-size: var(--text-sm); font-weight: var(--font-medium); }
+.welcome-step .button[data-variant="primary"] {
+  background: var(--dashboard-action-fill, #075b99);
+  color: var(--dashboard-action-ink, #fff);
+}
+.welcome-step .button[data-variant="primary"]:hover:not(:disabled) {
+  background: var(--dashboard-action-fill, #075b99);
+  outline: 1px solid currentColor;
+  outline-offset: -2px;
+}
 .setup-actions--end { justify-content: flex-end; }
 
 @media (max-width: 640px) {

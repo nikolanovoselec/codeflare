@@ -74,9 +74,8 @@ const EnvironmentIndex: Component = () => {
     <div class="admin-page">
       <header class="admin-page-header">
         <div>
-          <p class="admin-eyebrow">Environment settings</p>
           <h1>Environment</h1>
-          <p>Open one bounded area. Review and Apply never rerun unrelated Setup work.</p>
+          <p>Choose an area to review or change. Other settings stay untouched.</p>
         </div>
         <span class="admin-revision">Revision <strong class="admin-mono">{configuration.revision}</strong></span>
       </header>
@@ -85,7 +84,6 @@ const EnvironmentIndex: Component = () => {
         <div class="admin-panel-heading">
           <div>
             <h2>Environment areas</h2>
-            <p>Values come from their current authoritative owners.</p>
           </div>
           <label class="admin-environment-search"><span>Find an area</span><input type="search" value={search()} onInput={(event) => setSearch(event.currentTarget.value)} placeholder="Search Environment" /></label>
         </div>
@@ -117,7 +115,7 @@ export const EnvironmentAreaDetail: Component = () => {
   const area = () => environmentAreas(configuration).find((item) => item.section === params.section);
   return <Show when={area()?.section === 'mcpPortals'} fallback={<ConfigurationAreaDetail />}>
     <div class="admin-page">
-      <header class="admin-page-header"><div><p class="admin-eyebrow">Environment area</p><h1>{area()?.label}</h1><p>{area()?.summary}</p></div><A href="/admin/environment">Back to Environment</A></header>
+      <header class="admin-page-header"><div><h1>{area()?.label}</h1><p>{area()?.summary}</p></div><A href="/admin/environment">Back to Environment</A></header>
       <McpPortalSettings onSaved={refresh} />
     </div>
   </Show>;
@@ -215,7 +213,7 @@ const ConfigurationAreaDetail: Component = () => {
 
   return <Show when={area()} fallback={<div class="admin-page"><div class="admin-state-panel"><h1>Environment area unavailable</h1><p>This area does not apply to the current deployment mode.</p><A href="/admin/environment">Back to Environment</A></div></div>}>
     {(resolved) => <div class="admin-page" classList={{ 'admin-branding-domain': resolved().section === 'domain' }}>
-      <header class="admin-page-header"><div><p class="admin-eyebrow">Environment area</p><h1>{resolved().label}</h1><p>{resolved().summary}</p></div>
+      <header class="admin-page-header"><div><h1>{resolved().label}</h1><p>{resolved().summary}</p></div>
         <Show when={resolved().section === 'usageReports'} fallback={<A href="/admin/environment">Back to Environment</A>}><A href="/admin/analytics">Back to Analytics</A></Show></header>
       <Show when={configuration.activeRunId && !run()}><div class="admin-state-panel admin-conflict-panel"><h2>Settings change active</h2><p>Reconnect to the persisted run before starting another change.</p><button type="button" class="admin-primary-button" disabled={busy()} onClick={() => void reconnect()}>Reconnect</button></div></Show>
       <Show when={error()}><div class="admin-inline-error" role="alert">{error()}</div></Show>

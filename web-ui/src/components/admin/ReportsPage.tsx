@@ -1,6 +1,7 @@
 /* v8 ignore start -- user-validated administration UI */
 import { A } from '@solidjs/router';
 import { Component, For, Show, createResource, createSignal } from 'solid-js';
+import { formatAdminTimestamp } from './administration-presentation';
 import { isUsageRate } from '../../../../src/lib/usage-rate';
 import { getAdminConfiguration, getUsageReportDeliveries, sendUsageReportTest } from '../../api/client';
 
@@ -41,7 +42,7 @@ const ReportsPage: Component = () => {
   return (
     <div class="admin-page">
       <header class="admin-page-header">
-        <div><p class="admin-eyebrow">Monthly distribution</p><h1>Reports</h1><p>Each recipient gets a separate CSV for the last closed UTC month.</p></div>
+        <div><h1>Reports</h1><p>Each recipient gets a separate CSV for the last closed UTC month.</p></div>
         <A class="admin-secondary-button" href="/admin/environment/usageReports">Edit schedule</A>
       </header>
 
@@ -53,14 +54,14 @@ const ReportsPage: Component = () => {
             <p><Show when={companyRate()} fallback="Usage only. Save a company rate in Analytics to include spend.">
               {rate => <>Includes per-user and company spend at {rate().currency} {rate().amount} per {rate().unit}.</>}
             </Show> <A href="/admin/analytics">View Analytics</A></p>
-            <section class="admin-metrics">
-              <article class="admin-metric"><span>Schedule</span><strong>Day {settings().day}</strong><small>{String(settings().hour).padStart(2, '0')}:00 {settings().timezone}</small></article>
-              <article class="admin-metric"><span>Recipients</span><strong class="admin-mono">{settings().recipients?.length || 0}</strong><small>Private messages</small></article>
-              <article class="admin-metric"><span>Settings revision</span><strong class="admin-mono">{settings().settingsRevision}</strong><small>Current schedule owner</small></article>
-            </section>
+            <dl class="admin-facts" aria-label="Current schedule">
+              <div><dt>Schedule</dt><dd>Day {settings().day} at {String(settings().hour).padStart(2, '0')}:00 {settings().timezone}</dd></div>
+              <div><dt>Recipients</dt><dd>{settings().recipients?.length || 0}</dd></div>
+              <div><dt>Settings revision</dt><dd>{settings().settingsRevision}</dd></div>
+            </dl>
             <div class="admin-report-actions">
               <button type="button" class="admin-primary-button" disabled={sending()} onClick={() => void sendTest()}>{sending() ? 'Queueing…' : 'Send test report'}</button>
-              <p>Uses current UTC month. Delivery continues through scheduler if this request ends early.</p>
+              <p>Test reports use the current UTC month. The scheduler continues delivery if this request ends early.</p>
             </div>
             <Show when={sendError()}><div class="admin-inline-error" role="alert">{sendError()}</div></Show>
           </Show>
@@ -68,12 +69,25 @@ const ReportsPage: Component = () => {
       </Show>
 
       <section class="admin-panel">
-        <div class="admin-panel-heading"><div><h2>Delivery history</h2><p>Provider acceptance only. Test and scheduled dispatches remain distinct.</p></div></div>
+        <div class="admin-panel-heading"><div><h2>Delivery history</h2><p>Accepted means the email provider accepted the message, not that it reached the inbox.</p></div></div>
         <Show when={!history.loading} fallback={<div class="admin-state-panel"><div class="app-loading-spinner" /><p>Loading delivery history…</p></div>}>
           <Show when={!history.error && history()} fallback={<div class="admin-state-panel"><h2>Delivery history unavailable</h2><button type="button" class="admin-primary-button" onClick={() => void refetch()}>Retry</button></div>}>
             {(resolved) => <Show when={resolved().deliveries.length > 0} fallback={<div class="admin-state-panel"><h2>No deliveries yet</h2><p>Scheduled and test attempts will appear here.</p><A href="/admin/environment/usageReports">Review monthly report settings</A></div>}>
               <><div class="admin-table-scroll"><table class="admin-data-table admin-report-history-table"><thead><tr><th>Kind</th><th>Month</th><th>Recipient</th><th>State</th><th>Result</th><th>Attempts</th><th>Updated</th></tr></thead><tbody>
-                <For each={resolved().deliveries}>{(delivery) => <tr><td data-label="Kind"><span class={`admin-status-badge is-${delivery.state}`}>{delivery.deliveryKind === 'test' ? 'Test' : 'Scheduled'}</span></td><td data-label="Month" class="admin-mono">{delivery.reportMonth}</td><td data-label="Recipient">{delivery.recipient}</td><td data-label="State">{delivery.state}</td><td data-label="Result">{delivery.reason === 'invalid_usage_rate' ? 'Invalid saved rate' : delivery.reason === 'provider_unavailable' ? 'Email provider unavailable' : delivery.reason === 'attachment_too_large' ? 'Attachment too large' : delivery.state === 'accepted' ? 'Provider accepted' : 'Awaiting attempt'}</td><td data-label="Attempts" class="admin-mono">{delivery.attempt}/3</td><td data-label="Updated" class="admin-mono">{delivery.updatedAt}</td></tr>}</For>
+                <For each={resolved().deliveries}>{delivery => (
+                  <tr>
+                    <td data-label="Kind">{delivery.deliveryKind === 'test' ? 'Test' : 'Scheduled'}</td>
+                    <td data-label="Month">{delivery.reportMonth}</td>
+                    <td data-label="Recipient">{delivery.recipient}</td>
+                    <td data-label="State"><span class={`admin-status-badge is-${delivery.state}`}>{delivery.state}</span></td>
+                    <td data-label="Result">{delivery.reason === 'invalid_usage_rate' ? 'Invalid saved rate'
+                      : delivery.reason === 'provider_unavailable' ? 'Email provider unavailable'
+                      : delivery.reason === 'attachment_too_large' ? 'Attachment too large'
+                      : delivery.state === 'accepted' ? 'Provider accepted' : 'Awaiting attempt'}</td>
+                    <td data-label="Attempts">{delivery.attempt}/3</td>
+                    <td data-label="Updated"><time dateTime={delivery.updatedAt}>{formatAdminTimestamp(delivery.updatedAt)}</time></td>
+                  </tr>
+                )}</For>
               </tbody></table></div><Show when={resolved().nextCursor}>{(cursor) => <div class="admin-table-actions"><button type="button" class="admin-secondary-button" onClick={() => setHistoryCursor(cursor())}>Load next 50 deliveries</button></div>}</Show></>
             </Show>}
           </Show>
