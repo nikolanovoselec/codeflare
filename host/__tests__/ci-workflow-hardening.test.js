@@ -109,24 +109,37 @@ describe('PR lane selection', () => {
     assert.ok(filters.landing.flat(Infinity).some(matchesSource));
   });
 
-  it('balances frontend coverage across three parallel measured groups', () => {
-    const frontend = prChecks.jobs['frontend-tests'];
-    assert.equal(frontend.strategy['max-parallel'], 3);
-    assert.deepEqual(frontend.strategy.matrix.include, [
-      { group: '1/3', slug: 'shard-1' },
-      { group: '2/3', slug: 'shard-2' },
-      { group: '3/3', slug: 'shard-3' },
-    ]);
-    const suiteStep = step(frontend, 'Run suite (fail-closed gate)');
-    assert.equal(suiteStep.with['balance-group'], '${{ matrix.group }}');
-    assert.equal(suiteStep.with['balance-suite'], 'frontend');
-
-    const assigned = Array.from({ length: 3 }, (_, index) => selectFrontendGroup(`${index + 1}/3`)).flat();
-    assert.deepEqual([...assigned].sort(), listFrontendTests());
-    assert.equal(new Set(assigned).size, assigned.length);
-
-    const merge = prChecks.jobs['coverage-frontend'].steps.find((candidate) => candidate.uses === '$/.github/actions/merge-coverage');
-    assert.equal(merge.with['expected-shards'], '3');
+  it('REQ-OPS-045: lends a frontend slot only on overlap and collects every shard', () => {
+    for (const [full, backend, webui, workers, frontend] of [
+      [true, false, false, 12, 2], [false, true, true, 12, 2],
+      [false, true, false, 11, 0], [false, false, true, 0, 3], [false, false, false, 0, 0],
+    ]) {
+      const needs = { changes: { outputs: { full: String(full), backend: String(backend), webui: String(webui) } } };
+      const evaluate = expression => runInNewContext(expression.trim().replace(/^\$\{\{(.*)\}\}$/s, '$1'),
+        { needs, fromJSON: JSON.parse }, { timeout: 100 });
+      for (const [suite, count] of [['backend', workers], ['frontend', frontend]]) {
+        const job = prChecks.jobs[`${suite}-tests`];
+        const coverage = prChecks.jobs[`coverage-${suite}`];
+        assert.equal(evaluate(job.if), count > 0);
+        assert.equal(evaluate(coverage.if), count > 0);
+        if (!count) continue;
+        const shards = evaluate(job.strategy.matrix.shard);
+        assert.deepEqual(shards, Array.from({ length: count }, (_, i) => i + 1));
+        assert.ok(job.strategy['max-parallel'] >= count);
+        const gate = step(job, 'Run suite (fail-closed gate)').with;
+        assert.equal(gate['balance-group'], '${{ matrix.shard }}/${{ strategy.job-total }}');
+        assert.equal(gate['artifact-name'], suite + '-shard-${{ matrix.shard }}');
+        assert.equal(gate['balance-suite'] ?? 'backend', suite);
+        assert.equal(gate.coverage, 'true');
+        const merge = coverage.steps.find(candidate => candidate.uses === '$/.github/actions/merge-coverage');
+        assert.equal(evaluate(merge.with['expected-shards']), String(count));
+        if (suite === 'frontend') {
+          const groups = shards.map(index => selectFrontendGroup(`${index}/${count}`));
+          assert.ok(groups.every(group => group.length > 0));
+          assert.deepEqual(groups.flat().sort(), listFrontendTests());
+        }
+      }
+    }
   });
 
   it('REQ-OPS-054: routes Landing dependency inputs to the Host integrity guard', () => {
@@ -178,7 +191,7 @@ describe('PR lane selection', () => {
         const evaluate = expression => runInNewContext(
           expression.trim().replace(/^\$\{\{\s*(.*?)\s*\}\}$/s, '$1'), { needs, matrix: { lane } }, { timeout: 100 });
         assert.ok(evaluate(prepare.if ?? 'true'), 'services runs preparation');
-        assert.equal(String(evaluate(prepare.with['qualify-candidate'])), 'true', 'services qualifies the candidate');
+        assert.equal(evaluate(prepare.with.lane), 'services', 'services qualifies the candidate');
       }
     }
   });
@@ -751,12 +764,9 @@ describe('REQ-OPS-022 AC6: bounded changed-production-line LCOV gate', () => {
   });
 
   it('REQ-OPS-022 AC5/AC6: merges affected package matrix coverage with package-specific changed-line floors', () => {
-    const backendCoverageShards = prChecks.jobs['backend-tests'].strategy.matrix.include
-      .filter((leg) => leg.coverage === 'true').length;
     for (const [jobName, matrixJob, inputs] of [
       ['coverage-backend', 'backend-tests', {
         'artifact-prefix': 'backend-shard',
-        'expected-shards': String(backendCoverageShards),
         slug: 'backend',
         'package-root': '.',
         'changed-base': '${{ github.event.pull_request.base.sha }}',
@@ -768,7 +778,6 @@ describe('REQ-OPS-022 AC6: bounded changed-production-line LCOV gate', () => {
       }],
       ['coverage-frontend', 'frontend-tests', {
         'artifact-prefix': 'frontend-shard',
-        'expected-shards': '3',
         slug: 'frontend',
         'package-root': 'web-ui',
         'changed-base': '${{ github.event.pull_request.base.sha }}',
@@ -782,10 +791,11 @@ describe('REQ-OPS-022 AC6: bounded changed-production-line LCOV gate', () => {
     ]) {
       const job = prChecks.jobs[jobName];
       assert.deepEqual(job.needs, ['changes', matrixJob]);
-      assert.deepEqual(
-        job.steps.filter((candidate) => candidate.uses === '$/.github/actions/merge-coverage'),
-        [{ uses: '$/.github/actions/merge-coverage', with: inputs }],
-      );
+      const merges = job.steps.filter(candidate => candidate.uses === '$/.github/actions/merge-coverage');
+      assert.equal(merges.length, 1);
+      const { 'expected-shards': count, ...policy } = merges[0].with;
+      assert.ok(count); // Evaluated for each route above.
+      assert.deepEqual(policy, inputs);
     }
   });
 });

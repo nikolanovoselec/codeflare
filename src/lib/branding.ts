@@ -4,12 +4,14 @@ import { readBranding } from './branding-storage';
 
 const fields = z.object({
   fontFamily: z.enum(brandFonts),
+  tipsDefault: z.boolean(),
   title: z.string().trim().regex(/^[ -~]{0,32}$/),
   accentColor: z.string().regex(/^#[0-9a-f]{6}$/i).or(z.literal('')),
 });
 const maxDataUrl = 'data:image/png;base64,'.length + 4 * Math.ceil(65536 / 3);
 export const brandingPatch = fields.extend({ icon: z.string().max(maxDataUrl) }).partial().strict();
-const metadata = fields.extend({ iconVersion: z.string().regex(/^[0-9a-f]{64}$/).or(z.literal('')) });
+export const tipsReset = z.object({ confirm: z.literal(true) }).strict();
+const metadata = fields.extend({ tipsRevision: z.number().int().nonnegative(), iconVersion: z.string().regex(/^[0-9a-f]{64}$/).or(z.literal('')) });
 
 // The static validators describe the unbranded bytes, not this deployment.
 async function shellBranding(response: Response, db: D1Database) {
@@ -20,11 +22,13 @@ async function shellBranding(response: Response, db: D1Database) {
 
 export async function brandedDocument(response: Response, db: D1Database): Promise<Response> {
   const brand = await shellBranding(response, db);
-  if (!brand.title && !brand.accentColor && !brand.fontFamily && !brand.iconVersion) return response;
+  if (!brand.title && !brand.accentColor && !brand.fontFamily && !brand.iconVersion && !brand.tipsDefault && !brand.tipsRevision) return response;
   const html = new HTMLRewriter().on('html[data-wordmark]', {
     element(root) {
       if (brand.title) root.setAttribute('data-brand-title', encodeURIComponent(brand.title));
       if (brand.fontFamily) root.setAttribute('data-brand-font', brand.fontFamily);
+      if (brand.tipsDefault) root.setAttribute('data-brand-tips', 'true');
+      if (brand.tipsRevision) root.setAttribute('data-brand-tips-revision', String(brand.tipsRevision));
       if (brand.accentColor) root.setAttribute('data-brand-accent', brand.accentColor);
       if (brand.iconVersion) root.setAttribute('data-brand-icon', brand.iconVersion);
     },

@@ -1,7 +1,7 @@
 import { readCloudflareOAuthAccountIds } from '../../lib/cloudflare-oauth-account-policy';
 import { Hono } from 'hono';
-import { brandingPatch } from '../../lib/branding';
-import { patchBranding, readBranding } from '../../lib/branding-storage';
+import { brandingPatch, tipsReset } from '../../lib/branding';
+import { patchBranding, readBranding, resetDashboardTips } from '../../lib/branding-storage';
 import { validateBrandIcon } from '../../lib/brand-icon';
 import { inspectGithubProviderSource, readGithubSignInUrl } from '../../lib/github-token';
 import { readSyncPolicyMode } from '../../lib/sync-policy';
@@ -278,6 +278,14 @@ app.put('/mcp-portals', requireAdmin, async (c) => {
 app.get('/branding', requireAdmin, async c => {
   c.header('Cache-Control', 'no-store');
   return c.json(await readBranding(c.env.USAGE_DB));
+});
+
+app.post('/branding/reset-tips', requireAdmin, async c => {
+  if (c.req.header('Content-Type')?.split(';')[0]?.trim() !== 'application/json'
+      || !tipsReset.safeParse(await c.req.json().catch(() => null)).success) {
+    return c.json({ error: 'Confirm the dashboard tips reset.', code: 'VALIDATION_ERROR' }, 400);
+  }
+  return c.json(await resetDashboardTips(c.env.USAGE_DB));
 });
 
 app.put('/branding', requireAdmin, async c => {

@@ -1,3 +1,5 @@
+import { createSignal } from 'solid-js';
+import { branding } from '../lib/brand';
 import type { UserPreferences } from '../types';
 
 /**
@@ -36,22 +38,68 @@ export function registerPreferencesDeps(deps: {
   setPreferences = deps.setPreferences;
 }
 
-export async function loadPreferences(): Promise<void> {
+const [pendingTips, setPendingTips] = createSignal<boolean>();
+const [loadingTips, setLoadingTips] = createSignal(false);
+let owner: string | undefined;
+let generation = 0;
+
+export function dashboardTipsEnabled(prefs: UserPreferences): boolean {
+  const { tipsDefault, tipsRevision } = branding();
+  // The server omits reset preferences. Branding can also advance in this tab.
+  const current = prefs.tipsRevision !== undefined && prefs.tipsRevision >= tipsRevision;
+  const effective = current ? prefs.showTips ?? prefs.tipsDefault ?? tipsDefault : tipsDefault;
+  return pendingTips() ?? (!loadingTips() && effective);
+}
+
+export const tipsBusy = () => loadingTips() || pendingTips() !== undefined;
+
+export async function loadPreferences(user = owner): Promise<void> {
   if (!api || !setPreferences) return;
+  if (user !== owner) {
+    owner = user;
+    generation++;
+    setPendingTips(undefined);
+    setPreferences({ showTips: undefined, tipsDefault: undefined, tipsRevision: undefined });
+  }
+  const current = generation;
+  setLoadingTips(true);
   try {
     const prefs = await api.getPreferences();
-    setPreferences(prefs);
+    // Solid merges objects, so explicitly remove overrides absent after a reset.
+    if (current === generation) setPreferences({ showTips: undefined, tipsDefault: undefined, tipsRevision: undefined, ...prefs });
   } catch (err) {
     log?.warn('[Preferences] Failed to load preferences:', err);
+  } finally {
+    if (current === generation) setLoadingTips(false);
   }
 }
 
 export async function updateUserPreferences(prefs: Partial<UserPreferences>): Promise<void> {
   if (!api || !setPreferences) return;
+  const current = generation;
+  const editingTips = prefs.showTips !== undefined;
+  if (editingTips) setPendingTips(prefs.showTips);
   try {
-    const updated = await api.updatePreferences(prefs);
+    const updated = { ...await api.updatePreferences(prefs) };
+    if (current !== generation) return;
+    if (editingTips) {
+      if (updated.showTips !== prefs.showTips || updated.tipsRevision === undefined) throw new Error('Tips choice not saved');
+      // A late tips-only reply must not overwrite a newer general preference save.
+      if (Object.keys(prefs).length === 1) {
+        setPreferences({ showTips: updated.showTips, tipsRevision: updated.tipsRevision, tipsDefault: updated.tipsDefault });
+        return;
+      }
+    } else {
+      // An unrelated PATCH may have started before a more recent tips choice.
+      delete updated.showTips;
+      delete updated.tipsDefault;
+      delete updated.tipsRevision;
+    }
     setPreferences(updated);
   } catch (err) {
     log?.warn('[Preferences] Failed to update preferences:', err);
+    if (editingTips && current === generation) throw err;
+  } finally {
+    if (editingTips && current === generation) setPendingTips(undefined);
   }
 }

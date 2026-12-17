@@ -1065,6 +1065,8 @@ const Layout: Component<LayoutProps> = (props) => {
     });
   });
 
+  createEffect(on(() => props.userName, user => { void sessionStore.loadPreferences(user); }));
+
   // Load the authenticated user's sessions before resolving a deep link. The
   // store is the ownership boundary: a syntactically valid ID is not selectable
   // until it appears in this loaded list.
@@ -1093,7 +1095,6 @@ const Layout: Component<LayoutProps> = (props) => {
       routeReady = true;
       reconcileLocation(false);
     });
-    sessionStore.loadPreferences();
     // Apply saved accent color
     const savedSettings = loadSettings();
     applyAccentColor(branding().accentColor || savedSettings.accentColor);

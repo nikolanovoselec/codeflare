@@ -336,6 +336,9 @@ export interface UserPreferences {
   herdrEnabled?: boolean;
   workspaceSyncEnabled?: boolean;
   fastStartEnabled?: boolean;
+  showTips?: boolean;
+  /** Stamped only on an explicit dashboard tips choice. */
+  tipsRevision?: number;
   sessionMode?: SessionMode;
   defaultWorkspace?: SessionWorkspace;
   defaultPiSurface?: PiSurface;

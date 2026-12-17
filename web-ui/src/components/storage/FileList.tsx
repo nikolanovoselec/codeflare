@@ -1,4 +1,5 @@
-import { Component, For, Show, Accessor, onCleanup, onMount } from 'solid-js';
+import { Component, For, Show, Accessor, createEffect, onCleanup } from 'solid-js';
+import { createStorageLabelObserver } from './storage-labels';
 import { storageStore } from '../../stores/storage';
 import { getFileIcon } from '../../lib/file-icons';
 import { formatRelativeTime, formatSize } from '../../lib/format';
@@ -59,6 +60,13 @@ function folderShortPath(prefix: string): string {
 }
 
 const FileList: Component<FileListProps> = (props) => {
+  const observeLabel = createStorageLabelObserver();
+  const revealOverflow = (label: HTMLSpanElement) => {
+    createEffect(() => {
+      if (props.active !== false) onCleanup(observeLabel(label));
+    });
+  };
+
   return (
     <div
       class="storage-drop-zone"
@@ -79,15 +87,6 @@ const FileList: Component<FileListProps> = (props) => {
         {(prefix) => {
           const rawName = prefix.split('/').filter(Boolean).pop() || prefix;
           const special = getSpecialFolder(prefix);
-          let pathLabel: HTMLSpanElement | undefined;
-          onMount(() => {
-            const timer = setTimeout(() => {
-              if (!pathLabel) return;
-              const end = pathLabel.scrollWidth - pathLabel.clientWidth;
-              if (end > 0) pathLabel.scrollTo({ left: end, behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-            }, 2_000);
-            onCleanup(() => clearTimeout(timer));
-          });
           return (
             <div
               class="storage-item storage-item--folder"
@@ -134,7 +133,7 @@ const FileList: Component<FileListProps> = (props) => {
                 )}
               </Show>
               <span
-                ref={pathLabel}
+                ref={revealOverflow}
                 class="storage-item-folder-meta"
                 data-testid={special ? `special-folder-path-${special.id}` : `folder-path-${rawName}`}
               >{folderShortPath(prefix)}</span>
@@ -188,6 +187,7 @@ const FileList: Component<FileListProps> = (props) => {
               <Icon path={mdiFileDocumentOutline} size={props.standalone ? 19 : 16} class="storage-item-icon"
                 aria-label={props.standalone ? getFileIcon(name).label : undefined} />
               <span
+                ref={revealOverflow}
                 class="storage-item-name"
                 title={props.standalone ? name : undefined}
                 onClick={(e) => {

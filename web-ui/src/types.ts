@@ -275,6 +275,9 @@ export interface UserPreferences {
   herdrEnabled?: boolean;
   workspaceSyncEnabled?: boolean;
   fastStartEnabled?: boolean;
+  showTips?: boolean;
+  tipsDefault?: boolean;
+  tipsRevision?: number;
   sessionMode?: SessionMode;
   defaultWorkspace?: SessionWorkspace;
   defaultPiSurface?: PiSurface;

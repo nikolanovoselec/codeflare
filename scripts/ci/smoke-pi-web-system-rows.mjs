@@ -1661,10 +1661,25 @@ try {
     for (const weight of [400, 600]) {
       if (!(await doc.fonts.load(weight + ' 14px "JetBrains Mono"')).length) throw Error('Missing Dashboard font ' + weight);
     }
-    verifyResponsiveDashboard(doc, width, fullFrame);
+    await verifyResponsiveDashboard(doc, width, fullFrame);
     viewport.remove();
   }
-  function verifyResponsiveDashboard(doc, width, fullFrame) {
+  // FontFaceSet.load returns no faces for a system fallback or missing declaration.
+  async function verifyBrandFonts(doc, word, defaultSize) {
+    const families = ['Inter', 'Source Sans 3', 'IBM Plex Sans', 'Atkinson Hyperlegible', 'Manrope',
+      'Nunito Sans', 'Source Serif 4', 'Lora', 'IBM Plex Mono', 'Fira Code'];
+    for (const family of families) {
+      doc.documentElement.dataset.brandFont = family.toLowerCase().replaceAll(' ', '-');
+      const style = doc.defaultView.getComputedStyle(word);
+      if (!style.fontFamily.includes(family) || style.fontSize !== defaultSize) throw Error('Wrong loader font: ' + family);
+      await Promise.all([400, 600, 700].map(async weight => {
+        const faces = await doc.fonts.load(weight + ' ' + defaultSize + ' ' + style.fontFamily, word.textContent);
+        if (!faces.some(face => face.family.includes(family) && face.status === 'loaded')) throw Error('Missing font: ' + family);
+      }));
+      if (word.scrollWidth > word.clientWidth + 1) throw Error('Clipped loader title: ' + family);
+    }
+  }
+  async function verifyResponsiveDashboard(doc, width, fullFrame) {
     // Compare the Dashboard to the populated Chat frame at the same viewport.
     const styles = doc.createElement('style');
     styles.textContent = ${JSON.stringify([dashboardReset, ...dashboardCss].join('\n')).replaceAll('<', '\\u003c')};
@@ -1700,6 +1715,7 @@ try {
     const branded = doc.defaultView.getComputedStyle(word);
     if (!branded.fontFamily.includes('system-ui') || branded.fontSize !== defaultSize
         || word.getBoundingClientRect().width > area.width + 1) throw Error(width + ': branded loader family, size or overflow');
+    if (width === 390) await verifyBrandFonts(doc, word, defaultSize);
     delete doc.documentElement.dataset.brandFont;
     doc.documentElement.style.removeProperty('--boot-length');
     boot.remove();
@@ -1729,8 +1745,11 @@ try {
       + '<div class="storage-drop-zone"></div></div></div>';
     const zone = storage.querySelector('.storage-drop-zone');
     const toolbar = storage.querySelector('.storage-actions');
-    const file = '<div class="storage-item storage-item--file"><span class="storage-item-name">Getting Started.md</span></div>';
+    const file = '<div class="storage-item storage-item--file"><span class="storage-item-name">Getting Started.md</span>'
+      + '<span class="storage-item-size">4.8 KB</span><span class="storage-item-modified">Nov 6</span></div>';
     zone.innerHTML = file;
+    const sizes = Array.from(zone.firstElementChild.children, cell => doc.defaultView.getComputedStyle(cell).fontSize);
+    if (new Set(sizes).size !== 1) throw Error(width + ': Storage filename, size and date must use the same text size: ' + sizes);
     const small = storage.offsetHeight;
     zone.innerHTML = file.repeat(30);
     const top = toolbar.getBoundingClientRect().top;
@@ -3005,7 +3024,9 @@ export default { ...plugin, activate(context) {
   window.fixtureSelection = context.selection;
   return activated;
 } };`;
-const mime = { '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2' };
+const mime = { '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.ttf': 'font/ttf' };
+const fontPaths = new Set((await readdir(new URL('../../web-ui/public/fonts/', import.meta.url)))
+  .filter(name => name === 'mono.css' || /\.(ttf|woff2)$/.test(name)).map(name => '/fonts/' + name));
 
 // Bundle the real frontend with the locked UI toolchain before the browser watchdog starts.
 async function analyticsAssets() {
@@ -3066,9 +3087,9 @@ const server = createServer(async (req, res) => {
   }
   const prefix = pathname.startsWith(attachment) ? attachment : undefined;
   const scoped = prefix ? pathname.slice(prefix.length) : undefined;
-  if (['/fonts/mono.css', '/fonts/JetBrainsMono-Regular.ttf', '/fonts/JetBrainsMono-SemiBold.ttf', '/fonts/JetBrainsMono-Bold.ttf'].includes(pathname)) {
+  if (fontPaths.has(pathname)) {
     const bytes = await readFile(new URL('../../web-ui/public' + pathname, import.meta.url));
-    res.writeHead(200, { 'content-type': pathname.endsWith('.css') ? 'text/css' : 'font/ttf' }).end(bytes);
+    res.writeHead(200, { 'content-type': mime[extname(pathname)] }).end(bytes);
     return;
   }
   if (req.method === 'GET' && pathname === previewPath && searchParams.get('path') === 'launch-rail.png') {
@@ -6054,10 +6075,13 @@ async function verifyVibeComposerHint(page, send, until) {
   assert.equal(await page(`(() => {
     const content = ${emptyContent};
     const size = getComputedStyle(content).fontSize;
-    document.documentElement.dataset.brandFont = 'system';
     try {
-      const branded = getComputedStyle(content);
-      return branded.fontFamily.includes('system-ui') && branded.fontSize === size;
+      for (const [id, family] of [['system', 'system-ui'], ['source-sans-3', 'Source Sans 3']]) {
+        document.documentElement.dataset.brandFont = id;
+        const branded = getComputedStyle(content);
+        if (!branded.fontFamily.includes(family) || branded.fontSize !== size) return false;
+      }
+      return true;
     } finally { delete document.documentElement.dataset.brandFont; }
   })()`), true, 'the embedded composer follows branding at its existing text size');
   try {

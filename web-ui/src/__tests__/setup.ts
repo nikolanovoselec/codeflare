@@ -128,6 +128,17 @@ Object.defineProperty(globalThis, 'ResizeObserver', {
   writable: true,
 });
 
+// jsdom has no layout. Visibility tests supply their own intersection entries.
+Object.defineProperty(globalThis, 'IntersectionObserver', {
+  value: class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  },
+  configurable: true,
+  writable: true,
+});
+
 // Reset mocks before each test
 beforeEach(() => {
   localStorageMock.clear();

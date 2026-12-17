@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
@@ -11,6 +11,39 @@ import { FixtureTimeout, startStockFixture } from '../../scripts/ci/smoke-pi-web
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const BOUNDED_SUITE = join(ROOT, 'scripts/ci/run-bounded-suite.sh');
+
+describe('REQ-OPS-045: independent Pi qualification inputs', () => {
+  it('requires both locked trees and the handoff image before qualification', t => {
+    const dir = mkdtempSync(join(tmpdir(), 'pi-prepare-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    mkdirSync(join(dir, 'preseed/agents/pi'), { recursive: true });
+    mkdirSync(join(dir, 'image/pi-web'), { recursive: true });
+    const base = `mirror.gcr.io/library/node:26@sha256:${'a'.repeat(64)}`;
+    writeFileSync(join(dir, 'Dockerfile'), `FROM ${base}\n`);
+    for (const command of ['npm', 'node', 'docker']) {
+      writeFileSync(join(dir, command), `#!/bin/bash
+        [[ $1 != build ]] || cat >/dev/null
+        [[ $FAIL != "$1" && $FAIL != "$PWD" ]] || exit 7
+      `, { mode: 0o755 });
+    }
+    function prepare(lane, failure) {
+      const output = join(dir, 'outputs');
+      writeFileSync(output, '');
+      const result = spawnSync('bash', [join(ROOT, '.github/actions/prepare-pi-web/prepare.sh')], {
+        cwd: dir, encoding: 'utf8', env: { PATH: `${dir}:/usr/bin:/bin`, FAIL: failure,
+          GITHUB_OUTPUT: output, GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '1', PI_WEB_LANE: lane },
+      });
+      return { status: result.status, image: readFileSync(output, 'utf8').trim() };
+    }
+    for (const fail of [join(dir, 'preseed/agents/pi'), join(dir, 'image/pi-web'), 'build']) {
+      assert.deepEqual(prepare('handoff', fail), { status: 7, image: '' });
+    }
+    assert.deepEqual(prepare('handoff', 'none'), { status: 0, image: 'image=pi-web-handoff:123-1' });
+    assert.deepEqual(prepare('handoff-retry', 'build'), { status: 0, image: `image=${base}` });
+    assert.deepEqual(prepare('services', '../../scripts/ci/smoke-pi-web-candidate.mjs'), { status: 7, image: '' });
+    assert.deepEqual(prepare('', 'build'), { status: 0, image: '' });
+  });
+});
 const REPORT_GATE = join(ROOT, 'scripts/ci/check-vitest-report.mjs');
 const TEARDOWN_CRASH = '[vitest-pool]: Worker cloudflare-pool emitted error.\n';
 

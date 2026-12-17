@@ -8,8 +8,8 @@ import { applyBranding, branding } from '../../../lib/brand';
 const brand = vi.hoisted(() => ({ normalize: vi.fn() }));
 vi.mock('../../../lib/brand-icon', () => ({ normalizeBrandIcon: brand.normalize }));
 
-const empty = { fontFamily: '', title: '', accentColor: '', iconVersion: '' } as const;
-const initial = { fontFamily: '', title: 'Dev Hub', accentColor: '#112233', iconVersion: 'a'.repeat(64) };
+const empty = { tipsDefault: false, tipsRevision: 0, fontFamily: '', title: '', accentColor: '', iconVersion: '' } as const;
+const initial = { tipsDefault: false, tipsRevision: 0, fontFamily: '', title: 'Dev Hub', accentColor: '#112233', iconVersion: 'a'.repeat(64) };
 const png = 'data:image/png;base64,dGVzdA==';
 const endpoint = '/api/admin/configuration/branding';
 const request = vi.fn<(url: string, init: RequestInit) => Promise<Response>>();
@@ -36,6 +36,69 @@ beforeEach(() => {
 afterEach(() => { cleanup(); applyBranding(empty); vi.unstubAllGlobals(); });
 
 describe('REQ-SETUP-032: Branding and Domain', () => {
+  it('saves the dashboard tips default independently and restores it on reopen', async () => {
+    const enabled = { ...initial, tipsDefault: true };
+    request.mockResolvedValueOnce(json(enabled)).mockResolvedValueOnce(json(enabled));
+    const view = mount();
+    const toggle = () => screen.findByRole('switch', { name: 'Show dashboard tips by default' });
+    expect(await toggle()).not.toBeChecked();
+    fireEvent.click(await toggle());
+    expect(branding().tipsDefault).toBe(false);
+    fireEvent.click(save());
+    await screen.findByText('Branding saved.');
+    expect(request).toHaveBeenCalledWith(endpoint, expect.objectContaining({ body: JSON.stringify({ tipsDefault: true }) }));
+    expect(branding().tipsDefault).toBe(true);
+    view.unmount();
+    mount();
+    expect(await toggle()).toBeChecked();
+  });
+
+  it('confirms resetting all users’ tips separately without saving drafts', async () => {
+    const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
+    vi.stubGlobal('confirm', confirm);
+    mount();
+    const reset = await screen.findByRole('button', { name: 'Reset dashboard tips for all users' });
+    input('Title', 'Draft');
+    const toggle = screen.getByRole('switch', { name: 'Show dashboard tips by default' });
+    fireEvent.click(toggle);
+    fireEvent.click(reset);
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('saved default'));
+    expect(toggle).toBeChecked();
+    expect(request).not.toHaveBeenCalledWith(endpoint + '/reset-tips', expect.anything());
+    request.mockResolvedValueOnce(json({ error: 'Reset failed.' }, 503))
+      .mockResolvedValueOnce(json({ ...initial, tipsRevision: 1 }));
+    fireEvent.click(reset);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Reset failed.');
+    expect(branding().tipsRevision).toBe(0);
+    fireEvent.click(reset);
+    await screen.findByText('Dashboard tips reset for all users.');
+    expect(request).toHaveBeenCalledWith(endpoint + '/reset-tips', expect.objectContaining({ method: 'POST', body: JSON.stringify({ confirm: true }) }));
+    expect(branding()).toEqual({ ...initial, tipsRevision: 1 });
+    expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('Draft');
+    expect(toggle).toBeChecked();
+    expect(save()).toBeEnabled();
+  });
+
+  it('previews all ten additional families without changing the saved font', async () => {
+    mount();
+    const picker = await screen.findByRole('combobox', { name: 'Font' });
+    const sample = screen.getByLabelText('Font preview');
+    expect(within(picker).getAllByRole('option')).toHaveLength(15);
+    for (const name of [
+      'Inter', 'Source Sans 3', 'IBM Plex Sans', 'Atkinson Hyperlegible', 'Manrope',
+      'Nunito Sans', 'Source Serif 4', 'Lora', 'IBM Plex Mono', 'Fira Code',
+    ]) {
+      const option = within(picker).getByRole('option', { name }) as HTMLOptionElement;
+      fireEvent.change(picker, { target: { value: option.value } });
+      expect(sample.dataset.brandFont).toBe(name.toLowerCase().replace(/ /g, '-'));
+      expect(document.documentElement.dataset.brandFont).toBeUndefined();
+    }
+    request.mockResolvedValueOnce(json({ ...initial, fontFamily: 'fira-code' }));
+    fireEvent.click(save());
+    expect(await screen.findByText('Branding saved.')).toBeVisible();
+    expect(document.documentElement.dataset.brandFont).toBe('fira-code');
+  });
+
   it('previews the font locally and saves or resets it independently', async () => {
     const saved = { ...initial, fontFamily: 'georgia' };
     request.mockResolvedValueOnce(json({ error: 'Could not save branding.' }, 503))

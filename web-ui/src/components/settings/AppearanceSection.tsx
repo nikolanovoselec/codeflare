@@ -19,6 +19,9 @@ interface AppearanceSectionProps {
   accentHexInput: Accessor<string>;
   setAccentHexInput: (value: string) => void;
   showTips: Accessor<boolean>;
+  toggleTips: () => void;
+  tipsBusy: Accessor<boolean>;
+  tipsError: Accessor<boolean>;
   showButtonLabels: Accessor<boolean>;
   samsungAddressBarTop: Accessor<boolean>;
   updateSetting: <K extends keyof Settings>(key: K, value: Settings[K]) => void;
@@ -95,14 +98,15 @@ const AppearanceSection: Component<AppearanceSectionProps> = (props) => {
       {/* Dashboard tips */}
       <section class="settings-section">
         <div class="setting-row setting-row--clickable" onClick={(e) => {
-          if (!(e.target as HTMLElement).closest('.toggle, label')) props.updateSetting('showTips', !props.showTips());
+          if (!(e.target as HTMLElement).closest('.toggle, label')) props.toggleTips();
         }}>
           <label class="type-label" for="settings-show-tips">Show tips on dashboard</label>
           <button
             type="button"
             id="settings-show-tips"
             class={`toggle ${props.showTips() ? 'toggle-on' : ''}`}
-            onClick={() => props.updateSetting('showTips', !props.showTips())}
+            onClick={props.toggleTips}
+            disabled={props.tipsBusy()}
             role="switch"
             aria-checked={props.showTips()}
             aria-describedby="settings-show-tips-hint"
@@ -115,6 +119,7 @@ const AppearanceSection: Component<AppearanceSectionProps> = (props) => {
           <span class="settings-hint type-hint" id="settings-show-tips-hint">
             Show the tip strip and guides on Dashboard cards and browsers.
           </span>
+          <Show when={props.tipsError()}><span class="settings-error" role="alert">Could not save dashboard tips. Try again.</span></Show>
         </div>
       </section>
 

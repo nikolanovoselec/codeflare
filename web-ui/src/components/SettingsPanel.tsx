@@ -9,6 +9,7 @@ import Icon from './Icon';
 import { loadSettings, saveSettings, defaultSettings } from '../lib/settings';
 import type { Settings } from '../lib/settings';
 import { sessionStore } from '../stores/session';
+import { dashboardTipsEnabled, tipsBusy } from '../stores/preferences';
 import { recreateGettingStartedDocs, recreateAgentConfigs } from '../api/storage';
 import { getUser } from '../api/client';
 import type { SessionMode, SessionWorkspace } from '../types';
@@ -187,7 +188,14 @@ const SettingsPanel: Component<SettingsPanelProps> = (props) => {
   const canChangeSleepAfter = () => isAdmin() || userHasSubscribed();
 
   const showButtonLabels = () => settings().showButtonLabels !== false;
-  const showTips = () => settings().showTips !== false;
+  const showTips = () => dashboardTipsEnabled(sessionStore.preferences);
+  const [tipsError, setTipsError] = createSignal(false);
+  const toggleTips = async () => {
+    if (tipsBusy()) return;
+    setTipsError(false);
+    try { await sessionStore.updatePreferences({ showTips: !showTips() }); }
+    catch { setTipsError(true); }
+  };
   const samsungAddressBarTop = () => settings().samsungAddressBarTop !== false;
   const clipboardAccess = () => settings().clipboardAccess === true;
 
@@ -396,6 +404,9 @@ const SettingsPanel: Component<SettingsPanelProps> = (props) => {
               accentHexInput={accentHexInput}
               setAccentHexInput={setAccentHexInput}
               showTips={showTips}
+              toggleTips={() => void toggleTips()}
+              tipsBusy={tipsBusy}
+              tipsError={tipsError}
               splashCursorPreference={props.splashCursorPreference}
               showButtonLabels={showButtonLabels}
               samsungAddressBarTop={samsungAddressBarTop}

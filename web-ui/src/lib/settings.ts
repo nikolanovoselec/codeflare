@@ -1,7 +1,6 @@
 export interface Settings {
   accentColor?: string;
   showButtonLabels?: boolean;
-  showTips?: boolean;
   samsungAddressBarTop?: boolean;
   clipboardAccess?: boolean;
 }
@@ -119,7 +118,6 @@ export function applyAccentColor(hexColor?: string): void {
 
 export const defaultSettings: Settings = {
   showButtonLabels: true,
-  showTips: true,
   samsungAddressBarTop: true,
   clipboardAccess: false,
 };
@@ -140,13 +138,15 @@ export function saveSplashCursorEnabled(enabled: boolean): void {
 export const loadSettings = (): Settings => {
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
-    return saved ? { ...defaultSettings, ...JSON.parse(saved) } : defaultSettings;
+    if (!saved) return defaultSettings;
+    // Legacy tips were browser-wide and could be saved by unrelated edits.
+    const settings = { ...defaultSettings, ...JSON.parse(saved) };
+    delete settings.showTips;
+    return settings;
   } catch {
     return defaultSettings;
   }
 };
-
-export const DASHBOARD_TIPS_CHANGED = 'codeflare:dashboard-tips';
 
 export const saveSettings = (settings: Settings): void => {
   try {
@@ -154,5 +154,4 @@ export const saveSettings = (settings: Settings): void => {
   } catch {
     // Apply this change to the current page even if storage is unavailable.
   }
-  window.dispatchEvent(new CustomEvent(DASHBOARD_TIPS_CHANGED, { detail: settings.showTips !== false }));
 };
