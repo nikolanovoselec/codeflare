@@ -48,6 +48,7 @@ export function appliedQuery(search: string): AnalyticsQuery {
   }
   return {
     period, start, end, view: period === 'custom' ? 'breakdown' : params.get('view') === 'compare' ? 'compare' : 'report',
+    roster: params.get('roster') === 'all' ? 'all' : undefined,
     sort: sort === 'email' || (sort === 'sessionCount' && period !== 'custom') ? sort : defaults.sort,
     direction: params.get('direction') === 'asc' ? 'asc' : defaults.direction, cursor: params.get('cursor') || undefined,
   };
@@ -66,7 +67,8 @@ export function duration(seconds: number | null) {
   if (seconds === null) return 'No record';
   if (seconds < 60) return `${seconds}s`;
   const minutes = Math.floor(seconds / 60) % 60;
-  return seconds < 3600 ? `${minutes}m` : `${Math.floor(seconds / 3600)}h ${String(minutes).padStart(2, '0')}m`;
+  const base = seconds < 3600 ? `${minutes}m` : `${Math.floor(seconds / 3600)}h ${String(minutes).padStart(2, '0')}m`;
+  return seconds % 60 ? `${base} ${String(seconds % 60).padStart(2, '0')}s` : base;
 }
 
 export function percentage(value: number | null) {

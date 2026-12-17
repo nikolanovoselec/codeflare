@@ -11,7 +11,8 @@ import { encryptAndStore, getOrImportKey, readCredentialValue } from './kv-crypt
 import { isOnboardingLandingPageActive, isSaasModeActive, isSessionOidcMode } from './onboarding';
 import { isEnterpriseMode } from './subscription';
 import { parseGithubSignInUrl, readGithubSignInUrl } from './github-token';
-import { nextReportDelivery, normalizeReportSettings, type EnabledReportSettings, type ReportSettingsInput } from './usage-reports';
+import { nextReportDelivery, normalizeReportSettings, type EnabledReportSettings, type ReportSettingsInput, type StoredReportSettings } from './usage-reports';
+import { isUsageRate, type UsageRate } from './usage-rate';
 import { handleCreateAccessApp } from '../routes/setup/access';
 import { handleConfigureCustomDomain } from '../routes/setup/custom-domain';
 import { getWorkerNameFromHostname } from '../routes/setup/shared';
@@ -176,6 +177,7 @@ const aiRoutingSchema = z.object({
 });
 
 const syncOnlyGovernanceSchema = z.object({ syncPolicyMode: syncPolicyModeSchema.optional() }).strict();
+const reportRate = z.custom<UsageRate>(isUsageRate, 'Invalid usage rate').optional();
 
 const sectionSchemas: Record<ConfigurationSection, z.ZodType<ConfigurationValues>> = {
   access: accessSchema,
@@ -221,9 +223,10 @@ const sectionSchemas: Record<ConfigurationSection, z.ZodType<ConfigurationValues
     }).nullable().optional(),
   }).strict(),
   usageReports: z.discriminatedUnion('enabled', [
-    z.object({ enabled: z.literal(false) }).strict(),
+    z.object({ enabled: z.literal(false), rate: reportRate }).strict(),
     z.object({
       enabled: z.literal(true),
+      rate: reportRate,
       recipients: z.array(email).min(1).max(25),
       day: z.number().int().min(1).max(31),
       hour: z.number().int().min(0).max(23),
@@ -867,6 +870,9 @@ export async function buildConfigurationPreview(
   const proposed = section === 'aiRouting' ? aiRoutingComparison(values) : values;
   const secretFields = new Set(SECRET_FIELDS[section] ?? []);
   const changes: ConfigurationChange[] = [];
+  if (section === 'usageReports' && current.rate !== undefined && proposed.rate === undefined) {
+    changes.push({ field: 'rate', before: current.rate, after: null });
+  }
   for (const [field, after] of Object.entries(proposed)) {
     if (section === 'aiRouting' && (field === 'routeChecks' || field === 'nativeChecks')) continue;
     if (secretFields.has(field)) {
@@ -1187,9 +1193,15 @@ export async function executeConfigurationTask(
       return;
     }
     case 'configure_usage_reports': {
-      const settings = { ...values, settingsRevision: context.resultingRevision };
+      // Price edits advance the export revision without resetting an outstanding or already dispatched month.
+      const previous = values.enabled === true
+        ? await env.KV.get<StoredReportSettings>(ADMIN_CONFIGURATION_KEYS.USAGE_REPORT_SETTINGS, 'json') : null;
+      const sameSchedule = previous?.enabled && previous.day === values.day && previous.hour === values.hour
+        && previous.timezone === values.timezone && same(previous.recipients, values.recipients);
+      const settings = { ...values, settingsRevision: context.resultingRevision,
+        ...(sameSchedule && { scheduleRevision: previous.scheduleRevision ?? previous.settingsRevision }) };
       await env.KV.put(ADMIN_CONFIGURATION_KEYS.USAGE_REPORT_SETTINGS, JSON.stringify(settings));
-      if (values.enabled === true) {
+      if (values.enabled === true && !sameSchedule) {
         const now = new Date();
         await env.KV.put(getUsageReportNextKey(context.resultingRevision), JSON.stringify({
           settingsRevision: context.resultingRevision,

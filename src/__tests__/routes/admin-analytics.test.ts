@@ -531,3 +531,61 @@ describe('Analytics roster, failures, pagination and CSV parity (REQ-SUB-026)', 
     expect(rows[0].sessionCountStatus).toBeTruthy();
   });
 });
+
+describe('Customer spend downloads', () => {
+  const query = `view=report&${december}&format=spend&revision=3`;
+  const rate = { amount: '0.45', unit: 'hour', currency: 'CHF' };
+  it('exports stored owners across pages at the saved rate without rounding intermediate charges', async () => {
+    directory(alice, bob, cara);
+    await record(alice, snapshot('month', '2026-12', 1800));
+    await record(bob, snapshot('month', '2026-12', 1800));
+    kv._set('admin:usage-reports:settings', { enabled: false, settingsRevision: 3, rate });
+    const response = await request(`${query}&limit=1`);
+    expect(response.status).toBe(200);
+    const lines = (await response.text()).trim().split('\r\n');
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toMatch(/,rate,rate_unit,currency,spend,company_spend$/);
+    for (const line of lines.slice(1)) expect(line).toMatch(/,0\.45,hour,CHF,0\.23,0\.45$/);
+    const recorded = `view=report&${december}&roster=recorded&limit=1`;
+    const first = await report(recorded);
+    const second = await report(`${recorded}&cursor=${first.nextCursor}`);
+    expect(lines.slice(1).map(line => [line.split(',')[0], Number(line.split(',')[5])]))
+      .toEqual([...first.users, ...second.users].map(user => [user.userKey, user.runtimeSeconds]));
+    const all = await report(`view=report&${december}&roster=all`);
+    const usage = await download(`view=report&${december}`, 'month-2026-12-01-to-2026-12-31');
+    expect(usage.map(row => [row.userKey, row.runtimeSeconds])).toEqual(all.users.map(user => [user.userKey, String(user.runtimeSeconds ?? '')]));
+    expect(usage.map(row => row.email)).toContain(cara);
+    expect(lines.join()).not.toContain(cara);
+  });
+  it('rejects stale pricing, unpriced downloads, detail, and non-administrators', async () => {
+    expect((await request(query)).status).toBe(409);
+    kv._set('admin:usage-reports:settings', { enabled: true, settingsRevision: 4, rate });
+    expect((await request(query)).status).toBe(409);
+    expect((await request(query, await userKeyForEmail(alice))).status).toBe(400);
+    role = 'user';
+    expect((await request(query)).status).toBe(403);
+  });
+  it('exports a custom daily sum with recorded zero and no invented distinct counts', async () => {
+    await record(alice, snapshot('day', '2026-11-28', 60), snapshot('day', '2026-12-01', 30));
+    await record(bob, snapshot('day', '2026-11-28', 0));
+    kv._set('admin:usage-reports:settings', { enabled: false, settingsRevision: 3, rate: { ...rate, amount: '36' } });
+    const response = await request(`view=report&${custom}&format=spend&revision=3`);
+    expect(response.status).toBe(200);
+    const csv = await response.text();
+    expect(csv).toContain('not_derivable');
+    expect(csv).toContain(',36,hour,CHF,0.90,0.90');
+    expect(csv).toContain(',36,hour,CHF,0.00,0.90');
+  });
+});
+
+it('filters owners before pagination and binds cursors to the requested roster', async () => {
+  directory(alice, bob, cara);
+  await record(alice, snapshot('month', '2026-12', 120));
+  await record(bob, snapshot('month', '2026-12', 0));
+  const query = `view=report&${december}&limit=1`;
+  const first = await report(`${query}&roster=recorded`);
+  expect(first).toMatchObject({ totalUsers: 2, users: [{ email: alice }] });
+  const next = `${query}&cursor=${first.nextCursor}`;
+  expect((await request(next)).status).toBe(400);
+  expect(await report(`${next}&roster=recorded`)).toMatchObject({ nextCursor: null, users: [{ email: bob, runtimeSeconds: 0 }] });
+});

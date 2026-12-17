@@ -1,5 +1,20 @@
 import { env } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+// @ts-expect-error Raw D1 migration loaded by the Workers pool.
+import priceMigration from '../../../migrations/usage/0011_report_rate.sql?raw';
+import type { Context, Next } from 'hono';
+
+vi.mock('../../middleware/auth', async original => ({
+  ...await original<typeof import('../../middleware/auth')>(),
+  authMiddleware(c: Context, next: Next) {
+    c.set('user', { role: 'admin', email: 'admin@example.com', authenticated: true });
+    c.set('requestId', 'priced');
+    return next();
+  },
+}));
+
+import reportRoutes from '../../routes/admin/usage-reports';
+import { executeConfigurationTask } from '../../lib/admin-configuration';
 import { queryAdminUsageRows, queryAdminUsageSeries, reactivateUsageUser, tombstoneUsageUser, userKeyForEmail, writeUsageHistory } from '../../lib/admin-usage';
 import { createMockKV } from '../helpers/mock-kv';
 import { setLogLevel } from '../../lib/logger';
@@ -22,6 +37,9 @@ beforeEach(async () => {
   await db.exec('CREATE TABLE IF NOT EXISTS usage_users (user_key TEXT PRIMARY KEY, email TEXT NOT NULL, account_status TEXT NOT NULL, data_since TEXT NOT NULL, deleted_at TEXT)');
   await db.exec('CREATE TABLE IF NOT EXISTS usage_periods (user_key TEXT NOT NULL REFERENCES usage_users(user_key) ON DELETE CASCADE, period_kind TEXT NOT NULL, period_start TEXT NOT NULL, runtime_seconds INTEGER NOT NULL, session_count INTEGER NOT NULL, source_sequence INTEGER NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (user_key, period_kind, period_start))');
   await db.exec('CREATE TABLE IF NOT EXISTS report_deliveries (id TEXT PRIMARY KEY, delivery_kind TEXT NOT NULL, dispatch_id TEXT NOT NULL, settings_revision INTEGER NOT NULL, report_month TEXT NOT NULL, recipient TEXT NOT NULL, state TEXT NOT NULL, attempt INTEGER NOT NULL DEFAULT 0, claim_token TEXT, lease_expires_at TEXT, reason TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, accepted_at TEXT)');
+  if (!await db.prepare("SELECT name FROM pragma_table_info('report_deliveries') WHERE name = 'usage_rate'").first()) {
+    await db.exec(priceMigration.trim());
+  }
   await db.exec('CREATE UNIQUE INDEX IF NOT EXISTS report_delivery_claim ON report_deliveries (delivery_kind, dispatch_id, recipient)');
   await db.exec('CREATE TABLE IF NOT EXISTS maintenance_claims (task TEXT NOT NULL, utc_date TEXT NOT NULL, claim_token TEXT NOT NULL, claimed_at TEXT NOT NULL, PRIMARY KEY (task, utc_date))');
   await db.exec('DROP TRIGGER IF EXISTS reject_report_prune');
@@ -333,7 +351,7 @@ describe('REQ-SUB-028 AC2: retention rollback', () => {
   });
 });
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 describe('usage report delivery claims (REQ-SUB-027)', () => {
   it('persists one recipient row per dispatch and keeps test dispatch identities independent', async () => {
@@ -405,6 +423,92 @@ describe('usage report delivery claims (REQ-SUB-027)', () => {
         `${kind}@example.com,1,1,${month}-01,${month}-31,UTC,0h 00m 01s,0.0003`, '',
       ]);
     }
+  });
+
+  it('keeps one due dispatch per recipient across price edits before and after the scheduler runs', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const kv = createMockKV();
+    const reportEnv = { KV: kv, USAGE_DB: db } as unknown as Env;
+    const recipients = ['a@example.com', 'b@example.com'];
+    const save = (resultingRevision: number, amount?: string) => executeConfigurationTask(
+      reportEnv, 'configure_usage_reports', { enabled: true, day: 1, hour: 9, timezone: 'UTC', recipients,
+        ...(amount && { rate: { amount, unit: 'hour', currency: 'CHF' } }) },
+      { mode: 'default', requestUrl: 'https://example.com', resultingRevision });
+    vi.setSystemTime(new Date('2027-08-01T08:30:00Z'));
+    await save(1, '1');
+    const cursor = 'admin:usage-reports:next:1';
+    const due = await kv.get(cursor, 'json');
+    vi.setSystemTime(new Date('2027-08-01T09:05:00Z'));
+    await save(2, '2');
+    await createDueScheduledDispatch(reportEnv, new Date());
+    const deliveries = async () => (await db.prepare(
+      'SELECT recipient, report_month, dispatch_id, usage_rate FROM report_deliveries ORDER BY recipient, report_month',
+    ).all<{ recipient: string; report_month: string; dispatch_id: string; usage_rate: string | null }>()).results;
+    const july = await deliveries();
+    expect(july.map(row => [row.recipient, row.report_month, JSON.parse(row.usage_rate!).amount]))
+      .toEqual(recipients.map(email => [email, '2027-07', '2']));
+    // Model a successful D1 insert whose next-cursor write was lost.
+    kv._set(cursor, due);
+    await save(3);
+    await createDueScheduledDispatch(reportEnv, new Date('2027-08-01T09:15:00Z'));
+    expect(await deliveries()).toEqual(july);
+    await createDueScheduledDispatch(reportEnv, new Date('2027-09-01T09:00:00Z'));
+    expect((await deliveries()).filter(row => row.report_month === '2027-08').map(row => [row.recipient, row.usage_rate]))
+      .toEqual(recipients.map(email => [email, null]));
+  });
+
+  it('REQ-SUB-027/030: retries test and scheduled mail at their own rates and recipients as July usage changes', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2027-07-31T23:45:00Z'));
+    const reportEnv = { KV: createMockKV(), USAGE_DB: db, RESEND_API_KEY: 'test-email-key' } as unknown as Env;
+    const save = (resultingRevision: number, values: Record<string, unknown>) => executeConfigurationTask(
+      reportEnv, 'configure_usage_reports', values, { mode: 'default', requestUrl: 'https://example.com', resultingRevision });
+    const schedule = { enabled: true, day: 1, hour: 0, timezone: 'UTC' };
+    const usage = (runtimeSeconds: number, sourceSequence: number) => writeUsageHistory(db, 'owner@example.com', [{
+      kind: 'month', start: '2027-07', runtimeSeconds, sessionCount: 1, sourceSequence, snapshotAt: new Date().toISOString(),
+    }]);
+    const messages: Array<{ to: string[]; key: string | null; html: string; csv: string }> = [];
+    vi.stubGlobal('fetch', vi.fn(async (_url, init) => {
+      const { to, cc = [], bcc = [], attachments, html } = JSON.parse(String(init?.body));
+      const key = new Headers(init?.headers).get('Idempotency-Key');
+      const retry = messages.some(m => m.key === key) || to[0] === 'legacy@example.com';
+      messages.push({ to: [...to, ...cc, ...bcc], key, html, csv: atob(attachments[0].content) });
+      return new Response('{}', { status: retry ? 200 : 503 });
+    }));
+
+    await usage(900, 1);
+    await save(7, { ...schedule, recipients: ['test@example.com', 'peer@example.com'], rate: { amount: '1.80', unit: 'hour', currency: 'CHF' } });
+    const work: Promise<unknown>[] = [];
+    const ctx = { waitUntil: (p: Promise<unknown>) => work.push(p) } as unknown as ExecutionContext;
+    expect((await reportRoutes.request('/usage-report-tests', { method: 'POST' }, reportEnv, ctx)).status).toBe(202);
+    await Promise.all(work);
+
+    // July is now both the failed test's month and the newly due scheduled month.
+    await save(8, { ...schedule, recipients: ['ops@example.com'], rate: { amount: '0.05', unit: 'minute', currency: 'EUR' } });
+    vi.setSystemTime(now);
+    await usage(2700, 2);
+    await runUsageReportScheduler(reportEnv, now);
+    await save(9, { enabled: false, rate: { amount: '0.01', unit: 'second', currency: 'USD' } });
+    await insertDelivery('legacy', 'failed', 1);
+    vi.setSystemTime(new Date('2027-08-01T00:15:00Z'));
+    await usage(3300, 3);
+    await runUsageReportScheduler(reportEnv);
+
+    const priced = (recipient: string, key: string, rate: string, spend: string) => ({
+      to: [recipient], key, html: expect.stringContaining(spend), csv: expect.stringContaining(`,${rate},${spend},${spend}\r\n`),
+    });
+    expect(messages.sort((a, b) => a.to[0].localeCompare(b.to[0]))).toEqual([
+      { to: ['legacy@example.com'], key: 'usage-report:1:2027-07:legacy@example.com', html: expect.not.stringMatching(/spend|CHF|EUR|USD/i),
+        csv: expect.stringContaining('owner@example.com,3300,1,2027-07-01,2027-07-31,UTC,0h 55m 00s,0.9167\r\n') },
+      priced('ops@example.com', 'usage-report:8:2027-07:ops@example.com', '0.05,minute,EUR', '2.25'),
+      priced('ops@example.com', 'usage-report:8:2027-07:ops@example.com', '0.05,minute,EUR', '2.75'),
+      ...['peer@example.com', 'test@example.com'].flatMap(recipient => [
+        priced(recipient, `usage-report-test:test:priced:${recipient}`, '1.80,hour,CHF', '0.45'),
+        priced(recipient, `usage-report-test:test:priced:${recipient}`, '1.80,hour,CHF', '1.35'),
+      ]),
+    ]);
+    for (const { html, csv } of messages) expect(html + csv).not.toMatch(/(?:test|peer|ops|legacy)@example\.com/);
+    expect(await db.prepare("SELECT COUNT(*) AS n FROM report_deliveries WHERE state = 'accepted' AND attempt = 2").first('n')).toBe(4);
   });
 
   it('REQ-SUB-027 AC2: recovery regenerates current persisted usage but keeps identity and records provider rejection as failure', async () => {

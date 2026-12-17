@@ -1,5 +1,6 @@
 import { escapeXml } from './xml-utils';
 import { calendarBounds, csvCell, durationFields } from './usage-periods';
+import { spend, spendColumns, spendFields, type UsageRate } from './usage-rate';
 
 export interface EnabledReportSettings {
   enabled: true;
@@ -7,9 +8,12 @@ export interface EnabledReportSettings {
   day: number;
   hour: number;
   timezone: string;
+  rate?: UsageRate;
 }
 
-export type ReportSettingsInput = EnabledReportSettings | { enabled: false };
+export type ReportSettingsInput = EnabledReportSettings | { enabled: false; rate?: UsageRate };
+
+export type StoredReportSettings = ReportSettingsInput & { settingsRevision: number; scheduleRevision?: number };
 
 function canonicalTimezone(timezone: string): boolean {
   if (timezone !== 'UTC' && !timezone.includes('/')) return false;
@@ -21,7 +25,7 @@ function canonicalTimezone(timezone: string): boolean {
 }
 
 export function normalizeReportSettings(input: ReportSettingsInput): ReportSettingsInput {
-  if (!input.enabled) return { enabled: false };
+  if (!input.enabled) return input.rate ? { enabled: false, rate: input.rate } : { enabled: false };
   if (!Number.isInteger(input.day) || input.day < 1 || input.day > 31) throw new Error('Report day must be 1 through 31');
   if (!Number.isInteger(input.hour) || input.hour < 0 || input.hour > 23) throw new Error('Report hour must be a whole local hour');
   if (!canonicalTimezone(input.timezone)) throw new Error('Report timezone must be canonical IANA');
@@ -83,16 +87,16 @@ export function nextReportDelivery(
     const targetDay = Math.min(settings.day, lastDay);
     const scanStart = Date.UTC(target.year, target.month - 1, targetDay - 2);
     const scanEnd = scanStart + 5 * 24 * 60 * 60 * 1_000;
-    let laterLocal: Date | undefined;
     for (let timestamp = scanStart; timestamp <= scanEnd; timestamp += 15 * 60 * 1_000) {
-      if (timestamp <= after.getTime()) continue;
       const candidate = new Date(timestamp);
       const local = localParts(format, candidate);
       if (local.year !== target.year || local.month !== target.month || local.day !== targetDay || local.minute !== 0) continue;
-      if (local.hour === settings.hour) return candidate;
-      if (local.hour > settings.hour && !laterLocal) laterLocal = candidate;
+      if (local.hour < settings.hour) continue;
+      // Resolve the month's first valid local hour before comparing with now. A rate edit
+      // after delivery must not turn a later hour (or the DST repeat) into another send.
+      if (timestamp > after.getTime()) return candidate;
+      break;
     }
-    if (laterLocal) return laterLocal;
   }
   throw new Error('Could not resolve next report delivery');
 }
@@ -108,17 +112,26 @@ interface ReportRow {
   sessionCount: number;
 }
 
-export function buildReportArtifacts(reportMonth: string, input: ReportRow[]): { html: string; csv: string } {
+export function buildReportArtifacts(reportMonth: string, input: ReportRow[], rate?: UsageRate): { html: string; csv: string } {
   const rows = [...input].sort((a, b) => b.runtimeSeconds - a.runtimeSeconds || a.email.localeCompare(b.email));
   const runtimeSeconds = rows.reduce((sum, row) => sum + row.runtimeSeconds, 0);
   const sessionCount = rows.reduce((sum, row) => sum + row.sessionCount, 0);
   const { periodStart, periodEnd } = calendarBounds('month', reportMonth);
   const header = 'email,runtime_seconds,session_count,period_start,period_end,timezone,runtime_duration,runtime_hours';
-  const csv = [header, ...rows.map(row => [
+  const csv = [rate ? `${header},${spendColumns}` : header, ...rows.map(row => [
     row.email, row.runtimeSeconds, row.sessionCount, periodStart, periodEnd, 'UTC', ...durationFields(row.runtimeSeconds),
+    ...(rate ? spendFields(rate, row.runtimeSeconds, runtimeSeconds) : []),
   ].map(csvCell).join(','))].join('\r\n') + '\r\n';
-  const top = rows.slice(0, 10).map((row) => `<tr><td>${escapeXml(row.email)}</td><td>${row.runtimeSeconds}</td><td>${row.sessionCount}</td></tr>`).join('');
-  const html = `<h2>Codeflare usage for ${escapeXml(reportMonth)}</h2><p>${runtimeSeconds} runtime seconds across ${sessionCount} distinct sessions.</p><table><thead><tr><th>User</th><th>Runtime seconds</th><th>Sessions</th></tr></thead><tbody>${top}</tbody></table>`;
+  const currency = rate ? escapeXml(rate.currency) : '';
+  const pricing = rate
+    ? `<p>Company spend: ${currency} ${spend(runtimeSeconds, rate)} at ${currency} ${escapeXml(rate.amount)} per ${escapeXml(rate.unit)}.</p>`
+    : '';
+  const top = rows.slice(0, 10).map(row => {
+    const charge = rate ? `<td>${spend(row.runtimeSeconds, rate)}</td>` : '';
+    return `<tr><td>${escapeXml(row.email)}</td><td>${row.runtimeSeconds}</td><td>${row.sessionCount}</td>${charge}</tr>`;
+  }).join('');
+  const html = `<h2>Codeflare usage for ${escapeXml(reportMonth)}</h2><p>${runtimeSeconds} runtime seconds across ${sessionCount} distinct sessions.</p>${pricing}`
+    + `<table><thead><tr><th>User</th><th>Runtime seconds</th><th>Sessions</th>${rate ? `<th>Spend (${currency})</th>` : ''}</tr></thead><tbody>${top}</tbody></table>`;
   return { html, csv };
 }
 

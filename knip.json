@@ -1,6 +1,7 @@
 {
   "$schema": "https://unpkg.com/knip@5/schema.json",
   "entry": [
+    "src/lib/usage-rate.ts",
     "scripts/operator-boundary-action.mjs"
   ],
   "project": [
@@ -16,7 +17,8 @@
     "rclone"
   ],
   "ignoreIssues": {
-    "host/src/pi-web-proxy.ts": ["unlisted"]
+    "host/src/pi-web-proxy.ts": ["unlisted"],
+    "scripts/ci/smoke-pi-web-analytics.mjs": ["unlisted"]
   },
   "ignoreDependencies": [
     "cloudflare",

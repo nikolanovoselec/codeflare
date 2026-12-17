@@ -1,6 +1,7 @@
 /* v8 ignore start -- user-validated administration UI */
 import { For, Match, Show, Switch, createSignal, type Component } from 'solid-js';
 import type { AdministrationMode, ConfigurationSection } from '../../types';
+import { isUsageRate } from '../../../../src/lib/usage-rate';
 import { ianaTimezoneOptions } from '../../lib/iana-timezones';
 import AiRoutingFields from './AiRoutingFields';
 
@@ -43,6 +44,10 @@ const CustomScopeFields: Component<{ saved: string; cloudflare?: boolean }> = pr
 
 const EnvironmentAreaFields: Component<Props> = (props) => {
   const current = () => record(props.current);
+  const savedRate = () => {
+    const rate = current().rate;
+    return isUsageRate(rate) ? rate : undefined;
+  };
   const jwtCurrent = () => record(current().jwtStamping);
   const [jwtMode, setJwtMode] = createSignal(text(jwtCurrent().mode) || 'off');
   const [githubProvider, setGithubProvider] = createSignal(text(current().providerType) || 'app');
@@ -144,7 +149,17 @@ const EnvironmentAreaFields: Component<Props> = (props) => {
       </div>
     </Match>
     <Match when={props.section === 'usageReports'}>
-      {toggle('enabled', 'Enable monthly reports', current().enabled === true)}{textarea('recipients', 'Recipients, one email per line', lines(current().recipients))}{field('day', 'Local delivery day (1–31)', 'number', current().day ?? 1)}{field('hour', 'Local delivery hour (0–23)', 'number', current().hour ?? 9)}
+      <div class="admin-form-wide">
+        {toggle('enabled', 'Enable monthly reports', current().enabled === true)}
+        <p class="admin-help-text">Send a separate CSV to each recipient for the last closed UTC month. The schedule uses local time.</p>
+        <Show when={savedRate()} fallback={<p class="admin-help-text">Usage only. Save a rate in Analytics to include spend.</p>}>
+          {rate => <>
+            <input type="hidden" name="rate" value={JSON.stringify(rate())} />
+            <p class="admin-help-text">Includes per-user costs and company spend at {rate().currency} {rate().amount} per {rate().unit}.</p>
+          </>}
+        </Show>
+      </div>
+      {textarea('recipients', 'Recipients, one email per line', lines(current().recipients))}{field('day', 'Local delivery day (1–31)', 'number', current().day ?? 1)}{field('hour', 'Local delivery hour (0–23)', 'number', current().hour ?? 9)}
       <label class="admin-form-field"><span>IANA timezone</span><select name="timezone" value={text(current().timezone) || 'UTC'}><For each={ianaTimezoneOptions(text(current().timezone) || 'UTC')}>{(timezone) => <option value={timezone}>{timezone}</option>}</For></select></label>
     </Match>
   </Switch></div>;
@@ -205,7 +220,12 @@ export function environmentValues(section: ConfigurationSection, mode: Administr
     case 'cloudflareConnection': return { clientId: value(data, 'clientId'), replacementSecret: value(data, 'replacementSecret'),
       customScopes: checked(data, 'customScopesEnabled') ? value(data, 'customScopes') : null,
       allowedAccountIds: checked(data, 'allowedAccountIdsEnabled') ? value(data, 'allowedAccountIds') : null };
-    case 'usageReports': return checked(data, 'enabled') ? { enabled: true, recipients: split(data.get('recipients')), day: Number(value(data, 'day')), hour: Number(value(data, 'hour')), timezone: value(data, 'timezone') } : { enabled: false };
+    case 'usageReports': {
+      const pricing = data.has('rate') ? { rate: parsed(data, 'rate', null) } : {};
+      return checked(data, 'enabled') ? { enabled: true, recipients: split(data.get('recipients')),
+        day: Number(value(data, 'day')), hour: Number(value(data, 'hour')), timezone: value(data, 'timezone'), ...pricing }
+        : { enabled: false, ...pricing };
+    }
   }
 }
 

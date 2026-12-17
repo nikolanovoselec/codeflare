@@ -55,3 +55,8 @@ describe('usage report settings and schedule (REQ-SUB-027)', () => {
     expect(latestClosedMonth(new Date('2027-08-15T12:00:00.000Z'))).toBe('2027-07');
   });
 });
+
+it('does not schedule a second email after a rate edit on the delivery date', () => {
+  expect(nextReportDelivery({ day: 1, hour: 3, timezone: 'UTC' }, new Date('2027-01-01T04:13Z')).toISOString())
+    .toBe('2027-02-01T03:00:00.000Z');
+});

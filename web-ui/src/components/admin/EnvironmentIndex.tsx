@@ -124,6 +124,7 @@ export const EnvironmentAreaDetail: Component = () => {
 };
 
 const ConfigurationAreaDetail: Component = () => {
+  const refresh = useAdministrationRefresh();
   const configuration = useAdministration();
   const params = useParams<{ section: string }>();
   const area = () => environmentAreas(configuration)
@@ -196,6 +197,7 @@ const ConfigurationAreaDetail: Component = () => {
         }
         if (chunk.done) break;
       }
+      if (section === 'usageReports' && run()?.state === 'succeeded') refresh();
     } catch (reason) {
       if (reason instanceof ConfigurationRequestError && reason.status === 409) {
         setError(`${configurationErrorMessage(reason)}. Reload current settings before applying again.`);
@@ -213,7 +215,8 @@ const ConfigurationAreaDetail: Component = () => {
 
   return <Show when={area()} fallback={<div class="admin-page"><div class="admin-state-panel"><h1>Environment area unavailable</h1><p>This area does not apply to the current deployment mode.</p><A href="/admin/environment">Back to Environment</A></div></div>}>
     {(resolved) => <div class="admin-page" classList={{ 'admin-branding-domain': resolved().section === 'domain' }}>
-      <header class="admin-page-header"><div><p class="admin-eyebrow">Environment area</p><h1>{resolved().label}</h1><p>{resolved().summary}</p></div><A href="/admin/environment">Back to Environment</A></header>
+      <header class="admin-page-header"><div><p class="admin-eyebrow">Environment area</p><h1>{resolved().label}</h1><p>{resolved().summary}</p></div>
+        <Show when={resolved().section === 'usageReports'} fallback={<A href="/admin/environment">Back to Environment</A>}><A href="/admin/analytics">Back to Analytics</A></Show></header>
       <Show when={configuration.activeRunId && !run()}><div class="admin-state-panel admin-conflict-panel"><h2>Settings change active</h2><p>Reconnect to the persisted run before starting another change.</p><button type="button" class="admin-primary-button" disabled={busy()} onClick={() => void reconnect()}>Reconnect</button></div></Show>
       <Show when={error()}><div class="admin-inline-error" role="alert">{error()}</div></Show>
       <Show when={resolved().section === 'domain'}><BrandingSettings /></Show>
@@ -221,7 +224,7 @@ const ConfigurationAreaDetail: Component = () => {
         <form style={{ display: preview() ? 'none' : undefined }} class="admin-panel admin-environment-form"
           aria-label={resolved().section === 'domain' ? 'Domain settings' : undefined} onSubmit={(event) => void review(event)}>
           <div class="admin-panel-heading">
-            <div><Show when={resolved().section === 'domain'} fallback={<><h2>Edit current settings</h2><p>Blank secret fields preserve their stored value.</p></>}>
+            <div><Show when={resolved().section === 'domain'} fallback={<><h2>Edit current settings</h2><Show when={resolved().section !== 'usageReports'}><p>Blank secret fields preserve their stored value.</p></Show></>}>
               <h2>Custom domain</h2><p>Review and apply hostname changes separately from branding.</p>
             </Show></div>
             <span class="admin-revision">Revision <strong class="admin-mono">{revision()}</strong></span>

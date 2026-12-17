@@ -653,12 +653,29 @@ jobs:
         if: matrix.group == 'rest' && (needs.changes.outputs.full == 'true' || needs.changes.outputs.pi == 'true')
         uses: $/.github/actions/prepare-pi-web
 
+      - uses: $/.github/actions/install-deps
+        if: matrix.group == 'rest' && (needs.changes.outputs.full == 'true' || needs.changes.outputs.pi == 'true')
+        with:
+          directory: web-ui
+          key-prefix: webui
+
       - name: Verify SYSTEM rows and Vibe composer controls in Chromium
         if: matrix.group == 'rest' && (needs.changes.outputs.full == 'true' || needs.changes.outputs.pi == 'true')
+        env:
+          CI_ANALYTICS_SCREENSHOTS: ${{ runner.temp }}/analytics-screenshots
         run: &pi-web-chromium |
           set -euo pipefail
           CI_CHROMIUM_EXECUTABLE="$(command -v google-chrome)" \
             node scripts/ci/smoke-pi-web-system-rows.mjs
+
+      - name: Upload synthetic Analytics layouts
+        if: ${{ !cancelled() && matrix.group == 'rest' && (needs.changes.outputs.full == 'true' || needs.changes.outputs.pi == 'true') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: analytics-layouts
+          path: ${{ runner.temp }}/analytics-screenshots/*.png
+          retention-days: 7
+          if-no-files-found: error
 
   workflow-audit:
     name: Workflow audit
@@ -1289,6 +1306,12 @@ jobs:
           else
             qualify ''
           fi
+
+      - uses: $/.github/actions/install-deps
+        if: matrix.lane == 'services' && needs.changes.outputs.full != 'true' && needs.changes.outputs.backend != 'true'
+        with:
+          directory: web-ui
+          key-prefix: webui
 
       - name: Verify SYSTEM rows and Vibe composer controls in Chromium
         if: matrix.lane == 'services' && needs.changes.outputs.full != 'true' && needs.changes.outputs.backend != 'true'

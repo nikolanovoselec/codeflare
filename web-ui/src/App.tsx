@@ -26,6 +26,7 @@ const AdministrationLayout = lazy(() => import('./components/admin/Administratio
 const AdministrationOverview = lazy(() => import('./components/admin/AdministrationOverview'));
 const EnvironmentIndex = lazy(() => import('./components/admin/EnvironmentIndex'));
 const EnvironmentAreaDetail = lazy(async () => ({ default: (await import('./components/admin/EnvironmentIndex')).EnvironmentAreaDetail }));
+const AnalyticsShell = lazy(async () => ({ default: (await import('./components/admin/UsageRate')).UsageRateProvider }));
 const AnalyticsPage = lazy(() => import('./components/admin/AnalyticsPage'));
 const AnalyticsUserDetail = lazy(() => import('./components/admin/AnalyticsUserDetail'));
 const ReportsPage = lazy(() => import('./components/admin/ReportsPage'));
@@ -459,8 +460,10 @@ const App: Component = () => {
         <Route path="/environment/:section" component={EnvironmentAreaDetail} />
         <Route path="/users" component={AdministrationUsers} />
         <Route path="/subscriptions" component={AdministrationSubscriptions} />
-        <Route path="/analytics" component={AnalyticsPage} />
-        <Route path="/analytics/users/:userKey" component={AnalyticsUserDetail} />
+        <Route path="/analytics" component={AnalyticsShell}>
+          <Route path="/" component={AnalyticsPage} />
+          <Route path="/users/:userKey" component={AnalyticsUserDetail} />
+        </Route>
         <Route path="/reports" component={ReportsPage} />
         <Route path="/activity" component={ActivityPage} />
       </Route>

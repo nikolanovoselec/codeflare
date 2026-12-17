@@ -1,7 +1,8 @@
-import { useLocation, useNavigate } from '@solidjs/router';
+import { A, useLocation, useNavigate } from '@solidjs/router';
 import { Show, createMemo, createResource, createSignal } from 'solid-js';
 import { analyticsParams, getAnalyticsReport, type AnalyticsQuery } from '../../api/analytics';
 import { appliedQuery } from './analytics-period';
+import { UsageRateControls, useUsageRate } from './UsageRate';
 import AnalyticsHistory from './AnalyticsHistory';
 import AnalyticsUsers from './AnalyticsUsers';
 import AnalyticsFilters from './AnalyticsFilters';
@@ -11,7 +12,8 @@ export default function AnalyticsPage() {
   const navigate = useNavigate();
   const query = createMemo(() => appliedQuery(location.search));
   const [dirty, setDirty] = createSignal(false);
-  const [usage, { refetch }] = createResource(query, getAnalyticsReport);
+  const pricing = useUsageRate();
+  const [usage, { refetch }] = createResource(query, q => getAnalyticsReport({ ...q, roster: q.roster ?? 'recorded' }));
   const apply = (next: AnalyticsQuery) => navigate(`/admin/analytics?${analyticsParams(next)}`, { scroll: false });
   const FirstPage = () => <Show when={query().cursor}>
     <button type="button" class="admin-secondary-button" onClick={() => apply({ ...query(), cursor: undefined })}>First page</button>
@@ -19,17 +21,24 @@ export default function AnalyticsPage() {
   const ready = () => usage.loading || usage.error ? undefined : usage();
   const canExport = () => !dirty() && ready() && usage()?.rosterComplete;
 
+  const download = (breakdown = false) => analyticsParams({ ...query(), roster: undefined, cursor: undefined,
+    view: breakdown ? query().view : 'report' });
   return <div class="admin-page admin-analytics-page">
     <header class="admin-page-header">
-      <div><p class="admin-eyebrow">Organization usage</p><h1>Analytics</h1></div>
+      <h1>Analytics</h1>
       <div class="analytics-exports">
+        <A class="analytics-email" href="/admin/environment/usageReports">Monthly email reports</A>
         <Show when={canExport()} fallback={<button type="button" class="admin-primary-button" disabled>Export CSV</button>}>
           <Show when={query().view !== 'compare'}>
-            <a class="admin-primary-button" href={`/api/admin/usage?${analyticsParams({ ...query(), view: 'report', cursor: undefined })}&format=csv`}
-              download={`codeflare-usage-${query().period}-${usage()!.periodStart}-to-${usage()!.periodEnd}-UTC.csv`}>Export CSV</a>
+            <Show when={pricing.rate() && !pricing.dirty() && pricing.revision()}>{revision =>
+              <a class="admin-primary-button" href={`/api/admin/usage?${download()}&format=spend&revision=${revision()}`}
+                download={`codeflare-spend-${query().period}-${usage()!.periodStart}-to-${usage()!.periodEnd}-UTC.csv`}>Export spend CSV</a>}
+            </Show>
+            <a class={pricing.rate() ? 'analytics-plain-export' : 'admin-primary-button'} href={`/api/admin/usage?${download()}&format=csv`}
+              download={`codeflare-usage-${query().period}-${usage()!.periodStart}-to-${usage()!.periodEnd}-UTC.csv`}>{pricing.rate() ? 'Usage only' : 'Export CSV'}</a>
           </Show>
           <Show when={query().view !== 'report'}>
-            <a class="admin-secondary-button" href={`/api/admin/usage?${analyticsParams({ ...query(), cursor: undefined })}&format=csv`}
+            <a class="admin-secondary-button" href={`/api/admin/usage?${download(true)}&format=csv`}
               download={`codeflare-usage-breakdown-${query().period}-${usage()!.periodStart}-to-${usage()!.periodEnd}-UTC.csv`}>
               {query().view === 'compare' ? 'Export periods' : 'Export breakdown'}
             </a>
@@ -37,7 +46,10 @@ export default function AnalyticsPage() {
         </Show>
       </div>
     </header>
-    <AnalyticsFilters query={query()} apply={apply} dirty={setDirty} />
+    <div class="analytics-toolbar">
+      <AnalyticsFilters query={query()} apply={apply} dirty={setDirty} />
+      <UsageRateControls />
+    </div>
     <Show when={!usage.loading} fallback={<p role="status" class="admin-state-panel">Loading organization usage…</p>}>
       <Show when={ready()} fallback={<div class="admin-state-panel" role="alert">
         <h2>Analytics unavailable</h2><p>We couldn’t load historical usage for this period.</p>
@@ -59,8 +71,8 @@ export default function AnalyticsPage() {
             </nav>
           </Show>
           <details class="analytics-notes"><summary>About runtime and data coverage</summary>
-            <p>Concurrent sessions count separately. Durations show whole minutes after the first minute. CSV seconds are exact. Percentages are rounded.</p>
-            <p>Records can lag live usage. History is not backfilled. Today’s directory does not establish membership on an earlier date. No record is not a recorded zero.</p>
+            <p>Concurrent sessions count separately. CSV seconds are exact. Percentages are rounded. Spend uses total seconds before rounding, so displayed rows may not add up to the company total.</p>
+            <p>Records can lag live usage. History is not backfilled. The usage-only CSV includes all accounts. Spend exports include only recorded users. Today’s directory does not establish membership on an earlier date. No record is not a recorded zero.</p>
             <p>First capture: {report().dataSince ?? 'No selected record'} · Latest contributing record: {report().historyUpdatedAt ?? 'Not available'}</p>
           </details>
         </>}

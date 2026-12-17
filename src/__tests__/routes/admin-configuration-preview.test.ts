@@ -73,6 +73,10 @@ function post(app: ReturnType<typeof createApp>['app'], body: unknown): Promise<
   }));
 }
 
+const apply = (app: ReturnType<typeof createApp>['app'], body: unknown) => app.request('/admin/configuration-runs', {
+  method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+});
+
 const administrationModes = [
   ['default', {}],
   ['onboarding', { ONBOARDING_LANDING_PAGE: 'active' }],
@@ -336,11 +340,63 @@ describe('POST /admin/configuration-previews (REQ-SETUP-018)', () => {
     }
   });
 
+  describe('REQ-SUB-027: company rate in usageReports', () => {
+    const schedule = { enabled: true, recipients: ['ops@example.com'], day: 1, hour: 9, timezone: 'UTC' };
+    const rate = { amount: '1.80', unit: 'hour', currency: 'CHF' };
+
+    it.each([
+      { ...schedule, rate }, { enabled: false, rate },
+      { ...schedule, rate: { ...rate, amount: '0', unit: 'second' } },
+      { enabled: false, rate: { ...rate, amount: '999999999999.123456789012', unit: 'minute' } },
+      schedule, { enabled: false },
+    ])('previews without writes and reloads the exact revisioned settings %j', async values => {
+      const { app, kv } = createApp();
+      const body = { section: 'usageReports', baseRevision: 0, values };
+      const preview = await post(app, body);
+      expect(preview.status).toBe(200);
+      if ('rate' in values) expect(await preview.json()).toMatchObject({
+        changes: expect.arrayContaining([expect.objectContaining({ field: 'rate', after: values.rate })]),
+      });
+      expect([...kv._store]).toEqual([]);
+      const saved = await apply(app, body);
+      expect(saved.status).toBe(200);
+      expect(JSON.parse((await saved.text()).trim().split('\n').at(-1)!)).toMatchObject({ run: { state: 'succeeded' } });
+      const current = await (await app.request('/admin/configuration')).json() as { revision: number; sections: { usageReports: unknown } };
+      expect(current.revision).toBe(1);
+      expect(current.sections.usageReports).toEqual({ ...values, settingsRevision: 1 });
+      expect(kv._store.has('admin:usage-reports:next:1')).toBe(values.enabled);
+    });
+
+    it('advances the public report revision on rate changes without exposing internal schedule ownership', async () => {
+      const { app } = createApp();
+      for (const [baseRevision, values] of [schedule, { ...schedule, rate }, schedule].entries()) {
+        const response = await apply(app, { section: 'usageReports', baseRevision, values });
+        expect(response.status).toBe(200);
+        await response.text();
+        const current = await (await app.request('/admin/configuration')).json() as { sections: { usageReports: unknown } };
+        expect(current.sections.usageReports).toEqual({ ...values, settingsRevision: baseRevision + 1 });
+      }
+    });
+
+    it.each([schedule, { enabled: false }])('rejects invalid rates in preview and direct Apply without mutation: %j', async settings => {
+      const { app, kv } = createApp();
+      for (const invalid of [
+        ...[1.8, '', '-1', '1e2', '1.2.3', '1000000000000', '0.0000000000001'].map(amount => ({ ...rate, amount })),
+        { ...rate, unit: 'day' }, { ...rate, currency: 'CH, F' }, { amount: '1', unit: 'hour' }, { ...rate, extra: true },
+      ]) {
+        const body = { section: 'usageReports', baseRevision: 0, values: { ...settings, rate: invalid } };
+        for (const send of [post, apply]) {
+          const response = await send(app, body);
+          expect(response.status, JSON.stringify(invalid)).toBe(400);
+          expect(await response.json()).toMatchObject({ code: 'validation_error' });
+        }
+      }
+      expect([...kv._store]).toEqual([]);
+    });
+  });
+
   describe.each(administrationModes)('REQ-SETUP-018: %s Integrations boundary', (_mode, overrides) => {
     const values = { clientId: 'new-client', replacementSecret: 'submitted-secret-must-not-leak' };
-    const apply = (app: ReturnType<typeof createApp>['app'], body: unknown) => app.request('/admin/configuration-runs', {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
-    });
 
     it.each(['unauthenticated', 'non-admin', 'stale'] as const)('rejects %s on read/preview/direct Apply without mutation', async guard => {
       const { app, kv } = createApp({ ...overrides, ENCRYPTION_KEY: Buffer.alloc(32, 12).toString('base64') });

@@ -761,7 +761,8 @@ Unknown or repeated fields, invalid dates, future report starts and unsupported 
 Only recorded points appear. See [report accounting and availability](../../sdd/spec/subscription.md#req-sub-038-usage-report-accounting-and-availability) and [CSV contracts](../../sdd/spec/subscription.md#req-sub-039-usage-csv-contracts).
 
 - Ordering defaults to `sort=runtimeSeconds&direction=desc`. Alternatives are `email`, preset `sessionCount` and `asc`. Recorded owners precede missing ones; ties use ascending opaque keys.
-- JSON `limit` is 1–100 (default 50). Pass `nextCursor` as `cursor` with unchanged dates, view and ordering. Restart pagination if the source or roster availability changes.
+- Organization JSON with a report, comparison or breakdown accepts `roster=recorded` (Analytics default) or `roster=all` (API default if omitted). Recorded rows include zeroes and, for comparisons, users recorded only in earlier columns. Detail, legacy views and downloads reject `roster`.
+- JSON `limit` is 1–100 (default 50). Pass `nextCursor` as `cursor` with unchanged dates, view, roster parameter and ordering. Restart pagination if the source or roster availability changes.
 - Report metadata includes `period`, `start`, optional `end`, `periodStart`, `periodEnd`, `timezone` (UTC), `inProgress`, `outsideRetention` (older than active-account coverage), `generatedAt`, `source`, `dataSince` and `historyUpdatedAt`.
 - Organization reports add `sort`, `direction`, `summary`, `users`, `totalUsers`, `rosterComplete`, `nextCursor` and chronological `series`. Summary totals include `runtimeSeconds` and `activeUsers`.
 - For custom `source=day`, a non-null `summary.sessionCount` means an exact stored count, including zero. Null means use `summary.daysUsed` instead. See [accounting](billing.md#historical-accounting-and-analytics).
@@ -769,13 +770,16 @@ Only recorded points appear. See [report accounting and availability](../../sdd/
 - Points carry a start key, inclusive bounds, runtime, available session count and newest contributing timestamp. `partialHistory` flags a contributor first captured after the column’s start date. <!-- @impl: src/routes/admin/usage.ts::datedHistory -->
 - Detail accepts a 64-character lowercase hex key. `view=report` returns the flattened owner with selection metadata and that owner’s series: recent days for Day, daily for Week and Month, monthly for Year, or custom grouping as above.
 - Detail skips the directory. A missing selected record returns `404`. Report detail rejects CSV and cursors. Native detail without `view` retains JSON output even for `format=csv`.
-- Directory failure marks JSON `rosterComplete: false` and prevents all-user CSV (`503`). Storage failures are errors, never empty successes. CSV ignores pagination. A later request reads current persisted rows, not a frozen snapshot.
+- Directory failure sets `rosterComplete: false` in report JSON. Organization downloads (`format=csv` and `format=spend`) return `503 usage_directory_unavailable` even for recorded users only. Retry when the directory recovers. Legacy presets without `view` skip the directory.
+- CSV ignores pagination. Each request reads current persisted rows, not a frozen snapshot. Storage failures return errors, not empty results.
 
 Manual CSV uses UTF-8, CRLF, escaped quotes and spreadsheet-safe text. The filename is `codeflare-usage-{period}-{periodStart}-to-{periodEnd}-UTC.csv`, with `breakdown-` before the period for long files. Selected rows follow report order. Columns, in order: <!-- @impl: src/routes/admin/usage.ts::usageCsv --> <!-- @impl: src/lib/usage-periods.ts::csvCell -->
 
 ```text
 userKey,email,accountStatus,dataSince,deletedAt,runtimeSeconds,sessionCount,historyUpdatedAt,periodType,periodStart,periodEnd,timezone,runtimeDuration,runtimeHours,daysUsed,sharePercent,sessionCountStatus,coverage,inProgress,generatedAt
 ```
+
+For selected totals, `view=report&format=spend&revision=<settingsRevision>` uses the saved `sections.usageReports.rate`. Its `amount` is a nonnegative decimal string with up to 12 integer and 12 fractional digits, `unit` is `second`, `minute` or `hour`, and `currency` is a supported uppercase currency code. Use the report settings revision, not the global configuration revision. An absent price or stale revision returns `409 usage_rate_changed`. The `codeflare-spend-` file includes recorded users only and appends `rate,rate_unit,currency,spend,company_spend` to the selected columns. The last field repeats the full-period total, not a row charge. Other formats reject `revision`. See [company spend](billing.md#company-spend). <!-- @impl: src/routes/admin/usage.ts::usageCsv --> <!-- @impl: src/lib/usage-rate.ts::spendFields -->
 
 Long files append `rangeStart,rangeEnd` and list each displayed subperiod in date order, then every user in the applied order. Shares use that column's total. Missing values are blank; `coverage` is `recorded`, `partial`, `outside_retention` or `no_record`; `sessionCountStatus` is `recorded`, `not_derivable` or `no_record`. Zero total has no defined share. Hours have four decimal places; reconcile using seconds. <!-- @impl: src/routes/admin/usage.ts::usageCsv --> <!-- @impl: src/lib/usage-periods.ts::usageCsvLine -->
 
