@@ -156,8 +156,11 @@ The `workers.dev` URL is only the initial setup surface. After setup configures 
 In **Administration → Environment → Branding and Domain**, save [Branding](../../sdd/spec/setup.md#req-setup-032-deployment-branding) independently of **Custom domain**. The domain editor still requires review and apply. A branding save does not change DNS, restart a session or require a deployment. Reload other tabs after the deployment settings propagate.
 
 - **Title** sets the Dashboard and startup wordmark. Use up to 32 printable ASCII characters. Clear it to restore `CODEFLARE`.
+- **Font** previews your title and sample text. Choose System UI, Arial, Georgia or System monospace for everyone. Select JetBrains Mono (default) to reset. Browsers use local alternatives for missing fonts.
 - **Background color** sets the accent and background tint, not the dark base. Use `#RRGGBB`. While set, **Settings → Appearance** hides **Accent Color**. Clearing it restores each user's saved choice or `#00BAFF`.
 - **Icon** accepts a static PNG, JPEG or WebP up to 2 MiB and 2048 × 2048 px. A square image works best.
+
+The loader, Dashboard, Chat, Settings and Administration use the [selected family](../../sdd/spec/setup.md#req-setup-034-workspace-branding-presentation) without changing text sizes. Code, terminal cells and the IDE editor keep their fixed-width fonts.
 
 The browser fits the image onto a transparent 96 × 96 canvas without cropping. Only the [normalized PNG](../../sdd/spec/setup.md#req-setup-032-deployment-branding) (64 KiB maximum) leaves the browser. Remove it to show the Dashboard title alone.
 

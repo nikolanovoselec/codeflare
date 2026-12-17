@@ -3,15 +3,13 @@ import { cleanup, fireEvent, render, screen, within } from '@solidjs/testing-lib
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AdministrationLayout from '../../../components/admin/AdministrationLayout';
 import { EnvironmentAreaDetail } from '../../../components/admin/EnvironmentIndex';
+import { applyBranding, branding } from '../../../lib/brand';
 
-const brand = vi.hoisted(() => ({ apply: vi.fn(), normalize: vi.fn() }));
-vi.mock('../../../lib/brand', async original => ({
-  ...await original<typeof import('../../../lib/brand')>(), applyBranding: brand.apply,
-}));
+const brand = vi.hoisted(() => ({ normalize: vi.fn() }));
 vi.mock('../../../lib/brand-icon', () => ({ normalizeBrandIcon: brand.normalize }));
 
-const empty = { title: '', accentColor: '', iconVersion: '' };
-const initial = { title: 'Dev Hub', accentColor: '#112233', iconVersion: 'a'.repeat(64) };
+const empty = { fontFamily: '', title: '', accentColor: '', iconVersion: '' } as const;
+const initial = { fontFamily: '', title: 'Dev Hub', accentColor: '#112233', iconVersion: 'a'.repeat(64) };
 const png = 'data:image/png;base64,dGVzdA==';
 const endpoint = '/api/admin/configuration/branding';
 const request = vi.fn<(url: string, init: RequestInit) => Promise<Response>>();
@@ -35,9 +33,38 @@ beforeEach(() => {
   })) : request(url, init));
   request.mockResolvedValueOnce(json(initial));
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); applyBranding(empty); vi.unstubAllGlobals(); });
 
 describe('REQ-SETUP-032: Branding and Domain', () => {
+  it('previews the font locally and saves or resets it independently', async () => {
+    const saved = { ...initial, fontFamily: 'georgia' };
+    request.mockResolvedValueOnce(json({ error: 'Could not save branding.' }, 503))
+      .mockResolvedValueOnce(json(saved)).mockResolvedValueOnce(json(saved)).mockResolvedValueOnce(json(initial));
+    const view = mount();
+    const picker = await screen.findByRole('combobox', { name: 'Font' });
+    expect(picker).toHaveValue('');
+    fireEvent.change(picker, { target: { value: 'georgia' } });
+    expect(screen.getByLabelText('Font preview')).toHaveAttribute('data-brand-font', 'georgia');
+    expect(document.documentElement.dataset.brandFont).toBeUndefined();
+    fireEvent.click(save());
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not save branding.');
+    expect(picker).toHaveValue('georgia');
+    expect(document.documentElement.dataset.brandFont).toBeUndefined();
+    fireEvent.click(save());
+    expect(await screen.findByText('Branding saved.')).toBeVisible();
+    expect(request).toHaveBeenCalledWith(endpoint, expect.objectContaining({ body: JSON.stringify({ fontFamily: 'georgia' }) }));
+    expect(document.documentElement.dataset.brandFont).toBe('georgia');
+    view.unmount();
+    mount();
+    const reopened = await screen.findByRole('combobox', { name: 'Font' });
+    expect(reopened).toHaveValue('georgia');
+    fireEvent.change(reopened, { target: { value: '' } });
+    fireEvent.click(save());
+    expect(await screen.findByText('Branding saved.')).toBeVisible();
+    expect(request).toHaveBeenCalledWith(endpoint, expect.objectContaining({ body: JSON.stringify({ fontFamily: '' }) }));
+    expect(document.documentElement.dataset.brandFont).toBeUndefined();
+  });
+
   it('saves only changed branding fields and keeps domain review and execution independent', async () => {
     const result = { ...initial, title: 'New Hub', accentColor: '#654321' };
     request.mockResolvedValueOnce(json(result));
@@ -56,7 +83,7 @@ describe('REQ-SETUP-032: Branding and Domain', () => {
     fireEvent.click(save());
     expect(await screen.findByText('Branding saved.')).toBeVisible();
     expect(request).toHaveBeenCalledWith(endpoint, expect.objectContaining({ method: 'PUT', body: JSON.stringify({ title: 'New Hub' }) }));
-    expect(brand.apply).toHaveBeenCalledWith(result);
+    expect(branding()).toEqual(result);
     expect(screen.getByRole('textbox', { name: 'Background color' })).toHaveValue(result.accentColor);
     expect(screen.getByRole('textbox', { name: 'Custom domain' })).toHaveValue('new.example.com');
     input('Title', 'Still editing');
@@ -167,7 +194,7 @@ describe('REQ-SETUP-032: Branding and Domain', () => {
     fireEvent.click(save());
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not save branding.');
     expect(title).toHaveValue('Studio');
-    expect(brand.apply).not.toHaveBeenCalled();
+    expect(branding().title).not.toBe('Studio');
     fireEvent.click(save());
     expect(title).toBeDisabled();
     expect(within(screen.getByRole('form', { name: 'Branding' })).getByRole('status')).toHaveTextContent(/Saving/);

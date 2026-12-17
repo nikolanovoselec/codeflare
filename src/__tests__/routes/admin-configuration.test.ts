@@ -369,14 +369,29 @@ describe('REQ-SETUP-032: independent deployment branding', () => {
     mockRole = 'user';
     expect((await app.request(path)).status).toBe(403);
     expect((await save(app, { title: 'No' })).status).toBe(403);
+    expect((await save(app, { fontFamily: 'system' })).status).toBe(403);
     mockAuthReject = true;
     expect((await save(app, { title: 'No' })).status).toBe(401);
+  });
+
+  it('persists only supported font choices and preserves independent branding edits', async () => {
+    const { app } = createApp({ USAGE_DB: brandingDb });
+    for (const fontFamily of ['system', 'mono', 'arial', 'georgia']) {
+      expect(await (await save(app, { fontFamily })).json()).toMatchObject({ fontFamily });
+    }
+    await save(app, { title: 'Studio' });
+    for (const patch of [{ fontFamily: 'url(https://example.com)' }, { fontFamily: null }, { fontSize: 24 }]) {
+      expect((await save(app, { ...patch, title: 'Rejected' })).status).toBe(400);
+    }
+    expect(await (await app.request(path)).json()).toMatchObject({ title: 'Studio', fontFamily: 'georgia' });
+    await save(app, { fontFamily: '' });
+    expect(await (await app.request(path)).json()).toMatchObject({ title: 'Studio', fontFamily: '' });
   });
 
   it('saves and clears branding independently without touching DNS', async () => {
     const { app, kv } = createApp({ USAGE_DB: brandingDb });
     await kv.put(SETUP_KEYS.CUSTOM_DOMAIN, 'admin.example.com');
-    const blank = { title: '', accentColor: '', iconVersion: '' };
+    const blank = { title: '', accentColor: '', iconVersion: '', fontFamily: '' };
     expect(await (await app.request(path)).json()).toEqual(blank);
     expect((await save(app, { title: '  Studio  ' })).status).toBe(200);
     const result = await save(app, { accentColor: '#112233' });
@@ -397,7 +412,7 @@ describe('REQ-SETUP-032: independent deployment branding', () => {
     expect(iconVersion).toMatch(/^[a-f0-9]{64}$/);
     const edits = await Promise.all([save(app, { icon: '' }), save(app, { title: 'New' })]);
     expect(edits.map(response => response.status)).toEqual([200, 200]);
-    expect(await (await app.request(path)).json()).toEqual({ title: 'New', accentColor: '#123456', iconVersion: '' });
+    expect(await (await app.request(path)).json()).toEqual({ title: 'New', accentColor: '#123456', iconVersion: '', fontFamily: '' });
     expect((await app.request('/branding/icon/' + iconVersion)).status).toBe(404);
   });
 
@@ -421,6 +436,6 @@ describe('REQ-SETUP-032: independent deployment branding', () => {
     expect((await app.request('/branding/icon/' + version)).status).toBe(404);
     expect(await upload('')).toBe('');
     expect((await app.request('/branding/icon/' + replacement)).status).toBe(404);
-    expect(await (await app.request(path)).json()).toEqual({ title: 'Team', accentColor: '', iconVersion: '' });
+    expect(await (await app.request(path)).json()).toEqual({ title: 'Team', accentColor: '', iconVersion: '', fontFamily: '' });
   });
 });

@@ -472,6 +472,28 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
     } finally { localStorage.removeItem(key); }
   });
 
+  it('propagates the deployment font and its reset to retained Chat', async () => {
+    const shell = document.documentElement;
+    try {
+      shell.dataset.brandFont = 'system';
+      render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active} />);
+      const frame = chatFrame();
+      const doc = document.implementation.createHTMLDocument();
+      Object.defineProperty(doc, 'URL', { value: frame.src });
+      doc.body.appendChild(doc.createElement('pi-web-app'));
+      Object.defineProperty(frame, 'contentDocument', { value: doc });
+      fireEvent.load(frame);
+      expect(doc.documentElement.dataset.brandFont).toBe('system');
+      shell.dataset.brandFont = 'arial';
+      await Promise.resolve();
+      expect(doc.documentElement.dataset.brandFont).toBe('arial');
+      delete shell.dataset.brandFont;
+      await Promise.resolve();
+      expect(doc.documentElement.dataset.brandFont).toBeUndefined();
+      expect(chatFrame()).toBe(frame);
+    } finally { delete shell.dataset.brandFont; }
+  });
+
   it('updates the retained Stock Chat document when the shell accent changes', async () => {
     const style = document.documentElement.style;
     const original = style.getPropertyValue('--color-accent');

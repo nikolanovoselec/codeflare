@@ -751,7 +751,7 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
   describe('LocalStorage Persistence', () => {
     it('REQ-SETUP-034: hides the managed accent and restores the saved personal choice after clearing', () => {
       localStorageMock.getItem.mockReturnValue(JSON.stringify({ accentColor: '#ff0000' }));
-      const blank = { title: '', accentColor: '', iconVersion: '' };
+      const blank = { title: '', accentColor: '', iconVersion: '', fontFamily: '' } as const;
       try {
         applyBranding({ ...blank, accentColor: '#00ff00' });
         render(() => <SettingsPanel isOpen={true} onClose={() => {}} />);
