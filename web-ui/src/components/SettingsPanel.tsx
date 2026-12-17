@@ -214,9 +214,18 @@ const SettingsPanel: Component<SettingsPanelProps> = (props) => {
     setSettings((prev) => ({ ...prev, [key]: value }));
   };
 
-  // Handle Escape key to close panel
+  let closeButton!: HTMLButtonElement;
+  createEffect(on(() => props.isOpen, open => {
+    if (!open) return;
+    const opener = document.activeElement;
+    closeButton.focus({ preventScroll: true });
+    onCleanup(() => {
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
+    });
+  }));
+
   const handleKeyDown = (e: KeyboardEvent) => {
-    if (e.key === 'Escape' && props.isOpen) {
+    if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing && props.isOpen) {
       props.onClose();
     }
   };
@@ -340,7 +349,6 @@ const SettingsPanel: Component<SettingsPanelProps> = (props) => {
       <div
         class={`settings-backdrop ${props.isOpen ? 'open' : ''}`}
         onClick={handleBackdropClick}
-        onKeyDown={handleKeyDown}
         data-testid="settings-backdrop"
       />
 
@@ -349,6 +357,7 @@ const SettingsPanel: Component<SettingsPanelProps> = (props) => {
         class={`settings-panel ${props.isOpen ? 'open' : ''}`}
         data-testid="settings-panel"
         role="dialog"
+        onKeyDown={handleKeyDown}
         aria-label="Settings"
         aria-hidden={!props.isOpen}
         // inert when closed: removes the subtree (incl. the close button) from the
@@ -364,6 +373,8 @@ const SettingsPanel: Component<SettingsPanelProps> = (props) => {
             type="button"
             class="settings-close-button settings-action"
             onClick={() => props.onClose()}
+            ref={closeButton}
+            aria-label="Close settings"
             title="Close settings"
             data-testid="settings-close-button"
           >
@@ -487,7 +498,7 @@ const SettingsPanel: Component<SettingsPanelProps> = (props) => {
                   <h3 class="settings-section-title type-section-header">Administration &amp; Analytics</h3>
                 </div>
                 <p class="settings-hint type-hint" style={{ "margin-bottom": "var(--space-2)" }}>
-                  Inspect routine Environment settings, organization data, and setup recovery in Administration.
+                  Manage your environment, review usage or revisit initialization.
                 </p>
                 <div class="settings-admin-actions" data-testid="settings-administration-actions">
                   <AdminActionButton

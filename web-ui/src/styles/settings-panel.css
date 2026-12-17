@@ -22,7 +22,14 @@
   top: 0;
   right: 0;
   bottom: 0;
-  width: 400px;
+  --color-text-primary: #e8e8e8;
+  --color-text-secondary: #bcbcbc;
+  --color-text-muted: var(--color-text-secondary);
+  --color-border-subtle: #38383c;
+  width: min(100%, 440px);
+  font: var(--text-base)/var(--leading-normal) var(--font-mono);
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
   background: var(--color-bg-surface);
   border-left: 1px solid var(--color-border-subtle);
   transform: translateX(100%);
@@ -42,14 +49,14 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: var(--space-4);
+  padding: calc(var(--space-2) + env(safe-area-inset-top, 0px)) var(--space-4) var(--space-2);
   border-bottom: 1px solid var(--color-border-subtle);
   flex-shrink: 0;
 }
 
 .settings-title {
   margin: 0;
-  font-size: var(--text-lg);
+  font-size: var(--text-xl);
   font-weight: var(--font-semibold);
   color: var(--color-text-primary);
 }
@@ -74,24 +81,37 @@
 .settings-content {
   flex: 1;
   overflow-y: auto;
-  padding: var(--space-4);
+  overscroll-behavior: contain;
+  padding: 0 var(--space-4);
   padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
 }
 
 /* Group */
-.settings-group {
-  margin-bottom: var(--space-3);
-  padding-bottom: var(--space-2);
-  border-bottom: 1px solid var(--color-border-subtle);
+.settings-group + .settings-group {
+  border-top: 1px solid var(--color-border-subtle);
 }
-.settings-group:last-child {
-  margin-bottom: 0;
-  padding-bottom: 0;
-  border-bottom: none;
-}
-.settings-group-title {
+
+.settings-panel .settings-group-title,
+.settings-panel .settings-section-title {
   margin: 0;
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: var(--text-base);
 }
+
+.settings-panel .settings-group-title { font-size: var(--text-lg); }
+.settings-panel .type-label { color: var(--color-text-primary); font-size: var(--text-base); }
+.settings-panel .type-hint { display: block; font-size: var(--text-sm); }
+.settings-panel :is(input, select, button) { font-family: inherit; }
+.settings-panel :is(button, input, select, a):focus-visible,
+.settings-panel .session-mode-option:has(:focus-visible) {
+  outline: 2px solid var(--color-text-primary);
+  outline-offset: -2px;
+}
+.settings-panel .toggle { flex-shrink: 0; }
+.settings-panel .toggle-on .toggle-thumb { background: var(--color-accent-contrast); }
+.settings-panel .setting-row:has(.toggle) { min-height: 44px; gap: var(--space-3); }
+.settings-panel .setting-row select { max-width: 100%; min-height: 44px; }
 
 /* Section */
 .settings-section {
@@ -131,7 +151,8 @@
   align-items: center;
   gap: var(--space-2);
   width: 100%;
-  padding: var(--space-1) 0;
+  min-height: 56px;
+  padding: var(--space-3) 0;
   background: none;
   border: none;
   color: var(--color-text-primary);
@@ -142,7 +163,7 @@
 }
 
 .accordion-header:hover {
-  opacity: 0.8;
+  background: var(--color-bg-tertiary);
 }
 
 .accordion-header:focus-visible {
@@ -164,6 +185,7 @@
 }
 
 .accordion-chevron--open {
+  color: color-mix(in srgb, var(--color-accent) 50%, white);
   transform: rotate(0deg);
 }
 
@@ -203,6 +225,8 @@
 .accordion-body-inner > :first-child {
   margin-top: var(--space-1);
 }
+
+.accordion-body-inner > :last-child { margin-bottom: var(--space-4); }
 
 /* LLM Keys explanation */
 .llm-keys-explanation {
@@ -470,7 +494,9 @@
   border-radius: var(--radius-md);
   color: var(--color-text-primary);
   font-size: var(--text-sm);
-  width: 100px;
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
   transition: border-color var(--transition-fast);
 }
 
@@ -485,7 +511,7 @@
 }
 
 .accent-color-input::placeholder {
-  color: var(--color-text-dimmed);
+  color: var(--color-text-secondary);
 }
 
 .accent-color-link {
@@ -515,6 +541,7 @@
 
 .session-mode-option {
   flex: 1;
+  min-height: 44px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -813,16 +840,6 @@
     width: 100vw;
   }
 
-  .settings-close-button {
-    width: 44px;
-    height: 44px;
-  }
-
-  .accordion-header {
-    min-height: 40px;
-    padding: var(--space-2) 0;
-  }
-
   .setting-row select {
     min-width: auto;
     width: 100%;
@@ -904,14 +921,14 @@
 }
 
 .settings-panel :is(.settings-action--accent, .button[data-variant="primary"], .oauth-connect-btn--connect) {
-  background: var(--color-accent);
-  border-color: var(--color-accent);
-  color: var(--color-accent-contrast);
+  background: var(--dashboard-action-fill, #075b99);
+  border-color: transparent;
+  color: var(--dashboard-action-ink, #fff);
 }
 
 .settings-panel :is(.settings-action--accent, .button[data-variant="primary"], .oauth-connect-btn--connect):hover:not(:disabled) {
-  background: var(--color-accent-hover);
-  border-color: var(--color-accent-hover);
+  background: var(--dashboard-action-fill, #075b99);
+  border-color: currentColor;
 }
 
 .settings-panel :is(button.settings-action--destructive, button.provider-row-disconnect) {
@@ -952,7 +969,14 @@
 
 /* Deploy cards keep their shared markup, scope selectors and OAuth handlers. */
 .settings-panel .oauth-connect-card {
-  margin-bottom: var(--space-3);
+  padding: var(--space-3) 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+
+.settings-panel .oauth-connect-card + .oauth-connect-card {
+  border-top: 1px solid var(--color-border-subtle);
 }
 
 .settings-panel .oauth-connect-head {
@@ -965,6 +989,7 @@
 }
 
 .settings-panel .oauth-connect-name {
+  overflow-wrap: anywhere;
   min-width: 0;
   font-size: var(--text-sm);
 }

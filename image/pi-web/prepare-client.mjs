@@ -710,7 +710,15 @@ const dialogServiceSource = readFileSync(dialogService, 'utf8');
 const cancel = '        const result = this.pendingExtensionDialogStore.cancel(session.sessionId, dialogId, "cancelled");';
 const cancelClosed = '        const { outcome } = result;\n        this.publishDialogClosed(session.sessionId, outcome);\n        this.dialogWaiters.settleWithCancelValue(dialogId);';
 const closeEvent = '            reason: outcome.reason,\n            ...(outcome.answer';
+// select() resolves undefined for every dismissal. Only the waiter that actually
+// closed this dialog can distinguish the daemon deadline from Cancel or abort.
+const triggerClose = `                if (this.closeExtensionDialogFromTrigger(session.sessionId, dialog.dialogId, reason))
+                    this.publishStatusForSessionId(session.sessionId);`;
 const dialogServicePatched = replaceReviewed(dialogServiceSource, [
+  [triggerClose, `                if (this.closeExtensionDialogFromTrigger(session.sessionId, dialog.dialogId, reason)) {
+                    if (reason === 'timeout' && request.kind === 'select') opts?.onCodeflareReviewTimeout?.();
+                    this.publishStatusForSessionId(session.sessionId);
+                }`],
   [cancel, `        const questionnaire = process.env.CODEFLARE_PI_WEB_DAEMON === '1' &&
             this.pendingExtensionDialogStore.pendingDialogs(session.sessionId).some(dialog =>
                 dialog.dialogId === dialogId && dialog.codeflareQuestionId && (dialog.kind === 'select' || dialog.kind === 'input'));

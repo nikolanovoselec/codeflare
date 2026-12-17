@@ -31,11 +31,8 @@ const AppearanceSection: Component<AppearanceSectionProps> = (props) => {
         <section class="settings-section">
           <div class="settings-section-header">
             <Icon path={mdiPaletteOutline} size={16} />
-            <h3 class="settings-section-title type-section-header">Accent Color</h3>
+            <h3 class="settings-section-title type-section-header"><label for="settings-accent">Accent color</label></h3>
           </div>
-          <p class="settings-hint type-hint" style={{ "margin-bottom": "var(--space-2)" }}>
-            Customize the UI accent color
-          </p>
           <div class="accent-color-row">
             <span
               class="accent-color-swatch"
@@ -49,6 +46,7 @@ const AppearanceSection: Component<AppearanceSectionProps> = (props) => {
             <input
               type="text"
               class="accent-color-input"
+              id="settings-accent"
               value={props.accentHexInput()}
               placeholder={DEFAULT_ACCENT_HEX}
               maxLength={7}
@@ -150,7 +148,7 @@ const AppearanceSection: Component<AppearanceSectionProps> = (props) => {
       <Show when={isTouchDevice()}>
         <section class="settings-section">
           <div class="setting-row setting-row--clickable" onClick={(e) => {
-            if (!(e.target as HTMLElement).closest('.toggle')) props.updateSetting('showButtonLabels', !props.showButtonLabels());
+            if (!(e.target as HTMLElement).closest('.toggle, label')) props.updateSetting('showButtonLabels', !props.showButtonLabels());
           }}>
             <label class="type-label" for="settings-button-labels">Show button labels</label>
             <button
@@ -177,7 +175,7 @@ const AppearanceSection: Component<AppearanceSectionProps> = (props) => {
       <Show when={isSamsungBrowser}>
         <section class="settings-section">
           <div class="setting-row setting-row--clickable" onClick={(e) => {
-            if (!(e.target as HTMLElement).closest('.toggle')) props.updateSetting('samsungAddressBarTop', !props.samsungAddressBarTop());
+            if (!(e.target as HTMLElement).closest('.toggle, label')) props.updateSetting('samsungAddressBarTop', !props.samsungAddressBarTop());
           }}>
             <label class="type-label" for="settings-samsung-bar-top">Alternative layout</label>
             <button

@@ -156,8 +156,11 @@ The `workers.dev` URL is only the initial setup surface. After setup configures 
 In **Administration → Environment → Branding and Domain**, save [Branding](../../sdd/spec/setup.md#req-setup-032-deployment-branding) independently of **Custom domain**. The domain editor still requires review and apply. A branding save does not change DNS, restart a session or require a deployment. Reload other tabs after the deployment settings propagate.
 
 - **Title** sets the Dashboard and startup wordmark. Use up to 32 printable ASCII characters. Clear it to restore `CODEFLARE`.
+- **Font** previews your title and sample text. Choose System UI, Arial, Georgia or System monospace for everyone. Select JetBrains Mono (default) to reset. Browsers use local alternatives for missing fonts.
 - **Background color** sets the accent and background tint, not the dark base. Use `#RRGGBB`. While set, **Settings → Appearance** hides **Accent Color**. Clearing it restores each user's saved choice or `#00BAFF`.
 - **Icon** accepts a static PNG, JPEG or WebP up to 2 MiB and 2048 × 2048 px. A square image works best.
+
+The loader, Dashboard, Chat, Settings and Administration use the [selected family](../../sdd/spec/setup.md#req-setup-034-workspace-branding-presentation) without changing text sizes. Code, terminal cells and the IDE editor keep their fixed-width fonts.
 
 The browser fits the image onto a transparent 96 × 96 canvas without cropping. Only the [normalized PNG](../../sdd/spec/setup.md#req-setup-032-deployment-branding) (64 KiB maximum) leaves the browser. Remove it to show the Dashboard title alone.
 
@@ -683,6 +686,8 @@ Additional details:
 
 Administration is the routine control surface after Setup. Setup owns first claim and first-run orchestration; the progressive operator experience retains readiness, mode-applicable settings, review, apply, and result stages. Completed deployments keep **Initialization** in Administration navigation; after existing values load it shows Completed and effective mode. Failed hydration shows retryable Unavailable without recovery defaults. ([REQ-SETUP-019](../../sdd/spec/setup.md#req-setup-019-administration-and-analytics-shell), [REQ-SETUP-022](../../sdd/spec/setup.md#req-setup-022-initialization-presentation-and-hydration)) <!-- @impl: web-ui/src/components/setup/SetupWizard.tsx::SetupWizard -->
 
+Overview groups deployment details above today’s collected UTC runtime, user and session counts, and the last update time. Open Analytics for period details ([REQ-SUB-029 AC4](../../sdd/spec/subscription.md#req-sub-029-bounded-organization-usage-history-presentation)).
+
 Workspace settings point only to Administration at `/admin` in every deployment mode. Its routes include `/admin/environment`, `/admin/analytics`, `/admin/reports` and `/admin/activity`; `/admin/configuration` is not a user-facing page. Routine changes use bounded Environment sections, not full first-run provisioning to edit one recipient. ([REQ-SETUP-019](../../sdd/spec/setup.md#req-setup-019-administration-and-analytics-shell), [REQ-SETUP-026](../../sdd/spec/setup.md#req-setup-026-workspace-administration-entry)) <!-- @impl: web-ui/src/components/SettingsPanel.tsx::SettingsPanel --> <!-- @impl: web-ui/src/components/admin/EnvironmentIndex.tsx::EnvironmentIndex -->
 
 <a id="mcp-portal-registration"></a>
@@ -720,7 +725,8 @@ Methods for [Setup](../../sdd/spec/setup.md), using existing readonly UI control
 | SETUP-019 AC6; ENTERPRISE-017 AC6 | Inspect one existing first-run capture through applicable setup stages, review, apply and result. Match executed Access/routing/Gateway/Browser/egress NDJSON steps with their friendly Configuring Codeflare labels. Inapplicable stages need not appear; final success alone proves no sequence. |
 | SETUP-028 | Follow the [Data governance inspection](#data-governance-inspection), comparing authoritative policy, mode-specific controls and consequence/help text without applying changes. |
 | SETUP-023 | Filter loaded Environment by label, description, summary, mixed case and a no-match string, then clear. Require stable match order, case-insensitive results, visible empty state and restored catalog. |
-| SETUP-025 | At mobile/tablet/desktop widths, reach the final control on a long Administration page with pointer/touch scrolling and keyboard focus. No clipping, trapped scrolling or inaccessible content. Record dimensions; an empty page does not qualify. |
+| SETUP-025 AC1 | At mobile, tablet and desktop widths, reach the final control on a long Administration page with pointer or touch scrolling and keyboard focus. Check for clipping and trapped scrolling. Record dimensions; an empty page does not qualify. |
+| SETUP-025 AC2–3 | Scroll deep into Analytics. **Show all accounts** adds `roster=all` to the URL without shifting scroll through refresh. After scrolling, open Environment and Activity; titles appear below navigation. Opening the mobile drawer moves focus inside; Escape restores opener focus. |
 
 ### Share-card interface acceptance
 

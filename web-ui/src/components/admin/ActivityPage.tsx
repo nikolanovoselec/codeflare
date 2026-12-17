@@ -19,7 +19,7 @@ const ActivityPage: Component = () => {
   return (
     <div class="admin-page">
       <header class="admin-page-header">
-        <div><p class="admin-eyebrow">Environment history</p><h1>Activity</h1><p>Sanitized settings changes retained for 90 days.</p></div>
+        <div><h1>Activity</h1><p>Environment changes from the last 90 days. Sensitive values are hidden.</p></div>
         <button type="button" class="admin-secondary-button" onClick={() => void refetch()}>Refresh</button>
       </header>
       <Show when={!activity.loading} fallback={<div class="admin-state-panel"><div class="app-loading-spinner" /><p>Loading Activity…</p></div>}>

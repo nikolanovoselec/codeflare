@@ -38,6 +38,15 @@ describe('Administration overview Environment navigation', () => {
     expect(usage).toHaveBeenCalledWith(expect.objectContaining({ period: 'day', limit: 1 }));
   });
 
+  it('identifies a single active user and session and states the UTC history time', async () => {
+    usage.mockResolvedValueOnce({ summary: { runtimeSeconds: 60, sessionCount: 1, activeUsers: 1 }, historyUpdatedAt: '2026-09-06T12:00:00Z' });
+    render(() => <Router><Route path="*" component={AdministrationOverview} /></Router>);
+    expect(await screen.findByText('1 active user')).toBeVisible();
+    expect(screen.getByText('1 session')).toBeVisible();
+    expect(screen.getByText(/6 Sep 2026, 12:00 UTC/)).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Open Analytics' })).toHaveAttribute('href', '/admin/analytics');
+  });
+
   it('links each summary directly to its Environment area without duplicate navigation', () => {
     render(() => <Router><Route path="*" component={AdministrationOverview} /></Router>);
 

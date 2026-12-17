@@ -12,6 +12,7 @@ import { clearCloneTargetState, cloneTargetHadGit, cloneTargetPath, isNewCloneCh
 import { activateRegisteredTools, type ToolActivationPi } from "./capability-helpers";
 import { sddCommandDecision, sddWorkflowExecutionText, sddWorkflowScopeText, type SddRepoState, SDD_HELP_TEXT } from "./sdd-helpers";
 import { rememberActiveRepo, shellInvocations } from "./active-repo-memory";
+import { MANAGED_PUSH } from "./review-helpers";
 import { attributionBlockReason, localBuildBlockReason, executableShellCommands, shellCommandArguments, shellCommandExecutable } from "./guard-helpers";
 
 export { recallActiveRepo, rememberActiveRepo } from "./active-repo-memory";
@@ -460,6 +461,9 @@ async function managedPushHandoverBlock(event: any, ctx: ExtensionContext): Prom
             `if grep -q $'^=\\t' "$pushGitDir/result"; then echo 'Managed push refused: destination ref changed.' >&2; exit 1; fi`,
           ]),
         ].join('\n');
+        if (tip !== head) Object.defineProperty(input, MANAGED_PUSH, {
+          value: { id: event.toolCallId, command: input[field] },
+        });
         return undefined;
       } catch {
         return `Managed push refused: could not audit the actual destination and outgoing history. ${dedicated}`;

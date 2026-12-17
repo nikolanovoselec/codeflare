@@ -25,9 +25,8 @@ const SetupJourneyNav: Component<SetupJourneyNavProps> = (props) => {
   const activeIndex = () => visiblePages().findIndex((page) => page.id === props.active);
 
   return (
-    <aside class="setup-journey-rail" aria-label="First-run setup progress">
-      <div class="setup-journey-kicker">First-run setup</div>
-      <div class="setup-journey-summary">Complete provisioning</div>
+    <aside class="setup-journey-rail" aria-label="Initialization progress">
+      <div class="setup-journey-summary">Initialization steps</div>
       <ol class="setup-journey-list">
         <For each={visiblePages()}>{(page, index) => (
           <li

@@ -220,3 +220,11 @@ it.each([true, null])('REQ-SETUP-030: displays and resets saved scopes with GitH
   fireEvent.click(screen.getByRole('checkbox', { name: 'Reset custom OAuth scopes' }));
   expect(read()).toHaveProperty('customScopes', null);
 });
+
+it('retains the exact company price when automatic reporting is disabled', () => {
+  const rate = { amount: '0.000125', unit: 'second', currency: 'CHF' };
+  const { container } = render(() => <form><EnvironmentAreaFields section="usageReports" mode="enterprise"
+    current={{ enabled: true, recipients: ['accounts@example.com'], day: 2, hour: 9, timezone: 'UTC', rate }} /></form>);
+  fireEvent.click(screen.getByLabelText(/enable monthly reports/i));
+  expect(environmentValues('usageReports', 'enterprise', new FormData(container.querySelector('form')!))).toEqual({ enabled: false, rate });
+});

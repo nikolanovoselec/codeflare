@@ -80,6 +80,10 @@ vi.mock('../../components/admin/EnvironmentIndex', () => ({
   EnvironmentAreaDetail: () => <div data-testid="administration-environment-detail" />,
 }));
 
+vi.mock('../../components/admin/UsageRate', () => ({
+  UsageRateProvider: (props: { children?: JSX.Element }) => <>{props.children}</>,
+}));
+
 vi.mock('../../components/admin/AnalyticsPage', () => ({
   default: () => <div data-testid="administration-analytics" />,
 }));

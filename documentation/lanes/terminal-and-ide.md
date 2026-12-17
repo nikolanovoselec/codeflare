@@ -83,7 +83,7 @@ When **VS Code** is the effective workspace, Dashboard **New Session** starts Pi
 - With Dashboard set to Vibe, resume a stopped Code session that had Pi and Bash open. Repeat with a saved split. Expect only tab 1 and no split from the first startup frame through **Open**.
 - In a running Classic split, focus tab 2, visit Dashboard and return. Verify both panes remain visible and tab 2 still has focus ([REQ-TERM-007 AC2](../../sdd/spec/terminal.md#req-term-007-classic-topology-remains-available)).
 - Compare Vibe Start and Resume with untiled Code. On desktop and tablet the header should already be centered at the same width and height above the loading area. Phones stay edge to edge. Compact Chat may recenter after **Open**.
-- In both modes, check that startup uses the Dashboard’s JetBrains Mono without changing text sizes or weights.
+- In both modes, check that startup uses the Dashboard’s font (JetBrains Mono by default) without changing text sizes or weights.
 - Times and detail values align right. Check long values wrap, and **Open** stays reachable by scrolling on short screens.
 - For [REQ-TERM-049](../../sdd/spec/terminal.md#req-term-049-shared-workspace-startup-progress), check that **Syncing workspace** stays active through verification, then advances to **Preparing environment**.
 - Start Vibe, switch tabs during Chat bootstrap, and confirm `document.hidden` becomes true in the original tab. On return, the original startup screen should remain until Open reveals the same conversation.
@@ -238,7 +238,8 @@ Check centering without an active [repository restore notice](#repository-restor
 - For [Vibe text size](../../sdd/spec/agents.md#req-agent-322-vibe-text-size), check 14 CSS px in the header, tabs, notices, transcript, expanded events and Message Info, composer and footer. Include shell and compaction hints and notice sources and paths.
 - Attach a non-image file. Check that its filename is 14 CSS px and does not overlap the file-type badge.
 - Check that attachment errors and prompt-chip errors are 14 CSS px. The [packaged browser fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) shows how to render both states with disposable inputs.
-- Switch from Codeflare to a retained theme and back. Verify JetBrains Mono loads from the app origin and stays in use for messages, code, composer, menus, dialogs and the footer. Check that icon dimensions and text weights stay unchanged.
+- With default branding, verify JetBrains Mono loads from the app origin. Switch from Codeflare to a retained theme and back.
+- Repeat with a [custom font](configuration.md#branding-and-domain). Messages, composer, menus, dialogs and footer follow the selection. Code stays monospaced. Icon dimensions and text weights stay unchanged.
 - Above the phone breakpoint, compare workspace widths of 760 and 761 CSS px at a height above 480 px. Expect 12 px gutters plus safe-area insets at 760 px and proportional sizing at 761 px.
 - With workspace width above 760 px, compare workspace heights of 480 and 481 CSS px. Expect gutters at 480 px and proportional sizing at 481 px. Both cases retain the size caps.
 - In the narrower header, verify Profile overflow actions and keyboard focus remain usable. Select Code and verify focus returns to the same mode trigger once Code attaches.
@@ -281,7 +282,7 @@ Check centering without an active [repository restore notice](#repository-restor
 - Repeat with separate tagged localized select and input cases, as in [verifyQuestionnaireInputLayout](../../scripts/ci/smoke-pi-web-system-rows.mjs). Question text, previews, and instructions stay regular.
 - Choose **Cancel** on an ordinary Vibe questionnaire without answering. After confirmation, the card disappears with no countdown or saved answer ([REQ-AGENT-297 AC7](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays)). This check does not apply to expiry or review consent.
 - After answering a direct questionnaire and one from a nested tool call, verify each question and final answer appears once, live and after reload and resume ([REQ-AGENT-297 AC6](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays)).
-- Ordinary and launch-only review consent share the [questionnaire layout](../../sdd/spec/agents.md#req-agent-327-vibe-active-questionnaire-input). The exact target and reason stay readable in regular weight. Expiry cancels without recording an answer, marking completion, or launching review.
+- Ordinary and launch-only review consent share the [questionnaire layout](../../sdd/spec/agents.md#req-agent-327-vibe-active-questionnaire-input). Check the target and reason in regular weight. Expiry records no answer, completion or reviewer launch. Only verified missed delivery can wake root for [one recovery push](troubleshooting.md#resetting-review-spawn-checkpoints).
 - Let an unanswered questionnaire reach the five-minute deadline. Verify the default is labeled **Automatic answer**, live and after reopening.
 - Submit a multi-select with no choices. Verify **No options selected** appears once, live and after reopening.
 - Enter a custom draft without submitting, then cancel the questionnaire. Verify the cancelled questionnaire leaves no answer summary at all, live or after reopening. The draft must not appear as an answer.
@@ -322,7 +323,8 @@ The [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks the
 - Expanded headers fill the content width and retain the border and type. Toggle both headers and check that their visible left borders stay in place ([REQ-AGENT-326 AC2](../../sdd/spec/agents.md#req-agent-326-vibe-history-and-events-spacing)).
 - Scroll expanded Events and Live Events groups. Each sticky header matches the active Chat theme and keeps content passing behind it from showing through ([REQ-AGENT-325 AC2](../../sdd/spec/agents.md#req-agent-325-vibe-activity-visibility)).
 - Check equal visible gaps to the left, above, and below the border of collapsed Events beside a prompt, an agent reply, and a saved questionnaire. Exclude the focus ring from the measurement; keep it visible when focused ([REQ-AGENT-326 AC2](../../sdd/spec/agents.md#req-agent-326-vibe-history-and-events-spacing)).
-- Compare the same expanded group before and after the header change at the same viewport and theme. Exclude the header: detail text, order, and positions relative to the body’s top and left edges stay unchanged ([REQ-AGENT-321 AC7](../../sdd/spec/agents.md#req-agent-321-vibe-transcript-speaker-presentation)).
+- At phone and desktop widths, expand saved and live Events. Tool and Thinking rows should show the conversation background with subtle separators, not solid bars or a left accent ([REQ-AGENT-321 AC7](../../sdd/spec/agents.md#req-agent-321-vibe-transcript-speaker-presentation)).
+- Open Details in the default and retained themes. Check that long commands, results, errors and disclosure controls remain readable.
 - Check that single-line messages and saved questionnaire text blocks sit vertically centered in their content area without a gap reserved for the history trigger ([REQ-AGENT-326 AC3–4](../../sdd/spec/agents.md#req-agent-326-vibe-history-and-events-spacing)).
 - Reopen embedded Vibe with informational notifications. The tray starts collapsed. Open and close it with its chevron. At desktop width compare its icon size, stroke, and left divider to Files in both states; Clear has no left divider. For automatic reveal on a new error, use the [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) (`verifyVibeNotificationsDefault`), which exercises the tray without live delivery ([REQ-AGENT-325 AC3](../../sdd/spec/agents.md#req-agent-325-vibe-activity-visibility)).
 - For direct and nested questionnaire summaries, check the user tint, right-aligned text, and selected right accent live and after reopening ([REQ-AGENT-324 AC1](../../sdd/spec/agents.md#req-agent-324-vibe-saved-questionnaire-presentation)).
@@ -397,9 +399,17 @@ For the empty-Chat comparison, keep the same ready, empty conversation with no d
 
 Dismiss the keyboard and compare the frame bounds to the starting size. Check that the same composer remains focused, then reopen the keyboard and verify the draft and transcript are unchanged. Check for jumps or reloads during both transitions. Repeat with reduced motion: Chat should follow the keyboard’s viewport changes without its own eased sizing transition or continued settling after the viewport stops changing. Mark unavailable device cases unexercised.
 
+#### Check terminal and editor fonts
+
+1. For [REQ-SETUP-034 AC5](../../sdd/spec/setup.md#req-setup-034-workspace-branding-presentation), record the test deployment’s [branding font](configuration.md#branding-and-domain). With default branding, display `iiii` and `WWWW` on separate lines in a terminal and a VS Code editor. Record each surface’s font family, size and column alignment.
+2. Save Georgia and reload at unchanged zoom. Verify the Dashboard changes family. In both terminal and editor, confirm the family and size match their respective baselines and both lines end at the same column.
+3. Restore the original branding font. Mark any unavailable surface unverified.
+
 #### Check accent preferences
 
 For [REQ-AGENT-288 AC6](../../sdd/spec/agents.md#req-agent-288-codeflare-chat-theme), check that the Vibe prompt outline matches the active Codeflare accent before focusing the prompt, while focused, and after blurring it. Change the accent without reopening Chat and repeat. In chat and shell modes, the outline stays 2 CSS px in all three states; the editor surface indicates focus without resizing it. Confirm that the surface retains its shell tint before, during, and after focus. Compare the attachment button bounds with the baseline at the same viewport and composer state. The bounds stay unchanged, and the accent stays continuous along the shared bottom and right edges. Open the attachment menu to confirm the button still works.
+
+Open Settings from the workspace. In Appearance, focus **Accent color** and press Escape. Settings should close and return focus to the opener. In an expanded API key field, Escape closes the inline editor first ([REQ-AGENT-019 AC6](../../sdd/spec/agents.md#req-agent-019-branded-settings-ui)).
 
 For [REQ-AGENT-019 AC3](../../sdd/spec/agents.md#req-agent-019-branded-settings-ui), confirm the fresh-browser accent is `#00BAFF`. Save a custom accent and reload to verify it persists. Choose **Reset** in Appearance and confirm the accent returns to `#00BAFF`.
 
@@ -660,7 +670,7 @@ For [Dashboard tips](../../sdd/spec/agents.md#req-agent-300-dashboard-tip-rotati
 11. Leave it alone for two 15-second changes. With reduced motion expect the same changes without scrambling.
 12. Compare complete cycles on touch and non-touch devices. Expect 32 and 28 distinct tips respectively before repetition, with 26 shared. Check the paste shortcut only on touch and tiling only on desktop. Compare fresh visits for shuffled order.
 13. Measure the rendered strip: no heading, a 19 px outline bulb on the left and 18 px multiple-circle outline on the right, no tip chevron.
-14. Check a 46 px left inset, regular 14 px JetBrains Mono and 20 px leading. Vertically center one line if it fits, otherwise two balanced lines. The longest settled line fills 80–100% of its reserved text width.
+14. Check 46 px left inset, regular 14 px deployment font (default JetBrains Mono) and 20 px leading. Vertically center one line if possible, otherwise two balanced lines. Longest settled line: 80–100% of reserved width.
 15. Inspect transition frames for short and long messages at each width and after zooming. Glyphs must stay in the final text’s slots and lines, clear both icons and remain legible.
 16. Reject clipping, a third line, changing line breaks during a scramble or movement of New Session or the overview. Mark missing device or font cases unverified.
 
@@ -682,7 +692,7 @@ In Code, open the agent picker. Its right edge follows the launcher where space 
 
 Move the pointer across GitHub Latest, Storage Usage, both Code browsers and Recent Sessions. Scroll under a stationary pointer. Check that the 50% gray shade follows the whole row without separate cell shading or underlined links, with the running accent still visible. Storage counts remain informational. Check the separate clone, session menu and keyboard focus actions still work.
 
-Check **+ NEW SESSION** and its replacement labels in uppercase, including **UPDATE PENDING**, **UPGRADING** and **FINALIZING**. Check uppercase creation labels in the switcher too. Hover over **+ NEW SESSION**: the edge highlights without underlining the label. Tab to it and confirm the focus outline remains visible. Repeat the [rotation checks](#dashboard-tips-acceptance). Confirm white ink on deep blue and at least 4.5:1 action contrast for light and dark custom accents. With GitHub disabled, a denied callback still shows the error, not a GitHub card.
+Check **+ NEW SESSION** and its replacement labels in uppercase, including **UPDATE PENDING**, **UPGRADING** and **FINALIZING**. At zero, partial and complete progress, verify that disabled labels and counts remain fully opaque with at least 4.5:1 contrast on both sides of the fill boundary. Check uppercase creation labels in the switcher too. Hover over **+ NEW SESSION**: the edge highlights without underlining the label. Tab to it and confirm the focus outline remains visible. Repeat the [rotation checks](#dashboard-tips-acceptance). Confirm white ink on deep blue and at least 4.5:1 action contrast for light and dark custom accents. With GitHub disabled, a denied callback still shows the error, not a GitHub card.
 
 In Vibe, verify there is no grip or browser tab stop. On mobile, pull at both scroll edges: ordinary scrolling must not be intercepted and no browsers should appear. Switch to Code: the browsers follow the overview. The launcher stays in place except when the whole phone stack recenters. Switch back from a focused browser and check focus returns to the mode control.
 

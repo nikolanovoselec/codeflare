@@ -397,6 +397,7 @@ app.post('/', requireAdmin, async (c) => {
           await executeConfigurationTask(c.env, run.tasks[index].id, values, {
             mode,
             requestUrl: c.req.url,
+            runId: run.runId,
             resultingRevision: baseRevision + 1,
           });
         } catch {

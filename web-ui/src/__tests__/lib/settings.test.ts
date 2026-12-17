@@ -153,6 +153,26 @@ describe('settings', () => {
       expect(root.getPropertyValue('--dashboard-action-ink')).toBe('');
     });
 
+    it('keeps progress text above 4.5:1 on both sides of the boundary, including extreme accents', () => {
+      const luminance = (hex: string) => {
+        const digits = hex.length === 4 ? hex.slice(1).replace(/./g, '$&$&') : hex.slice(1);
+        const channels = [0, 2, 4].map(i => parseInt(digits.slice(i, i + 2), 16) / 255)
+          .map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+        return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+      };
+      const color = (part: string) => luminance(document.documentElement.style.getPropertyValue(`--dashboard-action-${part}`));
+      try {
+        for (const accent of ['#00BAFF', '#fff', '#000', '#777', '#757575', '#f00', '#2e166d', '#fb0']) {
+          applyAccentColor(accent);
+          const ink = color('ink');
+          for (const surface of [color('fill'), color('track')]) {
+            expect((Math.max(ink, surface) + 0.05) / (Math.min(ink, surface) + 0.05)).toBeGreaterThanOrEqual(4.5);
+          }
+          expect(color('fill')).not.toBe(color('track'));
+        }
+      } finally { applyAccentColor(); }
+    });
+
     it('sets CSS custom properties for valid hex', () => {
       applyAccentColor('#ff0000');
       const root = document.documentElement.style;

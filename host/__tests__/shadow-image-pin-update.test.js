@@ -66,7 +66,7 @@ test('REQ-OPS-020: GitHub CLI support package and rebuilt runtime advance togeth
   assert.ok(next.Dockerfile.includes(`${source.sourceSha256}  /tmp/gh-src.tar.gz`));
   assert.ok(next.Dockerfile.includes('GH_VERSION=2.999.0-codeflare-xnet1 SOURCE_DATE_EPOCH=1790812800'));
   assert.ok(next.Dockerfile.includes('gh version 2.999.0-codeflare-xnet1'));
-  assert.ok(next.Dockerfile.includes('go mod edit -require=golang.org/x/net@v0.63.0'));
+  assert.ok(next.Dockerfile.includes('go mod edit -require=golang.org/x/net@v0.65.0'));
   assert.throws(() => updateShadowImagePins(before, 'github-cli', current,
     { version: '2.999.0', sha256: digest }), /source identity/);
   assert.deepEqual(before, inputs());

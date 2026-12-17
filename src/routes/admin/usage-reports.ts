@@ -46,7 +46,10 @@ app.post('/usage-report-tests', requireAdmin, async (c) => {
   if (!settings?.enabled) return c.json({ error: 'Usage reports are disabled', code: 'reports_disabled' }, 409);
   const now = new Date();
   const dispatchId = testDispatchId(c.get('requestId'));
-  await createReportDispatch(c.env.USAGE_DB, 'test', dispatchId, settings.settingsRevision, now.toISOString().slice(0, 7), settings.recipients, now);
+  await createReportDispatch(
+    c.env.USAGE_DB, 'test', dispatchId, settings.settingsRevision, now.toISOString().slice(0, 7),
+    settings.recipients, now, ...(settings.rate === undefined ? [] : [settings.rate]),
+  );
   c.executionCtx.waitUntil(recoverReportDeliveries(c.env, now));
   return c.json({ dispatchId, deliveryKind: 'test', state: 'pending' }, 202);
 });

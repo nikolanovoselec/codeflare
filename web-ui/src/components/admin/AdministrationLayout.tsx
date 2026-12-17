@@ -1,5 +1,5 @@
 import { A, useLocation } from '@solidjs/router';
-import { Component, For, Show, createContext, createResource, createSignal, useContext, type JSX } from 'solid-js';
+import { Component, For, Show, createContext, createEffect, createResource, createSignal, on, onCleanup, useContext, type JSX } from 'solid-js';
 import {
   mdiAccountMultipleOutline,
   mdiArrowLeft,
@@ -43,6 +43,23 @@ const AdministrationLayout: Component<{ children?: JSX.Element }> = (props) => {
   });
   const [drawerOpen, setDrawerOpen] = createSignal(false);
   const location = useLocation();
+  let shell: HTMLDivElement | undefined;
+  let drawer: HTMLDialogElement | undefined;
+
+  // Solid keeps this scroll container mounted across child routes. Query-only
+  // edits (e.g. the Analytics period) must not move the reader back to the top.
+  createEffect(on(() => location.pathname, () => {
+    if (drawer?.open) drawer.close();
+    if (shell) shell.scrollTop = 0;
+  }, { defer: true }));
+
+  createEffect(() => {
+    if (!drawerOpen()) return;
+    const mobile = window.matchMedia('(max-width: 899px)');
+    const closeOnExit = () => { if (!mobile.matches) drawer?.close(); };
+    mobile.addEventListener('change', closeOnExit);
+    onCleanup(() => mobile.removeEventListener('change', closeOnExit));
+  });
 
   const navigation = () => {
     const mode = configuration()?.mode;
@@ -78,7 +95,7 @@ const AdministrationLayout: Component<{ children?: JSX.Element }> = (props) => {
             classList={{ 'is-active': isActive(item.href) }}
             aria-current={isActive(item.href) ? 'page' : undefined}
             title={item.label}
-            onClick={() => setDrawerOpen(false)}
+            onClick={() => drawer?.open && drawer.close()}
           >
             <Icon path={item.icon} size={18} aria-hidden="true" />
             <span>{item.label}</span>
@@ -116,7 +133,7 @@ const AdministrationLayout: Component<{ children?: JSX.Element }> = (props) => {
         {(resolved) => (
           <AdministrationRefreshContext.Provider value={() => { void refetch(); }}>
           <AdministrationContext.Provider value={resolved()}>
-            <div class="admin-shell">
+            <div class="admin-shell" ref={shell}>
               <aside class="admin-sidebar"><Navigation /></aside>
               <header class="admin-mobile-header">
                 <button
@@ -124,21 +141,32 @@ const AdministrationLayout: Component<{ children?: JSX.Element }> = (props) => {
                   class="admin-icon-button"
                   aria-label="Open administration navigation"
                   aria-expanded={drawerOpen()}
-                  onClick={() => setDrawerOpen(true)}
+                  onClick={() => {
+                    setDrawerOpen(true);
+                    drawer?.showModal();
+                  }}
                 >
                   <Icon path={mdiMenu} size={22} />
                 </button>
                 <span>Administration &amp; Analytics</span>
               </header>
-              <Show when={drawerOpen()}>
-                <button class="admin-drawer-backdrop" aria-label="Close administration navigation" onClick={() => setDrawerOpen(false)} />
-                <aside class="admin-drawer">
-                  <button type="button" class="admin-icon-button admin-drawer-close" aria-label="Close navigation" onClick={() => setDrawerOpen(false)}>
+              <dialog
+                class="admin-drawer"
+                aria-label="Administration"
+                ref={drawer}
+                onClose={event => { if (!event.currentTarget.open) setDrawerOpen(false); }}
+                onClick={event => {
+                  const panel = event.currentTarget;
+                  if (event.target === panel && event.clientX >= panel.getBoundingClientRect().right) panel.close();
+                }}
+              >
+                <Show when={drawerOpen()}>
+                  <button type="button" class="admin-icon-button admin-drawer-close" aria-label="Close navigation" onClick={() => drawer?.close()}>
                     <Icon path={mdiClose} size={22} />
                   </button>
                   <Navigation />
-                </aside>
-              </Show>
+                </Show>
+              </dialog>
               <main class="admin-main">{props.children}</main>
             </div>
           </AdministrationContext.Provider>

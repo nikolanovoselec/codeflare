@@ -17,3 +17,10 @@
   font-weight: 700;
   font-display: swap;
 }
+
+/* The shell, isolated preview and embedded Chat use the same local choices. */
+[data-brand-font=""] { --brand-font: 'JetBrains Mono', monospace; }
+[data-brand-font="system"] { --brand-font: system-ui, sans-serif; }
+[data-brand-font="arial"] { --brand-font: Arial, Helvetica, sans-serif; }
+[data-brand-font="georgia"] { --brand-font: Georgia, 'Times New Roman', serif; }
+[data-brand-font="mono"] { --brand-font: monospace; }

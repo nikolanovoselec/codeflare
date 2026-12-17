@@ -10,7 +10,7 @@ import { build } from 'esbuild';
 
 const extensions = fileURLToPath(new URL('../../preseed/agents/pi/extensions/', import.meta.url));
 const bundleRoot = mkdtempSync(join(tmpdir(), 'pi-review-protocol-module-'));
-let registerReviewEnforcement, registerOperatorReviewSelector, PR_LOOKUP_FAILED, readCompletion, writeCompletion, finalizeToolExposure;
+let registerCodeflarePi, registerReviewEnforcement, registerOperatorReviewSelector, PR_LOOKUP_FAILED, readCompletion, writeCompletion, finalizeToolExposure;
 try {
   const output = join(bundleRoot, 'review.mjs');
   await build({
@@ -19,6 +19,10 @@ try {
   });
   ({ registerReviewEnforcement, registerOperatorReviewSelector, PR_LOOKUP_FAILED, readCompletion, writeCompletion } = await import(pathToFileURL(output).href));
   // Separate bundles model extension loaders that do not share module instances.
+  const handover = join(bundleRoot, 'handover.mjs');
+  await build({ entryPoints: [join(extensions, 'codeflare-pi.ts')],
+    bundle: true, platform: 'node', format: 'esm', outfile: handover, logLevel: 'silent' });
+  ({ default: registerCodeflarePi } = await import(pathToFileURL(handover).href));
   const finalizer = join(bundleRoot, 'finalizer.mjs');
   await build({ entryPoints: [join(extensions, 'zz-tool-exposure-finalizer.ts')],
     bundle: true, platform: 'node', format: 'esm', outfile: finalizer, logLevel: 'silent' });
@@ -149,6 +153,266 @@ function fixture(t) {
   f.status = (id = identity) => readCompletion(id, { root: stateRoot }).status;
   return f;
 }
+
+function recoveryRemote(f) {
+  const git = (...args) => execFileSync('git', args, { cwd: f.repo, encoding: 'utf8' });
+  git('init', '-q');
+  git('remote', 'add', 'origin', 'https://github.com/owner/repo.git');
+  return git;
+}
+
+function deliveredPush(f, command = 'git push origin feature', destination = 'owner/repo') {
+  return { ...f.push('blocked'), input: { command }, content: [{ type: 'text', text:
+    `To https://github.com/${destination}.git\n   1234567..aaaaaaa  feature -> feature\n` }] };
+}
+
+test('REQ-AGENT-171 AC5: unrelated output cannot attest a push even when its receipt matches', async t => {
+  for (const scenario of ['no-op then log', 'silent push then log', 'batch', 'contradictory no-op', 'split fields',
+    'conflicting structured output', 'truncated', 'legacy receipt', 'managed wrapper', 'altered wrapper', 'copied wrapper']) {
+    await t.test(scenario, async t => {
+      const f = fixture(t);
+      const git = recoveryRemote(f);
+      const push = deliveredPush(f);
+      if (scenario.endsWith('wrapper')) {
+        // Run the real preflight offline, never execute the generated transport.
+        git('symbolic-ref', 'HEAD', 'refs/heads/feature');
+        mkdirSync(join(f.repo, 'transcript'));
+        writeFileSync(join(f.repo, 'transcript/config.json'), '{"enabled":false}');
+        git('add', 'transcript/config.json', 'sdd/README.md');
+        git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'fixture');
+        f.identity.head = git('rev-parse', 'HEAD').trim();
+        const realGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+        writeFileSync(join(f.home, 'git'), `#!/bin/sh
+case " $* " in *' ls-remote '*) exit 0 ;; *' push '*) exit 1 ;; esac
+exec '${realGit}' "$@"\n`, { mode: 0o755 });
+        const hooks = {};
+        registerCodeflarePi({ on(name, fn) { hooks[name] = fn; }, registerCommand() {}, getAllTools: () => [], getActiveTools: () => [] });
+        push.input.command = 'cd ./checkout && git push origin HEAD:refs/heads/feature';
+        const path = process.env.PATH;
+        try {
+          process.env.PATH = `${f.home}:${path}`;
+          const gate = await hooks.tool_call(push, { sessionManager: { getCwd: () => f.home } });
+          assert.notEqual(gate?.block, true, gate?.reason);
+        } finally { process.env.PATH = path; }
+        push.content[0].text = `To https://github.com/owner/repo.git\n*\t${f.identity.head}:refs/heads/feature\t[new branch]\nDone\n`;
+        push.structuredContent = { output: push.content[0].text, exit_code: 0, truncated: false };
+        if (scenario === 'altered wrapper') push.input.command += '\ncat previous-push.log';
+        if (scenario === 'copied wrapper') push.input = { command: push.input.command };
+      } else {
+        if (scenario.endsWith('then log')) push.input.command += ' && cat previous-push.log';
+        if (scenario === 'batch') {
+          push.toolName = 'ctx_batch_execute';
+          push.input = { commands: ['git push origin feature', 'cat previous-push.log'] };
+        }
+        if (scenario === 'truncated') push.details = { truncation: { truncated: true } };
+        if (scenario === 'conflicting structured output') push.structuredContent = { output: 'Everything up-to-date', exit_code: 0 };
+        if (scenario === 'split fields') {
+          push.result.stdout = push.content[0].text;
+          push.content[0].text = 'Everything up-to-date';
+        }
+        if (scenario === 'no-op then log' || scenario === 'contradictory no-op') push.content[0].text = `Everything up-to-date\n${push.content[0].text}`;
+      }
+      let offline = true;
+      const app = f.application({ queryPr: async () => offline ? PR_LOOKUP_FAILED : {
+        state: 'OPEN', baseRefName: 'main', headRefOid: f.identity.head, headRefName: 'feature', number: 42,
+        url: 'https://github.com/owner/repo/pull/42', headRepository: { nameWithOwner: 'owner/repo' },
+      } });
+      if (scenario === 'legacy receipt') {
+        f.entries.push({ type: 'custom', customType: 'pr-boundary-launch-blocked', data: {
+          repo: f.repo, head: f.identity.head, branch: 'feature', boundaryToolUseId: 'blocked', reason: 'verification',
+          event: 'push', command: push.input.command, updatedRepository: 'owner/repo',
+        } });
+      } else await app.emit('tool_result', push);
+      offline = false;
+      let options;
+      app.ctx.ui.select = async (_title, choices, opts) => { options = choices; opts.onCodeflareReviewTimeout(); };
+      await app.emit('session_start');
+      assert.deepEqual(options, ['Launch review']);
+      assert.deepEqual(app.messages.map(m => m.customType), scenario === 'managed wrapper' ? ['pr-boundary-recovery'] : []);
+      assert.equal(f.status(), 'missing');
+    });
+  }
+});
+
+test('REQ-AGENT-171 AC5: timeout requires one attributable branch update and a live push target', async t => {
+  const head = 'a'.repeat(40);
+  const url = 'https://github.com/owner/repo.git';
+  const normal = '   1234567..aaaaaaa  feature -> feature';
+  const porcelain = ` \t${head}:refs/heads/feature\t1234567..aaaaaaa`;
+  for (const [scenario, status, eligible = false] of [
+    ['ordinary update', normal, true], ['ordinary new branch', ' * [new branch]      feature -> feature', true],
+    ['wrong ref', '   1234567..aaaaaaa  feature -> other'], ['missing status', ''],
+    ['ambiguous', `${normal}\n   1234567..aaaaaaa  other -> other`], ['no update', ' = [up to date]      feature -> feature'],
+    ['different head', '   1234567..bbbbbbb  feature -> feature'], ['two pushes', normal],
+    ['nonzero exit', normal], ['managed failed exit', porcelain],
+    ['managed update', porcelain, true], ['managed new branch', `*\t${head}:refs/heads/feature\t[new branch]`, true],
+    ['managed wrong ref', porcelain.replace('heads/feature', 'heads/other')],
+    ['managed no update', `=\t${head}:refs/heads/feature\t[up to date]`],
+    ['managed rejected', `!\t${head}:refs/heads/feature\t[rejected] (stale info)`],
+    ['managed wrong head', porcelain.replace(head, 'b'.repeat(40))],
+    ['managed changed push URL', porcelain], ['managed two push URLs', porcelain], ['managed missing remote', porcelain],
+    ['managed two remotes', porcelain],
+  ]) {
+    await t.test(scenario, async t => {
+      const f = fixture(t);
+      const git = recoveryRemote(f);
+      const managed = scenario.startsWith('managed');
+      // Exercise standalone porcelain here; the separate preflight case owns the full managed wrapper.
+      const command = managed ? `git push --porcelain --no-follow-tags --recurse-submodules=no --force-with-lease=refs/heads/feature: -- '${url}' '${head}:refs/heads/feature'`
+        : scenario === 'two pushes' ? 'git push origin feature && git push origin feature' : 'git push origin feature';
+      const push = deliveredPush(f, command);
+      if (scenario === 'nonzero exit') push.exitCode = 1;
+      if (scenario === 'managed failed exit') push.result.exitCode = 1;
+      push.content[0].text = `To ${url}\n${status}\n${managed ? 'Done\n' : ''}`;
+      let offline = true;
+      const app = f.application({ queryPr: async () => offline ? PR_LOOKUP_FAILED : {
+        state: 'OPEN', baseRefName: 'main', headRefOid: head, headRefName: 'feature', number: 42,
+        url: 'https://github.com/owner/repo/pull/42', headRepository: { nameWithOwner: 'owner/repo' },
+      } });
+      await app.emit('tool_result', push);
+      offline = false;
+      const wrong = 'https://github.com/other/repo.git';
+      if (scenario === 'managed changed push URL') git('remote', 'set-url', '--push', 'origin', wrong);
+      if (scenario === 'managed missing remote') git('remote', 'remove', 'origin');
+      if (scenario === 'managed two remotes') git('remote', 'add', 'mirror', url);
+      if (scenario === 'managed two push URLs') {
+        git('remote', 'set-url', '--push', 'origin', url);
+        git('remote', 'set-url', '--push', '--add', 'origin', wrong);
+      }
+      let options;
+      app.ctx.ui.select = async (_title, choices, opts) => { options = choices; opts.onCodeflareReviewTimeout(); };
+      await app.emit('session_start');
+      assert.deepEqual(options, ['Launch review']);
+      assert.deepEqual(app.messages.map(m => m.customType), eligible ? ['pr-boundary-recovery'] : []);
+      assert.equal(f.status(), 'missing');
+    });
+  }
+});
+
+test('REQ-AGENT-171 AC5: automatic recovery binds the original push destination and converged PR', async t => {
+  for (const scenario of ['other URL', 'remote changed', 'wrong original remote', 'missing receipt', 'multiple remotes',
+    'pinned', 'converged', 'stale refresh', 'still stale', 'retargeted', 'replaced', 'absent', 'wrong branch']) {
+    await t.test(scenario, async t => {
+      const f = fixture(t);
+      const git = recoveryRemote(f);
+      const pr = { state: 'OPEN', baseRefName: 'main', headRefOid: f.identity.head, headRefName: 'feature', number: 42,
+        url: 'https://github.com/owner/repo/pull/42', headRepository: { nameWithOwner: 'owner/repo' } };
+      const lag = ['converged', 'still stale', 'retargeted', 'replaced', 'wrong branch'].includes(scenario);
+      let live = lag ? { ...pr, headRefOid: 'b'.repeat(40) } : scenario === 'absent' ? undefined : PR_LOOKUP_FAILED;
+      let first = true;
+      if (scenario === 'stale refresh') live = { ...pr, headRefOid: 'b'.repeat(40) };
+      const app = f.application({ queryPr: async () => {
+        if (first && scenario === 'stale refresh') { first = false; return pr; }
+        return live;
+      }, headRetryDelaysMs: [0, 1], sleep: async () => {} });
+      const wrong = 'https://github.com/other/repo.git';
+      if (scenario === 'wrong original remote') git('remote', 'set-url', '--push', 'origin', wrong);
+      const push = scenario === 'other URL' ? deliveredPush(f, `git push ${wrong} HEAD:feature`, 'other/repo')
+        : scenario === 'wrong original remote' ? deliveredPush(f, 'git push origin feature', 'other/repo')
+        : scenario === 'missing receipt' ? f.push('blocked')
+        : scenario === 'wrong branch' ? deliveredPush(f, 'git push origin HEAD:unrelated')
+        : scenario === 'pinned' ? deliveredPush(f, `git push --porcelain --no-follow-tags --recurse-submodules=no --force-with-lease=refs/heads/feature: -- 'https://github.com/owner/repo.git' '${f.identity.head}:refs/heads/feature'`)
+        : deliveredPush(f);
+      if (scenario === 'pinned') push.content[0].text = `To https://github.com/owner/repo.git\n \t${f.identity.head}:refs/heads/feature\t1234567..aaaaaaa\nDone\n`;
+      if (scenario === 'multiple remotes') push.content[0].text += `To ${wrong}\n`;
+      await app.emit('tool_result', push);
+      assert.deepEqual(app.messages, []);
+      if (scenario === 'wrong original remote') git('remote', 'set-url', '--push', 'origin', 'https://github.com/owner/repo.git');
+      if (scenario !== 'still stale') live = { ...pr };
+      if (scenario === 'replaced') Object.assign(live, { number: 43, url: 'https://github.com/owner/repo/pull/43' });
+      if (scenario === 'retargeted') live.baseRefName = 'develop';
+      app.ctx.ui.select = async (_title, _options, opts) => {
+        if (scenario === 'remote changed') git('remote', 'set-url', '--push', 'origin', wrong);
+        opts.onCodeflareReviewTimeout();
+      };
+      await app.emit('session_start');
+      const eligible = ['converged', 'stale refresh', 'pinned'].includes(scenario);
+      assert.deepEqual(app.messages.map(m => m.customType), eligible ? ['pr-boundary-recovery'] : []);
+      assert.equal(f.status(), 'missing');
+    });
+  }
+});
+
+test('REQ-AGENT-171 AC5: only verified delivery expiry wakes root once without choosing review', async t => {
+  for (const scenario of ['timeout', 'cancel', 'ordinary', 'dirty', 'moved', 'completed', 'already launched', 'CI recovery', 'shutdown', 'different repository', 'branch changed', 'conflicting round', 'unverified host']) {
+    await t.test(scenario, async t => {
+      const f = fixture(t);
+      let offline = true;
+      const pr = { state: 'OPEN', baseRefName: 'main', headRefOid: f.identity.head, headRefName: 'feature', number: 42,
+        url: 'https://github.com/owner/repo/pull/42', headRepository: { nameWithOwner: 'owner/repo' } };
+      const deps = { queryPr: async () => offline ? PR_LOOKUP_FAILED : pr, sleep: async () => {},
+        checkoutClean: async () => scenario !== 'dirty' };
+      const app = f.application(deps);
+      recoveryRemote(f);
+      if (scenario !== 'ordinary') await app.emit('tool_result', deliveredPush(f));
+      offline = false;
+      if (scenario === 'already launched') f.entries.push({ type: 'custom_message', customType: 'pr-boundary-launch-plan',
+        details: { repo: f.repo, head: f.identity.head, prNumber: 42 } });
+      if (scenario === 'CI recovery') Object.assign(f.entries.at(-1).data, { pr: 42, repository: 'owner/repo', reason: 'ci-monitor' });
+      const expire = async (_title, _options, opts) => {
+        if (scenario === 'moved') pr.headRefOid = 'b'.repeat(40);
+        if (scenario === 'unverified host') pr.url = 'https://other.invalid/owner/repo/pull/42';
+        if (scenario === 'branch changed') app.ctx.sessionManager.getBranch = () => [];
+        if (scenario === 'conflicting round') {
+          pr.headRefOid = f.identity.head = 'b'.repeat(40);
+          await app.emit('tool_result', f.push('other-head'));
+          pr.headRefOid = f.identity.head = 'a'.repeat(40);
+        }
+        if (scenario === 'different repository') pr.headRepository = { nameWithOwner: 'fork/repo' };
+        if (scenario === 'completed') writeCompletion(f.identity);
+        if (scenario === 'shutdown') await app.emit('session_shutdown');
+        if (scenario !== 'cancel') opts?.onCodeflareReviewTimeout?.();
+      };
+      app.ctx.ui.select = expire;
+      await app.emit('session_start');
+      if (scenario === 'timeout') {
+        assert.equal(app.messages.length, 1);
+        const [wake] = app.messages;
+        assert.equal(wake.customType, 'pr-boundary-recovery');
+        assert.deepEqual(wake.options, { deliverAs: 'followUp', triggerTurn: true });
+        assert.deepEqual(wake.details, { repo: f.repo, ...f.identity });
+        const resumed = f.application(deps);
+        resumed.ctx.ui.select = expire;
+        await resumed.emit('session_start');
+        assert.deepEqual(resumed.messages, []);
+      } else if (scenario === 'conflicting round') {
+        assert.deepEqual(app.messages.map(m => m.customType), ['pr-boundary-launch-plan']);
+        assert.equal(app.messages[0].details.head, 'b'.repeat(40));
+      } else assert.deepEqual(app.messages, []);
+      assert.equal(f.status(), scenario === 'completed' ? 'complete' : 'missing');
+    });
+  }
+});
+
+test('REQ-AGENT-171 AC5: promotion timeout requires a matching reviewed merge into the checked-out head', async t => {
+  for (const scenario of ['reviewed merge', 'unreviewed', 'wrong base', 'wrong receipt', 'failed merge', 'cancel']) {
+    await t.test(scenario, async t => {
+      const f = fixture(t);
+      f.identity.branch = 'develop';
+      const source = { ...f.identity, pr: 41, branch: 'feature', base: 'develop', head: 'b'.repeat(40) };
+      if (scenario !== 'unreviewed') writeCompletion(source);
+      const target = { state: 'OPEN', baseRefName: 'main', headRefOid: f.identity.head, headRefName: 'develop', number: 42,
+        url: 'https://github.com/owner/repo/pull/42', headRepository: { nameWithOwner: 'owner/repo' } };
+      const app = f.application({ queryPr: async (_repo, ref) => ref === 'develop' ? target : {
+        ...target, number: 41, state: 'MERGED', headRefName: 'feature', headRefOid: source.head,
+        url: 'https://github.com/owner/repo/pull/41', baseRefName: scenario === 'wrong base' ? 'main' : 'develop',
+        mergeCommit: { oid: f.identity.head },
+      } }, async () => 'local');
+      await app.emit('session_start');
+      const command = `cd ${f.repo} && gh api --method PUT repos/owner/repo/pulls/41/merge -f sha=${source.head} -f merge_method=squash`;
+      await app.emit('tool_result', { toolName: 'bash', toolCallId: 'merge', input: { command },
+        isError: scenario === 'failed merge', content: [{ type: 'text', text: JSON.stringify({ merged: true,
+          sha: scenario === 'wrong receipt' ? source.head : f.identity.head }) }] });
+      assert.deepEqual(app.messages, []);
+      app.ctx.ui.select = async (_title, _options, opts) => {
+        if (scenario !== 'cancel') opts?.onCodeflareReviewTimeout?.();
+      };
+      await app.emit('tool_result', { toolName: 'bash', toolCallId: 'switch', input: { command: 'git switch develop' } });
+      assert.deepEqual(app.messages.map(m => m.customType), scenario === 'reviewed merge' ? ['pr-boundary-recovery'] : []);
+      assert.equal(f.status(), 'missing');
+    });
+  }
+});
 
 test('REQ-AGENT-177: reserve report assignments without blocking read-only references', async t => {
   const f = fixture(t);

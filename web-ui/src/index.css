@@ -23,6 +23,9 @@
   scrollbar-color: var(--color-border-default) var(--color-bg-surface);
 }
 
+/* Branded interface text must not change fixed-width content. */
+html[data-brand-font] :is(pre, code, kbd, samp) { font-family: var(--font-code); }
+
 html, body, #root {
   height: 100%;
   width: 100%;

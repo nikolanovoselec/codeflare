@@ -4077,7 +4077,7 @@ const fs = require('fs');
 const path = process.argv[2];
 const required = [
   'npm:@dumbmice/pi-todo-loop@0.4.2',
-  'npm:@calesennett/pi-codex-fast@0.1.14',
+  'npm:@calesennett/pi-codex-fast@0.1.16',
   'npm:@gotgenes/pi-subagents@26.0.2',
   // Pi tool extensions, always enabled (in `required`) so they are available
   // independently of the context-mode toggle — toggling /ctx never disables them.
@@ -4134,6 +4134,7 @@ function identity(source) {
     ['local-packages/pi-todo-loop', 'npm:@dumbmice/pi-todo-loop'],
     ['packages/pi-smart-compact-10.6.2', 'npm:pi-smart-compact'],
     ['packages/pi-codex-fast-0.1.13', 'npm:@calesennett/pi-codex-fast'],
+    ['packages/pi-codex-fast-0.1.16', 'npm:@calesennett/pi-codex-fast'],
   ]) {
     if (source === `./${legacy}` || source === require('path').join(require('path').dirname(path), legacy)) {
       return id;

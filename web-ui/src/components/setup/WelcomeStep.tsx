@@ -29,17 +29,17 @@ const WelcomeStep: Component<{ initializationComplete?: boolean }> = (props) => 
       <div class="welcome-step setup-journey-main">
         <div class="setup-page-heading">
           <div>
-            <span class="setup-page-eyebrow">Provisioning</span>
             <h2 class="welcome-title">Deployment readiness</h2>
-            <p class="welcome-description">Verify control boundaries before creating resources.</p>
+            <p class="welcome-description">{props.initializationComplete
+              ? 'Review the existing deployment. For routine changes, use Environment in Administration.'
+              : 'Check the deployment mode and API token before creating resources.'}</p>
           </div>
-          <span class="setup-page-status">Complete sequence</span>
         </div>
 
         <div class="token-detect-section">
         <div class="readiness-facts">
           <div><span>Deployment mode</span><strong data-deployment-mode={deploymentMode().id}>{deploymentMode().label}</strong></div>
-          <div><span>Routine changes</span><strong>Bounded by area</strong></div>
+          <div><span>Routine changes</span><strong>Environment</strong></div>
         </div>
 
         {/* Detecting state */}

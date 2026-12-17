@@ -4,7 +4,11 @@ import type { Env } from '../../types';
 // @ts-expect-error Vite raw-loader module used only by the Workers test runtime.
 import migration from '../../../migrations/usage/0010_branding.sql?raw';
 
+// @ts-expect-error Vite raw-loader module used only by the Workers test runtime.
+import fontMigration from '../../../migrations/usage/0012_brand_font.sql?raw';
+
 export const brandingDb = (env as unknown as Env).USAGE_DB;
 export async function initializeBranding() {
   await brandingDb.prepare(migration).run();
+  await brandingDb.prepare(fontMigration).run();
 }

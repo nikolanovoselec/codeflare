@@ -5,9 +5,18 @@ import { applyBranding } from '../../lib/brand';
 import { normalizeBrandIcon } from '../../lib/brand-icon';
 import './BrandingSettings.css';
 
+const fontLabels: Record<Branding['fontFamily'], string> = {
+  '': 'JetBrains Mono (default)',
+  system: 'System UI',
+  arial: 'Arial',
+  georgia: 'Georgia',
+  mono: 'System monospace',
+};
+
 const BrandingSettings: Component = () => {
   const [current, setCurrent] = createSignal<Branding>();
   const [title, setTitle] = createSignal('');
+  const [font, setFont] = createSignal<Branding['fontFamily']>('');
   const [color, setColor] = createSignal('');
   // Undefined keeps the stored icon, an empty string explicitly removes it.
   const [icon, setIcon] = createSignal<string>();
@@ -30,6 +39,7 @@ const BrandingSettings: Component = () => {
     if (!saved) return changes;
     if (title().trim() !== saved.title) changes.title = title().trim();
     if (color().toUpperCase() !== saved.accentColor.toUpperCase()) changes.accentColor = color();
+    if (font() !== saved.fontFamily) changes.fontFamily = font();
     const upload = icon();
     if (upload !== undefined && (upload || saved.iconVersion)) changes.icon = upload;
     return changes;
@@ -46,6 +56,7 @@ const BrandingSettings: Component = () => {
   const reset = (settings: Branding) => {
     setTitle(settings.title);
     setColor(settings.accentColor);
+    setFont(settings.fontFamily);
     setIcon(undefined);
     setCurrent(settings);
   };
@@ -99,7 +110,7 @@ const BrandingSettings: Component = () => {
   return <form class="admin-panel admin-branding" aria-labelledby="branding-heading" onSubmit={event => void save(event)}>
     <div class="admin-panel-heading"><div>
       <h2 id="branding-heading">Branding</h2>
-      <p>Set the Dashboard and installed app identity for all users.</p>
+      <p>Set the workspace appearance and installed app identity for all users.</p>
     </div></div>
     <Show when={error()}><div role="alert" class="admin-inline-error">{error()}</div></Show>
     <Show when={current()} fallback={<div class="admin-branding-fields">
@@ -113,6 +124,18 @@ const BrandingSettings: Component = () => {
           <input id="branding-title" placeholder="CODEFLARE" value={title()} aria-describedby="branding-title-help"
             aria-invalid={invalidTitle()} onInput={event => { edited(); setTitle(event.currentTarget.value); }} />
           <span id="branding-title-help" class="admin-help-text">Up to 32 printable ASCII characters. Leave blank for CODEFLARE.</span>
+        </div>
+        <div class="admin-form-field">
+          <label for="branding-font">Font</label>
+          <select id="branding-font" value={font()} aria-describedby="branding-font-help"
+            onChange={event => { edited(); setFont(event.currentTarget.value as Branding['fontFamily']); }}>
+            {Object.entries(fontLabels).map(([id, label]) => <option value={id}>{label}</option>)}
+          </select>
+          <div class="admin-branding-sample" role="group" aria-label="Font preview" data-brand-font={font()}>
+            <strong>{title().trim() || 'CODEFLARE'}</strong>
+            <span>Aa Bb Cc · 0123456789</span>
+          </div>
+          <span id="branding-font-help" class="admin-help-text">Applies to all users. Text sizes stay the same.</span>
         </div>
         <div class="admin-form-field">
           <label for="branding-color">Background color</label>

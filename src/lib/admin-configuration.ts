@@ -6,12 +6,14 @@ import { AgentTypeSchema } from '../types';
 import { getAllUsers } from './access-policy';
 import { parseAccessGroups, resolveBucketName } from './access';
 import { CONFIGURABLE_ENTERPRISE_AGENTS, installedAgents } from './agent-allowlist';
-import { ADMIN_CONFIGURATION_KEYS, SETUP_KEYS, getPreferencesKey, getUsageReportNextKey } from './kv-keys';
+import { ADMIN_CONFIGURATION_KEYS, SETUP_KEYS, getPreferencesKey } from './kv-keys';
 import { encryptAndStore, getOrImportKey, readCredentialValue } from './kv-crypto';
 import { isOnboardingLandingPageActive, isSaasModeActive, isSessionOidcMode } from './onboarding';
 import { isEnterpriseMode } from './subscription';
 import { parseGithubSignInUrl, readGithubSignInUrl } from './github-token';
-import { nextReportDelivery, normalizeReportSettings, type EnabledReportSettings, type ReportSettingsInput } from './usage-reports';
+import { normalizeReportSettings, type ReportSettingsInput } from './usage-reports';
+import { saveReportSettings } from './usage-report-scheduler';
+import { isUsageRate, type UsageRate } from './usage-rate';
 import { handleCreateAccessApp } from '../routes/setup/access';
 import { handleConfigureCustomDomain } from '../routes/setup/custom-domain';
 import { getWorkerNameFromHostname } from '../routes/setup/shared';
@@ -176,6 +178,7 @@ const aiRoutingSchema = z.object({
 });
 
 const syncOnlyGovernanceSchema = z.object({ syncPolicyMode: syncPolicyModeSchema.optional() }).strict();
+const reportRate = z.custom<UsageRate>(isUsageRate, 'Invalid usage rate').optional();
 
 const sectionSchemas: Record<ConfigurationSection, z.ZodType<ConfigurationValues>> = {
   access: accessSchema,
@@ -221,9 +224,10 @@ const sectionSchemas: Record<ConfigurationSection, z.ZodType<ConfigurationValues
     }).nullable().optional(),
   }).strict(),
   usageReports: z.discriminatedUnion('enabled', [
-    z.object({ enabled: z.literal(false) }).strict(),
+    z.object({ enabled: z.literal(false), rate: reportRate }).strict(),
     z.object({
       enabled: z.literal(true),
+      rate: reportRate,
       recipients: z.array(email).min(1).max(25),
       day: z.number().int().min(1).max(31),
       hour: z.number().int().min(0).max(23),
@@ -867,6 +871,9 @@ export async function buildConfigurationPreview(
   const proposed = section === 'aiRouting' ? aiRoutingComparison(values) : values;
   const secretFields = new Set(SECRET_FIELDS[section] ?? []);
   const changes: ConfigurationChange[] = [];
+  if (section === 'usageReports' && current.rate !== undefined && proposed.rate === undefined) {
+    changes.push({ field: 'rate', before: current.rate, after: null });
+  }
   for (const [field, after] of Object.entries(proposed)) {
     if (section === 'aiRouting' && (field === 'routeChecks' || field === 'nativeChecks')) continue;
     if (secretFields.has(field)) {
@@ -912,6 +919,7 @@ interface ConfigurationExecutionContext {
   mode: AdministrationMode;
   requestUrl: string;
   resultingRevision: number;
+  runId?: string;
 }
 
 async function requireCloudflareSetupContext(env: Env): Promise<{ token: string; accountId: string }> {
@@ -1186,19 +1194,9 @@ export async function executeConfigurationTask(
       }
       return;
     }
-    case 'configure_usage_reports': {
-      const settings = { ...values, settingsRevision: context.resultingRevision };
-      await env.KV.put(ADMIN_CONFIGURATION_KEYS.USAGE_REPORT_SETTINGS, JSON.stringify(settings));
-      if (values.enabled === true) {
-        const now = new Date();
-        await env.KV.put(getUsageReportNextKey(context.resultingRevision), JSON.stringify({
-          settingsRevision: context.resultingRevision,
-          nextDeliveryAt: nextReportDelivery(values as unknown as EnabledReportSettings, now).toISOString(),
-          updatedAt: now.toISOString(),
-        }), { expirationTtl: 90 * 24 * 60 * 60 });
-      }
-      return;
-    }
+    case 'configure_usage_reports':
+      if (!context.runId) throw new Error('Missing configuration run identity');
+      return saveReportSettings(env.KV, values as unknown as ReportSettingsInput, context.resultingRevision, context.runId);
     default:
       throw new Error(`Unsupported configuration task: ${taskId}`);
   }

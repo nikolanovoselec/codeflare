@@ -1,7 +1,9 @@
 import { z } from 'zod';
+import { brandFonts } from './brand-fonts';
 import { readBranding } from './branding-storage';
 
 const fields = z.object({
+  fontFamily: z.enum(brandFonts),
   title: z.string().trim().regex(/^[ -~]{0,32}$/),
   accentColor: z.string().regex(/^#[0-9a-f]{6}$/i).or(z.literal('')),
 });
@@ -18,10 +20,11 @@ async function shellBranding(response: Response, db: D1Database) {
 
 export async function brandedDocument(response: Response, db: D1Database): Promise<Response> {
   const brand = await shellBranding(response, db);
-  if (!brand.title && !brand.accentColor && !brand.iconVersion) return response;
+  if (!brand.title && !brand.accentColor && !brand.fontFamily && !brand.iconVersion) return response;
   const html = new HTMLRewriter().on('html[data-wordmark]', {
     element(root) {
       if (brand.title) root.setAttribute('data-brand-title', encodeURIComponent(brand.title));
+      if (brand.fontFamily) root.setAttribute('data-brand-font', brand.fontFamily);
       if (brand.accentColor) root.setAttribute('data-brand-accent', brand.accentColor);
       if (brand.iconVersion) root.setAttribute('data-brand-icon', brand.iconVersion);
     },

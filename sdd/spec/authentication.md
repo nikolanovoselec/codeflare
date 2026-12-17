@@ -594,6 +594,8 @@ None.
 1. An admin can approve pending users. <!-- @impl: web-ui/src/components/admin/UserManagement.tsx::UserManagement --> <!-- @manual: Approve a pending user from the admin page and confirm the displayed state updates. -->
 2. An admin can change tiers. <!-- @impl: web-ui/src/components/admin/UserManagement.tsx::UserManagement --> <!-- @manual: Change a tier from the admin page and confirm the displayed state updates. -->
 3. In onboarding mode the bulk action approves the displayed pending users to the same full-access tier as the per-user Approve control; the current email search limits that set. <!-- @impl: web-ui/src/components/admin/UserManagement.tsx::UserManagement --> <!-- @manual: Compare SaaS and onboarding deployments and confirm their user controls and bulk-approval outcomes match the criterion. -->
+4. Bulk approval shows how many pending users match the search. <!-- @impl: web-ui/src/components/admin/UserManagement.tsx::UserManagement --> <!-- @test: web-ui/src/__tests__/components/admin/UserManagement.test.tsx (shows and approves only matching pending users) -->
+5. Bulk approval prevents overlapping approvals while matching pending users are being updated. <!-- @impl: web-ui/src/components/admin/UserManagement.tsx::UserManagement --> <!-- @test: web-ui/src/__tests__/components/admin/UserManagement.test.tsx (shows and approves only matching pending users) -->
 
 **Notes:** Admin tier and approval verification is documented in [Admin user panel acceptance](../../documentation/lanes/authentication.md#admin-user-panel-acceptance).
 
@@ -606,7 +608,7 @@ None.
 
 **Dependencies:** [REQ-AUTH-005](#req-auth-005-three-tier-authorization-middleware)
 
-**Verification:** Manual: [Admin user panel acceptance](../../documentation/lanes/authentication.md#admin-user-panel-acceptance)
+**Verification:** Automated: [User management](../../web-ui/src/__tests__/components/admin/UserManagement.test.tsx); Manual: [Admin user panel acceptance](../../documentation/lanes/authentication.md#admin-user-panel-acceptance)
 
 **Status:** Implemented
 
@@ -620,7 +622,7 @@ None.
 
 **Acceptance Criteria:**
 
-1. An admin can request user deletion. <!-- @impl: web-ui/src/components/admin/UserManagement.tsx::UserManagement --> <!-- @manual: Request deletion of an explicitly authorized disposable user from the admin page and confirm a successful result updates the displayed state. -->
+1. An admin can request user deletion from an action identifying the affected account and cancel before deletion. <!-- @impl: web-ui/src/components/admin/UserManagement.tsx::UserManagement --> <!-- @test: web-ui/src/__tests__/components/admin/UserManagement.test.tsx (names the account at risk and keeps it when deletion is cancelled) --> <!-- @manual: Request deletion of an explicitly authorized disposable user from the admin page and confirm a successful result updates the displayed state. -->
 2. Deleting a user removes all owned settings, sessions, notification enrollments, R2 data, and scoped tokens. Confirm container cleanup, then provider revocation while user data and scoped access remain; only afterward revoke scoped tokens and remove storage/local state, with the user record last. <!-- @test: src/__tests__/lib/user-cleanup.test.ts (REQ-AUTH-026 AC2: erases every owned local resource before the user record and preserves neighboring data) --> <!-- @test: src/__tests__/lib/user-cleanup.test.ts (REQ-AUTH-018 AC3 / REQ-SEC-003 AC6: provider %s preserves storage authority until revocation and retry converges) --> <!-- @impl: src/lib/user-cleanup.ts::cleanupUserData --> <!-- @impl: src/lib/user-cleanup.ts::deleteUserKvEntries --> <!-- @test: src/__tests__/routes/users.test.ts (Users Routes / REQ-AUTH-018 (user management admin panel)) --> <!-- @test: src/__tests__/lib/user-cleanup.test.ts (REQ-AUTH-018 AC3: follows paginated push-subscription cursors until complete) -->
 3. Strict offboarding revokes current and retained pre-cutover GitHub App/OAuth grants. Legacy revocation tries a distinct client of the stored provider type only after HTTP `404`. An unreadable record, App/OAuth record without a usable bearer, or unconfirmed revocation preserves outstanding credentials, storage and scoped access for authorized retry. <!-- @impl: src/lib/github-token.ts::disconnectGithub --> <!-- @impl: src/lib/user-cleanup.ts::cleanupUserData --> <!-- @test: src/__tests__/lib/user-cleanup.test.ts (REQ-AUTH-018 AC3 / REQ-SEC-003 AC6: provider %s preserves storage authority until revocation and retry converges) --> <!-- @impl: src/lib/github-token.ts::revokeLegacyGithubConnection --> <!-- @test: src/__tests__/lib/user-cleanup.test.ts (offboarding after a Cloudflare %s revokes both GitHub grants and retains failed revocations) --> <!-- @test: src/__tests__/lib/user-cleanup.test.ts (an unreadable %s record stops offboarding and preserves retry data) --> <!-- @test: src/__tests__/lib/user-cleanup.test.ts (a malformed %s %s bearer (%s) stops offboarding and preserves retry data) --> <!-- @test: src/__tests__/lib/user-cleanup.test.ts (pending Cloudflare settlement preserves an unusable retired %s grant for strict offboarding) --> <!-- @impl: src/lib/deploy-credentials.ts::clearLegacyCloudflareKeys --> <!-- @impl: src/lib/github-token.ts::revokeRetiredGrant = error.status !== 404 --> <!-- @test: src/__tests__/lib/github-token.test.ts (only a definitive client mismatch (%s) permits trying the other OAuth client) -->
 
@@ -639,7 +641,7 @@ None.
 
 **Dependencies:** [REQ-AUTH-005](#req-auth-005-three-tier-authorization-middleware)
 
-**Verification:** Automated: [user-cleanup.test.ts](../../src/__tests__/lib/user-cleanup.test.ts), [users.test.ts](../../src/__tests__/routes/users.test.ts), [github-token.test.ts](../../src/__tests__/lib/github-token.test.ts), [cloudflare-token.test.ts](../../src/__tests__/lib/cloudflare-token.test.ts); Manual: [Admin user panel acceptance](../../documentation/lanes/authentication.md#admin-user-panel-acceptance)
+**Verification:** Automated: [User management](../../web-ui/src/__tests__/components/admin/UserManagement.test.tsx), [user-cleanup.test.ts](../../src/__tests__/lib/user-cleanup.test.ts), [users.test.ts](../../src/__tests__/routes/users.test.ts), [github-token.test.ts](../../src/__tests__/lib/github-token.test.ts), [cloudflare-token.test.ts](../../src/__tests__/lib/cloudflare-token.test.ts); Manual: [Admin user panel acceptance](../../documentation/lanes/authentication.md#admin-user-panel-acceptance)
 
 **Status:** Implemented
 

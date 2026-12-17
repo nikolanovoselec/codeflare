@@ -45,7 +45,7 @@ const { code: presentationScript } = await transform(await readFile(new URL('../
 // Mirror index.css without importing the app shell into the stock renderer.
 const dashboardReset = ':where(.dashboard, .dashboard *) { box-sizing:border-box; margin:0; padding:0; font-family:inherit; scrollbar-width:thin;'
   + 'transition:none !important } :where(.dashboard *:not([data-workspace-mode], [data-workspace-mode] *)) { animation:none !important }'
-  + ':where(.dashboard button) { font-size:inherit; border:none; background:none; color:inherit }';
+  + ':where(.dashboard button) { font-size:inherit; border:none; background:none; color:inherit } :where(.dashboard) button:disabled { opacity:0.5 }';
 // Use the same actionable cells for layout measurements and real pointer events.
 const dashboardRows = {
   latest: '<div class="stat-card__metric"><a href="#repo" class="stat-card__metric-label dashboard-github-card__repo"><svg width="12" height="12"></svg><span>Example</span></a>'
@@ -97,15 +97,30 @@ async function verifyReviewConsentExpiry() {
   for (const options of reviewConsentChoices) {
     const events = [];
     const service = createDialogService(events, 20);
-    const answer = await service.openExtensionDialog({ sessionId, isStreaming: true }, {
-      kind: 'select', title: reviewConsentTitle, options,
-    });
+    let expiries = 0;
+    const request = { kind: 'select', title: reviewConsentTitle, options };
+    const session = { sessionId, isStreaming: true };
+    const opts = { onCodeflareReviewTimeout: () => { expiries++; } };
+    const answer = await service.openExtensionDialog(session, request, opts);
     assert.equal(answer, undefined);
+    assert.equal(expiries, 1);
     assert.deepEqual(service.pendingExtensionDialogStore.pendingDialogs(sessionId), []);
     assert.deepEqual(events[1], { id: sessionId, event: {
       type: 'dialog.closed', dialogId: events[0]?.event.dialog.dialogId, reason: 'timeout',
     } });
     assert.equal(events.length, 2);
+    const cancelled = createDialogService([], 60_000);
+    Object.assign(cancelled, { assertWritable() {}, sessionForStatusOrDialogClose: () => session, statusFromSession() {} });
+    const pending = cancelled.openExtensionDialog(session, request, opts);
+    const [dialog] = cancelled.pendingExtensionDialogStore.pendingDialogs(sessionId);
+    await cancelled.cancelDialog({}, dialog.dialogId);
+    assert.equal(await pending, undefined);
+    assert.equal(expiries, 1, 'explicit Cancel is not a timeout');
+    const controller = new AbortController();
+    const aborted = cancelled.openExtensionDialog(session, request, { ...opts, signal: controller.signal });
+    controller.abort();
+    assert.equal(await aborted, undefined);
+    assert.equal(expiries, 1, 'abort is not a timeout');
   }
 }
 await verifyReviewConsentExpiry();
@@ -389,16 +404,23 @@ try {
       }
     }
 
-    chat.messages = [line('user', 'text', 'A long prompt that should wrap without widening the conversation. '.repeat(16)),
-      { role: 'assistant', parts: [{ type: 'toolCall', toolName: 'read', summary: 'Grouped activity' }, { type: 'text', text: '# Reply after activity' }] }];
+    const execution = { type: 'toolExecution', toolName: 'bash', toolCallId: 'fixture', args: { command: 'echo ' + 'sample'.repeat(30) } };
+    const longPrompt = line('user', 'text', 'A long prompt that should wrap without widening the conversation. '.repeat(16));
+    const replyWithActivity = { role: 'assistant', parts: [{ type: 'toolCall', toolName: 'read', summary: 'Grouped activity' },
+      { type: 'text', text: '# Reply after activity' }] };
+    // Saved disclosure state falls back to the last message index. Index 3 was
+    // opened by the SYSTEM fixture, so give each saved group its own identity.
+    chat.messages = [longPrompt, line('assistant', 'thinking', 'Checking the file'),
+      { role: 'tool', parts: [{ ...execution, status: 'success', resultText: 'ready' }] },
+      { ...replyWithActivity, entryId: 'saved-multi-event' }];
     chat.messageTotal = chat.messages.length;
     await chat.updateComplete;
     await verifyVibeEventBars(root.querySelector('details.event-group'));
-    const prompt = root.querySelector('article[data-speaker="user"]');
-    const activity = root.querySelector('details.event-group');
-    const reply = root.querySelector('article[data-speaker="assistant"]');
-    if (!prompt || !activity || !reply) throw Error('Expected prompt, collapsed activity, and reply in the transcript');
     const viewport = root.querySelector('.chat');
+    await checkCollapsedLayout('saved multi-event');
+    chat.messages = [longPrompt, { ...replyWithActivity, entryId: 'saved-single-event' }];
+    chat.messageTotal = chat.messages.length;
+    await chat.updateComplete;
     if (getComputedStyle(viewport).scrollbarWidth !== 'none' || getComputedStyle(viewport).overflowY !== 'auto') {
       throw Error('Vibe transcript must scroll without a visible scrollbar');
     }
@@ -421,7 +443,9 @@ try {
             || countColor('warning') !== warning || countColor('error') !== error) {
           throw Error('Dim informational counts without changing warning and error cues');
         }
-        async function checkDisclosure(group, label) {
+        async function checkDisclosure(group, live) {
+          // The renderer may reuse a disclosure element across transcript updates.
+          const label = live ? 'live events' : 'events';
           const summary = group?.querySelector('summary');
           const heading = summary?.querySelector('.label');
           if (!summary || heading?.textContent.trim().toLowerCase() !== label) throw Error('Missing ' + label + ' disclosure');
@@ -489,28 +513,81 @@ try {
               throw Error(label + ' must retain header styling at full content width and reveal its details');
             }
             const body = group.querySelector('.group-body');
-            const surface = body.querySelector('.group-msg:not(.system)');
-            const baselinePaint = getComputedStyle(header).backgroundColor;
-            if (getComputedStyle(body).backgroundColor !== baselinePaint || !surface
-                || getComputedStyle(surface).backgroundColor !== baselinePaint) {
-              throw Error(label + ' must preserve both expanded background layers');
+            // Check the paint that reaches the user, including the nested renderer.
+            const quiet = (parent, selector) => {
+              const node = parent.querySelector(selector);
+              if (!node?.checkVisibility()) throw Error(label + ' missing visible ' + selector);
+              if (getComputedStyle(node).backgroundColor !== 'rgba(0, 0, 0, 0)') {
+                throw Error(label + ' must not paint an opaque stripe at ' + selector);
+              }
+              return node;
+            };
+            // Compare actual foregrounds with the opaque Graphite base beneath
+            // the translucent conversation, not with the notification tray.
+            const luminance = paint => {
+              const [r, g, b] = color(paint).split(',').map(channel => {
+                const value = Number(channel) / 255;
+                return value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4;
+              });
+              return .2126 * r + .7152 * g + .0722 * b;
+            };
+            const readable = (node, name) => {
+              assertTextSize(node, name);
+              const ink = luminance(getComputedStyle(node).color);
+              if ((ink + .05) / (luminance('#181818') + .05) < 4.5) throw Error(name + ' has insufficient contrast');
+            };
+            quiet(group, '.group-body');
+            const row = quiet(body, '.group-msg.tool');
+            if (!live) {
+              quiet(body, '.group-msg.assistant');
+              quiet(body, '.tool-line');
+              quiet(body, '.tool-line > .ui-transcript-heading');
+              quiet(body, '.thinking');
+              quiet(body, '.thinking > summary');
+              const divider = getComputedStyle(row);
+              if (!row.previousElementSibling?.checkVisibility() || divider.borderBlockStartWidth !== '1px'
+                  || divider.borderBlockStartStyle !== 'solid' || color(divider.borderBlockStartColor) !== color('var(--pi-border-muted)')) {
+                throw Error('Adjacent saved events must have a subtle visible separator');
+              }
+            }
+            const tool = row.querySelector('tool-execution-view');
+            if (!tool) throw Error(label + ' missing tool execution');
+            await tool.updateComplete;
+            const details = tool.shadowRoot;
+            details.adoptedStyleSheets = [...details.adoptedStyleSheets, sheet];
+            quiet(details, live ? '.tool-card.running' : '.tool-card.success');
+            quiet(details, '.tool-header');
+            const toggle = quiet(details, 'details.text-body > summary');
+            readable(details.querySelector('.tool-title .summary'), 'Tool command');
+            readable(details.querySelector('.status-label'), 'Tool status');
+            readable(toggle, 'Tool disclosure');
+            if (!live) {
+              const toggled = new Promise(resolve => toggle.parentElement.addEventListener('toggle', resolve, { once: true }));
+              toggle.click();
+              await toggled;
+              await tool.updateComplete;
+              const output = details.querySelector('.detail-result pre');
+              if (!output?.checkVisibility() || output.textContent !== 'ready') throw Error('Tool details must still reveal the result');
+              readable(output, 'Tool result');
             }
           } finally { await setDisclosure(initiallyOpen); }
         }
-        await checkDisclosure(completed, 'events');
+        await checkDisclosure(completed, false);
         // Drive the pinned renderer's live tail, not a manually applied CSS class.
         const original = chat.messages;
         const previousActivity = chat.activity;
         try {
-          chat.activity = { phase: 'active', label: 'running tool', detail: 'read' };
-          chat.messages = [original[0], { role: 'assistant', parts: [{ type: 'toolCall', toolName: 'read', summary: 'Live activity' }] }];
+          chat.activity = { phase: 'active', label: 'running tool', detail: 'bash' };
+          chat.messages = [original[0], { role: 'tool', parts: [{ ...execution, status: 'running' }] }];
+          chat.messageTotal = chat.messages.length;
           await chat.updateComplete;
           const live = root.querySelector('details.event-group.live');
           if (!live?.open) throw Error('A new active tail still opens its Live events by default');
-          await checkDisclosure(live, 'live events');
+          await checkDisclosure(live, true);
         } finally {
           chat.activity = previousActivity;
           chat.messages = original;
+          chat.messageTotal = original.length;
           await chat.updateComplete;
         }
       } finally { area.remove(); }
@@ -520,21 +597,37 @@ try {
     if (viewport.scrollTop <= 0) throw Error('Transcript still scrolls when the scrollbar is hidden');
     viewport.scrollTop = 0;
     chat.style.removeProperty('block-size');
-    for (const width of [390, 1000]) {
-      chat.style.inlineSize = width + 'px';
-      const p = prompt.getBoundingClientRect(), a = activity.getBoundingClientRect(), r = reply.getBoundingClientRect();
+    async function checkCollapsedLayout(label) {
+      const prompt = root.querySelector('article[data-speaker="user"]');
+      const activity = root.querySelector('details.event-group');
+      const reply = root.querySelector('article[data-speaker="assistant"]');
+      if (!prompt || !activity || !reply) throw Error(label + ': expected prompt, activity and reply');
       const menuBounds = row => row.querySelector('pi-message-actions-menu').getBoundingClientRect();
-      const userMenu = menuBounds(prompt), agentMenu = menuBounds(reply);
-      if (userMenu.left > p.left + 20 || agentMenu.right < r.right - 20
-          || Math.abs((p.bottom - userMenu.bottom) - (r.bottom - agentMenu.bottom)) > 1) {
-        throw Error('Message menus must stay at opposite corners and share their bottom offset at ' + width + 'px');
+      for (const width of [390, 1000]) {
+        chat.style.inlineSize = width + 'px';
+        await new Promise(requestAnimationFrame);
+        await chat.updateComplete;
+        const p = prompt.getBoundingClientRect(), a = activity.getBoundingClientRect(), r = reply.getBoundingClientRect();
+        const userMenu = menuBounds(prompt), agentMenu = menuBounds(reply);
+        if (userMenu.left > p.left + 20 || agentMenu.right < r.right - 20
+            || Math.abs((p.bottom - userMenu.bottom) - (r.bottom - agentMenu.bottom)) > 1) {
+          throw Error(label + ': message menus must stay at opposite corners and share their bottom offset at ' + width + 'px');
+        }
+        const chatWidth = chat.getBoundingClientRect().width;
+        const { clientWidth, scrollWidth } = viewport;
+        const above = a.top - p.bottom, below = r.top - a.bottom;
+        if (Math.abs(chatWidth - width) > 1 || Math.abs(p.width - clientWidth) > 1
+            || scrollWidth > clientWidth + 1 || Math.abs(r.width - p.width) > 1 || Math.abs(r.left - p.left) > 1
+            || above <= 0 || Math.abs(above - below) > 1 || activity.open) {
+          throw Error(label + ': expected full-width turns and equal gaps around collapsed activity: ' + JSON.stringify({
+            width, chatWidth, clientWidth, scrollWidth, promptWidth: p.width, replyWidth: r.width,
+            leftOffset: r.left - p.left, above, below, open: activity.open,
+          }));
+        }
       }
-      if (Math.abs(chat.getBoundingClientRect().width - width) > 1 || Math.abs(p.width - viewport.clientWidth) > 1
-          || viewport.scrollWidth > viewport.clientWidth + 1 || Math.abs(r.width - p.width) > 1 || Math.abs(r.left - p.left) > 1
-          || a.top <= p.bottom || Math.abs((a.top - p.bottom) - (r.top - a.bottom)) > 1 || activity.open) {
-        throw Error('At ' + width + 'px, prompt and reply must stay full width and the collapsed activity must stay with its reply');
-      }
+      return { activity, reply };
     }
+    const { activity, reply } = await checkCollapsedLayout('saved single-event');
     activity.open = true;
     activity.dispatchEvent(new Event('toggle'));
     await chat.updateComplete;
@@ -1602,6 +1695,12 @@ try {
     const image = splashIcon.getBoundingClientRect();
     if (longName.left < 0 || longName.right > area.right || image.top < 0 || image.bottom >= longName.top
       || Math.abs(image.left + image.width / 2 - area.width / 2) > 1) throw Error(width + ': branded splash overflow');
+    const defaultSize = doc.defaultView.getComputedStyle(word).fontSize;
+    doc.documentElement.dataset.brandFont = 'system';
+    const branded = doc.defaultView.getComputedStyle(word);
+    if (!branded.fontFamily.includes('system-ui') || branded.fontSize !== defaultSize
+        || word.getBoundingClientRect().width > area.width + 1) throw Error(width + ': branded loader family, size or overflow');
+    delete doc.documentElement.dataset.brandFont;
     doc.documentElement.style.removeProperty('--boot-length');
     boot.remove();
     bootCss.remove();
@@ -2050,9 +2149,45 @@ try {
       control.textContent = original;
     }
     checkLaunchLabels(button, ['+ New Session', 'Update pending', 'Updating', 'Retry upgrade', 'Migrating', 'Migrating 99%', 'Migration halted']);
-    button.style.background = 'linear-gradient(to right, gold, orange)';
+    button.disabled = true;
+    button.dataset.seedUpdate = '';
+    checkLaunchLabels(button, ['Update pending', 'Updating']);
+    for (const percent of [0, 50, 100]) {
+      button.style.setProperty('--upgrade-progress', percent + '%');
+      const status = textStyle(button);
+      if (status.color !== 'rgb(255, 255, 255)' || status.opacity !== '1' || !status.backgroundImage.includes('linear-gradient')) {
+        throw Error(width + ': dimmed or missing seed progress at ' + percent + '%');
+      }
+    }
     checkLaunchLabels(button, ['Upgrading', 'Finalizing']);
-    button.textContent = 'UPGRADING\\n45/45';
+    button.textContent = 'UPGRADING\\n22/44';
+    button.style.setProperty('--upgrade-progress', '50%');
+    // REQ-STOR-260 AC6: the label and count share one text fill across both stops.
+    function luminance(rgb) {
+      if (!rgb.startsWith('rgb(')) throw Error(width + ': expected opaque progress color: ' + rgb);
+      const [r, g, b] = rgb.slice(4, -1).split(',').map(channel => {
+        const value = Number(channel) / 255;
+        return value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4;
+      });
+      return .2126 * r + .7152 * g + .0722 * b;
+    }
+    for (const [fill, track, ink] of [['#fff', '#adbdc9', '#000'], ['#000', '#49677e', '#fff']]) {
+      button.style.setProperty('--dashboard-action-fill', fill);
+      button.style.setProperty('--dashboard-action-track', track);
+      button.style.setProperty('--dashboard-action-ink', ink);
+      const status = textStyle(button);
+      const stops = status.backgroundImage.match(/rgb[(][^)]+[)](?= 50%)/g) ?? [];
+      if (status.opacity !== '1' || stops.length !== 2 || stops[0] === stops[1]) {
+        throw Error(width + ': expected opaque disabled progress with two colors at 50%: ' + status.backgroundImage);
+      }
+      const text = luminance(status.webkitTextFillColor);
+      for (const stop of stops) {
+        const surface = luminance(stop);
+        const ratio = (Math.max(text, surface) + .05) / (Math.min(text, surface) + .05);
+        if (!(ratio >= 4.5)) throw Error(width + ': insufficient disabled progress contrast on ' + stop + ': ' + ratio);
+      }
+    }
+    for (const part of ['fill', 'track', 'ink']) button.style.removeProperty('--dashboard-action-' + part);
     const countRange = doc.createRange();
     countRange.setStart(button.firstChild, 10);
     countRange.setEnd(button.firstChild, 15);
@@ -2060,8 +2195,21 @@ try {
     if (countRange.getClientRects().length !== 1 || counter.top < box(button).top + 20) throw Error(width + ': upgrade count needs its own line');
     near(counter.left + counter.width / 2, box(button).left + box(button).width / 2, 'centered count');
     checkLaunch();
-    button.style.removeProperty('background');
+    button.style.removeProperty('--upgrade-progress');
+    delete button.dataset.seedUpdate;
+    button.disabled = false;
     button.replaceChildren(launchLabel);
+    const typeSamples = [button, find('.header-logo-text'), find('.stat-card__metric-label')];
+    const sizes = typeSamples.map(element => textStyle(element).fontSize);
+    for (const [font, family] of [['system', 'system-ui'], ['arial', 'Arial'], ['georgia', 'Georgia'], ['mono', 'monospace']]) {
+      doc.documentElement.dataset.brandFont = font;
+      if (typeSamples.some((element, index) => !textStyle(element).fontFamily.startsWith(family)
+          || textStyle(element).fontSize !== sizes[index]) || body.scrollWidth > body.clientWidth + 1) {
+        throw Error(width + ': font override must fit without resizing text: ' + font);
+      }
+    }
+    delete doc.documentElement.dataset.brandFont;
+    checkBodyType(typeSamples[2]);
     if (tips) checkRotation();
     if (tips && width === 390) {
       // A 320px phone minus its gutters, with enlarged system text.
@@ -2859,6 +3007,29 @@ export default { ...plugin, activate(context) {
 } };`;
 const mime = { '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2' };
 
+// Bundle the real frontend with the locked UI toolchain before the browser watchdog starts.
+async function analyticsAssets() {
+  const ui = new URL('../../web-ui/', import.meta.url);
+  const { build } = await import(resolveImport('vite', new URL('package.json', ui).href));
+  const base = '/analytics-fixture/';
+  const { output } = await build({
+    root: fileURLToPath(ui), base, logLevel: 'warn',
+    // The test entry lives outside web-ui, but uses its existing DOM queries.
+    resolve: { dedupe: ['@solidjs/testing-library'] },
+    build: { write: false, rolldownOptions: { input: fileURLToPath(new URL('./smoke-pi-web-analytics.mjs', import.meta.url)) } },
+  });
+  const entry = output.find(file => file.type === 'chunk' && file.isEntry);
+  assert.ok(entry, 'Analytics browser test entry');
+  const files = new Map(output.map(file => [base + file.fileName, file.type === 'chunk' ? file.code : file.source]));
+  files.set('/admin/analytics', `<!doctype html><html lang="en"><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; style-src 'self' 'unsafe-inline'">
+    <link rel="stylesheet" href="/fonts/mono.css"><div id="root"></div>
+    <script type="module" src="${base}${entry.fileName}"></script></html>`);
+  return files;
+}
+const analyticsFiles = await analyticsAssets();
+
 let reportResult;
 const browserResult = new Promise(resolve => { reportResult = resolve; });
 const fixtureStartup = { documentRequests: 0, moduleRequests: 0, resultReported: false };
@@ -2888,6 +3059,11 @@ const server = createServer(async (req, res) => {
     return;
   }
   const { pathname, searchParams } = new URL(req.url, 'http://fixture');
+  if (req.method === 'GET' && analyticsFiles.has(pathname)) {
+    const type = pathname === '/admin/analytics' ? 'text/html; charset=utf-8' : mime[extname(pathname)];
+    res.writeHead(200, { 'content-type': type ?? 'application/octet-stream' }).end(analyticsFiles.get(pathname));
+    return;
+  }
   const prefix = pathname.startsWith(attachment) ? attachment : undefined;
   const scoped = prefix ? pathname.slice(prefix.length) : undefined;
   if (['/fonts/mono.css', '/fonts/JetBrainsMono-Regular.ttf', '/fonts/JetBrainsMono-SemiBold.ttf', '/fonts/JetBrainsMono-Bold.ttf'].includes(pathname)) {
@@ -3204,101 +3380,78 @@ function connectDevTools(child, onEvent, progress) {
   });
 }
 
-// REQ-SUB-029: synthetic primary report geometry only. Solid tests own the
-// selection, response data and links. Keep the hooks in sync with AnalyticsPage.
+// REQ-SETUP-034: run in the real app frame and the embedded Chat document.
+function verifyFixedWidthCode(prose, ...samples) {
+  const doc = prose.ownerDocument;
+  const style = node => doc.defaultView.getComputedStyle(node);
+  const type = node => [style(node).fontFamily, style(node).fontSize];
+  const [family, size] = type(prose);
+  const original = samples.map(type);
+  doc.documentElement.dataset.brandFont = 'system';
+  try {
+    const [branded, currentSize] = type(prose);
+    if (branded === family || !branded.includes('system-ui') || currentSize !== size) {
+      throw Error('Proportional branding must change only the interface family');
+    }
+    samples.forEach((node, index) => {
+      const [mono, pixels] = original[index];
+      const [current, currentPixels] = type(node);
+      if (!node.checkVisibility() || !mono.includes('JetBrains Mono') || current !== mono || currentPixels !== pixels) {
+        throw Error(node.tagName + ' must retain its fixed-width family and size: ' + original[index] + ' -> ' + type(node));
+      }
+    });
+  } finally { delete doc.documentElement.dataset.brandFont; }
+}
+
+// REQ-SUB-029/031/038/039: exercise the routed Solid page, not a copy of its DOM.
 async function verifyAnalyticsLayout(page, send) {
-  const styles = await Promise.all(['styles/design-tokens', 'styles/animations', 'styles/components', 'styles/typography',
-    'index', 'styles/administration'].map(file => readFile(new URL(`../../web-ui/src/${file}.css`, import.meta.url), 'utf8')));
-  const html = `<!doctype html><link rel="stylesheet" href="/fonts/mono.css">
-    <style>${styles.join('\n').replace(/^@import .*;$/gm, '')}</style>
-    <div class="admin-shell"><aside class="admin-sidebar"></aside><header class="admin-mobile-header">Administration</header>
-    <main class="admin-main"><div class="admin-page admin-analytics-page">
-      <header class="admin-page-header"><h1>Analytics</h1><a class="admin-primary-button" href="#csv">Export CSV</a></header>
-      <form class="admin-filter-bar">
-        <div class="admin-segmented" role="group" aria-label="Usage period">
-          <button type="button">Day</button><button type="button">Week</button><button type="button">Month</button>
-          <button type="button">Year</button><button type="button" class="is-active">Custom</button>
-        </div>
-        <label>From<input type="date" value="2025-12-28"></label><label>To<input type="date" value="2026-01-04"></label>
-        <button class="admin-primary-button">Apply</button>
-      </form>
-      <section class="admin-panel">
-        <div class="admin-panel-heading"><h2>Usage by user</h2><p class="admin-analytics-range">28 Dec 2025 – 4 Jan 2026 · UTC</p></div>
-        <div class="admin-table-scroll"><table class="admin-data-table admin-analytics-users">
-          <thead><tr><th>User</th><th>Account</th><th>Runtime</th><th>Share of runtime</th><th>Days used</th></tr></thead>
-          <tbody><tr>
-            <td><a href="#detail">averylongunbrokenaccountidentityforlayoutverification@department.example.test</a></td>
-            <td><span class="admin-status admin-status-enabled">Active</span></td>
-            <td class="admin-mono">12345h 59m</td><td class="admin-mono">100%</td><td class="admin-mono">8</td>
-          </tr></tbody>
-        </table></div>
-      </section>
-    </div></main></div>`;
   const frame = `document.getElementById('analytics-check')`;
   try {
-    for (const [width, textScale] of [[1440, 100], [1024, 100], [768, 100], [375, 100], [375, 125]]) {
+    for (const [width, textScale = 100, zoom = 100] of [
+      [1440], [1024], [899], [820], [768], [375], [375, 125], [1440, 100, 125],
+    ]) {
       const touch = width <= 1024;
-      await send('Emulation.setTouchEmulationEnabled', { enabled: touch });
-      await page(`(async () => {
-        const viewport = document.createElement('iframe');
-        viewport.id = 'analytics-check';
-        viewport.style.cssText = 'position:fixed;inset:0;border:0;width:${width}px;height:844px;z-index:2147483647';
-        viewport.srcdoc = ${JSON.stringify(html)};
-        await new Promise(resolve => { viewport.onload = resolve; document.body.append(viewport); });
-        const doc = viewport.contentDocument;
-        doc.documentElement.style.fontSize = '${textScale}%';
-        await doc.fonts.ready;
-        doc.querySelector('.admin-segmented button').focus();
-      })()`);
-      for (const type of ['rawKeyDown', 'keyUp']) {
-        await send('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+      const label = `Analytics ${width}px at ${textScale}% text, ${zoom}% CSS zoom`;
+      try {
+        await send('Emulation.setTouchEmulationEnabled', { enabled: touch });
+        await page(`(async () => {
+          const viewport = document.createElement('iframe');
+          viewport.id = 'analytics-check';
+          viewport.style.cssText = 'position:fixed;inset:0;border:0;width:${width}px;height:844px;z-index:2147483647';
+          viewport.src = '/admin/analytics';
+          await new Promise(resolve => { viewport.onload = resolve; document.body.append(viewport); });
+          await viewport.contentWindow.analytics.prepare(${width}, ${textScale}, ${touch}, ${zoom});
+        })()`);
+        for (const type of ['rawKeyDown', 'keyUp']) {
+          await send('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+        }
+        const directory = process.env.CI_ANALYTICS_SCREENSHOTS;
+        if (directory) {
+          await mkdir(directory, { recursive: true });
+          const { data } = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true,
+            clip: { x: 0, y: 0, width, height: 844, scale: 1 } });
+          await writeFile(join(directory, `${width}-${textScale}-${zoom}.png`), Buffer.from(data, 'base64'));
+        }
+        await page(`${frame}.contentWindow.analytics.verify()`);
+        // Unlike the isolated Dashboard fixture, this frame loads the production index.css reset.
+        if (width === 1024) await page(`(() => {
+          const doc = ${frame}.contentDocument;
+          const shell = doc.querySelector('.admin-shell');
+          const pre = shell.appendChild(doc.createElement('pre'));
+          const code = shell.appendChild(doc.createElement('code'));
+          pre.textContent = 'const width = 42;';
+          code.textContent = 'width';
+          (${verifyFixedWidthCode.toString()})(shell, pre, code);
+        })()`);
+        console.log(`${label} passed: ${touch ? '44px touch targets, ' : ''}keyboard focus, month grid, UTC bounds, saved rate and aligned user rows`);
+      } catch (error) {
+        throw Error(`${label}: ${error.message}`, { cause: error });
+      } finally {
+        await page(`${frame}?.remove()`);
       }
-      await page(`(${checkReport})(${frame}.contentDocument, ${width}, ${touch})`);
-      await page(`${frame}.remove()`);
-      console.log(`Analytics layout passed: ${width}px at ${textScale}% text, ${touch ? '44px touch targets, ' : ''}keyboard focus, UTC range and user cells`);
     }
   } finally {
     await send('Emulation.setTouchEmulationEnabled', { enabled: false });
-    await page(`${frame}?.remove()`);
-  }
-
-  function checkReport(doc, width, touch) {
-    const fail = message => { throw Error(`Analytics ${width}px at ${doc.documentElement.style.fontSize} text: ${message}`); };
-    const win = doc.defaultView;
-    if (win.innerWidth !== width || win.matchMedia('(pointer: coarse)').matches !== touch) fail('unexpected viewport or pointer');
-    const [day, week] = doc.querySelectorAll('.admin-segmented button');
-    const focus = win.getComputedStyle(week), idle = win.getComputedStyle(day);
-    const outline = parseFloat(focus.outlineWidth) > 0 && focus.outline !== idle.outline && focus.outlineColor !== 'rgba(0, 0, 0, 0)';
-    const glow = focus.boxShadow !== 'none' && focus.boxShadow !== idle.boxShadow && !focus.boxShadow.startsWith('rgba(0, 0, 0, 0)');
-    if (doc.activeElement !== week || !week.matches(':focus-visible') || !(outline || glow)) fail('Tab must visibly focus Week');
-
-    for (const box of doc.querySelectorAll('.admin-shell, .admin-main, .admin-page, form, .admin-segmented, .admin-panel, .admin-table-scroll, td')) {
-      if (box.scrollWidth > box.clientWidth + 1) fail(`${box.className || box.tagName} overflows: ${box.scrollWidth} > ${box.clientWidth}`);
-    }
-    const visible = element => element.checkVisibility({ opacityProperty: true, visibilityProperty: true });
-    for (const control of doc.querySelectorAll('button, input, a')) {
-      control.scrollIntoView({ block: 'center', behavior: 'instant' });
-      const rect = control.getBoundingClientRect();
-      if (!visible(control) || !control.contains(doc.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))
-          || (touch && (rect.width < 44 || rect.height < 44))) {
-        fail(`unreachable or undersized ${control.textContent || control.value}: ${rect.width}×${rect.height}`);
-      }
-    }
-    // Check both ends of each rendered line: a clipped/ellipsized value can
-    // otherwise pass page-width and element visibility checks.
-    const [user, account, runtime, share, days] = doc.querySelector('tbody tr').cells;
-    for (const value of [doc.querySelector('.admin-analytics-range'), user.querySelector('a'), account.querySelector('span'), runtime, share, days]) {
-      value.scrollIntoView({ block: 'center', behavior: 'instant' });
-      const range = doc.createRange();
-      range.selectNodeContents(value);
-      const lines = [...range.getClientRects()].filter(line => line.width > 0);
-      if (!visible(value) || !lines.length || (value === runtime && lines.length !== 1)) fail(`hidden or split ${value.textContent}`);
-      for (const line of lines) {
-        for (const x of [line.left + 1, line.right - 1]) {
-          if (!value.contains(doc.elementFromPoint(x, line.y + line.height / 2))) fail(`clipped or covered ${value.textContent}`);
-        }
-      }
-    }
   }
 }
 
@@ -3388,7 +3541,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     await send('Emulation.setTouchEmulationEnabled', { enabled: false });
     await send('Emulation.clearDeviceMetricsOverride');
   }
-  await runSeparately('Analytics report layout', () => verifyAnalyticsLayout(page, send), 10_000);
+  await runSeparately('Analytics report layout', () => verifyAnalyticsLayout(page, send), 25_000);
   const until = async (label, read, accepts, timeoutMs = 6000) => {
     const expires = Date.now() + timeoutMs;
     let last;
@@ -4654,6 +4807,19 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           && Math.abs(prompt.getBoundingClientRect().top - saved.getBoundingClientRect().bottom - 3) <= 0.1;
       })()`), Boolean);
       await runSeparately('Vibe history menus', verifyVibeHistoryMenus);
+      const markdown = 'Example:\n\n~~~\nconst width = 42;\n~~~';
+      await page(`(() => {
+        const chat = ${appRoot}.querySelector('chat-view');
+        chat.messages = [{ role: 'assistant', entryId: 'branding-code', parts: [{ type: 'text', text: ${JSON.stringify(markdown)} }] }];
+      })()`);
+      await until('Chat code retains its font beside branded prose', () => page(`(() => {
+        const chat = ${appRoot}.querySelector('chat-view');
+        const reply = chat.shadowRoot.querySelector('article[data-speaker="assistant"] formatted-text')?.shadowRoot;
+        const code = reply?.querySelector('pre code');
+        if (!code?.checkVisibility()) return false;
+        (${verifyFixedWidthCode.toString()})(reply.querySelector('.enhanced-content p'), code);
+        return true;
+      })()`), Boolean);
     } finally {
       await page(`(${appRoot}).querySelector('chat-view').messages = ${JSON.stringify(setupEvents)}`);
     }
@@ -5885,6 +6051,15 @@ async function verifyVibeComposerHint(page, send, until) {
     }
   }
   await checkHint('Vibe composer');
+  assert.equal(await page(`(() => {
+    const content = ${emptyContent};
+    const size = getComputedStyle(content).fontSize;
+    document.documentElement.dataset.brandFont = 'system';
+    try {
+      const branded = getComputedStyle(content);
+      return branded.fontFamily.includes('system-ui') && branded.fontSize === size;
+    } finally { delete document.documentElement.dataset.brandFont; }
+  })()`), true, 'the embedded composer follows branding at its existing text size');
   try {
     for (const width of [320, 361]) {
       await send('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile: false });

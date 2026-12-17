@@ -1,358 +1,91 @@
-/* ==========================================================================
-   User Management — admin panel for access tiers
-   ========================================================================== */
-
-/* Outer page shell — fixed-viewport scroll container, mirrors .setup-wizard
-   so the page itself scrolls when the user list overflows the viewport. */
-.user-mgmt-page {
-  position: fixed;
-  inset: 0;
+/* The Administration shell owns scrolling, navigation and page insets. */
+.user-mgmt { overflow-wrap: anywhere; }
+.user-mgmt .user-mgmt-header,
+.user-mgmt-limit,
+.user-mgmt-section-header,
+.user-mgmt-actions {
   display: flex;
-  flex-direction: column;
+  flex-flow: row wrap;
   align-items: center;
-  background: var(--color-bg-gradient);
-  overflow-y: auto;
+  justify-content: flex-start;
+  gap: var(--space-2);
 }
-
-.user-mgmt {
-  width: 100%;
-  max-width: 800px;
-  margin: 0 auto;
-  padding: var(--space-6) var(--space-4);
-}
-
-/* ==========================================================================
-   Header
-   ========================================================================== */
-
-.user-mgmt-header {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  margin-bottom: var(--space-6);
-}
-
-.user-mgmt-back {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  background: transparent;
-  border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-md);
-  color: var(--color-text-secondary);
-  cursor: pointer;
-  transition:
-    border-color var(--transition-fast, 100ms ease-out),
-    color var(--transition-fast, 100ms ease-out);
-}
-
-.user-mgmt-back:hover {
-  border-color: var(--color-border-default);
-  color: var(--color-text-primary);
-}
-
-.user-mgmt-title {
-  margin: 0;
-  font-size: var(--text-xl);
-  font-weight: var(--font-bold);
-  color: var(--color-text-primary);
-}
-
-.user-mgmt-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px var(--space-2);
-  font-size: var(--text-xs);
-  font-weight: var(--font-semibold);
-  color: var(--color-accent);
-  background: var(--color-accent-muted);
-  border-radius: var(--radius-full);
-}
-
-/* ==========================================================================
-   Search
-   ========================================================================== */
-
-.user-mgmt-search-input {
-  width: 100%;
+.user-mgmt-header h1 { margin-right: auto; }
+.user-mgmt-limit { margin-bottom: var(--space-3); }
+.user-mgmt-limit input { width: 9rem; }
+.user-mgmt :is(button, input, select) { min-height: 44px; max-width: 100%; }
+.user-mgmt-search-input,
+.user-mgmt-tier-select {
   padding: var(--space-2) var(--space-3);
-  margin-bottom: var(--space-4);
-  background: var(--color-bg-surface);
-  border: 1px solid var(--color-border-subtle);
+  background: var(--color-bg-tertiary);
+  border: 1px solid var(--color-border-default);
   border-radius: var(--radius-md);
   color: var(--color-text-primary);
   font-size: var(--text-sm);
-  outline: none;
-  transition: border-color var(--transition-fast, 100ms ease-out);
 }
-
-.user-mgmt-search-input::placeholder {
-  color: var(--color-text-muted);
-}
-
-.user-mgmt-search-input:focus {
-  border-color: var(--color-accent);
-}
-
-/* ==========================================================================
-   Error
-   ========================================================================== */
-
+.user-mgmt-search-input { width: 100%; margin-bottom: var(--space-4); }
+.user-mgmt-search-input::placeholder { color: var(--color-text-muted); }
 .user-mgmt-error {
   padding: var(--space-3) var(--space-4);
   margin-bottom: var(--space-4);
-  font-size: var(--text-sm);
   color: #fca5a5;
   background: var(--color-error-bg);
   border: 1px solid var(--color-error-border);
   border-radius: var(--radius-md);
-  line-height: var(--leading-normal);
 }
 
-/* ==========================================================================
-   Sections (grouped by tier)
-   ========================================================================== */
-
-.user-mgmt-section {
-  margin-bottom: var(--space-6);
-}
-
-.user-mgmt-section-header {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin-bottom: var(--space-3);
-  padding-bottom: var(--space-2);
-  border-bottom: 1px solid var(--color-border-subtle);
-}
-
-.user-mgmt-section-title {
-  margin: 0;
-  font-size: var(--text-sm);
-  font-weight: var(--font-semibold);
+.user-mgmt-section { margin-bottom: var(--space-6); }
+.user-mgmt-section-title { margin: 0; font-size: var(--text-lg); }
+.user-mgmt-section-title--pending { color: var(--color-warning); }
+.user-mgmt-section-title--blocked { color: #fca5a5; }
+.user-mgmt-meta, .user-mgmt-count, .user-mgmt-tier-fixed {
   color: var(--color-text-secondary);
+  font-size: var(--text-sm);
 }
-
-.user-mgmt-section-title--pending {
-  color: #fbbf24;
-}
-
-.user-mgmt-section-title--standard {
-  color: var(--color-success);
-}
-
-.user-mgmt-section-title--advanced {
-  color: var(--color-accent);
-}
-
-.user-mgmt-section-title--blocked {
-  color: var(--color-error);
-}
-
-.user-mgmt-count {
-  font-size: var(--text-xs);
-  color: var(--color-text-muted);
-  font-weight: var(--font-medium);
-}
-
-/* ==========================================================================
-   Bulk Actions
-   ========================================================================== */
-
-.user-mgmt-bulk-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin-bottom: var(--space-3);
-}
-
-.user-mgmt-btn--approve {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  padding: var(--space-1) var(--space-3);
-  font-size: var(--text-xs);
-  font-weight: var(--font-semibold);
-  color: #fff;
-  background: var(--color-success);
-  border: none;
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  transition: background var(--transition-fast, 100ms ease-out);
-}
-
-.user-mgmt-btn--approve:hover {
-  background: var(--color-success-hover);
-}
-
-.user-mgmt-btn--block {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  padding: var(--space-1) var(--space-3);
-  font-size: var(--text-xs);
-  font-weight: var(--font-semibold);
-  color: var(--color-text-muted);
-  background: none;
-  border: 1px solid var(--color-border-default);
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  transition: all var(--transition-fast, 100ms ease-out);
-}
-
-.user-mgmt-btn--block:hover {
-  color: var(--color-error);
-  border-color: var(--color-error);
-}
-
-/* ==========================================================================
-   User List
-   ========================================================================== */
-
 .user-mgmt-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
+  margin-top: var(--space-3);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
 }
-
 .user-mgmt-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: var(--space-3);
-  padding: var(--space-2) var(--space-3);
-  background: var(--color-bg-surface);
-  border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-md);
-  transition: border-color var(--transition-fast, 100ms ease-out);
+  padding: var(--space-3) var(--space-4);
 }
-
-.user-mgmt-row:hover {
-  border-color: var(--color-border-default);
-}
-
-/* ==========================================================================
-   User Info (left side of row)
-   ========================================================================== */
-
-.user-mgmt-user-info {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.user-mgmt-email {
-  font-size: var(--text-sm);
-  font-weight: var(--font-medium);
-  color: var(--color-text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.user-mgmt-meta {
-  font-size: var(--text-xs);
-  color: var(--color-text-muted);
-}
-
+.user-mgmt-row + .user-mgmt-row { border-top: 1px solid var(--color-border-subtle); }
+.user-mgmt-row:focus-within { background: var(--color-bg-tertiary); }
+.user-mgmt-user-info { display: grid; min-width: 0; flex: 1 1 16rem; gap: var(--space-1); }
+.user-mgmt-email { font-weight: var(--font-medium); }
 .user-mgmt-admin-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px var(--space-2);
   margin-left: var(--space-2);
-  font-size: 10px;
-  font-weight: var(--font-semibold);
-  letter-spacing: 0.02em;
-  color: var(--color-accent);
-  background: var(--color-accent-muted);
-  border-radius: var(--radius-full);
+  font-size: var(--text-xs);
+  color: color-mix(in srgb, var(--color-accent) 45%, white);
 }
-
-/* ==========================================================================
-   Tier Select (right side of row)
-   ========================================================================== */
-
-.user-mgmt-tier-select {
-  padding: var(--space-1) var(--space-2);
-  background: var(--color-bg-tertiary);
-  border: 1px solid var(--color-border-subtle);
+.user-mgmt-bulk-actions { margin-top: var(--space-2); }
+.user-mgmt-actions { min-width: 0; }
+.user-mgmt-actions button, .user-mgmt-btn--approve {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border-default);
   border-radius: var(--radius-md);
+  background: transparent;
   color: var(--color-text-primary);
-  font-size: var(--text-xs);
   cursor: pointer;
-  outline: none;
-  transition: border-color var(--transition-fast, 100ms ease-out);
+  font-size: var(--text-sm);
 }
-
-.user-mgmt-tier-select:focus {
-  border-color: var(--color-accent);
+.user-mgmt-bulk-actions .user-mgmt-btn--approve {
+  background: var(--dashboard-action-fill, #075b99);
+  color: var(--dashboard-action-ink, #fff);
 }
-
-.user-mgmt-tier-fixed {
-  padding: var(--space-1) var(--space-2);
-  font-size: var(--text-xs);
-  color: var(--color-text-muted);
-  font-style: italic;
-}
-
-.user-mgmt-updating {
-  font-size: var(--text-xs);
-  color: var(--color-text-muted);
-  font-style: italic;
-}
-
-.user-mgmt-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.user-mgmt-btn--delete {
-  width: 28px;
-  height: 28px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: none;
-  border: 1px solid var(--color-error-border);
-  border-radius: var(--radius-md);
-  color: var(--color-error);
-  font-size: var(--text-lg);
-  font-weight: var(--font-semibold);
-  cursor: pointer;
-  transition: all var(--transition-fast, 100ms ease-out);
-  flex-shrink: 0;
-}
-
-.user-mgmt-btn--delete:hover:not(:disabled) {
-  background: rgb(var(--color-error-rgb) / 0.15);
-  border-color: var(--color-error);
-}
-
-.user-mgmt-btn--delete:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-/* ==========================================================================
-   Responsive
-   ========================================================================== */
+.user-mgmt-actions .user-mgmt-btn--delete { color: #fca5a5; border-color: transparent; }
+.user-mgmt-actions button:hover, .user-mgmt-btn--approve:hover:not(:disabled) { border-color: currentColor; }
+.user-mgmt-btn--approve:disabled { cursor: wait; opacity: .6; }
 
 @media (max-width: 640px) {
-  .user-mgmt {
-    padding: var(--space-4);
-  }
-
-  .user-mgmt-row {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--space-2);
-  }
-
-  .user-mgmt-tier-select {
-    width: 100%;
-  }
+  .user-mgmt-actions { width: 100%; }
+  .user-mgmt-tier-select { flex: 1 1 7rem; }
+  .user-mgmt-btn--delete { margin-left: auto; }
 }

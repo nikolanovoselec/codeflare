@@ -1,7 +1,8 @@
 import type { Env } from '../types';
 import { createLogger } from './logger';
 import { sendUsageReportEmail } from './email';
-import { getUsageReportNextKey } from './kv-keys';
+import { ADMIN_CONFIGURATION_KEYS, getUsageReportNextKey } from './kv-keys';
+import { isUsageRate, type UsageRate } from './usage-rate';
 import {
   buildReportArtifacts,
   latestClosedMonth,
@@ -9,6 +10,8 @@ import {
   reportIdempotencyKey,
   scheduledDispatchId,
   type EnabledReportSettings,
+  type ReportSettingsInput,
+  type StoredReportSettings,
 } from './usage-reports';
 
 export interface ReportDeliveryRow {
@@ -17,6 +20,7 @@ export interface ReportDeliveryRow {
   dispatch_id: string;
   settings_revision: number;
   report_month: string;
+  usage_rate: string | null;
   recipient: string;
   state: 'pending' | 'sending' | 'accepted' | 'failed';
   attempt: number;
@@ -41,7 +45,7 @@ export async function completeReportDelivery(
   db: D1Database,
   id: string,
   claimToken: string,
-  result: 'accepted' | 'attachment_too_large' | 'provider_unavailable',
+  result: 'accepted' | 'attachment_too_large' | 'provider_unavailable' | 'invalid_usage_rate',
   now: Date,
 ): Promise<boolean> {
   const state = result === 'accepted' ? 'accepted' : 'failed';
@@ -125,10 +129,6 @@ export async function runUsageRetention(db: D1Database, now: Date, claimToken: s
   await db.batch(statements);
 }
 
-interface StoredReportSettings extends EnabledReportSettings {
-  settingsRevision: number;
-}
-
 interface ReportCursor {
   settingsRevision: number;
   nextDeliveryAt: string;
@@ -142,13 +142,25 @@ export async function createReportDispatch(
   reportMonth: string,
   recipients: string[],
   now: Date,
+  rate?: UsageRate,
 ): Promise<void> {
   if (recipients.length === 0) return;
+  if (rate !== undefined && !isUsageRate(rate)) throw new Error('Invalid usage report rate');
+  const snapshot = rate ? JSON.stringify({ amount: rate.amount, unit: rate.unit, currency: rate.currency }) : null;
   const timestamp = now.toISOString();
   await db.batch(recipients.map((recipient) => db.prepare(`INSERT OR IGNORE INTO report_deliveries
-    (id, delivery_kind, dispatch_id, settings_revision, report_month, recipient, state, attempt, created_at, updated_at)
-    VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'pending', 0, ?7, ?7)`)
-    .bind(crypto.randomUUID(), kind, dispatchId, settingsRevision, reportMonth, recipient, timestamp)));
+    (id, delivery_kind, dispatch_id, settings_revision, report_month, recipient, state, attempt, created_at, updated_at, usage_rate)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'pending', 0, ?7, ?7, ?8)`)
+    .bind(crypto.randomUUID(), kind, dispatchId, settingsRevision, reportMonth, recipient, timestamp, snapshot)));
+}
+
+function parseRateSnapshot(raw: string): UsageRate | undefined {
+  try {
+    const rate: unknown = JSON.parse(raw);
+    return isUsageRate(rate) ? rate : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 async function reportRows(db: D1Database, reportMonth: string): Promise<Array<{ email: string; runtimeSeconds: number; sessionCount: number }>> {
@@ -168,10 +180,16 @@ export async function recoverReportDeliveries(env: Env, now: Date): Promise<void
     const claimToken = crypto.randomUUID();
     const claimed = await claimReportDelivery(env.USAGE_DB, candidate.id, now, claimToken);
     if (!claimed) continue;
-    let report = artifacts.get(claimed.report_month);
+    const key = claimed.usage_rate === null ? claimed.report_month : `${claimed.report_month}:${claimed.usage_rate}`;
+    let report = artifacts.get(key);
     if (!report) {
-      report = buildReportArtifacts(claimed.report_month, await reportRows(env.USAGE_DB, claimed.report_month));
-      artifacts.set(claimed.report_month, report);
+      const rate = claimed.usage_rate === null ? undefined : parseRateSnapshot(claimed.usage_rate);
+      if (claimed.usage_rate !== null && !rate) {
+        await completeReportDelivery(env.USAGE_DB, claimed.id, claimToken, 'invalid_usage_rate', now);
+        continue;
+      }
+      report = buildReportArtifacts(claimed.report_month, await reportRows(env.USAGE_DB, claimed.report_month), rate);
+      artifacts.set(key, report);
     }
     const result = await sendUsageReportEmail({
       recipient: claimed.recipient,
@@ -187,17 +205,37 @@ export async function recoverReportDeliveries(env: Env, now: Date): Promise<void
   }
 }
 
+async function writeNextCursor(kv: KVNamespace, settings: EnabledReportSettings, revision: number, now: Date) {
+  await kv.put(getUsageReportNextKey(revision), JSON.stringify({
+    settingsRevision: revision,
+    nextDeliveryAt: nextReportDelivery(settings, now).toISOString(),
+    updatedAt: now.toISOString(),
+  }), { expirationTtl: 90 * 24 * 60 * 60 });
+}
+
+export async function saveReportSettings(kv: KVNamespace, values: ReportSettingsInput, proposedRevision: number, runId: string) {
+  const previous = await kv.get<StoredReportSettings>(ADMIN_CONFIGURATION_KEYS.USAGE_REPORT_SETTINGS, 'json');
+  // A run can publish settings but fail before advancing the global revision. Never reuse its live cursor.
+  const settingsRevision = Math.max(proposedRevision, (previous?.settingsRevision ?? 0) + 1);
+  const settings: StoredReportSettings = { ...values, settingsRevision, ...(values.rate && { exportRevision: runId }) };
+  if (values.enabled) {
+    const sameSchedule = previous?.enabled && previous.day === values.day && previous.hour === values.hour
+      && previous.timezone === values.timezone && JSON.stringify(previous.recipients) === JSON.stringify(values.recipients);
+    const revision = sameSchedule ? previous.scheduleRevision ?? previous.settingsRevision : settingsRevision;
+    if (sameSchedule) settings.scheduleRevision = revision;
+    const cursor = sameSchedule ? await kv.get<ReportCursor>(getUsageReportNextKey(revision), 'json') : null;
+    if (cursor?.settingsRevision !== revision) await writeNextCursor(kv, values, revision, new Date());
+  }
+  await kv.put(ADMIN_CONFIGURATION_KEYS.USAGE_REPORT_SETTINGS, JSON.stringify(settings));
+}
+
 export async function createDueScheduledDispatch(env: Env, now: Date): Promise<void> {
-  const settings = await env.KV.get<StoredReportSettings>('admin:usage-reports:settings', 'json');
+  const settings = await env.KV.get<StoredReportSettings>(ADMIN_CONFIGURATION_KEYS.USAGE_REPORT_SETTINGS, 'json');
   if (!settings?.enabled) return;
-  const cursorKey = getUsageReportNextKey(settings.settingsRevision);
-  const cursor = await env.KV.get<ReportCursor>(cursorKey, 'json');
-  if (!cursor || cursor.settingsRevision !== settings.settingsRevision) {
-    await env.KV.put(cursorKey, JSON.stringify({
-      settingsRevision: settings.settingsRevision,
-      nextDeliveryAt: nextReportDelivery(settings, now).toISOString(),
-      updatedAt: now.toISOString(),
-    }), { expirationTtl: 90 * 24 * 60 * 60 });
+  const scheduleRevision = settings.scheduleRevision ?? settings.settingsRevision;
+  const cursor = await env.KV.get<ReportCursor>(getUsageReportNextKey(scheduleRevision), 'json');
+  if (cursor?.settingsRevision !== scheduleRevision) {
+    await writeNextCursor(env.KV, settings, scheduleRevision, now);
     return;
   }
   if (cursor.nextDeliveryAt > now.toISOString()) return;
@@ -205,17 +243,14 @@ export async function createDueScheduledDispatch(env: Env, now: Date): Promise<v
   await createReportDispatch(
     env.USAGE_DB,
     'scheduled',
-    scheduledDispatchId(settings.settingsRevision, reportMonth),
-    settings.settingsRevision,
+    scheduledDispatchId(scheduleRevision, reportMonth),
+    scheduleRevision,
     reportMonth,
     settings.recipients,
     now,
+    settings.rate,
   );
-  await env.KV.put(cursorKey, JSON.stringify({
-    settingsRevision: settings.settingsRevision,
-    nextDeliveryAt: nextReportDelivery(settings, now).toISOString(),
-    updatedAt: now.toISOString(),
-  }), { expirationTtl: 90 * 24 * 60 * 60 });
+  await writeNextCursor(env.KV, settings, scheduleRevision, now);
 }
 
 export async function runUsageReportScheduler(env: Env, now = new Date()): Promise<void> {

@@ -112,8 +112,13 @@
 .dashboard-container :is(a, button),
 .dashboard-container :is(a, button):hover { text-decoration: none; }
 .dashboard-new-session-btn:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
-.dashboard-new-session-btn[style*="linear-gradient"] {
-  color: var(--color-accent-contrast);
+/* A disabled update is still a live status. Keep its ink opaque on both stops. */
+.dashboard-new-session-btn[data-seed-update] {
+  opacity: 1;
+  -webkit-text-fill-color: var(--dashboard-action-ink, #fff);
+  background-image: linear-gradient(to right,
+    var(--dashboard-action-fill, #075b99) var(--upgrade-progress, 100%),
+    var(--dashboard-action-track, #102638) var(--upgrade-progress, 100%));
   white-space: pre;
   text-align: center;
 }

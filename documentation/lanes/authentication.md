@@ -413,11 +413,11 @@ For REQ-AUTH-017 AC2, use a non-Enterprise deployment and an approved existing i
 
 ### Admin user panel acceptance
 
-For [REQ-AUTH-023](../../sdd/spec/authentication.md#req-auth-023-admin-user-browsing-and-mode-specific-controls) AC1–AC4 and [REQ-AUTH-018](../../sdd/spec/authentication.md#req-auth-018-user-management-admin-panel) AC1–AC3, use approved SaaS and onboarding admin deployments with existing disposable users across tiers and known capacity. Open `/admin/users`, compare tier headings and current/maximum counts, then search for a known user.
+For [REQ-AUTH-023](../../sdd/spec/authentication.md#req-auth-023-admin-user-browsing-and-mode-specific-controls) AC1–AC4 and [REQ-AUTH-018](../../sdd/spec/authentication.md#req-auth-018-user-management-admin-panel) AC1–AC5, use approved SaaS and onboarding admin deployments with existing disposable users across tiers and known capacity. Open `/admin/users`, compare tier headings and current/maximum counts, then search for a known user.
 
-With separately approved mutations, approve pending users, change SaaS tier/session mode, and use onboarding Approve/Block and bulk approval. The bulk action applies to pending users in the current filtered display, not users excluded by the email search. Pass each operation only when its successful response updates visible state; onboarding approval must grant unlimited/advanced full access. Preserve admin-only/mode gates.
+With separately approved mutations, approve pending users, change SaaS tier/session mode, and use onboarding Approve/Block and bulk approval. The bulk action shows the count of pending users in the current search. It must not include filtered-out accounts or allow a second approval while those accounts are updating. Pass each operation only when its successful response updates visible state; onboarding approval must grant unlimited/advanced full access. Preserve admin-only/mode gates.
 
-For [REQ-AUTH-026](../../sdd/spec/authentication.md#req-auth-026-admin-user-offboarding) AC1, delete only an explicitly authorized disposable user and verify a successful response updates the displayed state. A disappeared row does not establish AC2–3's independent cleanup and revocation outcomes.
+For [REQ-AUTH-026](../../sdd/spec/authentication.md#req-auth-026-admin-user-offboarding) AC1, check that **Delete data** identifies the intended account in the confirmation. Cancel and verify the row remains. Then delete only an explicitly authorized disposable user and verify a successful response updates the displayed state. A disappeared row does not establish AC2–3's independent cleanup and revocation outcomes.
 
 ### Account status API acceptance
 

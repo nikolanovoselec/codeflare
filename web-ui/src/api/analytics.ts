@@ -29,6 +29,7 @@ export type AnalyticsQuery = Pick<AnalyticsReport, 'period' | 'start' | 'end'> &
   sort?: AnalyticsReport['sort'];
   direction?: AnalyticsReport['direction'];
   cursor?: string;
+  roster?: 'all' | 'recorded';
   limit?: number;
 };
 

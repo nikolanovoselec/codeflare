@@ -240,18 +240,16 @@ const Dashboard: Component<DashboardProps> = (props) => {
     });
   }));
   const managedUpgradePercent = createMemo(() => {
+    if (sessionStore.managedReleaseStatus !== 'upgrading' || sessionStore.preseedUpgradeFailed || migrationStatus()) return undefined;
     const progress = sessionStore.managedReleaseProgress;
-    if (!progress) return 0;
-    if (progress.total === 0) return 0;
-    return Math.min(100, Math.max(0, (progress.completed / progress.total) * 100));
+    if (!progress?.total) return '0%';
+    return `${Math.min(100, Math.max(0, (progress.completed / progress.total) * 100))}%`;
   });
-  const managedUpgradeStyle = createMemo(() => {
-    if (sessionStore.managedReleaseStatus !== 'upgrading' || sessionStore.preseedUpgradeFailed) return undefined;
-    const percent = managedUpgradePercent();
-    return `background: linear-gradient(to right, var(--color-accent) 0%, var(--color-accent) ${percent}%, color-mix(in srgb, var(--color-accent) 72%, black) ${percent}%, color-mix(in srgb, var(--color-accent) 72%, black) 100%);`;
-  });
-  const managedUpgradeLabel = createMemo(() => {
-    if (sessionStore.managedReleaseStatus !== 'upgrading') return undefined;
+  const seedUpdateLabel = createMemo(() => {
+    if (migrationStatus()) return undefined;
+    if (sessionStore.managedReleaseStatus === 'update_pending') return 'Update pending';
+    if (showUpgradeRecovery()) return 'Retry upgrade';
+    if (sessionStore.managedReleaseStatus !== 'upgrading') return sessionStore.preseedUpgrading ? 'Updating' : undefined;
     const progress = sessionStore.managedReleaseProgress;
     if (progress?.phase === 'finalizing') return 'Finalizing';
     if (progress?.phase === 'writing') return `UPGRADING\n${progress.completed}/${progress.total}`;
@@ -546,9 +544,10 @@ const Dashboard: Component<DashboardProps> = (props) => {
                     <button
                       type="button"
                       ref={setNewSessionBtnRef}
-                      class={`dashboard-new-session-btn ${sessionStore.isAtSessionLimit() ? 'dashboard-new-session-btn--limited' : ''}`}
+                      class={`dashboard-new-session-btn ${!seedUpdateLabel() && sessionStore.isAtSessionLimit() ? 'dashboard-new-session-btn--limited' : ''}`}
                       data-testid="dashboard-new-session"
-                      style={managedUpgradeStyle()}
+                      data-seed-update={seedUpdateLabel() ? '' : undefined}
+                      style={{ '--upgrade-progress': managedUpgradePercent() }}
                       disabled={sessionCreateDisabled()}
                       aria-label={migrationStatus() ?? (sessionStore.managedReleaseStatus === 'update_pending' ? 'Session environment update pending until session stops' : sessionStore.preseedUpgradeFailed && !sessionStore.preseedUpgrading ? 'Retry upgrade' : managedUpgradeAriaLabel() ?? (sessionStore.preseedUpgrading ? 'Updating session environment' : !sessionStore.r2Ready ? 'Waiting for storage setup' : isAtUsageQuota() ? 'Monthly compute quota exceeded' : sessionStore.isAtSessionLimit() ? 'Session limit reached' : 'Create new session'))}
                       onClick={async () => {
@@ -568,11 +567,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
                         }
                       }}
                     >
-                      {migrationStatus() ?? (sessionStore.managedReleaseStatus === 'update_pending'
-                          ? 'Update pending'
-                          : sessionStore.preseedUpgradeFailed && !sessionStore.preseedUpgrading
-                            ? 'Retry upgrade'
-                            : managedUpgradeLabel() ?? (sessionStore.preseedUpgrading ? 'Updating' : <span class="dashboard-new-session-label">+ New Session</span>))}
+                      {migrationStatus() ?? seedUpdateLabel() ?? <span class="dashboard-new-session-label">+ New Session</span>}
                     </button>
                     <Show when={recoveryAction()} keyed>
                       {(action) => {

@@ -751,12 +751,12 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
   describe('LocalStorage Persistence', () => {
     it('REQ-SETUP-034: hides the managed accent and restores the saved personal choice after clearing', () => {
       localStorageMock.getItem.mockReturnValue(JSON.stringify({ accentColor: '#ff0000' }));
-      const blank = { title: '', accentColor: '', iconVersion: '' };
+      const blank = { title: '', accentColor: '', iconVersion: '', fontFamily: '' } as const;
       try {
         applyBranding({ ...blank, accentColor: '#00ff00' });
         render(() => <SettingsPanel isOpen={true} onClose={() => {}} />);
         expect(screen.queryByTestId('accent-color-input')).toBeNull();
-        expect(screen.queryByText('Accent Color')).toBeNull();
+        expect(screen.queryByText(/^accent color$/i)).toBeNull();
         expect(screen.getByText('Show tips on dashboard')).toBeInTheDocument();
         expect(document.documentElement.style.getPropertyValue('--accent-hue')).toBe('120');
         applyBranding(blank);
@@ -815,6 +815,12 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
       expect(toggle).toBeInTheDocument();
       expect(toggle).toHaveClass('toggle-on');
       expect(toggle).toHaveAttribute('aria-checked', 'true');
+    });
+
+    it('activates the preference once when tapping its label', () => {
+      render(() => <SettingsPanel isOpen onClose={() => {}} />);
+      fireEvent.click(screen.getByText('Show button labels'));
+      expect(screen.getByRole('switch', { name: 'Show button labels' })).toHaveAttribute('aria-checked', 'false');
     });
 
     it('toggles button labels off when clicked', () => {
@@ -1118,6 +1124,20 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
       expect(toggle).toHaveAttribute('aria-checked');
     });
 
+    it('returns focus to the opener when Escape dismisses Settings from the accent field', () => {
+      const [open, setOpen] = createSignal(false);
+      render(() => <><button onClick={() => setOpen(true)}>Preferences</button>
+        <SettingsPanel isOpen={open()} onClose={() => setOpen(false)} /></>);
+      const opener = screen.getByRole('button', { name: 'Preferences' });
+      opener.focus();
+      fireEvent.click(opener);
+      const field = screen.getByRole('textbox', { name: /accent color/i });
+      field.focus();
+      fireEvent.keyDown(field, { key: 'Escape' });
+      expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull();
+      expect(opener).toHaveFocus();
+    });
+
     it('should have accessible close button', () => {
       render(() => <SettingsPanel isOpen={true} onClose={() => {}} />);
 
@@ -1182,6 +1202,29 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
       render(() => <SettingsPanel isOpen={true} onClose={() => {}} enterpriseMode={true} />);
 
       expect(screen.queryByTestId('accordion-header-llm')).not.toBeInTheDocument();
+    });
+
+    it('handles Escape in key entry before dismissing Settings and restoring focus', async () => {
+      const [open, setOpen] = createSignal(false);
+      render(() => <><button onClick={() => setOpen(true)}>Preferences</button>
+        <SettingsPanel isOpen={open()} onClose={() => setOpen(false)} /></>);
+      const opener = screen.getByRole('button', { name: 'Preferences' });
+      opener.focus();
+      fireEvent.click(opener);
+      fireEvent.click(await screen.findByTestId('accordion-header-llm'));
+      const connect = await screen.findByRole('button', { name: 'Connect to OpenAI' });
+      const popup = vi.spyOn(window, 'open').mockReturnValue(null);
+      try { fireEvent.click(connect); } finally { popup.mockRestore(); }
+      const input = screen.getByLabelText('OpenAI API key');
+      input.focus();
+      fireEvent.keyDown(input, { key: 'Escape' });
+      const panel = screen.getByRole('dialog', { name: 'Settings' });
+      expect(input).not.toBeInTheDocument();
+      const restored = within(panel).getByRole('button', { name: 'Connect to OpenAI' });
+      expect(restored).toHaveFocus();
+      fireEvent.keyDown(restored, { key: 'Escape' });
+      expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull();
+      expect(opener).toHaveFocus();
     });
 
     it('renders OpenAI and Gemini provider rows after saved-key loading succeeds', async () => {

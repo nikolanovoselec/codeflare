@@ -4,6 +4,19 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-17
+
+- REQ-SETUP-032, REQ-SETUP-034, REQ-GITHUB-323, REQ-GITHUB-331, REQ-TERM-050 and REQ-AGENT-322: administrators can preview and set a shared UI font without changing text sizes or fixed-width code.
+- REQ-STOR-260: keep Dashboard update messages and counts readable over both the filled and remaining portions of the button.
+- REQ-AGENT-036, REQ-AGENT-168 and REQ-AGENT-171: a verified missed delivery or reviewed promotion can wake root once on Pi Web review timeout. Normal push, review and CI gates apply without treating timeout or cancellation as an answer.
+- REQ-SEC-011 and REQ-OPS-042: require patched Debian shadow packages and x/net 0.65.0 in gh and rclone. Extend only the existing 21 npm tar findings through December 23 UTC, including retained-image checks.
+- REQ-AGENT-224 and REQ-AGENT-247: support Fast, not Ultrafast, for GPT-6.3 Astra. Speed choices persist per session without changing defaults. Startup replaces the local 0.1.16 trial registration in both Pi modes.
+- REQ-AGENT-019 and REQ-AGENT-321: Escape returns from Settings to its opener after any inline editor closes. Expanded tool and Thinking rows share the conversation background without obscuring status or controls.
+- REQ-SUB-029 and REQ-SETUP-025: show collected UTC usage above the Environment summaries. Navigation reveals the destination title, while Analytics query changes preserve scroll position. The mobile drawer returns focus to the menu on dismissal.
+- REQ-AUTH-018 and REQ-AUTH-026: show the pending approval count for the current search, prevent overlapping approvals and identify the account before deletion.
+- REQ-SUB-026, REQ-SUB-031, REQ-SUB-039 and REQ-SUB-040: select calendar months explicitly, show recorded usage by default and reconcile each CSV with its matching roster.
+- REQ-SUB-030 and REQ-SUB-042: calculate company spend from exact runtime for Analytics, downloads and opt-in monthly emails. Spend links identify the saved price even after a failed save, schedule retries preserve the first due dispatch, and price edits preserve dispatch identity.
+
 ## 2026-12-16
 
 - REQ-AGENT-278: match the workspace session name to the mode trigger and Dashboard wordmark in size and weight.
