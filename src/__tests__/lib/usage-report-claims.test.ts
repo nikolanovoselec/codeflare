@@ -14,6 +14,8 @@ vi.mock('../../middleware/auth', async original => ({
 }));
 
 import reportRoutes from '../../routes/admin/usage-reports';
+import configurationRuns from '../../routes/admin/configuration-runs';
+import usage from '../../routes/admin/usage';
 import { executeConfigurationTask } from '../../lib/admin-configuration';
 import { queryAdminUsageRows, queryAdminUsageSeries, reactivateUsageUser, tombstoneUsageUser, userKeyForEmail, writeUsageHistory } from '../../lib/admin-usage';
 import { createMockKV } from '../helpers/mock-kv';
@@ -425,6 +427,91 @@ describe('usage report delivery claims (REQ-SUB-027)', () => {
     }
   });
 
+  it('rejects a stale spend link after a published save fails and a different rate succeeds at the same base', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(now);
+    const kv = createMockKV();
+    const reportEnv = { KV: kv, USAGE_DB: db } as unknown as Env;
+    await writeUsageHistory(db, 'owner@example.com', [{ kind: 'month', start: '2027-07', runtimeSeconds: 3600,
+      sessionCount: 1, sourceSequence: 1, snapshotAt: now.toISOString() }]);
+    const save = async (amount: string) => {
+      const response = await configurationRuns.request('/', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ section: 'usageReports', baseRevision: 0,
+          values: { enabled: false, rate: { amount, unit: 'hour', currency: 'CHF' } } }) }, reportEnv);
+      expect(response.status).toBe(200);
+      return JSON.parse((await response.text()).trim().split('\n').at(-1)!).run;
+    };
+    const download = (revision: string) => usage.request(
+      `/?view=report&period=month&start=2027-07&format=spend&revision=${encodeURIComponent(revision)}`, {}, reportEnv);
+    // The settings write committed, but its acknowledgement was lost before the global revision advanced.
+    const put = kv.put.getMockImplementation()!;
+    kv.put.mockImplementation(async (key, value, options) => {
+      await put(key, value, options);
+      if (key === 'admin:usage-reports:settings') throw new Error('lost acknowledgement');
+    });
+    const first = await save('1');
+    expect(first.state).toBe('failed');
+    expect(await (await download(first.runId)).text()).toContain(',1,hour,CHF,1.00,1.00');
+    kv.put.mockImplementation(put);
+    const retry = await save('2');
+    expect(retry.state).toBe('succeeded');
+    const stale = await download(first.runId);
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toMatchObject({ code: 'usage_rate_changed' });
+    const current = await download(retry.runId);
+    expect(current.status).toBe(200);
+    expect(await current.text()).toContain(',2,hour,CHF,2.00,2.00');
+  });
+
+  it.each(['failed initialization', 'missing cursor'])('dispatches once after retrying a schedule with %s', async fault => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2027-08-01T08:55:00Z'));
+    const kv = createMockKV();
+    const reportEnv = { KV: kv, USAGE_DB: db } as unknown as Env;
+    const recipients = ['a@example.com', 'b@example.com'];
+    const schedule = { enabled: true, day: 1, hour: 9, timezone: 'UTC', recipients };
+    const save = () => executeConfigurationTask(reportEnv, 'configure_usage_reports', schedule,
+      { mode: 'default', requestUrl: 'https://example.com', resultingRevision: 1, runId: crypto.randomUUID() });
+    if (fault === 'failed initialization') {
+      const put = kv.put.getMockImplementation()!;
+      kv.put.mockImplementation(async (key, value, options) => {
+        if (key.startsWith('admin:usage-reports:next:')) throw new Error('cursor unavailable');
+        await put(key, value, options);
+      });
+      await expect(save()).rejects.toThrow('cursor unavailable');
+      expect(await kv.get('admin:usage-reports:settings', 'json')).toBeNull();
+      kv.put.mockImplementation(put);
+    } else {
+      kv._set('admin:usage-reports:settings', { ...schedule, settingsRevision: 1 });
+    }
+    vi.setSystemTime(new Date('2027-08-01T08:59:00Z'));
+    await save();
+    await createDueScheduledDispatch(reportEnv, new Date('2027-08-01T09:01:00Z'));
+    await createDueScheduledDispatch(reportEnv, new Date('2027-08-01T09:15:00Z'));
+    expect((await db.prepare('SELECT recipient, report_month FROM report_deliveries ORDER BY recipient').all()).results)
+      .toEqual(recipients.map(recipient => ({ recipient, report_month: '2027-07' })));
+  });
+
+  it('keeps the active due time if publishing a replacement from the same base fails', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2027-08-01T08:55:00Z'));
+    const kv = createMockKV();
+    const reportEnv = { KV: kv, USAGE_DB: db } as unknown as Env;
+    const save = (hour: number) => executeConfigurationTask(reportEnv, 'configure_usage_reports',
+      { enabled: true, day: 1, hour, timezone: 'UTC', recipients: ['ops@example.com'] },
+      { mode: 'default', requestUrl: 'https://example.com', resultingRevision: 1, runId: crypto.randomUUID() });
+    await save(9);
+    const put = kv.put.getMockImplementation()!;
+    kv.put.mockImplementation(async (key, value, options) => {
+      if (key === 'admin:usage-reports:settings') throw new Error('publish failed');
+      await put(key, value, options);
+    });
+    await expect(save(10)).rejects.toThrow('publish failed');
+    await createDueScheduledDispatch(reportEnv, new Date('2027-08-01T09:01:00Z'));
+    expect(await db.prepare('SELECT recipient, report_month FROM report_deliveries').first())
+      .toEqual({ recipient: 'ops@example.com', report_month: '2027-07' });
+  });
+
   it('keeps one due dispatch per recipient across price edits before and after the scheduler runs', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     const kv = createMockKV();
@@ -433,7 +520,7 @@ describe('usage report delivery claims (REQ-SUB-027)', () => {
     const save = (resultingRevision: number, amount?: string) => executeConfigurationTask(
       reportEnv, 'configure_usage_reports', { enabled: true, day: 1, hour: 9, timezone: 'UTC', recipients,
         ...(amount && { rate: { amount, unit: 'hour', currency: 'CHF' } }) },
-      { mode: 'default', requestUrl: 'https://example.com', resultingRevision });
+      { mode: 'default', requestUrl: 'https://example.com', resultingRevision, runId: crypto.randomUUID() });
     vi.setSystemTime(new Date('2027-08-01T08:30:00Z'));
     await save(1, '1');
     const cursor = 'admin:usage-reports:next:1';
@@ -462,7 +549,7 @@ describe('usage report delivery claims (REQ-SUB-027)', () => {
     vi.setSystemTime(new Date('2027-07-31T23:45:00Z'));
     const reportEnv = { KV: createMockKV(), USAGE_DB: db, RESEND_API_KEY: 'test-email-key' } as unknown as Env;
     const save = (resultingRevision: number, values: Record<string, unknown>) => executeConfigurationTask(
-      reportEnv, 'configure_usage_reports', values, { mode: 'default', requestUrl: 'https://example.com', resultingRevision });
+      reportEnv, 'configure_usage_reports', values, { mode: 'default', requestUrl: 'https://example.com', resultingRevision, runId: crypto.randomUUID() });
     const schedule = { enabled: true, day: 1, hour: 0, timezone: 'UTC' };
     const usage = (runtimeSeconds: number, sourceSequence: number) => writeUsageHistory(db, 'owner@example.com', [{
       kind: 'month', start: '2027-07', runtimeSeconds, sessionCount: 1, sourceSequence, snapshotAt: new Date().toISOString(),

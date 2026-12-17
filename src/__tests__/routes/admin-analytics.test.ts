@@ -533,13 +533,13 @@ describe('Analytics roster, failures, pagination and CSV parity (REQ-SUB-026)', 
 });
 
 describe('Customer spend downloads', () => {
-  const query = `view=report&${december}&format=spend&revision=3`;
+  const query = `view=report&${december}&format=spend&revision=save-a`;
   const rate = { amount: '0.45', unit: 'hour', currency: 'CHF' };
   it('exports stored owners across pages at the saved rate without rounding intermediate charges', async () => {
     directory(alice, bob, cara);
     await record(alice, snapshot('month', '2026-12', 1800));
     await record(bob, snapshot('month', '2026-12', 1800));
-    kv._set('admin:usage-reports:settings', { enabled: false, settingsRevision: 3, rate });
+    kv._set('admin:usage-reports:settings', { enabled: false, settingsRevision: 3, exportRevision: 'save-a', rate });
     const response = await request(`${query}&limit=1`);
     expect(response.status).toBe(200);
     const lines = (await response.text()).trim().split('\r\n');
@@ -559,7 +559,7 @@ describe('Customer spend downloads', () => {
   });
   it('rejects stale pricing, unpriced downloads, detail, and non-administrators', async () => {
     expect((await request(query)).status).toBe(409);
-    kv._set('admin:usage-reports:settings', { enabled: true, settingsRevision: 4, rate });
+    kv._set('admin:usage-reports:settings', { enabled: true, settingsRevision: 3, exportRevision: 'save-b', rate });
     expect((await request(query)).status).toBe(409);
     expect((await request(query, await userKeyForEmail(alice))).status).toBe(400);
     role = 'user';
@@ -568,8 +568,8 @@ describe('Customer spend downloads', () => {
   it('exports a custom daily sum with recorded zero and no invented distinct counts', async () => {
     await record(alice, snapshot('day', '2026-11-28', 60), snapshot('day', '2026-12-01', 30));
     await record(bob, snapshot('day', '2026-11-28', 0));
-    kv._set('admin:usage-reports:settings', { enabled: false, settingsRevision: 3, rate: { ...rate, amount: '36' } });
-    const response = await request(`view=report&${custom}&format=spend&revision=3`);
+    kv._set('admin:usage-reports:settings', { enabled: false, settingsRevision: 3, exportRevision: 'save-a', rate: { ...rate, amount: '36' } });
+    const response = await request(`view=report&${custom}&format=spend&revision=save-a`);
     expect(response.status).toBe(200);
     const csv = await response.text();
     expect(csv).toContain('not_derivable');

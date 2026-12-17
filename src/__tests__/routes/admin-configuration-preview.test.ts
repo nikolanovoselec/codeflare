@@ -360,10 +360,11 @@ describe('POST /admin/configuration-previews (REQ-SETUP-018)', () => {
       expect([...kv._store]).toEqual([]);
       const saved = await apply(app, body);
       expect(saved.status).toBe(200);
-      expect(JSON.parse((await saved.text()).trim().split('\n').at(-1)!)).toMatchObject({ run: { state: 'succeeded' } });
+      const { run } = JSON.parse((await saved.text()).trim().split('\n').at(-1)!);
+      expect(run.state).toBe('succeeded');
       const current = await (await app.request('/admin/configuration')).json() as { revision: number; sections: { usageReports: unknown } };
       expect(current.revision).toBe(1);
-      expect(current.sections.usageReports).toEqual({ ...values, settingsRevision: 1 });
+      expect(current.sections.usageReports).toEqual({ ...values, settingsRevision: 1, ...('rate' in values && { exportRevision: run.runId }) });
       expect(kv._store.has('admin:usage-reports:next:1')).toBe(values.enabled);
     });
 
@@ -372,9 +373,9 @@ describe('POST /admin/configuration-previews (REQ-SETUP-018)', () => {
       for (const [baseRevision, values] of [schedule, { ...schedule, rate }, schedule].entries()) {
         const response = await apply(app, { section: 'usageReports', baseRevision, values });
         expect(response.status).toBe(200);
-        await response.text();
+        const { run } = JSON.parse((await response.text()).trim().split('\n').at(-1)!);
         const current = await (await app.request('/admin/configuration')).json() as { sections: { usageReports: unknown } };
-        expect(current.sections.usageReports).toEqual({ ...values, settingsRevision: baseRevision + 1 });
+        expect(current.sections.usageReports).toEqual({ ...values, settingsRevision: baseRevision + 1, ...('rate' in values && { exportRevision: run.runId }) });
       }
     });
 

@@ -6,12 +6,13 @@ import { AgentTypeSchema } from '../types';
 import { getAllUsers } from './access-policy';
 import { parseAccessGroups, resolveBucketName } from './access';
 import { CONFIGURABLE_ENTERPRISE_AGENTS, installedAgents } from './agent-allowlist';
-import { ADMIN_CONFIGURATION_KEYS, SETUP_KEYS, getPreferencesKey, getUsageReportNextKey } from './kv-keys';
+import { ADMIN_CONFIGURATION_KEYS, SETUP_KEYS, getPreferencesKey } from './kv-keys';
 import { encryptAndStore, getOrImportKey, readCredentialValue } from './kv-crypto';
 import { isOnboardingLandingPageActive, isSaasModeActive, isSessionOidcMode } from './onboarding';
 import { isEnterpriseMode } from './subscription';
 import { parseGithubSignInUrl, readGithubSignInUrl } from './github-token';
-import { nextReportDelivery, normalizeReportSettings, type EnabledReportSettings, type ReportSettingsInput, type StoredReportSettings } from './usage-reports';
+import { normalizeReportSettings, type ReportSettingsInput } from './usage-reports';
+import { saveReportSettings } from './usage-report-scheduler';
 import { isUsageRate, type UsageRate } from './usage-rate';
 import { handleCreateAccessApp } from '../routes/setup/access';
 import { handleConfigureCustomDomain } from '../routes/setup/custom-domain';
@@ -918,6 +919,7 @@ interface ConfigurationExecutionContext {
   mode: AdministrationMode;
   requestUrl: string;
   resultingRevision: number;
+  runId?: string;
 }
 
 async function requireCloudflareSetupContext(env: Env): Promise<{ token: string; accountId: string }> {
@@ -1192,25 +1194,9 @@ export async function executeConfigurationTask(
       }
       return;
     }
-    case 'configure_usage_reports': {
-      // Price edits advance the export revision without resetting an outstanding or already dispatched month.
-      const previous = values.enabled === true
-        ? await env.KV.get<StoredReportSettings>(ADMIN_CONFIGURATION_KEYS.USAGE_REPORT_SETTINGS, 'json') : null;
-      const sameSchedule = previous?.enabled && previous.day === values.day && previous.hour === values.hour
-        && previous.timezone === values.timezone && same(previous.recipients, values.recipients);
-      const settings = { ...values, settingsRevision: context.resultingRevision,
-        ...(sameSchedule && { scheduleRevision: previous.scheduleRevision ?? previous.settingsRevision }) };
-      await env.KV.put(ADMIN_CONFIGURATION_KEYS.USAGE_REPORT_SETTINGS, JSON.stringify(settings));
-      if (values.enabled === true && !sameSchedule) {
-        const now = new Date();
-        await env.KV.put(getUsageReportNextKey(context.resultingRevision), JSON.stringify({
-          settingsRevision: context.resultingRevision,
-          nextDeliveryAt: nextReportDelivery(values as unknown as EnabledReportSettings, now).toISOString(),
-          updatedAt: now.toISOString(),
-        }), { expirationTtl: 90 * 24 * 60 * 60 });
-      }
-      return;
-    }
+    case 'configure_usage_reports':
+      if (!context.runId) throw new Error('Missing configuration run identity');
+      return saveReportSettings(env.KV, values as unknown as ReportSettingsInput, context.resultingRevision, context.runId);
     default:
       throw new Error(`Unsupported configuration task: ${taskId}`);
   }

@@ -13,7 +13,11 @@ export interface EnabledReportSettings {
 
 export type ReportSettingsInput = EnabledReportSettings | { enabled: false; rate?: UsageRate };
 
-export type StoredReportSettings = ReportSettingsInput & { settingsRevision: number; scheduleRevision?: number };
+export type StoredReportSettings = ReportSettingsInput & {
+  settingsRevision: number;
+  scheduleRevision?: number;
+  exportRevision?: string;
+};
 
 function canonicalTimezone(timezone: string): boolean {
   if (timezone !== 'UTC' && !timezone.includes('/')) return false;

@@ -31,7 +31,7 @@ export default function AnalyticsPage() {
         <Show when={canExport()} fallback={<button type="button" class="admin-primary-button" disabled>Export CSV</button>}>
           <Show when={query().view !== 'compare'}>
             <Show when={pricing.rate() && !pricing.dirty() && pricing.revision()}>{revision =>
-              <a class="admin-primary-button" href={`/api/admin/usage?${download()}&format=spend&revision=${revision()}`}
+              <a class="admin-primary-button" href={`/api/admin/usage?${download()}&format=spend&revision=${encodeURIComponent(revision())}`}
                 download={`codeflare-spend-${query().period}-${usage()!.periodStart}-to-${usage()!.periodEnd}-UTC.csv`}>Export spend CSV</a>}
             </Show>
             <a class={pricing.rate() ? 'analytics-plain-export' : 'admin-primary-button'} href={`/api/admin/usage?${download()}&format=csv`}

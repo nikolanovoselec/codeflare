@@ -17,8 +17,8 @@ vi.mock('../../api/client', () => ({
   previewConfiguration: async () => ({ baseRevision: 3, changes: [{ field: 'rate' }], warnings: [] }),
   startConfigurationRun: async (section: string, revision: number, values: Record<string, unknown>) => {
     if (!acceptSave || revision !== 3 || section !== 'usageReports') throw new Error('conflicting edit');
-    settings = { ...values, settingsRevision: 4 };
-    return new Response(JSON.stringify({ type: 'snapshot', run: { section, state: 'succeeded', resultingRevision: 4 } }) + '\n');
+    settings = { ...values, settingsRevision: 4, ...(values.rate !== undefined && { exportRevision: 'save:b' }) };
+    return new Response(JSON.stringify({ type: 'snapshot', run: { section, runId: 'save:b', state: 'succeeded', resultingRevision: 4 } }) + '\n');
   },
 }));
 vi.mock('../../api/analytics', async (importOriginal) => ({
@@ -706,7 +706,7 @@ describe('Company spend and period controls', () => {
     expect(await screen.findByText(missing.email)).toBeVisible();
   });
   it('shows one saved company price across periods and exports the selected spend without price in URLs', async () => {
-    settings = { enabled: false, rate: saved, settingsRevision: 3 };
+    settings = { enabled: false, rate: saved, settingsRevision: 3, exportRevision: 'save:a' };
     serve({ report: december }, { report: week });
     mount();
     const table = await users();
@@ -719,7 +719,7 @@ describe('Company spend and period controls', () => {
     expect(summary()).toHaveTextContent(/CHF\s*2\.70/);
     const link = screen.getByRole('link', { name: /export spend csv/i }) as HTMLAnchorElement;
     expect(Object.fromEntries(new URL(link.href).searchParams)).toEqual({ view: 'report', period: 'week', start: week.start,
-      ...ordering, format: 'spend', revision: '3' });
+      ...ordering, format: 'spend', revision: 'save:a' });
   });
   it('saves the original price without changing a configured delivery schedule', async () => {
     acceptSave = true;
@@ -733,13 +733,13 @@ describe('Company spend and period controls', () => {
     chooseUnit('minute');
     fireEvent.click(button(/^save rate$/i));
     const download = await screen.findByRole('link', { name: /export spend csv/i });
-    expect(download.getAttribute('href')).toContain('revision=4');
-    expect(settings).toEqual({ ...schedule, settingsRevision: 4, rate: { ...saved, amount: '1' } });
+    expect(new URL((download as HTMLAnchorElement).href).searchParams.get('revision')).toBe('save:b');
+    expect(settings).toEqual({ ...schedule, settingsRevision: 4, exportRevision: 'save:b', rate: { ...saved, amount: '1' } });
   });
   it('resets a draft and clears only the rate while keeping monthly email enabled', async () => {
     acceptSave = true;
     const schedule = { enabled: true, day: 3, hour: 5, timezone: 'UTC', recipients: ['person@example.test'] };
-    settings = { ...schedule, rate: saved, settingsRevision: 3 };
+    settings = { ...schedule, rate: saved, settingsRevision: 3, exportRevision: 'save:a' };
     mount();
     await users();
     fireEvent.input(rateField(), { target: { value: '2' } });
@@ -754,7 +754,7 @@ describe('Company spend and period controls', () => {
     expect(screen.getByRole('link', { name: /^export csv$/i })).toBeVisible();
   });
   it('retains the exact price through repeating conversions, invalid edits and save failure', async () => {
-    settings = { enabled: false, rate: saved, settingsRevision: 3 };
+    settings = { enabled: false, rate: saved, settingsRevision: 3, exportRevision: 'save:a' };
     mount();
     await users();
     fireEvent.input(rateField(), { target: { value: '1' } });

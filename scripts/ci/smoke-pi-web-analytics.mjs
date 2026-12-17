@@ -41,7 +41,7 @@ window.fetch = async (input, init) => {
     if (pathname === '/api/setup/status') return Response.json({ configured: true });
     if (pathname === '/api/admin/configuration') return Response.json({
       mode: 'default', revision: 3, applicableSections: ['usageReports'], activeRunId: null, latest: {},
-      sections: { usageReports: { enabled: false, settingsRevision: 3, rate } },
+      sections: { usageReports: { enabled: false, settingsRevision: 3, exportRevision: 'save:december', rate } },
     });
     const start = searchParams.get('start');
     if (pathname === '/api/admin/usage' && searchParams.get('period') === 'month' && searchParams.get('view') === 'report'
@@ -150,7 +150,7 @@ function checkRate() {
   if (action instanceof HTMLAnchorElement) {
     const url = new URL(action.href);
     check(url.origin === location.origin && url.pathname === '/api/admin/usage' && url.searchParams.get('format') === 'spend'
-      && url.searchParams.get('start') === '2026-12' && url.searchParams.get('revision') === '3', 'Spend download must use the saved revision and applied month');
+      && url.searchParams.get('start') === '2026-12' && url.searchParams.get('revision') === 'save:december', 'Spend download must use the saved revision and applied month');
   }
   for (const [value, expected] of [['minute', 0.03], ['second', 0.0005], ['hour', 1.8]]) {
     fireEvent.change(unit, { target: { value } });

@@ -8,10 +8,10 @@ type RateUnit = UsageRate['unit'];
 function createPricing() {
   const configuration = useAdministration();
   const refresh = useAdministrationRefresh();
-  const settings = (configuration.sections.usageReports ?? {}) as { enabled?: boolean; rate?: unknown; settingsRevision?: number };
+  const settings = (configuration.sections.usageReports ?? {}) as { enabled?: boolean; rate?: unknown; exportRevision?: string };
   const initial = isUsageRate(settings.rate) ? settings.rate : undefined;
   const [saved, setSaved] = createSignal(initial);
-  const [revision, setRevision] = createSignal(settings.settingsRevision);
+  const [revision, setRevision] = createSignal(settings.exportRevision);
   const [unit, setUnit] = createSignal<RateUnit>(initial?.unit ?? 'hour');
   const [draft, setDraft] = createSignal<UsageRate>(initial ?? { amount: '', unit: unit(), currency: 'USD' });
   const [busy, setBusy] = createSignal(false);
@@ -48,6 +48,7 @@ function createPricing() {
       const base = configuration.revision;
       const values: Record<string, unknown> = { enabled: false, ...settings, rate: price };
       delete values.settingsRevision;
+      delete values.exportRevision;
       const review = await previewConfiguration('usageReports', base, values);
       if (review.baseRevision !== base || review.warnings.length || review.changes.some(change => change.field !== 'rate')) {
         throw new Error('Review the report schedule separately');
@@ -57,9 +58,11 @@ function createPricing() {
       const last = (await response.text()).trim().split('\n').pop();
       const event = last && JSON.parse(last);
       if (event?.type !== 'snapshot' || event.run?.section !== 'usageReports' || event.run.state !== 'succeeded'
-        || event.run.resultingRevision !== base + 1) throw new Error('Unconfirmed rate change');
+        || event.run.resultingRevision !== base + 1 || typeof event.run.runId !== 'string' || !event.run.runId) {
+        throw new Error('Unconfirmed rate change');
+      }
       setSaved(price);
-      setRevision(event.run.resultingRevision);
+      setRevision(price ? event.run.runId : undefined);
       refresh();
     } catch {
       setError('Could not save the company rate. Reload Analytics to check the latest settings.');

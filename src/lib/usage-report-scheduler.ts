@@ -1,7 +1,7 @@
 import type { Env } from '../types';
 import { createLogger } from './logger';
 import { sendUsageReportEmail } from './email';
-import { getUsageReportNextKey } from './kv-keys';
+import { ADMIN_CONFIGURATION_KEYS, getUsageReportNextKey } from './kv-keys';
 import { isUsageRate, type UsageRate } from './usage-rate';
 import {
   buildReportArtifacts,
@@ -9,6 +9,8 @@ import {
   nextReportDelivery,
   reportIdempotencyKey,
   scheduledDispatchId,
+  type EnabledReportSettings,
+  type ReportSettingsInput,
   type StoredReportSettings,
 } from './usage-reports';
 
@@ -203,18 +205,37 @@ export async function recoverReportDeliveries(env: Env, now: Date): Promise<void
   }
 }
 
+async function writeNextCursor(kv: KVNamespace, settings: EnabledReportSettings, revision: number, now: Date) {
+  await kv.put(getUsageReportNextKey(revision), JSON.stringify({
+    settingsRevision: revision,
+    nextDeliveryAt: nextReportDelivery(settings, now).toISOString(),
+    updatedAt: now.toISOString(),
+  }), { expirationTtl: 90 * 24 * 60 * 60 });
+}
+
+export async function saveReportSettings(kv: KVNamespace, values: ReportSettingsInput, proposedRevision: number, runId: string) {
+  const previous = await kv.get<StoredReportSettings>(ADMIN_CONFIGURATION_KEYS.USAGE_REPORT_SETTINGS, 'json');
+  // A run can publish settings but fail before advancing the global revision. Never reuse its live cursor.
+  const settingsRevision = Math.max(proposedRevision, (previous?.settingsRevision ?? 0) + 1);
+  const settings: StoredReportSettings = { ...values, settingsRevision, ...(values.rate && { exportRevision: runId }) };
+  if (values.enabled) {
+    const sameSchedule = previous?.enabled && previous.day === values.day && previous.hour === values.hour
+      && previous.timezone === values.timezone && JSON.stringify(previous.recipients) === JSON.stringify(values.recipients);
+    const revision = sameSchedule ? previous.scheduleRevision ?? previous.settingsRevision : settingsRevision;
+    if (sameSchedule) settings.scheduleRevision = revision;
+    const cursor = sameSchedule ? await kv.get<ReportCursor>(getUsageReportNextKey(revision), 'json') : null;
+    if (cursor?.settingsRevision !== revision) await writeNextCursor(kv, values, revision, new Date());
+  }
+  await kv.put(ADMIN_CONFIGURATION_KEYS.USAGE_REPORT_SETTINGS, JSON.stringify(settings));
+}
+
 export async function createDueScheduledDispatch(env: Env, now: Date): Promise<void> {
-  const settings = await env.KV.get<StoredReportSettings>('admin:usage-reports:settings', 'json');
+  const settings = await env.KV.get<StoredReportSettings>(ADMIN_CONFIGURATION_KEYS.USAGE_REPORT_SETTINGS, 'json');
   if (!settings?.enabled) return;
   const scheduleRevision = settings.scheduleRevision ?? settings.settingsRevision;
-  const cursorKey = getUsageReportNextKey(scheduleRevision);
-  const cursor = await env.KV.get<ReportCursor>(cursorKey, 'json');
-  if (!cursor || cursor.settingsRevision !== scheduleRevision) {
-    await env.KV.put(cursorKey, JSON.stringify({
-      settingsRevision: scheduleRevision,
-      nextDeliveryAt: nextReportDelivery(settings, now).toISOString(),
-      updatedAt: now.toISOString(),
-    }), { expirationTtl: 90 * 24 * 60 * 60 });
+  const cursor = await env.KV.get<ReportCursor>(getUsageReportNextKey(scheduleRevision), 'json');
+  if (cursor?.settingsRevision !== scheduleRevision) {
+    await writeNextCursor(env.KV, settings, scheduleRevision, now);
     return;
   }
   if (cursor.nextDeliveryAt > now.toISOString()) return;
@@ -229,11 +250,7 @@ export async function createDueScheduledDispatch(env: Env, now: Date): Promise<v
     now,
     settings.rate,
   );
-  await env.KV.put(cursorKey, JSON.stringify({
-    settingsRevision: scheduleRevision,
-    nextDeliveryAt: nextReportDelivery(settings, now).toISOString(),
-    updatedAt: now.toISOString(),
-  }), { expirationTtl: 90 * 24 * 60 * 60 });
+  await writeNextCursor(env.KV, settings, scheduleRevision, now);
 }
 
 export async function runUsageReportScheduler(env: Env, now = new Date()): Promise<void> {

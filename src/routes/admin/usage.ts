@@ -1,6 +1,7 @@
 import { Buffer } from 'node:buffer';
 import { readUsageCells, readUsagePage, readUsageSeries, selectUsage } from '../../lib/analytics-query';
 import { retentionCutoffs } from '../../lib/usage-report-scheduler';
+import type { StoredReportSettings } from '../../lib/usage-reports';
 import { isUsageRate, spendColumns, spendFields, type UsageRate } from '../../lib/usage-rate';
 import { ADMIN_CONFIGURATION_KEYS, emailFromKvKey, listAllKvKeys } from '../../lib/kv-keys';
 import { Hono } from 'hono';
@@ -34,7 +35,7 @@ const querySchema = z.object({
   cursor: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   format: z.enum(['json', 'csv', 'spend']).default('json'),
-  revision: z.coerce.number().int().positive().optional(),
+  revision: z.string().min(1).max(128).optional(),
   roster: z.enum(['recorded', 'all']).optional(),
 }).strict();
 
@@ -202,8 +203,8 @@ app.get('/', requireAdmin, async (c) => {
     const { period, start, end, view, sort, direction } = query;
     let rate: UsageRate | undefined;
     if (query.format === 'spend') {
-      const settings = await c.env.KV.get<{ settingsRevision: number; rate?: unknown }>(ADMIN_CONFIGURATION_KEYS.USAGE_REPORT_SETTINGS, 'json');
-      if (!settings || settings.settingsRevision !== query.revision || !isUsageRate(settings.rate)) {
+      const settings = await c.env.KV.get<StoredReportSettings>(ADMIN_CONFIGURATION_KEYS.USAGE_REPORT_SETTINGS, 'json');
+      if (!settings || settings.exportRevision !== query.revision || !isUsageRate(settings.rate)) {
         return c.json({ error: 'Reload Analytics to use the current company rate.', code: 'usage_rate_changed' }, 409);
       }
       rate = settings.rate;
