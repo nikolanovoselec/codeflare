@@ -1094,6 +1094,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 - Use the pinned Pi Web server with the SDK that owns the installed Pi CLI. <!-- @impl: host/src/pi-web-services.ts::managedPiPackage --> <!-- @test: scripts/ci/smoke-pi-web-services.mjs (checkReady) -->
 - Managed Terminal rejects unreviewed Pi versions or changed prompt-preflight boundaries before launch. <!-- @impl: image/pi-web/native-preflight.mjs::profiles --> <!-- @test: host/__tests__/pi-runtime-pins.test.js (REQ-AGENT-272 AC3: the managed terminal rejects preflight drift before launching Pi) -->
 - Preserve writer admission and transcript persistence.
+- Passive Chat reads bind the owner before accessing the private port and recheck ownership and the running generation before dispatch and delivery. <!-- @impl: src/container/index.ts::forwardPiWebRead --> <!-- @impl: src/container/index.ts::admitsPiWeb --> <!-- @test: src/__tests__/container/terminal-ws-relay.test.ts (REQ-AGENT-272 AC5: an owner change during an admitted read prevents private delivery) --> <!-- @test: src/__tests__/container/terminal-ws-relay.test.ts (REQ-AGENT-272 AC5: discards the private response if the owner changes at the port) -->
 - A live turn does not move between processes.
 - Default open paths, independently opened panes and VS Code retain their behavior and Git capabilities.
 - [REQ-AGENT-311](#req-agent-311-vibe-to-code-switch-recovery) owns recovery after an interrupted switch.
@@ -1359,7 +1360,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 **Constraints:**
 
 - Chat-first services start after profile restore without opening a writer.
-- Static module preloads request neither transcript data nor a writer. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupDocument --> <!-- @test: scripts/ci/smoke-pi-web-candidate.mjs (verifyStartupModulePreloads) -->
+- Static module preloads request neither transcript data nor a writer. The Host advertises the pinned formatting, Markdown and CSS dependencies on the scoped Chat document so they can load alongside the entry chunks. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupDocument --> <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-candidate.mjs (verifyStartupModulePreloads) --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyScopedStartupHints) -->
 - Local Chat attachment links naming a project, workspace, and conversation without a tool overlap project and workspace discovery. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupDiscovery --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyEmbeddedDiscovery) -->
 - Stock still opens the selected transcript. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupDiscovery --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
 - The writer deadline starts on the first scoped writer-opening request, not passive preload or prior Abort. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualify) -->

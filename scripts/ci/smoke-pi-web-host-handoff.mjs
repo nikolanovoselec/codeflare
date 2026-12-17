@@ -697,6 +697,27 @@ export default function (pi) {
     assert.equal(asset.status, 200);
     assert.match(asset.headers.get('Content-Type') ?? '', /javascript/);
     await asset.arrayBuffer();
+    async function verifyScopedStartupHints() {
+      assert.equal(asset.headers.has('Link'), false, 'asset responses must not start another preload');
+      const hints = (app.headers.get('Link') ?? '').split(',').map(value => value.trim());
+      const paths = hints.map(hint => {
+        const link = /^<([^>]+)>; rel=preload; as=script; crossorigin$/.exec(hint);
+        assert.ok(link, 'the Chat document must preload its static dependencies with module credentials');
+        return new URL(link[1], deepLink).href;
+      });
+      const dependencies = ['icu/intl-messageformat.js', 'icu/@formatjs/icu-messageformat-parser.js',
+        'icu/@formatjs/fast-memoize.js', 'icu/@formatjs/icu-skeleton-parser.js', 'marked.esm.js', 'csstree.esm.js'];
+      assert.deepEqual(paths.sort(), dependencies.map(path => `${origin}${activeApp}/pi-web-dependencies/${path}`).sort());
+      await Promise.all(paths.map(async path => {
+        const module = await nativeFetch(path, { headers: browserHeaders });
+        assert.equal(module.status, 200);
+        assert.match(module.headers.get('Content-Type') ?? '', /javascript/);
+        assert.equal(module.headers.get('Cache-Control'), 'no-store');
+        await module.arrayBuffer();
+      }));
+      assert.equal((await request(stock, '/api/sessiond/health')).activeSessions, 0, 'preloading cannot open a writer');
+    }
+    await verifyScopedStartupHints();
     const manifest = await api('/pi-web-plugins/manifest.json');
     const chromePlugin = manifest.plugins.find(({ id }) => id === 'codeflare-chrome');
     assert.ok(chromePlugin, 'scoped Chat exposes the presentation plugin');

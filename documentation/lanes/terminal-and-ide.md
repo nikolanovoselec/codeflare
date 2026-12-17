@@ -94,6 +94,7 @@ When **VS Code** is the effective workspace, Dashboard **New Session** starts Pi
 - In a running Classic split, focus tab 2, visit Dashboard and return. Verify both panes remain visible and tab 2 still has focus ([REQ-TERM-007 AC2](../../sdd/spec/terminal.md#req-term-007-classic-topology-remains-available)).
 - Compare Vibe Start and Resume with untiled Code. On desktop and tablet the header should already be centered at the same width and height above the loading area. Phones stay edge to edge. Compact Chat may recenter after **Open**.
 - In both modes, check that startup uses the Dashboard’s font (JetBrains Mono by default) without changing text sizes or weights.
+- While **Loading Vibes** or **Loading Terminal** is active, the Host can be ready but the bar stops at 95%. The timer measures the wait; the percentage does not predict how long it will take. Check that the bar fills and reaches 100% only when **Open** appears.
 - Times and detail values align right. Check long values wrap, and **Open** stays reachable by scrolling on short screens.
 - For [REQ-TERM-049](../../sdd/spec/terminal.md#req-term-049-shared-workspace-startup-progress), check that **Syncing workspace** stays active through verification, then advances to **Preparing environment**.
 - Start Vibe, switch tabs during Chat bootstrap, and confirm `document.hidden` becomes true in the original tab. On return, the original startup screen should remain until Open reveals the same conversation.

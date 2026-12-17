@@ -9,6 +9,13 @@ import type { PiWebRuntime } from './pi-web-runtime.js';
 const hostname = '127.0.0.1';
 const root = `http://${hostname}:${PI_WEB_PORT}`;
 const maxBody = 1024 * 1024;
+// Fetch the pinned client’s late-discovered imports with its entry chunks.
+// Relative hints retain the browser’s session, generation and attachment scope.
+const startupLinks = [
+  'icu/intl-messageformat.js', 'icu/@formatjs/icu-messageformat-parser.js',
+  'icu/@formatjs/fast-memoize.js', 'icu/@formatjs/icu-skeleton-parser.js',
+  'marked.esm.js', 'csstree.esm.js',
+].map(path => `<./pi-web-dependencies/${path}>; rel=preload; as=script; crossorigin`).join(', ');
 // Pinned stock unread catalog: 1,000 rows, up to 32 KiB cwd, 512-char ID,
 // and 64-char timestamp per row. Allow six bytes per UTF-16 unit for JSON escaping.
 const maxUnreadSnapshotBytes = 1000 * (6 * (32 * 1024 + 512 + 64) + 128) + 4096;
@@ -570,6 +577,10 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
       if (!result.statusCode) throw new Error('Missing stock Chat HTTP status');
       const headers: http.OutgoingHttpHeaders = { 'Cache-Control': 'no-store' };
       if (result.headers['content-type']) headers['content-type'] = result.headers['content-type'];
+      if (req.method === 'GET' && url.pathname === '/' && result.statusCode === 200
+        && result.headers['content-type']?.split(';')[0].trim().toLowerCase() === 'text/html') {
+        headers.link = startupLinks;
+      }
       const policy = result.headers['content-security-policy'];
       if (policy) headers['content-security-policy'] = Array.isArray(policy) ? policy.join(', ') : policy;
       const framing = result.headers['x-frame-options'];
