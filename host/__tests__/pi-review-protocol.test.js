@@ -162,6 +162,60 @@ function deliveredPush(f, command = 'git push origin feature', destination = 'ow
     `To https://github.com/${destination}.git\n   1234567..aaaaaaa  feature -> feature\n` }] };
 }
 
+test('REQ-AGENT-171 AC5: timeout requires one attributable branch update and a live push target', async t => {
+  const head = 'a'.repeat(40);
+  const url = 'https://github.com/owner/repo.git';
+  const normal = '   1234567..aaaaaaa  feature -> feature';
+  const porcelain = ` \t${head}:refs/heads/feature\t1234567..aaaaaaa`;
+  for (const [scenario, status, eligible = false] of [
+    ['ordinary update', normal, true], ['ordinary new branch', ' * [new branch]      feature -> feature', true],
+    ['wrong ref', '   1234567..aaaaaaa  feature -> other'], ['missing status', ''],
+    ['ambiguous', `${normal}\n   1234567..aaaaaaa  other -> other`], ['no update', ' = [up to date]      feature -> feature'],
+    ['different head', '   1234567..bbbbbbb  feature -> feature'], ['two pushes', normal],
+    ['nonzero exit', normal], ['managed failed exit', porcelain],
+    ['managed update', porcelain, true], ['managed new branch', `*\t${head}:refs/heads/feature\t[new branch]`, true],
+    ['managed wrong ref', porcelain.replace('heads/feature', 'heads/other')],
+    ['managed no update', `=\t${head}:refs/heads/feature\t[up to date]`],
+    ['managed rejected', `!\t${head}:refs/heads/feature\t[rejected] (stale info)`],
+    ['managed wrong head', porcelain.replace(head, 'b'.repeat(40))],
+    ['managed changed push URL', porcelain], ['managed two push URLs', porcelain], ['managed missing remote', porcelain],
+    ['managed two remotes', porcelain],
+  ]) {
+    await t.test(scenario, async t => {
+      const f = fixture(t);
+      const git = recoveryRemote(f);
+      const managed = scenario.startsWith('managed');
+      const command = managed ? `GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_OBJECT_DIRECTORY='${f.repo}/.git/objects' git -C '${f.repo}' --git-dir "$pushGitDir" -c http.followRedirects=false -c 'credential.helper=!gh auth git-credential' push --porcelain --no-follow-tags --recurse-submodules=no --force-with-lease=refs/heads/feature: -- '${url}' '${head}:refs/heads/feature' | tee "$pushGitDir/result"`
+        : scenario === 'two pushes' ? 'git push origin feature && git push origin feature' : 'git push origin feature';
+      const push = deliveredPush(f, command);
+      if (scenario === 'nonzero exit') push.exitCode = 1;
+      if (scenario === 'managed failed exit') push.result.exitCode = 1;
+      push.content[0].text = `To ${url}\n${status}\n${managed ? 'Done\n' : ''}`;
+      let offline = true;
+      const app = f.application({ queryPr: async () => offline ? PR_LOOKUP_FAILED : {
+        state: 'OPEN', baseRefName: 'main', headRefOid: head, headRefName: 'feature', number: 42,
+        url: 'https://github.com/owner/repo/pull/42', headRepository: { nameWithOwner: 'owner/repo' },
+      } });
+      await app.emit('tool_result', push);
+      offline = false;
+      const wrong = 'https://github.com/other/repo.git';
+      if (scenario === 'managed changed push URL') git('remote', 'set-url', '--push', 'origin', wrong);
+      if (scenario === 'managed missing remote') git('remote', 'remove', 'origin');
+      if (scenario === 'managed two remotes') git('remote', 'add', 'mirror', url);
+      if (scenario === 'managed two push URLs') {
+        git('remote', 'set-url', '--push', 'origin', url);
+        git('remote', 'set-url', '--push', '--add', 'origin', wrong);
+      }
+      let options;
+      app.ctx.ui.select = async (_title, choices, opts) => { options = choices; opts.onCodeflareReviewTimeout(); };
+      await app.emit('session_start');
+      assert.deepEqual(options, ['Launch review']);
+      assert.deepEqual(app.messages.map(m => m.customType), eligible ? ['pr-boundary-recovery'] : []);
+      assert.equal(f.status(), 'missing');
+    });
+  }
+});
+
 test('REQ-AGENT-171 AC5: automatic recovery binds the original push destination and converged PR', async t => {
   for (const scenario of ['other URL', 'remote changed', 'wrong original remote', 'missing receipt', 'multiple remotes',
     'pinned', 'converged', 'stale refresh', 'still stale', 'retargeted', 'replaced', 'absent', 'wrong branch']) {
@@ -186,6 +240,7 @@ test('REQ-AGENT-171 AC5: automatic recovery binds the original push destination 
         : scenario === 'wrong branch' ? deliveredPush(f, 'git push origin HEAD:unrelated')
         : scenario === 'pinned' ? deliveredPush(f, `git push --porcelain --no-follow-tags --recurse-submodules=no --force-with-lease=refs/heads/feature: -- 'https://github.com/owner/repo.git' '${f.identity.head}:refs/heads/feature'`)
         : deliveredPush(f);
+      if (scenario === 'pinned') push.content[0].text = `To https://github.com/owner/repo.git\n \t${f.identity.head}:refs/heads/feature\t1234567..aaaaaaa\nDone\n`;
       if (scenario === 'multiple remotes') push.content[0].text += `To ${wrong}\n`;
       await app.emit('tool_result', push);
       assert.deepEqual(app.messages, []);

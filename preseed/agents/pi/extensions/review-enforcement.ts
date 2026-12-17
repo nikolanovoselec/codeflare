@@ -52,6 +52,7 @@ import {
   createdRestPrTarget,
   restPrReceipt,
   attributableReviewInvocation,
+  successfulShellResult,
   resultText,
   type CreatedPrTarget,
   reviewTranscriptFacts,
@@ -345,11 +346,25 @@ function matchesReviewDelivery(command: string, pr: PrState, head: string, repos
   });
 }
 
-// Only Git's single successful destination receipt can attest where a named
-// remote pointed at push time. Never persist URLs from tool output.
-function pushReceipt(event: unknown): string | undefined {
-  const targets = resultText(event).split(/\r?\n/).filter(line => line.startsWith("To "));
-  return targets.length === 1 ? githubRepository(targets[0]!.slice(3)) : undefined;
+// Bind the one update to this checkout before saving its repository slug.
+// A destination header alone (including legacy receipts) is not evidence.
+function updatedRepository(output: string, branch: string, head: string): string | undefined {
+  const lines = output.split(/\r?\n/);
+  const headers = lines.filter(line => line.startsWith("To "));
+  const updates = lines.filter(line => line.includes(" -> ") || /^[ +=*!-]?\t/.test(line));
+  if (headers.length !== 1 || updates.length !== 1) return;
+  const update = updates[0]!;
+  if (lines[lines.indexOf(headers[0]!) + 1] !== update) return;
+  const repository = githubRepository(headers[0]!.slice(3));
+  // Porcelain retains the full destination ref and the managed source SHA.
+  const status = /^(?<flag>[ *])\t(?<source>[^:]+):refs\/heads\/(?<target>\S+)\t(?<summary>.+)$/.exec(update)
+    ?? /^ (?<flag>[ *]) +(?<summary>\[new branch\]|[a-f0-9]+\.\.[a-f0-9]+) +(?<source>\S+) -> (?<target>\S+)$/.exec(update);
+  if (!status?.groups) return;
+  const { flag, source, target, summary } = status.groups;
+  if (target !== branch || !source || !summary || ![head, "HEAD", branch, `refs/heads/${branch}`].includes(source)) return;
+  if (flag === "*") return summary === "[new branch]" ? repository : undefined;
+  const tip = /^[a-f0-9]{4,40}\.\.([a-f0-9]{4,40})$/.exec(summary)?.[1];
+  return tip && head.startsWith(tip) ? repository : undefined;
 }
 
 async function samePushDestination(repo: string, command: string, expected: string): Promise<boolean> {
@@ -364,12 +379,15 @@ async function samePushDestination(repo: string, command: string, expected: stri
   const [remote, refspec] = operands;
   if (operands.length !== 2 || !remote || !refspec || refspec.startsWith("-")) return false;
   const explicit = githubRepository(remote);
-  if (explicit) return explicit === expected;
-  if (!/^[\w][\w.-]*$/.test(remote)) return false;
+  if (explicit && explicit !== expected) return false;
+  const git = async (...args: string[]) => String((await execFileAsync("git", args,
+    { cwd: repo, encoding: "utf8", timeout: 5000 })).stdout).trim();
   try {
-    const { stdout } = await execFileAsync("git", ["remote", "get-url", "--push", "--all", remote],
-      { cwd: repo, encoding: "utf8", timeout: 5000 });
-    const url = String(stdout).trim();
+    // Managed pushes replace the remote name with a pinned URL. Without a
+    // unique live remote there is no safe way to recover that mapping.
+    const name = explicit ? await git("remote") : remote;
+    if (!/^[\w][\w.-]*$/.test(name)) return false;
+    const url = await git("remote", "get-url", "--push", "--all", name);
     return !/[\r\n]/.test(url) && githubRepository(url) === expected;
   } catch { return false; }
 }
@@ -470,6 +488,7 @@ type ClassifiedBoundary = {
   toolUseId: string;
   repo?: string;
   cloneTargetPreexisted?: boolean;
+  pushResult?: string;
 };
 
 function latestBoundary(event: any, sessionCwd: string): ClassifiedBoundary | undefined {
@@ -493,7 +512,10 @@ function latestBoundary(event: any, sessionCwd: string): ClassifiedBoundary | un
     })
     .filter(({ classification, repo }) => classification.reminder && (!classification.clone || repo));
   const invocation = attributableReviewInvocation(event, boundaries.map(item => item.invocation), true, localRestPipeline);
-  return boundaries.find(item => item.invocation === invocation);
+  const selected = boundaries.find(item => item.invocation === invocation);
+  if (selected?.classification.event !== "push" || !successfulShellResult(event)
+    || boundaries.some(item => item !== selected && item.classification.event === "push")) return selected;
+  return { ...selected, pushResult: resultText(event) };
 }
 
 export function successful(event: any): boolean {
@@ -1106,7 +1128,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     createdPr?: CreatedPrTarget,
     consentedLaunch?: ConsentedLaunch,
     isCurrent = () => true,
-    delivery?: { checkout?: { branch: string; head: string }; pushRepository?: string },
+    delivery?: { checkout?: { branch: string; head: string }; pushResult?: string },
   ): Promise<void> => {
     const epoch = generation;
     const current = () => isCurrent() && generation === epoch;
@@ -1119,8 +1141,10 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       const targetCaptured = command && (classifyReviewBoundaryCommand(command).kind !== "pr-create" || createdPr);
       const recoverable = deliveryCheckout && targetCaptured;
       if (recoverable) {
+        const update = delivery?.pushResult && deliveryCheckout
+          ? updatedRepository(delivery.pushResult, deliveryCheckout.branch, deliveryCheckout.head) : undefined;
         pi.appendEntry("pr-boundary-launch-blocked", { repo, ...deliveryCheckout, boundaryToolUseId, reason: "verification",
-          event: ciEvent, command, expected, pushRepository: delivery?.pushRepository, createdPrUrl: createdPr?.url,
+          event: ciEvent, command, expected, updatedRepository: update, createdPrUrl: createdPr?.url,
           ...(createdPr && { createdPrRevision: createdPr.revision ?? null }) });
       }
       ctx.ui?.notify(recoverable
@@ -1164,7 +1188,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       } else if (!review || !matchesReviewDelivery(saved.command, review.pr, review.identity.head, review.identity)) continue;
       if (saved.pr !== undefined && (review.identity.pr !== saved.pr || review.identity.repository !== saved.repository)) continue;
       if (saved.expected && !sameIdentity(review.identity, saved.expected)) continue;
-      recovery = { event: saved.event, command: saved.command, createdPr: target, pushRepository: saved.pushRepository,
+      recovery = { event: saved.event, command: saved.command, createdPr: target, pushRepository: saved.updatedRepository,
         failedLaunchId: saved.reason === "verification" && saved.pr === undefined ? saved.boundaryToolUseId : undefined };
       break;
     }
@@ -1435,7 +1459,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
         return;
       }
       await evaluate(ctx, repo, boundary.toolUseId, boundary.classification.event, invocation.command, createdPr, consentedLaunch, isCurrent,
-        boundary.classification.event === "push" ? { pushRepository: pushReceipt(event) } : undefined);
+        { pushResult: boundary.pushResult });
       return;
     }
     if (process.env.ENTERPRISE_MODE !== 'active' && typeof toolUseId === 'string') {

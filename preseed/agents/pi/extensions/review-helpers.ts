@@ -312,7 +312,7 @@ export function verifiedPrRepositoryHost(pr: { number: number; url?: string }, g
     && target.repository === repository.toLowerCase() ? target.gitHost : undefined;
 }
 
-function successfulShellResult(event: any): boolean {
+export function successfulShellResult(event: any): boolean {
   return event?.isError !== true && event?.result?.isError !== true
     && (event?.exitCode == null || event.exitCode === 0)
     && (event?.result?.exitCode == null || event.result.exitCode === 0);

@@ -22,6 +22,12 @@ declare module "@earendil-works/pi-coding-agent" {
     skillPaths: string[];
   }): { skills: Array<{ name: string; description: string; filePath: string; disableModelInvocation: boolean }> };
 
+  export interface ExtensionUIDialogOptions {
+    signal?: AbortSignal;
+    timeout?: number;
+    blockedKind?: "permission" | "question" | "auth";
+  }
+
   export interface ExtensionContext {
     cwd: string;
     hasUI: boolean;
@@ -35,7 +41,7 @@ declare module "@earendil-works/pi-coding-agent" {
     };
     ui: {
       confirm(title: string, message: string, options?: unknown): Promise<boolean>;
-      select(title: string, options: string[]): Promise<string | undefined>;
+      select(title: string, options: string[], opts?: ExtensionUIDialogOptions): Promise<string | undefined>;
       notify(message: string, level?: NotifyLevel): void;
       [key: string]: any;
     };
