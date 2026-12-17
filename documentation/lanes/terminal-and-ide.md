@@ -401,7 +401,7 @@ Dismiss the keyboard and compare the frame bounds to the starting size. Check th
 
 #### Check terminal and editor fonts
 
-1. Record the test deployment’s [branding font](configuration.md#branding-and-domain). With default branding, display `iiii` and `WWWW` on separate lines in a terminal and a VS Code editor. Record each surface’s font family, size and column alignment.
+1. For [REQ-SETUP-034 AC5](../../sdd/spec/setup.md#req-setup-034-workspace-branding-presentation), record the test deployment’s [branding font](configuration.md#branding-and-domain). With default branding, display `iiii` and `WWWW` on separate lines in a terminal and a VS Code editor. Record each surface’s font family, size and column alignment.
 2. Save Georgia and reload at unchanged zoom. Verify the Dashboard changes family. In both terminal and editor, confirm the family and size match their respective baselines and both lines end at the same column.
 3. Restore the original branding font. Mark any unavailable surface unverified.
 

@@ -160,7 +160,7 @@ In **Administration → Environment → Branding and Domain**, save [Branding](.
 - **Background color** sets the accent and background tint, not the dark base. Use `#RRGGBB`. While set, **Settings → Appearance** hides **Accent Color**. Clearing it restores each user's saved choice or `#00BAFF`.
 - **Icon** accepts a static PNG, JPEG or WebP up to 2 MiB and 2048 × 2048 px. A square image works best.
 
-The loader, Dashboard, Chat, Settings and Administration use the selected family without changing text sizes. Code, terminal cells and the IDE editor keep their fixed-width fonts.
+The loader, Dashboard, Chat, Settings and Administration use the [selected family](../../sdd/spec/setup.md#req-setup-034-workspace-branding-presentation) without changing text sizes. Code, terminal cells and the IDE editor keep their fixed-width fonts.
 
 The browser fits the image onto a transparent 96 × 96 canvas without cropping. Only the [normalized PNG](../../sdd/spec/setup.md#req-setup-032-deployment-branding) (64 KiB maximum) leaves the browser. Remove it to show the Dashboard title alone.
 
