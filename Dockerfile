@@ -42,7 +42,7 @@ WORKDIR /src/rclone
 RUN curl -fsSL https://codeload.github.com/rclone/rclone/tar.gz/refs/tags/v1.76.1 -o /tmp/rclone.tar.gz \
     && echo "5fc4291ed3323bf39ea073b030b02afecf0b016d9e465b66d59f03781877cdaf  /tmp/rclone.tar.gz" | sha256sum -c - \
     && tar --strip-components=1 -xzf /tmp/rclone.tar.gz && rm /tmp/rclone.tar.gz \
-    && go mod edit -require=google.golang.org/grpc@v1.86.0 -require=github.com/klauspost/compress@v1.21.0 -require=golang.org/x/net@v0.62.0 \
+    && go mod edit -require=google.golang.org/grpc@v1.86.0 -require=github.com/klauspost/compress@v1.21.0 -require=golang.org/x/net@v0.65.0 \
     && go mod tidy
 COPY scripts/patch-rclone-bisync.py /tmp/patch-rclone-bisync.py
 COPY scripts/prepare-rclone-s3-fixture.py /tmp/prepare-rclone-s3-fixture.py
@@ -61,7 +61,7 @@ RUN mkdir -p /out \
     && go test ./cmd/bisync ./backend/s3 -run '^TestCodeflare' -count=1 \
     && go build -trimpath -ldflags '-s -w -X github.com/rclone/rclone/fs.Version=v1.76.1-codeflare-bisync1' -o /out/rclone . \
     && for binary in /out/rclone-unpatched /out/rclone; do \
-         go version -m "$binary" | grep -E 'dep[[:space:]]+golang.org/x/net[[:space:]]+v0\.62\.0([[:space:]]|$)' || exit 1; \
+         go version -m "$binary" | grep -E 'dep[[:space:]]+golang.org/x/net[[:space:]]+v0\.65\.0([[:space:]]|$)' || exit 1; \
        done
 
 # ---- Same gh release with the fixed HTML parser dependency (CVE-2026-78661) ----
@@ -70,11 +70,11 @@ WORKDIR /src/gh
 RUN curl -fsSL "https://codeload.github.com/cli/cli/tar.gz/402901daf95f1035868ff9b3ca73ed4e5a9c9e5c" -o /tmp/gh-src.tar.gz && \
     echo "59a7bcf13f91b10d83998c8a5d34728377c1bde2d92570902ff36d0f83d94953  /tmp/gh-src.tar.gz" | sha256sum -c - && \
     tar --strip-components=1 -xzf /tmp/gh-src.tar.gz && rm /tmp/gh-src.tar.gz && \
-    go mod edit -require=golang.org/x/net@v0.63.0 && go mod tidy && \
+    go mod edit -require=golang.org/x/net@v0.65.0 && go mod tidy && \
     GH_VERSION=2.107.0-codeflare-xnet1 SOURCE_DATE_EPOCH=1796924727 GO_LDFLAGS="-s -w" go run script/build.go bin/gh && \
     cp bin/gh /out/gh && \
     go version -m /out/gh | grep -E '^/out/gh: go1\.27\.5$' && \
-    go version -m /out/gh | grep -E 'dep[[:space:]]+golang.org/x/net[[:space:]]+v0\.63\.0([[:space:]]|$)' && \
+    go version -m /out/gh | grep -E 'dep[[:space:]]+golang.org/x/net[[:space:]]+v0\.65\.0([[:space:]]|$)' && \
     /out/gh --version
 
 # ---- Unchanged lazygit release rebuilt with the pinned, fixed Go toolchain ----
@@ -277,6 +277,10 @@ RUN apt-get -o Acquire::Retries=0 update && apt-get -o Acquire::Retries=0 upgrad
     slirp4netns \
     iptables \
     # REQ-SEC-011: require fixed Debian security builds and invalidate stale apt layers.
+    # CVE-2026-150246: Debian Bookworm shadow utilities (DLA-4990-1).
+    && for pkg in login passwd; do \
+         dpkg --compare-versions "$(dpkg-query -W -f='${Version}' "$pkg")" ge '1:4.13.1+dfsg1-0+deb12u1' || exit 1; \
+       done \
     # CVE-2026-53613: Bookworm security's fixed util-linux binaries (DLA-4976-1).
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' bsdutils)" ge '1:2.38.1-5+deb12u4' \
     && for pkg in libblkid1 libmount1 libsmartcols1 libuuid1 mount util-linux util-linux-extra; do \

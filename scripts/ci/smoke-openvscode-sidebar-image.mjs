@@ -715,6 +715,8 @@ async function verifyCodeServerRuntime() {
     await new Promise(resolve => redirectServer.close(resolve));
   }
   for (const [packageName, minimumVersion] of [
+    ['login', '1:4.13.1+dfsg1-0+deb12u1'],
+    ['passwd', '1:4.13.1+dfsg1-0+deb12u1'],
     ['libexpat1', '2.5.0-1+deb12u5'],
     ['libde265-0', '1.0.11-1+deb12u3'],
     ['libtiff6', '4.5.0-6+deb12u5'],

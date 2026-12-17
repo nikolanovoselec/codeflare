@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-17
 
+- REQ-AGENT-036 and REQ-AGENT-171: a verified missed delivery or reviewed promotion can wake root once on Pi Web review timeout. The normal push, review and CI gates apply. Neither cancellation nor timeout selects an answer.
+- REQ-SEC-011 and REQ-OPS-042: require patched Debian shadow packages and x/net 0.65.0 in gh and rclone. Extend only the existing 21 npm tar findings through December 23 UTC, including retained-image checks.
 - REQ-AGENT-224 and REQ-AGENT-247: support Fast, not Ultrafast, for GPT-6.3 Astra. Speed choices persist per session without changing defaults. Startup replaces the local 0.1.16 trial registration in both Pi modes.
 - REQ-AGENT-019 and REQ-AGENT-321: Escape returns from Settings to its opener after any inline editor closes. Expanded tool and Thinking rows share the conversation background without obscuring status or controls.
 - REQ-SUB-029 and REQ-SETUP-025: show collected UTC usage above the Environment summaries. Navigation reveals the destination title, while Analytics query changes preserve scroll position. The mobile drawer returns focus to the menu on dismissal.

@@ -97,15 +97,30 @@ async function verifyReviewConsentExpiry() {
   for (const options of reviewConsentChoices) {
     const events = [];
     const service = createDialogService(events, 20);
-    const answer = await service.openExtensionDialog({ sessionId, isStreaming: true }, {
-      kind: 'select', title: reviewConsentTitle, options,
-    });
+    let expiries = 0;
+    const request = { kind: 'select', title: reviewConsentTitle, options };
+    const session = { sessionId, isStreaming: true };
+    const opts = { onCodeflareReviewTimeout: () => { expiries++; } };
+    const answer = await service.openExtensionDialog(session, request, opts);
     assert.equal(answer, undefined);
+    assert.equal(expiries, 1);
     assert.deepEqual(service.pendingExtensionDialogStore.pendingDialogs(sessionId), []);
     assert.deepEqual(events[1], { id: sessionId, event: {
       type: 'dialog.closed', dialogId: events[0]?.event.dialog.dialogId, reason: 'timeout',
     } });
     assert.equal(events.length, 2);
+    const cancelled = createDialogService([], 60_000);
+    Object.assign(cancelled, { assertWritable() {}, sessionForStatusOrDialogClose: () => session, statusFromSession() {} });
+    const pending = cancelled.openExtensionDialog(session, request, opts);
+    const [dialog] = cancelled.pendingExtensionDialogStore.pendingDialogs(sessionId);
+    await cancelled.cancelDialog({}, dialog.dialogId);
+    assert.equal(await pending, undefined);
+    assert.equal(expiries, 1, 'explicit Cancel is not a timeout');
+    const controller = new AbortController();
+    const aborted = cancelled.openExtensionDialog(session, request, { ...opts, signal: controller.signal });
+    controller.abort();
+    assert.equal(await aborted, undefined);
+    assert.equal(expiries, 1, 'abort is not a timeout');
   }
 }
 await verifyReviewConsentExpiry();

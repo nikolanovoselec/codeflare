@@ -150,6 +150,86 @@ function fixture(t) {
   return f;
 }
 
+test('REQ-AGENT-171 AC5: only verified delivery expiry wakes root once without choosing review', async t => {
+  for (const scenario of ['timeout', 'cancel', 'ordinary', 'dirty', 'moved', 'completed', 'already launched', 'CI recovery', 'shutdown', 'different repository', 'branch changed', 'conflicting round', 'unverified host']) {
+    await t.test(scenario, async t => {
+      const f = fixture(t);
+      let offline = true;
+      const pr = { state: 'OPEN', baseRefName: 'main', headRefOid: f.identity.head, headRefName: 'feature', number: 42,
+        url: 'https://github.com/owner/repo/pull/42', headRepository: { nameWithOwner: 'owner/repo' } };
+      const deps = { queryPr: async () => offline ? PR_LOOKUP_FAILED : pr, sleep: async () => {},
+        checkoutClean: async () => scenario !== 'dirty' };
+      const app = f.application(deps);
+      if (scenario !== 'ordinary') await app.emit('tool_result', f.push('blocked'));
+      offline = false;
+      if (scenario === 'already launched') f.entries.push({ type: 'custom_message', customType: 'pr-boundary-launch-plan',
+        details: { repo: f.repo, head: f.identity.head, prNumber: 42 } });
+      if (scenario === 'CI recovery') Object.assign(f.entries.at(-1).data, { pr: 42, repository: 'owner/repo', reason: 'ci-monitor' });
+      const expire = async (_title, _options, opts) => {
+        if (scenario === 'moved') pr.headRefOid = 'b'.repeat(40);
+        if (scenario === 'unverified host') pr.url = 'https://other.invalid/owner/repo/pull/42';
+        if (scenario === 'branch changed') app.ctx.sessionManager.getBranch = () => [];
+        if (scenario === 'conflicting round') {
+          pr.headRefOid = f.identity.head = 'b'.repeat(40);
+          await app.emit('tool_result', f.push('other-head'));
+          pr.headRefOid = f.identity.head = 'a'.repeat(40);
+        }
+        if (scenario === 'different repository') pr.headRepository = { nameWithOwner: 'fork/repo' };
+        if (scenario === 'completed') writeCompletion(f.identity);
+        if (scenario === 'shutdown') await app.emit('session_shutdown');
+        if (scenario !== 'cancel') opts?.onCodeflareReviewTimeout?.();
+      };
+      app.ctx.ui.select = expire;
+      await app.emit('session_start');
+      if (scenario === 'timeout') {
+        assert.equal(app.messages.length, 1);
+        const [wake] = app.messages;
+        assert.equal(wake.customType, 'pr-boundary-recovery');
+        assert.deepEqual(wake.options, { deliverAs: 'followUp', triggerTurn: true });
+        assert.deepEqual(wake.details, { repo: f.repo, ...f.identity });
+        const resumed = f.application(deps);
+        resumed.ctx.ui.select = expire;
+        await resumed.emit('session_start');
+        assert.deepEqual(resumed.messages, []);
+      } else if (scenario === 'conflicting round') {
+        assert.deepEqual(app.messages.map(m => m.customType), ['pr-boundary-launch-plan']);
+        assert.equal(app.messages[0].details.head, 'b'.repeat(40));
+      } else assert.deepEqual(app.messages, []);
+      assert.equal(f.status(), scenario === 'completed' ? 'complete' : 'missing');
+    });
+  }
+});
+
+test('REQ-AGENT-171 AC5: promotion timeout requires a matching reviewed merge into the checked-out head', async t => {
+  for (const scenario of ['reviewed merge', 'unreviewed', 'wrong base', 'wrong receipt', 'failed merge', 'cancel']) {
+    await t.test(scenario, async t => {
+      const f = fixture(t);
+      f.identity.branch = 'develop';
+      const source = { ...f.identity, pr: 41, branch: 'feature', base: 'develop', head: 'b'.repeat(40) };
+      if (scenario !== 'unreviewed') writeCompletion(source);
+      const target = { state: 'OPEN', baseRefName: 'main', headRefOid: f.identity.head, headRefName: 'develop', number: 42,
+        url: 'https://github.com/owner/repo/pull/42', headRepository: { nameWithOwner: 'owner/repo' } };
+      const app = f.application({ queryPr: async (_repo, ref) => ref === 'develop' ? target : {
+        ...target, number: 41, state: 'MERGED', headRefName: 'feature', headRefOid: source.head,
+        url: 'https://github.com/owner/repo/pull/41', baseRefName: scenario === 'wrong base' ? 'main' : 'develop',
+        mergeCommit: { oid: f.identity.head },
+      } }, async () => 'local');
+      await app.emit('session_start');
+      const command = `cd ${f.repo} && gh api --method PUT repos/owner/repo/pulls/41/merge -f sha=${source.head} -f merge_method=squash`;
+      await app.emit('tool_result', { toolName: 'bash', toolCallId: 'merge', input: { command },
+        isError: scenario === 'failed merge', content: [{ type: 'text', text: JSON.stringify({ merged: true,
+          sha: scenario === 'wrong receipt' ? source.head : f.identity.head }) }] });
+      assert.deepEqual(app.messages, []);
+      app.ctx.ui.select = async (_title, _options, opts) => {
+        if (scenario !== 'cancel') opts?.onCodeflareReviewTimeout?.();
+      };
+      await app.emit('tool_result', { toolName: 'bash', toolCallId: 'switch', input: { command: 'git switch develop' } });
+      assert.deepEqual(app.messages.map(m => m.customType), scenario === 'reviewed merge' ? ['pr-boundary-recovery'] : []);
+      assert.equal(f.status(), 'missing');
+    });
+  }
+});
+
 test('REQ-AGENT-177: reserve report assignments without blocking read-only references', async t => {
   const f = fixture(t);
   const git = (...args) => execFileSync('git', args, { cwd: f.repo, encoding: 'utf8', timeout: 5_000 }).trim();
