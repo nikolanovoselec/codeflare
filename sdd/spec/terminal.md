@@ -572,6 +572,7 @@ None.
 4. The Loading Vibes row uses an accent background and spinner and switches to success styling when Open becomes available. <!-- @impl: web-ui/src/styles/init-progress.css::.init-progress-stage--active --> <!-- @manual: documentation/lanes/terminal-and-ide.md#choose-the-starting-writer -->
 5. A matching Ready response for a Chat start supplies the runtime generation and revision for Chat status observation without waiting for the next session-list poll. <!-- @impl: web-ui/src/stores/session.ts::startSession --> <!-- @test: web-ui/src/__tests__/stores/session.test.ts (REQ-TERM-043: matching Ready keeps Open available for surface %s) --> <!-- @test: web-ui/src/__tests__/stores/session.test.ts (confirms Stop immediately after Chat Ready without a batch refresh) --> <!-- @test: web-ui/src/__tests__/stores/session.test.ts (advances Chat Ready past an older revision for the same generation) -->
 6. A transient lower-stage probe does not rewind the visible progress of the same Code or Vibe Start. Confirmed failure or termination still ends startup. <!-- @impl: web-ui/src/api/client.ts::startSession --> <!-- @test: web-ui/src/__tests__/api/client.test.ts (keeps %s Start progress from rolling back on a transient probe) -->
+7. Code and Vibe show at most 95% until Open becomes available, when the bar fills and reads 100%. <!-- @impl: web-ui/src/components/InitProgress.tsx::progressPercent = 95 --> <!-- @test: web-ui/src/__tests__/components/InitProgress.test.tsx (reserves the full bar and 100% for Open in %s) -->
 
 **Constraints:** None.
 
