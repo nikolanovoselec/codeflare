@@ -6,6 +6,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-17
 
+- REQ-STOR-016 and REQ-STOR-265: Dashboard and standalone Storage reveal overflowing folder paths and filenames after two seconds in view. Standalone file dates match the text size of filenames and file sizes.
 - REQ-SETUP-032, REQ-SETUP-034, REQ-GITHUB-323, REQ-GITHUB-331, REQ-TERM-050 and REQ-AGENT-322: administrators can preview and set a shared UI font without changing text sizes or fixed-width code.
 - REQ-STOR-260: keep Dashboard update messages and counts readable over both the filled and remaining portions of the button.
 - REQ-AGENT-036, REQ-AGENT-168 and REQ-AGENT-171: a verified missed delivery or reviewed promotion can wake root once on Pi Web review timeout. Normal push, review and CI gates apply without treating timeout or cancellation as an answer.

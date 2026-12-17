@@ -240,15 +240,16 @@ describe('FileList — every folder surfaces its ~/ container path (REQ-STOR-016
 
 
 function mockLabelVisibility() {
-  const observers = new Map<Element, IntersectionObserverCallback>();
+  type VisibilityCallback = (entries: Pick<IntersectionObserverEntry, 'target' | 'isIntersecting' | 'intersectionRatio'>[]) => void;
+  const observers = new Map<Element, VisibilityCallback>();
   vi.stubGlobal('IntersectionObserver', class {
-    constructor(private callback: IntersectionObserverCallback) {}
+    constructor(private callback: VisibilityCallback) {}
     observe(target: Element) { observers.set(target, this.callback); }
     unobserve(target: Element) { observers.delete(target); }
     disconnect() { observers.clear(); }
   });
   return (target: HTMLElement, visible = true) => {
-    observers.get(target)?.([{ target, isIntersecting: visible, intersectionRatio: visible ? 1 : 0 } as IntersectionObserverEntry], {} as IntersectionObserver);
+    observers.get(target)?.([{ target, isIntersecting: visible, intersectionRatio: visible ? 1 : 0 }]);
   };
 }
 
@@ -301,6 +302,40 @@ it.each([false, true])('REQ-STOR-016: only visible overflowing filenames and pat
     await vi.advanceTimersByTimeAsync(2000);
     expect(file.scrollLeft).toBe(250);
     expect(file.dataset.motion).toBe('auto');
+  } finally { vi.useRealTimers(); }
+});
+
+it('REQ-STOR-016 AC7: a visible filename reveals its end when selection narrows the row', async () => {
+  vi.useFakeTimers();
+  try {
+    const show = mockLabelVisibility();
+    type ResizeCallback = (entries: Pick<ResizeObserverEntry, 'target'>[]) => void;
+    const resizes = new Map<Element, ResizeCallback>();
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(private callback: ResizeCallback) {}
+      observe(target: Element) { resizes.set(target, this.callback); }
+      unobserve(target: Element) { resizes.delete(target); }
+    });
+    const [selecting, setSelecting] = createSignal(false);
+    const props = makeProps({ prefixes: [], objects: [{ key: 'example.md', size: 12, lastModified: '2026-01-01' }] });
+    const { getByText } = render(() => <FileList {...props} selectionModeEnabled={selecting} />);
+    const file = getByText('example.md');
+    Object.defineProperties(file, {
+      clientWidth: { get: () => selecting() ? 80 : 110 },
+      scrollWidth: { value: 110 },
+      scrollTo: { value: ({ left = 0 }: ScrollToOptions) => { file.scrollLeft = left; } },
+    });
+    show(file);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(file.scrollLeft).toBe(0);
+    setSelecting(true);
+    resizes.get(file)?.([{ target: file }]);
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(file.scrollLeft).toBe(0);
+    // An unchanged width notification must not restart the delay.
+    resizes.get(file)?.([{ target: file }]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(file.scrollLeft).toBe(30);
   } finally { vi.useRealTimers(); }
 });
 

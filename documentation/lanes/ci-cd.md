@@ -399,7 +399,7 @@ Measure workflow start through the successful required `test` verdict and workfl
 
 Verify the runner budget, frontend shard coverage, and one Chromium smoke per eligible Pi route on full, overlapping, and single-area runs.
 
-To refresh the weights, use complete passing attempts listed in each weight file’s `sourceRuns`. Take the per-file median across runs, round to milliseconds and floor at one. For Workers use `BACKEND_TIMING` total plus 0.6 times test duration: execution had about 1.6 times the wall-time cost of overlapping collection per reported millisecond. For frontend use JSON end minus start; the selector adds 300 ms per file for setup. Keep the two package inventories separate even where relative paths match.
+To refresh the weights, use complete passing attempts listed in each weight file’s `sourceRuns`. Take the per-file median across runs, round to milliseconds and floor at one. For Workers use `BACKEND_TIMING` total plus 0.6 times test duration. The extra weight is a scheduling heuristic, not a measured wall-time ratio. For frontend use JSON end minus start; the [selector](../../scripts/ci/select-weighted-frontend-tests.mjs) adds the [configured setup allowance](../../scripts/ci/frontend-test-weights.json) of 300 ms per file. Keep the two package inventories separate even where relative paths match.
 
 ### Attached monitor artifact acceptance
 
