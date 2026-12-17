@@ -1,4 +1,5 @@
 /* One same-origin font set for the app and the embedded Pi Web document. */
+:root { --codeflare-fonts-ready: 1; }
 @font-face {
   font-family: 'JetBrains Mono';
   src: url('./JetBrainsMono-Regular.ttf') format('truetype');

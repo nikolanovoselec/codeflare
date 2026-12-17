@@ -518,6 +518,73 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
     }
   });
 
+  it.each(['ready', 'missing CSS', 'failed font', 'stalled font'])('keeps the first Chat reveal stable across background return: %s', async outcome => {
+    vi.useFakeTimers();
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    try {
+      let open = false;
+      const [question, setQuestion] = createSignal(false);
+      render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={{ ...active, startupQuestion: question() }}
+        onStartupReady={value => { open = value; }} />);
+      const frame = chatFrame();
+      const doc = document.implementation.createHTMLDocument();
+      const root = doc.documentElement;
+      let finishFont!: () => void;
+      const font = new Promise<FontFace[]>((resolve, reject) => {
+        finishFont = () => outcome === 'failed font' ? reject(new Error('unavailable')) : resolve([]);
+      });
+      Object.defineProperties(doc, {
+        URL: { value: frame.src }, defaultView: { value: window }, fonts: { value: { load: () => font } },
+      });
+      root.setAttribute('data-codeflare-transcript-readiness', '');
+      const shell = doc.body.appendChild(doc.createElement('pi-web-app')).attachShadow({ mode: 'open' });
+      shell.innerHTML = '<main class="chat-view"><conversation-layout><chat-view></chat-view></conversation-layout></main>';
+      const chat = Object.assign(shell.querySelector('chat-view')!, { sessionId: 'native-pi-a', historyReady: true });
+      const draft = chat.appendChild(doc.createElement('textarea'));
+      draft.value = 'unsent';
+      chat.scrollTop = 42;
+      Object.defineProperty(frame, 'contentDocument', { value: doc });
+      if (outcome === 'ready') root.setAttribute('data-pi-web-loading', '');
+      fireEvent.load(frame);
+      if (outcome === 'ready') {
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(open).toBe(false);
+        root.removeAttribute('data-pi-web-loading');
+        await vi.advanceTimersByTimeAsync(100);
+      }
+      expect(open).toBe(false);
+      expect(frame).not.toBeVisible();
+      if (outcome === 'missing CSS') {
+        setQuestion(true);
+        expect(frame).toBeVisible();
+        setQuestion(false);
+        await vi.advanceTimersByTimeAsync(2000);
+      } else {
+        root.style.setProperty('--codeflare-chrome-ready', '1');
+        await vi.advanceTimersByTimeAsync(100);
+        expect(open).toBe(false);
+        root.style.setProperty('--codeflare-fonts-ready', '1');
+        root.style.setProperty('--pi-font', '"JetBrains Mono", monospace');
+        await vi.advanceTimersByTimeAsync(100);
+        expect(open).toBe(false);
+        if (outcome !== 'stalled font') finishFont();
+        await vi.advanceTimersByTimeAsync(outcome === 'stalled font' ? 2000 : 0);
+      }
+      expect(open).toBe(true);
+      expect(frame).toBeVisible();
+      root.style.removeProperty('--codeflare-chrome-ready');
+      for (const background of [true, false]) {
+        hidden.mockReturnValue(background);
+        document.dispatchEvent(new Event('visibilitychange'));
+        await vi.advanceTimersByTimeAsync(100);
+        expect(open).toBe(true);
+        expect(chatFrame().contentDocument).toBe(doc);
+        expect(shell.querySelector('textarea')?.value).toBe('unsent');
+        expect(chat.scrollTop).toBe(42);
+      }
+    } finally { hidden.mockRestore(); vi.useRealTimers(); }
+  });
+
   it('enables Open on the exact loaded transcript without a fixed delay on capable images', async () => {
     vi.useFakeTimers();
     try {
@@ -818,6 +885,18 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       await Promise.resolve();
       expect(panel.style.maxHeight).toBe('160px');
       expect(chatFrame()).toBe(frame);
+
+      // A hidden document can report an empty layout during reconnection.
+      const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+      try {
+        controlsMeasurable = false;
+        history.appendChild(doc.createElement('div'));
+        await Promise.resolve();
+        expect(panel.style.maxHeight).toBe('160px');
+        controlsMeasurable = true;
+      } finally { hidden.mockRestore(); }
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(panel.style.maxHeight).toBe('160px');
 
       // A foreground relayout briefly reports history almost as tall as the frame.
       // That cannot be a usable cap: it would clip even the existing composer.

@@ -167,8 +167,12 @@ async function checkReady({ preexistingManager = false, adapterRegistration = ma
   const codeflareTheme = themeStartup.catalog.themes.find(({ id }) => id === 'codeflare-chrome:graphite');
   assert.equal(codeflareTheme?.name, 'Codeflare', 'the stock theme picker must receive the Codeflare label');
   assert.ok(codeflareTheme && themeStartup.stylesheets.some(({ url, cssText }) =>
-    cssText.length > 0 && codeflareTheme.stylesheets.some(sheet => sheet.url === url)),
+    cssText.includes('JetBrains Mono') && codeflareTheme.stylesheets.some(sheet => sheet.url === url)),
     'stock browser bootstrap must deliver the Codeflare palette');
+  const initial = await fetch(`http://127.0.0.1:${PI_WEB_PORT}/`);
+  const html = await initial.text();
+  const startup = html.match(/<style id="pi-web-startup-theme">([^<]*)<\/style>/)?.[1];
+  assert.match(startup ?? '', /--pi-startup-background:#181818/i, 'Chat must start dark before any plugin loads');
   const savedTheme = await services.request('/api/theme?themeId=themes%3Agraphite&auto=false');
   assert.ok(savedTheme.catalog.themes.some(({ id }) => id === 'themes:graphite'),
     'the stock gateway must still serve a browser-selected alternative');

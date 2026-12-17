@@ -1128,6 +1128,9 @@ COPY --chmod=0444 image/pi-web/native-preflight.mjs image/pi-web/warm-compile-ca
 # Bake the installed stock services at their runtime paths, without a user profile or writer.
 RUN --network=none chmod 0755 /opt/codeflare/pi-web && \
     if node /opt/codeflare/scripts/coding-agent-selection.mjs has "$CODEFLARE_CODING_AGENTS" pi; then \
+      chrome=/opt/codeflare/pi-web/codeflare-chrome/browser && \
+      /opt/codeflare/npm-tools/node_modules/.bin/esbuild "$chrome/index.js" --bundle --format=esm --outfile=/tmp/codeflare-chrome.js && \
+      install -m 0555 /tmp/codeflare-chrome.js "$chrome/index.js" && rm /tmp/codeflare-chrome.js && \
       node /opt/codeflare/pi-web/warm-compile-cache.mjs; \
     fi
 

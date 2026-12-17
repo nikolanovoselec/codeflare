@@ -62,6 +62,12 @@ When the parent is idle, Vibe shows [background agent activity](../../sdd/spec/a
 
 [Pi Web image prewarm](container.md#stock-pi-web-and-the-native-pi-writer) timings do not measure browser readiness or time to **Open**.
 
+#### Compare Vibe startup and return
+
+Use disposable sessions and the same profile, history size, viewport and network conditions before and after the change. Keep fresh Start and stopped Resume separate. Record the **Loading Vibes** row’s frozen duration (through **Open** becoming available) and, separately, time from tapping **Open** to a styled, interactive composer. Exclude time waiting for the tap. A dash is not zero. Correlate with the [Host milestones](container.md#stock-pi-web-and-the-native-pi-writer); writer and transcript work can overlap.
+
+For running reopen, retained background return and a discarded page, time from selection or foregrounding to usable Chat instead. Note whether the document survived. With slow network, check the selected font, prompt, accent and geometry from the first visible frame. A retained Chat must not restart its loader, discard unsent text or jump in history. Repeat with a saved theme and block the font or plugin stylesheet separately: after matching history arrives the remaining style and font wait is capped at 1.5 seconds and must not hide a startup question or bypass writer and history checks. Report unobserved cases separately.
+
 #### Choose the starting writer
 
 [REQ-AGENT-275](../../sdd/spec/agents.md#req-agent-275-classic-pi-chat-startup) covers startup and frame recovery.
@@ -257,7 +263,7 @@ Check centering without an active [repository restore notice](#repository-restor
 - For [REQ-AGENT-282 AC3](../../sdd/spec/agents.md#req-agent-282-stock-pi-chat-navigation-and-footer-defaults), verify context usage remains visible without cumulative input/output token totals or a USD amount.
 - On a disposable session, queue a harmless message during a turn and verify the nonzero queued count remains visible.
 - In the disposable Chat frame’s DevTools network log, inspect the successful scoped `GET …/api/machines` response. Verify the local machine is named **Codeflare**; the embedded label is hidden ([REQ-AGENT-274 AC5](../../sdd/spec/agents.md#req-agent-274-stock-pi-chat-controls)).
-- In a fresh browser, open embedded Vibe. Inside the Chat iframe, verify `--pi-bg` is `#18181833` or equivalent ([REQ-AGENT-288 AC1](../../sdd/spec/agents.md#req-agent-288-codeflare-chat-theme)).
+- In a fresh browser, open embedded Vibe. Check the stock loading screen starts dark and the Codeflare theme delivers the base font and 14 px composer controls with the palette before plugin activation. The image bundles the Codeflare plugin’s two local JS dependencies into its entry module. Scoped assets stay `no-store`: never reuse a prior attachment’s responses or treat prepared stock filenames as content hashes. Inside the Chat iframe, verify `--pi-bg` is `#18181833` or equivalent ([REQ-AGENT-288 AC1](../../sdd/spec/agents.md#req-agent-288-codeflare-chat-theme)).
 - Check that the iframe’s `pi-web-app` has computed `background-color: rgba(24, 24, 24, 0.2)` or equivalent and that the outer gradient shows through ([REQ-AGENT-288 AC4](../../sdd/spec/agents.md#req-agent-288-codeflare-chat-theme)).
 - With the Codeflare theme active, open a TOML file in **Files** that contains a section, a quoted string, and a number. Choose **Highlighted** and check that these tokens have distinct colors from each other and from plain text ([REQ-AGENT-288 AC7](../../sdd/spec/agents.md#req-agent-288-codeflare-chat-theme)).
 - In Vibe **Files**, select a PNG and press **Open ↗**. The new tab should show the image, not an origin error. Close the tab to return to Files ([REQ-AGENT-305 AC6](../../sdd/spec/agents.md#req-agent-305-side-by-side-files-in-vibe)).
@@ -627,6 +633,8 @@ Use an authorized running Enterprise workspace with the mode selector, VS Code, 
 
 Check both triggers are borderless. The selected accent crosses the letters or compact icon every 9.6 seconds: left to right in Code, right to left in Vibe. The chevron stays still. Reduced motion and forced colors keep both triggers static. On Dashboard, Settings, the Profile fallback and the operator icon match the mode trigger’s white base.
 
+During startup compare the disabled Vibe and Code controls with the unavailable Vault icon. All should be the same solid gray with no sweep. Vault preparation still pulses in the accent and readiness uses green.
+
 In a running workspace, compare the session switcher icon or chevron, Profile fallback, VS Code, Operators, available Vault, closed Storage and Settings with the mode trigger’s white base. The Dashboard shortcut keeps the selected accent, as does open Storage. Check that the profile photo and mode sweep are unchanged.
 
 Narrow the viewport and verify VS Code, then Operators, then Vault enter Profile as needed. Check each moved action remains reachable. See [Operators](../../sdd/spec/operators.md#req-operator-040-owned-activity-control-presentation) and [Vault](../../sdd/spec/vault.md#req-vault-033-vault-button-availability-and-opening).
@@ -755,7 +763,7 @@ With up to three ordinary sessions, check the cards retain their natural height.
 
 With four ordinary sessions at desktop reference size and tips off, expect three 124 px rows and a 42 px preview of the fourth session’s name and status dot. Turn tips on and confirm more of the fourth row is visible below the three full rows.
 
-Check **Scroll to see more** independently of scrolling in both modes and tip states. Count cards in the list, including those below the fold, not hidden sessions. Verify no hint for zero to three cards, even when wrapped lifecycle information makes three overflow. With four or more cards, the hint must appear. Drop back to three and verify it disappears. Only an actually overflowing list gains a keyboard scroll stop. Resize and repeat, reaching the final card by keyboard and touch.
+In both modes with tips on and off, confirm that no scroll hint appears, including with four or more cards. Only an actually overflowing list gains a keyboard scroll stop. Resize and repeat, reaching the final card by keyboard and touch.
 
 - **Narrow tablet Code:** For [REQ-GITHUB-338](../../sdd/spec/github.md#req-github-338-storage-navigation-in-code), open Storage at 660 CSS px. Verify all Storage toolbar controls, including Upload and Refresh, fully fit.
 - **Fitting Storage breadcrumb:** At 797 and 1440 CSS px, open a nested folder with a name that fits the rail. Verify the whole name is visible at the scroll end and all toolbar controls fit.
@@ -1217,6 +1225,8 @@ AC6: While harmless output is pending, leave the visible terminal so its client 
 AC6: On tablet or desktop in Code, use a browser workspace with no saved MultiView and two authorized running Code sessions that aren’t shutting down. Enter MultiView selection and toggle an initially unselected row on then off without launching. Pass only when its selected appearance uses the success visual variant, is distinct from the unselected row, and clears when deselected. Record the visible row states, not merely a DOM attribute. A selected attribute with the wrong visual variant fails.
 
 AC7 and [REQ-TERM-051](../../sdd/spec/terminal.md#req-term-051-session-switcher-cards): Check the **host session switcher** over Chat, terminal and IDE, with high-contrast content behind it. Repeat for the desktop and tablet popover and the phone sheet. This check is separate from [Chat’s own overlays](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays).
+
+In Vibe, check that the dashed **+ NEW SESSION** uses the same white as inactive session names and matches their 14 px text at default scale. Code retains its filled button and contrasting text.
 
 On desktop and tablet check that a mixed-case running session name appears in capitals on the closed trigger but keeps its original case in the list. The phone trigger remains icon-only.
 

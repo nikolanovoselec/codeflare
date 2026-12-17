@@ -197,18 +197,11 @@
 .dashboard-stats-section > h2,
 .dashboard-browser-heading { margin-block-end: 12px; }
 
-.dashboard-session-heading,
 .dashboard-browser-heading {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: var(--space-2);
-}
-
-.dashboard-session-heading small {
-  color: var(--color-text-secondary);
-  font-size: var(--text-base);
-  text-align: end;
 }
 
 .dashboard-session-frame,

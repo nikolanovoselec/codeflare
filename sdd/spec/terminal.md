@@ -804,6 +804,8 @@ None.
 3. The current workspace has a complete outline on all four sides below any divider. <!-- @impl: web-ui/src/components/SessionStatCard.tsx::SessionStatCard --> <!-- @impl: web-ui/src/styles/session-stat-card.css::.session-stat-card--active::after --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkCurrentOutline) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#req-term-013-manual-qualification -->
 4. Uppercase the closed switcher’s running session label visually. Preserve original names in the menu, MultiView and storage, and the phone icon-only trigger. <!-- @impl: web-ui/src/components/SessionSwitcher.tsx::SessionSwitcher --> <!-- @impl: web-ui/src/styles/session-switcher.css::.session-switcher__name--uppercase --> <!-- @test: web-ui/src/__tests__/components/SessionSwitcher.test.tsx (uppercases only the closed running session label on %s) --> <!-- @test: web-ui/src/__tests__/components/SessionSwitcher.test.tsx (preserves MultiView label case with a running session focused) --> <!-- @test: web-ui/src/__tests__/components/SessionSwitcher.test.tsx (shows layers icon instead of session name on mobile) -->
 
+5. In Vibe’s popover and phone sheet, the dashed New Session control uses the white session label color for the plus and text and the same 14 px label size at default scale. Code keeps its contrasting filled picker toggle. <!-- @impl: web-ui/src/styles/session-dropdown.css::.session-dropdown__new-session --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyDashboardLayout) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#req-term-013-manual-qualification -->
+
 **Constraints:** None.
 
 **Priority:** P1

@@ -9,7 +9,8 @@
 //     PATH=/usr/local/bin:/usr/bin:/bin /usr/local/bin/node /probe.mjs
 // Do not mount real profiles, caches or credentials. Restarting this container is not a fresh placement.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { stripVTControlCharacters } from 'node:util';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -91,7 +92,7 @@ const socketBound = path => read('/proc/net/unix').split('\n').some(row => row.e
 const bootPrefix = '[pi-web] service boot timing ';
 const startupLimitMs = 45_000;
 
-async function measure(profile, nodeCache, jitiCache, root) {
+async function measure(surface, profile, nodeCache, jitiCache, root) {
   const runtimeDir = join(root, 'run');
   const daemonSocket = join(runtimeDir, 'daemon.sock');
   const nodeDir = join(root, 'node');
@@ -106,11 +107,34 @@ async function measure(profile, nodeCache, jitiCache, root) {
     if (state === 'baked') cpSync(source, target, { recursive: true });
     else mkdirSync(target);
   }
+  const beforeJiti = new Set(readdirSync(jitiDir));
   process.env.TMPDIR = tmp;
   process.env.NODE_COMPILE_CACHE = nodeDir;
   const before = pids();
   assert.deepEqual(children(), []);
   assert.deepEqual(listeners(), []);
+  if (surface === 'classic') {
+    // Same CLI, hook, profile and extension paths as Code. Stop before a writer or model call.
+    const start = performance.now();
+    const result = spawnSync(process.execPath, ['--import', join(webRoot, 'native-preflight.mjs'), '/usr/local/bin/pi',
+      '--extension', join(webRoot, 'handoff-extension.ts'), '--list-models'], {
+      cwd, env: { ...process.env, PI_CODING_AGENT_DIR: agentDir, SESSION_MODE: 'advanced', JITI_DEBUG: '1' },
+      encoding: 'utf8', timeout: 30000, maxBuffer: 16 * 1024 * 1024,
+    });
+    const resourceLoadMs = Math.round(performance.now() - start);
+    assert.ifError(result.error);
+    assert.equal(result.status, 0, 'Classic discovery failed');
+    const trace = stripVTControlCharacters(`${result.stdout}\n${result.stderr}`).split('\n');
+    assert.ok(!trace.some(line => line.startsWith('Error: Failed to load extension ')), 'Classic extension failed');
+    const hits = trace.filter(line => line.startsWith('[jiti] [cache] [hit] ')).length;
+    const misses = trace.filter(line => line.startsWith('[jiti] [cache] [miss] ')).length;
+    assert.deepEqual(pids(), before);
+    assert.deepEqual(listeners(), []);
+    console.log(JSON.stringify({ surface, profile, nodeCache, jitiCache, resourceLoadMs, hits, misses }));
+    if (jitiCache === 'baked') { assert.ok(hits > 0); assert.equal(misses, 0); }
+    else assert.ok(misses > 0);
+    return;
+  }
   const services = createPiWebServices({ runtimeDir, cwd, profileRestored: () => true });
   const info = console.info;
   const records = [];
@@ -156,27 +180,31 @@ async function measure(profile, nodeCache, jitiCache, root) {
     assert.deepEqual(listeners(), []);
     assert.equal(socketBound(daemonSocket), false);
   }
-  console.log(JSON.stringify({ profile, nodeCache, jitiCache, ...timing, activeSessions: 0, childrenReaped: true }));
+  const newTransforms = readdirSync(jitiDir).filter(name => !beforeJiti.has(name) && name.endsWith('.mjs')).length;
+  if (profile === 'scratch') assert.equal(newTransforms, 0, 'a clean daemon boot must not need new Jiti transforms');
+  console.log(JSON.stringify({ surface, profile, nodeCache, jitiCache, newTransforms, ...timing, activeSessions: 0, childrenReaped: true }));
 }
 
 const scratch = mkdtempSync('/tmp/pi-web-startup-');
 const root = join(scratch, 'case');
 Object.assign(process.env, { HOME: home, PI_OFFLINE: '1', PI_SKIP_VERSION_CHECK: '1' });
 console.log(JSON.stringify({ webVersion, piVersion, nodeVersion: process.version, startupLimitMs,
-  ready: 'Host supervisor only; profile already present; no Chat session or browser',
-  cacheStates: 'initial on-disk inputs, not verified hits; shared OS page cache uncontrolled' }));
+  ready: 'Web: Host ready; Classic: CLI resource discovery with tracing. No writer, browser or model call',
+  cacheStates: 'initial on-disk inputs; shared OS page cache uncontrolled' }));
 try {
-  for (const [profile, nodeCache, jitiCache] of [
-    ['scratch', 'baked', 'baked'],
-    ['restored', 'baked', 'baked'], // control: only the profile changes above
-    ['restored', 'empty', 'baked'], // against the restored control: only Node cache changes
-    ['restored', 'baked', 'empty'], // against the restored control: only Jiti cache changes
+  for (const [surface, profile, nodeCache, jitiCache] of [
+    ['web', 'scratch', 'baked', 'baked'],
+    ...['web', 'classic'].flatMap(surface => [
+      [surface, 'restored', 'baked', 'baked'], // same profile; change one cache at a time
+      [surface, 'restored', 'empty', 'baked'],
+      [surface, 'restored', 'baked', 'empty'],
+    ]),
   ]) {
     mkdirSync(root);
     try {
-      await measure(profile, nodeCache, jitiCache, root);
+      await measure(surface, profile, nodeCache, jitiCache, root);
     } catch (cause) {
-      throw new Error(`Pi Web diagnostic failed: ${profile}, Node ${nodeCache}, Jiti ${jitiCache}`, { cause });
+      throw new Error(`${surface} diagnostic failed: ${profile}, Node ${nodeCache}, Jiti ${jitiCache}`, { cause });
     } finally {
       delete process.env.NODE_COMPILE_CACHE;
       delete process.env.TMPDIR;

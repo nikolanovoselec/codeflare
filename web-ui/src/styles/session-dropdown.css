@@ -81,15 +81,14 @@
   border: 1px dashed var(--color-border-default);
   border-radius: var(--radius-lg);
   background: transparent;
-  color: var(--color-text-secondary);
-  font-size: var(--text-sm);
+  color: #e8e8e8;
+  font: var(--text-base)/1.125rem var(--font-mono);
   cursor: pointer;
   transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
 }
 
 .session-dropdown__new-session:hover {
   background: var(--color-bg-muted);
-  color: var(--color-accent);
   border-color: var(--color-accent);
 }
 

@@ -9,7 +9,7 @@ import { extname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Script } from 'node:vm';
-import { transform } from 'esbuild';
+import { build, transform } from 'esbuild';
 import { FixtureTimeout, startStockFixture } from './smoke-pi-web-startup.mjs';
 import { patchQuestionnaireTimeout } from '../patch-rpiv-question-timeout.mjs';
 
@@ -25,6 +25,9 @@ const { resolve: resolveImport } = stockRequire('import-meta-resolve');
 const browserModules = new Map(installedBrowserModules.map(({ path, entry, parent }) => [
   path, new URL(resolveImport(entry, parent ? resolveImport(parent, moduleManifest.href) : moduleManifest.href)),
 ]));
+// Exercise the same single-request Codeflare plugin as the deployed image.
+const chromeBundle = await build({ entryPoints: [fileURLToPath(new URL('index.js', chromePlugin))],
+  bundle: true, format: 'esm', write: false });
 const css = await readFile(new URL('footer.css', chromePlugin), 'utf8');
 const palette = await readFile(new URL('graphite.css', chromePlugin), 'utf8');
 const workspaceCss = await Promise.all(['layout', 'header', 'animations', 'pi-web-chat', 'dashboard', 'dashboard-card', 'storage-browser', 'storage-panel'].map(file =>
@@ -323,6 +326,8 @@ try {
   theme.replaceSync(${JSON.stringify(palette).replaceAll('<', '\\u003c')});
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, theme];
   root.adoptedStyleSheets = [...root.adoptedStyleSheets, theme];
+  const initialFont = getComputedStyle(document.documentElement).getPropertyValue('--pi-font');
+  if (!initialFont.includes('JetBrains Mono')) throw Error('Codeflare base font must apply before Chat plugin activation');
   const surface = document.body.appendChild(document.createElement('div'));
   surface.style.backgroundColor = 'var(--pi-bg)';
   if (getComputedStyle(surface).backgroundColor !== 'rgba(24, 24, 24, 0.2)') throw Error('Graphite base must be 80% transparent');
@@ -1309,6 +1314,8 @@ try {
   const prompt = editor.querySelector('.markdown-editor');
   editor.activeElement?.blur();
   const restingBorder = getComputedStyle(prompt).borderColor;
+  assertTextSize(editor.querySelector('.markdown-editor .cm-editor'), 'initial composer before plugin styles');
+  assertTextSize(editor.querySelector('.select-model'), 'initial model selector before plugin styles');
   editor.adoptedStyleSheets = [...editor.adoptedStyleSheets, sheet];
   for (const selector of ['.cm-content[data-empty][data-placeholder]', '.select-model']) {
     assertTextSize(editor.querySelector(selector), 'composer ' + selector);
@@ -1847,6 +1854,7 @@ try {
     header.innerHTML = '<div class="header-navigation"><div class="header-logo"><svg class="header-logo-icon" width="22" height="22" fill="currentColor"></svg></div>'
       + '<div class="session-switcher-wrapper"><div class="session-switcher' + (width <= 640 ? ' session-switcher--mobile' : '') + '" role="button">' + sessions + '</div></div></div>'
       + '<div class="header-actions"><button class="session-switcher" data-workspace-mode="chat">Vibe Mode</button></div>';
+    header.classList.add('header-with-workspace-mode');
     const actions = header.querySelector('.header-actions');
     const modeStyle = doc.defaultView.getComputedStyle(actions.firstElementChild);
     if (width > 640) {
@@ -1884,6 +1892,48 @@ try {
     }
     checkAction('header-vault-button header-vault-button--preparing', accent, { 'aria-disabled': 'true' });
     checkAction('header-vault-button header-vault-button--armed', 'rgb(34, 197, 94)', { 'aria-disabled': 'false' });
+    const vault = doc.createElement('div');
+    vault.className = 'header-vault-button-wrap';
+    vault.innerHTML = '<button class="header-vault-button header-vault-button--idle" aria-disabled="true">' + icon
+      + '</button><span class="header-vault-status" role="status"></span>';
+    actions.replaceChildren(vault);
+    for (const action of ['storage', 'settings']) {
+      const button = actions.appendChild(doc.createElement('button'));
+      button.className = 'header-' + action + '-button';
+    }
+    const popup = vault.lastElementChild;
+    popup.style.boxSizing = 'border-box';
+    for (const message of ['Preparing your Vault. The terminal may briefly stop accepting input for a few seconds. It will come right back.', 'Your Vault is ready.']) {
+      popup.textContent = message;
+      const box = popup.getBoundingClientRect();
+      if (doc.defaultView.getComputedStyle(popup).fontSize !== '14px' || box.left < 0 || box.right > width
+          || !box.height || popup.scrollHeight > popup.clientHeight || popup.scrollWidth > popup.clientWidth) {
+        throw Error(width + ': Vault status must fit at 14px');
+      }
+    }
+    const mode = doc.createElement('button');
+    mode.disabled = true;
+    actions.prepend(mode);
+    const checkDisabled = control => {
+      checkIcon(control.querySelector('svg'), 'rgb(82, 82, 91)');
+      if (doc.defaultView.getComputedStyle(control).opacity !== '1'
+          || doc.defaultView.getComputedStyle(control.querySelector('svg')).visibility !== 'visible') {
+        throw Error(width + ': disabled workspace icons must be solid muted gray');
+      }
+    };
+    checkDisabled(vault.firstElementChild);
+    for (const surface of ['chat', 'terminal']) {
+      mode.dataset.workspaceMode = surface;
+      mode.className = 'session-switcher session-switcher--mobile';
+      mode.innerHTML = '<span>' + icon + '</span>';
+      checkDisabled(mode);
+      if (doc.defaultView.getComputedStyle(mode.firstElementChild).backgroundImage !== 'none') {
+        throw Error(width + ': disabled mode must not sweep');
+      }
+      mode.className = 'session-switcher';
+      mode.innerHTML = '<span>Mode</span>' + icon;
+      checkDisabled(mode);
+    }
   }
   function verifyCodeFrame(doc, width, fullFrame) {
     const layout = doc.querySelector('.layout');
@@ -2303,11 +2353,7 @@ try {
         }
       }
       if (wide && count === 1) checkSessionCard(list.firstElementChild);
-      if (count === 4) {
-        find('.dashboard-session-heading').insertAdjacentHTML('beforeend', '<small>Scroll to see more</small>');
-        checkBodyType(find('.dashboard-session-heading small'));
-        list.tabIndex = 0;
-      }
+      if (count === 4) list.tabIndex = 0;
       if (textStyle(frame).borderTopStyle !== 'solid' || list.clientTop || textStyle(list.firstElementChild).borderLeftStyle !== 'none') throw Error(width + ': expected one session frame');
       for (const label of [list.querySelector('.session-stat-card__name'), find('.dashboard-github-card__link'), summaries.lastElementChild.querySelector('.stat-card__title')]) {
         if (textStyle(label).textTransform !== 'uppercase' || textStyle(label).fontWeight !== '400') throw Error(width + ': card title hierarchy');
@@ -2497,9 +2543,21 @@ try {
     doc.body.append(picker);
     const create = doc.createElement('button');
     create.className = 'session-dropdown__new-session';
+    create.style.transition = 'none'; // Compare both steady-state colors on the same button.
     picker.prepend(create);
     if (!textStyle(picker).backgroundColor.startsWith('rgb(')) throw Error(width + ': translucent session switcher');
     checkLaunchLabels(create, ['New Session', 'Updating', 'Update pending']);
+    // REQ-TERM-051: Vibe uses the dashed launcher, not Code's filled picker toggle.
+    picker.classList.remove('session-dropdown--code');
+    create.innerHTML = '<svg width="16" height="16" fill="currentColor"></svg><span>New Session</span>';
+    const nameStyle = textStyle(picker.querySelector('.session-stat-card__name'));
+    const launchStyle = textStyle(create.lastElementChild);
+    if (launchStyle.color !== primary || textStyle(create.firstElementChild).fill !== primary
+        || launchStyle.fontSize !== nameStyle.fontSize || launchStyle.fontSize !== '14px'
+        || launchStyle.fontFamily !== nameStyle.fontFamily || create.scrollWidth > create.clientWidth + 1) {
+      throw Error(width + ': Vibe New Session must match the white session labels');
+    }
+    picker.classList.add('session-dropdown--code');
     create.remove();
     const [current, nextCard] = picker.querySelectorAll('.session-stat-card');
     checkSessionCard(current);
@@ -3348,7 +3406,11 @@ export default { ...plugin, activate(context) {
     return;
   }
   const assetPath = scoped ?? pathname.slice(1);
-  const pluginAsset = /^pi-web-plugins\/codeflare-chrome\/(index\.js|transcript-intent\.js|status-bars\.js|footer\.css)$/.exec(assetPath)?.[1];
+  if (assetPath === 'pi-web-plugins/codeflare-chrome/index.js') {
+    res.writeHead(200, { 'content-type': 'text/javascript' }).end(chromeBundle.outputFiles[0].contents);
+    return;
+  }
+  const pluginAsset = /^pi-web-plugins\/codeflare-chrome\/(footer\.css)$/.exec(assetPath)?.[1];
   const name = /^assets\/([\w.-]+)$/.exec(assetPath)?.[1];
   const stockPlugin = /^pi-web-plugins\/(code-highlight|files|pi-web\.terminal)\/pi-web-plugin\.js$/.exec(assetPath)?.[1];
   const file = assetPath === 'pi-web-plugins/private-input/pi-web-plugin.js'
@@ -6072,6 +6134,11 @@ async function verifyVibeComposerHint(page, send, until) {
     }
   }
   await checkHint('Vibe composer');
+  assert.equal(await page(`(() => {
+    const style = getComputedStyle(document.documentElement);
+    return ['--codeflare-chrome-ready', '--codeflare-fonts-ready'].every(key => style.getPropertyValue(key).trim() === '1')
+      && !performance.getEntriesByType('resource').some(({ name }) => /codeflare-chrome\\/(status-bars|transcript-intent)\\.js/.test(name));
+  })()`), true, 'the scoped plugin styles and local fonts apply without secondary JS fetches');
   assert.equal(await page(`(() => {
     const content = ${emptyContent};
     const size = getComputedStyle(content).fontSize;
