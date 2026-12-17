@@ -743,7 +743,9 @@ describe('Company spend and period controls', () => {
     mount();
     await users();
     fireEvent.input(rateField(), { target: { value: '2' } });
+    expect(button(/Sep.*2h 00m/i)).toHaveTextContent(/CHF\s*4\.00/);
     fireEvent.click(button(/^reset$/i));
+    expect(button(/Sep.*2h 00m/i)).toHaveTextContent(/CHF\s*3\.60/);
     expect(summary()).toHaveTextContent(/CHF\s*17\.19/);
     fireEvent.input(rateField(), { target: { value: '' } });
     fireEvent.click(button(/^clear rate$/i));
