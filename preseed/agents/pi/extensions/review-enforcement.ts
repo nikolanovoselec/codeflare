@@ -3,7 +3,7 @@ import { execFile } from "node:child_process";
 import { closeSync, existsSync, openSync, readSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import type { ExtensionAPI, TurnEndEvent, TurnEndEventResult } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionUIDialogOptions, TurnEndEvent, TurnEndEventResult } from "@earendil-works/pi-coding-agent";
 import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
 import { cloneTargetHadGit, cloneTargetPath, rememberCloneTargetHadGit } from "./graphify-helpers";
@@ -35,6 +35,7 @@ import {
 import {
   classifyReviewBoundaryCommand,
   exposureTargetsCheckedOutBranch,
+  githubRepository,
   verifiedPrRepositoryHost,
   escapeReviewTriageCell,
   REVIEW_TRIAGE_DIVIDER,
@@ -62,6 +63,7 @@ import {
   type ReviewLane,
   type ReviewLaunchIssue,
 } from "./review-helpers";
+import { executableShellCommands, shellCommandArguments } from "./guard-helpers";
 import { scopeContract } from "./review-scope";
 
 type PrState = {
@@ -121,7 +123,7 @@ type ReviewContext = {
     getHeader?(): { parentSession?: string } | null | undefined;
   };
   ui?: {
-    select(title: string, options: string[], opts?: { onCodeflareReviewTimeout(): void }): Promise<string | undefined>;
+    select(title: string, options: string[], opts?: ExtensionUIDialogOptions & { onCodeflareReviewTimeout(): void }): Promise<string | undefined>;
     notify(message: string, level?: "info" | "warning" | "error"): void;
   };
 };
@@ -343,6 +345,35 @@ function matchesReviewDelivery(command: string, pr: PrState, head: string, repos
   });
 }
 
+// Only Git's single successful destination receipt can attest where a named
+// remote pointed at push time. Never persist URLs from tool output.
+function pushReceipt(event: unknown): string | undefined {
+  const targets = resultText(event).split(/\r?\n/).filter(line => line.startsWith("To "));
+  return targets.length === 1 ? githubRepository(targets[0]!.slice(3)) : undefined;
+}
+
+async function samePushDestination(repo: string, command: string, expected: string): Promise<boolean> {
+  const commands = executableShellCommands(command);
+  if (commands.length !== 1) return false;
+  const args = shellCommandArguments(commands[0]!, "git");
+  if (args[0] !== "push") return false;
+  // Require a single explicit remote and refspec. The delivery matcher checks
+  // the source, target branch and managed lease against the refreshed PR.
+  const operands = args.slice(1).filter(arg => !["--", "--porcelain", "--no-follow-tags", "--recurse-submodules=no",
+    "-u", "--set-upstream", "-v", "--verbose"].includes(arg) && !arg.startsWith("--force-with-lease="));
+  const [remote, refspec] = operands;
+  if (operands.length !== 2 || !remote || !refspec || refspec.startsWith("-")) return false;
+  const explicit = githubRepository(remote);
+  if (explicit) return explicit === expected;
+  if (!/^[\w][\w.-]*$/.test(remote)) return false;
+  try {
+    const { stdout } = await execFileAsync("git", ["remote", "get-url", "--push", "--all", remote],
+      { cwd: repo, encoding: "utf8", timeout: 5000 });
+    const url = String(stdout).trim();
+    return !/[\r\n]/.test(url) && githubRepository(url) === expected;
+  } catch { return false; }
+}
+
 async function currentReview(
   ctx: ReviewContext,
   dependencies: Dependencies,
@@ -352,6 +383,7 @@ async function currentReview(
   createdPr?: CreatedPrTarget,
   onCheckout?: (branch: string, head: string) => void,
   recheckCheckout = false,
+  onStale?: (identity: ReviewIdentity) => void,
 ): Promise<CurrentReview | typeof PR_LOOKUP_FAILED | undefined> {
   const file = rootSessionFile(ctx);
   const root = findGitRoot(repo);
@@ -379,12 +411,14 @@ async function currentReview(
     ? dependencies.headRetryDelaysMs ?? REVIEW_HEAD_RETRY_DELAYS_MS
     : [0];
   let lookupFailed = false;
+  let stale: ReviewIdentity | undefined;
   for (const delay of delays) {
     if (delay > 0) await sleep(delay);
     const pr = await dependencies.queryPr(root, createdPr?.url ?? branch);
     if (pr === PR_LOOKUP_FAILED) {
       if (unrelated) return undefined;
-      if (!ciEvent || lookupFailed) return PR_LOOKUP_FAILED;
+      if (!ciEvent) return PR_LOOKUP_FAILED;
+      if (lookupFailed) break;
       lookupFailed = true;
       continue;
     }
@@ -395,6 +429,12 @@ async function currentReview(
     if (command && !matchesReviewDelivery(command, pr, head, repositoryIdentity)) return undefined;
     if (pr.headRefOid !== head) {
       if (!ciEvent) return undefined;
+      if (onStale && verifiedPrRepositoryHost(pr, repositoryIdentity.gitHost, repositoryIdentity.repository)
+        && pr.headRepository?.nameWithOwner?.toLowerCase() === repositoryIdentity.repository) {
+        const expected = { ...repositoryIdentity, pr: pr.number, branch, base: pr.baseRefName, head };
+        if (stale && !sameIdentity(stale, expected)) return undefined;
+        stale = expected;
+      }
       continue;
     }
     if (createdPr && !matchesCreatedPr(createdPr, pr)) return undefined;
@@ -420,6 +460,7 @@ async function currentReview(
       },
     };
   }
+  if (stale) onStale?.(stale);
   return lookupFailed ? PR_LOOKUP_FAILED : undefined;
 }
 
@@ -761,6 +802,7 @@ type BlockedDelivery = {
   command: string;
   createdPr?: CreatedPrTarget;
   failedLaunchId?: string;
+  pushRepository?: string;
 };
 
 export type ConsentedReview = Pick<CurrentReview, "repo" | "identity">;
@@ -1020,6 +1062,8 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     if (!current() || activeRound || dialogsInFlight.size !== 1) return;
     if (recovery ? !recovery.failedLaunchId : !await verifiedPromotion(review)) return;
     const { identity, repo } = review;
+    if (recovery?.event === "push" && (identity.gitHost !== "github.com" || recovery.pushRepository !== identity.repository
+      || !await samePushDestination(repo, recovery.command, identity.repository))) return;
     const fresh = await currentReview(ctx, dependencies, repo, undefined, recovery?.command, recovery?.createdPr, undefined, true);
     if (!fresh || fresh === PR_LOOKUP_FAILED || !sameIdentity(fresh.identity, identity)
       || !verifiedPrRepositoryHost(fresh.pr, identity.gitHost, identity.repository)
@@ -1062,19 +1106,21 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     createdPr?: CreatedPrTarget,
     consentedLaunch?: ConsentedLaunch,
     isCurrent = () => true,
-    expectedCheckout?: { branch: string; head: string },
+    delivery?: { checkout?: { branch: string; head: string }; pushRepository?: string },
   ): Promise<void> => {
     const epoch = generation;
     const current = () => isCurrent() && generation === epoch;
     if (!current()) return;
     let deliveryCheckout: { branch: string; head: string } | undefined;
-    const reportLaunchBlocked = () => {
+    const expectedCheckout = delivery?.checkout;
+    let stale: ReviewIdentity | undefined;
+    const reportLaunchBlocked = (expected?: ReviewIdentity) => {
       if (!ciEvent) return;
       const targetCaptured = command && (classifyReviewBoundaryCommand(command).kind !== "pr-create" || createdPr);
       const recoverable = deliveryCheckout && targetCaptured;
       if (recoverable) {
         pi.appendEntry("pr-boundary-launch-blocked", { repo, ...deliveryCheckout, boundaryToolUseId, reason: "verification",
-          event: ciEvent, command, createdPrUrl: createdPr?.url,
+          event: ciEvent, command, expected, pushRepository: delivery?.pushRepository, createdPrUrl: createdPr?.url,
           ...(createdPr && { createdPrRevision: createdPr.revision ?? null }) });
       }
       ctx.ui?.notify(recoverable
@@ -1082,11 +1128,11 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
         : "PR review plan not sent: PR verification unavailable.", "warning");
     };
     const discovered = await currentReview(ctx, dependencies, repo, ciEvent, command, createdPr,
-      (branch, head) => { deliveryCheckout = { branch, head }; });
+      (branch, head) => { deliveryCheckout = { branch, head }; }, false, identity => { stale = identity; });
     if (!current()) return;
     if (expectedCheckout && (deliveryCheckout?.branch !== expectedCheckout.branch
       || deliveryCheckout?.head !== expectedCheckout.head)) return;
-    if (discovered === PR_LOOKUP_FAILED && ciEvent) return reportLaunchBlocked();
+    if (ciEvent && (stale || discovered === PR_LOOKUP_FAILED)) return reportLaunchBlocked(stale);
     let review = discovered === PR_LOOKUP_FAILED ? undefined : discovered;
     let entries: Record<string, any>[] | undefined;
     if (!ciEvent && !consentedLaunch && deliveryCheckout) {
@@ -1117,7 +1163,8 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
         review = exact;
       } else if (!review || !matchesReviewDelivery(saved.command, review.pr, review.identity.head, review.identity)) continue;
       if (saved.pr !== undefined && (review.identity.pr !== saved.pr || review.identity.repository !== saved.repository)) continue;
-      recovery = { event: saved.event, command: saved.command, createdPr: target,
+      if (saved.expected && !sameIdentity(review.identity, saved.expected)) continue;
+      recovery = { event: saved.event, command: saved.command, createdPr: target, pushRepository: saved.pushRepository,
         failedLaunchId: saved.reason === "verification" && saved.pr === undefined ? saved.boundaryToolUseId : undefined };
       break;
     }
@@ -1153,11 +1200,12 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       if (!current()) return;
       const refreshed = await currentReview(ctx, dependencies, review.repo, ciEvent,
         recovery?.event === "push" ? undefined : recovery?.command ?? command, recovery?.createdPr ?? review.createdPr,
-        undefined, pinnedRecovery);
+        undefined, pinnedRecovery, identity => { stale = identity; });
       if (!current()) return;
-      if (refreshed === PR_LOOKUP_FAILED) {
+      if (stale && !sameIdentity(stale, review.identity)) return;
+      if (stale || refreshed === PR_LOOKUP_FAILED) {
         if (recovery) ctx.ui?.notify("PR review plan not sent: PR verification unavailable. Try Launch review again once GitHub is reachable.", "warning");
-        else reportLaunchBlocked();
+        else reportLaunchBlocked(review.identity);
         return;
       }
       if (!refreshed || !sameIdentity(refreshed.identity, review.identity)
@@ -1189,7 +1237,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
         const latest = await currentReview(ctx, dependencies, refreshed.repo, undefined, undefined, undefined,
           undefined, pinnedRecovery);
         if (!current()) return;
-        if (latest === PR_LOOKUP_FAILED) return reportLaunchBlocked();
+        if (latest === PR_LOOKUP_FAILED) return reportLaunchBlocked(refreshed.identity);
         if (!latest || !sameIdentity(refreshed.identity, latest.identity)
           || (pinnedRecovery && !verifiedPrRepositoryHost(latest.pr, review.identity.gitHost, review.identity.repository))
           || (activeRound && sameIdentity(activeRound.identity, refreshed.identity))
@@ -1386,7 +1434,8 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
         }
         return;
       }
-      await evaluate(ctx, repo, boundary.toolUseId, boundary.classification.event, invocation.command, createdPr, consentedLaunch, isCurrent);
+      await evaluate(ctx, repo, boundary.toolUseId, boundary.classification.event, invocation.command, createdPr, consentedLaunch, isCurrent,
+        boundary.classification.event === "push" ? { pushRepository: pushReceipt(event) } : undefined);
       return;
     }
     if (process.env.ENTERPRISE_MODE !== 'active' && typeof toolUseId === 'string') {
@@ -1395,7 +1444,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
         const receipt = restPrReceipt(event, candidate.repository, 'compound');
         if (receipt && creationCheckout?.repo === candidate.repo && receipt.number > creationCheckout.priorNumber) {
           await evaluate(ctx, candidate.repo, toolUseId, 'pr-create', candidate.command, receipt,
-            consentedLaunch, isCurrent, creationCheckout);
+            consentedLaunch, isCurrent, { checkout: creationCheckout });
         }
         return;
       }

@@ -150,6 +150,61 @@ function fixture(t) {
   return f;
 }
 
+function recoveryRemote(f) {
+  const git = (...args) => execFileSync('git', args, { cwd: f.repo, encoding: 'utf8' });
+  git('init', '-q');
+  git('remote', 'add', 'origin', 'https://github.com/owner/repo.git');
+  return git;
+}
+
+function deliveredPush(f, command = 'git push origin feature', destination = 'owner/repo') {
+  return { ...f.push('blocked'), input: { command }, content: [{ type: 'text', text:
+    `To https://github.com/${destination}.git\n   1234567..aaaaaaa  feature -> feature\n` }] };
+}
+
+test('REQ-AGENT-171 AC5: automatic recovery binds the original push destination and converged PR', async t => {
+  for (const scenario of ['other URL', 'remote changed', 'wrong original remote', 'missing receipt', 'multiple remotes',
+    'pinned', 'converged', 'stale refresh', 'still stale', 'retargeted', 'replaced', 'absent', 'wrong branch']) {
+    await t.test(scenario, async t => {
+      const f = fixture(t);
+      const git = recoveryRemote(f);
+      const pr = { state: 'OPEN', baseRefName: 'main', headRefOid: f.identity.head, headRefName: 'feature', number: 42,
+        url: 'https://github.com/owner/repo/pull/42', headRepository: { nameWithOwner: 'owner/repo' } };
+      const lag = ['converged', 'still stale', 'retargeted', 'replaced', 'wrong branch'].includes(scenario);
+      let live = lag ? { ...pr, headRefOid: 'b'.repeat(40) } : scenario === 'absent' ? undefined : PR_LOOKUP_FAILED;
+      let first = true;
+      if (scenario === 'stale refresh') live = { ...pr, headRefOid: 'b'.repeat(40) };
+      const app = f.application({ queryPr: async () => {
+        if (first && scenario === 'stale refresh') { first = false; return pr; }
+        return live;
+      }, headRetryDelaysMs: [0, 1], sleep: async () => {} });
+      const wrong = 'https://github.com/other/repo.git';
+      if (scenario === 'wrong original remote') git('remote', 'set-url', '--push', 'origin', wrong);
+      const push = scenario === 'other URL' ? deliveredPush(f, `git push ${wrong} HEAD:feature`, 'other/repo')
+        : scenario === 'wrong original remote' ? deliveredPush(f, 'git push origin feature', 'other/repo')
+        : scenario === 'missing receipt' ? f.push('blocked')
+        : scenario === 'wrong branch' ? deliveredPush(f, 'git push origin HEAD:unrelated')
+        : scenario === 'pinned' ? deliveredPush(f, `git push --porcelain --no-follow-tags --recurse-submodules=no --force-with-lease=refs/heads/feature: -- 'https://github.com/owner/repo.git' '${f.identity.head}:refs/heads/feature'`)
+        : deliveredPush(f);
+      if (scenario === 'multiple remotes') push.content[0].text += `To ${wrong}\n`;
+      await app.emit('tool_result', push);
+      assert.deepEqual(app.messages, []);
+      if (scenario === 'wrong original remote') git('remote', 'set-url', '--push', 'origin', 'https://github.com/owner/repo.git');
+      if (scenario !== 'still stale') live = { ...pr };
+      if (scenario === 'replaced') Object.assign(live, { number: 43, url: 'https://github.com/owner/repo/pull/43' });
+      if (scenario === 'retargeted') live.baseRefName = 'develop';
+      app.ctx.ui.select = async (_title, _options, opts) => {
+        if (scenario === 'remote changed') git('remote', 'set-url', '--push', 'origin', wrong);
+        opts.onCodeflareReviewTimeout();
+      };
+      await app.emit('session_start');
+      const eligible = ['converged', 'stale refresh', 'pinned'].includes(scenario);
+      assert.deepEqual(app.messages.map(m => m.customType), eligible ? ['pr-boundary-recovery'] : []);
+      assert.equal(f.status(), 'missing');
+    });
+  }
+});
+
 test('REQ-AGENT-171 AC5: only verified delivery expiry wakes root once without choosing review', async t => {
   for (const scenario of ['timeout', 'cancel', 'ordinary', 'dirty', 'moved', 'completed', 'already launched', 'CI recovery', 'shutdown', 'different repository', 'branch changed', 'conflicting round', 'unverified host']) {
     await t.test(scenario, async t => {
@@ -160,7 +215,8 @@ test('REQ-AGENT-171 AC5: only verified delivery expiry wakes root once without c
       const deps = { queryPr: async () => offline ? PR_LOOKUP_FAILED : pr, sleep: async () => {},
         checkoutClean: async () => scenario !== 'dirty' };
       const app = f.application(deps);
-      if (scenario !== 'ordinary') await app.emit('tool_result', f.push('blocked'));
+      recoveryRemote(f);
+      if (scenario !== 'ordinary') await app.emit('tool_result', deliveredPush(f));
       offline = false;
       if (scenario === 'already launched') f.entries.push({ type: 'custom_message', customType: 'pr-boundary-launch-plan',
         details: { repo: f.repo, head: f.identity.head, prNumber: 42 } });
