@@ -6,7 +6,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-17
 
-- REQ-TERM-050, REQ-AGENT-275 and REQ-AGENT-272: reserve 100% for Open, preload Chat’s scoped script dependencies and avoid a duplicate session lookup while checking ownership and lifecycle before dispatch and delivery.
+- REQ-TERM-049, REQ-AGENT-275 and REQ-AGENT-272: reserve 100% for Open, preload Chat’s scoped script dependencies and avoid a duplicate session lookup while checking ownership and lifecycle before dispatch and delivery.
 - REQ-TERM-051: Vibe’s New Session switcher action matches the white 14 px session labels.
 - REQ-AGENT-339, REQ-AGENT-284: prewarm the managed Classic CLI, installed handover and lazy MCP dependencies, and verify Pi Web service transforms against the runtime cache.
 - REQ-AGENT-340, REQ-AGENT-288: bundle the plugin, apply the theme before activation and bound the wait for rendered Chat fonts on new documents without delaying retained returns.
