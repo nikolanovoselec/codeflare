@@ -425,6 +425,7 @@
         }
 
         .header .header-vault-button[aria-disabled="true"]:not(.header-vault-button--preparing),
+        .header-user-dropdown-item[data-vault-status][aria-disabled="true"]:not([data-vault-status="preparing"]) > svg,
         .header .session-switcher[data-workspace-mode]:disabled {
           color: var(--color-text-dimmed);
           opacity: 1;

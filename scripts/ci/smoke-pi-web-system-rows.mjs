@@ -1928,6 +1928,23 @@ try {
       }
     };
     checkDisabled(vault.firstElementChild);
+    if (width <= 640) {
+      const menu = doc.querySelector('.header-user-dropdown--sheet .header-user-profile-actions');
+      const overflow = menu.appendChild(doc.createElement('button'));
+      overflow.className = 'header-user-dropdown-item';
+      overflow.innerHTML = icon + '<span>Vault</span>';
+      for (const status of ['idle', 'prewarming', 'preparing', 'armed', 'available']) {
+        overflow.dataset.vaultStatus = status;
+        const unavailable = status === 'idle' || status === 'prewarming';
+        overflow.setAttribute('aria-disabled', String(unavailable || status === 'preparing'));
+        if (unavailable) checkDisabled(overflow);
+        else checkIcon(overflow.firstElementChild, primary);
+        if (doc.defaultView.getComputedStyle(overflow.lastElementChild).color !== primary) {
+          throw Error(width + ': Vault icon state must not recolor the Profile label');
+        }
+      }
+      overflow.remove();
+    }
     for (const surface of ['chat', 'terminal']) {
       mode.dataset.workspaceMode = surface;
       mode.className = 'session-switcher session-switcher--mobile';
