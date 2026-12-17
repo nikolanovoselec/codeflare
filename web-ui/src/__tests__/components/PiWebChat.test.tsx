@@ -518,7 +518,9 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
     }
   });
 
-  it.each(['ready', 'missing CSS', 'failed font', 'stalled font', 'code font', 'late history'])('keeps the first Chat reveal stable across background return: %s', async outcome => {
+  it.each([
+    'ready', 'missing CSS', 'failed font', 'stalled font', 'code font', 'late history', 'late code', 'stalled late code',
+  ])('keeps the first Chat reveal stable across background return: %s', async outcome => {
     vi.useFakeTimers();
     const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
     try {
@@ -531,13 +533,14 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       const root = doc.documentElement;
       let finishFont!: () => void;
       let finishCode!: () => void;
+      const lateCode = outcome === 'late code' || outcome === 'stalled late code';
+      const codeReady = new Promise<void>(resolve => { finishCode = resolve; });
       const fonts = {
-        load: () => new Promise<FontFace[]>((resolve, reject) => {
+        load: () => lateCode ? Promise.resolve([]) : new Promise<FontFace[]>((resolve, reject) => {
           finishFont = () => outcome === 'failed font' ? reject(new Error('unavailable')) : resolve([]);
         }),
-        ready: new Promise<void>(resolve => { finishCode = resolve; }),
+        ready: outcome === 'code font' ? codeReady : Promise.resolve(),
       };
-      if (outcome !== 'code font') finishCode();
       // A detached document has no style engine. Reflect its live declarations,
       // rather than asking the parent window to compute another document's CSS.
       Object.defineProperties(doc, {
@@ -556,6 +559,11 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       chat.scrollTop = 42;
       Object.defineProperty(frame, 'contentDocument', { value: doc });
       if (outcome === 'ready') root.setAttribute('data-pi-web-loading', '');
+      if (lateCode) {
+        root.style.setProperty('--codeflare-chrome-ready', '1');
+        root.style.setProperty('--codeflare-fonts-ready', '1');
+        root.style.setProperty('--pi-font', 'system-ui');
+      }
       fireEvent.load(frame);
       if (outcome === 'ready') {
         await vi.advanceTimersByTimeAsync(5000);
@@ -570,7 +578,25 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       }
       expect(open).toBe(false);
       expect(frame).not.toBeVisible();
-      if (outcome === 'late history') {
+      if (lateCode) {
+        // The parent reports history before its descendants render. The old
+        // fulfilled FontFaceSet.ready cannot account for this new code face.
+        await Promise.resolve();
+        chat.appendChild(doc.createElement('code')).textContent = 'const value = 1;';
+        fonts.ready = codeReady;
+        await vi.advanceTimersByTimeAsync(100);
+        expect(frame).not.toBeVisible();
+        expect(open).toBe(false);
+        if (outcome === 'late code') {
+          finishCode();
+          await vi.advanceTimersByTimeAsync(0);
+        } else {
+          await vi.advanceTimersByTimeAsync(1399);
+          expect(frame).not.toBeVisible();
+          expect(open).toBe(false);
+          await vi.advanceTimersByTimeAsync(1);
+        }
+      } else if (outcome === 'late history') {
         await vi.advanceTimersByTimeAsync(1500);
         expect(frame).toBeVisible();
         expect(open).toBe(false);

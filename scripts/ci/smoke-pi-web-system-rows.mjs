@@ -326,8 +326,11 @@ try {
   theme.replaceSync(${JSON.stringify(palette).replaceAll('<', '\\u003c')});
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, theme];
   root.adoptedStyleSheets = [...root.adoptedStyleSheets, theme];
-  const initialFont = getComputedStyle(document.documentElement).getPropertyValue('--pi-font');
-  if (!initialFont.includes('JetBrains Mono')) throw Error('Codeflare base font must apply before Chat plugin activation');
+  function verifyInitialChatFont() {
+    const initialFont = getComputedStyle(document.documentElement).getPropertyValue('--pi-font');
+    if (!initialFont.includes('JetBrains Mono')) throw Error('Codeflare base font must apply before Chat plugin activation');
+  }
+  verifyInitialChatFont();
   const surface = document.body.appendChild(document.createElement('div'));
   surface.style.backgroundColor = 'var(--pi-bg)';
   if (getComputedStyle(surface).backgroundColor !== 'rgba(24, 24, 24, 0.2)') throw Error('Graphite base must be 80% transparent');
@@ -1314,8 +1317,11 @@ try {
   const prompt = editor.querySelector('.markdown-editor');
   editor.activeElement?.blur();
   const restingBorder = getComputedStyle(prompt).borderColor;
-  assertTextSize(editor.querySelector('.markdown-editor .cm-editor'), 'initial composer before plugin styles');
-  assertTextSize(editor.querySelector('.select-model'), 'initial model selector before plugin styles');
+  function verifyInitialComposerSizing() {
+    assertTextSize(editor.querySelector('.markdown-editor .cm-editor'), 'initial composer before plugin styles');
+    assertTextSize(editor.querySelector('.select-model'), 'initial model selector before plugin styles');
+  }
+  verifyInitialComposerSizing();
   editor.adoptedStyleSheets = [...editor.adoptedStyleSheets, sheet];
   for (const selector of ['.cm-content[data-empty][data-placeholder]', '.select-model']) {
     assertTextSize(editor.querySelector(selector), 'composer ' + selector);

@@ -138,8 +138,10 @@ function focusStockStartupPrompt(frame: HTMLIFrameElement, doc: Document, src: s
 function waitForChatStyles(doc: Document, historyReady: () => boolean, ready: () => void) {
   let stopped = false;
   let retry: ReturnType<typeof setTimeout> | undefined;
+  let layoutFrame: number | undefined;
   const cancel = () => {
     stopped = true;
+    if (layoutFrame !== undefined) cancelAnimationFrame(layoutFrame);
     clearTimeout(retry);
     clearTimeout(deadline);
   };
@@ -158,9 +160,14 @@ function waitForChatStyles(doc: Document, historyReady: () => boolean, ready: ()
       retry = setTimeout(checkStyles, 50);
       return;
     }
-    // FontFaceSet.ready covers faces used by layout (including fixed-width
-    // code) without requesting every declared branding family or weight.
-    void Promise.allSettled([doc.fonts.load(`400 14px ${family}`), doc.fonts.ready]).then(finish);
+    // The parent can report history before its descendants render code. Flush
+    // their layout before capturing the current (possibly replaced) ready promise.
+    layoutFrame = requestAnimationFrame(() => {
+      layoutFrame = undefined;
+      if (!historyReady()) return checkStyles();
+      doc.documentElement.getBoundingClientRect();
+      void Promise.allSettled([doc.fonts.load(`400 14px ${family}`), doc.fonts.ready]).then(finish);
+    });
   };
   checkStyles();
   return cancel;
