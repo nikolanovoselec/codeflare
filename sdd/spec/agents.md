@@ -8633,7 +8633,7 @@ None.
 **Acceptance Criteria:**
 
 1. Both Pi modes register the image-pinned `@calesennett/pi-codex-fast` once before discovery. <!-- @impl: entrypoint.sh::required --> <!-- @test: host/__tests__/pi-settings-packages.test.js (REQ-AGENT-224: fresh startup registers the pinned extension once) -->
-2. Startup preserves mode, provider/model, credentials and unrelated settings while replacing only the known recovery registration with the managed package; custom paths and files remain untouched. <!-- @impl: entrypoint.sh::identity --> <!-- @test: host/__tests__/pi-settings-packages.test.js (REQ-AGENT-224: recovery registration converges without changing user state) -->
+2. Startup preserves mode, provider/model, credentials and unrelated settings while replacing only known recovery registrations with the managed package; custom paths and files remain untouched. <!-- @impl: entrypoint.sh::identity --> <!-- @test: host/__tests__/pi-settings-packages.test.js (REQ-AGENT-224: recovery registration converges without changing user state) -->
 3. Image construction loads the upstream entrypoint into its path-correct warm cache. <!-- @impl: Dockerfile::codex_fast_source --> <!-- @test: host/__tests__/pi-lockstep.test.js (declares, warms, and re-verifies each locked package entrypoint) -->
 4. Image construction rejects a missing warm cache for the pinned extension. <!-- @impl: scripts/verify-pi-lockstep.mjs::verifyJitiCacheArtifact --> <!-- @test: host/__tests__/pi-lockstep.test.js (REQ-AGENT-152/REQ-AGENT-210: rejects missing managed startup caches) -->
 

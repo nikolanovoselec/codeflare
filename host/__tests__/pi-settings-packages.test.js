@@ -434,7 +434,7 @@ describe('REQ-AGENT-056 / REQ-AGENT-209: Open TUI adoption and managed Usage ret
 
 // Exact package identity and settings preservation are the managed migration contract.
 describe('REQ-AGENT-224: managed Fast/Ultrafast startup', () => {
-  const expected = 'npm:@calesennett/pi-codex-fast@0.1.14';
+  const expected = 'npm:@calesennett/pi-codex-fast@0.1.16';
   it('REQ-AGENT-224: fresh startup registers the pinned extension once', () => {
     const settings = runAssembly('{}', 2);
     assert.deepEqual(settings.packages.filter(entry => sourceOf(entry).startsWith('npm:@calesennett/pi-codex-fast@')), [expected]);
@@ -445,16 +445,20 @@ describe('REQ-AGENT-224: managed Fast/Ultrafast startup', () => {
     it(`REQ-AGENT-224: recovery registration converges without changing user state (${shape})`, () => {
       let original;
       let recoveryFile;
+      let registrations;
+      const custom = ['./custom/pi-codex-fast-0.1.13', './packages/pi-codex-fast-0.1.13-extra', './packages/pi-codex-fast-0.1.16-extra'];
       const settings = runAssembly(agentDir => {
         const recovery = join(agentDir, 'packages/pi-codex-fast-0.1.13');
         mkdirSync(recovery, { recursive: true });
         recoveryFile = join(recovery, 'owner-note.txt');
         writeFileSync(recoveryFile, 'preserve recovery files');
-        const source = shape.includes('absolute') ? recovery : './packages/pi-codex-fast-0.1.13';
+        registrations = ['0.1.13', '0.1.16'].map(version => {
+          const path = `packages/pi-codex-fast-${version}`;
+          const source = shape.includes('absolute') ? join(agentDir, path) : `./${path}`;
+          return shape.startsWith('filtered') ? { source, extensions: [] } : source;
+        });
         original = {
-          packages: [shape.startsWith('filtered') ? { source, extensions: [] } : source,
-            'npm:@calesennett/pi-codex-fast@0.1.12', expected,
-            './custom/pi-codex-fast-0.1.13', './packages/pi-codex-fast-0.1.13-extra'],
+          packages: [...registrations, 'npm:@calesennett/pi-codex-fast@0.1.14', expected, ...custom],
           'pi-codex-fast': { mode: 'ultrafast' },
           defaultProvider: 'owner-provider', defaultModel: 'owner-model',
           auth: { owner: { type: 'oauth', access: 'fixture-only' } },
@@ -464,9 +468,10 @@ describe('REQ-AGENT-224: managed Fast/Ultrafast startup', () => {
       }, 2);
       try {
         assert.deepEqual(settings.packages.filter(entry => sourceOf(entry).startsWith('npm:@calesennett/pi-codex-fast@')), [expected]);
-        assert.ok(!settings.packages.some(entry => /^(?:\.\/)?packages\/pi-codex-fast-0\.1\.13$/.test(sourceOf(entry))));
-        assert.ok(!settings.packages.some(entry => sourceOf(entry) === recoveryFile.replace('/owner-note.txt', '')));
-        for (const path of ['./custom/pi-codex-fast-0.1.13', './packages/pi-codex-fast-0.1.13-extra']) assert.ok(settings.packages.includes(path));
+        for (const registration of registrations) {
+          assert.ok(!settings.packages.some(entry => sourceOf(entry) === sourceOf(registration)), sourceOf(registration));
+        }
+        for (const path of custom) assert.ok(settings.packages.includes(path));
         for (const key of ['pi-codex-fast', 'defaultProvider', 'defaultModel', 'auth', 'customPreference']) assert.deepEqual(settings[key], original[key]);
         assert.deepEqual(settings.extensions, ['owner-extension.ts', '-builtin:mcp']);
         assert.equal(readFileSync(recoveryFile, 'utf8'), 'preserve recovery files');

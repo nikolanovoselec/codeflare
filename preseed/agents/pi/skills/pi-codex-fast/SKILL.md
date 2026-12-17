@@ -13,8 +13,10 @@ Use the package's native commands in an interactive Pi session:
 - `/codex-ultrafast` toggles Ultrafast mode.
 - Turning the active mode off restores normal requests.
 
-The mode is stored as `pi-codex-fast.mode` (`off`, `fast`, or `ultrafast`) in Pi settings. Existing preferences are preserved; project settings can override the global mode. Do not change the user's mode unless requested.
+With `pi-codex-fast` 0.1.16, toggles persist in the current session, not in settings. Without a session override, `pi-codex-fast.mode` in trusted project settings takes precedence over the global default (`off`, `fast`, or `ultrafast`). Do not change the user's mode unless requested.
 
-These controls apply only to the installed extension's supported models. Images with `pi-codex-fast` 0.1.14 support `gpt-6.2-sol` and `gpt-6.2-astra` through both `openai` and `openai-codex`; older images may not request these tiers. The commands do not change the provider, credentials, reasoning level, or model. Ultrafast availability depends on the selected model and the user's provider entitlement. Do not substitute `openai-codex` or treat an OAuth token as an API key.
+On both `openai` and `openai-codex`, version 0.1.16 supports Fast for `gpt-6.3-astra`, not Ultrafast. Both modes remain available for `gpt-6.2-sol` and `gpt-6.2-astra`. Check the command's response: the footer shows the selected mode even on an unsupported model. Provider entitlement still applies.
+
+The commands do not change provider, credentials, reasoning level or model. Do not substitute `openai-codex` or treat an OAuth token as an API key.
 
 This Pi-session extension does not configure separately hosted Operator SDK inference. Installation and source checks do not establish provider acceptance or deployed activation.
