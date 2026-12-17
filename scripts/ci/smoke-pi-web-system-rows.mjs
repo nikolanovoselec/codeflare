@@ -1729,8 +1729,11 @@ try {
       + '<div class="storage-drop-zone"></div></div></div>';
     const zone = storage.querySelector('.storage-drop-zone');
     const toolbar = storage.querySelector('.storage-actions');
-    const file = '<div class="storage-item storage-item--file"><span class="storage-item-name">Getting Started.md</span></div>';
+    const file = '<div class="storage-item storage-item--file"><span class="storage-item-name">Getting Started.md</span>'
+      + '<span class="storage-item-size">4.8 KB</span><span class="storage-item-modified">Nov 6</span></div>';
     zone.innerHTML = file;
+    const sizes = Array.from(zone.firstElementChild.children, cell => doc.defaultView.getComputedStyle(cell).fontSize);
+    if (new Set(sizes).size !== 1) throw Error(width + ': Storage filename, size and date must use the same text size: ' + sizes);
     const small = storage.offsetHeight;
     zone.innerHTML = file.repeat(30);
     const top = toolbar.getBoundingClientRect().top;

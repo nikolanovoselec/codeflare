@@ -239,8 +239,74 @@ describe('FileList — every folder surfaces its ~/ container path (REQ-STOR-016
 });
 
 
+function mockLabelVisibility() {
+  const observers = new Map<Element, IntersectionObserverCallback>();
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(private callback: IntersectionObserverCallback) {}
+    observe(target: Element) { observers.set(target, this.callback); }
+    unobserve(target: Element) { observers.delete(target); }
+    disconnect() { observers.clear(); }
+  });
+  return (target: HTMLElement, visible = true) => {
+    observers.get(target)?.([{ target, isIntersecting: visible, intersectionRatio: visible ? 1 : 0 } as IntersectionObserverEntry], {} as IntersectionObserver);
+  };
+}
+
+it.each([false, true])('REQ-STOR-016: only visible overflowing filenames and paths scroll (standalone=%s)', async standalone => {
+  vi.useFakeTimers();
+  try {
+    const show = mockLabelVisibility();
+    const [active, setActive] = createSignal(false);
+    const props = makeProps({
+      prefixes: ['projects/long/'],
+      objects: ['long-name.md', 'fit.md'].map(key => ({ key, size: 12, lastModified: '2026-01-01' })),
+    });
+    const { getByTestId, getByText } = render(() => <FileList {...props} standalone={standalone} active={active()} />);
+    const path = getByTestId('folder-path-long');
+    const file = getByText('long-name.md');
+    const fit = getByText('fit.md');
+    for (const label of [path, file, fit]) {
+      Object.defineProperties(label, {
+        clientWidth: { value: 100 }, scrollWidth: { value: label === fit ? 100 : 350 },
+        scrollTo: { value: ({ left, behavior }: ScrollToOptions) => {
+          label.scrollLeft = left!;
+          label.dataset.motion = behavior;
+        } },
+      });
+    }
+    await vi.advanceTimersByTimeAsync(3000);
+    expect([file.scrollLeft, path.scrollLeft]).toEqual([0, 0]);
+    setActive(true);
+    show(path);
+    show(fit);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect([path.scrollLeft, file.scrollLeft, fit.scrollLeft]).toEqual([250, 0, 0]);
+    expect(fit.dataset.motion).toBeUndefined();
+    show(file);
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(file.scrollLeft).toBe(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(file.scrollLeft).toBe(250);
+    expect(file.dataset.motion).toBe('smooth');
+    setActive(false);
+    setActive(true);
+    show(file);
+    expect(file.scrollLeft).toBe(0);
+    await vi.advanceTimersByTimeAsync(1000);
+    show(file, false);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(file.scrollLeft).toBe(0);
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    show(file);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(file.scrollLeft).toBe(250);
+    expect(file.dataset.motion).toBe('auto');
+  } finally { vi.useRealTimers(); }
+});
+
 it('REQ-STOR-016: long folder paths reveal their end two seconds after appearing', async () => {
   vi.useFakeTimers();
+  const show = mockLabelVisibility();
   try {
     const [prefixes, setPrefixes] = createSignal(['first/long/', 'first/short/']);
     const props = { ...makeProps({ objects: [], prefixes: [] }), displayedItems: () => ({ objects: [], prefixes: prefixes() }) };
@@ -249,6 +315,7 @@ it('REQ-STOR-016: long folder paths reveal their end two seconds after appearing
       const row = getByTestId(`folder-path-${name}`);
       const scrollTo = vi.fn();
       Object.defineProperties(row, { scrollWidth: { value: width }, clientWidth: { value: 120 }, scrollTo: { value: scrollTo } });
+      show(row);
       return scrollTo;
     };
     const long = setup('long', 420);

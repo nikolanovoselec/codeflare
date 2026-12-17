@@ -211,11 +211,16 @@
 .storage-item-name {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--text-sm);
   color: var(--color-text-primary);
+}
+
+.storage-item--file .storage-item-name,
+.storage-item-folder-meta {
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
 }
 
 /* Standalone keeps the path as right-hand metadata. */
@@ -224,8 +229,6 @@
   color: var(--color-text-secondary);
   white-space: nowrap;
   min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
   /* Pin the path to the right edge so every folder row — special or not —
      aligns its path identically. The special-folder icon sits left of this,
      right after the name; this auto margin eats the gap between them. */
@@ -236,6 +239,8 @@
    hugs the name on the left rather than being pushed to the right edge. */
 .storage-item--folder .storage-item-name {
   flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .storage-item-size,

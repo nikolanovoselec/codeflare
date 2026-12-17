@@ -158,7 +158,7 @@
 }
 .storage-panel .storage-item-folder-meta { max-width: 46%; }
 .storage-panel .storage-item-size { width: auto; order: 1; }
-.storage-panel .storage-item-modified { width: auto; }
+.storage-panel .storage-item-modified { width: auto; font-size: var(--text-sm); }
 .storage-panel .workspace-container-icon { padding: 8px; margin: -8px; opacity: 1; }
 .storage-panel .storage-item:has(.workspace-sync-tooltip) { flex-wrap: wrap; }
 .storage-panel .workspace-sync-tooltip { flex-basis: 100%; max-width: 100%; overflow-wrap: anywhere; }

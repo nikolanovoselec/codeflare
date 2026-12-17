@@ -4443,6 +4443,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       vi.stubGlobal('IntersectionObserver', class {
         constructor(private callback: IntersectionObserverCallback) {}
         observe(target: Element) {
+          if (!target.matches('.github-repo-end')) return;
           target.getClientRects = () => [new DOMRect(0, 0, 1, 1)] as unknown as DOMRectList;
           reachEnd = () => this.callback([{ target, isIntersecting: true, intersectionRatio: 1 } as IntersectionObserverEntry], this as unknown as IntersectionObserver);
         }
