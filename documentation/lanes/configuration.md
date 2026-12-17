@@ -156,9 +156,11 @@ The `workers.dev` URL is only the initial setup surface. After setup configures 
 In **Administration → Environment → Branding and Domain**, save [Branding](../../sdd/spec/setup.md#req-setup-032-deployment-branding) independently of **Custom domain**. The domain editor still requires review and apply. A branding save does not change DNS, restart a session or require a deployment. Reload other tabs after the deployment settings propagate.
 
 - **Title** sets the Dashboard and startup wordmark. Use up to 32 printable ASCII characters. Clear it to restore `CODEFLARE`.
-- **Font** previews your title and sample text before you save for everyone. Choose System UI, Arial, Georgia or System monospace, or use one of the ten fonts served by Codeflare: Inter, Source Sans 3, IBM Plex Sans, Atkinson Hyperlegible, Manrope, Nunito Sans, Source Serif 4, Lora, IBM Plex Mono or Fira Code. The bundled fonts cover Latin text; other characters use browser fallbacks. Select JetBrains Mono (default) to reset. Text sizes and code, terminal and editor fonts stay unchanged.
+- **Font** previews your title and sample text before you save for everyone. Select JetBrains Mono (default) to reset.
 - **Background color** sets the accent and background tint, not the dark base. Use `#RRGGBB`. While set, **Settings → Appearance** hides **Accent Color**. Clearing it restores each user's saved choice or `#00BAFF`.
 - **Icon** accepts a static PNG, JPEG or WebP up to 2 MiB and 2048 × 2048 px. A square image works best.
+
+Alongside System UI, Arial, Georgia and System monospace, Codeflare offers ten bundled fonts: Inter, Source Sans 3, IBM Plex Sans, Atkinson Hyperlegible, Manrope, Nunito Sans, Source Serif 4, Lora, IBM Plex Mono and Fira Code. These fonts cover Latin text. Browsers use fallback fonts for other characters.
 
 The loader, Dashboard, Chat, Settings and Administration use the [selected family](../../sdd/spec/setup.md#req-setup-034-workspace-branding-presentation) without changing text sizes. Code, terminal cells and the IDE editor keep their fixed-width fonts.
 

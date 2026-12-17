@@ -47,7 +47,7 @@ describe('REQ-SETUP-032: Branding and Domain', () => {
     ]) {
       const option = within(picker).getByRole('option', { name }) as HTMLOptionElement;
       fireEvent.change(picker, { target: { value: option.value } });
-      expect(sample.dataset.brandFont).toBe(name.toLowerCase().replaceAll(' ', '-'));
+      expect(sample.dataset.brandFont).toBe(name.toLowerCase().replace(/ /g, '-'));
       expect(document.documentElement.dataset.brandFont).toBeUndefined();
     }
     request.mockResolvedValueOnce(json({ ...initial, fontFamily: 'fira-code' }));
