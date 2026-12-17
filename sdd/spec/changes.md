@@ -6,7 +6,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-17
 
-- REQ-AGENT-224 and REQ-AGENT-247: support Fast requests for GPT-6.3 Astra and replace the local 0.1.16 trial registration at startup without changing speed preferences.
+- REQ-AGENT-224 and REQ-AGENT-247: support Fast, not Ultrafast, for GPT-6.3 Astra. Speed choices persist per session without changing defaults. Startup replaces the local 0.1.16 trial registration in both Pi modes.
 - REQ-AGENT-019 and REQ-AGENT-321: Escape returns from Settings to its opener after any inline editor closes. Expanded tool and Thinking rows share the conversation background without obscuring status or controls.
 - REQ-SUB-029 and REQ-SETUP-025: show collected UTC usage above the Environment summaries. Navigation reveals the destination title, while Analytics query changes preserve scroll position. The mobile drawer returns focus to the menu on dismissal.
 - REQ-AUTH-018 and REQ-AUTH-026: show the pending approval count for the current search, prevent overlapping approvals and identify the account before deletion.

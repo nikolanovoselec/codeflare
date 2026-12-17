@@ -433,52 +433,54 @@ describe('REQ-AGENT-056 / REQ-AGENT-209: Open TUI adoption and managed Usage ret
 });
 
 // Exact package identity and settings preservation are the managed migration contract.
-describe('REQ-AGENT-224: managed Fast/Ultrafast startup', () => {
-  const expected = 'npm:@calesennett/pi-codex-fast@0.1.16';
-  it('REQ-AGENT-224: fresh startup registers the pinned extension once', () => {
-    const settings = runAssembly('{}', 2);
-    assert.deepEqual(settings.packages.filter(entry => sourceOf(entry).startsWith('npm:@calesennett/pi-codex-fast@')), [expected]);
-    assert.equal(settings['pi-codex-fast'], undefined, 'startup does not enable a mode for the owner');
-  });
-
-  for (const shape of ['relative', 'absolute', 'filtered-relative', 'filtered-absolute']) {
-    it(`REQ-AGENT-224: recovery registration converges without changing user state (${shape})`, () => {
-      let original;
-      let recoveryFile;
-      let registrations;
-      const custom = ['./custom/pi-codex-fast-0.1.13', './packages/pi-codex-fast-0.1.13-extra', './packages/pi-codex-fast-0.1.16-extra'];
-      const settings = runAssembly(agentDir => {
-        const recovery = join(agentDir, 'packages/pi-codex-fast-0.1.13');
-        mkdirSync(recovery, { recursive: true });
-        recoveryFile = join(recovery, 'owner-note.txt');
-        writeFileSync(recoveryFile, 'preserve recovery files');
-        registrations = ['0.1.13', '0.1.16'].map(version => {
-          const path = `packages/pi-codex-fast-${version}`;
-          const source = shape.includes('absolute') ? join(agentDir, path) : `./${path}`;
-          return shape.startsWith('filtered') ? { source, extensions: [] } : source;
-        });
-        original = {
-          packages: [...registrations, 'npm:@calesennett/pi-codex-fast@0.1.14', expected, ...custom],
-          'pi-codex-fast': { mode: 'ultrafast' },
-          defaultProvider: 'owner-provider', defaultModel: 'owner-model',
-          auth: { owner: { type: 'oauth', access: 'fixture-only' } },
-          customPreference: { keep: true }, extensions: ['owner-extension.ts'],
-        };
-        return JSON.stringify(original);
-      }, 2);
-      try {
-        assert.deepEqual(settings.packages.filter(entry => sourceOf(entry).startsWith('npm:@calesennett/pi-codex-fast@')), [expected]);
-        for (const registration of registrations) {
-          assert.ok(!settings.packages.some(entry => sourceOf(entry) === sourceOf(registration)), sourceOf(registration));
-        }
-        for (const path of custom) assert.ok(settings.packages.includes(path));
-        for (const key of ['pi-codex-fast', 'defaultProvider', 'defaultModel', 'auth', 'customPreference']) assert.deepEqual(settings[key], original[key]);
-        assert.deepEqual(settings.extensions, ['owner-extension.ts', '-builtin:mcp']);
-        assert.equal(readFileSync(recoveryFile, 'utf8'), 'preserve recovery files');
-      } finally { rmSync(dirname(dirname(dirname(recoveryFile))), { recursive: true, force: true }); }
+for (const mode of ['default', 'advanced']) {
+  describe(`REQ-AGENT-224: managed Fast/Ultrafast startup (${mode})`, () => {
+    const expected = 'npm:@calesennett/pi-codex-fast@0.1.16';
+    it('REQ-AGENT-224: fresh startup registers the pinned extension once', () => {
+      const settings = runAssembly('{}', 2, false, mode);
+      assert.deepEqual(settings.packages.filter(entry => sourceOf(entry).startsWith('npm:@calesennett/pi-codex-fast@')), [expected]);
+      assert.equal(settings['pi-codex-fast'], undefined, 'startup does not enable a mode for the owner');
     });
-  }
-});
+
+    for (const shape of ['relative', 'absolute', 'filtered-relative', 'filtered-absolute']) {
+      it(`REQ-AGENT-224: recovery registration converges without changing user state (${shape})`, () => {
+        let original;
+        let recoveryFile;
+        let registrations;
+        const custom = ['./custom/pi-codex-fast-0.1.13', './packages/pi-codex-fast-0.1.13-extra', './packages/pi-codex-fast-0.1.16-extra'];
+        const settings = runAssembly(agentDir => {
+          const recovery = join(agentDir, 'packages/pi-codex-fast-0.1.13');
+          mkdirSync(recovery, { recursive: true });
+          recoveryFile = join(recovery, 'owner-note.txt');
+          writeFileSync(recoveryFile, 'preserve recovery files');
+          registrations = ['0.1.13', '0.1.16'].map(version => {
+            const path = `packages/pi-codex-fast-${version}`;
+            const source = shape.includes('absolute') ? join(agentDir, path) : `./${path}`;
+            return shape.startsWith('filtered') ? { source, extensions: [] } : source;
+          });
+          original = {
+            packages: [...registrations, 'npm:@calesennett/pi-codex-fast@0.1.14', expected, ...custom],
+            'pi-codex-fast': { mode: 'ultrafast' },
+            defaultProvider: 'owner-provider', defaultModel: 'owner-model',
+            auth: { owner: { type: 'oauth', access: 'fixture-only' } },
+            customPreference: { keep: true }, extensions: ['owner-extension.ts'],
+          };
+          return JSON.stringify(original);
+        }, 2, false, mode);
+        try {
+          assert.deepEqual(settings.packages.filter(entry => sourceOf(entry).startsWith('npm:@calesennett/pi-codex-fast@')), [expected]);
+          for (const registration of registrations) {
+            assert.ok(!settings.packages.some(entry => sourceOf(entry) === sourceOf(registration)), sourceOf(registration));
+          }
+          for (const path of custom) assert.ok(settings.packages.includes(path));
+          for (const key of ['pi-codex-fast', 'defaultProvider', 'defaultModel', 'auth', 'customPreference']) assert.deepEqual(settings[key], original[key]);
+          assert.deepEqual(settings.extensions, ['owner-extension.ts', '-builtin:mcp']);
+          assert.equal(readFileSync(recoveryFile, 'utf8'), 'preserve recovery files');
+        } finally { rmSync(dirname(dirname(dirname(recoveryFile))), { recursive: true, force: true }); }
+      });
+    }
+  });
+}
 
 
 it('REQ-AGENT-069 / REQ-AGENT-217: restored managed MCP registrations converge to one replacement owner', () => {

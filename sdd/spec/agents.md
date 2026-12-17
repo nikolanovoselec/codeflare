@@ -8660,8 +8660,9 @@ None.
 
 **Acceptance Criteria:**
 
-1. Native `/codex-fast` and `/codex-ultrafast` commands select the supported request tier without changing authentication or model selection. <!-- @manual: In a deployed Pi session, verify native commands, preserved preferences, and supported-model tier acceptance. -->
+1. Native `/codex-fast` and `/codex-ultrafast` commands select the supported request tier without changing authentication or model selection. GPT-6.3 Astra supports Fast, not Ultrafast. <!-- @manual: Verify supported tiers under separate authorization and confirm Ultrafast stays inactive on GPT-6.3 Astra. -->
 2. New profiles leave Fast and Ultrafast Off until a user enables a mode. <!-- @manual: In a fresh deployed Pi profile, verify speed mode is Off before issuing either speed command. -->
+3. A speed selection persists when the session resumes without changing the defaults used by independent sessions. <!-- @manual: Resume the session after selecting Fast, then compare its selection with a new session using the same profile and project. -->
 
 **Constraints:** No provider, credential or SDK-internal patch; separately hosted Operator inference is unchanged.
 
