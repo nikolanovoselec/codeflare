@@ -22,9 +22,10 @@ export async function readBranding(db: D1Database): Promise<Branding> {
   return row ? brandingFromRow(row) : { title: '', accentColor: '', fontFamily: '', iconVersion: '', tipsDefault: false, tipsRevision: 0 };
 }
 
-export async function readTipsRevision(db: D1Database): Promise<number> {
-  const row = await db.prepare('SELECT tips_revision FROM deployment_branding WHERE id = 1').first<{ tips_revision: number }>();
-  return row?.tips_revision ?? 0;
+export async function readTipsPolicy(db: D1Database): Promise<Pick<Branding, 'tipsDefault' | 'tipsRevision'>> {
+  const row = await db.prepare('SELECT tips_default, tips_revision FROM deployment_branding WHERE id = 1')
+    .first<{ tips_default: number; tips_revision: number }>();
+  return { tipsDefault: row?.tips_default === 1, tipsRevision: row?.tips_revision ?? 0 };
 }
 
 export async function resetDashboardTips(db: D1Database): Promise<Branding> {

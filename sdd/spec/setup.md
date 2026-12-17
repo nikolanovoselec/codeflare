@@ -1022,8 +1022,6 @@ First-time setup wizard, deployment modes, custom domain configuration, bootstra
 5. Store only a validated static 96 × 96 PNG up to 64 KiB. <!-- @impl: src/routes/admin/configuration.ts::default --> <!-- @impl: src/lib/brand-icon.ts::validateBrandIcon --> <!-- @test: src/__tests__/lib/brand-icon.test.ts (rejects noncanonical PNG data URLs, malformed base64 and oversized binaries) --> <!-- @test: src/__tests__/lib/brand-icon.test.ts (rejects bad signatures, checksums, dimensions and non-canvas PNG structure) -->
 6. Cache by digest and stop referencing old versions on replacement or removal. <!-- @impl: src/routes/branding.ts::brandingIcons --> <!-- @test: src/__tests__/routes/admin-configuration.test.ts (caches only the current normalized icon under its digest) -->
 7. Administrators can preview, save and reset the deployment font from 15 choices, including the default. Reject unsupported choices without changing other branding. <!-- @impl: src/lib/brand-fonts.ts::brandFonts = '', 'system', 'arial', 'georgia', 'mono' --> <!-- @impl: src/lib/brand-fonts.ts::brandFonts = 'inter', 'source-sans-3', 'ibm-plex-sans', 'atkinson-hyperlegible', 'manrope' --> <!-- @impl: src/lib/brand-fonts.ts::brandFonts = 'nunito-sans', 'source-serif-4', 'lora', 'ibm-plex-mono', 'fira-code' --> <!-- @test: web-ui/src/__tests__/components/admin/BrandingSettings.test.tsx (previews all ten additional families without changing the saved font) --> <!-- @impl: web-ui/src/components/admin/BrandingSettings.tsx::BrandingSettings --> <!-- @impl: src/lib/branding.ts::brandingPatch --> <!-- @impl: src/lib/branding-storage.ts::patchBranding --> <!-- @test: web-ui/src/__tests__/components/admin/BrandingSettings.test.tsx (previews the font locally and saves or resets it independently) --> <!-- @test: src/__tests__/routes/admin-configuration.test.ts (persists only supported font choices and preserves independent branding edits) -->
-8. Administrators can enable dashboard tips by default. Tips start off. Saving the default preserves personal choices. <!-- @impl: web-ui/src/components/admin/BrandingSettings.tsx::BrandingSettings = Show dashboard tips by default --> <!-- @impl: src/lib/branding-storage.ts::readBranding = tipsDefault: false --> <!-- @impl: src/lib/branding-storage.ts::patchBranding = tips_default = COALESCE(?, tips_default) --> <!-- @test: web-ui/src/__tests__/components/admin/BrandingSettings.test.tsx (saves the dashboard tips default independently and restores it on reopen) --> <!-- @test: host/__tests__/branding-storage.test.js (REQ-SETUP-032: old branding starts with tips off and resets only invalidate personal choices) -->
-9. Only a confirmed administrator reset makes everyone inherit the saved dashboard tips default again. It leaves unrelated preferences and unsaved branding edits alone. <!-- @impl: web-ui/src/components/admin/BrandingSettings.tsx::resetTips = Reset dashboard tips for all users? --> <!-- @impl: src/routes/admin/configuration.ts::app --> <!-- @impl: src/lib/branding-storage.ts::resetDashboardTips = tips_revision = tips_revision + 1 --> <!-- @test: host/__tests__/branding-storage.test.js (REQ-SETUP-032: reset also works before the first branding edit) --> <!-- @test: src/__tests__/routes/admin-configuration.test.ts (changes the tips default independently and requires an explicit admin reset) --> <!-- @test: web-ui/src/__tests__/components/admin/BrandingSettings.test.tsx (confirms resetting all users’ tips separately without saving drafts) -->
 
 **Constraints:**
 
@@ -1036,6 +1034,30 @@ First-time setup wizard, deployment modes, custom domain configuration, bootstra
 **Dependencies:** [REQ-SETUP-019](#req-setup-019-administration-and-analytics-shell)
 
 **Verification:** Automated: [editor](../../web-ui/src/__tests__/components/admin/BrandingSettings.test.tsx), [administration](../../src/__tests__/routes/admin-configuration.test.ts), [conversion](../../web-ui/src/__tests__/lib/brand-icon.test.ts), [validation](../../src/__tests__/lib/brand-icon.test.ts), [concurrent saves](../../host/__tests__/branding-storage.test.js)
+
+**Status:** Implemented
+
+---
+
+### REQ-SETUP-035: Dashboard tips default and reset
+
+**Intent:** Let administrators set the starting visibility of tips without overriding personal choices by accident.
+
+**Applies To:** Admin
+
+**Acceptance Criteria:**
+
+1. Dashboard tips start off on both new and upgraded deployments. <!-- @impl: src/lib/branding-storage.ts::readBranding = tipsDefault: false --> <!-- @impl: src/lib/branding-storage.ts::readTipsPolicy --> <!-- @test: host/__tests__/branding-storage.test.js (REQ-SETUP-035: old branding starts with tips off and resets only invalidate personal choices) --> <!-- @test: host/__tests__/branding-storage.test.js (REQ-SETUP-035: reset also works before the first branding edit) -->
+2. Saving **Show dashboard tips by default** in Branding changes the default only for people without a personal choice. <!-- @impl: web-ui/src/components/admin/BrandingSettings.tsx::BrandingSettings = Show dashboard tips by default --> <!-- @impl: src/lib/branding-storage.ts::patchBranding = tips_default = COALESCE(?, tips_default) --> <!-- @test: web-ui/src/__tests__/components/admin/BrandingSettings.test.tsx (saves the dashboard tips default independently and restores it on reopen) --> <!-- @test: src/__tests__/routes/preferences.test.ts (keeps explicit choices across devices and default changes until a reset) -->
+3. Only a confirmed administrator reset makes everyone inherit the saved dashboard tips default again. It leaves unrelated preferences and unsaved branding edits alone. <!-- @impl: web-ui/src/components/admin/BrandingSettings.tsx::resetTips = Reset dashboard tips for all users? --> <!-- @impl: src/routes/admin/configuration.ts::app --> <!-- @impl: src/lib/branding-storage.ts::resetDashboardTips = tips_revision = tips_revision + 1 --> <!-- @test: host/__tests__/branding-storage.test.js (REQ-SETUP-035: reset also works before the first branding edit) --> <!-- @test: src/__tests__/routes/admin-configuration.test.ts (changes the tips default independently and requires an explicit admin reset) --> <!-- @test: web-ui/src/__tests__/components/admin/BrandingSettings.test.tsx (confirms resetting all users’ tips separately without saving drafts) -->
+
+**Constraints:** None.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-SETUP-032](#req-setup-032-deployment-branding)
+
+**Verification:** Automated: [Branding editor](../../web-ui/src/__tests__/components/admin/BrandingSettings.test.tsx), [Administration](../../src/__tests__/routes/admin-configuration.test.ts), [Migration and reset](../../host/__tests__/branding-storage.test.js), [Account choices](../../src/__tests__/routes/preferences.test.ts)
 
 **Status:** Implemented
 
@@ -1061,7 +1083,7 @@ First-time setup wizard, deployment modes, custom domain configuration, bootstra
 
 **Priority:** P1
 
-**Dependencies:** [REQ-SETUP-032](#req-setup-032-deployment-branding), [REQ-AUTH-029](authentication.md#req-auth-029-application-startup-wordmark)
+**Dependencies:** [REQ-SETUP-032](#req-setup-032-deployment-branding), [REQ-SETUP-035](#req-setup-035-dashboard-tips-default-and-reset), [REQ-AUTH-029](authentication.md#req-auth-029-application-startup-wordmark)
 
 **Verification:** Automated: [startup](../../host/__tests__/app-boot.test.js), [Dashboard](../../web-ui/src/__tests__/components/Dashboard.test.tsx), [appearance](../../web-ui/src/__tests__/components/SettingsPanel.test.tsx), [shell](../../src/__tests__/index.test.ts), [Chat](../../web-ui/src/__tests__/components/PiWebChat.test.tsx), [browser typography](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Terminal and editor fonts](../../documentation/lanes/terminal-and-ide.md#check-terminal-and-editor-fonts)
 

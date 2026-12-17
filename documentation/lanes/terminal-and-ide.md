@@ -655,24 +655,31 @@ With [Branding and Domain](configuration.md#branding-and-domain) set, compare an
 
 ### Dashboard tips acceptance
 
-For [Dashboard tips](../../sdd/spec/agents.md#req-agent-300-dashboard-tip-rotation) and the [launcher](../../sdd/spec/github.md#req-github-331-dashboard-launcher-across-modes), use a clean test profile with sessions, connected GitHub and populated Storage. Record browser, device, actual system font, CSS width and zoom. Try 390, 820 and 1280 px as examples, not breakpoints. Also check a narrow phone, widths around 640 px, a two-line tablet layout and browser zoom up to 200%.
+Use an isolated test deployment. Changing the [default or resetting tips](../../sdd/spec/setup.md#req-setup-035-dashboard-tips-default-and-reset) affects other accounts.
 
-1. With no personal choice and the original Branding default, verify **Show tips on dashboard** starts off in Appearance. Its description reads “Show the tip strip and guides on Dashboard cards and browsers.” Enable the default in Branding, reload and verify tips appear.
-2. In Code, check five guides: opening or managing sessions, using GitHub names and timestamps, understanding bucket totals, cloning by visibility or size, and browsing folders and totals.
-3. On mobile flip to inspect both browsers. Vibe keeps the overview only. Check disconnected GitHub guidance, then repeat with GitHub disabled and with no sessions: absent sections have no guide.
-4. Compare two non-blue accents. Guides sit above the rows, right-aligned with a 16 px inset, two lines at 20 px leading at default scale. Allow extra wrapping for enlarged text.
-5. Check the right edge matches the selected accent and fades to the normal border 53.2% of the way left. Reject an icon, gradient behind the text, or a guide that scrolls away inside a list.
-6. Turn tips off while the strip is rotating. In both modes verify no strip, guide, Welcome card, gap, guide accent or extra tab stop. In a timer trace confirm rotation stops, including after reload.
-7. Keep New Session, headings, data, toolbars and browser switching usable. Repeat with a status notice and an error visible: neither may disappear.
-8. Verify the off choice in another browser for the same account. A different account without a choice still follows Branding. Turn tips back on and verify one strip, one rotation schedule and the applicable guides return immediately. Save an off default and reload: the personal on choice must still win. In an isolated test deployment, cancel the reset, verify no change, then confirm it. Reload both accounts, verify tips are off and turn them back on in Appearance.
-9. Tab to the single **Next tip** button. Confirm visible focus and that assistive technology receives the final message, not random characters.
-10. Test Enter, Space, clicks on both icons and text, a tap and horizontal swipes both ways between timer ticks. Each advances just once and retains keyboard focus; vertical scrolling must not advance.
-11. Leave it alone for two 15-second changes. With reduced motion expect the same changes without scrambling.
-12. Compare complete cycles on touch and non-touch devices. Expect 32 and 28 distinct tips respectively before repetition, with 26 shared. Check the paste shortcut only on touch and tiling only on desktop. Compare fresh visits for shuffled order.
-13. Measure the rendered strip: no heading, a 19 px outline bulb on the left and 18 px multiple-circle outline on the right, no tip chevron.
-14. Check 46 px left inset, regular 14 px deployment font (default JetBrains Mono) and 20 px leading. Vertically center one line if possible, otherwise two balanced lines. Longest settled line: 80–100% of reserved width.
-15. Inspect transition frames for short and long messages at each width and after zooming. Glyphs must stay in the final text’s slots and lines, clear both icons and remain legible.
-16. Reject clipping, a third line, changing line breaks during a scramble or movement of New Session or the overview. Mark missing device or font cases unverified.
+For [Dashboard tips](../../sdd/spec/agents.md#req-agent-300-dashboard-tip-rotation), [personal choices](../../sdd/spec/agents.md#req-agent-338-personal-dashboard-tips) and the [launcher](../../sdd/spec/github.md#req-github-331-dashboard-launcher-across-modes), use a clean test profile with sessions, connected GitHub and populated Storage. Record browser, device, actual system font, CSS width and zoom. Try 390, 820 and 1280 px as examples, not breakpoints. Also check a narrow phone, widths around 640 px, a two-line tablet layout and browser zoom up to 200%.
+
+1. With no personal choice and the original Branding default, verify **Show tips on dashboard** starts off in Appearance. Its description reads “Show the tip strip and guides on Dashboard cards and browsers.”
+2. Enable the default in Branding, save, reload and verify tips appear.
+3. In Code, check five guides: opening or managing sessions, using GitHub names and timestamps, understanding bucket totals, cloning by visibility or size, and browsing folders and totals.
+4. On mobile flip to inspect both browsers. Vibe keeps the overview only. Check disconnected GitHub guidance, then repeat with GitHub disabled and with no sessions: absent sections have no guide.
+5. Compare two non-blue accents. Guides sit above the rows, right-aligned with a 16 px inset, two lines at 20 px leading at default scale. Allow extra wrapping for enlarged text.
+6. Check the right edge matches the selected accent and fades to the normal border 53.2% of the way left. Reject an icon, gradient behind the text, or a guide that scrolls away inside a list.
+7. Turn tips off while the strip is rotating. In both modes verify no strip, guide, Welcome card, gap, guide accent or extra tab stop. In a timer trace confirm rotation stops, including after reload.
+8. Keep New Session, headings, data, toolbars and browser switching usable. Repeat with a status notice and an error visible: neither may disappear.
+9. Verify the off choice in another browser for the same account. A different account without a choice still follows Branding.
+10. Turn tips back on and verify one strip, one rotation schedule and the applicable guides return immediately.
+11. Save an off default in Branding and reload. The personal on choice must still win.
+12. Cancel **Reset dashboard tips for all users**. Reload and verify the personal choice is unchanged.
+13. Confirm the reset. Reload both accounts, verify tips are off and turn them back on in Appearance.
+14. Tab to the single **Next tip** button. Confirm visible focus and that assistive technology receives the final message, not random characters.
+15. Test Enter, Space, clicks on both icons and text, a tap and horizontal swipes both ways between timer ticks. Each advances just once and retains keyboard focus; vertical scrolling must not advance.
+16. Leave it alone for two 15-second changes. With reduced motion expect the same changes without scrambling.
+17. Compare complete cycles on touch and non-touch devices. Expect 32 and 28 distinct tips respectively before repetition, with 26 shared. Check the paste shortcut only on touch and tiling only on desktop. Compare fresh visits for shuffled order.
+18. Measure the rendered strip: no heading, a 19 px outline bulb on the left and 18 px multiple-circle outline on the right, no tip chevron.
+19. Check 46 px left inset, regular 14 px deployment font (default JetBrains Mono) and 20 px leading. Vertically center one line if possible, otherwise two balanced lines. Longest settled line: 80–100% of reserved width.
+20. Inspect transition frames for short and long messages at each width and after zooming. Glyphs must stay in the final text’s slots and lines, clear both icons and remain legible.
+21. Reject clipping, a third line, changing line breaks during a scramble or movement of New Session or the overview. Mark missing device or font cases unverified.
 
 <a id="vibe-drawer-acceptance"></a>
 

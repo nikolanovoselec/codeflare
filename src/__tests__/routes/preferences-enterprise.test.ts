@@ -19,6 +19,7 @@ import type { Env } from '../../types';
 import type { AuthVariables } from '../../middleware/auth';
 import { AppError } from '../../lib/error-types';
 import { createMockKV } from '../helpers/mock-kv';
+import { createMockSessionD1 } from '../helpers/mock-session-d1';
 import preferencesRoutes from '../../routes/preferences';
 
 vi.mock('../../middleware/auth', () => ({
@@ -46,7 +47,7 @@ describe('Preferences Routes under ENTERPRISE_MODE / REQ-ENTERPRISE-001 + REQ-EN
   function createApp(envOverrides: Partial<Env> = {}) {
     const app = new Hono<{ Bindings: Env; Variables: AuthVariables }>();
     app.use('*', async (c, next) => {
-      c.env = { KV: mockKV as unknown as KVNamespace, ...envOverrides } as Env;
+      c.env = { USAGE_DB: createMockSessionD1(mockKV), KV: mockKV as unknown as KVNamespace, ...envOverrides } as Env;
       return next();
     });
     app.route('/preferences', preferencesRoutes);

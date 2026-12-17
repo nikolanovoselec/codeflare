@@ -58,6 +58,11 @@ export function getPreferencesKey(bucketName: string): string {
   return `user-prefs:${bucketName}`;
 }
 
+// Tips toggles and unrelated preference saves must not replace each other's snapshots.
+export function getDashboardTipsKey(bucketName: string): string {
+  return `dashboard-tips:${bucketName}`;
+}
+
 /** Observational progress for one automatic managed-release reconciliation. */
 export function getManagedReconcileProgressKey(bucketName: string): string {
   return `managed-reconcile-progress:${bucketName}`;

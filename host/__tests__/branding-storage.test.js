@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { patchBranding, readBranding, readBrandIcon, readTipsRevision, resetDashboardTips } from '../../src/lib/branding-storage.ts';
+import { patchBranding, readBranding, readBrandIcon, readTipsPolicy, resetDashboardTips } from '../../src/lib/branding-storage.ts';
 
 function brandingDatabase(t) {
   const sql = new DatabaseSync(':memory:');
@@ -21,23 +21,24 @@ function migrateTips(sql) {
   sql.exec(readFileSync(new URL('../../migrations/usage/0013_dashboard_tips.sql', import.meta.url), 'utf8'));
 }
 
-test('REQ-SETUP-032: reset also works before the first branding edit', async t => {
+test('REQ-SETUP-035: reset also works before the first branding edit', async t => {
   const { db, sql } = brandingDatabase(t);
   migrateTips(sql);
-  assert.equal(await readTipsRevision(db), 0);
+  assert.deepEqual(await readTipsPolicy(db), { tipsDefault: false, tipsRevision: 0 });
   const initial = await readBranding(db);
   assert.deepEqual(await resetDashboardTips(db), { ...initial, tipsRevision: 1 });
-  assert.equal(await readTipsRevision(db), 1);
+  assert.deepEqual(await readTipsPolicy(db), { tipsDefault: false, tipsRevision: 1 });
   assert.deepEqual(await patchBranding(db, { tipsDefault: true }), { ...initial, tipsDefault: true, tipsRevision: 1 });
 });
 
-test('REQ-SETUP-032: old branding starts with tips off and resets only invalidate personal choices', async t => {
+test('REQ-SETUP-035: old branding starts with tips off and resets only invalidate personal choices', async t => {
   const { db, sql } = brandingDatabase(t);
   sql.exec("INSERT INTO deployment_branding (id, title) VALUES (1, 'Studio')");
   migrateTips(sql);
   assert.deepEqual(await readBranding(db), { title: 'Studio', accentColor: '', iconVersion: '', fontFamily: '', tipsDefault: false, tipsRevision: 0 });
   await patchBranding(db, { tipsDefault: true });
   const before = await patchBranding(db, { fontFamily: 'inter' });
+  assert.deepEqual(await readTipsPolicy(db), { tipsDefault: true, tipsRevision: 0 });
   assert.equal(before.tipsDefault, true);
   assert.equal(before.tipsRevision, 0);
   assert.deepEqual(await resetDashboardTips(db), { ...before, tipsRevision: 1 });

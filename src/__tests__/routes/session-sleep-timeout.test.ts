@@ -12,6 +12,7 @@ import type { Env } from '../../types';
 import type { AuthVariables } from '../../middleware/auth';
 import { AppError } from '../../lib/error-types';
 import { createMockKV } from '../helpers/mock-kv';
+import { createMockSessionD1 } from '../helpers/mock-session-d1';
 
 vi.mock('../../middleware/auth', () => ({
   authMiddleware: vi.fn(async (c: any, next: any) => {
@@ -44,7 +45,7 @@ describe('REQ-SESSION-014: User-configurable auto-sleep timeout in Settings', ()
   function createApp() {
     const app = new Hono<{ Bindings: Env; Variables: AuthVariables }>();
     app.use('*', async (c, next) => {
-      c.env = { KV: mockKV as unknown as KVNamespace } as Env;
+      c.env = { USAGE_DB: createMockSessionD1(mockKV), KV: mockKV as unknown as KVNamespace } as Env;
       return next();
     });
     app.route('/preferences', preferencesRoutes);

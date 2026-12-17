@@ -46,8 +46,9 @@ let generation = 0;
 export function dashboardTipsEnabled(prefs: UserPreferences): boolean {
   const { tipsDefault, tipsRevision } = branding();
   // The server omits reset preferences. Branding can also advance in this tab.
-  const choice = prefs.tipsRevision !== undefined && prefs.tipsRevision >= tipsRevision ? prefs.showTips : undefined;
-  return pendingTips() ?? (!loadingTips() && (choice ?? tipsDefault));
+  const current = prefs.tipsRevision !== undefined && prefs.tipsRevision >= tipsRevision;
+  const effective = current ? prefs.showTips ?? prefs.tipsDefault ?? tipsDefault : tipsDefault;
+  return pendingTips() ?? (!loadingTips() && effective);
 }
 
 export const tipsBusy = () => loadingTips() || pendingTips() !== undefined;
@@ -58,14 +59,14 @@ export async function loadPreferences(user = owner): Promise<void> {
     owner = user;
     generation++;
     setPendingTips(undefined);
-    setPreferences({ showTips: undefined, tipsRevision: undefined });
+    setPreferences({ showTips: undefined, tipsDefault: undefined, tipsRevision: undefined });
   }
   const current = generation;
   setLoadingTips(true);
   try {
     const prefs = await api.getPreferences();
     // Solid merges objects, so explicitly remove overrides absent after a reset.
-    if (current === generation) setPreferences({ showTips: undefined, tipsRevision: undefined, ...prefs });
+    if (current === generation) setPreferences({ showTips: undefined, tipsDefault: undefined, tipsRevision: undefined, ...prefs });
   } catch (err) {
     log?.warn('[Preferences] Failed to load preferences:', err);
   } finally {
@@ -83,9 +84,15 @@ export async function updateUserPreferences(prefs: Partial<UserPreferences>): Pr
     if (current !== generation) return;
     if (editingTips) {
       if (updated.showTips !== prefs.showTips || updated.tipsRevision === undefined) throw new Error('Tips choice not saved');
+      // A late tips-only reply must not overwrite a newer general preference save.
+      if (Object.keys(prefs).length === 1) {
+        setPreferences({ showTips: updated.showTips, tipsRevision: updated.tipsRevision, tipsDefault: updated.tipsDefault });
+        return;
+      }
     } else {
       // An unrelated PATCH may have started before a more recent tips choice.
       delete updated.showTips;
+      delete updated.tipsDefault;
       delete updated.tipsRevision;
     }
     setPreferences(updated);

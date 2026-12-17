@@ -168,7 +168,7 @@ describe('cleanupUserData', () => {
     const userKey = `user:${email}`;
     const owned = [
       `session:${bucketName}:abcdef0123456789`,
-      `storage-stats:${bucketName}`, `presets:${bucketName}`, `user-prefs:${bucketName}`,
+      `storage-stats:${bucketName}`, `presets:${bucketName}`, `user-prefs:${bucketName}`, `dashboard-tips:${bucketName}`,
       `llm-keys:${bucketName}`, `deploy-keys:${bucketName}`, `deploy-github:${bucketName}`, `timekeeper:${bucketName}`,
       `r2-regime:${bucketName}`, `pushsub:${bucketName}:subscription`, `r2token:${email}`,
     ];

@@ -215,6 +215,7 @@ export const UserPreferencesSchema = z.object({
   workspaceSyncEnabled: z.boolean().optional(),
   fastStartEnabled: z.boolean().optional(),
   showTips: z.boolean().optional(),
+  tipsDefault: z.boolean().optional(),
   tipsRevision: z.number().int().nonnegative().optional(),
   sessionMode: SessionModeSchema.optional(),
   defaultWorkspace: SessionWorkspaceSchema.optional(),

@@ -92,7 +92,7 @@ afterEach(() => {
 });
 
 describe('REQ-SESSION-014 / REQ-VAULT-033 / REQ-IDE-003: HTTP preference hydration', () => {
-  it('REQ-AGENT-300: saves only the manual toggle and forgets it on a fresh read without an override', async () => {
+  it('REQ-AGENT-338: saves only the manual toggle and forgets it on a fresh read without an override', async () => {
     localStorage.setItem('codeflare-settings', JSON.stringify({ showTips: true }));
     mount();
     fireEvent.click(await screen.findByTestId('header-settings-button'));
@@ -110,7 +110,7 @@ describe('REQ-SESSION-014 / REQ-VAULT-033 / REQ-IDE-003: HTTP preference hydrati
     expect(toggle).toHaveAttribute('aria-checked', 'false');
   });
 
-  it('REQ-AGENT-300: rolls back a failed save and ignores late replies from a previous account', async () => {
+  it('REQ-AGENT-338: rolls back a failed save and ignores late replies from a previous account', async () => {
     saved = { showTips: true, tipsRevision: 0 };
     mount();
     fireEvent.click(await screen.findByTestId('header-settings-button'));
@@ -138,6 +138,34 @@ describe('REQ-SESSION-014 / REQ-VAULT-033 / REQ-IDE-003: HTTP preference hydrati
     release(Response.json({ showTips: true, tipsRevision: 0 }));
     await prior;
     expect(toggle).toHaveAttribute('aria-checked', 'false');
+  });
+
+  it('REQ-AGENT-338: refreshes the inherited default on hydration after a remote reset', async () => {
+    saved = { showTips: false, tipsDefault: false, tipsRevision: 0 };
+    mount();
+    fireEvent.click(await screen.findByTestId('header-settings-button'));
+    const toggle = screen.getByRole('switch', { name: 'Show tips on dashboard' });
+    await waitFor(() => expect(toggle).toBeEnabled());
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+    saved = { tipsDefault: true, tipsRevision: 1 };
+    await sessionStore.loadPreferences();
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    expect(sessionStore.preferences.showTips).toBeUndefined();
+    saved = { tipsDefault: false, tipsRevision: 1 };
+    await sessionStore.loadPreferences();
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+    expect(writes).toEqual([]);
+  });
+
+  it('REQ-AGENT-338: a delayed tips reply cannot roll back a newer unrelated save', async () => {
+    let release!: (response: Response) => void;
+    const delayed = new Promise<Response>(resolve => { release = resolve; });
+    vi.stubGlobal('fetch', vi.fn(http).mockReturnValueOnce(delayed));
+    const tips = sessionStore.updatePreferences({ showTips: true });
+    await sessionStore.updatePreferences({ fastStartEnabled: false });
+    release(Response.json({ showTips: true, tipsRevision: 0, fastStartEnabled: true }));
+    await tips;
+    expect(sessionStore.preferences).toMatchObject({ showTips: true, fastStartEnabled: false });
   });
 
   it.each(['8h', '12h'] as const)('hydrates saved %s through real Layout/Header/Settings, including the already-started countdown', async sleepAfter => {

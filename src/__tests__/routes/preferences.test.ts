@@ -101,52 +101,103 @@ describe('Preferences Routes', () => {
     return app;
   }
 
-  describe('REQ-AGENT-300: personal dashboard tips', () => {
+  describe('REQ-AGENT-338: personal dashboard tips', () => {
     beforeAll(initializeBranding);
+    beforeEach(async () => { await brandingDb.prepare('DELETE FROM deployment_branding').run(); });
+
+    const request = async (owner: string, patch?: object, db = brandingDb) => {
+      const app = createTestApp({ USAGE_DB: db });
+      const response = await app.request('/preferences', {
+        method: patch ? 'PATCH' : 'GET', headers: { 'Content-Type': 'application/json', 'X-Test-Owner': owner },
+        body: patch && JSON.stringify(patch),
+      });
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+
     it('keeps explicit choices across devices and default changes until a reset', async () => {
-      const request = async (owner: string, patch?: object) => {
-        const app = createTestApp({ USAGE_DB: brandingDb });
-        const response = await app.request('/preferences', {
-          method: patch ? 'PATCH' : 'GET', headers: { 'Content-Type': 'application/json', 'X-Test-Owner': owner },
-          body: patch && JSON.stringify(patch),
-        });
-        expect(response.status).toBe(200);
-        return response.json();
-      };
       expect(await request('alice', { fastStartEnabled: true })).not.toHaveProperty('showTips');
       await request('alice', { showTips: true });
       await request('bob', { showTips: false });
       await patchBranding(brandingDb, { tipsDefault: true });
-      expect(await request('bob')).toMatchObject({ showTips: false, tipsRevision: 0 });
+      expect(await request('bob')).toMatchObject({ showTips: false, tipsDefault: true, tipsRevision: 0 });
       await patchBranding(brandingDb, { tipsDefault: false });
       expect(await request('alice')).toMatchObject({ showTips: true, fastStartEnabled: true, tipsRevision: 0 });
       await resetDashboardTips(brandingDb);
-      expect(await request('alice')).toEqual({ fastStartEnabled: true });
+      expect(await request('alice')).toEqual({ fastStartEnabled: true, tipsDefault: false, tipsRevision: 1 });
       expect(await request('bob', { workspaceSyncEnabled: true })).not.toHaveProperty('showTips');
-      expect(await request('bob')).toEqual({ workspaceSyncEnabled: true });
+      expect(await request('bob')).toEqual({ workspaceSyncEnabled: true, tipsDefault: false, tipsRevision: 1 });
       expect(await request('bob', { showTips: true })).toMatchObject({ showTips: true, tipsRevision: 1 });
       expect(await request('bob')).toMatchObject({ showTips: true, tipsRevision: 1 });
     });
-    it('rejects invalid tips flags and client-supplied revisions', async () => {
+
+    it.each([true, false])('keeps both overlapping changes when tips are delayed: %s', async delayTips => {
+      let resume!: () => void;
+      let reached!: () => void;
+      const hold = new Promise<void>(resolve => { resume = resolve; });
+      const started = new Promise<void>(resolve => { reached = resolve; });
+      const put = mockKV.put.getMockImplementation()!;
+      mockKV.put.mockImplementation(async (key, value, options) => {
+        const data = JSON.parse(value);
+        if (delayTips ? data.showTips === false : data.workspaceSyncEnabled === true) {
+          reached();
+          await hold;
+        }
+        await put(key, value, options);
+      });
+      const tips = { showTips: false };
+      const workspace = { workspaceSyncEnabled: true };
+      const first = request('alice', delayTips ? tips : workspace);
+      await started;
+      try { await request('alice', delayTips ? workspace : tips); }
+      finally { resume(); }
+      await first;
+      expect(await request('alice')).toMatchObject({ ...tips, ...workspace });
+    });
+
+    it('returns a committed choice even if policy reads become unavailable after saving', async () => {
+      let unavailable = false;
+      const db = { prepare(query: string) {
+        if (unavailable) throw new Error('D1 unavailable after save');
+        return brandingDb.prepare(query);
+      } } as D1Database;
+      const put = mockKV.put.getMockImplementation()!;
+      mockKV.put.mockImplementation(async (key, value, options) => {
+        await put(key, value, options);
+        if (JSON.parse(value).showTips === true) unavailable = true;
+      });
+      const choice = { showTips: true, tipsRevision: 0 };
+      expect(await request('alice', { showTips: true }, db)).toMatchObject(choice);
+      expect(await request('alice')).toMatchObject(choice);
+    });
+
+    it('saves combined edits and keeps the choice on an unrelated patch', async () => {
+      const both = { showTips: false, fastStartEnabled: true };
+      expect(await request('alice', both)).toMatchObject(both);
+      expect(await request('alice', { herdrEnabled: true })).toMatchObject({ ...both, herdrEnabled: true });
+      expect(await request('alice')).toMatchObject({ ...both, herdrEnabled: true });
+    });
+
+    it('rejects invalid tips flags and client-supplied policy', async () => {
       const app = createTestApp({ USAGE_DB: brandingDb });
-      for (const patch of [{ showTips: 'true' }, { showTips: null }, { showTips: true, tipsRevision: 1 }]) {
+      for (const patch of [{ showTips: 'true' }, { showTips: null }, { tipsDefault: true }, { showTips: true, tipsRevision: 1 }]) {
         expect((await app.request('/preferences', { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(patch) })).status).toBe(400);
       }
-      expect(await (await app.request('/preferences')).json()).toEqual({});
+      expect(await (await app.request('/preferences')).json()).toEqual({ tipsDefault: false, tipsRevision: 0 });
     });
   });
 
   // REQ-SESSION-014 (preferences endpoint; GET/PATCH for KV-backed user prefs)
   describe('GET /preferences / REQ-SESSION-014 (user-configurable auto-sleep timeout in settings)', () => {
-    it('returns empty object when no preferences are stored', async () => {
+    it('returns just the tips policy when no preferences are stored', async () => {
       const app = createTestApp();
 
       const res = await app.request('/preferences');
 
       expect(res.status).toBe(200);
       const body = await res.json() as Record<string, unknown>;
-      expect(body).toEqual({});
+      expect(body).toEqual({ tipsDefault: false, tipsRevision: 0 });
     });
 
     it('returns stored preferences including workspaceSyncEnabled and Herdr choice', async () => {
@@ -178,7 +229,7 @@ describe('Preferences Routes', () => {
       const res = await app.request('/preferences');
 
       expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({ workspaceSyncEnabled: true });
+      expect(await res.json()).toEqual({ workspaceSyncEnabled: true, tipsDefault: false, tipsRevision: 0 });
     });
 
     it('omits the removed preset preference from legacy stored records', async () => {
@@ -191,7 +242,7 @@ describe('Preferences Routes', () => {
       const res = await app.request('/preferences');
 
       expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({ workspaceSyncEnabled: true });
+      expect(await res.json()).toEqual({ workspaceSyncEnabled: true, tipsDefault: false, tipsRevision: 0 });
     });
   });
 
