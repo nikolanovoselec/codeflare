@@ -2234,7 +2234,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 **Dependencies:** [REQ-AGENT-288](#req-agent-288-codeflare-chat-theme)
 
-**Verification:** Automated: [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
+**Verification:** Automated: [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout), [Accent preferences](../../documentation/lanes/terminal-and-ide.md#check-accent-preferences)
 
 **Status:** Implemented
 

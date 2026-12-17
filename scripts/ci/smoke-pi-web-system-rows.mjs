@@ -389,10 +389,11 @@ try {
       }
     }
 
+    const execution = { type: 'toolExecution', toolName: 'bash', toolCallId: 'fixture', args: { command: 'echo ' + 'sample'.repeat(30) } };
     chat.messages = [line('user', 'text', 'A long prompt that should wrap without widening the conversation. '.repeat(16)),
-      { role: 'assistant', parts: [{ type: 'thinking', text: 'Checking the file' },
-        { type: 'toolExecution', toolName: 'bash', toolCallId: 'fixture', args: { command: 'echo ' + 'sample'.repeat(30) }, status: 'success', resultText: 'ready' },
-        { type: 'toolCall', toolName: 'read', summary: 'Grouped activity' }, { type: 'text', text: '# Reply after activity' }] }];
+      line('assistant', 'thinking', 'Checking the file'),
+      { role: 'tool', parts: [{ ...execution, status: 'success', resultText: 'ready' }] },
+      { role: 'assistant', parts: [{ type: 'toolCall', toolName: 'read', summary: 'Grouped activity' }, { type: 'text', text: '# Reply after activity' }] }];
     chat.messageTotal = chat.messages.length;
     await chat.updateComplete;
     await verifyVibeEventBars(root.querySelector('details.event-group'));
@@ -423,7 +424,9 @@ try {
             || countColor('warning') !== warning || countColor('error') !== error) {
           throw Error('Dim informational counts without changing warning and error cues');
         }
-        async function checkDisclosure(group, label) {
+        async function checkDisclosure(group, live) {
+          // The renderer may reuse a disclosure element across transcript updates.
+          const label = live ? 'live events' : 'events';
           const summary = group?.querySelector('summary');
           const heading = summary?.querySelector('.label');
           if (!summary || heading?.textContent.trim().toLowerCase() !== label) throw Error('Missing ' + label + ' disclosure');
@@ -492,10 +495,13 @@ try {
             }
             const body = group.querySelector('.group-body');
             // Check the paint that reaches the user, including the nested renderer.
-            const quiet = node => {
-              if (!node?.checkVisibility() || getComputedStyle(node).backgroundColor !== 'rgba(0, 0, 0, 0)') {
-                throw Error(label + ' must not paint an opaque stripe at ' + (node?.className ?? 'missing activity'));
+            const quiet = (parent, selector) => {
+              const node = parent.querySelector(selector);
+              if (!node?.checkVisibility()) throw Error(label + ' missing visible ' + selector);
+              if (getComputedStyle(node).backgroundColor !== 'rgba(0, 0, 0, 0)') {
+                throw Error(label + ' must not paint an opaque stripe at ' + selector);
               }
+              return node;
             };
             // Compare actual foregrounds with the opaque Graphite base beneath
             // the translucent conversation, not with the notification tray.
@@ -511,24 +517,32 @@ try {
               const ink = luminance(getComputedStyle(node).color);
               if ((ink + .05) / (luminance('#181818') + .05) < 4.5) throw Error(name + ' has insufficient contrast');
             };
-            quiet(body);
-            quiet(body.querySelector('.group-msg:not(.system)'));
-            quiet(body.querySelector('.tool-line'));
-            quiet(body.querySelector('.tool-line > .ui-transcript-heading'));
-            if (group === completed) {
-              quiet(body.querySelector('.thinking'));
-              quiet(body.querySelector('.thinking > summary'));
-              const tool = body.querySelector('tool-execution-view');
-              await tool.updateComplete;
-              const details = tool.shadowRoot;
-              details.adoptedStyleSheets = [...details.adoptedStyleSheets, sheet];
-              quiet(details.querySelector('.tool-card'));
-              quiet(details.querySelector('.tool-header'));
-              const toggle = details.querySelector('details.text-body > summary');
-              quiet(toggle);
-              readable(details.querySelector('.tool-title .summary'), 'Tool command');
-              readable(details.querySelector('.status-label'), 'Tool status');
-              readable(toggle, 'Tool disclosure');
+            quiet(group, '.group-body');
+            const row = quiet(body, '.group-msg.tool');
+            if (!live) {
+              quiet(body, '.group-msg.assistant');
+              quiet(body, '.tool-line');
+              quiet(body, '.tool-line > .ui-transcript-heading');
+              quiet(body, '.thinking');
+              quiet(body, '.thinking > summary');
+              const divider = getComputedStyle(row);
+              if (!row.previousElementSibling?.checkVisibility() || divider.borderBlockStartWidth !== '1px'
+                  || divider.borderBlockStartStyle !== 'solid' || color(divider.borderBlockStartColor) !== color('var(--pi-border-muted)')) {
+                throw Error('Adjacent saved events must have a subtle visible separator');
+              }
+            }
+            const tool = row.querySelector('tool-execution-view');
+            if (!tool) throw Error(label + ' missing tool execution');
+            await tool.updateComplete;
+            const details = tool.shadowRoot;
+            details.adoptedStyleSheets = [...details.adoptedStyleSheets, sheet];
+            quiet(details, live ? '.tool-card.running' : '.tool-card.success');
+            quiet(details, '.tool-header');
+            const toggle = quiet(details, 'details.text-body > summary');
+            readable(details.querySelector('.tool-title .summary'), 'Tool command');
+            readable(details.querySelector('.status-label'), 'Tool status');
+            readable(toggle, 'Tool disclosure');
+            if (!live) {
               const toggled = new Promise(resolve => toggle.parentElement.addEventListener('toggle', resolve, { once: true }));
               toggle.click();
               await toggled;
@@ -539,20 +553,22 @@ try {
             }
           } finally { await setDisclosure(initiallyOpen); }
         }
-        await checkDisclosure(completed, 'events');
+        await checkDisclosure(completed, false);
         // Drive the pinned renderer's live tail, not a manually applied CSS class.
         const original = chat.messages;
         const previousActivity = chat.activity;
         try {
-          chat.activity = { phase: 'active', label: 'running tool', detail: 'read' };
-          chat.messages = [original[0], { role: 'assistant', parts: [{ type: 'toolCall', toolName: 'read', summary: 'Live activity' }] }];
+          chat.activity = { phase: 'active', label: 'running tool', detail: 'bash' };
+          chat.messages = [original[0], { role: 'tool', parts: [{ ...execution, status: 'running' }] }];
+          chat.messageTotal = chat.messages.length;
           await chat.updateComplete;
           const live = root.querySelector('details.event-group.live');
           if (!live?.open) throw Error('A new active tail still opens its Live events by default');
-          await checkDisclosure(live, 'live events');
+          await checkDisclosure(live, true);
         } finally {
           chat.activity = previousActivity;
           chat.messages = original;
+          chat.messageTotal = original.length;
           await chat.updateComplete;
         }
       } finally { area.remove(); }

@@ -788,7 +788,6 @@ First-time setup wizard, deployment modes, custom domain configuration, bootstra
 5. Loading, empty, failure, conflict, and reconnect states follow the approved design. <!-- @impl: web-ui/src/components/admin/AdministrationLayout.tsx::AdministrationLayout --> <!-- @impl: web-ui/src/components/admin/EnvironmentIndex.tsx::EnvironmentAreaDetail --> <!-- @impl: web-ui/src/components/admin/AnalyticsPage.tsx::AnalyticsPage --> <!-- @impl: web-ui/src/components/admin/ReportsPage.tsx::ReportsPage --> <!-- @impl: web-ui/src/components/admin/ActivityPage.tsx::ActivityPage --> <!-- @manual -->
 6. First-run Setup presents mode-applicable readiness, access, routing, platform, managed-environment, integration, review, apply, and result stages. <!-- @impl: web-ui/src/components/setup/SetupWizard.tsx::SetupWizard --> <!-- @impl: web-ui/src/components/setup/ConfigureStep.tsx::ConfigureStep --> <!-- @manual -->
 7. Overview includes every mode-applicable Environment summary, linked directly to its bounded editor without duplicating the sidebar's Environment navigation. <!-- @impl: web-ui/src/components/admin/AdministrationOverview.tsx::AdministrationOverview --> <!-- @test: web-ui/src/__tests__/components/AdministrationOverview.test.tsx (Administration overview Environment navigation) -->
-8. Overview shows today’s collected runtime, active user and session counts, and the last history update in UTC when available. <!-- @impl: web-ui/src/components/admin/AdministrationOverview.tsx::AdministrationOverview --> <!-- @test: web-ui/src/__tests__/components/AdministrationOverview.test.tsx (identifies a single active user and session and states the UTC history time) -->
 
 **Constraints:**
 
@@ -993,8 +992,8 @@ First-time setup wizard, deployment modes, custom domain configuration, bootstra
 **Acceptance Criteria:**
 
 1. Administration remains vertically scrollable at supported mobile, tablet, and desktop viewport sizes. <!-- @impl: web-ui/src/styles/administration.css::.admin-shell --> <!-- @manual -->
-2. Opening a different Administration page after scrolling shows its title below navigation. <!-- @impl: web-ui/src/components/admin/AdministrationLayout.tsx::AdministrationLayout --> <!-- @test: scripts/ci/smoke-pi-web-analytics.mjs (Route changes must show the destination title) -->
-3. The mobile navigation drawer receives focus on open and returns it to the menu on dismissal. <!-- @impl: web-ui/src/components/admin/AdministrationLayout.tsx::AdministrationLayout --> <!-- @test: scripts/ci/smoke-pi-web-analytics.mjs (Dismissal must return focus to the menu) -->
+2. Opening a different Administration page after scrolling shows its title below navigation. <!-- @impl: web-ui/src/components/admin/AdministrationLayout.tsx::AdministrationLayout --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyAnalyticsLayout) -->
+3. The mobile navigation drawer receives focus on open and returns it to the menu on dismissal. <!-- @impl: web-ui/src/components/admin/AdministrationLayout.tsx::AdministrationLayout --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyAnalyticsLayout) -->
 
 **Constraints:** Application-shell overflow behavior remains unchanged.
 
@@ -1002,7 +1001,7 @@ First-time setup wizard, deployment modes, custom domain configuration, bootstra
 
 **Dependencies:** [REQ-SETUP-019](#req-setup-019-administration-and-analytics-shell)
 
-**Verification:** Automated: [Administration navigation in packaged Chromium](../../scripts/ci/smoke-pi-web-analytics.mjs); Manual: [Administration and setup interface acceptance](../../documentation/lanes/configuration.md#administration-and-setup-interface-acceptance)
+**Verification:** Automated: [Administration navigation in packaged Chromium](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Administration and setup interface acceptance](../../documentation/lanes/configuration.md#administration-and-setup-interface-acceptance)
 
 **Status:** Implemented
 
