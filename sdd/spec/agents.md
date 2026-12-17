@@ -3186,11 +3186,9 @@ None.
 3. Appearance offers an accent picker that defaults to cyan and preserves a saved custom color. <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (shows the cyan default accent swatch when no accent is saved or after reset) --> <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (should load accent color from localStorage on mount) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-accent-preferences -->
 4. Session section with a session-mode toggle and a sleep-timeout select; agent type is chosen at session creation, not here. <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (SettingsPanel Component / REQ-AGENT-019 (branded settings UI)) --> <!-- @manual -->
 5. The pointer splash switch sits immediately below dashboard tips in Appearance and uses the same switch and help style. It defaults on, applies immediately, and remembers an off choice in a cookie. <!-- @impl: web-ui/src/components/settings/AppearanceSection.tsx::AppearanceSection --> <!-- @impl: web-ui/src/lib/settings.ts::saveSplashCursorEnabled --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (REQ-AGENT-019: Appearance controls pointer splash and remembers the choice after remount) -->
-6. Escape in Settings closes the panel and returns focus to its opener unless an inline editor handles Escape first. <!-- @impl: web-ui/src/components/SettingsPanel.tsx::SettingsPanel --> <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (returns focus to the opener when Escape dismisses Settings from the accent field) -->
+6. Escape in Settings closes the panel and returns focus to its opener unless an inline editor handles Escape first. <!-- @impl: web-ui/src/components/SettingsPanel.tsx::SettingsPanel --> <!-- @impl: web-ui/src/components/settings/ProviderRow.tsx::ProviderRow --> <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (returns focus to the opener when Escape dismisses Settings from the accent field) --> <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (handles Escape in key entry before dismissing Settings and restoring focus) -->
 
-**Constraints:**
-
-None.
+**Constraints:** None.
 
 **Priority:** P2
 

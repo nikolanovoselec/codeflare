@@ -992,7 +992,7 @@ First-time setup wizard, deployment modes, custom domain configuration, bootstra
 **Acceptance Criteria:**
 
 1. Administration remains vertically scrollable at supported mobile, tablet, and desktop viewport sizes. <!-- @impl: web-ui/src/styles/administration.css::.admin-shell --> <!-- @manual -->
-2. Opening a different Administration page after scrolling shows its title below navigation. <!-- @impl: web-ui/src/components/admin/AdministrationLayout.tsx::AdministrationLayout --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyAnalyticsLayout) -->
+2. Opening a different Administration page after scrolling shows its title below navigation. Changing only the Analytics query preserves the scroll position. <!-- @impl: web-ui/src/components/admin/AdministrationLayout.tsx::AdministrationLayout --> <!-- @impl: web-ui/src/components/admin/AnalyticsPage.tsx::AnalyticsPage --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyAnalyticsLayout) -->
 3. The mobile navigation drawer receives focus on open and returns it to the menu on dismissal. <!-- @impl: web-ui/src/components/admin/AdministrationLayout.tsx::AdministrationLayout --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyAnalyticsLayout) -->
 
 **Constraints:** Application-shell overflow behavior remains unchanged.

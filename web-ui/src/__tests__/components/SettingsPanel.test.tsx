@@ -1204,6 +1204,29 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
       expect(screen.queryByTestId('accordion-header-llm')).not.toBeInTheDocument();
     });
 
+    it('handles Escape in key entry before dismissing Settings and restoring focus', async () => {
+      const [open, setOpen] = createSignal(false);
+      render(() => <><button onClick={() => setOpen(true)}>Preferences</button>
+        <SettingsPanel isOpen={open()} onClose={() => setOpen(false)} /></>);
+      const opener = screen.getByRole('button', { name: 'Preferences' });
+      opener.focus();
+      fireEvent.click(opener);
+      fireEvent.click(await screen.findByTestId('accordion-header-llm'));
+      const connect = await screen.findByRole('button', { name: 'Connect to OpenAI' });
+      const popup = vi.spyOn(window, 'open').mockReturnValue(null);
+      try { fireEvent.click(connect); } finally { popup.mockRestore(); }
+      const input = screen.getByLabelText('OpenAI API key');
+      input.focus();
+      fireEvent.keyDown(input, { key: 'Escape' });
+      const panel = screen.getByRole('dialog', { name: 'Settings' });
+      expect(input).not.toBeInTheDocument();
+      const restored = within(panel).getByRole('button', { name: 'Connect to OpenAI' });
+      expect(restored).toHaveFocus();
+      fireEvent.keyDown(restored, { key: 'Escape' });
+      expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull();
+      expect(opener).toHaveFocus();
+    });
+
     it('renders OpenAI and Gemini provider rows after saved-key loading succeeds', async () => {
       render(() => <SettingsPanel isOpen={true} onClose={() => {}} />);
       fireEvent.click(await screen.findByTestId('accordion-header-llm'));

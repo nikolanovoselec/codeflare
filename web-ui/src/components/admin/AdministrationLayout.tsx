@@ -55,10 +55,10 @@ const AdministrationLayout: Component<{ children?: JSX.Element }> = (props) => {
 
   createEffect(() => {
     if (!drawerOpen()) return;
-    const desktop = window.matchMedia('(min-width: 900px)');
-    const close = () => drawer?.close();
-    desktop.addEventListener('change', close);
-    onCleanup(() => desktop.removeEventListener('change', close));
+    const mobile = window.matchMedia('(max-width: 899px)');
+    const closeOnExit = () => { if (!mobile.matches) drawer?.close(); };
+    mobile.addEventListener('change', closeOnExit);
+    onCleanup(() => mobile.removeEventListener('change', closeOnExit));
   });
 
   const navigation = () => {

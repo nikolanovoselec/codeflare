@@ -594,7 +594,8 @@ None.
 1. An admin can approve pending users. <!-- @impl: web-ui/src/components/admin/UserManagement.tsx::UserManagement --> <!-- @manual: Approve a pending user from the admin page and confirm the displayed state updates. -->
 2. An admin can change tiers. <!-- @impl: web-ui/src/components/admin/UserManagement.tsx::UserManagement --> <!-- @manual: Change a tier from the admin page and confirm the displayed state updates. -->
 3. In onboarding mode the bulk action approves the displayed pending users to the same full-access tier as the per-user Approve control; the current email search limits that set. <!-- @impl: web-ui/src/components/admin/UserManagement.tsx::UserManagement --> <!-- @manual: Compare SaaS and onboarding deployments and confirm their user controls and bulk-approval outcomes match the criterion. -->
-4. Bulk approval shows how many pending users match the search and prevents overlapping approvals while those users are updating. <!-- @impl: web-ui/src/components/admin/UserManagement.tsx::UserManagement --> <!-- @test: web-ui/src/__tests__/components/admin/UserManagement.test.tsx (shows and approves only matching pending users) -->
+4. Bulk approval shows how many pending users match the search. <!-- @impl: web-ui/src/components/admin/UserManagement.tsx::UserManagement --> <!-- @test: web-ui/src/__tests__/components/admin/UserManagement.test.tsx (shows and approves only matching pending users) -->
+5. Bulk approval prevents overlapping approvals while matching pending users are being updated. <!-- @impl: web-ui/src/components/admin/UserManagement.tsx::UserManagement --> <!-- @test: web-ui/src/__tests__/components/admin/UserManagement.test.tsx (shows and approves only matching pending users) -->
 
 **Notes:** Admin tier and approval verification is documented in [Admin user panel acceptance](../../documentation/lanes/authentication.md#admin-user-panel-acceptance).
 

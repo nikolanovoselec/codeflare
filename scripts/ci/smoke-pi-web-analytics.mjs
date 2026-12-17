@@ -1,6 +1,6 @@
 // Browser entry for the packaged Chromium smoke. Load the production router,
 // Administration shell, API decoders, Analytics components and CSS in this frame.
-import { fireEvent, within } from '@solidjs/testing-library';
+import { fireEvent, waitFor, within } from '@solidjs/testing-library';
 
 const generatedAt = '2026-12-15T12:00:00.000Z';
 const rate = { amount: '1.80', currency: 'CHF', unit: 'hour' };
@@ -220,15 +220,32 @@ window.analytics = {
     check(/CHF\s*2\.40/.test(page().querySelector('.admin-metrics').innerText), 'The one-hour report must preview the edited rate');
     const all = within(page()).getByRole('checkbox', { name: /show all accounts/i });
     check(!all.checked && !table().innerText.includes(missingName), 'Month navigation must keep the recorded roster');
+    const shell = document.querySelector('.admin-shell');
+    // Keep the phone viewport scrollable even while the report rows reload.
+    const phone = innerWidth === 375;
+    const originalHeight = frameElement.style.height;
+    if (phone) {
+      frameElement.style.height = '360px';
+      await new Promise(requestAnimationFrame);
+      shell.scrollTop = 32;
+      check(shell.scrollTop > 0, 'Roster check requires a scrolled Analytics page');
+    }
+    const offset = shell.scrollTop;
     all.click();
     const missing = await within(page()).findByText(missingName);
     check(table().contains(missing) && missing.closest('tr').innerText.includes('No record'), 'Missing usage must be distinct from zero');
+    if (phone) {
+      await new Promise(requestAnimationFrame);
+      check(new URLSearchParams(location.search).get('roster') === 'all' && shell.scrollTop === offset,
+        `Roster query must preserve Analytics scroll: ${offset} became ${shell.scrollTop}`);
+      frameElement.style.height = originalHeight;
+      await new Promise(requestAnimationFrame);
+    }
     button('Custom').click();
     for (const label of ['From', 'To']) checkTarget(within(page()).getByLabelText(label));
     checkTarget(button('Apply'));
     checkFit(document.querySelector('.admin-shell'));
     // The schedule must use the saved price, not the unsaved preview. No delivery is queued.
-    const shell = document.querySelector('.admin-shell');
     shell.scrollTop = shell.scrollHeight;
     within(page()).getByRole('link', { name: 'Monthly email reports' }).click();
     const ui = within(document.body);
@@ -260,5 +277,17 @@ window.analytics = {
       'Route changes must show the destination title below navigation, even after scrolling');
     checkFit(shell);
 
+    if (innerWidth === 899) {
+      menu.click();
+      const drawer = await ui.findByRole('dialog', { name: 'Administration' });
+      frameElement.style.width = '899.5px';
+      await new Promise(requestAnimationFrame);
+      // Some engines round a fractional iframe down to a whole CSS pixel.
+      if (matchMedia('(max-width: 899px)').matches) frameElement.style.width = '900px';
+      await waitFor(() => check(!drawer.open && !visible(menu), 'Leaving mobile mode must release the modal drawer'));
+      const analytics = within(ui.getByRole('navigation', { name: 'Administration' })).getByRole('link', { name: 'Analytics' });
+      analytics.focus();
+      check(document.activeElement === analytics, 'Desktop navigation must accept focus after resizing');
+    }
   },
 };
