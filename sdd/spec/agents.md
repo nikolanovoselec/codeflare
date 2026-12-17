@@ -2344,7 +2344,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 3. Notification labels are regular gray; informational counts and the composer hint are dimmer. Events header typography follows [REQ-AGENT-325](#req-agent-325-vibe-activity-visibility). <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.notification-heading --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeEventBars) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeComposerHint) -->
 4. The tool activity label uses 12 CSS px without changing the badge’s position or height. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.activity-dock = font-size: 12px --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeToolBadge) -->
 
-**Constraints:** Use Dashboard’s locally served JetBrains Mono for embedded Vibe text, controls and code across Codeflare and retained themes without changing weights or icon sizes. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::--pi-font --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+**Constraints:** Use the Dashboard font (default JetBrains Mono) for embedded Vibe text and controls across themes. Keep code monospaced and preserve weights and icon sizes. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::--pi-font --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
 
 **Priority:** P2
 

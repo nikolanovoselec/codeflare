@@ -36,6 +36,20 @@
 .admin-branding [role="status"] { font-size: var(--text-sm); }
 .admin-branding button:disabled { opacity: 0.55; cursor: not-allowed; }
 
+.admin-branding-sample {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  font: var(--text-base)/var(--leading-normal) var(--brand-font, 'JetBrains Mono', monospace);
+}
+.admin-branding-sample strong {
+  color: var(--color-text-primary);
+  font-size: var(--text-lg);
+  font-weight: var(--font-semibold);
+}
+
 .admin-branding-row {
   display: flex;
   align-items: center;

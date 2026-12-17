@@ -473,6 +473,21 @@ describe('Edge-level setup redirect', () => {
     expect((await send('admin/configuration/branding', 88 * 1024)).status).not.toBe(413);
   });
 
+  it('REQ-SETUP-034: a font alone reaches the launch document and clears on reset', async () => {
+    const { env, mockKV, mockAssets } = createMockEnv();
+    await mockKV.put('setup:complete', 'true');
+    const launch = async () => {
+      mockAssets.fetch.mockResolvedValueOnce(new Response('<html data-wordmark="CODEFLARE"><head></head></html>', {
+        headers: { 'Content-Type': 'text/html' },
+      }));
+      return (await worker.fetch(new Request('https://example.com/app/'), env, createMockCtx())).text();
+    };
+    await patchBranding(brandingDb, { fontFamily: 'system' });
+    expect(await launch()).toContain('data-brand-font="system"');
+    await patchBranding(brandingDb, { fontFamily: '' });
+    expect(await launch()).not.toContain('data-brand-font');
+  });
+
   it('REQ-SETUP-034: deliver safe branding before the startup script without stale HTML validators', async () => {
     const { env, mockKV, mockAssets } = createMockEnv();
     await mockKV.put('setup:complete', 'true');

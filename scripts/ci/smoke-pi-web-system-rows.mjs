@@ -45,7 +45,7 @@ const { code: presentationScript } = await transform(await readFile(new URL('../
 // Mirror index.css without importing the app shell into the stock renderer.
 const dashboardReset = ':where(.dashboard, .dashboard *) { box-sizing:border-box; margin:0; padding:0; font-family:inherit; scrollbar-width:thin;'
   + 'transition:none !important } :where(.dashboard *:not([data-workspace-mode], [data-workspace-mode] *)) { animation:none !important }'
-  + ':where(.dashboard button) { font-size:inherit; border:none; background:none; color:inherit }';
+  + ':where(.dashboard button) { font-size:inherit; border:none; background:none; color:inherit } :where(.dashboard) button:disabled { opacity:0.5 }';
 // Use the same actionable cells for layout measurements and real pointer events.
 const dashboardRows = {
   latest: '<div class="stat-card__metric"><a href="#repo" class="stat-card__metric-label dashboard-github-card__repo"><svg width="12" height="12"></svg><span>Example</span></a>'
@@ -1695,6 +1695,12 @@ try {
     const image = splashIcon.getBoundingClientRect();
     if (longName.left < 0 || longName.right > area.right || image.top < 0 || image.bottom >= longName.top
       || Math.abs(image.left + image.width / 2 - area.width / 2) > 1) throw Error(width + ': branded splash overflow');
+    const defaultSize = doc.defaultView.getComputedStyle(word).fontSize;
+    doc.documentElement.dataset.brandFont = 'system';
+    const branded = doc.defaultView.getComputedStyle(word);
+    if (!branded.fontFamily.includes('system-ui') || branded.fontSize !== defaultSize
+        || word.getBoundingClientRect().width > area.width + 1) throw Error(width + ': branded loader family, size or overflow');
+    delete doc.documentElement.dataset.brandFont;
     doc.documentElement.style.removeProperty('--boot-length');
     boot.remove();
     bootCss.remove();
@@ -2143,7 +2149,16 @@ try {
       control.textContent = original;
     }
     checkLaunchLabels(button, ['+ New Session', 'Update pending', 'Updating', 'Retry upgrade', 'Migrating', 'Migrating 99%', 'Migration halted']);
-    button.style.background = 'linear-gradient(to right, gold, orange)';
+    button.disabled = true;
+    button.dataset.seedUpdate = '';
+    checkLaunchLabels(button, ['Update pending', 'Updating']);
+    for (const percent of [0, 50, 100]) {
+      button.style.setProperty('--upgrade-progress', percent + '%');
+      const status = textStyle(button);
+      if (status.color !== 'rgb(255, 255, 255)' || status.opacity !== '1' || !status.backgroundImage.includes('linear-gradient')) {
+        throw Error(width + ': dimmed or missing seed progress at ' + percent + '%');
+      }
+    }
     checkLaunchLabels(button, ['Upgrading', 'Finalizing']);
     button.textContent = 'UPGRADING\\n45/45';
     const countRange = doc.createRange();
@@ -2153,8 +2168,21 @@ try {
     if (countRange.getClientRects().length !== 1 || counter.top < box(button).top + 20) throw Error(width + ': upgrade count needs its own line');
     near(counter.left + counter.width / 2, box(button).left + box(button).width / 2, 'centered count');
     checkLaunch();
-    button.style.removeProperty('background');
+    button.style.removeProperty('--upgrade-progress');
+    delete button.dataset.seedUpdate;
+    button.disabled = false;
     button.replaceChildren(launchLabel);
+    const typeSamples = [button, find('.header-logo-text'), find('.stat-card__metric-label')];
+    const sizes = typeSamples.map(element => textStyle(element).fontSize);
+    for (const [font, family] of [['system', 'system-ui'], ['arial', 'Arial'], ['georgia', 'Georgia'], ['mono', 'monospace']]) {
+      doc.documentElement.dataset.brandFont = font;
+      if (typeSamples.some((element, index) => !textStyle(element).fontFamily.startsWith(family)
+          || textStyle(element).fontSize !== sizes[index]) || body.scrollWidth > body.clientWidth + 1) {
+        throw Error(width + ': font override must fit without resizing text: ' + font);
+      }
+    }
+    delete doc.documentElement.dataset.brandFont;
+    checkBodyType(typeSamples[2]);
     if (tips) checkRotation();
     if (tips && width === 390) {
       // A 320px phone minus its gutters, with enlarged system text.
@@ -5950,6 +5978,15 @@ async function verifyVibeComposerHint(page, send, until) {
     }
   }
   await checkHint('Vibe composer');
+  assert.equal(await page(`(() => {
+    const content = ${emptyContent};
+    const size = getComputedStyle(content).fontSize;
+    document.documentElement.dataset.brandFont = 'system';
+    try {
+      const branded = getComputedStyle(content);
+      return branded.fontFamily.includes('system-ui') && branded.fontSize === size;
+    } finally { delete document.documentElement.dataset.brandFont; }
+  })()`), true, 'the embedded composer follows branding at its existing text size');
   try {
     for (const width of [320, 361]) {
       await send('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile: false });

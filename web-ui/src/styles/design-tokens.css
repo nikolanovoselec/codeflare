@@ -157,8 +157,9 @@
      Typography - Font Families
      ========================================================================== */
 
-  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-  --font-mono: 'JetBrains Mono', 'Fira Code', 'SF Mono', monospace;
+  --font-code: 'JetBrains Mono', 'Fira Code', 'SF Mono', monospace;
+  --font-sans: var(--brand-font, 'Inter', -apple-system, BlinkMacSystemFont, system-ui, sans-serif);
+  --font-mono: var(--brand-font, var(--font-code));
 
   /* ==========================================================================
      Typography - Font Sizes

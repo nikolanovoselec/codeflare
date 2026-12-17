@@ -1849,11 +1849,11 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     const logo = document.querySelector('.header-logo')!;
     expect(logo.querySelector('img,svg')).toBeNull();
     try {
-      applyBranding({ title: 'Studio', accentColor: '', iconVersion: 'a'.repeat(64) });
+      applyBranding({ fontFamily: '', title: 'Studio', accentColor: '', iconVersion: 'a'.repeat(64) });
       expect(logo).toHaveTextContent('Studio');
       expect(logo.querySelector('img')).toHaveAttribute('src', '/api/branding/icon/' + 'a'.repeat(64));
     } finally {
-      applyBranding({ title: '', accentColor: '', iconVersion: '' });
+      applyBranding({ fontFamily: '', title: '', accentColor: '', iconVersion: '' });
     }
     expect(logo).toHaveTextContent('CODEFLARE');
     expect(logo.querySelector('img,svg')).toBeNull();
@@ -1964,6 +1964,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     const btn = screen.getByTestId('dashboard-new-session');
     expect(btn).toBeDisabled();
     expect(btn.textContent).toBe('Updating');
+    expect(btn).toHaveAttribute('data-seed-update');
     expect(btn).toHaveAttribute('aria-label', 'Updating session environment');
 
     cleanup();
@@ -1977,6 +1978,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     const btn = screen.getByTestId('dashboard-new-session');
     expect(btn).toHaveTextContent('New Session');
     expect(btn).toHaveAccessibleName('Create new session');
+    expect(btn).not.toHaveAttribute('data-seed-update');
 
     cleanup();
   });
@@ -1988,6 +1990,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     const button = screen.getByTestId('dashboard-new-session');
     expect(button).toBeDisabled();
     expect(button.textContent).toBe('Update pending');
+    expect(button).toHaveAttribute('data-seed-update');
     expect(button).toHaveAttribute('aria-label', 'Session environment update pending until session stops');
   });
 
@@ -2120,7 +2123,8 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
 
     const starting = screen.getByTestId('dashboard-new-session');
     expect(starting.textContent).toBe('Upgrading');
-    expect(starting.getAttribute('style')).toContain('color-mix(in srgb, var(--color-accent) 72%, black) 0%');
+    expect(starting).toHaveAttribute('data-seed-update');
+    expect(starting.style.getPropertyValue('--upgrade-progress')).toBe('0%');
 
     cleanup();
     (sessionStore as any)._setManagedReleaseProgress({ phase: 'writing', completed: 25, total: 100 });
@@ -2130,9 +2134,8 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     expect(button).toBeDisabled();
     expect(button.textContent).toBe('UPGRADING\n25/100');
     expect(button).toHaveAttribute('aria-label', 'Upgrading managed resources, 25 of 100 complete');
-    expect(button.getAttribute('style')).toContain('linear-gradient');
-    expect(button.getAttribute('style')).toContain('var(--color-accent) 0%');
-    expect(button.getAttribute('style')).toContain('var(--color-accent) 25%');
+    expect(button).toHaveAttribute('data-seed-update');
+    expect(button.style.getPropertyValue('--upgrade-progress')).toBe('25%');
     expect(button.querySelector('[role="progressbar"]')).toBeNull();
 
     cleanup();
@@ -2140,7 +2143,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     render(() => <Dashboard {...defaultProps} />);
     const complete = screen.getByTestId('dashboard-new-session');
     expect(complete.textContent).toBe('UPGRADING\n100/100');
-    expect(complete.getAttribute('style')).toContain('var(--color-accent) 100%');
+    expect(complete.style.getPropertyValue('--upgrade-progress')).toBe('100%');
   });
 
   it('REQ-AGENT-175 AC6: shows planning and finalizing managed upgrade phases', () => {
@@ -2151,7 +2154,8 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     const planning = screen.getByTestId('dashboard-new-session');
     expect(planning.textContent).toBe('Upgrading');
     expect(planning).toHaveAttribute('aria-label', 'Upgrading managed resources');
-    expect(planning.getAttribute('style')).toContain('color-mix(in srgb, var(--color-accent) 72%, black) 0%');
+    expect(planning).toHaveAttribute('data-seed-update');
+    expect(planning.style.getPropertyValue('--upgrade-progress')).toBe('0%');
 
     cleanup();
     (sessionStore as any)._setManagedReleaseProgress({ phase: 'finalizing', completed: 100, total: 100 });
@@ -2159,6 +2163,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
 
     const finalizing = screen.getByTestId('dashboard-new-session');
     expect(finalizing.textContent).toBe('Finalizing');
+    expect(finalizing).toHaveAttribute('data-seed-update');
     expect(finalizing).toHaveAttribute('aria-label', 'Finalizing managed resources');
   });
 

@@ -1,14 +1,16 @@
-/* The embedding app supplies the font faces. Keep the same family through
-   palette changes, including in the editor and plugin shadow roots. */
+/* Match the embedding app across palette changes, keeping code fixed-width. */
 :root[data-codeflare-vibe-events] {
-  --pi-font: 'JetBrains Mono', monospace;
-  --pi-mono: var(--pi-font);
+  --pi-font: var(--brand-font, 'JetBrains Mono', monospace);
+  --pi-mono: 'JetBrains Mono', monospace;
   --pi-control-font-family: var(--pi-font);
   font-family: var(--pi-font);
 }
 
 :host-context(html[data-codeflare-vibe-events]) :is(.cm-editor, .cm-scroller, code, pre, kbd, samp) {
   font-family: var(--pi-mono);
+}
+:host(prompt-editor[data-codeflare-embedded-vibe]) :is(.cm-editor, .cm-scroller, .cm-content) {
+  font-family: var(--pi-font);
 }
 
 :host(chat-view) .chat {

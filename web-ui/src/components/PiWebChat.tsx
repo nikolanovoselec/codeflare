@@ -168,12 +168,12 @@ function StockChatFrame(props: ConversationFeedback & { onConnectionChange?: PiW
   let stopCompactWatch: (() => void) | undefined;
   let sampleCompactHistory: (() => void) | undefined;
   createEffect(on(() => props.keyboardInset, () => sampleCompactHistory?.()));
-  let accentObserver: MutationObserver | undefined;
+  let brandingObserver: MutationObserver | undefined;
   let stopBootstrapWatch: (() => void) | undefined;
   let updateBootstrapWatch: (() => void) | undefined;
   createEffect(on(() => props.startupQuestion, () => updateBootstrapWatch?.()));
   const cancel = () => {
-    observer?.disconnect(); accentObserver?.disconnect(); clearTimeout(timer); clearInterval(transcriptPoll);
+    observer?.disconnect(); brandingObserver?.disconnect(); clearTimeout(timer); clearInterval(transcriptPoll);
     stopHistorySignal?.(); stopHistorySignal = undefined;
     stopConnectionWatch?.(); stopConnectionWatch = undefined;
     stopBootstrapWatch?.(); stopBootstrapWatch = undefined;
@@ -428,13 +428,15 @@ function StockChatFrame(props: ConversationFeedback & { onConnectionChange?: PiW
     setFeedbackDocument(doc);
     firstDocument ??= doc;
     const shell = document.documentElement;
-    const updatePromptAccent = () => {
+    const updateChatBranding = () => {
       if (frame.contentDocument !== doc) return;
+      if (shell.dataset.brandFont) doc.documentElement.dataset.brandFont = shell.dataset.brandFont;
+      else delete doc.documentElement.dataset.brandFont;
       doc.documentElement.style.setProperty('--codeflare-prompt-focus', getComputedStyle(shell).getPropertyValue('--color-accent').trim());
     };
-    updatePromptAccent();
-    accentObserver = new MutationObserver(updatePromptAccent);
-    accentObserver.observe(shell, { attributes: true, attributeFilter: ['style'] });
+    updateChatBranding();
+    brandingObserver = new MutationObserver(updateChatBranding);
+    brandingObserver.observe(shell, { attributes: true, attributeFilter: ['style', 'data-brand-font'] });
     props.onStartupFailure?.(false);
     if (props.onPanelSize) watchCompactHistory(frame, doc, app);
     if (!props.onStartupReady) return;

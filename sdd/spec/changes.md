@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-17
 
+- REQ-SETUP-032, REQ-SETUP-034, REQ-GITHUB-323, REQ-GITHUB-331, REQ-TERM-050 and REQ-AGENT-322: administrators can preview and set a shared UI font without changing text sizes or fixed-width code.
+- REQ-STOR-260: keep Dashboard update messages and counts readable over both the filled and remaining portions of the button.
 - REQ-AGENT-036, REQ-AGENT-168 and REQ-AGENT-171: a verified missed delivery or reviewed promotion can wake root once on Pi Web review timeout. Normal push, review and CI gates apply without treating timeout or cancellation as an answer.
 - REQ-SEC-011 and REQ-OPS-042: require patched Debian shadow packages and x/net 0.65.0 in gh and rclone. Extend only the existing 21 npm tar findings through December 23 UTC, including retained-image checks.
 - REQ-AGENT-224 and REQ-AGENT-247: support Fast, not Ultrafast, for GPT-6.3 Astra. Speed choices persist per session without changing defaults. Startup replaces the local 0.1.16 trial registration in both Pi modes.

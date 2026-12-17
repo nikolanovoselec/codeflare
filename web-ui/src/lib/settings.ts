@@ -82,7 +82,13 @@ function dashboardAction(hex: string) {
     return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
   };
   const luminance = 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5);
-  return { fill, ink: (luminance + 0.05) / 0.05 >= 1.05 / (luminance + 0.05) ? '#000' : '#fff' };
+  const ink = (luminance + 0.05) / 0.05 >= 1.05 / (luminance + 0.05) ? '#000' : '#fff';
+  // Use the same ink across the changing fill boundary. Keep the track
+  // distinct even for near-white and near-black custom fills.
+  const track = ink === '#000'
+    ? (luminance > 0.55 ? '#adbdc9' : '#f5f8fa')
+    : (luminance < 0.05 ? '#49677e' : '#102638');
+  return { fill, ink, track };
 }
 
 /** Apply accent color to CSS custom properties, or reset to defaults */
@@ -91,9 +97,10 @@ export function applyAccentColor(hexColor?: string): void {
   if (hexColor && isValidHex(hexColor)) {
     const hsl = hexToHSL(hexColor);
     if (hsl) {
-      const { fill, ink } = dashboardAction(hexColor);
+      const { fill, ink, track } = dashboardAction(hexColor);
       root.setProperty('--dashboard-action-fill', fill);
       root.setProperty('--dashboard-action-ink', ink);
+      root.setProperty('--dashboard-action-track', track);
       root.setProperty('--accent-hue', String(hsl.h));
       root.setProperty('--accent-s', `${hsl.s}%`);
       root.setProperty('--accent-l', `${hsl.l}%`);
@@ -103,6 +110,7 @@ export function applyAccentColor(hexColor?: string): void {
   }
   root.removeProperty('--dashboard-action-fill');
   root.removeProperty('--dashboard-action-ink');
+  root.removeProperty('--dashboard-action-track');
   root.removeProperty('--accent-hue');
   root.removeProperty('--accent-s');
   root.removeProperty('--accent-l');
