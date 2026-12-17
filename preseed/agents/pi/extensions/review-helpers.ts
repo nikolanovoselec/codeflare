@@ -372,6 +372,40 @@ function hasExecutableShellRedirectOrSubstitution(command: string): boolean {
   return false;
 }
 
+function singleShellOutput(event: any): string | undefined {
+  const result = event?.result;
+  // Do not stitch diagnostics, multiple content blocks or multiple records into a receipt.
+  const output = [event.content, event.stdout, event.text, result?.content, result?.stdout, result?.text,
+    typeof result === "string" ? result : undefined]
+    .filter(value => value != null && value !== "");
+  if (output.length !== 1) return undefined;
+  const source = output[0];
+  const text = typeof source === "string" ? source
+    : Array.isArray(source) && source.length === 1 && source[0]?.type === "text" ? source[0].text : undefined;
+  return typeof text === "string" ? text : undefined;
+}
+
+// Pi passes the same validated input to tool_call and tool_result. A symbol
+// survives separate extension bundles but cannot be supplied in JSON input.
+export const MANAGED_PUSH = Symbol.for("codeflare.managedPush");
+
+export function attributablePushOutput(event: any, command: string): string | undefined {
+  const source = standaloneShellSource(event);
+  if (!successfulShellResult(event) || typeof source !== "string") return;
+  const managed = (event.input ?? event.args)?.[MANAGED_PUSH];
+  if (managed) {
+    if (managed.id !== event.toolCallId || managed.command !== source) return;
+  } else if (source.trim() !== command || !/^git[ \t]/.test(command)
+    || hasExecutableShellRedirectOrSubstitution(command)) return;
+
+  const text = singleShellOutput(event);
+  const structured = event.structuredContent;
+  if (!text || text !== resultText(event) || event.details?.truncation?.truncated
+    || (structured && (structured.truncated || structured.exit_code !== 0 || structured.output !== text))
+    || /Everything up-to-date|Destination already at audited commit; no push needed/i.test(text)) return;
+  return text;
+}
+
 // Only the final command can supply the receipt. Admit the known silent
 // temporary body preparation, not arbitrary scripts or shell output.
 export function compoundRestPrCommand(segments: ExecutableShellSegment[]): string | undefined {
@@ -416,16 +450,8 @@ export function createdRestPrTarget(event: any, repository: string, localRestPip
 
 export function restPrReceipt(event: any, repository?: string, requireRevision?: 'projected' | 'compound'): CreatedPrTarget | undefined {
   if (!successfulShellResult(event)) return undefined;
-  const result = event?.result;
-  // Do not stitch diagnostics, multiple content blocks or multiple records into a receipt.
-  const output = [event.content, event.stdout, event.text, result?.content, result?.stdout, result?.text,
-    typeof result === "string" ? result : undefined]
-    .filter(value => value != null && value !== "");
-  if (output.length !== 1) return undefined;
-  const source = output[0];
-  const text = typeof source === "string" ? source
-    : Array.isArray(source) && source.length === 1 && source[0]?.type === "text" ? source[0].text : undefined;
-  if (typeof text !== "string") return undefined;
+  const text = singleShellOutput(event);
+  if (text === undefined) return undefined;
   const body = text.trim().replace(/\r\n/g, "\n").replace(/^HTTP\/(?:1\.[01]|2(?:\.0)?|3(?:\.0)?) 201(?:[ \t][^\n]*)?\n(?:[\w-]+:[^\n]*\n)*\n/, "").trim();
   let receipt: unknown = body;
   if (!prWebUrl.test(body)) {

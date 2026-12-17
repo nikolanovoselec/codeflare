@@ -10,7 +10,7 @@ import { build } from 'esbuild';
 
 const extensions = fileURLToPath(new URL('../../preseed/agents/pi/extensions/', import.meta.url));
 const bundleRoot = mkdtempSync(join(tmpdir(), 'pi-review-protocol-module-'));
-let registerReviewEnforcement, registerOperatorReviewSelector, PR_LOOKUP_FAILED, readCompletion, writeCompletion, finalizeToolExposure;
+let registerCodeflarePi, registerReviewEnforcement, registerOperatorReviewSelector, PR_LOOKUP_FAILED, readCompletion, writeCompletion, finalizeToolExposure;
 try {
   const output = join(bundleRoot, 'review.mjs');
   await build({
@@ -19,6 +19,10 @@ try {
   });
   ({ registerReviewEnforcement, registerOperatorReviewSelector, PR_LOOKUP_FAILED, readCompletion, writeCompletion } = await import(pathToFileURL(output).href));
   // Separate bundles model extension loaders that do not share module instances.
+  const handover = join(bundleRoot, 'handover.mjs');
+  await build({ entryPoints: [join(extensions, 'codeflare-pi.ts')],
+    bundle: true, platform: 'node', format: 'esm', outfile: handover, logLevel: 'silent' });
+  ({ default: registerCodeflarePi } = await import(pathToFileURL(handover).href));
   const finalizer = join(bundleRoot, 'finalizer.mjs');
   await build({ entryPoints: [join(extensions, 'zz-tool-exposure-finalizer.ts')],
     bundle: true, platform: 'node', format: 'esm', outfile: finalizer, logLevel: 'silent' });
@@ -162,6 +166,74 @@ function deliveredPush(f, command = 'git push origin feature', destination = 'ow
     `To https://github.com/${destination}.git\n   1234567..aaaaaaa  feature -> feature\n` }] };
 }
 
+test('REQ-AGENT-171 AC5: unrelated output cannot attest a push even when its receipt matches', async t => {
+  for (const scenario of ['no-op then log', 'silent push then log', 'batch', 'contradictory no-op', 'split fields',
+    'conflicting structured output', 'truncated', 'legacy receipt', 'managed wrapper', 'altered wrapper', 'copied wrapper']) {
+    await t.test(scenario, async t => {
+      const f = fixture(t);
+      const git = recoveryRemote(f);
+      const push = deliveredPush(f);
+      if (scenario.endsWith('wrapper')) {
+        // Run the real preflight offline, never execute the generated transport.
+        git('symbolic-ref', 'HEAD', 'refs/heads/feature');
+        mkdirSync(join(f.repo, 'transcript'));
+        writeFileSync(join(f.repo, 'transcript/config.json'), '{"enabled":false}');
+        git('add', 'transcript/config.json', 'sdd/README.md');
+        git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'fixture');
+        f.identity.head = git('rev-parse', 'HEAD').trim();
+        const realGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+        writeFileSync(join(f.home, 'git'), `#!/bin/sh
+case " $* " in *' ls-remote '*) exit 0 ;; *' push '*) exit 1 ;; esac
+exec '${realGit}' "$@"\n`, { mode: 0o755 });
+        const hooks = {};
+        registerCodeflarePi({ on(name, fn) { hooks[name] = fn; }, registerCommand() {}, getAllTools: () => [], getActiveTools: () => [] });
+        push.input.command = 'cd ./checkout && git push origin HEAD:refs/heads/feature';
+        const path = process.env.PATH;
+        try {
+          process.env.PATH = `${f.home}:${path}`;
+          const gate = await hooks.tool_call(push, { sessionManager: { getCwd: () => f.home } });
+          assert.notEqual(gate?.block, true, gate?.reason);
+        } finally { process.env.PATH = path; }
+        push.content[0].text = `To https://github.com/owner/repo.git\n*\t${f.identity.head}:refs/heads/feature\t[new branch]\nDone\n`;
+        push.structuredContent = { output: push.content[0].text, exit_code: 0, truncated: false };
+        if (scenario === 'altered wrapper') push.input.command += '\ncat previous-push.log';
+        if (scenario === 'copied wrapper') push.input = { command: push.input.command };
+      } else {
+        if (scenario.endsWith('then log')) push.input.command += ' && cat previous-push.log';
+        if (scenario === 'batch') {
+          push.toolName = 'ctx_batch_execute';
+          push.input = { commands: ['git push origin feature', 'cat previous-push.log'] };
+        }
+        if (scenario === 'truncated') push.details = { truncation: { truncated: true } };
+        if (scenario === 'conflicting structured output') push.structuredContent = { output: 'Everything up-to-date', exit_code: 0 };
+        if (scenario === 'split fields') {
+          push.result.stdout = push.content[0].text;
+          push.content[0].text = 'Everything up-to-date';
+        }
+        if (scenario === 'no-op then log' || scenario === 'contradictory no-op') push.content[0].text = `Everything up-to-date\n${push.content[0].text}`;
+      }
+      let offline = true;
+      const app = f.application({ queryPr: async () => offline ? PR_LOOKUP_FAILED : {
+        state: 'OPEN', baseRefName: 'main', headRefOid: f.identity.head, headRefName: 'feature', number: 42,
+        url: 'https://github.com/owner/repo/pull/42', headRepository: { nameWithOwner: 'owner/repo' },
+      } });
+      if (scenario === 'legacy receipt') {
+        f.entries.push({ type: 'custom', customType: 'pr-boundary-launch-blocked', data: {
+          repo: f.repo, head: f.identity.head, branch: 'feature', boundaryToolUseId: 'blocked', reason: 'verification',
+          event: 'push', command: push.input.command, updatedRepository: 'owner/repo',
+        } });
+      } else await app.emit('tool_result', push);
+      offline = false;
+      let options;
+      app.ctx.ui.select = async (_title, choices, opts) => { options = choices; opts.onCodeflareReviewTimeout(); };
+      await app.emit('session_start');
+      assert.deepEqual(options, ['Launch review']);
+      assert.deepEqual(app.messages.map(m => m.customType), scenario === 'managed wrapper' ? ['pr-boundary-recovery'] : []);
+      assert.equal(f.status(), 'missing');
+    });
+  }
+});
+
 test('REQ-AGENT-171 AC5: timeout requires one attributable branch update and a live push target', async t => {
   const head = 'a'.repeat(40);
   const url = 'https://github.com/owner/repo.git';
@@ -185,7 +257,8 @@ test('REQ-AGENT-171 AC5: timeout requires one attributable branch update and a l
       const f = fixture(t);
       const git = recoveryRemote(f);
       const managed = scenario.startsWith('managed');
-      const command = managed ? `GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_OBJECT_DIRECTORY='${f.repo}/.git/objects' git -C '${f.repo}' --git-dir "$pushGitDir" -c http.followRedirects=false -c 'credential.helper=!gh auth git-credential' push --porcelain --no-follow-tags --recurse-submodules=no --force-with-lease=refs/heads/feature: -- '${url}' '${head}:refs/heads/feature' | tee "$pushGitDir/result"`
+      // Exercise standalone porcelain here; the separate preflight case owns the full managed wrapper.
+      const command = managed ? `git push --porcelain --no-follow-tags --recurse-submodules=no --force-with-lease=refs/heads/feature: -- '${url}' '${head}:refs/heads/feature'`
         : scenario === 'two pushes' ? 'git push origin feature && git push origin feature' : 'git push origin feature';
       const push = deliveredPush(f, command);
       if (scenario === 'nonzero exit') push.exitCode = 1;

@@ -52,7 +52,7 @@ import {
   createdRestPrTarget,
   restPrReceipt,
   attributableReviewInvocation,
-  successfulShellResult,
+  attributablePushOutput,
   resultText,
   type CreatedPrTarget,
   reviewTranscriptFacts,
@@ -513,9 +513,8 @@ function latestBoundary(event: any, sessionCwd: string): ClassifiedBoundary | un
     .filter(({ classification, repo }) => classification.reminder && (!classification.clone || repo));
   const invocation = attributableReviewInvocation(event, boundaries.map(item => item.invocation), true, localRestPipeline);
   const selected = boundaries.find(item => item.invocation === invocation);
-  if (selected?.classification.event !== "push" || !successfulShellResult(event)
-    || boundaries.some(item => item !== selected && item.classification.event === "push")) return selected;
-  return { ...selected, pushResult: resultText(event) };
+  if (selected?.classification.event !== "push") return selected;
+  return { ...selected, pushResult: attributablePushOutput(event, selected.invocation.command) };
 }
 
 export function successful(event: any): boolean {
@@ -1144,7 +1143,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
         const update = delivery?.pushResult && deliveryCheckout
           ? updatedRepository(delivery.pushResult, deliveryCheckout.branch, deliveryCheckout.head) : undefined;
         pi.appendEntry("pr-boundary-launch-blocked", { repo, ...deliveryCheckout, boundaryToolUseId, reason: "verification",
-          event: ciEvent, command, expected, updatedRepository: update, createdPrUrl: createdPr?.url,
+          event: ciEvent, command, expected, attributedPushRepository: update, createdPrUrl: createdPr?.url,
           ...(createdPr && { createdPrRevision: createdPr.revision ?? null }) });
       }
       ctx.ui?.notify(recoverable
@@ -1188,7 +1187,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       } else if (!review || !matchesReviewDelivery(saved.command, review.pr, review.identity.head, review.identity)) continue;
       if (saved.pr !== undefined && (review.identity.pr !== saved.pr || review.identity.repository !== saved.repository)) continue;
       if (saved.expected && !sameIdentity(review.identity, saved.expected)) continue;
-      recovery = { event: saved.event, command: saved.command, createdPr: target, pushRepository: saved.updatedRepository,
+      recovery = { event: saved.event, command: saved.command, createdPr: target, pushRepository: saved.attributedPushRepository,
         failedLaunchId: saved.reason === "verification" && saved.pr === undefined ? saved.boundaryToolUseId : undefined };
       break;
     }
