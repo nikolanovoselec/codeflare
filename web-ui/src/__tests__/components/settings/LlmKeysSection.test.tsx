@@ -84,6 +84,8 @@ describe('LlmKeysSection / REQ-AGENT-020', () => {
     fireEvent.input(input, { target: { value: 'synthetic-private-key' } });
     expect(input).toHaveValue('synthetic-private-key');
     expect(screen.queryByText('synthetic-private-key')).not.toBeInTheDocument();
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(screen.getByRole('button', { name: `Connect to ${provider}` })).toHaveFocus();
   });
 
   it('replaces a submitted full key with the mask returned by the server', async () => {

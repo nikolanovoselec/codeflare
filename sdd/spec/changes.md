@@ -6,6 +6,9 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-17
 
+- REQ-AGENT-019 and REQ-AGENT-321: Escape returns from Settings to its opener after any inline editor closes. Expanded tool and Thinking rows share the conversation background without obscuring status or controls.
+- REQ-SUB-029 and REQ-SETUP-025: show collected UTC usage above the Environment summaries and keep destination titles visible after navigation. The mobile drawer returns focus to the menu on dismissal.
+- REQ-AUTH-018 and REQ-AUTH-026: show the pending approval count for the current search, prevent overlapping approvals and identify the account before deletion.
 - REQ-SUB-026, REQ-SUB-031, REQ-SUB-039 and REQ-SUB-040: select calendar months explicitly, show recorded usage by default and reconcile each CSV with its matching roster.
 - REQ-SUB-030 and REQ-SUB-042: calculate company spend from exact runtime for Analytics, downloads and opt-in monthly emails. Spend links identify the saved price even after a failed save, schedule retries preserve the first due dispatch, and price edits preserve dispatch identity.
 

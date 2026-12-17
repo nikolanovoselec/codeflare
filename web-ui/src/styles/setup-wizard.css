@@ -2,6 +2,12 @@
   position: fixed;
   inset: 0;
   overflow-y: auto;
+  --color-text-primary: #e8e8e8;
+  --color-text-secondary: #bcbcbc;
+  --color-text-muted: #a9a9ae;
+  --color-border-subtle: #38383c;
+  font: var(--text-base)/var(--leading-normal) var(--font-mono);
+  color: var(--color-text-primary);
   padding: clamp(16px, 3vw, 40px);
   background: var(--color-bg-base);
 }
@@ -13,7 +19,7 @@
   background: var(--color-bg-surface);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-lg);
-  overflow: hidden;
+  overflow: clip;
 }
 
 .setup-container--message {
@@ -24,10 +30,11 @@
 
 .setup-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
   min-height: 60px;
-  padding: 0 clamp(18px, 3vw, 32px);
+  padding: var(--space-2) clamp(18px, 3vw, 32px);
   background: var(--color-bg-surface);
   border-bottom: 1px solid var(--color-border-subtle);
 }
@@ -36,8 +43,11 @@
 .setup-logo-icon--error { color: var(--color-error); }
 .setup-title { margin: 0; font-size: var(--text-lg); font-weight: var(--font-semibold); color: var(--color-text-primary); }
 .setup-header-return {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   margin-left: auto;
-  color: var(--color-text-secondary);
+  color: color-mix(in srgb, var(--color-accent) 45%, white);
   font-size: var(--text-sm);
   font-weight: var(--font-medium);
   text-decoration: none;
@@ -69,7 +79,6 @@
   background: var(--color-bg-tertiary);
   border-right: 1px solid var(--color-border-subtle);
 }
-.setup-journey-kicker { color: var(--color-text-muted); font-size: var(--text-xs); text-transform: uppercase; letter-spacing: .08em; }
 .setup-journey-summary { margin-top: 6px; color: var(--color-text-primary); font-weight: var(--font-medium); }
 .setup-journey-list { display: flex; flex-direction: column; gap: 6px; margin: 28px 0 0; padding: 0; list-style: none; }
 .setup-journey-item {
@@ -78,11 +87,11 @@
   gap: 10px;
   min-height: 38px;
   padding: 7px 9px;
-  border-left: 2px solid transparent;
+  border-radius: var(--radius-md);
   color: var(--color-text-muted);
   font-size: var(--text-sm);
 }
-.setup-journey-item--active { color: var(--color-text-primary); background: var(--color-bg-elevated); border-left-color: var(--color-accent); }
+.setup-journey-item--active { color: var(--color-text-primary); background: var(--color-accent-muted); font-weight: var(--font-semibold); }
 .setup-journey-item--complete { color: var(--color-text-secondary); }
 .setup-journey-marker {
   display: inline-flex;
@@ -117,16 +126,16 @@
 @media (max-width: 760px) {
   .setup-wizard { padding: 0; }
   .setup-container { min-height: 100vh; border: 0; border-radius: 0; }
-  .setup-header { position: sticky; top: 0; z-index: 5; padding: 0 16px; }
-  .setup-header-status { display: none; }
+  .setup-header { padding: calc(var(--space-2) + env(safe-area-inset-top, 0px)) var(--space-4) var(--space-2); gap: var(--space-2); }
+  .setup-header-return { order: 1; width: 100%; }
+  .setup-header-return + .setup-header-status { margin-left: auto; }
   .setup-journey-layout { display: block; min-height: auto; }
   .setup-journey-rail { padding: 14px 16px; border-right: 0; border-bottom: 1px solid var(--color-border-subtle); }
-  .setup-journey-kicker, .setup-journey-summary { display: none; }
-  .setup-journey-list { flex-direction: row; gap: 4px; margin: 0; overflow-x: auto; scrollbar-width: none; }
-  .setup-journey-item { flex: 0 0 auto; min-height: 34px; padding: 6px 8px; border-left: 0; border-bottom: 2px solid transparent; }
-  .setup-journey-item--active { border-bottom-color: var(--color-accent); }
+  .setup-journey-summary { display: none; }
+  .setup-journey-list { flex-flow: row wrap; gap: 4px; margin: 0; }
+  .setup-journey-item { min-height: 32px; padding: 4px 8px; overflow-wrap: anywhere; }
   .setup-journey-marker { display: none; }
-  .setup-journey-main { padding: 22px 16px 32px; }
+  .setup-journey-main { padding: 22px 16px calc(32px + env(safe-area-inset-bottom, 0px)); }
   .setup-page-heading { display: block; margin-bottom: 22px; }
   .setup-page-status { display: inline-block; margin-top: 12px; }
 }

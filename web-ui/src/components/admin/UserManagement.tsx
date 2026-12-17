@@ -129,9 +129,13 @@ const UserManagement: Component<UserManagementProps> = (props) => {
     }
   };
 
+  const pendingBusy = () => groupedUsers().pending.some(user =>
+    updatingEmails().has(user.email) || deletingEmails().has(user.email));
+
   const handleApproveAllPending = async () => {
     const pending = groupedUsers().pending;
-    if (pending.length === 0) return;
+    if (!pending.length || pendingBusy()) return;
+    setError(null);
 
     // SaaS approval lands on the entry-level paid tier; onboarding approval grants
     // full access (unlimited + advanced session mode) since there are no paid tiers.
@@ -209,46 +213,47 @@ const UserManagement: Component<UserManagementProps> = (props) => {
   };
 
   return (
-    <div class="user-mgmt-page">
-    <div class="user-mgmt">
+    <div class="admin-page user-mgmt">
       {/* Header */}
-      <div class="user-mgmt-header">
+      <header class="admin-page-header user-mgmt-header">
         <button
           type="button"
-          class="user-mgmt-back"
+          class="admin-icon-button"
           onClick={() => props.onBack()}
           title="Go back"
           aria-label="Go back"
         >
           <Icon path={mdiArrowExpandLeft} size={20} />
         </button>
-        <h1 class="user-mgmt-title">User Management</h1>
+        <h1>Users</h1>
         <Show when={!loading()}>
-          <span class="user-mgmt-badge">
+          <span class="user-mgmt-meta">
             {users().length}{maxUsers() > 0 ? ` / ${maxUsers()}` : ''} users
           </span>
           <button
             type="button"
-            class="user-mgmt-badge"
-            style={{ cursor: 'pointer', 'margin-left': '8px' }}
+            class="admin-secondary-button"
+            aria-expanded={editingMaxUsers()}
             onClick={() => { setEditingMaxUsers(!editingMaxUsers()); setMaxUsersInput(String(maxUsers())); }}
           >
             {editingMaxUsers() ? 'Cancel' : 'Set Limit'}
           </button>
         </Show>
-      </div>
+      </header>
       <Show when={editingMaxUsers()}>
-        <div style={{ display: 'flex', gap: '8px', 'align-items': 'center', padding: '8px 0' }}>
+        <div class="user-mgmt-limit">
           <input
             type="number"
+            aria-label="User limit"
+            class="user-mgmt-tier-select"
             min="0"
             value={maxUsersInput()}
             onInput={(e) => setMaxUsersInput(e.currentTarget.value)}
             placeholder="0 = unlimited"
-            style={{ width: '120px', padding: '4px 8px' }}
           />
           <button
             type="button"
+            class="admin-secondary-button"
             onClick={async () => {
               const val = parseInt(maxUsersInput()) || 0;
               try {
@@ -262,7 +267,7 @@ const UserManagement: Component<UserManagementProps> = (props) => {
           >
             Save
           </button>
-          <span style={{ color: 'var(--color-text-secondary)', 'font-size': 'var(--text-xs)' }}>0 = unlimited</span>
+          <span class="user-mgmt-meta">0 = unlimited</span>
         </div>
       </Show>
 
@@ -270,7 +275,8 @@ const UserManagement: Component<UserManagementProps> = (props) => {
       <input
         type="text"
         class="user-mgmt-search-input"
-        placeholder="Search by email..."
+        aria-label="Search by email"
+        placeholder="Search by email"
         value={searchQuery()}
         onInput={(e) => setSearchQuery(e.currentTarget.value)}
         autocomplete="off"
@@ -281,7 +287,7 @@ const UserManagement: Component<UserManagementProps> = (props) => {
 
       {/* Error */}
       <Show when={error()}>
-        {(errMsg) => <div class="user-mgmt-error">{errMsg()}</div>}
+        {(errMsg) => <div class="user-mgmt-error" role="alert">{errMsg()}</div>}
       </Show>
 
       {/* Loading */}
@@ -289,6 +295,10 @@ const UserManagement: Component<UserManagementProps> = (props) => {
         <div class="user-mgmt-section">
           <p class="user-mgmt-meta">Loading users...</p>
         </div>
+      </Show>
+
+      <Show when={!loading() && !error() && !filteredUsers().length}>
+        <p role="status">{searchQuery().trim() ? 'No matching users' : 'No users yet'}</p>
       </Show>
 
       {/* Tier sections */}
@@ -313,9 +323,10 @@ const UserManagement: Component<UserManagementProps> = (props) => {
                       <button
                         type="button"
                         class="user-mgmt-btn--approve"
+                        disabled={pendingBusy()}
                         onClick={() => { void handleApproveAllPending(); }}
                       >
-                        {saasMode() ? 'Approve All (Standard)' : 'Approve All'}
+                        Approve {sectionUsers().length} pending{searchQuery().trim() ? ' in search' : ''}{saasMode() ? ' (Standard)' : ''}
                       </button>
                     </div>
                   </Show>
@@ -337,8 +348,8 @@ const UserManagement: Component<UserManagementProps> = (props) => {
                             </span>
                           </div>
                           <Show
-                            when={!updatingEmails().has(user.email)}
-                            fallback={<span class="user-mgmt-updating">Updating...</span>}
+                            when={!updatingEmails().has(user.email) && !deletingEmails().has(user.email)}
+                            fallback={<span class="user-mgmt-meta" role="status">{deletingEmails().has(user.email) ? 'Deleting…' : 'Updating…'}</span>}
                           >
                             <div class="user-mgmt-actions">
                               <Show
@@ -374,6 +385,7 @@ const UserManagement: Component<UserManagementProps> = (props) => {
                                 >
                                   <select
                                     class="user-mgmt-tier-select"
+                                    aria-label={`Tier for ${user.email}`}
                                     value={user.resolvedTier}
                                     onChange={(e) => {
                                       const newTier = e.currentTarget.value as SubscriptionTier;
@@ -393,6 +405,7 @@ const UserManagement: Component<UserManagementProps> = (props) => {
                                   </select>
                                   <select
                                     class="user-mgmt-tier-select"
+                                    aria-label={`Session mode for ${user.email}`}
                                     value={user.subscribedMode ?? 'default'}
                                     onChange={(e) => {
                                       const newMode = e.currentTarget.value as 'default' | 'advanced';
@@ -408,11 +421,11 @@ const UserManagement: Component<UserManagementProps> = (props) => {
                                 <button
                                   type="button"
                                   class="user-mgmt-btn--delete"
-                                  disabled={deletingEmails().has(user.email)}
+                                  aria-label={`Delete live user data for ${user.email}`}
                                   onClick={() => { void handleDeleteUser(user.email); }}
                                   title="Delete live user data"
                                 >
-                                  {deletingEmails().has(user.email) ? '...' : '\u00D7'}
+                                  Delete data
                                 </button>
                               </Show>
                             </div>
@@ -427,7 +440,6 @@ const UserManagement: Component<UserManagementProps> = (props) => {
           }}
         </For>
       </Show>
-    </div>
     </div>
   );
 };

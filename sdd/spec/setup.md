@@ -992,6 +992,8 @@ First-time setup wizard, deployment modes, custom domain configuration, bootstra
 **Acceptance Criteria:**
 
 1. Administration remains vertically scrollable at supported mobile, tablet, and desktop viewport sizes. <!-- @impl: web-ui/src/styles/administration.css::.admin-shell --> <!-- @manual -->
+2. Opening a different Administration page after scrolling shows its title below navigation. <!-- @impl: web-ui/src/components/admin/AdministrationLayout.tsx::AdministrationLayout --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyAnalyticsLayout) -->
+3. The mobile navigation drawer receives focus on open and returns it to the menu on dismissal. <!-- @impl: web-ui/src/components/admin/AdministrationLayout.tsx::AdministrationLayout --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyAnalyticsLayout) -->
 
 **Constraints:** Application-shell overflow behavior remains unchanged.
 
@@ -999,7 +1001,7 @@ First-time setup wizard, deployment modes, custom domain configuration, bootstra
 
 **Dependencies:** [REQ-SETUP-019](#req-setup-019-administration-and-analytics-shell)
 
-**Verification:** Manual: [Administration and setup interface acceptance](../../documentation/lanes/configuration.md#administration-and-setup-interface-acceptance)
+**Verification:** Automated: [Administration navigation in packaged Chromium](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Administration and setup interface acceptance](../../documentation/lanes/configuration.md#administration-and-setup-interface-acceptance)
 
 **Status:** Implemented
 

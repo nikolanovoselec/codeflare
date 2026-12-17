@@ -756,7 +756,7 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
         applyBranding({ ...blank, accentColor: '#00ff00' });
         render(() => <SettingsPanel isOpen={true} onClose={() => {}} />);
         expect(screen.queryByTestId('accent-color-input')).toBeNull();
-        expect(screen.queryByText('Accent Color')).toBeNull();
+        expect(screen.queryByText(/^accent color$/i)).toBeNull();
         expect(screen.getByText('Show tips on dashboard')).toBeInTheDocument();
         expect(document.documentElement.style.getPropertyValue('--accent-hue')).toBe('120');
         applyBranding(blank);
@@ -815,6 +815,12 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
       expect(toggle).toBeInTheDocument();
       expect(toggle).toHaveClass('toggle-on');
       expect(toggle).toHaveAttribute('aria-checked', 'true');
+    });
+
+    it('activates the preference once when tapping its label', () => {
+      render(() => <SettingsPanel isOpen onClose={() => {}} />);
+      fireEvent.click(screen.getByText('Show button labels'));
+      expect(screen.getByRole('switch', { name: 'Show button labels' })).toHaveAttribute('aria-checked', 'false');
     });
 
     it('toggles button labels off when clicked', () => {
@@ -1116,6 +1122,20 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
       const toggle = screen.getByTestId('settings-workspace-sync-toggle');
       expect(toggle).toHaveAttribute('role', 'switch');
       expect(toggle).toHaveAttribute('aria-checked');
+    });
+
+    it('returns focus to the opener when Escape dismisses Settings from the accent field', () => {
+      const [open, setOpen] = createSignal(false);
+      render(() => <><button onClick={() => setOpen(true)}>Preferences</button>
+        <SettingsPanel isOpen={open()} onClose={() => setOpen(false)} /></>);
+      const opener = screen.getByRole('button', { name: 'Preferences' });
+      opener.focus();
+      fireEvent.click(opener);
+      const field = screen.getByRole('textbox', { name: /accent color/i });
+      field.focus();
+      fireEvent.keyDown(field, { key: 'Escape' });
+      expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull();
+      expect(opener).toHaveFocus();
     });
 
     it('should have accessible close button', () => {

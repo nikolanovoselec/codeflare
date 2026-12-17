@@ -14,14 +14,15 @@ interface AdminActionButtonProps {
   testId?: string;
 }
 
-// Settings-only accent-coloured navigation and maintenance actions.
+// Reserve the primary treatment for navigation, not maintenance.
 const AdminActionButton: Component<AdminActionButtonProps> = (props) => (
   <Show
     when={props.href}
     fallback={
       <button
         type="button"
-        class="settings-action settings-action--accent settings-admin-action"
+        class="settings-action settings-admin-action"
+        classList={{ 'settings-action--accent': props.navigation }}
         disabled={props.disabled}
         onClick={props.onClick}
         data-testid={props.testId}

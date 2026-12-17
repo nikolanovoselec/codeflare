@@ -184,7 +184,7 @@ const SessionSection: Component<SessionSectionProps> = (props) => {
           <h3 class="settings-section-title type-section-header">Terminal Experience</h3>
         </div>
         <div class="setting-row setting-row--clickable" onClick={(event) => {
-          if (!(event.target as HTMLElement).closest('.toggle')) props.onHerdrToggle();
+          if (!(event.target as HTMLElement).closest('.toggle, label')) props.onHerdrToggle();
         }}>
           <label class="type-label settings-label-with-badge" for="settings-herdr">
             Use Herdr terminal
@@ -216,7 +216,7 @@ const SessionSection: Component<SessionSectionProps> = (props) => {
           <h3 class="settings-section-title type-section-header">Agent Startup</h3>
         </div>
         <div class="setting-row setting-row--clickable" onClick={(e) => {
-          if (!(e.target as HTMLElement).closest('.toggle')) props.onFastStartToggle();
+          if (!(e.target as HTMLElement).closest('.toggle, label')) props.onFastStartToggle();
         }}>
           <label class="type-label" for="settings-fast-start">Fast Start</label>
           <button
@@ -283,7 +283,7 @@ const SessionSection: Component<SessionSectionProps> = (props) => {
           <h3 class="settings-section-title type-section-header">R2 Sync</h3>
         </div>
         <div class="setting-row setting-row--clickable" onClick={(e) => {
-          if (!(e.target as HTMLElement).closest('.toggle')) props.onWorkspaceSyncToggle();
+          if (!(e.target as HTMLElement).closest('.toggle, label')) props.onWorkspaceSyncToggle();
         }}>
           <label class="type-label" for="settings-workspace-sync">Sync Workspace Folder</label>
           <button
@@ -383,7 +383,7 @@ const SessionSection: Component<SessionSectionProps> = (props) => {
             <h3 class="settings-section-title type-section-header">Clipboard</h3>
           </div>
           <div class="setting-row setting-row--clickable" onClick={(e) => {
-            if (!(e.target as HTMLElement).closest('.toggle')) props.updateSetting('clipboardAccess', !props.clipboardAccess());
+            if (!(e.target as HTMLElement).closest('.toggle, label')) props.updateSetting('clipboardAccess', !props.clipboardAccess());
           }}>
             <label class="type-label" for="settings-clipboard-access">Allow paste from clipboard</label>
             <button
