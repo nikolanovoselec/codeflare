@@ -1,5 +1,5 @@
 import { A, useLocation, useNavigate } from '@solidjs/router';
-import { Show, createMemo, createResource, createSignal } from 'solid-js';
+import { Show, createEffect, createMemo, createResource, createSignal } from 'solid-js';
 import { analyticsParams, getAnalyticsReport, type AnalyticsQuery } from '../../api/analytics';
 import { appliedQuery } from './analytics-period';
 import { UsageRateControls, useUsageRate } from './UsageRate';
@@ -13,7 +13,15 @@ export default function AnalyticsPage() {
   const query = createMemo(() => appliedQuery(location.search));
   const [dirty, setDirty] = createSignal(false);
   const pricing = useUsageRate();
-  const [usage, { refetch }] = createResource(query, q => getAnalyticsReport({ ...q, roster: q.roster ?? 'recorded' }));
+  let page: HTMLDivElement | undefined;
+  const [usage, { refetch }] = createResource(query, q => {
+    // Reserve the current scroll range before the loading message replaces the rows.
+    if (page) page.style.minHeight = `${page.offsetHeight}px`;
+    return getAnalyticsReport({ ...q, roster: q.roster ?? 'recorded' });
+  });
+  createEffect(() => {
+    if (!usage.loading && page) page.style.minHeight = '';
+  });
   const apply = (next: AnalyticsQuery) => navigate(`/admin/analytics?${analyticsParams(next)}`, { scroll: false });
   const FirstPage = () => <Show when={query().cursor}>
     <button type="button" class="admin-secondary-button" onClick={() => apply({ ...query(), cursor: undefined })}>First page</button>
@@ -23,7 +31,7 @@ export default function AnalyticsPage() {
 
   const download = (breakdown = false) => analyticsParams({ ...query(), roster: undefined, cursor: undefined,
     view: breakdown ? query().view : 'report' });
-  return <div class="admin-page admin-analytics-page">
+  return <div ref={page} class="admin-page admin-analytics-page">
     <header class="admin-page-header">
       <h1>Analytics</h1>
       <div class="analytics-exports">

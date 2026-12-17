@@ -34,6 +34,7 @@ window.Date = class extends Date {
   constructor(...args) { super(...(args.length ? args : [clock])); }
   static now() { return clock; }
 };
+let rosterRefresh;
 window.fetch = async (input, init) => {
   const request = new Request(input, init);
   const { origin, pathname, searchParams } = new URL(request.url);
@@ -46,6 +47,7 @@ window.fetch = async (input, init) => {
     const start = searchParams.get('start');
     if (pathname === '/api/admin/usage' && searchParams.get('period') === 'month' && searchParams.get('view') === 'report'
         && !searchParams.has('end') && !searchParams.has('cursor') && ['2026-12', '2026-11'].includes(start)) {
+      if (searchParams.get('roster') === 'all') await rosterRefresh?.promise;
       return Response.json(report(start, searchParams.get('roster')));
     }
   }
@@ -221,25 +223,27 @@ window.analytics = {
     const all = within(page()).getByRole('checkbox', { name: /show all accounts/i });
     check(!all.checked && !table().innerText.includes(missingName), 'Month navigation must keep the recorded roster');
     const shell = document.querySelector('.admin-shell');
-    // Keep the phone viewport scrollable even while the report rows reload.
     const phone = innerWidth === 375;
-    const originalHeight = frameElement.style.height;
     if (phone) {
-      frameElement.style.height = '360px';
-      await new Promise(requestAnimationFrame);
-      shell.scrollTop = 32;
-      check(shell.scrollTop > 0, 'Roster check requires a scrolled Analytics page');
+      center(all);
+      rosterRefresh = Promise.withResolvers();
     }
     const offset = shell.scrollTop;
     all.click();
+    if (phone) {
+      const loading = await within(page()).findByText(/loading organization usage/i);
+      await new Promise(requestAnimationFrame);
+      check(offset > 0 && rect(loading).bottom < shell.clientHeight,
+        'Roster check must scroll past the range supported by the loading message alone');
+      check(shell.scrollTop === offset, 'A pending roster request must not clamp scroll');
+      rosterRefresh.resolve();
+    }
     const missing = await within(page()).findByText(missingName);
     check(table().contains(missing) && missing.closest('tr').innerText.includes('No record'), 'Missing usage must be distinct from zero');
     if (phone) {
       await new Promise(requestAnimationFrame);
       check(new URLSearchParams(location.search).get('roster') === 'all' && shell.scrollTop === offset,
         `Roster query must preserve Analytics scroll: ${offset} became ${shell.scrollTop}`);
-      frameElement.style.height = originalHeight;
-      await new Promise(requestAnimationFrame);
     }
     button('Custom').click();
     for (const label of ['From', 'To']) checkTarget(within(page()).getByLabelText(label));

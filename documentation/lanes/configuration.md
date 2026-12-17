@@ -723,7 +723,7 @@ Methods for [Setup](../../sdd/spec/setup.md), using existing readonly UI control
 | SETUP-028 | Follow the [Data governance inspection](#data-governance-inspection), comparing authoritative policy, mode-specific controls and consequence/help text without applying changes. |
 | SETUP-023 | Filter loaded Environment by label, description, summary, mixed case and a no-match string, then clear. Require stable match order, case-insensitive results, visible empty state and restored catalog. |
 | SETUP-025 AC1 | At mobile, tablet and desktop widths, reach the final control on a long Administration page with pointer or touch scrolling and keyboard focus. Check for clipping and trapped scrolling. Record dimensions; an empty page does not qualify. |
-| SETUP-025 AC2–3 | After scrolling, navigate to Environment and Activity. Both titles should appear below navigation. On narrow screens, open the drawer and dismiss it with Escape. Focus should enter the drawer and return to the opener. |
+| SETUP-025 AC2–3 | Scroll down in Analytics, note the nonzero scroll position and select **Show all accounts**. Confirm `roster=all` in the URL and the same position after the report updates. After scrolling, navigate to Environment and Activity. Both titles should appear below navigation. On narrow screens, open the drawer and dismiss it with Escape. Focus should enter the drawer and return to the opener. |
 
 ### Share-card interface acceptance
 
