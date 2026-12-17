@@ -2160,7 +2160,34 @@ try {
       }
     }
     checkLaunchLabels(button, ['Upgrading', 'Finalizing']);
-    button.textContent = 'UPGRADING\\n45/45';
+    button.textContent = 'UPGRADING\\n22/44';
+    button.style.setProperty('--upgrade-progress', '50%');
+    // REQ-STOR-260 AC6: the label and count share one text fill across both stops.
+    function luminance(rgb) {
+      if (!rgb.startsWith('rgb(')) throw Error(width + ': expected opaque progress color: ' + rgb);
+      const [r, g, b] = rgb.slice(4, -1).split(',').map(channel => {
+        const value = Number(channel) / 255;
+        return value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4;
+      });
+      return .2126 * r + .7152 * g + .0722 * b;
+    }
+    for (const [fill, track, ink] of [['#fff', '#adbdc9', '#000'], ['#000', '#49677e', '#fff']]) {
+      button.style.setProperty('--dashboard-action-fill', fill);
+      button.style.setProperty('--dashboard-action-track', track);
+      button.style.setProperty('--dashboard-action-ink', ink);
+      const status = textStyle(button);
+      const stops = status.backgroundImage.match(/rgb[(][^)]+[)](?= 50%)/g) ?? [];
+      if (status.opacity !== '1' || stops.length !== 2 || stops[0] === stops[1]) {
+        throw Error(width + ': expected opaque disabled progress with two colors at 50%: ' + status.backgroundImage);
+      }
+      const text = luminance(status.webkitTextFillColor);
+      for (const stop of stops) {
+        const surface = luminance(stop);
+        const ratio = (Math.max(text, surface) + .05) / (Math.min(text, surface) + .05);
+        if (!(ratio >= 4.5)) throw Error(width + ': insufficient disabled progress contrast on ' + stop + ': ' + ratio);
+      }
+    }
+    for (const part of ['fill', 'track', 'ink']) button.style.removeProperty('--dashboard-action-' + part);
     const countRange = doc.createRange();
     countRange.setStart(button.firstChild, 10);
     countRange.setEnd(button.firstChild, 15);
