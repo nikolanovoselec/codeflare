@@ -24,3 +24,94 @@
 [data-brand-font="arial"] { --brand-font: Arial, Helvetica, sans-serif; }
 [data-brand-font="georgia"] { --brand-font: Georgia, 'Times New Roman', serif; }
 [data-brand-font="mono"] { --brand-font: monospace; }
+
+/* Private aliases keep system fallbacks (notably Inter and Fira Code) unchanged. */
+@font-face {
+  font-family: 'Brand Inter';
+  src: url('./inter.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Brand Source Sans 3';
+  src: url('./source-sans-3.woff2') format('woff2');
+  font-weight: 200 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Brand IBM Plex Sans';
+  src: url('./ibm-plex-sans.woff2') format('woff2');
+  font-weight: 100 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Brand Atkinson Hyperlegible';
+  src: url('./atkinson-hyperlegible-400.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Brand Atkinson Hyperlegible';
+  src: url('./atkinson-hyperlegible-700.woff2') format('woff2');
+  font-weight: 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Brand Manrope';
+  src: url('./manrope.woff2') format('woff2');
+  font-weight: 200 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Brand Nunito Sans';
+  src: url('./nunito-sans.woff2') format('woff2');
+  font-weight: 200 1000;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Brand Source Serif 4';
+  src: url('./source-serif-4.woff2') format('woff2');
+  font-weight: 200 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Brand Lora';
+  src: url('./lora.woff2') format('woff2');
+  font-weight: 400 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Brand IBM Plex Mono';
+  src: url('./ibm-plex-mono-400.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Brand IBM Plex Mono';
+  src: url('./ibm-plex-mono-600.woff2') format('woff2');
+  font-weight: 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Brand IBM Plex Mono';
+  src: url('./ibm-plex-mono-700.woff2') format('woff2');
+  font-weight: 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Brand Fira Code';
+  src: url('./fira-code.woff2') format('woff2');
+  font-weight: 300 700;
+  font-display: swap;
+}
+
+[data-brand-font="inter"] { --brand-font: 'Brand Inter', sans-serif; }
+[data-brand-font="source-sans-3"] { --brand-font: 'Brand Source Sans 3', sans-serif; }
+[data-brand-font="ibm-plex-sans"] { --brand-font: 'Brand IBM Plex Sans', sans-serif; }
+[data-brand-font="atkinson-hyperlegible"] { --brand-font: 'Brand Atkinson Hyperlegible', sans-serif; }
+[data-brand-font="manrope"] { --brand-font: 'Brand Manrope', sans-serif; }
+[data-brand-font="nunito-sans"] { --brand-font: 'Brand Nunito Sans', sans-serif; }
+[data-brand-font="source-serif-4"] { --brand-font: 'Brand Source Serif 4', serif; }
+[data-brand-font="lora"] { --brand-font: 'Brand Lora', serif; }
+[data-brand-font="ibm-plex-mono"] { --brand-font: 'Brand IBM Plex Mono', monospace; }
+[data-brand-font="fira-code"] { --brand-font: 'Brand Fira Code', monospace; }

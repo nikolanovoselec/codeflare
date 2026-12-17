@@ -11,6 +11,16 @@ const fontLabels: Record<Branding['fontFamily'], string> = {
   arial: 'Arial',
   georgia: 'Georgia',
   mono: 'System monospace',
+  inter: 'Inter',
+  'source-sans-3': 'Source Sans 3',
+  'ibm-plex-sans': 'IBM Plex Sans',
+  'atkinson-hyperlegible': 'Atkinson Hyperlegible',
+  manrope: 'Manrope',
+  'nunito-sans': 'Nunito Sans',
+  'source-serif-4': 'Source Serif 4',
+  lora: 'Lora',
+  'ibm-plex-mono': 'IBM Plex Mono',
+  'fira-code': 'Fira Code',
 };
 
 const BrandingSettings: Component = () => {

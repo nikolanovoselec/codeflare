@@ -484,6 +484,8 @@ describe('Edge-level setup redirect', () => {
     };
     await patchBranding(brandingDb, { fontFamily: 'system' });
     expect(await launch()).toContain('data-brand-font="system"');
+    await patchBranding(brandingDb, { fontFamily: 'source-serif-4' });
+    expect(await launch()).toContain('data-brand-font="source-serif-4"');
     await patchBranding(brandingDb, { fontFamily: '' });
     expect(await launch()).not.toContain('data-brand-font');
   });

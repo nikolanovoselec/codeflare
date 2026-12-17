@@ -36,6 +36,26 @@ beforeEach(() => {
 afterEach(() => { cleanup(); applyBranding(empty); vi.unstubAllGlobals(); });
 
 describe('REQ-SETUP-032: Branding and Domain', () => {
+  it('previews all ten additional families without changing the saved font', async () => {
+    mount();
+    const picker = await screen.findByRole('combobox', { name: 'Font' });
+    const sample = screen.getByLabelText('Font preview');
+    expect(within(picker).getAllByRole('option')).toHaveLength(15);
+    for (const name of [
+      'Inter', 'Source Sans 3', 'IBM Plex Sans', 'Atkinson Hyperlegible', 'Manrope',
+      'Nunito Sans', 'Source Serif 4', 'Lora', 'IBM Plex Mono', 'Fira Code',
+    ]) {
+      const option = within(picker).getByRole('option', { name }) as HTMLOptionElement;
+      fireEvent.change(picker, { target: { value: option.value } });
+      expect(sample.dataset.brandFont).toBe(name.toLowerCase().replaceAll(' ', '-'));
+      expect(document.documentElement.dataset.brandFont).toBeUndefined();
+    }
+    request.mockResolvedValueOnce(json({ ...initial, fontFamily: 'fira-code' }));
+    fireEvent.click(save());
+    expect(await screen.findByText('Branding saved.')).toBeVisible();
+    expect(document.documentElement.dataset.brandFont).toBe('fira-code');
+  });
+
   it('previews the font locally and saves or resets it independently', async () => {
     const saved = { ...initial, fontFamily: 'georgia' };
     request.mockResolvedValueOnce(json({ error: 'Could not save branding.' }, 503))

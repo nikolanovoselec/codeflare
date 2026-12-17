@@ -376,14 +376,17 @@ describe('REQ-SETUP-032: independent deployment branding', () => {
 
   it('persists only supported font choices and preserves independent branding edits', async () => {
     const { app } = createApp({ USAGE_DB: brandingDb });
-    for (const fontFamily of ['system', 'mono', 'arial', 'georgia']) {
+    for (const fontFamily of [
+      'system', 'mono', 'arial', 'georgia', 'inter', 'source-sans-3', 'ibm-plex-sans', 'atkinson-hyperlegible',
+      'manrope', 'nunito-sans', 'source-serif-4', 'lora', 'ibm-plex-mono', 'fira-code',
+    ]) {
       expect(await (await save(app, { fontFamily })).json()).toMatchObject({ fontFamily });
     }
     await save(app, { title: 'Studio' });
     for (const patch of [{ fontFamily: 'url(https://example.com)' }, { fontFamily: null }, { fontSize: 24 }]) {
       expect((await save(app, { ...patch, title: 'Rejected' })).status).toBe(400);
     }
-    expect(await (await app.request(path)).json()).toMatchObject({ title: 'Studio', fontFamily: 'georgia' });
+    expect(await (await app.request(path)).json()).toMatchObject({ title: 'Studio', fontFamily: 'fira-code' });
     await save(app, { fontFamily: '' });
     expect(await (await app.request(path)).json()).toMatchObject({ title: 'Studio', fontFamily: '' });
   });
