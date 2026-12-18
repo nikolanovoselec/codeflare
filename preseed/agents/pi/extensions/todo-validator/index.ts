@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { ExtensionAPI, ExtensionContext, SessionEntry } from '@earendil-works/pi-coding-agent';
 import { evaluate } from './agent.ts';
-import { buildPacket, captureBaseline, declaredTask, evidenceCurrent, proofIdentity, safeText, type Baseline, type Candidate, type Packet, type Receipt, type Task } from './packet.ts';
+import { buildPacket, captureBaseline, declaredTask, evidenceCurrent, mergedCriteria, proofIdentity, safeText, type Baseline, type Candidate, type Packet, type Receipt, type Task } from './packet.ts';
 
 const journal = 'codeflare:todo-validation';
 const native = 'rpiv-todo-state';
@@ -45,19 +45,17 @@ function instruction(entry?: SessionEntry) {
 }
 // Use explicit IDs or exact subject labels, including pending tasks. Treat
 // mixed messages as unresolved rather than copying them into sibling packets.
-function correctionScope(text: string, tasks: Task[]) {
+function correctionTargets(text: string, tasks: Task[]) {
   const ids = new Set([...text.matchAll(/(?:\b(?:todo|task)\s*#?\s*|(?:^|\s)#)(\d+)\b/gi)].map(m => Number(m[1])));
-  const labels = new Set<string>();
-  for (const line of text.toLowerCase().split(/\n|[.;]\s+/)) {
-    const colon = line.indexOf(':');
-    if (colon < 0) continue;
-    const label = line.slice(0, colon).trim().replace(/^correction for\s+/, '');
-    labels.add(label);
-    labels.add(label.replace(/^(?:task|todo)\s+/, ''));
+  // Check every colon: two labels can be separated by a comma, a conjunction or a newline.
+  const labels = text.toLowerCase().split(':').slice(0, -1).map(part => part.trimEnd());
+  for (const task of tasks) {
+    const name = task.subject.trim().toLowerCase();
+    if (labels.some(label => label === name || (label.endsWith(name) && /[\s,.;]/.test(label[label.length - name.length - 1])))) {
+      ids.add(task.id);
+    }
   }
-  for (const task of tasks) if (labels.has(task.subject.trim().toLowerCase())) ids.add(task.id);
-  const target = ids.size ? tasks.find(t => ids.size === 1 && ids.has(t.id)) : tasks.length === 1 ? tasks[0] : undefined;
-  return { target, explicit: ids.size > 0 };
+  return ids;
 }
 function validRecord(data: RecordEntry) {
   if (!data || typeof data !== 'object') return false;
@@ -105,11 +103,19 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
   const available = () => !!register && !!queue();
   const save = (data: RecordEntry) => pi.appendEntry(journal, structuredClone(data));
   const taskAt = (ref: string, id: number) => snapshot(manager.getEntry(ref))?.tasks.find(t => t.id === id);
-  function sourceFor(binding: Binding) {
-    const original = taskAt(binding.source, binding.id);
-    if (!original || binding.repair === undefined) return original;
-    const repair = taskAt(binding.updates[binding.repair], binding.id);
-    return repair && declaredTask(original, repair);
+  // Resolve the same history for check observation and completion. Admission
+  // additionally requires every reference to be on the current branch.
+  function declarations(binding: Binding, branch?: Map<string, SessionEntry>) {
+    const read = (ref: string) => {
+      const entry = branch ? branch.get(ref) : manager.getEntry(ref);
+      const task = snapshot(entry)?.tasks.find(t => t.id === binding.id);
+      if (!task) throw new Error('Missing task history');
+      return task;
+    };
+    const original = read(binding.source);
+    const amendments = binding.updates.map(read);
+    const source = binding.repair === undefined ? original : declaredTask(original, amendments[binding.repair]);
+    return { original, amendments, source };
   }
   function ownsGoal(id: string) {
     const entry = manager.getBranch().findLast(e => e.type === 'custom' && e.customType === 'goal-state');
@@ -169,7 +175,8 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     jobs.delete(id);
     job.abort.abort();
     held = undefined;
-    if (reopen) job.reopen();
+    notices.delete(0);
+    return reopen && job.reopen();
   }
   function stop(reopen: boolean) {
     notices.clear();
@@ -252,20 +259,13 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
         return { allow: false, reason };
       }
       const refs = new Map(manager.getBranch().map(e => [e.id, e]));
-      const task = snapshot(refs.get(binding.source))?.tasks.find(t => t.id === id);
-      const source = sourceFor(binding);
-      if (!task || !source) throw new Error('Missing task source');
+      const { original, amendments, source } = declarations(binding, refs);
       const state = proofIdentity(cwd, source);
       const receipts = captured.filter(r => r.artifacts === state).map(r => r.receipt);
-      const dependencies = new Set([task, candidate.before, candidate.after].flatMap(t => t.blockedBy ?? []));
-      const packet = buildPacket({ cwd, attempt, candidate, original: task, previous, baseline: binding.baseline, repair: binding.repair,
+      const dependencies = new Set([original, candidate.before, candidate.after].flatMap(t => t.blockedBy ?? []));
+      const packet = buildPacket({ cwd, attempt, candidate, original, amendments, previous, baseline: binding.baseline, repair: binding.repair,
         instructions: binding.inputs.map(ref => instruction(refs.get(ref)) ?? ''),
         dependencies: current(manager).tasks.filter(t => dependencies.has(t.id)), receipts,
-        amendments: binding.updates.map(ref => {
-          const update = snapshot(refs.get(ref))?.tasks.find(t => t.id === id);
-          if (!update) throw new Error('Missing amendment');
-          return update;
-        }),
       });
       if (previous && !receipts.length) return { allow: false, reason: `Rerun the declared checks before resubmitting. ${previous}` };
       return { allow: true, onCommitted: reopen => launch(packet, reopen, schedule) };
@@ -301,7 +301,12 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       if (state.action === 'clear') history.clear();
       for (const task of state.tasks) {
         const binding = history.get(task.id);
-        if (binding) amend(binding, task, entry.id);
+        const saved = bindings.get(task.id);
+        // Resume from the exact saved revision, not merely the same numeric ID.
+        // Replay all later amendments in order, even if the last one is a revert.
+        if (saved && (saved.updates.at(-1) ?? saved.source) === entry.id) {
+          history.set(task.id, structuredClone(saved));
+        } else if (binding) amend(binding, task, entry.id);
         else if (state.action === 'create' && task.id >= next) history.set(task.id, newBinding(task.id, entry.id, input));
       }
       next = state.nextId;
@@ -340,13 +345,14 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     }
     if (enabled) for (const task of rows.values()) {
       if (!open(task)) continue;
-      let binding = bindings.get(task.id);
-      if (!binding) {
-        binding = existing ? existing.get(task.id) : newBinding(task.id, entry.id, latest);
-        if (!binding) continue;
-        bindings.set(task.id, binding);
-      } else if (!amend(binding, task, entry.id)) continue;
+      const prior = bindings.get(task.id);
+      const binding = existing ? existing.get(task.id) : prior ?? newBinding(task.id, entry.id, latest);
+      if (!binding) continue;
+      if (existing) {
+        if (prior?.baseline && prior.source === binding.source && prior.updates.length === binding.updates.length) continue;
+      } else if (prior && !amend(binding, task, entry.id)) continue;
       if (!binding.baseline) bindEvidence(binding);
+      bindings.set(task.id, binding);
       save({ binding });
     }
     publish();
@@ -356,26 +362,41 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     const user = manager.getBranch().findLast(e => e.type === 'message' && e.message.role === 'user');
     const text = userText(user);
     if (!user || !text || digest(text) !== inputHash) return;
-    latest = user.id;
-    userInputs.add(latest);
     inputHash = undefined;
-    if (!enabled) return;
-    const tasks = current(manager).tasks.filter(open);
-    if (!tasks.length) return;
-    const { target, explicit } = correctionScope(text, tasks);
-    if (explicit || !target) latest = undefined; // Not a creation prompt for a later task.
-    for (const task of target ? [target] : tasks) {
-      const binding = bindings.get(task.id);
+    const tasks = current(manager).tasks.filter(t => open(t) || jobs.has(t.id));
+    const ids = tasks.length ? correctionTargets(text, tasks) : new Set<number>();
+    const targets = tasks.filter(t => ids.size ? ids.has(t.id) : open(t));
+    const ambiguous = ids.size > 1 || targets.length > 1;
+    // Only explicit corrections can affect paused or already-checking work.
+    // Never reuse an addressed message as the source for a later creation.
+    if (!ids.size && (!enabled || !ambiguous)) {
+      latest = user.id;
+      userInputs.add(user.id);
+    }
+    if (!targets.length || (!enabled && !ids.size)) return;
+    const paused = !enabled ? creationBindings() : undefined;
+    for (const task of targets) {
+      const binding = (paused ?? bindings).get(task.id);
       if (!binding?.inputs.length || binding.inputs.includes(user.id)) continue;
-      if (!target) {
+      if (ambiguous) {
         binding.ambiguous = true;
         proof.delete(task.id);
       } else {
-        if (binding.ambiguous && !explicit) continue;
+        if (binding.ambiguous && !ids.size) continue;
         delete binding.ambiguous;
         binding.inputs.push(user.id);
       }
+      bindings.set(task.id, binding);
       save({ binding });
+      const job = jobs.get(task.id);
+      if (!job) continue;
+      // The user has already delivered this correction. Revoke the frozen
+      // attempt without sending a duplicate follow-up or waking a final wait.
+      proof.delete(task.id);
+      const reopened = cancel(task.id, digest(task) === job.version);
+      const reason = ambiguous ? 'Clarify task scope and rerun checks.' : 'Instructions changed. Reread the correction and rerun checks.';
+      feedback({ id: task.id, validation: reopened ? 'reopened' : 'unverified', reason }, job.packet.attempt,
+        reopened ? digest({ ...task, status: 'pending' }) : digest(task));
     }
   }
   function activate() {
@@ -464,17 +485,16 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
         if (task.status !== 'in_progress') continue;
         const binding = bindings.get(task.id);
         if (!binding) continue;
-        const source = sourceFor(binding);
-        const declared = [source, task].some(t => {
-          const contract = t?.metadata?.validation as { criteria?: { check: string }[] } | undefined;
-          return Array.isArray(contract?.criteria) && contract.criteria.some(c => c?.check === command);
-        });
-        if (!declared) continue;
+        if (!binding.baseline) continue;
         const receipts = proof.get(task.id) ?? new Map();
         receipts.delete(command);
-        if (!source || !safeText(output) || receipts.size >= 24) continue;
+        if (!safeText(output) || receipts.size >= 24) continue;
         let observed: string;
-        try { observed = proofIdentity(cwd, source); } catch { continue; }
+        try {
+          const { original, amendments, source } = declarations(binding);
+          if (!mergedCriteria(original, amendments, task).some(c => c.check === command)) continue;
+          observed = proofIdentity(cwd, source);
+        } catch { continue; } // Admission reports missing or invalid declarations.
         receipts.set(command, { receipt: { id: `result/${id}`, command, ok, output }, artifacts: observed });
         proof.set(task.id, receipts);
       }

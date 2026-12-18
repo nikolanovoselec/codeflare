@@ -117,10 +117,10 @@ function checkCriteria(criteria: Criterion[]) {
 }
 
 // Later edits can add obligations, never erase an original check or authorize new file reads.
-function mergedCriteria(original: Criterion[], candidate: Candidate, amendments: Task[] = []) {
-  const merged = new Map(original.map(c => [c.id, c]));
-  for (const task of [...amendments, candidate.before, candidate.after]) {
-    requireProof(task?.id === candidate.after.id, 'Missing task amendment. Reread the contract.');
+export function mergedCriteria(original: Task, amendments: Task[], ...current: Task[]) {
+  const merged = new Map<string, Criterion>();
+  for (const task of [original, ...amendments, ...current]) {
+    requireProof(task?.id === original.id, 'Missing task amendment. Reread the contract.');
     const update = task.metadata?.validation as Partial<Contract> | undefined;
     if (!update?.criteria) continue;
     checkCriteria(update.criteria);
@@ -368,6 +368,18 @@ function snapshot(cwd: string, task: Task, paths: string[], mode: 'creation' | '
 export function declaredTask(original: Task, amendment?: Task): Task {
   if (!amendment) return original;
   requireProof(amendment.id === original.id);
+  const prior = original.metadata?.validation as Partial<Contract> | undefined;
+  const repair = amendment.metadata?.validation as Partial<Contract> | undefined;
+  // An incomplete criterion list does not make already named evidence optional.
+  if (Array.isArray(prior?.files)) {
+    requireProof(prior.files.every(path => !nonempty(path) || (Array.isArray(repair?.files) && repair.files.includes(path))),
+      'Preserve every declared deliverable when repairing validation.');
+  }
+  if (Array.isArray(prior?.sections)) {
+    requireProof(prior.sections.every(s => !nonempty(s?.path) || !nonempty(s?.heading) || (Array.isArray(repair?.sections)
+      && repair.sections.some(r => r?.path === s.path && r.heading === s.heading))),
+      'Preserve every declared path and heading when repairing validation.');
+  }
   return { ...original, metadata: { ...original.metadata, validation: amendment.metadata?.validation } };
 }
 
@@ -401,8 +413,8 @@ export function buildPacket(args: Input): Packet {
     screen(args);
     const { receipts, ...input } = structuredClone(args);
     const { cwd, attempt, original, candidate, instructions, dependencies, baseline } = input;
-    const { criteria: declared, files, sections } = contractFor(cwd, declaration(input));
-    const criteria = mergedCriteria(declared, candidate, input.repair === undefined ? input.amendments : [original, ...input.amendments!]);
+    const { files, sections } = contractFor(cwd, declaration(input));
+    const criteria = mergedCriteria(original, input.amendments ?? [], candidate.before, candidate.after);
     requireProof(nonempty(attempt) && nonempty(candidate.toolCallId) && original.id === candidate.before.id
       && original.id === candidate.after.id && candidate.before.status !== 'completed' && candidate.after.status === 'completed');
     requireProof(Array.isArray(instructions) && instructions.length && instructions.every(nonempty), 'Missing task-specific user instructions.');

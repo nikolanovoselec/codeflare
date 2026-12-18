@@ -240,3 +240,32 @@ test('REQ-AGENT-341 AC3/5: include only the named section of a long spec and req
   const corrected = buildPacket(args);
   assert.equal(assess(corrected, JSON.stringify(reply(corrected))).accepted, true);
 });
+
+for (const omission of ['file', 'section', 'heading', 'none']) {
+  test(`REQ-AGENT-341 AC3: partial declaration repair preserves named evidence (omitted=${omission})`, async t => {
+    const { args, contract, put } = input(t);
+    const { buildPacket, assess, evidenceCurrent } = await api();
+    put('keyboard.md', 'Tab order unchanged');
+    put('spec.md', '# Keys\nKeep Tab accessible.\n# Touch\nNo clipping.');
+    contract.files.push('keyboard.md');
+    contract.sections = [{ path: 'spec.md', heading: 'Keys' }];
+    const repair = structuredClone(args.original);
+    contract.criteria = [];
+    const fixed = repair.metadata.validation;
+    if (omission === 'file') fixed.files.pop();
+    if (omission === 'section') delete fixed.sections;
+    if (omission === 'heading') fixed.sections[0].heading = 'Touch';
+    args.amendments = [repair];
+    args.repair = 0;
+    args.candidate.before.metadata = args.candidate.after.metadata = repair.metadata;
+    if (omission !== 'none') {
+      assert.throws(() => buildPacket(args), /declar|contract|preserve|evidence/i);
+      return;
+    }
+    const packet = buildPacket(args);
+    assert.match(JSON.stringify(packet.evidence), /Tab order unchanged/);
+    assert.match(JSON.stringify(packet.evidence), /Keep Tab accessible/);
+    assert.equal(evidenceCurrent(packet), true);
+    assert.equal(assess(packet, JSON.stringify(reply(packet))).accepted, true);
+  });
+}
