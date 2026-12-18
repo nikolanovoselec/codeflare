@@ -381,3 +381,30 @@ test('REQ-AGENT-347: a withheld-input repair is not user authority to waive an o
   result.findings[0].correction = 'amendment/0';
   assert.equal(decide().accepted, false);
 });
+
+test('REQ-AGENT-347 AC4: packet admission compares repairs against all earlier obligations', async t => {
+  const { args, contract } = input(t);
+  const { buildPacket } = await api();
+  const [phone, keys] = contract.criteria;
+  const row = criteria => ({ ...args.original, metadata: { validation: { ...contract, criteria } } });
+  const removed = row([{ ...phone, edges: [] }]);
+  args.instructions = [];
+  args.withheldRepair = 1;
+  await recordChecks(args);
+  for (const edit of [row([phone]), row([keys]), row([{ ...keys, id: 'new' }]),
+    row([{ ...keys, id: 'new', requirement: 'Do not\nchange  keyboard behavior' }]),
+    row([{ ...keys, edges: ['pending\n  draft'] }]), { ...removed, description: 'Preserve  keyboard\naccess' }]) {
+    args.amendments = [removed, edit];
+    assert.throws(() => buildPacket(args), /Invalid or incomplete validation contract/);
+  }
+  const addition = { ...keys, id: 'C', requirement: 'Keep focus\n  on Send', check: 'verify  focus' };
+  // A non-original obligation is still part of the history after removal.
+  args.amendments = [row([addition]), removed, row([{ ...addition, id: 'D' }])];
+  args.withheldRepair = 2;
+  assert.throws(() => buildPacket(args), /Invalid or incomplete validation contract/);
+  args.withheldRepair = 1;
+  args.amendments = [removed, row([addition]), row([phone, keys, addition])];
+  const packet = buildPacket(args);
+  assert.deepEqual(packet.criteria, [phone, keys, addition]);
+  assert.deepEqual(packet.amendments, args.amendments);
+});

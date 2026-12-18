@@ -294,6 +294,9 @@ test('REQ-AGENT-347 AC4: cosmetic edits cannot supply a withheld requirement', a
   await h.call(edit(1, ` ${create.description} `));
   await h.call({ command: check });
   await assertNeedsReplacement(h);
+  await h.call(edit(1, 'No  desktop\nchanges'));
+  await h.call({ command: check });
+  await assertNeedsReplacement(h);
   await change({ ...criterion, edges: [...edges, 'portrait'] });
   const packet = await submit(h, 1);
   assert.deepEqual(packet.criteria[0].edges, [...edges, 'portrait']);
@@ -810,4 +813,99 @@ test('REQ-AGENT-341 AC6/7: a correction to the last checking task cancels its fi
   assert.equal(task.description, description);
   assert.deepEqual(h.requests, []);
   assert.deepEqual(h.messages, []);
+});
+
+test('REQ-AGENT-347 AC2: first opt-in isolates new work on a populated branch', async t => {
+  const h = await fixture(t);
+  await h.input('Preserve the draft.');
+  await h.input(request);
+  await h.call(create);
+  await h.input('Unrelated paused private note.');
+  await decide(h, ['Private pre-opt-in question?', 'Not for validation']);
+  await h.input('Keep the editor keyboard accessible.');
+  await h.control('resume');
+  await decide(h, keyboard);
+  await h.call({ ...create, subject: 'Editor navigation' });
+  await start(h, 2);
+  const current = await submit(h, 2);
+  assert.deepEqual(current.instructions, ['Keep the editor keyboard accessible.']);
+  assert.deepEqual(current.decisions, [{ question: keyboard[0], answer: 'Tab', automatic: true, after: 1 }]);
+  await h.settle(0, true);
+  await start(h, 1);
+  const original = await submit(h, 1);
+  assert.deepEqual(original.instructions, ['Preserve the draft.', request]);
+  assert.deepEqual(original.decisions, []);
+  assert.doesNotMatch(JSON.stringify([h.requests.map(r => r.context), h.manager.getBranch().filter(e => e.type === 'custom')]),
+    /Unrelated paused private note|Private pre-opt-in question|Not for validation/);
+  await h.settle(1, true);
+});
+
+test('REQ-AGENT-347 AC2: paused choices stay ordered and local to the amended Todo', async t => {
+  const h = await twoTasks(t);
+  await decide(h, domain);
+  await h.control('pause');
+  await h.emit('session_compact');
+  await h.input('Check keyboard navigation.');
+  await decide(h, keyboard);
+  await h.call(edit(2, 'Use Tab on gallery.example.'));
+  await h.call({ action: 'create', subject: 'Unchecked while paused' });
+  await h.call({ ...done, id: 3 });
+  assert.equal((await h.list())[2].status, 'completed');
+  assert.equal(h.requests.length, 0);
+  await h.control('resume');
+  await start(h, 2);
+  const updated = await submit(h, 2);
+  assert.deepEqual(updated.decisions, [
+    { question: domain[0], answer: domain[1], automatic: true, after: 1 },
+    { question: keyboard[0], answer: 'Tab', automatic: true, after: 2 },
+  ]);
+  await h.settle(0, true);
+  await h.call({ command: check });
+  const sibling = await submit(h, 1);
+  assert.deepEqual(sibling.instructions, [request]);
+  assert.deepEqual(sibling.decisions, []);
+  await h.settle(1, true);
+});
+
+test('REQ-AGENT-347 AC3: unsafe paused answers require repair without retaining private text', async t => {
+  const h = await twoTasks(t);
+  await h.control('pause');
+  await decide(h, ['Private question?', 'token=PRIVATE_SENTINEL']);
+  await h.call({ action: 'update', id: 1, subject: 'Phone controls' });
+  await h.control('resume');
+  await h.call({ command: check });
+  await assertNeedsReplacement(h);
+  await h.call(edit(1, 'Use only public example data.'));
+  await h.call({ command: check });
+  assert.deepEqual((await submit(h, 1)).decisions, []);
+  await h.settle(0, true);
+  assertPrivate(h);
+  assert.doesNotMatch(JSON.stringify(h.manager.getBranch()), /Private question/);
+});
+
+test('REQ-AGENT-347 AC4: restoring an old edge or criterion is not a repair', async t => {
+  const h = await fixture(t);
+  await h.control('resume');
+  await h.input('', 'interactive', attachment);
+  const criteria = items => ({ validation: { ...create.metadata.validation, criteria: items } });
+  const extra = { ...criterion, id: 'M2', requirement: 'Preserve keyboard navigation', edges: ['Tab order'] };
+  await h.call({ ...create, metadata: criteria([criterion, extra]) });
+  await start(h, 1);
+  for (const items of [[{ ...criterion, edges: [] }], [criterion], [criterion, extra],
+    [criterion, { ...extra, id: 'M3', requirement: 'Preserve  keyboard\nnavigation', edges: ['Tab  order'] }]]) {
+    await h.call({ action: 'update', id: 1, metadata: criteria(items) });
+    await h.call({ command: check });
+    await assertNeedsReplacement(h);
+  }
+  await h.call(edit(1, 'No  desktop\nchanges'));
+  await h.call({ command: check });
+  await assertNeedsReplacement(h);
+  const text = 'No desktop changes.\nKeep Send visible during rotation.';
+  await h.call(edit(1, text));
+  await h.call({ command: check });
+  const packet = await submit(h, 1);
+  assert.equal(packet.candidate.after.description, text);
+  assert.deepEqual(packet.instructions, []);
+  assertPrivate(h);
+  await h.settle(0, false);
 });

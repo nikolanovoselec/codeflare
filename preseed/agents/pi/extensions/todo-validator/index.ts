@@ -292,6 +292,11 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       || digest(prior.metadata?.validation ?? null) !== digest(task.metadata?.validation ?? null)
       || digest(prior.blockedBy ?? []) !== digest(task.blockedBy ?? []);
   }
+  function optedIn(entry: SessionEntry) {
+    if (entry.type !== 'custom' || entry.customType !== journal) return false;
+    const data = entry.data as RecordEntry;
+    return validRecord(data) && 'enabled' in data && data.enabled && data.activation === activation;
+  }
   // Bind evidence only when a real Todo revision consumes it. Multiple tasks
   // written together can share evidence. Neither chat nor status transitions
   // edit a task, discard receipts or revoke an in-flight check.
@@ -315,14 +320,11 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
         previous = new Map(state.tasks.map(row => [row.id, row]));
         continue;
       }
-      // On first opt-in before creation, carry the current prompt, not a
-      // backlog of paused chat. A previously created Todo already owns its brief.
-      if (firstOptIn && entry.type === 'custom' && entry.customType === journal) {
-        const data = entry.data as RecordEntry;
-        if (validRecord(data) && 'enabled' in data && data.enabled && data.activation === activation) {
-          firstOptIn = false;
-          if (!previous.size && pending.length > 1) pending = pending.slice(-1);
-        }
+      // A new task inherits the current prompt, not paused history. Earlier
+      // revisions already own their evidence independently of the Todo count.
+      if (firstOptIn && optedIn(entry)) {
+        firstOptIn = false;
+        pending = pending.filter(input => userInputs.has(input.id)).slice(-1);
       }
       const input = userInputs.get(entry.id);
       if (!input && !(entry.type === 'custom' && (entry.customType === decisionType || entry.customType === unresolvedType))) continue;
@@ -351,9 +353,15 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     if (!prior || !revised(prior, task)) return false;
     binding.updates.push(ref);
     attachEvidence(binding, ref);
-    if (binding.ambiguous && safeReplacement(prior, task)) {
-      binding.withheldRepair = binding.updates.length - 1;
-      delete binding.ambiguous;
+    if (binding.ambiguous) {
+      try {
+        const { original, amendments } = declarations(binding);
+        const index = amendments.length - 1;
+        if (safeReplacement(original, amendments, index)) {
+          binding.withheldRepair = index;
+          delete binding.ambiguous;
+        }
+      } catch { /* Incomplete history cannot establish a repair. */ }
     }
     return true;
   }
@@ -441,7 +449,8 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     userInputs.set(user.id, { unsupported });
   }
   function rememberDecisions(input: unknown, details: unknown) {
-    if (!enabled) return;
+    // A pause stops checks, not verified choices for the next task revision.
+    if (!enabled && !manager.getBranch().some(optedIn)) return;
     for (const choice of questionnaireDecisions(input, details)) {
       if (safeText(choice.question) && safeText(choice.answer)) pi.appendEntry(decisionType, [choice]);
       else pi.appendEntry(unresolvedType, { ids: [] });

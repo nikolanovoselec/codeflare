@@ -416,22 +416,33 @@ export function captureBaseline(cwd: string, original: Task): Baseline {
   });
 }
 
-export function safeReplacement(prior: Task, task: Task): boolean {
-  if (nonempty(task.description) && task.description.trim() !== prior.description?.trim() && safeText(task.description)) return true;
-  const criteria = (row: Task) => (row.metadata?.validation as Partial<Contract> | undefined)?.criteria ?? [];
-  const before = criteria(prior), after = criteria(task);
+// Compare prose only. Keep the original text and exact check commands in the packet.
+const prose = (value: string) => value.trim().replace(/\s+/gu, ' ');
+
+export function safeReplacement(original: Task, amendments: Task[], index: number): boolean {
+  const task = amendments[index];
+  const earlier = amendments.slice(0, index);
+  const description = task.description;
+  if (nonempty(description) && safeText(description) && ![original, ...earlier].some(row =>
+    prose(row.description ?? '') === prose(description))) return true;
+
+  // A removed obligation is still binding. Group equivalent requirements even
+  // across ID changes so restoring known edges cannot stand in for new input.
+  const after = (task.metadata?.validation as Partial<Contract> | undefined)?.criteria ?? [];
+  const known = new Map<string, Set<string>>();
   try {
-    checkCriteria(before);
     checkCriteria(after);
+    for (const criterion of mergedCriteria(original, earlier)) {
+      const key = prose(criterion.requirement);
+      const edges = known.get(key) ?? new Set<string>();
+      for (const edge of criterion.edges) edges.add(prose(edge));
+      known.set(key, edges);
+    }
   } catch { return false; }
-  // A repair must supply new content. Field order, extra metadata, renamed
-  // IDs and rearranging existing checks or edges do not describe a requirement.
-  const known = before.map(({ requirement, check, edges }) => ({
-    requirement: requirement.trim(), check: check.trim(), edges: new Set(edges.map(edge => edge.trim())),
-  }));
-  return safeText(JSON.stringify(after)) && after.some(next => !known.some(old =>
-    old.requirement === next.requirement.trim() && old.check === next.check.trim()
-    && next.edges.every(edge => old.edges.has(edge.trim()))));
+  return safeText(JSON.stringify(after)) && after.some(next => {
+    const edges = known.get(prose(next.requirement));
+    return !edges || next.edges.some(edge => !edges.has(prose(edge)));
+  });
 }
 
 export function buildPacket(args: Input): Packet {
@@ -446,7 +457,7 @@ export function buildPacket(args: Input): Packet {
     const { withheldRepair, amendments = [] } = input;
     if (withheldRepair !== undefined) {
       requireProof(Number.isSafeInteger(withheldRepair) && withheldRepair >= 0 && withheldRepair < amendments.length
-        && safeReplacement(amendments[withheldRepair - 1] ?? original, amendments[withheldRepair]));
+        && safeReplacement(original, amendments, withheldRepair));
     }
     requireProof(Array.isArray(instructions) && (instructions.length || withheldRepair !== undefined)
       && instructions.every(nonempty), 'Missing task-specific user instructions.');
