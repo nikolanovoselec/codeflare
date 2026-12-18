@@ -865,6 +865,7 @@ for (const [sibling, correction, subject] of [
   ['Layout: Portrait', 'Phone: Layout: Portrait: keep Send visible.', 'Phone: Layout'],
   ['Keyboard access', '(#2): preserve Tab.', '(#2)'],
   ['Keyboard access', '#1,#2: preserve Tab.', '#2'],
+  ['Keyboard access', '#1 + #2: preserve Tab.', '#1 + #2'],
   ['Keyboard access', 'Todo #2: preserve Tab.', 'Todo #2'],
 ]) test(`REQ-AGENT-341 AC3: separately labeled or duplicate subjects require clarification: ${correction}`, async t => {
   const h = await twoTasks(t, sibling, subject);

@@ -70,7 +70,7 @@ function correctionTargets(text: string, tasks: Task[]) {
     coveredFrom = label.length - longest;
     // A title made up of references alone cannot disambiguate them.
     const remainder = label.slice(coveredFrom).replace(reference, '');
-    if (/[^\s\p{P}]/u.test(remainder)) titles.push({ start: coveredFrom, end });
+    if (/[^\s\p{P}+]/u.test(remainder)) titles.push({ start: coveredFrom, end });
   }
   // Only the occurrence inside a title is literal, not the same ID elsewhere.
   let title = titles.pop();
