@@ -116,17 +116,23 @@ export async function forwardPersonalPi(request: Request, env: Env, props?: Pers
   }
   for (const name of [...STRIPPED_REQUEST_HOP_BY_HOP, 'host', 'content-length', 'cf-access-jwt-assertion', 'cf-aig-metadata', 'cf-aig-gateway-id']) headers.delete(name);
   if (url.hostname !== 'gateway.ai.cloudflare.com') headers.delete('cf-aig-authorization');
-  // Headers iterators are live; deleting during iteration can skip adjacent names.
-  const platformHeaders: string[] = [];
-  for (const name of headers.keys()) if (name.startsWith('x-codeflare-')) platformHeaders.push(name);
-  for (const name of platformHeaders) headers.delete(name);
-  const websocket = request.headers.get('upgrade')?.toLowerCase() === 'websocket';
-  if (websocket) { headers.set('upgrade', 'websocket'); headers.set('connection', 'Upgrade'); }
-  const upstream = new Request(request, { headers, redirect: 'manual', signal });
   let strict: boolean;
   try { strict = await personalTransportStrict(env, props?.strict); }
   catch { return jsonError(503, 'EGRESS_UNAVAILABLE', 'Transport policy unavailable'); }
   if (strict && !env.EGRESS) return jsonError(503, 'EGRESS_UNAVAILABLE', 'Strict Gateway egress binding unavailable');
+
+  // Only inherited metadata is in our control; Gateway may add its own headers.
+  const strictCodex = strict && !operatorNative && !dispatcherNative
+    && url.hostname === 'chatgpt.com' && url.pathname === '/backend-api/codex/responses';
+  // Headers iterators are live; deleting during iteration can skip adjacent names.
+  const platformHeaders: string[] = [];
+  for (const name of headers.keys()) {
+    if (name.startsWith('x-codeflare-') || (strictCodex && name.startsWith('cf-'))) platformHeaders.push(name);
+  }
+  for (const name of platformHeaders) headers.delete(name);
+  const websocket = request.headers.get('upgrade')?.toLowerCase() === 'websocket';
+  if (websocket) { headers.set('upgrade', 'websocket'); headers.set('connection', 'Upgrade'); }
+  const upstream = new Request(request, { headers, redirect: 'manual', signal });
   if (operatorNative && (!props?.personalPi || !await authorizePersonalPi(env, props.personalPi)
     || operatorNative.binding.deadline <= Date.now() || signal.aborted)) return denied();
   if (dispatcherNative && (!strict || signal.aborted || !await authorizeDispatcherNative(env, dispatcherNative))) return denied();

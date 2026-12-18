@@ -196,6 +196,42 @@ it('REQ-ENTERPRISE-088 AC5: OAuth Codex and native cloud destinations retain aut
   }
 });
 
+it.each(['SSE', 'WebSocket'] as const)(
+  'REQ-ENTERPRISE-090 AC8: strict Codex %s excludes inherited CF headers at the Gateway boundary', async transport => {
+    const f = fixture(true);
+    const websocket = transport === 'WebSocket';
+    // Cover both an already strict session and activation after session start.
+    if (websocket) (f.env.KV as unknown as ReturnType<typeof createMockKV>)._store.set(SETUP_KEYS.STRICT_EGRESS, 'active');
+    const props = { user: owner.user, personalPi: owner, strict: !websocket };
+    const interceptor = new LlmInterceptor({ props } as unknown as ExecutionContext, f.env);
+    const url = 'https://chatgpt.com/backend-api/codex/responses';
+    const body = new Uint8Array([40, 181, 47, 253, 0, 255]);
+    const auth = { authorization: 'Bearer synthetic-codex', 'chatgpt-account-id': 'owner',
+      'session-id': 'session', 'openai-beta': 'responses=experimental' };
+    const request = new Request(url, {
+      method: websocket ? 'GET' : 'POST',
+      headers: { ...auth, 'CF-Ray': 'prior-hop', 'cf-connecting-ip': '192.0.2.1', 'Cf-Internal-Test': 'private',
+        ...(websocket ? { upgrade: 'websocket' } : { accept: 'text/event-stream', 'content-encoding': 'zstd' }) },
+      body: websocket ? undefined : body,
+    });
+    expect(await (await interceptor.fetch(request)).text()).toBe('inspected-response');
+    expect(f.requests).toEqual([]);
+    expect(f.egressRequests.map(r => r.url)).toEqual([url]);
+    const sent = f.egressRequests[0];
+    expect(sent.redirect).toBe('manual');
+    expect([...sent.headers.keys()].filter(name => name.startsWith('cf-'))).toEqual([]);
+    for (const [name, value] of Object.entries(auth)) expect(sent.headers.get(name)).toBe(value);
+    if (websocket) {
+      expect(sent.headers.get('upgrade')).toBe('websocket');
+      expect(sent.headers.get('connection')).toBe('Upgrade');
+    } else {
+      expect(sent.headers.get('accept')).toBe('text/event-stream');
+      expect(sent.headers.get('content-encoding')).toBe('zstd');
+      expect(new Uint8Array(await sent.arrayBuffer())).toEqual(body);
+    }
+  },
+);
+
 it('REQ-AGENT-078: native Cloudflare Gateway preserves caller roles under strict inspection and revocation', async () => {
   const f = fixture(true);
   const interceptor = new LlmInterceptor({ props: { user: owner.user, personalPi: owner, strict: true } } as unknown as ExecutionContext, f.env);
