@@ -900,6 +900,10 @@
   transition: background var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
 }
 
+.settings-panel button.button {
+  padding: 0.4375rem var(--space-3);
+}
+
 .settings-panel :is(.settings-action, .button, .oauth-connect-btn):hover:not(:disabled) {
   background: var(--color-bg-elevated);
   border-color: var(--color-border-strong);

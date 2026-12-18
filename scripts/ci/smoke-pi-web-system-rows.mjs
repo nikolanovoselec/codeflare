@@ -3835,7 +3835,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   await verifyPassive('reload');
 
   async function verifyDashboardHover() {
-    const controlCss = await Promise.all(['button', 'onboarding-page'].map(file =>
+    const controlCss = await Promise.all(['button', 'onboarding-page', 'configure-step', 'settings-panel'].map(file =>
       readFile(new URL(`../../web-ui/src/styles/${file}.css`, import.meta.url), 'utf8')));
     const html = '<!doctype html><style>' + [dashboardReset, ...dashboardCss, ...workspaceCss, ...controlCss].join('\n') + '</style>'
       + '<div class="dashboard dashboard-container" style="display:block">'
@@ -3876,7 +3876,12 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           button.dataset.size = size;
           button.innerHTML = '<span class="button-content">Load more</span>';
         }
-        for (const control of controls.children) control.style.transition = 'none';
+        controls.insertAdjacentHTML('beforeend',
+          '<div class="configure-step"><div class="email-input-row"><button class="button" data-size="sm" data-variant="secondary"><span class="button-content">Add</span></button></div></div>'
+          + '<div class="settings-panel open"><div class="accent-color-row"><button class="button" data-size="sm" data-variant="ghost"><span class="button-content">Reset</span></button></div></div>');
+        const add = controls.querySelector('.email-input-row button');
+        const reset = controls.querySelector('.accent-color-row button');
+        for (const control of controls.querySelectorAll('button, a')) control.style.transition = 'none';
         for (const scale of [90, 80, 100, 110, 120]) {
           if (scale !== 90) doc.documentElement.dataset.brandScale = String(scale);
           const compact = measure();
@@ -3884,8 +3889,14 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
             throw Error('Expected Codeflare type, spacing and launch height at ' + scale + '%');
           }
           if (controls.firstElementChild.getBoundingClientRect().height < 44) throw Error('Continue target too short at ' + scale + '%');
+          if (add.getBoundingClientRect().height < 44) throw Error('Setup Add target too short at ' + scale + '%');
+          const resetStyle = doc.defaultView.getComputedStyle(reset);
+          if (Math.abs(parseFloat(resetStyle.paddingBlockStart) - 7 * scale / 100) > 0.1 ||
+              Math.abs(parseFloat(resetStyle.paddingInlineStart) - 12 * scale / 100) > 0.1) {
+            throw Error('Incorrect Settings Reset padding at ' + scale + '%: ' + resetStyle.padding);
+          }
           for (const [size, ...expected] of sizes) {
-            const button = controls.querySelector('[data-size="' + size + '"]');
+            const button = controls.querySelector(':scope > [data-size="' + size + '"]');
             const style = doc.defaultView.getComputedStyle(button);
             const actual = [style.fontSize, style.paddingBlockStart, style.paddingInlineStart, style.columnGap];
             const rect = button.getBoundingClientRect();
