@@ -47,6 +47,8 @@ interface Input {
   original: Task;
   candidate: Candidate;
   instructions: string[];
+  contextual?: number[]; // Zero-based instruction indices with shared rather than exclusive scope.
+  decisions?: { question: string; answer: string; automatic: boolean; after: number }[];
   dependencies: Task[];
   amendments?: Task[];
   repair?: number; // Index of the first usable declaration in amendments, never a replacement original.

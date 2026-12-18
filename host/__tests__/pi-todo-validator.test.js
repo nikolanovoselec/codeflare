@@ -44,6 +44,7 @@ async function fixture(t, { queued = false, missing = '', child = false, persist
       if (key.startsWith(prefix) && modes.includes(mode)) writeFileSync(join(target, key.slice(prefix.length)), content);
     }
   } else cpSync(join(preseed, 'extensions', 'todo-validator'), target, { recursive: true });
+  cpSync(join(preseed, 'extensions/questionnaire-timeout-authorization.ts'), join(target, '../questionnaire-timeout-authorization.ts'));
   cpSync(join(modules, '@juicesharp/rpiv-todo'), pkg, { recursive: true });
   for (const dep of ['@juicesharp/rpiv-config', 'typebox', '@earendil-works']) symlinkSync(join(modules, dep), join(npm, dep), 'dir');
   if (missing !== 'hook') {
@@ -177,30 +178,60 @@ test('REQ-AGENT-341 AC6/7: an unlabelled correction revokes delayed acceptance a
   assert.deepEqual(h.messages, []);
 });
 
-test('REQ-AGENT-341 AC3/6: an unlabelled correction invalidates a checking task and requires sibling clarification', async t => {
+test('REQ-AGENT-341 AC3/6: an unlabelled correction revokes stale checks without locking siblings', async t => {
   const h = await twoTasks(t);
   await h.call({ command: check });
   await h.call(done);
   await tick();
-  await h.input('Correction: it must also work in landscape.');
+  const correction = 'Correction: it must also work in landscape.';
+  await h.input(correction);
   await h.settle(0, true);
   assert.deepEqual((await h.list()).map(task => task.status), ['pending', 'pending']);
   for (const id of [1, 2]) {
     await h.call({ action: 'update', id, status: 'in_progress' });
     await h.call({ command: check });
     await h.call({ ...done, id });
-    assert.match(h.states.at(-1).tasks.find(row => row.id === id).reason, /clarify|restate/i);
+    await tick();
+    assert.deepEqual(h.packet(id).instructions, [request, correction]);
+    assert.deepEqual(h.packet(id).contextual, [1]);
+    await h.settle(id, true);
   }
-  assert.equal(h.requests.length, 1);
-  const restated = 'Todo #1: keep Send visible in landscape.';
-  await h.input(restated);
+  assert.deepEqual(h.states.at(-1).tasks.map(row => row.validation), ['accepted', 'accepted']);
+});
+
+test('REQ-AGENT-341 AC3: Daily Meow accepts contextual photo changes and verified timeout decisions', async t => {
+  const h = await fixture(t);
+  await h.control('resume');
+  const initial = 'Build my gallery with my cat photos.';
+  await h.input(initial);
+  const { action, ...task } = create;
+  await h.call({ action, tasks: ['Launch', 'Build gallery', 'Test', 'Publish', 'Deploy'].map(subject => ({ ...task, subject })) });
+  const question = 'Which domain?';
+  const answer = 'novoselec.ch';
+  const input = { questions: [{ header: 'Domain', question, options: [answer, 'example.org'].map(label => ({ label, description: label })) }] };
+  const details = { automatic: true, cancelled: false, answers: [{ questionIndex: 0, kind: 'option', question, automatic: true, answer }] };
+  const event = { toolName: 'ask_user_question', input, details, isError: false, content: [] };
+  await h.emit('tool_result', { ...event, toolCallId: 'failed', isError: true });
+  await h.emit('tool_result', { ...event, toolCallId: 'cancelled', details: { ...details, cancelled: true } });
+  await h.emit('tool_result', { ...event, toolCallId: 'domain' });
+  const photo = 'Chooses random pgotos online';
+  await h.input(photo);
+  await h.input('Im back. Whats the problem?');
+  await h.input('Modify the task then');
+  const description = 'Use licensed online cat photos with visible credits.';
+  await h.call({ action: 'update', id: 2, description, status: 'in_progress' });
+  await h.emit('session_compact');
   await h.call({ command: check });
-  await h.call(done);
-  await tick();
-  assert.deepEqual(h.packet(1).instructions, [request, restated]);
-  await h.settle(1, true);
   await h.call({ ...done, id: 2 });
-  assert.equal((await h.list())[1].status, 'in_progress');
+  await tick();
+  assert.equal(h.requests.length, 1);
+  const packet = h.packet(0);
+  assert.equal(packet.original.subject, 'Build gallery');
+  assert.equal(packet.candidate.after.description, description);
+  assert.ok(packet.instructions.includes(photo));
+  assert.deepEqual(packet.decisions, [{ question, answer, automatic: true, after: 1 }]);
+  await h.settle(0, true);
+  assert.deepEqual((await h.list()).map(row => row.status), ['pending', 'completed', 'pending', 'pending', 'pending']);
 });
 
 const attachment = [{ type: 'image', data: 'PRIVATE_IMAGE_SENTINEL', mimeType: 'image/png' }];
@@ -883,21 +914,15 @@ for (const text of [
   'Apply that correction too.', '#1 needs portrait. #2 needs Tab.', 'Phone layout: portrait.\nKeyboard access: Tab.',
   'Phone layout: keep portrait, Keyboard access: retain Tab', 'Phone layout: portrait and Keyboard access: Tab',
 ]) {
-  test(`REQ-AGENT-341 AC3: unresolved input cannot be broadcast or silently dropped: ${text}`, async t => {
+  test(`REQ-AGENT-341 AC3: shared input stays contextual across compaction: ${text}`, async t => {
     const h = await twoTasks(t);
     await h.input(text);
     await h.emit('session_compact');
     await h.call({ command: check });
     await h.call(done);
     await tick();
-    assert.equal(h.requests.length, 0);
-    assert.match(h.states.at(-1).tasks[0].reason, /clarify|restate/i);
-    const restated = 'Todo #1: keep Send in portrait.';
-    await h.input(restated);
-    await h.call({ command: check });
-    await h.call(done);
-    await tick();
-    assert.deepEqual(h.packet(0).instructions, [request, restated]);
+    assert.deepEqual(h.packet(0).instructions, [request, text]);
+    assert.deepEqual(h.packet(0).contextual, [1]);
     await h.settle(0, true);
   });
 }
@@ -1040,7 +1065,7 @@ for (const bound of [false, true]) test(`REQ-AGENT-341 AC3: paused correction ta
   }
 });
 
-test('REQ-AGENT-341 AC3: a paused mixed correction needs separate restatements before either approval', async t => {
+test('REQ-AGENT-341 AC3: a paused mixed correction remains contextual after resume', async t => {
   const h = await twoTasks(t);
   await h.control('pause');
   await h.input('Phone layout: portrait, Keyboard access: Tab');
@@ -1048,22 +1073,15 @@ test('REQ-AGENT-341 AC3: a paused mixed correction needs separate restatements b
   await h.call({ command: check });
   await h.call(done);
   await tick();
-  assert.equal(h.requests.length, 0);
-  assert.match(h.states.at(-1).tasks[0].reason, /clarify|restate/i);
-  const restated = 'Todo #1: preserve portrait.';
-  await h.input(restated);
-  await h.control('pause');
-  await h.control('resume');
-  await h.call({ command: check });
-  await h.call(done);
-  await tick();
-  assert.deepEqual(h.packet(0).instructions, [request, restated]);
+  assert.deepEqual(h.packet(0).contextual, [1]);
   await h.settle(0, true);
   await h.call({ action: 'update', id: 2, status: 'in_progress' });
   await h.call({ command: check });
   await h.call({ ...done, id: 2 });
-  assert.equal((await h.list())[1].status, 'in_progress');
-  assert.match(h.states.at(-1).tasks.find(row => row.id === 2).reason, /clarify|restate/i);
+  await tick();
+  assert.deepEqual(h.packet(1).instructions, [request, 'Phone layout: portrait, Keyboard access: Tab']);
+  assert.deepEqual(h.packet(1).contextual, [1]);
+  await h.settle(1, true);
 });
 
 for (const [subject, sibling, correction] of [
@@ -1101,19 +1119,21 @@ for (const [sibling, correction, subject] of [
   ['Keyboard access', '#1,#2: preserve Tab.', '#2'],
   ['Keyboard access', '#1 + #2: preserve Tab.', '#1 + #2'],
   ['Keyboard access', 'Todo #2: preserve Tab.', 'Todo #2'],
-]) test(`REQ-AGENT-341 AC3: separately labeled or duplicate subjects require clarification: ${correction}`, async t => {
+]) test(`REQ-AGENT-341 AC3: separately labeled or duplicate subjects retain context: ${correction}`, async t => {
   const h = await twoTasks(t, sibling, subject);
   await h.input(correction);
   await h.call({ action: 'update', id: 2, status: 'in_progress' });
   await h.call({ command: check });
   for (const id of [1, 2]) {
     await h.call({ ...done, id });
-    assert.match(h.states.at(-1).tasks.find(row => row.id === id)?.reason ?? '', /clarify|restate/i);
+    await tick();
+    assert.deepEqual(h.packet(id - 1).instructions, [request, correction]);
+    assert.deepEqual(h.packet(id - 1).contextual, [1]);
+    await h.settle(id - 1, true);
   }
-  assert.deepEqual(h.requests, []);
 });
 
-for (const paused of [false, true]) test(`REQ-AGENT-341 AC3: adjacent IDs need individual clarification (paused=${paused})`, async t => {
+for (const paused of [false, true]) test(`REQ-AGENT-341 AC3: adjacent IDs limit context to the named tasks (paused=${paused})`, async t => {
   const h = await twoTasks(t);
   await h.call({ ...create, subject: 'Navigation' });
   if (paused) await h.control('pause');
@@ -1130,14 +1150,9 @@ for (const paused of [false, true]) test(`REQ-AGENT-341 AC3: adjacent IDs need i
     if (id === 2) await h.call({ action: 'update', id, status: 'in_progress' });
     await h.call({ command: check });
     await h.call({ ...done, id });
-    assert.equal((await h.list())[id - 1].status, 'in_progress');
-    assert.match(h.states.at(-1).tasks.find(row => row.id === id).reason, /clarify|restate/i);
-    const restated = `Todo #${id}: keep Tab reachable at 320 px.`;
-    await h.input(restated);
-    await h.call({ command: check });
-    await h.call({ ...done, id });
     await tick();
-    assert.deepEqual(h.packet(id).instructions, [request, restated]);
+    assert.deepEqual(h.packet(id).instructions, [request, '#1,#2: retain keyboard access.']);
+    assert.deepEqual(h.packet(id).contextual, [1]);
     await h.settle(id, true);
     assert.equal(h.states.at(-1).tasks.find(row => row.id === id).validation, 'accepted');
   }
@@ -1155,7 +1170,7 @@ for (const [mixed, correction, subject, sibling] of [
   await h.input(correction);
   await h.call(done);
   await tick();
-  assert.deepEqual(h.packet(0).instructions, [request, correction]);
+  assert.deepEqual(h.packet(0).instructions, mixed ? [request, 'Phone layout: portrait, Keyboard access: Tab.', correction] : [request, correction]);
   await h.settle(0, true);
   assert.equal((await h.list())[0].status, 'pending', 'old proof cannot support the new obligation');
   assert.match(h.states.at(-1).tasks.find(row => row.id === 1).reason, /rerun/i);

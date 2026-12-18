@@ -72,7 +72,7 @@ Example (illustrative filenames and permitted check, not a command to run):
 }
 ```
 
-For corrections with several tasks open, ask for one task per message, e.g. `Todo #2: keep Send visible at 320 px`. This also works for pending tasks. If scope is unclear, have the user restate the complete correction for each affected ID before rerunning proof. Never copy a mixed message into sibling tasks.
+Apply natural-language corrections and completed questionnaire choices to the affected tasks. Automatic choices count; retain their provenance. Read the existing task, update it yourself and rerun its checks. Never ask the user to type a Todo ID, repeat a settled choice or pause Validator to proceed. Ask a focused questionnaire only for genuinely missing information. For unsafe input or images, obtain a safe text description scoped to the task.
 
 If the user later adds “also at 320 px with a draft,” `get` that ID and update its description and full declaration, adding the edge to `send`. Keep existing metadata, references, dependencies and permissions. For a changed requirement or check use a distinct criterion ID and record what superseded what. Never erase obligations on completion or assume an update widens authorized file or section reads. If scope no longer fits the bound evidence, surface the mismatch before claiming success. For a standalone report, name the requested findings, report file and actual verification check instead of adding a fictional plan.
 

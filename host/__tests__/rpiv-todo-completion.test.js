@@ -154,6 +154,7 @@ test('REQ-AGENT-341 AC1–6: SDK codemode and the actual isolated Validator reco
   modelRuntime.registerNativeProvider(faux.provider);
   const path = join(agentDir, 'extensions/todo-validator');
   mkdirSync(path, { recursive: true });
+  copyFileSync(join(preseed, 'extensions/questionnaire-timeout-authorization.ts'), join(path, '../questionnaire-timeout-authorization.ts'));
   for (const file of ['index.ts', 'agent.ts', 'packet.ts']) copyFileSync(join(preseed, 'extensions/todo-validator', file), join(path, file));
   writeFileSync(join(cwd, 'artifact.md'), 'Real persisted deliverable');
   const settingsManager = sdk.SettingsManager.inMemory({ defaultTools: ['+codemode'], codemode: { mode: 'only' }, retry: { enabled: false } });
