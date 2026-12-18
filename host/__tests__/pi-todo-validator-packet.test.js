@@ -397,6 +397,14 @@ test('REQ-AGENT-347 AC4: packet admission compares repairs against all earlier o
     args.amendments = [removed, edit];
     assert.throws(() => buildPacket(args), /Invalid or incomplete validation contract/);
   }
+  const copied = { ...phone, id: 'copy', requirement: 'Preserve  keyboard\naccess', edges: [] };
+  for (const edit of [{ ...removed, description: 'Keep  Send\nreachable' }, row([copied])]) {
+    args.amendments = [removed, edit];
+    assert.throws(() => buildPacket(args), /Invalid or incomplete validation contract/);
+  }
+  const withEdge = { ...copied, edges: ['hardware keyboard'] };
+  args.amendments = [removed, row([withEdge])];
+  assert.deepEqual(buildPacket(args).criteria.at(-1), withEdge);
   const addition = { ...keys, id: 'C', requirement: 'Keep focus\n  on Send', check: 'verify  focus' };
   // A non-original obligation is still part of the history after removal.
   args.amendments = [row([addition]), removed, row([{ ...addition, id: 'D' }])];

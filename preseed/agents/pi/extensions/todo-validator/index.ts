@@ -303,11 +303,12 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
   function attachEvidence(binding: Binding, ref: string) {
     let pending: SessionEntry[] = [];
     let consumed = false;
-    let firstOptIn = true;
+    let beforeCreationAndOptIn = true;
     const repairedAt = binding.withheldRepair === undefined ? undefined : binding.updates[binding.withheldRepair];
     let previous = new Map<number, Task>();
     for (const entry of manager.getBranch()) {
       if (entry.id === ref) break;
+      if (entry.id === binding.source) beforeCreationAndOptIn = false;
       const state = snapshot(entry);
       if (state) {
         // This Todo already bound the safe inputs up to its repair. Do not
@@ -320,10 +321,10 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
         previous = new Map(state.tasks.map(row => [row.id, row]));
         continue;
       }
-      // A new task inherits the current prompt, not paused history. Earlier
-      // revisions already own their evidence independently of the Todo count.
-      if (firstOptIn && optedIn(entry)) {
-        firstOptIn = false;
+      // Only trim when opt-in precedes this Todo's creation. Once created,
+      // pending corrections (including withheld input) belong to its next edit.
+      if (beforeCreationAndOptIn && optedIn(entry)) {
+        beforeCreationAndOptIn = false;
         pending = pending.filter(input => userInputs.has(input.id)).slice(-1);
       }
       const input = userInputs.get(entry.id);

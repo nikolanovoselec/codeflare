@@ -422,14 +422,13 @@ const prose = (value: string) => value.trim().replace(/\s+/gu, ' ');
 export function safeReplacement(original: Task, amendments: Task[], index: number): boolean {
   const task = amendments[index];
   const earlier = amendments.slice(0, index);
-  const description = task.description;
-  if (nonempty(description) && safeText(description) && ![original, ...earlier].some(row =>
-    prose(row.description ?? '') === prose(description))) return true;
-
-  // A removed obligation is still binding. Group equivalent requirements even
-  // across ID changes so restoring known edges cannot stand in for new input.
-  const after = (task.metadata?.validation as Partial<Contract> | undefined)?.criteria ?? [];
+  // A description and a criterion can express the same obligation. Moving
+  // one between fields or IDs is not a repair, but adding a new edge can be.
   const known = new Map<string, Set<string>>();
+  for (const row of [original, ...earlier]) {
+    if (nonempty(row.description)) known.set(prose(row.description), new Set());
+  }
+  const after = (task.metadata?.validation as Partial<Contract> | undefined)?.criteria ?? [];
   try {
     checkCriteria(after);
     for (const criterion of mergedCriteria(original, earlier)) {
@@ -439,6 +438,8 @@ export function safeReplacement(original: Task, amendments: Task[], index: numbe
       known.set(key, edges);
     }
   } catch { return false; }
+  const description = task.description;
+  if (nonempty(description) && safeText(description) && !known.has(prose(description))) return true;
   return safeText(JSON.stringify(after)) && after.some(next => {
     const edges = known.get(prose(next.requirement));
     return !edges || next.edges.some(edge => !edges.has(prose(edge)));

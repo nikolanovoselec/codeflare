@@ -826,6 +826,8 @@ test('REQ-AGENT-347 AC2: first opt-in isolates new work on a populated branch', 
   await h.control('resume');
   await decide(h, keyboard);
   await h.call({ ...create, subject: 'Editor navigation' });
+  await h.emit('session_compact');
+  await h.call(edit(2, 'Keep Tab within the editor.'));
   await start(h, 2);
   const current = await submit(h, 2);
   assert.deepEqual(current.instructions, ['Keep the editor keyboard accessible.']);
@@ -838,6 +840,27 @@ test('REQ-AGENT-347 AC2: first opt-in isolates new work on a populated branch', 
   assert.doesNotMatch(JSON.stringify([h.requests.map(r => r.context), h.manager.getBranch().filter(e => e.type === 'custom')]),
     /Unrelated paused private note|Private pre-opt-in question|Not for validation/);
   await h.settle(1, true);
+});
+
+test('REQ-AGENT-347 AC2: first opt-in preserves pending corrections to an existing Todo', async t => {
+  const h = await fixture(t);
+  await h.input(request);
+  await h.call(create);
+  await h.input('Match the attached layout.', 'rpc', attachment);
+  const correction = 'Keep keyboard navigation too.';
+  await h.input(correction);
+  await h.control('resume');
+  await h.call({ action: 'update', id: 1, subject: 'Phone controls' });
+  await start(h, 1);
+  await assertNeedsReplacement(h);
+  await h.emit('session_compact');
+  await h.call(edit(1, 'Keep Send above the keyboard with Tab access.'));
+  await h.call({ command: check });
+  const packet = await submit(h, 1);
+  assert.deepEqual(packet.instructions, [request, correction]);
+  assert.equal(packet.amendments.at(-1).description, 'Keep Send above the keyboard with Tab access.');
+  assertPrivate(h);
+  await h.settle(0, true);
 });
 
 test('REQ-AGENT-347 AC2: paused choices stay ordered and local to the amended Todo', async t => {
@@ -908,4 +931,31 @@ test('REQ-AGENT-347 AC4: restoring an old edge or criterion is not a repair', as
   assert.deepEqual(packet.instructions, []);
   assertPrivate(h);
   await h.settle(0, false);
+});
+
+for (const target of ['description', 'criterion']) test(`REQ-AGENT-347 AC4: copying an earlier obligation into a ${target} cannot repair withheld input`, async t => {
+  const h = await fixture(t);
+  await h.prepare();
+  const previous = 'Preserve the draft';
+  const criteria = item => ({ metadata: { validation: { ...create.metadata.validation, criteria: [criterion, item] } } });
+  const extra = { ...criterion, id: 'M2', requirement: previous, edges: [] };
+  const update = fields => h.call({ action: 'update', id: 1, ...fields });
+  await update(target === 'description' ? criteria(extra) : { description: previous });
+  await update({ description: create.description, metadata: create.metadata });
+  await h.input('', 'interactive', attachment);
+  const copy = 'Preserve  the\ndraft';
+  await update(target === 'description' ? { description: copy } : criteria({ ...extra, requirement: copy }));
+  await h.call({ command: check });
+  await assertNeedsReplacement(h);
+  await update(criteria({ ...extra, id: 'M3', requirement: 'Save the draft before rotation' }));
+  await h.call({ command: check });
+  const packet = await submit(h, 1);
+  assert.equal(packet.criteria.at(-1).requirement, 'Save the draft before rotation');
+  assert.deepEqual(packet.instructions, [request]);
+  assertPrivate(h);
+  h.requests[0].finish(JSON.stringify({ attempt: packet.attempt, findings: packet.criteria.map(({ id }) => ({
+    id, verdict: 'SATISFIED', reason: 'Verified against the result', evidence: packet.evidence.map(e => e.id),
+  })) }));
+  await tick();
+  assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
 });

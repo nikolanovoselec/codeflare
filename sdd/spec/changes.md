@@ -14,7 +14,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 - REQ-AGENT-343: show the Loop wait reason alone in Vibe Chat. Keep Loop and Goal tool details and unconfirmed calls inside Events.
 - REQ-VAULT-043: accept equivalent worker formatting and missing metadata defaults. Keep valid relationships when one malformed relationship can be skipped and reported without losing its entire group.
 - REQ-AGENT-341, REQ-AGENT-344 and REQ-AGENT-347: withdraw pending approval on a correction, require targeted safe text for unsafe or image instructions and bind each check to its selected passages. Retain findings without restarting stopped work.
-- REQ-AGENT-347: scope first opt-in to the current session even with existing Todos. Retain verified decisions during later pauses. Ignore whitespace-only edits and restored obligations as repairs, and retain substantive repairs across later subject edits.
+- REQ-AGENT-347: at first opt-in, Validator keeps pending corrections to existing Todos separate from new work and retains verified choices through later pauses. Subject edits preserve valid repairs, but spacing changes and moved or restored obligations cannot replace withheld input.
 - REQ-AGENT-347: when Validator withholds all user input, a safe change to that Todo’s description or criteria lets it check fresh proof without another user message. The edit cannot waive an earlier check.
 - REQ-AGENT-345: keep Advanced skill authoring explicit, audits read-only and bundle handoffs limited to applicable procedures with verified prerequisites.
 
