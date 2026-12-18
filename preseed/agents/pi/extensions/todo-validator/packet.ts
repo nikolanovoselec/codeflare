@@ -119,7 +119,7 @@ function checkCriteria(criteria: Criterion[]) {
     && nonempty(c.check)) && unique(criteria.map(c => c.id)), 'Supply unique criteria with requirements, edges and named checks.');
 }
 
-// Later edits can add obligations, never erase an original check or authorize new file reads.
+// Keep even obsolete checks for comparison. Task edits cannot waive proof or authorize new file reads.
 export function mergedCriteria(original: Task, amendments: Task[], ...current: Task[]) {
   const merged = new Map<string, Criterion>();
   for (const task of [original, ...amendments, ...current]) {
@@ -469,29 +469,51 @@ function reject(reason: string) {
   return { accepted: false, reason: reason.slice(0, 240) };
 }
 
+// The evaluator judges applicability. Verify the cited user source and that the
+// replacement was introduced later, not the same criterion or an existing sibling.
+function validSupersession(packet: Packet, id: string, replacement: unknown, correction: unknown) {
+  const instruction = packet.instructions.some((_, i) => i > 0 && correction === `instruction/${i}`);
+  const decision = packet.decisions?.some((d, i) => correction === `decision/${i}` && nonempty(d.question) && nonempty(d.answer)
+    && typeof d.automatic === 'boolean' && Number.isInteger(d.after) && d.after > 0 && d.after <= packet.instructions.length);
+  if (!instruction && !decision) return false;
+  const tasks = [packet.original, ...(packet.amendments ?? []), packet.candidate.before, packet.candidate.after];
+  const first = (key: unknown) => tasks.findIndex(task =>
+    (task.metadata?.validation as Contract | undefined)?.criteria?.some(c => c.id === key));
+  const original = first(id);
+  return original >= 0 && first(replacement) > original;
+}
+
 export function assess(packet: Packet, rawText: string): { accepted: boolean; reason: string } {
   const invalid = reject('Unverified: return one valid finding per criterion with exact evidence IDs.');
   if (typeof rawText !== 'string' || rawText.length > 32_768) return invalid;
   try {
     const result = JSON.parse(rawText);
-    // JSON.parse silently overwrites duplicate keys. In this flat schema every colon outside
-    // a JSON string is one of two envelope keys or four keys per finding.
-    const keys = rawText.match(/"(?:[^"\\]|\\.)*"|:/g)?.filter(token => token === ':').length;
-    if (keys !== 2 + 4 * packet.criteria.length || result?.attempt !== packet.attempt
-      || !Array.isArray(result.findings) || Object.keys(result).length !== 2
+    if (result?.attempt !== packet.attempt || !Array.isArray(result.findings) || Object.keys(result).length !== 2
       || result.findings.length !== packet.criteria.length) return invalid;
+    // JSON.parse silently overwrites duplicate keys. Count every key in the flat wire format.
+    const keys = rawText.match(/"(?:[^"\\]|\\.)*"|:/g)?.filter(token => token === ':').length;
+    if (keys !== result.findings.reduce((n: number, f: object) => n + Object.keys(f).length, 2)) return invalid;
     const known = new Map(packet.evidence.map(e => [e.id, e]));
     const remaining = new Map(packet.criteria.map(c => [c.id, c]));
     let gap: string | undefined;
     for (const finding of result.findings) {
       const { id, evidence, verdict, reason } = finding;
       const criterion = remaining.get(id);
-      if (!criterion || Object.keys(finding).length !== 4 || !nonempty(reason) || !Array.isArray(evidence) || !evidence.length
-        || !unique(evidence) || !evidence.every((ref: string) => known.has(ref))
-        || !['SATISFIED', 'PARTIAL', 'UNSATISFIED', 'UNCLEAR'].includes(verdict)) return invalid;
+      if (!criterion || !nonempty(reason)) return invalid;
       remaining.delete(id);
       const explanation = stripVTControlCharacters(reason).replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim();
       if (!explanation || !safeText(explanation)) return invalid;
+      if (verdict === 'SUPERSEDED') {
+        // The replacement's own finding must pass the ordinary file and latest receipt checks below.
+        if (Object.keys(finding).length !== 5 || !validSupersession(packet, id, finding.replacement, finding.correction)
+          || !result.findings.some((f: { id: string; verdict: string }) => f.id === finding.replacement && f.verdict === 'SATISFIED')) {
+          return reject(`${id} unverified: cite a user correction and a distinct, proven replacement criterion.`);
+        }
+        continue;
+      }
+      if (Object.keys(finding).length !== 4 || !Array.isArray(evidence) || !evidence.length
+        || !unique(evidence) || !evidence.every((ref: string) => known.has(ref))
+        || !['SATISFIED', 'PARTIAL', 'UNSATISFIED', 'UNCLEAR'].includes(verdict)) return invalid;
       if (verdict !== 'SATISFIED') gap ??= `${id} ${verdict}: ${explanation}`;
       const check = packet.evidence.findLast(e => e.kind === 'receipt' && e.command === criterion.check);
       if (!check || check.kind !== 'receipt' || !check.ok || !check.output.trim() || !evidence.includes(check.id)) {

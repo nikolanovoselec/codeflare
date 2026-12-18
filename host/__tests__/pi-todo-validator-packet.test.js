@@ -172,6 +172,87 @@ test('REQ-AGENT-341 AC5: an agent cannot claim away missing or unsuccessful chec
   }
 });
 
+async function correctedLayout(t) {
+  const { args, contract, put } = input(t);
+  contract.criteria[0].requirement = 'Show both buttons on phones';
+  const replacement = { id: 'C', requirement: 'Hide only next-turn, keep Send visible', edges: ['360px'], check: 'verify Send only' };
+  const metadata = { validation: { ...contract, criteria: [...contract.criteria, replacement] } };
+  args.candidate.before.metadata = args.candidate.after.metadata = metadata;
+  args.contextual = [1];
+  put('report.md', '360px: Send visible, next-turn hidden, keyboard reachable');
+  Object.assign(args.receipts[0], { ok: false, output: 'Next-turn hidden' });
+  args.receipts.push({ id: 'run/2', command: replacement.check, ok: true, output: 'Only Send visible at 360px' });
+  await recordChecks(args);
+  const { buildPacket, assess } = await api();
+  const packet = buildPacket(args);
+  const result = reply(packet);
+  result.findings[0] = { id: 'A', verdict: 'SUPERSEDED', correction: 'instruction/1', replacement: 'C',
+    reason: 'The user changed both buttons to Send only. C preserves 360px coverage.' };
+  result.findings[1].evidence = ['file/0', 'run/1'];
+  result.findings[2].evidence = ['file/0', 'run/2'];
+  const decide = (data = result) => assess(buildPacket(args), JSON.stringify(data));
+  return { args, packet, result, decide };
+}
+
+test('REQ-AGENT-341 AC3/5: a proven replacement supersedes a failed check after a user correction', async t => {
+  const { args, packet, result, decide } = await correctedLayout(t);
+  assert.deepEqual(packet.criteria[0], args.original.metadata.validation.criteria[0]);
+  assert.ok(packet.evidence.some(e => e.command === 'verify phone' && !e.ok));
+  assert.equal(decide().accepted, true);
+  args.receipts.shift(); // The obsolete command need not be run again.
+  result.findings.reverse();
+  assert.equal(decide().accepted, true);
+  args.instructions.pop();
+  args.contextual = [];
+  args.decisions = [{ question: 'Which buttons should stay visible?', answer: 'Send only', automatic: true, after: 1 }];
+  result.findings[2].correction = 'decision/0';
+  assert.equal(decide().accepted, true);
+});
+
+test('REQ-AGENT-341 AC5: task edits and unsupported substitutions cannot waive a check', async t => {
+  const { args, packet, result, decide } = await correctedLayout(t);
+  args.candidate.after.metadata.validation.criteria[2].supersedes = 'A';
+  assert.equal(decide(reply(packet)).accepted, false);
+  for (const change of [{ correction: 'instruction/0' }, { correction: 'instruction/2' }, { correction: 'decision/0' },
+    { correction: 'task' }, { correction: undefined }, { replacement: 'A' }, { replacement: 'B' }, { replacement: 'unknown' },
+    { replacement: undefined }, { verdict: 'SATISFIED' }, { reason: '' }]) {
+    const data = structuredClone(result);
+    Object.assign(data.findings[0], change);
+    assert.equal(decide(data).accepted, false, JSON.stringify(change));
+  }
+  const { assess } = await api();
+  const duplicate = JSON.stringify(result).replace('"replacement":', '"replacement":"B","replacement":');
+  assert.equal(assess(packet, duplicate).accepted, false);
+  args.instructions.pop();
+  args.contextual = [];
+  assert.equal(decide().accepted, false);
+  result.findings[0].correction = 'decision/0';
+  args.decisions = [{ question: 'Which buttons?', answer: 'Send only', automatic: false, after: 2 }];
+  assert.equal(decide().accepted, false);
+});
+
+test('REQ-AGENT-341 AC5: replacement and unaffected criteria still require fresh successful proof', async t => {
+  const { args, result, decide } = await correctedLayout(t);
+  for (const i of [1, 2]) {
+    const receipt = args.receipts[i];
+    for (const change of [{ ok: false }, { output: '' }, { artifacts: 'stale' }]) {
+      args.receipts[i] = { ...receipt, ...change };
+      assert.equal(decide().accepted, false);
+    }
+    args.receipts[i] = receipt;
+    for (const change of [{ verdict: 'UNCLEAR' }, { evidence: ['file/0'] }, { evidence: [receipt.id] }]) {
+      const data = structuredClone(result);
+      Object.assign(data.findings[i], change);
+      assert.equal(decide(data).accepted, false);
+    }
+  }
+  const chained = structuredClone(result);
+  chained.findings[2] = { ...result.findings[0], id: 'C', replacement: 'A' };
+  assert.equal(decide(chained).accepted, false);
+  args.receipts.push({ ...args.receipts[2], id: 'later', ok: false });
+  assert.equal(decide().accepted, false);
+});
+
 test('REQ-AGENT-341 AC3: bind each nested checkout and materialize only the requested baseline and revisions', async t => {
   const { args, cwd, put, contract } = input(t);
   const { buildPacket, captureBaseline, evidenceCurrent } = await api();

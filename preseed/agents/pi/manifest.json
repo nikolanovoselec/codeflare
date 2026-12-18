@@ -191,6 +191,12 @@
       "advanced"
     ]
   },
+  "extensions/model-catalog.ts": {
+    "modes": [
+      "default",
+      "advanced"
+    ]
+  },
   "extensions/native-notifications.ts": {
     "modes": [
       "default",

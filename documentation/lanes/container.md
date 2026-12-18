@@ -325,6 +325,8 @@ Each crash-restarted launch uses a fresh process group, random generation token 
 | Codex | managed `dismissed_version: "999.0.0"`; managed interactive `--no-daemon` |
 | Pi | `PI_OFFLINE=1`, `PI_SKIP_VERSION_CHECK=1` |
 
+With Fast Start ON, Code and Vibe refresh configured public Pi model catalogs in the background at session startup, using Pi’s cache freshness rules. Enterprise requires permission for personal providers. Explicit offline launches, Operators, subagents and providers requiring credentials for discovery are excluded. Refresh does not enable models outside the user’s selected scope. If discovery fails, the cached catalog remains usable ([REQ-AGENT-012](../../sdd/spec/agents.md#req-agent-012-fast-cli-start-configurable)). <!-- @impl: preseed/agents/pi/extensions/model-catalog.ts::modelCatalog -->
+
 OpenCode 1.19.0 no longer installs updates automatically. Unsetting `OPENCODE_DISABLE_AUTOUPDATE` permits checks/notices, not installation; explicit `opencode upgrade --major` is a separate incompatible-version action, not part of Fast Start OFF or this pin update. Existing config shape and suppression flags remain unchanged ([upstream release](https://github.com/anomalyco/opencode/releases/tag/v1.19.0)).
 
 Codex's managed Classic/Herdr `--no-daemon` prevents default updating-daemon launch only while Fast Start ON. User config, `codex exec`, version probes and explicit startup updater remain unchanged; sync excludes named ephemeral paths, not whole `.codex`.

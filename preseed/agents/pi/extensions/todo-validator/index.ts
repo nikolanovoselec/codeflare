@@ -6,6 +6,7 @@ import { buildPacket, captureBaseline, declaredTask, evidenceCurrent, mergedCrit
 
 const journal = 'codeflare:todo-validation';
 const decisionType = 'codeflare:todo-questionnaire';
+const unresolvedType = 'codeflare:todo-unresolved-choice';
 const native = 'rpiv-todo-state';
 const completion = '../../npm/node_modules/@juicesharp/rpiv-todo/completion.ts';
 const queueKey = Symbol.for('codeflare.pi.validatorQueue');
@@ -136,7 +137,6 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
   let held: string | undefined;
   let loop = false, goal = false;
   let pendingInput: { hash: string; length: number; images: boolean } | undefined;
-  let latest: string | undefined;
   const queue = () => shared[queueKey]?.get(manager);
   const available = () => !!register && !!queue();
   const save = (data: RecordEntry) => pi.appendEntry(journal, structuredClone(data));
@@ -329,19 +329,44 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     }
   };
 
-  function newBinding(id: number, source: string, input?: string): Binding {
-    if (input && userInputs.get(input)) return { id, source, inputs: [], updates: [], ambiguous: true };
-    const inputs = input ? [input] : [];
-    // A questionnaire often precedes creation of the tasks it specifies.
-    if (input) {
-      const branch = manager.getBranch();
-      const start = branch.findIndex(entry => entry.id === input);
-      if (start >= 0) for (const entry of branch.slice(start + 1)) {
-        if (entry.id === source) break;
-        if (entry.type === 'custom' && entry.customType === decisionType) inputs.push(entry.id);
+  function newBinding(id: number, source: string): Binding {
+    const binding: Binding = { id, source, inputs: [], updates: [] };
+    const branch = manager.getBranch();
+    const end = branch.findIndex(entry => entry.id === source);
+    const tasks = snapshot(branch[end])?.tasks ?? [];
+    // A creation closes the request on the next user turn. Multiple creates
+    // in the same turn share the request, not each other's declarations.
+    let created = false;
+    let hasChoice = false;
+    let start = end;
+    for (let i = 0; i < end; i++) {
+      const entry = branch[i];
+      const state = snapshot(entry);
+      if (state?.action === 'clear') { start = end; hasChoice = false; }
+      if (state?.action === 'create') created = true;
+      if (userInputs.has(entry.id)) {
+        if (created || !hasChoice || start === end) start = i;
+        if (created) hasChoice = false;
+        created = false;
+      } else if (entry.type === 'custom' && (entry.customType === decisionType || entry.customType === unresolvedType)) {
+        hasChoice = start !== end;
       }
     }
-    return { id, source, inputs, updates: [] };
+    for (let i = start; i < end; i++) {
+      const entry = branch[i];
+      if (userInputs.has(entry.id)) {
+        if (userInputs.get(entry.id)) binding.ambiguous = true;
+        else binding.inputs.push(entry.id);
+      } else if (entry.type === 'custom' && entry.customType === unresolvedType) {
+        const ids = entry.data as number[];
+        if (!ids.length || ids.includes(id)) binding.ambiguous = true;
+      } else if (entry.type === 'custom' && entry.customType === decisionType) {
+        const [choice] = entry.data as ReturnType<typeof questionnaireDecisions>;
+        const ids = correctionTargets(choice.question, tasks);
+        if (!ids.size || ids.has(id)) binding.inputs.push(entry.id);
+      }
+    }
+    return binding;
   }
   function amend(binding: Binding, task: Task, ref: string) {
     const last = binding.updates.at(-1) ?? binding.source;
@@ -355,10 +380,8 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
   // Opt-in can follow edits. Recover the creation row, not the latest snapshot.
   function creationBindings() {
     const history = new Map<number, Binding>();
-    let input: string | undefined;
     let next = 1;
     for (const entry of manager.getBranch()) {
-      if (userInputs.has(entry.id)) input = entry.id;
       const state = snapshot(entry);
       if (!state) continue;
       if (state.action === 'clear') history.clear();
@@ -370,7 +393,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
         if (saved && (saved.updates.at(-1) ?? saved.source) === entry.id) {
           history.set(task.id, structuredClone(saved));
         } else if (binding) amend(binding, task, entry.id);
-        else if (state.action === 'create' && task.id >= next) history.set(task.id, newBinding(task.id, entry.id, input));
+        else if (state.action === 'create' && task.id >= next) history.set(task.id, newBinding(task.id, entry.id));
       }
       next = state.nextId;
     }
@@ -409,7 +432,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     if (enabled) for (const task of rows.values()) {
       if (!open(task)) continue;
       const prior = bindings.get(task.id);
-      const binding = existing ? existing.get(task.id) : prior ?? newBinding(task.id, entry.id, latest);
+      const binding = existing ? existing.get(task.id) : prior ?? newBinding(task.id, entry.id);
       if (!binding) continue;
       if (existing) {
         if (prior?.baseline && prior.source === binding.source && prior.updates.length === binding.updates.length) continue;
@@ -440,10 +463,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     const sharedInput = ids.size > 1 || targets.length > 1;
     // Paused chat is not an implicit correction. A checking task still owns
     // its instructions even though its native row is already completed.
-    if (!ids.size) {
-      latest = user.id;
-      userInputs.set(user.id, unsupported);
-    }
+    if (!ids.size) userInputs.set(user.id, unsupported);
     if (!targets.length || (!enabled && !ids.size)) return;
     bindInput(targets, user.id, unsupported, sharedInput, ids.size === 1 ? text : undefined);
   }
@@ -451,27 +471,33 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     if (!enabled) return;
     const decisions = questionnaireDecisions(input, details);
     if (!decisions.length) return;
-    const targets = current(manager).tasks.filter(t => open(t) || jobs.has(t.id));
-    // Nested tool calls may have no independent transcript result. Journal only
-    // screened choices once, never the tool payload, previews or free-form notes.
-    if (decisions.some(d => !safeText(d.question) || !safeText(d.answer))) {
-      bindInput(targets, '', true, false);
-      return;
+    const tasks = current(manager).tasks.filter(t => open(t) || jobs.has(t.id));
+    // One reference per choice, including for nested calls with no transcript result.
+    for (const choice of decisions) {
+      const ids = correctionTargets(choice.question, tasks);
+      const targets = ids.size ? tasks.filter(t => ids.has(t.id)) : tasks;
+      const unsupported = !safeText(choice.question) || !safeText(choice.answer);
+      const type = unsupported ? unresolvedType : decisionType;
+      pi.appendEntry(type, unsupported ? [...ids] : [choice]);
+      const entry = manager.getBranch().at(-1);
+      if (entry?.type === 'custom' && entry.customType === type) bindInput(targets, entry.id, unsupported, false);
     }
-    pi.appendEntry(decisionType, decisions);
-    const entry = manager.getBranch().at(-1);
-    if (entry?.type === 'custom' && entry.customType === decisionType) bindInput(targets, entry.id, false, false);
   }
   function bindInput(targets: Task[], ref: string, unsupported: boolean, sharedInput: boolean, targeted?: string) {
     const paused = !enabled ? creationBindings() : undefined;
+    const entry = manager.getEntry(ref);
+    const decision = entry?.type === 'custom' && entry.customType === decisionType;
     for (const task of targets) {
       const binding = (paused ?? bindings).get(task.id);
       if (!binding || (!binding.inputs.length && !binding.ambiguous) || binding.inputs.includes(ref)) continue;
       if (unsupported) {
         binding.ambiguous = true;
       } else {
-        if (binding.ambiguous && (!targeted || !isRestatement(targeted, task))) continue;
-        delete binding.ambiguous;
+        // Keep other verified answers without treating them as safe restatements.
+        if (binding.ambiguous && !decision) {
+          if (!targeted || !isRestatement(targeted, task)) continue;
+          delete binding.ambiguous;
+        }
         binding.inputs.push(ref);
         if (sharedInput) (binding.contextual ??= []).push(ref);
       }
@@ -499,7 +525,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
   function restore() {
     stop(false);
     bindings.clear(); results.clear(); versions.clear();
-    pendingInput = latest = undefined;
+    pendingInput = undefined;
     enabled = false;
     const branch = manager.getBranch();
     const { tasks } = current(manager);
@@ -545,7 +571,6 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     },
     input(text: string, images: boolean) {
       pendingInput = { hash: digest(text), length: text.length, images };
-      latest = undefined;
     },
     guard(name: string, callId: string, nested: boolean) {
       rememberInput();
