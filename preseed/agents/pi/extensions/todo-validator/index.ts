@@ -47,23 +47,36 @@ function instruction(entry?: SessionEntry) {
 // mixed messages as unresolved rather than copying them into sibling packets.
 function correctionTargets(text: string, tasks: Task[]) {
   const reference = /(?:\b(?:todo|task)\s*#?\s*|(?<![\p{L}\p{N}_])#)(\d+)\b/giu;
-  const ids = new Set([...text.matchAll(reference)].map(m => Number(m[1])));
-  if (!text.includes(':')) return ids;
-  // Resolve each label independently. A longer subject wins over its suffix,
-  // but identical titles still need an explicit task ID to disambiguate them.
+  if (!text.includes(':')) return new Set([...text.matchAll(reference)].map(m => Number(m[1])));
+  const ids = new Set<number>();
+  const input = text.toLowerCase();
   const subjects = tasks.map(t => ({ id: t.id, name: t.subject.trim().toLowerCase() }))
     .sort((a, b) => b.name.length - a.name.length);
-  for (const part of text.toLowerCase().split(':').slice(0, -1)) {
-    const label = part.trimEnd();
+  // Match from the right: “Phone: Layout” owns both halves. Only discard
+  // contained labels; equal titles and partial overlaps require clarification.
+  const titles: { start: number; end: number }[] = [];
+  let coveredFrom = input.length;
+  for (let end = input.lastIndexOf(':'); end > 0; end = input.lastIndexOf(':', end - 1)) {
+    const label = input.slice(0, end).trimEnd();
     let longest = 0;
     for (const { id, name } of subjects) {
-      if (name.length < longest) break;
-      if (!label.endsWith(name)) continue;
       const start = label.length - name.length;
-      if (start && !/[\s,.;]/.test(label[start - 1])) continue;
+      if (name.length < longest || start >= coveredFrom) break;
+      if (!label.endsWith(name) || (start && !/[\s,.;:]/.test(label[start - 1]))) continue;
       longest = name.length;
       ids.add(id);
     }
+    if (!longest) continue;
+    coveredFrom = label.length - longest;
+    // A title made up of references alone cannot disambiguate them.
+    const remainder = label.slice(coveredFrom).replace(reference, '');
+    if (/[^\s\p{P}]/u.test(remainder)) titles.push({ start: coveredFrom, end });
+  }
+  // Only the occurrence inside a title is literal, not the same ID elsewhere.
+  let title = titles.pop();
+  for (const match of input.matchAll(reference)) {
+    while (title && match.index > title.end) title = titles.pop();
+    if (!title || match.index < title.start) ids.add(Number(match[1]));
   }
   return ids;
 }

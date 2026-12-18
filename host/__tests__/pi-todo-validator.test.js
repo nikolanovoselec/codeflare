@@ -615,12 +615,12 @@ test('REQ-AGENT-341 AC1: a persisted SDK fork restores feedback but not activati
   assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
 });
 
-async function twoTasks(t, sibling = 'Keyboard access') {
+async function twoTasks(t, sibling = 'Keyboard access', subject = create.subject) {
   const h = await fixture(t);
   await h.control('resume');
   await h.input(request);
   const { action, ...a } = create;
-  await h.call({ action, tasks: [a, { ...a, subject: sibling }] });
+  await h.call({ action, tasks: [{ ...a, subject }, { ...a, subject: sibling }] });
   await h.call({ action: 'update', id: 1, status: 'in_progress' });
   return h;
 }
@@ -832,14 +832,18 @@ test('REQ-AGENT-341 AC3: a paused mixed correction needs separate restatements b
   assert.match(h.states.at(-1).tasks.find(row => row.id === 2).reason, /clarify|restate/i);
 });
 
-test('REQ-AGENT-341 AC3/6: a complete subject label leaves its checking suffix sibling alone', async t => {
-  const h = await twoTasks(t, 'Layout');
+for (const [subject, sibling, correction] of [
+  ['Phone layout', 'Layout', 'Phone layout: preserve portrait.'],
+  ['Fix redirect (#2)', 'Keyboard access', 'Fix redirect (#2): preserve the query string.'],
+  ['Phone: Layout', 'Layout', 'Phone: Layout: preserve portrait.'],
+  ['Phone: Layout', 'Phone', 'Phone: Layout: preserve portrait.'],
+]) test(`REQ-AGENT-341 AC3/6: the complete label ${subject} leaves checking sibling ${sibling} alone`, async t => {
+  const h = await twoTasks(t, sibling, subject);
   await h.call({ action: 'update', id: 2, status: 'in_progress' });
   await h.call({ command: check });
   await h.call({ ...done, id: 2 });
   await tick();
   assert.equal(h.states.at(-1).tasks[0].validation, 'checking');
-  const correction = 'Phone layout: preserve portrait.';
   await h.input(correction);
   await h.settle(0, true);
   assert.equal(h.states.at(-1).tasks.find(row => row.id === 2).validation, 'accepted');
@@ -852,11 +856,18 @@ test('REQ-AGENT-341 AC3/6: a complete subject label leaves its checking suffix s
   assert.deepEqual(h.messages, []);
 });
 
-for (const [sibling, correction] of [
+for (const [sibling, correction, subject] of [
   ['Layout', 'Phone layout: portrait and Layout: landscape.'],
   ['Phone layout', 'Phone layout: preserve portrait.'],
+  ['Keyboard access', 'Fix redirect (#2): keep the query string and #2: preserve Tab.', 'Fix redirect (#2)'],
+  ['Layout', '#2: landscape and Phone: Layout: portrait.', 'Phone: Layout'],
+  ['Layout', 'Phone: Layout: portrait and Layout: landscape.', 'Phone: Layout'],
+  ['Layout: Portrait', 'Phone: Layout: Portrait: keep Send visible.', 'Phone: Layout'],
+  ['Keyboard access', '(#2): preserve Tab.', '(#2)'],
+  ['Keyboard access', '#1,#2: preserve Tab.', '#2'],
+  ['Keyboard access', 'Todo #2: preserve Tab.', 'Todo #2'],
 ]) test(`REQ-AGENT-341 AC3: separately labeled or duplicate subjects require clarification: ${correction}`, async t => {
-  const h = await twoTasks(t, sibling);
+  const h = await twoTasks(t, sibling, subject);
   await h.input(correction);
   await h.call({ action: 'update', id: 2, status: 'in_progress' });
   await h.call({ command: check });
@@ -897,12 +908,15 @@ for (const paused of [false, true]) test(`REQ-AGENT-341 AC3: adjacent IDs need i
   }
 });
 
-for (const mixed of [false, true]) test(`REQ-AGENT-341 AC3/5: a correction invalidates only its earlier proof (clarification=${mixed})`, async t => {
-  const h = await twoTasks(t);
+for (const [mixed, correction, subject, sibling] of [
+  [false, 'Todo #1: verify portrait at 320 px.'],
+  [true, 'Todo #1: verify portrait at 320 px.'],
+  [false, 'Phone: Layout: verify portrait at 320 px.', 'Phone: Layout', 'Layout'],
+]) test(`REQ-AGENT-341 AC3/5: only the corrected task needs new proof (clarification=${mixed}): ${correction}`, async t => {
+  const h = await twoTasks(t, sibling, subject);
   await h.call({ action: 'update', id: 2, status: 'in_progress' });
   if (mixed) await h.input('Phone layout: portrait, Keyboard access: Tab.');
   await h.call({ command: check }, { output: 'Before correction' });
-  const correction = 'Todo #1: verify portrait at 320 px.';
   await h.input(correction);
   await h.call(done);
   await tick();
