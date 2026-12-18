@@ -221,3 +221,116 @@ test('REQ-AGENT-341 AC3: dropping one detail does not waive unresolved instructi
   assert.equal(h.requests.length, 0);
   assert.match(h.states.at(-1).tasks[0].reason, /restate/i);
 });
+
+test('REQ-AGENT-341 AC3: reject credential URLs without journaling fragments or blocking a sibling', async t => {
+  const h = await fixture(t);
+  await h.control('resume');
+  await h.input(request);
+  await decide(h, ['Keyboard access: use https://PRIVATE_SENTINEL:x@example.org?', 'No']);
+  await pair(h);
+  await start(h, 2);
+  await h.call({ ...done, id: 2 });
+  assert.equal(h.requests.length, 0);
+  await start(h, 1);
+  const packet = await submit(h, 1);
+  assert.deepEqual(packet.decisions, []);
+  assert.doesNotMatch(JSON.stringify([h.manager.getBranch(), h.requests[0].context]), /PRIVATE_SENTINEL/);
+  await h.settle(0, true);
+});
+
+test('REQ-AGENT-341 AC3: plain continuations preserve exclusions and choice order', async t => {
+  const h = await fixture(t);
+  await h.control('resume');
+  await h.input('Unrelated prior request');
+  const instructions = ['Build the gallery without analytics.', 'Keep the captions visible.', 'It must work in landscape too.'];
+  for (const text of instructions) await h.input(text);
+  await decide(h, domain);
+  await h.call(create);
+  await start(h, 1);
+  const packet = await submit(h, 1);
+  assert.deepEqual(packet.instructions, instructions);
+  assert.equal(packet.decisions[0].after, 3);
+  await h.settle(0, true);
+});
+
+for (const unsafe of [false, true]) {
+  test(`REQ-AGENT-341 AC3: changing a detail preserves pending choices (unsafe=${unsafe})`, async t => {
+    const h = await fixture(t);
+    await h.control('resume');
+    await h.input(request);
+    await decide(h, unsafe ? [phone[0], unsafeKey[1]] : phone);
+    const detail = 'Drop the animation and use a fade instead.';
+    await h.input(detail);
+    await h.call(create);
+    await start(h, 1);
+    if (unsafe) {
+      await h.call(done);
+      assert.equal(h.requests.length, 0);
+      await h.input('Todo #1: use 360px.');
+      await h.call({ command: check });
+    }
+    const packet = await submit(h, 1);
+    assert.deepEqual(packet.instructions.slice(0, 2), [request, detail]);
+    assert.deepEqual(packet.decisions.map(d => d.answer), unsafe ? [] : [phone[1]]);
+    await h.settle(0, true);
+  });
+
+  test(`REQ-AGENT-341 AC3: abandoning work needs no switch keyword (unsafe=${unsafe})`, async t => {
+    const h = await fixture(t);
+    await h.control('resume');
+    await h.input('Build the gallery.');
+    await decide(h, unsafe ? [domain[0], unsafeKey[1]] : domain);
+    const replacement = 'Forget the gallery. Fix keyboard access.';
+    await h.input(replacement);
+    await h.call({ ...create, subject: 'Keyboard access' });
+    await start(h, 1);
+    const packet = await submit(h, 1);
+    assert.deepEqual(packet.instructions, [replacement]);
+    assert.deepEqual(packet.decisions, []);
+    await h.settle(0, true);
+  });
+}
+
+test('REQ-AGENT-341 AC3: labelled questions and acknowledgements cannot clarify unsafe input', async t => {
+  const h = await fixture(t);
+  await h.control('resume');
+  await h.input(request);
+  await decide(h, [phone[0], unsafeKey[1]], unsafeKey);
+  await h.input('Todo #1: any progress?');
+  await h.input('Keyboard access: is it done?');
+  await pair(h);
+  for (const id of [1, 2]) {
+    await start(h, id);
+    await h.call({ ...done, id });
+    assert.equal(h.requests.length, 0);
+  }
+  for (const text of ['Todo #1: OK.', 'Phone layout: thanks!', 'Todo #1: is it done?']) {
+    await h.input(text);
+    await h.call({ command: check });
+    await h.call(done);
+    assert.equal(h.requests.length, 0, text);
+  }
+  await h.input('Phone layout: use 360px.');
+  await h.call({ command: check });
+  await submit(h, 1);
+  await h.settle(0, true);
+  await h.call({ ...done, id: 2 });
+  assert.equal(h.requests.length, 1);
+});
+
+test('REQ-AGENT-341 AC3: a future ID receives clarification without invalidating live sibling proof', async t => {
+  const h = await fixture(t);
+  await h.prepare();
+  await decide(h, ['Todo #2: which key?', unsafeKey[1]]);
+  const text = 'Todo #2: preserve Tab order.';
+  await h.input(text);
+  await h.call({ ...create, subject: 'Keyboard access' });
+  const sibling = await submit(h, 1);
+  assert.ok(sibling.evidence.some(e => e.kind === 'receipt' && e.command === check));
+  assert.ok(!sibling.instructions.includes(text));
+  await h.settle(0, true);
+  await start(h, 2);
+  const packet = await submit(h, 2);
+  assert.deepEqual(packet.instructions, [request, text]);
+  await h.settle(1, true);
+});

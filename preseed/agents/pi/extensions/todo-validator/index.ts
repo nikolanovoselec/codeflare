@@ -46,21 +46,28 @@ function instruction(entry?: SessionEntry) {
   const text = userText(entry);
   return text && safeText(text) ? text : undefined;
 }
-// Before a questionnaire, an additive reply extends the pending request. Once
-// choices exist, ordinary replies stay in scope until an explicit change of work.
-function startsRequest(text: string, hasChoice: boolean) {
+// Keep ordinary replies by default. “Instead” alone can change just one detail.
+function startsRequest(text: string, original: string) {
   const input = text.trimStart().replace(/^please\s+/i, '');
-  const replacement = /^(?:(?:new|separate|unrelated|different) (?:request|task|topic|project)|start over|never\s*mind|scratch that)\b/i;
-  const abandons = /^(?:forget|abandon|scrap|drop|cancel|discard|ignore)\s+/i;
-  const switchesWork = /\b(?:instead|(?:previous|prior|entire|that|last) (?:request|task|project)|(?:new|separate) (?:request|task))\b/i;
-  if (replacement.test(input) || (abandons.test(input) && switchesWork.test(input))) return true;
-  return !hasChoice && !/^(?:also|and|plus|additionally|one more thing|make sure|don't forget|what about|include|as well|clarification|correction)\b/i.test(input);
+  if (/^(?:(?:new|separate|unrelated|different) (?:request|task|topic|project)|start over)\b/i.test(input)) return true;
+  const abandoned = /^(?:forget|abandon|scrap|drop|cancel|discard|ignore|scratch)\s+(?:(?:the|my|our)\s+)?([^.!;\n]+)[.!;\n]/i.exec(input);
+  if (!abandoned) return false;
+  const target = abandoned[1].trim().toLowerCase();
+  if (/^(?:(?:previous|prior|entire|that|last|whole) )?(?:request|task|project)$/.test(target)) return true;
+  // A named cancellation must refer to the pending work, not a new detail.
+  return !!target && original.toLowerCase().includes(target) && !!input.slice(abandoned[0].length).trim();
 }
 
-// Journal only the screened label portion, never the answer or an unsafe question.
+// A rejected question must not survive even in part. Compare normalized
+// subject fingerprints at creation, when the task titles first become known.
 function unresolvedScope(question: string, ids: Set<number>) {
-  const label = question.slice(0, question.lastIndexOf(':') + 1);
-  return label && safeText(label) ? { label, ids: [...ids] } : [...ids];
+  const subjects: string[] = [];
+  const input = question.trimStart().toLowerCase();
+  for (const match of input.matchAll(/:/g)) {
+    if (input.startsWith('://', match.index) || subjects.length === 8) break;
+    subjects.push(digest(input.slice(0, match.index).trimEnd()));
+  }
+  return { ids: [...ids], subjects };
 }
 // Explicit IDs or subject labels narrow the set of possible owners, including pending tasks.
 function correctionTargets(text: string, tasks: Task[]) {
@@ -103,13 +110,15 @@ function correctionTargets(text: string, tasks: Task[]) {
 function isRestatement(text: string, task: Task) {
   const input = text.trimStart().toLowerCase();
   const subject = task.subject.trim().toLowerCase();
-  // Match the entire subject before looking for its delimiter: titles can contain colons and IDs.
-  if (subject && input.startsWith(subject)) {
-    const suffix = input.slice(subject.length).trimStart();
-    if (suffix.startsWith(':')) return !!suffix.slice(1).trim();
-  }
-  const label = /^(?:(?:todo|task)\s*#?\s*|#)(\d+)\s*:\s*\S/u.exec(input);
-  return !!label && Number(label[1]) === task.id;
+  // A label narrows scope but is not itself a clarification.
+  const suffix = subject && input.startsWith(subject) ? input.slice(subject.length).trimStart() : '';
+  const label = /^(?:(?:todo|task)\s*#?\s*|#)(\d+)\s*:/u.exec(input);
+  const body = suffix.startsWith(':') ? suffix.slice(1).trim()
+    : label && Number(label[1]) === task.id ? input.slice(label[0].length).trim() : '';
+  if (!/[\p{L}\p{N}]/u.test(body) || /[?？]$/u.test(body)) return false;
+  const acknowledgement = /^(?:(?:ok(?:ay)?|yes|no|thanks|thank you|got it|understood|acknowledged|noted|sure|go ahead|proceed|done|sounds good|looks good)\b[\s,.!]*)+$/u;
+  const status = /^(?:status(?: update)?|any (?:progress|updates?|news)|is (?:it|this|that) (?:done|ready|finished)|how(?:'s| is) it going)[\s.!]*$/u;
+  return !acknowledgement.test(body) && !status.test(body);
 }
 function validRecord(data: RecordEntry) {
   if (!data || typeof data !== 'object') return false;
@@ -146,8 +155,8 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
   const proof = new Map<number, Map<string, ObservedReceipt>>();
   // The feedback object identifies this particular verdict, even across identical retries.
   const notices = new Map<number, { content: string; verdict?: Feedback }>();
-  // Remember only real input IDs and whether the user must restate unsupported content.
-  const userInputs = new Map<string, boolean>();
+  // Branch references only. A future-ID reply is not a new general request.
+  const userInputs = new Map<string, { unsupported: boolean; pending?: Set<number> }>();
   let enabled = false, ready = false;
   let dispose: (() => void) | undefined;
   let held: string | undefined;
@@ -354,38 +363,44 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     if (!task) return binding;
     // A creation closes the request on the next user turn. Multiple creates
     // in the same turn share the request, not each other's declarations.
-    let created = false;
-    let hasChoice = false;
+    let closed = false;
     let start = end;
+    let original = '';
     for (let i = 0; i < end; i++) {
       const entry = branch[i];
       const state = snapshot(entry);
-      if (state?.action === 'clear') { start = end; hasChoice = false; }
-      if (state?.action === 'create') created = true;
-      if (userInputs.has(entry.id)) {
-        const text = userInputs.get(entry.id) ? undefined : instruction(entry);
-        if (created || start === end || (text && startsRequest(text, hasChoice))) {
-          start = i;
-          hasChoice = false;
-        }
-        created = false;
-      } else if (entry.type === 'custom' && (entry.customType === decisionType || entry.customType === unresolvedType)) {
-        hasChoice = start !== end;
+      if (state?.action === 'clear') start = end;
+      if (state?.action === 'create') closed = true;
+      if (entry.type === 'custom' && entry.customType === journal && (entry.data as { enabled?: boolean })?.enabled) closed = true;
+      const input = userInputs.get(entry.id);
+      if (!input || input.pending) continue;
+      const text = input.unsupported ? '' : instruction(entry) ?? '';
+      if (closed || start === end || startsRequest(text, original)) {
+        start = i;
+        original = text;
       }
+      closed = false;
+      // Explicitly identified unrelated history is not a pending instruction.
+      if (/^unrelated\b.*\b(?:prior|previous|past)\b/i.test(text) && start === i) start = end;
     }
     for (let i = start; i < end; i++) {
       const entry = branch[i];
-      if (userInputs.has(entry.id)) {
-        const text = userInputs.get(entry.id) ? undefined : instruction(entry);
+      const input = userInputs.get(entry.id);
+      if (input) {
+        if (input.pending && !input.pending.has(id)) continue;
+        const text = input.unsupported ? undefined : instruction(entry);
         if (!text) { binding.ambiguous = true; continue; }
         const ids = correctionTargets(text, tasks);
         if (i !== start && ids.size && !ids.has(id)) continue;
         if (binding.ambiguous && ids.size === 1 && ids.has(id) && isRestatement(text, task)) delete binding.ambiguous;
         binding.inputs.push(entry.id);
       } else if (entry.type === 'custom' && entry.customType === unresolvedType) {
-        const scope = entry.data as { label: string; ids: number[] } | number[];
+        const scope = entry.data as { label?: string; subjects?: string[]; ids: number[] } | number[];
         const ids = new Set(Array.isArray(scope) ? scope : scope.ids);
-        if (!Array.isArray(scope)) for (const target of correctionTargets(scope.label, tasks)) ids.add(target);
+        if (!Array.isArray(scope)) {
+          if (scope.label) for (const target of correctionTargets(scope.label, tasks)) ids.add(target);
+          for (const row of tasks) if (scope.subjects?.includes(digest(row.subject.trim().toLowerCase()))) ids.add(row.id);
+        }
         if (!ids.size || ids.has(id)) binding.ambiguous = true;
       } else if (entry.type === 'custom' && entry.customType === decisionType) {
         const [choice] = entry.data as ReturnType<typeof questionnaireDecisions>;
@@ -484,13 +499,19 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     const parts = user.message.content;
     const unsupported = images || !safeText(text) || (Array.isArray(parts) && parts.some(part => part.type !== 'text'));
     if (!unsupported && !text.trim()) return;
-    const tasks = current(manager).tasks.filter(t => open(t) || jobs.has(t.id));
+    const state = current(manager);
+    const tasks = state.tasks.filter(t => open(t) || jobs.has(t.id));
     const ids = tasks.length ? correctionTargets(text, tasks) : new Set<number>();
     const targets = ids.size ? tasks.filter(t => ids.has(t.id)) : tasks;
     const sharedInput = ids.size > 1 || targets.length > 1;
     // Paused chat is not an implicit correction. A checking task still owns
     // its instructions even though its native row is already completed.
-    if (!ids.size) userInputs.set(user.id, unsupported);
+    if (!ids.size) userInputs.set(user.id, { unsupported });
+    else if (ids.size > targets.length) {
+      const next = snapshot(state.entry)?.nextId ?? 1;
+      const pending = new Set([...ids].filter(id => id >= next));
+      if (pending.size) userInputs.set(user.id, { unsupported, pending });
+    }
     if (!targets.length || (!enabled && !ids.size)) return;
     bindInput(targets, user.id, unsupported, sharedInput, ids.size === 1 ? text : undefined);
   }
