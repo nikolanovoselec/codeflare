@@ -310,7 +310,7 @@ it('REQ-AGENT-344 AC5: a final validation wait ends the turn without announcing 
   assert.ok(!s.harness.notifications.some(({ message }) => message.startsWith('Goal complete:')));
   const { workflowResultRenderer } = await import('../../image/pi-web/codeflare-chrome/browser/status-bars.js');
   const renderer = workflowResultRenderer(String.raw).resolve('goal_complete');
-  assert.equal(renderer.render({ entry: { status: 'success', resultText: result.content[0].text } }), undefined);
+  assert.doesNotMatch(renderer.render({ entry: { status: 'success', resultText: result.content[0].text } }), /Goal complete|Goal blocked/);
   t.mock.timers.tick(3_600_000);
   assert.deepEqual(s.harness.messages, [], 'no automatic reminder during validation');
   gate.release();
@@ -547,11 +547,13 @@ it('REQ-AGENT-343: only confirmed terminal Goal results show the outcome outside
   const render = (result, status = 'success') => renderer.render({ entry: {
     status, args: { summary: 'Unconfirmed' }, resultText: result.content[0].text,
   } });
-  assert.equal(render(rejected), undefined);
-  for (const status of ['pending', 'running', 'error']) assert.equal(render(accepted, status), undefined);
+  const eventsOnly = render(rejected);
+  assert.match(eventsOnly, /Events/);
+  assert.doesNotMatch(eventsOnly, /Unconfirmed|Goal complete|Goal blocked/);
+  for (const status of ['pending', 'running', 'error']) assert.equal(render(accepted, status), eventsOnly);
   assert.ok(render(accepted).includes(summary));
   assert.doesNotMatch(render(accepted), /Unconfirmed/);
-  assert.equal(renderer.render({ entry: { status: 'success', resultText: 'Goal blocked: not a completion' } }), undefined);
+  assert.equal(renderer.render({ entry: { status: 'success', resultText: 'Goal blocked: not a completion' } }), eventsOnly);
 });
 
 it('REQ-AGENT-293/294: reports only canonical Goal workflow state', async t => {
@@ -1311,7 +1313,7 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
             const renderer = workflowResultRenderer(String.raw).resolve('goal_blocked', () => undefined);
             assert.equal(renderer.placement, 'standalone');
             const render = resultText => renderer.render({ entry: { status: 'success', resultText } });
-            assert.equal(render('goal_blocked rejected: stale'), undefined);
+            assert.doesNotMatch(render('goal_blocked rejected: stale'), /Goal blocked|stale/);
             assert.match(render(result.content[0].text), /External prerequisite must be completed\./);
           }
           assert.equal(result.details.repeated_turns, 5);

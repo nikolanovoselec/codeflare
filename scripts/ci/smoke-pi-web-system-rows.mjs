@@ -5098,7 +5098,9 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         const root = ${appRoot}.querySelector('chat-view').shadowRoot;
         const wait = [...root.querySelectorAll('pi-web-transcript-renderer')]
           .map(host => host.shadowRoot?.querySelector('[role="status"]')).find(node => node?.checkVisibility());
-        return wait?.textContent.includes(${JSON.stringify(reason)}) && !wait.querySelector('ready')
+        return wait?.textContent.trim() === ${JSON.stringify(reason)} && !wait.querySelector('ready')
+          && !wait.getRootNode().querySelector('summary')?.checkVisibility()
+          && !root.querySelector('tool-execution-view')?.checkVisibility()
           && !${activityRoot}.querySelector('.activity-dock') && !root.querySelector('details.event-group')?.checkVisibility();
       })()`), Boolean);
       await page(`(async () => {
@@ -5146,6 +5148,27 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           && !/Do not look|the human sees|Routine work finished/.test(visible[0].innerText)
           && !root.querySelector('details.event-group')?.checkVisibility();
       })()`), Boolean);
+      // A paused Loop returns a successful tool result, but no confirmed wait.
+      await page(`(async () => {
+        const view = ${appRoot}.querySelector('chat-view');
+        view.messages = [{ role: 'tool', parts: [{ type: 'toolExecution', toolName: 'todo_loop_block',
+          toolCallId: 'paused', status: 'success', args: { reason: 'Waiting for explicit approval.' },
+          resultText: 'The todo loop is not running in this session, so there is nothing to block.' }] }];
+        await view.updateComplete;
+      })()`);
+      const paused = `${appRoot}.querySelector('chat-view').shadowRoot.querySelector('pi-web-transcript-renderer')`;
+      await until('paused Loop leaves no standalone tool card in Chat', () => page(`!!(${paused}) && !(${paused}).checkVisibility()`), Boolean);
+      await press(eventsToggle);
+      await until('Events reveals the paused Loop tool on demand', () => page(`(() => {
+        const host = ${paused};
+        const summary = host.shadowRoot.querySelector('summary');
+        if (!summary?.checkVisibility()) return false;
+        if (!summary.parentElement.open) summary.click();
+        const tool = host.querySelector('tool-execution-view');
+        return tool?.checkVisibility() && tool.shadowRoot.textContent.includes('todo_loop_block');
+      })()`), Boolean);
+      await press(eventsToggle);
+      await until('hiding Events hides even the expanded tool', () => page(`!(${paused}).checkVisibility()`), Boolean);
       for (const [toolName, label] of [['goal_complete', 'Goal complete'], ['goal_blocked', 'Goal blocked']]) {
         // A saved Goal can end with only a tool result. Neither an earlier
         // assistant row nor a later message may be needed to reveal it.

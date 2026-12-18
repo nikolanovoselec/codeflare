@@ -497,8 +497,11 @@ export function observeUserRowSpacing(root) {
   // The tool body lives in a separate shadow root. Mirror its confirmed state
   // on the renderer so the existing spacing observer sees live changes too.
   const standalone = 'article.tool-execution-shell > pi-web-transcript-renderer';
-  const markResult = host => host.classList.toggle('codeflare-result-renderer',
-    !!host.shadowRoot?.querySelector('.codeflare-workflow-result'));
+  const markResult = host => {
+    const confirmed = !!host.shadowRoot?.querySelector('.codeflare-workflow-result');
+    host.classList.toggle('codeflare-result-renderer', confirmed);
+    host.classList.toggle('codeflare-event-only', !confirmed && !!host.shadowRoot?.querySelector('.codeflare-workflow-event'));
+  };
   const onLayout = ({ target }) => {
     if (target.matches(standalone)) markResult(target);
   };
@@ -507,8 +510,8 @@ export function observeUserRowSpacing(root) {
     if (!transcript) return;
     let previous;
     for (const row of transcript.children) {
-      // Both are hidden when the spacing rules are in effect; other rows break adjacency.
-      if (row.matches('article.msg.system, details.event-group')) continue;
+      // Hidden events do not break adjacency. A mixed row can still contain a reply.
+      if (row.matches('article.msg.system, details.event-group, article.tool-execution-shell:not(:has(> :not(.codeflare-event-only)))')) continue;
       let speaker;
       if (row.matches('article:has(formatted-text.codeflare-questionnaire)')) speaker = 'questionnaire';
       else if (row.matches('article[data-speaker="user"]')) speaker = 'user';
@@ -528,7 +531,9 @@ export function observeUserRowSpacing(root) {
   return () => {
     observer.disconnect();
     root.removeEventListener('content-layout-changed', onLayout, true);
-    for (const host of root.querySelectorAll('.codeflare-result-renderer')) host.classList.remove('codeflare-result-renderer');
+    for (const host of root.querySelectorAll('.codeflare-result-renderer, .codeflare-event-only')) {
+      host.classList.remove('codeflare-result-renderer', 'codeflare-event-only');
+    }
     for (const row of root.querySelectorAll(`[${marker}], [${transition}]`)) {
       row.removeAttribute(marker);
       row.removeAttribute(transition);

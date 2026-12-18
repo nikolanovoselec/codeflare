@@ -100,7 +100,9 @@
   padding: 12px;
 }
 
-:host(pi-web-transcript-renderer) .controls:has(+ .codeflare-workflow-result) {
+:host(pi-web-transcript-renderer) .controls:has(~ .codeflare-workflow-event),
+:host-context(html[data-codeflare-events-hidden]) .codeflare-event-only,
+:host-context(html[data-codeflare-events-hidden]) article.tool-execution-shell:not(:has(> :not(.codeflare-event-only))) {
   display: none;
 }
 

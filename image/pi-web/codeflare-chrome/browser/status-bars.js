@@ -4,13 +4,20 @@ export function workflowResultRenderer(html) {
   const outcome = (label, pattern) => ({
     placement: 'standalone',
     render({ entry }) {
-      if (entry.status !== 'success' || typeof entry.resultText !== 'string') return;
-      const message = pattern.exec(entry.resultText)?.[1];
-      if (!message?.trim()) return;
-      return html`<div class="codeflare-workflow-result" role="status"><strong>${label}</strong> · ${message}</div>`;
+      // An undefined standalone preview falls back to a raw tool card in Chat.
+      // Keep the original execution in its slot, behind the Events disclosure.
+      const message = entry.status === 'success' && typeof entry.resultText === 'string'
+        ? pattern.exec(entry.resultText)?.[1] : undefined;
+      const reply = message?.trim()
+        ? html`<div class="codeflare-workflow-result" role="status">${label ? html`<strong>${label}</strong> · ` : ''}${message}</div>`
+        : '';
+      return html`${reply}<details class="event-group codeflare-workflow-event">
+        <summary><span class="label">Events</span></summary>
+        <slot></slot>
+      </details>`;
     },
   });
-  const wait = outcome('Waiting', /^The loop is stopped until a person replies or the work you named wakes you; the human sees: (.{1,200})\. Do not look for other work in the meantime\.$/u);
+  const wait = outcome('', /^The loop is stopped until a person replies or the work you named wakes you; the human sees: (.{1,200})\. Do not look for other work in the meantime\.$/u);
   const completed = outcome('Goal complete', /^Goal complete: (.+)$/s);
   const blocked = outcome('Goal blocked', /^Goal blocked: (.+)$/s);
   return {
