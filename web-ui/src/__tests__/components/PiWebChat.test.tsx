@@ -175,6 +175,39 @@ describe('REQ-AGENT-346: Vibe workflow labels', () => {
     view.unmount();
   });
 
+  it('shows compact labels above the returning Dashboard header throughout its entrance without a resize', async () => {
+    const { frame, load, view, editor } = prepareComposer(800);
+    const workspace = frame.closest('.layout-workspace')!;
+    const pane = frame.closest('.pi-web-chat--active')!.parentElement!;
+    const header = workspace.querySelector('header')!;
+    const settled = new DOMRect(0, 212, 800, 48);
+    header.getBoundingClientRect = () => settled;
+    load();
+    await vi.advanceTimersByTimeAsync(3500);
+    expect(screen.queryByText('Task')).toBeNull();
+    pane.setAttribute('inert', '');
+    header.remove();
+    await vi.advanceTimersByTimeAsync(32);
+    // Dashboard retains the frame. Only the returning header slides up by 8px.
+    workspace.prepend(header);
+    header.getBoundingClientRect = () => new DOMRect(0, settled.top + 8, 800, 48);
+    pane.removeAttribute('inert');
+    await vi.advanceTimersByTimeAsync(32);
+    for (const name of ['Task', 'Validator', 'Loop', 'Goal']) {
+      const label = screen.getByText(name);
+      expect(label).toBeVisible();
+      expect(parseFloat(label.style.top) + label.offsetHeight).toBeLessThan(settled.top);
+    }
+    header.getBoundingClientRect = () => settled;
+    await vi.advanceTimersByTimeAsync(2967);
+    expect(screen.getByText('Task')).toBeVisible();
+    expect(chatFrame()).toBe(frame);
+    expect(editor.activeElement).toBeNull();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(screen.queryByText('Task')).toBeNull();
+    view.unmount();
+  });
+
   it('gives each foreground return a fresh interval and reads the shared preference again', async () => {
     const { load, background, view } = prepareComposer();
     background(true);

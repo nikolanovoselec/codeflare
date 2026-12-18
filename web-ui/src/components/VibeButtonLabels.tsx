@@ -130,12 +130,13 @@ function Captions(props: { frame: HTMLIFrameElement; controls: Controls; dismiss
       const compact = workspace.hasAttribute('data-chat-compact');
       const header = workspace.querySelector(':scope > header')?.getBoundingClientRect();
       const notice = notices?.getBoundingClientRect();
-      // The tablet/desktop header travels with compact Chat. The phone header
-      // stays at the top, and Files may take part of the horizontal space.
-      const attached = header && Math.abs(header.bottom - box.top) <= 1;
+      // On Dashboard return the header slides up over the retained frame.
+      // Its transform doesn't trigger ResizeObserver. Anchor to its resting
+      // edge, keeping a separate phone header above the caption area.
+      const attached = header && header.bottom >= box.top - 1;
       const history = main.querySelector('conversation-layout > chat-view')?.getBoundingClientRect();
       const left = viewport?.offsetLeft ?? 0;
-      const bottom = compact ? (attached ? header.top : box.top) : originY + prompt.top;
+      const bottom = compact ? (attached ? box.top - header.height : box.top) : originY + prompt.top;
       const ceiling = compact ? (attached ? 0 : header?.bottom ?? 0) : originY + (history?.top ?? 0);
       const bounds = {
         left: Math.max(left, originX + prompt.left) + 6,
