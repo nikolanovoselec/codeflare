@@ -240,6 +240,7 @@ jobs:
               - 'scripts/qualify-pi-mcp.mjs'
               - 'host/__tests__/pi-mcp-stock.test.js'
               - 'scripts/patch-rpiv-advisor-picker.mjs'
+              - 'scripts/patch-rpiv-todo-completion.mjs'
               - 'scripts/patch-rpiv-question-timeout.mjs'
               - 'scripts/rpiv-question-timeout.mjs'
               - 'scripts/verify-rpiv-host-peers.mjs'
@@ -304,6 +305,8 @@ jobs:
               - 'scripts/patch-pi-native-model-display.mjs'
               - 'scripts/patch-pi-tool-priority.mjs'
               - 'scripts/patch-pi-subagents-notifications.mjs'
+              - 'scripts/patch-rpiv-todo-completion.mjs'
+              - 'scripts/patch-rpiv-question-timeout.mjs'
               - 'scripts/update-pi-runtime-artifacts.mjs'
               - 'scripts/patch-chrome-devtools-timeouts.mjs'
               - 'scripts/patch-rclone-bisync.py'
@@ -646,10 +649,20 @@ jobs:
         if: matrix.group == 'rest' && (needs.changes.outputs.full == 'true' || needs.changes.outputs.pi == 'true')
         env:
           CI_ANALYTICS_SCREENSHOTS: ${{ runner.temp }}/analytics-screenshots
+          CI_PI_WEB_COMPOSER_SCREENSHOTS: ${{ runner.temp }}/composer-layouts
         run: &pi-web-chromium |
           set -euo pipefail
           CI_CHROMIUM_EXECUTABLE="$(command -v google-chrome)" \
             node scripts/ci/smoke-pi-web-system-rows.mjs
+
+      - name: Upload synthetic Vibe composer geometry and screenshots
+        if: ${{ !cancelled() && matrix.group == 'rest' && (needs.changes.outputs.full == 'true' || needs.changes.outputs.pi == 'true') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: &composer-artifact
+          name: vibe-composer-layouts
+          path: ${{ runner.temp }}/composer-layouts/
+          retention-days: 7
+          if-no-files-found: error
 
       - name: Upload synthetic Analytics layouts
         if: ${{ !cancelled() && matrix.group == 'rest' && (needs.changes.outputs.full == 'true' || needs.changes.outputs.pi == 'true') }}
@@ -1105,6 +1118,9 @@ jobs:
       - name: Verify upstream Codex prompt-cache request behavior
         run: node --test preseed/agents/pi/test/codex-prompt-cache.test.mjs
 
+      - name: Prepare the locked Todo extension for Pi runtime checks
+        run: node scripts/patch-rpiv-todo-completion.mjs preseed/agents/pi/node_modules/@juicesharp/rpiv-todo
+
       - name: Apply pinned Pi native display patch
         run: node scripts/patch-pi-native-model-display.mjs preseed/agents/pi/node_modules/@earendil-works/pi-coding-agent
 
@@ -1283,7 +1299,14 @@ jobs:
 
       - name: Verify SYSTEM rows and Vibe composer controls in Chromium
         if: matrix.lane == 'services' && needs.changes.outputs.full != 'true' && needs.changes.outputs.backend != 'true'
+        env:
+          CI_PI_WEB_COMPOSER_SCREENSHOTS: ${{ runner.temp }}/composer-layouts
         run: *pi-web-chromium
+
+      - name: Upload synthetic Vibe composer geometry and screenshots
+        if: ${{ !cancelled() && matrix.lane == 'services' && needs.changes.outputs.full != 'true' && needs.changes.outputs.backend != 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: *composer-artifact
 
       - name: Qualify the real stock MCP extension and public client
         if: matrix.lane == 'handoff-retry'

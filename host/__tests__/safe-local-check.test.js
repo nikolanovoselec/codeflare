@@ -46,6 +46,20 @@ function run(root, args, env = {}) {
 
 // REQ-AGENT-052 AC3/AC4: current ownership; historical test title unchanged.
 describe('REQ-AGENT-052 AC6: managed safe local checks', () => {
+  it('REQ-AGENT-052 AC3: disposable Node fixtures do not populate the session compile cache', t => {
+    const root = fixture('unused');
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    writeFileSync(join(root, 'isolated.test.mjs'), `
+      import { getCompileCacheDir } from 'node:module';
+      import assert from 'node:assert/strict';
+      import { execFileSync } from 'node:child_process';
+      assert.equal(getCompileCacheDir(), undefined);
+      execFileSync(process.execPath, ['-e', 'if (require("node:module").getCompileCacheDir()) process.exit(2)']);
+    `);
+    const result = run(root, ['node-test', 'isolated.test.mjs'], { NODE_COMPILE_CACHE: join(root, 'session-cache') });
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+  });
+
   it('tails bounded test output without hiding a failing exit status', () => {
     const root = fixture('unused');
     writeFileSync(join(root, 'sample.test.mjs'), `
@@ -107,7 +121,9 @@ describe('REQ-AGENT-052 AC6: managed safe local checks', () => {
       import { once } from 'node:events';
       import { resolve } from 'node:path';
       import { Worker } from 'node:worker_threads';
+      import { getCompileCacheDir } from 'node:module';
       export function createVitest(mode, options) {
+        assert.equal(getCompileCacheDir(), undefined);
         assert.equal(mode, 'test');
         assert.equal(options.maxWorkers, 1);
         assert.equal(options.fileParallelism, false);
@@ -133,7 +149,7 @@ describe('REQ-AGENT-052 AC6: managed safe local checks', () => {
       }
     `);
     for (const file of ['selected.test.ts', 'unselected.test.ts']) writeFileSync(join(root, file), '');
-    const result = run(root, ['vitest', '--tail=12', 'selected.test.ts']);
+    const result = run(root, ['vitest', '--tail=12', 'selected.test.ts'], { NODE_COMPILE_CACHE: join(root, 'session-cache') });
     assert.equal(result.status, 0, result.stderr || result.stdout);
     assert.equal(result.stdout, 'selected test ran\n');
     const nodeSuite = run(root, ['vitest', '--node-suite', 'selected.test.ts'], { EXPECT_NODE_SUITE: '1' });

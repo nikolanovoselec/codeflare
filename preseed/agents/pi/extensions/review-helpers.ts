@@ -958,13 +958,15 @@ export function reviewerLaunchProblems(args: Record<string, unknown> | undefined
   const expectedOutput = `output_file=/tmp/codeflare-pr-${window.prNumber}-${window.head.slice(0, 12)}-${lane}.md`;
   const prompt = typeof args?.prompt === "string" ? args.prompt : "";
   const lines = prompt.split(/\r?\n/).map(line => line.trim());
+  const scopes = lines.filter(line => /^scope\s*=/i.test(line));
+  const windows = lines.filter(line => /^review_(?:base|range)\s*=/i.test(line));
   const outputs = reviewerOutputAssignments(prompt);
   return [
     ...(args?.run_in_background === true ? [] : ["run_in_background must be true"]),
     ...(args?.inherit_context === false ? [] : ["inherit_context must be false"]),
     ...(args?.max_turns === undefined ? [] : ["max_turns must be omitted"]),
-    ...(lines.includes("scope=diff") ? [] : ["prompt must include exact scope=diff"]),
-    ...(lines.includes(expectedScope) ? [] : [`prompt must include exact ${expectedScope}`]),
+    ...(scopes.length === 1 && scopes[0] === "scope=diff" ? [] : ["prompt must include exactly one scope assignment: scope=diff"]),
+    ...(windows.length === 1 && windows[0] === expectedScope ? [] : [`prompt must include exactly one base or range assignment: ${expectedScope}`]),
     ...(outputs.length === 1 && outputs[0] === expectedOutput ? [] : [`prompt must include exactly one output assignment: ${expectedOutput}`]),
   ];
 }

@@ -1773,6 +1773,18 @@ try {
         || toolbar.getBoundingClientRect().top !== top) throw Error(width + ': Storage must grow, then scroll files only');
     zone.innerHTML = file;
     if (storage.offsetHeight !== small) throw Error(width + ': Storage did not shrink after navigating back');
+    if (width <= 640) {
+      // Compact Vibe gives the sheet a definite height even for a single file.
+      const available = fullFrame.height;
+      storage.style.height = storage.style.maxHeight = available + 'px';
+      storage.style.setProperty('--storage-available', available + 'px');
+      const sheet = storage.getBoundingClientRect();
+      if (Math.abs(sheet.bottom - doc.defaultView.innerHeight) > 1 || Math.abs(sheet.height - available) > 1
+          || sheet.bottom - zone.getBoundingClientRect().bottom > 20) {
+        throw Error(width + ': expanded phone Storage must fill the sheet down to its footer');
+      }
+      storage.style.removeProperty('height');
+    }
     storage.style.width = '360px';
     storage.style.maxHeight = '184px';
     storage.style.setProperty('--storage-available', '184px');
@@ -3804,12 +3816,17 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   const workflowEditor = "document.querySelector('pi-web-app')?.shadowRoot?.querySelector('prompt-editor')";
   const workflowButtons = `((${workflowEditor})?.shadowRoot)`;
   const workflowButton = label => `${workflowButtons}?.querySelector('button[aria-label="${label}"]')`;
-  const waitForWorkflowButtons = () => until('Loop and Goal sit next to Reasoning, disabled before a state snapshot', () => page(`(() => {
+  const validatorButton = workflowButton('Validator');
+  const waitForWorkflowButtons = () => until('Reasoning → Todo → Validator → Loop → Goal, disabled before a state snapshot', () => page(`(() => {
     const thinking = ${workflowButtons}?.querySelector('[data-composer-action="thinking"]');
     const loop = ${workflowButton('Loop')};
     const goal = ${workflowButton('Goal')};
     const todo = ${workflowButton('Todo')};
-    return !!todo && !!loop && !!goal && thinking?.nextElementSibling === todo && todo.nextElementSibling === loop && loop.nextElementSibling === goal
+    const validator = ${validatorButton};
+    return !!todo && !!validator && !!loop && !!goal && thinking?.nextElementSibling === todo && todo.nextElementSibling === validator
+      && validator.nextElementSibling === loop && loop.nextElementSibling === goal && validator.disabled
+      && validator.querySelector('path')?.getAttribute('d') === 'M11,10H5L3,8L5,6H11V3L12,2L13,3V4H19L21,6L19,8H13V10H19L21,12L19,14H13V20A2,2 0 0,1 15,22H9A2,2 0 0,1 11,20V10Z'
+      && /task/i.test(validator.title) && /check/i.test(validator.title)
       && todo.disabled && loop.disabled && goal.disabled
       && todo.title === 'View tasks for this conversation' && loop.title === 'Enable loop for active To-Do tasks'
       && goal.title === 'Create a goal for the agent to work against';
@@ -3820,6 +3837,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     const root = document.documentElement;
     root.style.setProperty('--codeflare-prompt-focus', '#123456');
     root.dataset.codeflareTodoState = 'none';
+    root.dataset.codeflareValidatorState = 'paused';
     root.dataset.codeflareLoopState = 'enabled';
     root.dataset.codeflareGoalState = 'none';
   })()`);
@@ -3835,7 +3853,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   try {
     await until('phone composer controls are visible and reachable', () => page(`(() => {
       const root = ${workflowButtons};
-      const controls = [root?.querySelector('[data-composer-action="thinking"]'), ${workflowButton('Todo')}, ${workflowButton('Loop')}, ${workflowButton('Goal')}];
+      const controls = [root?.querySelector('[data-composer-action="thinking"]'), ${workflowButton('Todo')}, ${validatorButton}, ${workflowButton('Loop')}, ${workflowButton('Goal')}];
       return controls.every(button => {
         if (!button?.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || button.disabled) return false;
         const { left, right, top, bottom, width, height } = button.getBoundingClientRect();
@@ -3852,6 +3870,37 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   } finally {
     await send('Emulation.clearDeviceMetricsOverride');
     await afterRender();
+  }
+  await verifyComposerFit();
+  async function verifyComposerFit() {
+    for (const width of [320, 390, 640, 1024]) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height: 840, deviceScaleFactor: 1, mobile: false });
+      try {
+        await afterRender();
+        const geometry = await page(`(async () => {
+          const editor = ${workflowEditor}, root = editor.shadowRoot;
+          const saved = { canSteer: editor.canSteer, isCompacting: editor.isCompacting, canStop: editor.canStop };
+          const visible = action => !!root.querySelector('[data-composer-action="' + action + '"]')?.checkVisibility();
+          const output = [];
+          try {
+            for (const [canSteer, isCompacting] of [[false, false], [true, false], [false, true]]) {
+              Object.assign(editor, { canSteer, canStop: canSteer, isCompacting });
+              await editor.updateComplete;
+              const controls = [...root.querySelectorAll('.ui-composer-toolbar button')].filter(button => button.checkVisibility());
+              const fits = controls.every(button => {
+                const box = button.getBoundingClientRect();
+                return box.width > 0 && box.left >= 0 && box.right <= innerWidth + 0.5
+                  && button.contains(root.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+              });
+              output.push([fits, visible('send'), visible('queue'), visible('steer'), visible('stop')]);
+            }
+            return output;
+          } finally { Object.assign(editor, saved); await editor.updateComplete; }
+        })()`);
+        assert.deepEqual(geometry, [[true, true, false, false, true], [true, false, width > 640, true, true],
+          [true, false, true, false, true]], 'only duplicate queue action may collapse at ' + width);
+      } finally { await send('Emulation.clearDeviceMetricsOverride'); await afterRender(); }
+    }
   }
   const enter = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 };
   // Pass the browser object and options to fixed code, rather than composing a
@@ -3991,6 +4040,33 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         && view.state.selection.main.head === ${draft.length};
     })()`), Boolean);
   }
+  await page(`document.documentElement.dataset.codeflareValidatorState = 'enabled';
+    window.fixtureTodoDelay = true; (${workflowEditor}).replaceText('Keep my task note');`);
+  await press(workflowButton('Todo'));
+  const reason = 'Missing <login> evidence.';
+  await page(`document.dispatchEvent(new CustomEvent('codeflare-todo-list', { detail: {
+    requestId: window.fixtureTodoRequest, revision: 'validator', tasks: [
+      { id: 1, subject: 'Fix redirect', status: 'pending', blockedBy: [], validation: 'reopened', reason: ${JSON.stringify(reason)} },
+      { id: 2, subject: 'Lint', status: 'completed', blockedBy: [], validation: 'accepted' },
+      { id: 3, subject: 'Routing', status: 'completed', blockedBy: [], validation: 'checking' },
+      { id: 4, subject: 'Screenshot', status: 'completed', blockedBy: [], validation: 'unverified', reason: 'Missing phone evidence.' },
+    ] } })); window.fixtureTodoDelay = false;`);
+  await until('Todo shows the reason as text against the right task, not a child message', () => page(`(() => {
+    const panel = ${todoPanel};
+    const rows = [...panel.querySelectorAll('.codeflare-todo-row')].map(row => row.innerText);
+    return panel.matches(':popover-open') && !panel.querySelector('login')
+      && rows.some(text => text.includes('Fix redirect') && text.includes(${JSON.stringify(reason)}) && /reopened/i.test(text))
+      && rows.some(text => text.includes('Lint') && /accepted/i.test(text))
+      && rows.some(text => text.includes('Routing') && /checking/i.test(text))
+      && rows.some(text => text.includes('Screenshot') && /unverified/i.test(text) && text.includes('Missing phone evidence.'));
+  })()`), Boolean);
+  await press(`(${todoPanel}).querySelector('[aria-label="Update Tasks"]')`);
+  await until('Update Tasks preserves the draft and protects unaccepted work', () => page(`(${workflowEditor}).view.state.doc.toString()`),
+    draft => draft.startsWith('Keep my task note\n') && /update/i.test(draft) && /only completed tasks accepted/i.test(draft));
+  await page(`document.documentElement.dataset.codeflareTodoState = 'none'; (${workflowEditor}).replaceText('');`);
+  await press(workflowButton('Todo'));
+  assert.match(await page(`(${workflowEditor}).view.state.doc.toString()`), /only completed tasks accepted/i);
+  await page(`document.documentElement.dataset.codeflareValidatorState = 'paused'`);
   const idleDraft = 'Keep my task note\ncreate todos from open work and unfinished tasks, delete completed tasks';
   await page(`document.documentElement.dataset.codeflareTodoState = 'none';
     window.fixtureTodoRequest = undefined; (${workflowEditor}).replaceText('Keep my task note');`);
@@ -4436,8 +4512,57 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     assert.equal(await page(`${workflowButton('Goal')}.getAttribute('aria-pressed')`), 'true');
     assert.equal(await page(`(${workflowEditor}).view.state.doc.toString()`), 'Keep this draft');
   } finally { rejectWorkflowCommand = false; }
+  const validatorState = () => page(`(() => {
+    const button = ${validatorButton};
+    return { disabled: button.disabled, pressed: button.getAttribute('aria-pressed'),
+      alert: ${workflowButtons}.querySelector('[role="alert"]').textContent,
+      accent: getComputedStyle(button).backgroundColor === getComputedStyle(${workflowButton('Goal')}).backgroundColor };
+  })()`);
+  await until('paused Validator can resume', validatorState, state => !state.disabled && state.pressed === 'false');
+  await press(validatorButton);
+  await until('Enter requests validation for the attached session', () => workflowCommands.length, length => length >= 6);
+  assert.deepEqual(workflowCommands[5], { cwd, text: '/validator resume' });
+  await until('command acknowledgement cannot enable validation', validatorState, state => !state.disabled && !state.alert && state.pressed === 'false');
+  await page(`document.documentElement.dataset.codeflareValidatorState = 'enabled'`);
+  await until('confirmed Validator uses the active Goal accent', validatorState, state => state.pressed === 'true' && state.accent);
+  for (const attr of ['data-codeflare-workflow-blocked', 'data-codeflare-conversation-change']) {
+    await page(`document.documentElement.setAttribute('${attr}', 'select')`);
+    await until('Validator disables during handoff or conversation change', validatorState, state => state.disabled);
+    await page(`${validatorButton}.click(); document.documentElement.removeAttribute('${attr}')`);
+    await until('current conversation restores Validator', validatorState, state => !state.disabled);
+  }
+  assert.equal(workflowCommands.length, 6);
+  rejectWorkflowCommand = true;
+  try {
+    await page(`${validatorButton}.click(); ${validatorButton}.click()`);
+    await until('failed command announced, no optimistic change or duplicate', validatorState,
+      state => !state.disabled && state.pressed === 'true' && /Validator/.test(state.alert));
+    assert.deepEqual(workflowCommands.slice(6), [{ cwd, text: '/validator pause' }]);
+    assert.equal(await page(`(${workflowEditor}).view.state.doc.toString()`), 'Keep this draft');
+  } finally { rejectWorkflowCommand = false; }
+  await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: false });
+  await send('Emulation.setTouchEmulationEnabled', { enabled: true });
+  try {
+    await afterRender();
+    const point = await page(`(() => {
+      const box = ${validatorButton}.getBoundingClientRect();
+      return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    })()`);
+    await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+    await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await until('touch sends one pause and keeps the confirmed state until the report arrives', validatorState,
+      state => workflowCommands.length >= 8 && !state.disabled && !state.alert && state.pressed === 'true');
+    assert.deepEqual(workflowCommands.slice(7), [{ cwd, text: '/validator pause' }]);
+    await page(`document.documentElement.dataset.codeflareValidatorState = 'paused'`);
+    await until('native pause is reflected without changing the draft', validatorState, state => state.pressed === 'false');
+    assert.equal(await page(`(${workflowEditor}).view.state.doc.toString()`), 'Keep this draft');
+  } finally {
+    await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    await send('Emulation.clearDeviceMetricsOverride');
+  }
+  await page(`delete document.documentElement.dataset.codeflareValidatorState`);
   await page(`(${workflowEditor}).replaceText(''); delete document.documentElement.dataset.codeflareLoopState; delete document.documentElement.dataset.codeflareGoalState;`);
-  await until('state loss disables both workflow controls', () => page(`${workflowButton('Loop')}?.disabled && ${workflowButton('Goal')}?.disabled`), Boolean);
+  await until('state loss disables Validator, Loop and Goal', () => page(`${validatorButton}?.disabled && ${workflowButton('Loop')}?.disabled && ${workflowButton('Goal')}?.disabled`), Boolean);
 
   async function click(selector) {
     const point = await until(`visible stock control ${selector}`, () => page(`(() => {
@@ -4637,7 +4762,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       await editor.updateComplete;
       const root = editor.shadowRoot;
       const model = root.querySelector('[data-composer-action="model"]');
-      const controls = [${workflowButton('Todo')}, ${workflowButton('Loop')}, ${workflowButton('Goal')}];
+      const controls = [${workflowButton('Todo')}, ${validatorButton}, ${workflowButton('Loop')}, ${workflowButton('Goal')}];
       return model.scrollWidth > model.clientWidth && model.clientWidth > 0
         && getComputedStyle(model).direction === 'rtl' && getComputedStyle(model).textOverflow === 'ellipsis'
         && controls.every(button => button.checkVisibility() && button.getBoundingClientRect().right <= innerWidth);
@@ -4869,6 +4994,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           && Math.abs(button.getBoundingClientRect().right - chevron.getBoundingClientRect().left) <= 1;
       })()`), Boolean);
       await verifyEventsSeparator('Desktop Events off', false);
+      await verifyLoopWait();
       await press(eventsToggle);
       await until('Events toggle reveals existing event groups and shows its active style', () => page(`(() => {
         const button = ${eventsToggle}, group = ${eventGroup};
@@ -4928,6 +5054,138 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       })()`), Boolean);
     } finally {
       await page(`(${appRoot}).querySelector('chat-view').messages = ${JSON.stringify(setupEvents)}`);
+    }
+  }
+  async function verifyLoopWait() {
+    // REQ-AGENT-325: a tool-only turn can terminate without any assistant text.
+    const reason = 'Run /reload and reply <ready>.';
+    const resultText = `The loop is stopped until a person replies or the work you named wakes you; the human sees: ${reason}. Do not look for other work in the meantime.`;
+    await page(`(async () => {
+      const view = ${appRoot}.querySelector('chat-view');
+      const layout = ${activityRoot}.host;
+      window.beforeLoopWait = { messages: view.messages, status: layout.status, activity: layout.activity };
+      layout.status = { ...layout.status, isStreaming: true };
+      layout.activity = { phase: 'idle' };
+      view.messages = [{ role: 'assistant', parts: [{ type: 'thinking', text: 'No visible reply' }] }];
+      await Promise.all([layout.updateComplete, view.updateComplete]);
+    })()`);
+    try {
+      await page(`document.documentElement.dataset.codeflareAgents = '1 agent working · 2 queued'`);
+      await until('silent streaming still shows foreground activity with Events hidden', () => page(`(() => {
+        const dock = ${activityRoot}.querySelector('.activity-dock');
+        return dock?.checkVisibility() && !!dock.textContent.trim() && !(${eventsToggle}).matches('[aria-pressed="true"]');
+      })()`), Boolean);
+      await afterRender();
+      assert.equal(await agentBadge(), null, 'background counts cannot replace the silent foreground badge');
+      await page(`(async () => {
+        const view = ${appRoot}.querySelector('chat-view');
+        const layout = ${activityRoot}.host;
+        layout.status = { isStreaming: false, pendingMessageCount: 0 };
+        view.messages = [...view.messages, { role: 'tool', parts: [{ type: 'toolExecution', toolName: 'todo_loop_block',
+          toolCallId: 'wait', status: 'success', resultText: ${JSON.stringify(resultText)} }] }];
+        await Promise.all([layout.updateComplete, view.updateComplete]);
+      })()`);
+      await until('background counts return above the composer when silent streaming ends', () => page(`(() => {
+        const badge = ${activityRoot}.querySelector('.codeflare-agents');
+        const box = badge?.getBoundingClientRect();
+        const composer = (${workflowEditor}).getBoundingClientRect();
+        return badge?.checkVisibility() && badge.textContent === '1 agent working · 2 queued'
+          && badge.closest('[aria-live="polite"]') && box.top < composer.top && box.bottom < composer.bottom;
+      })()`), Boolean);
+      await page(`delete document.documentElement.dataset.codeflareAgents`);
+      await until('idle Vibe shows the literal wait reason, not a spinner or a hidden event', () => page(`(() => {
+        const root = ${appRoot}.querySelector('chat-view').shadowRoot;
+        const wait = [...root.querySelectorAll('pi-web-transcript-renderer')]
+          .map(host => host.shadowRoot?.querySelector('[role="status"]')).find(node => node?.checkVisibility());
+        return wait?.textContent.includes(${JSON.stringify(reason)}) && !wait.querySelector('ready')
+          && !${activityRoot}.querySelector('.activity-dock') && !root.querySelector('details.event-group')?.checkVisibility();
+      })()`), Boolean);
+      await page(`(async () => {
+        const view = ${appRoot}.querySelector('chat-view');
+        const text = (role, text) => ({ role, parts: [{ type: 'text', text }] });
+        view.messages = [text('assistant', 'A previous reply.'), text('user', 'Check this.'),
+          ...view.messages, text('user', 'Continue.')];
+        await view.updateComplete;
+      })()`);
+      await until('replayed wait matches the agent edge, text and speaker gaps without a tool view switch', () => page(`(() => {
+        const root = ${appRoot}.querySelector('chat-view').shadowRoot;
+        const reply = root.querySelector('article[data-speaker="assistant"]');
+        const prose = reply?.querySelector('formatted-text')?.shadowRoot?.querySelector('.enhanced-content p');
+        const [before, after] = root.querySelectorAll('article[data-speaker="user"]');
+        const renderer = root.querySelector('article.tool-execution-shell > pi-web-transcript-renderer');
+        const wait = renderer?.shadowRoot?.querySelector('[role="status"]');
+        if (!prose?.checkVisibility() || !wait?.checkVisibility() || !before || !after
+            || [...renderer.shadowRoot.querySelectorAll('button')].some(button => button.checkVisibility())) return false;
+        const row = renderer.closest('article');
+        const same = (a, b, properties) => properties.every(key => getComputedStyle(a)[key] === getComputedStyle(b)[key]);
+        const bounds = node => node.getBoundingClientRect();
+        const near = (a, b) => Math.abs(a - b) < 1;
+        return same(row, reply, ['borderLeft', 'backgroundColor', 'borderRadius'])
+          && getComputedStyle(row).borderLeftWidth === '2px'
+          && same(wait, prose, ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'color', 'textAlign'])
+          && near(bounds(row).width, bounds(reply).width) && near(bounds(wait).left, bounds(prose).left)
+          && near(bounds(wait).top - bounds(row).top, bounds(prose).top - bounds(reply).top)
+          && near(bounds(row).bottom - bounds(wait).bottom, bounds(reply).bottom - bounds(prose).bottom)
+          && near(bounds(row).top - bounds(before).bottom, 8) && near(bounds(after).top - bounds(row).bottom, 8);
+      })()`), Boolean);
+      const assistantEdge = await page(`getComputedStyle(${appRoot}.querySelector('chat-view').shadowRoot
+        .querySelector('article[data-speaker="assistant"]')).borderLeftColor`);
+      await page(`(async () => {
+        const view = ${appRoot}.querySelector('chat-view');
+        const wait = view.messages.find(message => message.role === 'tool');
+        view.messages = [structuredClone(wait), { role: 'tool', parts: [{ type: 'toolExecution', toolName: 'subagent',
+          toolCallId: 'wait-maintenance', status: 'success', resultText: 'Routine work finished' }] }];
+        await view.updateComplete;
+      })()`);
+      await until('restored Loop wait survives maintenance exactly once without tool instructions', () => page(`(() => {
+        const root = ${appRoot}.querySelector('chat-view').shadowRoot;
+        const visible = [...root.querySelectorAll('pi-web-transcript-renderer')]
+          .map(host => host.shadowRoot?.querySelector('[role="status"]')).filter(node => node?.checkVisibility());
+        return visible.length === 1 && visible[0].innerText.includes(${JSON.stringify(reason)})
+          && !/Do not look|the human sees|Routine work finished/.test(visible[0].innerText)
+          && !root.querySelector('details.event-group')?.checkVisibility();
+      })()`), Boolean);
+      for (const [toolName, label] of [['goal_complete', 'Goal complete'], ['goal_blocked', 'Goal blocked']]) {
+        // A saved Goal can end with only a tool result. Neither an earlier
+        // assistant row nor a later message may be needed to reveal it.
+        const detail = toolName === 'goal_complete'
+          ? 'Checked <checkout>.\n' + 'Verified a separate route.\n'.repeat(50) + 'Last finding: invalid scope.'
+          : 'Confirm the <checkout> before retrying.';
+        const terminal = { role: 'tool', parts: [{ type: 'toolExecution', toolName, toolCallId: toolName,
+          status: 'success', resultText: `${label}: ${detail}` }] };
+        const visibleOutcome = () => page(`(() => {
+          const root = ${appRoot}.querySelector('chat-view').shadowRoot;
+          const outcomes = [...root.querySelectorAll('pi-web-transcript-renderer')]
+            .map(host => host.shadowRoot?.querySelector('[role="status"]')).filter(node => node?.checkVisibility());
+          const outcome = outcomes[0];
+          if (outcomes.length !== 1 || !outcome.textContent.includes(${JSON.stringify(label)})
+            || !outcome.textContent.includes(${JSON.stringify(detail)}) || outcome.querySelector('checkout')) return false;
+          const renderer = outcome.getRootNode();
+          const edge = getComputedStyle(renderer.host.closest('article'));
+          return edge.borderLeftWidth === '2px' && edge.borderLeftColor === ${JSON.stringify(assistantEdge)}
+            && ![...renderer.querySelectorAll('button')].some(button => button.checkVisibility())
+            && !root.querySelector('details.event-group')?.checkVisibility();
+        })()`);
+        await page(`(${appRoot}).querySelector('chat-view').messages = [${JSON.stringify(terminal)}]`);
+        await until(label + ' shows the full answer without a subsequent reply', visibleOutcome, Boolean);
+        await page(`(${appRoot}).querySelector('chat-view').messages = [${JSON.stringify(terminal)},
+          { role: 'tool', parts: [{ type: 'toolExecution', toolName: 'subagent', toolCallId: 'maintenance',
+            status: 'success', resultText: 'Routine maintenance finished' }] }]`);
+        await afterRender();
+        await until(label + ' survives restored history and maintenance', visibleOutcome, Boolean);
+      }
+    } finally {
+      await page(`(async () => {
+        const view = ${appRoot}.querySelector('chat-view');
+        const layout = ${activityRoot}.host;
+        const { messages, status, activity } = window.beforeLoopWait;
+        delete window.beforeLoopWait;
+        delete document.documentElement.dataset.codeflareAgents;
+        view.messages = messages;
+        layout.status = status;
+        layout.activity = activity;
+        await Promise.all([layout.updateComplete, view.updateComplete]);
+      })()`);
     }
   }
   async function verifyVibeHistoryMenus() {

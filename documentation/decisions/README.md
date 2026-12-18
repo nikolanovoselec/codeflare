@@ -187,6 +187,7 @@ Current-scope annotations and Context source anchors support only the named curr
 | [AD162](#ad162-recorded-capability-profile-administration-replacement) | Recorded capability-profile administration replacement | [AD74](#ad74-enterprise-llm-transport-on-the-ai-gateway-rest-api)’s recorded 2026-09-05 amendment adds immutable active profiles and administration boundaries without certifying the historical catalog inventory. | Historical/provenance | Redirect anchor |
 | [AD163](#ad163-recorded-discovered-compatibility-transport-replacement) | Recorded discovered compatibility transport replacement | [AD74](#ad74-enterprise-llm-transport-on-the-ai-gateway-rest-api)’s recorded 2026-09-13 amendment binds new compatibility discovery to saved compat wire contracts, retaining historical assignment behavior. | Historical/provenance | Redirect anchor |
 | [AD164](#ad164-recorded-independent-capability-qualification-replacement) | Recorded independent-capability qualification replacement | [AD74](#ad74-enterprise-llm-transport-on-the-ai-gateway-rest-api)’s recorded 2026-09-13 clarification separates capability dimensions and legacy evidence without promoting missing receipts. | Historical/provenance | Redirect anchor |
+| [AD165](#ad165-temporary-todo-completion-hook) | Temporary Todo completion hook | Apply an image-only RPIV hook so deferred checks can reopen exactly the task they evaluated. | Architecture | Proposed |
 
 ---
 
@@ -4624,6 +4625,20 @@ Upstream nominal query-header/resource paths are not rebound by this narrow seam
 **Current-source qualification:** Current schema-2 mapping decoder keeps independent fields; schema-1 legacy decoding/qualification remains separate. This proves representation boundaries, not completed receipt provenance, graduated reasoning fidelity or actual deployed capability.
 
 **Consequences:** This extraction separates one recorded replacement from the parent narrative while preserving the original text, dates, rationale and trade-offs there. It creates no runtime policy, rollout receipt, stronger guarantee or new actor authority; unsupported historical authority remains provenance debt.
+
+---
+
+### AD165: Temporary Todo completion hook
+
+**Category:** Architecture
+
+**Status:** Proposed for review with the change.
+
+**Context:** `tool_call` sees arguments, not the merged row. A `tool_result` observer runs too late to reject an update. Rewriting history or recreating a task would lose either later work or the identity referenced by blockers. The [upstream proposal](https://github.com/juicesharp/rpiv-mono/pull/401) closes that gap.
+
+**Decision:** During image preparation only, apply the upstream completion guard to the locked RPIV Todo package before warming. Accept only the reviewed original or fully prepared bytes. Keep the existing session store, branch snapshots and model-facing transition table. Do not revive the [retired isolation override](#ad100-pin-the-upstream-rpiv-todo-session-isolation-fix) or ship an install hook in the seed.
+
+**Consequences:** Incompatible installations cannot enable Validator. When the pinned upstream version passes the same admission, deferred reopen and replay checks unmodified, remove the transform, image wiring and compatibility-only checks in that update. Keep behavioral tests.
 
 ---
 

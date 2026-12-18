@@ -1,4 +1,4 @@
-import { activateStatusBars } from './status-bars.js';
+import { activateStatusBars, workflowResultRenderer } from './status-bars.js';
 import { activateTranscriptIntent } from './transcript-intent.js';
 
 // The pinned stock notice uses identical markup for stale and failed refreshes
@@ -145,7 +145,14 @@ function workflowIcon(d) {
   return svg;
 }
 
-const idleTodoDraft = 'create todos from open work and unfinished tasks, delete completed tasks';
+function todoCleanupDraft(page, request) {
+  const cleanup = page.dataset.codeflareValidatorState === 'enabled'
+    ? 'delete only completed tasks accepted by Validator' : 'delete completed tasks';
+  return `${request}, ${cleanup}`;
+}
+
+const validationLabels = { checking: 'Checking', accepted: 'Accepted', reopened: 'Reopened', unverified: 'Unverified' };
+const todoLabels = { pending: 'Pending', in_progress: 'In progress', completed: 'Complete' };
 
 function appendTodoDraft(view, text) {
   const end = view.state.doc.length;
@@ -182,7 +189,8 @@ function mountTodoPopup({ anchor, editor, canAct, page, lifetimeSignal }) {
   const render = tasks => {
     if (!popup) return;
     const { panel, owner, observer } = popup;
-    const active = tasks?.filter(task => task.status !== 'completed') ?? [];
+    const unfinished = task => task.status !== 'completed' || task.validation === 'checking' || task.validation === 'unverified';
+    const active = tasks?.filter(unfinished) ?? [];
     const actionsAvailable = active.length > 0 && Boolean(canAct());
     const projection = tasks === undefined ? 'loading' : JSON.stringify(tasks);
     const sameRows = popup.projection === projection;
@@ -208,11 +216,11 @@ function mountTodoPopup({ anchor, editor, canAct, page, lifetimeSignal }) {
           if (popup?.panel !== panel || !panel.contains(button) || !canAct() || !owner.view) return;
           const view = owner.view;
           close();
-          appendTodoDraft(view, text);
+          appendTodoDraft(view, label === 'Update Tasks' ? todoCleanupDraft(page, text) : text);
         });
         return button;
       };
-      group.append(action('Update Tasks', todoIcons.update, 'update and consolidate tasks if necessary, delete completed tasks'),
+      group.append(action('Update Tasks', todoIcons.update, 'update and consolidate tasks if necessary'),
         action('+ New Task', todoIcons.plus, 'create a new todo task: '));
       actions.append(group);
       heading.append(actions);
@@ -225,14 +233,16 @@ function mountTodoPopup({ anchor, editor, canAct, page, lifetimeSignal }) {
     const activeIds = new Set(active.map(task => task.id));
     const list = element('div', 'codeflare-todo-list');
     if (!tasks?.length) list.append(element('div', 'codeflare-todo-row', tasks === undefined ? 'Loading tasks…' : tasks === null ? 'Tasks unavailable' : 'No open tasks'));
-    else for (const task of [...active, ...tasks.filter(task => task.status === 'completed')]) {
+    else for (const task of [...active, ...tasks.filter(task => !unfinished(task))]) {
       const blockers = task.blockedBy.filter(id => activeIds.has(id));
       const row = element('div', 'codeflare-todo-row');
-      const icon = workflowIcon(todoIcons[task.status !== 'completed' && blockers.length ? 'pending' : task.status]);
+      const pending = task.status === 'completed' && unfinished(task);
+      const icon = workflowIcon(todoIcons[pending || (task.status !== 'completed' && blockers.length) ? 'pending' : task.status]);
       const text = element('span', 'codeflare-todo-text');
       text.append(element('span', '', task.subject), element('span', 'codeflare-todo-detail',
         `#${task.id}${blockers.length ? ` · Waiting for ${blockers.map(id => `#${id}`).join(', ')}` : ''}`));
-      const status = task.status === 'completed' ? 'Complete' : blockers.length ? 'Blocked' : task.status === 'in_progress' ? 'In progress' : 'Pending';
+      if (task.reason) text.append(element('span', 'codeflare-todo-detail', task.reason));
+      const status = validationLabels[task.validation] ?? (task.status !== 'completed' && blockers.length ? 'Blocked' : todoLabels[task.status]);
       row.append(icon, text, element('span', 'codeflare-todo-detail codeflare-todo-status', status));
       list.append(row);
     }
@@ -332,6 +342,8 @@ function activateWorkflowButtons({ lifetimeSignal, selection }) {
   const controls = [
     { label: 'Todo', tooltip: 'View tasks for this conversation', state: 'data-codeflare-todo-state', active: 'active', empty: 'none',
       path: 'M10 21H5C3.89 21 3 20.11 3 19V5C3 3.89 3.89 3 5 3H19C20.11 3 21 3.89 21 5V10.33C20.7 10.21 20.37 10.14 20.04 10.14C19.67 10.14 19.32 10.22 19 10.37V5H5V19H10.11L10 19.11V21M7 9H17V7H7V9M7 17H12.11L14 15.12V15H7V17M7 13H16.12L17 12.12V11H7V13M21.7 13.58L20.42 12.3C20.21 12.09 19.86 12.09 19.65 12.3L18.65 13.3L20.7 15.35L21.7 14.35C21.91 14.14 21.91 13.79 21.7 13.58M12 22H14.06L20.11 15.93L18.06 13.88L12 19.94V22Z' },
+    { label: 'Validator', tooltip: 'Independently check completed tasks and reopen any that need work', state: 'data-codeflare-validator-state', active: 'enabled', resume: 'paused',
+      path: 'M11,10H5L3,8L5,6H11V3L12,2L13,3V4H19L21,6L19,8H13V10H19L21,12L19,14H13V20A2,2 0 0,1 15,22H9A2,2 0 0,1 11,20V10Z' },
     { label: 'Loop', tooltip: 'Enable loop for active To-Do tasks', state: 'data-codeflare-loop-state', active: 'enabled', resume: 'paused',
       path: 'M17,17H7V14L3,18L7,22V19H19V13H17M7,7H17V10L21,6L17,2V5H5V11H7V7Z' },
     { label: 'Goal', tooltip: 'Create a goal for the agent to work against', state: 'data-codeflare-goal-state', active: 'active', resume: 'resumable', empty: 'none',
@@ -404,7 +416,7 @@ function activateWorkflowButtons({ lifetimeSignal, selection }) {
       const state = page.getAttribute(control.state);
       if (control.label === 'Todo') {
         if (state === control.empty) {
-          if (editor?.view) appendTodoDraft(editor.view, idleTodoDraft);
+          if (editor?.view) appendTodoDraft(editor.view, todoCleanupDraft(page, 'create todos from open work and unfinished tasks'));
           return;
         }
         if (state !== control.active) return;
@@ -482,6 +494,14 @@ function activateWorkflowButtons({ lifetimeSignal, selection }) {
 export function observeUserRowSpacing(root) {
   const marker = 'data-codeflare-after-user-row';
   const transition = 'data-codeflare-speaker-transition';
+  // The tool body lives in a separate shadow root. Mirror its confirmed state
+  // on the renderer so the existing spacing observer sees live changes too.
+  const standalone = 'article.tool-execution-shell > pi-web-transcript-renderer';
+  const markResult = host => host.classList.toggle('codeflare-result-renderer',
+    !!host.shadowRoot?.querySelector('.codeflare-workflow-result'));
+  const onLayout = ({ target }) => {
+    if (target.matches(standalone)) markResult(target);
+  };
   const refresh = () => {
     const transcript = root.querySelector('.chat');
     if (!transcript) return;
@@ -492,7 +512,7 @@ export function observeUserRowSpacing(root) {
       let speaker;
       if (row.matches('article:has(formatted-text.codeflare-questionnaire)')) speaker = 'questionnaire';
       else if (row.matches('article[data-speaker="user"]')) speaker = 'user';
-      else if (row.matches('article[data-speaker="assistant"]')) speaker = 'assistant';
+      else if (row.matches('article[data-speaker="assistant"], article:has(> .codeflare-result-renderer)')) speaker = 'assistant';
       const userSide = role => role === 'user' || role === 'questionnaire';
       row.toggleAttribute(marker, userSide(speaker) && userSide(previous));
       row.toggleAttribute(transition, (userSide(speaker) && previous === 'assistant')
@@ -500,11 +520,15 @@ export function observeUserRowSpacing(root) {
       previous = speaker;
     }
   };
+  root.addEventListener('content-layout-changed', onLayout, true);
+  for (const host of root.querySelectorAll(standalone)) markResult(host);
   const observer = new MutationObserver(refresh);
   observer.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
   refresh();
   return () => {
     observer.disconnect();
+    root.removeEventListener('content-layout-changed', onLayout, true);
+    for (const host of root.querySelectorAll('.codeflare-result-renderer')) host.classList.remove('codeflare-result-renderer');
     for (const row of root.querySelectorAll(`[${marker}], [${transition}]`)) {
       row.removeAttribute(marker);
       row.removeAttribute(transition);
@@ -599,10 +623,12 @@ export default {
     hideStaleConversationNotice(context);
     hideEmptySessionTitle(context);
     fixVibeNavigation(context);
+    const embedded = location.pathname.startsWith('/api/pi-web/');
     return { contributions: {
+      transcriptRenderers: embedded ? [workflowResultRenderer(context.html)] : [],
       stylesheets: [
         { id: 'footer', url: new URL('./footer.css', import.meta.url).href },
-        ...(location.pathname.startsWith('/api/pi-web/')
+        ...(embedded
           ? [{ id: 'mono', url: new URL('/fonts/mono.css', import.meta.url).href }]
           : []),
       ],

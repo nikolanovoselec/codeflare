@@ -1,8 +1,8 @@
 # Full build/update without provider LLMs
 
-Load this for the Full repo semantic flow: Pi `subagent` tool calls produce semantic chunks for docs/papers/images, then Graphify consumes the local semantic fragments and rebuilds locally. Use this only after the user has chosen Full repo semantic (see the core skill's "Mandatory graph refresh choice") and the post-detection cost/count confirmation has passed.
+Load this for the Full repo semantic flow: Pi `subagent` tool calls produce semantic chunks for docs/papers/images, then Graphify consumes the local semantic fragments and rebuilds locally. Use this only after the user has chosen Full repo semantic (see the mandatory graph refresh choice in `maintenance.md`) and the post-detection cost/count confirmation has passed.
 
-The AST-only and Architecture builds do not need this file - they run `build-graphify-ast.sh` / `build-graphify-architecture.sh` directly (see the core skill). This file is for the semantic merge on top of an AST baseline.
+The AST-only and Architecture builds do not need this file - they run `build-graphify-ast.sh` / `build-graphify-architecture.sh` directly (see `maintenance.md`). This file is for the semantic merge on top of an AST baseline.
 
 ## Step 1 — create semantic file list
 

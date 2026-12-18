@@ -152,7 +152,7 @@ Same regex applies to ADR `Context:` blocks in `documentation/decisions/README.m
 
 ### Per-anchor validation — Phase 7a is the canonical implementation
 
-During `/sdd init`, anchor validation is performed by the Phase 7a verifier (`~/.claude/skills/sdd-init/references/verify-source-anchors.py`), and this skill's row 17 (CQ-SOURCE) consumes the resulting JSON (`.verify-anchors.json`) rather than re-deriving — see `sdd-init/SKILL.md` step 7. The agent never claims "I checked the anchors" without the verifier output line in the commit body; that self-attestation is **CRITICAL `phase-7a-self-attestation`**.
+During `/sdd init`, anchor validation is performed by the Phase 7a verifier (`~/.claude/skills/sdd-init/references/verify-source-anchors.py`), and this skill's row 17 (CQ-SOURCE) consumes the resulting JSON (`.verify-anchors.json`) rather than re-deriving — see `sdd-init/references/scaffold.md` step 7. The agent never claims "I checked the anchors" without the verifier output line in the commit body; that self-attestation is **CRITICAL `phase-7a-self-attestation`**.
 
 Outside `/sdd init` (steady-state PR-boundary review on an existing project), this skill performs the same checks inline using the same algorithm. Anchors on `@manual` ACs are included — supplemental evidence is still validated.
 
@@ -160,10 +160,9 @@ For each captured anchor:
 
 1. **Resolve symbol.** Use a focused `Grep` against `<path>`. Symbol not resolved → HIGH `spec-anchor-orphaned` listing REQ-ID, AC-N, the searched `<path>::<symbol>`. No auto-fix; escalate to `sdd/spec/.review-queue.md`.
 2. **Verify value (when `<value-pattern>` present).** Read the symbol's source body directly in the cited file. Grep for the literal `<value-pattern>`. Not found → HIGH `spec-value-drift` listing REQ-ID, AC-N, expected vs anything-found-in-symbol. No auto-fix; escalate.
-3. **Verify behaviour overlap (when `<value-pattern>` absent).** Compute token overlap between the AC text (content words ≥4 chars, stopwords excluded) and the symbol body. Overlap <3 tokens → MEDIUM `spec-behavior-orphaned`. Auto-fix in `auto`/`unleashed`: attempt to find a sibling symbol with stronger overlap in the same source file; on success, rewrite the anchor; otherwise escalate.
-4. **Verify the claim, not the vocabulary.** Overlap answers "is this the right symbol". It never answers "is the criterion true", and passing it discharges nothing. Read the resolved body and ask what the AC actually asserts: does anything there CONTRADICT it — a bound, a cap, an early return, a swallowed error, a default, a branch the claim does not admit? A contradiction on an `Implemented` REQ is HIGH `spec-claim-contradicted`, listing REQ-ID, AC-N, the asserted claim and the line that defeats it. No auto-fix — the correction is a behaviour change or a restatement, and which one is a judgment: escalate to `sdd/spec/.review-queue.md`.
+3. Verify that the resolved symbol actually implements the behavior, not whether its words match the AC. An unrelated implementation site is MEDIUM `spec-behavior-orphaned`. Only during authorized cleanup in `auto`/`unleashed`, correct a stale locator if the actual owner in the file is unambiguous. Otherwise escalate.
+4. Check the claim against the body even when a literal matched. Look for bounds, caps, early returns, swallowed errors, defaults or branches the AC excludes. A contradiction on an `Implemented` REQ is HIGH `spec-claim-contradicted`: report REQ-ID, AC-N, claim and defeating line. Never auto-fix; escalate for root triage.
 
-   An AC asserting "every X" against a body that caps X is the canonical instance, and it is invisible to step 3 by construction: the vocabulary overlaps *perfectly* — the cap is named in the same words as the claim it breaks — so the token check returns its strongest possible pass on the clearest possible falsehood. That case shipped: an AC reading "every unresolved reference is listed rather than a capped sample" sat `Implemented` above a `MAX_UNRESOLVED` slice, through four rounds of review, because both texts say "unresolved" and nothing was reading for meaning. The runtime that caught it had no rule to cite and named the finding itself.
 
 The Phase 7a verifier is the deterministic checker. Steady-state review uses focused source searches. Both paths produce findings of the same shape and follow the same escalation rule (NEVER silently rewrite; route to `.review-queue.md` with concrete Context + Recommendation).
 
@@ -172,7 +171,7 @@ The Phase 7a verifier is the deterministic checker. Steady-state review uses foc
 For every AC bullet without `<!-- @impl: ... -->`:
 
 - Skip clause: ACs carrying `<!-- @manual -->` are exempt — their behaviour cannot be source-anchored by construction, and the marker (not a REQ-level field) is the sanctioned record of that.
-- For other ACs: MEDIUM `ac-missing-source-anchor` listing REQ-ID, AC-N. Auto-fix in `auto`/`unleashed`: best-effort retrofit — extract symbol candidate by AC verb-phrase + Phase 5a community map; if a plausible symbol resolves AND overlap ≥3 tokens, write the anchor inline via Edit. Otherwise escalate to `sdd/spec/.review-queue.md` with the missing-anchor recommendation.
+- For other ACs: MEDIUM `ac-missing-source-anchor` listing REQ-ID, AC-N. Auto-fix in `auto`/`unleashed`: best-effort retrofit — extract symbol candidate by AC verb-phrase + Phase 5a community map; if direct evidence confirms an unambiguous owner and supports the claim, write the anchor inline via Edit. Otherwise escalate to `sdd/spec/.review-queue.md` with the missing-anchor recommendation.
 
 ### ADR Context anchors
 
@@ -211,7 +210,7 @@ MEDIUM:
 - CQ-1 Subclass A/B.
 - CQ-2 vendor drift.
 - CQ-3 content-loss revert.
-- CQ-SOURCE `spec-behavior-orphaned` (token overlap <3).
+- CQ-SOURCE `spec-behavior-orphaned` (unrelated implementation site).
 - `ac-missing-source-anchor` / `ac-missing-test-anchor` (AC without anchor and without `@manual`).
 - `adr-context-missing-source-anchor`.
 - `verification-field-marker-drift` (Verification field disagrees with the per-AC `@manual` markers).

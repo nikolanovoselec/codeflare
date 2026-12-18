@@ -1,0 +1,16 @@
+## Interactive discovery and recovery
+
+For a new task, open a fresh disposable browser context (e.g. `new_page` with `isolatedContext`). When continuity is needed, discover and verify the existing Cloudflare browser yourself. **Never ask the user for a browser session ID.** Begin at **1920×1080** and verify the viewport; resize smaller only for explicit responsive checks, then restore desktop size.
+
+1. Connect/discover the configured `chrome-devtools` MCP server using the runtime's exposed schema; inspect live tool names and input schemas before calls. Do not guess qualified names or arguments. In Pi, use the native `browser-run` override and `pi-mcp-adapter` skill for explicit connection and exact registered direct-tool activation.
+2. Call live `list_pages` before assuming page IDs. Reuse a verified tab for continuity or open a fresh isolated context with `new_page`, then keep that tab through login and testing. Treat `No page found` as a stale ID: list again, never reuse a cached tab ID blindly.
+3. Use a meaningful bounded long timeout supported by the discovered schema (120000 ms was successful for navigation). If `new_page` aborts, refresh discovery/list pages and check whether the intended isolated page exists before retrying. Never navigate an unrelated tab as recovery. Stop if that bounded recovery fails; report the operation, timeout and concrete sanitized error. An abort is not proof of credential expiry or an underlying transport cause.
+4. Preserve the configured command, CA, headers, credentials and retention settings. Do not request Pi reload, install `npx @latest`, change npm/symlinks/configuration, patch the SDK, write a custom CDP client, kill browsers/servers, or warm Pi/Enterprise compute sessions as browser recovery. Missing tools do not authorize authentication bypass. Performance traces may send URLs to Google's CrUX service; do not submit private URLs or sensitive traces without authorization.
+
+## Session lifetime and sequencing
+
+Finish long non-browser build and release prerequisites before requesting an OTP. Perform consecutive authorized owner actions in the same live browser context. After an idle interval, obtain live page inventory and verify protected access again; do not assume a cached page ID or prior login still works. Do not use blind keep-alive pings or export sessions to avoid reauthentication.
+
+The managed continuity profile uses `keep_alive=1200000` (twenty-minute provider inactivity), separately from fixed six-minute browser MCP/RPC budgets. Reconnect reuses the retained owner/session/generation/configuration-bound provider reference and existing browser context, not another account session or a fresh isolated context. Real browser activity may keep that provider session alive; acquisition time alone does not prove expiry. Do not add health pings or export cookies/profiles.
+
+Unavailable retained state is reported honestly; a new blank browser is not recovered login. Reconnection never authorizes replay of uncertain mutations or bypass of website expiry/revocation. Verify deployment and client adoption before assuming this profile is active. Historical six-minute context loss did not prove credential expiry or its underlying cause; request fresh authorized login only when current access requires it.

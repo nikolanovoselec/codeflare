@@ -80,6 +80,10 @@ export type ReviewWorkflowDecision =
 
 export function reviewCommandDecision(args: string): ReviewCommandDecision {
   const trimmed = args.trim();
+  // Only /review owns these options; /sdd clean shares the scope parser but has different flags.
+  const unsupported = trimmed.split(/\s+/).some(token =>
+    token.startsWith("--") && token !== "--deep" && token !== "--verify-high" && !resolveReviewScope(token));
+  if (unsupported) return { kind: "help" };
   const mode = resolveReviewScope(trimmed);
   if (!mode) return { kind: "help" };
   return { kind: "workflow", command: `/review ${trimmed}`, scope: scopeContract(mode) };

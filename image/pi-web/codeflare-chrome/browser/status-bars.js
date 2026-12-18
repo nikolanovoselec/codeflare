@@ -1,3 +1,29 @@
+// These tools can end a turn without another assistant reply. Rejections can
+// have a successful tool status too, so render only the confirmed result.
+export function workflowResultRenderer(html) {
+  const outcome = (label, pattern) => ({
+    placement: 'standalone',
+    render({ entry }) {
+      if (entry.status !== 'success' || typeof entry.resultText !== 'string') return;
+      const message = pattern.exec(entry.resultText)?.[1];
+      if (!message?.trim()) return;
+      return html`<div class="codeflare-workflow-result" role="status"><strong>${label}</strong> · ${message}</div>`;
+    },
+  });
+  const wait = outcome('Waiting', /^The loop is stopped until a person replies or the work you named wakes you; the human sees: (.{1,200})\. Do not look for other work in the meantime\.$/u);
+  const completed = outcome('Goal complete', /^Goal complete: (.+)$/s);
+  const blocked = outcome('Goal blocked', /^Goal blocked: (.+)$/s);
+  return {
+    id: 'workflow-result', target: 'tool',
+    resolve(name, next) {
+      if (name === 'todo_loop_block') return wait;
+      if (name === 'goal_complete') return completed;
+      if (name === 'goal_blocked') return blocked;
+      return next();
+    },
+  };
+}
+
 // The pinned stock components use open shadow roots but expose no footer slot.
 export function activateStatusBars({ lifetimeSignal }) {
   const shell = document.querySelector('pi-web-app')?.shadowRoot;

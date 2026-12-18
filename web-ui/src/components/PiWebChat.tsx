@@ -18,16 +18,17 @@ type ConversationFeedback = {
 type WorkflowState = {
   agents?: string;
   todo: 'active' | 'none' | 'unavailable';
+  validator: 'enabled' | 'paused' | 'unavailable';
   loop: 'enabled' | 'paused' | 'unavailable';
   goal: 'active' | 'resumable' | 'none' | 'unavailable';
 };
 
 function parseWorkflowState(raw: string): WorkflowState | undefined {
-  if (raw.length > 128) return;
+  if (raw.length > 160) return;
   try {
     const message = JSON.parse(raw);
-    if (message?.type !== 'workflow-state' || Object.keys(message).some(key => !['type', 'loop', 'goal', 'todo', 'running', 'queued'].includes(key))) return;
-    const { loop, goal, todo = 'unavailable', running, queued } = message;
+    if (message?.type !== 'workflow-state' || Object.keys(message).some(key => !['type', 'loop', 'goal', 'todo', 'validator', 'running', 'queued'].includes(key))) return;
+    const { loop, goal, todo = 'unavailable', validator = 'unavailable', running, queued } = message;
     let agents: string | undefined;
     if (running !== undefined || queued !== undefined) {
       if (![running, queued].every(n => Number.isSafeInteger(n) && n >= 0 && n <= 999999)) return;
@@ -37,11 +38,28 @@ function parseWorkflowState(raw: string): WorkflowState | undefined {
     }
     if ((loop === 'enabled' || loop === 'paused' || loop === 'unavailable')
       && (goal === 'active' || goal === 'resumable' || goal === 'none' || goal === 'unavailable')
-      && (todo === 'active' || todo === 'none' || todo === 'unavailable')) return { loop, goal, todo, agents };
+      && (validator === 'enabled' || validator === 'paused' || validator === 'unavailable')
+      && (todo === 'active' || todo === 'none' || todo === 'unavailable')) return { loop, goal, todo, validator, agents };
   } catch { /* Invalid attention frames are ignored. */ }
 }
 
-type TodoTask = { id: number; subject: string; status: 'pending' | 'in_progress' | 'completed'; blockedBy: number[] };
+type TodoTask = {
+  id: number; subject: string; status: 'pending' | 'in_progress' | 'completed'; blockedBy: number[];
+  validation?: 'checking' | 'accepted' | 'reopened' | 'unverified'; reason?: string;
+};
+
+function validTodoTask(task: TodoTask): boolean {
+  if (!task || !Number.isSafeInteger(task.id) || typeof task.subject !== 'string'
+    || !['pending', 'in_progress', 'completed'].includes(task.status)
+    || !Array.isArray(task.blockedBy) || !task.blockedBy.every(Number.isSafeInteger)) return false;
+  const { validation, reason } = task;
+  if (Object.keys(task).length !== 4 + Number(validation !== undefined) + Number(reason !== undefined)) return false;
+  if (validation === undefined) return reason === undefined;
+  if (validation === 'checking' || validation === 'accepted') return task.status === 'completed' && reason === undefined;
+  if (validation !== 'unverified' && !(validation === 'reopened' && task.status !== 'completed')) return false;
+  return reason === undefined || (typeof reason === 'string' && reason.length <= 240 && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(reason));
+}
+
 type TodoMessage = { type: 'todo-list'; requestId: string; revision: string | null; tasks: TodoTask[] | null }
   | { type: 'todo-invalidated'; requestId: string };
 const todoRequestId = /^[A-Za-z0-9_-]{1,64}$/;
@@ -55,10 +73,8 @@ function parseTodoMessage(raw: string): TodoMessage | undefined {
     if (value.type === 'todo-invalidated' && Object.keys(value).length === 2) return value;
     if (value.type !== 'todo-list' || Object.keys(value).length !== 4
       || !(value.revision === null || typeof value.revision === 'string' && todoRequestId.test(value.revision))) return;
-    if (value.tasks !== null && (!Array.isArray(value.tasks) || !value.tasks.every((task: TodoTask) => task
-      && Object.keys(task).length === 4 && Number.isSafeInteger(task.id) && typeof task.subject === 'string'
-      && ['pending', 'in_progress', 'completed'].includes(task.status)
-      && Array.isArray(task.blockedBy) && task.blockedBy.every(Number.isSafeInteger)))) return;
+    if (value.tasks !== null && (!Array.isArray(value.tasks) || !value.tasks.every(validTodoTask)
+      || new TextEncoder().encode(JSON.stringify(value.tasks)).length > 65_536)) return;
     return value;
   } catch { /* Invalid frames never reach the editor. */ }
 }
@@ -413,6 +429,7 @@ function StockChatFrame(props: ConversationFeedback & { onConnectionChange?: PiW
     const clear = () => {
       root.removeAttribute('data-codeflare-agents');
       root.removeAttribute('data-codeflare-todo-state');
+      root.removeAttribute('data-codeflare-validator-state');
       root.removeAttribute('data-codeflare-loop-state');
       root.removeAttribute('data-codeflare-goal-state');
       root.removeAttribute('data-codeflare-workflow-blocked');
@@ -420,6 +437,7 @@ function StockChatFrame(props: ConversationFeedback & { onConnectionChange?: PiW
     if (state) {
       if (state.agents && !blocked) root.setAttribute('data-codeflare-agents', state.agents);
       root.setAttribute('data-codeflare-todo-state', state.todo);
+      root.dataset.codeflareValidatorState = state.validator;
       root.setAttribute('data-codeflare-loop-state', state.loop);
       root.setAttribute('data-codeflare-goal-state', state.goal);
     } else clear();
@@ -717,6 +735,10 @@ export default function PiWebChat(props: PiWebChatProps) {
     const source = attentionSource();
     if (!source) return;
     const url = new URL('_attention', source);
+    // Older Hosts require a query-free upgrade. Negotiate per attachment.
+    const versions = new URL(source).searchParams.getAll('cfWorkflow');
+    const withValidation = versions.length === 1 && versions[0] === '2';
+    if (withValidation) url.search = '?cfWorkflow=2';
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
     let socket: WebSocket | undefined;
     let retry: ReturnType<typeof setTimeout> | undefined;
@@ -800,12 +822,19 @@ export default function PiWebChat(props: PiWebChatProps) {
       client.onmessage = async event => {
         if (disposed || client !== socket || client.readyState !== WebSocket.OPEN || typeof event.data !== 'string') return;
         const state = parseWorkflowState(event.data);
-        if (state) { setWorkflowSnapshot({ source, state }); return; }
+        if (state) {
+          if (withValidation || state.validator === 'unavailable') setWorkflowSnapshot({ source, state });
+          return;
+        }
         const todoMessage = parseTodoMessage(event.data);
         if (todoMessage) {
+          if (todoMessage.type === 'todo-list' && todoMessage.tasks?.some(task => task.validation !== undefined)
+            && (!withValidation || !workflowSnapshot() || workflowSnapshot()?.state.validator === 'unavailable')) return;
           if (todo?.requestId === todoMessage.requestId && currentDocument(todo)) {
             clearTimeout(todoDeadline);
-            todo.doc.dispatchEvent(new CustomEvent(`codeflare-${todoMessage.type}`, { detail: todoMessage }));
+            const { doc } = todo;
+            if (todoMessage.type === 'todo-invalidated') todo = undefined;
+            doc.dispatchEvent(new CustomEvent(`codeflare-${todoMessage.type}`, { detail: todoMessage }));
           }
           return;
         }

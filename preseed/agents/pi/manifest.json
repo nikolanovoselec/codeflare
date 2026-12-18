@@ -120,6 +120,12 @@
       "advanced"
     ]
   },
+  "extensions/disk-pressure.ts": {
+    "modes": [
+      "default",
+      "advanced"
+    ]
+  },
   "extensions/graphify-helpers.ts": {
     "modes": [
       "default",
@@ -268,6 +274,24 @@
       "advanced"
     ]
   },
+  "extensions/todo-validator/agent.ts": {
+    "modes": [
+      "default",
+      "advanced"
+    ]
+  },
+  "extensions/todo-validator/index.ts": {
+    "modes": [
+      "default",
+      "advanced"
+    ]
+  },
+  "extensions/todo-validator/packet.ts": {
+    "modes": [
+      "default",
+      "advanced"
+    ]
+  },
   "extensions/subagent-resume-guard.ts": {
     "modes": [
       "default",
@@ -369,6 +393,26 @@
       "advanced"
     ]
   },
+  "skills/browser-run/references/interactive.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/browser-run/references/login.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/browser-run/references/reattach.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/browser-run/references/replacement.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
   "skills/browser-run/SKILL.md": {
     "modes": [
       "advanced"
@@ -412,6 +456,16 @@
     ]
   },
   "skills/graphify/references/vault-extraction-runbook.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/graphify/references/compatibility.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/graphify/references/maintenance.md": {
     "modes": [
       "advanced"
     ]
@@ -788,6 +842,18 @@
       "advanced"
     ]
   },
+  "skills/pr-workflow/references/create.md": {
+    "modes": [
+      "default",
+      "advanced"
+    ]
+  },
+  "skills/pr-workflow/references/review.md": {
+    "modes": [
+      "default",
+      "advanced"
+    ]
+  },
   "skills/pr-workflow/SKILL.md": {
     "modes": [
       "default",
@@ -800,6 +866,26 @@
     ]
   },
   "skills/review/scripts/resolve-project-root.mjs": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/review/references/deep.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/review/references/help.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/review/references/triage.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/review/references/verification.md": {
     "modes": [
       "advanced"
     ]

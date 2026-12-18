@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -27,8 +27,8 @@ const names = ['rpiv-advisor', 'rpiv-ask-user-question', 'rpiv-todo'];
 function runBump(failure, packageName = '@juicesharp/rpiv-advisor') {
   const questionnaireLane = packageName === '@juicesharp/rpiv-ask-user-question';
   const advisorLane = packageName === '@juicesharp/rpiv-advisor';
-  const current = questionnaireLane ? '2.12.0' : advisorLane ? '2.14.0' : '1.0.0';
-  const candidate = questionnaireLane ? '2.16.0' : advisorLane ? (failure === 'advisor-version' ? '2.16.1' : '2.16.0') : '1.0.1';
+  const current = questionnaireLane ? '2.12.0' : advisorLane ? '2.14.0' : '2.15.0';
+  const candidate = failure === 'advisor-version' || failure === 'todo-version' ? '2.16.1' : '2.16.0';
   const questionnaireVersion = questionnaireLane ? candidate : '2.12.0';
   const home = mkdtempSync(join(tmpdir(), 'rpiv-bump-gate-'));
   const repo = join(home, 'repo'); const remote = join(home, 'remote.git');
@@ -42,7 +42,7 @@ function runBump(failure, packageName = '@juicesharp/rpiv-advisor') {
     git('config', `url.file://${remote}.insteadOf`, 'https://x-access-token:fixture@github.com/fixture/repo.git');
     for (const file of ['scripts/ci/apply-pi-extension-pin.mjs', 'scripts/ci/semver-forward.mjs',
       'scripts/ci/pi-extension-receipt.mjs', 'scripts/ci/qualify-pi-extension.sh', 'scripts/patch-rpiv-host-peers.mjs', 'scripts/verify-rpiv-host-peers.mjs',
-      'scripts/patch-rpiv-question-timeout.mjs', 'scripts/rpiv-question-timeout.mjs', 'scripts/patch-rpiv-advisor-picker.mjs',
+      'scripts/patch-rpiv-todo-completion.mjs', 'scripts/patch-rpiv-question-timeout.mjs', 'scripts/rpiv-question-timeout.mjs', 'scripts/patch-rpiv-advisor-picker.mjs',
       'scripts/ci/smoke-openvscode-sidebar-image.mjs']) {
       mkdirSync(dirname(join(repo, file)), { recursive: true }); cpSync(join(ROOT, file), join(repo, file));
     }
@@ -95,6 +95,14 @@ function runBump(failure, packageName = '@juicesharp/rpiv-advisor') {
       }`);
     }
     // Authentic transforms plus a mocked SDK prove publication gating, not real-SDK compatibility.
+    const localModules = join(ROOT, 'preseed/agents/pi/node_modules');
+    const modules = existsSync(localModules) ? localModules : '/opt/codeflare/pi-agent/npm/node_modules';
+    const todo = join(repo, 'preseed/agents/pi/node_modules/@juicesharp/rpiv-todo');
+    for (const file of ['package.json', 'todo.ts', 'index.ts']) cpSync(join(modules, '@juicesharp/rpiv-todo', file), join(todo, file));
+    if (failure === 'todo-version') {
+      const file = join(todo, 'package.json');
+      writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file)), version: candidate }));
+    } else if (failure === 'todo-source') writeFileSync(join(todo, 'todo.ts'), '// unreviewed source drift');
     const advisor = join(repo, 'preseed/agents/pi/node_modules/@juicesharp/rpiv-advisor');
     const advisorArchive = join(ROOT, `host/__fixtures__/rpiv-advisor-${advisorLane ? '2.16.0' : '2.15.0'}.tgz`);
     assert.equal(createHash('sha256').update(readFileSync(advisorArchive)).digest('hex'),
@@ -160,7 +168,7 @@ for (const packageName of names.map(name => `@juicesharp/${name}`)) {
     assert.equal(result.status, 0, result.stderr);
     assert.notEqual(published, '');
     assert.deepEqual(manifests.map(manifest => manifest.dependencies), [
-      { [packageName]: ({ '@juicesharp/rpiv-ask-user-question': '2.16.0', '@juicesharp/rpiv-advisor': '2.16.0' })[packageName] ?? '1.0.1', 'unrelated-agent': '3.0.0' },
+      { [packageName]: '2.16.0', 'unrelated-agent': '3.0.0' },
       { 'unrelated-agent': '3.0.0' },
     ], 'the published candidate belongs to the extension tree; shared SDK startup must not require a duplicate installation');
   });
@@ -193,3 +201,12 @@ it('REQ-OPS-025: rejects candidate-modified locks before publication', () => {
   assert.match(result.stderr, /Qualified bump files differ from reconstruction/);
   assert.equal(published, '');
 });
+
+for (const failure of ['todo-version', 'todo-source']) {
+  it(`REQ-AGENT-341: Shadow Pins refuses ${failure} before publication`, () => {
+    const { result, published } = runBump(failure, '@juicesharp/rpiv-todo');
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /RPIV Todo/);
+    assert.equal(published, '');
+  });
+}

@@ -27,12 +27,29 @@ type WorkflowState = {
   running?: number;
   queued?: number;
   todo: 'active' | 'none' | 'unavailable';
+  validator: 'enabled' | 'paused' | 'unavailable';
   loop: 'enabled' | 'paused' | 'unavailable';
   goal: 'active' | 'resumable' | 'none' | 'unavailable';
 };
 const maxWorkflowReport = 4096;
 const maxTodoViewBytes = 64 * 1024;
-type TodoTask = { id: number; subject: string; status: 'pending' | 'in_progress' | 'completed'; blockedBy: number[] };
+type TodoTask = {
+  id: number; subject: string; status: 'pending' | 'in_progress' | 'completed'; blockedBy: number[];
+  validation?: 'checking' | 'accepted' | 'reopened' | 'unverified'; reason?: string;
+};
+
+function validTodoTask(task: TodoTask): boolean {
+  if (!task || !Number.isSafeInteger(task.id) || typeof task.subject !== 'string'
+    || !['pending', 'in_progress', 'completed'].includes(task.status)
+    || !Array.isArray(task.blockedBy) || !task.blockedBy.every(Number.isSafeInteger)) return false;
+  const { validation, reason } = task;
+  if (Object.keys(task).length !== 4 + Number(validation !== undefined) + Number(reason !== undefined)) return false;
+  if (validation === undefined) return reason === undefined;
+  if (validation === 'checking' || validation === 'accepted') return task.status === 'completed' && reason === undefined;
+  if (validation !== 'unverified' && !(validation === 'reopened' && task.status !== 'completed')) return false;
+  return reason === undefined || (typeof reason === 'string' && reason.length <= 240 && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(reason));
+}
+
 type TodoView = { revision: string; branchEpoch?: string; tasks: TodoTask[] | null };
 const workflowFile = 'chat-workflow.json';
 
@@ -218,6 +235,7 @@ export function createPiWebRuntime(options: {
       const report = readWorkflowEvidence(join(runtimeDir, workflowFile), maxWorkflowReport + maxTodoViewBytes);
       if (!report || !sameNativeWriter(report, chatWriter)) return;
       const { loop, goal, todo = 'unavailable' } = report;
+      const validator = report.validator === 'enabled' || report.validator === 'paused' ? report.validator : 'unavailable';
       if ((loop === 'enabled' || loop === 'paused' || loop === 'unavailable')
         && (goal === 'active' || goal === 'resumable' || goal === 'none' || goal === 'unavailable')
         && (todo === 'active' || todo === 'none' || todo === 'unavailable')) {
@@ -225,16 +243,15 @@ export function createPiWebRuntime(options: {
         let todoView: TodoView | undefined;
         if (view && typeof view.revision === 'string' && /^[a-f0-9-]{36}$/.test(view.revision)) {
           const tasks = Array.isArray(view.tasks) && Buffer.byteLength(JSON.stringify(view.tasks)) <= maxTodoViewBytes
-            && view.tasks.every(task => task && Object.keys(task).length === 4 && Number.isSafeInteger(task.id)
-              && typeof task.subject === 'string' && ['pending', 'in_progress', 'completed'].includes(task.status)
-              && Array.isArray(task.blockedBy) && task.blockedBy.every(Number.isSafeInteger)) ? view.tasks : null;
+            && view.tasks.every(task => validTodoTask(task) && (validator !== 'unavailable' || task.validation === undefined))
+            ? view.tasks : null;
           const branchEpoch = typeof view.branchEpoch === 'string' && /^[a-f0-9-]{36}$/.test(view.branchEpoch) ? view.branchEpoch : undefined;
           todoView = { revision: view.revision, branchEpoch, tasks };
         }
         const { running, queued } = report;
         const validCount = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 && n <= 999999;
         const agents = validCount(running) && validCount(queued) && (running || queued) ? { running, queued } : {};
-        return { flags: { loop, goal, todo, ...agents }, todoView };
+        return { flags: { loop, goal, todo, validator, ...agents }, todoView };
       }
     } catch { /* Invalid evidence can never supply workflow state. */ }
   }
@@ -399,7 +416,8 @@ export function createPiWebRuntime(options: {
       publish(handoff.status());
       chatCatalog = `/api/plugin-catalog/projects/${encodeURIComponent(project.id)}/workspaces/${encodeURIComponent(workspace.id)}/sessions/${encodeURIComponent(ref.id)}`;
       attachment = randomUUID();
-      chatUrl = `/api/pi-web/${sessionId}/g/${generation}/a/${attachment}/?${new URLSearchParams({ project: project.id, workspace: workspace.id, session: ref.id, view: 'chat' })}`;
+      const query = new URLSearchParams({ project: project.id, workspace: workspace.id, session: ref.id, view: 'chat', cfWorkflow: '2' });
+      chatUrl = `/api/pi-web/${sessionId}/g/${generation}/a/${attachment}/?${query}`;
       const urlPublishedAt = performance.now();
       startupStage = 'writer attachment';
       // The Ready screen may wait indefinitely for Open. Start the writer

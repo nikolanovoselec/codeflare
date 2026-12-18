@@ -59,62 +59,9 @@ Unleashed-specific:
 
 All modes finish completed cleanup with the authorized selected-branch push, unless the user explicitly withholds it. Local checkpoints and cleanup integrity checks do not claim CI/runtime GREEN. CI and any eligible PR-boundary review follow the push; monitoring or fixing them does not extend or restart `/sdd clean`.
 
-## Conservative JUDGMENT auto-resolution (unleashed only)
+## Conditional stages
 
-When unleashed mode encounters a JUDGMENT call, it never picks a winner that overwrites intent:
-
-| JUDGMENT type | Conservative resolution |
-|---|---|
-| Doc-vs-spec conflict | Preserve both sides and record the exact conflict in the live queue. Resolve only from a directly applicable authorized decision; do not invent a documentation Status field or demote implementation merely because evidence is ambiguous. |
-| Oversized REQ by **line count** (>50 lines, bloated by implementation prose) | Shrink in place — extract implementation prose to the relevant lane file (`documentation/lanes/{file}.md` nested, `documentation/{file}.md` flat), leave Intent + AC verbatim. **This row does NOT cover oversize-by-AC-count.** REQs with >7 ACs are handled deterministically by `spec-enforce-ac` § Splitting by sub-feature (which DOES auto-split in `auto`/`unleashed`); they never enter the JUDGMENT path. |
-| Deprecated REQ | Follow `spec-enforce`'s single deletion/successor rule. Preserve live clauses in the successor; retain only a one-line never-built idea in Out of Scope. Unclear removal authority escalates without deletion. |
-| Truly ambiguous content | Preserve the contract and status; record the precise unanswered question, evidence and blast radius in triage. Actual implementation/coverage defects follow the shared Status rules, not uncertainty alone. |
-| CQ-SOURCE Truth findings (anchor orphaned, value drift) | Repair a stale/missing locator or metadata from verified bodies and an unambiguous owner/accepted contract. For genuine behavior-versus-contract conflicts, use the applicable decision; otherwise block for that decision, never guess or weaken the contract. |
-
-The user comes back to new commits on the current branch, inspects per-category commits and the triage file, and can `git revert <sha>` per-category. No PR, no merge step.
-
-## Layout migration (flat → nested)
-
-When `/sdd clean` runs on a project with flat layout (`sdd/{domain}.md` files at top level, no `sdd/spec/` subdirectory), it offers migration to the nested canonical layout.
-
-**Detection (binding):**
-
-```bash
-LAYOUT="nested"
-[ -d sdd/spec ] || LAYOUT="flat"
-```
-
-If `LAYOUT=nested`, no migration needed; layout migration is a no-op. If `LAYOUT=flat` AND any `sdd/{domain}.md` file exists beyond `sdd/README.md`:
-
-**Mode-dependent behaviour:**
-
-| Mode | Behaviour |
-|---|---|
-| `interactive` | Prompt: "Detected flat layout. Migrate to nested (`sdd/spec/`) layout? Mechanical move + backlink rewrite + commit. (yes/no/show diff)" |
-| `auto` | Silently migrate on first invocation. |
-| `unleashed` | Silently migrate on first invocation. |
-
-**Migration mechanics:**
-
-1. Create `sdd/spec/` directory and `documentation/lanes/` directory via `mkdir -p`.
-2. Move every `sdd/*.md` file EXCEPT `sdd/README.md` into `sdd/spec/`. Use `git mv` so history follows (per-file rename detection).
-3. Move `sdd/config.yml` into `sdd/spec/config.yml`. Same for `sdd/.init-triage.md` if present.
-4. Consolidate unresolved findings from `sdd/.review-needed.md`, `sdd/.coverage-report.md` and `sdd/.last-clean-run.md` into `sdd/spec/.review-queue.md`, preserving their obligations. Existing Git/audit history is not live debt. Keep append-only `sdd/.review-decisions.md` at its original path; never merge or delete decision history. Remove a replaced legacy queue only after every unresolved entry has a destination.
-5. Move every `documentation/*.md` file EXCEPT `documentation/README.md` into `documentation/lanes/`. Use `git mv`. Keep `documentation/decisions/` as sibling (no move).
-6. Rewrite cross-file backlinks throughout `sdd/spec/**/*.md`, `documentation/lanes/**/*.md`, `documentation/decisions/README.md`, root `README.md`. Use the Edit tool, never `sed`. Patterns:
-   - `(../sdd/{file}.md)` → `(../sdd/spec/{file}.md)` (from documentation lanes pointing into spec)
-   - `(../../sdd/{file}.md)` → `(../../sdd/spec/{file}.md)` (from decisions/README.md pointing into spec)
-   - `(../documentation/{file}.md)` → `(../../documentation/lanes/{file}.md)` (from sdd/spec/*.md pointing into lanes)
-   - `(documentation/{file}.md)` → `(documentation/lanes/{file}.md)` (from sdd/README.md pointing into lanes)
-   - `(../documentation/decisions/README.md)` → `(../../documentation/decisions/README.md)` (relative depth increased by one)
-7. Record the layout migration and backlink mapping in the migration commit body, not the product changelog.
-8. Commit as a single commit with subject `[sdd-clean] migrate sdd to nested layout` and a body that lists every moved file + the count of rewritten backlinks. The `[sdd-clean]` prefix bypasses the spec-reviewer round counter.
-
-**Idempotency.** On an already-nested layout, mark migration inert and advance to stage 2. Only migration is a no-op; do not exit the cleanup command.
-
-**Rollback surface.** Single commit; `git revert <sha>` restores flat layout. The framework continues to support flat-layout projects after rollback (skills are layout-aware).
-
-**Migration ordering vs. other cleanup.** Layout migration runs FIRST in `/sdd clean` (before any other category). All subsequent cleanups operate against the nested layout. If migration is declined in interactive mode, the rest of `/sdd clean` runs against flat layout (still supported).
+Resolve links from the installed `sdd-clean` directory. At stage 1, flat projects must follow [layout migration](references/migration.md) before other repairs. For nested projects mark migration inert and continue to stage 2. In unleashed mode, before resolving a judgment call use [conservative resolution](references/judgment.md). Missing evidence never authorizes weakening a contract.
 
 ## What gets cleaned
 

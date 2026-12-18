@@ -294,6 +294,11 @@ function runImageWarmFixture(omitPackage = '', wrongLocalPath = false, omitHando
       writeJson(join(npmRoot, 'node_modules', name, 'package.json'), { name, version: piPackage.dependencies[name] });
       return { source, name };
     });
+    const completionSource = join(npmRoot, 'node_modules/@juicesharp/rpiv-todo/completion.ts');
+    writeFileSync(completionSource, 'export const name: string = "completion";\n');
+    const validator = join(dirname(localSource), 'todo-validator');
+    mkdirSync(validator);
+    for (const file of ['index', 'agent', 'packet']) writeFileSync(join(validator, `${file}.ts`), `export const name: string = "${file}";\n`);
     const contextSource = sources.find(({ name }) => name === 'context-mode').source;
     writeFileSync(contextSource, `export const name = 'context-mode';
 export default (pi) => pi.registerTool({ name: 'ctx_execute' });
@@ -326,11 +331,11 @@ export default (pi) => pi.registerTool({ name: 'ctx_execute' });
     // Compile actual fixture TypeScript rather than manufacturing marker files.
     // Real Pi/JITI loading remains covered by the deployment image build.
     writeFileSync(pi, `#!/usr/bin/env node
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { basename, dirname, extname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { stripTypeScriptTypes } from 'node:module';
-import { execFileSync } from 'node:child_process';
+import { createHash, getFips } from 'node:crypto';
 const args = process.argv.slice(2);
 // Fail on any completion route, even with a configured provider key.
 if (!args.includes('--list-models') || args.includes('-p') || args.includes('--print')) {
@@ -338,6 +343,13 @@ if (!args.includes('--list-models') || args.includes('-p') || args.includes('--p
   process.exit(9);
 }
 const sources = args.flatMap((arg, i) => arg === '--extension' ? [args[i + 1]] : []);
+// Match the loader: the helper modules are dependencies, never extension factories.
+const completion = ${JSON.stringify(completionSource)};
+const validator = join(process.env.PI_CODING_AGENT_DIR, 'extensions/todo-validator');
+const helpers = ['packet.ts', 'agent.ts'].map(file => join(validator, file));
+if ([completion, ...helpers].some(file => sources.includes(file))) throw new Error('Helper loaded as an extension');
+if (sources.includes(join(validator, 'index.ts'))) sources.push(...helpers);
+if (sources.includes(join(dirname(completion), 'index.ts'))) sources.push(completion);
 const hermes = ${JSON.stringify(hermesSource)};
 if (sources.includes(hermes)) throw new Error('Hermes must load through the managed adapter');
 if (process.env.CODEFLARE_HERMES_PERSISTENCE === 'new') {
@@ -356,9 +368,14 @@ const api = { on() {}, registerTool({ name }) {
 process.env.PI_AGENT_DIR = process.env.PI_CODING_AGENT_DIR;
 for (let source of sources) {
   if (process.env.WRONG_LOCAL_PATH === '1' && source === process.env.FIXTURE_LOCAL_SOURCE) source = process.env.WRONG_LOCAL_SOURCE;
-  if (process.env.OMIT_PACKAGE && source.includes('/node_modules/' + process.env.OMIT_PACKAGE + '/')) continue;
+  if (process.env.OMIT_PACKAGE && (source.includes('/node_modules/' + process.env.OMIT_PACKAGE + '/') || source.endsWith('/node_modules/' + process.env.OMIT_PACKAGE))) continue;
   if (process.env.OMIT_HANDOFF_CACHE === '1' && source === ${JSON.stringify(handoffSource)}) continue;
-  const artifact = execFileSync(process.execPath, [${JSON.stringify(script)}, '--jiti-cache-path', source, join(process.env.TMPDIR, 'jiti')], { encoding: 'utf8' }).trim();
+  // Emulate JITI's path-sensitive cache directly. Never ask the verifier to
+  // manufacture its own expected filename or spawn one process per dependency.
+  const canonical = realpathSync(source);
+  const hash = createHash(getFips?.() ? 'sha256' : 'md5').update(canonical).digest('hex').slice(0, 8);
+  const stem = basename(dirname(canonical)) + '-' + basename(canonical, extname(canonical));
+  const artifact = join(process.env.TMPDIR, 'jiti', stem + '.' + hash + '.mjs');
   mkdirSync(dirname(artifact), { recursive: true });
   // The cache execution assertion runs after the synthetic warm home is removed.
   const compiled = stripTypeScriptTypes(readFileSync(source, 'utf8')).replaceAll("'./transcript-trim/engine.mjs'", JSON.stringify(retainedHelperUrl));
@@ -389,7 +406,7 @@ for (let source of sources) {
       encoding: 'utf8', timeout: 30_000,
       env: { ...process.env, OPENAI_API_KEY: 'fixture-not-a-real-key', FIXTURE_LOCAL_SOURCE: join(home, '.pi/agent/extensions/local.ts'), OMIT_PACKAGE: omitPackage, WRONG_LOCAL_PATH: wrongLocalPath ? '1' : '0', WRONG_LOCAL_SOURCE: localSource, OMIT_HANDOFF_CACHE: omitHandoffCache ? '1' : '0' },
     });
-    return { directory, imageRoot, result, hermesSource, localRuntimeSource: join(home, '.pi/agent/extensions/local.ts'), handoffSource, sources: [...sources, { source: localSource, name: 'local' }, { source: secondLocalSource, name: 'second' }, { source: handoffSource, name: 'handoff-extension' }] };
+    return { directory, imageRoot, result, completionSource, hermesSource, localRuntimeSource: join(home, '.pi/agent/extensions/local.ts'), handoffSource, sources: [...sources, { source: localSource, name: 'local' }, { source: secondLocalSource, name: 'second' }, { source: handoffSource, name: 'handoff-extension' }] };
   } catch (error) {
     rmSync(directory, { recursive: true, force: true });
     throw error;
@@ -401,6 +418,15 @@ describe('REQ-AGENT-111/REQ-AGENT-056/REQ-AGENT-133/REQ-AGENT-152/REQ-AGENT-210:
     const fixture = runImageWarmFixture();
     try {
       assert.equal(fixture.result.status, 0, fixture.result.stderr);
+      const cache = join(fixture.imageRoot, 'jiti-cache');
+      const completion = resolveCachePath(fixture.completionSource, cache);
+      assert.equal((await import(pathToFileURL(completion).href)).name, 'completion');
+      for (const file of ['index', 'packet', 'agent']) {
+        const source = join(dirname(fixture.localRuntimeSource), 'todo-validator', `${file}.ts`);
+        const hash = createHash(getFips?.() ? 'sha256' : 'md5').update(source).digest('hex').slice(0, 8);
+        const compiled = await import(pathToFileURL(join(cache, `todo-validator-${file}.${hash}.mjs`)).href);
+        assert.equal(compiled.name, file);
+      }
       for (const { source, name } of fixture.sources) {
         const algorithm = getFips?.() ? 'sha256' : 'md5';
         const artifact = ['local', 'second'].includes(name)
@@ -435,6 +461,14 @@ describe('REQ-AGENT-111/REQ-AGENT-056/REQ-AGENT-133/REQ-AGENT-152/REQ-AGENT-210:
       const artifact = resolveCachePath(fixture.handoffSource, join(fixture.imageRoot, 'jiti-warm-tmp/jiti'));
       assert.notEqual(fixture.result.status, 0);
       assert.ok(fixture.result.stderr.includes(`jiti cache artifact is missing at ${artifact}`), fixture.result.stderr);
+    } finally { rmSync(fixture.directory, { recursive: true, force: true }); }
+  });
+
+  it('REQ-AGENT-341: rejects a missing Todo completion dependency despite a warm entrypoint', () => {
+    const fixture = runImageWarmFixture('@juicesharp/rpiv-todo/completion.ts');
+    try {
+      assert.notEqual(fixture.result.status, 0);
+      assert.ok(fixture.result.stderr.includes(`JITI cache reuse not proven for ${fixture.completionSource}`), fixture.result.stderr);
     } finally { rmSync(fixture.directory, { recursive: true, force: true }); }
   });
 

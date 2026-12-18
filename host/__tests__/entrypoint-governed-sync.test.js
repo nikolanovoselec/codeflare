@@ -202,7 +202,10 @@ function runRelay({ warmFiles, destFiles, bakeFiles, sessionMode, warmPresent = 
   if (bakeFiles) {
     const bakeExt = join(bakeRoot, sessionMode ?? 'default', '.pi/agent/extensions');
     mkdirSync(bakeExt, { recursive: true });
-    for (const [name, content] of Object.entries(bakeFiles)) writeFileSync(join(bakeExt, name), content);
+    for (const [name, content] of Object.entries(bakeFiles)) {
+      mkdirSync(dirname(join(bakeExt, name)), { recursive: true });
+      writeFileSync(join(bakeExt, name), content);
+    }
   }
   // Image warm source — the EXACT unfiltered dir the jiti cache is baked from.
   const warmSrc = join(warmRoot, 'extensions');
@@ -210,6 +213,7 @@ function runRelay({ warmFiles, destFiles, bakeFiles, sessionMode, warmPresent = 
     mkdirSync(warmSrc, { recursive: true });
     for (const [name, content] of Object.entries(warm)) {
       const f = join(warmSrc, name);
+      mkdirSync(dirname(f), { recursive: true });
       writeFileSync(f, content);
       if (warmFileMtimeMs !== undefined) {
         const t = new Date(warmFileMtimeMs);
@@ -221,7 +225,10 @@ function runRelay({ warmFiles, destFiles, bakeFiles, sessionMode, warmPresent = 
   const destExt = join(home, '.pi/agent/extensions');
   if (destPresent) {
     mkdirSync(destExt, { recursive: true });
-    for (const [name, content] of Object.entries(dest)) writeFileSync(join(destExt, name), content);
+    for (const [name, content] of Object.entries(dest)) {
+      mkdirSync(dirname(join(destExt, name)), { recursive: true });
+      writeFileSync(join(destExt, name), content);
+    }
   }
   const script = [
     'set -euo pipefail',
@@ -297,6 +304,17 @@ describe('REQ-STOR-017 / AD90: post-sync managed Pi extension relay (entrypoint.
     assert.equal(code, 0, `relay exited non-zero: ${stderr}`);
     assert.equal(readFileSync(join(destExt, 'codeflare-pi.ts'), 'utf8'), '// IMAGE\n', 'present managed file not fixed');
     assert.ok(!existsSync(join(destExt, 'advanced-only.ts')), 'relay added an extension that was not loaded (mode gating broken)');
+  });
+
+  for (const sessionMode of ['default', 'advanced']) it(`REQ-STOR-017 AC3: ${sessionMode} restores a complete Validator alongside user extensions`, () => {
+    const files = { 'todo-validator/index.ts': 'factory', 'todo-validator/agent.ts': 'worker', 'todo-validator/packet.ts': 'evidence' };
+    for (const destFiles of [{}, { 'todo-validator/index.ts': 'old', 'todo-validator/agent.ts': 'obsolete' }]) {
+      const { code, stderr, destExt } = runRelay({ sessionMode, warmFiles: files, bakeFiles: files,
+        destFiles: { ...destFiles, 'todo-validator/my-tool.ts': 'user' } });
+      assert.equal(code, 0, stderr);
+      for (const [name, content] of Object.entries(files)) assert.equal(readFileSync(join(destExt, name), 'utf8'), content);
+      assert.equal(readFileSync(join(destExt, 'todo-validator/my-tool.ts'), 'utf8'), 'user');
+    }
   });
 
   it('backfills a managed extension missing from the runtime from the mode-filtered bake', () => {

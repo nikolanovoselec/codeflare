@@ -7,6 +7,8 @@ description: Run bounded local lint, parse, focused Node and Vitest test, and pa
 
 Use this skill only when a bounded local static, syntax, or explicit test-file check would give useful feedback. This managed wrapper is the only permitted route for local tests in a session container. Builds, package test scripts, type checks, dependency-graph analysis, installs, servers, and watch processes remain CI-only regardless of deployment resource allocation.
 
+Managed Node and Vitest checks leave the shared runtime compile cache alone. Remove disposable fixtures after use; do not purge prewarmed runtime files.
+
 ## When it is useful
 
 - After editing JavaScript modules, run `syntax` to catch parser errors quickly.

@@ -538,7 +538,15 @@ Switching from `exclusive` to `immutable`, or from protected mode to `mutable`, 
 
 **Cause:** Images predating the upstream `@juicesharp/rpiv-todo` session-isolation fix use one module-level task cell for every Pi session unless the retired [AD100](../decisions/README.md#ad100-pin-the-upstream-rpiv-todo-session-isolation-fix) override patched it. A child lifecycle replay can overwrite the foreground cell with the child's empty list.
 
-**Fix:** Redeploy an image containing [REQ-AGENT-081](../../sdd/spec/agents.md#req-agent-081-rpiv-todo-session-isolation)'s reviewed rpiv-todo pin, which ships session-keyed task state upstream with no source override.
+**Fix:** Redeploy an image containing [REQ-AGENT-081](../../sdd/spec/agents.md#req-agent-081-rpiv-todo-session-isolation)'s reviewed rpiv-todo pin, which ships session-keyed task state upstream. The [temporary completion guard](../references/pi-packages.md#todo-validation) does not replace that store.
+
+### Validator is unavailable or a task returns to pending
+
+**Symptom:** The routes button stays disabled, or a completed task returns to the list.
+
+**Check:** Run `/validator` in that conversation. If unavailable, check the deployed image and the loaded seed separately. A new seed cannot supply the native completion hook or queue on an old image. If the command is available but the button is not, confirm that this Chat has regained its writer and received a fresh workflow snapshot. Do not edit the installed npm tree.
+
+**Fix:** For a reopened task, read its reason in Todo, reread the referenced requirements and supply the missing artifact or rerun the named check before completing the same task again. A missing receipt is not a failed product test. See [task validation acceptance](preseed.md#task-validation-acceptance).
 
 ### Pi Web Search Crashed the Session
 

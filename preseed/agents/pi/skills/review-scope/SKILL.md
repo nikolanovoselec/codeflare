@@ -7,7 +7,7 @@ disable-model-invocation: true
 
 # Pi Review Scope
 
-Resolve one scope before any reviewer or enforcement pass starts. Return the scope, work set, and exact Git range in the first line of the report.
+Resolve one scope before any reviewer or enforcement pass starts. Start the report body with scope, work set and exact Git range, after the `REVIEW_RESULT` header when required.
 
 <!-- review-scope-contract -->
 | Input | Resolved scope | Work set |

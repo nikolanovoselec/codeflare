@@ -4,7 +4,31 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-18
+
+- REQ-AGENT-158 and REQ-AGENT-220: keep the questionnaire registered but inactive on ordinary prompts even with a UI attached. Reject changes to its pinned activation policy before preparing any package files.
+
+- REQ-AGENT-342: warn the root Pi agent privately at 95% local byte or inode use, even while idle. Limit further writes and protect unverified data without waking Goal or Loop.
+
+- REQ-AGENT-052: isolate disposable Node and Vitest fixtures from the persistent session compile cache.
+
+- REQ-AGENT-341, REQ-AGENT-081 and REQ-AGENT-210: start paused on every session entry and opt in from Vibe or the terminal to check a completed task against its instructions and implementation. A failed check can reopen that exact task while other work continues. Keep the temporary native hook in image preparation only.
+- REQ-AGENT-111, REQ-AGENT-302, REQ-AGENT-293, REQ-AGENT-294 and REQ-AGENT-299: prefer native Todo state on replay and preserve independent continuation and stop decisions while waiting on validation.
+- REQ-AGENT-316, REQ-AGENT-317, REQ-AGENT-320, REQ-AGENT-332 and REQ-AGENT-334: show confirmed Validator controls, background activity and task-scoped feedback without broadcasting evidence or crowding the phone composer.
+- REQ-AGENT-050, REQ-AGENT-177 and REQ-AGENT-232: reject unsupported manual review switches even beside a valid flag. A conflicting or duplicate scope, base or range cannot reserve a PR lane or earn completion credit.
+- REQ-STOR-017: restore the nested Validator module in the baked relay without overwriting user additions or curated sources.
+- REQ-MEM-028: retain task contract references through parsed transcript trimming.
+
 ## 2026-12-17
+
+- REQ-STOR-016 and REQ-STOR-265: expand empty Vibe phone Storage to the visible bottom edge.
+- REQ-AGENT-111, REQ-AGENT-302 and REQ-AGENT-325: only a standalone Loop block announces a wait. Render it like an agent reply even with Events hidden.
+- REQ-AGENT-005, REQ-AGENT-014, REQ-AGENT-084, REQ-AGENT-095: route scoped work to the appropriate procedure without registering helper skills or dropping reviewer checks.
+- REQ-AGENT-197 and REQ-AGENT-065: keep Pi response and discovery defaults short in both modes while retaining engineering, verification and authorization boundaries.
+
+- REQ-AGENT-085: bind local PR reviewers and replacements to the verified checkout, not Pi’s parent workspace. Reject conflicting paths before reserving a lane.
+
+- REQ-AGENT-325, REQ-AGENT-197 and REQ-MEM-015: give the answer in assistant text before a terminal Goal call, and show confirmed outcomes outside Events even for tool-only history. Report failed verification explicitly; routine maintenance must not replace the user’s answer.
 
 - REQ-TERM-049, REQ-AGENT-275 and REQ-AGENT-272: reserve 100% for Open, preload Chat’s scoped script dependencies and avoid a duplicate session lookup while checking ownership and lifecycle before dispatch and delivery.
 - REQ-TERM-051: Vibe’s New Session switcher action matches the white 14 px session labels.

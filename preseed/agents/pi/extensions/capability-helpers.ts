@@ -278,7 +278,9 @@ export function searchCapabilities(input: {
   if (terms.length === 0) return [];
   const prepared = candidates.map((candidate) => ({
     candidate,
-    name: tokens(candidate.name),
+    // The full name still wins above. Its deployment prefix alone describes
+    // delivery, not credentials: leave that intent to the delivery skill.
+    name: tokens(candidate.kind === "skill" && candidate.name === "deploy-credentials" ? "credentials" : candidate.name),
     summary: tokens(purpose(candidate.description)),
     full: tokens(candidate.description),
   }));
