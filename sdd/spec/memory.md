@@ -873,7 +873,7 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 
 **Priority:** P1
 
-**Dependencies:** [REQ-AGENT-341](agents.md#req-agent-341-optional-todo-validation)
+**Dependencies:** [REQ-AGENT-341](agents.md#req-agent-341-optional-todo-validation), [REQ-AGENT-347](agents.md#req-agent-347-todo-validation-evidence-and-safe-recovery)
 
 **Verification:** Automated: [Parsed history reduction](../../host/__tests__/pi-trim-historical-payloads.test.js)
 

@@ -47,6 +47,7 @@ interface Input {
   original: Task;
   candidate: Candidate;
   instructions: string[];
+  withheldRepair?: number; // Amendment index, never a user instruction or decision.
   contextual?: number[]; // Zero-based instruction indices with shared rather than exclusive scope.
   decisions?: { question: string; answer: string; automatic: boolean; after: number }[];
   dependencies: Task[];
@@ -415,6 +416,14 @@ export function captureBaseline(cwd: string, original: Task): Baseline {
   });
 }
 
+export function safeReplacement(prior: Task, task: Task): boolean {
+  if (prior.description !== task.description && nonempty(task.description) && safeText(task.description)) return true;
+  const criteria = (row: Task) => (row.metadata?.validation as Partial<Contract> | undefined)?.criteria;
+  const updated = criteria(task);
+  return Array.isArray(updated) && updated.length > 0 && JSON.stringify(updated) !== JSON.stringify(criteria(prior))
+    && safeText(JSON.stringify(updated));
+}
+
 export function buildPacket(args: Input): Packet {
   return guarded(() => {
     screen(args);
@@ -424,7 +433,13 @@ export function buildPacket(args: Input): Packet {
     const criteria = mergedCriteria(original, input.amendments ?? [], candidate.before, candidate.after);
     requireProof(nonempty(attempt) && nonempty(candidate.toolCallId) && original.id === candidate.before.id
       && original.id === candidate.after.id && candidate.before.status !== 'completed' && candidate.after.status === 'completed');
-    requireProof(Array.isArray(instructions) && instructions.length && instructions.every(nonempty), 'Missing task-specific user instructions.');
+    const { withheldRepair, amendments = [] } = input;
+    if (withheldRepair !== undefined) {
+      requireProof(Number.isSafeInteger(withheldRepair) && withheldRepair >= 0 && withheldRepair < amendments.length
+        && safeReplacement(amendments[withheldRepair - 1] ?? original, amendments[withheldRepair]));
+    }
+    requireProof(Array.isArray(instructions) && (instructions.length || withheldRepair !== undefined)
+      && instructions.every(nonempty), 'Missing task-specific user instructions.');
     const blocked = new Set([original, candidate.before, candidate.after].flatMap(t => t.blockedBy ?? []));
     requireProof(dependencies.length === blocked.size && dependencies.every(task => blocked.delete(task.id)), 'Missing or unrelated task dependencies.');
     requireProof(Array.isArray(receipts) && receipts.length <= 64 && receipts.every(r => nonempty(r.id) && nonempty(r.command)

@@ -281,9 +281,9 @@
   content: '';
   position: absolute;
   top: 100%;
-  left: var(--line-x);
+  left: var(--line-x, 0px);
   width: 1px;
-  height: var(--line-height);
+  height: var(--line-height, 0px);
   background: linear-gradient(to bottom, rgb(255 255 255 / 85%), rgb(255 255 255 / 20%) 34px,
     rgb(255 255 255 / 20%) calc(100% - 16px), var(--color-accent));
 }

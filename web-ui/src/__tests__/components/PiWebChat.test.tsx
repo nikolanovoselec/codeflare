@@ -24,7 +24,7 @@ function chatFrame(): HTMLIFrameElement {
   return frame;
 }
 
-describe('REQ-AGENT-320: Vibe workflow labels', () => {
+describe('REQ-AGENT-346: Vibe workflow labels', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     localStorage.clear();

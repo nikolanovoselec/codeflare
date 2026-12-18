@@ -369,3 +369,15 @@ for (const omission of ['file', 'section', 'heading', 'none']) {
     assert.equal(assess(packet, JSON.stringify(reply(packet))).accepted, true);
   });
 }
+
+test('REQ-AGENT-347: a withheld-input repair is not user authority to waive an obligation', async t => {
+  const { args, result, decide } = await correctedLayout(t);
+  args.instructions = [];
+  args.contextual = [];
+  args.amendments = [args.candidate.before];
+  assert.throws(() => decide(), /Missing task-specific user instructions/);
+  args.withheldRepair = 0;
+  assert.equal(decide().accepted, false);
+  result.findings[0].correction = 'amendment/0';
+  assert.equal(decide().accepted, false);
+});

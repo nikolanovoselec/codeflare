@@ -2,12 +2,13 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { ExtensionAPI, ExtensionContext, SessionEntry } from '@earendil-works/pi-coding-agent';
 import { questionnaireDecisions } from '../questionnaire-timeout-authorization.ts';
 import { evaluate } from './agent.ts';
-import { buildPacket, captureBaseline, declaredTask, evidenceCurrent, mergedCriteria, proofIdentity, safeText, type Baseline, type Candidate, type Packet, type ObservedReceipt, type Task } from './packet.ts';
+import { buildPacket, captureBaseline, declaredTask, evidenceCurrent, mergedCriteria, proofIdentity, safeReplacement, safeText, type Baseline, type Candidate, type Packet, type ObservedReceipt, type Task } from './packet.ts';
 
 const journal = 'codeflare:todo-validation';
 const decisionType = 'codeflare:todo-questionnaire';
 const unresolvedType = 'codeflare:todo-unresolved-choice';
 const native = 'rpiv-todo-state';
+const reducer = '../../npm/node_modules/@juicesharp/rpiv-todo/state/state-reducer.ts';
 const completion = '../../npm/node_modules/@juicesharp/rpiv-todo/completion.ts';
 const queueKey = Symbol.for('codeflare.pi.validatorQueue');
 const gateKey = Symbol.for('codeflare.pi.validatorGate');
@@ -15,6 +16,7 @@ type Manager = ExtensionContext['sessionManager'];
 type Gate = { pending(): boolean; hold(goal: string): boolean; waiting(): boolean };
 type Schedule = (run: () => Promise<void>) => Promise<void>;
 type Guard = (candidate: Candidate) => { allow: false; reason: string } | { allow: true; onCommitted(reopen: () => boolean): void };
+type ApplyUpdate = (state: { tasks: Task[]; nextId: number }, action: 'update', params: Record<string, unknown>) => { op: { kind: string } };
 type Register = (manager: Manager, guard: Guard) => () => void;
 const shared = globalThis as typeof globalThis & { [queueKey]?: WeakMap<Manager, Schedule>; [gateKey]?: WeakMap<Manager, Gate> };
 const gates = shared[gateKey] ??= new WeakMap<Manager, Gate>();
@@ -23,7 +25,7 @@ type Feedback = { id: number; validation: 'checking' | 'accepted' | 'reopened' |
 // References into this branch, not copies of user messages, commands or file bodies.
 type Binding = {
   id: number; source: string; inputs: string[]; updates: string[];
-  baseline?: Baseline; repair?: number; ambiguous?: boolean; contextual?: string[];
+  baseline?: Baseline; repair?: number; withheldRepair?: number; ambiguous?: boolean; contextual?: string[];
 };
 type RecordEntry = { enabled: boolean; activation: string } | { binding: Binding } | { feedback: Feedback; attempt: string; version: string };
 type Attempt = { packet: Packet; version: string; reopen(): boolean; abort: AbortController; running: boolean };
@@ -54,6 +56,7 @@ function validRecord(data: RecordEntry) {
     return Number.isSafeInteger(b?.id) && typeof b.source === 'string' && [b.inputs, b.updates].every(refs =>
       Array.isArray(refs) && refs.every(ref => typeof ref === 'string'))
       && (b.repair === undefined || (Number.isSafeInteger(b.repair) && b.repair >= 0 && b.repair < b.updates.length))
+      && (b.withheldRepair === undefined || (Number.isSafeInteger(b.withheldRepair) && b.withheldRepair >= 0 && b.withheldRepair < b.updates.length))
       && (b.contextual === undefined || (Array.isArray(b.contextual) && b.contextual.every(ref => b.inputs.includes(ref))))
       && (b.ambiguous === undefined || typeof b.ambiguous === 'boolean');
   }
@@ -69,7 +72,7 @@ function current(manager: Manager) {
   return { entry, tasks: snapshot(entry)?.tasks ?? [] };
 }
 
-function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | undefined) {
+function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | undefined, applyUpdate?: ApplyUpdate) {
   const { sessionManager: manager, cwd } = ctx;
   // Replay opt-ins on the same live branch across compaction, never across
   // session_start. Findings and task bindings have a longer lifetime.
@@ -235,6 +238,9 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
 
   const admit: Guard = candidate => {
     const { id } = candidate.after;
+    if (revised(candidate.before, candidate.after)) {
+      return { allow: false, reason: `Edit Todo #${id} separately, rerun its checks, then complete it.` };
+    }
     const binding = bindings.get(id);
     const schedule = queue();
     const previous = results.get(id)?.reason;
@@ -266,7 +272,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
         }
       }
       const packet = buildPacket({ cwd, attempt, candidate, original, amendments, previous, baseline: binding.baseline, repair: binding.repair,
-        instructions, contextual, decisions,
+        instructions, contextual, decisions, withheldRepair: binding.withheldRepair,
         dependencies: current(manager).tasks.filter(t => dependencies.has(t.id)), receipts,
       });
       if (previous && !packet.evidence.some(e => e.kind === 'receipt')) {
@@ -292,6 +298,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
   function attachEvidence(binding: Binding, ref: string) {
     let pending: SessionEntry[] = [];
     let consumed = false;
+    let firstOptIn = true;
     let previous = new Map<number, Task>();
     for (const entry of manager.getBranch()) {
       if (entry.id === ref) break;
@@ -307,8 +314,10 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       }
       // On first opt-in before creation, carry the current prompt, not a
       // backlog of paused chat. A previously created Todo already owns its brief.
-      if (entry.type === 'custom' && entry.customType === journal && (entry.data as RecordEntry & { enabled?: boolean })?.enabled
-        && !previous.size && pending.length > 1) pending = pending.slice(-1);
+      if (firstOptIn && entry.type === 'custom' && entry.customType === journal && (entry.data as { enabled?: boolean })?.enabled) {
+        firstOptIn = false;
+        if (!previous.size && pending.length > 1) pending = pending.slice(-1);
+      }
       const input = userInputs.get(entry.id);
       if (!input && !(entry.type === 'custom' && (entry.customType === decisionType || entry.customType === unresolvedType))) continue;
       if (consumed) pending = [];
@@ -336,10 +345,8 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     if (!prior || !revised(prior, task)) return false;
     binding.updates.push(ref);
     attachEvidence(binding, ref);
-    const criteria = (row: Task) => (row.metadata?.validation as { criteria?: unknown[] } | undefined)?.criteria;
-    const updated = criteria(task);
-    if ((prior.description !== task.description && task.description?.trim() && safeText(task.description))
-      || (Array.isArray(updated) && updated.length && digest(updated) !== digest(criteria(prior) ?? []) && safeText(JSON.stringify(updated)))) {
+    if (binding.ambiguous && safeReplacement(prior, task)) {
+      binding.withheldRepair = binding.updates.length - 1;
       delete binding.ambiguous;
     }
     return true;
@@ -492,13 +499,20 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     },
     guard(name: string, callId: string, nested: boolean, input: Record<string, unknown>) {
       rememberInput();
-      // RPIV completion is one-way. Only an explicit pending edit may use
-      // the live attempt's exact-row reopen handle, before native mutation.
-      if (enabled && name === 'todo' && input.action === 'update' && input.status === 'pending'
-        && typeof input.id === 'number' && jobs.has(input.id)) {
-        const job = jobs.get(input.id)!;
-        if (cancel(input.id, true)) feedback({ id: input.id, validation: 'unverified', reason: interrupted },
-          job.packet.attempt, digest({ ...job.packet.candidate.after, status: 'pending' }));
+      // RPIV completion is one-way. Validate the edit against a pending copy
+      // before spending the live attempt's exact-row reopen handle.
+      if (enabled && name === 'todo' && input.action === 'update' && input.status === 'pending' && typeof input.id === 'number') {
+        const job = jobs.get(input.id);
+        if (!job || !applyUpdate) return;
+        const state = snapshot(current(manager).entry);
+        const row = state?.tasks.find(task => task.id === input.id);
+        if (!state || !row || digest(row) !== job.version) return;
+        const pending: Task = { ...row, status: 'pending' };
+        const tasks = state.tasks.map(task => task === row ? pending : task);
+        const { op } = applyUpdate({ tasks, nextId: state.nextId }, 'update', input);
+        if (op.kind !== 'update' || !job.reopen()) return;
+        cancel(input.id, false);
+        feedback({ id: input.id, validation: 'unverified', reason: interrupted }, job.packet.attempt, digest(pending));
       }
       if (!enabled || name !== 'goal_complete') return;
       const entry = manager.getBranch().findLast(e => e.type === 'message' && e.message.role === 'assistant');
@@ -570,7 +584,11 @@ export default function todoValidator(pi: ExtensionAPI) {
     if (pi.getAllTools().some(tool => tool.name === 'ask_parent')) return;
     let register: Register | undefined;
     try { register = (await import(completion)).registerTodoCompletionGuard; } catch { /* Older image. */ }
-    owner = session(pi, ctx, typeof register === 'function' ? register : undefined);
+    let applyUpdate: ApplyUpdate | undefined;
+    if (register) {
+      try { applyUpdate = (await import(reducer)).applyTaskMutation; } catch { /* No pending edits without native validation. */ }
+    }
+    owner = session(pi, ctx, typeof register === 'function' ? register : undefined, applyUpdate);
     for (const [key, state] of workflow.get(ctx.sessionManager) ?? []) owner.workflow(key, state);
   });
   pi.events.on('codeflare:validator-queue-ready', manager => {

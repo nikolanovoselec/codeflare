@@ -153,7 +153,15 @@ test('REQ-AGENT-341 AC3: batch-created tasks carry their own evidence across com
   await h.call({ action: 'update', id: 1, description: `${description}\nCheck portrait too.` });
   await h.emit('session_compact');
   await h.call({ command: check });
-  await h.call({ ...done, metadata: { validation: null, approved: true } });
+  const before = await h.list();
+  for (const change of [{ description: 'New obligation' }, { metadata: { validation: null, approved: true } },
+    { metadata: { validation: { ...validation, criteria: [{ ...criterion, edges: ['landscape'] }] } } }]) {
+    const refusal = await h.call({ ...done, ...change }, { readText: true });
+    assert.match(refusal, /edit.*rerun.*complet/i);
+    assert.deepEqual(await h.list(), before);
+    assert.equal(h.requests.length, 0);
+  }
+  await h.call({ ...done, metadata: { receipt: 'portrait' } });
   await tick();
   assert.deepEqual(h.packet(0).instructions, [request, 'Todo #1: Also check portrait mode.']);
   assert.match(JSON.stringify(h.packet(0).evidence), /No clipping/);

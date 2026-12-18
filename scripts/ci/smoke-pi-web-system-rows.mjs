@@ -1719,7 +1719,7 @@ try {
       if (word.scrollWidth > word.clientWidth + 1) throw Error('Clipped loader title: ' + family);
     }
   }
-  // REQ-AGENT-320 AC4 / REQ-SETUP-034 AC4–5: measure the same word in
+  // REQ-AGENT-346 AC6 / REQ-SETUP-034 AC4–5: measure the same word in
   // Terminal's button row and Vibe's portal with the deployed font sheet.
   function verifyButtonLabelTypography(doc) {
     const terminal = doc.body.appendChild(doc.createElement('div'));

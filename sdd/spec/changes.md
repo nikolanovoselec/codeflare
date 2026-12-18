@@ -7,13 +7,14 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 ## 2026-12-18
 
 - REQ-AGENT-287, REQ-AGENT-292 and REQ-AGENT-332: dock compact Vibe Chat above the open keyboard and keep it there when the Todo popup fits.
-- REQ-AGENT-320 and REQ-SETUP-034: show Task, Validator, Loop and Goal for three seconds when Vibe opens, loads or returns to view, even without a keyboard. Vibe and Terminal share **Show button labels** and the 11px label style in the font selected in **Administration → Branding**.
+- REQ-AGENT-346 and REQ-SETUP-034: show Task, Validator, Loop and Goal for three seconds when Vibe opens, loads or returns to view, even without a keyboard. Vibe and Terminal share **Show button labels** and the 11px label style in the font selected in **Administration → Branding**.
 - REQ-AGENT-012: refresh eligible public Pi model catalogs in the background for Fast Start Code and Vibe sessions without changing provider permissions, user model scope or package update policy.
-- REQ-AGENT-341: apply user changes to the same Todo and verify its current revision against the original task, amendments and fresh proof. Chat alone neither changes task scope nor cancels a running check.
-- REQ-AGENT-260 and REQ-AGENT-341: honor verified questionnaire defaults even without a recommendation label. Validate revised tasks against applicable natural-language replies and questionnaire choices without asking users to repeat them in a special format.
+- REQ-AGENT-341 and REQ-AGENT-347: apply user changes to the same Todo and verify its current revision against the original task, amendments and fresh proof. Chat alone neither changes task scope nor cancels a running check.
+- REQ-AGENT-260, REQ-AGENT-341 and REQ-AGENT-347: honor verified questionnaire defaults even without a recommendation label. Validate revised tasks against applicable natural-language replies and questionnaire choices without asking users to repeat them in a special format.
 - REQ-AGENT-343: show the Loop wait reason alone in Vibe Chat. Keep Loop and Goal tool details and unconfirmed calls inside Events.
 - REQ-VAULT-043: accept equivalent worker formatting and missing metadata defaults. Keep valid relationships when one malformed relationship can be skipped and reported without losing its entire group.
-- REQ-AGENT-341 and REQ-AGENT-344: withdraw pending approval on a correction, require targeted safe text for unsafe or image instructions and bind each check to its selected passages. Retain findings without restarting stopped work.
+- REQ-AGENT-341, REQ-AGENT-344 and REQ-AGENT-347: withdraw pending approval on a correction, require targeted safe text for unsafe or image instructions and bind each check to its selected passages. Retain findings without restarting stopped work.
+- REQ-AGENT-347: when Validator withholds all user input, a safe change to that Todo’s description or criteria lets it check fresh proof without another user message. The edit cannot waive an earlier check.
 - REQ-AGENT-345: keep Advanced skill authoring explicit, audits read-only and bundle handoffs limited to applicable procedures with verified prerequisites.
 
 - REQ-AGENT-158 and REQ-AGENT-220: keep the questionnaire registered but inactive on ordinary prompts even with a UI attached. Reject changes to its pinned activation policy before preparing any package files.

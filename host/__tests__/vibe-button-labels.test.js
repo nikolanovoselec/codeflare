@@ -5,7 +5,7 @@ import { placeVibeLabels } from '../../web-ui/src/lib/vibe-label-layout.ts';
 // 11px type × 1.5 line height + 2px top and bottom padding, rounded by offsetHeight.
 const controls = [43, 76, 43, 43].map((width, index) => ({ width, height: 21, x: 82 + index * 44, y: 380 }));
 
-test('REQ-AGENT-320: stagger workflow captions above Chat without crossing labels or leaders', () => {
+test('REQ-AGENT-346: stagger workflow captions above Chat without crossing labels or leaders', () => {
   for (const [left, width, bottom] of [[0, 320, 192], [0, 390, 114], [321, 798, 305]]) {
     const bounds = { left, right: left + width, top: 52, bottom };
     const buttons = controls.map(control => ({ ...control, x: left + control.x + width - 307 }));
@@ -28,7 +28,7 @@ test('REQ-AGENT-320: stagger workflow captions above Chat without crossing label
   }
 });
 
-test('REQ-AGENT-320: keep captions inside pane edges and omit them rather than cover controls in a short viewport', () => {
+test('REQ-AGENT-346: keep captions inside pane edges and omit them rather than cover controls in a short viewport', () => {
   const bounds = { left: 75, right: 224, top: 0, bottom: 150 };
   const labels = placeVibeLabels(bounds, controls);
   assert.equal(labels.length, 4);

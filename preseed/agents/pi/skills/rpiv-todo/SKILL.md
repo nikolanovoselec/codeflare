@@ -72,7 +72,7 @@ Example (illustrative filenames and permitted check, not a command to run):
 }
 ```
 
-The Todo is the source of truth. Apply user corrections and questionnaire decisions (including automatic answers) to the same ID before continuing. Read it, update its description and criteria, and rerun applicable checks. If checking, set `status: pending` with the edit, then resume work. After final acceptance, create follow-up work instead. Chat alone does not revise a task. Preserve provenance; never ask for a Todo label or reconfirmation. For sensitive or image input, record only a safe description; ask only for genuinely missing information.
+The Todo is the source of truth. Apply user corrections and questionnaire decisions (including automatic answers) to the same ID before continuing. Edit its description and criteria separately from completion, then rerun applicable checks. If checking, set `status: pending` with the edit, then resume work. After final acceptance, create follow-up work instead. Chat alone does not revise a task. Preserve provenance; never ask for a Todo label or reconfirmation. For sensitive or image input, record only a safe description; ask only for genuinely missing information.
 
 If the user later adds “also at 320 px with a draft,” `get` that ID and update its description and full declaration, adding the edge to `send`. Keep existing metadata, references, dependencies and permissions.
 

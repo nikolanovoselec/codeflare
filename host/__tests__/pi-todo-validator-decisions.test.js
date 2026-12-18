@@ -36,6 +36,8 @@ test('REQ-AGENT-341 AC3: opt-in retains concise requirements and automatic decis
   await decide(h, domain);
   await h.input('Drop the animation. Use a fade instead.');
   await decide(h, keyboard);
+  await h.control('pause');
+  await h.control('resume');
   await h.call(create);
   await start(h, 1);
   const packet = await submit(h, 1);
@@ -124,6 +126,12 @@ test('REQ-AGENT-341 AC6/7: amending the checking Todo revokes delayed acceptance
   await h.call(done);
   await tick();
   assert.equal(h.gate().hold('g'), true);
+  const before = await h.list();
+  await h.call({ ...edit(1, 'Invalid self-dependency'), status: 'pending', addBlockedBy: [1] }, { nested: true });
+  assert.deepEqual(await h.list(), before);
+  assert.equal(h.requests[0].options.signal.aborted, false);
+  assert.equal(h.states.at(-1).running, 1);
+  assert.equal(h.gate().waiting(), true);
   const correction = 'Correction: keep Send visible in landscape too.';
   await h.input(correction);
   assert.equal(h.gate().waiting(), true);
@@ -237,6 +245,31 @@ async function assertNeedsReplacement(h, id = 1) {
   assert.match(h.states.at(-1).tasks.find(row => row.id === id).reason, /description|criteria|instruction|clarif|unsafe|restate/i);
   assertPrivate(h);
 }
+
+for (const repair of ['description', 'criteria']) test(`REQ-AGENT-347: a ${repair} amendment repairs withheld-only input without a new message`, async t => {
+  const h = await fixture(t);
+  await h.control('resume');
+  if (repair === 'description') await h.input('', 'interactive', attachment);
+  else await h.input('token=PRIVATE_SENTINEL');
+  await h.call(create);
+  await start(h, 1);
+  await assertNeedsReplacement(h);
+  const replacement = repair === 'description' ? { description: 'Keep Send visible at 360px.' }
+    : { metadata: { validation: { ...create.metadata.validation, criteria: [{ ...criterion, edges: ['360px', 'portrait'] }] } } };
+  await h.call({ action: 'update', id: 1, ...replacement });
+  await h.emit('session_compact');
+  await h.call(done);
+  assert.equal((await h.list())[0].status, 'in_progress', 'pre-repair proof is stale');
+  await h.call({ command: check }, { output: 'After repair' });
+  const packet = await submit(h, 1);
+  assert.deepEqual(packet.instructions, []);
+  assert.deepEqual(packet.decisions, []);
+  assert.equal(packet.amendments.length, 1);
+  assert.deepEqual(packet.evidence.filter(e => e.kind === 'receipt').map(e => e.output), ['After repair']);
+  assertPrivate(h);
+  await h.settle(0, true);
+  assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
+});
 
 test('REQ-AGENT-341 AC3: an unsafe original needs an actual description edit after opt-in', async t => {
   const h = await fixture(t);
