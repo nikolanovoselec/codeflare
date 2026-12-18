@@ -31,7 +31,7 @@ interface FileState {
   index: BlobRef | null;
   worktree: BlobRef | null;
 }
-// Aligned with original.metadata.validation.files. No paths, prompts or file bodies in replay receipts.
+// Aligned with the first verified file declaration. No paths, prompts or file bodies in replay receipts.
 export interface Baseline {
   scope: string;
   files: { head: string | null; index: string | null; worktree: string | null }[];
@@ -48,6 +48,7 @@ interface Input {
   instructions: string[];
   dependencies: Task[];
   amendments?: Task[];
+  repair?: number; // Index of the first usable declaration in amendments, never a replacement original.
   previous?: string;
   receipts: Receipt[];
   baseline?: Baseline;
@@ -363,6 +364,30 @@ function snapshot(cwd: string, task: Task, paths: string[], mode: 'creation' | '
   return { scope, files };
 }
 
+// Recover only the declaration. The original description still governs plan access.
+export function declaredTask(original: Task, amendment?: Task): Task {
+  if (!amendment) return original;
+  requireProof(amendment.id === original.id);
+  return { ...original, metadata: { ...original.metadata, validation: amendment.metadata?.validation } };
+}
+
+function declaration(input: Pick<Input, 'original' | 'repair' | 'amendments'>) {
+  const { original, repair, amendments } = input;
+  if (repair === undefined) return original;
+  const update = amendments?.[repair];
+  requireProof(update, 'Missing validation contract repair.');
+  return declaredTask(original, update);
+}
+
+// Git blob IDs omit mode. A chmod can change a check's result without changing its bytes.
+export function proofIdentity(cwd: string, task: Task) {
+  return guarded(() => {
+    screen({ cwd, task });
+    const { files, scope } = snapshot(cwd, task, contractFor(cwd, task).files, 'creation');
+    return hash(JSON.stringify([scope, files.map(({ index, worktree }) => [index, worktree])]));
+  });
+}
+
 export function captureBaseline(cwd: string, original: Task): Baseline {
   return guarded(() => {
     screen({ cwd, original });
@@ -376,8 +401,8 @@ export function buildPacket(args: Input): Packet {
     screen(args);
     const { receipts, ...input } = structuredClone(args);
     const { cwd, attempt, original, candidate, instructions, dependencies, baseline } = input;
-    const { criteria: declared, files, sections } = contractFor(cwd, original);
-    const criteria = mergedCriteria(declared, candidate, input.amendments);
+    const { criteria: declared, files, sections } = contractFor(cwd, declaration(input));
+    const criteria = mergedCriteria(declared, candidate, input.repair === undefined ? input.amendments : [original, ...input.amendments!]);
     requireProof(nonempty(attempt) && nonempty(candidate.toolCallId) && original.id === candidate.before.id
       && original.id === candidate.after.id && candidate.before.status !== 'completed' && candidate.after.status === 'completed');
     requireProof(Array.isArray(instructions) && instructions.length && instructions.every(nonempty), 'Missing task-specific user instructions.');
@@ -399,7 +424,7 @@ export function buildPacket(args: Input): Packet {
 export function evidenceCurrent(packet: Packet): boolean {
   try {
     const { cwd, original, evidence } = packet;
-    const { files, sections } = contractFor(cwd, original);
+    const { files, sections } = contractFor(cwd, declaration(packet));
     const docs = passages(cwd, sections);
     if (!docs.every((doc, i) => {
       const prior = evidence[i];

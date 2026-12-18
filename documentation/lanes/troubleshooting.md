@@ -542,11 +542,17 @@ Switching from `exclusive` to `immutable`, or from protected mode to `mutable`, 
 
 ### Validator is unavailable or a task returns to pending
 
-**Symptom:** The routes button stays disabled, or a completed task returns to the list.
+**Symptom:** The routes button stays disabled, or a completed task returns to pending.
 
-**Check:** Run `/validator` in that conversation. If unavailable, check the deployed image and the loaded seed separately. A new seed cannot supply the native completion hook or queue on an old image. If the command is available but the button is not, confirm that this Chat has regained its writer and received a fresh workflow snapshot. Do not edit the installed npm tree.
+**Cause:** [Validator](../../sdd/spec/agents.md#req-agent-341-optional-todo-validation) requires the image's completion hook and background queue. Vibe also needs a current workflow snapshot for the Chat writer. A reopened task instead means the check found a gap or could not verify the evidence.
 
-**Fix:** For a reopened task, read its reason in Todo, reread the referenced requirements and supply the missing artifact or rerun the named check before completing the same task again. A missing receipt is not a failed product test. See [task validation acceptance](preseed.md#task-validation-acceptance).
+**Fix:** Run `/validator` in the affected conversation.
+
+- If it reports unavailable, verify the image revision and loaded seed separately. Deploy a compatible image and matching seed; a seed update alone cannot install the hook or queue. Do not edit the installed npm tree.
+- If the command works but Vibe is disabled, reconnect the writing Chat and wait for fresh workflow state. Compare the button with the command again.
+- For a reopened task, read its reason in Todo. Reread the cited requirements, correct the gap, and rerun the named checks before completing the same ID. A missing receipt is not a failed product test.
+
+Verify with [task validation acceptance](preseed.md#task-validation-acceptance).
 
 ### Pi Web Search Crashed the Session
 

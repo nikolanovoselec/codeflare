@@ -47,7 +47,7 @@ A batch item's `blockedBy` may name only already-existing tasks, not siblings in
 
 ## Validator in Default and Advanced
 
-`/validator` reports state. Every session starts paused, including resume and reload. Vibe’s routes button and the terminal control the same setting. Only on request use `/validator resume` or `/validator pause`. Off: use ordinary Todo, with no extra declaration required. Unavailable or paused is not a pass. Validator checks completions independently of Loop and Goal, starts neither, and never replaces permission, CI, acceptance testing, `/evaluate` or PR Review.
+`/validator` reports state. Every session starts paused, including forks, resume and reload. Vibe’s routes button and the terminal control the same setting. Only on request use `/validator resume` or `/validator pause`. Off: use ordinary Todo, with no extra declaration required. Unavailable or paused is not a pass. Validator checks completions independently of Loop and Goal, starts neither, and never replaces permission, CI, acceptance testing, `/evaluate` or PR Review.
 
 ### Bind the item before work
 
@@ -71,6 +71,8 @@ Example (illustrative filenames and permitted check, not a command to run):
   }}
 }
 ```
+
+For corrections with several tasks open, ask for one task per message, e.g. `Todo #2: keep Send visible at 320 px`. This also works for pending tasks. If scope is unclear, have the user restate the complete correction for each affected ID before rerunning proof. Never copy a mixed message into sibling tasks.
 
 If the user later adds “also at 320 px with a draft,” `get` that ID and update its description and full declaration, adding the edge to `send`. Keep existing metadata, references, dependencies and permissions. For a changed requirement or check use a distinct criterion ID and record what superseded what. Never erase obligations on completion or assume an update widens authorized file or section reads. If scope no longer fits the bound evidence, surface the mismatch before claiming success. For a standalone report, name the requested findings, report file and actual verification check instead of adding a fictional plan.
 

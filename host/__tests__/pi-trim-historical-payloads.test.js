@@ -74,7 +74,7 @@ function assertEvidence(candidate,{ids,lines}){
  }
  return JSON.parse(after[ids.indexOf('unbound')+1]);
 }
-test('REQ-MEM-028 AC8: parsed compaction preserves Validator evidence and reduces unbound snapshots',()=>{
+test('REQ-MEM-048 AC1: parsed compaction preserves Validator evidence and reduces unbound snapshots',()=>{
  const f=validationHistory({},'x'.repeat(50_000_000));
  const candidate=prepareTranscript(f.raw,'validation',f.ids);
  assert.ok(candidate);
@@ -82,13 +82,13 @@ test('REQ-MEM-028 AC8: parsed compaction preserves Validator evidence and reduce
  const missing=f.raw.replace('"source":"source"','"source":"missing"');
  assert.throws(()=>prepareTranscript(missing,'validation',f.ids),/missing-validation-reference/);
 });
-test('REQ-MEM-028 AC8: historical reduction protects Validator evidence across the compaction frontier',()=>{
+test('REQ-MEM-048 AC1: historical reduction protects Validator evidence across the compaction frontier',()=>{
  const f=validationHistory();
  const {candidate}=prepareLocalTranscriptTrim(f.raw,'validation',f.ids,0);
  assert.deepEqual(assertEvidence(candidate,f).data.tasks,[]);
  validateTranscriptTrimCandidate(f.raw,candidate,'validation',f.ids);
 });
-test('REQ-MEM-028 AC8: candidate validation rejects changes to bound evidence',()=>{
+test('REQ-MEM-048 AC2: candidate validation rejects changes to bound evidence',()=>{
  const f=validationHistory();
  for(const id of ['source','amendment','request','correction']){
   const lines=f.lines.slice(),index=f.ids.indexOf(id)+1,row=structuredClone(f.rows[index]);
@@ -97,7 +97,7 @@ test('REQ-MEM-028 AC8: candidate validation rejects changes to bound evidence',(
   assert.throws(()=>validateTranscriptTrimCandidate(f.raw,lines.join('\n')+'\n','validation',f.ids),/protected-entry/);
  }
 });
-test('REQ-MEM-028 AC8: unresolved Validator references refuse historical reduction and validation',()=>{
+test('REQ-MEM-048 AC2: unresolved Validator references refuse historical reduction and validation',()=>{
  for(const overrides of [{source:'missing'},{updates:['missing']},{inputs:['missing']},{id:2},{inputs:['source']},{source:'latest'},{updates:null}]){
   const {raw,ids}=validationHistory(overrides);
   assert.throws(()=>prepareLocalTranscriptTrim(raw,'validation',ids,0),/validation-(reference|binding)/);

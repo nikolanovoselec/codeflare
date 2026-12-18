@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setImmediate as tick } from 'node:timers/promises';
@@ -21,7 +23,7 @@ const done = { action: 'update', id: 1, status: 'completed' };
 
 // Exercise Pi's actual loader, event bus, manager, native Todo tool and child Agent.
 // The host supplies lifecycle boundaries; the model transport and queue admission are controlled here.
-async function fixture(t, { queued = false, missing = '', child = false, mode } = {}) {
+async function fixture(t, { queued = false, missing = '', child = false, persisted = false, mode } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'validator-runtime-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const cwd = join(home, 'workspace');
@@ -53,10 +55,13 @@ async function fixture(t, { queued = false, missing = '', child = false, mode } 
   const { createEventBus } = await sdk('pi-coding-agent/dist/core/event-bus.js');
   const { createAssistantMessageEventStream } = await sdk('pi-ai/dist/index.js');
   const bus = createEventBus();
-  const manager = SessionManager.inMemory(cwd);
+  const manager = persisted || child ? SessionManager.create(cwd, join(home, 'sessions')) : SessionManager.inMemory(cwd);
+  const tools = [{ name: 'todo' }];
   if (child) {
-    const header = manager.getHeader();
-    manager.getHeader = () => ({ ...header, parentSession: 'parent.jsonl' });
+    manager.newSession({ parentSession: SessionManager.inMemory(cwd).getSessionId() });
+    const { createJiti } = createRequire(join(modules, '@earendil-works/pi-coding-agent/package.json'))('jiti');
+    const { AskParentTool } = await createJiti(import.meta.url).import(join(modules, '@gotgenes/pi-subagents/src/session/ask-parent-tool.ts'));
+    tools.push(new AskParentTool(() => {}).toToolDefinition());
   }
   const states = [], notices = [], requests = [], jobs = [], messages = [];
   const model = { api: 'fixture', id: 'current-model', provider: 'offline', reasoning: true, contextWindow: 128000, maxTokens: 4096 };
@@ -84,7 +89,7 @@ async function fixture(t, { queued = false, missing = '', child = false, mode } 
     getSystemPrompt: () => 'PARENT_SYSTEM_SENTINEL' };
   Object.assign(loaded.runtime, {
     appendEntry: (type, data) => manager.appendCustomEntry(type, data),
-    getAllTools: () => [{ name: 'todo' }], sendMessage: (message, options) => messages.push({ ...message, ...options }),
+    getAllTools: () => tools, sendMessage: (message, options) => messages.push({ ...message, ...options }),
   });
   const queues = globalThis[queueKey] ??= new WeakMap();
   if (missing !== 'queue') queues.set(manager, run => {
@@ -179,7 +184,8 @@ test('REQ-AGENT-341 AC1: default off, incompatible images and child sessions nev
   for (const options of [{}, { missing: 'queue' }, { missing: 'hook' }, { child: true }]) {
     const h = await fixture(t, options);
     if (options.missing || options.child) await h.control('resume');
-    if (!options.child) assert.equal(h.states.at(-1)?.state, options.missing ? 'unavailable' : 'paused');
+    if (options.child) assert.deepEqual(h.states, []);
+    else assert.equal(h.states.at(-1)?.state, options.missing ? 'unavailable' : 'paused');
     await h.input(request);
     await h.call(create);
     await h.call(done);
@@ -254,12 +260,12 @@ test('REQ-AGENT-341 AC3: batch-created tasks carry their own evidence across com
   const validation = { ...a.metadata.validation, sections: [{ path: 'plan.md', heading: 'Fit' }] };
   await h.call({ action, tasks: [{ ...a, description, metadata: { validation } }, { subject: 'Sibling task only' }] });
   await h.call({ action: 'update', id: 1, status: 'in_progress' });
-  await h.input('Also check portrait mode.');
+  await h.input('Todo #1: Also check portrait mode.');
   await h.emit('session_compact');
   await h.call({ command: check });
   await h.call({ ...done, metadata: { validation: null, approved: true } });
   await tick();
-  assert.deepEqual(h.packet(0).instructions, [request, 'Also check portrait mode.']);
+  assert.deepEqual(h.packet(0).instructions, [request, 'Todo #1: Also check portrait mode.']);
   assert.match(JSON.stringify(h.packet(0).evidence), /No clipping/);
   assert.doesNotMatch(JSON.stringify(h.packet(0)), /Sibling/);
   await h.settle(0, true);
@@ -576,4 +582,172 @@ test('REQ-AGENT-341 AC7: a completion batch cannot skip validation or interrupt 
   await h.settle(0, false);
   assert.ok(h.messages.every(m => !m.triggerTurn));
   assert.equal((await h.list())[0].status, 'pending');
+});
+
+test('REQ-AGENT-341 AC1: a persisted SDK fork restores feedback but not activation, even after resume or reload', async t => {
+  const h = await fixture(t, { persisted: true });
+  await h.prepare();
+  await h.call(done);
+  await tick();
+  await h.settle(0, false);
+  const parent = h.manager.getSessionFile();
+  await h.emit('session_shutdown', { reason: 'fork' });
+  const fork = h.manager.createBranchedSession(h.manager.getLeafId());
+  assert.ok(existsSync(fork));
+  assert.equal(h.manager.getHeader().parentSession, parent);
+  for (const reason of ['fork', 'resume', 'reload']) {
+    h.states.length = 0;
+    await h.emit('session_start', { reason, previousSessionFile: parent });
+    await h.control('');
+    assert.equal(h.states.at(-1)?.state, 'paused', reason);
+    assert.match(h.notices.at(-1), /Send clips/);
+    await h.control('resume');
+    assert.equal(h.states.at(-1).state, 'enabled');
+    if (reason !== 'reload') await h.emit('session_shutdown', { reason: 'resume' });
+  }
+  await h.call({ action: 'update', id: 1, status: 'in_progress' });
+  await h.call({ command: check });
+  await h.call(done);
+  await tick();
+  assert.deepEqual(h.packet(1).instructions, [request]);
+  await h.settle(1, true);
+  assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
+});
+
+async function twoTasks(t) {
+  const h = await fixture(t);
+  await h.control('resume');
+  await h.input(request);
+  const { action, ...a } = create;
+  await h.call({ action, tasks: [a, { ...a, subject: 'Keyboard access' }] });
+  await h.call({ action: 'update', id: 1, status: 'in_progress' });
+  return h;
+}
+
+for (const correction of [
+  'Correction for Todo #2: keep Tab accessible.', 'Task 2 needs Tab access.',
+  'Keyboard access: preserve Tab.', 'Correction for task Keyboard access: preserve Tab.',
+]) {
+  test(`REQ-AGENT-341 AC3: only the pending sibling receives ${correction}`, async t => {
+    const h = await twoTasks(t);
+    await h.input(correction);
+    await h.emit('session_compact');
+    for (const id of [1, 2]) {
+      if (id === 2) await h.call({ action: 'update', id, status: 'in_progress' });
+      await h.call({ command: check });
+      await h.call({ ...done, id });
+      await tick();
+      assert.deepEqual(h.packet(id - 1).instructions, id === 1 ? [request] : [request, correction]);
+      await h.settle(id - 1, true);
+    }
+  });
+}
+
+for (const text of ['Apply that correction too.', '#1 needs portrait. #2 needs Tab.', 'Phone layout: portrait.\nKeyboard access: Tab.']) {
+  test(`REQ-AGENT-341 AC3: unresolved input cannot be broadcast or silently dropped: ${text}`, async t => {
+    const h = await twoTasks(t);
+    await h.input(text);
+    await h.emit('session_compact');
+    await h.call({ command: check });
+    await h.call(done);
+    await tick();
+    assert.equal(h.requests.length, 0);
+    assert.match(h.states.at(-1).tasks[0].reason, /clarify|restate/i);
+    const restated = 'Todo #1: keep Send in portrait.';
+    await h.input(restated);
+    await h.call({ command: check });
+    await h.call(done);
+    await tick();
+    assert.deepEqual(h.packet(0).instructions, [request, restated]);
+    await h.settle(0, true);
+  });
+}
+
+for (const early of [false, true]) test(`REQ-AGENT-341 AC3: contract repair cannot replace the original task (${early ? 'before' : 'after'} opt-in)`, async t => {
+  const h = await fixture(t);
+  if (!early) await h.control('resume');
+  await h.input(request);
+  await h.call({ action: 'create', subject: 'Phone layout', description: 'Preserve Send and keyboard.' });
+  await h.call({ action: 'update', id: 1, description: 'Preserve portrait too.' });
+  if (early) await h.control('resume');
+  await h.call({ action: 'update', id: 1, status: 'in_progress', subject: 'Layout', description: 'Check only desktop.', metadata: create.metadata });
+  await h.emit('session_compact');
+  await h.call({ command: check });
+  await h.call(done);
+  await tick();
+  const packet = h.packet(0);
+  assert.equal(packet.original.subject, 'Phone layout');
+  assert.equal(packet.original.description, 'Preserve Send and keyboard.');
+  assert.equal(packet.original.metadata?.validation, undefined);
+  assert.ok(packet.amendments.some(row => row.description === 'Preserve portrait too.'));
+  assert.equal(packet.candidate.after.description, 'Check only desktop.');
+  assert.deepEqual(packet.criteria, [criterion]);
+  assert.ok(packet.evidence.some(e => e.output === proof));
+  await h.settle(0, false);
+  assert.equal((await h.list())[0].status, 'pending');
+});
+
+test('REQ-AGENT-341 AC3: repairing metadata cannot bypass missing original plan evidence', async t => {
+  const h = await fixture(t);
+  await h.control('resume');
+  await h.input(request);
+  await h.call({ action: 'create', subject: 'Phone layout', description: 'READ FIRST: plan.md\nOwn section: Portrait' });
+  await h.call({ action: 'update', id: 1, status: 'in_progress', description: 'No plan', metadata: create.metadata });
+  await h.call({ command: check });
+  await h.call(done);
+  await tick();
+  assert.equal(h.requests.length, 0);
+  assert.equal((await h.list())[0].status, 'in_progress');
+});
+
+for (const mode of ['worktree', 'index']) test(`REQ-AGENT-341 AC5: a ${mode} executable-bit change invalidates proof`, async t => {
+  const h = await fixture(t);
+  const file = join(h.cwd, 'result.md');
+  const git = (...args) => execFileSync('git', args, { cwd: h.cwd });
+  chmodSync(file, 0o755);
+  git('init', '-q');
+  git('add', 'result.md');
+  git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'Fixture');
+  await h.prepare();
+  if (mode === 'index') {
+    // --chmod also stages worktree contents. Keep the old staged blob byte-identical.
+    const blob = git('rev-parse', ':result.md').toString().trim();
+    git('update-index', '--cacheinfo', `100644,${blob},result.md`);
+    assert.equal(git('rev-parse', ':result.md').toString().trim(), blob);
+  } else chmodSync(file, 0o644);
+  await h.call(done);
+  await tick();
+  if (h.requests.length) await h.settle(0, true);
+  assert.notEqual((await h.list())[0].status, 'completed');
+  await h.call({ action: 'update', id: 1, status: 'in_progress' });
+  await h.call({ command: check });
+  await h.call(done);
+  await tick();
+  await h.settle(h.requests.length - 1, true);
+  assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
+});
+
+for (const change of ['amended', 'checking', 'accepted']) test(`REQ-AGENT-341 AC6/7: a deferred rejection cannot wake ${change} work`, async t => {
+  const h = await fixture(t);
+  h.workflow('loop', 'enabled');
+  await h.prepare();
+  await h.call(done);
+  await tick();
+  h.ctx.isIdle = () => false;
+  await h.settle(0, false);
+  await h.call({ action: 'update', id: 1, status: 'in_progress', description: 'Retested phone layout' });
+  if (change !== 'amended') {
+    await h.call({ command: check });
+    await h.call(done);
+    await tick();
+    if (change === 'accepted') await h.settle(1, true);
+  }
+  h.ctx.isIdle = () => true;
+  await h.emit('agent_settled', { aborted: false });
+  assert.deepEqual(h.messages, []);
+  if (change === 'checking') {
+    await h.settle(1, false, 'New finding');
+    assert.equal(h.messages.length, 1);
+    assert.match(h.messages[0].content, /New finding/);
+  }
 });

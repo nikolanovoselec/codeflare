@@ -530,7 +530,7 @@ it('REQ-AGENT-299/341: pausing during a final wait survives validation release a
   assert.deepEqual(s.harness.messages, []);
 });
 
-it('REQ-AGENT-325: only confirmed terminal Goal results show the outcome outside Events', async t => {
+it('REQ-AGENT-343: only confirmed terminal Goal results show the outcome outside Events', async t => {
   const { workflowResultRenderer } = await import('../../image/pi-web/codeflare-chrome/browser/status-bars.js');
   const contribution = workflowResultRenderer(String.raw);
   const fallback = { placement: 'activity' };

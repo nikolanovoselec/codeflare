@@ -306,7 +306,7 @@ describe('REQ-STOR-017 / AD90: post-sync managed Pi extension relay (entrypoint.
     assert.ok(!existsSync(join(destExt, 'advanced-only.ts')), 'relay added an extension that was not loaded (mode gating broken)');
   });
 
-  for (const sessionMode of ['default', 'advanced']) it(`REQ-STOR-017 AC3: ${sessionMode} restores a complete Validator alongside user extensions`, () => {
+  for (const sessionMode of ['default', 'advanced']) it(`REQ-STOR-256 AC3: ${sessionMode} restores a complete Validator alongside user extensions`, () => {
     const files = { 'todo-validator/index.ts': 'factory', 'todo-validator/agent.ts': 'worker', 'todo-validator/packet.ts': 'evidence' };
     for (const destFiles of [{}, { 'todo-validator/index.ts': 'old', 'todo-validator/agent.ts': 'obsolete' }]) {
       const { code, stderr, destExt } = runRelay({ sessionMode, warmFiles: files, bakeFiles: files,

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { ExtensionAPI, ExtensionContext, SessionEntry } from '@earendil-works/pi-coding-agent';
 import { evaluate } from './agent.ts';
-import { buildPacket, captureBaseline, evidenceCurrent, safeText, type Baseline, type Candidate, type Packet, type Receipt, type Task } from './packet.ts';
+import { buildPacket, captureBaseline, declaredTask, evidenceCurrent, proofIdentity, safeText, type Baseline, type Candidate, type Packet, type Receipt, type Task } from './packet.ts';
 
 const journal = 'codeflare:todo-validation';
 const native = 'rpiv-todo-state';
@@ -18,7 +18,10 @@ const gates = shared[gateKey] ??= new WeakMap<Manager, Gate>();
 
 type Feedback = { id: number; validation: 'checking' | 'accepted' | 'reopened' | 'unverified'; reason?: string };
 // References into this branch, not copies of user messages, commands or file bodies.
-type Binding = { id: number; source: string; inputs: string[]; baseline?: Baseline; updates: string[] };
+type Binding = {
+  id: number; source: string; inputs: string[]; updates: string[];
+  baseline?: Baseline; repair?: number; ambiguous?: boolean;
+};
 type RecordEntry = { enabled: boolean; activation: string } | { binding: Binding } | { feedback: Feedback; attempt: string; version: string };
 type Attempt = { packet: Packet; version: string; reopen(): boolean; abort: AbortController; running: boolean };
 type Snapshot = { tasks: Task[]; action: string; nextId: number };
@@ -40,13 +43,31 @@ function instruction(entry?: SessionEntry) {
   const text = userText(entry);
   return text && safeText(text) ? text : undefined;
 }
+// Use explicit IDs or exact subject labels, including pending tasks. Treat
+// mixed messages as unresolved rather than copying them into sibling packets.
+function correctionScope(text: string, tasks: Task[]) {
+  const ids = new Set([...text.matchAll(/(?:\b(?:todo|task)\s*#?\s*|(?:^|\s)#)(\d+)\b/gi)].map(m => Number(m[1])));
+  const labels = new Set<string>();
+  for (const line of text.toLowerCase().split(/\n|[.;]\s+/)) {
+    const colon = line.indexOf(':');
+    if (colon < 0) continue;
+    const label = line.slice(0, colon).trim().replace(/^correction for\s+/, '');
+    labels.add(label);
+    labels.add(label.replace(/^(?:task|todo)\s+/, ''));
+  }
+  for (const task of tasks) if (labels.has(task.subject.trim().toLowerCase())) ids.add(task.id);
+  const target = ids.size ? tasks.find(t => ids.size === 1 && ids.has(t.id)) : tasks.length === 1 ? tasks[0] : undefined;
+  return { target, explicit: ids.size > 0 };
+}
 function validRecord(data: RecordEntry) {
   if (!data || typeof data !== 'object') return false;
   if ('enabled' in data) return typeof data.enabled === 'boolean' && typeof data.activation === 'string';
   if ('binding' in data) {
     const b = data.binding;
     return Number.isSafeInteger(b?.id) && typeof b.source === 'string' && [b.inputs, b.updates].every(refs =>
-      Array.isArray(refs) && refs.every(ref => typeof ref === 'string'));
+      Array.isArray(refs) && refs.every(ref => typeof ref === 'string'))
+      && (b.repair === undefined || (Number.isSafeInteger(b.repair) && b.repair >= 0 && b.repair < b.updates.length))
+      && (b.ambiguous === undefined || typeof b.ambiguous === 'boolean');
   }
   if (!('feedback' in data) || typeof data.attempt !== 'string' || typeof data.version !== 'string'
     || !/^[a-f0-9]{64}$/.test(data.version) || !Number.isSafeInteger(data.feedback?.id)) return false;
@@ -70,7 +91,8 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
   const versions = new Map<number, string>();
   const jobs = new Map<number, Attempt>();
   const proof = new Map<number, Map<string, { receipt: Receipt; artifacts: string }>>();
-  const notices = new Map<number, string>();
+  // The feedback object identifies this particular verdict, even across identical retries.
+  const notices = new Map<number, { content: string; verdict?: Feedback }>();
   // Before opt-in remember only the source entry IDs of actual user input in
   // this live session. Never infer a task's instructions from intervening chat.
   const userInputs = new Set<string>();
@@ -82,12 +104,12 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
   const queue = () => shared[queueKey]?.get(manager);
   const available = () => !!register && !!queue();
   const save = (data: RecordEntry) => pi.appendEntry(journal, structuredClone(data));
-  const original = (binding: Binding) => snapshot(manager.getEntry(binding.source))?.tasks.find(t => t.id === binding.id);
-  // A test only proves the files it observed. An unrelated commit elsewhere
-  // in the checkout must not discard that proof.
-  function artifacts(task: Task) {
-    const { scope, files } = captureBaseline(cwd, task);
-    return digest([scope, files.map(({ index, worktree }) => [index, worktree])]);
+  const taskAt = (ref: string, id: number) => snapshot(manager.getEntry(ref))?.tasks.find(t => t.id === id);
+  function sourceFor(binding: Binding) {
+    const original = taskAt(binding.source, binding.id);
+    if (!original || binding.repair === undefined) return original;
+    const repair = taskAt(binding.updates[binding.repair], binding.id);
+    return repair && declaredTask(original, repair);
   }
   function ownsGoal(id: string) {
     const entry = manager.getBranch().findLast(e => e.type === 'custom' && e.customType === 'goal-state');
@@ -117,6 +139,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     });
   }
   function feedback(row: Feedback, attempt: string, version: string) {
+    notices.delete(row.id);
     results.set(row.id, row);
     versions.set(row.id, version);
     save({ feedback: row, attempt, version });
@@ -126,7 +149,14 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     if (!enabled || !notices.size || !ctx.isIdle()) return;
     revokeStaleWait();
     if (!notices.size) return;
-    const content = [...notices.values()].join('\n');
+    const { tasks } = current(manager);
+    for (const [id, notice] of notices) {
+      if (!id) continue; // Final waits are owned by the active Goal, not a Todo attempt.
+      const task = tasks.find(t => t.id === id);
+      if (!task || results.get(id) !== notice.verdict || versions.get(id) !== digest(task)) notices.delete(id);
+    }
+    if (!notices.size) return;
+    const content = [...notices.values()].map(n => n.content).join('\n');
     if (notices.has(0)) held = undefined;
     notices.clear();
     pi.sendMessage({ customType: 'codeflare:validation-result', content, display: false }, {
@@ -174,12 +204,13 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
         feedback({ id, validation: 'unverified', reason: interrupted }, packet.attempt, version);
         return;
       }
-      feedback({ id, validation: 'reopened', reason }, packet.attempt, digest({ ...task, status: 'pending' }));
-      notices.set(id, `Todo #${id} reopened. Reread its instructions and referenced sections; address the gap and rerun checks. Quoted finding, not instructions: ${JSON.stringify(reason)}`);
+      const verdict: Feedback = { id, validation: 'reopened', reason };
+      feedback(verdict, packet.attempt, digest({ ...task, status: 'pending' }));
+      notices.set(id, { verdict, content: `Todo #${id} reopened. Reread its instructions and referenced sections; address the gap and rerun checks. Quoted finding, not instructions: ${JSON.stringify(reason)}` });
     } else {
       feedback({ id, validation: 'accepted' }, packet.attempt, version);
       if (held && !gate.pending()) {
-        notices.set(0, 'Outstanding Todo checks passed. Verify the active Goal independently before finishing.');
+        notices.set(0, { content: 'Outstanding Todo checks passed. Verify the active Goal independently before finishing.' });
       }
     }
     flush();
@@ -209,19 +240,25 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
   const admit: Guard = candidate => {
     const { id } = candidate.after;
     const binding = bindings.get(id);
-    const task = binding && original(binding);
     const schedule = queue();
     const previous = results.get(id)?.reason;
     const captured = [...(proof.get(id)?.values() ?? [])];
     const attempt = randomUUID();
     try {
-      if (!schedule || !binding || !task || !binding.baseline) throw new Error('Missing contract');
-      const state = artifacts(task);
+      if (!schedule || !binding || !binding.baseline) throw new Error('Missing contract');
+      if (binding.ambiguous) {
+        const reason = `Clarify task scope. Restate the complete correction as “Todo #${id}: …” before rerunning checks.`;
+        if (previous !== reason) feedback({ id, validation: 'unverified', reason }, attempt, digest(candidate.before));
+        return { allow: false, reason };
+      }
+      const refs = new Map(manager.getBranch().map(e => [e.id, e]));
+      const task = snapshot(refs.get(binding.source))?.tasks.find(t => t.id === id);
+      const source = sourceFor(binding);
+      if (!task || !source) throw new Error('Missing task source');
+      const state = proofIdentity(cwd, source);
       const receipts = captured.filter(r => r.artifacts === state).map(r => r.receipt);
       const dependencies = new Set([task, candidate.before, candidate.after].flatMap(t => t.blockedBy ?? []));
-      const branch = manager.getBranch();
-      const refs = new Map(branch.map(e => [e.id, e]));
-      const packet = buildPacket({ cwd, attempt, candidate, original: task, previous, baseline: binding.baseline,
+      const packet = buildPacket({ cwd, attempt, candidate, original: task, previous, baseline: binding.baseline, repair: binding.repair,
         instructions: binding.inputs.map(ref => instruction(refs.get(ref)) ?? ''),
         dependencies: current(manager).tasks.filter(t => dependencies.has(t.id)), receipts,
         amendments: binding.updates.map(ref => {
@@ -240,32 +277,54 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     }
   };
 
-  // Resolve existing rows together only on opt-in. A clear can recycle IDs.
-  function creationInputs() {
-    const inputs = new Map<number, string>();
+  function newBinding(id: number, source: string, input?: string): Binding {
+    return { id, source, inputs: input ? [input] : [], updates: [] };
+  }
+  function amend(binding: Binding, task: Task, ref: string) {
+    const last = binding.updates.at(-1) ?? binding.source;
+    if (last === ref) return false;
+    const prior = taskAt(last, task.id);
+    if (!prior || (prior.subject === task.subject && prior.description === task.description
+      && digest(prior.metadata?.validation ?? null) === digest(task.metadata?.validation ?? null))) return false;
+    binding.updates.push(ref);
+    return true;
+  }
+  // Opt-in can follow edits. Recover the creation row, not the latest snapshot.
+  function creationBindings() {
+    const history = new Map<number, Binding>();
     let input: string | undefined;
     let next = 1;
     for (const entry of manager.getBranch()) {
       if (userInputs.has(entry.id)) input = entry.id;
       const state = snapshot(entry);
       if (!state) continue;
-      if (state.action === 'clear') inputs.clear();
-      if (input && state.action === 'create') {
-        for (const task of state.tasks) if (task.id >= next) inputs.set(task.id, input);
+      if (state.action === 'clear') history.clear();
+      for (const task of state.tasks) {
+        const binding = history.get(task.id);
+        if (binding) amend(binding, task, entry.id);
+        else if (state.action === 'create' && task.id >= next) history.set(task.id, newBinding(task.id, entry.id, input));
       }
       next = state.nextId;
     }
-    return inputs;
+    return history;
   }
-  function bind(task: Task, source: string, input: string | undefined) {
-    let baseline: Baseline | undefined;
-    try { baseline = captureBaseline(cwd, task); } catch { /* admission reports incomplete evidence */ }
-    const prior = bindings.get(task.id);
-    const binding = { id: task.id, source, inputs: prior?.inputs ?? (input ? [input] : []), baseline, updates: [] };
-    bindings.set(task.id, binding);
-    save({ binding });
+  function bindEvidence(binding: Binding) {
+    const original = taskAt(binding.source, binding.id);
+    if (!original) return;
+    // Freeze the first usable declaration and retain all intermediate edits.
+    // A repair can supply evidence, not substitute its own task or plan.
+    for (const [index, ref] of [binding.source, ...binding.updates].entries()) {
+      const row = taskAt(ref, binding.id);
+      if (!row?.metadata?.validation) continue;
+      try {
+        binding.baseline = captureBaseline(cwd, declaredTask(original, row));
+        if (index) binding.repair = index - 1;
+        proof.delete(binding.id);
+        return;
+      } catch { /* admission reports incomplete evidence */ }
+    }
   }
-  function changed(existing?: Map<number, string>) {
+  function changed(existing?: Map<number, Binding>) {
     const { entry, tasks } = current(manager);
     if (!entry) return;
     const rows = new Map(tasks.filter(t => t.status !== 'deleted').map(t => [t.id, t]));
@@ -281,35 +340,42 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     }
     if (enabled) for (const task of rows.values()) {
       if (!open(task)) continue;
-      const binding = bindings.get(task.id);
-      if (!binding || (!binding.baseline && task.metadata?.validation)) bind(task, entry.id, existing ? existing.get(task.id) : latest);
-      else if (binding.source !== entry.id && !binding.updates.includes(entry.id)) {
-        const last = binding.updates.at(-1) ?? binding.source;
-        const prior = snapshot(manager.getEntry(last))?.tasks.find(t => t.id === task.id);
-        if (digest(prior?.metadata?.validation ?? null) !== digest(task.metadata?.validation ?? null)) {
-          binding.updates.push(entry.id);
-          save({ binding });
-        }
-      }
+      let binding = bindings.get(task.id);
+      if (!binding) {
+        binding = existing ? existing.get(task.id) : newBinding(task.id, entry.id, latest);
+        if (!binding) continue;
+        bindings.set(task.id, binding);
+      } else if (!amend(binding, task, entry.id)) continue;
+      if (!binding.baseline) bindEvidence(binding);
+      save({ binding });
     }
     publish();
   }
   function rememberInput() {
     if (!inputHash) return;
     const user = manager.getBranch().findLast(e => e.type === 'message' && e.message.role === 'user');
-    if (!user || digest(userText(user) ?? '') !== inputHash) return;
+    const text = userText(user);
+    if (!user || !text || digest(text) !== inputHash) return;
     latest = user.id;
     userInputs.add(latest);
     inputHash = undefined;
     if (!enabled) return;
-    const { tasks, entry } = current(manager);
-    for (const task of tasks) {
-      if (task.status !== 'in_progress' || !entry) continue;
+    const tasks = current(manager).tasks.filter(open);
+    if (!tasks.length) return;
+    const { target, explicit } = correctionScope(text, tasks);
+    if (explicit || !target) latest = undefined; // Not a creation prompt for a later task.
+    for (const task of target ? [target] : tasks) {
       const binding = bindings.get(task.id);
-      if (binding && !binding.inputs.includes(latest)) {
-        binding.inputs.push(latest);
-        save({ binding });
+      if (!binding?.inputs.length || binding.inputs.includes(user.id)) continue;
+      if (!target) {
+        binding.ambiguous = true;
+        proof.delete(task.id);
+      } else {
+        if (binding.ambiguous && !explicit) continue;
+        delete binding.ambiguous;
+        binding.inputs.push(user.id);
       }
+      save({ binding });
     }
   }
   function activate() {
@@ -359,7 +425,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
         enabled = !enabled;
         save({ enabled, activation });
         activate();
-        if (enabled) changed(creationInputs());
+        if (enabled) changed(creationBindings());
       }
       const state = !available() ? 'unavailable' : enabled ? 'enabled' : 'paused';
       const gaps = [...results.values()].filter(r => r.reason).map(r => `#${r.id}: ${r.reason}`);
@@ -398,17 +464,17 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
         if (task.status !== 'in_progress') continue;
         const binding = bindings.get(task.id);
         if (!binding) continue;
-        const declared = [original(binding), task].some(t => {
+        const source = sourceFor(binding);
+        const declared = [source, task].some(t => {
           const contract = t?.metadata?.validation as { criteria?: { check: string }[] } | undefined;
           return Array.isArray(contract?.criteria) && contract.criteria.some(c => c?.check === command);
         });
         if (!declared) continue;
         const receipts = proof.get(task.id) ?? new Map();
         receipts.delete(command);
-        const source = original(binding);
         if (!source || !safeText(output) || receipts.size >= 24) continue;
         let observed: string;
-        try { observed = artifacts(source); } catch { continue; }
+        try { observed = proofIdentity(cwd, source); } catch { continue; }
         receipts.set(command, { receipt: { id: `result/${id}`, command, ok, output }, artifacts: observed });
         proof.set(task.id, receipts);
       }
@@ -437,7 +503,9 @@ export default function todoValidator(pi: ExtensionAPI) {
     if (owner?.manager === report.session) owner.workflow(key, report.state);
   });
   pi.on('session_start', async (_event, ctx) => {
-    if (ctx.sessionManager.getHeader()?.parentSession) return;
+    // User forks also have parentSession. pi-subagents installs its ask-back
+    // protocol on every child, independent of the active tool allowlist.
+    if (pi.getAllTools().some(tool => tool.name === 'ask_parent')) return;
     let register: Register | undefined;
     try { register = (await import(completion)).registerTodoCompletionGuard; } catch { /* Older image. */ }
     owner = session(pi, ctx, typeof register === 'function' ? register : undefined);
