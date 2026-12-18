@@ -417,11 +417,21 @@ export function captureBaseline(cwd: string, original: Task): Baseline {
 }
 
 export function safeReplacement(prior: Task, task: Task): boolean {
-  if (prior.description !== task.description && nonempty(task.description) && safeText(task.description)) return true;
-  const criteria = (row: Task) => (row.metadata?.validation as Partial<Contract> | undefined)?.criteria;
-  const updated = criteria(task);
-  return Array.isArray(updated) && updated.length > 0 && JSON.stringify(updated) !== JSON.stringify(criteria(prior))
-    && safeText(JSON.stringify(updated));
+  if (nonempty(task.description) && task.description.trim() !== prior.description?.trim() && safeText(task.description)) return true;
+  const criteria = (row: Task) => (row.metadata?.validation as Partial<Contract> | undefined)?.criteria ?? [];
+  const before = criteria(prior), after = criteria(task);
+  try {
+    checkCriteria(before);
+    checkCriteria(after);
+  } catch { return false; }
+  // A repair must supply new content. Field order, extra metadata, renamed
+  // IDs and rearranging existing checks or edges do not describe a requirement.
+  const known = before.map(({ requirement, check, edges }) => ({
+    requirement: requirement.trim(), check: check.trim(), edges: new Set(edges.map(edge => edge.trim())),
+  }));
+  return safeText(JSON.stringify(after)) && after.some(next => !known.some(old =>
+    old.requirement === next.requirement.trim() && old.check === next.check.trim()
+    && next.edges.every(edge => old.edges.has(edge.trim()))));
 }
 
 export function buildPacket(args: Input): Packet {

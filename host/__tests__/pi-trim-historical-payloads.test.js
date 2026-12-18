@@ -51,13 +51,16 @@ function validationHistory(overrides={},payload='Unbound progress'){
  function add(id,entry){rows.push({id,parentId:ids.at(-1)??null,...entry});ids.push(id);}
  const user=(id,content)=>add(id,{type:'message',message:{role:'user',content}});
  const snapshot=(id,description)=>add(id,{type:'custom',customType:'rpiv-todo-state',data:{nextId:2,tasks:[{id:1,subject:'Task',description,status:'pending'}]}});
+ const decision=(id,question,answer)=>add(id,{type:'custom',customType:'codeflare:todo-questionnaire',data:[{question,answer,automatic:true}]});
  user('request','Original requirements');
+ decision('width','Which width?','360px');
  // Both contracts are large enough for a trim marker to save bytes.
  snapshot('source','Original contract. '.repeat(20));
  snapshot('checkpoint','State at the frontier');
  user('correction',[{type:'text',text:'Updated requirements'}]);
+ decision('key','Which key?','Tab');
  snapshot('amendment','Amended contract. '.repeat(20));
- const binding={id:1,source:'source',updates:['amendment'],inputs:['request','correction'],...overrides};
+ const binding={id:1,source:'source',updates:['amendment'],inputs:['request','width','correction','key'],...overrides};
  add('journal',{type:'custom',customType:'codeflare:todo-validation',data:{binding}});
  snapshot('unbound',payload);
  snapshot('latest','Current task');
@@ -68,7 +71,7 @@ function validationHistory(overrides={},payload='Unbound progress'){
 }
 function assertEvidence(candidate,{ids,lines}){
  const after=candidate.split('\n');
- for(const id of ['request','source','correction','amendment','journal','latest']){
+ for(const id of ['request','width','source','correction','key','amendment','journal','latest']){
   const index=ids.indexOf(id)+1;
   assert.equal(after[index],lines[index],id);
  }
@@ -79,6 +82,8 @@ test('REQ-MEM-048 AC1: parsed compaction preserves Validator evidence and reduce
  const candidate=prepareTranscript(f.raw,'validation',f.ids);
  assert.ok(candidate);
  assert.equal(assertEvidence(candidate,f).customType,'codeflare.transcript-trimmed');
+ const mistyped=f.raw.replace('codeflare:todo-questionnaire','codeflare:todo-unresolved-choice');
+ assert.throws(()=>prepareTranscript(mistyped,'validation',f.ids),/missing-validation-reference/);
  const missing=f.raw.replace('"source":"source"','"source":"missing"');
  assert.throws(()=>prepareTranscript(missing,'validation',f.ids),/missing-validation-reference/);
 });
@@ -90,14 +95,19 @@ test('REQ-MEM-048 AC1: historical reduction protects Validator evidence across t
 });
 test('REQ-MEM-048 AC2: candidate validation rejects changes to bound evidence',()=>{
  const f=validationHistory();
- for(const id of ['source','amendment','request','correction']){
+ for(const id of ['source','amendment','request','correction','width','key']){
   const lines=f.lines.slice(),index=f.ids.indexOf(id)+1,row=structuredClone(f.rows[index]);
-  if(row.message)row.message.content='Changed';else row.data.tasks=[];
+  if(row.message)row.message.content='Changed';else if(Array.isArray(row.data))row.data[0].answer='Changed';else row.data.tasks=[];
   lines[index]=JSON.stringify(row);
   assert.throws(()=>validateTranscriptTrimCandidate(f.raw,lines.join('\n')+'\n','validation',f.ids),/protected-entry/);
  }
 });
 test('REQ-MEM-048 AC2: unresolved Validator references refuse historical reduction and validation',()=>{
+ const f=validationHistory();
+ for(const malformed of [f.raw.replace('codeflare:todo-questionnaire','unknown'),f.raw.replace('"automatic":true','"automatic":1')]){
+  assert.throws(()=>prepareLocalTranscriptTrim(malformed,'validation',f.ids,0),/missing-validation-reference/);
+  assert.throws(()=>validateTranscriptTrimCandidate(malformed,malformed,'validation',f.ids),/missing-validation-reference/);
+ }
  for(const overrides of [{source:'missing'},{updates:['missing']},{inputs:['missing']},{id:2},{inputs:['source']},{source:'latest'},{updates:null}]){
   const {raw,ids}=validationHistory(overrides);
   assert.throws(()=>prepareLocalTranscriptTrim(raw,'validation',ids,0),/validation-(reference|binding)/);

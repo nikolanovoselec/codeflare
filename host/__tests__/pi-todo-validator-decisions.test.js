@@ -29,7 +29,11 @@ const edit = (id, description) => ({ action: 'update', id, description });
 
 test('REQ-AGENT-341 AC3: opt-in retains concise requirements and automatic decisions in order', async t => {
   const h = await fixture(t);
-  await h.input('How are you?');
+  await h.control('resume');
+  await h.emit('session_shutdown', { reason: 'resume' });
+  await h.emit('session_start', { reason: 'resume' });
+  assert.equal(h.states.at(-1).state, 'paused');
+  await h.input('Unrelated private note before opt-in.');
   await h.input('Offline-only.');
   await h.control('resume');
   await h.input('Keep captions visible.');
@@ -269,6 +273,57 @@ for (const repair of ['description', 'criteria']) test(`REQ-AGENT-347: a ${repai
   assertPrivate(h);
   await h.settle(0, true);
   assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
+});
+
+test('REQ-AGENT-347 AC4: cosmetic edits cannot supply a withheld requirement', async t => {
+  const h = await fixture(t);
+  await h.control('resume');
+  await h.input('', 'interactive', attachment);
+  await h.call(create);
+  await start(h, 1);
+  const change = async item => {
+    const validation = { ...create.metadata.validation, criteria: [item] };
+    await h.call({ action: 'update', id: 1, metadata: { validation } });
+    await h.call({ command: check });
+  };
+  const { edges, id, requirement, check: command } = criterion;
+  await change({ edges, id, requirement, check: command });
+  await assertNeedsReplacement(h);
+  await change({ ...criterion, note: 'No change to the requirement' });
+  await assertNeedsReplacement(h);
+  await h.call(edit(1, ` ${create.description} `));
+  await h.call({ command: check });
+  await assertNeedsReplacement(h);
+  await change({ ...criterion, edges: [...edges, 'portrait'] });
+  const packet = await submit(h, 1);
+  assert.deepEqual(packet.criteria[0].edges, [...edges, 'portrait']);
+  await h.settle(0, true);
+  assertPrivate(h);
+});
+
+test('REQ-AGENT-347 AC4: a repair survives a later subject edit but not new unsupported input', async t => {
+  const h = await fixture(t);
+  await h.control('resume');
+  await h.input('', 'interactive', attachment);
+  await h.call(create);
+  await start(h, 1);
+  await h.call(edit(1, 'Keep Send above the keyboard.'));
+  await h.emit('session_compact');
+  await h.call({ action: 'update', id: 1, subject: 'Phone controls' });
+  await h.call({ command: check });
+  const packet = await submit(h, 1);
+  assert.deepEqual(packet.instructions, []);
+  assert.equal(packet.candidate.after.description, 'Keep Send above the keyboard.');
+  await h.settle(0, false);
+  await h.input('', 'interactive', attachment);
+  await h.call({ action: 'update', id: 1, subject: 'Phone controls and rotation', status: 'in_progress' });
+  await h.call({ command: check });
+  await assertNeedsReplacement(h);
+  await h.call(edit(1, 'Keep Send above the keyboard after rotation too.'));
+  await h.call({ command: check });
+  await submit(h, 1);
+  await h.settle(1, true);
+  assertPrivate(h);
 });
 
 test('REQ-AGENT-341 AC3: an unsafe original needs an actual description edit after opt-in', async t => {

@@ -44,13 +44,26 @@ export function parseTranscript(raw, sessionId, allowExistingGaps = false)      
   return entries;
 }
 
-// Validator journals reference earlier snapshots and user messages by entry ID.
+// Validator records verified choices separately from user messages. A manual
+// multi-select can legitimately have an empty answer.
+function validatorInput(entry) {
+  if (entry.type === 'message') return entry.message?.role === 'user';
+  return entry.type === 'custom' && entry.customType === 'codeflare:todo-questionnaire'
+    && Array.isArray(entry.data) && entry.data.length > 0 && entry.data.every(choice =>
+      typeof choice?.question === 'string' && choice.question.trim() && typeof choice.answer === 'string'
+      && typeof choice.automatic === 'boolean' && (!choice.automatic || choice.answer.trim()));
+}
+
+// Validator journals reference earlier snapshots and inputs by entry ID.
 // Resolve backwards so a later task with a reused ID cannot supply missing evidence.
 function boundTodoSnapshots(entries) {
   const pending = new Map(), inputs = new Set(), keep = new Set();
   for (let i = entries.length - 1; i > 0; i--) {
     const entry = entries[i];
-    if (entry.type === 'message' && entry.message?.role === 'user') inputs.delete(entry.id);
+    if (inputs.has(entry.id) && validatorInput(entry)) {
+      inputs.delete(entry.id);
+      keep.add(entry.id);
+    }
     if (todo(entry) && pending.has(entry.id)) {
       const ids = pending.get(entry.id);
       for (const task of entry.data.tasks) ids.delete(task?.id);

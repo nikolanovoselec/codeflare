@@ -14,6 +14,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 - REQ-AGENT-343: show the Loop wait reason alone in Vibe Chat. Keep Loop and Goal tool details and unconfirmed calls inside Events.
 - REQ-VAULT-043: accept equivalent worker formatting and missing metadata defaults. Keep valid relationships when one malformed relationship can be skipped and reported without losing its entire group.
 - REQ-AGENT-341, REQ-AGENT-344 and REQ-AGENT-347: withdraw pending approval on a correction, require targeted safe text for unsafe or image instructions and bind each check to its selected passages. Retain findings without restarting stopped work.
+- REQ-AGENT-347: scope first opt-in to the current session. Ignore cosmetic repairs and retain substantive repairs across later subject edits.
 - REQ-AGENT-347: when Validator withholds all user input, a safe change to that Todo’s description or criteria lets it check fresh proof without another user message. The edit cannot waive an earlier check.
 - REQ-AGENT-345: keep Advanced skill authoring explicit, audits read-only and bundle handoffs limited to applicable procedures with verified prerequisites.
 
@@ -28,7 +29,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 - REQ-AGENT-316, REQ-AGENT-317, REQ-AGENT-320, REQ-AGENT-332 and REQ-AGENT-334: show confirmed Validator controls, background activity and task-scoped feedback without broadcasting evidence or crowding the phone composer.
 - REQ-AGENT-050, REQ-AGENT-177 and REQ-AGENT-232: reject unsupported manual review switches even beside a valid flag. A conflicting or duplicate scope, base or range cannot reserve a PR lane or earn completion credit.
 - REQ-STOR-256: restore the nested Validator module in the baked relay without overwriting user additions or curated sources.
-- REQ-MEM-048: preserve bound task evidence in parsed reductions, independently of streamed byte cuts.
+- REQ-MEM-048: preserve bound task evidence, including ordered questionnaire decisions, in parsed reductions, independently of streamed byte cuts.
 
 ## 2026-12-17
 

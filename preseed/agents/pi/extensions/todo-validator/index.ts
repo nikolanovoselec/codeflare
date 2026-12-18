@@ -299,12 +299,15 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     let pending: SessionEntry[] = [];
     let consumed = false;
     let firstOptIn = true;
+    const repairedAt = binding.withheldRepair === undefined ? undefined : binding.updates[binding.withheldRepair];
     let previous = new Map<number, Task>();
     for (const entry of manager.getBranch()) {
       if (entry.id === ref) break;
       const state = snapshot(entry);
       if (state) {
-        if (state.action === 'clear') pending = [];
+        // This Todo already bound the safe inputs up to its repair. Do not
+        // replay the withheld ones or discard later evidence for other Todos.
+        if (state.action === 'clear' || entry.id === repairedAt) pending = [];
         if (state.action === 'create' || state.tasks.some(row => {
           const prior = previous.get(row.id);
           return prior && revised(prior, row);
@@ -314,9 +317,12 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       }
       // On first opt-in before creation, carry the current prompt, not a
       // backlog of paused chat. A previously created Todo already owns its brief.
-      if (firstOptIn && entry.type === 'custom' && entry.customType === journal && (entry.data as { enabled?: boolean })?.enabled) {
-        firstOptIn = false;
-        if (!previous.size && pending.length > 1) pending = pending.slice(-1);
+      if (firstOptIn && entry.type === 'custom' && entry.customType === journal) {
+        const data = entry.data as RecordEntry;
+        if (validRecord(data) && 'enabled' in data && data.enabled && data.activation === activation) {
+          firstOptIn = false;
+          if (!previous.size && pending.length > 1) pending = pending.slice(-1);
+        }
       }
       const input = userInputs.get(entry.id);
       if (!input && !(entry.type === 'custom' && (entry.customType === decisionType || entry.customType === unresolvedType))) continue;
