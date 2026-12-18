@@ -205,6 +205,83 @@ test('REQ-AGENT-341 AC3/6: an unlabelled correction invalidates a checking task 
 
 const attachment = [{ type: 'image', data: 'PRIVATE_IMAGE_SENTINEL', mimeType: 'image/png' }];
 
+test('REQ-AGENT-341 AC3: an unsafe initial request can be restated after opt-in', async t => {
+  const h = await fixture(t);
+  await h.input('Use the phone layout with token=PRIVATE_SENTINEL');
+  await h.call(create);
+  await h.control('resume');
+  await h.call({ action: 'update', id: 1, status: 'in_progress' });
+  await h.call({ command: check });
+  await h.call(done);
+  assert.equal((await h.list())[0].status, 'in_progress');
+  const text = 'Todo #1: keep Send visible at 360px.';
+  await h.input(text);
+  await h.call({ command: check });
+  await h.call(done);
+  await tick();
+  assert.equal((await h.list())[0].status, 'completed');
+  assert.deepEqual(h.packet(0).instructions, [text]);
+  await h.settle(0, true);
+  assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
+  assert.doesNotMatch(JSON.stringify([h.requests[0].context, h.states, h.messages]), /PRIVATE_SENTINEL/);
+});
+
+test('REQ-AGENT-341 AC3/6: unsafe input revokes a live check without poisoning the corrected task', async t => {
+  const h = await fixture(t);
+  await h.prepare();
+  const prior = 'Keep landscape support too.';
+  await h.input(prior);
+  await h.call({ command: check });
+  await h.call(done);
+  await tick();
+  await h.input('Different boundary: Authorization: Bearer PRIVATE_SENTINEL');
+  await h.settle(0, true);
+  assert.equal((await h.list())[0].status, 'pending');
+  await h.emit('session_compact');
+  await h.call({ action: 'update', id: 1, status: 'in_progress' });
+  await h.input('Todo #1: token=PRIVATE_SENTINEL');
+  await h.call({ command: check }, { output: 'Before restatement' });
+  await h.call(done);
+  assert.equal((await h.list())[0].status, 'in_progress');
+  const text = 'Todo #1: keep Send fully visible at 320px.';
+  await h.input(text);
+  await h.call(done);
+  assert.equal((await h.list())[0].status, 'in_progress');
+  await h.call({ command: check }, { output: 'Both widths passed' });
+  await h.call(done);
+  await tick();
+  assert.equal((await h.list())[0].status, 'completed');
+  assert.deepEqual(h.packet(1).instructions, [request, prior, text]);
+  assert.ok(h.packet(1).evidence.some(e => e.output === 'Both widths passed'));
+  await h.settle(1, true);
+  assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
+  assert.doesNotMatch(JSON.stringify([h.requests[1].context, h.states, h.messages, h.notices]), /PRIVATE_SENTINEL|Before restatement/);
+});
+
+test('REQ-AGENT-341 AC3: an incidental ID and unrelated colon cannot resolve an image correction', async t => {
+  const h = await fixture(t);
+  await h.control('resume');
+  await h.input(request);
+  await h.call({ ...create, subject: 'Phone: Layout (#2)' });
+  await h.call({ action: 'update', id: 1, status: 'in_progress' });
+  await h.input('', 'interactive', attachment);
+  for (const message of ['Status: is Todo #1 done?', 'Todo #1:   ', 'Phone: Layout (#2): ']) {
+    await h.input(message);
+    await h.call({ command: check });
+    await h.call(done);
+    assert.equal((await h.list())[0].status, 'in_progress', message);
+    assert.match(h.states.at(-1).tasks[0].reason, /restate/i);
+  }
+  const text = 'Phone: Layout (#2): place Send above the keyboard.';
+  await h.input(text);
+  await h.call({ command: check });
+  await h.call(done);
+  await tick();
+  assert.deepEqual(h.packet(0).instructions, [request, text]);
+  await h.settle(0, true);
+  assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
+});
+
 test('REQ-AGENT-341 AC3: captioned instructions require targeted text before approval', async t => {
   const h = await fixture(t);
   await h.input('Match the attached layout.', 'rpc', attachment);

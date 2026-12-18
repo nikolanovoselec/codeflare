@@ -80,6 +80,19 @@ function correctionTargets(text: string, tasks: Task[]) {
   }
   return ids;
 }
+// Only a labelled instruction resolves ambiguity. A question mentioning an ID
+// elsewhere ("Status: is Todo #1 done?") is not a restatement.
+function isRestatement(text: string, task: Task) {
+  const input = text.trimStart().toLowerCase();
+  const subject = task.subject.trim().toLowerCase();
+  // Match the entire subject before looking for its delimiter: titles can contain colons and IDs.
+  if (subject && input.startsWith(subject)) {
+    const suffix = input.slice(subject.length).trimStart();
+    if (suffix.startsWith(':')) return !!suffix.slice(1).trim();
+  }
+  const label = /^(?:(?:todo|task)\s*#?\s*|#)(\d+)\s*:\s*\S/u.exec(input);
+  return !!label && Number(label[1]) === task.id;
+}
 function validRecord(data: RecordEntry) {
   if (!data || typeof data !== 'object') return false;
   if ('enabled' in data) return typeof data.enabled === 'boolean' && typeof data.activation === 'string';
@@ -393,8 +406,8 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     if (digest(text) !== hash || (stored !== text && !(images && stored.startsWith('\n\n', length)))) return;
     pendingInput = undefined;
     const parts = user.message.content;
-    const unsupported = images || (Array.isArray(parts) && parts.some(part => part.type !== 'text'));
-    if (!text && !unsupported) return;
+    const unsupported = images || !safeText(text) || (Array.isArray(parts) && parts.some(part => part.type !== 'text'));
+    if (!unsupported && !text.trim()) return;
     const tasks = current(manager).tasks.filter(t => open(t) || jobs.has(t.id));
     const ids = tasks.length ? correctionTargets(text, tasks) : new Set<number>();
     const targets = ids.size ? tasks.filter(t => ids.has(t.id)) : tasks;
@@ -413,7 +426,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       if (ambiguous || unsupported) {
         binding.ambiguous = true;
       } else {
-        if (binding.ambiguous && (!ids.size || !safeText(text) || !/:\s*\S/u.test(text))) continue;
+        if (binding.ambiguous && (ids.size !== 1 || !isRestatement(text, task))) continue;
         delete binding.ambiguous;
         binding.inputs.push(user.id);
       }

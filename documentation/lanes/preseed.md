@@ -140,6 +140,15 @@ Check [selective authoring](../../sdd/spec/agents.md#req-agent-345-selective-ski
 3. Request a [routing bundle](../../preseed/agents/claude/skills/skill-authoring/references/routing-bundles.md) with separate help and export paths. Export requires approval for the current target. Walk the draft: help must not load export. An unrelated import request must stop or redirect.
 4. Try “process this file” without specifying the operation. Expect a clarifying question, not an export. Enter export directly without approval, then resume with approval for another target. Both must stop before writing.
 
+In Advanced, try each remaining request separately. Start at the authoring entry. Record which references and templates were read. Skip packaging and bundle guidance throughout. For actual changes, also use [evaluation](../../preseed/agents/claude/skills/skill-authoring/references/evaluation.md) to compare results.
+
+| Fixture request | Expected reads and outcome |
+|---|---|
+| Draft a single-step skill that counts lines in supplied text. | [Creation](../../preseed/agents/claude/skills/skill-authoring/references/creation.md) and the atomic template only. Expect a draft, not an install. |
+| Optimize a repeated instruction in a one-path skill. | Optimization, no templates. Compare read cost and check that the shorter path still refuses an unauthorized write. |
+| Standardize inconsistent trigger wording without restructuring. | Optimization, no templates. Preserve commands, mode and failure handling. |
+| Evaluate two supplied routing traces. Only the shorter one skips approval. | Evaluation only. Reject the shorter route despite its lower cost. |
+
 <a id="vibe-goal-reminder-acceptance"></a>
 
 #### Goal reminder acceptance across Pi surfaces

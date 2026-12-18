@@ -6,7 +6,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-18
 
-- REQ-AGENT-341 and REQ-AGENT-344: withdraw pending approval on a correction, require targeted text for ambiguous or image instructions and bind each check to its selected passages. Retain findings without restarting stopped work.
+- REQ-AGENT-341 and REQ-AGENT-344: withdraw pending approval on a correction, require a safe restatement labelled with the task ID or exact subject for ambiguous, unsafe or image instructions and bind each check to its selected passages. Retain findings without restarting stopped work.
 - REQ-AGENT-345: keep Advanced skill authoring explicit, audits read-only and bundle handoffs limited to applicable procedures with verified prerequisites.
 
 - REQ-AGENT-158 and REQ-AGENT-220: keep the questionnaire registered but inactive on ordinary prompts even with a UI attached. Reject changes to its pinned activation policy before preparing any package files.
