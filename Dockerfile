@@ -673,7 +673,7 @@ RUN if node /opt/codeflare/scripts/coding-agent-selection.mjs has "$CODEFLARE_CO
 # symlinks node_modules to this cache (instant, zero-copy).
 COPY preseed/agents/pi/package.json preseed/agents/pi/package-lock.json /opt/codeflare/pi-agent/npm/
 COPY scripts/patch-pi-hermes-live-index.mjs scripts/hermes-live-index.mjs scripts/hermes-live-index-worker.mjs scripts/patch-pi-smart-compact-repair.mjs /opt/codeflare/scripts/
-COPY scripts/verify-pi-lockstep.mjs scripts/patch-pi-goal-review-control.mjs scripts/patch-pi-plan-mode-tool-policy.mjs scripts/patch-pi-todo-loop-default-pause.mjs scripts/patch-pi-native-model-display.mjs scripts/patch-pi-tool-priority.mjs scripts/patch-pi-subagents-notifications.mjs scripts/patch-rpiv-host-peers.mjs scripts/patch-rpiv-advisor-picker.mjs scripts/patch-rpiv-question-timeout.mjs scripts/rpiv-question-timeout.mjs /opt/codeflare/scripts/
+COPY scripts/verify-pi-lockstep.mjs scripts/patch-pi-goal-review-control.mjs scripts/patch-pi-plan-mode-tool-policy.mjs scripts/patch-pi-todo-loop-default-pause.mjs scripts/patch-pi-native-model-display.mjs scripts/patch-pi-tool-priority.mjs scripts/patch-pi-subagents-notifications.mjs scripts/patch-rpiv-host-peers.mjs scripts/patch-rpiv-todo-completion.mjs scripts/patch-rpiv-advisor-picker.mjs scripts/patch-rpiv-question-timeout.mjs scripts/rpiv-question-timeout.mjs /opt/codeflare/scripts/
 # bufferutil / utf-8-validate are native (node-gyp) modules. Their
 # prebuilt-binary fetch is best-effort and falls back to a source compile, which needs
 # make + a C/C++ toolchain. stage-1 ships python3 but not make/gcc/g++ (those live only
@@ -706,6 +706,7 @@ RUN cd /opt/codeflare/pi-agent/npm && \
       ./node_modules/@earendil-works/pi-coding-agent/package.json && \
     node /opt/codeflare/scripts/patch-pi-tool-priority.mjs ./node_modules/@earendil-works/pi-coding-agent && \
     node /opt/codeflare/scripts/patch-rpiv-host-peers.mjs ./node_modules && \
+    node /opt/codeflare/scripts/patch-rpiv-todo-completion.mjs ./node_modules/@juicesharp/rpiv-todo && \
     node /opt/codeflare/scripts/patch-rpiv-advisor-picker.mjs ./node_modules/@juicesharp/rpiv-advisor && \
     node /opt/codeflare/scripts/patch-rpiv-question-timeout.mjs ./node_modules/@juicesharp/rpiv-ask-user-question && \
     if [ -f /opt/codeflare/npm-tools/node_modules/@earendil-works/pi-coding-agent/package.json ]; then \
@@ -954,7 +955,7 @@ COPY scripts/merge-pi-mcp-portals.mjs /opt/codeflare/merge-pi-mcp-portals.mjs
 #   The warm artifacts under /home/user/.pi are removed after the cache is moved
 #   out, so nothing is baked into /home/user.
 # - Use only --list-models resource loading, never a completion prompt. The
-#   explicit pass below includes every local TS file as well as npm entrypoints;
+#   explicit pass below includes local and npm entrypoints, including nested Validator;
 #   no preliminary discovery/prompt pass is needed. Loader errors fail the build
 #   even when Pi itself exits zero.
 # - Fail-closed completeness check: explicitly load all managed entrypoints and
@@ -983,6 +984,8 @@ RUN --network=none mkdir -p /opt/codeflare/jiti-warm-tmp /home/user/.pi/agent &&
     advisor_source="/opt/codeflare/pi-agent/npm/node_modules/@juicesharp/rpiv-advisor/index.ts" && \
     ask_user_source="/opt/codeflare/pi-agent/npm/node_modules/@juicesharp/rpiv-ask-user-question/index.ts" && \
     todo_source="/opt/codeflare/pi-agent/npm/node_modules/@juicesharp/rpiv-todo/index.ts" && \
+    todo_completion_source="${todo_source%/*}/completion.ts" && \
+    validator_dir=/home/user/.pi/agent/extensions/todo-validator && \
     web_source="/opt/codeflare/pi-agent/npm/node_modules/pi-web-access/dist/index.js" && \
     smart_session_source="/opt/codeflare/pi-agent/npm/node_modules/pi-smart-session/dist/extension.js" && \
     smart_compact_source="/opt/codeflare/pi-agent/npm/node_modules/pi-smart-compact/dist/index.js" && \
@@ -1009,11 +1012,12 @@ RUN --network=none mkdir -p /opt/codeflare/jiti-warm-tmp /home/user/.pi/agent &&
       SESSION_ID="$hermes_session" CODEFLARE_RUNTIME_ROOT="$hermes_run" CODEFLARE_HERMES_PERSISTENCE=new \
       node /opt/codeflare/scripts/verify-pi-lockstep.mjs --warm-jiti-entrypoints \
       "$pi_warm" /opt/codeflare/jiti-warm-tmp/jiti "$@" /home/user/.pi/agent/extensions/*.ts \
-      /opt/codeflare/pi-web/handoff-extension.ts \
-      --dependencies /home/user/.pi/agent/extensions/transcript-trim/engine.mjs "$hermes_source" && \
+      "$validator_dir/index.ts" /opt/codeflare/pi-web/handoff-extension.ts \
+      --dependencies /home/user/.pi/agent/extensions/transcript-trim/engine.mjs "$hermes_source" "$todo_completion_source" \
+      "$validator_dir/packet.ts" "$validator_dir/agent.ts" && \
     mv /opt/codeflare/jiti-warm-tmp/jiti /opt/codeflare/jiti-cache && \
     test -n "$(ls -A /opt/codeflare/jiti-cache)" && \
-    for ext in /home/user/.pi/agent/extensions/*.ts /opt/codeflare/pi-web/handoff-extension.ts; do \
+    for ext in /home/user/.pi/agent/extensions/*.ts "$validator_dir/index.ts" "$validator_dir/packet.ts" "$validator_dir/agent.ts" /opt/codeflare/pi-web/handoff-extension.ts; do \
         node /opt/codeflare/scripts/verify-pi-lockstep.mjs --verify-jiti-cache "$ext" /opt/codeflare/jiti-cache || exit 1; \
     done && \
     todo_loop_hit="$(node /opt/codeflare/scripts/verify-pi-lockstep.mjs --verify-jiti-cache "$todo_loop_source" /opt/codeflare/jiti-cache)" && \

@@ -1,0 +1,154 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { setImmediate } from 'node:timers/promises';
+import test from 'node:test';
+import diskPressure from '../../preseed/agents/pi/extensions/disk-pressure.ts';
+
+const cwd = '/workspace/private', sessions = '/private/sessions';
+const healthy = { bsize: 1048576n, blocks: 1000n, bavail: 500n, bfree: 500n, files: 10000n, ffree: 5000n };
+
+function fixture(t, send) {
+  const handlers = new Map(), messages = [], warnings = [], readings = new Map();
+  const interval = globalThis.setInterval;
+  let timer, tick;
+  t.mock.method(globalThis, 'setInterval', (callback, delay) => {
+    tick = callback;
+    const current = interval(callback, delay);
+    timer = current;
+    t.after(() => clearInterval(current));
+    return timer;
+  });
+  t.mock.method(fs, 'statfs', async path => {
+    const reading = readings.get(path);
+    if (reading instanceof Error) throw reading;
+    return reading ?? healthy;
+  });
+  diskPressure({
+    on(name, handler) { handlers.set(name, handler); },
+    sendMessage(message, options) {
+      if (send) return send(message, options, messages);
+      messages.push({ ...message, options });
+    },
+  });
+  const ctx = { cwd, hasUI: true, ui: { notify: (text, level) => warnings.push({ text, level }) },
+    sessionManager: { getHeader: () => ({ id: 'root' }), getSessionFile: () => `${sessions}/file.jsonl`,
+      getSessionDir: () => '/other' } };
+  async function start(header = { id: 'root' }) {
+    ctx.sessionManager.getHeader = () => header;
+    await handlers.get('session_start')({ type: 'session_start' }, ctx);
+    await setImmediate();
+  }
+  return { readings, messages, warnings, start, ctx, timer: () => timer,
+    async tick() { tick(); await setImmediate(); },
+    stop: () => handlers.get('session_shutdown')({ type: 'session_shutdown' }, ctx) };
+}
+
+test('REQ-AGENT-342: idle sampling reports available bytes and inodes without waking Pi', async t => {
+  const f = fixture(t);
+  f.readings.set(cwd, { ...healthy, bavail: 51n, files: 0n, ffree: 0n });
+  await f.start();
+  assert.deepEqual(f.messages, []);
+  assert.equal(f.timer().hasRef(), false);
+  f.readings.set(sessions, { ...healthy, bavail: 50n });
+  f.readings.set(tmpdir(), { ...healthy, ffree: 500n });
+  await f.tick();
+  assert.equal(f.messages.length, 1);
+  const [alert] = f.messages;
+  assert.equal(alert.display, false);
+  assert.equal(alert.options.triggerTurn, false);
+  assert.match(alert.content, /session.*50 MiB/);
+  assert.match(alert.content, /temp.*500 inodes/);
+  assert.doesNotMatch(alert.content, /private/);
+  assert.deepEqual(f.warnings, []);
+});
+
+test('REQ-AGENT-342: only confirmed recovery rearms a pressure episode', async t => {
+  const f = fixture(t);
+  f.readings.set(cwd, { ...healthy, bavail: 0n });
+  await f.start();
+  assert.equal(f.messages.length, 1);
+  assert.match(f.messages[0].content, /workspace.*0 MiB/);
+  for (const reading of [new Error('private'), { ...healthy, ffree: 499n }, { ...healthy, bavail: 51n }, { ...healthy, bavail: 50n }]) {
+    f.readings.set(cwd, reading);
+    await f.tick();
+  }
+  assert.equal(f.messages.length, 1);
+  f.readings.clear();
+  await f.tick();
+  f.readings.set(sessions, new Error('private'));
+  f.readings.set(tmpdir(), { ...healthy, ffree: 0n });
+  await f.tick();
+  assert.equal(f.messages.length, 2);
+  assert.match(f.messages[1].content, /temp.*0 inodes/);
+  assert.doesNotMatch(f.messages[1].content, /private/);
+});
+
+test('REQ-AGENT-342: child and retired sessions cannot emit stale alerts or overlap samples', async t => {
+  const f = fixture(t);
+  f.readings.set(cwd, { ...healthy, bavail: 1n });
+  await f.start({ parentSession: 'root' });
+  assert.equal(f.timer(), undefined);
+  assert.deepEqual(f.messages, []);
+  const pending = Promise.withResolvers();
+  f.readings.set(sessions, pending.promise);
+  await f.start();
+  const previous = f.timer();
+  f.readings.clear();
+  f.readings.set(tmpdir(), { ...healthy, ffree: 1n });
+  await f.tick();
+  assert.deepEqual(f.messages, []);
+  f.readings.clear();
+  await f.start();
+  assert.equal(previous.hasRef(), false);
+  pending.resolve(healthy);
+  await setImmediate();
+  await f.stop();
+  await f.stop();
+  f.readings.set(cwd, { ...healthy, bavail: 1n });
+  await f.tick();
+  assert.deepEqual(f.messages, []);
+});
+
+test('REQ-AGENT-342: failed alert warns once and retries until accepted', async t => {
+  let failed = true;
+  const f = fixture(t, (message, _, messages) => {
+    if (failed) throw new Error('private');
+    messages.push(message);
+  });
+  f.readings.set(cwd, { ...healthy, bavail: 1n });
+  await f.start();
+  await f.tick();
+  assert.equal(f.warnings.length, 1);
+  assert.equal(f.warnings[0].level, 'warning');
+  assert.match(f.warnings[0].text, /disk/i);
+  assert.doesNotMatch(f.warnings[0].text, /private/);
+  failed = false;
+  await f.tick();
+  await f.tick();
+  assert.equal(f.messages.length, 1);
+});
+
+test('REQ-AGENT-342: warning survives unavailable UI without leaking the failed path', async t => {
+  const errors = [];
+  t.mock.method(console, 'error', text => errors.push(text));
+  const f = fixture(t, async () => { throw new Error('private'); });
+  f.ctx.ui.notify = () => { throw new Error('disconnected'); };
+  f.readings.set(cwd, { ...healthy, ffree: 0n });
+  await f.start();
+  await f.tick();
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /disk/i);
+  assert.doesNotMatch(errors[0], /private/);
+});
+
+test('REQ-AGENT-342: cleanup guidance limits writes and protects active or unverified data', async t => {
+  const f = fixture(t);
+  f.readings.set(cwd, { ...healthy, bavail: 1n });
+  await f.start();
+  const { content } = f.messages[0];
+  for (const safeguard of [/stop.*writes/i, /df -h/, /df -i/, /inactive/i, /agent-owned/i, /regenerable/i,
+    /symlink/i, /active jobs/i, /SDK/i, /runtime/i, /Git/i, /transcript/i, /recovery/i, /user data/i,
+    /NODE_DISABLE_COMPILE_CACHE=1/, /warm/i]) assert.match(content, safeguard);
+  assert.doesNotMatch(content, /rm -rf|cache clean --force/);
+});

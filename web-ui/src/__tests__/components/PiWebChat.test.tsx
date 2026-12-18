@@ -24,6 +24,66 @@ function chatFrame(): HTMLIFrameElement {
 }
 
 describe('Vibe attention recovery', () => {
+  it.each(['', '&cfWorkflow=1', '&cfWorkflow=2&cfWorkflow=2', '&cfWorkflow=2'])('negotiates private validation only on the advertising attachment (%s)', async suffix => {
+    const v2 = suffix === '&cfWorkflow=2';
+    const clients: Socket[] = [];
+    class Socket {
+      static OPEN = 1;
+      readyState = 1;
+      onmessage?: (event: { data: string }) => void;
+      onclose?: () => void;
+      url: URL;
+      constructor(url: string) { this.url = new URL(url); clients.push(this); }
+      close() { this.readyState = 3; this.onclose?.(); }
+      send() {}
+      receive(payload: object) { this.onmessage?.({ data: JSON.stringify(payload) }); }
+    }
+    vi.stubGlobal('WebSocket', Socket);
+    const chatUrl = CHAT_URL + suffix;
+    const view = render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={{ ...active, chatUrl }} />);
+    try {
+      const socket = clients[0]!;
+      expect(socket.url.search).toBe(v2 ? '?cfWorkflow=2' : '');
+      const frame = chatFrame();
+      const doc = document.implementation.createHTMLDocument('Chat');
+      Object.defineProperty(doc, 'URL', { value: new URL(chatUrl, location.origin).href });
+      doc.body.append(doc.createElement('pi-web-app'));
+      Object.defineProperty(frame, 'contentDocument', { configurable: true, value: doc });
+      fireEvent.load(frame);
+      const state = doc.documentElement.dataset;
+      const flags = { type: 'workflow-state', loop: 'enabled', goal: 'resumable', todo: 'active' };
+      socket.receive(flags);
+      expect(state.codeflareValidatorState).toBe('unavailable');
+      expect(state.codeflareLoopState).toBe('enabled');
+      socket.receive({ ...flags, validator: 'paused', running: 999999, queued: 999999 });
+      expect(state.codeflareValidatorState).toBe(v2 ? 'paused' : 'unavailable');
+      socket.receive({ ...flags, validator: 'enabled', packet: 'private' });
+      socket.receive({ ...flags, validator: 'unrecognized' });
+      expect(state.codeflareValidatorState).toBe(v2 ? 'paused' : 'unavailable');
+      const requestId = 'task1';
+      const replies: unknown[] = [];
+      doc.addEventListener('codeflare-todo-list', event => replies.push((event as CustomEvent).detail));
+      doc.dispatchEvent(new CustomEvent('codeflare-todo-open', { detail: { requestId } }));
+      const task = { id: 1, subject: 'Publish', status: 'pending', blockedBy: [], validation: 'reopened', reason: 'Missing receipt' };
+      const response = { type: 'todo-list', requestId, revision: 'version1', tasks: [task] };
+      for (const invalid of [{ reason: 'a\nb' }, { reason: 'a'.repeat(241) }, { packet: {} }, { validation: 'approved' }, { validation: 'accepted' }]) {
+        socket.receive({ ...response, tasks: [{ ...task, ...invalid }] });
+      }
+      expect(replies).toEqual([]);
+      socket.receive(response);
+      expect(replies).toEqual(v2 ? [response] : []);
+      const invalidation = { type: 'todo-invalidated', requestId };
+      socket.receive(invalidation);
+      socket.receive({ ...response, tasks: [] });
+      expect(replies).toEqual(v2 ? [response] : []);
+      socket.close();
+      expect(state.codeflareValidatorState).toBeUndefined();
+    } finally {
+      view.unmount();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('REQ-AGENT-272: scopes workflow snapshots to the current Chat document and connection', async () => {
     vi.useFakeTimers();
     const clients: AttentionSocket[] = [];
@@ -297,7 +357,7 @@ describe('Vibe attention recovery', () => {
     }
     vi.stubGlobal('WebSocket', AttentionSocket);
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
-    const view = render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active} />);
+    const view = render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={{ ...active, chatUrl: CHAT_URL + '&cfWorkflow=2' }} />);
     try {
       const frame = chatFrame();
       const doc = document.implementation.createHTMLDocument('Chat');
@@ -317,9 +377,9 @@ describe('Vibe attention recovery', () => {
       expect(clients).toHaveLength(4);
       const resumed = clients[3]!;
       resumed.readyState = AttentionSocket.OPEN;
-      resumed.onmessage?.({ data: JSON.stringify({ type: 'workflow-state', todo: 'active', loop: 'enabled', goal: 'active' }) });
+      resumed.onmessage?.({ data: JSON.stringify({ type: 'workflow-state', todo: 'active', validator: 'paused', loop: 'enabled', goal: 'active' }) });
       expect(doc.documentElement.dataset).toMatchObject({
-        codeflareTodoState: 'active', codeflareLoopState: 'enabled', codeflareGoalState: 'active',
+        codeflareTodoState: 'active', codeflareValidatorState: 'paused', codeflareLoopState: 'enabled', codeflareGoalState: 'active',
       });
       expect(chatFrame()).toBe(frame);
     } finally {

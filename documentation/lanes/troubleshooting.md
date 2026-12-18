@@ -538,7 +538,21 @@ Switching from `exclusive` to `immutable`, or from protected mode to `mutable`, 
 
 **Cause:** Images predating the upstream `@juicesharp/rpiv-todo` session-isolation fix use one module-level task cell for every Pi session unless the retired [AD100](../decisions/README.md#ad100-pin-the-upstream-rpiv-todo-session-isolation-fix) override patched it. A child lifecycle replay can overwrite the foreground cell with the child's empty list.
 
-**Fix:** Redeploy an image containing [REQ-AGENT-081](../../sdd/spec/agents.md#req-agent-081-rpiv-todo-session-isolation)'s reviewed rpiv-todo pin, which ships session-keyed task state upstream with no source override.
+**Fix:** Redeploy an image containing [REQ-AGENT-081](../../sdd/spec/agents.md#req-agent-081-rpiv-todo-session-isolation)'s reviewed rpiv-todo pin, which ships session-keyed task state upstream. The [temporary completion guard](../references/pi-packages.md#todo-validation) does not replace that store.
+
+### Validator is unavailable or a task returns to pending
+
+**Symptom:** The routes button stays disabled, or a completed task returns to pending.
+
+**Cause:** [Validator](../../sdd/spec/agents.md#req-agent-341-optional-todo-validation) requires the image's completion hook and background queue. Vibe also needs a current workflow snapshot for the Chat writer. A reopened task instead means the check found a gap or could not verify the evidence.
+
+**Fix:** Run `/validator` in the affected conversation.
+
+- If it reports unavailable, verify the image revision and loaded seed separately. Deploy a compatible image and matching seed; a seed update alone cannot install the hook or queue. Do not edit the installed npm tree.
+- If the command works but Vibe is disabled, reconnect the writing Chat and wait for fresh workflow state. Compare the button with the command again.
+- For a reopened task, read its reason in Todo. Reread the cited requirements, correct the gap, and rerun the named checks before completing the same ID. A missing receipt is not a failed product test.
+
+Verify with [task validation acceptance](preseed.md#task-validation-acceptance).
 
 ### Pi Web Search Crashed the Session
 

@@ -2,7 +2,7 @@
 
 Turn rough product ideas into structured specifications. Keep the spec honest as the project grows. The spec is the single source of truth for **what the product does and why**.
 
-**Route:** invoke the `spec-driven-development` skill. It carries the full workflow for every sub-command (init, edit, add, clean, mode), the canonical REQ render, the Phase 5 enrichment pass, the templates, and the mode semantics.
+**Route:** with no arguments show help only. Otherwise use the dispatch table below and follow only the selected guidance. `spec-driven-development` owns REQ format, mode transitions, test discipline and templates; read the relevant references when that work begins.
 
 ## Execution ownership (binding)
 
@@ -22,7 +22,7 @@ USAGE
 SUBCOMMANDS
   init [idea]            Bootstrap a new project (greenfield) OR derive a spec
                          from existing source (import). Re-running while
-                         sdd/.init-triage.md has open items resumes triage.
+                         the active .init-triage.md has open items resumes triage.
   edit <domain>          Add or modify requirements in an existing domain.
   add <domain>           Create a new domain in an existing spec.
   clean                  Refactor a rotted spec. Mode-aware. Flags:
@@ -85,6 +85,6 @@ Unknown sub-command: print the help screen, exit.
 
 1. On a new invocation, `git status --porcelain` must be empty; refuse otherwise. A same-run continuation uses its existing manifest and known owned edits, reconciling unrelated changes without overwriting them; it is not a fresh invocation.
 2. If sub-command is `clean` or `mode`: `sdd/` must exist; otherwise tell the user to run `/sdd init` first.
-3. If sub-command is `init` and `sdd/` already exists: enter Resume Mode if `sdd/.init-triage.md` has open items, else inform the user `/sdd init` has already run and suggest `/sdd edit` or `/sdd add`.
+3. If sub-command is `init` and `sdd/` already exists: enter Resume Mode if the layout-resolved triage file (`sdd/spec/.init-triage.md` nested, `sdd/.init-triage.md` flat) has open items, else inform the user `/sdd init` has already run and suggest `/sdd edit` or `/sdd add`.
 
 The skill body owns everything else.

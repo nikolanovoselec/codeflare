@@ -12,29 +12,30 @@ export function scopeContract(mode: ReviewScopeMode): ReviewScopeContract {
   };
 }
 
-export function resolveReviewScope(args: string): ReviewScopeMode | undefined {
-  const tokens = args.trim().split(/\s+/).filter(Boolean);
+// Admission and the isolated Bash guard must interpret the same root declarations.
+export function reviewerRepositories(prompt: string): string[] {
+  const labels = prompt.matchAll(/^(?:Project|Repository) root:[ \t]*(\/[^\r\n]*)/gm);
+  const assignments = prompt.matchAll(/^repo=(\/[^\r\n]*?)(?=[ \t]+(?:scope|review_range|pr|head)=|$)/gm);
+  return [...labels, ...assignments].map(match => match[1]!);
+}
+
+function parseReviewScope(args: string): { mode?: ReviewScopeMode; error?: string } {
   const modes = new Set<ReviewScopeMode>();
-  for (const token of tokens) {
+  for (const token of args.split(/\s+/)) {
     if (token === "--diff" || token === "--scope=diff") modes.add("diff");
-    if (token === "--all" || token === "--scope=all") modes.add("all");
+    else if (token === "--all" || token === "--scope=all") modes.add("all");
+    else if (token.startsWith("--scope=")) return { error: `Unsupported review scope: ${token}` };
   }
-  return modes.size === 1 ? [...modes][0] : undefined;
+  if (modes.size > 1) return { error: "Conflicting review scope flags: choose diff or all." };
+  return { mode: [...modes][0] };
+}
+
+export function resolveReviewScope(args: string): ReviewScopeMode | undefined {
+  return parseReviewScope(args).mode;
 }
 
 export function reviewScopeFlagError(args: string): string | undefined {
-  const tokens = args.trim().split(/\s+/).filter(Boolean);
-  const invalid = tokens.find((token) => token.startsWith("--scope=")
-    && token !== "--scope=diff"
-    && token !== "--scope=all");
-  if (invalid) return `Unsupported review scope: ${invalid}`;
-
-  const modes = new Set<ReviewScopeMode>();
-  for (const token of tokens) {
-    if (token === "--diff" || token === "--scope=diff") modes.add("diff");
-    if (token === "--all" || token === "--scope=all") modes.add("all");
-  }
-  return modes.size > 1 ? "Conflicting review scope flags: choose diff or all." : undefined;
+  return parseReviewScope(args).error;
 }
 
 export default function reviewScopeExtension(_pi?: unknown): void {

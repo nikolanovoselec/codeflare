@@ -74,6 +74,14 @@ Size tasks by meaningful deliverables, not arbitrary time estimates, every file,
 - Follow the user’s delivery order. Keep local-only work local and keep RED local unless the user explicitly authorizes separate RED delivery for this task. When authorized to push, deliver tests and fixes together by default and run required CI on that exact head.
 - Do not add PRs, reviewer launches, deployments, merges or production actions by default. When requested, use their owning skills, exact-head evidence and current authorization. Respect immediate turn-ending after qualifying PR mutations and only execute an actual later boundary plan. No automatic reviewer fanout or merge.
 
+### Plan for task validation (Default and Advanced)
+
+Give each task a short, independently checkable contract. Identify the user's task-specific instruction, later corrections and exclusions; cite the exact owning plan heading and related decisions, requirements and ACs. State the expected behavior, relevant boundaries and failures, deliverable paths (including non-code output), and which observable check proves each criterion. Name the permitted runner or required external receipt and any gaps. Don't copy a conversation or invent a requirement, tool result or approval.
+
+Example: “Keep Send usable on phones” owns the `Phone composer` section. The user adds “also at 320 px with a draft.” Retain the original case and add that edge to the same task. Name the composer and its test as artifacts; check the control is visible, sends once and retains the draft on failure. A desktop screenshot or a passing parser is not phone evidence.
+
+Validator is optional and starts paused on every session entry, including resume and reload. Planning never enables it, Loop or Goal. When staging authorized tasks, use the [Todo contract](../rpiv-todo/SKILL.md#validator-in-default-and-advanced) to carry just that item's provenance and checks, including in batches. No standalone task needs a plan. A provisional completion is not acceptance, PR Review, `/evaluate` or delivery approval.
+
 ## 4. Self-review, then stage TODOs
 
 Check the plan against the request/spec: every requested outcome has a task/test; every planned behavior is requested or necessary; no weak security workaround, invented fact, duplicate subsystem, signature mismatch or unowned verification gap. Check the important failure cases implied by the feature rather than manufacturing a fixed quota of risks. Cut prose that decides nothing. Use `advisor` only when the user explicitly requests advisor in the current message; do not create a mandatory review ceremony or suggest it as an automatic planning step.
@@ -82,7 +90,7 @@ Once the plan is accepted, or the user asks for implementation tasks, use the ex
 
 - For tasks derived from an existing Vault plan, follow the Todo skill's **Vault-plan task contract**; it owns the reference format and start/resume rereading procedure. Keep only task-specific action/acceptance context in descriptions rather than copying the plan. Record returned TODO IDs in the plan.
 - Create prerequisites first and use returned IDs; a batch may contain independent tasks but cannot reference sibling IDs not yet created. Never guess IDs.
-- Leave implementation tasks pending until authorized. During execution keep at most one task `in_progress`, complete each immediately when verified, and reconcile plan/TODO state after material changes. Saving a plan does not complete implementation tasks.
+- Leave implementation tasks pending until authorized. During execution keep at most one task `in_progress`, submit each completion immediately when verified, and reconcile plan/TODO state after material changes. If Validator is on, keep unaccepted work and its evidence until resolved; on reopen reread the task and named passages before resuming. Saving a plan does not complete implementation tasks.
 
 If the user requested plan-only, do not start execution, create unrelated tasks or manufacture an execution method. Reuse the approved workflow rather than asking the same preferences again.
 

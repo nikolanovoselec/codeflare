@@ -415,12 +415,19 @@ export default function (pi) {
     return { entries: [...event.entries, { type: 'custom_message', customType: 'pr-boundary-triage-report',
       content: ${JSON.stringify(liveTriage)}, display: true }] };
   });
+  pi.registerCommand('validator', {
+    description: 'Change only the fixture Validator',
+    handler: async (arg, ctx) => pi.events.emit('codeflare:workflow:validator', {
+      session: ctx.sessionManager, state: arg === 'resume' ? 'enabled' : 'paused', running: 0, queued: 0, tasks: [],
+    }),
+  });
   pi.registerCommand('codeflare-workflow-fixture', {
     description: 'Report a fixed native fixture state',
     handler: async (_args, ctx) => pi.events.emit('codeflare:workflow:goal', { session: ctx.sessionManager, state: 'active' }),
   });
   pi.on('session_start', async (_event, ctx) => {
     if (ctx.mode === 'rpc') {
+      pi.events.emit('codeflare:workflow:validator', { session: ctx.sessionManager, state: 'paused', running: 0, queued: 0, tasks: [] });
       pi.events.emit('codeflare:workflow:loop', { session: ctx.sessionManager, state: 'paused' });
       pi.events.emit('codeflare:workflow:goal', { session: ctx.sessionManager, state: 'none' });
       if (!ctx.sessionManager.getBranch().some(entry => entry.type === 'custom' && entry.customType === 'rpiv-todo-state')) {
@@ -842,8 +849,8 @@ export default function (pi) {
       } finally { events.terminate(); }
       return;
     }
-    const connectAttention = (path = activeApp, headers = {}) => {
-      const client = new WebSocket(`${origin.replace('http:', 'ws:')}${path}/_attention`, { handshakeTimeout: 2000,
+    const connectAttention = (path = activeApp, headers = {}, query = '') => {
+      const client = new WebSocket(`${origin.replace('http:', 'ws:')}${path}/_attention${query}`, { handshakeTimeout: 2000,
         headers: { ...browserHeaders, origin, ...headers } });
       client.on('error', () => {});
       return client;
@@ -872,6 +879,48 @@ export default function (pi) {
         inactive.on('message', raw => peerFrames.push(JSON.parse(raw)));
         const initialFlags = { type: 'workflow-state', loop: 'paused', goal: 'none', todo: 'active' };
         assert.deepEqual(await workflowFrame(inactive), initialFlags);
+        assert.deepEqual(params.getAll('cfWorkflow'), ['2']);
+        const modern = connect(activeApp, {}, '?cfWorkflow=2');
+        assert.deepEqual(await workflowFrame(modern), { ...initialFlags, validator: 'paused' });
+        const run = `${ref}/commands/run`;
+        await api(run, 400, { cwd, text: '/validator resume extra' });
+        await api(run, 400, { cwd, text: '/validator resume', packet: {} });
+        await api(run, 409, { cwd, text: '/validator pause' });
+        for (const [command, validator] of [['resume', 'enabled'], ['pause', 'paused']]) {
+          const flags = workflowFrame(modern);
+          await api(run, 200, { cwd, text: `/validator ${command}` });
+          assert.deepEqual(await flags, { ...initialFlags, validator });
+          await api(run, 409, { cwd, text: `/validator ${command}` });
+        }
+        const original = json(file);
+        const writeReport = report => {
+          writeFileSync(`${file}.tmp`, JSON.stringify(report), { mode: 0o600 });
+          renameSync(`${file}.tmp`, file);
+        };
+        const task = original.todoView.tasks[0];
+        const readTasks = async (requestId, fields, expected) => {
+          const ack = workflowFrame(modern);
+          const validator = requestId === 'legacy' ? undefined : 'enabled';
+          writeReport({ ...original, validator, todoView: { ...original.todoView, revision: randomUUID(), tasks: [{ ...task, ...fields }] } });
+          assert.deepEqual(await ack, { ...initialFlags, validator: validator ?? 'unavailable' });
+          const read = workflowFrame(modern);
+          modern.send(JSON.stringify({ type: 'todo-open', requestId }));
+          assert.deepEqual((await read).tasks, expected);
+          modern.send(JSON.stringify({ type: 'todo-close', requestId }));
+          const barrier = once(modern, 'pong', { signal: AbortSignal.timeout(3000) });
+          modern.ping();
+          await barrier;
+          const restored = workflowFrame(modern);
+          writeReport(original);
+          assert.deepEqual(await restored, { ...initialFlags, validator: 'paused' });
+        };
+        await readTasks('legacy', {}, [task]);
+        const correction = { validation: 'reopened', reason: 'Missing receipt' };
+        await readTasks('valid', correction, [{ ...task, ...correction }]);
+        await readTasks('private', { ...correction, packet: 'never publish' }, null);
+        await readTasks('multiline', { ...correction, reason: 'line\nbreak' }, null);
+        await readTasks('malformed', { validation: 'accepted', reason: 'not allowed' }, null);
+        modern.terminate();
         const baseline = json(file);
         for (const [activity, expected] of [
           [{ running: 2, queued: 1, description: 'private' }, { running: 2, queued: 1 }],

@@ -119,6 +119,16 @@ reviewedLayouts.set('2.16.0', [
   ...reviewedLayouts.get('2.15.0').map(layout => layout.path === 'ask-user-question.ts'
     ? { ...layout, sha256: '0e36031c28193d6e137ddce1177af5356e81a4f76faf0232efabb4646d423f3b' }
     : layout),
+  // REQ-AGENT-158: package hooks run after the managed tool filter. Keep
+  // headless removal, but let capability own activation in interactive runs.
+  {
+    path: 'reconcile.ts',
+    sha256: 'e296d215027f677a35ad6f5ad090f14a5848b0278778148ef823dca307e19f75',
+    replacements: [
+      ['\t} else if (ctx.hasUI && !hasTool) {\n\t\tpi.setActiveTools([...active, ASK_USER_QUESTION_TOOL_NAME]);\n\t}',
+        '\t} // Codeflare: UI availability alone does not activate an optional tool.'],
+    ],
+  },
   {
     path: 'rpc-fallback.ts',
     sha256: '11074c840bc13e94cb86817fd14b2d946bb33e46f52180ad456c3183fdb1d7f7',

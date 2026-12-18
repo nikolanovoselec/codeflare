@@ -228,3 +228,36 @@ describe('REQ-AGENT-059: Pi review scope entry points', () => {
     expect(scopeContract('all').workSet).toBe('whole-requested-tree');
   });
 });
+
+async function dispatchInRepo(args: string) {
+  const cwd = mkdtempSync(join(tmpdir(), 'manual-review-'));
+  const activated: string[] = [];
+  const messages: string[] = [];
+  try {
+    execFileSync('git', ['init', '-q'], { cwd });
+    await dispatchReview({
+      getActiveTools: () => ['read'], getAllTools: () => [{ name: 'read' }, { name: 'subagent' }],
+      setActiveTools: (names: string[]) => activated.push(...names),
+      sendUserMessage: (text: string) => messages.push(text),
+    } as never, args, { cwd, waitForIdle: async () => undefined, ui: { notify: () => undefined } } as never);
+    return { activated, messages };
+  } finally { rmSync(cwd, { recursive: true, force: true }); }
+}
+
+it.each(['', '--deep --verify-high', '--scope=bogus', '--diff --scope=bogus', '--scope=bogus --deep --all',
+  '--scope=all --verify-high --scope=', '--diff --all', '--all --deep --scope=diff', '--scope=diff --verify-high --scope=all',
+  '--diff --scope all', '--diff --scope', '--all --unknown', '--all --diff=off', '--deep=off --scope=all', '--verify-high=false --diff',
+])('REQ-AGENT-050 AC3/REQ-AGENT-232 AC2: rejects /review "%s" without tool activation or prompt dispatch', async (args) => {
+  const { activated, messages } = await dispatchInRepo(args);
+  expect({ activated, messages }).toEqual({ activated: [], messages: [] });
+});
+
+it.each([
+  ['--scope=diff', 'diff'], ['--all', 'all'], ['--diff --deep', 'diff'], ['--all --verify-high', 'all'],
+  ['--scope=diff --deep --verify-high src/routes', 'diff'], ['--deep --scope=all', 'all'],
+  ['--diff --scope=diff focus on src/feature--all.ts and error handling', 'diff'], ['--verify-high --all --deep scope: auth', 'all'],
+] as const)('REQ-AGENT-050 AC3/REQ-AGENT-232 AC2: dispatches /review %s with the %s work set', async (args, mode) => {
+  const { activated, messages } = await dispatchInRepo(args);
+  expect(activated).toContain('subagent');
+  expect(messages[0]).toContain(`Resolved scope: ${JSON.stringify(scopeContract(mode))}`);
+});

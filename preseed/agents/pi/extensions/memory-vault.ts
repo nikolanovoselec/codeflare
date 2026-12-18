@@ -977,6 +977,7 @@ function sendDueExtractionMessages(
         "## Extraction jobs ready",
         "",
         "**Action:** Start every `item.request` as a public background subagent call, unchanged exactly once. Start all calls together.",
+        "This is background maintenance. Do not narrate routine launches or successes. Preserve any pending user-facing answer; surface actionable failures.",
         "",
         "**Jobs**",
         "",

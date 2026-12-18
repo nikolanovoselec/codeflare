@@ -164,10 +164,14 @@ function validateReadOnly(mode, args) {
 
 function runBounded(executablePath, args, timeoutMs, tail) {
   return new Promise((resolveExit, reject) => {
+    const env = { ...process.env, CI: '1', NO_COLOR: '1' };
+    // Each temporary fixture path otherwise leaves bytecode in the image's shared cache.
+    // A test can still opt into its own isolated cache for an explicit warmup check.
+    if (executablePath === process.execPath) delete env.NODE_COMPILE_CACHE;
     const child = spawn('/usr/bin/nice', ['-n', '10', executablePath, ...args], {
       cwd: process.cwd(),
       detached: true,
-      env: { ...process.env, CI: '1', NO_COLOR: '1' },
+      env,
       stdio: tail ? ['inherit', 'pipe', 'pipe'] : 'inherit',
     });
     let output = Buffer.alloc(0);

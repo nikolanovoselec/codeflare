@@ -448,6 +448,21 @@
       "advanced"
     ]
   },
+  "skills/browser-run/references/interactive.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/browser-run/references/login.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/browser-run/references/reattach.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
   "skills/browser-run/SKILL.md": {
     "modes": [
       "advanced"
@@ -515,6 +530,36 @@
       "advanced"
     ]
   },
+  "skills/cloudflare-one/references/access.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/cloudflare-one/references/devices.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/cloudflare-one/references/gateway.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/cloudflare-one/references/logs.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/cloudflare-one/references/network.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/cloudflare-one/references/wan.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
   "skills/cloudflare-one/SKILL.md": {
     "modes": [
       "advanced"
@@ -531,6 +576,21 @@
       "advanced"
     ]
   },
+  "skills/cloudflare/guides/logs.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/cloudflare/guides/products.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/cloudflare/guides/selection.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
   "skills/cloudflare/SKILL.md": {
     "modes": [
       "advanced"
@@ -543,6 +603,24 @@
   },
   "skills/consult-llm/SKILL.md": {
     "modes": [
+      "advanced"
+    ]
+  },
+  "skills/deploy-credentials/references/cloudflare.md": {
+    "modes": [
+      "default",
+      "advanced"
+    ]
+  },
+  "skills/deploy-credentials/references/github.md": {
+    "modes": [
+      "default",
+      "advanced"
+    ]
+  },
+  "skills/deploy-credentials/references/recovery.md": {
+    "modes": [
+      "default",
       "advanced"
     ]
   },
@@ -682,7 +760,17 @@
       "advanced"
     ]
   },
+  "skills/graphify/references/compatibility.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
   "skills/graphify/references/extraction-spec.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/graphify/references/maintenance.md": {
     "modes": [
       "advanced"
     ]
@@ -1131,6 +1219,16 @@
       "advanced"
     ]
   },
+  "skills/sdd-clean/references/judgment.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/sdd-clean/references/migration.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
   "skills/sdd-clean/SKILL.md": {
     "modes": [
       "advanced"
@@ -1147,6 +1245,21 @@
     ]
   },
   "skills/sdd-init/references/verify-source-anchors.py": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/sdd-init/references/documentation.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/sdd-init/references/import.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/sdd-init/references/scaffold.md": {
     "modes": [
       "advanced"
     ]
@@ -1168,9 +1281,89 @@
       "advanced"
     ]
   },
+  "skills/ship/references/brief.md": {
+    "modes": [
+      "default",
+      "advanced"
+    ]
+  },
+  "skills/ship/references/deploy.md": {
+    "modes": [
+      "default",
+      "advanced"
+    ]
+  },
+  "skills/ship/references/first-push.md": {
+    "modes": [
+      "default",
+      "advanced"
+    ]
+  },
+  "skills/ship/references/hostname.md": {
+    "modes": [
+      "default",
+      "advanced"
+    ]
+  },
+  "skills/ship/references/publish.md": {
+    "modes": [
+      "default",
+      "advanced"
+    ]
+  },
   "skills/ship/SKILL.md": {
     "modes": [
       "default",
+      "advanced"
+    ]
+  },
+  "skills/skill-authoring/references/architecture-selection.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/skill-authoring/references/creation.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/skill-authoring/references/evaluation.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/skill-authoring/references/optimization.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/skill-authoring/references/packaging.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/skill-authoring/references/routing-bundles.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/skill-authoring/templates/atomic.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/skill-authoring/templates/module.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/skill-authoring/templates/progressive.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/skill-authoring/templates/router.md": {
+    "modes": [
       "advanced"
     ]
   },
@@ -1260,6 +1453,21 @@
     ]
   },
   "skills/spec-driven-development/references/templates/sdd-readme.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/spec-driven-development/references/requirements.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/spec-driven-development/references/templates.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/spec-driven-development/references/testing.md": {
     "modes": [
       "advanced"
     ]
@@ -1359,6 +1567,21 @@
       "advanced"
     ]
   },
+  "skills/turnstile-spin/references/create.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/turnstile-spin/references/existing.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/turnstile-spin/references/migration.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
   "skills/turnstile-spin/SKILL.md": {
     "modes": [
       "advanced"
@@ -1395,6 +1618,66 @@
     ]
   },
   "skills/workers-best-practices/SKILL.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/wrangler/references/compatibility.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/wrangler/references/configuration.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/wrangler/references/containers.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/wrangler/references/d1.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/wrangler/references/data.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/wrangler/references/deployment.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/wrangler/references/development.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/wrangler/references/diagnostics.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/wrangler/references/events.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/wrangler/references/kv.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/wrangler/references/r2.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "skills/wrangler/references/secrets.md": {
     "modes": [
       "advanced"
     ]

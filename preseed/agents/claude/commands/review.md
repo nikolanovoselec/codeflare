@@ -237,10 +237,10 @@ At the top of the returned report, include:
 
 Focus on: [AGENT-SPECIFIC FOCUS AREA]
 
-Skill invocation override for /review mode (when applicable to your agent type):
-- **doc-updater**: invoke `doc-enforce` skill with `scope=[SCOPE]` as your first action. If the repo has no `sdd/` or no `documentation/`, return the one-line header `no-op (vibe-coding mode: no sdd/ or no documentation/ — doc-enforce has no surface to check)`.
+Apply the canonical policies for your assigned lane and scope. Use embedded copies directly; invoke a skill only when required and not already embedded. Do not request additional tools or broaden scope.
+- **doc-updater**: apply the embedded `doc-enforce` policy with `scope=[SCOPE]` as your first action. If the repo has no `sdd/` or no `documentation/`, return the one-line header `no-op (vibe-coding mode: no sdd/ or no documentation/ — doc-enforce has no surface to check)`.
 - **tdd-guide**: invoke `tdd-enforce` skill with `scope=[SCOPE]` against the [test files in the diff | every test file in the codebase] as your first action.
-- **code-reviewer**: when your scope includes test files, invoke `tdd-enforce` with `scope=[SCOPE]`.
+- **code-reviewer**: when your scope includes test files, apply the embedded `tdd-enforce` policy with `scope=[SCOPE]`.
 
 The `scope` parameter propagates from /review's mode flag into each skill invocation. `scope=all` lets the full manifest run against the whole codebase; `scope=diff` lets the spine's PR-base-aware diff resolution narrow it.
 

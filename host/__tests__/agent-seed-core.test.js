@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { eligibleSkillSnapshot, searchCapabilities } from '../../preseed/agents/pi/extensions/capability-helpers.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, '../..');
@@ -39,6 +40,57 @@ describe('shared agent seed compiler', () => {
     const piManifest = JSON.parse(await readFile(join(repoRoot, 'preseed/agents/pi/package.json'), 'utf8'));
     assert.equal(piManifest.scripts?.postinstall, undefined);
   });
+  it('REQ-AGENT-095: routes the selected Pi inventory without exposing explicit-only workflows', async () => {
+    const { compileAgentSeed } = await import(coreUrl);
+    const { documents } = await compileAgentSeed({ rootDir: repoRoot });
+    const dir = await mkdtemp(join(tmpdir(), 'agent-skill-discovery-'));
+    try {
+      for (const mode of ['default', 'advanced']) {
+        const root = join(dir, mode);
+        const loaded = [];
+        for (const { key, content, modes } of documents) {
+          if (!modes.includes(mode) || !key.startsWith('.pi/agent/')) continue;
+          const path = key.slice('.pi/agent/'.length);
+          const name = path.match(/^skills\/([^/]+)\/SKILL\.md$/)?.[1];
+          if (!name && path !== 'capability-skill-policy.json') continue;
+          const filePath = join(root, path);
+          await mkdir(dirname(filePath), { recursive: true });
+          await writeFile(filePath, content);
+          if (!name) continue;
+          const metadata = content.split('\n---\n', 1)[0];
+          const raw = metadata.match(/^description: (.+)$/m)[1];
+          loaded.push({
+            name, filePath, description: raw.startsWith('"') ? JSON.parse(raw) : raw,
+            disableModelInvocation: /^disable-model-invocation: true$/m.test(metadata),
+            sourceInfo: { scope: 'user', origin: 'top-level' },
+          });
+        }
+        const skills = eligibleSkillSnapshot(loaded, true, root);
+        const search = query => searchCapabilities({ query: `skill:${query}`, tools: [], skills });
+        for (const { name, filePath } of skills) {
+          assert.deepEqual(search(name)[0]?.nextAction, { action: 'read-skill', path: filePath });
+        }
+        for (const name of ['skill-authoring', 'review', 'review-scope', 'advisor', 'sdd-init', 'tdd-enforce']) {
+          assert.ok(!search(name).some(match => match.name === name), `${mode}: exposed ${name}`);
+        }
+        assert.deepEqual(search(''), []);
+        assert.deepEqual(search('xyzzynonexistent'), []);
+        const routes = [
+          ['deploy', 'ship'], ['GitHub access denied', 'deploy-credentials'],
+          ['deploy-credentials', 'deploy-credentials'], ['implementation plans', 'planning'],
+        ];
+        if (mode === 'advanced') routes.push(['list R2 objects', 'wrangler'], ['read Worker logs', 'cloudflare']);
+        for (const [query, expected] of routes) {
+          const result = search(query)[0];
+          assert.equal(result?.name, expected, `${mode}: ${query}`);
+          assert.equal(result.nextAction.path, join(root, 'skills', expected, 'SKILL.md'));
+        }
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it('imports without generating or rewriting the committed image artifact', async () => {
     const before = await stat(generatedPath);
     const beforeBytes = await readFile(generatedPath);
@@ -118,6 +170,19 @@ describe('shared agent seed compiler', () => {
         .map(({ key, modes }) => ({ key, modes })), [{
           key: '.pi/agent/skills/planning/SKILL.md', modes: ['default', 'advanced'],
         }]);
+      // REQ-AGENT-014/341: Pi discovers one directory entry in each mode, with
+      // its private modules alongside it, not a shadowable subagent definition.
+      for (const mode of ['default', 'advanced']) {
+        const delivered = compiled.documents.filter(document => document.modes.includes(mode));
+        assert.deepEqual(delivered.map(({ key }) => key)
+          .filter(key => key.startsWith('.pi/agent/extensions/todo-validator/')).sort(), [
+          '.pi/agent/extensions/todo-validator/agent.ts',
+          '.pi/agent/extensions/todo-validator/index.ts',
+          '.pi/agent/extensions/todo-validator/packet.ts',
+        ]);
+        assert.ok(!delivered.some(({ key }) => key === '.pi/agent/agents/todo-validator.md'));
+        assert.ok(delivered.some(({ key }) => key === '.pi/agent/skills/rpiv-todo/SKILL.md'));
+      }
       const planningNotice = compiled.documents.find(({ key }) => key === '.pi/agent/skills/_licenses/superpowers-MIT.txt');
       assert.deepEqual(planningNotice.modes, ['default', 'advanced']);
       assert.equal(planningNotice.contentType, 'text/plain; charset=utf-8');
@@ -137,7 +202,8 @@ describe('shared agent seed compiler', () => {
         '.pi/agent/skills/humanize/reference/findings.md',
         '.pi/agent/skills/humanize/SKILL.md',
       ].map((key) => ({ key, modes: ['advanced'] })));
-      assert.deepEqual(await readFile(outputFile), await readFile(generatedPath));
+      // Keep failures bounded rather than printing both multi-megabyte seed payloads.
+      assert.ok((await readFile(outputFile)).equals(await readFile(generatedPath)), 'generated image seed is stale');
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

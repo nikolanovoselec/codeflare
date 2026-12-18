@@ -89,9 +89,30 @@
   background-color: rgb(from color-mix(in srgb, var(--pi-bg), var(--pi-text) 8%) r g b / .9);
 }
 
-:host(chat-view) article[data-speaker="assistant"]:not(:has(formatted-text.codeflare-questionnaire)) {
+:host(chat-view) article[data-speaker="assistant"]:not(:has(formatted-text.codeflare-questionnaire)),
+:host(chat-view) article.tool-execution-shell:has(> .codeflare-result-renderer) {
   --ui-transcript-bg: transparent;
   border-left: var(--codeflare-speaker-edge, 4px) solid #818181;
+}
+
+/* Match the stock conversation body and formatted prose, not a tool card. */
+:host(chat-view) .codeflare-result-renderer {
+  padding: 12px;
+}
+
+:host(pi-web-transcript-renderer) .controls:has(+ .codeflare-workflow-result) {
+  display: none;
+}
+
+:host(pi-web-transcript-renderer) .codeflare-workflow-result {
+  white-space: pre-wrap;
+  text-align: left;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+:host(pi-web-transcript-renderer) .codeflare-workflow-result strong {
+  font-weight: 600;
 }
 
 :host(chat-view) article[data-speaker="user"] formatted-text.part,
@@ -103,8 +124,8 @@
   --codeflare-speaker-alignment: left;
 }
 
-:host(chat-view) article[data-speaker="assistant"] + article[data-speaker="user"],
-:host(chat-view) article[data-speaker="user"] + :is(article[data-speaker="assistant"], details.event-group),
+:host(chat-view) article:is([data-speaker="assistant"], :has(> .codeflare-result-renderer)) + article[data-speaker="user"],
+:host(chat-view) article[data-speaker="user"] + :is(article[data-speaker="assistant"], article:has(> .codeflare-result-renderer), details.event-group),
 :host(chat-view) details.event-group + article[data-speaker="user"] {
   margin-block-start: 8px;
 }
@@ -691,4 +712,18 @@
 :host(prompt-editor) .ui-composer-settings:has(> .codeflare-workflow-button) > [data-composer-action="model"] {
   direction: rtl;
   text-align: left;
+}
+
+/* Keep the only submit action during compaction. Hide the secondary
+   next-turn action only while Steer occupies the adjacent position. */
+@media (max-width: 640px) {
+  :host(prompt-editor) .ui-composer-toolbar:has(.codeflare-workflow-button) [data-composer-action="queue"]:has(+ [data-composer-action="steer"]) {
+    display: none;
+  }
+}
+
+@media (max-width: 360px) {
+  :host(prompt-editor) .ui-composer-settings:has(> .codeflare-workflow-button) > [data-composer-action="model"] {
+    padding-inline: clamp(0px, 50vw - 164px, 12px);
+  }
 }

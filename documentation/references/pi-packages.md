@@ -15,7 +15,7 @@ The authoritative inventory is [`preseed/agents/pi/package.json`](../../preseed/
 | `@gotgenes/pi-subagents` | Native background delivery and public service accessor |
 | `@juicesharp/rpiv-advisor` | Explicit-current-user advisor workflow |
 | `@juicesharp/rpiv-ask-user-question` | Questionnaire and stable notifier channel |
-| `@juicesharp/rpiv-todo` | Session-scoped task state |
+| `@juicesharp/rpiv-todo` | Session-scoped task state and the optional [completion guard](#todo-validation) |
 | `@dumbmice/pi-todo-loop` | Opt-in RPIV todo continuation, `/todoloop`, and `todo_loop_block` |
 | `@narumitw/pi-plan-mode` | Native Plan and registered-tool policy transform |
 | `@calesennett/pi-codex-fast` | Native Fast/Ultrafast controls for supported OpenAI models |
@@ -82,6 +82,8 @@ The complete RPIV preparation contract remains [REQ-AGENT-210](../../sdd/spec/ag
 - Actual image startup must load advisor, questionnaire and todo tools without host-dependency warnings or extension errors.
 - Startup updates and npm repair reapply the peer correction to the Pi profile extension tree before PTY release.
 - RPIV shadow-pin candidates update matching lock-backed manifests and must pass the patch and actual loading of the preseed extensions through both installed Pi SDKs before any branch push.
+- RPIV Questionnaire 2.16.0 normally restores `ask_user_question` after the managed tool filter in an interactive session. Image preparation removes only that automatic activation. Headless removal, dialog handling and the existing deadline are unchanged.
+- Both Code and Vibe use `capability` to activate the registered tool when needed; the next ordinary prompt returns to [five tools](../../sdd/spec/agents.md#req-agent-158-bounded-initial-pi-tool-exposure).
 - RPIV Advisor uses the terminal picker in Code and public selection dialogs in Vibe ([REQ-AGENT-306](../../sdd/spec/agents.md#req-agent-306-advisor-configuration-in-vibe)). Its preparation does not modify Pi, Pi Web, or Open TUI.
 - For an Advisor bump, review the locked source and update the transform or retire it if upstream provides the same behavior.
 - Before publication, [Advisor qualification](../../sdd/spec/agents.md#req-agent-307-advisor-release-qualification) checks paging, save, and cancel in both Pi SDK trees. The separate packaged Pi Web smoke verifies the stock command-to-dialog bridge.
@@ -151,9 +153,19 @@ Check that the [applied-result handler](https://github.com/alpertarhan/pi-smart-
 
 The [disposable suite](../../host/__tests__/pi-smart-compact-repair.test.js) checks the yield gate and notifier with simulated applied history. It does not exercise Pi transcript application or measure live summary quality.
 
+## Todo validation
+
+Use `/validator resume` to check subsequent task completions or `/validator pause` to stop checking. Check the current state with `/validator`. Every session starts paused, including a user fork, resume or reload. Compaction within a running session preserves its setting. A completion can free the agent for other work before acceptance. A failed check can return only that task to `pending`, leaving newer tasks intact. See [task validation acceptance](../lanes/preseed.md#task-validation-acceptance) for the evidence and interruption cases.
+
+When several tasks are open, address one per message: `Todo #2: preserve keyboard access`. A pending task can receive a correction without changing the active task. If scope is ambiguous, Validator asks for a task-specific restatement instead of sharing the message. Adding a missing declaration does not replace the original task. Rerun the named checks after repairs or changes to file contents or executable permissions.
+
+The [image-only bridge](../../scripts/patch-rpiv-todo-completion.mjs) applies the runtime delta from [RPIV PR 401](https://github.com/juicesharp/rpiv-mono/pull/401) before warming. It does not replace the session store, modify the npm lock or provide a general reverse transition. Unrecognized package bytes fail preparation. If the running package lacks the hook, Validator is unavailable; an extension reload alone cannot add it.
+
+For a Todo upgrade, run the [native bridge tests](../../host/__tests__/rpiv-todo-completion.test.js) against the published package. Once it supports precommit refusals, session-bound registration and conditional reopen after commit, retire the transform, image and bump wiring, and patch-only checks in that update. Keep direct, nested and disk replay coverage. See [AD165](../decisions/README.md#ad165-temporary-todo-completion-hook).
+
 ## Goal
 
-Use `/goal` for a session-owned objective and `/todoloop` for continuation driven by open tasks. They are both installed; Todo Loop starts paused and does not read `pi-goal.json`. Do not use both continuation mechanisms to drive the same objective during qualification.
+Use `/goal` for a session-owned objective and `/todoloop` for continuation driven by open tasks. They can run separately or together. Todo Loop starts paused and does not read `pi-goal.json`. Validator does not turn on either one.
 
 Startup normalizes valid `~/.pi/agent/pi-goal.json` settings without changing prior Goal session history. Missing preferences default to tools after the first Goal and unlimited automatic turns. Startup replaces the former five-minute managed value with three minutes, raises shorter intervals to three minutes, and preserves other longer intervals. It sets the stalled-run limit to five and preserves explicit visibility, automatic turn limits, and malformed settings. <!-- @impl: entrypoint.sh::configure_pi_goal_defaults -->
 
@@ -162,6 +174,8 @@ Starting or explicitly resuming a Goal sends the full contract to the agent with
 The configured interval paces automatic continuations, not manual resume. Goal blocks after five consecutive stalled automatic attempts, not after a wall-clock deadline. Only idle time after Pi settles counts toward the reminder delay. Verified progress or submitted user input clears the stall streak; extension notifications do not. The blocker tool requires four completed automatic stalls and an evidenced stall in the current automatic attempt. [Continuation safety](../../sdd/spec/agents.md#req-agent-294-managed-goal-continuation-safety)
 
 Resuming a paused or blocked Goal resets its stall streak. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchProgressSafety --> Waking a still-active waiting Goal preserves its existing attempt history. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchProgressRuntime -->
+
+Post the result, verification and gaps or the blocker and required action in assistant text **before** calling `goal_complete` or `goal_blocked`. An accepted call ends the turn without another reply. Keep the tool summary brief. Embedded Vibe also displays the confirmed outcome [outside Events](../../sdd/spec/agents.md#req-agent-325-vibe-activity-visibility); a Pi `/reload` updates guidance but cannot install a browser plugin. Refresh the browser after the corrected plugin is served.
 
 One compact footer shows state and displays accumulated duration only while active. Goal and Plan cannot start over one another. [Managed Goal](../../sdd/spec/agents.md#req-agent-293-managed-goal-alongside-todo-loop)
 
@@ -177,9 +191,11 @@ Both Pi modes register the exact-pinned [`@dumbmice/pi-todo-loop` 0.4.2](https:/
 
 The image installs the integrity-locked package, sets the initial pause flag and adds review-wait guidance to continuation prompts, and then warms its declared `src/index.ts` at the installed path. The transform refuses any other version, entrypoint, or source revision. A future pin bump must review or retire the transform before building the image. <!-- @impl: scripts/patch-pi-todo-loop-default-pause.mjs::patchTodoLoopDefaultPause -->
 
-Todo Loop reads the current session branch's RPIV `todo` state. After explicit resume, the loop can request another turn following a completed, tool-free reply with open tasks. It neither edits tasks nor grants authority; saving a plan or staging tasks does not authorize execution. The agent updates tasks through `todo` and uses `todo_loop_block` with a reason when it needs the user or is waiting on work it already started. The wait clears on the next user message or when a later turn uses a tool again. These tools use ordinary optional-tool activation in Codeflare. See [`package/src/index.ts` (`turn_end` and block handling) in the pinned 0.4.2 archive](https://registry.npmjs.org/@dumbmice/pi-todo-loop/-/pi-todo-loop-0.4.2.tgz).
+Todo Loop reads the current session branch's RPIV `todo` state. The latest native snapshot takes precedence over tool results, which can arrive after a task has already reopened.
 
-Codeflare's [managed patch](../../scripts/patch-pi-todo-loop-default-pause.mjs) makes a successful standalone block show its reason and end the turn without another model reply.
+After explicit resume, the loop can request another turn following a completed, tool-free reply with open tasks. It neither edits tasks nor grants authority; saving a plan or staging tasks does not authorize execution. The agent updates tasks through `todo` and uses `todo_loop_block` with a reason when it needs the user or is waiting on work it already started. The wait clears on the next user message or when a later turn uses a tool again. These tools use ordinary optional-tool activation in Codeflare. See [`package/src/index.ts` (`turn_end` and block handling) in the pinned 0.4.2 archive](https://registry.npmjs.org/@dumbmice/pi-todo-loop/-/pi-todo-loop-0.4.2.tgz).
+
+Finish progress reports first, then call `todo_loop_block` alone. Its reason is the user-facing request; don’t repeat it in chat. A successful block ends the turn without another model reply. Pi can continue after a mixed tool batch, so Codeflare's [managed patch](../../scripts/patch-pi-todo-loop-default-pause.mjs) declines a block with sibling calls before announcing a wait. The other results remain available.
 
 Codeflare's continuation prompts tell the agent to block once while waiting on PR reviewers or exact-head CI, then wait for a completion notification or human reply instead of polling, relaunching, or repeating status. See [REQ-AGENT-302](../../sdd/spec/agents.md#req-agent-302-todo-loop-review-waits). <!-- @impl: scripts/patch-pi-todo-loop-default-pause.mjs::patchTodoLoopDefaultPause -->
 

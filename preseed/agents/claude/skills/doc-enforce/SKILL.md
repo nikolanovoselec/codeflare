@@ -37,11 +37,7 @@ Read surrounding sections for consistency, but do not scan unrelated files or re
 
 For `/sdd clean`, this is stage 8 of the parent's single ordered run: register all rows once, reuse spec/source evidence, batch compatible corrections and reopen only directly invalidated checks. Only the repaired, verified spec feeds this stage. Apply and verify documentation corrections; an inventory or escalation list is not completion. Remaining spec/docs/anchor debt blocks stage/task closure and final publication, not a completed-with-escalations outcome. Missing methods or operational controls are precise gaps, not permission to invent procedures, infrastructure or product behavior. Review remains report-only/static with its supplied scope, existing consent and verdict gates; cleanup never relaxes them. `/sdd init` keeps its separate existing pipeline. Stage 8 finishes only after all 16 passes and their required repairs are verified, with no unresolved cleanup debt; this is not runtime/CI qualification. The root's authorized final cleanup push ends the turn; CI and any eligible open-PR boundary review are subsequent work. Do not wait for GREEN or launch either workflow inside documentation cleanup.
 
-Every row of the manifest below MUST execute on every run. No cherry-picking; cost is never a valid skip. Manifest written FIRST with all rows `pending`, updated as each pass completes, finalised at run end. Pending rows at finalize emit HIGH `manifest-pending-at-finalize`. Status rows without concrete evidence counts emit HIGH `manifest-bare-evidence-count`. "skipped (looked clean)" is dishonest.
-
-Audit location by trigger:
-- `/sdd clean`: docs-side rows into per-category commit bodies (audit via `git log --grep='\[sdd-clean\]'`); no separate dotfile.
-- PR-boundary doc-updater: return the docs-side manifest; the root persists it in the applicable commit body or `documentation/.doc-coverage.md`.
+Register all 16 rows as `pending` first. Execute every applicable pass over its full scope, never skipping for cost. Record evidence counts or explicit inert reasons immediately; finalize under Output contract.
 
 ## Required execution manifest
 
@@ -85,11 +81,9 @@ Pass 12 reuses its supplied evidence. Review caches retain their commit/file ide
    - **Always invoke `doc-enforce-truth` Pass 15** for every lane file or `decisions/README.md` in the diff, OR any path matched by `src_globs` (from the layout-resolved config; default defined in `spec-enforce-truth/SKILL.md` § Inputs) in the diff, OR scope=all. Source-touching diffs trigger invocation because source changes can orphan existing `@impl` anchors in unchanged lane files — Pass 15 must re-validate. Source-anchor truth-check is never gated. The other passes in `doc-enforce-truth` (Pass 8, Pass 9, Pass 10, Pass 11, Pass 12) fire only when Implemented REQ docs touched OR scope=all, as before.
 4. **Aggregate** findings from sub-skill invocations into the unified manifest.
 5. **Apply mode** (`purpose=clean` only; `purpose=review` returns findings without editing). Apply only deterministic, lossless representation/traceability repairs. Truth conflicts preserve both sides and escalate unless directly applicable authorized evidence settles them; mode does not authorize changed product contracts:
-   - `interactive`: confirm each fix; CRITICAL/HIGH/MEDIUM blocking, LOW deferred.
-   - `auto`: silently apply CRITICAL/HIGH/MEDIUM; defer LOW to `/sdd clean`.
-   - `unleashed`: apply everything including LOW; per-category commits.
+   - `interactive`: confirm fixes before applying. `auto`: apply authorized mechanical CRITICAL/HIGH/MEDIUM repairs and surface LOW and judgment items for disposition. `unleashed`: include LOW and conservative, evidence-backed judgment. Never count deferred work as repaired; unresolved cleanup blocks completion.
 
-**Evidence economics.** Gather the deterministic commands for the inline passes plus the focused evidence reads needed by triggered lane/shape/truth passes in as few tool waves as possible — one `mcp__context-mode__ctx_execute` program that prints counts and failures when context-mode is available, otherwise equivalent direct read/grep/bash calls batched together. Keep raw successful output out of context; the manifest carries counts and failures only. If concrete findings still need direct evidence, collect all unresolved candidates in one additional focused wave; never re-read policy text, packet sections, or completed evidence.
+**Evidence economics.** Batch deterministic commands with triggered evidence reads. Reviewers use their read-only Bash surface; roots use available native tools or optional context-mode. Keep counts and failures, not raw successful output. Batch remaining candidates into one focused follow-up; reuse completed evidence and policy.
 
 ## Doc index integrity
 
@@ -140,9 +134,7 @@ Auto-fix in `auto`/`unleashed`: add each missing file to the README — lane fil
 
 ## No file-level line cap
 
-Lane files are sized by the project they describe. A 60-file library naturally has a 60-row Source Module Map; a single-endpoint Worker has a one-row API reference. Numeric line caps mis-fit both extremes — they constrain large projects into artificial splits and offer no signal on small ones. **There is no per-file line budget in this skill.** Quality is enforced by per-element caps (Pass 1) and structural shape (Pass 6, Pass 7) instead.
-
-`<!-- doc-allow-large: ... -->` markers and `<!-- doc-allow-element: ... -->` markers are still recognised for backward compatibility but no longer gate any finding. The latter still exempts a specific element from per-element caps in Pass 1 when present.
+Apply element and structural checks regardless of file size. Legacy `doc-allow-large` comments are inert.
 
 ## Per-element budgets
 
@@ -162,11 +154,7 @@ Walk each `documentation/*.md` and apply per-element caps. Cells over 50 words: 
 
 ## Pass 2 — File-level budgets (DEPRECATED, no-op)
 
-Pass 2 historically enforced numeric line caps per lane file. The cap was wrong: it constrained large projects into artificial splits while offering no signal on small ones. The cap is removed as of `doc-enforce` v2.0.
-
-Pass 2 is preserved as a manifest row for backward compatibility with downstream tooling that reads the 16-row manifest shape; the row always reports `inert (file-level cap removed)`. Per-element caps (Pass 1) and structural-shape passes (Pass 6, Pass 7) remain authoritative.
-
-`<!-- doc-allow-large: AD-NN ... -->` markers in existing files are silently accepted and no longer required. Removing them is a documentation cleanup task, not an enforcement need.
+Always report `inert (file-level cap removed)` for Pass 2. Keep the row for manifest compatibility; Passes 1, 6 and 7 remain binding.
 
 ## Pass 13 — Within-section semantic consistency
 
@@ -222,13 +210,8 @@ Scan every section heading and first paragraph. Section describes a feature with
 |---|---|
 | **CRITICAL** | Doc claims behaviour that contradicts shipped code in a security/data-loss-misleading way |
 | **HIGH** | Implementation-prose paragraph with no REQ; dual-narrative ADR; doc references removed function/file/route; doc-anchor-orphaned (Pass 15); doc-value-drift (Pass 15) |
-| **MEDIUM** | Lane violation; cell >50 words; missing REQ backlink; ADR missing Status; index-table ID not linked; REQ ref in non-API TOC; doc-behavior-orphaned; doc-fact-not-anchored |
+| **MEDIUM** | Lane violation; cell >50 words; missing REQ backlink; ADR missing Status; index-table ID not linked; REQ ref in non-API TOC; doc-behavior-orphaned; doc-claim-broader-than-source; doc-fact-not-anchored |
 | **LOW** | Cell 40-50 words; inconsistent heading capitalisation; broken intra-doc anchor link |
-
-Mode-dependent action:
-- `interactive`: confirm before applying any fix
-- `auto`: auto-fix CRITICAL + HIGH + MEDIUM, defer LOW
-- `unleashed`: auto-fix everything including LOW
 
 ## Output contract
 
