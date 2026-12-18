@@ -319,7 +319,6 @@ Setup and Administration configuration remains in [Setup](setup.md); tier behavi
 5. Native credentials and wire bodies remain owner-private and are forwarded unchanged. <!-- @impl: src/lib/personal-pi-forwarding.ts::forwardPersonalPi --> <!-- @test: src/__tests__/personal-pi-interception.test.ts (REQ-ENTERPRISE-088 AC5: bound native requests preserve wire auth and warm revocation prevents provider I/O) -->
 6. Strict personal transport requires its binding and cannot use platform exemptions or stale direct hints. <!-- @impl: src/lib/personal-pi-forwarding.ts::forwardPersonalPi --> <!-- @test: src/__tests__/personal-pi-interception.test.ts (REQ-ENTERPRISE-088 AC6: strict personal transport requires its binding and does not use platform exemption) --> <!-- @test: src/__tests__/personal-pi-interception.test.ts (REQ-ENTERPRISE-088 AC6: warm strict activation cannot use a stale direct transport hint) --> <!-- @test: src/__tests__/personal-pi-interception.test.ts (REQ-ENTERPRISE-088 AC6: native OAuth traffic is bound and warm-strict gated: %s) -->
 7. Credential-bearing provider redirects cannot cross origins automatically. <!-- @impl: src/lib/personal-pi-forwarding.ts::forwardPersonalPi --> <!-- @test: src/__tests__/personal-pi-interception.test.ts (REQ-ENTERPRISE-088 AC6: personal credentials cannot follow a cross-origin provider redirect) --> <!-- @test: preseed/agents/pi/test/enterprise-routing.test.mjs (REQ-ENTERPRISE-088 AC6: pinned native OAuth login and refresh destinations reach the policy boundary) -->
-8. With strict egress active, personal Pi requests to `chatgpt.com/backend-api/codex/responses` exclude inherited `cf-*` headers at the Gateway binding for both HTTPS streaming and WebSocket upgrades. <!-- @impl: src/lib/personal-pi-forwarding.ts::forwardPersonalPi --> <!-- @test: src/__tests__/personal-pi-interception.test.ts (REQ-ENTERPRISE-090 AC8: strict Codex %s excludes inherited CF headers at the Gateway boundary) -->
 
 **Notes:** Release qualification follows [Standard deployment](../../documentation/lanes/deployment.md#standard-deployment); component tests do not certify deployed provider behavior.
 
@@ -336,6 +335,7 @@ Setup and Administration configuration remains in [Setup](setup.md); tier behavi
 - Stale handles cannot borrow personal permission.
 - Fixed native destinations and cloud region/resource families retain network policy, without arbitrary origins.
 - Native OpenAI JSON remains bounded at eight MiB.
+- With strict egress active, personal Pi requests to `chatgpt.com/backend-api/codex/responses` exclude inherited `cf-*` headers at the Gateway binding for both HTTPS streaming and WebSocket upgrades. <!-- @impl: src/lib/personal-pi-forwarding.ts::forwardPersonalPi --> <!-- @test: src/__tests__/personal-pi-interception.test.ts (REQ-ENTERPRISE-090 AC8: strict Codex %s excludes inherited CF headers at the Gateway boundary) -->
 
 **Priority:** P1
 
