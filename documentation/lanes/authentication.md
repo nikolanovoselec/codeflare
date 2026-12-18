@@ -389,7 +389,9 @@ For REQ-AUTH-003 AC1, open a protected application page and API endpoint on the 
 
 ### Provisioning and onboarding acceptance
 
-Guided Setup connections return to `/app/onboarding` even when opened manually after initial setup. The signed, bucket-bound state distinguishes this route from the usual app return. The callback never accepts a destination URL. Cloudflare account selection stays on the setup card. The subscription step uses the current profile’s `allowedAgents`; Bash, unavailable agents and unknown profiles do not produce links. Continue and Skip remain available without subscription cards.
+After live authentication, GitHub and Cloudflare connections started in [Guided Setup](../../sdd/spec/authentication.md#req-auth-015-guided-onboarding-flow) (AC1, AC5) return to `/app/onboarding` only with valid, unused, bucket-bound state. This also applies when users reopen setup manually. The signed state selects a fixed route, never a caller-supplied URL. Cloudflare account selection stays on the setup card.
+
+[Subscription cards](../../sdd/spec/authentication.md#req-auth-025-guided-setup-agent-subscription-cards) follow the profile’s `allowedAgents`. Bash, unavailable agents and unknown profiles produce no links. Continue and Skip remain available without cards.
 
 For REQ-AUTH-007 AC3/AC5 and REQ-AUTH-015 AC3/AC4, use existing approved pending, first-time-active and onboarding-complete SaaS identities. Sign in normally: pending must reach subscriptions; first-time active must reach Guided Setup. With separate write approval, complete onboarding and sign in again; the completed identity must not return to onboarding. Pass only if all transitions occur. Missing states or completion prerequisites remain unverified; this check authorizes no KV edits, payment, provider connection or entitlement changes.
 

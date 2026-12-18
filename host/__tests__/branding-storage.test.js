@@ -22,7 +22,7 @@ function migrateBranding(sql) {
   sql.exec(readFileSync(new URL('../../migrations/usage/0014_brand_ui_scale.sql', import.meta.url), 'utf8'));
 }
 
-test('REQ-SETUP-032: scale defaults to 90 and survives unrelated saves and tip resets', async t => {
+test('REQ-SETUP-036: scale defaults to 90 and survives unrelated saves and tip resets', async t => {
   const { db, sql } = brandingDatabase(t);
   sql.exec("INSERT INTO deployment_branding (id, title, font_family) VALUES (1, 'Studio', 'inter')");
   migrateBranding(sql);

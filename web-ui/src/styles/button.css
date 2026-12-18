@@ -2,7 +2,6 @@
           display: inline-flex;
           align-items: center;
           justify-content: center;
-          gap: 8px;
           font-weight: 500;
           border-radius: 6px;
           border: none;
@@ -14,21 +13,28 @@
 
         /* Sizes */
         .button[data-size="sm"] {
-          padding: 6px 12px;
-          font-size: 12px;
-          gap: 6px;
+          padding: 0.375rem var(--space-3);
+          font-size: var(--text-xs);
+          gap: 0.375rem;
         }
 
         .button[data-size="md"] {
-          padding: 8px 16px;
-          font-size: 14px;
-          gap: 8px;
+          padding: var(--space-2) var(--space-4);
+          font-size: var(--text-base);
+          gap: var(--space-2);
         }
 
         .button[data-size="lg"] {
-          padding: 12px 24px;
-          font-size: 16px;
-          gap: 10px;
+          padding: var(--space-3) var(--space-6);
+          font-size: var(--text-lg);
+          gap: 0.625rem;
+        }
+
+        @media (max-width: 640px), (pointer: coarse) {
+          .button {
+            min-inline-size: 44px;
+            min-block-size: 44px;
+          }
         }
 
         /* Primary variant */

@@ -378,7 +378,7 @@ The [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks the
 - Hover over Todo, Validator, Loop and Goal with and without hints. Each [button title](../../sdd/spec/agents.md#req-agent-320-vibe-todo-access-and-composer-fit) should explain its action.
 - Turn the switch off. Expect no hints on Vibe entry, return or composer focus, or when opening the touch keyboard in Terminal. Re-enable it and verify both surfaces show their hints again without a reload.
 - Compare both surfaces with the default font and a different **Administration → Branding** font, then reset it. Both use the configured interface family at 0.6875rem, weight 500 and 1.5 line height.
-- Check both surfaces for uppercase white text on 80% black, 2 px × 8 px padding and 4 px corners. See [Terminal and editor fonts](#check-terminal-and-editor-fonts) for the separate fixed-width check.
+- Check both surfaces for uppercase white text on 80% black, 0.125rem × 0.5rem padding and 4 px corners. See [Terminal and editor fonts](#check-terminal-and-editor-fonts) for the separate fixed-width check.
 
 <a id="vibe-todo-popup-acceptance"></a>
 
@@ -448,8 +448,9 @@ Dismiss the keyboard and compare the frame bounds to the starting size. Check th
 1. For [REQ-SETUP-034 AC5](../../sdd/spec/setup.md#req-setup-034-workspace-branding-presentation), record the test deployment’s [branding font](configuration.md#branding-and-domain). With default branding, display `iiii` and `WWWW` on separate lines in a terminal and a VS Code editor. Record each surface’s font family, size and column alignment.
 2. Save Georgia and reload at unchanged zoom. Verify the Dashboard changes family. In both terminal and editor, confirm the family and size match their respective baselines and both lines end at the same column.
 3. Save IBM Plex Mono, Fira Code and System monospace in turn. Reload each time and confirm the selected family in Terminal, fixed columns and an unchanged IDE editor.
-4. Compare 80%, 90%, 100%, 110% and 120% at the same browser zoom. Terminal and Vibe body text should measure 11.2, 12.6, 14, 15.4 and 16.8 CSS px respectively. Check typing, wrapping and the last visible row after resizing. Compare Terminal and Vibe captions and confirm the mobile controls remain usable.
-5. Restore the original branding font and scale. Mark any unavailable surface unverified.
+4. Compare [UI scales](../../sdd/spec/setup.md#req-setup-037-workspace-ui-scale) of 80%, 90%, 100%, 110% and 120% at the same browser zoom. Terminal and Vibe body text should measure 11.2, 12.6, 14, 15.4 and 16.8 CSS px respectively.
+5. At each scale, check typing, wrapping and the last visible row after resizing. Confirm Terminal and Vibe captions match in size and mobile controls remain usable.
+6. Restore the original branding font and scale. Mark any unavailable surface unverified.
 
 #### Check accent preferences
 
@@ -751,7 +752,9 @@ Check **+ NEW SESSION** and its replacement labels in uppercase, including **UPD
 
 In Vibe, verify there is no grip or browser tab stop. On mobile, pull at both scroll edges: ordinary scrolling must not be intercepted and no browsers should appear. Switch to Code: the browsers follow the overview. The launcher stays in place except when the whole phone stack recenters. Switch back from a focused browser and check focus returns to the mode control.
 
-Codeflare defaults to 90% of the preferred browser text size (14.4 CSS px per rem with a 16 px browser default). Browser zoom and minimum touch hit areas remain independent. In both modes, check a borderless Dashboard panel with up to 60rem of centered content, edge-to-edge on phones. The logo and Settings icon align with the outer card edges. Check 1rem semibold uppercase headings and 0.875rem regular names, values and tips. Session names, account names and bucket titles are uppercase. Check 1rem summary insets, 0.75rem below titles, 1.5rem between stacked sections and 1.25rem between the summary header and first label. Summary rows have a 2.25rem pitch, increasing to 2.8125rem only beside Recent Sessions with tips off. Thin separators appear only between adjacent rows.
+Codeflare defaults to 90% of the preferred browser text size (14.4 CSS px per rem with a 16 px browser default). Browser zoom and minimum touch hit areas remain independent.
+
+In both modes, check a borderless Dashboard panel with up to 60rem of centered content, edge-to-edge on phones. The logo and Settings icon align with the outer card edges. Check 1rem semibold uppercase headings and 0.875rem regular names, values and tips. Session names, account names and bucket titles are uppercase. Check 1rem summary insets, 0.75rem below titles, 1.5rem between stacked sections and 1.25rem between the summary header and first label. Summary rows have a 2.25rem pitch, increasing to 2.8125rem only beside Recent Sessions with tips off. Thin separators appear only between adjacent rows.
 
 With GitHub enabled, check both a disconnected account and a `409 NOT_CONNECTED` list response. GitHub Latest shows **NOT CONNECTED** and **CONNECT GITHUB** on two black strips centered together horizontally and vertically below any guide. In a fixture with corporate sign-in configured, the button opens the corporate sign-in dialog ([REQ-GITHUB-332 AC7](../../sdd/spec/github.md#req-github-332-vibe-repository-list-recovery)).
 
@@ -795,9 +798,11 @@ For [REQ-GITHUB-334](../../sdd/spec/github.md#req-github-334-recent-sessions-in-
 
 Leave 1.5rem above both Storage Usage and Storage Browser. With zero sessions the section is absent, GitHub Latest moves left and Storage Usage moves right. Only Code adds the browsers below.
 
-With authorized disposable sessions, start two and reopen the first. Verify both use the chosen action accent, the earlier start stays first and other sessions follow by most recent activity. With both bright and dark accents, verify that text and visible controls contrast with the fill while the session runs, consolidates memory and shuts down. The Dashboard and switcher each use one frame. Check for a 3 px dark strip only between accented sessions, including while shutting down. On desktop check a 468 px switcher frame and 124 px ordinary rows. CPU, MEM and HDD span the row, with labels above the values when space is tight. Look for 12 px between inline labels and values, including Transcript and Repos.
+With authorized disposable sessions, start two and reopen the first. Verify both use the chosen action accent, the earlier start stays first and other sessions follow by most recent activity. With both bright and dark accents, verify that text and visible controls contrast with the fill while the session runs, consolidates memory and shuts down. The Dashboard and switcher each use one frame. Check for a 3 px dark strip only between accented sessions, including while shutting down.
 
-On the Dashboard and in the switcher, use a test fixture with CPU samples of `0%`, `18%` and `124%`. Expect `0/100%`, `18/100%` and `124/100%`, not a capped value. With no sample expect `...`. Verify status colors, idle timers, the session menu and conditional controls remain distinct and reachable. Repeat the [shutdown, Retry and Resume checks](container.md#shutdown-card-layout-acceptance). Compare the readings, Transcript and Repos with GitHub Latest: at default scale the text matches the 14 px repository names and the resource icons are 16 px. Confirm the [resume details](../../sdd/spec/session-lifecycle.md#req-session-248-session-card-summaries) show size and count without repository names.
+On wide desktops, check a 29.25rem switcher frame and ordinary rows at least 7.75rem tall. CPU, MEM and HDD span the row, with labels above the values when space is tight. Check 0.75rem gaps between inline labels and values, including Transcript and Repos.
+
+On the Dashboard and in the switcher, use a test fixture with CPU samples of `0%`, `18%` and `124%`. Expect `0/100%`, `18/100%` and `124/100%`, not a capped value. With no sample expect `...`. Verify status colors, idle timers, the session menu and conditional controls remain distinct and reachable. Repeat the [shutdown, Retry and Resume checks](container.md#shutdown-card-layout-acceptance). Compare the readings, Transcript and Repos with GitHub Latest: the text matches the 0.875rem repository names and the resource icons are 16 px. Confirm the [resume details](../../sdd/spec/session-lifecycle.md#req-session-248-session-card-summaries) show size and count without repository names.
 
 With up to three ordinary sessions, check the cards retain their natural height. Below 53.125rem of usable width, check for three full cards and 42 px of the fourth, even when metrics stack. Scroll inside Recent Sessions to reach older cards and scroll the overview to reach the summaries.
 

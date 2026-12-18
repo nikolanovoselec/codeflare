@@ -744,6 +744,11 @@ try {
         || position().some((value, i) => Math.abs(value - resting[i]) > 1)) {
       throw Error('Tool status must use 12px text without moving the badge or changing its height');
     }
+    for (const scale of [0.8, 1.2]) {
+      layout.style.setProperty('--codeflare-ui-scale', String(scale));
+      const size = getComputedStyle(dock.querySelector('.activity-text')).fontSize;
+      if (Math.abs(parseFloat(size) - 12 * scale) > 0.01) throw Error('Unexpected tool label size at scale ' + scale + ': ' + size);
+    }
     layout.remove();
   }
   const composer = document.body.appendChild(document.createElement('prompt-editor'));
@@ -2245,19 +2250,19 @@ try {
     checkFrame();
     checkLaunch();
     // REQ-GITHUB-332 AC7: the two strips share the free height below any guide.
-    const latest = summaries.querySelector('.stat-card');
-    const disconnected = latest.cloneNode(true);
+    const latestCard = summaries.querySelector('.stat-card');
+    const disconnected = latestCard.cloneNode(true);
     disconnected.querySelector('.stat-card__header').remove();
     disconnected.querySelector('.stat-card__metrics').remove();
     const connect = disconnected.appendChild(doc.createElement('div'));
     connect.innerHTML = '<button class="dashboard-github-card__empty dashboard-github-card__connect"><span>NOT CONNECTED</span><span>CONNECT GITHUB</span></button>';
-    latest.replaceWith(disconnected);
+    latestCard.replaceWith(disconnected);
     const strips = connect.querySelectorAll('span');
     const tip = disconnected.querySelector('.dashboard-guide');
     const center = (box(strips[0]).top + box(strips[1]).bottom) / 2;
     if (tip) near(center, (box(tip).bottom + box(disconnected).bottom) / 2, 'center GitHub action below guide');
     else near(center, (box(disconnected).top + box(disconnected).bottom) / 2, 'center disconnected GitHub Latest');
-    disconnected.replaceWith(latest);
+    disconnected.replaceWith(latestCard);
     // Compare the visible capitals, not the font's line box.
     function checkCapCenter(label, target, description) {
       const cap = doc.createElement('span');
@@ -3830,7 +3835,9 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   await verifyPassive('reload');
 
   async function verifyDashboardHover() {
-    const html = '<!doctype html><style>' + [dashboardReset, ...dashboardCss, ...workspaceCss].join('\n') + '</style>'
+    const controlCss = await Promise.all(['button', 'onboarding-page'].map(file =>
+      readFile(new URL(`../../web-ui/src/styles/${file}.css`, import.meta.url), 'utf8')));
+    const html = '<!doctype html><style>' + [dashboardReset, ...dashboardCss, ...workspaceCss, ...controlCss].join('\n') + '</style>'
       + '<div class="dashboard dashboard-container" style="display:block">'
       + '<button class="dashboard-new-session-btn">+ New Session</button>'
       + '<div class="dashboard-browsers" style="display:block">' + dashboardRows.file + dashboardRows.repo + '</div>'
@@ -3858,13 +3865,36 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         };
         const original = measure();
         doc.head.prepend(base);
+        // REQ-SETUP-037: exercise the production control styles in the 400px frame.
+        const controls = doc.body.appendChild(doc.createElement('div'));
+        controls.innerHTML = '<a class="onboarding-continue-btn" href="/app/">Continue to Codeflare<svg width="16" height="16"></svg></a>';
+        const sizes = [['sm', 12, 6, 12, 6], ['md', 14, 8, 16, 8], ['lg', 16, 12, 24, 10]];
+        for (const [size] of sizes) {
+          const button = controls.appendChild(doc.createElement('button'));
+          button.className = 'button';
+          button.dataset.variant = 'secondary';
+          button.dataset.size = size;
+          button.innerHTML = '<span class="button-content">Load more</span>';
+        }
+        for (const control of controls.children) control.style.transition = 'none';
         for (const scale of [90, 80, 100, 110, 120]) {
           if (scale !== 90) doc.documentElement.dataset.brandScale = String(scale);
           const compact = measure();
           if (compact.some((value, i) => Math.abs(value - Math.max(i === 2 ? 44 : 0, original[i] * scale / 100)) > 0.1)) {
             throw Error('Expected Codeflare type, spacing and launch height at ' + scale + '%');
           }
+          if (controls.firstElementChild.getBoundingClientRect().height < 44) throw Error('Continue target too short at ' + scale + '%');
+          for (const [size, ...expected] of sizes) {
+            const button = controls.querySelector('[data-size="' + size + '"]');
+            const style = doc.defaultView.getComputedStyle(button);
+            const actual = [style.fontSize, style.paddingBlockStart, style.paddingInlineStart, style.columnGap];
+            const rect = button.getBoundingClientRect();
+            if (Math.min(rect.width, rect.height) < 44 || actual.some((px, i) => Math.abs(parseFloat(px) - expected[i] * scale / 100) > 0.1)) {
+              throw Error('Incorrect ' + size + ' button at ' + scale + '%: ' + actual.join(', ') + ', height ' + rect.height);
+            }
+          }
         }
+        controls.remove();
         delete doc.documentElement.dataset.brandScale;
         base.remove();
       })()`);

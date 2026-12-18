@@ -48,7 +48,7 @@ app.get('/connect/callback', callbackRateLimiter, async (c) => {
   const url = new URL(c.req.url);
   const queryState = url.searchParams.get('state');
   const providerError = url.searchParams.get('error');
-  const failure = providerError === 'access_denied' ? 'denied' : providerFailureOutcome(providerError);
+  const failure = providerError === 'access_denied' ? 'denied' : providerFailureOutcome(providerError ?? undefined);
   if (providerError && !queryState) {
     return c.redirect(`${dashboard}?cloudflare=${failure}`);
   }

@@ -1,6 +1,7 @@
 // Isolated CI worker. Import only public SDK entry points and the Codeflare
 // helper seam. Never import upstream's private stores/handlers or Pi's loader.
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -491,16 +492,23 @@ async function run() {
       message: { role: 'user', content: `overlap ${i} ` + 'alpha bravo charlie delta echo foxtrot golf hotel '.repeat(24) },
     }))].map(row => JSON.stringify(row) + '\n').join(''));
     const writer = new Worker(join(agentDir, 'npm/node_modules/pi-hermes-memory/src/handlers/codeflare-live-index-worker.mjs'));
-    const complete = new Promise((ok, fail) => {
-      writer.once('error', fail);
-      writer.once('message', result => result.error ? fail(new Error(result.error)) : ok(result));
-    });
-    void complete.catch(() => {});
+    async function publishOverlap() {
+      const job = { input, database: databasePath, sessionId: header.id };
+      // Match the live coordinator's single retry for a busy or changed index.
+      for (let attempt = 0; ; attempt++) {
+        writer.postMessage(job);
+        const [result] = await once(writer, 'message');
+        if (!result.error) return;
+        if (!result.retry || attempt > 0) throw new Error(result.error);
+        await delay(125);
+      }
+    }
     const overlap = openDatabase();
     try {
       const rows = overlap.prepare('SELECT COUNT(*) AS count FROM messages WHERE session_id = ?');
       const count = () => rows.get(header.id).count;
-      writer.postMessage({ input, database: databasePath, sessionId: header.id });
+      const complete = publishOverlap();
+      void complete.catch(() => {});
       await until(() => count() > 0 && count() < 6000, 'a rebuild to publish its first batch');
       for (let i = 0; i < 10; i++) {
         const token = `ForegroundQuartz${i}`;
