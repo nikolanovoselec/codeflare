@@ -46,80 +46,6 @@ function instruction(entry?: SessionEntry) {
   const text = userText(entry);
   return text && safeText(text) ? text : undefined;
 }
-// Keep ordinary replies by default. “Instead” alone can change just one detail.
-function startsRequest(text: string, original: string) {
-  const input = text.trimStart().replace(/^please\s+/i, '');
-  if (/^(?:(?:new|separate|unrelated|different) (?:request|task|topic|project)|start over)\b/i.test(input)) return true;
-  const abandoned = /^(?:forget|abandon|scrap|drop|cancel|discard|ignore|scratch)\s+(?:(?:the|my|our)\s+)?([^.!;\n]+)[.!;\n]/i.exec(input);
-  if (!abandoned) return false;
-  const target = abandoned[1].trim().toLowerCase();
-  if (/^(?:(?:previous|prior|entire|that|last|whole) )?(?:request|task|project)$/.test(target)) return true;
-  // A named cancellation must refer to the pending work, not a new detail.
-  return !!target && original.toLowerCase().includes(target) && !!input.slice(abandoned[0].length).trim();
-}
-
-// A rejected question must not survive even in part. Compare normalized
-// subject fingerprints at creation, when the task titles first become known.
-function unresolvedScope(question: string, ids: Set<number>) {
-  const subjects: string[] = [];
-  const input = question.trimStart().toLowerCase();
-  for (const match of input.matchAll(/:/g)) {
-    if (input.startsWith('://', match.index) || subjects.length === 8) break;
-    subjects.push(digest(input.slice(0, match.index).trimEnd()));
-  }
-  return { ids: [...ids], subjects };
-}
-// Explicit IDs or subject labels narrow the set of possible owners, including pending tasks.
-function correctionTargets(text: string, tasks: Task[]) {
-  const reference = /(?:\b(?:todo|task)\s*#?\s*|(?<![\p{L}\p{N}_])#)(\d+)\b/giu;
-  if (!text.includes(':')) return new Set([...text.matchAll(reference)].map(m => Number(m[1])));
-  const ids = new Set<number>();
-  const input = text.toLowerCase();
-  const subjects = tasks.map(t => ({ id: t.id, name: t.subject.trim().toLowerCase() }))
-    .sort((a, b) => b.name.length - a.name.length);
-  // Match from the right: “Phone: Layout” owns both halves. Only discard
-  // contained labels; equal titles and partial overlaps require clarification.
-  const titles: { start: number; end: number }[] = [];
-  let coveredFrom = input.length;
-  for (let end = input.lastIndexOf(':'); end > 0; end = input.lastIndexOf(':', end - 1)) {
-    const label = input.slice(0, end).trimEnd();
-    let longest = 0;
-    for (const { id, name } of subjects) {
-      const start = label.length - name.length;
-      if (name.length < longest || start >= coveredFrom) break;
-      if (!label.endsWith(name) || (start && !/[\s,.;:]/.test(label[start - 1]))) continue;
-      longest = name.length;
-      ids.add(id);
-    }
-    if (!longest) continue;
-    coveredFrom = label.length - longest;
-    // A title made up of references alone cannot disambiguate them.
-    const remainder = label.slice(coveredFrom).replace(reference, '');
-    if (/[^\s\p{P}+]/u.test(remainder)) titles.push({ start: coveredFrom, end });
-  }
-  // Only the occurrence inside a title is literal, not the same ID elsewhere.
-  let title = titles.pop();
-  for (const match of input.matchAll(reference)) {
-    while (title && match.index > title.end) title = titles.pop();
-    if (!title || match.index < title.start) ids.add(Number(match[1]));
-  }
-  return ids;
-}
-// Only a labelled instruction resolves ambiguity. A question mentioning an ID
-// elsewhere ("Status: is Todo #1 done?") is not a restatement.
-function isRestatement(text: string, task: Task) {
-  const input = text.trimStart().toLowerCase();
-  const subject = task.subject.trim().toLowerCase();
-  // A label narrows scope but is not itself a clarification.
-  const suffix = subject && input.startsWith(subject) ? input.slice(subject.length).trimStart() : '';
-  const label = /^(?:(?:todo|task)\s*#?\s*|#)(\d+)\s*:/u.exec(input);
-  const body = suffix.startsWith(':') ? suffix.slice(1).trim()
-    : label && Number(label[1]) === task.id ? input.slice(label[0].length).trim() : '';
-  if (!/[\p{L}\p{N}]/u.test(body) || /[?？]$/u.test(body)) return false;
-  const acknowledgement = /^(?:(?:ok(?:ay)?|yes|no|thanks|thank you|got it|understood|acknowledged|noted|sure|go ahead|proceed|done|sounds good|looks good)\b[\s,.!]*)+$/u;
-  const status = /^(?:status(?: update)?|any (?:progress|updates?|news)|is (?:it|this|that) (?:done|ready|finished)|how(?:'s| is) it going)[\s.!]*$/u;
-  return !acknowledgement.test(body) && !status.test(body);
-}
 function validRecord(data: RecordEntry) {
   if (!data || typeof data !== 'object') return false;
   if ('enabled' in data) return typeof data.enabled === 'boolean' && typeof data.activation === 'string';
@@ -155,8 +81,8 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
   const proof = new Map<number, Map<string, ObservedReceipt>>();
   // The feedback object identifies this particular verdict, even across identical retries.
   const notices = new Map<number, { content: string; verdict?: Feedback }>();
-  // Branch references only. A future-ID reply is not a new general request.
-  const userInputs = new Map<string, { unsupported: boolean; pending?: Set<number> }>();
+  // Authenticated user events are evidence, never task-routing commands.
+  const userInputs = new Map<string, { unsupported: boolean }>();
   let enabled = false, ready = false;
   let dispose: (() => void) | undefined;
   let held: string | undefined;
@@ -317,7 +243,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     try {
       if (!schedule || !binding || !binding.baseline) throw new Error('Missing contract');
       if (binding.ambiguous) {
-        const reason = `Clarify task scope. Restate the complete instructions in text as “Todo #${id}: …” before rerunning checks.`;
+        const reason = `Update Todo #${id} with a safe description of the requirement and rerun its checks.`;
         if (previous !== reason) feedback({ id, validation: 'unverified', reason }, attempt, digest(candidate.before));
         return { allow: false, reason };
       }
@@ -334,7 +260,8 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
             decisions.push({ ...choice, after: instructions.length });
           }
         } else {
-          if (binding.contextual?.includes(ref)) contextual.push(instructions.length);
+          if (binding.contextual?.includes(ref) || (instructions.length && [...bindings.values()].some(other =>
+            other.id !== id && other.inputs.includes(ref)))) contextual.push(instructions.length);
           instructions.push(instruction(entry) ?? '');
         }
       }
@@ -354,69 +281,67 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     }
   };
 
+  function revised(prior: Task, task: Task) {
+    return prior.subject !== task.subject || prior.description !== task.description
+      || digest(prior.metadata?.validation ?? null) !== digest(task.metadata?.validation ?? null)
+      || digest(prior.blockedBy ?? []) !== digest(task.blockedBy ?? []);
+  }
+  // Bind evidence only when a real Todo revision consumes it. Multiple tasks
+  // written together can share evidence. Neither chat nor status transitions
+  // edit a task, discard receipts or revoke an in-flight check.
+  function attachEvidence(binding: Binding, ref: string) {
+    let pending: SessionEntry[] = [];
+    let consumed = false;
+    let previous = new Map<number, Task>();
+    for (const entry of manager.getBranch()) {
+      if (entry.id === ref) break;
+      const state = snapshot(entry);
+      if (state) {
+        if (state.action === 'clear') pending = [];
+        if (state.action === 'create' || state.tasks.some(row => {
+          const prior = previous.get(row.id);
+          return prior && revised(prior, row);
+        })) consumed = true;
+        previous = new Map(state.tasks.map(row => [row.id, row]));
+        continue;
+      }
+      // On first opt-in before creation, carry the current prompt, not a
+      // backlog of paused chat. A previously created Todo already owns its brief.
+      if (entry.type === 'custom' && entry.customType === journal && (entry.data as RecordEntry & { enabled?: boolean })?.enabled
+        && !previous.size && pending.length > 1) pending = pending.slice(-1);
+      const input = userInputs.get(entry.id);
+      if (!input && !(entry.type === 'custom' && (entry.customType === decisionType || entry.customType === unresolvedType))) continue;
+      if (consumed) pending = [];
+      consumed = false;
+      pending.push(entry);
+    }
+    for (const entry of pending) {
+      if (binding.inputs.includes(entry.id)) continue;
+      if (userInputs.get(entry.id)?.unsupported || (entry.type === 'custom' && entry.customType === unresolvedType)) {
+        binding.ambiguous = true;
+        continue;
+      }
+      binding.inputs.push(entry.id);
+    }
+  }
   function newBinding(id: number, source: string): Binding {
     const binding: Binding = { id, source, inputs: [], updates: [] };
-    const branch = manager.getBranch();
-    const end = branch.findIndex(entry => entry.id === source);
-    const tasks = snapshot(branch[end])?.tasks ?? [];
-    const task = tasks.find(row => row.id === id);
-    if (!task) return binding;
-    // A creation closes the request on the next user turn. Multiple creates
-    // in the same turn share the request, not each other's declarations.
-    let closed = false;
-    let start = end;
-    let original = '';
-    for (let i = 0; i < end; i++) {
-      const entry = branch[i];
-      const state = snapshot(entry);
-      if (state?.action === 'clear') start = end;
-      if (state?.action === 'create') closed = true;
-      if (entry.type === 'custom' && entry.customType === journal && (entry.data as { enabled?: boolean })?.enabled) closed = true;
-      const input = userInputs.get(entry.id);
-      if (!input || input.pending) continue;
-      const text = input.unsupported ? '' : instruction(entry) ?? '';
-      if (closed || start === end || startsRequest(text, original)) {
-        start = i;
-        original = text;
-      }
-      closed = false;
-      // Explicitly identified unrelated history is not a pending instruction.
-      if (/^unrelated\b.*\b(?:prior|previous|past)\b/i.test(text) && start === i) start = end;
-    }
-    for (let i = start; i < end; i++) {
-      const entry = branch[i];
-      const input = userInputs.get(entry.id);
-      if (input) {
-        if (input.pending && !input.pending.has(id)) continue;
-        const text = input.unsupported ? undefined : instruction(entry);
-        if (!text) { binding.ambiguous = true; continue; }
-        const ids = correctionTargets(text, tasks);
-        if (i !== start && ids.size && !ids.has(id)) continue;
-        if (binding.ambiguous && ids.size === 1 && ids.has(id) && isRestatement(text, task)) delete binding.ambiguous;
-        binding.inputs.push(entry.id);
-      } else if (entry.type === 'custom' && entry.customType === unresolvedType) {
-        const scope = entry.data as { label?: string; subjects?: string[]; ids: number[] } | number[];
-        const ids = new Set(Array.isArray(scope) ? scope : scope.ids);
-        if (!Array.isArray(scope)) {
-          if (scope.label) for (const target of correctionTargets(scope.label, tasks)) ids.add(target);
-          for (const row of tasks) if (scope.subjects?.includes(digest(row.subject.trim().toLowerCase()))) ids.add(row.id);
-        }
-        if (!ids.size || ids.has(id)) binding.ambiguous = true;
-      } else if (entry.type === 'custom' && entry.customType === decisionType) {
-        const [choice] = entry.data as ReturnType<typeof questionnaireDecisions>;
-        const ids = correctionTargets(choice.question, tasks);
-        if (!ids.size || ids.has(id)) binding.inputs.push(entry.id);
-      }
-    }
+    attachEvidence(binding, source);
     return binding;
   }
   function amend(binding: Binding, task: Task, ref: string) {
     const last = binding.updates.at(-1) ?? binding.source;
     if (last === ref) return false;
     const prior = taskAt(last, task.id);
-    if (!prior || (prior.subject === task.subject && prior.description === task.description
-      && digest(prior.metadata?.validation ?? null) === digest(task.metadata?.validation ?? null))) return false;
+    if (!prior || !revised(prior, task)) return false;
     binding.updates.push(ref);
+    attachEvidence(binding, ref);
+    const criteria = (row: Task) => (row.metadata?.validation as { criteria?: unknown[] } | undefined)?.criteria;
+    const updated = criteria(task);
+    if ((prior.description !== task.description && task.description?.trim() && safeText(task.description))
+      || (Array.isArray(updated) && updated.length && digest(updated) !== digest(criteria(prior) ?? []) && safeText(JSON.stringify(updated)))) {
+      delete binding.ambiguous;
+    }
     return true;
   }
   // Opt-in can follow edits. Recover the creation row, not the latest snapshot.
@@ -479,6 +404,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       if (existing) {
         if (prior?.baseline && prior.source === binding.source && prior.updates.length === binding.updates.length) continue;
       } else if (prior && !amend(binding, task, entry.id)) continue;
+      proof.delete(task.id);
       if (!binding.baseline) bindEvidence(binding);
       bindings.set(task.id, binding);
       save({ binding });
@@ -499,69 +425,13 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     const parts = user.message.content;
     const unsupported = images || !safeText(text) || (Array.isArray(parts) && parts.some(part => part.type !== 'text'));
     if (!unsupported && !text.trim()) return;
-    const state = current(manager);
-    const tasks = state.tasks.filter(t => open(t) || jobs.has(t.id));
-    const ids = tasks.length ? correctionTargets(text, tasks) : new Set<number>();
-    const targets = ids.size ? tasks.filter(t => ids.has(t.id)) : tasks;
-    const sharedInput = ids.size > 1 || targets.length > 1;
-    // Paused chat is not an implicit correction. A checking task still owns
-    // its instructions even though its native row is already completed.
-    if (!ids.size) userInputs.set(user.id, { unsupported });
-    else if (ids.size > targets.length) {
-      const next = snapshot(state.entry)?.nextId ?? 1;
-      const pending = new Set([...ids].filter(id => id >= next));
-      if (pending.size) userInputs.set(user.id, { unsupported, pending });
-    }
-    if (!targets.length || (!enabled && !ids.size)) return;
-    bindInput(targets, user.id, unsupported, sharedInput, ids.size === 1 ? text : undefined);
+    userInputs.set(user.id, { unsupported });
   }
   function rememberDecisions(input: unknown, details: unknown) {
     if (!enabled) return;
-    const decisions = questionnaireDecisions(input, details);
-    if (!decisions.length) return;
-    const tasks = current(manager).tasks.filter(t => open(t) || jobs.has(t.id));
-    // One reference per choice, including for nested calls with no transcript result.
-    for (const choice of decisions) {
-      const ids = correctionTargets(choice.question, tasks);
-      const targets = ids.size ? tasks.filter(t => ids.has(t.id)) : tasks;
-      const unsupported = !safeText(choice.question) || !safeText(choice.answer);
-      const type = unsupported ? unresolvedType : decisionType;
-      pi.appendEntry(type, unsupported ? unresolvedScope(choice.question, ids) : [choice]);
-      const entry = manager.getBranch().at(-1);
-      if (entry?.type === 'custom' && entry.customType === type) bindInput(targets, entry.id, unsupported, false);
-    }
-  }
-  function bindInput(targets: Task[], ref: string, unsupported: boolean, sharedInput: boolean, targeted?: string) {
-    const paused = !enabled ? creationBindings() : undefined;
-    const entry = manager.getEntry(ref);
-    const decision = entry?.type === 'custom' && entry.customType === decisionType;
-    for (const task of targets) {
-      const binding = (paused ?? bindings).get(task.id);
-      if (!binding || (!binding.inputs.length && !binding.ambiguous) || binding.inputs.includes(ref)) continue;
-      if (unsupported) {
-        binding.ambiguous = true;
-      } else {
-        // Keep other verified answers without treating them as safe restatements.
-        if (binding.ambiguous && !decision) {
-          if (!targeted || !isRestatement(targeted, task)) continue;
-          delete binding.ambiguous;
-        }
-        binding.inputs.push(ref);
-        if (sharedInput) (binding.contextual ??= []).push(ref);
-      }
-      // Unchanged file bytes do not make checks from before a correction current.
-      proof.delete(task.id);
-      bindings.set(task.id, binding);
-      save({ binding });
-      const job = jobs.get(task.id);
-      if (!job) continue;
-      // The user has already delivered this correction. Revoke the frozen
-      // attempt without sending a duplicate follow-up or waking a final wait.
-      const reopened = cancel(task.id, digest(task) === job.version);
-      const reason = binding.ambiguous ? `Restate the complete instructions in text for Todo #${task.id} and rerun checks.`
-        : 'Instructions changed. Reread the correction and rerun checks.';
-      feedback({ id: task.id, validation: reopened ? 'reopened' : 'unverified', reason }, job.packet.attempt,
-        reopened ? digest({ ...task, status: 'pending' }) : digest(task));
+    for (const choice of questionnaireDecisions(input, details)) {
+      if (safeText(choice.question) && safeText(choice.answer)) pi.appendEntry(decisionType, [choice]);
+      else pi.appendEntry(unresolvedType, { ids: [] });
     }
   }
   function activate() {
@@ -601,7 +471,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     hint(systemPrompt: string) {
       if (ready !== available()) activate();
       if (enabled && ready) return {
-        systemPrompt: systemPrompt + '\nTodo validation is on. Before task work read ~/.pi/agent/skills/rpiv-todo/SKILL.md. Apply user corrections to tasks yourself. Never require a scripted reply or reconfirm a settled questionnaire answer. Declare per-item proof, run it while in progress and start other eligible work during checks. Reread reopened tasks; do not remove unaccepted work or finish Goal while checks remain.',
+        systemPrompt: systemPrompt + '\nTodo validation is on. Before task work read ~/.pi/agent/skills/rpiv-todo/SKILL.md. The Todo is authoritative. Apply corrections to the same ID and its criteria before rerunning checks; set checking work back to pending with the edit. Never require a scripted reply or reconfirm a settled questionnaire answer. Declare per-item proof, run it while in progress and start other eligible work during checks. Reread reopened tasks; do not remove unaccepted work or finish Goal while checks remain.',
       };
     },
     control(args: string) {
@@ -620,8 +490,16 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     input(text: string, images: boolean) {
       pendingInput = { hash: digest(text), length: text.length, images };
     },
-    guard(name: string, callId: string, nested: boolean) {
+    guard(name: string, callId: string, nested: boolean, input: Record<string, unknown>) {
       rememberInput();
+      // RPIV completion is one-way. Only an explicit pending edit may use
+      // the live attempt's exact-row reopen handle, before native mutation.
+      if (enabled && name === 'todo' && input.action === 'update' && input.status === 'pending'
+        && typeof input.id === 'number' && jobs.has(input.id)) {
+        const job = jobs.get(input.id)!;
+        if (cancel(input.id, true)) feedback({ id: input.id, validation: 'unverified', reason: interrupted },
+          job.packet.attempt, digest({ ...job.packet.candidate.after, status: 'pending' }));
+      }
       if (!enabled || name !== 'goal_complete') return;
       const entry = manager.getBranch().findLast(e => e.type === 'message' && e.message.role === 'assistant');
       const calls = entry?.type === 'message' && entry.message.role === 'assistant' ? entry.message.content.filter(p => p.type === 'toolCall') : [];
@@ -705,7 +583,7 @@ export default function todoValidator(pi: ExtensionAPI) {
   pi.on('input', event => { if (event.source !== 'extension') owner?.input(event.text, !!event.images?.length); });
   pi.on('before_agent_start', event => owner?.hint(event.systemPrompt));
   pi.on('message_end', event => { if (event.message.role === 'user') owner?.rememberInput(); });
-  pi.on('tool_call', event => owner?.guard(event.toolName, event.toolCallId, !!event.parentToolCallId));
+  pi.on('tool_call', event => owner?.guard(event.toolName, event.toolCallId, !!event.parentToolCallId, event.input));
   pi.on('tool_result', event => {
     if (event.toolName === 'ask_user_question' && event.isError === false) owner?.rememberDecisions(event.input, event.details);
     if (event.toolName === 'todo') {

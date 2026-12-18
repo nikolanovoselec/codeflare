@@ -5,7 +5,7 @@ import Icon from '../Icon';
 import Button from '../ui/Button';
 import { applyAccentColor, isValidHex } from '../../lib/settings';
 import type { Settings } from '../../lib/settings';
-import { isTouchDevice, isSamsungBrowser } from '../../lib/mobile';
+import { isSamsungBrowser } from '../../lib/mobile';
 
 const DEFAULT_ACCENT_HEX = '#00BAFF';
 
@@ -149,32 +149,30 @@ const AppearanceSection: Component<AppearanceSectionProps> = (props) => {
         </section>
       )}</Show>
 
-      {/* Button Labels -- mobile only */}
-      <Show when={isTouchDevice()}>
-        <section class="settings-section">
-          <div class="setting-row setting-row--clickable" onClick={(e) => {
-            if (!(e.target as HTMLElement).closest('.toggle, label')) props.updateSetting('showButtonLabels', !props.showButtonLabels());
-          }}>
-            <label class="type-label" for="settings-button-labels">Show button labels</label>
-            <button
-              type="button"
-              id="settings-button-labels"
-              class={`toggle ${props.showButtonLabels() ? 'toggle-on' : ''}`}
-              onClick={() => props.updateSetting('showButtonLabels', !props.showButtonLabels())}
-              role="switch"
-              aria-checked={props.showButtonLabels()}
-              data-testid="settings-button-labels-toggle"
-            >
-              <span class="toggle-thumb" />
-            </button>
-          </div>
-          <div class="setting-row setting-row--column-gap">
-            <span class="settings-hint type-hint">
-              Briefly show text labels next to floating terminal buttons when the keyboard opens.
-            </span>
-          </div>
-        </section>
-      </Show>
+      <section class="settings-section">
+        <div class="setting-row setting-row--clickable" onClick={(e) => {
+          if (!(e.target as HTMLElement).closest('.toggle, label')) props.updateSetting('showButtonLabels', !props.showButtonLabels());
+        }}>
+          <label class="type-label" for="settings-button-labels">Show button labels</label>
+          <button
+            type="button"
+            id="settings-button-labels"
+            class={`toggle ${props.showButtonLabels() ? 'toggle-on' : ''}`}
+            onClick={() => props.updateSetting('showButtonLabels', !props.showButtonLabels())}
+            role="switch"
+            aria-checked={props.showButtonLabels()}
+            aria-describedby="settings-button-labels-hint"
+            data-testid="settings-button-labels-toggle"
+          >
+            <span class="toggle-thumb" />
+          </button>
+        </div>
+        <div class="setting-row setting-row--column-gap">
+          <span class="settings-hint type-hint" id="settings-button-labels-hint">
+            Show labels briefly when you open or return to Vibe, focus its composer, or open the on-screen keyboard in Terminal.
+          </span>
+        </div>
+      </section>
 
       {/* Samsung -- Samsung only */}
       <Show when={isSamsungBrowser}>

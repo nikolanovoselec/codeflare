@@ -804,6 +804,15 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
     });
   });
 
+  it('REQ-AGENT-320: desktop users can turn off Vibe labels with the shared button switch', () => {
+    render(() => <SettingsPanel isOpen onClose={() => {}} />);
+    const toggle = screen.getByRole('switch', { name: 'Show button labels' });
+    expect(toggle).toHaveAccessibleDescription(/open or return to Vibe.*keyboard in Terminal/i);
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+    expect(JSON.parse(localStorageMock.setItem.mock.calls.at(-1)![1]).showButtonLabels).toBe(false);
+  });
+
   describe('Button Labels Toggle', () => {
     beforeEach(() => { mobileState.mobile = true; });
     afterEach(() => { mobileState.mobile = false; });

@@ -241,7 +241,8 @@ Check centering without an active [repository restore notice](#repository-restor
 - At 1440 CSS px wide with 900 CSS px left below the header, expect a 1200 × 720 CSS px frame. Check the split separately with the workspace chevron below.
 - At 390 and 640 CSS px, verify the single outer header stays at the top edge, inside the safe area, for compact and full Chat. Full Chat fills the remaining area without gutters, border, or rounding.
 - With empty Chat and both side panes closed, rotate a phone from landscape to portrait without opening the keyboard.
-- In portrait, the compact panel stays centered and edge to edge, with a gray outline and the complete copyright and context footer visible. The footer must not require a keyboard cycle.
+- In portrait with the keyboard closed, the compact panel stays centered and edge to edge, with a gray outline and the complete copyright and context footer visible. The footer must not require a keyboard cycle.
+- Open the phone keyboard, change its height and close it. While the keyboard is open, the compact frame’s bottom edge should meet the keyboard, without a second gap below the footer. The header stays at the top. The same frame recenters on dismissal. Repeat with an active repository restore notice.
 - At 641 CSS px, verify the centered header and frame return.
 - For [Vibe speaker presentation](../../sdd/spec/agents.md#req-agent-321-vibe-transcript-speaker-presentation), check a long prompt and an ordinary agent reply at phone and desktop widths. Both stay full-width. The prompt has the Codeflare `#00baff30` tint and aligns right; the untinted reply aligns left.
 - The [packaged browser fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks visible pending source and rendered prose separately, without requiring a source flash. It samples typography; the manual check covers all listed surfaces.
@@ -352,13 +353,25 @@ The [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks the
 - Check saved questionnaire questions and answers for regular 14 px soft white, a semibold title and gray answer labels. The hint and event details are dimmer ([REQ-AGENT-322 AC1–3](../../sdd/spec/agents.md#req-agent-322-vibe-text-size)).
 - Compare the badge above the composer before and after applying Vibe styling, at the same viewport and running-tool state. Position and height stay unchanged; the label’s computed font size is 12 CSS px ([REQ-AGENT-322 AC4](../../sdd/spec/agents.md#req-agent-322-vibe-text-size)).
 - Verify the session-start summary has top padding and the controls remain usable ([REQ-AGENT-282 AC7](../../sdd/spec/agents.md#req-agent-282-stock-pi-chat-navigation-and-footer-defaults)).
-- Open fresh Chat with its side pane closed. Verify zero-height history and a usable composer. Without an [active notice](#repository-restore-notice), the header touches the frame on wider screens; only the panel centers below the phone header ([REQ-AGENT-287](../../sdd/spec/agents.md#req-agent-287-empty-and-restored-vibe-layout)).
-- Send the first message. Verify Chat grows up and down without replacing the frame or losing composer focus. On phones, confirm the same header stays at the top.
+- Open fresh Chat with its side pane and keyboard closed. Verify zero-height history and a usable composer. Without an [active notice](#repository-restore-notice), the header touches the frame on wider screens; only the panel centers below the phone header ([REQ-AGENT-287](../../sdd/spec/agents.md#req-agent-287-empty-and-restored-vibe-layout)).
+- Send the first message. With the keyboard closed, verify Chat grows up and down without replacing the frame or losing composer focus. With the phone keyboard open, expect history to grow above the composer and the same header to stay at the top.
 - Open a saved populated conversation and verify it starts full-size. Enable reduced motion and verify empty Chat expands instantly after the first message.
 - In a Vibe workspace narrower than 1440 CSS px, open Files and return before sending a message. Files gets the full panel. An early native question remains reachable without typing a message.
 - At 1440 CSS px in a fresh browser profile, verify the Files pane is closed. Use **Expand workspace panel**, choose Files, and preview a file beside empty Chat. The open pane uses the normal frame height ([REQ-AGENT-305](../../sdd/spec/agents.md#req-agent-305-side-by-side-files-in-vibe)).
 - In empty Vibe, open the model and reasoning pickers and submit `/model`, `/login`, and `/advisor`. Each picker expands the frame without clipping or a second click.
 - For [Vibe Todo and composer fit](../../sdd/spec/agents.md#req-agent-320-vibe-todo-access-and-composer-fit), **Todo** stays highlighted for pending or in-progress tasks and for completed tasks marked **Checking** or **Unverified**. <!-- @impl: image/pi-web/handoff-extension.ts::readTodoState -->
+
+<a id="vibe-workflow-labels"></a>
+
+**Vibe workflow labels.** **Settings → Appearance → Show button labels** controls both [Vibe workflow hints](../../sdd/spec/agents.md#req-agent-320-vibe-todo-access-and-composer-fit) and the floating Terminal labels.
+
+- At 320 and 390 CSS px and on desktop, open or reload a saved Chat without touching the composer. Check **TASK**, **VALIDATOR**, **LOOP** and **GOAL** as soon as the controls are visible, even with the keyboard closed. For a preloaded Chat, wait at **Open** for more than three seconds: the hints should start only after Open. Showing hints must not move focus, open the keyboard or change a draft.
+- Return from a background tab, Dashboard, another running Vibe session and the phone Files view. Each return should show one fresh set of hints for the visible Chat only. Leave it idle: like Terminal, the labels begin fading after three seconds. Resizing or receiving a message must not restart the timer.
+- Check the staggered captions above the composer, outside the frame in compact Chat. Each line should meet its icon’s centerline without crossing another caption. **TASK** points to the button still named **Todo**. Check alignment with Files beside populated Chat, during rotation and with reduced motion. Omit the hints rather than cover controls on short screens.
+- Focus the composer, then dismiss and reopen the keyboard without blurring the editor. Both should show the hints again. Type or tap a workflow button immediately: the first input should work and dismiss the hints. Check button titles, Send and Stop with and without hints.
+- Turn the switch off. Expect no hints on Vibe entry, return or composer focus, or when opening the touch keyboard in Terminal. Re-enable it and verify both surfaces show their hints again without a reload.
+- Compare both surfaces with the default font and a different **Administration → Branding** font, then reset it. Both use the configured interface family, 11 CSS px at weight 500 and 16.5 px line height, uppercase white text on 80% black, 2 px × 8 px padding and 4 px corners. See [Terminal and editor fonts](#check-terminal-and-editor-fonts) for the separate fixed-width check.
+
 <a id="vibe-todo-popup-acceptance"></a>
 
 - Type an unsent draft, then open **Todo**. Verify only the current branch's tasks, statuses, open blockers and optional validation feedback appear. Opening preserves the draft and starts no turn.
@@ -373,7 +386,7 @@ The [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks the
 - The header **Update Tasks** icon appears only with open tasks. With Validator off it appends `update and consolidate tasks if necessary, delete completed tasks`. Both actions close the popup and focus the editor without sending.
 - Enable Validator and repeat inactive **Todo** and **Update Tasks**. Preserve the draft, newline and each prefix; expect the suffix `delete only completed tasks accepted by Validator`. Verify editor focus without sending or deleting tasks.
 - On desktop and tablet, confirm the popup anchors above Todo and the uncovered draft stays clickable. Compare its theme, accent and typography with Attachment Sources.
-- On a phone, confirm expanded Chat anchors above the editor and compact Chat above Todo. While the popup fits, opening leaves the centered frame and keyboard unchanged.
+- On a phone, confirm expanded Chat anchors above the editor and compact Chat above Todo. While the popup fits, opening leaves the frame and keyboard unchanged, including when the frame is docked.
 - On a physical phone, start with compact Chat and confirm Todo fits without moving the frame. Repeat with the keyboard already open.
 - With two tasks and enough room, verify the popup shows just two rows without scrolling. With seven or more, verify it shows six full rows plus half of the seventh, even when its title wraps.
 - On a short tablet or phone with a repository restore in progress, open a long task list. Check the popup stays below the header and visible notice. Swipe the list; the workspace stays still and both header actions remain usable.

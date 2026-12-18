@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@solidjs/testing-library';
 import { createSignal } from 'solid-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import PiWebChat from '../../components/PiWebChat';
+import { saveSettings } from '../../lib/settings';
 import PiWebSwitchControls from '../../components/PiWebSwitchControls';
 
 const SESSION_ID = 'abcdef1234567890';
@@ -22,6 +23,282 @@ function chatFrame(): HTMLIFrameElement {
   if (!(frame instanceof HTMLIFrameElement)) throw new Error('The stock Chat view needs its own titled frame');
   return frame;
 }
+
+describe('REQ-AGENT-320: Vibe workflow labels', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    localStorage.clear();
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    localStorage.clear();
+  });
+
+  function prepareComposer(width = 390) {
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    const viewport = Object.assign(new EventTarget(), { height: window.innerHeight, width, offsetTop: 0, offsetLeft: 0, scale: 1 });
+    vi.stubGlobal('visualViewport', width > 640 ? undefined : viewport);
+    const view = render(() => <div class="layout-workspace layout-workspace--chat" data-chat-compact="">
+      <header />
+      <div class="repository-restore-anchor--chat"><section class="repository-restore-notices" /></div>
+      <div class="pi-web-chat">
+        <div class="pi-web-chat pi-web-chat--active">
+          <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active} />
+        </div>
+      </div>
+    </div>);
+    const frame = chatFrame();
+    const notices = view.container.querySelector('.repository-restore-notices')!;
+    notices.getBoundingClientRect = () => new DOMRect(16, window.innerHeight - 16, 350, 0);
+    const doc = frame.contentDocument!;
+    Object.defineProperty(doc, 'URL', { value: frame.src });
+    if (!doc.documentElement) doc.appendChild(doc.createElement('html'));
+    if (!doc.body) doc.documentElement.appendChild(doc.createElement('body'));
+    const shell = doc.body.appendChild(doc.createElement('pi-web-app')).attachShadow({ mode: 'open' });
+    shell.innerHTML = '<main class="chat-view"><conversation-layout><chat-view></chat-view><div slot="composer"><prompt-editor></prompt-editor></div></conversation-layout></main>';
+    const editor = shell.querySelector('prompt-editor')!.attachShadow({ mode: 'open' });
+    editor.innerHTML = '<div class="editor-input"><div class="cm-content" tabindex="0" contenteditable="true">my draft</div></div>'
+      + '<button data-composer-action="thinking">Reasoning</button>'
+      + ['Todo', 'Validator', 'Loop', 'Goal'].map(name => `<button class="codeflare-workflow-button" aria-label="${name}" aria-pressed="false"></button>`).join('')
+      + '<button>Send</button><button>Stop</button>';
+    const input = editor.querySelector<HTMLElement>('.cm-content')!;
+    const buttons = Array.from(editor.querySelectorAll<HTMLButtonElement>('.codeflare-workflow-button'));
+    let frameTop = 260;
+    frame.getBoundingClientRect = () => new DOMRect(0, frameTop, width, 200);
+    frame.style.border = 'none';
+    editor.querySelector('.editor-input')!.getBoundingClientRect = () => new DOMRect(0, 44, width, 88);
+    buttons.forEach((button, index) => { button.getBoundingClientRect = () => new DOMRect(width - 290 + 44 * index, 132, 44, 44); });
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.textContent === 'Validator' ? 76 : 43;
+    });
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(21);
+    const load = () => fireEvent.load(frame);
+    const background = (value: boolean) => {
+      hidden.mockReturnValue(value);
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+    const focus = () => { input.blur(); input.focus(); };
+    const resize = (inset: number) => {
+      frameTop = window.innerHeight - inset - 200;
+      viewport.height = window.innerHeight - inset;
+      viewport.dispatchEvent(new Event('resize'));
+    };
+    return { frame, doc, shell, editor, view, input, buttons, load, background, focus, resize };
+  }
+
+  it.each([320, 390, 800])('shows the four hints for three seconds on load without keyboard or focus at %ipx', async width => {
+    const { load, view, input, editor, shell } = prepareComposer(width);
+    load();
+    await vi.advanceTimersByTimeAsync(32);
+    for (const name of ['Task', 'Validator', 'Loop', 'Goal']) expect(screen.getByText(name)).toBeVisible();
+    expect(editor.activeElement).toBeNull();
+    expect(input.textContent).toBe('my draft');
+    // Routine Chat updates must neither prolong the hint nor replay it.
+    shell.querySelector('main')!.classList.add('updated');
+    await vi.advanceTimersByTimeAsync(2967);
+    expect(screen.getByText('Task')).toBeVisible();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(screen.queryByText('Task')).toBeNull();
+    shell.querySelector('main')!.classList.remove('updated');
+    await vi.advanceTimersByTimeAsync(32);
+    expect(screen.queryByText('Task')).toBeNull();
+    view.unmount();
+  });
+
+  it('waits for the selected transcript and late workflow buttons, then shows labels without focusing', async () => {
+    const { doc, shell, editor, buttons, load, view } = prepareComposer();
+    doc.documentElement.setAttribute('data-codeflare-transcript-readiness', '');
+    doc.documentElement.setAttribute('data-pi-web-loading', '');
+    const history = Object.assign(shell.querySelector('chat-view')!, { sessionId: 'native-pi-a', historyReady: false });
+    load();
+    await vi.advanceTimersByTimeAsync(3500);
+    expect(screen.queryByText('Task')).toBeNull();
+    doc.documentElement.removeAttribute('data-pi-web-loading');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(screen.queryByText('Task')).toBeNull();
+    buttons[3].remove();
+    history.historyReady = true;
+    doc.dispatchEvent(new Event('codeflare-transcript-readiness'));
+    await vi.advanceTimersByTimeAsync(3500);
+    expect(screen.queryByText('Task')).toBeNull();
+    editor.append(buttons[3]);
+    await vi.advanceTimersByTimeAsync(32);
+    expect(screen.getByText('Task')).toBeVisible();
+    expect(editor.activeElement).toBeNull();
+    view.unmount();
+  });
+
+  it('does not spend the hint interval while the loaded frame still has no layout', async () => {
+    const { frame, load, resize, view } = prepareComposer();
+    const measured = frame.getBoundingClientRect;
+    frame.getBoundingClientRect = () => new DOMRect();
+    load();
+    await vi.advanceTimersByTimeAsync(5000);
+    const hint = screen.queryByText('Task');
+    if (hint) expect(hint).not.toBeVisible();
+    frame.getBoundingClientRect = measured;
+    resize(0);
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(screen.getByText('Task')).toBeVisible();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(screen.queryByText('Task')).toBeNull();
+    view.unmount();
+  });
+
+  it('waits for Open and replays only on the selected session when a retained frame returns', async () => {
+    const { frame, load, background, editor, view } = prepareComposer(800);
+    const panel = frame.closest<HTMLElement>('.pi-web-chat--active')!;
+    const startup = panel.parentElement!;
+    startup.setAttribute('inert', '');
+    load();
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(screen.queryByText('Task')).toBeNull();
+    startup.removeAttribute('inert');
+    await vi.advanceTimersByTimeAsync(32);
+    expect(screen.getByText('Goal')).toBeVisible();
+    panel.classList.remove('pi-web-chat--active');
+    panel.style.display = 'none';
+    await vi.advanceTimersByTimeAsync(32);
+    expect(screen.queryByText('Goal')).toBeNull();
+    background(true);
+    background(false);
+    await vi.advanceTimersByTimeAsync(32);
+    expect(screen.queryByText('Goal')).toBeNull();
+    panel.style.removeProperty('display');
+    panel.classList.add('pi-web-chat--active');
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(screen.getByText('Goal')).toBeVisible();
+    expect(chatFrame()).toBe(frame);
+    expect(editor.activeElement).toBeNull();
+    view.unmount();
+  });
+
+  it('gives each foreground return a fresh interval and reads the shared preference again', async () => {
+    const { load, background, view } = prepareComposer();
+    background(true);
+    load();
+    await vi.advanceTimersByTimeAsync(3500);
+    expect(screen.queryByText('Task')).toBeNull();
+    background(false);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(screen.getByText('Task')).toBeVisible();
+    background(true);
+    expect(screen.queryByText('Task')).toBeNull();
+    background(false);
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(screen.getByText('Task')).toBeVisible();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(screen.queryByText('Task')).toBeNull();
+    saveSettings({ showButtonLabels: false });
+    background(true);
+    background(false);
+    await vi.advanceTimersByTimeAsync(32);
+    expect(screen.queryByText('Task')).toBeNull();
+    saveSettings({ showButtonLabels: true });
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    await vi.advanceTimersByTimeAsync(32);
+    expect(screen.getByText('Task')).toBeVisible();
+    view.unmount();
+  });
+
+  it('shows Task through Goal above compact Chat on focus and follows keyboard changes without extending the hint on resize', async () => {
+    const { input, buttons, focus, resize, load, view } = prepareComposer();
+    load();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(screen.queryByText('Task')).toBeNull();
+    focus();
+    await vi.advanceTimersByTimeAsync(32);
+    const captions = ['Task', 'Validator', 'Loop', 'Goal'].map(name => screen.getByText(name));
+    for (const caption of captions) {
+      expect(caption).toBeVisible();
+      expect(caption.closest('[aria-hidden="true"]')).not.toBeNull();
+      expect(parseFloat(caption.style.top)).toBeLessThan(260);
+    }
+    const initial = captions[0].style.top;
+    resize(300);
+    await vi.advanceTimersByTimeAsync(1000);
+    resize(330);
+    await vi.advanceTimersByTimeAsync(1200);
+    expect(screen.getByText('Task').style.top).not.toBe(initial);
+    expect(buttons[0]).toHaveAccessibleName('Todo');
+    expect(buttons[1]).toHaveAttribute('aria-pressed', 'false');
+    expect(input.getRootNode()).toHaveProperty('activeElement', input);
+    expect(input.textContent).toBe('my draft');
+    await vi.advanceTimersByTimeAsync(900);
+    expect(screen.queryByText('Task')).toBeNull();
+    view.unmount();
+  });
+
+  it('places compact desktop captions above the attached header, ignoring the empty notification region', async () => {
+    const { load, view } = prepareComposer(800);
+    view.container.querySelector('header')!.getBoundingClientRect = () => new DOMRect(0, 212, 800, 48);
+    load();
+    await vi.advanceTimersByTimeAsync(32);
+    const task = screen.getByText('Task');
+    expect(task).toBeVisible();
+    expect(parseFloat(task.style.top) + task.offsetHeight).toBeLessThan(212);
+    expect(parseFloat(task.style.left)).toBeGreaterThan(480);
+    view.unmount();
+  });
+
+  it('keeps expanded hints in the transcript pane and dismisses them before a workflow interaction', async () => {
+    const { frame, shell, view, buttons, load } = prepareComposer();
+    frame.closest('.layout-workspace')!.removeAttribute('data-chat-compact');
+    frame.getBoundingClientRect = () => new DOMRect(0, 50, 390, 450);
+    shell.querySelector('chat-view')!.getBoundingClientRect = () => new DOMRect(0, 44, 390, 250);
+    const root = buttons[0].getRootNode() as ShadowRoot;
+    root.querySelector('.editor-input')!.getBoundingClientRect = () => new DOMRect(0, 294, 390, 88);
+    buttons.forEach((button, index) => { button.getBoundingClientRect = () => new DOMRect(100 + 44 * index, 382, 44, 44); });
+    load();
+    await vi.advanceTimersByTimeAsync(32);
+    expect(parseFloat(screen.getByText('Task').style.top)).toBeGreaterThan(94);
+    expect(parseFloat(screen.getByText('Task').style.top)).toBeLessThan(344);
+    fireEvent.pointerDown(buttons[0], { composed: true });
+    expect(screen.queryByText('Task')).toBeNull();
+    view.unmount();
+  });
+
+  it('honors Show button labels on every keyboard opening and clears labels on typing, Files, and frame disposal', async () => {
+    const { focus, resize, input, shell, load, view } = prepareComposer();
+    saveSettings({ showButtonLabels: false });
+    load();
+    await vi.advanceTimersByTimeAsync(32);
+    expect(screen.queryByText('Task')).toBeNull();
+    focus();
+    resize(300);
+    await vi.advanceTimersByTimeAsync(32);
+    expect(screen.queryByText('Task')).toBeNull();
+    resize(0);
+    saveSettings({ showButtonLabels: true });
+    resize(300);
+    await vi.advanceTimersByTimeAsync(32);
+    expect(screen.getByText('Task')).toBeInTheDocument();
+    fireEvent.input(input, { composed: true });
+    resize(310);
+    await vi.advanceTimersByTimeAsync(32);
+    expect(screen.queryByText('Task')).toBeNull();
+    focus();
+    await vi.advanceTimersByTimeAsync(32);
+    expect(screen.getByText('Task')).toBeInTheDocument();
+    const main = shell.querySelector('main')!;
+    main.className = 'files-view';
+    await vi.advanceTimersByTimeAsync(32);
+    expect(screen.queryByText('Task')).toBeNull();
+    focus();
+    await vi.advanceTimersByTimeAsync(32);
+    expect(screen.queryByText('Task')).toBeNull();
+    input.blur();
+    main.className = 'chat-view';
+    await vi.advanceTimersByTimeAsync(32);
+    expect(screen.getByText('Task')).toBeInTheDocument();
+    view.unmount();
+    focus();
+    await vi.advanceTimersByTimeAsync(32);
+    expect(screen.queryByText('Task')).toBeNull();
+  });
+});
 
 describe('Vibe attention recovery', () => {
   it.each(['', '&cfWorkflow=1', '&cfWorkflow=2&cfWorkflow=2', '&cfWorkflow=2'])('negotiates private validation only on the advertising attachment (%s)', async suffix => {
@@ -1256,6 +1533,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
         viewport.height = window.innerHeight - inset;
         viewport.dispatchEvent(new Event('resize'));
         expect(frameHeight()).toBe(initialHeight);
+        expect(region.hasAttribute('data-chat-keyboard')).toBe(!tablet && inset > 0);
         expect(chat.offsetHeight).toBe(0);
       }
 

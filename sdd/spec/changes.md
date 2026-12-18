@@ -6,8 +6,10 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-18
 
+- REQ-AGENT-287, REQ-AGENT-292 and REQ-AGENT-332: dock compact Vibe Chat above the open keyboard and keep it there when the Todo popup fits.
+- REQ-AGENT-320 and REQ-SETUP-034: show Task, Validator, Loop and Goal for three seconds when Vibe opens, loads or returns to view, even without a keyboard. Vibe and Terminal share **Show button labels** and the 11px label style in the font selected in **Administration → Branding**.
 - REQ-AGENT-012: refresh eligible public Pi model catalogs in the background for Fast Start Code and Vibe sessions without changing provider permissions, user model scope or package update policy.
-- REQ-AGENT-341: retain related replies before and after questionnaire choices, resolve targeted clarifications in order and exclude explicitly abandoned requests before creation without disturbing unrelated checks. A verified change in user requirements can replace an obsolete check only with independently proven coverage.
+- REQ-AGENT-341: apply user changes to the same Todo and verify its current revision against the original task, amendments and fresh proof. Chat alone neither changes task scope nor cancels a running check.
 - REQ-AGENT-260 and REQ-AGENT-341: honor verified questionnaire defaults even without a recommendation label. Validate revised tasks against applicable natural-language replies and questionnaire choices without asking users to repeat them in a special format.
 - REQ-AGENT-343: show the Loop wait reason alone in Vibe Chat. Keep Loop and Goal tool details and unconfirmed calls inside Events.
 - REQ-VAULT-043: accept equivalent worker formatting and missing metadata defaults. Keep valid relationships when one malformed relationship can be skipped and reported without losing its entire group.

@@ -30,7 +30,7 @@ const chromeBundle = await build({ entryPoints: [fileURLToPath(new URL('index.js
   bundle: true, format: 'esm', write: false });
 const css = await readFile(new URL('footer.css', chromePlugin), 'utf8');
 const palette = await readFile(new URL('graphite.css', chromePlugin), 'utf8');
-const workspaceCss = await Promise.all(['layout', 'header', 'animations', 'pi-web-chat', 'dashboard', 'dashboard-card', 'storage-browser', 'storage-panel'].map(file =>
+const workspaceCss = await Promise.all(['layout', 'header', 'animations', 'floating-terminal-buttons', 'pi-web-chat', 'dashboard', 'dashboard-card', 'storage-browser', 'storage-panel'].map(file =>
   readFile(new URL(`../../web-ui/src/styles/${file}.css`, import.meta.url), 'utf8')));
 const bootStyle = (await readFile(new URL('../../web-ui/index.html', import.meta.url), 'utf8'))
   .match(/<style id="boot-style">([\s\S]*?)<\/style>/)?.[1];
@@ -1533,6 +1533,32 @@ try {
       head.top <= 0 || head.bottom !== chat.top || Math.abs(head.top + chat.bottom - 844) > 1)) {
       throw Error(width + ': above the phone breakpoint the header must stay with the centered frame');
     }
+    if (width <= 640) verifyPhoneChatDock();
+    // REQ-AGENT-287 AC5: phone Chat reserves the inset inside the compact cap.
+    function verifyPhoneChatDock() {
+      const active = doc.createElement('div');
+      active.className = 'pi-web-chat pi-web-chat--active';
+      const region = doc.createElement('section');
+      region.className = 'pi-web-chat';
+      middle.append(active);
+      active.append(region);
+      region.append(frame);
+      workspace.setAttribute('data-chat-compact', '');
+      for (const inset of [300, 345, 0, 240, 0]) {
+        workspace.style.setProperty('--chat-compact-height', 200 + inset + 'px');
+        region.style.marginBlockEnd = inset + 'px';
+        region.toggleAttribute('data-chat-keyboard', inset > 0);
+        const box = frame.getBoundingClientRect();
+        if (box.height !== 200 || header.getBoundingClientRect().top !== 0 ||
+            Math.abs(box.bottom - (inset ? 844 - inset : compactFrame.bottom)) > 1) {
+          throw Error(width + ': compact phone Chat must dock at the keyboard and recenter on close: inset=' + inset);
+        }
+      }
+      workspace.removeAttribute('data-chat-compact');
+      workspace.style.removeProperty('--chat-compact-height');
+      middle.append(frame);
+      active.remove();
+    }
     if (width === 1024) {
       workspace.style.setProperty('--workspace-keyboard-inset', '30px');
       workspace.setAttribute('data-workspace-keyboard', 'open');
@@ -1543,16 +1569,17 @@ try {
       workspace.style.setProperty('--workspace-keyboard-inset', '360px');
       workspace.style.setProperty('--chat-compact-height', '200px');
       workspace.setAttribute('data-chat-compact', '');
-      for (const inset of [0, 30, 280, 320, 360, 320, 280, 30, 0]) {
+      function verifyTabletChatDock(inset) {
         if (inset > 0) workspace.setAttribute('data-workspace-keyboard', 'open');
         else workspace.removeAttribute('data-workspace-keyboard');
         workspace.style.setProperty('--workspace-keyboard-inset', inset + 'px');
         const emptyFrame = frame.getBoundingClientRect();
-        if (emptyFrame.height !== 200 || Math.abs(emptyFrame.bottom - Math.min(compactFrame.bottom, 844 - inset)) > 1 ||
+        if (emptyFrame.height !== 200 || Math.abs(emptyFrame.bottom - (inset ? 844 - inset : compactFrame.bottom)) > 1 ||
           header.getBoundingClientRect().bottom !== emptyFrame.top) {
-          throw Error('Compact tablet Chat must stay centered until the keyboard reaches it, then follow the keyboard: inset=' + inset);
+          throw Error('Compact tablet Chat and its header must dock at the keyboard and recenter on close: inset=' + inset);
         }
       }
+      for (const inset of [0, 30, 280, 320, 360, 320, 280, 30, 0]) verifyTabletChatDock(inset);
       // With no valid compact measurement, use the same fit as populated Chat.
       workspace.setAttribute('data-workspace-keyboard', 'open');
       workspace.style.setProperty('--workspace-keyboard-inset', '360px');
@@ -1692,6 +1719,36 @@ try {
       if (word.scrollWidth > word.clientWidth + 1) throw Error('Clipped loader title: ' + family);
     }
   }
+  // REQ-AGENT-320 AC4 / REQ-SETUP-034 AC4–5: measure the same word in
+  // Terminal's button row and Vibe's portal with the deployed font sheet.
+  function verifyButtonLabelTypography(doc) {
+    const terminal = doc.body.appendChild(doc.createElement('div'));
+    terminal.className = 'floating-terminal-buttons';
+    terminal.innerHTML = '<div class="floating-btn-row"><span class="floating-btn-label visible">VALIDATOR</span></div>';
+    const vibe = doc.body.appendChild(doc.createElement('div'));
+    vibe.className = 'vibe-button-labels';
+    vibe.style.visibility = 'visible';
+    vibe.innerHTML = '<span class="floating-btn-label visible">Validator</span>';
+    const reference = terminal.querySelector('span');
+    const hint = vibe.querySelector('span');
+    for (const [id, family] of [['system', 'system-ui'], ['georgia', 'Georgia'], ['inter', 'Brand Inter'], ['', 'JetBrains Mono']]) {
+      if (id) doc.documentElement.dataset.brandFont = id;
+      else delete doc.documentElement.dataset.brandFont;
+      const style = doc.defaultView.getComputedStyle(reference);
+      const actual = doc.defaultView.getComputedStyle(hint);
+      if (!style.fontFamily.includes(family) || style.fontSize !== '11px' || style.fontWeight !== '500' ||
+          style.lineHeight !== '16.5px' || style.color !== 'rgb(255, 255, 255)' || style.backgroundColor !== 'rgba(0, 0, 0, 0.8)' ||
+          style.padding !== '2px 8px' || style.borderRadius !== '4px' || hint.innerText !== reference.innerText ||
+          reference.getBoundingClientRect().width !== hint.getBoundingClientRect().width ||
+          reference.getBoundingClientRect().height !== hint.getBoundingClientRect().height ||
+          ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'color', 'backgroundColor', 'padding', 'borderRadius',
+            'boxShadow', 'transition', 'opacity', 'pointerEvents'].some(key => style[key] !== actual[key])) {
+        throw Error('Vibe and Terminal labels must match at 11px with the configured interface font: ' + family);
+      }
+    }
+    terminal.remove();
+    vibe.remove();
+  }
   async function verifyResponsiveDashboard(doc, width, fullFrame) {
     // Compare the Dashboard to the populated Chat frame at the same viewport.
     const styles = doc.createElement('style');
@@ -1734,6 +1791,7 @@ try {
     boot.remove();
     bootCss.remove();
     delete doc.documentElement.dataset.booting;
+    if (width === 390 || width === 1024) verifyButtonLabelTypography(doc);
     function checkFloatingPanels() {
       for (const classes of ['operator-activity-panel operator-dropdown', 'header-user-dropdown', 'header-user-profile-actions',
         'header-timer-dropdown', 'create-session-dialog', 'clone-picker', 'session-context-menu', 'session-limit-popup',

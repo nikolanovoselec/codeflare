@@ -5,6 +5,7 @@ import { showGrantedAgentEvent } from '../lib/agent-notifications';
 import { sessionStore } from '../stores/session';
 import { parseControlMessage } from '../stores/terminal-protocol';
 import PiWebSwitchControls from './PiWebSwitchControls';
+import VibeButtonLabels from './VibeButtonLabels';
 
 export type ChatPanelSize = { compactHeight?: number; expanding?: boolean };
 
@@ -189,7 +190,7 @@ function waitForChatStyles(doc: Document, historyReady: () => boolean, ready: ()
   return cancel;
 }
 
-function StockChatFrame(props: ConversationFeedback & { onConnectionChange?: PiWebChatProps['onConnectionChange']; src: string; workflowState?: WorkflowState; workflowBlocked: boolean; onTodoIntent: (source: string, frame: HTMLIFrameElement, doc: Document, type: 'todo-open' | 'todo-close', requestId: string, allowReconnect?: boolean) => void; keyboardInset: number; startupQuestion?: boolean; showFailure: boolean; onStartupReady?: PiWebChatProps['onStartupReady']; onStartupFailure?: (failed: boolean) => void; onPanelSize?: PiWebChatProps['onPanelSize'] }) {
+function StockChatFrame(props: ConversationFeedback & { onConnectionChange?: PiWebChatProps['onConnectionChange']; src: string; workflowState?: WorkflowState; workflowBlocked: boolean; onTodoIntent: (source: string, frame: HTMLIFrameElement, doc: Document, type: 'todo-open' | 'todo-close', requestId: string, allowReconnect?: boolean) => void; keyboardInset: number; keyboardOpen: boolean; startupQuestion?: boolean; showFailure: boolean; onStartupReady?: PiWebChatProps['onStartupReady']; onStartupFailure?: (failed: boolean) => void; onPanelSize?: PiWebChatProps['onPanelSize'] }) {
   // Pi Web 1.202611.5 prefers a saved browser theme to the gateway default.
   // Return to the Codeflare default once per origin, before the stock frame reads storage.
   try {
@@ -229,6 +230,7 @@ function StockChatFrame(props: ConversationFeedback & { onConnectionChange?: PiW
   let sampleCompactHistory: (() => void) | undefined;
   createEffect(on(() => props.keyboardInset, () => sampleCompactHistory?.()));
   const [styling, setStyling] = createSignal(false);
+  const [labelShell, setLabelShell] = createSignal<ShadowRoot | null>(null);
   let stopStyling: (() => void) | undefined;
   let brandingObserver: MutationObserver | undefined;
   let stopBootstrapWatch: (() => void) | undefined;
@@ -237,6 +239,7 @@ function StockChatFrame(props: ConversationFeedback & { onConnectionChange?: PiW
   const cancel = () => {
     observer?.disconnect(); brandingObserver?.disconnect(); clearTimeout(timer); clearInterval(transcriptPoll);
     stopStyling?.(); stopStyling = undefined;
+    setLabelShell(null);
     setStyling(false);
     stopHistorySignal?.(); stopHistorySignal = undefined;
     stopConnectionWatch?.(); stopConnectionWatch = undefined;
@@ -608,6 +611,9 @@ function StockChatFrame(props: ConversationFeedback & { onConnectionChange?: PiW
           check(); // The presentation deadline never grants transcript readiness.
         });
       }
+      // Do not spend the hint interval under the loader or before the selected
+      // transcript and its styles are ready. Open can still be gated outside.
+      setLabelShell(readyForPresence && styled ? app.shadowRoot : null);
       if (stopConnectionWatch) connection.hostUpdated();
       if (!readyForPresence) {
         if (!reportsTranscriptReadiness || transcriptReady) props.onStartupReady?.(false);
@@ -632,6 +638,7 @@ function StockChatFrame(props: ConversationFeedback & { onConnectionChange?: PiW
         timer = setTimeout(() => {
           if (frame.isConnected && frame.contentDocument === doc && !root.hasAttribute('data-pi-web-loading')) {
             sampleCompactHistory?.();
+            setLabelShell(app.shadowRoot);
             if (doc === firstDocument && app.shadowRoot) {
               props.onStartupReady?.(true, focusPrompt);
             } else props.onStartupReady?.(true);
@@ -650,9 +657,14 @@ function StockChatFrame(props: ConversationFeedback & { onConnectionChange?: PiW
     if (reportsTranscriptReadiness && bootstrapPending()) transcriptPoll = setInterval(check, 100);
     check();
   };
-  return <iframe class="pi-web-chat__frame" title="Pi Chat" src={props.src}
-    style={{ visibility: styling() && !props.startupQuestion && !props.showFailure ? 'hidden' : undefined }}
-    onLoad={event => loaded(event.currentTarget)} />;
+  return <>
+    <iframe class="pi-web-chat__frame" title="Pi Chat" src={props.src}
+      style={{ visibility: styling() && !props.startupQuestion && !props.showFailure ? 'hidden' : undefined }}
+      onLoad={event => loaded(event.currentTarget)} />
+    <Show when={!workflowBlocked() && !props.conversationAction && !props.startupQuestion && !props.showFailure && labelShell()} keyed>
+      {shell => <VibeButtonLabels frame={loadedFrame!} shell={shell} keyboardOpen={props.keyboardOpen} />}
+    </Show>
+  </>;
 }
 
 export default function PiWebChat(props: PiWebChatProps) {
@@ -680,7 +692,7 @@ export default function PiWebChat(props: PiWebChatProps) {
     // The fixed workspace can still extend below the keyboard when the browser
     // reports a smaller document viewport. Fit the box that actually owns Chat.
     const fitViewport = () => {
-      const layoutBottom = tablet() ? workspace?.getBoundingClientRect().bottom : undefined;
+      const layoutBottom = workspace?.getBoundingClientRect().bottom;
       const bottom = layoutBottom && layoutBottom > 0 ? layoutBottom : document.documentElement.clientHeight || window.innerHeight;
       setKeyboardInset(viewport.scale === 1 ? Math.max(0, bottom - viewport.height - viewport.offsetTop) : 0);
     };
@@ -907,7 +919,8 @@ export default function PiWebChat(props: PiWebChatProps) {
   });
 
   return (
-    <section ref={chatSection} class="pi-web-chat" aria-label="Pi Chat" style={{ 'margin-block-end': `${innerKeyboardInset()}px` }}>
+    <section ref={chatSection} class="pi-web-chat" aria-label="Pi Chat" data-chat-keyboard={innerKeyboardInset() > 0 ? '' : undefined}
+      style={{ 'margin-block-end': `${innerKeyboardInset()}px` }}>
       <PiWebSwitchControls progressInMenu={props.progressInMenu} phase={props.status.phase} surface={props.status.surface} target={props.switchingTarget ?? props.status.target}
         switching={!!props.switchingTarget} problem={props.problem} onRetry={props.onRetry} />
       <div class="pi-web-chat__space">
@@ -922,7 +935,8 @@ export default function PiWebChat(props: PiWebChatProps) {
               if (src === attentionSource()) todoIntent?.(frame, doc, type, requestId, allowReconnect);
             }}
             conversationAction={props.conversationAction}
-            onConversationChange={props.onConversationChange} keyboardInset={innerKeyboardInset()} startupQuestion={props.status.startupQuestion} onPanelSize={props.onPanelSize} onStartupReady={(...result) => {
+            onConversationChange={props.onConversationChange} keyboardInset={innerKeyboardInset()} keyboardOpen={keyboardInset() > 0}
+            startupQuestion={props.status.startupQuestion} onPanelSize={props.onPanelSize} onStartupReady={(...result) => {
             if (result[0]) source.budget.attempts = 0;
             props.onStartupReady?.(...result);
           }} onStartupFailure={setFrameFailed} />}

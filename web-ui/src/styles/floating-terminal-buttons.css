@@ -53,15 +53,17 @@
   justify-content: flex-end;
 }
 
-/* Labels are position:absolute so they can animate width/opacity independently
-   without shifting the icon button. Anchored to the left of the parent button. */
+/* Terminal and the Vibe portal share the branded interface face and metrics. */
 .floating-btn-label {
   position: absolute;
   right: calc(100% + 6px);
   background: rgba(0, 0, 0, 0.8);
   color: white;
+  font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 500;
+  line-height: var(--leading-normal);
+  text-transform: uppercase;
   padding: 2px 8px;
   border-radius: 4px;
   white-space: nowrap;
@@ -72,6 +74,10 @@
 
 .floating-btn-label.visible {
   opacity: 1;
+}
+
+@media (forced-colors: active) {
+  .floating-btn-label { outline: 1px solid CanvasText; }
 }
 
 /* Desktop mic button — same style as mobile floating buttons */

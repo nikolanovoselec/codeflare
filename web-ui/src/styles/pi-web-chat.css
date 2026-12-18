@@ -140,14 +140,14 @@
   flex: 0 0 max(var(--workspace-keyboard-inset), calc(var(--chat-keyboard-gutter) + var(--chat-keyboard-safe-area)));
 }
 
-/* Preserve the centered position until the keyboard reaches compact Chat. */
+/* With no history to fill the space, put the surplus above compact Chat,
+   not between the typing controls and the keyboard. */
 .layout-workspace--framed[data-workspace-keyboard='open'][data-chat-compact]::before {
   flex-basis: var(--chat-keyboard-safe-area);
 }
 
 .layout-workspace--framed[data-workspace-keyboard='open'][data-chat-compact]::after {
-  flex-basis: max(var(--workspace-keyboard-inset), var(--chat-keyboard-safe-area),
-    calc((var(--chat-keyboard-available) - var(--chat-compact-height)) / 2));
+  flex-basis: max(var(--workspace-keyboard-inset), var(--chat-keyboard-safe-area));
 }
 
 .layout-workspace--framed[data-workspace-keyboard='open'][data-chat-compact] > header {
@@ -208,6 +208,12 @@
     margin-block: auto;
     max-block-size: var(--chat-compact-height, 100cqb);
   }
+
+  /* Phones already include the keyboard margin inside the measured cap.
+     Keep the bottom anchored through the first-message expansion, too. */
+  .layout-workspace--chat:has(.pi-web-chat--active [data-chat-keyboard]) > .layout-middle {
+    margin-block-end: 0;
+  }
 }
 
 @media (max-width: 600px), (pointer: coarse) {
@@ -217,13 +223,9 @@
     content: none;
   }
 
-  .layout-workspace--chat[data-chat-compact]:not([data-workspace-keyboard='open']):has(> .repository-restore-anchor--chat .repository-restore-notice)::after {
+  .layout-workspace--chat[data-chat-compact]:not([data-workspace-keyboard='open']):not(:has(.pi-web-chat--active [data-chat-keyboard])):has(> .repository-restore-anchor--chat .repository-restore-notice)::after {
     content: '';
     flex: 1 1 0;
-  }
-
-  .layout-workspace--chat[data-chat-compact][data-workspace-keyboard='open']:has(> .repository-restore-anchor--chat .repository-restore-notice)::after {
-    flex: 1 0 max(var(--workspace-keyboard-inset), var(--chat-keyboard-safe-area));
   }
 
   .layout-workspace--chat[data-chat-compact]:has(> .repository-restore-anchor--chat .repository-restore-notice) > .layout-middle {
@@ -258,6 +260,36 @@
     margin-inline: max(0.75rem, env(safe-area-inset-left)) max(0.75rem, env(safe-area-inset-right));
     padding-block: 0.5rem;
   }
+}
+
+/* A decorative layer outside the clipped iframe. Keep the Terminal subtitle
+   treatment and let lines recede as they pass over the editor and tab bar. */
+.vibe-button-labels {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  visibility: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+
+.vibe-button-labels .floating-btn-label {
+  right: auto;
+}
+
+.vibe-button-labels .floating-btn-label::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: var(--line-x);
+  width: 1px;
+  height: var(--line-height);
+  background: linear-gradient(to bottom, rgb(255 255 255 / 85%), rgb(255 255 255 / 20%) 34px,
+    rgb(255 255 255 / 20%) calc(100% - 16px), var(--color-accent));
+}
+
+@media (forced-colors: active) {
+  .vibe-button-labels .floating-btn-label::after { border-left: 1px solid CanvasText; }
 }
 
 .pi-web-controls {

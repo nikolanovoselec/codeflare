@@ -72,7 +72,7 @@ Example (illustrative filenames and permitted check, not a command to run):
 }
 ```
 
-Apply natural-language corrections and completed questionnaire choices to the affected tasks. Automatic choices count; retain their provenance. Read the existing task, update it yourself and rerun all applicable checks. Never ask the user to type a Todo ID, repeat a settled choice or pause Validator to proceed. Ask a focused questionnaire only for genuinely missing information. For unsafe input or images, obtain a safe text description scoped to the task.
+The Todo is the source of truth. Apply user corrections and questionnaire decisions (including automatic answers) to the same ID before continuing. Read it, update its description and criteria, and rerun applicable checks. If checking, set `status: pending` with the edit, then resume work. After final acceptance, create follow-up work instead. Chat alone does not revise a task. Preserve provenance; never ask for a Todo label or reconfirmation. For sensitive or image input, record only a safe description; ask only for genuinely missing information.
 
 If the user later adds “also at 320 px with a draft,” `get` that ID and update its description and full declaration, adding the edge to `send`. Keep existing metadata, references, dependencies and permissions.
 
