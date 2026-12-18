@@ -1150,11 +1150,6 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 4. A five-page native extraction publishes in one commit call and finishes without a seventh tool call. <!-- @manual: documentation/lanes/vault.md#qualify-five-page-native-pi-extraction -->
 5. Before delivering nonempty evidence, check saved provenance read-only, deliver supported recovery choices alongside evidence and report unresolved gaps by type with bounded IDs, not note text. <!-- @test: host/__tests__/vault-source-recovery.test.js (REQ-VAULT-038: extraction delivers a repair challenge and frozen note in the same attempt) --> <!-- @impl: preseed/agents/pi/scripts/vault-extraction-evidence.mjs::runVaultEvidence --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-038: failed audit retires unread pages and reports bounded IDs without changing the graph) -->
 6. Only concept nodes may omit source attribution in a canonical chunk. <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::isGraphifyExtractionChunk --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-038: only concepts may have null sources during prepare) -->
-7. Worker preparation supplies `null` for omitted nullable node metadata and edge `source_location`, and `1` for omitted edge `weight`. <!-- @impl: preseed/agents/pi/scripts/vault-extraction-evidence.mjs::prepareWorkerGraph --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-038: prepare defaults only omitted mechanical fields and receipts stay strict) -->
-8. Accept an omitted hyperedge list, decimal strings for numeric fields and equivalent enum casing, whitespace and relation separators without changing identifiers, labels or provenance. <!-- @impl: preseed/agents/pi/scripts/vault-extraction-evidence.mjs::prepareWorkerGraph --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-038: prepare accepts equivalent worker spellings without changing evidence) -->
-9. Skip and report at most one malformed in-scope relationship per batch, only if another of its kind remains. <!-- @impl: preseed/agents/pi/scripts/vault-extraction-evidence.mjs::prepareWorkerGraph --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-038: preserve good relationships when one is malformed) -->
-10. Report invalid record fields by index and schema key without exposing submitted text or values. <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::graphifyExtractionIssue --> <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::graphifyRecordIssue --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-038: invalid worker fields are redacted and rejected before writing) -->
-11. Root receipt validation requires canonical records without applying worker defaults. <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::isGraphifyExtractionChunk --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-038: prepare defaults only omitted mechanical fields and receipts stay strict) -->
 
 **Constraints:**
 
@@ -1172,6 +1167,32 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 **Verification:** Automated: [Evidence delivery](../../host/__tests__/vault-extraction-evidence.test.js); Manual: [Native extraction qualification](../../documentation/lanes/vault.md#qualify-five-page-native-pi-extraction)
 
 **Status:** Planned
+
+---
+
+### REQ-VAULT-043: Pi Vault worker intake
+
+**Intent:** Preserve usable graph evidence when a worker omits mechanical fields or supplies one malformed relationship.
+
+**Applies To:** Agent
+
+**Acceptance Criteria:**
+
+1. Worker preparation supplies `null` for omitted nullable node metadata and edge `source_location`, and `1` for omitted edge `weight`. <!-- @impl: preseed/agents/pi/scripts/vault-extraction-evidence.mjs::prepareWorkerGraph --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-038: prepare defaults only omitted mechanical fields and receipts stay strict) -->
+2. Accept an omitted hyperedge list, decimal strings for numeric fields and equivalent enum casing, whitespace and relation separators without changing identifiers, labels or provenance. <!-- @impl: preseed/agents/pi/scripts/vault-extraction-evidence.mjs::prepareWorkerGraph --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-038: prepare accepts equivalent worker spellings without changing evidence) -->
+3. Skip and report at most one malformed in-scope relationship per batch, only if another of its kind remains. <!-- @impl: preseed/agents/pi/scripts/vault-extraction-evidence.mjs::prepareWorkerGraph --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-038: preserve good relationships when one is malformed) -->
+4. Report invalid record fields by index and schema key without exposing submitted text or values. <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::graphifyExtractionIssue --> <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::graphifyRecordIssue --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-038: invalid worker fields are redacted and rejected before writing) -->
+5. Root receipt validation requires canonical records without applying worker defaults. <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::isGraphifyExtractionChunk --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-038: prepare defaults only omitted mechanical fields and receipts stay strict) -->
+
+**Constraints:** Preserve frozen document coverage and reject out-of-scope provenance before writing a chunk.
+
+**Priority:** P0
+
+**Dependencies:** [REQ-VAULT-038](#req-vault-038-bounded-pi-vault-extraction-evidence)
+
+**Verification:** Automated: [Worker intake](../../host/__tests__/vault-extraction-evidence.test.js)
+
+**Status:** Implemented
 
 ---
 

@@ -7,7 +7,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 ## 2026-12-18
 
 - REQ-AGENT-343: show the Loop wait reason alone in Vibe Chat. Keep Loop and Goal tool details and unconfirmed calls inside Events.
-- REQ-VAULT-038: accept equivalent worker formatting and missing metadata defaults. Keep valid relationships when one malformed relationship can be skipped and reported without losing its entire group.
+- REQ-VAULT-043: accept equivalent worker formatting and missing metadata defaults. Keep valid relationships when one malformed relationship can be skipped and reported without losing its entire group.
 - REQ-AGENT-341 and REQ-AGENT-344: withdraw pending approval on a correction, require a safe restatement labelled with the task ID or exact subject for ambiguous, unsafe or image instructions and bind each check to its selected passages. Retain findings without restarting stopped work.
 - REQ-AGENT-345: keep Advanced skill authoring explicit, audits read-only and bundle handoffs limited to applicable procedures with verified prerequisites.
 
