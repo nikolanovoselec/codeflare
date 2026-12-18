@@ -542,7 +542,7 @@ Switching from `exclusive` to `immutable`, or from protected mode to `mutable`, 
 
 ### Validator is unavailable or a task returns to pending
 
-**Symptom:** The routes button stays disabled, or a completed task returns to pending.
+**Symptom:** The Validator button stays disabled, or a completed task returns to pending.
 
 **Cause:** [Validator](../../sdd/spec/agents.md#req-agent-341-optional-todo-validation) requires the image's completion hook and background queue. Vibe also needs a current workflow snapshot for the Chat writer. A reopened task instead means the check found a gap or could not verify the evidence.
 

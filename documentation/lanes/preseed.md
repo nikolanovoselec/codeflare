@@ -122,7 +122,7 @@ The Pi extension does not infer completion or failure from turn settlement. Clas
 Check [activation](../../sdd/spec/agents.md#req-agent-341-optional-todo-validation) and [feedback](../../sdd/spec/agents.md#req-agent-344-validator-session-feedback-and-delivery) in disposable Default and Advanced conversations. Leave Loop and Goal off throughout.
 
 1. Run `/validator`. Expect paused. Complete a task without validation metadata. It should stay completed without a background check. On an incompatible image expect unavailable, not a successful enable.
-2. Stay in the same writing Vibe Chat. Compare the `/validator` status notification with the routes button: paused initially, enabled after `/validator resume`, paused after clicking the button. Run `/validator` each time. Loop and Goal must stay off.
+2. Stay in the same writing Vibe Chat. Compare the `/validator` status notification with the Validator button: paused initially, enabled after `/validator resume`, paused after clicking the button. Run `/validator` each time. Loop and Goal must stay off.
 3. Enable again. Follow the [Todo skill](../../preseed/agents/pi/skills/rpiv-todo/SKILL.md) to declare a small deliverable and named check. Run it while the task is in progress, complete the task and inspect its verdict in Todo.
 4. For feedback preservation, identify a reopened task and its reason before each reentry. Without a known reason, record preservation as **not exercised**, not passed. Still check activation.
 5. Reopen the conversation, fork it and try `/reload`, enabling before each change. Each entry must start paused. After `/validator resume`, verify the same task still shows its known reason. Compaction alone should preserve the current setting.
@@ -204,7 +204,7 @@ Default and advanced Pi projections include an on-demand Herdr control skill. It
 
 [Todo Loop](../references/pi-packages.md#todo-loop) runs alongside managed [Goal](../references/pi-packages.md#goal). It reads the existing session-scoped RPIV `todo` list and leaves task updates to `todo`. Use `/loop` for status and controls; `/todoloop` still works. Each new or reopened Pi session starts paused until `/loop resume`. Todo Loop does not reuse Goal’s settings or participate in Goal/Plan ownership ([REQ-AGENT-111](../../sdd/spec/agents.md#req-agent-111-native-todo-loop-workflow-in-pi-sessions)).
 
-[Validator](../references/pi-packages.md#todo-validation) checks individual completions in both Pi modes. It starts paused on every session entry, including resume and reload. The Vibe routes button and terminal commands use the same control: `/validator` shows status, `/validator resume` enables checks and `/validator pause` stops them. Enabling Validator does not enable Loop or Goal, run `/evaluate`, replace review or grant permission.
+[Validator](../references/pi-packages.md#todo-validation) checks individual completions in both Pi modes. It starts paused on every session entry, including resume and reload. The Vibe Validator button and terminal commands use the same control: `/validator` shows status, `/validator resume` enables checks and `/validator pause` stops them. Enabling Validator does not enable Loop or Goal, run `/evaluate`, replace review or grant permission.
 
 A correction can wake an active Loop or Goal once the agent is idle with no queued messages. Acceptance stays quiet unless it releases a pending final Goal check. Neither outcome restarts stopped work.
 
