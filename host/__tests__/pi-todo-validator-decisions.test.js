@@ -133,3 +133,91 @@ test('REQ-AGENT-341 AC3: successive creates from one request retain their applic
   assert.deepEqual(second.decisions.map(d => d.answer), [domain[1]]);
   await h.settle(1, true);
 });
+
+test('REQ-AGENT-341 AC3: retain a related follow-up before the first choice', async t => {
+  const h = await fixture(t);
+  await h.control('resume');
+  await h.input('Unrelated prior request');
+  await h.input(request);
+  const follow = 'Also check landscape.';
+  await h.input(follow);
+  await decide(h, domain);
+  await h.call(create);
+  await start(h, 1);
+  const packet = await submit(h, 1);
+  assert.deepEqual(packet.instructions, [request, follow]);
+  assert.deepEqual(packet.decisions, [{ question: domain[0], answer: domain[1], automatic: true, after: 2 }]);
+  await h.settle(0, true);
+});
+
+for (const answer of [domain[1], 'token=PRIVATE_SENTINEL']) test(`REQ-AGENT-341 AC3: explicit replacement discards earlier choices (safe=${answer === domain[1]})`, async t => {
+  const h = await fixture(t);
+  await h.control('resume');
+  await h.input('Build my gallery.');
+  await decide(h, [domain[0], answer]);
+  const replacement = 'Forget the gallery. Fix keyboard access instead.';
+  await h.input(replacement);
+  await h.call({ ...create, subject: 'Keyboard access' });
+  await start(h, 1);
+  const packet = await submit(h, 1);
+  assert.deepEqual(packet.instructions, [replacement]);
+  assert.deepEqual(packet.decisions, []);
+  await h.settle(0, true);
+});
+
+async function pair(h) {
+  const { action, ...task } = create;
+  await h.call({ action, tasks: [task, { ...task, subject: 'Keyboard access' }] });
+}
+const unsafeKey = [keyboard[0], 'token=PRIVATE_SENTINEL'];
+
+test('REQ-AGENT-341 AC3: unsafe subject-scoped answers leave sibling evidence usable', async t => {
+  const h = await fixture(t);
+  await h.control('resume');
+  await h.input(request);
+  await decide(h, unsafeKey);
+  await pair(h);
+  await start(h, 1);
+  await start(h, 2);
+  await h.call({ ...done, id: 2 });
+  assert.equal(h.requests.length, 0);
+  const packet = await submit(h, 1);
+  assert.ok(packet.evidence.some(e => e.kind === 'receipt' && e.command === check));
+  await h.settle(0, true);
+  assert.doesNotMatch(JSON.stringify([h.manager.getBranch(), h.requests[0].context]), /PRIVATE_SENTINEL/);
+});
+
+test('REQ-AGENT-341 AC3: pre-creation clarification resolves only its own earlier marker', async t => {
+  const h = await fixture(t);
+  await h.control('resume');
+  await h.input(request);
+  await decide(h, [phone[0], unsafeKey[1]], unsafeKey);
+  const clarification = 'Todo #1: use 360px.';
+  await h.input(clarification);
+  await h.input('Keyboard access: preserve Tab.');
+  await decide(h, unsafeKey);
+  await h.input('Status: is Todo #2 done?');
+  await h.input('Proceed.');
+  await pair(h);
+  await start(h, 2);
+  await h.call({ ...done, id: 2 });
+  assert.equal(h.requests.length, 0);
+  await start(h, 1);
+  const packet = await submit(h, 1);
+  assert.ok(packet.instructions.includes(clarification));
+  assert.ok(!packet.instructions.includes('Keyboard access: preserve Tab.'));
+  await h.settle(0, true);
+});
+
+test('REQ-AGENT-341 AC3: dropping one detail does not waive unresolved instructions', async t => {
+  const h = await fixture(t);
+  await h.control('resume');
+  await h.input(request);
+  await decide(h, [phone[0], unsafeKey[1]]);
+  await h.input('Drop the animation but keep the layout.');
+  await h.call(create);
+  await start(h, 1);
+  await h.call(done);
+  assert.equal(h.requests.length, 0);
+  assert.match(h.states.at(-1).tasks[0].reason, /restate/i);
+});

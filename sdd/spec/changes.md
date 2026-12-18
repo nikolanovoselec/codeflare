@@ -7,7 +7,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 ## 2026-12-18
 
 - REQ-AGENT-012: refresh eligible public Pi model catalogs in the background for Fast Start Code and Vibe sessions without changing provider permissions, user model scope or package update policy.
-- REQ-AGENT-341: keep scoped questionnaire decisions and unresolved input through pre-creation follow-ups, without revoking unrelated checks. A verified change in user requirements can replace an obsolete check only with independently proven coverage.
+- REQ-AGENT-341: retain related replies before and after questionnaire choices, resolve targeted clarifications in order and exclude explicitly abandoned requests before creation. Preserve unrelated checks. A verified change in user requirements can replace an obsolete check only with independently proven coverage.
 - REQ-AGENT-260 and REQ-AGENT-341: honor verified questionnaire defaults even without a recommendation label. Validate revised tasks against applicable natural-language replies and questionnaire choices without asking users to repeat them in a special format.
 - REQ-AGENT-343: show the Loop wait reason alone in Vibe Chat. Keep Loop and Goal tool details and unconfirmed calls inside Events.
 - REQ-VAULT-043: accept equivalent worker formatting and missing metadata defaults. Keep valid relationships when one malformed relationship can be skipped and reported without losing its entire group.

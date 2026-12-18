@@ -46,6 +46,22 @@ function instruction(entry?: SessionEntry) {
   const text = userText(entry);
   return text && safeText(text) ? text : undefined;
 }
+// Before a questionnaire, an additive reply extends the pending request. Once
+// choices exist, ordinary replies stay in scope until an explicit change of work.
+function startsRequest(text: string, hasChoice: boolean) {
+  const input = text.trimStart().replace(/^please\s+/i, '');
+  const replacement = /^(?:(?:new|separate|unrelated|different) (?:request|task|topic|project)|start over|never\s*mind|scratch that)\b/i;
+  const abandons = /^(?:forget|abandon|scrap|drop|cancel|discard|ignore)\s+/i;
+  const switchesWork = /\b(?:instead|(?:previous|prior|entire|that|last) (?:request|task|project)|(?:new|separate) (?:request|task))\b/i;
+  if (replacement.test(input) || (abandons.test(input) && switchesWork.test(input))) return true;
+  return !hasChoice && !/^(?:also|and|plus|additionally|one more thing|make sure|don't forget|what about|include|as well|clarification|correction)\b/i.test(input);
+}
+
+// Journal only the screened label portion, never the answer or an unsafe question.
+function unresolvedScope(question: string, ids: Set<number>) {
+  const label = question.slice(0, question.lastIndexOf(':') + 1);
+  return label && safeText(label) ? { label, ids: [...ids] } : [...ids];
+}
 // Explicit IDs or subject labels narrow the set of possible owners, including pending tasks.
 function correctionTargets(text: string, tasks: Task[]) {
   const reference = /(?:\b(?:todo|task)\s*#?\s*|(?<![\p{L}\p{N}_])#)(\d+)\b/giu;
@@ -334,6 +350,8 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     const branch = manager.getBranch();
     const end = branch.findIndex(entry => entry.id === source);
     const tasks = snapshot(branch[end])?.tasks ?? [];
+    const task = tasks.find(row => row.id === id);
+    if (!task) return binding;
     // A creation closes the request on the next user turn. Multiple creates
     // in the same turn share the request, not each other's declarations.
     let created = false;
@@ -345,8 +363,11 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       if (state?.action === 'clear') { start = end; hasChoice = false; }
       if (state?.action === 'create') created = true;
       if (userInputs.has(entry.id)) {
-        if (created || !hasChoice || start === end) start = i;
-        if (created) hasChoice = false;
+        const text = userInputs.get(entry.id) ? undefined : instruction(entry);
+        if (created || start === end || (text && startsRequest(text, hasChoice))) {
+          start = i;
+          hasChoice = false;
+        }
         created = false;
       } else if (entry.type === 'custom' && (entry.customType === decisionType || entry.customType === unresolvedType)) {
         hasChoice = start !== end;
@@ -355,11 +376,17 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     for (let i = start; i < end; i++) {
       const entry = branch[i];
       if (userInputs.has(entry.id)) {
-        if (userInputs.get(entry.id)) binding.ambiguous = true;
-        else binding.inputs.push(entry.id);
+        const text = userInputs.get(entry.id) ? undefined : instruction(entry);
+        if (!text) { binding.ambiguous = true; continue; }
+        const ids = correctionTargets(text, tasks);
+        if (i !== start && ids.size && !ids.has(id)) continue;
+        if (binding.ambiguous && ids.size === 1 && ids.has(id) && isRestatement(text, task)) delete binding.ambiguous;
+        binding.inputs.push(entry.id);
       } else if (entry.type === 'custom' && entry.customType === unresolvedType) {
-        const ids = entry.data as number[];
-        if (!ids.length || ids.includes(id)) binding.ambiguous = true;
+        const scope = entry.data as { label: string; ids: number[] } | number[];
+        const ids = new Set(Array.isArray(scope) ? scope : scope.ids);
+        if (!Array.isArray(scope)) for (const target of correctionTargets(scope.label, tasks)) ids.add(target);
+        if (!ids.size || ids.has(id)) binding.ambiguous = true;
       } else if (entry.type === 'custom' && entry.customType === decisionType) {
         const [choice] = entry.data as ReturnType<typeof questionnaireDecisions>;
         const ids = correctionTargets(choice.question, tasks);
@@ -478,7 +505,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       const targets = ids.size ? tasks.filter(t => ids.has(t.id)) : tasks;
       const unsupported = !safeText(choice.question) || !safeText(choice.answer);
       const type = unsupported ? unresolvedType : decisionType;
-      pi.appendEntry(type, unsupported ? [...ids] : [choice]);
+      pi.appendEntry(type, unsupported ? unresolvedScope(choice.question, ids) : [choice]);
       const entry = manager.getBranch().at(-1);
       if (entry?.type === 'custom' && entry.customType === type) bindInput(targets, entry.id, unsupported, false);
     }
