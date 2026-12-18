@@ -298,7 +298,7 @@ async function standaloneCompletion(s, goalId = s.state().id, summary = 'Verifie
   return result;
 }
 
-it('REQ-AGENT-341 AC7: a final validation wait ends the turn without announcing or completing Goal', async t => {
+it('REQ-AGENT-344 AC5: a final validation wait ends the turn without announcing or completing Goal', async t => {
   const s = await createStallScenario(t, LATEST);
   await s.begin();
   const id = s.state().id;
@@ -502,7 +502,7 @@ it('REQ-AGENT-341 AC7: completion during a budget wrap-up cannot spend another t
   assert.equal(gate.heldGoal(), undefined);
 });
 
-it('REQ-AGENT-341 AC7: a verdict arriving before agent_end cannot turn a validation wait into a fifth stall', async t => {
+it('REQ-AGENT-344 AC6: a verdict arriving before agent_end cannot turn a validation wait into a fifth stall', async t => {
   const s = await createStallScenario(t, LATEST);
   await s.begin();
   await s.finish();

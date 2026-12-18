@@ -4634,7 +4634,7 @@ Upstream nominal query-header/resource paths are not rebound by this narrow seam
 
 **Status:** Accepted
 
-**Context:** `tool_call` sees arguments, not the merged row. A `tool_result` observer runs too late to reject an update. Rewriting history or recreating a task would lose either later work or the identity referenced by blockers. The [upstream proposal](https://github.com/juicesharp/rpiv-mono/pull/401) closes that gap.
+**Context:** `tool_call` sees arguments, not the merged row. A `tool_result` observer runs too late to reject an update. Rewriting history or recreating a task would lose either later work or the identity referenced by blockers. The [upstream proposal](https://github.com/juicesharp/rpiv-mono/pull/401) closes that gap. <!-- @impl: scripts/patch-rpiv-todo-completion.mjs::checkCompletion -->
 
 **Decision:** During image preparation only, apply the [completion guard](../../scripts/patch-rpiv-todo-completion.mjs) to the locked RPIV Todo package before warming. Accept only the reviewed original or fully prepared bytes. Keep the existing session store, branch snapshots and model-facing transition table. Do not revive the [retired isolation override](#ad100-pin-the-upstream-rpiv-todo-session-isolation-fix) or ship an install hook in the seed.
 

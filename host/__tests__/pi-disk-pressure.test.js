@@ -11,9 +11,10 @@ const healthy = { bsize: 1048576n, blocks: 1000n, bavail: 500n, bfree: 500n, fil
 function fixture(t, send) {
   const handlers = new Map(), messages = [], warnings = [], readings = new Map();
   const interval = globalThis.setInterval;
-  let timer, tick;
+  let timer, tick, cadence, tools;
   t.mock.method(globalThis, 'setInterval', (callback, delay) => {
     tick = callback;
+    cadence = delay;
     const current = interval(callback, delay);
     timer = current;
     t.after(() => clearInterval(current));
@@ -25,6 +26,7 @@ function fixture(t, send) {
     return reading ?? healthy;
   });
   diskPressure({
+    getAllTools: () => tools,
     on(name, handler) { handlers.set(name, handler); },
     sendMessage(message, options) {
       if (send) return send(message, options, messages);
@@ -34,12 +36,14 @@ function fixture(t, send) {
   const ctx = { cwd, hasUI: true, ui: { notify: (text, level) => warnings.push({ text, level }) },
     sessionManager: { getHeader: () => ({ id: 'root' }), getSessionFile: () => `${sessions}/file.jsonl`,
       getSessionDir: () => '/other' } };
-  async function start(header = { id: 'root' }) {
+  async function start(header = { id: 'root' }, registered = []) {
+    tools = registered;
     ctx.sessionManager.getHeader = () => header;
     await handlers.get('session_start')({ type: 'session_start' }, ctx);
     await setImmediate();
   }
   return { readings, messages, warnings, start, ctx, timer: () => timer,
+    cadence: () => cadence,
     async tick() { tick(); await setImmediate(); },
     stop: () => handlers.get('session_shutdown')({ type: 'session_shutdown' }, ctx) };
 }
@@ -84,10 +88,28 @@ test('REQ-AGENT-342: only confirmed recovery rearms a pressure episode', async t
   assert.doesNotMatch(f.messages[1].content, /private/);
 });
 
+test('REQ-AGENT-342: user forks receive startup and idle pressure alerts', async t => {
+  const f = fixture(t);
+  f.readings.set(cwd, { ...healthy, bavail: 1n });
+  await f.start({ id: 'fork', parentSession: `${sessions}/parent.jsonl` });
+  assert.equal(f.messages.length, 1);
+  assert.match(f.messages[0].content, /workspace.*1 MiB/);
+  assert.equal(f.cadence(), 30_000);
+  f.readings.clear();
+  await f.tick();
+  f.readings.set(sessions, { ...healthy, ffree: 0n });
+  await f.tick();
+  assert.equal(f.messages.length, 2);
+  assert.match(f.messages[1].content, /session.*0 inodes/);
+  assert.ok(f.messages.every(m => !m.display && !m.options.triggerTurn));
+});
+
 test('REQ-AGENT-342: child and retired sessions cannot emit stale alerts or overlap samples', async t => {
   const f = fixture(t);
   f.readings.set(cwd, { ...healthy, bavail: 1n });
-  await f.start({ parentSession: 'root' });
+  await f.start(null);
+  assert.equal(f.timer(), undefined);
+  await f.start({ parentSession: 'root' }, [{ name: 'ask_parent' }]);
   assert.equal(f.timer(), undefined);
   assert.deepEqual(f.messages, []);
   const pending = Promise.withResolvers();

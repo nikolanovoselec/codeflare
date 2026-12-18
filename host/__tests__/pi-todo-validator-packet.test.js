@@ -27,6 +27,14 @@ function input(t) {
   return { args, put, cwd, contract: original.metadata.validation };
 }
 
+// Capture proof only once the test has prepared its files and selected passages.
+async function recordChecks(args) {
+  const { proofIdentity, declaredTask } = await api();
+  const source = declaredTask(args.original, args.amendments?.[args.repair]);
+  const artifacts = proofIdentity(args.cwd, source);
+  for (const receipt of args.receipts) receipt.artifacts = artifacts;
+}
+
 function reply(packet) {
   return { attempt: packet.attempt, findings: packet.criteria.map(({ id }) => ({ id, verdict: 'SATISFIED',
     evidence: packet.evidence.map(e => e.id), reason: 'Geometry and keyboard receipt agree' })) };
@@ -39,6 +47,7 @@ test('REQ-AGENT-341 AC3: preserve the original contract, corrections and exact n
   contract.sections = [{ path: 'plan.md', heading: 'Phone' }, { path: 'requirements.md', heading: 'R-1: accessibility' }];
   args.candidate.after.metadata = { validation: { criteria: [], files: [] }, accepted: true };
   const { buildPacket, evidenceCurrent } = await api();
+  await recordChecks(args);
   const packet = buildPacket(args);
   assert.deepEqual(packet.criteria, contract.criteria);
   assert.deepEqual(packet.instructions, args.instructions);
@@ -126,6 +135,7 @@ test('REQ-AGENT-341 AC3: unsafe or incomplete sources never become silently trun
 test('REQ-AGENT-341 AC5: require complete, unique, attributed and supported verdicts', async t => {
   const { args } = input(t);
   const { buildPacket, assess } = await api();
+  await recordChecks(args);
   const packet = buildPacket(args);
   const decide = data => assess(packet, JSON.stringify(data));
   assert.equal(decide(reply(packet)).accepted, true);
@@ -153,6 +163,7 @@ test('REQ-AGENT-341 AC5: require complete, unique, attributed and supported verd
 test('REQ-AGENT-341 AC5: an agent cannot claim away missing or unsuccessful checks', async t => {
   const { args } = input(t);
   const { buildPacket, assess } = await api();
+  await recordChecks(args);
   for (const receipts of [[], args.receipts.slice(1), [{ ...args.receipts[0], ok: false }, args.receipts[1]],
     [{ ...args.receipts[0], output: '' }, args.receipts[1]]]) {
     const packet = buildPacket({ ...args, receipts });
@@ -214,6 +225,7 @@ test('REQ-AGENT-341 AC3/5: screen before retention and reject stale successes, d
   const { args } = input(t);
   const { buildPacket, assess, captureBaseline } = await api();
   assert.throws(() => captureBaseline(args.cwd, { ...args.original, subject: 'Authorization: Bearer SECRET_SENTINEL' }));
+  await recordChecks(args);
   const packet = buildPacket(args);
   const claim = reply(packet);
   const duplicate = JSON.stringify(claim).replace('{', '{"attempt":"wrong",');
@@ -232,13 +244,19 @@ test('REQ-AGENT-341 AC3/5: include only the named section of a long spec and req
   contract.sections = [{ path: 'spec.md', heading: 'Layout' }];
   const extra = { id: 'C', requirement: 'Fit portrait', edges: ['rotation'], check: 'verify rotation' };
   args.amendments = [{ ...args.original, metadata: { validation: { criteria: [extra] } } }];
+  await recordChecks(args);
   const packet = buildPacket(args);
   assert.doesNotMatch(JSON.stringify(packet), /not relevant/);
   assert.match(JSON.stringify(packet), /Portrait and landscape/);
   assert.equal(assess(packet, JSON.stringify(reply(packet))).accepted, false);
   args.receipts.push({ id: 'rotation', command: extra.check, ok: true, output: 'Portrait passed' });
+  await recordChecks(args);
   const corrected = buildPacket(args);
   assert.equal(assess(corrected, JSON.stringify(reply(corrected))).accepted, true);
+  put('spec.md', '## Layout\nPortrait, landscape and split screen.');
+  const stale = buildPacket(args);
+  assert.equal(assess(stale, JSON.stringify(reply(stale))).accepted, false);
+  assert.ok(!stale.evidence.some(e => e.kind === 'receipt'));
 });
 
 for (const omission of ['file', 'section', 'heading', 'none']) {
@@ -262,6 +280,7 @@ for (const omission of ['file', 'section', 'heading', 'none']) {
       assert.throws(() => buildPacket(args), /declar|contract|preserve|evidence/i);
       return;
     }
+    await recordChecks(args);
     const packet = buildPacket(args);
     assert.match(JSON.stringify(packet.evidence), /Tab order unchanged/);
     assert.match(JSON.stringify(packet.evidence), /Keep Tab accessible/);

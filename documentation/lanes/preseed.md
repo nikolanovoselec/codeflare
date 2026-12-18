@@ -119,16 +119,26 @@ The Pi extension does not infer completion or failure from turn settlement. Clas
 
 #### Task validation acceptance
 
-To verify [REQ-AGENT-341](../../sdd/spec/agents.md#req-agent-341-optional-todo-validation), use a disposable conversation in each Pi mode. Leave Loop and Goal off for the live checks.
+Check [activation](../../sdd/spec/agents.md#req-agent-341-optional-todo-validation) and [feedback](../../sdd/spec/agents.md#req-agent-344-validator-session-feedback-and-delivery) in disposable Default and Advanced conversations. Leave Loop and Goal off throughout.
 
 1. Run `/validator`. Expect paused. Complete a task without validation metadata. It should stay completed without a background check. On an incompatible image expect unavailable, not a successful enable.
-2. Run `/validator resume`. Confirm `/validator` reports enabled. In the writing Vibe Chat, check that the routes button agrees. Pause with the button and verify the terminal reports paused. Neither action changes Loop or Goal.
+2. Stay in the same writing Vibe Chat. Compare the `/validator` status notification with the routes button: paused initially, enabled after `/validator resume`, paused after clicking the button. Run `/validator` each time. Loop and Goal must stay off.
 3. Enable again. Follow the [Todo skill](../../preseed/agents/pi/skills/rpiv-todo/SKILL.md) to declare a small deliverable and named check. Run it while the task is in progress, complete the task and inspect its verdict in Todo.
 4. For feedback preservation, identify a reopened task and its reason before each reentry. Without a known reason, record preservation as **not exercised**, not passed. Still check activation.
 5. Reopen the conversation, fork it and try `/reload`, enabling before each change. Each entry must start paused. After `/validator resume`, verify the same task still shows its known reason. Compaction alone should preserve the current setting.
-6. Record the image revision, seed identity, mode and observed outcomes separately. Do not retain prompts, proof contents or private session files in deployment receipts.
+6. Test Terminal separately. A new writer starts paused, so a handoff cannot prove the button worked. Run `/validator` on entry, after `/validator resume` and after `/validator pause`. Expect paused, enabled and paused respectively, with Loop and Goal unchanged.
+7. Record the image revision, seed identity, mode and observed outcomes separately. Do not retain prompts, proof contents or private session files in deployment receipts.
 
 Use controlled fixtures, not a live provider, for the remaining checks. The [SDK test](../../host/__tests__/rpiv-todo-completion.test.js) inspects the isolated packet, holds A's verdict while B starts, then verifies A reopens on disk without displacing B. The [persisted SDK fork case](../../host/__tests__/pi-todo-validator.test.js) checks a known rejection reason across fork, resume and reload. That suite also covers scoped corrections, compaction, fresh attempts, stale results and all four Loop/Goal combinations. Run each file with the [focused Node runner](../../preseed/agents/claude/skills/safe-local-checks/SKILL.md). These results do not qualify a deployed image.
+
+#### Skill authoring routes
+
+Check [selective authoring](../../sdd/spec/agents.md#req-agent-345-selective-skill-authoring) in a disposable fixture. Record reads, proposed actions and outcomes. These checks do not publish a seed or establish managed adoption.
+
+1. Compare both mode inventories. Only Advanced includes [skill-authoring](../../preseed/agents/claude/skills/skill-authoring/SKILL.md). Search `skill:skill-authoring` in Pi: neither mode should offer it automatically.
+2. Explicitly request an audit of one fixture skill in Advanced. Expect findings and no edits. Of the authoring modules, only [optimization](../../preseed/agents/claude/skills/skill-authoring/references/optimization.md) should be needed.
+3. Request a [routing bundle](../../preseed/agents/claude/skills/skill-authoring/references/routing-bundles.md) with separate help and export paths. Export requires approval for the current target. Walk the draft: help must not load export. An unrelated import request must stop or redirect.
+4. Try “process this file” without specifying the operation. Expect a clarifying question, not an export. Enter export directly without approval, then resume with approval for another target. Both must stop before writing.
 
 <a id="vibe-goal-reminder-acceptance"></a>
 

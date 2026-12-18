@@ -107,10 +107,10 @@ async function fixture(t, { queued = false, missing = '', child = false, persist
   await emit('session_start', { reason: 'startup' });
   t.after(async () => { await emit('session_shutdown', { reason: 'quit' }); queues.delete(manager); bus.clear(); });
   let sequence = 0;
-  async function input(text, source = 'interactive') {
-    await emit('input', { source, text });
-    await emit('before_agent_start', { messageType: 'user', prompt: text, systemPrompt: ctx.getSystemPrompt() });
-    const message = { role: 'user', content: [{ type: 'text', text }], timestamp: Date.now() };
+  async function input(text, source = 'interactive', images = [], stored = { text, images }) {
+    await emit('input', { source, text, images });
+    await emit('before_agent_start', { messageType: 'user', prompt: text, images, systemPrompt: ctx.getSystemPrompt() });
+    const message = { role: 'user', content: [{ type: 'text', text: stored.text }, ...stored.images], timestamp: Date.now() };
     manager.appendMessage(message);
     await emit('message_end', { message });
   }
@@ -149,6 +149,163 @@ async function fixture(t, { queued = false, missing = '', child = false, persist
   return { manager, ctx, states, requests, messages, jobs, notices, cwd, control, emit, input, call, prepare, packet, settle,
     workflow, gate: () => globalThis[gateKey]?.get(manager), list: async () => (await call({ action: 'list' })).tasks };
 }
+
+test('REQ-AGENT-341 AC6/7: an unlabelled correction revokes delayed acceptance and its final wait', async t => {
+  const h = await fixture(t);
+  h.manager.appendCustomEntry('goal-state', { goal: { id: 'g', status: 'active' } });
+  h.workflow('goal', 'active');
+  await h.prepare();
+  await h.call(done);
+  await tick();
+  assert.equal(h.gate().hold('g'), true);
+  const correction = 'Correction: keep Send visible in landscape too.';
+  await h.input(correction);
+  await h.settle(0, true);
+  await h.emit('agent_settled');
+  assert.equal(h.gate().waiting(), false);
+  assert.deepEqual(h.messages, []);
+  assert.equal((await h.list())[0].status, 'pending');
+  await h.call({ action: 'update', id: 1, status: 'in_progress' });
+  await h.call(done);
+  assert.equal((await h.list())[0].status, 'in_progress');
+  await h.call({ command: check });
+  await h.call(done);
+  await tick();
+  assert.deepEqual(h.packet(1).instructions, [request, correction]);
+  await h.settle(1, true);
+  assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
+  assert.deepEqual(h.messages, []);
+});
+
+test('REQ-AGENT-341 AC3/6: an unlabelled correction invalidates a checking task and requires sibling clarification', async t => {
+  const h = await twoTasks(t);
+  await h.call({ command: check });
+  await h.call(done);
+  await tick();
+  await h.input('Correction: it must also work in landscape.');
+  await h.settle(0, true);
+  assert.deepEqual((await h.list()).map(task => task.status), ['pending', 'pending']);
+  for (const id of [1, 2]) {
+    await h.call({ action: 'update', id, status: 'in_progress' });
+    await h.call({ command: check });
+    await h.call({ ...done, id });
+    assert.match(h.states.at(-1).tasks.find(row => row.id === id).reason, /clarify|restate/i);
+  }
+  assert.equal(h.requests.length, 1);
+  const restated = 'Todo #1: keep Send visible in landscape.';
+  await h.input(restated);
+  await h.call({ command: check });
+  await h.call(done);
+  await tick();
+  assert.deepEqual(h.packet(1).instructions, [request, restated]);
+  await h.settle(1, true);
+  await h.call({ ...done, id: 2 });
+  assert.equal((await h.list())[1].status, 'in_progress');
+});
+
+const attachment = [{ type: 'image', data: 'PRIVATE_IMAGE_SENTINEL', mimeType: 'image/png' }];
+
+test('REQ-AGENT-341 AC3: captioned instructions require targeted text before approval', async t => {
+  const h = await fixture(t);
+  await h.input('Match the attached layout.', 'rpc', attachment);
+  await h.call(create);
+  await h.control('resume');
+  await h.call({ action: 'update', id: 1, status: 'in_progress' });
+  await h.emit('session_compact');
+  await h.input('Still follow the screenshot.');
+  await h.call({ command: check });
+  await h.call(done);
+  await tick();
+  assert.equal(h.requests.length, 0);
+  assert.match(h.states.at(-1).tasks[0].reason, /restate/i);
+  const text = 'Todo #1: place Send on the right, fully visible at 360px.';
+  await h.input(text);
+  await h.call(done);
+  assert.equal((await h.list())[0].status, 'in_progress');
+  await h.call({ command: check });
+  await h.call(done);
+  await tick();
+  assert.ok(h.packet(0).instructions.includes(text));
+  assert.doesNotMatch(JSON.stringify(h.requests[0].context), /PRIVATE_IMAGE_SENTINEL/);
+  await h.settle(0, true);
+  assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
+});
+
+test('REQ-AGENT-341 AC3/6: an image-only correction revokes a live check until restated', async t => {
+  const h = await fixture(t);
+  await h.prepare();
+  await h.call(done);
+  await tick();
+  await h.input('', 'interactive', attachment);
+  await h.settle(0, true);
+  assert.equal((await h.list())[0].status, 'pending');
+  await h.call({ action: 'update', id: 1, status: 'in_progress' });
+  await h.call({ command: check });
+  await h.call(done);
+  assert.equal(h.requests.length, 1);
+  assert.match(h.states.at(-1).tasks[0].reason, /restate/i);
+  const text = 'Todo #1: keep Send above the keyboard at 360px.';
+  await h.input(text);
+  await h.call({ command: check });
+  await h.call(done);
+  await tick();
+  assert.deepEqual(h.packet(1).instructions, [request, text]);
+  assert.doesNotMatch(JSON.stringify(h.requests[1].context), /PRIVATE_IMAGE_SENTINEL/);
+  await h.settle(1, true);
+  assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
+});
+
+test('REQ-AGENT-341 AC3/5: an SDK image hint cannot hide a correction or lend its task old proof', async t => {
+  const h = await fixture(t);
+  await h.prepare();
+  const caption = 'Todo #1: use the screenshot.';
+  await h.input(caption, 'rpc', attachment, { text: `${caption}\n\nImage could not be processed`, images: [] });
+  await h.call(done);
+  await tick();
+  assert.equal(h.requests.length, 0);
+  assert.match(h.states.at(-1).tasks[0].reason, /restate/i);
+  const text = 'Todo #1: keep Send above the keyboard at 360px.';
+  await h.input(text);
+  await h.call(done);
+  assert.equal((await h.list())[0].status, 'in_progress');
+  await h.call({ command: check });
+  await h.call(done);
+  await tick();
+  assert.deepEqual(h.packet(0).instructions, [request, text]);
+  await h.settle(0, true);
+  assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
+});
+
+test('REQ-AGENT-341 AC3/5: a check covers only the selected passages frozen at submission', async t => {
+  const h = await fixture(t);
+  await h.control('resume');
+  await h.input(request);
+  const plan = (fit, other) => writeFileSync(join(h.cwd, 'plan.md'), `## Fit\n${fit}\n## Other\n${other}`);
+  plan('Portrait', 'First');
+  const sections = [{ path: 'plan.md', heading: 'Fit' }];
+  await h.call({ ...create, metadata: { validation: { ...create.metadata.validation, sections } } });
+  await h.call({ action: 'update', id: 1, status: 'in_progress' });
+  await h.call({ command: check }, { output: 'Only portrait passed' });
+  plan('Portrait and landscape', 'First');
+  await h.call(done);
+  await tick();
+  if (h.requests.length) {
+    assert.ok(!h.packet(0).evidence.some(e => e.kind === 'receipt'));
+    await h.settle(0, true);
+  }
+  assert.notEqual((await h.list())[0].status, 'completed');
+  await h.call({ action: 'update', id: 1, status: 'in_progress' });
+  await h.call({ command: check }, { output: 'Both orientations passed' });
+  plan('Portrait and landscape', 'Unrelated change');
+  await h.call(done);
+  await tick();
+  const i = h.requests.length - 1;
+  assert.ok(h.packet(i).evidence.some(e => e.text?.includes('Portrait and landscape')));
+  assert.ok(h.packet(i).evidence.some(e => e.output === 'Both orientations passed'));
+  assert.doesNotMatch(JSON.stringify(h.packet(i)), /Unrelated change|Only portrait passed/);
+  await h.settle(i, true);
+  assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
+});
 
 for (const mode of ['default', 'advanced']) test(`REQ-AGENT-341 AC1: ${mode} seed loads its own opt-in validator`, async t => {
   const h = await fixture(t, { mode });
@@ -273,7 +430,7 @@ test('REQ-AGENT-341 AC3: batch-created tasks carry their own evidence across com
   assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
 });
 
-test('REQ-AGENT-341 AC7: after resume the agent can distinguish provisional work and reread the gap from Todo', async t => {
+test('REQ-AGENT-344 AC1: after resume the agent can distinguish provisional work and reread the gap from Todo', async t => {
   const h = await fixture(t);
   await h.prepare();
   assert.match(await h.call(done, { readText: true }), /checking/i);
@@ -437,7 +594,7 @@ test('REQ-AGENT-341 AC7: only the last acceptance releases a live final wait, ne
 });
 
 for (const loop of ['enabled', 'paused']) for (const goal of ['active', 'none']) {
-  test(`REQ-AGENT-341 AC7: ${loop} Loop and ${goal} Goal keep independent ownership`, async t => {
+  test(`REQ-AGENT-344 AC4: ${loop} Loop and ${goal} Goal keep independent ownership`, async t => {
     const h = await fixture(t);
     h.workflow('loop', loop);
     h.workflow('goal', goal);
@@ -549,7 +706,7 @@ test('REQ-AGENT-341 AC4: late queue registration enables only the owning manager
   assert.notEqual(h.states.at(-1).tasks[0]?.validation, 'accepted');
 });
 
-test('REQ-AGENT-341 AC7: a deferred correction reaches the next safe boundary once', async t => {
+test('REQ-AGENT-344 AC3: a deferred correction reaches the next safe boundary once', async t => {
   const h = await fixture(t);
   h.workflow('loop', 'enabled');
   await h.prepare();
@@ -564,7 +721,7 @@ test('REQ-AGENT-341 AC7: a deferred correction reaches the next safe boundary on
   assert.deepEqual(h.messages.map(m => [m.display, m.triggerTurn]), [[false, true]]);
 });
 
-test('REQ-AGENT-341 AC7: a completion batch cannot skip validation or interrupt a running tool', async t => {
+test('REQ-AGENT-344 AC3: a completion batch cannot skip validation or interrupt a running tool', async t => {
   const h = await fixture(t);
   h.workflow('loop', 'enabled');
   await h.prepare();
@@ -732,7 +889,7 @@ for (const mode of ['worktree', 'index']) test(`REQ-AGENT-341 AC5: a ${mode} exe
   assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
 });
 
-for (const change of ['amended', 'checking', 'accepted']) test(`REQ-AGENT-341 AC6/7: a deferred rejection cannot wake ${change} work`, async t => {
+for (const change of ['amended', 'checking', 'accepted']) test(`REQ-AGENT-344 AC4: a deferred rejection cannot wake ${change} work`, async t => {
   const h = await fixture(t);
   h.workflow('loop', 'enabled');
   await h.prepare();

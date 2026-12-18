@@ -358,7 +358,7 @@ The [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks the
 - In a Vibe workspace narrower than 1440 CSS px, open Files and return before sending a message. Files gets the full panel. An early native question remains reachable without typing a message.
 - At 1440 CSS px in a fresh browser profile, verify the Files pane is closed. Use **Expand workspace panel**, choose Files, and preview a file beside empty Chat. The open pane uses the normal frame height ([REQ-AGENT-305](../../sdd/spec/agents.md#req-agent-305-side-by-side-files-in-vibe)).
 - In empty Vibe, open the model and reasoning pickers and submit `/model`, `/login`, and `/advisor`. Each picker expands the frame without clipping or a second click.
-- For [Vibe Todo and composer fit](../../sdd/spec/agents.md#req-agent-320-vibe-todo-access-and-composer-fit), **Todo** is highlighted while any task is pending, in progress or still being checked.
+- For [Vibe Todo and composer fit](../../sdd/spec/agents.md#req-agent-320-vibe-todo-access-and-composer-fit), **Todo** stays highlighted for pending or in-progress tasks and for completed tasks marked **Checking** or **Unverified**. <!-- @impl: image/pi-web/handoff-extension.ts::readTodoState -->
 <a id="vibe-todo-popup-acceptance"></a>
 
 - Type an unsent draft, then open **Todo**. Verify only the current branch's tasks, statuses, open blockers and optional validation feedback appear. Opening preserves the draft and starts no turn.
@@ -366,7 +366,9 @@ The [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks the
 - The [wrapper test](../../web-ui/src/__tests__/components/PiWebChat.test.tsx) simulates WebSocket messages and missing replies. It checks request retirement, the single reconnect, and how Chat receives fresh flags.
 - The [packaged Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) injects confirmation and exhaustion into the document. It checks that the popup requests a fresh view after the first timeout but stays unavailable after exhaustion, even when controls recover.
 - The [Host wire test](../../host/__tests__/session-wire-protocol.test.js) controls writer evidence over a real local WebSocket. It checks same-socket reconfirmation of unchanged flags and ordinary revocation while refresh is pending.
-- With Validator off and no open tasks, including completed-only conversations, click inactive **Todo**. It skips the popup and appends `create todos from open work and unfinished tasks, delete completed tasks` without sending or deleting tasks. An unsuccessful popup read shows **Tasks unavailable**.
+- In a disposable fixture, interrupt the last check by restoring its saved **Checking** state without a verdict. Open **Todo**. The completed row must remain accessible as **Unverified**, never **Accepted**.
+- With Validator off and no tasks or only settled completions, click inactive **Todo**. It skips the popup and appends `create todos from open work and unfinished tasks, delete completed tasks` without sending or deleting tasks.
+- An unsuccessful popup read shows **Tasks unavailable**.
 - With open tasks, the header **+ New Task** icon appends `create a new todo task: `, including the trailing space.
 - The header **Update Tasks** icon appears only with open tasks. With Validator off it appends `update and consolidate tasks if necessary, delete completed tasks`. Both actions close the popup and focus the editor without sending.
 - Enable Validator and repeat inactive **Todo** and **Update Tasks**. Preserve the draft, newline and each prefix; expect the suffix `delete only completed tasks accepted by Validator`. Verify editor focus without sending or deleting tasks.

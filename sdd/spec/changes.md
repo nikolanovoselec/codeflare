@@ -6,9 +6,12 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-18
 
+- REQ-AGENT-341 and REQ-AGENT-344: withdraw pending approval on a correction, require targeted text for ambiguous or image instructions and bind each check to its selected passages. Retain findings without restarting stopped work.
+- REQ-AGENT-345: keep Advanced skill authoring explicit, audits read-only and bundle handoffs limited to applicable procedures with verified prerequisites.
+
 - REQ-AGENT-158 and REQ-AGENT-220: keep the questionnaire registered but inactive on ordinary prompts even with a UI attached. Reject changes to its pinned activation policy before preparing any package files.
 
-- REQ-AGENT-342: warn the root Pi agent privately at 95% local byte or inode use, even while idle. Limit further writes and protect unverified data without waking Goal or Loop.
+- REQ-AGENT-342: privately warn the root Pi agent, including in user forks, at 95% local byte or inode use, even while idle. Limit further writes and protect unverified data without waking Goal or Loop.
 
 - REQ-AGENT-052: isolate disposable Node and Vitest fixtures from the persistent session compile cache.
 

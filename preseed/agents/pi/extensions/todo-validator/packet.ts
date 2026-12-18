@@ -17,7 +17,8 @@ export interface Task {
   metadata?: Record<string, unknown>;
 }
 export interface Candidate { toolCallId: string; before: Task; after: Task }
-export interface Receipt { id: string; command: string; ok: boolean; output: string }
+interface Receipt { id: string; command: string; ok: boolean; output: string }
+export interface ObservedReceipt extends Receipt { artifacts: string }
 interface Criterion { id: string; requirement: string; edges: string[]; check: string }
 interface Section { path: string; heading: string }
 interface Contract { criteria: Criterion[]; files: string[]; sections?: Section[] }
@@ -50,7 +51,7 @@ interface Input {
   amendments?: Task[];
   repair?: number; // Index of the first usable declaration in amendments, never a replacement original.
   previous?: string;
-  receipts: Receipt[];
+  receipts: ObservedReceipt[];
   baseline?: Baseline;
 }
 export interface Packet extends Omit<Input, 'receipts'> { criteria: Criterion[]; evidence: Evidence[] }
@@ -391,12 +392,16 @@ function declaration(input: Pick<Input, 'original' | 'repair' | 'amendments'>) {
   return declaredTask(original, update);
 }
 
-// Git blob IDs omit mode. A chmod can change a check's result without changing its bytes.
+// Bind the selected passages, not entire documents. Blob IDs alone omit executable mode.
+function proofKey({ scope, files }: ReturnType<typeof snapshot>, docs: ReturnType<typeof passages>) {
+  return hash(JSON.stringify([scope, files.map(({ index, worktree }) => [index, worktree]), docs]));
+}
+
 export function proofIdentity(cwd: string, task: Task) {
   return guarded(() => {
     screen({ cwd, task });
-    const { files, scope } = snapshot(cwd, task, contractFor(cwd, task).files, 'creation');
-    return hash(JSON.stringify([scope, files.map(({ index, worktree }) => [index, worktree])]));
+    const { files, sections } = contractFor(cwd, task);
+    return proofKey(snapshot(cwd, task, files, 'creation'), passages(cwd, sections));
   });
 }
 
@@ -423,8 +428,13 @@ export function buildPacket(args: Input): Packet {
     requireProof(Array.isArray(receipts) && receipts.length <= 64 && receipts.every(r => nonempty(r.id) && nonempty(r.command)
       && typeof r.ok === 'boolean' && typeof r.output === 'string') && unique(receipts.map(r => r.id)), 'Invalid tool evidence.');
     const checks = new Set(criteria.map(c => c.check));
-    const results = receipts.filter(r => checks.has(r.command)).map(({ id, command, ok, output }) => ({ kind: 'receipt' as const, id, command, ok, output }));
-    const evidence: Evidence[] = [...passages(cwd, sections), ...snapshot(cwd, original, files, 'completion', baseline).files, ...results];
+    // Compare with the exact evidence sent to the evaluator, not a separate preflight read.
+    const docs = passages(cwd, sections);
+    const submitted = snapshot(cwd, original, files, 'completion', baseline);
+    const identity = proofKey(submitted, docs);
+    const results = receipts.filter(r => checks.has(r.command) && r.artifacts === identity)
+      .map(({ id, command, ok, output }) => ({ kind: 'receipt' as const, id, command, ok, output }));
+    const evidence: Evidence[] = [...docs, ...submitted.files, ...results];
     requireProof(unique(evidence.map(e => e.id)), 'Ambiguous evidence IDs.');
     const packet: Packet = { ...input, criteria, evidence };
     requireProof(Buffer.byteLength(JSON.stringify(packet)) <= PACKET, 'Reduce the evidence scope. The packet exceeds 256 KiB.');

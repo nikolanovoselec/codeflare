@@ -32,8 +32,8 @@ export default function diskPressure(pi: ExtensionAPI) {
   pi.on('session_shutdown', () => dispose?.());
   pi.on('session_start', (_, ctx) => {
     dispose?.();
-    const header = ctx.sessionManager.getHeader();
-    if (!header || header.parentSession) return;
+    // User forks also have a parentSession. Only subagents register ask_parent.
+    if (!ctx.sessionManager.getHeader() || pi.getAllTools().some(tool => tool.name === 'ask_parent')) return;
     const file = ctx.sessionManager.getSessionFile();
     const sessions = file ? dirname(file) : ctx.sessionManager.getSessionDir();
     const paths: [string, string][] = [['workspace', ctx.cwd], ['temp', tmpdir()]];

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { ExtensionAPI, ExtensionContext, SessionEntry } from '@earendil-works/pi-coding-agent';
 import { evaluate } from './agent.ts';
-import { buildPacket, captureBaseline, declaredTask, evidenceCurrent, mergedCriteria, proofIdentity, safeText, type Baseline, type Candidate, type Packet, type Receipt, type Task } from './packet.ts';
+import { buildPacket, captureBaseline, declaredTask, evidenceCurrent, mergedCriteria, proofIdentity, safeText, type Baseline, type Candidate, type Packet, type ObservedReceipt, type Task } from './packet.ts';
 
 const journal = 'codeflare:todo-validation';
 const native = 'rpiv-todo-state';
@@ -111,17 +111,17 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
   const results = new Map<number, Feedback>();
   const versions = new Map<number, string>();
   const jobs = new Map<number, Attempt>();
-  const proof = new Map<number, Map<string, { receipt: Receipt; artifacts: string }>>();
+  const proof = new Map<number, Map<string, ObservedReceipt>>();
   // The feedback object identifies this particular verdict, even across identical retries.
   const notices = new Map<number, { content: string; verdict?: Feedback }>();
-  // Before opt-in remember only the source entry IDs of actual user input in
-  // this live session. Never infer a task's instructions from intervening chat.
-  const userInputs = new Set<string>();
+  // Remember only real input IDs and whether the user must restate unsupported content.
+  const userInputs = new Map<string, boolean>();
   let enabled = false, ready = false;
   let dispose: (() => void) | undefined;
   let held: string | undefined;
   let loop = false, goal = false;
-  let inputHash: string | undefined, latest: string | undefined;
+  let pendingInput: { hash: string; length: number; images: boolean } | undefined;
+  let latest: string | undefined;
   const queue = () => shared[queueKey]?.get(manager);
   const available = () => !!register && !!queue();
   const save = (data: RecordEntry) => pi.appendEntry(journal, structuredClone(data));
@@ -272,25 +272,25 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     const binding = bindings.get(id);
     const schedule = queue();
     const previous = results.get(id)?.reason;
-    const captured = [...(proof.get(id)?.values() ?? [])];
+    const receipts = [...(proof.get(id)?.values() ?? [])];
     const attempt = randomUUID();
     try {
       if (!schedule || !binding || !binding.baseline) throw new Error('Missing contract');
       if (binding.ambiguous) {
-        const reason = `Clarify task scope. Restate the complete correction as “Todo #${id}: …” before rerunning checks.`;
+        const reason = `Clarify task scope. Restate the complete instructions in text as “Todo #${id}: …” before rerunning checks.`;
         if (previous !== reason) feedback({ id, validation: 'unverified', reason }, attempt, digest(candidate.before));
         return { allow: false, reason };
       }
       const refs = new Map(manager.getBranch().map(e => [e.id, e]));
-      const { original, amendments, source } = declarations(binding, refs);
-      const state = proofIdentity(cwd, source);
-      const receipts = captured.filter(r => r.artifacts === state).map(r => r.receipt);
+      const { original, amendments } = declarations(binding, refs);
       const dependencies = new Set([original, candidate.before, candidate.after].flatMap(t => t.blockedBy ?? []));
       const packet = buildPacket({ cwd, attempt, candidate, original, amendments, previous, baseline: binding.baseline, repair: binding.repair,
         instructions: binding.inputs.map(ref => instruction(refs.get(ref)) ?? ''),
         dependencies: current(manager).tasks.filter(t => dependencies.has(t.id)), receipts,
       });
-      if (previous && !receipts.length) return { allow: false, reason: `Rerun the declared checks before resubmitting. ${previous}` };
+      if (previous && !packet.evidence.some(e => e.kind === 'receipt')) {
+        return { allow: false, reason: `Rerun the declared checks before resubmitting. ${previous}` };
+      }
       return { allow: true, onCommitted: reopen => launch(packet, reopen, schedule) };
     } catch (error) {
       const reason = error instanceof Error && error.name === 'EvidenceError' ? error.message :
@@ -301,6 +301,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
   };
 
   function newBinding(id: number, source: string, input?: string): Binding {
+    if (input && userInputs.get(input)) return { id, source, inputs: [], updates: [], ambiguous: true };
     return { id, source, inputs: input ? [input] : [], updates: [] };
   }
   function amend(binding: Binding, task: Task, ref: string) {
@@ -381,30 +382,38 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     publish();
   }
   function rememberInput() {
-    if (!inputHash) return;
+    if (!pendingInput) return;
     const user = manager.getBranch().findLast(e => e.type === 'message' && e.message.role === 'user');
-    const text = userText(user);
-    if (!user || !text || digest(text) !== inputHash) return;
-    inputHash = undefined;
+    if (user?.type !== 'message' || user.message.role !== 'user') return;
+    const stored = userText(user)!;
+    // Pi may append image processing hints even when it discards the image.
+    // Match the original caption only; hints cannot identify a task or supply proof.
+    const { length, hash, images } = pendingInput;
+    const text = stored.slice(0, length);
+    if (digest(text) !== hash || (stored !== text && !(images && stored.startsWith('\n\n', length)))) return;
+    pendingInput = undefined;
+    const parts = user.message.content;
+    const unsupported = images || (Array.isArray(parts) && parts.some(part => part.type !== 'text'));
+    if (!text && !unsupported) return;
     const tasks = current(manager).tasks.filter(t => open(t) || jobs.has(t.id));
     const ids = tasks.length ? correctionTargets(text, tasks) : new Set<number>();
-    const targets = tasks.filter(t => ids.size ? ids.has(t.id) : open(t));
+    const targets = ids.size ? tasks.filter(t => ids.has(t.id)) : tasks;
     const ambiguous = ids.size > 1 || targets.length > 1;
-    // Only explicit corrections can affect paused or already-checking work.
-    // Never reuse an addressed message as the source for a later creation.
+    // Paused chat is not an implicit correction. A checking task still owns
+    // its instructions even though its native row is already completed.
     if (!ids.size && (!enabled || !ambiguous)) {
       latest = user.id;
-      userInputs.add(user.id);
+      userInputs.set(user.id, unsupported);
     }
     if (!targets.length || (!enabled && !ids.size)) return;
     const paused = !enabled ? creationBindings() : undefined;
     for (const task of targets) {
       const binding = (paused ?? bindings).get(task.id);
-      if (!binding?.inputs.length || binding.inputs.includes(user.id)) continue;
-      if (ambiguous) {
+      if (!binding || (!binding.inputs.length && !binding.ambiguous) || binding.inputs.includes(user.id)) continue;
+      if (ambiguous || unsupported) {
         binding.ambiguous = true;
       } else {
-        if (binding.ambiguous && !ids.size) continue;
+        if (binding.ambiguous && (!ids.size || !safeText(text) || !/:\s*\S/u.test(text))) continue;
         delete binding.ambiguous;
         binding.inputs.push(user.id);
       }
@@ -417,7 +426,8 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       // The user has already delivered this correction. Revoke the frozen
       // attempt without sending a duplicate follow-up or waking a final wait.
       const reopened = cancel(task.id, digest(task) === job.version);
-      const reason = ambiguous ? 'Clarify task scope and rerun checks.' : 'Instructions changed. Reread the correction and rerun checks.';
+      const reason = binding.ambiguous ? `Restate the complete instructions in text for Todo #${task.id} and rerun checks.`
+        : 'Instructions changed. Reread the correction and rerun checks.';
       feedback({ id: task.id, validation: reopened ? 'reopened' : 'unverified', reason }, job.packet.attempt,
         reopened ? digest({ ...task, status: 'pending' }) : digest(task));
     }
@@ -431,7 +441,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
   function restore() {
     stop(false);
     bindings.clear(); results.clear(); versions.clear();
-    inputHash = latest = undefined;
+    pendingInput = latest = undefined;
     enabled = false;
     const branch = manager.getBranch();
     const { tasks } = current(manager);
@@ -475,8 +485,8 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       const gaps = [...results.values()].filter(r => r.reason).map(r => `#${r.id}: ${r.reason}`);
       ctx.ui.notify([`Validator ${state}. /validator resume | pause`, ...gaps].join('\n'), available() ? 'info' : 'warning');
     },
-    input(text: string) {
-      inputHash = digest(text);
+    input(text: string, images: boolean) {
+      pendingInput = { hash: digest(text), length: text.length, images };
       latest = undefined;
     },
     guard(name: string, callId: string, nested: boolean) {
@@ -518,7 +528,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
           if (!mergedCriteria(original, amendments, task).some(c => c.check === command)) continue;
           observed = proofIdentity(cwd, source);
         } catch { continue; } // Admission reports missing or invalid declarations.
-        receipts.set(command, { receipt: { id: `result/${id}`, command, ok, output }, artifacts: observed });
+        receipts.set(command, { id: `result/${id}`, command, ok, output, artifacts: observed });
         proof.set(task.id, receipts);
       }
     },
@@ -561,7 +571,7 @@ export default function todoValidator(pi: ExtensionAPI) {
     description: 'Show Validator status or control independent Todo checks (resume, pause)',
     handler: async (args, ctx) => { if (ctx.sessionManager === owner?.manager) owner.control(args); },
   });
-  pi.on('input', event => { if (event.source !== 'extension') owner?.input(event.text); });
+  pi.on('input', event => { if (event.source !== 'extension') owner?.input(event.text, !!event.images?.length); });
   pi.on('before_agent_start', event => owner?.hint(event.systemPrompt));
   pi.on('message_end', event => { if (event.message.role === 'user') owner?.rememberInput(); });
   pi.on('tool_call', event => owner?.guard(event.toolName, event.toolCallId, !!event.parentToolCallId));
