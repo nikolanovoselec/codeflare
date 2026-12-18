@@ -649,10 +649,10 @@ Test-method and deployed-runtime evidence have distinct scope; see [Lifecycle ev
 
 **Constraints:**
 
-- At default scale, leave 12 px between inline labels and values on both surfaces, including Transcript and Repos. <!-- @impl: web-ui/src/styles/session-stat-card.css::.stat-card__metric --> <!-- @impl: web-ui/src/styles/session-stat-card.css::.session-stat-card__details --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkSessionCard) -->
+- Leave 0.75rem between inline labels and values on both surfaces, including Transcript and Repos. <!-- @impl: web-ui/src/styles/session-stat-card.css::.stat-card__metric --> <!-- @impl: web-ui/src/styles/session-stat-card.css::.session-stat-card__details --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkSessionCard) -->
 - Show CPU against 100% without clamping (e.g. `18/100%`), keeping `...` for missing readings. <!-- @impl: web-ui/src/components/SessionStatCard.tsx::SessionStatCard --> <!-- @test: web-ui/src/__tests__/components/SessionStatCard.test.tsx (shows the CPU reference without clamping or inventing a reading for %s) -->
 - Never expose repository names on cards, read transcript bodies for display, wake containers or perform storage recovery during batch polling.
-- On both surfaces, resource and resume text matches GitHub Latest repository names (14 px at default scale), and resource icons match its 16 px icons. <!-- @impl: web-ui/src/styles/session-stat-card.css::.session-stat-card__body --> <!-- @impl: web-ui/src/styles/session-stat-card.css::.stat-card__metric-label --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkSessionCard) -->
+- On both surfaces, resource and resume text matches GitHub Latest repository names (0.875rem), and resource icons match its 16 px icons. <!-- @impl: web-ui/src/styles/session-stat-card.css::.session-stat-card__body --> <!-- @impl: web-ui/src/styles/session-stat-card.css::.stat-card__metric-label --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkSessionCard) -->
 
 **Priority:** P0
 

@@ -882,6 +882,20 @@ describe('REQ-GITHUB-002 / REQ-GITHUB-007: GET /api/github/repos', () => {
 // ─── GET /connect (REQ-GITHUB-001 / 002) ────────────────────────────────────
 
 describe('GET /api/github/connect', () => {
+  it.each([
+    ['onboarding', '/app/onboarding'],
+    ['https://outside.example', '/app/'],
+  ])('REQ-AUTH-015: GitHub returns only to the signed connect surface for %s', async (from, path) => {
+    const app = createTestApp({ OAUTH_CLIENT_ID: 'oauth-cid', OAUTH_CLIENT_SECRET: 'oauth-sec', OAUTH_JWT_SECRET: 'state-secret' });
+    const start = await app.request(`/api/github/connect?from=${encodeURIComponent(from)}&tier=minimal`);
+    const state = new URL(start.headers.get('location')!).searchParams.get('state')!;
+    mockFetch.mockResolvedValueOnce(ok({ access_token: 'gho_added_grant' })).mockResolvedValueOnce(ok({ login: 'octo' }));
+    const result = await app.request(`/auth/github/connect/callback?code=code&state=${encodeURIComponent(state)}&from=onboarding`);
+    const location = new URL(result.headers.get('location')!);
+    expect(location.pathname).toBe(path);
+    expect(location.search).toBe('?github=connected');
+  });
+
   it('redirects to the provider authorize URL with a signed state + connect callback', async () => {
     const res = await createTestApp(ENT).request('/api/github/connect');
     expect(res.status).toBe(302);

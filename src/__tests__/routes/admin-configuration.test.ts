@@ -398,6 +398,21 @@ describe('REQ-SETUP-032: independent deployment branding', () => {
     expect((await save(app, { title: 'No' })).status).toBe(401);
   });
 
+  it('limits UI scale to the five admin choices and rejects invalid edits atomically', async () => {
+    const { app } = createApp({ USAGE_DB: brandingDb });
+    expect(await (await app.request(path)).json()).toMatchObject({ uiScale: 90 });
+    for (const uiScale of [80, 90, 100, 110, 120]) {
+      expect(await (await save(app, { uiScale })).json()).toMatchObject({ uiScale });
+    }
+    for (const uiScale of [null, 79, 95, 121, '90', '90%']) {
+      expect((await save(app, { title: 'Invalid', uiScale })).status).toBe(400);
+    }
+    mockRole = 'user';
+    expect((await save(app, { uiScale: 90 })).status).toBe(403);
+    mockRole = 'admin';
+    expect(await (await app.request(path)).json()).toMatchObject({ uiScale: 120, title: '' });
+  });
+
   it('persists only supported font choices and preserves independent branding edits', async () => {
     const { app } = createApp({ USAGE_DB: brandingDb });
     for (const fontFamily of [
@@ -418,7 +433,7 @@ describe('REQ-SETUP-032: independent deployment branding', () => {
   it('saves and clears branding independently without touching DNS', async () => {
     const { app, kv } = createApp({ USAGE_DB: brandingDb });
     await kv.put(SETUP_KEYS.CUSTOM_DOMAIN, 'admin.example.com');
-    const blank = { title: '', accentColor: '', iconVersion: '', fontFamily: '', tipsDefault: false, tipsRevision: 0 };
+    const blank = { title: '', accentColor: '', iconVersion: '', fontFamily: '', uiScale: 90, tipsDefault: false, tipsRevision: 0 };
     expect(await (await app.request(path)).json()).toEqual(blank);
     expect((await save(app, { title: '  Studio  ' })).status).toBe(200);
     const result = await save(app, { accentColor: '#112233' });
@@ -439,7 +454,7 @@ describe('REQ-SETUP-032: independent deployment branding', () => {
     expect(iconVersion).toMatch(/^[a-f0-9]{64}$/);
     const edits = await Promise.all([save(app, { icon: '' }), save(app, { title: 'New' })]);
     expect(edits.map(response => response.status)).toEqual([200, 200]);
-    expect(await (await app.request(path)).json()).toEqual({ title: 'New', accentColor: '#123456', iconVersion: '', fontFamily: '', tipsDefault: false, tipsRevision: 0 });
+    expect(await (await app.request(path)).json()).toEqual({ title: 'New', accentColor: '#123456', iconVersion: '', fontFamily: '', uiScale: 90, tipsDefault: false, tipsRevision: 0 });
     expect((await app.request('/branding/icon/' + iconVersion)).status).toBe(404);
   });
 
@@ -463,6 +478,6 @@ describe('REQ-SETUP-032: independent deployment branding', () => {
     expect((await app.request('/branding/icon/' + version)).status).toBe(404);
     expect(await upload('')).toBe('');
     expect((await app.request('/branding/icon/' + replacement)).status).toBe(404);
-    expect(await (await app.request(path)).json()).toEqual({ title: 'Team', accentColor: '', iconVersion: '', fontFamily: '', tipsDefault: false, tipsRevision: 0 });
+    expect(await (await app.request(path)).json()).toEqual({ title: 'Team', accentColor: '', iconVersion: '', fontFamily: '', uiScale: 90, tipsDefault: false, tipsRevision: 0 });
   });
 });

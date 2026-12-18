@@ -1479,7 +1479,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
   });
 
   it('REQ-AGENT-300: inherits branding only without a current personal choice', () => {
-    const blank = { tipsDefault: false, tipsRevision: 0, fontFamily: '', title: '', accentColor: '', iconVersion: '' } as const;
+    const blank = { tipsDefault: false, tipsRevision: 0, uiScale: 90, fontFamily: '', title: '', accentColor: '', iconVersion: '' } as const;
     const visible = () => screen.queryByTestId('tips-card') !== null;
     try {
       (sessionStore as any)._setTips({});
@@ -1868,11 +1868,11 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     const logo = document.querySelector('.header-logo')!;
     expect(logo.querySelector('img,svg')).toBeNull();
     try {
-      applyBranding({ tipsDefault: false, tipsRevision: 0, fontFamily: '', title: 'Studio', accentColor: '', iconVersion: 'a'.repeat(64) });
+      applyBranding({ tipsDefault: false, tipsRevision: 0, uiScale: 90, fontFamily: '', title: 'Studio', accentColor: '', iconVersion: 'a'.repeat(64) });
       expect(logo).toHaveTextContent('Studio');
       expect(logo.querySelector('img')).toHaveAttribute('src', '/api/branding/icon/' + 'a'.repeat(64));
     } finally {
-      applyBranding({ tipsDefault: false, tipsRevision: 0, fontFamily: '', title: '', accentColor: '', iconVersion: '' });
+      applyBranding({ tipsDefault: false, tipsRevision: 0, uiScale: 90, fontFamily: '', title: '', accentColor: '', iconVersion: '' });
     }
     expect(logo).toHaveTextContent('CODEFLARE');
     expect(logo.querySelector('img,svg')).toBeNull();

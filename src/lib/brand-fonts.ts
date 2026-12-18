@@ -5,3 +5,7 @@ export const brandFonts = [
   'nunito-sans', 'source-serif-4', 'lora', 'ibm-plex-mono', 'fira-code',
 ] as const;
 export type BrandFont = typeof brandFonts[number];
+
+export const uiScales = [80, 90, 100, 110, 120] as const;
+export type UiScale = typeof uiScales[number];
+export const defaultUiScale = 90;

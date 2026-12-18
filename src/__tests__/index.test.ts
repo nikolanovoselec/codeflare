@@ -506,6 +506,10 @@ describe('Edge-level setup redirect', () => {
     expect(await launch()).toContain('data-brand-font="source-serif-4"');
     await patchBranding(brandingDb, { fontFamily: '' });
     expect(await launch()).not.toContain('data-brand-font');
+    await patchBranding(brandingDb, { uiScale: 110 });
+    expect(await launch()).toContain('data-brand-scale="110"');
+    await patchBranding(brandingDb, { uiScale: 90 });
+    expect(await launch()).not.toContain('data-brand-scale');
   });
 
   it('REQ-SETUP-034: deliver safe branding before the startup script without stale HTML validators', async () => {

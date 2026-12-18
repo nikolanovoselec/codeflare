@@ -250,9 +250,9 @@ Check centering without an active [repository restore notice](#repository-restor
 - Check equal-width, square, full-height accent edges: right for prompts, left for ordinary agent replies.
 - With Events hidden at phone width, check for an 8 px gap between prompts or saved questionnaires and adjacent agent replies, including across hidden rows ([REQ-AGENT-321 AC4](../../sdd/spec/agents.md#req-agent-321-vibe-transcript-speaker-presentation)).
 - With Events hidden, check for 3 px of empty space and no divider between a saved questionnaire and the next prompt, including when hidden system and Events rows fall between them ([REQ-AGENT-326 AC1](../../sdd/spec/agents.md#req-agent-326-vibe-history-and-events-spacing)).
-- For [Vibe text size](../../sdd/spec/agents.md#req-agent-322-vibe-text-size), check 14 CSS px in the header, tabs, notices, transcript, expanded events and Message Info, composer and footer. Include shell and compaction hints and notice sources and paths.
-- Attach a non-image file. Check that its filename is 14 CSS px and does not overlap the file-type badge.
-- Check that attachment errors and prompt-chip errors are 14 CSS px. The [packaged browser fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) shows how to render both states with disposable inputs.
+- For [Vibe text size](../../sdd/spec/agents.md#req-agent-322-vibe-text-size), at 100% UI scale check 14 CSS px (12.6 at 90%) in the header, tabs, notices, transcript, expanded events and Message Info, composer and footer. Include shell and compaction hints and notice sources and paths.
+- Attach a non-image file. Check that its filename is 14 CSS px at 100% and does not overlap the file-type badge.
+- Check that attachment errors and prompt-chip errors are 14 CSS px at 100%. The [packaged browser fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) shows how to render both states with disposable inputs.
 - With default branding, verify JetBrains Mono loads from the app origin. Switch from Codeflare to a retained theme and back.
 - Repeat with a [custom font](configuration.md#branding-and-domain). Messages, composer, menus, dialogs and footer follow the selection. Code stays monospaced. Icon dimensions and text weights stay unchanged.
 - Above the phone breakpoint, compare workspace widths of 760 and 761 CSS px at a height above 480 px. Expect 12 px gutters plus safe-area insets at 760 px and proportional sizing at 761 px.
@@ -350,9 +350,9 @@ The [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks the
 - For direct and nested questionnaire summaries, check the user tint, right-aligned text, and selected right accent live and after reopening ([REQ-AGENT-324 AC1](../../sdd/spec/agents.md#req-agent-324-vibe-saved-questionnaire-presentation)).
 - For direct and nested questionnaire summaries, check live and after reopening that the `…` trigger overlays the lower left at the same position as the prompt trigger ([REQ-AGENT-324 AC2](../../sdd/spec/agents.md#req-agent-324-vibe-saved-questionnaire-presentation)).
 - Check the open questionnaire popup separately in the [history menu check](#vibe-history-menu-check).
-- On mobile, open the composer attachment menu and check that Photos, Camera, and Files each use 14 CSS px ([REQ-AGENT-322 AC1](../../sdd/spec/agents.md#req-agent-322-vibe-text-size)).
-- Check saved questionnaire questions and answers for regular 14 px soft white, a semibold title and gray answer labels. The hint and event details are dimmer ([REQ-AGENT-322 AC1–3](../../sdd/spec/agents.md#req-agent-322-vibe-text-size)).
-- Compare the badge above the composer before and after applying Vibe styling, at the same viewport and running-tool state. Position and height stay unchanged; the label’s computed font size is 12 CSS px ([REQ-AGENT-322 AC4](../../sdd/spec/agents.md#req-agent-322-vibe-text-size)).
+- On mobile, open the composer attachment menu and check that Photos, Camera, and Files each use 14 CSS px at 100% ([REQ-AGENT-322 AC1](../../sdd/spec/agents.md#req-agent-322-vibe-text-size)).
+- Check saved questionnaire questions and answers for regular 14 px soft white at 100%, a semibold title and gray answer labels. The hint and event details are dimmer ([REQ-AGENT-322 AC1–3](../../sdd/spec/agents.md#req-agent-322-vibe-text-size)).
+- Compare the badge above the composer before and after applying Vibe styling, at the same viewport and running-tool state. Position and height stay unchanged; the label’s computed font size is 12 CSS px at 100% ([REQ-AGENT-322 AC4](../../sdd/spec/agents.md#req-agent-322-vibe-text-size)).
 - Verify the session-start summary has top padding and the controls remain usable ([REQ-AGENT-282 AC7](../../sdd/spec/agents.md#req-agent-282-stock-pi-chat-navigation-and-footer-defaults)).
 - Open fresh Chat with its side pane and keyboard closed. Verify zero-height history and a usable composer. Without an [active notice](#repository-restore-notice), the header touches the frame on wider screens; only the panel centers below the phone header ([REQ-AGENT-287](../../sdd/spec/agents.md#req-agent-287-empty-and-restored-vibe-layout)).
 - Send the first message with the keyboard closed. Verify Chat grows up and down without replacing the frame or losing composer focus.
@@ -377,7 +377,7 @@ The [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks the
 - Type or tap a workflow button immediately. The first input should work and dismiss the hints. Check Send and Stop with and without hints.
 - Hover over Todo, Validator, Loop and Goal with and without hints. Each [button title](../../sdd/spec/agents.md#req-agent-320-vibe-todo-access-and-composer-fit) should explain its action.
 - Turn the switch off. Expect no hints on Vibe entry, return or composer focus, or when opening the touch keyboard in Terminal. Re-enable it and verify both surfaces show their hints again without a reload.
-- Compare both surfaces with the default font and a different **Administration → Branding** font, then reset it. Both use the configured interface family at 11 CSS px, weight 500 and 16.5 px line height.
+- Compare both surfaces with the default font and a different **Administration → Branding** font, then reset it. Both use the configured interface family at 0.6875rem, weight 500 and 1.5 line height.
 - Check both surfaces for uppercase white text on 80% black, 2 px × 8 px padding and 4 px corners. See [Terminal and editor fonts](#check-terminal-and-editor-fonts) for the separate fixed-width check.
 
 <a id="vibe-todo-popup-acceptance"></a>
@@ -447,7 +447,9 @@ Dismiss the keyboard and compare the frame bounds to the starting size. Check th
 
 1. For [REQ-SETUP-034 AC5](../../sdd/spec/setup.md#req-setup-034-workspace-branding-presentation), record the test deployment’s [branding font](configuration.md#branding-and-domain). With default branding, display `iiii` and `WWWW` on separate lines in a terminal and a VS Code editor. Record each surface’s font family, size and column alignment.
 2. Save Georgia and reload at unchanged zoom. Verify the Dashboard changes family. In both terminal and editor, confirm the family and size match their respective baselines and both lines end at the same column.
-3. Restore the original branding font. Mark any unavailable surface unverified.
+3. Save IBM Plex Mono, Fira Code and System monospace in turn. Reload each time and confirm the selected family in Terminal, fixed columns and an unchanged IDE editor.
+4. Compare 80%, 90%, 100%, 110% and 120% at the same browser zoom. Terminal and Vibe body text should measure 11.2, 12.6, 14, 15.4 and 16.8 CSS px respectively. Check typing, wrapping and the last visible row after resizing. Compare Terminal and Vibe captions and confirm the mobile controls remain usable.
+5. Restore the original branding font and scale. Mark any unavailable surface unverified.
 
 #### Check accent preferences
 
@@ -667,7 +669,7 @@ For [REQ-AGENT-303](../../sdd/spec/agents.md#req-agent-303-session-surfaces-afte
 
 At 390px verify the icon-only dropdown sits before Profile and opens the same choices. Separately, on desktop, narrow the Dashboard card until the text no longer fits; the icon should replace it, and the label should return when it fits again.
 
-Use an authorized running Enterprise workspace with the mode selector, VS Code, Vault, and the sleep countdown visible. Check uppercase mode labels in both headers and menus. At default scale the text trigger uses 16 px at weight 600. On Dashboard and in the workspace, compare the vertical center of each mode’s capitals with the chevron and neighboring icons.
+Use an authorized running Enterprise workspace with the mode selector, VS Code, Vault, and the sleep countdown visible. Check uppercase mode labels in both headers and menus. At 100% the text trigger uses 16 px at weight 600. On Dashboard and in the workspace, compare the vertical center of each mode’s capitals with the chevron and neighboring icons.
 
 Check both triggers are borderless. The selected accent crosses the letters or compact icon every 9.6 seconds: left to right in Code, right to left in Vibe. The chevron stays still. Reduced motion and forced colors keep both triggers static. On Dashboard, Settings, the Profile fallback and the operator icon match the mode trigger’s white base.
 
@@ -709,7 +711,7 @@ For [Dashboard tips](../../sdd/spec/agents.md#req-agent-300-dashboard-tip-rotati
 2. Enable the default in Branding, save, reload and verify tips appear.
 3. In Code, check five guides: opening or managing sessions, using GitHub names and timestamps, understanding bucket totals, cloning by visibility or size, and browsing folders and totals.
 4. On mobile flip to inspect both browsers. Vibe keeps the overview only. Check disconnected GitHub guidance, then repeat with GitHub disabled and with no sessions: absent sections have no guide.
-5. Compare two non-blue accents. Guides sit above the rows, right-aligned with a 16 px inset, two lines at 20 px leading at default scale. Allow extra wrapping for enlarged text.
+5. Compare two non-blue accents. Guides sit above the rows, right-aligned with a 16 px inset, two lines at 20 px leading at 100% scale. Allow extra wrapping for enlarged text.
 6. Check the right edge matches the selected accent and fades to the normal border 53.2% of the way left. Reject an icon, gradient behind the text, or a guide that scrolls away inside a list.
 7. Turn tips off while the strip is rotating. In both modes verify no strip, guide, Welcome card, gap, guide accent or extra tab stop. In a timer trace confirm rotation stops, including after reload.
 8. Keep New Session, headings, data, toolbars and browser switching usable. Repeat with a status notice and an error visible: neither may disappear.
@@ -723,7 +725,7 @@ For [Dashboard tips](../../sdd/spec/agents.md#req-agent-300-dashboard-tip-rotati
 16. Leave it alone for two 15-second changes. With reduced motion expect the same changes without scrambling.
 17. Compare complete cycles on touch and non-touch devices. Expect 32 and 28 distinct tips respectively before repetition, with 26 shared. Check the paste shortcut only on touch and tiling only on desktop. Compare fresh visits for shuffled order.
 18. Measure the rendered strip: no heading, a 19 px outline bulb on the left and 18 px multiple-circle outline on the right, no tip chevron.
-19. Check 46 px left inset, regular 14 px deployment font (default JetBrains Mono) and 20 px leading. Vertically center one line if possible, otherwise two balanced lines. Longest settled line: 80–100% of reserved width.
+19. Check 46 px left inset, regular 0.875rem deployment font (default JetBrains Mono) and 1.25rem leading. Vertically center one line if possible, otherwise two balanced lines. Longest settled line: 80–100% of reserved width.
 20. Inspect transition frames for short and long messages at each width and after zooming. Glyphs must stay in the final text’s slots and lines, clear both icons and remain legible.
 21. Reject clipping, a third line, changing line breaks during a scramble or movement of New Session or the overview. Mark missing device or font cases unverified.
 
@@ -733,7 +735,7 @@ For [Dashboard tips](../../sdd/spec/agents.md#req-agent-300-dashboard-tip-rotati
 
 Compare the [Dashboard launcher](../../sdd/spec/github.md#req-github-331-dashboard-launcher-across-modes) in Vibe and Code at desktop, tablet and phone sizes. Check that the [shuffling **CODEFLARE** title](../../sdd/spec/github.md#req-github-323-responsive-vibe-dashboard-layout) matches **GITHUB LATEST** in size. With branding, check that the title keeps its configured case and the capitals align with the uploaded icon. Without an icon the title starts at the content edge. Keep 24 px between launcher and overview. On phones with space to spare, check equal space above the header and below the final section. Add enough sessions for overflow: the header stays at the top and the last section remains reachable by scrolling.
 
-At default scale, check the 64 px tip strip sits 12 px above a full-width, 50 px tall **+ NEW SESSION** button on phones. Above 640 CSS px, check the 50 px strip sits 16 px left of a 162 × 50 px button.
+At 100% scale, check the 64 px tip strip sits 12 px above a full-width, 50 px tall **+ NEW SESSION** button on phones. Above 640 CSS px, check the 50 px strip sits 16 px left of a 162 × 50 px button.
 
 Check equal space above and below the **NEW SESSION** capitals inside the button. Keep the launcher centered through small resizes, including 1023–1024 px, with room for two lines where needed. Repeat with tips off: verify the same button dimensions without an empty strip.
 
@@ -749,9 +751,9 @@ Check **+ NEW SESSION** and its replacement labels in uppercase, including **UPD
 
 In Vibe, verify there is no grip or browser tab stop. On mobile, pull at both scroll edges: ordinary scrolling must not be intercepted and no browsers should appear. Switch to Code: the browsers follow the overview. The launcher stays in place except when the whole phone stack recenters. Switch back from a focused browser and check focus returns to the mode control.
 
-In both modes, check a borderless Dashboard panel with up to 960 px of centered content, edge-to-edge on phones. The logo and Settings icon align with the outer card edges. At default scale check 16 px semibold uppercase headings and 14 px regular names, values and tips. Session names, account names and bucket titles are uppercase. Check 16 px summary insets, 12 px below titles, 24 px between stacked sections and 20 px between the summary header and first label. Summary rows have a 36 px pitch, increasing to 45 px only beside Recent Sessions with tips off. Thin separators appear only between adjacent rows.
+Codeflare defaults to 90% of the preferred browser text size (14.4 CSS px per rem with a 16 px browser default). Browser zoom and minimum touch hit areas remain independent. In both modes, check a borderless Dashboard panel with up to 60rem of centered content, edge-to-edge on phones. The logo and Settings icon align with the outer card edges. Check 1rem semibold uppercase headings and 0.875rem regular names, values and tips. Session names, account names and bucket titles are uppercase. Check 1rem summary insets, 0.75rem below titles, 1.5rem between stacked sections and 1.25rem between the summary header and first label. Summary rows have a 2.25rem pitch, increasing to 2.8125rem only beside Recent Sessions with tips off. Thin separators appear only between adjacent rows.
 
-With GitHub enabled, check both a disconnected account and a `409 NOT_CONNECTED` list response. GitHub Latest shows **NOT CONNECTED** and **CONNECT GITHUB** on two centered black strips. In a fixture with corporate sign-in configured, the button opens the corporate sign-in dialog ([REQ-GITHUB-332 AC7](../../sdd/spec/github.md#req-github-332-vibe-repository-list-recovery)).
+With GitHub enabled, check both a disconnected account and a `409 NOT_CONNECTED` list response. GitHub Latest shows **NOT CONNECTED** and **CONNECT GITHUB** on two black strips centered together horizontally and vertically below any guide. In a fixture with corporate sign-in configured, the button opens the corporate sign-in dialog ([REQ-GITHUB-332 AC7](../../sdd/spec/github.md#req-github-332-vibe-repository-list-recovery)).
 
 With a connected account, compare the [profile links](../../sdd/spec/github.md#req-github-321-vibe-dashboard-browser-disclosure) in GitHub Latest and GitHub Browser. Both show the same accent-colored GitHub icon before the uppercase name without an `@` prefix, and open the profile in a new tab. For [Vibe repository shortcuts](../../sdd/spec/github.md#req-github-327-vibe-repository-shortcuts), use an authorized fixture with at least four loaded, accessible repositories with distinct activity timestamps. Shortcuts use `pushed_at` (any branch) when valid, otherwise `updated_at`, for both order and age. Verify the shortcuts appear without a request to `/api/github/owned-repo-counts`.
 
@@ -789,17 +791,17 @@ In both modes, verify Profile stays icon-only and the email appears on a black l
 
 ### Recent Sessions acceptance
 
-For [REQ-GITHUB-334](../../sdd/spec/github.md#req-github-334-recent-sessions-in-the-vibe-summary), use both modes with GitHub enabled. At 1440 × 844 check the session border aligns to the combined height of both summary cards and intervening heading and gap (468 × 416 px at default scale with tips off). Turn tips on: the border still aligns with the taller stack. Even one session keeps this full border. Check the thin separator between rows and below the last row when space remains. During consolidation and shutdown, verify the separator and accent fill stay visible with an amber dot. The fill clears when shutdown ends.
+For [REQ-GITHUB-334](../../sdd/spec/github.md#req-github-334-recent-sessions-in-the-vibe-summary), use both modes with GitHub enabled. At 1440 × 844 check the session border aligns to the combined height of both summary cards and intervening heading and gap with tips off. Turn tips on: the border still aligns with the taller stack. Even one session keeps this full border. Check the thin separator between rows and below the last row when space remains. During consolidation and shutdown, verify the separator and accent fill stay visible with an amber dot. The fill clears when shutdown ends.
 
-Leave 24 px above both Storage Usage and Storage Browser. With zero sessions the section is absent, GitHub Latest moves left and Storage Usage moves right. Only Code adds the browsers below.
+Leave 1.5rem above both Storage Usage and Storage Browser. With zero sessions the section is absent, GitHub Latest moves left and Storage Usage moves right. Only Code adds the browsers below.
 
 With authorized disposable sessions, start two and reopen the first. Verify both use the chosen action accent, the earlier start stays first and other sessions follow by most recent activity. With both bright and dark accents, verify that text and visible controls contrast with the fill while the session runs, consolidates memory and shuts down. The Dashboard and switcher each use one frame. Check for a 3 px dark strip only between accented sessions, including while shutting down. On desktop check a 468 px switcher frame and 124 px ordinary rows. CPU, MEM and HDD span the row, with labels above the values when space is tight. Look for 12 px between inline labels and values, including Transcript and Repos.
 
 On the Dashboard and in the switcher, use a test fixture with CPU samples of `0%`, `18%` and `124%`. Expect `0/100%`, `18/100%` and `124/100%`, not a capped value. With no sample expect `...`. Verify status colors, idle timers, the session menu and conditional controls remain distinct and reachable. Repeat the [shutdown, Retry and Resume checks](container.md#shutdown-card-layout-acceptance). Compare the readings, Transcript and Repos with GitHub Latest: at default scale the text matches the 14 px repository names and the resource icons are 16 px. Confirm the [resume details](../../sdd/spec/session-lifecycle.md#req-session-248-session-card-summaries) show size and count without repository names.
 
-With up to three ordinary sessions, check the cards retain their natural height. Below 850 px of usable width, check for three full cards and 42 px of the fourth, even when metrics stack. Scroll inside Recent Sessions to reach older cards and scroll the overview to reach the summaries.
+With up to three ordinary sessions, check the cards retain their natural height. Below 53.125rem of usable width, check for three full cards and 42 px of the fourth, even when metrics stack. Scroll inside Recent Sessions to reach older cards and scroll the overview to reach the summaries.
 
-With four ordinary sessions at desktop reference size and tips off, expect three 124 px rows and a 42 px preview of the fourth session’s name and status dot. Turn tips on and confirm more of the fourth row is visible below the three full rows.
+With four ordinary sessions at desktop reference size, 100% scale and tips off, expect three 124 px rows and a 42 px preview of the fourth session’s name and status dot. Turn tips on and confirm more of the fourth row is visible below the three full rows.
 
 In both modes with tips on and off, confirm that no scroll hint appears, including with four or more cards. Only an actually overflowing list gains a keyboard scroll stop. Resize and repeat, reaching the final card by keyboard and touch.
 
@@ -1183,7 +1185,7 @@ Activate login and repository-name links by pointer and keyboard. Pass only if e
 
 For [REQ-GITHUB-012](../../sdd/spec/github.md#req-github-012-responsive-github-and-storage-panel-allocation), check Code at desktop and tablet sizes with tips on and off. Both browsers align at the top. Each list ends after its last row and normal padding or scrolls internally after 264 CSS px.
 
-Compare both browsers, including on mobile. Check single-line 44 px rows and 44 px targets. Measure right-aligned metadata 16 px from the edge: 4 px gaps either side of the 1ch separator, 10ch for size and at least 3ch for [Storage counts](storage-and-sync.md#dashboard-storage-row-acceptance). Compare `0 B`, `206.13 MB` and `1023.99 GB` in successive rows: both the separators and the right edges of units must line up. Hover across the entire row, including links, values and separators. Expect a single uniform highlight without underlines. Tab through actions to confirm visible focus; Storage totals have no independent action.
+Compare both browsers, including on mobile. Check single-line 44 px rows and 44 px targets. Measure right-aligned metadata 1rem from the edge: 4 px gaps either side of the 1ch separator, 10ch for size and at least 3ch for [Storage counts](storage-and-sync.md#dashboard-storage-row-acceptance). Compare `0 B`, `206.13 MB` and `1023.99 GB` in successive rows: both the separators and the right edges of units must line up. Hover across the entire row, including links, values and separators. Expect a single uniform highlight without underlines. Tab through actions to confirm visible focus; Storage totals have no independent action.
 
 For [GitHub Browser rows](../../sdd/spec/github.md#req-github-329-repository-browser-row-metadata), compare short and long repository names. Keep the branch icon, name and metadata in one 44 px row without subtitle, timestamp or clone icon. Narrow the browser until a name no longer fits. Check for `...` at the beginning, the distinctive suffix still visible and the full `owner/repo` in both tooltip and accessible link name. Widen it again; fitting names must display in full. GitHub Latest still has timestamps.
 
@@ -1264,7 +1266,7 @@ AC6: On tablet or desktop in Code, use a browser workspace with no saved MultiVi
 
 AC7 and [REQ-TERM-051](../../sdd/spec/terminal.md#req-term-051-session-switcher-cards): Check the **host session switcher** over Chat, terminal and IDE, with high-contrast content behind it. Repeat for the desktop and tablet popover and the phone sheet. This check is separate from [Chat’s own overlays](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays).
 
-In Vibe, check that the dashed **+ NEW SESSION** uses the same white as inactive session names and matches their 14 px text at default scale. Code retains its filled button and contrasting text.
+In Vibe, check that the dashed **+ NEW SESSION** uses the same white as inactive session names and matches their 0.875rem text. Code retains its filled button and contrasting text.
 
 On desktop and tablet check that a mixed-case running session name appears in capitals on the closed trigger but keeps its original case in the list. The phone trigger remains icon-only.
 

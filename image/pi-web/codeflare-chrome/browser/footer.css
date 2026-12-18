@@ -1,6 +1,7 @@
 /* Match the embedding app across palette changes, keeping code fixed-width. */
 :root[data-codeflare-vibe-events] {
   --codeflare-chrome-ready: 1;
+  --pi-control-font-size: calc(14px * var(--codeflare-ui-scale, 1));
   --pi-font: var(--brand-font, 'JetBrains Mono', monospace);
   --pi-mono: 'JetBrains Mono', monospace;
   --pi-control-font-family: var(--pi-font);
@@ -172,7 +173,7 @@
 :host(chat-view) details.event-group > summary .label,
 :host(notification-area) .notification-heading {
   color: var(--pi-text-secondary);
-  font-size: 14px;
+  font-size: calc(14px * var(--codeflare-ui-scale, 1));
   font-weight: 400;
 }
 
@@ -230,7 +231,7 @@
 
 :host-context(html[data-codeflare-vibe-events]):host-context(.event-group) .tool-card
   :is(.summary, .path, .tool-meta, .ui-transcript-disclosure, .detail-label, .text-body pre, .error-text) {
-  font-size: 14px;
+  font-size: calc(14px * var(--codeflare-ui-scale, 1));
 }
 
 :host-context(html[data-codeflare-vibe-events]) details.event-group > summary {
@@ -280,10 +281,17 @@
 }
 
 :host(conversation-layout) .activity-dock {
-  font-size: 12px;
+  font-size: calc(12px * var(--codeflare-ui-scale, 1));
 }
 
-/* Normalize text without changing icon sizes. */
+/* The parent supplies the scale only to its same-origin Vibe frame. The
+   stock app uses fixed px on each shadow host, so scale from the base once. */
+:host(chat-view) article.msg,
+:host(chat-view) formatted-text,
+:host(formatted-text) :is(.formatted, .pending-source, .enhanced-content p),
+:host(pi-web-transcript-renderer) .codeflare-workflow-result,
+:host(extension-dialog-card) :is(.open-card, .closed-card, h2),
+:host(app-navigation-panel) .session-list,
 :host(app-context-bar) .context-chip,
 :host(app-mobile-main-tabs) :is(.ui-tab, .tab-badge),
 :host(workspace-panel) .ui-tab,
@@ -300,7 +308,7 @@
 :host(prompt-editor[data-codeflare-embedded-vibe]) .attach-source-panel .attach-source-label,
 :host(session-notices-panel) :is(.session-warning-source, .session-warning-path),
 :host(status-bar) .bar > span {
-  font-size: 14px;
+  font-size: calc(14px * var(--codeflare-ui-scale, 1));
 }
 
 /* Pinned Pi Web puts cumulative input and output before context, and cost before queued count. */
@@ -581,7 +589,7 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  font: 14px/20px var(--pi-font, system-ui, sans-serif);
+  font: calc(14px * var(--codeflare-ui-scale, 1))/calc(20px * var(--codeflare-ui-scale, 1)) var(--pi-font, system-ui, sans-serif);
 }
 
 :host(prompt-editor) .codeflare-todo-header {
@@ -699,7 +707,13 @@
   border-top: 1px solid var(--pi-border);
   background: var(--pi-bg);
   color: var(--pi-muted);
-  font: 14px var(--pi-font, system-ui, sans-serif);
+  font: calc(14px * var(--codeflare-ui-scale, 1)) var(--pi-font, system-ui, sans-serif);
+}
+
+/* Scale the glyph, not the hit area or the compact toolbar's width. */
+:host(prompt-editor) .codeflare-workflow-button > svg {
+  width: calc(18px * var(--codeflare-ui-scale, 1));
+  height: calc(18px * var(--codeflare-ui-scale, 1));
 }
 
 /* Give the fixed controls priority; clip the start of the provider/model label. */

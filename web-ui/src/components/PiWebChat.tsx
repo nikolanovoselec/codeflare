@@ -1,5 +1,6 @@
 import { Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from 'solid-js';
 import { piWebPrefix, type PiWebStatus } from '../api/pi-web';
+import { readUiScale } from '../lib/brand';
 import { disableVirtualKeyboardOverlay } from '../lib/mobile';
 import { showGrantedAgentEvent } from '../lib/agent-notifications';
 import { sessionStore } from '../stores/session';
@@ -510,11 +511,12 @@ function StockChatFrame(props: ConversationFeedback & { onConnectionChange?: PiW
       if (frame.contentDocument !== doc) return;
       if (shell.dataset.brandFont) doc.documentElement.dataset.brandFont = shell.dataset.brandFont;
       else delete doc.documentElement.dataset.brandFont;
+      doc.documentElement.style.setProperty('--codeflare-ui-scale', String(readUiScale() / 100));
       doc.documentElement.style.setProperty('--codeflare-prompt-focus', getComputedStyle(shell).getPropertyValue('--color-accent').trim());
     };
     updateChatBranding();
     brandingObserver = new MutationObserver(updateChatBranding);
-    brandingObserver.observe(shell, { attributes: true, attributeFilter: ['style', 'data-brand-font'] });
+    brandingObserver.observe(shell, { attributes: true, attributeFilter: ['style', 'data-brand-font', 'data-brand-scale'] });
     props.onStartupFailure?.(false);
     if (props.onPanelSize) watchCompactHistory(frame, doc, app);
     if (!props.onStartupReady) return;

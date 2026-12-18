@@ -69,17 +69,25 @@ async function hmacKey(secret: string, usage: 'sign' | 'verify'): Promise<Crypto
  * (the initiating user's bucket). Folded into the signed payload but not the
  * returned token. Omit for unbound flows (SaaS login).
  */
-export async function signOauthState(secret: string, bind?: string): Promise<string> {
+export async function signOauthState(secret: string, bind?: string, from?: string): Promise<string> {
   // The ':' delimiter must not appear inside `bind` or the payload segmentation
   // (DOMAIN:nonce:iat:bind) becomes ambiguous. Bucket names never contain ':',
   // so fail loud if one ever does rather than sign an ambiguous payload.
   if (bind?.includes(':')) throw new Error('oauth-state bind must not contain ":"');
-  const nonce = crypto.randomUUID();
+  // Only the fixed Guided Setup origin can change the return surface. Sign
+  // it as part of the nonce so login and existing connect tokens stay valid.
+  const prefix = bind && from === 'onboarding' ? 'onboarding-' : '';
+  const nonce = prefix + crypto.randomUUID();
   const iat = Math.floor(Date.now() / 1000);
   const payload = bind ? `${DOMAIN}:${nonce}:${iat}:${bind}` : `${DOMAIN}:${nonce}:${iat}`;
   const key = await hmacKey(secret, 'sign');
   const sig = await crypto.subtle.sign('HMAC', key, enc.encode(payload));
   return `${nonce}.${iat}.${b64url(sig)}`;
+}
+
+/** Use only after verifying the bucket-bound state and claiming its nonce. */
+export function connectReturnPath(nonce: string): '/app/' | '/app/onboarding' {
+  return nonce.startsWith('onboarding-') ? '/app/onboarding' : '/app/';
 }
 
 /**

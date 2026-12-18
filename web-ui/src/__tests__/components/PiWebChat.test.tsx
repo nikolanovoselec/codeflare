@@ -845,6 +845,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
   it('propagates the deployment font and its reset to retained Chat', async () => {
     const shell = document.documentElement;
     try {
+      shell.dataset.brandScale = '120';
       shell.dataset.brandFont = 'system';
       render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active} />);
       const frame = chatFrame();
@@ -854,14 +855,17 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       Object.defineProperty(frame, 'contentDocument', { value: doc });
       fireEvent.load(frame);
       expect(doc.documentElement.dataset.brandFont).toBe('system');
+      expect(doc.documentElement.style.getPropertyValue('--codeflare-ui-scale')).toBe('1.2');
+      delete shell.dataset.brandScale;
       shell.dataset.brandFont = 'arial';
       await Promise.resolve();
       expect(doc.documentElement.dataset.brandFont).toBe('arial');
+      expect(doc.documentElement.style.getPropertyValue('--codeflare-ui-scale')).toBe('0.9');
       delete shell.dataset.brandFont;
       await Promise.resolve();
       expect(doc.documentElement.dataset.brandFont).toBeUndefined();
       expect(chatFrame()).toBe(frame);
-    } finally { delete shell.dataset.brandFont; }
+    } finally { delete shell.dataset.brandFont; delete shell.dataset.brandScale; }
   });
 
   it('updates the retained Stock Chat document when the shell accent changes', async () => {

@@ -46,6 +46,7 @@ const { code: presentationScript } = await transform(await readFile(new URL('../
   loader: 'ts', format: 'iife', globalName: 'presentation',
 });
 // Mirror index.css without importing the app shell into the stock renderer.
+const appBaseCss = (await readFile(new URL('../../web-ui/src/index.css', import.meta.url), 'utf8')).replace(/^@import .*;$/gm, '');
 const dashboardReset = ':where(.dashboard, .dashboard *) { box-sizing:border-box; margin:0; padding:0; font-family:inherit; scrollbar-width:thin;'
   + 'transition:none !important } :where(.dashboard *:not([data-workspace-mode], [data-workspace-mode] *)) { animation:none !important }'
   + ':where(.dashboard button) { font-size:inherit; border:none; background:none; color:inherit } :where(.dashboard) button:disabled { opacity:0.5 }';
@@ -401,6 +402,11 @@ try {
         await new Promise(requestAnimationFrame);
       }
       checkText(shadow, '.enhanced-content p', alignment);
+      text.style.setProperty('--codeflare-ui-scale', '0.9');
+      if (getComputedStyle(shadow.querySelector('.enhanced-content p')).fontSize !== '12.6px') {
+        throw Error('Rendered Vibe prose did not follow the compact scale');
+      }
+      text.style.removeProperty('--codeflare-ui-scale');
     }
     checkTurns();
 
@@ -1326,6 +1332,14 @@ try {
   for (const selector of ['.cm-content[data-empty][data-placeholder]', '.select-model']) {
     assertTextSize(editor.querySelector(selector), 'composer ' + selector);
   }
+  for (const scale of [0.8, 0.9, 1.2]) {
+    document.documentElement.style.setProperty('--codeflare-ui-scale', String(scale));
+    for (const node of [root.querySelector('article.msg.user'), root.querySelector('article.msg.assistant'),
+      editor.querySelector('.markdown-editor .cm-editor'), editor.querySelector('.select-model')]) {
+      if (Math.abs(parseFloat(getComputedStyle(node).fontSize) - 14 * scale) > 0.01) throw Error('Incorrect Vibe scale on ' + node.className);
+    }
+  }
+  document.documentElement.style.removeProperty('--codeflare-ui-scale');
   composer.isCompacting = true;
   await composer.updateComplete;
   assertTextSize(editor.querySelector('footer[data-compacting="true"] .mode-hint'), 'composer compaction hint');
@@ -2230,6 +2244,20 @@ try {
     };
     checkFrame();
     checkLaunch();
+    // REQ-GITHUB-332 AC7: the two strips share the free height below any guide.
+    const latest = summaries.querySelector('.stat-card');
+    const disconnected = latest.cloneNode(true);
+    disconnected.querySelector('.stat-card__header').remove();
+    disconnected.querySelector('.stat-card__metrics').remove();
+    const connect = disconnected.appendChild(doc.createElement('div'));
+    connect.innerHTML = '<button class="dashboard-github-card__empty dashboard-github-card__connect"><span>NOT CONNECTED</span><span>CONNECT GITHUB</span></button>';
+    latest.replaceWith(disconnected);
+    const strips = connect.querySelectorAll('span');
+    const tip = disconnected.querySelector('.dashboard-guide');
+    const center = (box(strips[0]).top + box(strips[1]).bottom) / 2;
+    if (tip) near(center, (box(tip).bottom + box(disconnected).bottom) / 2, 'center GitHub action below guide');
+    else near(center, (box(disconnected).top + box(disconnected).bottom) / 2, 'center disconnected GitHub Latest');
+    disconnected.replaceWith(latest);
     // Compare the visible capitals, not the font's line box.
     function checkCapCenter(label, target, description) {
       const cap = doc.createElement('span');
@@ -3819,6 +3847,27 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       document.body.append(frame);
     })`);
     try {
+      await page(`(() => {
+        const doc = document.getElementById('hover-check').contentDocument;
+        const base = doc.createElement('style');
+        base.textContent = ${JSON.stringify(appBaseCss)};
+        const measure = () => {
+          const button = doc.querySelector('.dashboard-new-session-btn');
+          const style = doc.defaultView.getComputedStyle(button);
+          return [parseFloat(style.fontSize), parseFloat(style.paddingInlineStart), button.getBoundingClientRect().height];
+        };
+        const original = measure();
+        doc.head.prepend(base);
+        for (const scale of [90, 80, 100, 110, 120]) {
+          if (scale !== 90) doc.documentElement.dataset.brandScale = String(scale);
+          const compact = measure();
+          if (compact.some((value, i) => Math.abs(value - Math.max(i === 2 ? 44 : 0, original[i] * scale / 100)) > 0.1)) {
+            throw Error('Expected Codeflare type, spacing and launch height at ' + scale + '%');
+          }
+        }
+        delete doc.documentElement.dataset.brandScale;
+        base.remove();
+      })()`);
       for (const selector of ['.dashboard-new-session-btn', '.storage-item-name', '.github-repo-name', '.github-repo-clone-btn',
         '.dashboard-github-card__link', '.dashboard-github-card__repo', '.dashboard-github-card__age',
         '.stat-card:last-child .stat-card__header', '.stat-card:last-child .stat-card__metric', '.session-stat-card__selector']) {

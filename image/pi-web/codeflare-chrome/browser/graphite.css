@@ -61,7 +61,7 @@
 :host(prompt-editor) .cm-content[data-empty]::before,
 :host(prompt-editor) .select-model,
 :host(status-bar) .bar > span {
-  font-size: 14px;
+  font-size: calc(14px * var(--codeflare-ui-scale, 1));
 }
 
 /* Floating controls need a stronger background without dimming their contents. */

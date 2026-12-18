@@ -12,6 +12,7 @@ import { registerMultiLineLinkProvider, type TerminalLinkController } from '../l
 import { attachTerminalDragCopy } from '../lib/terminal-drag-copy';
 import { isSpeechSupported, isListening, startListening, stopListening } from '../lib/speech-input';
 import { focusMobileTerminal, FUNCTIONAL_KEY_MAP, setupMobileInput } from '../lib/terminal-mobile-input';
+import { readUiScale, terminalFontFamily } from '../lib/brand';
 import { loadSettings } from '../lib/settings';
 import { getIframeInput, scrollBufferToBottom, resyncViewportScrollState } from '../lib/xterm-internals';
 import { attachWheelScrolling } from '../lib/terminal-wheel';
@@ -142,8 +143,8 @@ export function useTerminal(props: UseTerminalOptions, transparentBase = false):
     term = new Terminal({
       cursorBlink: true,
       cursorStyle: 'bar',
-      fontFamily: "'JetBrains Mono', 'Fira Code', 'SF Mono', Menlo, Monaco, 'Courier New', 'Noto Color Emoji', 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Sans Symbols 2', 'Segoe UI Symbol', 'Apple Symbols', monospace",
-      fontSize: 14,
+      fontFamily: terminalFontFamily(document.documentElement.dataset.brandFont),
+      fontSize: 14 * readUiScale() / 100,
       lineHeight: 1.2,
       allowTransparency: transparentBase,
       theme: {

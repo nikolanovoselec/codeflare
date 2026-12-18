@@ -15,7 +15,7 @@ import { isActiveTier, isEnterpriseMode } from '../lib/subscription';
 import { isOnboardingLandingPageActive, isSaasModeActive } from '../lib/onboarding';
 import { getAdminEmails } from '../lib/access-policy';
 import { sendAccessRequestNotification, sendAccessRequestConfirmation } from '../lib/email';
-import { signOauthState, verifyOauthState, parseOauthState, claimOauthNonce } from '../lib/oauth-state';
+import { signOauthState, verifyOauthState, parseOauthState, claimOauthNonce, connectReturnPath } from '../lib/oauth-state';
 import { createRateLimiter } from '../middleware/rate-limit';
 import { authenticateRequest } from '../lib/access';
 import { connectGithub, connectStateSecret, getGithubProvider, CONNECT_CALLBACK_PATH } from '../lib/github-token';
@@ -267,17 +267,18 @@ app.get('/callback', callbackRateLimiter, async (c) => {
 // ---------------------------------------------------------------------------
 app.get('/connect/callback', callbackRateLimiter, async (c) => {
   const base = await getBaseUrl(c.env.KV, c.req.url);
-  const appUrl = `${base}/app/`;
+  const dashboard = `${base}/app/`;
   const url = new URL(c.req.url);
-
-  if (url.searchParams.get('error')) {
-    return c.redirect(`${appUrl}?github=denied`);
+  const queryState = url.searchParams.get('state');
+  const providerError = url.searchParams.get('error');
+  if (providerError && !queryState) {
+    return c.redirect(`${dashboard}?github=denied`);
   }
 
   const secret = connectStateSecret(c.env);
   const provider = await getGithubProvider(c.env);
   if (!secret || !provider) {
-    return c.redirect(`${appUrl}?github=unavailable`);
+    return c.redirect(`${dashboard}?github=unavailable`);
   }
 
   // Re-derive identity from the live session FIRST: the state is bound to the
@@ -292,14 +293,16 @@ app.get('/connect/callback', callbackRateLimiter, async (c) => {
     return c.redirect(`${base}/?error=session-expired`);
   }
 
-  const queryState = url.searchParams.get('state');
   if (!queryState || !(await verifyOauthState(queryState, secret, 1800, bucketName))) {
-    return c.redirect(`${appUrl}?github=expired`);
+    return c.redirect(`${dashboard}?github=expired`);
   }
   const parsed = parseOauthState(queryState);
   if (!parsed || !(await claimOauthNonce(c.env.KV, parsed.nonce, 1800))) {
-    return c.redirect(`${appUrl}?github=expired`);
+    return c.redirect(`${dashboard}?github=expired`);
   }
+
+  const appUrl = base + connectReturnPath(parsed.nonce);
+  if (providerError) return c.redirect(`${appUrl}?github=denied`);
 
   const code = url.searchParams.get('code');
   if (!code) {

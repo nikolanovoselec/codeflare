@@ -1,9 +1,10 @@
 import { z } from 'zod';
-import { brandFonts } from './brand-fonts';
+import { brandFonts, defaultUiScale, uiScales } from './brand-fonts';
 import { readBranding } from './branding-storage';
 
 const fields = z.object({
   fontFamily: z.enum(brandFonts),
+  uiScale: z.literal(uiScales),
   tipsDefault: z.boolean(),
   title: z.string().trim().regex(/^[ -~]{0,32}$/),
   accentColor: z.string().regex(/^#[0-9a-f]{6}$/i).or(z.literal('')),
@@ -22,10 +23,11 @@ async function shellBranding(response: Response, db: D1Database) {
 
 export async function brandedDocument(response: Response, db: D1Database): Promise<Response> {
   const brand = await shellBranding(response, db);
-  if (!brand.title && !brand.accentColor && !brand.fontFamily && !brand.iconVersion && !brand.tipsDefault && !brand.tipsRevision) return response;
+  if (brand.uiScale === defaultUiScale && !brand.title && !brand.accentColor && !brand.fontFamily && !brand.iconVersion && !brand.tipsDefault && !brand.tipsRevision) return response;
   const html = new HTMLRewriter().on('html[data-wordmark]', {
     element(root) {
       if (brand.title) root.setAttribute('data-brand-title', encodeURIComponent(brand.title));
+      if (brand.uiScale !== defaultUiScale) root.setAttribute('data-brand-scale', String(brand.uiScale));
       if (brand.fontFamily) root.setAttribute('data-brand-font', brand.fontFamily);
       if (brand.tipsDefault) root.setAttribute('data-brand-tips', 'true');
       if (brand.tipsRevision) root.setAttribute('data-brand-tips-revision', String(brand.tipsRevision));

@@ -82,7 +82,7 @@ app.get('/connect', connectRateLimiter, async (c) => {
   const base = await getBaseUrl(c.env.KV, c.req.url);
   // Bind the state to the initiating user's bucket so the callback can only redeem
   // it against the same session (OAuth token-fixation CSRF defense, like GitHub).
-  const state = await signOauthState(secret, c.get('bucketName'));
+  const state = await signOauthState(secret, c.get('bucketName'), c.req.query('from'));
   const redirectUri = `${base}${CONNECT_CALLBACK_PATH}`;
   const custom = await c.env.KV.get(SETUP_KEYS.CLOUDFLARE_OAUTH_CUSTOM_SCOPES);
   const scope = custom?.replaceAll('\n', ' ') ?? cloudflareScopeForTier(c.req.query('tier'));

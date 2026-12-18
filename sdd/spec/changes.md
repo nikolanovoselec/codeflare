@@ -6,6 +6,9 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-18
 
+- REQ-SETUP-032, REQ-SETUP-034, REQ-TERM-016, REQ-TERM-051, REQ-AGENT-322 and REQ-AGENT-346: preview and save UI scale from 80% to 120%, including Terminal, Vibe and shared labels. Monospace Branding choices also set the terminal grid font.
+- REQ-AUTH-015 and REQ-AUTH-025: return GitHub and Cloudflare connections to Guided Setup when started there and show subscription links only for allowed coding agents.
+- REQ-GITHUB-323, REQ-GITHUB-331, REQ-GITHUB-332 and REQ-GITHUB-334: reduce interface scale to 90% of browser defaults and center the disconnected GitHub Latest action in its available space.
 - REQ-AGENT-287, REQ-AGENT-292 and REQ-AGENT-332: dock compact Vibe Chat above the open keyboard and keep it there when the Todo popup fits.
 - REQ-AGENT-346 and REQ-SETUP-034: show Task, Validator, Loop and Goal for three seconds when Vibe opens, loads or returns to view, even without a keyboard. Vibe and Terminal share **Show button labels** and the 11px label style in the font selected in **Administration → Branding**.
 - REQ-AGENT-012: refresh eligible public Pi model catalogs in the background for Fast Start Code and Vibe sessions without changing provider permissions, user model scope or package update policy.
