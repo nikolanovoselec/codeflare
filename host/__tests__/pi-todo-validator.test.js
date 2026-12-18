@@ -202,6 +202,7 @@ test('REQ-AGENT-341 AC2/3/4: delayed isolated rejection reopens A without losing
   await h.input('UNRELATED_HISTORY');
   await h.prepare();
   await h.input('Only hide next-turn submit, not Send.', 'rpc');
+  await h.call({ command: check }, { nested: true });
   await h.input('SYNTHETIC_MAINTENANCE', 'extension');
   await h.call({ ...done, description: 'Updated layout' }, { nested: true });
   await h.call({ action: 'create', subject: 'B', blockedBy: [1] });
@@ -614,18 +615,18 @@ test('REQ-AGENT-341 AC1: a persisted SDK fork restores feedback but not activati
   assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
 });
 
-async function twoTasks(t) {
+async function twoTasks(t, sibling = 'Keyboard access') {
   const h = await fixture(t);
   await h.control('resume');
   await h.input(request);
   const { action, ...a } = create;
-  await h.call({ action, tasks: [a, { ...a, subject: 'Keyboard access' }] });
+  await h.call({ action, tasks: [a, { ...a, subject: sibling }] });
   await h.call({ action: 'update', id: 1, status: 'in_progress' });
   return h;
 }
 
 for (const correction of [
-  'Correction for Todo #2: keep Tab accessible.', 'Task 2 needs Tab access.',
+  'Correction for Todo #2: keep Tab accessible.', 'Task 2 needs Tab access.', 'Correction (#2): keep 1 tab at 320 px.',
   'Keyboard access: preserve Tab.', 'Correction for task Keyboard access: preserve Tab.',
 ]) {
   test(`REQ-AGENT-341 AC3: only the pending sibling receives ${correction}`, async t => {
@@ -637,6 +638,7 @@ for (const correction of [
       await h.call({ command: check });
       await h.call({ ...done, id });
       await tick();
+      assert.equal(h.states.at(-1).tasks.find(row => row.id === id)?.validation, 'checking');
       assert.deepEqual(h.packet(id - 1).instructions, id === 1 ? [request] : [request, correction]);
       await h.settle(id - 1, true);
     }
@@ -828,6 +830,102 @@ test('REQ-AGENT-341 AC3: a paused mixed correction needs separate restatements b
   await h.call({ ...done, id: 2 });
   assert.equal((await h.list())[1].status, 'in_progress');
   assert.match(h.states.at(-1).tasks.find(row => row.id === 2).reason, /clarify|restate/i);
+});
+
+test('REQ-AGENT-341 AC3/6: a complete subject label leaves its checking suffix sibling alone', async t => {
+  const h = await twoTasks(t, 'Layout');
+  await h.call({ action: 'update', id: 2, status: 'in_progress' });
+  await h.call({ command: check });
+  await h.call({ ...done, id: 2 });
+  await tick();
+  assert.equal(h.states.at(-1).tasks[0].validation, 'checking');
+  const correction = 'Phone layout: preserve portrait.';
+  await h.input(correction);
+  await h.settle(0, true);
+  assert.equal(h.states.at(-1).tasks.find(row => row.id === 2).validation, 'accepted');
+  assert.equal((await h.list())[1].status, 'completed');
+  await h.call({ command: check });
+  await h.call(done);
+  await tick();
+  assert.deepEqual(h.packet(1).instructions, [request, correction]);
+  await h.settle(1, true);
+  assert.deepEqual(h.messages, []);
+});
+
+for (const [sibling, correction] of [
+  ['Layout', 'Phone layout: portrait and Layout: landscape.'],
+  ['Phone layout', 'Phone layout: preserve portrait.'],
+]) test(`REQ-AGENT-341 AC3: separately labeled or duplicate subjects require clarification: ${correction}`, async t => {
+  const h = await twoTasks(t, sibling);
+  await h.input(correction);
+  await h.call({ action: 'update', id: 2, status: 'in_progress' });
+  await h.call({ command: check });
+  for (const id of [1, 2]) {
+    await h.call({ ...done, id });
+    assert.match(h.states.at(-1).tasks.find(row => row.id === id)?.reason ?? '', /clarify|restate/i);
+  }
+  assert.deepEqual(h.requests, []);
+});
+
+for (const paused of [false, true]) test(`REQ-AGENT-341 AC3: adjacent IDs need individual clarification (paused=${paused})`, async t => {
+  const h = await twoTasks(t);
+  await h.call({ ...create, subject: 'Navigation' });
+  if (paused) await h.control('pause');
+  await h.input('#1,#2: retain keyboard access.');
+  if (paused) await h.control('resume');
+  await h.call({ action: 'update', id: 3, status: 'in_progress' });
+  await h.call({ command: check });
+  await h.call({ ...done, id: 3 });
+  await tick();
+  assert.deepEqual(h.packet(0).instructions, [request]);
+  await h.settle(0, true);
+  assert.equal(h.states.at(-1).tasks.find(row => row.id === 3).validation, 'accepted');
+  for (const id of [1, 2]) {
+    if (id === 2) await h.call({ action: 'update', id, status: 'in_progress' });
+    await h.call({ command: check });
+    await h.call({ ...done, id });
+    assert.equal((await h.list())[id - 1].status, 'in_progress');
+    assert.match(h.states.at(-1).tasks.find(row => row.id === id).reason, /clarify|restate/i);
+    const restated = `Todo #${id}: keep Tab reachable at 320 px.`;
+    await h.input(restated);
+    await h.call({ command: check });
+    await h.call({ ...done, id });
+    await tick();
+    assert.deepEqual(h.packet(id).instructions, [request, restated]);
+    await h.settle(id, true);
+    assert.equal(h.states.at(-1).tasks.find(row => row.id === id).validation, 'accepted');
+  }
+});
+
+for (const mixed of [false, true]) test(`REQ-AGENT-341 AC3/5: a correction invalidates only its earlier proof (clarification=${mixed})`, async t => {
+  const h = await twoTasks(t);
+  await h.call({ action: 'update', id: 2, status: 'in_progress' });
+  if (mixed) await h.input('Phone layout: portrait, Keyboard access: Tab.');
+  await h.call({ command: check }, { output: 'Before correction' });
+  const correction = 'Todo #1: verify portrait at 320 px.';
+  await h.input(correction);
+  await h.call(done);
+  await tick();
+  assert.deepEqual(h.packet(0).instructions, [request, correction]);
+  await h.settle(0, true);
+  assert.equal((await h.list())[0].status, 'pending', 'old proof cannot support the new obligation');
+  assert.match(h.states.at(-1).tasks.find(row => row.id === 1).reason, /rerun/i);
+  if (!mixed) {
+    await h.call({ ...done, id: 2 });
+    await tick();
+    assert.deepEqual(h.packet(1).instructions, [request]);
+    assert.ok(h.packet(1).evidence.some(e => e.output === 'Before correction'));
+    await h.settle(1, true);
+    assert.equal(h.states.at(-1).tasks.find(row => row.id === 2).validation, 'accepted');
+  }
+  await h.call({ action: 'update', id: 1, status: 'in_progress' });
+  await h.call({ command: check }, { output: 'After correction' });
+  await h.call(done);
+  await tick();
+  const retry = h.requests.length - 1;
+  assert.ok(h.packet(retry).evidence.some(e => e.output === 'After correction'));
+  await h.settle(retry, true);
+  assert.equal(h.states.at(-1).tasks.find(row => row.id === 1).validation, 'accepted');
 });
 
 test('REQ-AGENT-341 AC3/6: a checking correction revokes only that attempt and requires fresh proof', async t => {

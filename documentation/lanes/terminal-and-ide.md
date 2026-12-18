@@ -369,6 +369,7 @@ The [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks the
 - With Validator off and no open tasks, including completed-only conversations, click inactive **Todo**. It skips the popup and appends `create todos from open work and unfinished tasks, delete completed tasks` without sending or deleting tasks. An unsuccessful popup read shows **Tasks unavailable**.
 - With open tasks, the header **+ New Task** icon appends `create a new todo task: `, including the trailing space.
 - The header **Update Tasks** icon appears only with open tasks. With Validator off it appends `update and consolidate tasks if necessary, delete completed tasks`. Both actions close the popup and focus the editor without sending.
+- Enable Validator and repeat inactive **Todo** and **Update Tasks**. Preserve the draft, newline and each prefix; expect the suffix `delete only completed tasks accepted by Validator`. Verify editor focus without sending or deleting tasks.
 - On desktop and tablet, confirm the popup anchors above Todo and the uncovered draft stays clickable. Compare its theme, accent and typography with Attachment Sources.
 - On a phone, confirm expanded Chat anchors above the editor and compact Chat above Todo. While the popup fits, opening leaves the centered frame and keyboard unchanged.
 - On a physical phone, start with compact Chat and confirm Todo fits without moving the frame. Repeat with the keyboard already open.

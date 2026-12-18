@@ -22,7 +22,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 ## 2026-12-17
 
 - REQ-STOR-016 and REQ-STOR-265: expand empty Vibe phone Storage to the visible bottom edge.
-- REQ-AGENT-111, REQ-AGENT-302, REQ-AGENT-325, REQ-AGENT-334 and REQ-AGENT-343: keep foreground activity visible while streaming silently. Only a standalone Loop block announces a wait. Show confirmed Loop and Goal outcomes like agent replies even with Events hidden.
+- REQ-AGENT-111, REQ-AGENT-302, REQ-AGENT-325, REQ-AGENT-334 and REQ-AGENT-343: keep foreground activity visible while streaming silently and announce a wait only for a standalone Loop block. Show confirmed Loop and Goal outcomes like agent replies even with Events hidden.
 - REQ-AGENT-197 and REQ-AGENT-065: keep Pi response and discovery defaults short in both modes while retaining engineering, verification and authorization boundaries.
 
 - REQ-AGENT-085: bind local PR reviewers and replacements to the verified checkout, not Pi’s parent workspace. Reject conflicting paths before reserving a lane.

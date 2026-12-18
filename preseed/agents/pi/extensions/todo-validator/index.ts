@@ -46,13 +46,23 @@ function instruction(entry?: SessionEntry) {
 // Use explicit IDs or exact subject labels, including pending tasks. Treat
 // mixed messages as unresolved rather than copying them into sibling packets.
 function correctionTargets(text: string, tasks: Task[]) {
-  const ids = new Set([...text.matchAll(/(?:\b(?:todo|task)\s*#?\s*|(?:^|\s)#)(\d+)\b/gi)].map(m => Number(m[1])));
-  // Check every colon: two labels can be separated by a comma, a conjunction or a newline.
-  const labels = text.toLowerCase().split(':').slice(0, -1).map(part => part.trimEnd());
-  for (const task of tasks) {
-    const name = task.subject.trim().toLowerCase();
-    if (labels.some(label => label === name || (label.endsWith(name) && /[\s,.;]/.test(label[label.length - name.length - 1])))) {
-      ids.add(task.id);
+  const reference = /(?:\b(?:todo|task)\s*#?\s*|(?<![\p{L}\p{N}_])#)(\d+)\b/giu;
+  const ids = new Set([...text.matchAll(reference)].map(m => Number(m[1])));
+  if (!text.includes(':')) return ids;
+  // Resolve each label independently. A longer subject wins over its suffix,
+  // but identical titles still need an explicit task ID to disambiguate them.
+  const subjects = tasks.map(t => ({ id: t.id, name: t.subject.trim().toLowerCase() }))
+    .sort((a, b) => b.name.length - a.name.length);
+  for (const part of text.toLowerCase().split(':').slice(0, -1)) {
+    const label = part.trimEnd();
+    let longest = 0;
+    for (const { id, name } of subjects) {
+      if (name.length < longest) break;
+      if (!label.endsWith(name)) continue;
+      const start = label.length - name.length;
+      if (start && !/[\s,.;]/.test(label[start - 1])) continue;
+      longest = name.length;
+      ids.add(id);
     }
   }
   return ids;
@@ -380,19 +390,19 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       if (!binding?.inputs.length || binding.inputs.includes(user.id)) continue;
       if (ambiguous) {
         binding.ambiguous = true;
-        proof.delete(task.id);
       } else {
         if (binding.ambiguous && !ids.size) continue;
         delete binding.ambiguous;
         binding.inputs.push(user.id);
       }
+      // Unchanged file bytes do not make checks from before a correction current.
+      proof.delete(task.id);
       bindings.set(task.id, binding);
       save({ binding });
       const job = jobs.get(task.id);
       if (!job) continue;
       // The user has already delivered this correction. Revoke the frozen
       // attempt without sending a duplicate follow-up or waking a final wait.
-      proof.delete(task.id);
       const reopened = cancel(task.id, digest(task) === job.version);
       const reason = ambiguous ? 'Clarify task scope and rerun checks.' : 'Instructions changed. Reread the correction and rerun checks.';
       feedback({ id: task.id, validation: reopened ? 'reopened' : 'unverified', reason }, job.packet.attempt,

@@ -4062,10 +4062,11 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   })()`), Boolean);
   await press(`(${todoPanel}).querySelector('[aria-label="Update Tasks"]')`);
   await until('Update Tasks preserves the draft and protects unaccepted work', () => page(`(${workflowEditor}).view.state.doc.toString()`),
-    draft => draft.startsWith('Keep my task note\n') && /update/i.test(draft) && /only completed tasks accepted/i.test(draft));
+    draft => draft === 'Keep my task note\nupdate and consolidate tasks if necessary, delete only completed tasks accepted by Validator');
   await page(`document.documentElement.dataset.codeflareTodoState = 'none'; (${workflowEditor}).replaceText('');`);
   await press(workflowButton('Todo'));
-  assert.match(await page(`(${workflowEditor}).view.state.doc.toString()`), /only completed tasks accepted/i);
+  assert.equal(await page(`(${workflowEditor}).view.state.doc.toString()`),
+    'create todos from open work and unfinished tasks, delete only completed tasks accepted by Validator');
   await page(`document.documentElement.dataset.codeflareValidatorState = 'paused'`);
   const idleDraft = 'Keep my task note\ncreate todos from open work and unfinished tasks, delete completed tasks';
   await page(`document.documentElement.dataset.codeflareTodoState = 'none';
