@@ -7,7 +7,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, normalize, resolve } from 'node:path';
 import {
-  EXTRACTION_MAX_TURNS, isGraphifyExtractionChunk, isVaultExcludedPath, parseVaultExtractRequest, vaultAttemptId, vaultEvidenceSpoolRoot, vaultGraphRevision, vaultCandidateRevision, withVaultClaim,
+  EXTRACTION_MAX_TURNS, GRAPHIFY_NODE_METADATA, graphifyExtractionIssue, graphifyRecordIssue, isVaultExcludedPath, parseVaultExtractRequest, vaultAttemptId, vaultEvidenceSpoolRoot, vaultGraphRevision, vaultCandidateRevision, withVaultClaim,
 } from '../extensions/memory-vault-helpers.ts';
 
 // Leave room below Pi Bash's 51,200-byte / 2,000-line bounds, including framing.
@@ -168,6 +168,59 @@ function publishBlock(root, execution, request, attemptId, revision, vaultRoot, 
   }
 }
 
+// Normalize only worker input, never saved receipts or free text and identifiers.
+function normalizeNumber(row, key) {
+  const value = row[key];
+  if (typeof value !== 'string') return;
+  const decimal = value.trim();
+  if (/^-?\d+(?:\.\d+)?$/.test(decimal)) row[key] = Number(decimal);
+}
+
+function prepareWorkerGraph(raw, files, emit) {
+  let graph;
+  try { graph = JSON.parse(raw); } catch { throw new Error('Invalid Vault graph JSON'); }
+  if (!graph || typeof graph !== 'object' || Array.isArray(graph)) throw new Error('Invalid canonical Vault graph chunk: expected an object');
+  if (!Object.hasOwn(graph, 'hyperedges')) graph.hyperedges = [];
+  normalizeNumber(graph, 'input_tokens');
+  normalizeNumber(graph, 'output_tokens');
+  const allowed = new Set(files);
+  let skipped;
+  for (const group of ['nodes', 'edges', 'hyperedges']) {
+    if (!Array.isArray(graph[group])) continue;
+    graph[group] = graph[group].filter((row, index, rows) => {
+      if (typeof row?.source_file === 'string' && !allowed.has(row.source_file)) {
+        throw new Error(`${group}[${index}].source_file: Vault graph provenance is outside the frozen request`);
+      }
+      if (!row || typeof row !== 'object' || Array.isArray(row)) return true;
+      if (group === 'nodes') {
+        if (typeof row.file_type === 'string') row.file_type = row.file_type.trim().toLowerCase();
+        for (const key of GRAPHIFY_NODE_METADATA) if (!Object.hasOwn(row, key)) row[key] = null;
+        return true;
+      }
+      if (typeof row.relation === 'string') row.relation = row.relation.trim().toLowerCase().replace(/[ -]+/g, '_');
+      if (typeof row.confidence === 'string') row.confidence = row.confidence.trim().toUpperCase();
+      normalizeNumber(row, 'confidence_score');
+      if (group === 'edges') {
+        if (!Object.hasOwn(row, 'source_location')) row.source_location = null;
+        if (!Object.hasOwn(row, 'weight')) row.weight = 1;
+        normalizeNumber(row, 'weight');
+      }
+      // One bad relationship need not discard the others. Never drop a
+      // document, accept missing provenance or discard an entire collection.
+      if (rows.length < 2 || !allowed.has(row.source_file)) return true;
+      const issue = graphifyRecordIssue(group, index, row);
+      if (!issue) return true;
+      if (skipped) throw new Error(`Invalid canonical Vault graph chunk: ${issue}`);
+      skipped = issue;
+      return false;
+    });
+  }
+  const issue = graphifyExtractionIssue(graph);
+  if (issue) throw new Error(`Invalid canonical Vault graph chunk: ${issue}`);
+  if (skipped) emit(`Skipped one malformed Vault relationship: ${skipped}\n`);
+  return graph;
+}
+
 export function runVaultEvidence(args, { vaultRoot, tempRoot, emit, chunk, cacheDir = '/home/user/.cache/codeflare-hooks' }) {
   const [operation, first, second, attemptId] = args;
   if (operation === 'recheck' && args.length === 1) {
@@ -288,7 +341,7 @@ export function runVaultEvidence(args, { vaultRoot, tempRoot, emit, chunk, cache
     rmSync(spool, { force: true, recursive: true });
     return;
   }
-  const graph = JSON.parse(chunk());
+  const graph = prepareWorkerGraph(chunk(), state.request.changedFiles, emit);
   if (review) {
     const choices = graph.recovery?.choices;
     if (graph.recovery?.digest !== review.digest || !Array.isArray(choices) || choices.length !== review.questions.length
@@ -297,15 +350,10 @@ export function runVaultEvidence(args, { vaultRoot, tempRoot, emit, chunk, cache
     }
     graph.recovery = { digest: review.digest, choices, revisions: review.revisions };
   } else if (graph.recovery !== undefined) throw new Error('Unexpected Vault recovery');
-  if (!isGraphifyExtractionChunk(graph)) throw new Error('Invalid canonical Vault graph chunk');
   if (graph.reconcile !== undefined) throw new Error('Reconciliation is root-owned');
   graph.reconcile = true;
   if (graph.archived !== undefined) throw new Error('Archive mappings are root-owned');
   if (state.request.archived) graph.archived = state.request.archived;
-  const allowed = new Set(state.request.changedFiles);
-  if ([...graph.nodes, ...graph.edges, ...graph.hyperedges].some(({ source_file }) => source_file !== null && !allowed.has(source_file))) {
-    throw new Error('Vault graph provenance is outside the frozen request');
-  }
   const documents = new Set(graph.nodes.filter((node) => node.file_type === 'document').map((node) => node.source_file));
   if (!state.request.changedFiles.every((path) => documents.has(path))) throw new Error('Incomplete Vault document coverage');
   const path = join(vaultRoot, 'graphify-out', `.graphify_chunk_${owner}.json.work`);
