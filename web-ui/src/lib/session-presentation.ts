@@ -53,6 +53,15 @@ export function sessionCardStatus(session: SessionWithStatus): SessionWithStatus
     ? 'stopped' : session.status;
 }
 
+/** Reopening a live workspace is safe; a stopped session or editor retry needs Start. */
+export function seedBlocksResume(session: SessionWithStatus, seed: {
+  preseedUpgrading: boolean; managedReleaseStatus: 'current' | 'upgrading' | 'update_pending' | null;
+}): boolean {
+  if (!seed.preseedUpgrading && seed.managedReleaseStatus !== 'upgrading' && seed.managedReleaseStatus !== 'update_pending') return false;
+  const status = sessionCardStatus(session);
+  return status === 'stopped' || (session.workspace === 'vscode' && (status === 'error' || session.editorReadyError === true));
+}
+
 /** Sort only the card views, never the underlying workspace or MultiView order. */
 export function orderedSessionCards(sessions: readonly SessionWithStatus[]): SessionWithStatus[] {
   const timestamp = (value: string | undefined) => value ? Date.parse(value) : NaN;

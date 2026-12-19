@@ -455,6 +455,16 @@ describe('SessionDropdown', () => {
       expect(btn).toHaveAttribute('aria-label', 'Updating session environment');
     });
 
+    it('REQ-AGENT-175 AC3: the switcher wrapper cannot resume a dimmed session', () => {
+      (sessionStore as any)._setManagedReleaseStatus('upgrading');
+      render(() => <SessionDropdown {...defaultProps} />);
+      fireEvent.click(screen.getByTestId('session-card-s2'));
+      expect(defaultProps.onSelectSession).not.toHaveBeenCalled();
+      expect(defaultProps.onClose).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByTestId('session-card-s1'));
+      expect(defaultProps.onSelectSession).toHaveBeenCalledWith('s1');
+    });
+
     it('REQ-AGENT-175 AC2: disables New Session while a managed update waits for sessions to stop', () => {
       (sessionStore as any)._setManagedReleaseStatus('update_pending');
       render(() => <SessionDropdown {...defaultProps} />);

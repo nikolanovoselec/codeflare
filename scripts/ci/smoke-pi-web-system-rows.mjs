@@ -2347,11 +2347,14 @@ try {
     button.disabled = true;
     button.dataset.seedUpdate = '';
     checkLaunchLabels(button, ['Update pending', 'Updating']);
-    for (const percent of [0, 50, 100]) {
+    for (const [label, percent] of [['Upgrading', 0], ['Upgrading', 50], ['Upgrading', 100], ['Finalizing', 100]]) {
+      button.textContent = label;
       button.style.setProperty('--upgrade-progress', percent + '%');
       const status = textStyle(button);
-      if (status.color !== 'rgb(255, 255, 255)' || status.opacity !== '1' || !status.backgroundImage.includes('linear-gradient')) {
-        throw Error(width + ': dimmed or missing seed progress at ' + percent + '%');
+      const colors = status.backgroundImage.match(/rgb[(][^)]+[)]/g) ?? [];
+      if (status.opacity !== '1' || colors.length !== 2 || colors.some(color => luminance(color) > .12)
+          || !status.backgroundImage.includes(percent + '%')) {
+        throw Error(width + ': seed progress must stay muted through ' + label + ' at ' + percent + '%');
       }
     }
     checkLaunchLabels(button, ['Upgrading', 'Finalizing']);
@@ -2366,9 +2369,8 @@ try {
       });
       return .2126 * r + .7152 * g + .0722 * b;
     }
-    for (const [fill, track, ink] of [['#fff', '#adbdc9', '#000'], ['#000', '#49677e', '#fff']]) {
+    for (const [fill, ink] of [['#fff', '#000'], ['#000', '#fff'], ['#e77129', '#000']]) {
       button.style.setProperty('--dashboard-action-fill', fill);
-      button.style.setProperty('--dashboard-action-track', track);
       button.style.setProperty('--dashboard-action-ink', ink);
       const status = textStyle(button);
       const stops = status.backgroundImage.match(/rgb[(][^)]+[)](?= 50%)/g) ?? [];
@@ -2379,10 +2381,10 @@ try {
       for (const stop of stops) {
         const surface = luminance(stop);
         const ratio = (Math.max(text, surface) + .05) / (Math.min(text, surface) + .05);
-        if (!(ratio >= 4.5)) throw Error(width + ': insufficient disabled progress contrast on ' + stop + ': ' + ratio);
+        if (surface > .12 || !(ratio >= 4.5)) throw Error(width + ': expected muted, readable disabled progress on ' + stop + ': ' + ratio);
       }
     }
-    for (const part of ['fill', 'track', 'ink']) button.style.removeProperty('--dashboard-action-' + part);
+    for (const part of ['fill', 'ink']) button.style.removeProperty('--dashboard-action-' + part);
     const countRange = doc.createRange();
     countRange.setStart(button.firstChild, 10);
     countRange.setEnd(button.firstChild, 15);
@@ -2393,6 +2395,7 @@ try {
     button.style.removeProperty('--upgrade-progress');
     delete button.dataset.seedUpdate;
     button.disabled = false;
+    if (textStyle(button).backgroundImage !== 'none' || textStyle(button).backgroundColor !== 'rgb(7, 91, 153)') throw Error(width + ': restore enabled launch appearance');
     button.replaceChildren(launchLabel);
     const typeSamples = [button, find('.header-logo-text'), find('.stat-card__metric-label')];
     const sizes = typeSamples.map(element => textStyle(element).fontSize);

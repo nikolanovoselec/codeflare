@@ -654,6 +654,70 @@ describe('Vibe attention recovery', () => {
     } finally { view.unmount(); vi.unstubAllGlobals(); vi.useRealTimers(); }
   });
 
+  it.each(['closed', 'connecting', 'no initial state'] as const)('REQ-AGENT-316: visible Chat recovers workflow controls and counts without reloading (%s)', async failure => {
+    vi.useFakeTimers();
+    const clients: Socket[] = [];
+    class Socket {
+      static OPEN = 1;
+      static CLOSED = 3;
+      readyState = 0;
+      onmessage?: (event: { data: string }) => void;
+      onclose?: () => void;
+      onopen?: () => void;
+      constructor() { clients.push(this); }
+      open() { this.readyState = 1; this.onopen?.(); }
+      close() { this.readyState = 3; this.onclose?.(); }
+      confirm() {
+        this.onmessage?.({ data: JSON.stringify({ type: 'workflow-state', todo: 'active', loop: 'enabled', goal: 'resumable', running: 1, queued: 0 }) });
+      }
+    }
+    vi.stubGlobal('WebSocket', Socket);
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    const view = render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active} />);
+    try {
+      const frame = chatFrame();
+      const doc = document.implementation.createHTMLDocument('Chat');
+      Object.defineProperty(doc, 'URL', { value: frame.src });
+      doc.body.append(doc.createElement('pi-web-app'));
+      Object.defineProperty(frame, 'contentDocument', { value: doc });
+      fireEvent.load(frame);
+      const state = doc.documentElement.dataset;
+      clients[0]!.open();
+      clients[0]!.confirm();
+      expect(state.codeflareLoopState).toBe('enabled');
+      clients[0]!.close();
+      expect(state.codeflareLoopState).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(3000);
+      if (failure === 'closed') {
+        clients[1]!.close();
+        await vi.advanceTimersByTimeAsync(3000);
+        clients[2]!.close();
+        await vi.advanceTimersByTimeAsync(3000);
+        clients[3]!.close();
+      } else if (failure === 'no initial state') clients[1]!.open();
+      const stale = clients[clients.length - 1]!;
+      await vi.advanceTimersByTimeAsync(failure === 'closed' ? 6000 : 15_000);
+      const current = clients[clients.length - 1]!;
+      expect(current).not.toBe(stale);
+      stale.open();
+      stale.confirm();
+      current.open();
+      expect(state.codeflareTodoState).toBeUndefined();
+      expect(state.codeflareAgents).toBeUndefined();
+      current.confirm();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(state).toMatchObject({ codeflareTodoState: 'active', codeflareLoopState: 'enabled',
+        codeflareGoalState: 'resumable', codeflareAgents: '1 agent running' });
+      expect(chatFrame()).toBe(frame);
+      expect(clients[clients.length - 1]).toBe(current);
+    } finally {
+      view.unmount();
+      visibility.mockRestore();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
   it('restores all workflow states when a backgrounded Chat exhausts reconnect attempts', async () => {
     vi.useFakeTimers();
     const clients: AttentionSocket[] = [];

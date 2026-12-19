@@ -112,13 +112,15 @@
 .dashboard-container :is(a, button),
 .dashboard-container :is(a, button):hover { text-decoration: none; }
 .dashboard-new-session-btn:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
-/* A disabled update is still a live status. Keep its ink opaque on both stops. */
-.dashboard-new-session-btn[data-seed-update] {
+/* A full progress bar is not launch permission. Dim both surfaces, not the text. */
+.dashboard-new-session-btn[data-seed-update]:disabled {
+  cursor: not-allowed;
   opacity: 1;
-  -webkit-text-fill-color: var(--dashboard-action-ink, #fff);
-  background-image: linear-gradient(to right,
-    var(--dashboard-action-fill, #075b99) var(--upgrade-progress, 100%),
-    var(--dashboard-action-track, #102638) var(--upgrade-progress, 100%));
+  color: var(--color-text-primary);
+  -webkit-text-fill-color: currentColor;
+  background: linear-gradient(to right,
+    var(--color-text-dimmed) var(--upgrade-progress, 100%),
+    var(--color-bg-elevated) var(--upgrade-progress, 100%));
   white-space: pre;
   text-align: center;
 }

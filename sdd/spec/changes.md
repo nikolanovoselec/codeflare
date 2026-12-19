@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-19
 
+- REQ-AGENT-175 and REQ-STOR-260: keep New Session and resumable cards visibly disabled through seed finalization. A full progress bar no longer looks like an enabled launch action.
+- REQ-AGENT-316: recover a stalled or repeatedly disconnected workflow connection in visible Vibe without replacing Chat or replaying commands.
 - REQ-AGENT-334: Vibe keeps the background agent count visible alongside foreground activity, including while a CI monitor is the last agent running.
 - REQ-AGENT-341 and REQ-AGENT-347: review only the latest Todo and fresh evidence, without task history, a criterion count limit or an aggregate packet limit.
 - REQ-AGENT-349: keep the original checkout and base for retained files when a Todo changes. If an older checkpoint cannot prove that identity, explain recovery instead of trusting a replacement.

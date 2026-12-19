@@ -135,7 +135,7 @@ vi.mock('../../stores/session', async () => {
   let _bucketMigrationPercent: number | null = null;
   const [bucketMigrationHaltedAt, setBucketMigrationHaltedAt] = createSignal<string | null>(null);
   const [_managedReleaseStatus, setManagedReleaseStatus] = createSignal<'current' | 'upgrading' | 'update_pending' | null>(null);
-  let _managedReleaseProgress: { phase: 'planning' | 'writing' | 'finalizing'; completed: number; total: number } | null = null;
+  const [_managedReleaseProgress, setManagedReleaseProgress] = createSignal<{ phase: 'planning' | 'writing' | 'finalizing'; completed: number; total: number } | null>(null);
   let _enterpriseMode = false;
   let _sessionMode = 'advanced';
   const [tips, setTips] = createSignal<{ showTips?: boolean; tipsRevision?: number }>({});
@@ -161,7 +161,7 @@ vi.mock('../../stores/session', async () => {
       get bucketMigrationPercent() { return _bucketMigrationPercent; },
       get bucketMigrationHaltedAt() { return bucketMigrationHaltedAt(); },
       get managedReleaseStatus() { return _managedReleaseStatus(); },
-      get managedReleaseProgress() { return _managedReleaseProgress; },
+      get managedReleaseProgress() { return _managedReleaseProgress(); },
       get enterpriseMode() { return _enterpriseMode; },
       _setTips: setTips,
       get preferences() { return { ...tips(), sessionMode: _sessionMode, herdrEnabled: _herdrEnabled, defaultWorkspace }; },
@@ -184,7 +184,7 @@ vi.mock('../../stores/session', async () => {
       _setBucketMigrationPercent: (v: number | null) => { _bucketMigrationPercent = v; },
       _setBucketMigrationHaltedAt: setBucketMigrationHaltedAt,
       _setManagedReleaseStatus: setManagedReleaseStatus,
-      _setManagedReleaseProgress: (v: typeof _managedReleaseProgress) => { _managedReleaseProgress = v; },
+      _setManagedReleaseProgress: setManagedReleaseProgress,
       _setEnterpriseMode: (v: boolean) => { _enterpriseMode = v; },
     },
     isAtUsageQuota: () => false,
@@ -2039,7 +2039,22 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     await waitFor(() => expect(screen.getByTestId('dashboard-new-session')).toHaveTextContent('Upgrading'));
     expect(screen.getByTestId('dashboard-new-session')).toBeDisabled();
 
+    const launch = screen.getByTestId('dashboard-new-session');
+    (sessionStore as any)._setPreseedUpgrading(true);
+    for (const phase of ['writing', 'finalizing']) {
+      (sessionStore as any)._setManagedReleaseProgress({ phase, completed: 10, total: 10 });
+      (sessionStore as any)._setPreseedUpgrading(false);
+      expect(launch).toHaveTextContent(phase === 'writing' ? 'UPGRADING 10/10' : 'Finalizing');
+      expect(launch).toBeDisabled();
+      expect(launch).toHaveAttribute('data-seed-update');
+      launch.click();
+      expect(screen.getByTestId('create-session-dialog')).toHaveAttribute('data-open', 'false');
+    }
+    (sessionStore as any)._setR2Ready(false);
     (sessionStore as any)._setManagedReleaseStatus('current');
+    expect(launch).toBeDisabled();
+    expect(launch).not.toHaveAttribute('data-seed-update');
+    (sessionStore as any)._setR2Ready(true);
     await waitFor(() => expect(screen.getByTestId('dashboard-new-session')).toBeEnabled());
     expect(screen.getByTestId('dashboard-new-session')).toHaveTextContent('New Session');
     expect(screen.getByTestId('dashboard-new-session')).toHaveAccessibleName('Create new session');
@@ -2136,7 +2151,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     expect(storageApi.recreateAgentConfigs).not.toHaveBeenCalled();
   });
 
-  it('REQ-AGENT-175 AC7: whole-button managed upgrade progress preserves centered text and ordinary completion color', () => {
+  it('REQ-STOR-260: whole-button progress keeps the upgrade count through completion', () => {
     (sessionStore as any)._setManagedReleaseStatus('upgrading');
     render(() => <Dashboard {...defaultProps} />);
 

@@ -163,7 +163,7 @@ describe('settings', () => {
       expect(root.getPropertyValue('--dashboard-action-ink')).toBe('');
     });
 
-    it('keeps progress text above 4.5:1 on both sides of the boundary, including extreme accents', () => {
+    it('keeps the enabled launch label above 4.5:1 including extreme accents', () => {
       const luminance = (hex: string) => {
         const digits = hex.length === 4 ? hex.slice(1).replace(/./g, '$&$&') : hex.slice(1);
         const channels = [0, 2, 4].map(i => parseInt(digits.slice(i, i + 2), 16) / 255)
@@ -175,10 +175,8 @@ describe('settings', () => {
         for (const accent of ['#00BAFF', '#fff', '#000', '#777', '#757575', '#f00', '#2e166d', '#fb0']) {
           applyAccentColor(accent);
           const ink = color('ink');
-          for (const surface of [color('fill'), color('track')]) {
-            expect((Math.max(ink, surface) + 0.05) / (Math.min(ink, surface) + 0.05)).toBeGreaterThanOrEqual(4.5);
-          }
-          expect(color('fill')).not.toBe(color('track'));
+          const surface = color('fill');
+          expect((Math.max(ink, surface) + 0.05) / (Math.min(ink, surface) + 0.05)).toBeGreaterThanOrEqual(4.5);
         }
       } finally { applyAccentColor(); }
     });

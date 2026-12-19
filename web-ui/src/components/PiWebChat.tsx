@@ -4,7 +4,8 @@ import { readUiScale } from '../lib/brand';
 import { disableVirtualKeyboardOverlay } from '../lib/mobile';
 import { showGrantedAgentEvent } from '../lib/agent-notifications';
 import { sessionStore } from '../stores/session';
-import { parseControlMessage } from '../stores/terminal-protocol';
+import { parseControlMessage, reconnectBackoffMs } from '../stores/terminal-protocol';
+import { WS_CONNECT_TIMEOUT_MS } from '../lib/constants';
 import PiWebSwitchControls from './PiWebSwitchControls';
 import VibeButtonLabels from './VibeButtonLabels';
 
@@ -756,6 +757,7 @@ export default function PiWebChat(props: PiWebChatProps) {
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
     let socket: WebSocket | undefined;
     let retry: ReturnType<typeof setTimeout> | undefined;
+    let startup: ReturnType<typeof setTimeout> | undefined;
     let disposed = false;
     type TodoRead = { frame: HTMLIFrameElement; doc: Document; requestId: string };
     let todo: TodoRead | undefined;
@@ -806,7 +808,7 @@ export default function PiWebChat(props: PiWebChatProps) {
           setWorkflowSnapshot(undefined);
           stale?.close();
           attempts = 0;
-          connect();
+          connect(true);
         }, todoReplyTimeoutMs);
       }
       if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type, requestId }));
@@ -815,10 +817,15 @@ export default function PiWebChat(props: PiWebChatProps) {
     const active = () => document.visibilityState === 'visible' && document.hasFocus() && !!chatSection
       && !chatSection.closest('[inert]') && chatSection.getClientRects().length > 0
       && getComputedStyle(chatSection).visibility === 'visible';
-    const connect = () => {
-      if (disposed || ++attempts > 3) return;
+    const scheduleRetry = () => {
+      retry = setTimeout(connect, Math.max(3_000, reconnectBackoffMs(attempts)));
+    };
+    function connect(todoRecovery = false) {
+      if (disposed || (attempts >= 3 && (document.visibilityState !== 'visible' || props.recoveryEnabled === false))) return;
+      attempts++;
+      clearTimeout(startup);
       try { socket = new WebSocket(url); }
-      catch { return; }
+      catch { scheduleRetry(); return; }
       const client = socket;
       const cancelled = new Set<string>();
       const send = (payload: object) => {
@@ -826,18 +833,33 @@ export default function PiWebChat(props: PiWebChatProps) {
       };
       const disposition = (eventId: string) => send({ type: 'agent-event-disposition', eventId,
         disposition: active() ? 'suppress' : 'display-request' });
-      client.onopen = () => { if (!disposed && client === socket) attempts = 0; };
-      client.onclose = () => {
+      const disconnected = () => {
         if (disposed || client !== socket) return;
+        socket = undefined;
+        clearTimeout(startup);
         revokeTodo();
         setWorkflowSnapshot(undefined);
-        retry = setTimeout(connect, 3_000);
+        scheduleRetry();
       };
+      client.onclose = disconnected;
+      // A stalled upgrade or an open socket with no initial flags can strand all
+      // workflow controls even while the separate conversation stream is healthy.
+      startup = setTimeout(() => {
+        if (disposed || client !== socket) return;
+        // A Todo read gets one replacement. Wait for confirmation on that socket.
+        if (todoRecovery && client.readyState === WebSocket.OPEN) return;
+        disconnected();
+        client.close();
+      }, WS_CONNECT_TIMEOUT_MS);
       client.onmessage = async event => {
         if (disposed || client !== socket || client.readyState !== WebSocket.OPEN || typeof event.data !== 'string') return;
         const state = parseWorkflowState(event.data);
         if (state) {
-          if (withValidation || state.validator === 'unavailable') setWorkflowSnapshot({ source, state });
+          if (withValidation || state.validator === 'unavailable') {
+            clearTimeout(startup);
+            attempts = 0;
+            setWorkflowSnapshot({ source, state });
+          }
           return;
         }
         const todoMessage = parseTodoMessage(event.data);
@@ -872,7 +894,7 @@ export default function PiWebChat(props: PiWebChatProps) {
           else send({ type: 'agent-event-displayed', eventId: message.eventId });
         }
       };
-    };
+    }
     const recover = () => {
       attempts = 0;
       if (socket && socket.readyState !== WebSocket.CLOSED) return;
@@ -882,6 +904,7 @@ export default function PiWebChat(props: PiWebChatProps) {
     const recoverWhenVisible = () => { if (document.visibilityState === 'visible') recover(); };
     window.addEventListener('online', recover);
     document.addEventListener('visibilitychange', recoverWhenVisible);
+    createEffect(on(() => props.recoveryEnabled, enabled => { if (enabled) recoverWhenVisible(); }, { defer: true }));
     connect();
     onCleanup(() => {
       disposed = true;
@@ -889,6 +912,7 @@ export default function PiWebChat(props: PiWebChatProps) {
       revokeTodo();
       setWorkflowSnapshot(undefined);
       clearTimeout(retry);
+      clearTimeout(startup);
       window.removeEventListener('online', recover);
       document.removeEventListener('visibilitychange', recoverWhenVisible);
       socket?.close();
