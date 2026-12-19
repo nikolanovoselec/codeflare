@@ -15,31 +15,31 @@ For “Show execution graph.” or a request to visualize live task progress, de
 
 ## Mobile tree
 
-Return one fenced ASCII block, about 36 columns wide. Lead with progress. Count each nondeleted ID once, even if shared. Count all `completed` tasks as done, including those still checking. Count only explicit `accepted` verdicts; omit that count when none are reported.
+Return one fenced text diagram, about 36 columns wide. Lead with `done/total done | N accepted`. Count each nondeleted ID once. Done means `completed` (even if checking); accepted requires an explicit current verdict. Omit the acceptance count when none is reported.
 
-Keep IDs, shorten titles and show `pending`, `doing` (in progress) or `done` (completed), plus any reported verdict.
+Show work that needs attention first, then active and pending work. Use short titles and one mark per node: `!` reopened, `?` unverified, `~` checking, `>` doing, `[ ]` pending. Add a short reason for a block or finding. Use `✓` for completed and `✓✓` for explicitly accepted. Keep unfinished reviews visible with their actual status. Summarize settled history in the totals unless needed to explain a dependency or explicitly requested. Never print rows of old completions by default.
 
-Start with outcomes and independent tasks. Indent each task's `blockedBy` prerequisites beneath it. Expand each ID once; use `see #ID` for shared branches and ID references to limit depth. Name open blockers and give the shortest known reason. Completed prerequisites aren't blockers just because validation is pending; only an explicit acceptance gate changes that.
+Draw arrows from each prerequisite to the task it unlocks, using only live `blockedBy` edges. Join shared nodes once. Use a simple checklist for independent tasks. Name a confirmed Validator gate separately; do not invent dependency edges for it.
 
 ```text
-7 tasks | 2 done | 1 accepted
-#3 API [pending] blocked by #2
-`- #2 Spec [pending, reopened]
-   | Missing retry rules
-   `- #1 Draft [done, accepted]
-#4 UI [pending] blocked by #2
-`- see #2
-#5 CLI [doing]
-#6 Docs [done, checking]
-#7 Lint [pending, unverified]
-   No check output
+18/22 done | 14 accepted
+
+  > #19 Gate   -+
+[ ] #20 Policy -+-> [ ] #22 Ship
+[ ] #21 Labels -+       blocked
 ```
 
-With confirmed pauses and an explicit approval wait:
+Shared prerequisite and independent work, including a confirmed pause:
 
 ```text
-1 task | 0 done
-Loop paused; Validator paused
-#1 Publish [pending]
-   Blocked: needs owner approval
+2/7 done | 1 accepted
+Validator paused
+
+! #2 Spec --+-> [ ] #3 API
+            +-> [ ] #4 UI
+  Missing retry rules
+
+? #7 Lint    no proof
+> #5 CLI
+~ #6 Docs    done, checking
 ```

@@ -171,13 +171,25 @@ async function fixture(t, { queued = false, missing = '', child = false, persist
     await emit('tool_execution_start', { ...event, args });
     const result = toolName === 'bash' ? { content: [{ type: 'text', text: output }] }
       : await tool.execute(event.toolCallId, structuredClone(args), undefined, undefined, ctx);
-    const overrides = await emit('tool_result', { ...event, input: args, ...result, isError: error });
+    // Controlled tests drive the child after commit. Keep its caller's result
+    // separate so tests can also assert when the parent actually resumes.
+    const response = emit('tool_result', { ...event, input: args, ...result, isError: error });
+    if (!readText && args.status === 'completed' && states.at(-1)?.tasks.some(r => r.id === args.id && r.validation === 'checking')) {
+      return { ...result.details, response };
+    }
+    const overrides = await response;
     for (const override of overrides) Object.assign(result, override);
     await emit('tool_execution_end', { ...event, isError: error, result });
     if (!nested) manager.appendMessage({ ...event, role: 'toolResult', timestamp: Date.now(), ...result, isError: error });
     return readText ? result.content.map(c => c.text).join('\n') : result.details;
   }
   const control = args => command.handler(args, ctx);
+  async function revise(args, options) {
+    await control('pause');
+    const result = await call(args, options);
+    await control('resume');
+    return result;
+  }
   const workflow = (key, state) => bus.emit(`codeflare:workflow:${key}`, { session: manager, state });
   const prepare = async () => {
     await control('resume');
@@ -189,7 +201,7 @@ async function fixture(t, { queued = false, missing = '', child = false, persist
   };
   const settle = (i, pass, reason = 'Send clips at 360px', id = 'M1') =>
     agents.verdict(i, pass ? 'SATISFIED' : 'UNSATISFIED', reason, id);
-  return { ...agents, manager, ctx, bus, states, messages, notices, cwd, control, emit, input, call, prepare, settle,
+  return { ...agents, manager, ctx, bus, states, messages, notices, cwd, control, emit, input, call, revise, prepare, settle,
     workflow, gate: () => globalThis[gateKey]?.get(manager), list: async () => (await call({ action: 'list' })).tasks };
 }
 

@@ -275,6 +275,8 @@
 
 .vibe-button-labels .floating-btn-label {
   right: auto;
+  white-space: pre;
+  text-align: center;
 }
 
 .vibe-button-labels .floating-btn-label::after {

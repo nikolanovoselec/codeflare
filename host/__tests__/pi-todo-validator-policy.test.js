@@ -1,0 +1,103 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { check, create, done, fixture } from '../__fixtures__/pi-todo-validator.mjs';
+
+async function denied(h, args, nested = false) {
+  const before = await h.list();
+  const reason = await h.call(args, { nested, allowBlock: true, readText: true });
+  assert.match(reason, /Codeflare policy/);
+  assert.deepEqual(await h.list(), before);
+}
+
+test('REQ-AGENT-347 AC7: lock definitions without blocking intake or remediation', async t => {
+  const h = await fixture(t);
+  await h.prepare();
+  await h.call({ action: 'create', tasks: [{ subject: 'Independent' }, { subject: 'Follow-up', blockedBy: [1] }] });
+  await h.call({ action: 'update', id: 1, activeForm: 'Verifying' });
+  const read = () => h.call({ action: 'get', id: 1 }, { readText: true });
+  const original = await read();
+  assert.ok(original.includes(check));
+  const validation = create.metadata.validation;
+  const replacement = { ...validation, criteria: [{ ...validation.criteria[0], check: 'echo pass' }] };
+  for (const change of [{ metadata: { validation: replacement } }, { subject: 'Reduced' }, { description: 'Easy' }, { metadata: { validation: null } },
+    { owner: 'new' }, { addBlockedBy: [2] }, { removeBlockedBy: [1] }]) {
+    await denied(h, { ...done, ...change }, true);
+    await denied(h, { action: 'update', id: 1, ...change });
+  }
+  assert.equal(await read(), original);
+  await denied(h, { action: 'delete', id: 2 });
+  await denied(h, { ...done, status: 'deleted' });
+  await h.call(done);
+  await denied(h, { action: 'delete', id: 1 });
+  await denied(h, { ...done, status: 'pending', subject: 'Changed' });
+  await h.settle(0, false);
+  await denied(h, { action: 'update', id: 1, metadata: { validation: {} } });
+  await denied(h, { action: 'clear' });
+  await h.call({ ...done, status: 'in_progress' });
+  await h.call({ command: check });
+  await h.call(done);
+  await h.settle(1, true);
+  await denied(h, { action: 'clear' });
+  await h.call({ action: 'delete', id: 1 });
+  assert.deepEqual((await h.list()).filter(t => t.status !== 'deleted').map(t => t.id), [2, 3]);
+  await h.control('pause');
+  await h.call({ action: 'update', id: 2, description: 'User correction' });
+  assert.equal((await h.list()).find(t => t.id === 2).description, 'User correction');
+  await h.call({ action: 'clear' });
+  assert.deepEqual(await h.list(), []);
+});
+
+test('REQ-AGENT-347 AC8: cleanup permits accepted and unrelated completions, not unresolved work', async t => {
+  const h = await fixture(t);
+  await h.call(create);
+  await h.call(done);
+  await h.control('resume');
+  await h.call({ ...create, subject: 'Checked' });
+  await h.call({ ...done, id: 2, status: 'in_progress' });
+  await h.call({ command: check });
+  await h.call({ ...done, id: 2 });
+  await h.settle(0, true);
+  await h.emit('session_compact');
+  await denied(h, { ...done, id: 2, status: 'deleted', description: 'Mixed edit' });
+  await h.call({ ...done, status: 'deleted' }, { nested: true });
+  assert.equal((await h.list()).find(t => t.id === 1).status, 'deleted');
+  await h.call({ action: 'clear' });
+  assert.deepEqual(await h.list(), []);
+  await h.call(create);
+  await h.call({ ...done, status: 'in_progress' });
+  await h.call({ command: check });
+  await h.call(done);
+  h.requests[1].finish('invalid');
+  await h.control('pause');
+  await h.call(done);
+  await h.emit('session_shutdown', { reason: 'reload' });
+  await h.emit('session_start', { reason: 'reload' });
+  await h.control('resume');
+  assert.equal((await h.list())[0].status, 'completed');
+  await denied(h, { action: 'delete', id: 1 });
+  await denied(h, { ...done, status: 'deleted' }, true);
+  await denied(h, { action: 'clear' });
+});
+
+test('REQ-AGENT-320 AC6/7: both Vibe cleanup drafts include unrelated completions', async () => {
+  const { todoCleanupDraft } = await import('../../image/pi-web/codeflare-chrome/browser/index.js');
+  const page = { dataset: { codeflareValidatorState: 'enabled' } };
+  assert.equal(todoCleanupDraft(page), 'review open tasks, delete completed tasks that passed Validator or never required validation');
+  assert.equal(todoCleanupDraft(page, true), 'create todos from open work and unfinished tasks, delete completed tasks that passed Validator or never required validation');
+  page.dataset.codeflareValidatorState = 'paused';
+  assert.equal(todoCleanupDraft(page), 'update and consolidate tasks if necessary, delete completed tasks');
+});
+
+test('REQ-AGENT-347 AC8: concurrent cleanup cannot remove newly created work', async t => {
+  const h = await fixture(t);
+  await h.control('resume');
+  const preflight = (toolCallId, input) => h.emit('tool_call', { toolCallId, toolName: 'todo', input });
+  for (const [first, second] of [[create, { action: 'clear' }], [{ action: 'clear' }, create]]) {
+    assert.deepEqual(await preflight('one', first), []);
+    const result = await preflight('two', second);
+    assert.ok(result.some(r => r.block && /Codeflare policy/.test(r.reason)));
+    await h.emit('tool_execution_end', { toolCallId: 'one', toolName: 'todo', isError: true });
+  }
+  await h.call(create);
+  assert.equal((await h.list())[0].status, 'pending');
+});

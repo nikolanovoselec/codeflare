@@ -106,14 +106,15 @@ test('REQ-AGENT-341 AC2/3/4: delayed isolated rejection reopens A without losing
   h.manager.appendMessage({ role: 'user', content: 'UNRELATED_HISTORY', timestamp: Date.now() });
   await h.prepare();
   await h.input('Only hide next-turn submit, not Send.', 'rpc');
-  await h.call({ action: 'update', id: 1, description: 'Updated layout' }, { nested: true });
+  await h.revise({ action: 'update', id: 1, description: 'Updated layout' }, { nested: true });
   await h.call({ command: check }, { nested: true });
   await h.input('SYNTHETIC_MAINTENANCE', 'extension');
   await h.call(done, { nested: true });
   await h.call({ action: 'create', subject: 'B', blockedBy: [1] });
-  await h.call({ action: 'update', id: 2, status: 'in_progress' });
+  const next = { action: 'update', id: 2, status: 'in_progress' };
+  assert.match(await h.call(next, { allowBlock: true }), /Codeflare policy.*#1/);
   await tick();
-  assert.deepEqual((await h.list()).map(r => r.status), ['completed', 'in_progress']);
+  assert.deepEqual((await h.list()).map(r => r.status), ['completed', 'pending']);
   assert.deepEqual(h.launches.map(agent => agent.type), ['todo-validator']);
   assert.equal(h.states.at(-1).running, 1);
   assert.equal(h.states.at(-1).tasks[0].validation, 'checking');
@@ -137,7 +138,7 @@ test('REQ-AGENT-341 AC2/3/4: delayed isolated rejection reopens A without losing
   assert.ok(packet.evidence.some(e => e.output === proof));
   await h.settle(0, false);
   const rows = await h.list();
-  assert.deepEqual(rows.map(r => [r.id, r.status]), [[1, 'pending'], [2, 'in_progress']]);
+  assert.deepEqual(rows.map(r => [r.id, r.status]), [[1, 'pending'], [2, 'pending']]);
   assert.deepEqual(rows[1].blockedBy, [1]);
   assert.equal(h.states.at(-1).tasks[0].validation, 'reopened');
   assert.match(h.states.at(-1).tasks[0].reason, /M1.*Send clips/);
@@ -161,6 +162,7 @@ test('REQ-AGENT-341 AC2/3/4: delayed isolated rejection reopens A without losing
   assert.doesNotMatch(retry.prompt, /Send clips|UNRELATED_HISTORY|SYNTHETIC_MAINTENANCE/);
   await h.settle(1, true, 'Now fits');
   assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
+  await h.call(next);
   assert.deepEqual((await h.list()).map(r => [r.id, r.status]), [[1, 'completed'], [2, 'in_progress']]);
   assert.equal(h.messages.length, 1, 'acceptance is quiet');
   await h.emit('session_compact');
@@ -170,7 +172,7 @@ test('REQ-AGENT-341 AC2/3/4: delayed isolated rejection reopens A without losing
 test('REQ-AGENT-352 AC5: display one compact unverified notice without provider details', async t => {
   const h = await fixture(t);
   await h.prepare();
-  await h.call({ action: 'update', id: 1, subject: 'Phone\nlayout ' + 'extra '.repeat(60) });
+  await h.revise({ action: 'update', id: 1, subject: 'Phone\nlayout ' + 'extra '.repeat(60) });
   await h.call({ command: check });
   await h.call(done);
   await tick();
@@ -218,18 +220,18 @@ test('REQ-AGENT-341 AC3: batch-created tasks carry their own evidence across com
   await h.call({ action, tasks: [{ ...a, description, metadata: { validation } }, { subject: 'Sibling task only' }] });
   await h.call({ action: 'update', id: 1, status: 'in_progress' });
   await h.input('Todo #1: Also check portrait mode.');
-  await h.call({ action: 'update', id: 1, description: `${description}\nCheck portrait too.` });
+  await h.revise({ action: 'update', id: 1, description: `${description}\nCheck portrait too.` });
   await h.emit('session_compact');
   await h.call({ command: check });
   const before = await h.list();
   for (const change of [{ description: 'New obligation' }, { metadata: { validation: null, approved: true } },
     { metadata: { validation: { ...validation, criteria: [{ ...criterion, edges: ['landscape'] }] } } }]) {
-    const refusal = await h.call({ ...done, ...change }, { readText: true });
-    assert.match(refusal, /edit.*rerun.*complet/i);
+    const refusal = await h.call({ ...done, ...change }, { readText: true, allowBlock: true });
+    assert.match(refusal, /Codeflare policy/);
     assert.deepEqual(await h.list(), before);
     assert.equal(h.requests.length, 0);
   }
-  await h.call({ ...done, metadata: { receipt: 'portrait' } });
+  await h.call(done);
   await tick();
   assert.match(h.packet(0).task.description, /Check portrait too/);
   assert.match(JSON.stringify(h.packet(0).evidence), /No clipping/);
@@ -241,7 +243,7 @@ test('REQ-AGENT-341 AC3: batch-created tasks carry their own evidence across com
 test('REQ-AGENT-344 AC1: after resume the agent can distinguish provisional work and reread the gap from Todo', async t => {
   const h = await fixture(t);
   await h.prepare();
-  assert.match(await h.call(done, { readText: true }), /checking/i);
+  await h.call(done);
   await tick();
   await h.call({ action: 'create', subject: 'B' });
   assert.match(await h.call({ action: 'list' }, { readText: true }), /#1.*checking/i);
@@ -268,7 +270,8 @@ test('REQ-AGENT-341 AC5: an unchanged resubmission cannot spin after rejection o
   await h.call(done);
   await tick();
   await h.settle(0, false);
-  await h.call({ ...done, metadata: { accepted: true } });
+  assert.match(await h.call({ ...done, metadata: { accepted: true } }, { allowBlock: true }), /Codeflare policy/);
+  await h.call(done);
   await tick();
   assert.equal((await h.list())[0].status, 'pending');
   assert.equal(h.requests.length, 1);
@@ -292,7 +295,7 @@ test('REQ-AGENT-341 AC4: a queued native Validator starts later and applies its 
   assert.deepEqual(h.launches.map(row => row.id), [agent.id]);
 });
 
-test('REQ-AGENT-341 AC4: queued checks hold no foreground work and cannot run after cancellation', async t => {
+test('REQ-AGENT-341 AC4: queued checks allow task intake and cannot run after cancellation', async t => {
   const h = await fixture(t, { queued: true });
   await h.prepare();
   await h.call(done);
@@ -317,6 +320,7 @@ for (const mode of ['edit', 'delete', 'reuse', 'switch', 'pause', 'abort', 'relo
     await h.call(done);
     await tick();
     assert.ok(h.requests[0]);
+    if (['edit', 'delete', 'reuse'].includes(mode)) await h.control('pause');
     if (mode === 'edit') await h.call({ action: 'update', id: 1, subject: 'Changed' });
     if (mode === 'delete') await h.call({ action: 'delete', id: 1 });
     if (mode === 'reuse') {
@@ -408,6 +412,8 @@ test('REQ-AGENT-341 AC7: only the last acceptance releases a live final wait, ne
   await h.prepare();
   await h.call(done);
   await tick();
+  await h.settle(0, true);
+  assert.deepEqual(h.messages, []);
   await h.call({ ...create, subject: 'Another layout' });
   await h.call({ action: 'update', id: 2, status: 'in_progress' });
   await h.call({ command: check });
@@ -418,9 +424,6 @@ test('REQ-AGENT-341 AC7: only the last acceptance releases a live final wait, ne
   assert.equal(gate.hold('owned-goal'), true);
   assert.equal(gate.waiting(), true);
   await h.settle(1, true);
-  assert.equal(gate.waiting(), true);
-  assert.deepEqual(h.messages, []);
-  await h.settle(0, true);
   await h.emit('agent_settled', { aborted: false });
   assert.equal(gate.pending(), false);
   assert.equal(gate.waiting(), false);
@@ -513,7 +516,7 @@ test('REQ-AGENT-341 AC4: late service registration enables only the owning manag
   await h.call(done);
   await tick();
   await h.settle(0, true);
-  await h.call({ action: 'update', id: 1, subject: 'Revised requirement' });
+  await h.revise({ action: 'update', id: 1, subject: 'Revised requirement' });
   assert.notEqual(h.states.at(-1).tasks[0]?.validation, 'accepted');
 });
 
@@ -588,9 +591,10 @@ for (const early of [false, true]) test(`REQ-AGENT-341 AC3: only the current con
   if (!early) await h.control('resume');
   await h.input(request);
   await h.call({ action: 'create', subject: 'Phone layout', description: 'Preserve Send and keyboard.' });
+  if (!early) await h.control('pause');
   await h.call({ action: 'update', id: 1, description: 'Preserve portrait too.' });
   if (early) await h.control('resume');
-  await h.call({ action: 'update', id: 1, status: 'in_progress', subject: 'Layout', description: 'Check only desktop.', metadata: create.metadata });
+  await h.revise({ action: 'update', id: 1, status: 'in_progress', subject: 'Layout', description: 'Check only desktop.', metadata: create.metadata });
   await h.emit('session_compact');
   await h.call({ command: check });
   await h.call(done);
@@ -610,7 +614,7 @@ test('REQ-AGENT-341 AC3: missing current plan evidence blocks submission', async
   await h.control('resume');
   await h.input(request);
   await h.call({ action: 'create', subject: 'Phone layout', description: 'READ FIRST: plan.md\nOwn section: Portrait' });
-  await h.call({ action: 'update', id: 1, status: 'in_progress', metadata: create.metadata });
+  await h.revise({ action: 'update', id: 1, status: 'in_progress', metadata: create.metadata });
   await h.call({ command: check });
   await h.call(done);
   await tick();
@@ -653,7 +657,7 @@ for (const change of ['amended', 'checking', 'accepted']) test(`REQ-AGENT-344 AC
   await tick();
   h.ctx.isIdle = () => false;
   await h.settle(0, false);
-  await h.call({ action: 'update', id: 1, status: 'in_progress', description: 'Retested phone layout' });
+  await h.revise({ action: 'update', id: 1, status: 'in_progress', description: 'Retested phone layout' });
   if (change !== 'amended') {
     await h.call({ command: check });
     await h.call(done);
@@ -698,8 +702,8 @@ test('REQ-AGENT-341 AC3/5: obsolete commands do not enter review after repair', 
   await h.control('resume');
   await h.input(request);
   await h.call({ ...create, metadata: { validation: { criteria: [criterion] } } });
-  await h.call({ action: 'update', id: 1, metadata: { validation: { criteria: [intermediate] } } });
-  await h.call({ action: 'update', id: 1, status: 'in_progress',
+  await h.revise({ action: 'update', id: 1, metadata: { validation: { criteria: [intermediate] } } });
+  await h.revise({ action: 'update', id: 1, status: 'in_progress',
     metadata: { validation: { criteria: [newest], files: ['result.md'] } } });
   for (const command of [check, intermediate.check, newest.check]) await h.call({ command });
   await h.call(done);
@@ -717,9 +721,9 @@ test('REQ-AGENT-341 AC3: a newly declared deliverable needs a fresh check', asyn
   await h.control('resume');
   await h.input(request);
   await h.call({ ...create, metadata: { validation: { files, criteria: [] } } });
-  await h.call({ action: 'update', id: 1, status: 'in_progress', metadata: create.metadata });
+  await h.revise({ action: 'update', id: 1, status: 'in_progress', metadata: create.metadata });
   await h.call({ command: check });
-  await h.call({ action: 'update', id: 1, metadata: { validation: { files, criteria: [criterion] } } });
+  await h.revise({ action: 'update', id: 1, metadata: { validation: { files, criteria: [criterion] } } });
   await h.call(done);
   assert.equal((await h.list())[0].status, 'in_progress');
   assert.deepEqual(h.requests, []);
@@ -729,4 +733,64 @@ test('REQ-AGENT-341 AC3: a newly declared deliverable needs a fresh check', asyn
   assert.deepEqual(h.packet(0).evidence.filter(e => e.kind === 'file').map(e => e.path), files);
   await h.settle(0, true);
   assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
+});
+
+for (const outcome of ['reopened', 'unverified']) test(`REQ-AGENT-341 AC4: independent work waits through ${outcome} until current acceptance`, async t => {
+  const h = await fixture(t);
+  await h.prepare();
+  await h.call({ ...create, subject: 'Independent' });
+  const next = { action: 'update', id: 2, status: 'in_progress' };
+  async function blocked() {
+    for (const status of ['in_progress', 'completed']) {
+      const message = await h.call({ ...next, status }, { nested: true, allowBlock: true });
+      assert.match(message, /Codeflare policy.*#1/);
+    }
+    assert.equal((await h.list())[1].status, 'pending');
+  }
+  let returned = false;
+  const result = h.call(done, { readText: true }).then(text => { returned = true; return text; });
+  await tick();
+  assert.equal(returned, false);
+  await blocked();
+  if (outcome === 'reopened') await h.settle(0, false);
+  else h.requests[0].finish('invalid');
+  assert.match(await result, new RegExp(`#1 Validator: ${outcome}`));
+  await h.emit('session_compact');
+  await blocked();
+  await h.call({ ...next, id: 1 });
+  await h.call({ command: check });
+  const retry = h.call(done, { nested: true, readText: true });
+  await tick();
+  await h.settle(0, true);
+  await blocked();
+  await h.settle(1, true);
+  assert.match(await retry, /#1 Validator: accepted/);
+  await h.call(next);
+  assert.equal((await h.list())[1].status, 'in_progress');
+});
+
+test('REQ-AGENT-341 AC4: pausing cancels the queued wait and restores progression', async t => {
+  const h = await fixture(t, { queued: true });
+  await h.prepare();
+  await h.call({ ...create, subject: 'Independent' });
+  const result = h.call(done, { readText: true });
+  await tick();
+  const next = { ...done, id: 2, status: 'in_progress' };
+  assert.match(await h.call(next, { allowBlock: true }), /Codeflare policy.*#1/);
+  await h.control('pause');
+  await result;
+  await h.call(next);
+  assert.deepEqual((await h.list()).map(t => t.status), ['pending', 'in_progress']);
+});
+
+test('REQ-AGENT-341 AC4: sibling preflight cannot start B alongside completion of A', async t => {
+  const h = await fixture(t);
+  await h.prepare();
+  await h.call({ ...create, subject: 'Independent' });
+  const preflight = (toolCallId, input) => h.emit('tool_call', { toolCallId, toolName: 'todo', input });
+  assert.deepEqual(await preflight('a', done), []);
+  const blocks = await preflight('b', { ...done, id: 2, status: 'in_progress' });
+  assert.ok(blocks.some(b => b.block && /Codeflare policy.*#1/.test(b.reason)));
+  await h.emit('tool_execution_end', { toolName: 'todo', toolCallId: 'a', isError: true });
+  await h.call({ ...done, id: 2, status: 'in_progress' });
 });

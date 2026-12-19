@@ -369,15 +369,15 @@ The [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks the
 
 **Vibe workflow labels.** **Settings → Appearance → Show button labels** controls both [Vibe workflow hints](../../sdd/spec/agents.md#req-agent-346-vibe-workflow-labels) and the floating Terminal labels.
 
-- At 320 and 390 CSS px and on desktop, open or reload a saved Chat without touching the composer. Check **TASK**, **VALIDATOR**, **LOOP** and **GOAL** as soon as the controls are visible, even with the keyboard closed.
+- At 320 and 390 CSS px and on desktop, open or reload a saved Chat without touching the composer. Check **TASKS &** over **GRAPHS**, **VALIDATOR**, **LOOP** and **GOAL** as soon as the controls are visible, even with the keyboard closed.
 - For a preloaded Chat, wait at **Open** for more than three seconds. Hints should start only after Open. Showing hints must not move focus, open the keyboard or change a draft.
 - Return from a background tab, Dashboard, another running Vibe session and the phone Files view. Each return should show one fresh set of hints for the visible Chat only.
 - Leave Chat idle. Like Terminal, the labels begin fading after three seconds. Resizing or receiving a message must not restart the timer.
-- Check the staggered captions above the composer, outside the frame in compact Chat. Each line should meet its icon’s centerline without crossing another caption. **TASK** points to the button still named **Todo**.
+- Check the staggered captions above the composer, outside the frame in compact Chat. Each line should meet its icon’s centerline without crossing another caption. The first caption points to **Tasks & Graphs**. Check that the two lines clear all other labels.
 - Check alignment with Files beside populated Chat, during rotation and with reduced motion. On short screens, expect hints to disappear rather than cover controls.
 - Focus the composer, then dismiss and reopen the keyboard without blurring the editor. Both focus and reopening should show the hints again.
 - Type or tap a workflow button immediately. The first input should work and dismiss the hints. Check Send and Stop with and without hints.
-- Hover over Todo, Validator, Loop and Goal with and without hints. Each [button title](../../sdd/spec/agents.md#req-agent-320-vibe-todo-access-and-composer-fit) should explain its action.
+- Hover over Tasks & Graphs, Validator, Loop, Goal and Events with and without hints. Repeat by holding for 700 ms on mobile. Check both Show events and Hide events, stay within the viewport and release without activation. Each [tooltip](../../sdd/spec/agents.md#req-agent-320-vibe-todo-access-and-composer-fit) should explain its action.
 - Turn the switch off. Expect no hints on Vibe entry, return or composer focus, or when opening the touch keyboard in Terminal. Re-enable it and verify both surfaces show their hints again without a reload.
 - Compare both surfaces with the default font and a different **Administration → Branding** font, then reset it. Both use the configured interface family at 0.6875rem, weight 500 and 1.5 line height.
 - Check both surfaces for uppercase white text on 80% black, 0.125rem × 0.5rem padding and 4 px corners. See [Terminal and editor fonts](#check-terminal-and-editor-fonts) for the separate fixed-width check.
@@ -394,7 +394,7 @@ The [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks the
 - An unsuccessful popup read shows **Tasks unavailable**.
 - With open tasks, the header **+ New Task** icon appends `create a new todo task: `, including the trailing space.
 - The header **Update Tasks** icon appears only with open tasks. With Validator off it appends `update and consolidate tasks if necessary, delete completed tasks`. Both actions close the popup and focus the editor without sending.
-- Enable Validator and repeat inactive **Todo** and **Update Tasks**. Preserve the draft, newline and each prefix; expect the suffix `delete only completed tasks accepted by Validator`. Verify editor focus without sending or deleting tasks.
+- Enable Validator and repeat inactive **Todo** and **Update Tasks**. Preserve the draft and newline. **Update Tasks** starts with `review open tasks, ` while active. Both end with `delete completed tasks that passed Validator or never required validation`. Verify editor focus without sending or deleting tasks.
 - On desktop and tablet, confirm the popup anchors above Todo and the uncovered draft stays clickable. Compare its theme, accent and typography with Attachment Sources.
 - On a phone, confirm expanded Chat anchors above the editor and compact Chat above Todo. While the popup fits, opening leaves the frame and keyboard unchanged, including when the frame is docked.
 - On a physical phone, start with compact Chat and confirm Todo fits without moving the frame. Repeat with the keyboard already open.
@@ -406,11 +406,11 @@ The [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks the
 - Click outside or click **Todo** again to close without inserting text. While state is unconfirmed, click Todo again after closing: it must neither reopen nor edit the draft.
 - If shortening the viewport causes Todo to temporarily expand compact Chat, dismiss Todo and confirm the same compact layout returns. Otherwise mark expansion unexercised.
 - Press Escape with Todo open. In the same live Chat, focus returns to Todo even if actions become unavailable. Enter must not reopen or edit the draft while actions are unavailable.
-- From Reasoning, check the order **Todo → Validator → Loop → Goal**. Hover for an explanation. With an unsent draft, use Enter on the paused [Validator](https://pictogrammers.com/library/mdi/icon/transit-connection-variant/) button. Only confirmed Validator state changes its pressed appearance; neither Loop nor Goal changes.
+- From Reasoning, check the order **Tasks & Graphs → Validator → Loop → Goal**. Hover for an explanation. With an unsent draft, use Enter on the paused [Validator](https://pictogrammers.com/library/mdi/icon/transit-connection-variant/) button. Only confirmed Validator state changes its pressed appearance; neither Loop nor Goal changes.
 - Tap [active Validator](../../sdd/spec/agents.md#req-agent-351-vibe-validator-gestures). Check that `Show execution graph.` appears below your draft without sending. Press Send only when ready. With an empty composer, check that the request has no leading blank line.
-- Hold active **Validator** for at least 550 ms and release. It should pause once without changing the draft. Keyboard users can send `/validator pause`.
-- Check the last task while validation is pending. Todo stays accessible. Verify a rejection shows the reason on the reopened row, even when another task is running.
-- Updating tasks must not suggest deleting unaccepted work. Switch conversations and verify neither the row nor the reason follows you.
+- Hold active **Validator** for 550 ms with a mouse or keep touching past the preview until “Release to pause Validator” appears at 1.5 s, then release. It should pause once without changing the draft. Keyboard users can send `/validator pause`.
+- Check the last task while validation is pending. Todo stays accessible. Verify a rejection shows the reason on the reopened row, before the next task starts.
+- Cleanup must not include any unresolved validation. Switch conversations and verify neither the row nor the reason follows you.
 - On a narrow screen, verify that a long provider/model label truncates from the left. The separate next-turn button may hide, but keyboard submission and Send or Stop remain usable. Confirm the button returns on a wide screen.
 - Use **Loop** to pause or resume. An active **Goal** pauses; a paused or otherwise resumable goal resumes ([REQ-AGENT-316](../../sdd/spec/agents.md#req-agent-316-vibe-loop-and-goal-composer-controls)).
 - For REQ-AGENT-316 AC2, check that inactive icons dim like Reasoning. Active icons are neutral at the enabled Attach icon’s opacity, with the accent on the button background only. Verify these states follow Pi, including after a slash command. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.codeflare-workflow-button -->

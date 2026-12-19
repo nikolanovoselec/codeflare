@@ -161,7 +161,7 @@ export async function nativeValidator(t, mode = 'rpc') {
         request.answer(text);
         const outcome = await finished.promise;
         await tick(); // The native observer persists and notifies after publishing the terminal event.
-        await session.waitForIdle();
+        if (!service.listAgents().some(a => a.status === 'running')) await session.waitForIdle();
         return outcome;
       } finally { off(); fail(); }
     },

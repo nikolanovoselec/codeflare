@@ -30,7 +30,7 @@ const edit = (id, description) => ({ action: 'update', id, description });
 async function amendChecking(h, edits) {
   assert.equal(h.requests[0].options.signal.aborted, false, 'input alone must not revoke the check');
   assert.equal((await h.list())[0].status, 'completed');
-  await h.call({ action: 'update', id: 1, status: 'pending', ...edits });
+  await h.revise({ action: 'update', id: 1, status: 'pending', ...edits });
   const [task] = await h.list();
   assert.equal(task.id, 1);
   assert.equal(task.status, 'pending');
@@ -47,7 +47,7 @@ test('REQ-AGENT-341 AC6/7: amending the checking Todo revokes delayed acceptance
   await tick();
   assert.equal(h.gate().hold('g'), true);
   const before = await h.list();
-  await h.call({ ...edit(1, 'Invalid self-dependency'), status: 'pending', addBlockedBy: [1] }, { nested: true });
+  assert.match(await h.call({ ...edit(1, 'Invalid self-dependency'), status: 'pending', addBlockedBy: [1] }, { nested: true, allowBlock: true }), /Codeflare policy/);
   assert.deepEqual(await h.list(), before);
   assert.equal(h.requests[0].options.signal.aborted, false);
   assert.equal(h.states.at(-1).running, 1);
@@ -91,9 +91,8 @@ test('REQ-AGENT-341 AC3/5: chat, rejected updates and non-contract edits leave t
   const h = await fixture(t);
   await h.prepare();
   await h.input('Todo #1: also support landscape.');
-  await h.call({ action: 'update', id: 1, description: 'Rejected change', addBlockedBy: [1] });
-  await h.call({ action: 'update', id: 1, subject: create.subject, description: create.description,
-    metadata: { ...create.metadata, approved: true }, owner: 'agent', activeForm: 'Checking the layout' });
+  assert.match(await h.call({ ...edit(1, 'Rejected change'), addBlockedBy: [1] }, { allowBlock: true }), /Codeflare policy/);
+  await h.call({ action: 'update', id: 1, activeForm: 'Checking the layout' });
   await h.call({ action: 'update', id: 1, status: 'pending' });
   await h.call({ action: 'update', id: 1, status: 'in_progress' });
   await h.call(done);
@@ -109,16 +108,25 @@ const keyboardValidation = { ...create.metadata.validation, criteria: [{ ...crit
 for (const state of ['accepted', 'checking', 'edited', 'unrelated']) {
   test(`REQ-AGENT-352 AC3: dependent review sees only prior acceptance of the exact prerequisite (${state})`, async t => {
     const h = await twoTasks(t);
-    if (state !== 'unrelated') await h.call({ action: 'update', id: 2, addBlockedBy: [1] });
+    if (state !== 'unrelated') await h.revise({ action: 'update', id: 2, addBlockedBy: [1] });
     await h.call({ command: check });
     await submit(h, 1);
-    if (state !== 'checking') await h.settle(0, true);
-    if (state === 'edited') await h.call({ action: 'update', id: 1, metadata: { accepted: true } });
+    if (state === 'checking') {
+      assert.match(await h.call({ ...done, id: 2, status: 'in_progress' }, { allowBlock: true }), /Codeflare policy.*#1/);
+    }
+    await h.settle(0, true);
+    if (state === 'edited') {
+      await h.control('pause');
+      await h.call({ action: 'update', id: 1, metadata: { accepted: true } });
+      await h.control('resume');
+      assert.equal(h.states.at(-1).tasks[0].validation, 'unverified');
+      assert.match(await h.call({ ...done, id: 2, status: 'in_progress' }, { allowBlock: true }), /Codeflare policy.*#1/);
+      return;
+    }
     await start(h, 2);
     const packet = await submit(h, 2);
-    if (state === 'checking') await h.settle(0, true);
     assert.deepEqual(packet.dependencies.map(task => [task.id, task.status]), state === 'unrelated' ? [] : [[1, 'completed']]);
-    assert.deepEqual(packet.acceptedDependencyIds, state === 'accepted' ? [1] : []);
+    assert.deepEqual(packet.acceptedDependencyIds, ['accepted', 'checking'].includes(state) ? [1] : []);
     await h.settle(1, true);
   });
 }
@@ -134,11 +142,12 @@ for (const [subject, sibling, correction] of [
   await tick();
   assert.equal(h.states.at(-1).tasks[0].validation, 'checking');
   await h.input(correction);
-  await h.call({ action: 'update', id: 1, description: correction });
+  assert.match(await h.call(edit(1, correction), { allowBlock: true }), /Codeflare policy/);
   assert.equal(h.requests[0].options.signal.aborted, false);
   await h.settle(0, true);
   assert.equal(h.states.at(-1).tasks.find(row => row.id === 2).validation, 'accepted');
   assert.equal((await h.list())[1].status, 'completed');
+  await h.revise(edit(1, correction));
   await h.call({ command: check });
   await h.call(done);
   await tick();
@@ -158,13 +167,14 @@ for (const [field, edit] of [
   const correction = 'Apply this after checking #2.';
   await h.input(correction);
   await h.call({ command: check }, { output: 'Before amendment' });
-  await h.call({ action: 'update', id: 1, ...edit });
+  assert.match(await h.call({ action: 'update', id: 1, ...edit }, { allowBlock: true }), /Codeflare policy/);
   await h.call({ ...done, id: 2 });
   await tick();
   assert.doesNotMatch(JSON.stringify(h.packet(0)), /Apply this after/);
   assert.ok(h.packet(0).evidence.some(e => e.output === 'Before amendment'));
   await h.settle(0, true);
   assert.equal(h.states.at(-1).tasks.find(row => row.id === 2).validation, 'accepted');
+  await h.revise({ action: 'update', id: 1, ...edit });
   await h.call(done);
   await tick();
   assert.equal(h.requests.length, 1);
@@ -226,7 +236,7 @@ test('REQ-AGENT-341 AC6/7: a correction to the last checking task cancels its fi
   await h.input('Phone layout: keep Send visible.');
   assert.equal(h.gate().waiting(), true);
   const description = 'Keep Send visible.';
-  await h.call({ action: 'update', id: 1, status: 'pending', description });
+  await h.revise({ action: 'update', id: 1, status: 'pending', description });
   assert.equal(h.gate().waiting(), false);
   await h.jobs[0]();
   await h.emit('agent_settled');
@@ -260,7 +270,7 @@ test('REQ-AGENT-347 AC4/5: an edit replaces paths, sections, checks and edges on
   const updated = { ...criterion, requirement: 'Show source links', edges: ['offline'], check: 'verify links' };
   writeFileSync(join(h.cwd, 'spec.md'), '## Links\nWorking links\n## Other\nUnrelated');
   const validation = { files: ['links.md'], sections: [{ path: 'spec.md', heading: 'Links' }], criteria: [updated] };
-  await h.call({ ...edit(1, 'Provide a bibliography.'), metadata: { validation } });
+  await h.revise({ ...edit(1, 'Provide a bibliography.'), metadata: { validation } });
   await h.call({ command: check });
   await h.call(done);
   assert.equal((await h.list())[0].status, 'in_progress');
@@ -286,11 +296,12 @@ test('REQ-AGENT-347 AC6: later additions cancel a final wait without cancelling 
   assert.equal(h.gate().hold('g'), true);
   await h.call({ ...create, subject: 'Another outcome' });
   assert.equal(h.gate().waiting(), false);
-  await start(h, 2);
+  assert.match(await h.call({ ...done, id: 2, status: 'in_progress' }, { allowBlock: true }), /Codeflare policy.*#1/);
   await h.call({ ...create, subject: 'Third outcome' });
   await h.settle(0, true);
   assert.deepEqual(h.messages, []);
   assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
+  await start(h, 2);
   assert.deepEqual((await h.list()).map(t => t.status), ['completed', 'in_progress', 'pending']);
   const second = await submit(h, 2);
   assert.equal(second.task.subject, 'Another outcome');
@@ -308,7 +319,7 @@ test('REQ-AGENT-347 AC4: editing a rejected task removes its obsolete finding an
   await h.prepare();
   await submit(h, 1);
   await h.settle(0, false, 'OLD_REQUIREMENT');
-  await h.call(edit(1, 'Use the new layout'));
+  await h.revise(edit(1, 'Use the new layout'));
   await h.emit('session_compact');
   assert.doesNotMatch(await h.call({ action: 'get', id: 1 }, { readText: true }), /OLD_REQUIREMENT/);
   await start(h, 1);
@@ -323,7 +334,7 @@ test('REQ-AGENT-347 AC4: a plain edit during review reopens the same task and su
   const h = await fixture(t, { persisted: true });
   await h.prepare();
   await submit(h, 1);
-  await h.call(edit(1, 'Support landscape too.'), { nested: true });
+  await h.revise(edit(1, 'Support landscape too.'), { nested: true });
   await h.settle(0, true);
   const [task] = await h.list();
   assert.equal(task.status, 'pending');
