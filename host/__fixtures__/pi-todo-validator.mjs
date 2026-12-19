@@ -113,11 +113,12 @@ async function fixture(t, { queued = false, missing = '', child = false, persist
     manager.appendMessage(message);
     await emit('message_end', { message });
   }
-  async function call(args, { nested = false, output = proof, error = false, readText = false } = {}) {
+  async function call(args, { nested = false, output = proof, error = false, readText = false, allowBlock = false } = {}) {
     const toolName = args.command ? 'bash' : 'todo';
     const event = { toolName, toolCallId: nested ? `outer/${++sequence}` : `call-${++sequence}`,
       ...(nested && { parentToolCallId: 'outer' }) };
     const preflight = await emit('tool_call', { ...event, input: args });
+    if (allowBlock && preflight.some(r => r.block)) return preflight.find(r => r.block).reason;
     assert.equal(preflight.some(r => r.block), false, JSON.stringify(preflight));
     await emit('tool_execution_start', { ...event, args });
     const result = toolName === 'bash' ? { content: [{ type: 'text', text: output }] }

@@ -35,7 +35,8 @@ interface FileState {
 // Aligned with the first verified file declaration. No paths, prompts or file bodies in replay receipts.
 export interface Baseline {
   scope: string;
-  files: { head: string | null; index: string | null; worktree: string | null }[];
+  files: { head: string | null; index: string | null; worktree: string | null;
+    checkout?: string; firstCommit?: string }[];
 }
 type Evidence =
   | ({ kind: 'receipt' } & Receipt)
@@ -62,18 +63,21 @@ export interface Packet extends Omit<Input, 'receipts'> { criteria: Criterion[];
 const TEXT = 128 * 1024;
 const PACKET = 256 * 1024;
 const OID = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
-const credential = /\b[\w-]{0,64}(?:authorization|cookie|token|secret|password|passwd|api[_-]?key|private[_-]?key|access[_-]?key|credentials?)["']?\s*[:=]\s*\S/i;
+const sensitiveAssignment = /\b[\w-]{0,64}(?:authorization|cookie|token|secret|password|passwd|api[_-]?key|access[_-]?key|credentials?)["']?\s*[:=]\s*\S/i;
 
 /** Reject the whole input, not a redacted or truncated substitute for the evidence. */
 export function safeText(value: string): boolean {
   return typeof value === 'string' && value.length <= TEXT && Buffer.byteLength(value) <= TEXT
     && !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069\ufffd]/u.test(value)
-    && !credential.test(value) && !/\b(?:bearer\s+\S+|(?:gh[pousr]_|github_pat_|sk-|xox[baprs]-|AKIA|ASIA)[\w-]{12,}|eyJ[\w-]+\.[\w-]+\.[\w-]+)/i.test(value)
-    && !/-----BEGIN [^\r\n]{0,64}PRIVATE KEY-----|:\/\/[^\s/]+@|["']role["']\s*:\s*["'](?:system|assistant|toolResult)["']/i.test(value)
+    && !sensitiveAssignment.test(value) && !/\b(?:bearer\s+\S+|(?:gh[pousr]_|github_pat_|sk-|xox[baprs]-|AKIA|ASIA)[\w-]{12,}|eyJ[\w-]+\.[\w-]+\.[\w-]+)/i.test(value)
+    && !/:\/\/[^\s/]+@|["']role["']\s*:\s*["'](?:system|assistant|toolResult)["']/i.test(value)
     && !/\bsystem[_-]?prompt["']?\s*[:=]|\b(?:ghs_|glpat-|npm_)[\w-]{12,}/i.test(value);
 }
 
 class EvidenceError extends Error { override name = 'EvidenceError'; }
+export function evidenceProblem(error: unknown): string {
+  return error instanceof EvidenceError ? error.message : 'Cannot verify evidence. Check the declaration and repository.';
+}
 function requireProof(ok: unknown, message = 'Invalid or incomplete validation contract.'): asserts ok {
   if (!ok) throw new EvidenceError(message);
 }
@@ -99,7 +103,7 @@ function screen(input: unknown) {
       requireProof(Array.isArray(value) || Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
       for (const key of Object.keys(value)) {
         visit(key, depth + 1);
-        requireProof(!credential.test(`${key}=x`) && !/^(?:systemPrompt|transcript|messages|__proto__)$/i.test(key), 'Remove sensitive validation metadata.');
+        requireProof(!sensitiveAssignment.test(`${key}=x`) && !/^(?:systemPrompt|transcript|messages|__proto__)$/i.test(key), 'Remove sensitive validation metadata.');
         visit((value as Record<string, unknown>)[key], depth + 1);
       }
     } else requireProof(value == null || typeof value === 'boolean' || Number.isFinite(value));
@@ -120,23 +124,32 @@ function checkCriteria(criteria: Criterion[]) {
     && nonempty(c.check)) && unique(criteria.map(c => c.id)), 'Supply unique criteria with requirements, edges and named checks.');
 }
 
-// Keep even obsolete checks for comparison. Task edits cannot waive proof or authorize new file reads.
-export function mergedCriteria(original: Task, amendments: Task[], ...current: Task[]) {
+// A check can change without changing the obligation. Keep the original
+// requirement and edges, but never execute an obsolete intermediate edit.
+export function mergedCriteria(original: Task, amendments: Task[], current?: Task) {
   const merged = new Map<string, Criterion>();
-  for (const task of [original, ...amendments, ...current]) {
-    requireProof(task?.id === original.id, 'Missing task amendment. Reread the contract.');
-    const update = task.metadata?.validation as Partial<Contract> | undefined;
-    if (!update?.criteria) continue;
-    checkCriteria(update.criteria);
-    for (const criterion of update.criteria) {
-      const prior = merged.get(criterion.id);
-      requireProof(!prior || (prior.requirement === criterion.requirement && prior.check === criterion.check),
-        'Use a distinct criterion ID for a changed requirement or check.');
-      merged.set(criterion.id, prior ? { ...prior, edges: [...new Set([...prior.edges, ...criterion.edges])] } : criterion);
+  for (const task of [original, ...amendments, ...(current ? [current] : [])]) {
+    requireProof(task?.id === original.id, 'Missing task amendment.');
+    const criteria = (task.metadata?.validation as Partial<Contract> | undefined)?.criteria ?? [];
+    checkCriteria(criteria);
+    for (const c of criteria) {
+      const prior = merged.get(c.id);
+      if (prior && prior.requirement !== c.requirement) {
+        requireProof(task !== current, `Criterion ${c.id}: use a distinct ID for a different requirement.`);
+        continue;
+      }
+      merged.set(c.id, prior ? { ...c, edges: [...new Set([...prior.edges, ...c.edges])] } : c);
     }
   }
   requireProof(merged.size <= 24, 'Limit the task to 24 validation criteria.');
   return [...merged.values()];
+}
+
+export function readableContract(source: Task, criteria: Criterion[]) {
+  const { files, sections } = source.metadata?.validation as Contract;
+  const data = { files, sections, criteria: criteria.map(({ id, requirement, edges, check }) => ({ id, requirement, edges, check })) };
+  screen(data);
+  return JSON.stringify(data);
 }
 
 function contractFor(cwd: string, task: Task): Contract {
@@ -299,6 +312,11 @@ function blobId(text: string, length: number) {
   return createHash(length === 40 ? 'sha1' : 'sha256').update(`blob ${Buffer.byteLength(text)}\0`).update(text).digest('hex');
 }
 
+function identity(dir: string) {
+  const stat = lstatSync(dir);
+  return [stat.dev, stat.ino];
+}
+
 function snapshot(cwd: string, task: Task, paths: string[], mode: 'creation' | 'completion' | 'current', baseline?: Baseline,
   previous?: FileState[]) {
   const deadline = performance.now() + 2000;
@@ -307,12 +325,16 @@ function snapshot(cwd: string, task: Task, paths: string[], mode: 'creation' | '
     const root = repository(cwd, path);
     if (!groups.has(root)) groups.set(root, []);
     groups.get(root)!.push(i);
-    const stat = lstatSync(root ?? cwd);
-    return [root, stat.dev, stat.ino];
+    return root;
   });
-  const scope = hash(JSON.stringify([cwd, task.id, paths, roots]));
+  const scopeOf = (dirs: (string | null)[]) => hash(JSON.stringify([cwd, task.id, paths,
+    dirs.map(root => [root, ...identity(root ?? cwd)])]));
+  const scope = scopeOf(roots);
+  // Only a fresh check can bind an unversioned path to a new, empty checkout.
+  const checking = mode === 'creation' ? baseline : undefined;
   if (baseline) {
-    requireProof(baseline.scope === scope && baseline.files.length === paths.length
+    const prior = checking ? roots.map((root, i) => baseline.files[i].head || baseline.files[i].checkout ? root : null) : roots;
+    requireProof(baseline.files.length === paths.length && baseline.scope === (checking ? scopeOf(prior) : scope)
       && baseline.files.every(file => [file.head, file.worktree, file.index].every(id => id === null || OID.test(id))),
     'Validation baseline does not match this workspace and contract.');
   }
@@ -323,30 +345,44 @@ function snapshot(cwd: string, task: Task, paths: string[], mode: 'creation' | '
     let head: string | null = null, branch: string | null = null;
     let committed = new Map<string, BlobRef>(), index = new Map<string, BlobRef>(), base = committed;
     if (git) {
-      const [top, revision, ref] = git('rev-parse', '--show-toplevel', 'HEAD', '--symbolic-full-name', 'HEAD').trimEnd().split('\n');
-      requireProof(top === root && safeText(ref) && (ref === 'HEAD' || ref.startsWith('refs/heads/')) && OID.test(revision),
+      const top = git('rev-parse', '--show-toplevel').trimEnd();
+      head = git('rev-parse', '--revs-only', 'HEAD').trimEnd() || null;
+      branch = head ? git('rev-parse', '--symbolic-full-name', 'HEAD').trimEnd() : git('symbolic-ref', 'HEAD').trimEnd();
+      requireProof(top === root && safeText(branch) && (branch === 'HEAD' || branch.startsWith('refs/heads/'))
+        && (head ? OID.test(head) : branch.startsWith('refs/heads/') && !git('for-each-ref', '--count=1')),
         'Cannot verify Git checkout and HEAD.');
-      head = revision;
-      branch = ref;
+      const checkout = hash(JSON.stringify([root, ...identity(join(root, '.git')), branch]));
       const tree = (id: string) => entries(git('ls-tree', '-z', id, '--', ...names), names);
-      committed = tree(head);
+      if (head) committed = tree(head);
       index = entries(git('ls-files', '--stage', '-z', '--', ...names), names);
       base = committed;
-      const bound = previous ?? baseline?.files;
-      if (bound) {
-        const initial = bound[indices[0]].head;
-        requireProof(initial && OID.test(initial) && indices.every(i => bound[i].head === initial));
-        if (initial !== head) {
-          // A descendant can contain unrelated commits. Compare scoped blobs, not the global HEAD.
+      if (baseline) {
+        for (const i of indices) {
+          const file = baseline.files[i];
+          if (file.head) continue;
+          if (checking && !file.checkout && !head) file.checkout = checkout;
+          requireProof(file.checkout === checkout, 'Repository changed. Use the original checkout.');
+          if (checking && head && !file.firstCommit) {
+            requireProof(i !== indices[0] || git('rev-list', '--parents', '-1', 'HEAD').trim() === head
+              && git('rev-parse', '--is-shallow-repository').trim() === 'false', 'Expected the first commit.');
+            file.firstCommit = head;
+          }
+          requireProof(!!file.firstCommit === !!head, 'Rerun checks after the first commit.');
+        }
+        const file = baseline.files[indices[0]];
+        const initial = previous ? previous[indices[0]].head : file.head ?? file.firstCommit;
+        if (!file.head) base = new Map();
+        if (initial !== head && (initial || head)) {
+          requireProof(initial && head && OID.test(initial));
           git('merge-base', '--is-ancestor', initial, head);
-          if (mode === 'completion') base = tree(initial);
+          if (mode === 'completion' && file.head) base = tree(initial);
         }
       }
     }
     for (const [j, i] of indices.entries()) {
       const path = paths[i], name = names[j];
       const work = readRegular(join(cwd, path), TEXT);
-      requireProof(!work || safeText(work.text), 'Remove unsafe, non-text or oversized evidence.');
+      requireProof(!work || safeText(work.text), 'Unsafe or oversized evidence file.');
       const worktree = work && { mode: work.mode, oid: blobId(work.text, head?.length ?? 64) };
       const file = files[i] = { id: `file/${i}`, kind: 'file', path, root, head, branch,
         committed: committed.get(name) ?? null, index: index.get(name) ?? null, worktree,
@@ -365,6 +401,7 @@ function snapshot(cwd: string, task: Task, paths: string[], mode: 'creation' | '
       }
     }
   }
+  if (checking) checking.scope = scope;
   return { scope, files };
 }
 
@@ -397,14 +434,14 @@ function declaration(input: Pick<Input, 'original' | 'repair' | 'amendments'>) {
 
 // Bind the selected passages, not entire documents. Blob IDs alone omit executable mode.
 function proofKey({ scope, files }: ReturnType<typeof snapshot>, docs: ReturnType<typeof passages>) {
-  return hash(JSON.stringify([scope, files.map(({ index, worktree }) => [index, worktree]), docs]));
+  return hash(JSON.stringify([scope, files.map(({ index, worktree, root, head }) => [index, worktree, root && !head ? 'unborn' : null]), docs]));
 }
 
-export function proofIdentity(cwd: string, task: Task) {
+export function proofIdentity(cwd: string, task: Task, baseline?: Baseline) {
   return guarded(() => {
     screen({ cwd, task });
     const { files, sections } = contractFor(cwd, task);
-    return proofKey(snapshot(cwd, task, files, 'creation'), passages(cwd, sections));
+    return proofKey(snapshot(cwd, task, files, 'creation', baseline), passages(cwd, sections));
   });
 }
 
@@ -412,7 +449,8 @@ export function captureBaseline(cwd: string, original: Task): Baseline {
   return guarded(() => {
     screen({ cwd, original });
     const { files, scope } = snapshot(cwd, original, contractFor(cwd, original).files, 'creation');
-    return { scope, files: files.map(f => ({ head: f.head, index: f.index?.oid ?? null, worktree: f.worktree?.oid ?? null })) };
+    return { scope, files: files.map(f => ({ head: f.head, index: f.index?.oid ?? null, worktree: f.worktree?.oid ?? null,
+      ...(!f.head && f.root && { checkout: hash(JSON.stringify([f.root, ...identity(join(f.root, '.git')), f.branch])) }) })) };
   });
 }
 
@@ -452,7 +490,7 @@ export function buildPacket(args: Input): Packet {
     const { receipts, ...input } = structuredClone(args);
     const { cwd, attempt, original, candidate, instructions, dependencies, baseline } = input;
     const { files, sections } = contractFor(cwd, declaration(input));
-    const criteria = mergedCriteria(original, input.amendments ?? [], candidate.before, candidate.after);
+    const criteria = mergedCriteria(original, input.amendments ?? [], candidate.before);
     requireProof(nonempty(attempt) && nonempty(candidate.toolCallId) && original.id === candidate.before.id
       && original.id === candidate.after.id && candidate.before.status !== 'completed' && candidate.after.status === 'completed');
     const { withheldRepair, amendments = [] } = input;
@@ -502,8 +540,8 @@ export function evidenceCurrent(packet: Packet): boolean {
   } catch { return false; }
 }
 
-function reject(reason: string) {
-  return { accepted: false, reason: reason.slice(0, 240) };
+function reject(reason: string, gap = false) {
+  return { accepted: false, reason: reason.slice(0, 4096), gap };
 }
 
 // The evaluator judges applicability. Verify the cited user source and that the
@@ -520,19 +558,20 @@ function validSupersession(packet: Packet, id: string, replacement: unknown, cor
   return original >= 0 && first(replacement) > original;
 }
 
-export function assess(packet: Packet, rawText: string): { accepted: boolean; reason: string } {
-  const invalid = reject('Unverified: return one valid finding per criterion with exact evidence IDs.');
+export function assess(packet: Packet, rawText: string): { accepted: boolean; reason: string; gap?: boolean } {
+  const invalid = reject('Invalid review. Expected one finding per criterion.');
   if (typeof rawText !== 'string' || rawText.length > 32_768) return invalid;
   try {
-    const result = JSON.parse(rawText);
+    let result;
+    try { result = JSON.parse(rawText); } catch { return reject('Review returned invalid JSON.'); }
     if (result?.attempt !== packet.attempt || !Array.isArray(result.findings) || Object.keys(result).length !== 2
       || result.findings.length !== packet.criteria.length) return invalid;
     // JSON.parse silently overwrites duplicate keys. Count every key in the flat wire format.
-    const keys = rawText.match(/"(?:[^"\\]|\\.)*"|:/g)?.filter(token => token === ':').length;
+    const keys = rawText.match(/"(?:[^"\\]|\\.)*"|:/g)?.filter(part => part === ':').length;
     if (keys !== result.findings.reduce((n: number, f: object) => n + Object.keys(f).length, 2)) return invalid;
     const known = new Map(packet.evidence.map(e => [e.id, e]));
     const remaining = new Map(packet.criteria.map(c => [c.id, c]));
-    let gap: string | undefined;
+    const gaps: string[] = [];
     for (const finding of result.findings) {
       const { id, evidence, verdict, reason } = finding;
       const criterion = remaining.get(id);
@@ -549,9 +588,11 @@ export function assess(packet: Packet, rawText: string): { accepted: boolean; re
         continue;
       }
       if (Object.keys(finding).length !== 4 || !Array.isArray(evidence) || !evidence.length
-        || !unique(evidence) || !evidence.every((ref: string) => known.has(ref))
+        || !unique(evidence)
         || !['SATISFIED', 'PARTIAL', 'UNSATISFIED', 'UNCLEAR'].includes(verdict)) return invalid;
-      if (verdict !== 'SATISFIED') gap ??= `${id} ${verdict}: ${explanation}`;
+      if (!evidence.every((ref: string) => known.has(ref))) return reject(`${id} review cited unknown evidence.`);
+      if (verdict === 'UNCLEAR') return reject(`${id} needs evidence: ${explanation}`);
+      if (verdict !== 'SATISFIED') gaps.push(`${id} ${verdict}: ${explanation}`);
       const check = packet.evidence.findLast(e => e.kind === 'receipt' && e.command === criterion.check);
       if (!check || check.kind !== 'receipt' || !check.ok || !check.output.trim() || !evidence.includes(check.id)) {
         return reject(`${id} unverified: rerun and cite a successful result for ${criterion.check.replace(/\s+/g, ' ')}.`);
@@ -560,6 +601,6 @@ export function assess(packet: Packet, rawText: string): { accepted: boolean; re
         return reject(`${id} unverified: cite the actual deliverable.`);
       }
     }
-    return gap ? reject(gap) : { accepted: true, reason: '' };
+    return gaps.length ? reject(gaps.join(' • '), true) : { accepted: true, reason: '' };
   } catch { return invalid; }
 }

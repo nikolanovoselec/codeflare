@@ -76,11 +76,9 @@ Size tasks by meaningful deliverables, not arbitrary time estimates, every file,
 
 ### Plan for task validation (Default and Advanced)
 
-Give each task a short, independently checkable contract. Identify the user's task-specific instruction, later corrections and exclusions; cite the exact owning plan heading and related decisions, requirements and ACs. State the expected behavior, relevant boundaries and failures, deliverable paths (including non-code output), and which observable check proves each criterion. Name the permitted runner or required external receipt and any gaps. Don't copy a conversation or invent a requirement, tool result or approval.
+For each task name the requested outcome, corrections, exclusions, relevant plan sections and ACs, edge cases, artifacts and permitted checks. Choose proof of the outcome: review an outline against its sources, not its formatting. Preserve mandated checks. Never invent proof or copy chat history.
 
-Example: “Keep Send usable on phones” owns the `Phone composer` section. The user adds “also at 320 px with a draft.” Retain the original case and add that edge to the same task. Name the composer and its test as artifacts; check the control is visible, sends once and retains the draft on failure. A desktop screenshot or a passing parser is not phone evidence.
-
-Validator is optional and starts paused on every session entry, including resume and reload. Planning never enables it, Loop or Goal. When staging authorized tasks, use the [Todo contract](../rpiv-todo/SKILL.md#validator-in-default-and-advanced) to carry just that item's provenance and checks, including in batches. No standalone task needs a plan. A provisional completion is not acceptance, PR Review, `/evaluate` or delivery approval.
+Use the [Todo contract](../rpiv-todo/SKILL.md#validator-in-default-and-advanced) for authorized tasks, including batches. Standalone work needs no plan. Planning never enables Validator, Loop or Goal. Provisional completion is not approval.
 
 ## 4. Self-review, then stage TODOs
 

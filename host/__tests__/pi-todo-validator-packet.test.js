@@ -416,3 +416,12 @@ test('REQ-AGENT-347 AC4: packet admission compares repairs against all earlier o
   assert.deepEqual(packet.criteria, [phone, keys, addition]);
   assert.deepEqual(packet.amendments, args.amendments);
 });
+
+test('REQ-AGENT-347 AC3: documentation about key formats is ordinary evidence', async t => {
+  const { args, put } = input(t);
+  const { buildPacket } = await api();
+  const example = 'A PEM header looks like -----BEGIN PRIVATE KEY-----. Never publish key material.';
+  put('report.md', example);
+  await recordChecks(args);
+  assert.ok(JSON.stringify(buildPacket(args).evidence).includes(example));
+});

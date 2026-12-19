@@ -4,6 +4,10 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-19
+
+- REQ-AGENT-341, REQ-AGENT-344 and REQ-AGENT-347: let a corrected Todo proceed with fresh checks, including in new repositories. Show findings on the task and distinguish review failures from defects.
+
 ## 2026-12-18
 
 - REQ-SETUP-034, REQ-SETUP-036, REQ-SETUP-037, REQ-TERM-016, REQ-TERM-051, REQ-AGENT-322 and REQ-AGENT-346: preview and save UI scale from 80% to 120%, including Terminal, Vibe and shared labels. Monospace Branding choices also set the terminal grid font.
