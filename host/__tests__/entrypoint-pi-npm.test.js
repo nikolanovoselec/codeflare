@@ -61,6 +61,28 @@ it('REQ-AGENT-271 AC2: recovers an interrupted npm pair on the next boot', t => 
   assert.deepEqual(versions(), [4, 4]);
 });
 
+it('REQ-AGENT-271 AC2: incomplete or malformed recovery records cannot replace an intermediate pair', t => {
+  const { target, boot, versions } = fixture(t);
+  boot(1);
+  boot(2, true);
+  assert.deepEqual(versions(), [2, 1]);
+  const marker = join(target, '.codeflare-image.sha256');
+  const record = readFileSync(marker, 'utf8');
+  for (const damaged of [
+    record.slice(0, -'  package-lock.json\n'.length - 1), // Partial final checksum
+    record.slice(0, -1), // Missing final newline
+    record.replace('package.json', 'other.json'),
+    record.replace('\n', '\r\n'),
+  ]) {
+    writeFileSync(marker, damaged);
+    boot(3);
+    assert.deepEqual(versions(), [2, 1]);
+  }
+  writeFileSync(marker, record);
+  boot(3);
+  assert.deepEqual(versions(), [3, 3]);
+});
+
 for (const file of files) it(`REQ-AGENT-271 AC2: an intervening edit to ${file} prevents recovery`, t => {
   const { target, boot, versions } = fixture(t);
   boot(1);

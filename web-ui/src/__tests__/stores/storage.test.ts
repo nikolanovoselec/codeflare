@@ -316,7 +316,7 @@ describe('Storage Store', () => {
       }
     });
 
-    it.each(['newer', 'partial', 'failed'])('REQ-STOR-267 AC5: standalone Delete preserves the correct selection (%s)', async outcome => {
+    it.each(['newer', 'partial', 'failed'])('REQ-STOR-267 AC7: standalone Delete preserves the correct selection (%s)', async outcome => {
       const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
       const request = deferred<Awaited<ReturnType<typeof storageApi.deleteFiles>>>();
       mockDeleteFiles.mockReturnValueOnce(request.promise);
