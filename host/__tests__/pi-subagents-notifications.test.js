@@ -160,7 +160,7 @@ const announcements = messages => messages.filter(message => message.customType)
 }));
 const completion = (id, result = `Result ${id}`) => ({ type: 'subagent-notification', id, result });
 
-test('REQ-AGENT-341 AC4: Validator verdicts stay quiet without hiding sibling outcomes', async t => {
+test('REQ-AGENT-352 AC6: suppress duplicate parent messages without hiding sibling outcomes', async t => {
   const h = await host(t);
   await h.emit('agent_start');
   h.finish(record('check', { type: 'todo-validator', result: 'Private validation evidence' }));

@@ -167,7 +167,7 @@ test('REQ-AGENT-341 AC2/3/4: delayed isolated rejection reopens A without losing
   assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
 });
 
-test('REQ-AGENT-344 AC3: display one compact unverified notice without provider details', async t => {
+test('REQ-AGENT-352 AC5: display one compact unverified notice without provider details', async t => {
   const h = await fixture(t);
   await h.prepare();
   await h.call({ action: 'update', id: 1, subject: 'Phone\nlayout ' + 'extra '.repeat(60) });

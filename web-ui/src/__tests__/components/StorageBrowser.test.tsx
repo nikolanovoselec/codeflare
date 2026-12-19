@@ -293,7 +293,7 @@ describe('StorageBrowser / REQ-STOR-016 (standalone and Dashboard R2 browsing)',
       return { download, remove };
     }
 
-    it('REQ-STOR-016/REQ-TERM-052: the listing shares the opaque dialog surface without an inset frame', () => {
+    it('REQ-STOR-266/REQ-TERM-052: the listing shares the opaque dialog surface without an inset frame', () => {
       // Vitest strips CSS imports. Apply both real sheets; the browser smoke
       // measures responsive geometry, which jsdom cannot compute.
       const styles = document.createElement('style');
@@ -310,13 +310,14 @@ describe('StorageBrowser / REQ-STOR-016 (standalone and Dashboard R2 browsing)',
           const paint = getComputedStyle(region);
           expect(parseFloat(paint.borderLeftWidth) || 0).toBe(0);
           expect(parseFloat(paint.borderRightWidth) || 0).toBe(0);
-          expect(paint.boxShadow || 'none').toBe('none');
+          // jsdom can serialize a missing shadow with its default color.
+          expect(['none', 'currentcolor none']).toContain(paint.boxShadow || 'none');
           expect(['transparent', 'rgba(0, 0, 0, 0)', surface.backgroundColor]).toContain(paint.backgroundColor);
         }
       } finally { styles.remove(); }
     });
 
-    it.each([390, 820, 1280])('REQ-STOR-016/REQ-STOR-261: shows the current path and six labeled actions without a header X at %s px', width => {
+    it.each([390, 820, 1280])('REQ-STOR-266/REQ-STOR-261: shows the current path and six labeled actions without a header X at %s px', width => {
       const panel = openUploads(width);
       expect(panel.getByRole('heading', { name: /^storage$/i })).toBeVisible();
       expect(panel.queryByRole('button', { name: /close|dismiss|^[×x]$/i })).not.toBeInTheDocument();
@@ -343,7 +344,7 @@ describe('StorageBrowser / REQ-STOR-016 (standalone and Dashboard R2 browsing)',
       expect(panel.queryByText('.notes.md')).not.toBeInTheDocument();
     });
 
-    it.each([390, 1280])('REQ-STOR-016/REQ-STOR-265: selection adds one live footer after the files, not actions above them (%s px)', width => {
+    it.each([390, 1280])('REQ-STOR-267/REQ-STOR-265: selection adds one live footer after the files, not actions above them (%s px)', width => {
       const panel = openUploads(width);
       const select = panel.getByRole('button', { name: /select/i, pressed: false });
       expect(panel.queryByRole('checkbox')).not.toBeInTheDocument();
@@ -381,7 +382,7 @@ describe('StorageBrowser / REQ-STOR-016 (standalone and Dashboard R2 browsing)',
       expect(panel.queryByRole('checkbox', { checked: true })).not.toBeInTheDocument();
     });
 
-    it('REQ-STOR-007/REQ-STOR-016: folder-only selection allows Delete; a mixed range downloads just its files and restores inline viewing', async () => {
+    it('REQ-STOR-007/REQ-STOR-267: folder-only selection allows Delete; a mixed range downloads just its files and restores inline viewing', async () => {
       const opened = vi.fn();
       vi.stubGlobal('open', opened);
       const downloads: string[] = [];

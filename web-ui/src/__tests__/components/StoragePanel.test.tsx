@@ -38,7 +38,7 @@ describe('StoragePanel Component', () => {
     expect(workspace).toHaveFocus();
   });
 
-  it('REQ-STOR-016: opens a named, focused dialog without a header close control', () => {
+  it('REQ-STOR-266: opens a named, focused dialog without a header close control', () => {
     const { anchor, panel } = renderStorage();
     anchor.focus();
     fireEvent.click(anchor);
@@ -49,7 +49,7 @@ describe('StoragePanel Component', () => {
   });
 
   it.each(['Escape inside Storage', 'Escape on the backdrop', 'Backdrop click'])(
-    'REQ-STOR-016: %s dismisses Storage, restores trigger focus and leaves the dialog inert until reopened',
+    'REQ-STOR-266: %s dismisses Storage, restores trigger focus and leaves the dialog inert until reopened',
     async dismissal => {
       const { anchor, backdrop, panel } = renderStorage();
       anchor.focus();

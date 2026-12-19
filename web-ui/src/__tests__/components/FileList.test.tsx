@@ -111,7 +111,7 @@ describe('Storage Browser row content', () => {
     expect(getByTestId('file-photo.jpeg')).toHaveTextContent(/^photo\.jpeg\s*1\.5 KB\s*just now$/);
   });
 
-  it('REQ-STOR-016: standalone file and folder checkboxes follow their labels and metadata in reading order', () => {
+  it('REQ-STOR-267: standalone file and folder checkboxes follow their labels and metadata in reading order', () => {
     const name = 'Screenshot_20261218_112743_Samsung Browser.jpg';
     const props = makeProps({
       prefixes: ['Uploads/Reports/'],

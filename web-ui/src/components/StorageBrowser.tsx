@@ -301,13 +301,15 @@ const StorageBrowser: Component<StorageBrowserProps> = (props) => {
       return;
     }
     let failed = 0;
+    let blocked = false;
     for (const key of keys) {
-      // 'blocked' already surfaced the friendly notice; only genuine failures count.
-      if ((await triggerDownload(key)) === 'failed') failed += 1;
+      const result = await triggerDownload(key);
+      if (result === 'failed') failed += 1;
+      if (result === 'blocked') blocked = true;
     }
-    if (selectionIsCurrent()) {
+    if (selectionIsCurrent() && (!props.standalone || (!failed && !blocked))) {
       setSelectionModeEnabled(false);
-      if (props.standalone && !failed) {
+      if (props.standalone) {
         storageStore.clearSelection();
         setLastSelectedId(null);
       }

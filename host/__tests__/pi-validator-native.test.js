@@ -87,7 +87,7 @@ test('REQ-AGENT-341 AC1: completing a Todo with Validator off launches no Pi age
   assert.deepEqual(h.requests, []);
 });
 
-for (const mode of ['tui', 'rpc']) test(`REQ-AGENT-341 AC2/3/4 and REQ-AGENT-344 AC3: visible Pi verdict reopens A, a fresh child accepts A while B stays active (${mode})`,
+for (const mode of ['tui', 'rpc']) test(`REQ-AGENT-341 AC2/3/4 and REQ-AGENT-352: visible Pi verdict reopens A, a fresh child accepts A while B stays active (${mode})`,
   { timeout: 30_000 }, async t => {
     const h = await nativeValidator(t, mode);
     await submit(h);

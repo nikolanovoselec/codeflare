@@ -107,7 +107,7 @@ test('REQ-AGENT-341 AC3/5: chat, rejected updates and non-contract edits leave t
 
 const keyboardValidation = { ...create.metadata.validation, criteria: [{ ...criterion, edges: [...criterion.edges, 'Tab order'] }] };
 for (const state of ['accepted', 'checking', 'edited', 'unrelated']) {
-  test(`REQ-AGENT-341 AC4: dependent review sees only prior acceptance of the exact prerequisite (${state})`, async t => {
+  test(`REQ-AGENT-352 AC3: dependent review sees only prior acceptance of the exact prerequisite (${state})`, async t => {
     const h = await twoTasks(t);
     if (state !== 'unrelated') await h.call({ action: 'update', id: 2, addBlockedBy: [1] });
     await h.call({ command: check });

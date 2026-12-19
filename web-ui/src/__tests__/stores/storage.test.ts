@@ -223,6 +223,48 @@ describe('Storage Store', () => {
       }
     });
 
+    it.each([403, 500])('REQ-STOR-267: a download returning HTTP %i keeps files and folders selected until explicit deselection', async status => {
+      const alerts: string[] = [];
+      const alert = vi.spyOn(window, 'alert').mockImplementation(message => { alerts.push(String(message)); });
+      const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+        Response.json({ code: status === 403 ? 'DOWNLOADS_DISABLED' : 'INTERNAL_ERROR' }, { status }),
+      );
+      mockBrowseStorage.mockResolvedValue({ objects: [object('Uploads/current.txt')], prefixes: ['Uploads/Old/'], isTruncated: false });
+      try {
+        await storageStore.navigateTo('Uploads/');
+        render(() => [createComponent(StorageBrowser, { standalone: true }), createComponent(DownloadsDisabledPopup, {})]);
+        const select = action(/^Select$/i);
+        fireEvent.click(select);
+        fireEvent.click(screen.getByText('Old'));
+        fireEvent.click(screen.getByText('current.txt'));
+        const download = action(/^Download$/i);
+        expect(download).not.toHaveAttribute('aria-disabled');
+        fireEvent.click(download);
+        if (status === 403) {
+          expect(await screen.findByRole('alertdialog', { name: 'Downloads disabled' })).toBeVisible();
+          fireEvent.click(action(/got it/i));
+          expect(alerts).toEqual([]);
+        } else {
+          await waitFor(() => expect(alerts).toEqual([expect.stringContaining('1 of 1 downloads failed')]));
+          expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+        }
+        expect(select).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getAllByRole('checkbox', { checked: true })).toHaveLength(2);
+        expect(screen.getByText('2 selected')).toBeVisible();
+        expect(action(/^Delete$/i)).toBeEnabled();
+        expect(action(/^Download$/i)).toBeEnabled();
+        fireEvent.click(select);
+        expect(screen.queryByText('2 selected')).not.toBeInTheDocument();
+        expect(storageStore.selectedKeys).toEqual([]);
+        expect(storageStore.selectedPrefixes).toEqual([]);
+      } finally {
+        cleanup();
+        alert.mockRestore();
+        fetch.mockRestore();
+        mockBrowseStorage.mockReset();
+      }
+    });
+
     it('REQ-STOR-007/REQ-ENTERPRISE-019 AC2: a blocked footer download shows the notice; Delete removes only the chosen file and prefix', async () => {
       const client = await vi.importActual<typeof import('../../api/storage')>('../../api/storage');
       const kept = object('Uploads/keep.txt');

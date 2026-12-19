@@ -79,7 +79,9 @@
 
 /* Reserve one visible file and the selection bar before scrolling notices.
    When even these minima don't fit, the outer dialog itself scrolls. */
-.storage-panel .storage-browser:has(.storage-selection-footer) { --storage-footer-height: 64px; }
+.storage-panel .storage-browser:has(.storage-selection-footer) {
+  --storage-footer-height: 64px;
+}
 .storage-panel .storage-browser-header {
   display: block;
   flex: none;
