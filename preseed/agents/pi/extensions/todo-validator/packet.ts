@@ -294,12 +294,40 @@ function identity(dir: string) {
   return [stat.dev, stat.ino];
 }
 
+function pathScope(cwd: string, id: number, path: string, root: string | null) {
+  return hash(JSON.stringify([cwd, id, path, root, ...identity(root ?? cwd), ...(root ? identity(join(root, '.git')) : [])]));
+}
+
+// Positional checkpoints bound the ordered paths together. Never infer a new origin
+// from the current checkout: existing commits lacked a Git directory identity.
+export function recoverBaseline(cwd: string, task: Task, saved: Baseline): Baseline {
+  if (!Object.hasOwn(saved, 'files') && !Object.hasOwn(saved, 'scope')) return saved;
+  const { files } = contractFor(cwd, task);
+  const { scope, files: rows }: Record<string, unknown> = saved;
+  const recovery = 'Cannot verify the older checkpoint. Restore the original workspace and file list or start a new Todo in a verified checkout.';
+  return guarded(() => {
+    requireProof(Array.isArray(rows) && rows.length === files.length && rows.every(row => row?.head === null
+      && (row.checkout === undefined || /^[a-f0-9]{64}$/.test(row.checkout))
+      && (row.firstCommit === undefined || (row.checkout && OID.test(row.firstCommit)))), recovery);
+    const roots = files.map((path, i) => rows[i].checkout ? repository(cwd, path) : null);
+    requireProof(scope === hash(JSON.stringify([cwd, task.id, files, roots.map(root => [root, ...identity(root ?? cwd)])])), recovery);
+    const baseline: Baseline = {};
+    for (const [i, path] of files.entries()) {
+      const { checkout, firstCommit } = rows[i];
+      baseline[hash(path)] = { head: null, scope: pathScope(cwd, task.id, path, roots[i]), checkout, firstCommit };
+    }
+    // Verify the saved Git identity before persisting the per-path scopes. Only a
+    // real check may advance an unversioned path or record the first commit.
+    if (roots.some(Boolean)) snapshot(cwd, task, files, 'creation', structuredClone(baseline));
+    return baseline;
+  });
+}
+
 function snapshot(cwd: string, task: Task, paths: string[], mode: 'creation' | 'completion' | 'current', baseline?: Baseline,
   previous?: FileState[]) {
   const deadline = performance.now() + 2000;
   const roots = paths.map(path => repository(cwd, path));
-  const scopeOf = (i: number, root: string | null) => hash(JSON.stringify([cwd, task.id, paths[i], root,
-    ...identity(root ?? cwd), ...(root ? identity(join(root, '.git')) : [])]));
+  const scopeOf = (i: number, root: string | null) => pathScope(cwd, task.id, paths[i], root);
   const scopes = roots.map((root, i) => scopeOf(i, root));
   const origins = paths.map(path => baseline?.[hash(path)]);
   const checking = mode === 'creation' && !!baseline;
@@ -310,7 +338,7 @@ function snapshot(cwd: string, task: Task, paths: string[], mode: 'creation' | '
     if (baseline) {
       const initializing = checking && root && !origin?.head && !origin?.checkout;
       requireProof(origin && origin.scope === (initializing ? scopeOf(i, null) : scopes[i])
-        && (origin.head === null || OID.test(origin.head)), 'Validation baseline does not match this workspace and contract.');
+        && (origin.head === null || OID.test(origin.head)), 'Validation baseline mismatch. Restore the original checkout and file list.');
     }
     const key = JSON.stringify([root, origin?.head, origin?.firstCommit]);
     if (!groups.has(key)) groups.set(key, []);

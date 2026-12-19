@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setImmediate as tick } from 'node:timers/promises';
 import test from 'node:test';
@@ -115,7 +116,7 @@ test('REQ-AGENT-344 AC3: invalid evaluator output is not an implementation findi
   assert.equal((await h.list())[0].status, 'pending');
 });
 
-test('REQ-AGENT-341 AC6: greenfield nested project accepts fresh checks after init and first commit, never an old receipt', async t => {
+test('REQ-AGENT-349 AC4: greenfield nested project accepts fresh checks after init and first commit, never an old receipt', async t => {
   const h = await fixture(t);
   const dir = join(h.cwd, 'site');
   mkdirSync(dir);
@@ -144,7 +145,7 @@ test('REQ-AGENT-341 AC6: greenfield nested project accepts fresh checks after in
   assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
 });
 
-test('REQ-AGENT-341 AC6: an unborn repository is reviewable but replacing its Git directory is not', async t => {
+test('REQ-AGENT-349 AC3: an unborn repository is reviewable but replacing its Git directory is not', async t => {
   const h = await fixture(t);
   git(h.cwd, 'init', '-q');
   await h.prepare();
@@ -162,7 +163,7 @@ test('REQ-AGENT-341 AC6: an unborn repository is reviewable but replacing its Gi
   assert.notEqual((await h.list())[0].status, 'completed');
 });
 
-test('REQ-AGENT-341 AC6: do not adopt a populated checkout in place of an unversioned workspace', async t => {
+test('REQ-AGENT-349 AC3: do not adopt a populated checkout in place of an unversioned workspace', async t => {
   const h = await fixture(t);
   await h.prepare();
   git(h.cwd, 'init', '-q');
@@ -173,7 +174,7 @@ test('REQ-AGENT-341 AC6: do not adopt a populated checkout in place of an unvers
   assert.equal(h.requests.length, 0);
 });
 
-for (const replacement of ['unborn', 'populated']) test(`REQ-AGENT-341 AC6: a description edit cannot authorize a substituted ${replacement} checkout`, async t => {
+for (const replacement of ['unborn', 'populated']) test(`REQ-AGENT-349 AC3: a description edit cannot authorize a substituted ${replacement} checkout`, async t => {
   const h = await fixture(t);
   if (replacement === 'unborn') git(h.cwd, 'init', '-q');
   await h.prepare();
@@ -189,7 +190,7 @@ for (const replacement of ['unborn', 'populated']) test(`REQ-AGENT-341 AC6: a de
   assert.match(await get(h), /checkout|repository|baseline/i);
 });
 
-test('REQ-AGENT-341 AC6: a reordered file list preserves retained checkout trust after a failed capture', async t => {
+test('REQ-AGENT-349 AC3: a reordered file list preserves retained checkout trust after a failed capture', async t => {
   const h = await fixture(t);
   await h.prepare();
   git(h.cwd, 'init', '-q');
@@ -206,7 +207,7 @@ test('REQ-AGENT-341 AC6: a reordered file list preserves retained checkout trust
   assert.equal(h.requests.length, 0);
 });
 
-test('REQ-AGENT-341 AC6: mixed edits bind only new paths at the new HEAD and forget removed paths', async t => {
+test('REQ-AGENT-349 AC1/2: mixed edits bind only new paths at the new HEAD and forget removed paths', async t => {
   const h = await fixture(t);
   git(h.cwd, 'init', '-q');
   commit(h.cwd);
@@ -217,15 +218,116 @@ test('REQ-AGENT-341 AC6: mixed edits bind only new paths at the new HEAD and for
   git(h.cwd, 'add', 'added.md');
   commit(h.cwd);
   await declare(['added.md', 'result.md']);
+  writeFileSync(join(h.cwd, 'discarded.md'), 'Committed while out of scope');
+  git(h.cwd, 'add', 'discarded.md');
+  git(h.cwd, 'commit', '-qm', 'Restore the dropped path');
+  await declare(['discarded.md', 'added.md', 'result.md']);
   await run(h);
   await h.call(done);
   await tick();
   const files = h.packet(0).evidence.filter(e => e.kind === 'file');
   assert.deepEqual(files.map(f => [f.path, f.contents[f.base.oid]]), [
+    ['discarded.md', 'Committed while out of scope'],
     ['added.md', 'Added at the second commit'], ['result.md', 'Original phone layout'],
   ]);
   await h.settle(0, true);
   assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
+});
+
+// Persist the positional journal format from before per-path checkout identities.
+async function positionalTask(t, count, kind = 'unversioned') {
+  const h = await fixture(t, { persisted: true });
+  const files = ['result.md', 'extra.md'].slice(0, count);
+  if (count === 2) writeFileSync(join(h.cwd, 'extra.md'), 'Second deliverable');
+  const validation = { files, criteria: [criterion] };
+  await h.call({ ...create, metadata: { validation } });
+  await h.call(start);
+  const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+  const { dev, ino } = statSync(h.cwd);
+  const revision = digest([create.subject, create.description, validation, undefined]);
+  const root = kind === 'unversioned' ? null : h.cwd;
+  let head = null, checkout;
+  if (root) {
+    git(root, 'init', '-q');
+    if (kind === 'committed') {
+      commit(root);
+      head = git(root, 'rev-parse', 'HEAD').toString().trim();
+    } else {
+      const dot = statSync(join(root, '.git'));
+      checkout = digest([root, dot.dev, dot.ino, git(root, 'symbolic-ref', 'HEAD').toString().trim()]);
+    }
+  }
+  const scope = digest([h.cwd, 1, files, files.map(() => [root, dev, ino])]);
+  const baseline = { scope, files: files.map(() => ({ head, checkout, index: null, worktree: null })) };
+  h.manager.appendCustomEntry('codeflare:todo-validation', { checkpoint: { id: 1, revision, baseline } });
+  await h.emit('session_shutdown', { reason: 'resume' });
+  return h;
+}
+
+for (const count of [1, 2]) {
+  test(`REQ-AGENT-349 AC5: a verified positional checkpoint resumes (file count: ${count})`, async t => {
+    const h = await positionalTask(t, count);
+    await h.emit('session_start', { reason: 'resume' });
+    await h.control('resume');
+    await run(h);
+    await h.call(done);
+    await tick();
+    assert.equal(h.requests.length, 1);
+    assert.equal(h.packet(0).evidence.filter(e => e.kind === 'file').length, count);
+    await h.settle(0, true);
+    assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
+  });
+
+  for (const action of ['check', 'edit']) test(`REQ-AGENT-349 AC5: substitution before ${action} cannot rebind positional evidence (file count: ${count})`, async t => {
+    const h = await positionalTask(t, count);
+    git(h.cwd, 'init', '-q');
+    commit(h.cwd);
+    await h.emit('session_start', { reason: 'resume' });
+    await h.control('resume');
+    if (action === 'edit') await h.call({ action: 'update', id: 1, description: 'Revised layout' });
+    await run(h);
+    await h.call(done);
+    await tick();
+    assert.equal((await h.list())[0].status, 'in_progress');
+    assert.equal(h.requests.length, 0);
+    assert.match(await get(h), /restore|original checkout/i);
+  });
+}
+
+test('REQ-AGENT-349 AC5: a rejected positional checkout can recover when the original Git directory returns', async t => {
+  const h = await positionalTask(t, 1, 'unborn');
+  const dot = join(h.cwd, '.git'), original = join(h.cwd, 'original');
+  renameSync(dot, original);
+  git(h.cwd, 'init', '-q');
+  await h.emit('session_start', { reason: 'resume' });
+  await h.control('resume');
+  await run(h);
+  await h.call(done);
+  await tick();
+  assert.equal((await h.list())[0].status, 'in_progress');
+  assert.equal(h.requests.length, 0);
+  renameSync(dot, join(h.cwd, 'replacement'));
+  renameSync(original, dot);
+  await run(h);
+  await h.call(done);
+  await tick();
+  assert.equal(h.requests.length, 1);
+  await h.settle(0, true);
+  assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
+});
+
+test('REQ-AGENT-349 AC5: a positional commit without a Git directory identity needs explicit recovery', async t => {
+  const h = await positionalTask(t, 1, 'committed');
+  await h.emit('session_start', { reason: 'resume' });
+  await h.control('resume');
+  await h.call({ action: 'update', id: 1, description: 'New brief' });
+  await h.emit('session_compact');
+  await run(h);
+  await h.call(done);
+  await tick();
+  assert.equal((await h.list())[0].status, 'in_progress');
+  assert.equal(h.requests.length, 0);
+  assert.match(await get(h), /new Todo|new task/i);
 });
 
 test('REQ-AGENT-341 AC3/5: changing the proof method keeps the requirement and needs fresh evidence', async t => {

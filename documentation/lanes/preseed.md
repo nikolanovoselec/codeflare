@@ -132,8 +132,10 @@ Check [activation](../../sdd/spec/agents.md#req-agent-341-optional-todo-validati
 Check [live task intake](../../sdd/spec/agents.md#req-agent-348-live-todo-intake-during-execution) separately in an authorized disposable session:
 
 1. Enable Validator and Loop. Start `/goal execute all open tasks` with a task that has two deliverables. Let a safe questionnaire choice time out.
-2. Change one deliverable on the active task and add an independent outcome. Check that the original ID retains the other deliverable, its checks, unaffected constraints and the automatic choice marked as automatic. The new outcome must get a separate ID without interrupting current work.
-3. Observe without status prompts. Check that the agent consults the live list at handoffs and before finishing, selects the addition and any reopened work in dependency order, and finishes Goal only after acceptance. Respect stops and scope changes. Record interventions and mark any unobserved reopening **not exercised**.
+2. Change one deliverable on the active task. Check that the same ID retains the other deliverable, its checks, unaffected constraints and the choice marked as automatic.
+3. Add an independent outcome. Expect a separate ID without interrupting the current work.
+4. Observe without status prompts. The agent should consult the live list at handoffs and before finishing, select added and reopened work in dependency order, respect stops and scope changes, and finish Goal only after acceptance.
+5. Record any interventions. Mark an unobserved reopening **not exercised**.
 
 The automated [final wait test](../../host/__tests__/pi-todo-validator-decisions.test.js) starts the added tasks itself. It proves cancellation of the obsolete wait, not autonomous task selection. Allow the scheduled continuation interval before diagnosing a stall.
 

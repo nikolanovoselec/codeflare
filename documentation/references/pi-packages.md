@@ -163,7 +163,11 @@ The [current Todo](../../sdd/spec/agents.md#req-agent-341-optional-todo-validati
 
 Use `todo get` for the current checks and finding. [Edit the same open task](../../sdd/spec/agents.md#req-agent-347-todo-validation-evidence-and-safe-recovery) before completing it. Replace obsolete criteria and paths, keep unaffected ones and rerun checks. Editing work under review cancels that attempt and returns the task to the open list. New outcomes get new tasks without cancelling other reviews. For “execute all open tasks”, [check the live list](../../sdd/spec/agents.md#req-agent-348-live-todo-intake-during-execution) at handoffs and before finishing. New or reopened work ends the [final validation wait](../../sdd/spec/agents.md#req-agent-344-validator-session-feedback-and-delivery), not the Goal itself.
 
-Run checks again after Git initialization and the first commit. `reopened` means the reviewer found a gap. `unverified` means the evidence or review was insufficient.
+[Checkout trust](../../sdd/spec/agents.md#req-agent-349-todo-checkout-trust) follows each retained path through edits and reordering. A new or reintroduced path starts at its current base. Run checks again after Git initialization and the first commit.
+
+If Validator cannot verify an older checkpoint, restore the original workspace and file list. If the checkpoint lacks a Git directory identity for an existing commit, use a new Todo in a verified checkout.
+
+`reopened` means the reviewer found a gap. `unverified` means the evidence or review was insufficient.
 
 The [image-only bridge](../../scripts/patch-rpiv-todo-completion.mjs) applies the runtime delta from [RPIV PR 401](https://github.com/juicesharp/rpiv-mono/pull/401) before warming. It does not replace the session store, modify the npm lock or provide a general reverse transition. Unrecognized package bytes fail preparation. If the running package lacks the hook, Validator is unavailable; an extension reload alone cannot add it.
 

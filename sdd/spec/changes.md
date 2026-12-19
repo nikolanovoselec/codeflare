@@ -6,7 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-19
 
-- REQ-AGENT-341 and REQ-AGENT-347: review only the latest Todo and fresh evidence, without task history, a criterion count limit or an aggregate packet limit. Editing a task does not authorize a replacement checkout.
+- REQ-AGENT-341 and REQ-AGENT-347: review only the latest Todo and fresh evidence, without task history, a criterion count limit or an aggregate packet limit.
+- REQ-AGENT-349: keep the original checkout and base for retained files when a Todo changes. If an older checkpoint cannot prove that identity, explain recovery instead of trusting a replacement.
 - REQ-AGENT-344 and REQ-AGENT-348: keep unaffected requirements and decisions when a task changes. New or reopened tasks end a final validation wait and count toward “execute all open tasks”.
 - REQ-AGENT-275: leave Loading Vibes for Dashboard when the catalog confirms the launch stopped or was replaced. A conflict alone never starts a new session.
 - REQ-AGENT-341: show reviewers which prerequisite versions already passed Validator when the dependent task was submitted. Completion alone does not prove acceptance.
