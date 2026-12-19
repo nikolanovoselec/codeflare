@@ -14,7 +14,7 @@ Managed Node and Vitest checks leave the shared runtime compile cache alone. Rem
 - After editing JavaScript modules, run `syntax` to catch parser errors quickly.
 - After editing TypeScript or TSX, run `ts-syntax` on the touched files using existing repository-local or image-baked `esbuild`.
 - After editing JSON, YAML, shell scripts, package locks, or Pi preseed files, run the matching parse or consistency mode.
-- Run explicit Node unit-test files or one Vitest file when focused behavioral feedback is needed.
+- Run one lightweight check at a time (explicit Node unit-test files or one Vitest file). Tests run at low priority (`nice +10`); keep heavy suites in CI.
 - Run an existing repository-local analyzer, or its approved image-baked copy when no local copy exists, on changed paths or its full-project read-only scope before pushing when lint feedback would help.
 - Do not use this capability for package test scripts, broad integration tests, builds, type checks, Knip, final verification, or dependency installs; those belong to CI.
 
@@ -52,7 +52,7 @@ node ~/.pi/agent/skills/safe-local-checks/scripts/safe-local-check.mjs <mode> [.
 - `yaml`: parses repository YAML with repository-local `yaml` first, otherwise the approved image-baked copy.
 - `shell-syntax`: runs `bash -n` on repository shell files.
 - `node-test`: runs only the explicitly named repository test files with Node's test runner.
-- `vitest`: runs one exact file in one matching project using the repository’s config. The wrapper prefers the owning package’s contained Vitest (including a contained hoisted copy if the package declares Vitest); otherwise it uses the pinned image bundle, with one worker, serial tests, no watch, and no coverage. Run from the directory owning the Vitest configuration. Use `--node-suite` from the repository root to select its existing `vitest.node.config.ts`. No arbitrary runner flags or runtime installs. The sole fallback is the bundle at `/opt/codeflare/npm-tools`; repository-specific plugins and imports still need to resolve.
+- `vitest`: runs one exact file in one matching project using the repository’s config. The wrapper prefers the owning package’s contained Vitest (including a contained hoisted copy if the package declares Vitest); otherwise it uses the pinned image bundle, with one worker, serial tests, no watch, and no coverage. Run from the directory owning the Vitest configuration. Use `--node-suite` from the repository root to select its existing `vitest.node.config.ts`. No arbitrary runner flags or runtime installs. The `/opt/codeflare/npm-tools` bundle also resolves missing `typebox` imports, including `typebox/value`, in configs and tests. Project copies take precedence. Other plugins and dependencies must resolve in the project.
 - In either test mode, put `--tail=N` before the file(s) to see the last 1–200 lines (at most the last 64 KiB of combined runner output). It preserves the runner exit status on normal completion; if the runner or output drain exceeds the deadline, it returns `124`. Do not pipe the command through shell `tail`.
 - `lock-consistency`: checks npm lockfile root dependency mirrors, exact pinned entries, tarball URL/version shape, and SHA-512 integrity. Defaults to `package-lock.json`.
 - `pi-preseed`: checks Codeflare Pi preseed package lock consistency, `entrypoint.sh` required package specs, and generated seed embedding.

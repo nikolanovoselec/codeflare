@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { it } from 'node:test';
@@ -140,6 +141,47 @@ it('REQ-AGENT-192 AC2-AC3: parses TypeScript without project dependencies or rep
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(readdirSync(root).sort(), before);
   assert.equal(readFileSync(join(root, 'valid.ts'), 'utf8'), 'const value: number = 1;\n');
+});
+
+it('REQ-AGENT-052 AC3: low-priority bundled Vitest resolves TypeBox in config and tests, preferring local exports', {
+  skip: process.env.CODEFLARE_IMAGE_TEST !== '1' && !existsSync('/opt/codeflare/npm-tools/node_modules/vitest'),
+}, t => {
+  const root = mkdtempSync(join(tmpdir(), 'safe-local-typebox-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, '.git'));
+  const wrapper = fileURLToPath(new URL('../../preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs', import.meta.url));
+  const imports = `import { Type } from 'typebox'; import { Value } from 'typebox/value';`;
+  writeFileSync(join(root, 'vitest.node.config.ts'), `
+    ${imports}
+    import { defineConfig } from 'vitest/config';
+    export default defineConfig({ test: { env: { CONFIG_RESULT: String(Value.Check(Type.String(), 'ok')) } } });
+  `);
+  writeFileSync(join(root, 'check.test.ts'), `
+    ${imports}
+    import { getPriority } from 'node:os';
+    import { test, expect } from 'vitest';
+    test('checks the same schema in the worker', () => {
+      expect(getPriority()).toBeGreaterThanOrEqual(10);
+      expect(process.env.CONFIG_RESULT).toBe(process.env.EXPECTED);
+      expect(String(Value.Check(Type.String(), 'ok'))).toBe(process.env.EXPECTED);
+      expect(Value.Check(Type.String(), 42)).toBe(false);
+    });
+  `);
+  const check = expected => {
+    const { NODE_TEST_CONTEXT: _runnerContext, ...env } = process.env;
+    const result = spawnSync(process.execPath, [wrapper, 'vitest', '--node-suite', 'check.test.ts'], {
+      cwd: root, encoding: 'utf8', env: { ...env, EXPECTED: expected },
+    });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+  };
+  check('true');
+  assert.equal(existsSync(join(root, 'node_modules')), false);
+  const local = join(root, 'node_modules', 'typebox');
+  mkdirSync(local, { recursive: true });
+  writeFileSync(join(local, 'package.json'), JSON.stringify({ exports: { '.': './index.mjs', './value': './index.mjs' } }));
+  writeFileSync(join(local, 'index.mjs'), `export const Type = { String: () => 'local' };
+    export const Value = { Check: (schema, input) => input === 'ok' ? schema : false };`);
+  check('local');
 });
 
 it('runs an exact file with image-bundled Vitest and no repo installation', {

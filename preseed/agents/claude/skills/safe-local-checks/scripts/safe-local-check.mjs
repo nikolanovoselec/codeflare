@@ -427,13 +427,24 @@ async function checkVitest(args, tail) {
     if (bundled === 'yes') {
       // Make the same bundled Vitest exports visible to native config loading
       // and to Vite's test transform without attaching node_modules to the repo.
-      const { registerHooks } = await import('node:module');
+      const { createRequire, registerHooks } = await import('node:module');
+      const image = createRequire(url);
+      const typebox = id => id === 'typebox' || id.startsWith('typebox/');
       registerHooks({ resolve(specifier, context, next) {
         if (specifier === 'vitest' || specifier.startsWith('vitest/')) {
           return next(specifier, { ...context, parentURL: url });
         }
-        return next(specifier, context);
+        if (!typebox(specifier)) return next(specifier, context);
+        try { return next(specifier, context); }
+        catch (error) {
+          if (error.code !== 'ERR_MODULE_NOT_FOUND') throw error;
+          return next(specifier, { ...context, parentURL: url });
+        }
       } });
+      // Let Vite resolve project dependencies first, then use Pi's bundled TypeBox.
+      vite.plugins = [{ name: 'image-typebox', enforce: 'post', resolveId(id) {
+        if (typebox(id)) return image.resolve(id);
+      } }];
       vite.configLoader = 'native';
       vite.resolve = { alias: [{ find: /^vitest$/, replacement: new URL('./index.js', url).pathname }] };
     }

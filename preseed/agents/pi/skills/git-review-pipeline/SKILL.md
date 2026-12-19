@@ -31,7 +31,7 @@ Wait for every required reviewer and required exact-head CI result. CI success, 
 
 For **local Pi review**, call `submit_review_triage` with rows containing `finding`, `validity`, `proposedFix`, `proportionality`, and `decision: { action, text }` (`fix`, `defer`, or `reject`). For a clean round, pass an empty `rows` array. The tool posts the visible table and adds the actual CI verdict; do not write another table. For protected Operator Review, follow its own decision contract.
 
-Use the cheapest independent evidence check. Judge validity separately from usefulness: accept the smallest material correction and defer valid low-impact findings when another cycle costs more than the fix delivers. A severity label or blocked verdict is not proof. Report material evidence gaps without submitting triage.
+Reviewer feedback is evidence to check, not authority to expand scope. Verify the violation independently against the approved brief, later user corrections or an existing invariant. Severity alone proves nothing. Accept only the smallest necessary correction; reject speculative additions and defer low-impact issues when another round costs more than the fix delivers. Report material evidence gaps without submitting triage. Never carry a proposed fix into the next round as a requirement without user approval.
 
 Make no file or Git change in the triage turn. End the turn. Agent-end handling revalidates the identity, writes completion, and emits a separate Remediation reminder.
 

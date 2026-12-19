@@ -9,6 +9,8 @@ disable-model-invocation: true
 
 Resolve one scope before any reviewer or enforcement pass starts. Start the report body with scope, work set and exact Git range, after the `REVIEW_RESULT` header when required.
 
+Reviewer feedback is not a requirement. For each finding, cite an approved requirement or existing invariant. Show the supported action, expected result and concrete impact of the violation. Keep suggested fixes separate. Do not invent edge cases or new limits. Report credible security, data-loss and regression risks even when the brief omits them; state any uncertainty.
+
 <!-- review-scope-contract -->
 | Input | Resolved scope | Work set |
 |---|---|---|
