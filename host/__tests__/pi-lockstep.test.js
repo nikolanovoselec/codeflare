@@ -298,7 +298,7 @@ function runImageWarmFixture(omitPackage = '', wrongLocalPath = false, omitHando
     writeFileSync(completionSource, 'export const name: string = "completion";\n');
     const validator = join(dirname(localSource), 'todo-validator');
     mkdirSync(validator);
-    for (const file of ['index', 'agent', 'packet']) writeFileSync(join(validator, `${file}.ts`), `export const name: string = "${file}";\n`);
+    for (const file of ['index', 'packet']) writeFileSync(join(validator, `${file}.ts`), `export const name: string = "${file}";\n`);
     const contextSource = sources.find(({ name }) => name === 'context-mode').source;
     writeFileSync(contextSource, `export const name = 'context-mode';
 export default (pi) => pi.registerTool({ name: 'ctx_execute' });
@@ -346,7 +346,7 @@ const sources = args.flatMap((arg, i) => arg === '--extension' ? [args[i + 1]] :
 // Match the loader: the helper modules are dependencies, never extension factories.
 const completion = ${JSON.stringify(completionSource)};
 const validator = join(process.env.PI_CODING_AGENT_DIR, 'extensions/todo-validator');
-const helpers = ['packet.ts', 'agent.ts'].map(file => join(validator, file));
+const helpers = ['packet.ts'].map(file => join(validator, file));
 if ([completion, ...helpers].some(file => sources.includes(file))) throw new Error('Helper loaded as an extension');
 if (sources.includes(join(validator, 'index.ts'))) sources.push(...helpers);
 if (sources.includes(join(dirname(completion), 'index.ts'))) sources.push(completion);
@@ -421,7 +421,7 @@ describe('REQ-AGENT-111/REQ-AGENT-056/REQ-AGENT-133/REQ-AGENT-152/REQ-AGENT-210:
       const cache = join(fixture.imageRoot, 'jiti-cache');
       const completion = resolveCachePath(fixture.completionSource, cache);
       assert.equal((await import(pathToFileURL(completion).href)).name, 'completion');
-      for (const file of ['index', 'packet', 'agent']) {
+      for (const file of ['index', 'packet']) {
         const source = join(dirname(fixture.localRuntimeSource), 'todo-validator', `${file}.ts`);
         const hash = createHash(getFips?.() ? 'sha256' : 'md5').update(source).digest('hex').slice(0, 8);
         const compiled = await import(pathToFileURL(join(cache, `todo-validator-${file}.${hash}.mjs`)).href);

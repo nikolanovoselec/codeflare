@@ -235,7 +235,7 @@ function runRelay({ warmFiles, destFiles, bakeFiles, sessionMode, warmPresent = 
     `USER_HOME='${home}'`,
     "REMOTE_CURATION_ACTIVE='false'",
     `PI_WARM_EXTENSIONS_DIR='${warmSrc}'`,
-    ...(bakeFiles ? [`AGENT_SEED_BAKE_DIR='${bakeRoot}'`] : []),
+    `AGENT_SEED_BAKE_DIR='${bakeRoot}'`,
     `SESSION_MODE='${sessionMode ?? 'default'}'`,
     "CODEFLARE_CODING_AGENTS='claude-code,codex,copilot,antigravity,opencode,pi'",
     'coding_agent_is_selected() { case ",${CODEFLARE_CODING_AGENTS}," in *,"$1",*) return 0 ;; *) return 1 ;; esac; }',
@@ -307,12 +307,13 @@ describe('REQ-STOR-017 / AD90: post-sync managed Pi extension relay (entrypoint.
   });
 
   for (const sessionMode of ['default', 'advanced']) it(`REQ-STOR-256 AC3: ${sessionMode} restores a complete Validator alongside user extensions`, () => {
-    const files = { 'todo-validator/index.ts': 'factory', 'todo-validator/agent.ts': 'worker', 'todo-validator/packet.ts': 'evidence' };
+    const files = { 'todo-validator/index.ts': 'factory', 'todo-validator/packet.ts': 'evidence' };
     for (const destFiles of [{}, { 'todo-validator/index.ts': 'old', 'todo-validator/agent.ts': 'obsolete' }]) {
-      const { code, stderr, destExt } = runRelay({ sessionMode, warmFiles: files, bakeFiles: files,
+      const { code, stderr, destExt } = runRelay({ sessionMode, warmFiles: files, bakeFiles: { ...files, '../agents/todo-validator.md': 'role' },
         destFiles: { ...destFiles, 'todo-validator/my-tool.ts': 'user' } });
       assert.equal(code, 0, stderr);
       for (const [name, content] of Object.entries(files)) assert.equal(readFileSync(join(destExt, name), 'utf8'), content);
+      assert.equal(readFileSync(join(destExt, '../agents/todo-validator.md'), 'utf8'), 'role');
       assert.equal(readFileSync(join(destExt, 'todo-validator/my-tool.ts'), 'utf8'), 'user');
     }
   });

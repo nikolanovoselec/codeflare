@@ -103,7 +103,7 @@ test('REQ-AGENT-341 AC5: unsafe result invalidates the last receipt and explains
   assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
 });
 
-test('REQ-AGENT-344 AC3: invalid evaluator output is not an implementation finding', async t => {
+test('REQ-AGENT-352 AC7: invalid evaluator output is not an implementation finding', async t => {
   const h = await fixture(t);
   await h.prepare();
   await h.call(done);
@@ -446,7 +446,7 @@ test('REQ-AGENT-341 AC3: a valid correction survives malformed paused edits usin
   assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
 });
 
-for (const reversed of [false, true]) test(`REQ-AGENT-344 AC1/3: keep a cited failed assertion and separate proof needs (reversed=${reversed})`, async t => {
+for (const reversed of [false, true]) test(`REQ-AGENT-344 AC1 and REQ-AGENT-352 AC7: keep a cited failed assertion and separate proof needs (reversed=${reversed})`, async t => {
   const h = await fixture(t);
   await h.prepare();
   await h.call(edit(criterion, { ...criterion, id: 'M2', requirement: 'Keep contrast', check: 'verify contrast' }));

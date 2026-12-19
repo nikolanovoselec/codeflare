@@ -1,28 +1,31 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { ExtensionAPI, ExtensionContext, SessionEntry } from '@earendil-works/pi-coding-agent';
-import { evaluate } from './agent.ts';
-import { evidenceProblem, checkCriteria, contractFor, buildPacket, captureBaseline, recoverBaseline, retainedBaseline, evidenceCurrent, proofIdentity, safeText, type Baseline, type Candidate, type Packet, type ObservedReceipt, type Task } from './packet.ts';
+import { assess, evidenceProblem, checkCriteria, contractFor, buildPacket, captureBaseline, recoverBaseline, retainedBaseline, evidenceCurrent, proofIdentity, safeText, type Baseline, type Candidate, type Packet, type ObservedReceipt, type Task } from './packet.ts';
 
 const journal = 'codeflare:todo-validation';
 const native = 'rpiv-todo-state';
 const reducer = '../../npm/node_modules/@juicesharp/rpiv-todo/state/state-reducer.ts';
 const completion = '../../npm/node_modules/@juicesharp/rpiv-todo/completion.ts';
-const queueKey = Symbol.for('codeflare.pi.validatorQueue');
+const serviceKey = Symbol.for('codeflare.pi.validatorService');
 const gateKey = Symbol.for('codeflare.pi.validatorGate');
 type Manager = ExtensionContext['sessionManager'];
 type Gate = { pending(): boolean; hold(goal: string): boolean; waiting(): boolean };
-type Schedule = (run: () => Promise<void>) => Promise<void>;
+type ValidatorService = {
+  spawn(type: 'todo-validator', prompt: string, options: { description: string; foreground: false; inheritContext: false; thinkingLevel?: string }): string;
+  getRecord(id: string): { id: string; type: string; isBackground: boolean; status: string; result?: string } | undefined;
+  abort(id: string): boolean;
+};
 type Guard = (candidate: Candidate) => { allow: false; reason: string } | { allow: true; onCommitted(reopen: () => boolean): void };
 type ApplyUpdate = (state: { tasks: Task[]; nextId: number }, action: 'update', params: Record<string, unknown>) => { op: { kind: string }; state: { tasks: Task[] } };
 type Register = (manager: Manager, guard: Guard) => () => void;
-const shared = globalThis as typeof globalThis & { [queueKey]?: WeakMap<Manager, Schedule>; [gateKey]?: WeakMap<Manager, Gate> };
+const shared = globalThis as typeof globalThis & { [serviceKey]?: WeakMap<Manager, ValidatorService>; [gateKey]?: WeakMap<Manager, Gate> };
 const gates = shared[gateKey] ??= new WeakMap<Manager, Gate>();
 
 type Feedback = { id: number; validation: 'checking' | 'accepted' | 'reopened' | 'unverified'; reason?: string };
 // A revision hash invalidates proof without storing or reconstructing past tasks.
 type Checkpoint = { id: number; revision: string; baseline?: Baseline };
 type RecordEntry = { enabled: boolean; activation: string } | { checkpoint: Checkpoint } | { feedback: Feedback; attempt: string; version: string };
-type Attempt = { packet: Packet; dependencies: Task[]; version: string; reopen(): boolean; abort: AbortController; running: boolean };
+type Attempt = { packet: Packet; dependencies: Task[]; version: string; reopen(): boolean; child?: string; service: ValidatorService; timeout?: ReturnType<typeof setTimeout>; running: boolean };
 type Snapshot = { tasks: Task[]; action: string; nextId: number };
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const open = (task: Task) => task.status === 'in_progress' || task.status === 'pending';
@@ -49,6 +52,16 @@ function current(manager: Manager) {
   return { entry, tasks: snapshot(entry)?.tasks ?? [] };
 }
 
+// Use the same user-only channel as Review launch, not a new conversation turn.
+function notifyVerdict(ctx: ExtensionContext, task: Task, verdict: 'Accepted' | 'Reopened' | 'Unverified', reason?: string) {
+  const brief = (text: string, width: number) => {
+    const line = text.replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim();
+    return line.length > width ? `${line.slice(0, width - 1).trimEnd()}…` : line;
+  };
+  const detail = reason ? `: ${brief(reason, 80)}` : '';
+  ctx.ui.notify(`Validator · #${task.id} ${brief(task.subject, 52)} · ${verdict}${detail}`, verdict === 'Accepted' ? 'info' : 'warning');
+}
+
 function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | undefined, applyUpdate?: ApplyUpdate) {
   const { sessionManager: manager, cwd } = ctx;
   // Replay opt-ins on the same live branch across compaction, never across
@@ -65,8 +78,8 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
   let dispose: (() => void) | undefined;
   let held: string | undefined;
   let loop = false, goal = false;
-  const queue = () => shared[queueKey]?.get(manager);
-  const available = () => !!register && !!queue();
+  const nativeService = () => shared[serviceKey]?.get(manager);
+  const available = () => !!register && !!nativeService();
   const save = (data: RecordEntry) => pi.appendEntry(journal, structuredClone(data));
   const revision = (task: Task) => digest([task.subject, task.description, task.metadata?.validation, task.blockedBy]);
   function ownsGoal(id: string) {
@@ -126,7 +139,8 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     const job = jobs.get(id);
     if (!job) return;
     jobs.delete(id);
-    job.abort.abort();
+    clearTimeout(job.timeout);
+    if (job.child) job.service.abort(job.child);
     held = undefined;
     notices.delete(0);
     return reopen && job.reopen();
@@ -158,11 +172,12 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       reason = 'Evidence changed during validation. Verify the current deliverable again.';
     }
     jobs.delete(id);
-    job.abort.abort();
+    clearTimeout(job.timeout);
     if (!accepted) {
       held = undefined;
       if (!job.reopen()) {
         feedback({ id, validation: 'unverified', reason: interrupted }, packet.attempt, version);
+        notifyVerdict(ctx, task, 'Unverified', interrupted);
         return;
       }
       const verdict: Feedback = { id, validation: gap ? 'reopened' : 'unverified', reason };
@@ -175,27 +190,53 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       }
     }
     flush();
+    notifyVerdict(ctx, task, accepted ? 'Accepted' : gap ? 'Reopened' : 'Unverified', reason);
   }
 
-  function launch(packet: Packet, task: Task, dependencies: Task[], reopen: () => boolean, schedule: Schedule) {
+  // The event only identifies the child. Read its outcome from the owning Pi
+  // service, never from another agent's notification or a copied verdict.
+  function observeChild(child: string) {
+    for (const [id, job] of jobs) {
+      if (job.child !== child) continue;
+      const record = job.service.getRecord(child);
+      if (record?.type === 'todo-validator' && record.isBackground && record.id === child) {
+        if (record.status === 'running' || record.status === 'queued') {
+          job.running = record.status === 'running';
+          publish();
+          return;
+        }
+        if (record.status === 'completed' && record.result) {
+          const verdict = assess(job.packet, record.result);
+          finish(id, job, verdict.accepted, verdict.reason, verdict.gap);
+          return;
+        }
+      }
+      finish(id, job, false, 'Validation unavailable. Check the provider and rerun proof.');
+      return;
+    }
+  }
+
+  function launch(packet: Packet, task: Task, dependencies: Task[], reopen: () => boolean, service: ValidatorService) {
     const { id } = packet.task;
     const version = digest(task);
-    const job: Attempt = { packet, dependencies, reopen, version, running: false, abort: new AbortController() };
-    const provider = { model: ctx.model, modelRegistry: ctx.modelRegistry, thinkingLevel: ctx.thinkingLevel };
+    const job: Attempt = { packet, dependencies, reopen, version, running: false, service };
     proof.delete(id);
     jobs.set(id, job);
     feedback({ id, validation: 'checking' }, packet.attempt, version);
-    const timeout = setTimeout(() => finish(id, job, false, 'Validation timed out. Check the provider and rerun proof.'), 600_000);
-    timeout.unref();
-    job.abort.signal.addEventListener('abort', () => clearTimeout(timeout), { once: true });
-    const failed = () => finish(id, job, false, 'Validation unavailable. Check the provider and rerun proof.');
-    void schedule(async () => {
-      if (jobs.get(id) !== job || schedule !== queue()) return;
-      job.running = true;
-      publish();
-      const verdict = await evaluate(packet, provider, job.abort.signal);
-      finish(id, job, verdict.accepted, verdict.reason, verdict.gap);
-    }).then(() => { if (!job.running) failed(); }, failed);
+    try {
+      job.child = service.spawn('todo-validator', JSON.stringify(packet), {
+        description: `Validator · Todo #${id}`, foreground: false, inheritContext: false, thinkingLevel: ctx.thinkingLevel,
+      });
+    } catch {
+      finish(id, job, false, 'Validator could not start. Rerun proof.');
+      return;
+    }
+    job.timeout = setTimeout(() => {
+      finish(id, job, false, 'Validation timed out. Check the provider and rerun proof.');
+      if (job.child) service.abort(job.child);
+    }, 600_000);
+    job.timeout.unref();
+    observeChild(job.child); // Admission may precede the return from spawn.
   }
 
   function invalidate(id: number) {
@@ -226,14 +267,14 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     if (revision(candidate.before) !== revision(candidate.after)) {
       return { allow: false, reason: `Edit Todo #${id} separately, rerun its checks, then complete it.` };
     }
-    const schedule = queue();
+    const service = nativeService();
     const attempt = randomUUID();
     try {
       const task = candidate.after;
       const checkpoint = checkpointFor(task);
       const previous = results.get(id)?.reason;
       const receipts = [...(proof.get(id)?.values() ?? [])];
-      if (!schedule || !checkpoint?.baseline || checkpoint.revision !== revision(task)) {
+      if (!service || !checkpoint?.baseline || checkpoint.revision !== revision(task)) {
         if (previous) return { allow: false, reason: previous };
         throw new Error('Missing contract');
       }
@@ -247,7 +288,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
         if (!previous) feedback({ id, validation: 'unverified', reason }, attempt, digest(candidate.before));
         return { allow: false, reason };
       }
-      return { allow: true, onCommitted: reopen => launch(packet, task, dependencies, reopen, schedule) };
+      return { allow: true, onCommitted: reopen => launch(packet, task, dependencies, reopen, service) };
     } catch (error) {
       const reason = error instanceof Error && error.name === 'EvidenceError' ? error.message :
         'Supply task criteria, readable proof and a fresh successful result for every declared check while in progress.';
@@ -345,7 +386,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
   }
   restore();
   return {
-    manager, restore, flush,
+    manager, restore, flush, observeChild,
     refresh() { if (ready !== available()) activate(); },
     hint(systemPrompt: string) {
       if (ready !== available()) activate();
@@ -502,9 +543,15 @@ export default function todoValidator(pi: ExtensionAPI) {
     owner = session(pi, ctx, typeof register === 'function' ? register : undefined, applyUpdate);
     for (const [key, state] of workflow.get(ctx.sessionManager) ?? []) owner.workflow(key, state);
   });
-  pi.events.on('codeflare:validator-queue-ready', manager => {
+  pi.events.on('codeflare:validator-service-ready', manager => {
     if (owner && owner.manager === manager) owner.refresh();
   });
+  for (const channel of ['subagents:started', 'subagents:completed', 'subagents:failed']) {
+    pi.events.on(channel, event => {
+      const id = (event as { id?: string } | null)?.id;
+      if (id) owner?.observeChild(id);
+    });
+  }
   pi.registerCommand('validator', {
     description: 'Show Validator status or control independent Todo checks (resume, pause)',
     handler: async (args, ctx) => { if (ctx.sessionManager === owner?.manager) owner.control(args); },

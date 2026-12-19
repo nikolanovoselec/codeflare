@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { controlledValidators } from '../__fixtures__/pi-todo-validator.mjs';
 
 const repo = fileURLToPath(new URL('../../', import.meta.url));
 const preseed = join(repo, 'preseed/agents/pi');
@@ -155,17 +156,16 @@ test('REQ-AGENT-341 AC1–6: SDK codemode and the actual isolated Validator reco
   const path = join(agentDir, 'extensions/todo-validator');
   mkdirSync(path, { recursive: true });
   copyFileSync(join(preseed, 'extensions/questionnaire-timeout-authorization.ts'), join(path, '../questionnaire-timeout-authorization.ts'));
-  for (const file of ['index.ts', 'agent.ts', 'packet.ts']) copyFileSync(join(preseed, 'extensions/todo-validator', file), join(path, file));
+  cpSync(join(preseed, 'extensions/todo-validator'), path, { recursive: true });
   writeFileSync(join(cwd, 'artifact.md'), 'Real persisted deliverable');
   const settingsManager = sdk.SettingsManager.inMemory({ defaultTools: ['+codemode'], codemode: { mode: 'only' }, retry: { enabled: false } });
-  const queues = globalThis[Symbol.for('codeflare.pi.validatorQueue')] ??= new WeakMap();
-  const jobs = [];
+  let agents;
   const resourceLoader = new sdk.DefaultResourceLoader({
     cwd, agentDir, settingsManager, noExtensions: true, additionalExtensionPaths: [entry, join(path, 'index.ts')],
     noSkills: true, noContextFiles: true, noPromptTemplates: true, noThemes: true,
     extensionFactories: [sdk.createCodemodeExtension(), pi => {
       pi.on('session_start', (_event, ctx) => {
-        queues.set(ctx.sessionManager, run => new Promise((resolve, reject) => jobs.push(() => run().then(resolve, reject))));
+        agents = controlledValidators(t, pi.events, ctx.sessionManager, { queued: true });
       });
     }],
   });
@@ -186,25 +186,21 @@ test('REQ-AGENT-341 AC1–6: SDK codemode and the actual isolated Validator reco
       await tools.todo({action:'update',id:1,status:'completed'});
       await tools.todo({action:'create',subject:'B'});
       await tools.todo({action:'update',id:2,status:'in_progress'}); text('done');`;
-    faux.setResponses([fauxAssistantMessage(fauxToolCall('codemode', { code })), fauxAssistantMessage('Parent secret sentinel')]);
-    await session.prompt(request);
+    faux.setResponses([fauxAssistantMessage(fauxToolCall('codemode', { code })), fauxAssistantMessage('Started B')]);
+    await session.prompt(`Parent secret sentinel. ${request}`);
     const statuses = manager => snapshots(manager).at(-1)?.tasks.map(row => row.status);
     assert.deepEqual(statuses(session.sessionManager), ['completed', 'in_progress']);
-    assert.equal(jobs.length, 1);
-    let received;
-    faux.setResponses([context => {
-      received = context;
-      const packet = JSON.parse(context.messages.at(-1).content[0].text);
-      return fauxAssistantMessage(JSON.stringify({ attempt: packet.attempt, findings: [{ id: 'R', verdict: 'PARTIAL',
-        reason: 'Missing empty file check', evidence: packet.evidence.map(e => e.id) }] }));
-    }]);
-    await jobs[0]();
-    await new Promise(resolve => setImmediate(resolve));
-    assert.deepEqual(received?.messages.map(m => m.role), ['system', 'user']);
-    assert.doesNotMatch(JSON.stringify(received), /Parent secret sentinel/);
-    const packet = JSON.parse(received.messages.at(-1).content[0].text);
+    assert.deepEqual(agents.launches.map(agent => agent.type), ['todo-validator']);
+    const [agent] = agents.launches;
+    assert.equal(agents.service.getRecord(agent.id).status, 'queued');
+    assert.equal(agent.options.inheritContext, false);
+    assert.doesNotMatch(agent.prompt, /Parent secret sentinel|Started B|tools\.todo/);
+    await agents.jobs[0]();
+    const packet = agents.packet(0);
+    assert.equal(packet.task.id, 1);
     assert.equal(packet.criteria[0].requirement, request);
     assert.ok(packet.evidence.some(e => e.kind === 'receipt' && e.ok && e.output.trim() === 'Real persisted deliverable'));
+    await agents.verdict(0, 'PARTIAL', 'Missing empty file check');
     assert.deepEqual(statuses(session.sessionManager), ['pending', 'in_progress']);
     assert.deepEqual(statuses(sdk.SessionManager.open(session.sessionFile, directory)), ['pending', 'in_progress']);
     assert.ok(session.sessionManager.getBranch().some(e => e.type === 'custom_message' && !e.display && /Missing empty file check/.test(e.content)));

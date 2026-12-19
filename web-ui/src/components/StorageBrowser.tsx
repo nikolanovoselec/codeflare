@@ -1,12 +1,14 @@
 import { Component, type JSX, Show, on, onCleanup, createSignal, createMemo, createEffect } from 'solid-js';
+import { mdiDatabase } from '@mdi/js';
 import { storageStore } from '../stores/storage';
 import { sessionStore } from '../stores/session';
 import { createStorageDownloadPolicy, downloadFile, type DownloadResult } from '../lib/download';
 import { extractFilesFromDrop } from '../lib/file-upload';
 import { ALWAYS_VISIBLE_SPECIAL_PREFIXES } from '../lib/special-folders';
 import Button from './ui/Button';
+import Icon from './Icon';
 import StorageBreadcrumbs from './storage/StorageBreadcrumbs';
-import StorageToolbar from './storage/StorageToolbar';
+import StorageToolbar, { StorageSelectionActions } from './storage/StorageToolbar';
 import FileList from './storage/FileList';
 import UploadQueue from './storage/UploadQueue';
 import '../styles/storage-browser.css';
@@ -299,11 +301,19 @@ const StorageBrowser: Component<StorageBrowserProps> = (props) => {
       return;
     }
     let failed = 0;
+    let blocked = false;
     for (const key of keys) {
-      // 'blocked' already surfaced the friendly notice; only genuine failures count.
-      if ((await triggerDownload(key)) === 'failed') failed += 1;
+      const result = await triggerDownload(key);
+      if (result === 'failed') failed += 1;
+      if (result === 'blocked') blocked = true;
     }
-    if (selectionIsCurrent()) setSelectionModeEnabled(false);
+    if (selectionIsCurrent() && (!props.standalone || (!failed && !blocked))) {
+      setSelectionModeEnabled(false);
+      if (props.standalone) {
+        storageStore.clearSelection();
+        setLastSelectedId(null);
+      }
+    }
     if (failed > 0) {
       // No global toast component is wired up yet; the per-file logger.error
       // calls capture the detail and the alert surfaces the aggregate to the
@@ -326,12 +336,39 @@ const StorageBrowser: Component<StorageBrowserProps> = (props) => {
 
   let fileInputRef: HTMLInputElement | undefined;
 
+  const SelectionActions = () => (
+    <Show when={selectionModeEnabled() && selectedCount() > 0}>
+      <StorageSelectionActions
+        standalone={props.standalone}
+        count={selectedCount()}
+        onDeleteSelected={() => {
+          if (props.standalone) {
+            const count = selectedCount();
+            const contents = storageStore.selectedPrefixes.length ? ', including folder contents' : '';
+            if (!window.confirm(`Delete ${count} selected ${count === 1 ? 'item' : 'items'}${contents}? This cannot be undone.`)) return;
+          }
+          void storageStore.deleteSelected();
+          setSelectionModeEnabled(false);
+          setLastSelectedId(null);
+        }}
+        onDownloadSelected={handleDownloadSelected}
+      />
+    </Show>
+  );
+
   return (
     <div class="storage-browser" data-testid="storage-browser" hidden={props.hidden}>
       {props.guide}
+      <Show when={props.standalone}>
+        <header class="storage-panel-header">
+          <h2 class="storage-panel-title"><Icon path={mdiDatabase} size={19} aria-hidden="true" />Storage</h2>
+          <StorageBreadcrumbs currentPrefix={storageStore.currentPrefix} standalone />
+        </header>
+      </Show>
       <div class="storage-browser-header">
-        <StorageBreadcrumbs currentPrefix={storageStore.currentPrefix} standalone={props.standalone} />
+        <Show when={!props.standalone}><StorageBreadcrumbs currentPrefix={storageStore.currentPrefix} /></Show>
         <StorageToolbar
+          standalone={props.standalone}
           active={active()}
           // SEARCH UI DISABLED 2026-05-18 (REQ-STOR-015 + sync-v2 PR):
           // the search-toggle button was removed from StorageToolbar.
@@ -347,14 +384,10 @@ const StorageBrowser: Component<StorageBrowserProps> = (props) => {
           setShowHiddenItems={setShowHiddenItems}
           selectionModeEnabled={selectionModeEnabled}
           toggleSelectionMode={toggleSelectionMode}
-          selectedCount={selectedCount}
           onUploadClick={() => fileInputRef?.click()}
-          onDeleteSelected={() => {
-            storageStore.deleteSelected();
-            setSelectionModeEnabled(false);
-          }}
-          onDownloadSelected={handleDownloadSelected}
-        />
+        >
+          <Show when={!props.standalone}><SelectionActions /></Show>
+        </StorageToolbar>
         <Show when={props.standalone}><SyncNotices /></Show>
       </div>
       <Show when={!props.standalone}><SyncNotices /></Show>
@@ -421,6 +454,7 @@ const StorageBrowser: Component<StorageBrowserProps> = (props) => {
       </Show>
 
       <UploadQueue />
+      <Show when={props.standalone}><SelectionActions /></Show>
     </div>
   );
 };

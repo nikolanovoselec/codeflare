@@ -1372,7 +1372,7 @@ relay_managed_pi_extensions() {
     # tree above would leak advanced-only extensions into default sessions.
     local added=0 bake_ext="${AGENT_SEED_BAKE_DIR:-/opt/codeflare/agent-seed-bake}/${SESSION_MODE:-default}/.pi/agent/extensions"
     if [ -d "$bake_ext" ]; then
-        # Pi discovers the validator by directory. Only its three declared
+        # Pi discovers the validator by directory. Only its declared
         # files are ours; install dependencies before publishing the factory.
         if [ -f "$bake_ext/todo-validator/index.ts" ]; then
             local module_dir="$dest/todo-validator" source
@@ -1380,7 +1380,13 @@ relay_managed_pi_extensions() {
                 echo '[entrypoint] ERROR: unsafe Pi Validator directory' >&2
                 return 1
             fi
-            for base in packet.ts agent.ts index.ts; do
+            local agent_dir="$USER_HOME/.pi/agent/agents"
+            if [ -L "$agent_dir" ] || ! mkdir -p "$agent_dir" || ! cp --remove-destination -T \
+                "$bake_ext/../agents/todo-validator.md" "$agent_dir/todo-validator.md"; then
+                echo '[entrypoint] ERROR: incomplete Pi Validator agent' >&2
+                return 1
+            fi
+            for base in packet.ts index.ts; do
                 source="$bake_ext/todo-validator/$base"
                 if [ -f "$module_dir/$base" ]; then source="$warm_src/todo-validator/$base"; fi
                 if [ ! -f "$source" ] || [ -L "$module_dir/$base" ] || ! cp --remove-destination -T "$source" "$module_dir/$base"; then
@@ -4220,14 +4226,51 @@ warm_pi_npm_dependencies() {
 
     local pi_npm_preseed="${PI_NPM_PRESEED:-/opt/codeflare/pi-agent/npm}"
     local pi_npm_dir="${PI_NPM_DIR:-$USER_HOME/.pi/agent/npm}"
-    if [ -d "$pi_npm_preseed/node_modules" ]; then
-        mkdir -p "$pi_npm_dir"
-        if [ ! -f "$pi_npm_dir/package.json" ] && [ -f "$pi_npm_preseed/package.json" ]; then
-            cp "$pi_npm_preseed/package.json" "$pi_npm_dir/package.json"
-        fi
-        if [ ! -f "$pi_npm_dir/package-lock.json" ] && [ -f "$pi_npm_preseed/package-lock.json" ]; then
-            cp "$pi_npm_preseed/package-lock.json" "$pi_npm_dir/package-lock.json"
-        fi
+    # Refuse linked directories (including ancestors) before creating anything.
+    pi_npm_dir=$(realpath -ms -- "$pi_npm_dir") || return 1
+    if [ -d "$pi_npm_preseed/node_modules" ] && [ "$(realpath -m -- "$pi_npm_dir")" = "$pi_npm_dir" ]; then
+        mkdir -p "$pi_npm_dir" || return 1
+        (
+            local marker=.codeflare-image.sha256 file image current='' stage
+            local -a pair=(package.json package-lock.json)
+            pi_npm_preseed=$(realpath -- "$pi_npm_preseed") || exit 1
+            cd -P -- "$pi_npm_dir" || exit 1
+            [ "$PWD" = "$pi_npm_dir" ] || exit 1
+            for file in "${pair[@]}" "$marker"; do
+                [[ ! -L $file && ( ! -e $file || -f $file ) ]] || exit 0
+            done
+            # A partial restore is not a blank home. Never combine it with a new image.
+            if [[ -e package.json || -e package-lock.json ]]; then
+                [[ -f package.json && -f package-lock.json ]] || exit 0
+                current=$(sha256sum "${pair[@]}") || exit 1
+            fi
+            # A single-file image can bootstrap a blank home, not claim ownership.
+            if [[ ! -f $pi_npm_preseed/package.json || ! -f $pi_npm_preseed/package-lock.json ]]; then
+                for file in "${pair[@]}"; do
+                    if [[ -z $current && -f $pi_npm_preseed/$file ]]; then
+                        cp -T --no-clobber "$pi_npm_preseed/$file" "$file" || exit 1
+                    fi
+                done
+                exit 0
+            fi
+            image=$(cd "$pi_npm_preseed" && sha256sum "${pair[@]}") || exit 1
+            # Compare fixed filenames, never interpret a restored checksum file as paths.
+            if [[ $current == "$image" ]]; then
+                cmp -s "$marker" - <<< "$image" && exit 0
+            elif [[ -n $current ]]; then
+                cmp -s "$marker" - <<< "$current" || exit 0
+            fi
+            # Stage both before replacing either. Record ownership last, including for
+            # restored pairs that already match this image byte-for-byte.
+            stage=$(mktemp -d .codeflare-npm.XXXXXX) || exit 1
+            trap 'rm -rf -- "$stage"' EXIT
+            printf '%s\n' "$image" > "$stage/$marker" || exit 1
+            if [[ $current != "$image" ]]; then
+                cp "$pi_npm_preseed"/{package.json,package-lock.json} "$stage/" || exit 1
+                for file in "${pair[@]}"; do mv -T "$stage/$file" "$file" || exit 1; done
+            fi
+            mv -T "$stage/$marker" "$marker"
+        ) || echo "[entrypoint] WARNING: Pi npm metadata refresh failed; continuing with the image cache" >&2
         # Symlink node_modules to the image-local preseed cache instead of copying
         # 433MB on every boot. The symlink is instant; PI_OFFLINE=1 prevents Pi
         # from writing to it. R2 excludes node_modules contents so the symlink is

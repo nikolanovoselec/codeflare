@@ -393,28 +393,28 @@ test('REQ-AGENT-317: private validation reasons are single-line, bounded and inc
   assert.equal(f.workflow().todoView.tasks, null);
 });
 
-test('REQ-AGENT-334: Validator and background agents contribute independent counts through resume and settlement', async t => {
-  const startupValidator = { state: 'enabled', running: 1, queued: 2, tasks: [] };
-  const f = await fixture(t, { surface: 'chat', startupValidator });
+test('REQ-AGENT-334: native Validator is counted once through resume and settlement', async t => {
+  const f = await fixture(t, { surface: 'chat' });
   const counts = () => [f.workflow().running, f.workflow().queued];
-  assert.deepEqual(counts(), [1, 2]);
-  const agent = { isBackground: true, status: 'queued', description: 'Private agent' };
-  f.agents.push(agent, { isBackground: false, status: 'running' });
-  f.emit('subagents:created', agent);
-  assert.deepEqual(counts(), [1, 3]);
-  await f.resume();
-  assert.deepEqual(counts(), [1, 3], 'restored work is counted once');
-  agent.status = 'running';
-  f.emit('subagents:resuming', agent);
-  assert.deepEqual(counts(), [2, 2]);
+  const check = { type: 'todo-validator', isBackground: true, status: 'queued', description: 'Validator · Todo #1' };
+  const sibling = { isBackground: true, status: 'running', description: 'Private agent' };
+  f.agents.push(check, sibling, { isBackground: false, status: 'running' });
+  f.emit('subagents:created', check);
   f.emit('codeflare:workflow:validator', validatorEvent(f.session, { queued: 1 }));
   assert.deepEqual(counts(), [1, 1]);
-  agent.status = 'completed';
-  f.emit('subagents:resumed', agent);
-  assert.deepEqual(counts(), [0, 1]);
-  f.emit('codeflare:workflow:validator', validatorEvent(f.session));
+  await f.resume();
+  assert.deepEqual(counts(), [1, 1]);
+  check.status = 'running';
+  f.emit('subagents:started', check);
+  f.emit('codeflare:workflow:validator', validatorEvent(f.session, { running: 1 }));
+  assert.deepEqual(counts(), [2, 0]);
+  sibling.status = 'completed';
+  f.emit('subagents:completed', sibling);
+  assert.deepEqual(counts(), [1, 0]);
+  check.status = 'completed';
+  f.emit('subagents:completed', check);
   assert.deepEqual(counts(), [undefined, undefined]);
-  assert.doesNotMatch(JSON.stringify(f.workflow()), /Private agent/);
+  assert.doesNotMatch(JSON.stringify(f.workflow()), /Private agent|Todo #1/);
 });
 
 test('REQ-AGENT-317: publishes committed Todo state on tool results and resumes from the same branch', async t => {

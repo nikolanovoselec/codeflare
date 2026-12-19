@@ -1,4 +1,4 @@
-import { Component, Show, Accessor, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
+import { Component, type JSX, Show, Accessor, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
 import { getContainerSyncStatus } from '../../api/client';
 import { storageStore } from '../../stores/storage';
 import { sessionStore } from '../../stores/session';
@@ -28,11 +28,51 @@ interface StorageToolbarProps {
   setShowHiddenItems: (v: boolean) => void;
   selectionModeEnabled: Accessor<boolean>;
   toggleSelectionMode: () => void;
-  selectedCount: Accessor<number>;
   onUploadClick: () => void;
+  standalone?: boolean;
+  children?: JSX.Element;
+}
+
+interface SelectionActionsProps {
+  standalone?: boolean;
+  count: number;
   onDeleteSelected: () => void;
   onDownloadSelected: () => Promise<void>;
 }
+
+// Both surfaces use the same permission gate and actions. Dashboard keeps
+// its compact counters in the toolbar; the session panel has a single count.
+export const StorageSelectionActions: Component<SelectionActionsProps> = (props) => {
+  const remove = (
+    <button type="button" class="storage-action-btn storage-action-btn--delete"
+      title="Delete selected" onClick={props.onDeleteSelected}>
+      <Icon path={mdiDelete} size={props.standalone ? 18 : 14} aria-hidden="true" />
+      <span>{props.standalone ? 'Delete' : props.count}</span>
+    </button>
+  );
+  const download = (
+    <button
+      type="button"
+      class="storage-action-btn storage-action-btn--download"
+      classList={{ 'storage-action-btn--blocked': storageStore.downloadsDisabled }}
+      data-testid="storage-download-selected"
+      title={storageStore.downloadsDisabled ? 'Downloads are disabled by your administrator' : 'Download selected'}
+      aria-disabled={storageStore.downloadsDisabled || undefined}
+      onClick={props.onDownloadSelected}
+      disabled={!storageStore.downloadsDisabled && storageStore.selectedKeys.length === 0}
+    >
+      <Icon path={mdiDownload} size={props.standalone ? 18 : 14} aria-hidden="true" />
+      <span>{props.standalone ? 'Download' : storageStore.selectedKeys.length}</span>
+    </button>
+  );
+  return props.standalone ? (
+    <footer class="storage-selection-footer">
+      <span role="status">{props.count} selected</span>
+      {download}
+      {remove}
+    </footer>
+  ) : <>{remove}{download}</>;
+};
 
 const SYNC_STATUS_INTERVAL_MS = 2000;
 const SYNC_STATUS_TIMEOUT_MS = 5000;
@@ -121,28 +161,33 @@ const StorageToolbar: Component<StorageToolbarProps> = (props) => {
           size={16}
           class={storageStore.syncing ? 'storage-sync-breathing' : ''}
         />
+        <Show when={props.standalone}><span>Sync now</span></Show>
       </button>
-      <div class="storage-toolbar-separator" />
+      <Show when={!props.standalone}><div class="storage-toolbar-separator" /></Show>
       <button
         type="button"
         class="storage-icon-btn"
         classList={{ 'storage-icon-btn--active': props.showHiddenItems() }}
         data-testid="storage-hidden-toggle"
+        aria-pressed={props.showHiddenItems()}
         title={props.showHiddenItems() ? 'Hide Hidden Items' : 'Show Hidden Items'}
         onClick={() => props.setShowHiddenItems(!props.showHiddenItems())}
       >
         <Icon path={mdiEyeOff} size={16} />
+        <Show when={props.standalone}><span>Hidden</span></Show>
       </button>
       <button
         type="button"
         class="storage-icon-btn"
         classList={{ 'storage-icon-btn--active': props.selectionModeEnabled() }}
         title="Selection mode"
+        aria-pressed={props.selectionModeEnabled()}
         onClick={props.toggleSelectionMode}
       >
         <Icon path={mdiSelect} size={16} />
+        <Show when={props.standalone}><span>Select</span></Show>
       </button>
-      <div class="storage-toolbar-separator" />
+      <Show when={!props.standalone}><div class="storage-toolbar-separator" /></Show>
       <button
         type="button"
         class="storage-icon-btn"
@@ -153,6 +198,7 @@ const StorageToolbar: Component<StorageToolbarProps> = (props) => {
         }}
       >
         <Icon path={mdiFolderPlus} size={16} />
+        <Show when={props.standalone}><span>New folder</span></Show>
       </button>
       <button
         type="button"
@@ -161,6 +207,7 @@ const StorageToolbar: Component<StorageToolbarProps> = (props) => {
         onClick={() => props.onUploadClick()}
       >
         <Icon path={mdiUpload} size={16} />
+        <Show when={props.standalone}><span>Upload</span></Show>
       </button>
       <button
         type="button"
@@ -175,31 +222,9 @@ const StorageToolbar: Component<StorageToolbarProps> = (props) => {
         }}
       >
         <Icon path={mdiSync} size={16} class={storageStore.loading ? 'storage-sync-spinning' : ''} />
+        <Show when={props.standalone}><span>Refresh</span></Show>
       </button>
-      <Show when={props.selectionModeEnabled() && props.selectedCount() > 0}>
-        <button
-          type="button"
-          class="storage-action-btn storage-action-btn--delete"
-          title="Delete selected"
-          onClick={props.onDeleteSelected}
-        >
-          <Icon path={mdiDelete} size={14} />
-          <span>{props.selectedCount()}</span>
-        </button>
-        <button
-          type="button"
-          class="storage-action-btn storage-action-btn--download"
-          classList={{ 'storage-action-btn--blocked': storageStore.downloadsDisabled }}
-          data-testid="storage-download-selected"
-          title={storageStore.downloadsDisabled ? 'Downloads are disabled by your administrator' : 'Download selected'}
-          aria-disabled={storageStore.downloadsDisabled || undefined}
-          onClick={props.onDownloadSelected}
-          disabled={!storageStore.downloadsDisabled && storageStore.selectedKeys.length === 0}
-        >
-          <Icon path={mdiDownload} size={14} />
-          <span>{storageStore.selectedKeys.length}</span>
-        </button>
-      </Show>
+      {props.children}
     </div>
   );
 };

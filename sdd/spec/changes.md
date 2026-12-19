@@ -6,6 +6,12 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-19
 
+- REQ-STOR-016, REQ-STOR-265, REQ-STOR-266 and REQ-STOR-267: in-session Storage shows the path beside the title, labels the toolbar and keeps selections in the footer after blocked or failed downloads. Press Escape or tap outside to dismiss the panel or sheet without a header X.
+
+- REQ-AGENT-271: Pi refreshes the npm manifest and lockfile together on image updates. Editing either file keeps both restored versions.
+
+- REQ-AGENT-341, REQ-AGENT-344, REQ-AGENT-334 and REQ-AGENT-352: Vibe counts each named Todo Validator once, and you can inspect its assignment and verdict in Pi. Terminal and Pi Web show the task and verdict through the same notifications used for Review launch.
+
 - REQ-AGENT-351: tap active Validator to draft a request for the execution graph. Hold to pause. A paused Validator still resumes on tap.
 - REQ-AGENT-350: in either Pi mode, ask for a read-only execution graph to see live Todo progress, blockers and Validator feedback. Shared tasks count once, and completion alone never counts as acceptance.
 - REQ-AGENT-175 and REQ-STOR-260: keep New Session and resumable cards visibly disabled through seed finalization. A full progress bar no longer looks like an enabled launch action.
