@@ -4257,16 +4257,27 @@ warm_pi_npm_dependencies() {
             # Compare fixed filenames, never interpret a restored checksum file as paths.
             if [[ $current == "$image" ]]; then
                 cmp -s "$marker" - <<< "$image" && exit 0
-            elif [[ -n $current ]]; then
-                cmp -s "$marker" - <<< "$current" || exit 0
+            elif [[ -n $current ]] && ! cmp -s "$marker" - <<< "$current"; then
+                # The only intermediate pair we can own is the new manifest
+                # with the previous lockfile, in that exact replacement order.
+                local -a pending
+                [[ -f $marker ]] && mapfile -t pending < "$marker" || exit 0
+                [[ ${#pending[@]} == 5 && ${pending[0]} == updating ]] || exit 0
+                [[ $current == "${pending[1]}"$'\n'"${pending[2]}" ||
+                   $current == "${pending[3]}"$'\n'"${pending[2]}" ||
+                   $current == "${pending[3]}"$'\n'"${pending[4]}" ]] || exit 0
             fi
-            # Stage both before replacing either. Record ownership last, including for
-            # restored pairs that already match this image byte-for-byte.
+            # Record both endpoints before changing an owned pair, then compact
+            # the record after both moves. A later image can resume either way.
             stage=$(mktemp -d .codeflare-npm.XXXXXX) || exit 1
             trap 'rm -rf -- "$stage"' EXIT
             printf '%s\n' "$image" > "$stage/$marker" || exit 1
             if [[ $current != "$image" ]]; then
                 cp "$pi_npm_preseed"/{package.json,package-lock.json} "$stage/" || exit 1
+                if [[ -n $current ]]; then
+                    printf 'updating\n%s\n%s\n' "$current" "$image" > "$stage/pending" || exit 1
+                    mv -T "$stage/pending" "$marker" || exit 1
+                fi
                 for file in "${pair[@]}"; do mv -T "$stage/$file" "$file" || exit 1; done
             fi
             mv -T "$stage/$marker" "$marker"

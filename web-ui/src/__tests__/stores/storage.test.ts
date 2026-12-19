@@ -303,12 +303,60 @@ describe('Storage Store', () => {
         expect(await screen.findByText('keep.txt')).toBeVisible();
         expect(requests).toEqual([{ url: '/api/storage/delete', body: { keys: ['Uploads/drop.txt'], prefixes: ['Uploads/Old/'] } }]);
         expect(screen.queryByText('Old')).not.toBeInTheDocument();
+        await waitFor(() => expect(action(/^Select$/i)).toHaveAttribute('aria-pressed', 'false'));
         expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
         expect(screen.queryByText(/\d+ selected/i)).not.toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /^(Download|Delete)\b/i })).not.toBeInTheDocument();
       } finally {
         cleanup();
         fetch.mockRestore();
+        confirm.mockRestore();
+        mockDeleteFiles.mockReset();
+        mockBrowseStorage.mockReset();
+      }
+    });
+
+    it.each(['newer', 'partial', 'failed'])('REQ-STOR-267 AC5: standalone Delete preserves the correct selection (%s)', async outcome => {
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+      const request = deferred<Awaited<ReturnType<typeof storageApi.deleteFiles>>>();
+      mockDeleteFiles.mockReturnValueOnce(request.promise);
+      const remaining = { objects: [object('Uploads/keep.txt')], prefixes: ['Uploads/Old/'], isTruncated: false };
+      mockBrowseStorage.mockResolvedValue({ ...remaining, objects: [...remaining.objects, object('Uploads/drop.txt')] });
+      try {
+        await storageStore.navigateTo('Uploads/');
+        render(() => createComponent(StorageBrowser, { standalone: true }));
+        const select = action(/^Select$/i);
+        fireEvent.click(select);
+        fireEvent.click(screen.getByText('drop.txt'));
+        if (outcome !== 'newer') {
+          fireEvent.click(screen.getByText('keep.txt'));
+          fireEvent.click(screen.getByText('Old'));
+        }
+        fireEvent.click(action(/^Delete$/i));
+        expect(select).toHaveAttribute('aria-pressed', 'true');
+        if (outcome === 'newer') {
+          fireEvent.click(screen.getByText('drop.txt'));
+          fireEvent.click(screen.getByText('keep.txt'));
+        }
+        if (outcome === 'failed') {
+          request.reject(new Error('Delete unavailable'));
+          expect(await screen.findByText('Delete unavailable')).toBeVisible();
+          expect(storageStore.selectedKeys).toEqual(['Uploads/drop.txt', 'Uploads/keep.txt']);
+          expect(storageStore.selectedPrefixes).toEqual(['Uploads/Old/']);
+          expect(screen.getByText('3 selected')).toBeVisible();
+        } else {
+          mockBrowseStorage.mockResolvedValue(remaining);
+          request.resolve({ deleted: ['Uploads/drop.txt'], errors: outcome === 'partial' ? [
+            { key: 'Uploads/keep.txt', error: 'Failed' }, { key: 'Uploads/Old/', error: 'Failed' },
+          ] : [] });
+          await waitFor(() => expect(screen.queryByText('drop.txt')).not.toBeInTheDocument());
+          expect(await screen.findByRole('checkbox', { name: /keep\.txt/ })).toBeChecked();
+          expect(screen.getByRole('checkbox', { name: /Old/ })).toHaveProperty('checked', outcome === 'partial');
+          expect(screen.getByText(outcome === 'partial' ? '2 selected' : '1 selected')).toBeVisible();
+        }
+        expect(select).toHaveAttribute('aria-pressed', 'true');
+      } finally {
+        cleanup();
         confirm.mockRestore();
         mockDeleteFiles.mockReset();
         mockBrowseStorage.mockReset();
@@ -979,6 +1027,34 @@ describe('Storage Store', () => {
         isTruncated: false,
       });
       await storageStore.browse();
+    });
+
+    it('REQ-STOR-267 AC5: Delete distinguishes literal %20 from spaces in files and folders', async () => {
+      const client = await vi.importActual<typeof import('../../api/storage')>('../../api/storage');
+      const keys = ['Uploads/a%20b.txt', 'Uploads/a b.txt'];
+      const prefixes = ['Uploads/old%20files/', 'Uploads/old files/'];
+      const requests: { keys: string[]; prefixes: string[] }[] = [];
+      const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+        if (input !== '/api/storage/delete' || init?.method !== 'POST') throw Error('Unexpected storage request');
+        const body = JSON.parse(String(init.body)) as { keys: string[]; prefixes: string[] };
+        requests.push(body);
+        // The route decodes once before targeting objects and reporting failures.
+        const [file, deleted] = body.keys.map(decodeURIComponent);
+        const [folder, removed] = body.prefixes.map(decodeURIComponent);
+        return Response.json({ deleted: [deleted], deletedPrefixes: [{ prefix: removed, count: 1 }],
+          errors: [file, folder].map(key => ({ key, error: 'Failed' })) });
+      });
+      mockDeleteFiles.mockImplementationOnce(client.deleteFiles);
+      try {
+        storageStore.setSelection(keys, prefixes);
+        await storageStore.deleteSelected({ standalone: true });
+        expect(requests).toEqual([{
+          keys: ['Uploads/a%2520b.txt', 'Uploads/a b.txt'],
+          prefixes: ['Uploads/old%2520files/', 'Uploads/old files/'],
+        }]);
+        expect(storageStore.selectedKeys).toEqual(['Uploads/a%20b.txt']);
+        expect(storageStore.selectedPrefixes).toEqual(['Uploads/old%20files/']);
+      } finally { fetch.mockRestore(); }
     });
 
     it('should call deleteFiles API with selected keys', async () => {

@@ -138,14 +138,14 @@ export async function nativeValidator(t, mode = 'rpc') {
   }
   faux.setResponses([respond]);
   async function run(...steps) {
-    actions = steps.map(args => fauxToolCall(args.command ? 'bash' : 'todo', args));
+    actions = steps.map(args => fauxToolCall(args.subagent_type ? 'subagent' : args.command ? 'bash' : 'todo', args));
     await session.prompt('PARENT_CHAT');
     assert.deepEqual(errors, []);
     assert.equal(session.getLastAssistantText(), 'PARENT_REPLY');
     const failures = session.messages.filter(m => m.role === 'toolResult' && (m.isError || m.details?.error));
     assert.deepEqual(failures, []);
   }
-  return { session, service, cwd, run, started, requests, bus, notifications,
+  return { session, service, cwd, agentDir, run, started, requests, bus, notifications,
     workflow: () => workflow,
     tasks: () => sessionManager.getBranch().findLast(e => e.customType === 'rpiv-todo-state').data.tasks,
     async request(index) {

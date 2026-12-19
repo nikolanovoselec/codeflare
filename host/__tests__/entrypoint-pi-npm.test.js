@@ -19,11 +19,12 @@ function fixture(t) {
   const image = join(root, 'image');
   const target = join(home, '.pi/agent/npm');
   mkdirSync(join(image, 'node_modules'), { recursive: true });
-  const boot = version => {
+  const boot = (version, failLockMove = false) => {
     if (version !== undefined) {
       for (const file of files) writeFileSync(join(image, file), JSON.stringify({ file, version }));
     }
-    const result = spawnSync('bash', ['-c', `set -euo pipefail\n${warm}\nwarm_pi_npm_dependencies`], {
+    const fault = failLockMove ? 'mv() { if [[ ${!#} == package-lock.json ]]; then return 1; fi; command mv "$@"; }' : '';
+    const result = spawnSync('bash', ['-c', `set -euo pipefail\n${fault}\n${warm}\nwarm_pi_npm_dependencies`], {
       encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home, USER_HOME: home, PI_NPM_PRESEED: image },
     });
     assert.equal(result.status, 0, result.stderr);
@@ -47,6 +48,27 @@ it('REQ-AGENT-271 AC2: refreshes only an unchanged image-seeded Pi npm pair', t 
   boot(4);
   assert.equal(readFileSync(external, 'utf8'), '{"version":"custom"}');
   assert.equal(readlinkSync(join(target, files[1])), external);
+});
+
+it('REQ-AGENT-271 AC2: recovers an interrupted npm pair on the next boot', t => {
+  const { boot, versions } = fixture(t);
+  boot(1);
+  boot(2, true);
+  assert.deepEqual(versions(), [2, 1]);
+  boot(3);
+  assert.deepEqual(versions(), [3, 3]);
+  boot(4);
+  assert.deepEqual(versions(), [4, 4]);
+});
+
+for (const file of files) it(`REQ-AGENT-271 AC2: an intervening edit to ${file} prevents recovery`, t => {
+  const { target, boot, versions } = fixture(t);
+  boot(1);
+  boot(2, true);
+  assert.deepEqual(versions(), [2, 1]);
+  writeFileSync(join(target, file), '{"version":"custom"}');
+  boot(3);
+  assert.deepEqual(versions(), file === files[0] ? ['custom', 1] : [2, 'custom']);
 });
 
 it('REQ-AGENT-271 AC2: recognizes a restored image match but preserves a subsequent manifest edit and local source', t => {
