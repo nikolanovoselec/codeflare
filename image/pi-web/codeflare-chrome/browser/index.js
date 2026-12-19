@@ -585,7 +585,37 @@ function activateWorkflowButtons({ lifetimeSignal, selection }) {
   }, { once: true });
 }
 
-export function observeUserRowSpacing(root) {
+// A stock page counts raw records, most of which can be hidden Events.
+// Let the native pager own the cursor, scroll anchor and manual retries.
+export function historyBackfill(root) {
+  const { host, ownerDocument: doc } = root;
+  let session, requested;
+  return () => {
+    if (session !== host.sessionId) {
+      session = host.sessionId;
+      requested = undefined;
+    }
+    if (!session || !host.historyReady || !host.hasMore || host.loadingMore || host.loadMoreRequested
+      || !(host.messageStart > 0) || host.messageStart === requested
+      || !doc.documentElement.hasAttribute('data-codeflare-events-hidden')) return;
+    const chat = root.querySelector('.chat');
+    const earlier = chat && root.querySelector('.history-load-button:enabled');
+    if (!earlier || !chat.clientHeight) return;
+    if (chat.scrollHeight > chat.clientHeight) {
+      let lines = 0;
+      for (const row of chat.children) {
+        if (!row.matches('article') || !row.offsetHeight) continue;
+        const style = doc.defaultView.getComputedStyle(row);
+        lines += row.offsetHeight / (parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.4);
+        if (lines >= 100) return;
+      }
+    }
+    requested = host.messageStart;
+    earlier.click();
+  };
+}
+
+export function observeUserRowSpacing(root, afterRefresh) {
   const marker = 'data-codeflare-after-user-row';
   const transition = 'data-codeflare-speaker-transition';
   // The tool body lives in a separate shadow root. Mirror its confirmed state
@@ -616,6 +646,7 @@ export function observeUserRowSpacing(root) {
         || (speaker === 'assistant' && userSide(previous)));
       previous = speaker;
     }
+    afterRefresh?.();
   };
   root.addEventListener('content-layout-changed', onLayout, true);
   for (const host of root.querySelectorAll(standalone)) markResult(host);
@@ -652,9 +683,18 @@ function activateEventsToggle({ lifetimeSignal }) {
   glyph.setAttribute('d', 'M3 15V17H5V15M15 19V21H17V19M19 3H5C3.9 3 3 3.9 3 5V9H5V5H19V9H21V5C21 3.9 20.1 3 19 3M21 19H19V21C20.1 21 21 20.1 21 19M1 11V13H23V11M7 19V21H9V19M19 15V17H21V15M11 19V21H13V19M3 19C3 20.1 3.9 21 5 21V19Z');
   svg.append(glyph);
   button.append(svg);
-  let shown = false;
+  let shown = false, fill, frame;
+  const scheduleFill = () => {
+    if (!shown && fill && frame === undefined) frame = requestAnimationFrame(() => {
+      frame = undefined;
+      fill?.();
+    });
+  };
+  const resize = new ResizeObserver(scheduleFill);
+  shell.addEventListener('codeflare-transcript-readiness', scheduleFill, { signal: lifetimeSignal });
   const render = () => {
     page.toggleAttribute('data-codeflare-events-hidden', !shown);
+    scheduleFill();
     button.setAttribute('aria-pressed', String(shown));
     button.ariaDescription = shown ? 'Hide events' : 'Show events';
   };
@@ -681,7 +721,10 @@ function activateEventsToggle({ lifetimeSignal }) {
       stopSpacing?.();
       markEmbedded(chatRoot?.host, nextChat?.host);
       chatRoot = nextChat;
-      stopSpacing = chatRoot ? observeUserRowSpacing(chatRoot) : undefined;
+      resize.disconnect();
+      fill = chatRoot ? historyBackfill(chatRoot) : undefined;
+      if (chatRoot) resize.observe(chatRoot.host);
+      stopSpacing = chatRoot ? observeUserRowSpacing(chatRoot, scheduleFill) : undefined;
     }
     composer = markEmbedded(composer, shell.querySelector('prompt-editor'));
     const next = shell.querySelector('main > app-mobile-main-tabs')?.shadowRoot;
@@ -701,6 +744,8 @@ function activateEventsToggle({ lifetimeSignal }) {
   lifetimeSignal.addEventListener('abort', () => {
     shellObserver.disconnect();
     tabObserver.disconnect();
+    resize.disconnect();
+    cancelAnimationFrame(frame);
     stopSpacing?.();
     markEmbedded(chatRoot?.host);
     markEmbedded(composer);

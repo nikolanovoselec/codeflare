@@ -489,7 +489,9 @@ After an unavailable or uncertain Save, or while the request is still active and
 
 The manual procedure checks exact file contents and absence from the visible conversation. The [packaged Host fixture](../../scripts/ci/smoke-pi-web-host-handoff.mjs) also checks an existing-file collision and absence from model input, the Save response, the persisted transcript, and captured Host console output. It does not collect every upstream or browser log.
 
-For bounded history, open DevTools Network in a conversation with a turn longer than one page. Check that the message count in `transcript-snapshot` (`page.messages`) and earlier `messages` responses is at most the requested `limit`. Across a split turn, verify that `earlier.start + earlier.messages.length` equals `later.start`, with no duplicate entries. Reload the same idle conversation and verify it restores the bounded tail. Load earlier messages again and confirm each older entry appears once, before the tail. This does not check Events disclosure persistence.
+For bounded history, open DevTools Network in a conversation with a turn longer than one page. Check that the message count in `transcript-snapshot` (`page.messages`) and earlier `messages` responses is at most the requested `limit`. Across a split turn, verify that `earlier.start + earlier.messages.length` equals `later.start`, with no duplicate entries. Reload the same idle conversation and verify it restores the bounded tail. Confirm each older entry appears once, before the tail. This does not check Events disclosure persistence.
+
+With Events hidden, open a long conversation whose last 100 messages show only a handful of replies. Without swiping, expect earlier pages until roughly 100 lines are available and Chat scrolls, or history ends. Confirm the latest reply stays in view, then scroll up and load more. Try a short conversation too: reaching the beginning must stop requests.
 
 #### Check Code startup questions
 

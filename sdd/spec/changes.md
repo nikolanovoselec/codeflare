@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-19
 
+- REQ-AGENT-323: With Events hidden, Vibe loads enough earlier history to scroll without waiting for a first swipe.
+
 - REQ-AGENT-350: The live execution graph shows work that needs attention, joins shared dependencies with arrows and summarizes finished work.
 
 - REQ-AGENT-346, REQ-AGENT-320 and REQ-AGENT-351: Vibe splits Tasks & Graphs over two lines. Touch previews explain all four actions and Events. Keep holding Validator until prompted to release for pause.

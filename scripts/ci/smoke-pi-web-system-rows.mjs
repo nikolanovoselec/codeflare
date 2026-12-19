@@ -6135,13 +6135,9 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         button.click();
       })()`);
       await until('Settled Private input is no longer visible in history', formState, view => !view.section);
-      const earlier = `${transcript}?.querySelector('.history-load-button:not(:disabled)')`;
       const checkEarlier = async () => {
-        await until('earlier page is requested', async () => {
-          if (earlierPage.requests > 0) return true;
-          await page(`${earlier}?.click()`);
-          return earlierPage.requests > 0;
-        }, Boolean);
+        await until('sparse history requests the earlier page without a swipe or click', () => earlierPage.requests, Boolean);
+        assert.equal(earlierPage.requests, 1);
         earlierPage.resolve();
         await until('earlier page precedes the bounded tail', messages, texts => {
           const first = texts.indexOf('Earlier bounded page');
