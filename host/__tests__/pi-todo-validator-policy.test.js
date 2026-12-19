@@ -4,10 +4,42 @@ import { check, create, done, fixture } from '../__fixtures__/pi-todo-validator.
 
 async function denied(h, args, nested = false) {
   const before = await h.list();
+  const warnings = [];
+  const notify = h.ctx.ui.notify;
+  h.ctx.ui.notify = (message, level) => warnings.push({ message, level });
   const reason = await h.call(args, { nested, allowBlock: true, readText: true });
+  h.ctx.ui.notify = notify;
   assert.match(reason, /Codeflare policy/);
+  assert.deepEqual(warnings, [{ message: reason, level: 'warning' }]);
   assert.deepEqual(await h.list(), before);
 }
+
+test('REQ-AGENT-325: Validator warns once per refusal without adding a chat turn', async t => {
+  const h = await fixture(t);
+  await h.control('resume');
+  const warnings = [];
+  h.ctx.ui.notify = (message, level) => warnings.push({ message, level });
+  await h.call(create);
+  await h.call({ ...done, status: 'in_progress' });
+  await h.list();
+  await h.call({ command: 'ordinary failure' }, { error: true, output: 'Codeflare policy' });
+  assert.deepEqual(warnings, []);
+  const refused = await h.call(done, { readText: true });
+  assert.match(refused, /No current proof/);
+  const [blocked] = await h.emit('tool_call', { toolName: 'goal_complete', toolCallId: 'goal', input: {} });
+  assert.equal(blocked.block, true);
+  h.manager.appendCustomEntry('goal-state', { goal: { id: 'g', status: 'active' } });
+  h.workflow('goal', 'active');
+  assert.equal(h.gate().pending(), true);
+  assert.equal(h.gate().hold('g'), false);
+  assert.deepEqual(warnings, [
+    { message: 'No current proof. Rerun the declared checks while in progress.', level: 'warning' },
+    { message: blocked.reason, level: 'warning' },
+    { message: 'Goal completion rejected: Todo validation is outstanding.', level: 'warning' },
+  ]);
+  assert.deepEqual(h.messages, []);
+  assert.equal((await h.list())[0].status, 'in_progress');
+});
 
 test('REQ-AGENT-353 AC1: lock definitions without blocking intake or remediation', async t => {
   const h = await fixture(t);

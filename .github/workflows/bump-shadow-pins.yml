@@ -106,6 +106,17 @@ jobs:
           npm ci --ignore-scripts --omit=dev --omit=peer --no-audit --no-fund
           node ../../scripts/ci/prepare-pi-web-candidate.mjs "$current" "$COOLDOWN_VERSION"
 
+      - name: Report failed shadow pin
+        if: failure()
+        env:
+          VERSION: ${{ steps.cooldown.outputs.version }}
+        run: &report-failure |
+          component=${COMPONENT:-$GITHUB_JOB}
+          [[ "$component" =~ ^[@a-zA-Z0-9._/-]+$ ]] || component=$GITHUB_JOB
+          [[ "$VERSION" =~ ^[a-zA-Z0-9.+-]+$ ]] || VERSION=unknown
+          printf '::error title=Shadow pin update failed::%s@%s failed. See the failed step above.\n' "$component" "$VERSION"
+          exit 1
+
   context-mode:
     runs-on: ubuntu-24.04
     # Without this every job inherits the 360-minute ceiling. These jobs curl
@@ -257,12 +268,29 @@ jobs:
             exit 1
           fi
           git commit -m "chore(deps): bump context-mode $CUR -> $LAT"
-          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$BRANCH"
+        env:
+          BRANCH: ${{ steps.branch.outputs.branch }}
+          CUR: ${{ steps.ver.outputs.current }}
+          LAT: ${{ steps.ver.outputs.latest }}
+
+      - name: Check image patch compatibility
+        if: steps.ver.outputs.skip != 'true' && steps.branch.outputs.skip != 'true'
+        env:
+          LAT: ${{ steps.ver.outputs.latest }}
+        run: |
+          set -euo pipefail
+          (cd preseed/npm-tools && npm ci --ignore-scripts --no-audit --no-fund)
+          (cd preseed/agents/pi && npm ci --ignore-scripts --no-audit --no-fund)
+          node scripts/patch-context-mode-bundles.mjs "$LAT" \
+            preseed/npm-tools/node_modules/context-mode preseed/agents/pi/node_modules/context-mode
+
+      - name: Push bump branch
+        if: steps.ver.outputs.skip != 'true' && steps.branch.outputs.skip != 'true'
         env:
           BRANCH: ${{ steps.branch.outputs.branch }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CUR: ${{ steps.ver.outputs.current }}
-          LAT: ${{ steps.ver.outputs.latest }}
+        run: |
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$BRANCH"
 
       - name: Open PR
         if: steps.ver.outputs.skip != 'true' && steps.branch.outputs.skip != 'true'
@@ -297,6 +325,13 @@ jobs:
             --head "$BRANCH" \
             --title "chore(deps): bump context-mode $CUR -> $LAT" \
             --body "$BODY"
+
+      - &report-pin-failure
+        name: Report failed shadow pin
+        if: failure()
+        env:
+          VERSION: ${{ steps.ver.outputs.latest }}
+        run: *report-failure
 
   graphify:
     runs-on: ubuntu-24.04
@@ -422,6 +457,8 @@ jobs:
             --title "chore(deps): bump graphify $CUR -> $LAT" \
             --body "$BODY"
 
+      - *report-pin-failure
+
   herdr:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -508,6 +545,8 @@ jobs:
           gh pr create --base develop --head "$BRANCH" \
             --title "chore(deps): bump Herdr $CUR to $LAT" \
             --body "Bumps Herdr from $CUR to $LAT, including its commit, checksum, provenance, launcher pin, and packaged API contract check."
+
+      - *report-pin-failure
 
   zoxide:
     runs-on: ubuntu-24.04
@@ -617,6 +656,8 @@ jobs:
           EOF
           )"
 
+      - *report-pin-failure
+
   yazi:
     runs-on: ubuntu-24.04
     # Without this every job inherits the 360-minute ceiling. These jobs curl
@@ -724,6 +765,8 @@ jobs:
           - [ ] CI green (Docker build verifies checksum)
           EOF
           )"
+
+      - *report-pin-failure
 
   lazygit:
     runs-on: ubuntu-24.04
@@ -833,6 +876,8 @@ jobs:
           - [ ] CI green (Docker build verifies checksum)
           EOF
           )"
+
+      - *report-pin-failure
 
   silverbullet:
     runs-on: ubuntu-24.04
@@ -981,6 +1026,8 @@ jobs:
           - [ ] Native-worker graft anchors, syntax, cache reload, and behavioral guards pass
           EOF
           )"
+
+      - *report-pin-failure
 
   code-server:
     runs-on: ubuntu-24.04
@@ -1150,6 +1197,8 @@ jobs:
           EOF
           )"
 
+      - *report-pin-failure
+
   uv:
     # uv is downloaded as an immutable GitHub release archive and verified
     # against GitHub's authoritative asset digest before extraction.
@@ -1216,6 +1265,8 @@ jobs:
           git commit -m "chore(deps): bump uv $CUR -> $LAT"
           git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$BRANCH"
           gh pr create --base develop --head "$BRANCH" --title "chore(deps): bump uv $CUR -> $LAT" --body "Updates the immutable uv release archive and its authoritative SHA-256 digest together. CI verifies the digest before extraction."
+
+      - *report-pin-failure
 
   bun:
     # Shared tools require atomic manifest, lock and generated-seed updates.
@@ -1339,6 +1390,13 @@ jobs:
             --head "$BRANCH" \
             --title "chore(deps): bump $PKG $CUR -> $LAT" \
             --body "$BODY"
+
+      - name: Report failed shadow pin
+        if: failure() && job.status == 'failure'
+        env:
+          COMPONENT: ${{ matrix.package }}
+          VERSION: ${{ steps.ver.outputs.latest }}
+        run: *report-failure
 
   # Every Pi extension in preseed/agents/pi/package.json (the @juicesharp rpiv
   # family, pi-open-tui, pi-web-access, pi-mcp-adapter, pi-hermes-memory,
@@ -1490,6 +1548,7 @@ jobs:
           node scripts/ci/pi-extension-receipt.mjs record "$RUNNER_TEMP/pi-extension-receipt/receipt.json"
 
       - name: Qualify candidate in isolated container
+        id: qualification
         # Qualify the locked Goal when there is no newer candidate or its bump
         # branch already exists. The no-op receipt still cannot publish.
         if: >-
@@ -1512,6 +1571,8 @@ jobs:
             printf '\n::%s::\n' "$marker"
             if [[ "$status" != 0 && ( "$PKG" == pi-smart-compact || "$PKG" == pi-smart-session ) ]]; then
               printf '::error title=Smart Compact qualification failed::%s@%s blocked. Check the isolated log, scripts/patch-pi-smart-compact-repair.mjs and its recovery tests before updating the pin.\n' "$PKG" "$LAT"
+            elif [[ "$status" != 0 ]]; then
+              printf '::error title=Pi extension qualification failed::%s@%s blocked. Check the isolated qualification log above.\n' "$PKG" "$LAT"
             fi
             exit "$status"
           }
@@ -1532,6 +1593,14 @@ jobs:
           name: pi-extension-qualification-${{ github.run_attempt }}-${{ strategy.job-index }}
           path: ${{ runner.temp }}/pi-extension-receipt/receipt.json
           if-no-files-found: error
+
+      - name: Report failed shadow pin
+        # The isolated step already annotates failures after restoring commands.
+        if: failure() && steps.qualification.outcome != 'failure'
+        env:
+          COMPONENT: ${{ matrix.package }}
+          VERSION: ${{ steps.ver.outputs.latest }}
+        run: *report-failure
 
   pi-extensions-publish:
     needs: [pi-extensions-discover, pi-extensions]
@@ -1608,6 +1677,13 @@ jobs:
             --head "$BRANCH" \
             --title "chore(deps): bump $PKG $CUR -> $LAT" \
             --body "$BODY"
+
+      - name: Report failed shadow pin
+        if: failure() && job.status == 'failure'
+        env:
+          COMPONENT: ${{ matrix.package }}
+          VERSION: ${{ steps.candidate.outputs.latest }}
+        run: *report-failure
 
   impeccable:
     # The Impeccable skill is vendored into both Claude Code and Pi preseed trees.
@@ -1722,6 +1798,8 @@ jobs:
             --head "$BRANCH" \
             --title "chore(deps): bump impeccable $CUR -> $LAT" \
             --body "$BODY"
+
+      - *report-pin-failure
 
   consult-llm-mcp:
     # consult-llm-mcp is the MCP server Claude Code + Pi use for consultation.
@@ -1842,6 +1920,8 @@ jobs:
             --title "chore(deps): bump consult-llm-mcp $CUR -> $LAT" \
             --body "$BODY"
 
+      - *report-pin-failure
+
   chrome-devtools-mcp:
     # chrome-devtools-mcp is the interactive Browser Run MCP server Claude Code
     # and Pi use (Pi through pi-mcp-adapter). It is installed from the shared
@@ -1927,12 +2007,27 @@ jobs:
             exit 1
           fi
           git commit -m "chore(deps): bump chrome-devtools-mcp $CUR -> $LAT"
-          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$BRANCH"
+        env:
+          BRANCH: ${{ steps.branch.outputs.branch }}
+          CUR: ${{ steps.ver.outputs.current }}
+          LAT: ${{ steps.ver.outputs.latest }}
+
+      - name: Check image patch compatibility
+        if: steps.ver.outputs.skip != 'true' && steps.branch.outputs.skip != 'true'
+        env:
+          LAT: ${{ steps.ver.outputs.latest }}
+        run: |
+          set -euo pipefail
+          (cd preseed/npm-tools && npm ci --ignore-scripts --no-audit --no-fund)
+          node scripts/patch-chrome-devtools-timeouts.mjs preseed/npm-tools/node_modules/chrome-devtools-mcp
+
+      - name: Push bump branch
+        if: steps.ver.outputs.skip != 'true' && steps.branch.outputs.skip != 'true'
         env:
           BRANCH: ${{ steps.branch.outputs.branch }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CUR: ${{ steps.ver.outputs.current }}
-          LAT: ${{ steps.ver.outputs.latest }}
+        run: |
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$BRANCH"
 
       - name: Open PR
         if: steps.ver.outputs.skip != 'true' && steps.branch.outputs.skip != 'true'
@@ -1961,6 +2056,8 @@ jobs:
             --head "$BRANCH" \
             --title "chore(deps): bump chrome-devtools-mcp $CUR -> $LAT" \
             --body "$BODY"
+
+      - *report-pin-failure
 
   browser-run-mcp:
     # The Claude-side browser-run MCP server pins @modelcontextprotocol/sdk exact
@@ -2083,6 +2180,8 @@ jobs:
             --head "$BRANCH" \
             --title "chore(deps): bump @modelcontextprotocol/sdk (browser-run-mcp) $CUR -> $LAT" \
             --body "$BODY"
+
+      - *report-pin-failure
 
   claude-vscode-extension:
     # The official extension is a privileged proprietary package bundled into
@@ -2213,6 +2312,12 @@ jobs:
           Deployment downloads the exact package, verifies this digest and identity, and runs packaged host smoke before push.
           EOF
           )"
+
+      - name: Report failed shadow pin
+        if: failure() && job.status == 'failure'
+        env:
+          VERSION: ${{ steps.version.outputs.latest }}
+        run: *report-failure
 
   agent-clis:
     # The five coding-agent CLIs baked into the image. They used to install at
@@ -2409,6 +2514,13 @@ jobs:
             --title "chore(deps): bump $PKG $CUR -> $LAT" \
             --body "$BODY"
 
+      - name: Report failed shadow pin
+        if: failure() && job.status == 'failure'
+        env:
+          COMPONENT: ${{ matrix.pkg }}
+          VERSION: ${{ steps.ver.outputs.latest }}
+        run: *report-failure
+
   root-agents:
     if: github.event_name == 'workflow_dispatch' && inputs.agents-version != ''
     runs-on: ubuntu-24.04
@@ -2530,6 +2642,8 @@ jobs:
           gh pr create --base develop --head "$BRANCH" \
             --title "chore(deps): bump root agents $CUR -> $LAT" --body "$BODY"
 
+      - *report-pin-failure
+
   antigravity-cli:
     # Review the native version/URL/SHA512 together; builds never query latest.
     runs-on: ubuntu-24.04
@@ -2618,6 +2732,8 @@ jobs:
             --head "$BRANCH" \
             --title "chore(deps): bump antigravity $CUR -> $LAT" \
             --body "$BODY"
+
+      - *report-pin-failure
 
   zizmor:
     runs-on: ubuntu-24.04
@@ -2760,6 +2876,8 @@ jobs:
             --title "chore(deps): bump zizmor $CUR -> $LAT" \
             --body "$BODY"
 
+      - *report-pin-failure
+
   actionlint:
     runs-on: ubuntu-24.04
     # Without this every job inherits the 360-minute ceiling. These jobs curl
@@ -2891,6 +3009,8 @@ jobs:
             --title "chore(deps): bump actionlint $CUR -> $LAT" \
             --body "$BODY"
 
+      - *report-pin-failure
+
   npm-security-pins:
     # Dependabot owns direct dependencies; only otherwise invisible image
     # overlays, overrides and forward-only shrinkwrap floors belong here.
@@ -2970,6 +3090,13 @@ jobs:
             --title "chore(deps): bump security pin $PIN $CUR -> $LAT" \
             --body "Updates only this same-major security owner after the seven-day cooldown. Registry tarball identity and SHA-512 are verified before the overlay version/hash pair, applicable overrides, shrinkwrap floor and named test-pin contract change together. Locks and seed are regenerated by CI. Acceptance requires exact-head CI, the image checksum gates, security audit and installed runtime compatibility; this PR is not deployment evidence."
 
+      - name: Report failed shadow pin
+        if: failure() && job.status == 'failure'
+        env:
+          COMPONENT: ${{ matrix.pin }}
+          VERSION: ${{ steps.ver.outputs.latest }}
+        run: *report-failure
+
   image-ci-pins:
     # These pins have no Dependabot owner. Rclone's source checksum and exact
     # source-transform guard remain manual qualification gates, never bypasses.
@@ -3011,6 +3138,11 @@ jobs:
           else
             echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
           fi
+      - name: Check rclone patch compatibility
+        if: matrix.pin == 'rclone' && steps.ver.outputs.skip != 'true' && steps.branch.outputs.skip != 'true'
+        env:
+          LAT: ${{ steps.ver.outputs.latest }}
+        run: python3 scripts/ci/rclone-bookkeeping-source.py "$LAT"
       - name: Apply atomic version and checksum pair
         if: steps.ver.outputs.skip != 'true' && steps.branch.outputs.skip != 'true'
         env:
@@ -3043,3 +3175,10 @@ jobs:
           gh pr create --base develop --head "$BRANCH" \
             --title "chore(deps): bump image pin $PIN $CUR -> $LAT" \
             --body "Updates the named image/CI owner only. Version/hash/date pairs come from authoritative release metadata; image/action checksum checks remain enforced. Explicit Node pins advance only within their existing minor, without touching sidebar runtime/type contracts. Rclone source archives have no published digest: its source hash is deliberately invalidated as NEEDS_UPDATE_SEE_PR_BODY; an operator must review the new source, calculate that digest and qualify the existing exact-version bisync transform before merge. Go grpc/compress source changes require the rclone compatibility and bookkeeping CI gates. No deployment is authorized. Acceptance requires exact-head CI and the existing security gates."
+
+      - name: Report failed shadow pin
+        if: failure() && job.status == 'failure'
+        env:
+          COMPONENT: ${{ matrix.pin }}
+          VERSION: ${{ steps.ver.outputs.latest }}
+        run: *report-failure

@@ -1,3 +1,4 @@
+import { blockTool } from "./guard-helpers";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 // pi-subagents exports its public accessor from this exact reviewed entrypoint. Seed
@@ -53,9 +54,9 @@ export function registerSubagentResumeGuard(
   pi: GuardPi,
   lookup?: SubagentRecordLookup,
 ): void {
-  pi.on("tool_call", (event: ToolCallEvent) => {
+  pi.on("tool_call", (event: ToolCallEvent, ctx) => {
     const reason = subagentResumeBlockReason(event, lookup);
-    if (reason) return { block: true, reason };
+    if (reason) return blockTool(ctx, reason);
   });
 }
 
@@ -70,8 +71,8 @@ export default function subagentResumeGuard(
     const service = await loadService();
     lookup = service ? (id) => service.getRecord(id) : undefined;
   });
-  pi.on("tool_call", (event: ToolCallEvent) => {
+  pi.on("tool_call", (event: ToolCallEvent, ctx) => {
     const reason = subagentResumeBlockReason(event, lookup);
-    if (reason) return { block: true, reason };
+    if (reason) return blockTool(ctx, reason);
   });
 }

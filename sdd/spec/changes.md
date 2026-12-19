@@ -6,6 +6,14 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-19
 
+- REQ-AGENT-200, REQ-AGENT-348: Track new requests immediately during active work and include them in the next authorized push and review.
+
+- REQ-OPS-020, REQ-OPS-178: Bump Shadow Pins identifies failed candidates in Actions and checks image patch and Pi loader compatibility before publishing updates.
+
+- REQ-AGENT-325: A Codeflare policy block now appears as a warning in Pi Web Notifications even when Events are hidden.
+
+- REQ-VAULT-033: The Vault status bubble follows the workspace font and UI scale instead of assuming 14 px at the default scale.
+
 - REQ-AGENT-323: With Events hidden, Vibe loads enough earlier history to scroll without waiting for a first swipe.
 
 - REQ-AGENT-350: The live execution graph shows work that needs attention, joins shared dependencies with arrows and summarizes finished work.

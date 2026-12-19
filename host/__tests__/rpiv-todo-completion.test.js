@@ -166,6 +166,7 @@ async function exerciseDispatch(t, order, { nested = false, accept = false, pend
   modelRuntime.registerNativeProvider(faux.provider);
   const path = join(agentDir, 'extensions/todo-validator');
   mkdirSync(path, { recursive: true });
+  copyFileSync(join(preseed, 'extensions/guard-helpers.ts'), join(path, '../guard-helpers.ts'));
   copyFileSync(join(preseed, 'extensions/questionnaire-timeout-authorization.ts'), join(path, '../questionnaire-timeout-authorization.ts'));
   cpSync(join(preseed, 'extensions/todo-validator'), path, { recursive: true });
   writeFileSync(join(cwd, 'artifact.md'), 'Real persisted deliverable');

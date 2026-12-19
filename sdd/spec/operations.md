@@ -717,6 +717,9 @@ CI/CD pipeline, testing strategy, deployment workflow, container sizing, and cos
 
 **Constraints:**
 
+- A failed candidate compatibility check fails the bump and identifies the affected component and version in an Actions error before publication. Independent matrix candidates keep their own outcomes. <!-- @impl: .github/workflows/bump-shadow-pins.yml::Report failed shadow pin --> <!-- @test: host/__tests__/shadow-pin-compatibility.test.js (REQ-OPS-020: failed update jobs identify their own candidate without publishing a successful status) -->
+- Check both context-mode installations, the Chrome DevTools MCP timeout patch and the reviewed rclone source against the proposed update, not the previous pin. <!-- @impl: scripts/ci/rclone-bookkeeping-source.py::main --> <!-- @test: host/__tests__/shadow-pin-compatibility.test.js (REQ-OPS-020: an unreviewed rclone bump must not qualify against the previous source) -->
+- Pi extensions without a dedicated patch or qualification suite must load their image entrypoint under the locked SDK. <!-- @impl: scripts/ci/qualify-pi-extension.sh::pi-web-access --> <!-- @test: host/__tests__/shadow-pin-compatibility.test.js (REQ-OPS-020: Pi loader diagnostics fail extension bumps even when Pi exits zero) -->
 - The owned Browser IDE extension's npm dependencies remain Dependabot-owned.
 - The read-only Pi Web shadow-pin preflight runs the production client preparer with the newer eligible candidate’s version in its disposable checkout and fails on incompatible patch boundaries without pushing a bump. <!-- @test: scripts/ci/smoke-pi-web-candidate.mjs (Pi Web candidate preflight accepted compatible source and refused patch drift) --> <!-- @impl: .github/workflows/bump-shadow-pins.yml::pi-web --> <!-- @impl: image/pi-web/prepare-client.mjs::replaceReviewed --> <!-- @manual: documentation/lanes/ci-cd.md#shadow-pin-acceptance-record-inspection -->
 - Impeccable automation defers an unreviewed skill release until its matching engine and bundle are qualified together. <!-- @impl: .github/workflows/bump-shadow-pins.yml::impeccable --> <!-- @test: src/__tests__/ci/suite-gates.test.ts (defers an unreviewed Impeccable release before preparing a bump) -->
@@ -941,14 +944,14 @@ CI/CD pipeline, testing strategy, deployment workflow, container sizing, and cos
 
 ### REQ-OPS-178: Smart Compact qualification diagnostics
 
-**Intent:** Operators can identify a blocked Smart Compact bump without treating candidate output as workflow commands.
+**Intent:** Operators can identify a blocked Pi extension bump without treating candidate output as workflow commands.
 
 **Applies To:** Operator
 
 **Acceptance Criteria:**
 
 1. Both candidate output streams remain inside the suspended Actions command region, even without trailing newlines. <!-- @impl: .github/workflows/bump-shadow-pins.yml::pi-extensions --> <!-- @test: host/__tests__/pi-shadow-pin-update.test.js (REQ-OPS-178: Shadow Pins reports Smart Compact qualification failure after restoring Actions commands) -->
-2. A failed isolated Smart Compact or Smart Session qualification reports the package, version and patch in an Actions error after command restoration and retains the failure status. <!-- @impl: .github/workflows/bump-shadow-pins.yml::finish_qualification --> <!-- @test: host/__tests__/pi-shadow-pin-update.test.js (REQ-OPS-178: Shadow Pins reports Smart Compact qualification failure after restoring Actions commands) -->
+2. After command restoration, every failed isolated qualification reports the package and version in an Actions error and retains its failure status. Smart Compact and Smart Session errors also name the patch. <!-- @impl: .github/workflows/bump-shadow-pins.yml::finish_qualification --> <!-- @test: host/__tests__/pi-shadow-pin-update.test.js (REQ-OPS-178: Shadow Pins reports Smart Compact qualification failure after restoring Actions commands) -->
 
 **Constraints:** None.
 

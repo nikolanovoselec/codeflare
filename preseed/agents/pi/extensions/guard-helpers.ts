@@ -1,5 +1,5 @@
 /**
- * Pure PreToolUse guard predicates shared by codeflare-pi.ts.
+ * Shared Pi policy guards and user-facing denials.
  *
  * Extracted into a helper with no node:child_process dependency so the guards can be
  * unit-tested directly in the Cloudflare Workers test pool. codeflare-pi.ts itself cannot
@@ -12,6 +12,18 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 
 export const LOCAL_BUILD_BYPASS = "/tmp/local-build-bypass";
+
+export type PolicyContext = { ui?: { notify(message: string, level: "warning"): void } };
+
+// A blocked call skips tool_result. Notify at the decision, never by scanning tool output.
+export function warnPolicy(ctx: PolicyContext | undefined, reason: string): void {
+  try { ctx?.ui?.notify(reason, "warning"); } catch { /* A disconnected UI must not change enforcement. */ }
+}
+
+export function blockTool(ctx: PolicyContext | undefined, reason: string) {
+  warnPolicy(ctx, reason);
+  return { block: true as const, reason };
+}
 
 type Heredoc = { value: string; stripTabs: boolean };
 

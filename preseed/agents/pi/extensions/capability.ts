@@ -1,4 +1,5 @@
 import { Type } from "typebox";
+import { warnPolicy, type PolicyContext } from "./guard-helpers";
 import {
   activateRegisteredTools,
   activationGroup,
@@ -67,14 +68,18 @@ export function capabilityExtension(pi: ExtensionAPI): void {
       query: Type.Optional(Type.String({ description: "Search; optional tool: or skill: prefix." })),
       name: Type.Optional(Type.String({ description: "Exact tool name to activate." })),
     }),
-    async execute(_id: string, params: CapabilityParams) {
+    async execute(_id: string, params: CapabilityParams, _signal: unknown, _update: unknown, ctx: PolicyContext) {
       const name = params.name?.trim();
       if (name) {
         const tool = pi.getAllTools().find((candidate: RegisteredTool) => candidate.name === name);
         if (!tool) {
           throw new Error(`Unknown tool: ${name}. capability activates registered Pi tools only; read ~/.pi/agent/skills/<name>/SKILL.md to load a skill.`);
         }
-        if (isToolDisabledByPolicy(tool.name)) throw new Error(`${tool.name} is disabled by Codeflare policy.`);
+        if (isToolDisabledByPolicy(tool.name)) {
+          const reason = `${tool.name} is disabled by Codeflare policy.`;
+          warnPolicy(ctx, reason);
+          throw new Error(reason);
+        }
         const added = activateRegisteredTools(pi, activationGroup(tool.name));
         const text = tool.name === "subagent"
           ? `${added.length > 0 ? `Loaded tools: ${added.join(", ")}` : "Subagent tools already active"}. Use get_subagent_result or steer_subagent while an agent is queued or running; resume only a settled retained session.`

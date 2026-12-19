@@ -1043,7 +1043,7 @@ AC2: Confirm the complete extraction merged successfully before the frozen hashe
 
 ### Vault control presentation
 
-For [REQ-VAULT-033 AC5](../../sdd/spec/vault.md#req-vault-033-vault-button-availability-and-opening), check the header’s preparation and ready messages on a phone. Both must fit without clipping at 14 px (default scale).
+For [REQ-VAULT-033 AC5](../../sdd/spec/vault.md#req-vault-033-vault-button-availability-and-opening), check the header’s preparation and ready messages on a phone. Change the font and UI scale in Administration → Branding. Both messages should match the workspace body text and wrap without clipping. With a 16 px browser default, expect 14 px at 100% and 12.6 px at the default 90%.
 
 For [REQ-VAULT-022](../../sdd/spec/vault.md#req-vault-022-vault-armed-state-open-flow-and-persistence) AC4 and [REQ-VAULT-037](../../sdd/spec/vault.md#req-vault-037-vault-on-vs-code-dashboard-cards), inspect authorized browser observations of the ordinary prepare/open sequence in the open-session header and on an Advanced mode VS Code Dashboard card. In the workspace header, check that the Vault icon is white before hover or focus, both when available and when offering a retry after a timeout or error. Verify that accent preparation and green readiness retain their state colors under reduced motion without breathing; on a touch browser, check that sticky hover does not overwrite armed green.
 

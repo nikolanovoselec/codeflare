@@ -1,6 +1,7 @@
 import { readFileSync, openSync, closeSync, readSync, fstatSync, lstatSync, realpathSync, constants } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import type { PolicyContext } from "./guard-helpers";
 
 export type RegisteredTool = { name: string; description?: string };
 
@@ -11,7 +12,7 @@ export type ToolActivationPi = {
 };
 
 type SessionEntry = { type?: string; customType?: string; data?: unknown };
-export type SessionContext = {
+export type SessionContext = PolicyContext & {
   sessionManager?: {
     getSessionFile?(): string | undefined;
     getHeader?(): { parentSession?: unknown } | null | undefined;

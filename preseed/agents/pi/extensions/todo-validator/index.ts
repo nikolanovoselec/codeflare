@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { blockTool, warnPolicy } from '../guard-helpers.ts';
 import type { ExtensionAPI, ExtensionContext, SessionEntry } from '@earendil-works/pi-coding-agent';
 import { assess, evidenceProblem, contractFor, buildPacket, captureBaseline, recoverBaseline, retainedBaseline, evidenceCurrent, proofIdentity, safeText, type Baseline, type Candidate, type Packet, type ObservedReceipt, type Task } from './packet.ts';
 
@@ -94,8 +95,12 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     pending: () => enabled && [...results.values()].some(r => r.validation !== 'accepted'),
     waiting: () => !!held && ownsGoal(held),
     hold(id) {
-      if (!enabled || !jobs.size || !ownsGoal(id) || current(manager).tasks.some(open)
-        || [...results.values()].some(r => r.validation !== 'checking' && r.validation !== 'accepted')) return false;
+      if (!enabled || !ownsGoal(id)) return false;
+      if (!jobs.size || current(manager).tasks.some(open)
+        || [...results.values()].some(r => r.validation !== 'checking' && r.validation !== 'accepted')) {
+        warnPolicy(ctx, 'Goal completion rejected: Todo validation is outstanding.');
+        return false;
+      }
       held = id;
       return true;
     },
@@ -449,7 +454,11 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       const { id } = task;
       if (results.has(id) && !jobs.has(id) && superseded(task)) invalidate(id);
     }
-    dispose = enabled && available() ? register!(manager, admit, unresolved) : undefined;
+    dispose = enabled && available() ? register!(manager, candidate => {
+      const decision = admit(candidate);
+      if (!decision.allow) warnPolicy(ctx, decision.reason);
+      return decision;
+    }, unresolved) : undefined;
     publish();
   }
   function restore() {
@@ -519,16 +528,16 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     guard(name: string, callId: string, nested: boolean, input: Record<string, unknown>) {
       if (enabled && name === 'todo' && typeof input.action === 'string' && !['list', 'get'].includes(input.action)) {
         if (input.action === 'clear' ? mutations.size : [...mutations.values()].some(m => m.action === 'clear')) {
-          return { block: true, reason: 'Codeflare policy requires clearing tasks separately from other changes.' };
+          return blockTool(ctx, 'Codeflare policy requires clearing tasks separately from other changes.');
         }
         const reason = taskPolicy(input, callId, nested);
-        if (reason) return { block: true, reason };
+        if (reason) return blockTool(ctx, reason);
         const completing = input.action === 'update' && input.status === 'completed' && typeof input.id === 'number' ? input.id : undefined;
         mutations.set(callId, { action: input.action, completing });
       }
       if (!enabled || name !== 'goal_complete') return;
       const calls = assistantCalls();
-      if (nested || calls.length !== 1 || calls[0].id !== callId) return { block: true, reason: 'Finish Todo work first, then call goal_complete alone.' };
+      if (nested || calls.length !== 1 || calls[0].id !== callId) return blockTool(ctx, 'Finish Todo work first, then call goal_complete alone.');
     },
     todo(details?: Snapshot & { params?: { id?: number; status?: string }; error?: string }) {
       if (!enabled && details?.action === 'update' && !details.error && Array.isArray(details.tasks)) {

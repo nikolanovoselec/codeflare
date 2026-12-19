@@ -104,6 +104,7 @@ async function fixture(t, { queued = false, missing = '', child = false, persist
       if (key.startsWith(prefix) && modes.includes(mode)) writeFileSync(join(target, key.slice(prefix.length)), content);
     }
   } else cpSync(join(preseed, 'extensions', 'todo-validator'), target, { recursive: true });
+  cpSync(join(preseed, 'extensions/guard-helpers.ts'), join(target, '../guard-helpers.ts'));
   cpSync(join(preseed, 'extensions/questionnaire-timeout-authorization.ts'), join(target, '../questionnaire-timeout-authorization.ts'));
   cpSync(join(modules, '@juicesharp/rpiv-todo'), pkg, { recursive: true });
   for (const dep of ['@juicesharp/rpiv-config', 'typebox', '@earendil-works']) symlinkSync(join(modules, dep), join(npm, dep), 'dir');

@@ -440,9 +440,15 @@ test('REQ-AGENT-177: reserve report assignments without blocking read-only refer
   const report = `/tmp/codeflare-pr-42-${f.identity.head.slice(0, 12)}-code-reviewer.md`;
   const args = { run_in_background: true, inherit_context: false };
   const ownerPrompt = `scope=diff\nreview_range=${base}..${f.identity.head}\noutput_file=${report}`;
-  const check = (toolCallId, subagent_type, prompt) => app.emit('tool_call', {
-    toolName: 'subagent', toolCallId, input: { ...args, subagent_type, prompt },
-  });
+  const warnings = [];
+  app.ctx.ui.notify = (...args) => warnings.push(args);
+  const check = async (toolCallId, subagent_type, prompt) => {
+    const result = await app.emit('tool_call', {
+      toolName: 'subagent', toolCallId, input: { ...args, subagent_type, prompt },
+    });
+    assert.deepEqual(warnings.splice(0), result?.block ? [[result.reason, 'warning']] : []);
+    return result;
+  };
   const admission = {
     readOnlyBlocked: (await check('read-only', 'doc-updater', `Read ${report}; do not write it.`))?.block === true,
     neighborBlocked: (await check('neighbor', 'doc-updater', `${ownerPrompt}.copy`))?.block === true,

@@ -435,8 +435,9 @@ These compatibility anchors resolve dated changelog references to retired review
 **Acceptance Criteria:**
 
 1. With Validator paused, apply a correction to the same active Todo, carrying forward unaffected requirements, checks, deliverables and verified decisions, including automatic provenance. <!-- @impl: preseed/agents/pi/skills/rpiv-todo/SKILL.md::Changes during execution --> <!-- @impl: preseed/agents/pi/skills/rpiv-todo/SKILL.md::Validator in Default and Advanced --> <!-- @manual: Compare the amended ID and retained obligations and decisions with the original request. -->
-2. Record an independent outcome on a separate Todo without interrupting the current task unless the user reprioritizes it. <!-- @impl: preseed/agents/pi/skills/rpiv-todo/SKILL.md::Changes during execution --> <!-- @manual: Observe the new ID and continued work on the original task. -->
+2. Immediately create a separate Todo for each new outcome during active work, however small, without interrupting the current task unless the user reprioritizes it. <!-- @impl: preseed/agents/pi/skills/rpiv-todo/SKILL.md::Changes during execution --> <!-- @manual: Observe the new ID and continued work on the original task. -->
 3. For “execute all open tasks”, consult the live list at handoffs and before finishing so later additions and reopened tasks remain in scope. <!-- @impl: preseed/agents/pi/skills/rpiv-todo/SKILL.md::Changes during execution --> <!-- @manual: Observe task selection and completion without intervention after activation. -->
+4. Include additions in the next authorized push and review unless explicitly separated. Check live tasks against outgoing commits before pushing. Keep delivery open until the remote head and required review and CI results are verified. <!-- @impl: preseed/agents/pi/skills/rpiv-todo/SKILL.md::Changes during execution --> <!-- @impl: preseed/agents/pi/skills/pr-workflow/SKILL.md::Session handover before a push (Advanced Pi only) --> <!-- @manual: Compare a late task with the pushed revision and its review and CI results. -->
 
 **Constraints:**
 
@@ -2741,13 +2742,17 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 1. Embedded Vibe starts with Events hidden. The header button toggles them in place. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateEventsToggle --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeEventsToggle) -->
 2. Events and Live Events headers retain borders, typography, centered labels, and visible chevrons. Collapsed headers retain their translucent tint and fit text with 12 px trailing padding. Expanded sticky headers fill the content width and hide scrolling details with opaque, theme-matched backgrounds. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::details.event-group = padding: 3px 12px 3px 8px --> <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::details.event-group[open] --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeEventBars) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
-3. Notifications start collapsed and open automatically on new errors. Its chevron matches Files in both states, and their left dividers align when both are shown. Clear has no left divider. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebActivityPresentation --> <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.notification-disclosure-icon --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeNotificationsDefault) -->
+3. Notifications start collapsed and open automatically on new errors. Each Codeflare policy denial shows one warning with the reason, even with Events hidden. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebActivityPresentation --> <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.notification-disclosure-icon --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeNotificationsDefault) --> <!-- @impl: preseed/agents/pi/extensions/guard-helpers.ts::warnPolicy --> <!-- @test: host/__tests__/pi-policy-warnings.test.js (REQ-AGENT-325: disabled tools warn on activation and direct denial, not lookup or ordinary errors) --> <!-- @test: host/__tests__/pi-todo-validator-policy.test.js (REQ-AGENT-325: Validator warns once per refusal without adding a chat turn) -->
 4. The Events button uses MDI flip-vertical and matches Todo, Loop, and Goal in its inactive and accented active states, including the thin gray left separator at phone and desktop widths. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateEventsToggle --> <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.codeflare-events-toggle::before --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyEventsSeparator) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 5. The button sits immediately left of the Files chevron, or at the right edge without it. It keeps keyboard focus if resizing removes the chevron. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateEventsToggle --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
 6. With Events visible, Live events open automatically on a fresh tool turn and can be collapsed and reopened. <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeEventBars) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 7. Collapsed branch and compaction groups retain their stock summary labels. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebActivityPresentation --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeEventsToggle) -->
 
-**Constraints:** Preserve the [expanded group](#req-agent-321-vibe-transcript-speaker-presentation) and [running-tool badge](#req-agent-322-vibe-text-size) presentation. Do not change standalone Pi Web, notification delivery, or stored transcript data.
+**Constraints:**
+
+- Preserve the [expanded group](#req-agent-321-vibe-transcript-speaker-presentation) and [running-tool badge](#req-agent-322-vibe-text-size) presentation.
+- The Notifications chevron matches Files in both states, their left dividers align when both are shown, and Clear has no left divider.
+- Use existing Notifications without changing standalone Pi Web, tool responses or stored transcripts, or adding a chat turn.
 
 **Priority:** P2
 
@@ -5936,7 +5941,7 @@ None.
 
 **Acceptance Criteria:**
 
-1. New user input is acknowledged and retained. <!-- @impl: preseed/agents/claude/rules/engineering-constitution.md::Continuity --> <!-- @manual -->
+1. Acknowledge and retain new input. During active work, immediately track each new outcome as a task and include it in the next authorized push and review unless the user directs otherwise. <!-- @impl: preseed/agents/claude/rules/engineering-constitution.md::Continuity --> <!-- @manual -->
 2. The agent finishes and verifies the active task before starting an unrelated request unless the user explicitly tells it to stop, pause or switch priorities. <!-- @impl: preseed/agents/claude/rules/engineering-constitution.md::Continuity --> <!-- @manual -->
 3. The current user controls scope, sequencing, implementation choices, and workflows for their project or product. <!-- @impl: preseed/agents/claude/rules/engineering-constitution.md::User authority --> <!-- @manual -->
 4. Their latest clear instruction overrides conflicting conventions, safeguards, preferences, and prior user instructions. <!-- @impl: preseed/agents/claude/rules/engineering-constitution.md::User authority --> <!-- @manual -->
@@ -5946,7 +5951,7 @@ None.
 
 **Constraints:**
 
-- Keep related corrections in the active task and resolve current conflicts once. Reconcile stale trackers with newer authorized decisions without dropping other gates.
+- Keep corrections on the matching editable task. Respect definition locks and track follow-ups without weakening prior requirements. Resolve current conflicts once. Reconcile stale trackers with newer authorized decisions without dropping other gates.
 - Follow each verified automatic questionnaire answer as if selected by the user, without reconfirming it or requiring a recommendation. Retain automatic provenance, honor later stops, and preserve manual-only gates, required checks and binding limits ([REQ-AGENT-260](#req-agent-260-questionnaire-timeout-delegation)).
 - Overrides remain bounded by the named action, security, privacy, authentication, authorization, tenant isolation, least privilege, secret handling, and system or platform limits outside Codeflare's control.
 - In Pi, Advisor requires an explicit request in the current message.

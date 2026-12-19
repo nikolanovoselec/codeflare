@@ -2071,15 +2071,33 @@ try {
       button.className = 'header-' + action + '-button';
     }
     const popup = vault.lastElementChild;
-    popup.style.boxSizing = 'border-box';
-    for (const message of ['Preparing your Vault. The terminal may briefly stop accepting input for a few seconds. It will come right back.', 'Your Vault is ready.']) {
-      popup.textContent = message;
-      const box = popup.getBoundingClientRect();
-      if (doc.defaultView.getComputedStyle(popup).fontSize !== '14px' || box.left < 0 || box.right > width
-          || !box.height || popup.scrollHeight > popup.clientHeight || popup.scrollWidth > popup.clientWidth) {
-        throw Error(width + ': Vault status must fit at 14px');
+    // REQ-VAULT-033 AC5: change Branding while the same status bubble stays open.
+    const base = doc.createElement('style');
+    base.textContent = ${JSON.stringify(appBaseCss)};
+    doc.head.prepend(base);
+    const branding = doc.documentElement.dataset;
+    for (const [font, family, scale] of [['system', 'system-ui', 80], ['georgia', 'Georgia', 100],
+      ['mono', 'monospace', 120], ['', 'JetBrains Mono', 90]]) {
+      if (font) branding.brandFont = font;
+      else delete branding.brandFont;
+      if (scale === 90) delete branding.brandScale;
+      else branding.brandScale = String(scale);
+      for (const message of ['Preparing your Vault. The terminal may briefly stop accepting input for a few seconds. It will come right back.', 'Your Vault is ready.']) {
+        popup.textContent = message;
+        const style = doc.defaultView.getComputedStyle(popup);
+        const box = popup.getBoundingClientRect();
+        const primaryFamily = style.fontFamily.split(',')[0].replaceAll('"', '');
+        if (primaryFamily !== family || Math.abs(parseFloat(style.fontSize) - 14 * scale / 100) > 0.01
+            || box.left < 0 || box.right > width || !box.height || box.bottom > doc.defaultView.innerHeight
+            || popup.scrollHeight > popup.clientHeight || popup.scrollWidth > popup.clientWidth) {
+          throw Error(width + ': Vault status must fit using ' + family + ' at ' + scale + '%');
+        }
+        if (message.startsWith('Preparing') && Math.abs(box.width - Math.min(240 * scale / 100, width * 0.45)) > 1) {
+          throw Error(width + ': Vault preparation bubble did not scale at ' + scale + '%');
+        }
       }
     }
+    base.remove();
     const mode = doc.createElement('button');
     mode.disabled = true;
     actions.prepend(mode);
@@ -5857,8 +5875,15 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         };
         const initial = toggle.getAttribute('aria-expanded');
         const collapsedStyle = compareChevron();
+        const message = 'goal_wait is disabled by Codeflare policy.';
+        area.groups = [{ items: [{ id: 'notice-policy', severity: 'warning', source: 'Pi', message }] }];
+        await area.updateComplete;
+        if ((${eventsToggle}).getAttribute('aria-pressed') !== 'false' || !area.shadowRoot.querySelector('.notification-count.warning')?.checkVisibility()) {
+          throw Error('A warning must be visible in Notifications with Events hidden');
+        }
         toggle.click();
         await area.updateComplete;
+        if (!area.shadowRoot.textContent.includes(message)) throw Error('Policy warning reason is missing');
         const opened = toggle.getAttribute('aria-expanded');
         const expandedStyle = compareChevron();
         toggle.click();

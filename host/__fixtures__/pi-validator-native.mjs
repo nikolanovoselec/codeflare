@@ -27,7 +27,7 @@ function prepare(home, agentDir) {
   const capture = JSON.parse(readFileSync(new URL('./pi-subagents-26.0.2-source.json', import.meta.url)));
   for (const [file, source] of Object.entries(capture.sources)) writeFileSync(join(agents, file), source);
   patchPiSubagentsNotifications(agents);
-  for (const path of ['agents', 'extensions/todo-validator', 'extensions/questionnaire-timeout-authorization.ts']) {
+  for (const path of ['agents', 'extensions/todo-validator', 'extensions/guard-helpers.ts', 'extensions/questionnaire-timeout-authorization.ts']) {
     cpSync(join(seed, path), join(agentDir, path), { recursive: true });
   }
   return { agents, paths: [join(agents, 'src/index.ts'), join(todo, 'index.ts'), join(validator, 'index.ts')] };
