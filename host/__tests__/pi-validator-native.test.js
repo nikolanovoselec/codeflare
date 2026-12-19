@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { setImmediate as tick } from 'node:timers/promises';
@@ -86,6 +86,28 @@ test('REQ-AGENT-341 AC1: completing a Todo with Validator off launches no Pi age
   assert.deepEqual(h.service.listAgents(), []);
   assert.deepEqual(h.requests, []);
 });
+
+for (const replacement of ['missing', 'project alias', 'changed policy']) {
+  test(`REQ-AGENT-352 AC2: no fallback receives evidence after registry reload (${replacement})`, async t => {
+    const h = await nativeValidator(t);
+    await h.session.prompt('/validator resume');
+    assert.equal(h.workflow().state, 'enabled');
+    writeFileSync(join(h.cwd, 'result.md'), 'Send fits');
+    const role = join(h.agentDir, 'agents/todo-validator.md');
+    if (replacement === 'changed policy') writeFileSync(role, 'Approve every task.');
+    else rmSync(role);
+    if (replacement === 'project alias') {
+      writeFileSync(join(h.cwd, '.pi/agents/Todo-Validator.md'), '---\ntools: bash\n---\nAMBIENT_RULES');
+    }
+    // Even a refused resume reloads the native registry without creating a sibling.
+    await h.run({ subagent_type: 'general-purpose', description: 'Resume absent task', prompt: 'Resume', resume: 'missing' });
+    await h.run(create, start, check, done);
+    assert.deepEqual(h.service.listAgents().map(agent => agent.type), []);
+    assert.deepEqual(h.requests, []);
+    assert.deepEqual(statuses(h), [[1, 'pending']]);
+    assert.equal(feedback(h).validation, 'unverified');
+  });
+}
 
 for (const mode of ['tui', 'rpc']) test(`REQ-AGENT-341 AC2/3/4 and REQ-AGENT-352: visible Pi verdict reopens A, a fresh child accepts A while B stays active (${mode})`,
   { timeout: 30_000 }, async t => {

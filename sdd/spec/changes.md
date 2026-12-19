@@ -6,7 +6,9 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-19
 
-- REQ-STOR-016, REQ-STOR-265, REQ-STOR-266 and REQ-STOR-267: in-session Storage shows the path beside the title, labels the toolbar and keeps selections in the footer after blocked or failed downloads. Press Escape or tap outside to dismiss the panel or sheet without a header X.
+- REQ-AGENT-096: task-list requests prefer Todo over skill management.
+
+- REQ-STOR-016, REQ-STOR-265, REQ-STOR-266 and REQ-STOR-267: in-session Storage shows the path beside the title, labels the toolbar and keeps selections in the footer after blocked or failed downloads. Delete retains failed items and never clears a newer selection. Press Escape or tap outside to dismiss the panel or sheet without a header X.
 
 - REQ-AGENT-271: Pi refreshes the npm manifest and lockfile together on image updates. Editing either file keeps both restored versions.
 

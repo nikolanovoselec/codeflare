@@ -341,13 +341,15 @@ const StorageBrowser: Component<StorageBrowserProps> = (props) => {
       <StorageSelectionActions
         standalone={props.standalone}
         count={selectedCount()}
-        onDeleteSelected={() => {
+        onDeleteSelected={async () => {
           if (props.standalone) {
             const count = selectedCount();
             const contents = storageStore.selectedPrefixes.length ? ', including folder contents' : '';
             if (!window.confirm(`Delete ${count} selected ${count === 1 ? 'item' : 'items'}${contents}? This cannot be undone.`)) return;
+            if (!await storageStore.deleteSelected({ standalone: true })) return;
+          } else {
+            void storageStore.deleteSelected();
           }
-          void storageStore.deleteSelected();
           setSelectionModeEnabled(false);
           setLastSelectedId(null);
         }}

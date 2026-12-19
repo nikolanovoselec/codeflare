@@ -9,7 +9,7 @@ const layouts = [
   {
     path: 'src/index.ts',
     pristine: '3c40ea414c1afbc9ed79e430f9c7b68597f1efa3e0c48ff727bd2377cf64170a',
-    prepared: 'c00c95518dd8bb0f62c2882f7c2612a0d991d22fccf9f178ca9dda94b90b4ff4',
+    prepared: '29711c3620ed2d05944be8115c944d2d3a64c9bafe80dc07e01711abe9a90260',
     replacements: [
       ['  loadProjectContextFiles,\n  ModelRuntime,', '  loadProjectContextFiles, parseFrontmatter,\n  ModelRuntime,'],
       ['  const registry = new AgentTypeRegistry(() => loadCustomAgents(process.cwd()));',
@@ -24,12 +24,17 @@ const layouts = [
         systemPrompt: body.trim(), promptMode: "replace", toolNames: [], inheritContext: false, runInBackground: true });
     } catch { /* No managed role on older seeds. */ }
     return agents;
-  });`],
+  });
+  // Native lookup accepts project aliases and falls back to general-purpose.
+  // Only the exact key comes from the managed loader above.
+  const validatorPolicy = () => registry.isValidType(validator) && registry.resolveType(validator) === validator
+    ? registry.resolveAgentConfig(validator) : undefined;
+  const policy = validatorPolicy();
+  const hasValidator = () => !!policy && validatorPolicy()?.systemPrompt === policy.systemPrompt;`],
       ['    createSubagentSession: (params) => createSubagentSession(params, subagentSessionDeps),',
         `    createSubagentSession: (params) => {
       if (params.type !== validator) return createSubagentSession(params, subagentSessionDeps);
-      const policy = registry.resolveAgentConfig(validator);
-      if (policy.name !== validator) throw new Error("Missing Validator policy");
+      if (!policy || !hasValidator()) throw new Error("Missing Validator policy");
       // Keep native lifecycle, transcript and model. Only the role and packet
       // enter this child; Pi otherwise appends project rules and protocol tools.
       return createSubagentSession({ ...params, askParent: undefined, notifyParent: undefined,
@@ -50,8 +55,15 @@ const layouts = [
   const key = Symbol.for("codeflare.pi.validatorService");
   const services = ((globalThis as any)[key] ??= new WeakMap());
   pi.on("session_start", (_event, ctx) => {
-    if (!registry.isValidType(validator)) return;
-    services.set(ctx.sessionManager, service);
+    if (!hasValidator()) return;
+    services.set(ctx.sessionManager, {
+      spawn(type: string, prompt: string, options: Parameters<typeof service.spawn>[2]) {
+        if (type !== validator || !hasValidator()) throw new Error("Missing Validator policy");
+        return service.spawn(validator, prompt, options);
+      },
+      getRecord: service.getRecord.bind(service),
+      abort: service.abort.bind(service),
+    });
     pi.events.emit("codeflare:validator-service-ready", ctx.sessionManager);
   });
   pi.on("session_shutdown", (_event, ctx) => { services.delete(ctx.sessionManager); });`],

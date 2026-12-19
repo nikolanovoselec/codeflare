@@ -167,7 +167,7 @@ Use `todo get` for the current checks and finding. [Edit the same open task](../
 
 If Validator cannot verify an older checkpoint, restore the original workspace and file list. If the checkpoint lacks a Git directory identity for an existing commit, use a new Todo in a verified checkout.
 
-Terminal and Pi Web show the task number, title and verdict when the review finishes. **Accepted** needs no action. **Reopened** means the reviewer found a gap. **Unverified** means the evidence or review was insufficient. Read `todo get` for the full finding.
+Terminal and Pi Web show the task number, title and [verdict](../../sdd/spec/agents.md#req-agent-352-native-validator-subagent) when the review finishes. **Accepted** needs no action. **Reopened** means the reviewer found a gap. **Unverified** means the evidence or review was insufficient. Read `todo get` for the full finding.
 
 The [image-only bridge](../../scripts/patch-rpiv-todo-completion.mjs) applies the runtime delta from [RPIV PR 401](https://github.com/juicesharp/rpiv-mono/pull/401) before warming. It does not replace the session store, modify the npm lock or provide a general reverse transition. Unrecognized package bytes fail preparation. If the running package lacks the hook, Validator is unavailable; an extension reload alone cannot add it.
 

@@ -231,7 +231,7 @@ Default and advanced Pi projections include an on-demand Herdr control skill. It
 
 [Validator](../references/pi-packages.md#todo-validation) checks individual completions in both Pi modes. It starts paused on every session entry, including resume and reload. The Vibe Validator button and terminal commands use the same control: `/validator` shows status, `/validator resume` enables checks and `/validator pause` stops them. Enabling Validator does not enable Loop or Goal, run `/evaluate`, replace review or grant permission.
 
-A correction can wake an active Loop or Goal once the agent is idle with no queued messages. Terminal and Pi Web show a short verdict notification. Acceptance starts no new turn unless it releases a pending final Goal check. Neither outcome restarts stopped work.
+A [correction](../../sdd/spec/agents.md#req-agent-344-validator-session-feedback-and-delivery) can wake an active Loop or Goal once the agent is idle with no queued messages. Terminal and Pi Web show a short [verdict notification](../../sdd/spec/agents.md#req-agent-352-native-validator-subagent). Acceptance starts no new turn unless it releases a [pending final Goal check](../../sdd/spec/agents.md#req-agent-341-optional-todo-validation). Neither outcome restarts stopped work.
 
 Planning records the acceptance criteria and expected proof. The Todo skill owns the per-task declaration and resume instructions. Keep only the relevant plan headings, requirements and artifact paths on each item, including in a batch.
 

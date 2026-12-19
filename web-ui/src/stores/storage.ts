@@ -509,17 +509,32 @@ export const storageStore = {
     }
   },
 
-  async deleteSelected() {
-    if (state.selectedKeys.length === 0 && state.selectedPrefixes.length === 0) return;
+  async deleteSelected({ standalone = false } = {}) {
+    if (state.selectedKeys.length === 0 && state.selectedPrefixes.length === 0) return false;
+    const revision = state.selectionRevision;
     try {
       const keys = state.selectedKeys.length > 0 ? [...state.selectedKeys] : undefined;
       const prefixes = state.selectedPrefixes.length > 0 ? [...state.selectedPrefixes] : undefined;
-      await storageApi.deleteFiles(keys, prefixes);
+      const { errors } = await storageApi.deleteFiles(keys, prefixes);
       invalidateFolderTotals();
-      storageStore.setSelection([], []);
+      const current = state.selectionRevision === revision;
+      if (!standalone) {
+        storageStore.clearSelection();
+      } else if (current) {
+        const failed = new Set(errors.map(item => item.key));
+        storageStore.setSelection(
+          keys?.filter(key => failed.has(key)) ?? [],
+          prefixes?.filter(prefix => failed.has(prefix)) ?? [],
+        );
+      }
+      const settledRevision = state.selectionRevision;
       await storageStore.refresh();
+      return current && errors.length === 0 && state.selectionRevision === settledRevision;
     } catch (err) {
-      setState('error', err instanceof Error ? err.message : String(err));
+      if (!standalone || state.selectionRevision === revision) {
+        setState('error', err instanceof Error ? err.message : String(err));
+      }
+      return false;
     }
   },
 
