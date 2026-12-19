@@ -33,7 +33,9 @@ For **local Pi review**, call `submit_review_triage` with rows containing `findi
 
 Use the cheapest independent evidence check. Judge validity separately from usefulness: accept the smallest material correction and defer valid low-impact findings when another cycle costs more than the fix delivers. A severity label or blocked verdict is not proof. Report material evidence gaps without submitting triage.
 
-Make no file or Git change in the triage turn. End the turn. Agent-end handling revalidates the identity, writes completion, and emits a separate Remediation reminder. Apply only accepted decisions in Remediation. Root alone mutates, commits, and pushes. When accepted file changes exist, root commits and pushes without renewed consent; never merge or create an empty/no-op commit.
+Make no file or Git change in the triage turn. End the turn. Agent-end handling revalidates the identity, writes completion, and emits a separate Remediation reminder.
+
+In Remediation, stop if the checkout no longer matches the reviewed PR head branch and commit. Root alone applies, commits and pushes only accepted fixes directly on that branch without renewed consent. For `feature` → `develop`, push to `feature`; for `develop` → `main`, push to `develop`. Never create a separate branch or PR, merge or make an empty commit.
 
 Stopped or interrupted work stores no progress and emits no missing-work demand. After live siblings settle, the next delivery creates a fresh plan and the next non-delivery exposure asks again. Never read, write, migrate, or delete legacy `.git/sdd-review-*` state.
 
