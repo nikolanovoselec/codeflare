@@ -4261,8 +4261,16 @@ warm_pi_npm_dependencies() {
                 # The only intermediate pair we can own is the new manifest
                 # with the previous lockfile, in that exact replacement order.
                 local -a pending
-                [[ -f $marker ]] && mapfile -t pending < "$marker" || exit 0
+                [[ -f $marker ]] && mapfile -t -n 5 pending < "$marker" || exit 0
                 [[ ${#pending[@]} == 5 && ${pending[0]} == updating ]] || exit 0
+                # Both endpoints must be complete, even for an intermediate match.
+                local i
+                for i in 1 3; do
+                    [[ ${pending[i]} =~ ^[0-9a-f]{64}"  package.json"$ &&
+                       ${pending[i+1]} =~ ^[0-9a-f]{64}"  package-lock.json"$ ]] || exit 0
+                done
+                # mapfile strips line endings. Reject truncation and trailing bytes.
+                printf '%s\n' "${pending[@]}" | cmp -s "$marker" - || exit 0
                 [[ $current == "${pending[1]}"$'\n'"${pending[2]}" ||
                    $current == "${pending[3]}"$'\n'"${pending[2]}" ||
                    $current == "${pending[3]}"$'\n'"${pending[4]}" ]] || exit 0

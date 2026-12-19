@@ -7,7 +7,7 @@ import { getR2Config } from '../../lib/r2-config';
 import { createRateLimiter } from '../../middleware/rate-limit';
 import { createLogger } from '../../lib/logger';
 import { escapeXml } from '../../lib/xml-utils';
-import { validateKey } from './validation';
+import { MAX_KEY_LENGTH, validateKey } from './validation';
 import { parseJsonBody } from '../../lib/request-helpers';
 import { isBucketMigrating } from '../../lib/r2-migration';
 import { BucketMigratingError } from '../../lib/error-types';
@@ -24,9 +24,12 @@ const storageDeleteRateLimiter = createRateLimiter({
 const MAX_DELETE_KEYS = 1000;
 const MAX_DELETE_PREFIXES = 50;
 
+// A literal percent takes three characters on the wire (%25). Limit the name after decoding.
+const DeleteTarget = z.string().max(MAX_KEY_LENGTH * 3);
+
 const DeleteBodySchema = z.object({
-  keys: z.array(z.string().max(1024)).max(MAX_DELETE_KEYS).optional(),
-  prefixes: z.array(z.string().max(1024)).max(MAX_DELETE_PREFIXES).optional(),
+  keys: z.array(DeleteTarget).max(MAX_DELETE_KEYS).optional(),
+  prefixes: z.array(DeleteTarget).max(MAX_DELETE_PREFIXES).optional(),
 }).refine(
   (data) => (data.keys && data.keys.length > 0) || (data.prefixes && data.prefixes.length > 0),
   { message: 'At least one of keys or prefixes must be a non-empty array' }
@@ -39,8 +42,8 @@ app.post('/', async (c) => {
   const { keys = [], prefixes = [] } = await parseJsonBody(c, DeleteBodySchema);
 
   // Validate and decode all keys/prefixes
-  const validatedKeys = keys.map(key => validateKey(key));
-  const validatedPrefixes = prefixes.map(prefix => validateKey(prefix, 'prefix'));
+  const validatedKeys = keys.map(key => validateKey(key, 'key', 'escaped-percent'));
+  const validatedPrefixes = prefixes.map(prefix => validateKey(prefix, 'prefix', 'escaped-percent'));
 
   const bucketName = c.get('bucketName');
   // REQ-ENTERPRISE-020: block deletes while the bucket's encryption regime is migrating so a delete

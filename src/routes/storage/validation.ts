@@ -6,12 +6,12 @@ import { PROTECTED_PATHS } from '../../lib/constants';
 
 export const MAX_KEY_LENGTH = 1024;
 
-export function validateKey(key: string, label = 'key'): string {
+export function validateKey(key: string, label = 'key', encoding: 'standard' | 'escaped-percent' = 'standard'): string {
   if (!key || typeof key !== 'string') {
     throw new ValidationError(`${label} is required`);
   }
   const sanitized = key.replace(/\0/g, '');
-  if (sanitized.length > MAX_KEY_LENGTH) {
+  if (encoding === 'standard' && sanitized.length > MAX_KEY_LENGTH) {
     throw new ValidationError(`${label} must be at most ${MAX_KEY_LENGTH} characters`);
   }
   // CF-012/CF-066: Decode once before the path-traversal check. This rejects
@@ -26,6 +26,11 @@ export function validateKey(key: string, label = 'key'): string {
     decoded = decodeURIComponent(sanitized);
   } catch {
     throw new ValidationError(`Invalid ${label}: malformed URI encoding`);
+  }
+  // Only canonical literal-percent escaping can exceed the original wire limit.
+  if (encoding === 'escaped-percent' && key.length > MAX_KEY_LENGTH
+    && (decoded.length > MAX_KEY_LENGTH || decoded.replace(/%/g, '%25') !== key)) {
+    throw new ValidationError(`${label} must be at most ${MAX_KEY_LENGTH} characters`);
   }
   if (decoded.includes('..')) {
     throw new ValidationError(`Invalid ${label}: path traversal not allowed`);

@@ -6,7 +6,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-19
 
-- REQ-STOR-267: Delete distinguishes literal `%20` from spaces in file and folder names. Failed items stay selected unless you made a newer selection.
+- REQ-STOR-267: Delete distinguishes literal `%20` from spaces even in file and folder names at the 1,024-character limit. Failed items stay selected unless you made a newer selection.
 
 - REQ-STOR-016, REQ-STOR-265, REQ-STOR-266 and REQ-STOR-267: in-session Storage shows the path beside the title, labels the toolbar and keeps selections in the footer after blocked or failed downloads. Press Escape or tap outside to dismiss the panel or sheet without a header X.
 
