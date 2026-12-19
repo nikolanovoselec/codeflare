@@ -98,6 +98,12 @@
           font-size: var(--text-sm);
         }
 
+        @media (max-width: 640px), (pointer: coarse) {
+          .email-input-row .button[data-size="sm"] {
+            min-height: 44px;
+          }
+        }
+
         .email-tags {
           display: flex;
           flex-wrap: wrap;

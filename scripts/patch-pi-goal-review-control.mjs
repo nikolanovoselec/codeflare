@@ -96,18 +96,18 @@ const REVIEWED_0555 = {
   'src/goal-contract.ts': ['8add9c3b4715b09c79962e1aefe0279a9a83fabf3e4a998cef2fff2bc2f29d15'],
   'src/goal.ts': ['edfc9affd3b7b9492f31fea833a67590a97b51a94a68cf39e95908424cf4db3e', '12c9c560d54c1d455ecb69547454b356d2f3386acbe5c63920668e7f6bc8fbd0'],
   'src/index.ts': ['6ab0c01a44bf7bb78010c9d55713edbacb5a1bfbaa10d558835f906d589b6082'],
-  'src/lifecycle.ts': ['08ed365de82a77c273713849d8bef29b1618d09fb60c04f81b954dd49dce860e', '1740c0005e1fed749ed41dc89656021812701682d4b658b155628005fc5d4898', 'b6c28b62e4392d84878af4507fc06f9611b6b0c402b7b6f12b49b4c58704d536', '8983470c4579e3eb37b92dd46ff3c4ab9e4e979fd60f7a4a94a56e1ac2dae0bb', '67548a689ea051c80f42436c4b3a84a9273bce873adde337dbcb2282ab75bead', 'dceebdcf943b208c83d533bb428b0545cc435b7119c6c361f68415823cd46ebc', 'bb4340b0fc2fb8aa7ffc8472b3ce73e2629fc528caac0b2fc82fc50e60c28caf', '711e86e2bf6ea8e014bd580ec584ed675e7bbc2da707af5b87d3064b88da73d1'],
+  'src/lifecycle.ts': ['08ed365de82a77c273713849d8bef29b1618d09fb60c04f81b954dd49dce860e', '1740c0005e1fed749ed41dc89656021812701682d4b658b155628005fc5d4898', 'b6c28b62e4392d84878af4507fc06f9611b6b0c402b7b6f12b49b4c58704d536', '8983470c4579e3eb37b92dd46ff3c4ab9e4e979fd60f7a4a94a56e1ac2dae0bb', '67548a689ea051c80f42436c4b3a84a9273bce873adde337dbcb2282ab75bead', 'dceebdcf943b208c83d533bb428b0545cc435b7119c6c361f68415823cd46ebc', 'bb4340b0fc2fb8aa7ffc8472b3ce73e2629fc528caac0b2fc82fc50e60c28caf', '711e86e2bf6ea8e014bd580ec584ed675e7bbc2da707af5b87d3064b88da73d1', '00c9e0b09b671f89f32cd24cf6b60c6438a3800de5284533add531dc03619f47'],
   'src/markers.ts': ['cfd25799640ac51230c7f11740cb7d8dd955d7ef7c461e0d3ca9286a7968d837'],
   'src/menu.ts': ['5a64f4eb6c1bc1d2cc02956df30b3f5eeaf9cedafaf7265704c1c958758fede4'],
   'src/persistence.ts': ['a8133d3e0c045bc1f1e7e92e0f1a39d29354a0544929bbf087e6bd87599289eb', '7534d0c683a977707c11e47ab6c65fada16026160f50eb5507f4a82c7bf8de89', '23dce41d29b14c749761a7be9102eadbf406b17b2143d066aeddf3d62cceb94f'],
   'src/prompts.ts': ['9aec92ac4d8319dd1086a072271c75be8f638a0692fd8a03d10fda4b9337c88c', 'f32fec7ff2b06897024610b420064f007191732c7f7559a79212ced6063f1f93', 'c0c33c9dfd8aa073dc8556c3ded2ad776042e339a3cc20218fb89c03fa803fdb'],
   'src/run-protocol.ts': ['05a387d77f28502eca06213460fdb375614d784741a306b7e66a7fff9bd3bba3'],
-  'src/runtime.ts': ['e4c63080a85a7059f906ce6342fe2b90eb2826d9afff0accb64b8d080f914fee', '6882478248ffd12849a1fbf6ccf2e91a0ec06426c86a3d1c19198898afcc8296', '4cd6904f27681c89b3a3daaf423b3011a4e7eaff3baf0df8952ef1b6746e3b01', '300b60e53fe9b5e03464a63dd95aca2b434ddd9239d98149eec947acac05506f', '4f1ff5b26b246756748dd7d0a001148a7b55faeb16f03b834b46a98916fb1f86', '7f457328e2e83940a9968d643579545d9b6f294c42df6180fb70fd0691f73dfc', '6c5a48d949abd0554ecf37f15165b044d77a11babe333372b6cc45c17975c138', '273dbaff0709b5fe98c918a51981208f3a5db22e28810e857806c9e7586ae2d1', '7743b727e007f3bfc7ad05bc55789062661058c5fe7536dceba4c5265ce5d26a', '9049df29f41adbd8dffbcd13bb4071d27e30cea7ddbd9803856b27563e597730', '91072c8cd2fb33466a2e474e13e9e5d15330c5315d02f05ea347aeb56b9a7328'],
+  'src/runtime.ts': ['e4c63080a85a7059f906ce6342fe2b90eb2826d9afff0accb64b8d080f914fee', '6882478248ffd12849a1fbf6ccf2e91a0ec06426c86a3d1c19198898afcc8296', '4cd6904f27681c89b3a3daaf423b3011a4e7eaff3baf0df8952ef1b6746e3b01', '300b60e53fe9b5e03464a63dd95aca2b434ddd9239d98149eec947acac05506f', '4f1ff5b26b246756748dd7d0a001148a7b55faeb16f03b834b46a98916fb1f86', '7f457328e2e83940a9968d643579545d9b6f294c42df6180fb70fd0691f73dfc', '6c5a48d949abd0554ecf37f15165b044d77a11babe333372b6cc45c17975c138', '273dbaff0709b5fe98c918a51981208f3a5db22e28810e857806c9e7586ae2d1', '7743b727e007f3bfc7ad05bc55789062661058c5fe7536dceba4c5265ce5d26a', '9049df29f41adbd8dffbcd13bb4071d27e30cea7ddbd9803856b27563e597730', '91072c8cd2fb33466a2e474e13e9e5d15330c5315d02f05ea347aeb56b9a7328', '08c98df6afb49327cc7067ce661079dcd360d2d17adeec6d565fdaae576f7f6a'],
   'src/safety.ts': ['e12c9fb224286697b4424c976a5c159c2a2bdca70feb34e756b208f92182b8e8', 'bbc3cf5eb62de385a45ba305234714ecaa6dc45388c4a5850c15f4afcc54934a', '9080f7f0d651318c57007b30da982355bd4bc838757bcb80b5731a373aed1a44'],
   'src/settings-ui.ts': ['f53f1bdd172677f94086e2337f70156fb32b96fdf5575bc990cb514aff6b46ca'],
   'src/settings.ts': ['13f44680f34aa5faf06e7fbb172afbed815d705dc225f57930435a4cb5a54dcd', 'fde069d225410345e89e6ec20ec0bf3a01294a76034f09a395d4823d8f8d8293', '581a46716081b85f0f43a3d2662fdfc0e258a9a77cab68104968b5bd5f5427cc'],
   'src/tool-policy.ts': ['c0aec081211be439d6dd8ee752240989697e6178673540d7212d1708ba15c627', '6b64f8dea9b2d03119371b3e27352837f97239fa028938447cfb4198e3ec2665'],
-  'src/tools.ts': ['422711ae483882b7b16c36879a971c3cf1c89806ee8cb0eca54b4ee881c8b3d9', 'ea3f263afbd945b68e2e00b80dedeb2a4eb3eaedc3fac06933ae89d45049cad2', '97755ab8b01a9eece10f9241e6440d2a9810f785ebd77d3e9729a01c2909fdb5', '1cf83a6ca7fc6c45a2c6e6b6d53d2d6a0167d874c09f4bffb4a5ce41a3af50b7'],
+  'src/tools.ts': ['422711ae483882b7b16c36879a971c3cf1c89806ee8cb0eca54b4ee881c8b3d9', 'ea3f263afbd945b68e2e00b80dedeb2a4eb3eaedc3fac06933ae89d45049cad2', '97755ab8b01a9eece10f9241e6440d2a9810f785ebd77d3e9729a01c2909fdb5', '1cf83a6ca7fc6c45a2c6e6b6d53d2d6a0167d874c09f4bffb4a5ce41a3af50b7', '6518a3f891ca2ffe145744d744590582065c79a24658521a863142a2141fca20'],
   'src/usage-limit-recovery.ts': ['a95b9a5855691c155cb645e940386f6842eb5e74e33fd8b4577f03835f0fc88d'],
   'src/usage-reset.ts': ['378fbb2a5ddf5f3c478661b68de93b245a6457b61faf72ce3506ac2664334788'],
   'src/wait-renderer.ts': ['8b44a833ce2aa00b7d41ab1efad0ec6a56e711c9c7615efc0e5f11cbf5fe6ff7'],
@@ -131,7 +131,7 @@ const REVIEWED_05513 = {
   'src/prompts.ts': ['43f75de31aab73730f1db0833f826927b4c9a90fb4f3da65a1327cd3c02034ab', REVIEWED_05512['src/prompts.ts'].at(-1)],
   'src/settings.ts': ['29bcee4092816d94fdff35b33c7e9c98597b25dee78073229a86ba721c2d71b0', 'e87ee7a42fca90f0a872ce487d3a4d2d13412b0877d31d7b7185fb058082b9ce'],
   'src/settings-ui.ts': ['05784eed423d5ef0b3c5f648d7751eaf74de6e3281873f4978e9f13ce23a743c'],
-  'src/tools.ts': ['aaff10b88d05b786c212ec0692fa1834792eaceafa454533676c2169536df151', '65e8ff49f1969e6b36638fc7f711cd713277641e5c356b33706805d6aaf49032'],
+  'src/tools.ts': ['aaff10b88d05b786c212ec0692fa1834792eaceafa454533676c2169536df151', '65e8ff49f1969e6b36638fc7f711cd713277641e5c356b33706805d6aaf49032', '762a060eb7f81f7e57753e628c9519a9b696b4d933266a7a2c51b5322d5a3903'],
 };
 const WORKFLOW_REVIEWED_GOAL = {
   '0.55.5': REVIEWED_0555,
@@ -1573,6 +1573,69 @@ const GOAL_WORKFLOW_LIFECYCLE = [
 	pi.on("session_shutdown", (_event, ctx) => {`,
 ];
 
+// The optional per-manager gate never supplies a verdict here. Native Goal
+// ownership, stale-ID and summary validation run first. The Validator tool_call
+// guard separately rejects mixed or nested completion calls before execution.
+const GOAL_VALIDATION_RUNTIME = [
+  ['\tcanRecordGoalUsage(goalId?: string) {',
+  `	// Only Validator can wake a final check. A verdict may land between the
+	// terminating tool result and agent_end, so remember the held run as well.
+	validationWaitGoalId?: string;
+
+	validationGate() {
+		const key = Symbol.for("codeflare.pi.validatorGate");
+		type Gate = { pending(): boolean; waiting(): boolean; hold(id: string): boolean };
+		const gates = (globalThis as typeof globalThis & { [key]?: WeakMap<object, Gate> })[key];
+		return this.workflowSession && gates?.get(this.workflowSession);
+	}
+
+	deferForValidation(ctx: StatusContext, goalId: string) {
+		const gate = this.validationGate();
+		if (!gate?.pending()) return;
+		if (ctx.sessionManager !== this.workflowSession || this.agentRunGoalId !== goalId ||
+			!this.ownsWorkflow() || !gate.hold(goalId)) return "pending";
+		this.validationWaitGoalId = goalId;
+		this.cancelContinuationWork();
+		return "waiting";
+	}
+
+	canRecordGoalUsage(goalId?: string) {`],
+  ['\t\tif (!preserveProgressActivation) this.endProgressRun();',
+  `		this.validationWaitGoalId = undefined;
+		if (!preserveProgressActivation) this.endProgressRun();`],
+];
+const GOAL_VALIDATION_TOOLS = [
+  ['\t\t\truntime.clearGoalWaitTimer();\n\t\t\truntime.activeGoal = transitionGoal(completedGoal, "complete");',
+  `			const validation = runtime.deferForValidation(ctx, completedGoal.id);
+			if (validation) {
+				const waiting = validation === "waiting";
+				return {
+					content: toolContent(waiting
+						? "Waiting for final Todo validation. The Goal stays active; do not poll."
+						: "Goal completion rejected: Todo validation is outstanding. Check reopened tasks and continue available work."),
+					details: completionDetails(goal, requestedGoalId, summary),
+					terminate: waiting || completingDuringBudgetWrapUp || undefined,
+				};
+			}
+
+			runtime.clearGoalWaitTimer();
+			runtime.activeGoal = transitionGoal(completedGoal, "complete");`],
+];
+const GOAL_VALIDATION_LIFECYCLE = [
+  ['\t\tconst run = runtime.finishAgentRun(); // CODEFLARE_GOAL_EXPLICIT_PROGRESS',
+  `		const validationWait = runtime.validationWaitGoalId !== undefined && runtime.validationWaitGoalId === runtime.activeGoal?.id
+			|| runtime.validationGate()?.waiting();
+		const run = runtime.finishAgentRun(); // CODEFLARE_GOAL_EXPLICIT_PROGRESS`],
+  ['\t\tif (finalAssistant?.stopReason !== "error") runtime.clearGoalRecoveryForGoal(goalId);',
+  `		if (validationWait && finalAssistant?.stopReason !== "error") {
+			runtime.cancelContinuationWork();
+			runtime.persistGoal(runtime.activeGoal);
+			runtime.updateStatus(ctx, runtime.activeGoal);
+			return;
+		}
+		if (finalAssistant?.stopReason !== "error") runtime.clearGoalRecoveryForGoal(goalId);`],
+];
+
 function patchWorkflowObservation(source, replacements) {
   return replacements.reduce((result, [anchor, patched]) => result.includes(patched) ? result
     : replaceOnce(result, anchor, patched, 'Goal workflow observation'), source);
@@ -1603,8 +1666,9 @@ export function preparePiGoalSources(originals, workflowObservation = false) {
     persistence: patchProgressPersistence(originals.persistence),
   };
   if (workflowObservation) {
-    prepared.runtime = patchWorkflowObservation(prepared.runtime, [GOAL_WORKFLOW_RUNTIME, GOAL_WORKFLOW_COMMIT]);
-    prepared.lifecycle = patchWorkflowObservation(prepared.lifecycle, [GOAL_WORKFLOW_LIFECYCLE]);
+    prepared.runtime = patchWorkflowObservation(prepared.runtime, [GOAL_WORKFLOW_RUNTIME, GOAL_WORKFLOW_COMMIT, ...GOAL_VALIDATION_RUNTIME]);
+    prepared.lifecycle = patchWorkflowObservation(prepared.lifecycle, [GOAL_WORKFLOW_LIFECYCLE, ...GOAL_VALIDATION_LIFECYCLE]);
+    prepared.tools = patchWorkflowObservation(prepared.tools, GOAL_VALIDATION_TOOLS);
   }
   return prepared;
 }

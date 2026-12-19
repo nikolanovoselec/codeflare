@@ -1,9 +1,11 @@
 import { Component, onMount, onCleanup, createSignal, Show, For, type JSX } from 'solid-js';
-import { markOnboardingComplete, getPreferences, updatePreferences } from '../api/client';
+import { markOnboardingComplete, getPreferences, getUser, updatePreferences } from '../api/client';
 import { DEFAULT_IDLE_TIMEOUT, IDLE_TIMEOUT_PRESETS } from '../lib/sleep-timer';
 import OAuthConnectCard from './connect/OAuthConnectCard';
 import { createConnections } from '../lib/oauth-connections';
 import { cloudflareRetryMessage, parseCloudflareReturn } from '../lib/cloudflare-oauth-return';
+import { consumeGithubConnectReturn } from '../lib/github-connect-return';
+import type { AgentType } from '../types';
 import { githubConnectUrl } from '../api/github';
 import { cloudflareConnectUrl } from '../api/cloudflare';
 import ScrambleText from './ScrambleText';
@@ -16,6 +18,7 @@ import '../styles/login-page.css';
 import '../styles/onboarding-page.css';
 
 interface CodingAgent {
+  type: Exclude<AgentType, 'bash'>;
   name: string;
   description: string;
   url: string;
@@ -28,6 +31,7 @@ interface CodingAgent {
 // backend each multi-provider agent can reach.
 const CODING_AGENTS: CodingAgent[] = [
   {
+    type: 'claude-code',
     name: 'Claude Code',
     description: 'Anthropic’s coding agent',
     url: 'https://claude.ai/upgrade',
@@ -40,6 +44,7 @@ const CODING_AGENTS: CodingAgent[] = [
     ),
   },
   {
+    type: 'codex',
     name: 'Codex',
     description: 'OpenAI’s coding agent',
     url: 'https://chatgpt.com/pricing/',
@@ -52,6 +57,7 @@ const CODING_AGENTS: CodingAgent[] = [
     ),
   },
   {
+    type: 'antigravity',
     name: 'Antigravity',
     description: 'Google’s terminal coding agent',
     url: 'https://antigravity.google/',
@@ -60,6 +66,7 @@ const CODING_AGENTS: CodingAgent[] = [
     icon: () => <Icon path={mdiRocketLaunchOutline} size={20} />,
   },
   {
+    type: 'copilot',
     name: 'GitHub Copilot',
     description: 'AI coding agent by GitHub',
     url: 'https://github.com/features/copilot',
@@ -72,6 +79,7 @@ const CODING_AGENTS: CodingAgent[] = [
     ),
   },
   {
+    type: 'opencode',
     name: 'OpenCode',
     description: 'Open-source, multi-provider coding agent',
     url: 'https://opencode.ai/docs/providers/',
@@ -84,6 +92,7 @@ const CODING_AGENTS: CodingAgent[] = [
     ),
   },
   {
+    type: 'pi',
     name: 'Pi',
     description: 'Extensible, multi-provider coding agent',
     url: 'https://github.com/earendil-works/pi-mono/blob/main/packages/coding-agent/docs/providers.md',
@@ -95,6 +104,8 @@ const CODING_AGENTS: CodingAgent[] = [
 
 const OnboardingPage: Component = () => {
   const [loading, setLoading] = createSignal(true);
+  const [agents, setAgents] = createSignal<CodingAgent[]>([]);
+  const githubFailure = consumeGithubConnectReturn();
   const cloudflareReturn = parseCloudflareReturn(new URLSearchParams(window.location.search).get('cloudflare'));
   const cloudflareFailure = cloudflareRetryMessage(cloudflareReturn);
   const [cloudflareFailureDismissed, setCloudflareFailureDismissed] = createSignal(false);
@@ -121,7 +132,10 @@ const OnboardingPage: Component = () => {
     });
 
     try {
-      const [prefs] = await Promise.all([getPreferences().catch(() => null), conn.refresh()]);
+      const [prefs, profile] = await Promise.all([
+        getPreferences().catch(() => null), getUser().catch(() => null), conn.refresh(),
+      ]);
+      setAgents(CODING_AGENTS.filter(agent => profile?.allowedAgents?.includes(agent.type)));
       if (prefs?.sleepAfter) setSleepAfter(prefs.sleepAfter);
     } catch (err) {
       logger.warn('Failed to load onboarding data:', err);
@@ -154,7 +168,7 @@ const OnboardingPage: Component = () => {
             <ScrambleText text="Codeflare" class="login-title-scramble" />
           </h1>
           <p class="login-subtitle">
-            Get started by connecting your accounts and choosing a coding agent.
+            Connect your accounts and set your idle timeout.
           </p>
         </div>
 
@@ -214,13 +228,16 @@ const OnboardingPage: Component = () => {
             <p class="onboarding-section-description">
               Create repositories and manage your code automatically.
             </p>
+            <Show when={githubFailure}>
+              <div class="github-return-error" role="status">{githubFailure}</div>
+            </Show>
             <OAuthConnectCard
               provider="github"
               icon={mdiGithub}
               name="GitHub"
               status={conn.github().status}
               identity={conn.github().identity}
-              connectUrl={githubConnectUrl()}
+              connectUrl={`${githubConnectUrl()}?from=onboarding`}
               onDisconnect={() => { void conn.disconnectGithub(); }}
               customScopesEnabled={conn.github().customScopesEnabled}
               tierOptions={{ tiers: GITHUB_TIERS, selected: githubTier(), onSelect: (v) => setGithubTier(v) }}
@@ -251,7 +268,7 @@ const OnboardingPage: Component = () => {
               name="Cloudflare"
               status={conn.cloudflare().status}
               identity={conn.cloudflare().identity}
-              connectUrl={cloudflareConnectUrl()}
+              connectUrl={`${cloudflareConnectUrl()}?from=onboarding`}
               onDisconnect={() => { void conn.disconnectCloudflare(); }}
               accounts={conn.cloudflare().accounts}
               selectedAccountId={conn.cloudflare().accountId}
@@ -265,45 +282,47 @@ const OnboardingPage: Component = () => {
           </div>
 
           {/* Section 4: Coding Agents */}
-          <div class="onboarding-section" data-testid="onboarding-agents-section">
-            <h2 class="onboarding-section-title">
-              <span class="onboarding-step-number">4</span>
-              Grab a Coding Agent subscription
-            </h2>
-            <p class="onboarding-section-description">
-              Codeflare is your IDE. You need at least one coding agent subscription to start coding.
-              Sign up with any of the providers below.
-            </p>
-            <div class="onboarding-agents-grid">
-              <For each={CODING_AGENTS}>
-                {(agent) => (
-                  <a
-                    href={agent.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="onboarding-agent-card"
-                    data-testid={`onboarding-agent-${agent.name.toLowerCase().replace(/\s+/g, '-')}`}
-                    style={{ '--agent-color': agent.brandColor }}
-                  >
-                    <span class="onboarding-agent-icon">{agent.icon()}</span>
-                    <span class="onboarding-agent-info">
-                      <span class="onboarding-agent-name">{agent.name}</span>
-                      <span class="onboarding-agent-description">{agent.description}</span>
-                      <span
-                        class="onboarding-agent-providers"
-                        data-testid={`onboarding-agent-${agent.name.toLowerCase().replace(/\s+/g, '-')}-providers`}
-                        aria-label={`Supported subscriptions: ${agent.subscriptionProviders.join(', ')}`}
-                      >
-                        <For each={agent.subscriptionProviders}>
-                          {(provider) => <span class="onboarding-agent-provider" data-provider>{provider}</span>}
-                        </For>
+          <Show when={agents().length > 0}>
+            <div class="onboarding-section" data-testid="onboarding-agents-section">
+              <h2 class="onboarding-section-title">
+                <span class="onboarding-step-number">4</span>
+                Grab a Coding Agent subscription
+              </h2>
+              <p class="onboarding-section-description">
+                Codeflare is your IDE. You need at least one coding agent subscription to start coding.
+                Sign up with any of the providers below.
+              </p>
+              <div class="onboarding-agents-grid">
+                <For each={agents()}>
+                  {(agent) => (
+                    <a
+                      href={agent.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="onboarding-agent-card"
+                      data-testid={`onboarding-agent-${agent.name.toLowerCase().replace(/\s+/g, '-')}`}
+                      style={{ '--agent-color': agent.brandColor }}
+                    >
+                      <span class="onboarding-agent-icon">{agent.icon()}</span>
+                      <span class="onboarding-agent-info">
+                        <span class="onboarding-agent-name">{agent.name}</span>
+                        <span class="onboarding-agent-description">{agent.description}</span>
+                        <span
+                          class="onboarding-agent-providers"
+                          data-testid={`onboarding-agent-${agent.name.toLowerCase().replace(/\s+/g, '-')}-providers`}
+                          aria-label={`Supported subscriptions: ${agent.subscriptionProviders.join(', ')}`}
+                        >
+                          <For each={agent.subscriptionProviders}>
+                            {(provider) => <span class="onboarding-agent-provider" data-provider>{provider}</span>}
+                          </For>
+                        </span>
                       </span>
-                    </span>
-                  </a>
-                )}
-              </For>
+                    </a>
+                  )}
+                </For>
+              </div>
             </div>
-          </div>
+          </Show>
         </Show>
 
         {/* Bottom continue button */}

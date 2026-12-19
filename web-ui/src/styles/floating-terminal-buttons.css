@@ -14,8 +14,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
+  width: max(44px, 2.75rem);
+  height: max(44px, 2.75rem);
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: var(--radius-md);
   background: rgba(15, 15, 15, 0.75);
@@ -42,8 +42,8 @@
 }
 
 .floating-terminal-btn svg {
-  width: 18px;
-  height: 18px;
+  width: 1.125rem;
+  height: 1.125rem;
 }
 
 .floating-btn-row {
@@ -53,16 +53,18 @@
   justify-content: flex-end;
 }
 
-/* Labels are position:absolute so they can animate width/opacity independently
-   without shifting the icon button. Anchored to the left of the parent button. */
+/* Terminal and the Vibe portal share the branded interface face and metrics. */
 .floating-btn-label {
   position: absolute;
   right: calc(100% + 6px);
   background: rgba(0, 0, 0, 0.8);
   color: white;
-  font-size: 11px;
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
   font-weight: 500;
-  padding: 2px 8px;
+  line-height: var(--leading-normal);
+  text-transform: uppercase;
+  padding: 0.125rem 0.5rem;
   border-radius: 4px;
   white-space: nowrap;
   pointer-events: none;
@@ -74,6 +76,10 @@
   opacity: 1;
 }
 
+@media (forced-colors: active) {
+  .floating-btn-label { outline: 1px solid CanvasText; }
+}
+
 /* Desktop mic button — same style as mobile floating buttons */
 .floating-mic-desktop {
   position: fixed;
@@ -81,9 +87,3 @@
   right: var(--space-3);
   z-index: 50;
 }
-
-.floating-mic-desktop .floating-terminal-btn {
-  width: 44px;
-  height: 44px;
-}
-

@@ -8,8 +8,8 @@ import { applyBranding, branding } from '../../../lib/brand';
 const brand = vi.hoisted(() => ({ normalize: vi.fn() }));
 vi.mock('../../../lib/brand-icon', () => ({ normalizeBrandIcon: brand.normalize }));
 
-const empty = { tipsDefault: false, tipsRevision: 0, fontFamily: '', title: '', accentColor: '', iconVersion: '' } as const;
-const initial = { tipsDefault: false, tipsRevision: 0, fontFamily: '', title: 'Dev Hub', accentColor: '#112233', iconVersion: 'a'.repeat(64) };
+const empty = { tipsDefault: false, tipsRevision: 0, uiScale: 90, fontFamily: '', title: '', accentColor: '', iconVersion: '' } as const;
+const initial = { tipsDefault: false, tipsRevision: 0, uiScale: 90, fontFamily: '', title: 'Dev Hub', accentColor: '#112233', iconVersion: 'a'.repeat(64) };
 const png = 'data:image/png;base64,dGVzdA==';
 const endpoint = '/api/admin/configuration/branding';
 const request = vi.fn<(url: string, init: RequestInit) => Promise<Response>>();
@@ -77,6 +77,42 @@ describe('REQ-SETUP-032: Branding and Domain', () => {
     expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('Draft');
     expect(toggle).toBeChecked();
     expect(save()).toBeEnabled();
+  });
+
+  it('previews UI scale locally and applies it to the workspace only after save', async () => {
+    const saved = { ...initial, uiScale: 120 };
+    request.mockResolvedValueOnce(json({ error: 'Try again' }, 503))
+      .mockResolvedValueOnce(json(saved)).mockResolvedValueOnce(json(saved)).mockResolvedValueOnce(json(initial));
+    const view = mount();
+    const picker = await screen.findByRole('combobox', { name: 'UI scale' });
+    expect(picker).toHaveValue('90');
+    expect(within(picker).getAllByRole('option').map(option => option.getAttribute('value')))
+      .toEqual(['80', '90', '100', '110', '120']);
+    const sample = screen.getByLabelText('Font preview');
+    const terminal = within(sample).getByLabelText('Terminal preview');
+    fireEvent.change(screen.getByRole('combobox', { name: 'Font' }), { target: { value: 'fira-code' } });
+    expect(terminal.style.fontFamily).toContain('Brand Fira Code');
+    fireEvent.change(screen.getByRole('combobox', { name: 'Font' }), { target: { value: 'georgia' } });
+    expect(terminal.style.fontFamily).toContain('JetBrains Mono');
+    fireEvent.change(screen.getByRole('combobox', { name: 'Font' }), { target: { value: '' } });
+    const before = sample.style.fontSize;
+    fireEvent.change(picker, { target: { value: '120' } });
+    expect(sample.style.fontSize).not.toBe(before);
+    expect(branding().uiScale).toBe(90);
+    fireEvent.click(save());
+    expect(await screen.findByRole('alert')).toBeVisible();
+    expect(branding().uiScale).toBe(90);
+    fireEvent.click(save());
+    expect(await screen.findByText('Branding saved.')).toBeVisible();
+    expect(document.documentElement.dataset.brandScale).toBe('120');
+    view.unmount();
+    mount();
+    const reopened = await screen.findByRole('combobox', { name: 'UI scale' });
+    expect(reopened).toHaveValue('120');
+    fireEvent.change(reopened, { target: { value: '90' } });
+    fireEvent.click(save());
+    expect(await screen.findByText('Branding saved.')).toBeVisible();
+    expect(document.documentElement.dataset.brandScale).toBeUndefined();
   });
 
   it('previews all ten additional families without changing the saved font', async () => {

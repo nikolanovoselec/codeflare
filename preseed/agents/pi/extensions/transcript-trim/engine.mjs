@@ -44,6 +44,47 @@ export function parseTranscript(raw, sessionId, allowExistingGaps = false)      
   return entries;
 }
 
+// Validator records verified choices separately from user messages. A manual
+// multi-select can legitimately have an empty answer.
+function validatorInput(entry) {
+  if (entry.type === 'message') return entry.message?.role === 'user';
+  return entry.type === 'custom' && entry.customType === 'codeflare:todo-questionnaire'
+    && Array.isArray(entry.data) && entry.data.length > 0 && entry.data.every(choice =>
+      typeof choice?.question === 'string' && choice.question.trim() && typeof choice.answer === 'string'
+      && typeof choice.automatic === 'boolean' && (!choice.automatic || choice.answer.trim()));
+}
+
+// Validator journals reference earlier snapshots and inputs by entry ID.
+// Resolve backwards so a later task with a reused ID cannot supply missing evidence.
+function boundTodoSnapshots(entries) {
+  const pending = new Map(), inputs = new Set(), keep = new Set();
+  for (let i = entries.length - 1; i > 0; i--) {
+    const entry = entries[i];
+    if (inputs.has(entry.id) && validatorInput(entry)) {
+      inputs.delete(entry.id);
+      keep.add(entry.id);
+    }
+    if (todo(entry) && pending.has(entry.id)) {
+      const ids = pending.get(entry.id);
+      for (const task of entry.data.tasks) ids.delete(task?.id);
+      if (!ids.size) pending.delete(entry.id);
+      keep.add(entry.id);
+    }
+    if (entry.type !== 'custom' || entry.customType !== 'codeflare:todo-validation') continue;
+    const binding = entry.data?.binding;
+    if (binding === undefined) continue;
+    if (!Number.isSafeInteger(binding?.id) || !Array.isArray(binding.updates) || !Array.isArray(binding.inputs))
+      throw new Error('invalid-validation-binding');
+    for (const ref of [binding.source, ...binding.updates]) {
+      if (!pending.has(ref)) pending.set(ref, new Set());
+      pending.get(ref).add(binding.id);
+    }
+    for (const ref of binding.inputs) inputs.add(ref);
+  }
+  if (pending.size || inputs.size) throw new Error('missing-validation-reference');
+  return keep;
+}
+
 /** Pure candidate builder. Untouched lines, including opaque state, remain byte-identical. */
 export function prepareTranscript(raw, sessionId, branchIds)                     {
   const entries = parseTranscript(raw, sessionId);
@@ -55,7 +96,7 @@ export function prepareTranscript(raw, sessionId, branchIds)                    
     || entries[byId.get(id) ].parentId !== (i ? branchIds[i - 1] : null))) throw new Error("foreign-branch");
   const nearest = new Map();
   const children = new Map();
-  const keep = new Set();
+  const keep = boundTodoSnapshots(entries);
   const checkpoints = new Set();
   for (const e of entries.slice(1)) children.set(e.parentId, (children.get(e.parentId) ?? 0) + 1);
   for (const e of entries.slice(1)) nearest.set(e.id, todo(e) ? e.id : nearest.get(e.parentId));
@@ -292,6 +333,15 @@ function supersededTodoData(entries, branchIds)              {
   }).map(entry => entry.id));
 }
 
+function historicalReductions(entries, branchIds) {
+  const eligible = historicalEligibility(entries, branchIds), obsoleteTasks = supersededTodoData(entries, branchIds);
+  for (const id of boundTodoSnapshots(entries)) {
+    eligible.delete(id);
+    obsoleteTasks.delete(id);
+  }
+  return { eligible, obsoleteTasks };
+}
+
 function obsoleteSystemPayload(message)      {
   if (!message || message.role !== "system") return message;
   const content = Array.isArray(message.content)
@@ -391,7 +441,7 @@ function sameHistoricalBlocks(before, after)          {
 export function validateTranscriptTrimCandidate(source, candidate, sessionId, branchIds= [])       {
   const before = parseTranscript(source, sessionId, true), after = parseTranscript(candidate, sessionId, true);
   if (before.length !== after.length) throw new Error("changed-entry-count");
-  const eligible = historicalEligibility(before, branchIds), obsoleteTasks = supersededTodoData(before, branchIds);
+  const { eligible, obsoleteTasks } = historicalReductions(before, branchIds);
   const sourceLines = source.split("\n"), candidateLines = candidate.split("\n");
   for (let i = 0; i < before.length; i++) {
     const a = before[i], b = after[i];
@@ -478,8 +528,8 @@ function retainHistoricalProse(entry, reduced, byteLimit)        {
 }
 
 export function prepareLocalTranscriptTrim(raw, sessionId, branchIds, budget, selection = []) {
-  const entries = parseTranscript(raw, sessionId, true), eligible = historicalEligibility(entries, branchIds);
-  const obsoleteTasks = supersededTodoData(entries, branchIds);
+  const entries = parseTranscript(raw, sessionId, true);
+  const { eligible, obsoleteTasks } = historicalReductions(entries, branchIds);
   const lines = raw.slice(0, -1).split("\n");
   let size = Buffer.byteLength(raw);
   const preferred = Math.min(TARGET, budget);

@@ -9,7 +9,7 @@ import { questionnaireDisplay, withQuestionnaireDeadline } from '../../scripts/r
 
 const extensionUrl = new URL('../../image/pi-web/handoff-extension.ts', import.meta.url);
 // Exercise the real extension against Pi's public extension boundary without a TUI or installed image.
-async function fixture(t, { ticket = 'terminal-ticket', surface = 'terminal', branch: initialBranch = [], storage = 'saved', comparison } = {}) {
+async function fixture(t, { ticket = 'terminal-ticket', surface = 'terminal', branch: initialBranch = [], storage = 'saved', comparison, startupValidator } = {}) {
   t.mock.timers.enable({ apis: comparison ? ['Date', 'setInterval', 'setTimeout'] : ['Date', 'setInterval'], now: 1_800_000_000_000 });
   const home = mkdtempSync(join(tmpdir(), 'native-pi-stop-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
@@ -144,12 +144,13 @@ async function fixture(t, { ticket = 'terminal-ticket', surface = 'terminal', br
   const start = async (reason) => {
     install({ on: (event, handler) => handlers.set(event, handler), events: { on: (name, handler) => { handlers.set(name, handler); return () => handlers.delete(name); } },
       getAllTools: () => [{ name: 'todo' }], appendEntry: (type, data) => appendedEntries.push({ type, data }) });
+    if (startupValidator) emit('codeflare:workflow:validator', { session: context.sessionManager, ...startupValidator });
     await emit('session_start', { reason });
     emit('resources_discover');
   };
   await start('startup');
   return {
-    owner, receipt, binding, emit, appendedEntries, agents, notices, questions,
+    owner, receipt, binding, emit, appendedEntries, agents, notices, questions, session: context.sessionManager,
     workflow: () => JSON.parse(readFileSync(join(dir, 'chat-workflow.json'), 'utf8')),
     commitTodoEntry: (entry) => { branch = [...branch, entry]; },
     foreign: { ...context, sessionManager: { ...context.sessionManager } },
@@ -232,9 +233,188 @@ test('REQ-AGENT-334: Vibe counts only live background work through resume and se
   first.status = 'running';
   f.emit('subagents:resuming', first);
   assert.deepEqual(counts(), [1, 0]);
+  // Force a fresh workflow snapshot without another agent event.
+  f.commitTodoEntry(todoEntry({ id: 1, subject: 'Wait for CI', status: 'in_progress', blockedBy: [] }));
+  f.emit('session_compact', {});
+  assert.equal(f.workflow().todo, 'active');
+  assert.deepEqual(counts(), [1, 0], 'the last running agent survives compaction');
   first.status = 'completed';
   f.emit('subagents:resumed', first);
   assert.deepEqual(counts(), [undefined, undefined]);
+});
+
+const validatorEvent = (session, overrides = {}) => ({ session, state: 'enabled', running: 0, queued: 0, tasks: [], ...overrides });
+const todoEntry = (...tasks) => ({ type: 'custom', customType: 'rpiv-todo-state', data: { tasks, nextId: tasks.length + 1 } });
+
+test('REQ-AGENT-317: Validator follows only its native manager and never toggles Loop or Goal', async t => {
+  const f = await fixture(t, { surface: 'chat', startupValidator: { state: 'paused', running: 0, queued: 0, tasks: [] } });
+  f.emit('codeflare:workflow:loop', { session: f.session, state: 'enabled' });
+  f.emit('codeflare:workflow:goal', { session: f.session, state: 'resumable' });
+  const states = () => {
+    const { validator, loop, goal } = f.workflow();
+    return [validator, loop, goal];
+  };
+  assert.deepEqual(states(), ['paused', 'enabled', 'resumable'], 'startup may report before the handoff listener claims the writer');
+  const before = f.workflow();
+  f.emit('codeflare:workflow:validator', validatorEvent(f.foreign.sessionManager, { running: 1 }));
+  f.emit('codeflare:workflow:validator', validatorEvent(f.session, { state: 'active', queued: 1 }));
+  assert.deepEqual(f.workflow(), before, 'identical transcript IDs do not authorize a different manager or an unknown state');
+  for (const state of ['enabled', 'paused', 'unavailable']) {
+    f.emit('codeflare:workflow:validator', validatorEvent(f.session, { state }));
+    assert.deepEqual(states(), [state, 'enabled', 'resumable']);
+  }
+  assert.equal(f.draft, 'unsent draft');
+  assert.deepEqual(f.appendedEntries, []);
+});
+
+test('REQ-AGENT-317: a last completed task stays accessible while checking and settles without a Todo tool call', async t => {
+  const task = { id: 1, subject: 'Publish', status: 'completed', blockedBy: [] };
+  const f = await fixture(t, { surface: 'chat', branch: [todoEntry(task)] });
+  assert.equal(f.workflow().todo, 'none');
+  const checking = validatorEvent(f.session, { running: 1, tasks: [{ id: 1, validation: 'checking' }] });
+  f.emit('codeflare:workflow:validator', checking);
+  assert.equal(f.workflow().todo, 'active');
+  const view = f.workflow().todoView;
+  assert.deepEqual(view.tasks, [{ ...task, validation: 'checking' }]);
+  f.emit('session_compact', {});
+  f.emit('codeflare:workflow:validator', checking);
+  assert.deepEqual(f.workflow().todoView, view, 'identical confirmed rows survive compaction and duplicate publication');
+  f.emit('codeflare:workflow:validator', validatorEvent(f.session, { tasks: [{ id: 1, validation: 'accepted' }] }));
+  assert.equal(f.workflow().todo, 'none');
+  assert.deepEqual(f.workflow().todoView.tasks, [{ ...task, validation: 'accepted' }]);
+  assert.notEqual(f.workflow().todoView.revision, view.revision);
+});
+
+test('REQ-AGENT-317/332: a conditional reopen rereads the same task beside live work and scopes the correction to this branch', async t => {
+  const a = { id: 1, subject: 'Fix redirect', status: 'completed', blockedBy: [] };
+  const b = { id: 2, subject: 'Review', status: 'in_progress', blockedBy: [] };
+  const removed = { id: 3, subject: 'Private removed', status: 'deleted' };
+  const f = await fixture(t, { surface: 'chat', branch: [todoEntry(a, b)] });
+  const emit = tasks => f.emit('codeflare:workflow:validator', validatorEvent(f.session, { tasks }));
+  emit([{ id: 1, validation: 'checking' }]);
+  const before = f.workflow().todoView;
+  const reopened = { ...a, status: 'pending' };
+  f.commitTodoEntry(todoEntry({ ...reopened, description: 'Private description', metadata: { validation: 'accepted' } }, b, removed));
+  const reason = 'Recheck the 302 response at /login.';
+  const correction = { id: 1, validation: 'reopened', reason };
+  f.emit('codeflare:workflow:validator', validatorEvent(f.foreign.sessionManager, { tasks: [correction] }));
+  assert.deepEqual(f.workflow().todoView, before, 'a foreign verdict cannot even trigger a reread');
+  emit([correction]);
+  const current = f.workflow().todoView;
+  assert.deepEqual(current.tasks, [{ ...reopened, validation: 'reopened', reason }, b]);
+  assert.doesNotMatch(JSON.stringify(f.workflow()), /Private/);
+  assert.equal(current.branchEpoch, before.branchEpoch);
+  assert.notEqual(current.revision, before.revision);
+  emit([{ id: 1, validation: 'unverified', reason: 'Missing HTTP trace.' }]);
+  const missing = f.workflow().todoView;
+  assert.deepEqual(missing.tasks, [{ ...reopened, validation: 'unverified', reason: 'Missing HTTP trace.' }, b]);
+  assert.notEqual(missing.revision, current.revision);
+  f.emit('session_tree', { oldLeafId: 'old', newLeafId: 'new' });
+  assert.notEqual(f.workflow().todoView.branchEpoch, current.branchEpoch);
+  assert.deepEqual(f.workflow().todoView.tasks, [reopened, b], 'same IDs on another branch cannot inherit corrections');
+  f.commitTodoEntry(todoEntry({ ...a, status: 'invalid' }));
+  emit([{ id: 1, validation: 'checking' }]);
+  assert.equal(f.workflow().todo, 'unavailable');
+  assert.equal(f.workflow().todoView.tasks, null, 'validation cannot revive a malformed native snapshot');
+});
+
+test('REQ-AGENT-317: an unavailable Validator exposes neither stale IDs nor arbitrary child data', async t => {
+  const task = { id: 1, subject: 'Review', status: 'pending', blockedBy: [] };
+  const f = await fixture(t, { surface: 'chat', branch: [todoEntry(task, { id: 2, subject: 'Private deleted task', status: 'deleted' })] });
+  assert.equal(f.workflow().validator, 'unavailable', 'no registered checker is not a confirmed pause');
+  const emit = overrides => f.emit('codeflare:workflow:validator', validatorEvent(f.session, overrides));
+  emit({ tasks: [{ id: 1, validation: 'reopened', reason: 'Check the response.' }] });
+  assert.equal(f.workflow().todoView.tasks[0].reason, 'Check the response.');
+  emit({ state: 'unavailable' });
+  assert.deepEqual(f.workflow().todoView.tasks, [task]);
+  for (const fields of [
+    { tasks: [{ id: 2, validation: 'reopened', reason: 'Private deleted reason' }, { id: 99, validation: 'unverified', reason: 'Private stale reason' }] },
+    { packet: 'Private evidence', tasks: [{ id: 1, validation: 'reopened', subject: 'Private substitution', child: 'Private text' }] },
+    { tasks: [{ id: 1, validation: 'Private verdict' }] },
+    { running: -1 }, { queued: 0.5 },
+  ]) {
+    emit(fields);
+    const report = f.workflow();
+    assert.doesNotMatch(JSON.stringify(report), /Private/);
+    assert.deepEqual(report.todoView.tasks?.map(({ id, subject }) => ({ id, subject })), [{ id: 1, subject: 'Review' }]);
+    assert.deepEqual([report.running, report.queued], [undefined, undefined]);
+  }
+});
+
+test('REQ-AGENT-317: validation follows the observed snapshot, not a recycled ID', async t => {
+  const task = { id: 1, subject: 'Publish', status: 'completed', blockedBy: [] };
+  const f = await fixture(t, { surface: 'chat', branch: [todoEntry(task)] });
+  const publish = () => f.emit('codeflare:workflow:validator', validatorEvent(f.session, {
+    tasks: [{ id: 1, validation: 'unverified', reason: 'Missing receipt' }],
+  }));
+  publish();
+  assert.equal(f.workflow().todo, 'active');
+  f.commitTodoEntry(todoEntry());
+  f.commitTodoEntry(todoEntry(task));
+  f.emit('tool_result', { toolName: 'todo' });
+  assert.deepEqual(f.workflow().todoView.tasks, [task]);
+  assert.equal(f.workflow().todo, 'none');
+  publish();
+  assert.equal(f.workflow().todoView.tasks[0].reason, 'Missing receipt');
+});
+
+test('REQ-AGENT-317: a verdict without a native snapshot cannot attach to a future task', async t => {
+  const f = await fixture(t, { surface: 'chat' });
+  const task = { id: 1, subject: 'New task', status: 'pending', blockedBy: [] };
+  const publish = () => f.emit('codeflare:workflow:validator', validatorEvent(f.session, {
+    tasks: [{ id: 1, validation: 'unverified', reason: 'Need a receipt' }],
+  }));
+  publish();
+  f.commitTodoEntry(todoEntry(task));
+  f.emit('tool_result', { toolName: 'todo' });
+  assert.deepEqual(f.workflow().todoView.tasks, [task]);
+  f.session.getLeafId = () => 'target';
+  publish();
+  f.emit('session_tree', { oldLeafId: 'prior', newLeafId: 'target' });
+  assert.equal(f.workflow().todoView.tasks[0].reason, 'Need a receipt', 'Validator may receive the target branch first');
+  f.emit('session_tree', { oldLeafId: 'target', newLeafId: 'another' });
+  assert.deepEqual(f.workflow().todoView.tasks, [task]);
+});
+
+test('REQ-AGENT-317: private validation reasons are single-line, bounded and included in the Todo byte limit', async t => {
+  const task = { id: 1, subject: 'Review', status: 'pending', blockedBy: [] };
+  const f = await fixture(t, { surface: 'chat', branch: [todoEntry(task)] });
+  const publish = reason => f.emit('codeflare:workflow:validator', validatorEvent(f.session, {
+    tasks: [{ id: 1, validation: 'unverified', reason }],
+  }));
+  for (const reason of ['x'.repeat(241), 'a\nb', 'a\u202eb', 'a\u2028b', { details: 'private' }]) {
+    publish(reason);
+    assert.deepEqual(f.workflow().todoView.tasks, [{ ...task, validation: 'unverified' }]);
+  }
+  publish('x'.repeat(240));
+  assert.equal(f.workflow().todoView.tasks[0].reason.length, 240);
+  f.commitTodoEntry(todoEntry({ ...task, subject: 'a'.repeat(65_300) }));
+  publish('x'.repeat(240));
+  assert.equal(f.workflow().todoView.tasks, null);
+});
+
+test('REQ-AGENT-334: Validator and background agents contribute independent counts through resume and settlement', async t => {
+  const startupValidator = { state: 'enabled', running: 1, queued: 2, tasks: [] };
+  const f = await fixture(t, { surface: 'chat', startupValidator });
+  const counts = () => [f.workflow().running, f.workflow().queued];
+  assert.deepEqual(counts(), [1, 2]);
+  const agent = { isBackground: true, status: 'queued', description: 'Private agent' };
+  f.agents.push(agent, { isBackground: false, status: 'running' });
+  f.emit('subagents:created', agent);
+  assert.deepEqual(counts(), [1, 3]);
+  await f.resume();
+  assert.deepEqual(counts(), [1, 3], 'restored work is counted once');
+  agent.status = 'running';
+  f.emit('subagents:resuming', agent);
+  assert.deepEqual(counts(), [2, 2]);
+  f.emit('codeflare:workflow:validator', validatorEvent(f.session, { queued: 1 }));
+  assert.deepEqual(counts(), [1, 1]);
+  agent.status = 'completed';
+  f.emit('subagents:resumed', agent);
+  assert.deepEqual(counts(), [0, 1]);
+  f.emit('codeflare:workflow:validator', validatorEvent(f.session));
+  assert.deepEqual(counts(), [undefined, undefined]);
+  assert.doesNotMatch(JSON.stringify(f.workflow()), /Private agent/);
 });
 
 test('REQ-AGENT-317: publishes committed Todo state on tool results and resumes from the same branch', async t => {

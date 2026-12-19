@@ -9,8 +9,19 @@ const layouts = [
   {
     path: 'src/index.ts',
     pristine: '3c40ea414c1afbc9ed79e430f9c7b68597f1efa3e0c48ff727bd2377cf64170a',
-    prepared: '21117ccc9b2096267d935a0fa8d3c357ddb4d0ba68f3bc1dce4de3a513e74479',
+    prepared: 'fb89c8166b2d5dd94515fe2242fda1c56e64c67a52aa8623bae06410597447eb',
     replacements: [
+      ['  const limiter = new ConcurrencyLimiter(() => settings.maxConcurrent);',
+        `  const limiter = new ConcurrencyLimiter(() => settings.maxConcurrent);
+  // The tool-free validator uses the same FIFO and capacity as background
+  // subagents, but does not publish a second subagent result or transcript.
+  const key = Symbol.for("codeflare.pi.validatorQueue");
+  const queues = ((globalThis as any)[key] ??= new WeakMap());
+  pi.on("session_start", (_event, ctx) => {
+    queues.set(ctx.sessionManager, limiter.schedule.bind(limiter));
+    pi.events.emit("codeflare:validator-queue-ready", ctx.sessionManager);
+  });
+  pi.on("session_shutdown", (_event, ctx) => { queues.delete(ctx.sessionManager); });`],
       [`  // Gate nudge delivery on the parent's agent run. agent_settled fires exactly
   // once per run (from a finally block, so it also covers error and abort),
   // whereas agent_end fires once per run segment — retries, auto-compaction and

@@ -8,7 +8,7 @@ import { createOverlayPosition } from '../lib/overlay-position';
 import { SessionAgentChoices } from './CreateSessionDialog';
 import type { MultiViewWorkspace, SessionWithStatus, AgentType, TabConfig } from '../types';
 import { sessionStore } from '../stores/session';
-import { isCodeSession, orderedSessionCards, isShutdownInProgress, isVibeSession, recoveryDeleteFence, sessionCardStatus } from '../lib/session-presentation';
+import { isCodeSession, orderedSessionCards, isShutdownInProgress, isVibeSession, recoveryDeleteFence, seedBlocksResume, sessionCardStatus } from '../lib/session-presentation';
 import { generateSessionName } from '../lib/session-utils';
 import '../styles/session-dropdown.css';
 
@@ -168,7 +168,7 @@ const SessionDropdown: Component<SessionDropdownProps> = (props) => {
   };
 
   const handleCardSelect = (session: SessionWithStatus) => {
-    if (isShutdownInProgress(session.shutdownPhase)) return;
+    if (isShutdownInProgress(session.shutdownPhase) || seedBlocksResume(session, sessionStore)) return;
     if (selectingMultiView()) {
       toggleMultiViewSession(session);
       return;

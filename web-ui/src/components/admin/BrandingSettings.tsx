@@ -1,7 +1,8 @@
 import { type Component, Show, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
 import { brandColorPattern, brandTitlePattern, getBranding, resetDashboardTips, saveBranding, type Branding, type BrandingPatch } from '../../api/branding';
 import { apiErrorMessage } from '../../api/fetch-helper';
-import { applyBranding } from '../../lib/brand';
+import { defaultUiScale, uiScales } from '../../../../src/lib/brand-fonts';
+import { applyBranding, branding, terminalFontFamily } from '../../lib/brand';
 import { normalizeBrandIcon } from '../../lib/brand-icon';
 import './BrandingSettings.css';
 
@@ -27,6 +28,7 @@ const BrandingSettings: Component = () => {
   const [current, setCurrent] = createSignal<Branding>();
   const [title, setTitle] = createSignal('');
   const [font, setFont] = createSignal<Branding['fontFamily']>('');
+  const [scale, setScale] = createSignal<Branding['uiScale']>(defaultUiScale);
   const [color, setColor] = createSignal('');
   const [tipsDefault, setTipsDefault] = createSignal(false);
   const [resettingTips, setResettingTips] = createSignal(false);
@@ -51,6 +53,7 @@ const BrandingSettings: Component = () => {
     if (!saved) return changes;
     if (title().trim() !== saved.title) changes.title = title().trim();
     if (color().toUpperCase() !== saved.accentColor.toUpperCase()) changes.accentColor = color();
+    if (scale() !== saved.uiScale) changes.uiScale = scale();
     if (font() !== saved.fontFamily) changes.fontFamily = font();
     if (tipsDefault() !== saved.tipsDefault) changes.tipsDefault = tipsDefault();
     const upload = icon();
@@ -72,6 +75,7 @@ const BrandingSettings: Component = () => {
     setTitle(settings.title);
     setColor(settings.accentColor);
     setFont(settings.fontFamily);
+    setScale(settings.uiScale);
     setTipsDefault(settings.tipsDefault);
     setIcon(undefined);
     setCurrent(settings);
@@ -159,11 +163,25 @@ const BrandingSettings: Component = () => {
             onChange={event => { edited(); setFont(event.currentTarget.value as Branding['fontFamily']); }}>
             {Object.entries(fontLabels).map(([id, label]) => <option value={id}>{label}</option>)}
           </select>
-          <div class="admin-branding-sample" role="group" aria-label="Font preview" data-brand-font={font()}>
+          <span id="branding-font-help" class="admin-help-text">Terminal uses your chosen monospace font or JetBrains Mono for proportional fonts.</span>
+        </div>
+        <div class="admin-form-field">
+          <label for="branding-scale">UI scale</label>
+          <select id="branding-scale" value={String(scale())} aria-describedby="branding-scale-help"
+            onChange={event => {
+              const value = uiScales.find(item => String(item) === event.currentTarget.value);
+              if (value) { edited(); setScale(value); }
+            }}>
+            {uiScales.map(value => <option value={String(value)}>{value}%{value === defaultUiScale ? ' (default)' : ''}</option>)}
+          </select>
+          <span id="branding-scale-help" class="admin-help-text">Sizes the interface, Vibe and Terminal for everyone. Reload other tabs after saving.</span>
+          <div class="admin-branding-sample" role="group" aria-label="Font preview" data-brand-font={font()}
+            style={{ 'font-size': `${0.875 * scale() / branding().uiScale}rem` }}>
             <strong>{title().trim() || 'CODEFLARE'}</strong>
             <span>Aa Bb Cc · 0123456789</span>
+            <span class="admin-branding-terminal" role="group" aria-label="Terminal preview"
+              style={{ 'font-family': terminalFontFamily(font()) }}>$ git status</span>
           </div>
-          <span id="branding-font-help" class="admin-help-text">Applies to all users. Text sizes stay the same.</span>
         </div>
         <div class="admin-form-field">
           <label for="branding-color">Background color</label>

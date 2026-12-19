@@ -87,7 +87,8 @@ test('REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed 
   }, { cwd, agentDir, sessionManager });
 
   let replies = 0;
-  let blockNextTurn = false;
+  const batches = [];
+  const wait = (id, reason) => ({ type: 'toolCall', id, name: 'todo_loop_block', arguments: { reason } });
   const deliveredContinuations = new Set();
   const notifications = [];
   async function bind(session, mode) {
@@ -100,12 +101,10 @@ test('REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed 
       }
       replies++;
       const stream = createAssistantMessageEventStream();
-      const blocking = blockNextTurn;
-      blockNextTurn = false;
+      const batch = batches.shift();
       const message = {
-        role: 'assistant', content: blocking ? [{ type: 'toolCall', id: 'loop-wait-fixture', name: 'todo_loop_block',
-          arguments: { reason: 'Waiting for an external check' } }] : [{ type: 'text', text: 'Synthetic reply' }], api: model.api,
-        provider: model.provider, model: model.id, stopReason: blocking ? 'toolUse' : 'stop', timestamp: Date.now(),
+        role: 'assistant', content: batch ?? [{ type: 'text', text: 'Synthetic reply' }], api: model.api,
+        provider: model.provider, model: model.id, stopReason: batch ? 'toolUse' : 'stop', timestamp: Date.now(),
         usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
           cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
       };
@@ -181,13 +180,37 @@ test('REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed 
     expectState(embedded.session, 'enabled');
     await status(embedded.session, 'active');
     embedded.session.setActiveToolsByName([...new Set([...embedded.session.getActiveToolNames(), 'todo_loop_block'])]);
-    blockNextTurn = true;
+    batches.push([wait('loop-wait-fixture', 'Waiting for an external check')]);
     notifications.length = 0;
     await prompt(embedded.session, 1);
     assert.ok(notifications.includes('loop: waiting: Waiting for an external check'));
     expectState(embedded.session, 'enabled');
     await status(embedded.session, 'waiting');
     await prompt(embedded.session, 2);
+    await t.test('REQ-AGENT-302: only a standalone block announces a wait and sibling work survives', async () => {
+      writeFileSync(join(cwd, 'progress.txt'), 'Checks finished');
+      const read = { type: 'toolCall', name: 'read', arguments: { path: 'progress.txt' } };
+      const session = embedded.session;
+      session.setActiveToolsByName([...new Set([...session.getActiveToolNames(), 'read'])]);
+      for (const order of ['first', 'last', 'two-blocks']) {
+        const mixed = [wait(`premature-${order}`, 'Unconfirmed wait'), { ...read, id: `read-${order}` }];
+        if (order === 'last') mixed.reverse();
+        if (order === 'two-blocks') mixed[1] = wait('second-premature', 'Also unconfirmed');
+        notifications.length = 0;
+        batches.push(mixed, [wait(`final-${order}`, 'Please confirm the result.')]);
+        await prompt(session, 2);
+        assert.deepEqual(notifications.filter(text => text.startsWith('loop: waiting:')), ['loop: waiting: Please confirm the result.']);
+        const results = session.sessionManager.getBranch().filter(entry => entry.type === 'message'
+          && entry.message.role === 'toolResult').map(entry => entry.message);
+        const result = id => results.find(message => message.toolCallId === id);
+        if (order !== 'two-blocks') assert.match(result(`read-${order}`).content[0].text, /Checks finished/);
+        assert.match(result(`premature-${order}`).content[0].text, /alone/);
+        await status(session, 'waiting');
+      }
+      // The on-demand tool description is the handoff contract presented to the model.
+      const description = session.getAllTools().find(tool => tool.name === 'todo_loop_block').description;
+      assert.match(description, /alone.*final.*do not repeat.*chat/i);
+    });
     await embedded.session.prompt('/todoloop pause');
     expectState(embedded.session, 'paused');
     await status(embedded.session, 'PAUSED', '/loop status');
@@ -213,7 +236,7 @@ test('REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed 
   }
 });
 
-test('REQ-AGENT-302: blocking displays a short Loop notice with the reason', async (t) => {
+async function preparedLoop(t, entries) {
   const { home, pkg } = fixture(t);
   const result = transform(pkg);
   assert.equal(result.status, 0, result.stderr);
@@ -228,22 +251,79 @@ test('REQ-AGENT-302: blocking displays a short Loop notice with the reason', asy
     configPath: join(home, 'config.json'), killSwitchGlobal: join(home, 'loop-off'),
   });
   const notices = [];
+  const ctx = { cwd: home, sessionManager: { getBranch: () => entries }, ui: { notify: (text, level) => notices.push([text, level]) } };
+  const resume = () => commands.get('todoloop').handler('resume', ctx);
+  const settle = (toolResults = []) => handlers.get('turn_end')({ outcome: 'completed', entries, toolResults }, ctx);
+  const block = reason => {
+    const call = { type: 'toolCall', id: `block-${entries.length}`, name: 'todo_loop_block', arguments: { reason } };
+    entries.push({ type: 'message', id: `turn-${entries.length}`, message: { role: 'assistant', content: [call] } });
+    return tools.get(call.name).execute(call.id, call.arguments, undefined, undefined, ctx);
+  };
+  const status = () => commands.get('todoloop').handler('status', ctx);
+  return { resume, settle, status, block, notices };
+}
+
+const nativeTodo = status => ({ type: 'custom', customType: 'rpiv-todo-state', data: {
+  tasks: [{ id: 1, subject: 'Check layout', status }], nextId: 2,
+} });
+const legacyTodo = status => ({ type: 'message', message: {
+  role: 'toolResult', toolName: 'todo', details: nativeTodo(status).data,
+} });
+for (const [title, history, open, total = 1] of [
+  ['a reopened native task wins over a delayed completion result',
+    [nativeTodo('completed'), nativeTodo('pending'), legacyTodo('completed')], 1],
+  ['a completed native task stops despite a later pending result',
+    [nativeTodo('pending'), nativeTodo('completed'), legacyTodo('pending')], 0],
+  ['a native clear wins over a lagging open result',
+    [{ type: 'custom', customType: 'rpiv-todo-state', data: { tasks: [], nextId: 1 } }, legacyTodo('pending')], 0, 0],
+  ['without native snapshots the latest legacy result still drives continuation',
+    [legacyTodo('completed'), legacyTodo('pending')], 1],
+]) {
+  test(`REQ-AGENT-111 AC4–5: ${title}`, async t => {
+    const entries = [...history, { type: 'message', id: 'next', message: { role: 'user', content: 'Continue.' } }];
+    const before = structuredClone(entries);
+    const loop = await preparedLoop(t, entries);
+    await loop.resume();
+    const decision = await loop.settle();
+    await loop.status();
+    assert.deepEqual(entries, before, 'Loop must not rewrite branch history');
+    assert.equal(decision?.continue === true, open > 0);
+    assert.match(loop.notices.at(-1)[0], new RegExp(`tasks open: ${open} of ${total}`));
+  });
+}
+
+test('REQ-AGENT-302: blocking displays a short Loop notice with the reason', async (t) => {
   const entries = [
     { type: 'message', id: 'request', message: { role: 'user', content: 'Finish the open task.' } },
     { type: 'custom', customType: 'rpiv-todo-state', data: { tasks: [{ id: 1, subject: 'Open task', status: 'pending' }] } },
   ];
-  const ctx = { cwd: home, sessionManager: { getBranch: () => entries }, ui: { notify: (text, level) => notices.push([text, level]) } };
-  const resume = () => commands.get('todoloop').handler('resume', ctx);
-  const settle = (toolResults = []) => handlers.get('turn_end')({ outcome: 'completed', entries, toolResults }, ctx);
+  const { block, resume, settle, notices } = await preparedLoop(t, entries);
   const waitNotice = [['loop: waiting: Waiting for exact-head CI.', 'info']];
-  const block = reason => tools.get('todo_loop_block').execute('fixture', { reason }, undefined, undefined, ctx);
   assert.notEqual((await block('Waiting for exact-head CI.')).terminate, true, 'a paused loop must not end the turn');
   await resume();
   notices.length = 0;
   assert.notEqual((await block('')).terminate, true, 'an invalid reason must not end the turn');
-  await block('Waiting for exact-head CI.');
+  const result = await block('Waiting for exact-head CI.');
+  assert.equal(result.terminate, true);
+  const { workflowResultRenderer } = await import('../../image/pi-web/codeflare-chrome/browser/status-bars.js');
+  const renderer = workflowResultRenderer(String.raw).resolve('todo_loop_block');
+  assert.equal(renderer.placement, 'standalone');
+  const render = (status, resultText = result.content[0].text) => renderer.render({ entry: {
+    status, resultText, args: { reason: 'Unconfirmed' },
+  } });
+  assert.match(render('success'), /Waiting for exact-head CI\./);
+  assert.doesNotMatch(render('success'), /Waiting<|Waiting ·/);
+  assert.doesNotMatch(render('success'), /Unconfirmed/);
+  const eventsOnly = render('success', 'The todo loop is not running in this session, so there is nothing to block.');
+  assert.match(eventsOnly, /Events/);
+  assert.doesNotMatch(eventsOnly, /Unconfirmed|Waiting for exact-head CI|nothing to block/);
+  for (const status of ['pending', 'running', 'error']) assert.equal(render(status), eventsOnly);
+  assert.equal(render('success', 'Not waiting. Call alone.'), eventsOnly);
   assert.deepEqual(notices, waitNotice);
   assert.equal((await settle([{ toolName: 'todo_loop_block' }]))?.continue, undefined, 'blocking must not wake the loop');
+  entries.push(nativeTodo('completed'), nativeTodo('pending'), legacyTodo('completed'));
+  assert.equal((await settle())?.continue, undefined, 'a reopen cannot release an independent CI wait');
+  assert.deepEqual(notices, waitNotice, 'a reopened task must not repeat the wait notice');
   await resume();
   notices.length = 0;
   assert.equal((await settle())?.continue, undefined, 'resume alone must not clear the pending wait');
@@ -258,6 +338,8 @@ test('REQ-AGENT-111: Todo Loop transform fails closed on version, entrypoint or 
   const original = readFileSync(manifest, 'utf8');
   const entrypoint = join(pkg, 'src/index.ts');
   const source = readFileSync(entrypoint, 'utf8');
+  const state = join(pkg, 'src/state.ts');
+  const pristineState = readFileSync(state, 'utf8');
   const reject = (expected) => {
     const result = transform(pkg);
     assert.equal(result.status, 1);
@@ -271,4 +353,9 @@ test('REQ-AGENT-111: Todo Loop transform fails closed on version, entrypoint or 
   writeFileSync(entrypoint, `${source}\n// unrelated source drift\n`);
   reject(/source digest/i);
   assert.equal(readFileSync(entrypoint, 'utf8'), `${source}\n// unrelated source drift\n`, 'rejection must not write the candidate');
+  assert.equal(readFileSync(state, 'utf8'), pristineState);
+  writeFileSync(entrypoint, source);
+  writeFileSync(state, `${pristineState}\n// unrelated source drift\n`);
+  reject(/source digest/i);
+  assert.equal(readFileSync(entrypoint, 'utf8'), source, 'reject reader drift before writing the entrypoint');
 });

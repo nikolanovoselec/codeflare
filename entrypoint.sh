@@ -1372,6 +1372,23 @@ relay_managed_pi_extensions() {
     # tree above would leak advanced-only extensions into default sessions.
     local added=0 bake_ext="${AGENT_SEED_BAKE_DIR:-/opt/codeflare/agent-seed-bake}/${SESSION_MODE:-default}/.pi/agent/extensions"
     if [ -d "$bake_ext" ]; then
+        # Pi discovers the validator by directory. Only its three declared
+        # files are ours; install dependencies before publishing the factory.
+        if [ -f "$bake_ext/todo-validator/index.ts" ]; then
+            local module_dir="$dest/todo-validator" source
+            if [ -L "$dest" ] || [ -L "$module_dir" ] || ! mkdir -p "$module_dir"; then
+                echo '[entrypoint] ERROR: unsafe Pi Validator directory' >&2
+                return 1
+            fi
+            for base in packet.ts agent.ts index.ts; do
+                source="$bake_ext/todo-validator/$base"
+                if [ -f "$module_dir/$base" ]; then source="$warm_src/todo-validator/$base"; fi
+                if [ ! -f "$source" ] || [ -L "$module_dir/$base" ] || ! cp --remove-destination -T "$source" "$module_dir/$base"; then
+                    echo '[entrypoint] ERROR: incomplete Pi Validator module' >&2
+                    return 1
+                fi
+            done
+        fi
         for f in "$bake_ext"/*.ts; do
             [ -e "$f" ] || continue
             base="$(basename "$f")"

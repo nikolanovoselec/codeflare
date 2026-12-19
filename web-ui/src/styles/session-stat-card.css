@@ -181,17 +181,17 @@
 }
 
 /* Three bands: identity, resources, then transcript size and repos.
-   At default scale three 18px lines, two 16px gaps and two 19px insets fit 124px. */
+   Three lines, two gaps and both insets scale together. */
 .stat-card.session-stat-card {
   container-type: inline-size;
   flex: none;
   box-sizing: border-box;
   min-inline-size: 0;
-  min-block-size: 124px;
-  --band-gap: 16px;
+  min-block-size: 7.75rem;
+  --band-gap: 1rem;
   --notice-space: var(--band-gap);
   gap: var(--band-gap);
-  padding: 19px 16px;
+  padding: 1.1875rem 1rem;
   border: 1px solid #555;
   border-radius: 8px;
   background: transparent;
@@ -356,7 +356,7 @@
 
 /* Trade the two gaps and bottom inset for the footer, keeping the header fixed. */
 .stat-card.session-stat-card--recovery {
-  --notice-space: calc(2 * var(--band-gap) + 19px - 44px);
+  --notice-space: calc(2 * var(--band-gap) + 1.1875rem - 44px);
   gap: 0;
   padding-bottom: 0;
 }
@@ -366,7 +366,7 @@
   z-index: 2;
   flex: none;
   min-block-size: 44px;
-  margin-inline: -16px;
+  margin-inline: -1rem;
   padding: 0;
   border: none;
   border-radius: 0 0 7px 7px;

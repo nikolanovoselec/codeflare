@@ -84,7 +84,7 @@ Severity: HIGH `dual-narrative-adr`. No mechanical auto-fix; the supersedure dec
 
 ## Layout conformance
 
-The canonical SDD layout (single source of truth) is defined in `spec-driven-development` § "Spec structure (nested layout, canonical)". The layout is EXHAUSTIVE: standard lanes, `api-reference-*`, and project lanes explicitly indexed by `documentation/README.md` are allowed; everything else is a violation.
+The canonical SDD layout (single source of truth) is defined in `spec-driven-development/references/requirements.md` § "Spec structure (nested layout, canonical)". The layout is EXHAUSTIVE: standard lanes, `api-reference-*`, and project lanes explicitly indexed by `documentation/README.md` are allowed; everything else is a violation.
 
 Detection (one walk, on every PR-boundary review and on `scope=all`):
 1. List every file under `sdd/` and `documentation/`.

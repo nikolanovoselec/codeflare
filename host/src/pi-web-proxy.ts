@@ -9,6 +9,13 @@ import type { PiWebRuntime } from './pi-web-runtime.js';
 const hostname = '127.0.0.1';
 const root = `http://${hostname}:${PI_WEB_PORT}`;
 const maxBody = 1024 * 1024;
+// Fetch the pinned client’s late-discovered imports with its entry chunks.
+// Relative hints retain the browser’s session, generation and attachment scope.
+const startupLinks = [
+  'icu/intl-messageformat.js', 'icu/@formatjs/icu-messageformat-parser.js',
+  'icu/@formatjs/fast-memoize.js', 'icu/@formatjs/icu-skeleton-parser.js',
+  'marked.esm.js', 'csstree.esm.js',
+].map(path => `<./pi-web-dependencies/${path}>; rel=preload; as=script; crossorigin`).join(', ');
 // Pinned stock unread catalog: 1,000 rows, up to 32 KiB cwd, 512-char ID,
 // and 64-char timestamp per row. Allow six bytes per UTF-16 unit for JSON escaping.
 const maxUnreadSnapshotBytes = 1000 * (6 * (32 * 1024 + 512 + 64) + 128) + 4096;
@@ -155,31 +162,39 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
 
   // Keep only a digest per requester; task data stays in the validated writer view.
   const todoDigest = (tasks: unknown[]) => createHash('sha256').update(JSON.stringify(tasks)).digest('hex');
-  type AttentionView = { attachment: string | undefined; sent?: string; refreshPending?: boolean;
+  type WorkflowVersion = 1 | 2;
+  type TodoView = NonNullable<NonNullable<ReturnType<PiWebRuntime['workflowState']>>['todoView']>;
+  const projectTasks = (tasks: NonNullable<TodoView['tasks']>, version: WorkflowVersion) => version === 2 ? tasks
+    : tasks.map(({ id, subject, status, blockedBy }) => ({ id, subject, status, blockedBy }));
+  type AttentionView = { version: WorkflowVersion; attachment: string | undefined; sent?: string; refreshPending?: boolean;
     todo?: { requestId: string; revision: string | null; branchEpoch?: string; digest?: string } };
   const attentionClients = new Map<WebSocket, AttentionView>();
   function updateWorkflowState(only?: WebSocket, refresh = false): void {
     if (!attentionClients.size) return;
     const attachment = runtime.attachment;
     const state = runtime.workflowState(attachment);
-    const snapshot = state && JSON.stringify({ type: 'workflow-state', ...state.flags });
+    const flags = state?.flags;
     const next = state?.todoView;
-    let nextDigest: string | undefined;
+    const digests: Partial<Record<WorkflowVersion, string>> = {};
     const deliver = (client: WebSocket, view: AttentionView) => {
       if (client.readyState !== WebSocket.OPEN) return;
       if (view.attachment !== attachment || client.bufferedAmount > maxBody) {
         client.terminate();
         return;
       }
+      const snapshot = flags && JSON.stringify({ type: 'workflow-state', todo: flags.todo,
+        validator: view.version === 2 ? flags.validator : undefined,
+        loop: flags.loop, goal: flags.goal, running: flags.running, queued: flags.queued });
       if (!snapshot) {
         // The requesting client already cleared its flags. A one-off refresh
         // must not turn a missing read into a second popup-driven reconnect.
         if (refresh) { view.refreshPending = true; return; }
         if (view.sent) { client.terminate(); return; }
       }
-      if (view.todo && (view.todo.revision !== (next?.revision ?? null) || view.todo.branchEpoch !== next?.branchEpoch)) {
+      if (view.todo && (view.todo.revision !== (next?.revision ?? null) || view.todo.branchEpoch !== next?.branchEpoch
+        || !!view.todo.digest !== !!next?.tasks)) {
         if (next?.tasks && next.branchEpoch && view.todo.branchEpoch === next.branchEpoch
-          && view.todo.digest === (nextDigest ??= todoDigest(next.tasks))) {
+          && view.todo.digest === (digests[view.version] ??= todoDigest(projectTasks(next.tasks, view.version)))) {
           view.todo.revision = next.revision;
         } else {
           client.send(JSON.stringify({ type: 'todo-invalidated', requestId: view.todo.requestId }));
@@ -461,6 +476,15 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
           if (commandName === 'clone' || commandName === 'fork') {
             send(res, 409, { error: 'Command would leave the active Chat conversation' }); return;
           }
+          if (commandName === 'validator') {
+            if (url.search || Object.keys(data).length !== 2 || (data.text !== '/validator resume' && data.text !== '/validator pause')) {
+              send(res, 400, { error: 'Invalid Validator command' }); return;
+            }
+            if (req.headers.origin !== origin || !runtime.handoff.permits('chat', 'work')
+              || runtime.workflowState(attachment)?.flags.validator !== (data.text === '/validator resume' ? 'paused' : 'enabled')) {
+              send(res, 409, { error: 'Validator state is not current' }); return;
+            }
+          }
         }
         body = JSON.stringify(data);
       }
@@ -570,6 +594,10 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
       if (!result.statusCode) throw new Error('Missing stock Chat HTTP status');
       const headers: http.OutgoingHttpHeaders = { 'Cache-Control': 'no-store' };
       if (result.headers['content-type']) headers['content-type'] = result.headers['content-type'];
+      if (req.method === 'GET' && url.pathname === '/' && result.statusCode === 200
+        && result.headers['content-type']?.split(';')[0].trim().toLowerCase() === 'text/html') {
+        headers.link = startupLinks;
+      }
       const policy = result.headers['content-security-policy'];
       if (policy) headers['content-security-policy'] = Array.isArray(policy) ? policy.join(', ') : policy;
       const framing = result.headers['x-frame-options'];
@@ -704,7 +732,8 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
     const path = url && browserPath(url.pathname);
     if (path === '/_attention') {
       const session = options.attentionSession?.();
-      if (!session || !origin || req.headers.origin !== origin || url?.search || !runtime.ready
+      const version = url?.search === '?cfWorkflow=2' ? 2 : 1;
+      if (!session || !origin || req.headers.origin !== origin || (url?.search && version !== 2) || !runtime.ready
         || !runtime.handoff.permits('chat', 'read')) {
         socket.end('HTTP/1.1 409 Conflict\r\nConnection: close\r\n\r\n');
         return;
@@ -731,9 +760,10 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
               if (client.bufferedAmount > maxBody) { client.terminate(); return; }
               const todo = runtime.workflowState(attachment)?.todoView;
               const revision = todo?.revision ?? null;
+              const tasks = todo?.tasks ? projectTasks(todo.tasks, view.version) : null;
               view.todo = { requestId: message.requestId, revision, branchEpoch: todo?.branchEpoch,
-                digest: todo?.branchEpoch && todo.tasks ? todoDigest(todo.tasks) : undefined };
-              client.send(JSON.stringify({ type: 'todo-list', requestId: message.requestId, revision, tasks: todo?.tasks ?? null }));
+                digest: tasks ? todoDigest(tasks) : undefined };
+              client.send(JSON.stringify({ type: 'todo-list', requestId: message.requestId, revision, tasks }));
               return;
             }
             if (!message || typeof message.eventId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(message.eventId)) return;
@@ -746,7 +776,7 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
           } catch { /* Invalid frames do not affect the queue. */ }
         });
         session.attachAttentionClient(client);
-        attentionClients.set(client, { attachment });
+        attentionClients.set(client, { attachment, version });
         client.once('close', () => attentionClients.delete(client));
         updateWorkflowState(client);
       });

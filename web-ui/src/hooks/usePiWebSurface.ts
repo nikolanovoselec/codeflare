@@ -11,7 +11,8 @@ export function isPiWebSwitchPending(status?: PiWebStatus): boolean {
 }
 
 /** A read-only observer by default, scoped to the selected session generation. */
-export function createPiWebSurface(sessionId: string, generation: number, onDefinitiveRejection?: (requestId: string) => void) {
+export function createPiWebSurface(sessionId: string, generation: number, onDefinitiveRejection?: (requestId: string) => void,
+  onReadConflict?: () => void) {
   const [status, setStatus] = createSignal<PiWebStatus>();
   const [unavailable, setUnavailable] = createSignal(false);
   const [showUnavailable, setShowUnavailable] = createSignal(false);
@@ -60,6 +61,7 @@ export function createPiWebSurface(sessionId: string, generation: number, onDefi
         // already-open composer. Keep the mutation guard immediate.
         if (!settledChat || !transient || unavailable()) setShowUnavailable(true);
         setUnavailable(true);
+        if (error instanceof ApiError && error.status === 409) onReadConflict?.();
       }
     } finally {
       if (!current.signal.aborted && !isHidden()) {

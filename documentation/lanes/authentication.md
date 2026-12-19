@@ -389,6 +389,10 @@ For REQ-AUTH-003 AC1, open a protected application page and API endpoint on the 
 
 ### Provisioning and onboarding acceptance
 
+After live authentication, GitHub and Cloudflare connections started in [Guided Setup](../../sdd/spec/authentication.md#req-auth-015-guided-onboarding-flow) (AC1, AC5) return to `/app/onboarding` only with valid, unused, bucket-bound state. This also applies when users reopen setup manually. The signed state selects a fixed route, never a caller-supplied URL. Cloudflare account selection stays on the setup card.
+
+[Subscription cards](../../sdd/spec/authentication.md#req-auth-025-guided-setup-agent-subscription-cards) follow the profile’s `allowedAgents`. Bash, unavailable agents and unknown profiles produce no links. Continue and Skip remain available without cards.
+
 For REQ-AUTH-007 AC3/AC5 and REQ-AUTH-015 AC3/AC4, use existing approved pending, first-time-active and onboarding-complete SaaS identities. Sign in normally: pending must reach subscriptions; first-time active must reach Guided Setup. With separate write approval, complete onboarding and sign in again; the completed identity must not return to onboarding. Pass only if all transitions occur. Missing states or completion prerequisites remain unverified; this check authorizes no KV edits, payment, provider connection or entitlement changes.
 
 For [REQ-AUTH-021](../../sdd/spec/authentication.md#req-auth-021-onboarding-mode-sign-in-choices-and-access-request-flow) AC3, compare retained SaaS and Enterprise sign-in records with onboarding configured: neither may enter the onboarding access-request branch or stamp a request through it. The route fixture covers the SaaS case. For AC6, the first-request and retry fixtures cover normal mail delivery and suppression after stamping; the separate error handlers establish the failure branches in source, not executed mail-failure evidence. <!-- @impl: src/routes/github-auth.ts::onboardingAccessRequest -->

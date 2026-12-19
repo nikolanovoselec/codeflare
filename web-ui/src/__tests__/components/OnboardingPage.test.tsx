@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, within } from '@solidjs/testing-library';
 import OnboardingPage from '../../components/OnboardingPage';
-import { getPreferences, updatePreferences } from '../../api/client';
+import { getPreferences, getUser, updatePreferences } from '../../api/client';
 
 // api/client: only the non-connect endpoints OnboardingPage still uses.
 vi.mock('../../api/client', () => ({
   markOnboardingComplete: vi.fn().mockResolvedValue(undefined),
+  getUser: vi.fn(),
   getPreferences: vi.fn().mockResolvedValue(null),
   updatePreferences: vi.fn().mockResolvedValue(undefined),
 }));
@@ -37,6 +38,10 @@ describe('OnboardingPage / REQ-AUTH-015 (onboarding-mode public landing page)', 
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(getPreferences).mockResolvedValue({});
+    vi.mocked(getUser).mockResolvedValue({
+      authenticated: true, email: 'test@example.com', bucketName: 'test',
+      allowedAgents: ['claude-code', 'codex', 'antigravity', 'copilot', 'opencode', 'pi', 'bash'],
+    });
     mockGetGithubStatus.mockResolvedValue({ enabled: true, connected: false });
     mockGetCloudflareStatus.mockResolvedValue({ configured: true, connected: false });
 
@@ -129,7 +134,7 @@ describe('OnboardingPage / REQ-AUTH-015 (onboarding-mode public landing page)', 
     expect(proceed()).toBeDisabled();
     fireEvent.click(cloudflare.getByRole('radio', { name: 'Minimal' }));
     fireEvent.click(proceed());
-    expect(mockLocation.href).toBe('/api/cloudflare/connect?tier=minimal');
+    expect(mockLocation.href).toBe('/api/cloudflare/connect?from=onboarding&tier=minimal');
     expect(mockDisconnectCloudflare).not.toHaveBeenCalled();
   });
 
@@ -156,7 +161,7 @@ describe('OnboardingPage / REQ-AUTH-015 (onboarding-mode public landing page)', 
     fireEvent.click(cloudflare.getByRole('button', { name: 'Retry authorization' }));
     expect(cloudflare.queryByRole('radiogroup')).not.toBeInTheDocument();
     expect(mockDisconnectCloudflare).not.toHaveBeenCalled();
-    expect(mockLocation.href).toBe('/api/cloudflare/connect');
+    expect(mockLocation.href).toBe('/api/cloudflare/connect?from=onboarding');
   });
 
   it.each(['another control', 'the page body'])('reloads missing Cloudflare accounts without restarting OAuth or reclaiming focus from %s', async (destination) => {
@@ -203,7 +208,7 @@ describe('OnboardingPage / REQ-AUTH-015 (onboarding-mode public landing page)', 
       const button = await screen.findByTestId(`${provider}-connect-btn`);
       await waitFor(() => expect(screen.queryByTestId(`${provider}-tier`)).not.toBeInTheDocument());
       fireEvent.click(button);
-      expect(mockLocation.href).toBe(`/api/${provider}/connect`);
+      expect(mockLocation.href).toBe(`/api/${provider}/connect?from=onboarding`);
     }
   });
 
@@ -216,13 +221,32 @@ describe('OnboardingPage / REQ-AUTH-015 (onboarding-mode public landing page)', 
     for (const provider of ['github', 'cloudflare']) {
       expect(screen.getByTestId(`${provider}-tier-recommended`)).toBeChecked();
       fireEvent.click(screen.getByTestId(`${provider}-connect-btn`));
-      expect(mockLocation.href).toBe(`/api/${provider}/connect?tier=recommended`);
+      expect(mockLocation.href).toBe(`/api/${provider}/connect?from=onboarding&tier=recommended`);
       fireEvent.click(screen.getByTestId(`${provider}-tier-minimal`));
       expect(screen.getByTestId(`${provider}-tier-minimal`)).toBeChecked();
       expect(screen.getByTestId(`${provider}-tier-recommended`)).not.toBeChecked();
       fireEvent.click(screen.getByTestId(`${provider}-connect-btn`));
-      expect(mockLocation.href).toBe(`/api/${provider}/connect?tier=minimal`);
+      expect(mockLocation.href).toBe(`/api/${provider}/connect?from=onboarding&tier=minimal`);
     }
+  });
+
+  it('REQ-AUTH-025: limits subscription links to the deployed coding agents', async () => {
+    vi.mocked(getUser).mockResolvedValueOnce({ authenticated: true, email: 'test@example.com', bucketName: 'test',
+      allowedAgents: ['copilot', 'pi', 'bash'] });
+    render(() => <OnboardingPage />);
+    const agents = within(await screen.findByTestId('onboarding-agents-section'));
+    expect(agents.getAllByRole('link')).toHaveLength(2);
+    expect(agents.getByRole('link', { name: /GitHub Copilot/ })).toBeVisible();
+    expect(agents.getByRole('link', { name: /Pi/ })).toBeVisible();
+  });
+
+  it.each(['bash only', 'unavailable'])('REQ-AUTH-025: omits agent promotion when %s', async condition => {
+    if (condition === 'unavailable') vi.mocked(getUser).mockRejectedValueOnce(new Error('Unavailable'));
+    else vi.mocked(getUser).mockResolvedValueOnce({ authenticated: true, email: 'test@example.com', bucketName: 'test', allowedAgents: ['bash'] });
+    render(() => <OnboardingPage />);
+    expect(await screen.findByTestId('onboarding-cloudflare-section')).toBeVisible();
+    expect(screen.queryByTestId('onboarding-agents-section')).toBeNull();
+    expect(screen.getByTestId('onboarding-continue')).toHaveAttribute('href', '/app/');
   });
 
   it('renders the six installable coding agents and replaces Gemini with Antigravity', async () => {

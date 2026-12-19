@@ -53,6 +53,7 @@ case "$PKG" in
   @juicesharp/rpiv-advisor|@juicesharp/rpiv-ask-user-question|@juicesharp/rpiv-todo)
     (cd preseed/agents/pi && npm ci --ignore-scripts --no-audit --no-fund)
     (cd preseed/npm-tools && npm ci --ignore-scripts --no-audit --no-fund)
+    node scripts/patch-rpiv-todo-completion.mjs preseed/agents/pi/node_modules/@juicesharp/rpiv-todo
     # The shared verifier repairs Todo/advisor/questionnaire host peers
     # and requires the candidate to match the reviewed Advisor picker and questionnaire transforms.
     # Both SDKs must load the prepared trio before any branch is pushed.

@@ -120,13 +120,42 @@ const globalInstances = globalThis as typeof globalThis & { [chatInstancesKey]?:
 const chatInstances = globalInstances[chatInstancesKey] ??= new WeakMap<object, string>();
 
 type TodoState = "active" | "none" | "unavailable";
-type TodoTask = { id: number; subject: string; status: "pending" | "in_progress" | "completed"; blockedBy: number[] };
+type Feedback = { validation: "checking" | "accepted" | "reopened" | "unverified"; reason?: string };
+type TodoTask = { id: number; subject: string; status: "pending" | "in_progress" | "completed"; blockedBy: number[] } & Partial<Feedback>;
+type Validator = {
+	state: "enabled" | "paused" | "unavailable";
+	running: number;
+	queued: number;
+	feedback: Map<number, Feedback>;
+	leaf?: string | null;
+	snapshot?: object;
+};
+const maxAgents = 999_999;
+const validCount = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 0 && n <= maxAgents;
+
+function validatorDeclaration(event: Record<string, unknown>): Validator | undefined {
+	const { state, running, queued, tasks } = event;
+	if ((state !== "enabled" && state !== "paused" && state !== "unavailable") || !Array.isArray(tasks)
+		|| !validCount(running) || !validCount(queued) || Object.keys(event).length !== 5) return;
+	const feedback = new Map<number, Feedback>();
+	if (state === "unavailable") return { state, running: 0, queued: 0, feedback };
+	for (const row of tasks) {
+		if (!row || !Number.isSafeInteger(row.id) || Object.keys(row).some(key => !["id", "validation", "reason"].includes(key))) continue;
+		const { id, validation, reason } = row;
+		if (validation !== "checking" && validation !== "accepted" && validation !== "reopened" && validation !== "unverified") continue;
+		if (feedback.has(id)) return;
+		const correction = (validation === "reopened" || validation === "unverified") && typeof reason === "string"
+			&& reason.length <= 240 && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(reason);
+		feedback.set(id, correction ? { validation, reason } : { validation });
+	}
+	return { state, running, queued, feedback };
+}
+
 type TodoView = { revision: string; branchEpoch: string; tasks: TodoTask[] | null };
 const maxTodoViewBytes = 64 * 1024;
 
-// RPIV Todo 2.15 persists every mutation, including nested tool calls, on
-// the current branch. Prefer its authoritative snapshot to legacy results.
-function readTodoState(pi: ExtensionAPI, context: ExtensionContext): { state: TodoState; tasks: TodoTask[] | null } {
+// Only a committed RPIV snapshot can carry a validation result.
+function readTodoState(pi: ExtensionAPI, context: ExtensionContext, validator?: Validator): { state: TodoState; tasks: TodoTask[] | null } {
 	let legacy: { state: TodoState; tasks: TodoTask[] | null } | undefined;
 	const branch = context.sessionManager.getBranch();
 	for (let i = branch.length - 1; i >= 0; i--) {
@@ -139,6 +168,9 @@ function readTodoState(pi: ExtensionAPI, context: ExtensionContext): { state: To
 			if (native) return { state: "unavailable", tasks: null };
 			continue;
 		}
+		// Bind feedback once, not just by task ID: clear + create can recycle
+		// a task before Validator sees the next tool_result.
+		if (native && validator) validator.snapshot ??= entry;
 		let open = false;
 		let valid = true;
 		const tasks: TodoTask[] = [];
@@ -148,8 +180,12 @@ function readTodoState(pi: ExtensionAPI, context: ExtensionContext): { state: To
 				|| [task.description, task.activeForm, task.owner].some(value => value !== undefined && typeof value !== "string")
 				|| (task.blockedBy !== undefined && !(Array.isArray(task.blockedBy) && task.blockedBy.every(Number.isSafeInteger)))
 				|| (task.metadata !== undefined && (!task.metadata || typeof task.metadata !== "object"))) { valid = false; break; }
-			if (task.status === "pending" || task.status === "in_progress") open = true;
-			if (task.status !== "deleted") tasks.push({ id: task.id, subject: task.subject, status: task.status, blockedBy: task.blockedBy ?? [] });
+			if (task.status === "deleted") continue;
+			let feedback = native && validator?.snapshot === entry ? validator.feedback.get(task.id) : undefined;
+			if ((feedback?.validation === "accepted" || feedback?.validation === "checking") && task.status !== "completed") feedback = undefined;
+			if (feedback?.validation === "reopened" && task.status === "completed") feedback = undefined;
+			if (task.status !== "completed" || feedback?.validation === "checking" || feedback?.validation === "unverified") open = true;
+			tasks.push({ id: task.id, subject: task.subject, status: task.status, blockedBy: task.blockedBy ?? [], ...feedback });
 		}
 		if (!valid) {
 			if (native) return { state: "unavailable", tasks: null };
@@ -186,7 +222,7 @@ export default function (pi: ExtensionAPI) {
 	let instance: string = randomUUID();
 	const reportPath = join(stateDir, `${surface}.json`);
 	const workflowPath = join(stateDir, "chat-workflow.json");
-	const observedWorkflows = new WeakMap<object, Partial<WorkflowState> & { todoView?: TodoView }>();
+	const observedWorkflows = new WeakMap<object, Partial<WorkflowState> & { todoView?: TodoView; validator?: Validator }>();
 	let publishedWorkflow: string | undefined;
 	let agents: { running: number; queued: number } | undefined;
 	let refreshAgents: (() => void) | undefined;
@@ -421,8 +457,11 @@ export default function (pi: ExtensionAPI) {
 			if (!accepts(owner) || !binding || !matchesBinding(owner?.binding, binding)) return;
 			const { id, cwd, path } = binding;
 			const state = observedWorkflows.get(ctx.sessionManager);
+			const running = Math.min(maxAgents, (agents?.running ?? 0) + (state?.validator?.running ?? 0));
+			const queued = Math.min(maxAgents, (agents?.queued ?? 0) + (state?.validator?.queued ?? 0));
 			const report = JSON.stringify({ generation, pid: process.pid, startTime, instance, id, cwd, path,
-				loop: state?.loop ?? "unavailable", goal: state?.goal ?? "unavailable", todo: state?.todo ?? "unavailable", todoView: state?.todoView, ...agents }) + "\n";
+				validator: state?.validator?.state ?? "unavailable", ...(running || queued ? { running, queued } : {}),
+				loop: state?.loop ?? "unavailable", goal: state?.goal ?? "unavailable", todo: state?.todo ?? "unavailable", todoView: state?.todoView }) + "\n";
 			if (report === publishedWorkflow) return;
 			atomicWrite(workflowPath, report);
 			publishedWorkflow = report;
@@ -455,7 +494,24 @@ export default function (pi: ExtensionAPI) {
 			if (session === ctx?.sessionManager) publishWorkflow();
 		});
 	}
-	const stopObserving = terminal ? [] : [observeWorkflow("loop"), observeWorkflow("goal")];
+	function observeValidator() {
+		return pi.events.on("codeflare:workflow:validator", (event: unknown) => {
+			if (!event || typeof event !== "object" || !("session" in event)) return;
+			const { session } = event;
+			if (!session || typeof session !== "object" || (ctx && session !== ctx.sessionManager)) return;
+			const validator = validatorDeclaration(event);
+			if (!validator) return;
+			const state = observedWorkflows.get(session) ?? {};
+			state.validator = validator;
+			observedWorkflows.set(session, state);
+			if (ctx && session === ctx.sessionManager) {
+				validator.leaf = ctx.sessionManager.getLeafId();
+				// Reopening writes a fresh snapshot without invoking the Todo tool.
+				updateTodo(ctx);
+			}
+		});
+	}
+	const stopObserving = terminal ? [] : [observeWorkflow("loop"), observeWorkflow("goal"), observeValidator()];
 	async function observeAgents(context: ExtensionContext) {
 		// Capture the root service at startup, before a child can publish its own.
 		const entry = "/opt/codeflare/pi-agent/npm/node_modules/@gotgenes/pi-subagents/src/service/service.ts";
@@ -490,8 +546,11 @@ export default function (pi: ExtensionAPI) {
 			if (session !== ctx?.sessionManager) return;
 			const state = observedWorkflows.get(session) ?? {};
 			let value: ReturnType<typeof readTodoState>;
-			try { value = readTodoState(pi, context); }
+			try { value = readTodoState(pi, context, state.validator); }
 			catch { value = { state: "unavailable", tasks: null }; }
+			// No native snapshot at publication means no IDs can be bound. Never
+			// carry an orphaned correction forward to a future creation.
+			if (state.validator && !state.validator.snapshot) state.validator.feedback.clear();
 			state.todo = value.state;
 			if (branchChanged || !state.todoView || JSON.stringify(state.todoView.tasks) !== JSON.stringify(value.tasks)) {
 				state.todoView = { revision: randomUUID(),
@@ -526,7 +585,13 @@ export default function (pi: ExtensionAPI) {
 			...(codeflareDialogIds.length && { codeflareDialogIds }) }); }
 		catch { /* Display history must not interrupt the tool result. */ }
 	});
-	pi.on("session_tree", (event, context) => updateTodo(context, event.oldLeafId !== event.newLeafId));
+	pi.on("session_tree", (event, context) => {
+		const changed = event.oldLeafId !== event.newLeafId;
+		const state = observedWorkflows.get(context.sessionManager);
+		// The Validator's tree handler may already have declared the target branch.
+		if (changed && state?.validator && state.validator.leaf !== event.newLeafId) delete state.validator;
+		updateTodo(context, changed);
+	});
 	pi.on("session_compact", (_event, context) => updateTodo(context));
 
 	function fenceEditor(context: ExtensionContext) {

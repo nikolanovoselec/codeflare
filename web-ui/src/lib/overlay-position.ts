@@ -31,7 +31,11 @@ export function createOverlayPosition(open: () => Overlay | undefined) {
     let observed: HTMLElement | undefined;
     const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => update());
     function update() {
-      const pane = bounds && (placement === 'launcher' ? bounds : visiblePane(bounds));
+      const sheet = window.innerWidth <= 640;
+      // Empty Vibe centers a short iframe. Its Storage sheet owns the space below the header.
+      const storageHeader = sheet && placement === 'storage' && workspace?.hasAttribute('data-chat-compact')
+        ? anchor.closest('header') : null;
+      const pane = storageHeader ? workspace : bounds && (placement === 'launcher' ? bounds : visiblePane(bounds));
       if (pane && pane !== observed) {
         if (observed && observed !== bounds) resize?.unobserve(observed);
         resize?.observe(pane);
@@ -47,10 +51,9 @@ export function createOverlayPosition(open: () => Overlay | undefined) {
       const inset = workspace && !workspace.classList.contains('layout-workspace--framed')
         ? parseFloat(workspace.style.getPropertyValue('--workspace-keyboard-inset')) || 0 : 0;
       const bottom = Math.min(top + (viewport?.height ?? window.innerHeight), window.innerHeight - inset);
-      const sheet = window.innerWidth <= 640;
       const gap = sheet ? 0 : 8;
       const x = Math.max(left, area?.width ? area.left : left) + gap;
-      const y = Math.max(top, area?.height ? area.top : top) + gap;
+      const y = Math.max(top, area?.height ? area.top : top, storageHeader?.getBoundingClientRect().bottom ?? top) + gap;
       const end = Math.min(right, area?.width ? area.right : right) - gap;
       const floor = Math.min(bottom, area?.height ? area.bottom : bottom) - gap;
       const width = Math.max(0, end - x);
@@ -62,11 +65,13 @@ export function createOverlayPosition(open: () => Overlay | undefined) {
       const align = placement === 'switcher' ? rect.left + panel.offsetWidth : rect.right;
       const edge = Math.min(end, Math.max(x + panel.offsetWidth, align));
       const available = sheet ? floor - y : flip ? above - y : floor - below;
+      const maxHeight = `${Math.max(0, available)}px`;
       setPosition({
         right: `${window.innerWidth - (sheet ? end : edge)}px`,
         'max-width': `${width}px`,
-        'max-height': `${Math.max(0, available)}px`,
-        ...(placement === 'storage' ? { '--storage-available': `${Math.max(0, available)}px` } : {}),
+        'max-height': maxHeight,
+        ...(placement === 'storage' ? { '--storage-available': maxHeight } : {}),
+        ...(storageHeader ? { height: maxHeight } : {}),
         ...(sheet || flip ? { bottom: `${window.innerHeight - (sheet ? floor : above)}px` } : { top: `${below}px` }),
       });
     }
@@ -79,7 +84,7 @@ export function createOverlayPosition(open: () => Overlay | undefined) {
     if (bounds) resize?.observe(bounds);
     const panes = bounds && placement !== 'launcher' ? new MutationObserver(update) : undefined;
     if (bounds) panes?.observe(bounds, { subtree: true, attributes: true, attributeFilter: ['data-active', 'inert'] });
-    if (workspace) panes?.observe(workspace, { attributes: true, attributeFilter: ['style', 'class'] });
+    if (workspace) panes?.observe(workspace, { attributes: true, attributeFilter: ['style', 'class', 'data-chat-compact'] });
     window.addEventListener('resize', update);
     document.addEventListener('scroll', onScroll, true);
     viewport?.addEventListener('resize', update);

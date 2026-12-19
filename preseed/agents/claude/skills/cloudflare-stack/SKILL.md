@@ -14,7 +14,7 @@ Non-technical users who describe what they want to build in plain language. They
 
 ## When This Skill Applies
 
-This skill applies whenever the user wants to **build something new from scratch**. It does NOT apply when working on existing projects that already have code (those already have a stack chosen).
+Use only for a new project with no stated stack or an explicit Cloudflare choice. Honor another selected platform. It does NOT apply when working on existing projects that already have code (those already have a stack chosen).
 
 ## Step 1: Discovery — Understand What the User Wants
 
@@ -38,7 +38,7 @@ Use the questionnaire’s built-in custom answer. Use the answers to shape the t
 
 Use the agreed first-release brief as the build target. Don't request a second approval unless a new decision changes it.
 
-**Key principle:** Never tell the user "that's not possible." Instead, find the closest achievable version and present it positively. Shape the requirements during discovery so the project is always buildable and deployable.
+State verified limits plainly. Offer the closest feasible alternative; do not silently change the agreed outcome or promise deployment.
 
 ## Step 2: Build with the Right Tech Stack
 
@@ -100,7 +100,7 @@ Rationale: the resource-constrained container (no-local-builds rule) means peer-
 
 Record the resolved cohort in `documentation/decisions/` as an ADR so future upgrades know what was co-tested together.
 
-The generic version-resolution flow (registry queries, peer-dep cross-check, scaffold-only lockfile carveout) lives in the `spec-driven-development` SKILL → § Dependency version resolution — the cohort pinning above is the Cloudflare-specific addendum.
+The generic version-resolution flow (registry queries, peer-dep cross-check, scaffold-only lockfile carveout) lives in the `sdd-init/references/scaffold.md` § Dependency version resolution (when installed; otherwise verify current registry versions and peer compatibility in the permitted build path) — the cohort pinning above is the Cloudflare-specific addendum.
 
 ### Runtime compatibility — check before choosing
 

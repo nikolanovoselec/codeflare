@@ -4,8 +4,64 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-19
+
+- REQ-AGENT-175 and REQ-STOR-260: keep New Session and resumable cards visibly disabled through seed finalization. A full progress bar no longer looks like an enabled launch action.
+- REQ-AGENT-316: recover a stalled or repeatedly disconnected workflow connection in visible Vibe without replacing Chat or replaying commands.
+- REQ-AGENT-334: Vibe keeps the background agent count visible alongside foreground activity, including while a CI monitor is the last agent running.
+- REQ-AGENT-341 and REQ-AGENT-347: review only the latest Todo and fresh evidence, without task history, a criterion count limit or an aggregate packet limit.
+- REQ-AGENT-349: keep the original checkout and base for retained files when a Todo changes. If an older checkpoint cannot prove that identity, explain recovery instead of trusting a replacement.
+- REQ-AGENT-344 and REQ-AGENT-348: keep unaffected requirements and decisions when a task changes. New or reopened tasks end a final validation wait and count toward “execute all open tasks”.
+- REQ-AGENT-275: leave Loading Vibes for Dashboard when the catalog confirms the launch stopped or was replaced. A conflict alone never starts a new session.
+- REQ-AGENT-341: show reviewers which prerequisite versions already passed Validator when the dependent task was submitted. Completion alone does not prove acceptance.
+- REQ-AGENT-341: use short, packet-local check references in Validator findings and reject unknown references.
+- REQ-AGENT-341, REQ-AGENT-344 and REQ-AGENT-347: let a corrected Todo proceed with fresh checks, including in new repositories. Show findings on the task and distinguish review failures from defects.
+
+## 2026-12-18
+
+- REQ-SETUP-034, REQ-SETUP-036, REQ-SETUP-037, REQ-TERM-016, REQ-TERM-051, REQ-AGENT-322 and REQ-AGENT-346: preview and save UI scale from 80% to 120%, including Terminal, Vibe and shared labels. Monospace Branding choices also set the terminal grid font.
+- REQ-AUTH-015 and REQ-AUTH-025: return GitHub and Cloudflare connections to Guided Setup when started there and show subscription links only for allowed coding agents.
+- REQ-GITHUB-323, REQ-GITHUB-331, REQ-GITHUB-332 and REQ-GITHUB-334: reduce interface scale to 90% of browser defaults and center the disconnected GitHub Latest action in its available space.
+- REQ-AGENT-287, REQ-AGENT-292 and REQ-AGENT-332: dock compact Vibe Chat above the open keyboard and keep it there when the Todo popup fits.
+- REQ-AGENT-346 and REQ-SETUP-034: show Task, Validator, Loop and Goal for three seconds when Vibe opens, loads or returns to view, even without a keyboard. Vibe and Terminal share **Show button labels** and the 11px label style in the font selected in **Administration → Branding**.
+- REQ-AGENT-012: refresh eligible public Pi model catalogs in the background for Fast Start Code and Vibe sessions without changing provider permissions, user model scope or package update policy.
+- REQ-AGENT-341 and REQ-AGENT-347: apply user changes to the same Todo and verify its current revision against the original task, amendments and fresh proof. Chat alone neither changes task scope nor cancels a running check.
+- REQ-AGENT-260, REQ-AGENT-341 and REQ-AGENT-347: honor verified questionnaire defaults even without a recommendation label. Validate revised tasks against applicable natural-language replies and questionnaire choices without asking users to repeat them in a special format.
+- REQ-AGENT-343: show the Loop wait reason alone in Vibe Chat. Keep Loop and Goal tool details and unconfirmed calls inside Events.
+- REQ-VAULT-043: accept equivalent worker formatting and missing metadata defaults. Keep valid relationships when one malformed relationship can be skipped and reported without losing its entire group.
+- REQ-AGENT-341, REQ-AGENT-344 and REQ-AGENT-347: withdraw pending approval on a correction, require targeted safe text for unsafe or image instructions and bind each check to its selected passages. Retain findings without restarting stopped work.
+- REQ-AGENT-347: at first opt-in, Validator keeps pending corrections to existing Todos separate from new work and retains verified choices through later pauses. Subject edits preserve valid repairs, but spacing changes and moved or restored obligations cannot replace withheld input.
+- REQ-AGENT-347: when Validator withholds all user input, a safe change to that Todo’s description or criteria lets it check fresh proof without another user message. The edit cannot waive an earlier check.
+- REQ-AGENT-345: keep Advanced skill authoring explicit, audits read-only and bundle handoffs limited to applicable procedures with verified prerequisites.
+
+- REQ-AGENT-158 and REQ-AGENT-220: keep the questionnaire registered but inactive on ordinary prompts even with a UI attached. Reject changes to its pinned activation policy before preparing any package files.
+
+- REQ-AGENT-342: privately warn the root Pi agent, including in user forks, at 95% local byte or inode use, even while idle. Limit further writes and protect unverified data without waking Goal or Loop.
+
+- REQ-AGENT-052: isolate disposable Node and Vitest fixtures from the persistent session compile cache.
+
+- REQ-AGENT-341, REQ-AGENT-081 and REQ-AGENT-210: start paused on every session entry and opt in from Vibe or the terminal to check a completed task against its instructions and implementation. A failed check can reopen that exact task while other work continues. Keep the temporary native hook in image preparation only.
+- REQ-AGENT-111, REQ-AGENT-302, REQ-AGENT-293, REQ-AGENT-294 and REQ-AGENT-299: prefer native Todo state on replay and preserve independent continuation and stop decisions while waiting on validation.
+- REQ-AGENT-316, REQ-AGENT-317, REQ-AGENT-320, REQ-AGENT-332 and REQ-AGENT-334: show confirmed Validator controls, background activity and task-scoped feedback without broadcasting evidence or crowding the phone composer.
+- REQ-AGENT-050, REQ-AGENT-177 and REQ-AGENT-232: reject unsupported manual review switches even beside a valid flag. A conflicting or duplicate scope, base or range cannot reserve a PR lane or earn completion credit.
+- REQ-STOR-256: restore the nested Validator module in the baked relay without overwriting user additions or curated sources.
+- REQ-MEM-048: preserve bound task evidence, including ordered questionnaire decisions, in parsed reductions, independently of streamed byte cuts.
+
 ## 2026-12-17
 
+- REQ-STOR-016 and REQ-STOR-265: expand empty Vibe phone Storage to the visible bottom edge.
+- REQ-AGENT-111, REQ-AGENT-302, REQ-AGENT-325, REQ-AGENT-334 and REQ-AGENT-343: keep foreground activity visible while streaming silently and announce a wait only for a standalone Loop block. Show confirmed Loop and Goal outcomes like agent replies even with Events hidden.
+- REQ-AGENT-197 and REQ-AGENT-065: keep Pi response and discovery defaults short in both modes while retaining engineering, verification and authorization boundaries.
+
+- REQ-AGENT-085: bind local PR reviewers and replacements to the verified checkout, not Pi’s parent workspace. Reject conflicting paths before reserving a lane.
+
+- REQ-AGENT-343, REQ-AGENT-197 and REQ-MEM-015: give the answer in assistant text before a terminal Goal call, and show confirmed outcomes outside Events even for tool-only history. Report failed verification explicitly; routine maintenance must not replace the user’s answer.
+
+- REQ-TERM-049, REQ-AGENT-275 and REQ-AGENT-272: reserve 100% for Open, preload Chat’s scoped script dependencies and avoid a duplicate session lookup while checking ownership and lifecycle before dispatch and delivery.
+- REQ-TERM-051: Vibe’s New Session switcher action matches the white 14 px session labels.
+- REQ-AGENT-339, REQ-AGENT-284: prewarm the managed Classic CLI, installed handover and lazy MCP dependencies, and verify Pi Web service transforms against the runtime cache.
+- REQ-AGENT-340, REQ-AGENT-288: bundle the plugin, apply the theme before activation and bound the wait for rendered Chat fonts on new documents without delaying retained returns.
+- REQ-VAULT-033, REQ-AGENT-278 and REQ-GITHUB-334: Workspace Vault messages use 14 px, disabled header icons share one gray and Recent Sessions keeps its scrollable preview without a hint.
 - REQ-SETUP-034, REQ-SETUP-035, REQ-AGENT-300 and REQ-AGENT-338: Branding sets the dashboard tips default, initially off. Personal choices follow the account until an administrator confirms a separate reset.
 - REQ-SETUP-032 and REQ-SETUP-034: Branding offers ten more font families served by Codeflare, bringing the picker to 15 choices including the default.
 - REQ-STOR-016 and REQ-STOR-265: Dashboard and standalone Storage reveal overflowing folder paths and filenames after two seconds in view. Standalone file dates match the text size of filenames and file sizes.

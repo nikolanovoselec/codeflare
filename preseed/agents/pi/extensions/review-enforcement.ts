@@ -65,7 +65,7 @@ import {
   type ReviewLaunchIssue,
 } from "./review-helpers";
 import { executableShellCommands, shellCommandArguments } from "./guard-helpers";
-import { scopeContract } from "./review-scope";
+import { reviewerRepositories, scopeContract } from "./review-scope";
 
 type PrState = {
   state: "OPEN" | "CLOSED" | "MERGED";
@@ -957,6 +957,10 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       return;
     }
     if (event.parentToolCallId) return { block: true, reason: "Launch the exact reviewer as a public top-level tool call." };
+    const roots = reviewerRepositories(event.input.prompt);
+    if (/[\r\n]/.test(round.repo) || roots.some(root => root !== round.repo)) {
+      return { block: true, reason: "Reviewer root must match the verified checkout on a single line. Omit caller-supplied paths." };
+    }
     let recoveringIncomplete = false;
     let previousStalls = 0;
     if (current) {
@@ -979,7 +983,8 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       clearTimeout(current.timer);
       // Keep the settled receipt until the replacement actually launches.
     }
-    // Put the receipt contract on the actual isolated launch, not just in the root plan.
+    // A child inherits Pi's workspace, which may be above the verified checkout.
+    if (!roots.length) event.input.prompt = `Project root: ${round.repo}\n${event.input.prompt}`;
     event.input.prompt += "\n\nReturn the full review in your final answer. Use exactly `REVIEW_RESULT clean` as the first line if there are no findings, or `REVIEW_RESULT findings` if there are findings."
       + " Do not include backticks. Follow with the report, including the normal lane verdict and scope. Never use either header for unfinished work or a progress update.";
     round.reviewerAttempts.set(lane, { callId: event.toolCallId, recoveringIncomplete, previousStalls, previous: current });

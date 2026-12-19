@@ -34,8 +34,15 @@ html, body, #root {
 }
 
 html {
+  /* Scale the interface relative to the browser's preferred text size. Keep
+     viewport coordinates and minimum touch targets unscaled. */
+  font-size: 90%;
   color-scheme: dark;
 }
+html[data-brand-scale="80"] { font-size: 80%; }
+html[data-brand-scale="100"] { font-size: 100%; }
+html[data-brand-scale="110"] { font-size: 110%; }
+html[data-brand-scale="120"] { font-size: 120%; }
 
 body {
   font-family: var(--font-mono);

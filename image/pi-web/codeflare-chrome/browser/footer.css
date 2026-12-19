@@ -1,5 +1,7 @@
 /* Match the embedding app across palette changes, keeping code fixed-width. */
 :root[data-codeflare-vibe-events] {
+  --codeflare-chrome-ready: 1;
+  --pi-control-font-size: calc(14px * var(--codeflare-ui-scale, 1));
   --pi-font: var(--brand-font, 'JetBrains Mono', monospace);
   --pi-mono: 'JetBrains Mono', monospace;
   --pi-control-font-family: var(--pi-font);
@@ -88,9 +90,32 @@
   background-color: rgb(from color-mix(in srgb, var(--pi-bg), var(--pi-text) 8%) r g b / .9);
 }
 
-:host(chat-view) article[data-speaker="assistant"]:not(:has(formatted-text.codeflare-questionnaire)) {
+:host(chat-view) article[data-speaker="assistant"]:not(:has(formatted-text.codeflare-questionnaire)),
+:host(chat-view) article.tool-execution-shell:has(> .codeflare-result-renderer) {
   --ui-transcript-bg: transparent;
   border-left: var(--codeflare-speaker-edge, 4px) solid #818181;
+}
+
+/* Match the stock conversation body and formatted prose, not a tool card. */
+:host(chat-view) .codeflare-result-renderer {
+  padding: 12px;
+}
+
+:host(pi-web-transcript-renderer) .controls:has(~ .codeflare-workflow-event),
+:host-context(html[data-codeflare-events-hidden]) .codeflare-event-only,
+:host-context(html[data-codeflare-events-hidden]) article.tool-execution-shell:not(:has(> :not(.codeflare-event-only))) {
+  display: none;
+}
+
+:host(pi-web-transcript-renderer) .codeflare-workflow-result {
+  white-space: pre-wrap;
+  text-align: left;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+:host(pi-web-transcript-renderer) .codeflare-workflow-result strong {
+  font-weight: 600;
 }
 
 :host(chat-view) article[data-speaker="user"] formatted-text.part,
@@ -102,8 +127,8 @@
   --codeflare-speaker-alignment: left;
 }
 
-:host(chat-view) article[data-speaker="assistant"] + article[data-speaker="user"],
-:host(chat-view) article[data-speaker="user"] + :is(article[data-speaker="assistant"], details.event-group),
+:host(chat-view) article:is([data-speaker="assistant"], :has(> .codeflare-result-renderer)) + article[data-speaker="user"],
+:host(chat-view) article[data-speaker="user"] + :is(article[data-speaker="assistant"], article:has(> .codeflare-result-renderer), details.event-group),
 :host(chat-view) details.event-group + article[data-speaker="user"] {
   margin-block-start: 8px;
 }
@@ -148,7 +173,7 @@
 :host(chat-view) details.event-group > summary .label,
 :host(notification-area) .notification-heading {
   color: var(--pi-text-secondary);
-  font-size: 14px;
+  font-size: calc(14px * var(--codeflare-ui-scale, 1));
   font-weight: 400;
 }
 
@@ -206,7 +231,7 @@
 
 :host-context(html[data-codeflare-vibe-events]):host-context(.event-group) .tool-card
   :is(.summary, .path, .tool-meta, .ui-transcript-disclosure, .detail-label, .text-body pre, .error-text) {
-  font-size: 14px;
+  font-size: calc(14px * var(--codeflare-ui-scale, 1));
 }
 
 :host-context(html[data-codeflare-vibe-events]) details.event-group > summary {
@@ -256,10 +281,26 @@
 }
 
 :host(conversation-layout) .activity-dock {
-  font-size: 12px;
+  font-size: calc(12px * var(--codeflare-ui-scale, 1));
 }
 
-/* Normalize text without changing icon sizes. */
+:host(conversation-layout) .activity-dock:not(.codeflare-agents) > .codeflare-agent-count {
+  /* Truncate long commands first, leaving room for the foreground label. */
+  flex-shrink: 0;
+  box-sizing: border-box;
+  max-inline-size: 80%;
+  border-inline-start: 1px solid var(--pi-success);
+  padding-inline-start: 5px;
+}
+
+/* The parent supplies the scale only to its same-origin Vibe frame. The
+   stock app uses fixed px on each shadow host, so scale from the base once. */
+:host(chat-view) article.msg,
+:host(chat-view) formatted-text,
+:host(formatted-text) :is(.formatted, .pending-source, .enhanced-content p),
+:host(pi-web-transcript-renderer) .codeflare-workflow-result,
+:host(extension-dialog-card) :is(.open-card, .closed-card, h2),
+:host(app-navigation-panel) .session-list,
 :host(app-context-bar) .context-chip,
 :host(app-mobile-main-tabs) :is(.ui-tab, .tab-badge),
 :host(workspace-panel) .ui-tab,
@@ -276,7 +317,7 @@
 :host(prompt-editor[data-codeflare-embedded-vibe]) .attach-source-panel .attach-source-label,
 :host(session-notices-panel) :is(.session-warning-source, .session-warning-path),
 :host(status-bar) .bar > span {
-  font-size: 14px;
+  font-size: calc(14px * var(--codeflare-ui-scale, 1));
 }
 
 /* Pinned Pi Web puts cumulative input and output before context, and cost before queued count. */
@@ -557,7 +598,7 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  font: 14px/20px var(--pi-font, system-ui, sans-serif);
+  font: calc(14px * var(--codeflare-ui-scale, 1))/calc(20px * var(--codeflare-ui-scale, 1)) var(--pi-font, system-ui, sans-serif);
 }
 
 :host(prompt-editor) .codeflare-todo-header {
@@ -675,7 +716,13 @@
   border-top: 1px solid var(--pi-border);
   background: var(--pi-bg);
   color: var(--pi-muted);
-  font: 14px var(--pi-font, system-ui, sans-serif);
+  font: calc(14px * var(--codeflare-ui-scale, 1)) var(--pi-font, system-ui, sans-serif);
+}
+
+/* Scale the glyph, not the hit area or the compact toolbar's width. */
+:host(prompt-editor) .codeflare-workflow-button > svg {
+  width: calc(18px * var(--codeflare-ui-scale, 1));
+  height: calc(18px * var(--codeflare-ui-scale, 1));
 }
 
 /* Give the fixed controls priority; clip the start of the provider/model label. */
@@ -690,4 +737,18 @@
 :host(prompt-editor) .ui-composer-settings:has(> .codeflare-workflow-button) > [data-composer-action="model"] {
   direction: rtl;
   text-align: left;
+}
+
+/* Keep the only submit action during compaction. Hide the secondary
+   next-turn action only while Steer occupies the adjacent position. */
+@media (max-width: 640px) {
+  :host(prompt-editor) .ui-composer-toolbar:has(.codeflare-workflow-button) [data-composer-action="queue"]:has(+ [data-composer-action="steer"]) {
+    display: none;
+  }
+}
+
+@media (max-width: 360px) {
+  :host(prompt-editor) .ui-composer-settings:has(> .codeflare-workflow-button) > [data-composer-action="model"] {
+    padding-inline: clamp(0px, 50vw - 164px, 12px);
+  }
 }

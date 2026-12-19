@@ -190,7 +190,7 @@ These compatibility anchors resolve dated changelog references to retired review
 
 - Keep the first authored option as the timeout default; never reorder options to find a recommendation.
 - Preserve all manual answers, previews, notes, global notes and tool details.
-- A result's provenance is not authorization; apply [REQ-AGENT-260](#req-agent-260-questionnaire-timeout-delegation) separately.
+- Automatic provenance distinguishes how the answer was selected, not its authority. [REQ-AGENT-260](#req-agent-260-questionnaire-timeout-delegation) governs validation and delegation.
 - Scope is the managed Pi questionnaire only, not Claude native questions, Plan questions, Impeccable, or unrelated UI dialogs.
 - Keep dependency pins and archive integrity unchanged; do not modify restored user configuration.
 - RPC wait release does not prove visual dialog dismissal in every external client.
@@ -207,18 +207,21 @@ These compatibility anchors resolve dated changelog references to retired review
 
 ### REQ-AGENT-260: Questionnaire timeout delegation
 
-**Intent:** Only an exact verified recommended timeout answer carries runtime delegation. Ordinary workflow decisions follow [REQ-AGENT-200](#req-agent-200-engineering-constitution-work-continuity).
+**Intent:** A verified automatic first choice has the same authority as selecting that option, without asking again. Keep its automatic provenance under [REQ-AGENT-200](#req-agent-200-engineering-constitution-work-continuity).
 
 **Applies To:** User
 
 **Acceptance Criteria:**
 
-1. The managed public `tool_result` policy treats successful, non-cancelled `ask_user_question` timeout selections as standing user-delegated runtime authorization only when the actual automatic recommended selection matches the original question and options. <!-- @impl: preseed/agents/pi/extensions/questionnaire-timeout-authorization.ts::questionnaireTimeoutAuthorization --> <!-- @test: preseed/agents/pi/test/questionnaire-timeout-authorization.test.mjs (REQ-AGENT-218: automatic questionnaire authorization) -->
-2. Non-recommended defaults, cancellation, errors and invalid or unrecognized results gain no runtime delegation. <!-- @impl: preseed/agents/pi/extensions/questionnaire-timeout-authorization.ts::questionnaireTimeoutAuthorization --> <!-- @test: preseed/agents/pi/test/questionnaire-timeout-authorization.test.mjs (REQ-AGENT-218: automatic questionnaire authorization) -->
+1. Honor verified automatic `ask_user_question` choices without reconfirmation. Each must match the original question and its first authored option alone, single- or multi-select, recommended or not. <!-- @impl: preseed/agents/pi/extensions/questionnaire-timeout-authorization.ts::questionnaireTimeoutAuthorization --> <!-- @test: preseed/agents/pi/test/questionnaire-timeout-authorization.test.mjs (uses the first ${multiSelect ? 'multi-select' : 'single-select'} domain without asking again, regardless of recommendation) --> <!-- @test: preseed/agents/pi/test/questionnaire-timeout-authorization.test.mjs (authorizes a verified recommended ${multiSelect ? 'multi-select' : 'single-select'} default) -->
+2. Cancellation, errors and incomplete, inconsistent or unrecognized results supply no validated decisions or delegation. <!-- @impl: preseed/agents/pi/extensions/questionnaire-timeout-authorization.ts::questionnaireDecisions --> <!-- @impl: preseed/agents/pi/extensions/questionnaire-timeout-authorization.ts::questionnaireTimeoutAuthorization --> <!-- @test: preseed/agents/pi/test/questionnaire-timeout-authorization.test.mjs (does not authorize ${name}) --> <!-- @test: preseed/agents/pi/test/questionnaire-timeout-authorization.test.mjs (rejects malformed multi-select: ${name}) --> <!-- @test: preseed/agents/pi/test/questionnaire-timeout-authorization.test.mjs (rejects an invalid manual row alongside a valid automatic choice as a unit) -->
+3. Completed results expose decisions in question order with per-answer automatic or manual provenance. Only automatic choices receive timeout authorization; manual replies and notes remain intact. <!-- @impl: preseed/agents/pi/extensions/questionnaire-timeout-authorization.ts::questionnaireDecisions --> <!-- @test: preseed/agents/pi/test/questionnaire-timeout-authorization.test.mjs (authorizes only automatic answers in a mixed result without changing manual answers or notes) --> <!-- @test: preseed/agents/pi/test/questionnaire-timeout-authorization.test.mjs (returns completed manual option and multi replies without adding timeout authorization) -->
 
 **Constraints:**
 
-- Delegation never bypasses protected server grants, security boundaries or platform constraints, and cannot modify manual answers, previews, notes or tool details.
+- Delegation covers only the choice offered.
+- Preserve manual-only gates, required checks, protected server grants, security boundaries and platform constraints.
+- Do not modify manual answers, previews, notes or tool details.
 - Ship only manifest-listed managed TypeScript in both Pi modes through the existing public `tool_result` hook; preserve deadlines/helpers, upstream bytes, SDK, dependencies, pins and user configuration.
 - Only the managed Pi questionnaire is in scope, not Claude native questions, Plan, Impeccable or other dialogues.
 
@@ -268,7 +271,7 @@ These compatibility anchors resolve dated changelog references to retired review
 
 **Acceptance Criteria:**
 
-1. Preparation rejects an unreviewed package identity, version or source layout before changing any installed questionnaire artifact. <!-- @impl: scripts/patch-rpiv-question-timeout.mjs::patchQuestionnaireTimeout --> <!-- @test: preseed/agents/pi/test/questionnaire-timeout.test.mjs (source allowlist rejects) -->
+1. Preparation rejects an unreviewed package identity, version or source layout before changing any installed questionnaire artifact. <!-- @impl: scripts/patch-rpiv-question-timeout.mjs::patchQuestionnaireTimeout --> <!-- @test: preseed/agents/pi/test/questionnaire-timeout.test.mjs (source allowlist rejects) --> <!-- @test: host/__tests__/pi-questionnaire-exposure.test.js (REQ-AGENT-220 AC1: reject questionnaire activation drift before writing any prepared artifact) -->
 2. Repeated preparation retains a working questionnaire with the same bounded-wait behavior. <!-- @impl: scripts/patch-rpiv-question-timeout.mjs::patchQuestionnaireTimeout --> <!-- @test: preseed/agents/pi/test/questionnaire-timeout.test.mjs (selects option one only after five unanswered minutes) -->
 3. Image construction retains the bounded-questionnaire policy. <!-- @impl: Dockerfile::patch-rpiv-question-timeout --> <!-- @manual: Build the complete image and exercise its installed questionnaire deadline before deployment. -->
 4. Supported package updates retain the bounded-questionnaire policy. <!-- @impl: entrypoint.sh::update_pi_and_codex_when_fast_start_disabled --> <!-- @test: host/__tests__/rpiv-bump-gate.test.js (RPIV bump publishes only after both installation trees pass patched startup) -->
@@ -323,6 +326,29 @@ These compatibility anchors resolve dated changelog references to retired review
 
 ---
 
+### REQ-AGENT-339: Classic Code image prewarm
+
+**Intent:** Avoid recompiling managed startup resources when a fresh Classic Code process launches.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. A fresh launch of the shipped CLI with its managed preflight accepts the baked Node entrypoints and CLI chunks. <!-- @impl: image/pi-web/warm-compile-cache.mjs::warmClassic --> <!-- @test: image/pi-web/warm-compile-cache.mjs (verifyClassicReplay) -->
+2. The same launch reuses the installed Jiti transforms for Pi Web handoff, Advanced handover and the MCP adapter’s lazy onboarding dependencies without a cache miss. <!-- @impl: image/pi-web/warm-compile-cache.mjs::warmClassic --> <!-- @test: image/pi-web/warm-compile-cache.mjs (verifyClassicReplay) -->
+
+**Constraints:** Load resources offline without invoking handover or onboarding actions, opening a writer or calling a model.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AGENT-210](#req-agent-210-managed-extension-startup-preparation)
+
+**Verification:** Automated: [Classic cache replay](../../image/pi-web/warm-compile-cache.mjs)
+
+**Status:** Implemented
+
+---
+
 ### REQ-AGENT-307: Advisor release qualification
 
 **Intent:** Publish only Advisor candidates compatible with the managed Vibe picker.
@@ -331,7 +357,7 @@ These compatibility anchors resolve dated changelog references to retired review
 
 **Acceptance Criteria:**
 
-1. Before publishing an Advisor bump, Shadow Pins requires the compatibility transform and verifies paging, save and cancel without mutation in both SDK trees. Failure publishes no branch. <!-- @impl: scripts/patch-rpiv-advisor-picker.mjs::patchRpivAdvisorPicker --> <!-- @impl: .github/workflows/bump-shadow-pins.yml::pi-extensions --> <!-- @impl: scripts/verify-rpiv-host-peers.mjs::verifyRpivExtensionStartup --> <!-- @test: scripts/ci/smoke-openvscode-sidebar-image.mjs (verifyRpivAdvisorPicker) --> <!-- @test: host/__tests__/rpiv-bump-gate.test.js (REQ-AGENT-210 AC8: Shadow Pins rejects incompatible Advisor ${failure} before publication) -->
+1. Before publishing an Advisor bump, Shadow Pins requires the compatibility transform and verifies paging, save and cancel without mutation in both SDK trees. Failure publishes no branch. <!-- @impl: scripts/patch-rpiv-advisor-picker.mjs::patchRpivAdvisorPicker --> <!-- @impl: .github/workflows/bump-shadow-pins.yml::pi-extensions --> <!-- @impl: scripts/verify-rpiv-host-peers.mjs::verifyRpivExtensionStartup --> <!-- @test: scripts/ci/smoke-openvscode-sidebar-image.mjs (verifyRpivAdvisorPicker) --> <!-- @test: host/__tests__/rpiv-bump-gate.test.js (REQ-AGENT-307 AC1: Shadow Pins rejects incompatible Advisor ${failure} before publication) -->
 
 **Constraints:** Qualification does not request inference.
 
@@ -372,6 +398,147 @@ These compatibility anchors resolve dated changelog references to retired review
 
 ---
 
+### REQ-AGENT-348: Live Todo intake during execution
+
+**Intent:** Keep the current task self-contained as the user changes or adds work.
+
+**Applies To:** Agent
+
+**Acceptance Criteria:**
+
+1. Apply a correction to the same active Todo, carrying forward unaffected requirements, checks, deliverables and verified decisions, including automatic provenance. <!-- @impl: preseed/agents/pi/skills/rpiv-todo/SKILL.md::Changes during execution --> <!-- @impl: preseed/agents/pi/skills/rpiv-todo/SKILL.md::Validator in Default and Advanced --> <!-- @manual: Compare the amended ID and retained obligations and decisions with the original request. -->
+2. Record an independent outcome on a separate Todo without interrupting the current task unless the user reprioritizes it. <!-- @impl: preseed/agents/pi/skills/rpiv-todo/SKILL.md::Changes during execution --> <!-- @manual: Observe the new ID and continued work on the original task. -->
+3. For “execute all open tasks”, consult the live list at handoffs and before finishing so later additions and reopened tasks remain in scope. <!-- @impl: preseed/agents/pi/skills/rpiv-todo/SKILL.md::Changes during execution --> <!-- @manual: Observe task selection and completion without intervention after activation. -->
+
+**Constraints:**
+
+- Respect explicit scope, dependencies and stops.
+- Validator does not select the next task.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AGENT-200](#req-agent-200-engineering-constitution-work-continuity), [REQ-AGENT-260](#req-agent-260-questionnaire-timeout-delegation)
+
+**Verification:** Manual: [Task validation acceptance](../../documentation/lanes/preseed.md#task-validation-acceptance)
+
+**Status:** Implemented
+
+---
+
+### REQ-AGENT-341: Optional Todo validation
+
+**Intent:** Independently check the latest Todo against actual results while the agent continues other work.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Both Pi modes start Validator paused on every session entry, including user forks, resume and reload. Compaction alone preserves activation. <!-- @impl: preseed/agents/pi/extensions/todo-validator/index.ts::todoValidator --> <!-- @manual: Check activation on each live entry in both modes. --> <!-- @test: host/__tests__/pi-todo-validator.test.js (REQ-AGENT-341 AC1: ${mode} seed loads its own opt-in validator) --> <!-- @test: host/__tests__/pi-todo-validator.test.js (REQ-AGENT-341 AC1: default off, incompatible images and child sessions never start checks) --> <!-- @test: host/__tests__/pi-todo-validator.test.js (REQ-AGENT-341 AC1: a persisted SDK fork restores feedback but not activation, even after resume or reload) -->
+2. A validated transition into completion, direct or nested, admits one check after commit. Admission failure saves none of the update. A deferred failure can reopen only that exact completion, preserving later unrelated edits and task IDs. <!-- @impl: preseed/agents/pi/extensions/todo-validator/index.ts::launch --> <!-- @test: host/__tests__/rpiv-todo-completion.test.js (REQ-AGENT-341 AC1–6: SDK codemode and the actual isolated Validator reconcile a delayed result on disk) --> <!-- @test: host/__tests__/rpiv-todo-completion.test.js (REQ-AGENT-341: guards see isolated merged candidates; refusal or failure persists none of the edit) --> <!-- @impl: scripts/patch-rpiv-todo-completion.mjs::patchRpivTodoCompletion --> <!-- @test: host/__tests__/pi-todo-validator.test.js (REQ-AGENT-341 AC2/3/4: delayed isolated rejection reopens A without losing B, then accepts fresh proof quietly) -->
+3. Only the latest Todo defines what Validator checks: its current criteria, selected passages, deliverables, prerequisite status and fresh results. Chat alone cannot change that scope. <!-- @test: host/__tests__/pi-todo-validator-decisions.test.js (REQ-AGENT-341 AC3/5: chat, rejected updates and non-contract edits leave the current proof intact) --> <!-- @impl: preseed/agents/pi/extensions/todo-validator/index.ts::changed --> <!-- @impl: preseed/agents/pi/extensions/todo-validator/packet.ts::contractFor --> <!-- @test: host/__tests__/pi-todo-validator-decisions.test.js (REQ-AGENT-347 AC2/3: only choices recorded on the current task reach review, even across pause and compaction) --> <!-- @test: host/__tests__/pi-todo-validator-decisions.test.js (REQ-AGENT-347 AC4/5: an edit replaces paths, sections, checks and edges on the same ID) --> <!-- @test: host/__tests__/pi-todo-validator-recovery.test.js (REQ-AGENT-341 AC3: a valid correction survives malformed paused edits using only its current obligations) --> <!-- @impl: preseed/agents/pi/extensions/todo-validator/agent.ts::policy --> <!-- @impl: preseed/agents/pi/extensions/todo-validator/packet.ts::buildPacket --> <!-- @test: host/__tests__/pi-todo-validator-packet.test.js (REQ-AGENT-341 AC3: freeze baseline, HEAD, index, worktree, new and removed files without unrelated edits) --> <!-- @test: host/__tests__/pi-todo-validator.test.js (REQ-AGENT-341 AC3/5: a check covers only the selected passages frozen at submission) --> <!-- @test: host/__tests__/pi-todo-validator.test.js (REQ-AGENT-341 AC3: a missing contract requires evidence rather than a guessed pass or repeated checks) --> <!-- @test: host/__tests__/pi-todo-validator-packet.test.js (REQ-AGENT-341 AC3: freeze the current task and exact named passages with the real deliverable) --> <!-- @test: host/__tests__/pi-todo-validator.test.js (REQ-AGENT-341 AC3: only the current contract is reviewed after repair (${early ? 'before' : 'after'} opt-in)) --> <!-- @test: host/__tests__/pi-todo-validator.test.js (REQ-AGENT-341 AC3: missing current plan evidence blocks submission) --> <!-- @test: host/__tests__/pi-todo-validator.test.js (REQ-AGENT-341 AC3: a newly declared deliverable needs a fresh check) -->
+4. A background agent uses the current model and reasoning without inherited conversation, tools, project agents or ambient instructions. It receives only the evaluation policy and frozen packet, including prior Validator acceptance of exact prerequisite versions, without blocking foreground work. <!-- @impl: preseed/agents/pi/extensions/todo-validator/index.ts::session --> <!-- @test: host/__tests__/pi-todo-validator-decisions.test.js (REQ-AGENT-341 AC4: dependent review sees only prior acceptance of the exact prerequisite (${state})) --> <!-- @impl: preseed/agents/pi/extensions/todo-validator/agent.ts::evaluate --> <!-- @impl: scripts/patch-pi-subagents-notifications.mjs::patchPiSubagentsNotifications --> <!-- @test: host/__tests__/pi-subagents-notifications.test.js (REQ-AGENT-341 AC4: validation shares background admission and shutdown revokes it without announcements) --> <!-- @test: host/__tests__/pi-todo-validator.test.js (REQ-AGENT-341 AC2/3/4: delayed isolated rejection reopens A without losing B, then accepts fresh proof quietly) --> <!-- @test: host/__tests__/pi-todo-validator.test.js (REQ-AGENT-341 AC4: queued checks hold no foreground work and cannot run after cancellation) --> <!-- @test: host/__tests__/pi-todo-validator.test.js (REQ-AGENT-341 AC4: a timed-out provider releases the slot without approving or retrying) --> <!-- @test: host/__tests__/pi-todo-validator.test.js (REQ-AGENT-341 AC4: late queue registration enables only the owning manager) -->
+5. Acceptance requires one finding per current criterion with the deliverable and a fresh successful check, cited by packet-local IDs. No finding may waive a requirement. <!-- @impl: preseed/agents/pi/extensions/todo-validator/packet.ts::buildPacket --> <!-- @test: host/__tests__/pi-todo-validator-recovery.test.js (REQ-AGENT-341 AC5: packet-local check citations bind to the latest results, not provider call IDs) --> <!-- @impl: preseed/agents/pi/extensions/todo-validator/packet.ts::assess --> <!-- @impl: preseed/agents/pi/extensions/todo-validator/index.ts::finish --> <!-- @test: host/__tests__/pi-todo-validator-packet.test.js (REQ-AGENT-341 AC5: require complete, unique, attributed and supported verdicts) --> <!-- @impl: preseed/agents/pi/extensions/todo-validator/index.ts::observe --> <!-- @impl: preseed/agents/pi/extensions/todo-validator/packet.ts::proofIdentity --> <!-- @test: host/__tests__/pi-todo-validator.test.js (REQ-AGENT-341 AC3/5: a check covers only the selected passages frozen at submission) --> <!-- @test: host/__tests__/pi-todo-validator.test.js (REQ-AGENT-341 AC5: an unchanged resubmission cannot spin after rejection or fabricate acceptance) --> <!-- @test: host/__tests__/pi-todo-validator.test.js (REQ-AGENT-341 AC5: ${failure} never counts as verified) --> <!-- @test: host/__tests__/pi-todo-validator.test.js (REQ-AGENT-341 AC5: a ${mode} executable-bit change invalidates proof) --> <!-- @test: host/__tests__/pi-todo-validator-decisions.test.js (REQ-AGENT-341 AC3/5: chat, rejected updates and non-contract edits leave the current proof intact) --> <!-- @test: host/__tests__/pi-todo-validator-decisions.test.js (REQ-AGENT-341 AC3/5: only the amended task needs proof newer than its ${field} edit) --> <!-- @test: host/__tests__/pi-todo-validator-recovery.test.js (REQ-AGENT-341 AC5: unsafe result invalidates the last receipt and explains the capture failure) --> <!-- @test: host/__tests__/pi-todo-validator-recovery.test.js (REQ-AGENT-341 AC5: a blocked check cannot leave a prior successful receipt active) --> <!-- @test: host/__tests__/pi-todo-validator-recovery.test.js (REQ-AGENT-341 AC5: a pending sibling retains proof while another task runs the same check) --> <!-- @test: host/__tests__/pi-todo-validator-recovery.test.js (REQ-AGENT-341 AC3/5: changing the proof method keeps the requirement and needs fresh evidence) --> <!-- @test: host/__tests__/pi-todo-validator-packet.test.js (REQ-AGENT-347 AC5: no verdict can waive a current requirement) --> <!-- @test: host/__tests__/pi-todo-validator.test.js (REQ-AGENT-341 AC3/5: obsolete commands do not enter review after repair) -->
+6. Stale or duplicate results cannot affect corrected, edited, cleared, deleted or replaced tasks. Branch changes, compaction, reload, cancellation and disable revoke obsolete authority without implying acceptance. <!-- @impl: preseed/agents/pi/extensions/todo-validator/index.ts::restore --> <!-- @impl: preseed/agents/pi/extensions/todo-validator/packet.ts::evidenceCurrent --> <!-- @test: host/__tests__/rpiv-todo-completion.test.js (REQ-AGENT-341: ${stale} revokes the previous completion handle) --> <!-- @test: host/__tests__/pi-todo-validator.test.js (REQ-AGENT-341 AC6: revoked ${mode} outcomes cannot resurrect or approve stale work) --> <!-- @test: host/__tests__/pi-todo-validator.test.js (REQ-AGENT-341 AC6: malformed persisted feedback cannot become an approval or a display reason) --> <!-- @test: host/__tests__/pi-todo-validator-decisions.test.js (REQ-AGENT-341 AC6/7: amending the checking Todo revokes delayed acceptance and its final wait) --> <!-- @test: host/__tests__/pi-todo-validator-decisions.test.js (REQ-AGENT-341 AC3/6: editing ${subject} leaves checking sibling ${sibling} alone) --> <!-- @test: host/__tests__/pi-todo-validator-decisions.test.js (REQ-AGENT-341 AC3/6: a checking correction revokes only that attempt and requires fresh proof) --> <!-- @test: host/__tests__/pi-todo-validator-decisions.test.js (REQ-AGENT-341 AC6/7: a correction to the last checking task cancels its final wait) -->
+7. Acceptance stays silent except to release an owned final wait once. <!-- @impl: preseed/agents/pi/extensions/todo-validator/index.ts::flush --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-341 AC7: Validator releases only a live final Goal wait (${outcome})) --> <!-- @test: host/__tests__/pi-todo-validator.test.js (REQ-AGENT-341 AC7: only the last acceptance releases a live final wait, never an unsolicited wake) --> <!-- @test: host/__tests__/pi-todo-validator.test.js (REQ-AGENT-341 AC7: pausing after a final wait cancels the wake, not the independent verdict) --> <!-- @test: host/__tests__/pi-todo-validator.test.js (REQ-AGENT-341 AC7: replacing an active Goal revokes its ${delayed ? 'deferred' : 'live'} wake) --> <!-- @test: host/__tests__/pi-todo-validator-decisions.test.js (REQ-AGENT-341 AC6/7: amending the checking Todo revokes delayed acceptance and its final wait) --> <!-- @test: host/__tests__/pi-todo-validator-decisions.test.js (REQ-AGENT-341 AC6/7: a correction to the last checking task cancels its final wait) -->
+
+**Constraints:**
+
+- Use the existing background admission limit and configured provider. No new scheduler, untrusted path reads, secrets, full transcripts or cross-session evidence. Feedback is quoted data, not authority.
+- Keep native task statuses, one task list, independent continuations and existing review, approval and delivery gates. No model calls for validation while off.
+- The image-only [completion bridge](../../documentation/decisions/README.md#ad165-temporary-todo-completion-hook) rejects unrecognized package bytes before modification and is removed when the pinned release supplies equivalent behavior.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AGENT-081](#req-agent-081-rpiv-todo-session-isolation), [REQ-AGENT-293](#req-agent-293-managed-goal-alongside-todo-loop), [REQ-AGENT-260](#req-agent-260-questionnaire-timeout-delegation)
+
+**Verification:** Automated: [Completion bridge](../../host/__tests__/rpiv-todo-completion.test.js), [Evidence](../../host/__tests__/pi-todo-validator-packet.test.js), [Queue](../../host/__tests__/pi-subagents-notifications.test.js), [Validator](../../host/__tests__/pi-todo-validator.test.js), [Recovery](../../host/__tests__/pi-todo-validator-recovery.test.js), [Choices](../../host/__tests__/pi-todo-validator-decisions.test.js), [Goal](../../host/__tests__/pi-goal-review-control-patch.test.js), [Loop](../../host/__tests__/pi-todo-loop-default-pause.test.js); Manual: [Task validation acceptance](../../documentation/lanes/preseed.md#task-validation-acceptance)
+
+**Status:** Implemented
+
+---
+
+### REQ-AGENT-349: Todo checkout trust
+
+**Intent:** Keep validation evidence tied to the checkout where each deliverable entered scope.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. A retained deliverable keeps its original checkout and base commit across edits and file reordering. <!-- @impl: preseed/agents/pi/extensions/todo-validator/packet.ts::retainedBaseline --> <!-- @impl: preseed/agents/pi/extensions/todo-validator/packet.ts::snapshot --> <!-- @impl: preseed/agents/pi/extensions/todo-validator/index.ts::changed --> <!-- @test: host/__tests__/pi-todo-validator-recovery.test.js (REQ-AGENT-349 AC1/2: mixed edits bind only new paths at the new HEAD and forget removed paths) --> <!-- @test: host/__tests__/pi-todo-validator-recovery.test.js (REQ-AGENT-349 AC3: a reordered file list preserves retained checkout trust after a failed capture) --> <!-- @impl: preseed/agents/pi/extensions/todo-validator/index.ts::prunePaused --> <!-- @test: host/__tests__/pi-todo-validator-recovery.test.js (REQ-AGENT-349 AC1/2: a paused removal ends the binding even when the same file list returns) -->
+2. Bind only newly declared paths to the current checkout and base. Removing a path ends its binding, so adding it back starts a new one. <!-- @impl: preseed/agents/pi/extensions/todo-validator/packet.ts::retainedBaseline --> <!-- @impl: preseed/agents/pi/extensions/todo-validator/packet.ts::captureBaseline --> <!-- @test: host/__tests__/pi-todo-validator-recovery.test.js (REQ-AGENT-349 AC1/2: mixed edits bind only new paths at the new HEAD and forget removed paths) --> <!-- @impl: preseed/agents/pi/extensions/todo-validator/index.ts::prunePaused --> <!-- @test: host/__tests__/pi-todo-validator-recovery.test.js (REQ-AGENT-349 AC1/2: a paused removal ends the binding even when the same file list returns) -->
+3. Reject evidence from a substituted checkout, including a populated repository introduced in place of an unversioned workspace. <!-- @impl: preseed/agents/pi/extensions/todo-validator/packet.ts::snapshot --> <!-- @impl: preseed/agents/pi/extensions/todo-validator/packet.ts::evidenceCurrent --> <!-- @test: host/__tests__/pi-todo-validator-recovery.test.js (REQ-AGENT-349 AC3: an unborn repository is reviewable but replacing its Git directory is not) --> <!-- @test: host/__tests__/pi-todo-validator-recovery.test.js (REQ-AGENT-349 AC3: do not adopt a populated checkout in place of an unversioned workspace) --> <!-- @test: host/__tests__/pi-todo-validator-recovery.test.js (REQ-AGENT-349 AC3: a description edit cannot authorize a substituted ${replacement} checkout) --> <!-- @test: host/__tests__/pi-todo-validator-recovery.test.js (REQ-AGENT-349 AC3: a reordered file list preserves retained checkout trust after a failed capture) -->
+4. Require fresh proof after Git initialization and again after the first commit. <!-- @impl: preseed/agents/pi/extensions/todo-validator/packet.ts::proofIdentity --> <!-- @impl: preseed/agents/pi/extensions/todo-validator/packet.ts::snapshot --> <!-- @test: host/__tests__/pi-todo-validator-recovery.test.js (REQ-AGENT-349 AC4: greenfield nested project accepts fresh checks after init and first commit, never an old receipt) -->
+5. Resume a positional checkpoint only when its original binding can be verified. Otherwise keep the task unverified and explain how to recover, regardless of file count. <!-- @impl: preseed/agents/pi/extensions/todo-validator/index.ts::checkpointFor --> <!-- @impl: preseed/agents/pi/extensions/todo-validator/packet.ts::recoverBaseline --> <!-- @test: host/__tests__/pi-todo-validator-recovery.test.js (REQ-AGENT-349 AC5: a verified positional checkpoint resumes (file count: ${count})) --> <!-- @test: host/__tests__/pi-todo-validator-recovery.test.js (REQ-AGENT-349 AC5: substitution before ${action} cannot rebind positional evidence (file count: ${count})) --> <!-- @test: host/__tests__/pi-todo-validator-recovery.test.js (REQ-AGENT-349 AC5: a rejected positional checkout can recover when the original Git directory returns (edited=${edited})) --> <!-- @test: host/__tests__/pi-todo-validator-recovery.test.js (REQ-AGENT-349 AC5: a positional commit without a Git directory identity needs explicit recovery) -->
+
+**Constraints:** A task edit does not authorize a replacement checkout.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AGENT-341](#req-agent-341-optional-todo-validation)
+
+**Verification:** Automated: [Checkout recovery](../../host/__tests__/pi-todo-validator-recovery.test.js)
+
+**Status:** Implemented
+
+---
+
+### REQ-AGENT-347: Todo validation evidence and safe recovery
+
+**Intent:** Use one self-contained Todo per outcome, replacing obsolete requirements and evidence without affecting other work.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Validator applies no fixed criterion count or aggregate packet byte limit. <!-- @impl: preseed/agents/pi/extensions/todo-validator/packet.ts::buildPacket --> <!-- @test: host/__tests__/pi-todo-validator-packet.test.js (REQ-AGENT-347 AC1: a large current task retains every criterion and all evidence beyond 256 KiB) -->
+2. Pause, resume and compaction do not restore superseded requirements or add chat, decisions or previous findings to the next review. Only decisions written into the task define scope. <!-- @test: host/__tests__/pi-todo-validator.test.js (REQ-AGENT-341 AC3: batch-created tasks carry their own evidence across compaction, not their siblings) --> <!-- @impl: preseed/agents/pi/extensions/todo-validator/index.ts::restore --> <!-- @impl: preseed/agents/pi/extensions/todo-validator/index.ts::changed --> <!-- @test: host/__tests__/pi-todo-validator-decisions.test.js (REQ-AGENT-347 AC2/3: only choices recorded on the current task reach review, even across pause and compaction) --> <!-- @test: host/__tests__/pi-todo-validator.test.js (REQ-AGENT-341 AC3: resume uses only the restored current requirement after a revert) --> <!-- @test: host/__tests__/pi-todo-validator-decisions.test.js (REQ-AGENT-347 AC4: editing a rejected task removes its obsolete finding and does not send it back) -->
+3. Exclude chat, attachments, unrelated metadata and unsafe evidence from review. Never repeat sensitive evidence in feedback. <!-- @test: host/__tests__/pi-todo-validator-recovery.test.js (REQ-AGENT-347 AC3: unsafe evidence prevents review without leaking or losing the cause) --> <!-- @test: host/__tests__/pi-todo-validator-packet.test.js (REQ-AGENT-347 AC3: documentation about key formats is ordinary evidence) --> <!-- @impl: preseed/agents/pi/extensions/todo-validator/packet.ts::screen --> <!-- @impl: preseed/agents/pi/extensions/todo-validator/packet.ts::safeText --> <!-- @test: host/__tests__/pi-todo-validator-decisions.test.js (REQ-AGENT-347 AC2/3: only choices recorded on the current task reach review, even across pause and compaction) --> <!-- @test: host/__tests__/pi-todo-validator-packet.test.js (REQ-AGENT-341 AC3: unsafe or incomplete sources never become silently truncated evidence) -->
+4. A valid edit replaces criteria, edge cases, files, selected passages and checks on the same Todo, even when it reuses a criterion ID. It invalidates obsolete proof and findings, reopening work under review for fresh checks. <!-- @impl: preseed/agents/pi/extensions/todo-validator/packet.ts::buildPacket --> <!-- @impl: preseed/agents/pi/extensions/todo-validator/index.ts::changed --> <!-- @impl: preseed/agents/pi/extensions/todo-validator/packet.ts::contractFor --> <!-- @test: host/__tests__/pi-todo-validator-decisions.test.js (REQ-AGENT-347 AC4/5: an edit replaces paths, sections, checks and edges on the same ID) --> <!-- @test: host/__tests__/pi-todo-validator-decisions.test.js (REQ-AGENT-347 AC4: editing a rejected task removes its obsolete finding and does not send it back) --> <!-- @test: host/__tests__/pi-todo-validator.test.js (REQ-AGENT-341 AC3: a changed artifact cannot reuse the previous successful proof) --> <!-- @test: host/__tests__/pi-todo-validator-decisions.test.js (REQ-AGENT-341 AC3/5: only the amended task needs proof newer than its ${field} edit) --> <!-- @test: host/__tests__/pi-todo-validator-decisions.test.js (REQ-AGENT-341 AC3/6: a checking correction revokes only that attempt and requires fresh proof) --> <!-- @impl: preseed/agents/pi/extensions/todo-validator/index.ts::guard --> <!-- @test: host/__tests__/pi-todo-validator-decisions.test.js (REQ-AGENT-347 AC4: a plain edit during review reopens the same task and survives history reduction) -->
+5. Only current checks count. Reject missing or failed proof and attempts to waive a criterion by referencing a past instruction or decision. <!-- @impl: preseed/agents/pi/extensions/todo-validator/packet.ts::assess --> <!-- @test: host/__tests__/pi-todo-validator-packet.test.js (REQ-AGENT-347 AC5: no verdict can waive a current requirement) --> <!-- @test: host/__tests__/pi-todo-validator-packet.test.js (REQ-AGENT-341 AC5: an agent cannot claim away missing or unsuccessful checks) -->
+6. Preserve proof and reviews for unchanged tasks across rejected edits, sibling changes and independent additions. <!-- @impl: preseed/agents/pi/extensions/todo-validator/index.ts::changed --> <!-- @test: host/__tests__/pi-todo-validator.test.js (REQ-AGENT-341 AC2/3/4: delayed isolated rejection reopens A without losing B, then accepts fresh proof quietly) --> <!-- @test: host/__tests__/pi-todo-validator-decisions.test.js (REQ-AGENT-341 AC3/6: editing ${subject} leaves checking sibling ${sibling} alone) --> <!-- @test: host/__tests__/pi-todo-validator-recovery.test.js (REQ-AGENT-347 AC6: invalid nested edit preserves proof and live review (checking=${checking})) --> <!-- @test: host/__tests__/pi-todo-validator-decisions.test.js (REQ-AGENT-347 AC6: later additions cancel a final wait without cancelling another review) --> <!-- @impl: preseed/agents/pi/extensions/todo-validator/index.ts::guard -->
+7. Validator refuses a requirement edit bundled with completion without saving either change. It directs the agent to edit that Todo separately, rerun checks and then complete it. <!-- @impl: preseed/agents/pi/extensions/todo-validator/index.ts::admit --> <!-- @test: host/__tests__/pi-todo-validator.test.js (REQ-AGENT-341 AC3: batch-created tasks carry their own evidence across compaction, not their siblings) -->
+
+**Constraints:** No secrets, full transcripts, untrusted path reads or cross-session evidence.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AGENT-341](#req-agent-341-optional-todo-validation)
+
+**Verification:** Automated: [Evidence](../../host/__tests__/pi-todo-validator-packet.test.js), [Validator](../../host/__tests__/pi-todo-validator.test.js), [Recovery](../../host/__tests__/pi-todo-validator-recovery.test.js), [Choices](../../host/__tests__/pi-todo-validator-decisions.test.js)
+
+**Status:** Implemented
+
+---
+
+### REQ-AGENT-344: Validator session feedback and delivery
+
+**Intent:** Keep findings available to the owning user without interrupting other work.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Findings survive reentry. After opt-in, Todo get shows the criteria, checks and actionable finding. Keep the display summary short. <!-- @impl: preseed/agents/pi/extensions/todo-validator/index.ts::restore --> <!-- @test: host/__tests__/pi-todo-validator.test.js (REQ-AGENT-341 AC1: a persisted SDK fork restores feedback but not activation, even after resume or reload) --> <!-- @test: host/__tests__/pi-todo-validator.test.js (REQ-AGENT-344 AC1: after resume the agent can distinguish provisional work and reread the gap from Todo) --> <!-- @manual: Compare a known finding across resume, fork and reload. --> <!-- @impl: preseed/agents/pi/extensions/todo-validator/packet.ts::contractFor --> <!-- @test: host/__tests__/pi-todo-validator-recovery.test.js (REQ-AGENT-344 AC1: get exposes scoped checks and complete actionable feedback after replay) -->
+2. Background agents do not validate tasks. <!-- @impl: preseed/agents/pi/extensions/todo-validator/index.ts::todoValidator --> <!-- @test: host/__tests__/pi-todo-validator.test.js (REQ-AGENT-341 AC1: default off, incompatible images and child sessions never start checks) -->
+3. Deliver a single correction at a safe boundary without interrupting sibling work. Distinguish implementation gaps from insufficient evidence or failed review. <!-- @impl: preseed/agents/pi/extensions/todo-validator/index.ts::flush --> <!-- @test: host/__tests__/pi-todo-validator.test.js (REQ-AGENT-344 AC3: a deferred correction reaches the next safe boundary once) --> <!-- @test: host/__tests__/pi-todo-validator.test.js (REQ-AGENT-344 AC3: a completion batch cannot skip validation or interrupt a running tool) --> <!-- @test: host/__tests__/pi-todo-validator-recovery.test.js (REQ-AGENT-344 AC3: invalid evaluator output is not an implementation finding) --> <!-- @impl: preseed/agents/pi/extensions/todo-validator/packet.ts::assess --> <!-- @impl: preseed/agents/pi/extensions/todo-validator/index.ts::finish --> <!-- @test: host/__tests__/pi-todo-validator-recovery.test.js (REQ-AGENT-344 AC1/3: keep a cited failed assertion and separate proof needs (reversed=${reversed})) --> <!-- @test: host/__tests__/pi-todo-validator-packet.test.js (REQ-AGENT-344 AC3: missing proof cannot hide another gap or validate unsupported findings) -->
+4. Neither verdict resumes stopped or superseded work. <!-- @impl: preseed/agents/pi/extensions/todo-validator/index.ts::flush --> <!-- @test: host/__tests__/pi-todo-validator.test.js (REQ-AGENT-344 AC4: a deferred rejection cannot wake ${change} work) --> <!-- @test: host/__tests__/pi-todo-validator.test.js (REQ-AGENT-344 AC4: ${loop} Loop and ${goal} Goal keep independent ownership) --> <!-- @test: host/__tests__/pi-todo-validator.test.js (REQ-AGENT-341 AC7: pausing after a final wait cancels the wake, not the independent verdict) -->
+5. Neither acceptance nor rejection completes a Goal. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::GOAL_VALIDATION_TOOLS --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-344 AC5: a final validation wait ends the turn without announcing or completing Goal) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-341 AC7: Validator releases only a live final Goal wait (${outcome})) -->
+6. Waiting for the final verdict consumes no stalled Goal attempts. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::GOAL_VALIDATION_LIFECYCLE --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-344 AC6: a verdict arriving before agent_end cannot turn a validation wait into a fifth stall) -->
+7. New or reopened work cancels the pending final validation wait so a later verdict cannot wake the Goal for that wait. <!-- @test: host/__tests__/pi-todo-validator-decisions.test.js (REQ-AGENT-341 AC6/7: amending the checking Todo revokes delayed acceptance and its final wait) --> <!-- @impl: preseed/agents/pi/extensions/todo-validator/index.ts::revokeStaleWait --> <!-- @test: host/__tests__/pi-todo-validator-decisions.test.js (REQ-AGENT-347 AC6: later additions cancel a final wait without cancelling another review) -->
+
+**Constraints:** Treat branch-scoped feedback as quoted findings, never authorization.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AGENT-341](#req-agent-341-optional-todo-validation)
+
+**Verification:** Automated: [Validator](../../host/__tests__/pi-todo-validator.test.js), [Recovery](../../host/__tests__/pi-todo-validator-recovery.test.js), [Wait cancellation](../../host/__tests__/pi-todo-validator-decisions.test.js), [Goal](../../host/__tests__/pi-goal-review-control-patch.test.js); Manual: [Task validation acceptance](../../documentation/lanes/preseed.md#task-validation-acceptance)
+
+**Status:** Implemented
+
+---
+
 ### REQ-AGENT-111: Native Todo Loop Workflow in Pi Sessions
 
 **Intent:** Pi sessions can continue work on their existing RPIV todo list without cold-transpiling the continuation extension on first use.
@@ -383,7 +550,7 @@ These compatibility anchors resolve dated changelog references to retired review
 1. Startup registers the exact-pinned `@dumbmice/pi-todo-loop` once in both Pi modes, independently of context-mode. <!-- @impl: entrypoint.sh::required --> <!-- @impl: preseed/agents/pi/package.json::dependencies --> <!-- @test: host/__tests__/pi-settings-packages.test.js (REQ-AGENT-111 / REQ-AGENT-293: loads stock Todo Loop and managed Goal once in both Pi modes) -->
 2. Image construction loads and warms the managed package's declared `src/index.ts` entrypoint at its actual installed path. A fresh Pi process loads it from the baked cache. <!-- @impl: Dockerfile::todo_loop_source --> <!-- @impl: scripts/verify-pi-lockstep.mjs::warmAndVerifyJitiEntrypoints --> <!-- @test: host/__tests__/pi-lockstep.test.js (declares, warms, and re-verifies each locked package entrypoint) --> <!-- @manual: documentation/lanes/container.md#agent-packaged-runtime-acceptance -->
 3. Image construction fails when the required path-correct Todo Loop cache artifact is missing. <!-- @impl: Dockerfile::todo_loop_hit --> <!-- @impl: scripts/verify-pi-lockstep.mjs::verifyJitiCacheArtifact --> <!-- @test: host/__tests__/pi-lockstep.test.js (rejects a missing @dumbmice/pi-todo-loop entrypoint artifact and accepts the expected artifact) --> <!-- @manual: Inspect an authorized controlled build with the expected Todo Loop cache artifact omitted or replaced. -->
-4. Todo Loop reads the current session's RPIV `todo` list without modifying it. <!-- @manual: Compare the task list before and after an authorized disposable continuation. -->
+4. Todo Loop reads the current session’s RPIV `todo` list without modifying it. Native snapshots take precedence over later tool results, including after a task reopens. <!-- @manual: Compare the task list before and after an authorized disposable continuation. --> <!-- @test: host/__tests__/pi-todo-loop-default-pause.test.js (REQ-AGENT-111 AC4–5: ${title}) -->
 5. After explicit resume, the loop can request another turn after a successful reply with open tasks and stops requesting turns when none remain. <!-- @manual: documentation/lanes/container.md#agent-packaged-runtime-acceptance -->
 6. `/loop` and `/todoloop` report and control the same session loop without prompting the model. If Todo Loop is unavailable, `/loop` says so. Both serving modes register the alias. <!-- @impl: preseed/agents/pi/extensions/loop-command.ts::registerLoopCommand --> <!-- @impl: preseed/agents/pi/manifest.json::extensions/loop-command.ts --> <!-- @test: host/__tests__/pi-todo-loop-default-pause.test.js (REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed sessions) --> <!-- @manual: documentation/lanes/container.md#agent-packaged-runtime-acceptance -->
 
@@ -392,7 +559,7 @@ These compatibility anchors resolve dated changelog references to retired review
 **Constraints:**
 
 - The upstream package is exact-pinned and SHA-512 integrity-locked. <!-- @impl: preseed/agents/pi/package-lock.json::node_modules/@dumbmice/pi-todo-loop -->
-- The version- and source-guarded transform changes only the initial pause, successful block termination, [review-wait guidance and waiting notice](#req-agent-302-todo-loop-review-waits), and native state observation.
+- The version- and source-guarded transform changes only the initial pause, [standalone block enforcement, termination, wait guidance and notice](#req-agent-302-todo-loop-review-waits), native snapshot precedence and state observation.
 - There is no fork or Goal compatibility bridge.
 - Todo Loop uses its stock settings behavior. It does not read `pi-goal.json` or inherit Goal's pacing, stalled-work limits, or tool-visibility policy. The registered Todo Loop tool follows normal capability discovery and activation, not a special bootstrap exception.
 - Lock-backed upgrades use the existing Pi-extension shadow-pin workflow.
@@ -413,7 +580,7 @@ These compatibility anchors resolve dated changelog references to retired review
 
 ### REQ-AGENT-302: Todo Loop review waits
 
-**Intent:** Avoid repeated status turns during a background PR review.
+**Intent:** Announce one actionable wait for a person or background work, including PR reviews, without repeating status.
 
 **Applies To:** User
 
@@ -421,8 +588,9 @@ These compatibility anchors resolve dated changelog references to retired review
 
 1. Continuations tell the agent to block once when waiting on PR reviewers or exact-head CI, then await a completion notification or a human reply. They tell it not to poll, relaunch work, or repeat status. <!-- @impl: scripts/patch-pi-todo-loop-default-pause.mjs::patchTodoLoopDefaultPause --> <!-- @test: host/__tests__/pi-todo-loop-default-pause.test.js (REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed sessions) -->
 2. A successful standalone block shows `loop: waiting: <reason>` and ends the current turn without another model reply. The loop still waits for the person or already-started work; normal wake behavior is unchanged. <!-- @impl: scripts/patch-pi-todo-loop-default-pause.mjs::patchTodoLoopDefaultPause --> <!-- @test: host/__tests__/pi-todo-loop-default-pause.test.js (REQ-AGENT-302: blocking displays a short Loop notice with the reason) --> <!-- @test: host/__tests__/pi-todo-loop-default-pause.test.js (REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed sessions) --> <!-- @manual: documentation/lanes/container.md#agent-packaged-runtime-acceptance -->
+3. Only a standalone `todo_loop_block` may enter the waiting state. A batch with sibling tools or multiple blocks issues no wait notice and preserves sibling results. The tool directs the agent to finish progress reporting first and use the reason instead of repeating it in chat. <!-- @impl: scripts/patch-pi-todo-loop-default-pause.mjs::patchTodoLoopDefaultPause --> <!-- @test: host/__tests__/pi-todo-loop-default-pause.test.js (REQ-AGENT-302: only a standalone block announces a wait and sibling work survives) -->
 
-**Constraints:** The prompt guides the agent; it does not orchestrate or poll background jobs.
+**Constraints:** The prompt guides the agent; it does not orchestrate or poll background jobs. Validator does not take ownership of an independent review wait.
 
 **Priority:** P2
 
@@ -447,7 +615,7 @@ These compatibility anchors resolve dated changelog references to retired review
 3. Startup defaults missing preferences to Goal tools after the first Goal and unlimited automatic turns, preserving explicit preferences other than the [managed safety settings](#req-agent-294-managed-goal-continuation-safety). <!-- @impl: entrypoint.sh::configure_pi_goal_defaults --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-293: creates every Codeflare-owned Goal startup default when config is absent) --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-293: enforces three-minute pacing while preserving unrelated preferences) --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-293 AC3: treats three minutes as a floor and preserves explicit retry preferences) --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-293: repairs disabled or legacy stall safety even when cadence is already correct) -->
 4. Startup applies a three-minute floor and replaces the former five-minute managed value with three minutes. Other longer intervals are preserved. <!-- @impl: entrypoint.sh::configure_pi_goal_defaults --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-293: creates every Codeflare-owned Goal startup default when config is absent) --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-293: enforces three-minute pacing while preserving unrelated preferences) --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-293 AC3: treats three minutes as a floor and preserves explicit retry preferences) -->
 5. The compact Goal footer reports the state and shows accumulated duration only while active. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::preparePiGoalSources --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-111 AC7: publishes concise Goal status without changing accounting or continuation details) --> <!-- @manual: Agent packaged-runtime acceptance -->
-6. Progress and completion may change only the current Goal in its owned run; stale or unrelated calls cannot change it. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::preparePiGoalSources --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-111/178: progress rejects an owned run whose workflow session has been replaced) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-111/178: progress rejects empty, oversized, invalid, stale, inactive and non-owned reports without mutation) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-293: the prepared entrypoint lazily exposes Goal tools and shares session ownership with Plan) -->
+6. Progress and completion may change only the current Goal in its owned run; stale or unrelated calls cannot change it. Pending validation holds terminal success, not unrelated work. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::preparePiGoalSources --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-111/178: progress rejects an owned run whose workflow session has been replaced) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-111/178: progress rejects empty, oversized, invalid, stale, inactive and non-owned reports without mutation) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-293: the prepared entrypoint lazily exposes Goal tools and shares session ownership with Plan) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-293 AC6: pending validation prevents success but leaves actionable work and reminders live) -->
 7. Starting Goal while Plan owns the session, or starting Plan while Goal owns it, is refused without replacing the incumbent workflow. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::preparePiGoalSources --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-293: the prepared entrypoint lazily exposes Goal tools and shares session ownership with Plan) -->
 
 **Constraints:**
@@ -479,7 +647,7 @@ These compatibility anchors resolve dated changelog references to retired review
 **Acceptance Criteria:**
 
 1. Automatic Goal continuations respect the configured interval, with a three-minute floor. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchProgressRuntime --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-130 AC2: full preparation respects a configured interval above three minutes and blocks on the fifth attempt) -->
-2. Goal blocks after five consecutive stalled automatic attempts. Elapsed time, manual turns and external waits do not count as attempts; verified advancement resets the streak. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchProgressRuntime --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-111/129/178: fifth paraphrased stalled automatic run blocks, cancels queued work and releases workflow) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-294 AC2: elapsed time never aborts an automatic attempt in flight) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-294 AC2: a restored Goal starts a fresh idle interval without aging into a stall) -->
+2. Goal blocks after five consecutive stalled automatic attempts. Elapsed time, manual turns and external waits (including a final validation wait) do not count as attempts; verified advancement resets the streak. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchProgressRuntime --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-111/129/178: fifth paraphrased stalled automatic run blocks, cancels queued work and releases workflow) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-294 AC2: elapsed time never aborts an automatic attempt in flight) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-294 AC2: a restored Goal starts a fresh idle interval without aging into a stall) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-294/341: waiting for validation preserves four stalls without a timed retry) -->
 3. The blocker accepts only a runtime-verified count of five: four completed automatic stalls plus a stalled report from the current owned automatic run. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchProgressTools --> <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchProgressRuntime --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-111/129: terminal blocker tool rejects retired and unearned attempt counts) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-293 AC3/AC4: blocker requires four completed stalls and an evidenced automatic fifth (${origin})) -->
 4. A reminder waits the full interval after Pi settles. Busy time does not count toward the next reminder. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchPiGoalRuntimeSource --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-294 AC4: the idle interval starts at settlement, not agent end) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-294 AC4: an ordinary turn restarts the full idle interval on settlement) -->
 5. Startup sets the stalled-run limit to five in valid Goal settings. <!-- @impl: entrypoint.sh::configure_pi_goal_defaults --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-293: repairs disabled or legacy stall safety even when cadence is already correct) -->
@@ -565,7 +733,7 @@ These compatibility anchors resolve dated changelog references to retired review
 **Acceptance Criteria:**
 
 1. An automatic reminder wakes the active Goal without adding a visible chat message. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchHiddenReminderRuntime --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-294: an automatic reminder wakes Goal without a visible user message) -->
-2. A cancelled reminder does not restart Goal. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchHiddenReminderLifecycle --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-294: a dispatched reminder cannot restart Goal after pause) -->
+2. A cancelled reminder does not restart Goal, including during a final validation wait. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchHiddenReminderLifecycle --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-294: a dispatched reminder cannot restart Goal after pause) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-299/341: pausing during a final wait survives validation release and settlement) -->
 3. Cancelling an automatic reminder preserves queued context for the next turn. <!-- @impl: scripts/patch-pi-native-model-display.mjs::patchPiNativeModelDisplay --> <!-- @test: scripts/ci/smoke-pi-web-handoff.mjs (REQ-AGENT-294: SDK cancellation skips inference and retains queued context) --> <!-- @test: scripts/ci/smoke-pi-web-handoff.mjs (REQ-AGENT-294: CLI cancellation skips inference and retains queued context) -->
 4. A cancelled reminder does not start model inference. <!-- @impl: scripts/patch-pi-native-model-display.mjs::patchPiNativeModelDisplay --> <!-- @test: scripts/ci/smoke-pi-web-handoff.mjs (REQ-AGENT-294: SDK cancellation skips inference and retains queued context) --> <!-- @test: scripts/ci/smoke-pi-web-handoff.mjs (REQ-AGENT-294: CLI cancellation skips inference and retains queued context) -->
 5. Starting or explicitly resuming a Goal sends the full contract to the agent without adding it to visible chat. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchHiddenOwnedPromptRuntime --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-299: starting and resuming Goal deliver the full contract without echoing it in chat) -->
@@ -1071,6 +1239,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 - Use the pinned Pi Web server with the SDK that owns the installed Pi CLI. <!-- @impl: host/src/pi-web-services.ts::managedPiPackage --> <!-- @test: scripts/ci/smoke-pi-web-services.mjs (checkReady) -->
 - Managed Terminal rejects unreviewed Pi versions or changed prompt-preflight boundaries before launch. <!-- @impl: image/pi-web/native-preflight.mjs::profiles --> <!-- @test: host/__tests__/pi-runtime-pins.test.js (REQ-AGENT-272 AC3: the managed terminal rejects preflight drift before launching Pi) -->
 - Preserve writer admission and transcript persistence.
+- Passive Chat reads bind the owner before accessing the private port and recheck ownership and the running generation before dispatch and delivery. <!-- @impl: src/container/index.ts::forwardPiWebRead --> <!-- @impl: src/container/index.ts::admitsPiWeb --> <!-- @test: src/__tests__/container/terminal-ws-relay.test.ts (REQ-AGENT-272 AC5: an owner change during an admitted read prevents private delivery) --> <!-- @test: src/__tests__/container/terminal-ws-relay.test.ts (REQ-AGENT-272 AC5: discards the private response if the owner changes at the port) -->
 - A live turn does not move between processes.
 - Default open paths, independently opened panes and VS Code retain their behavior and Git capabilities.
 - [REQ-AGENT-311](#req-agent-311-vibe-to-code-switch-recovery) owns recovery after an interrupted switch.
@@ -1099,7 +1268,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 **Acceptance Criteria:**
 
 1. Announce the pending destination without reading the shuffled loading text. <!-- @impl: web-ui/src/components/PiWorkspaceMode.tsx::PiWorkspaceMode --> <!-- @test: web-ui/src/__tests__/components/PiWorkspaceMode.test.tsx (shows pending feedback in the destination option while retaining the current mode) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#switch-one-writer-at-a-time -->
-2. Passive refresh or reconnect cannot acquire a writer or wake a stopped container. While visible, passive surface reads poll every 30 seconds when settled and every second during handoff. Hidden tabs pause those reads and refresh on return. <!-- @impl: web-ui/src/hooks/usePiWebSurface.ts::createPiWebSurface --> <!-- @test: web-ui/src/__tests__/hooks/usePiWebSurface.test.ts (REQ-AGENT-273: slows settled status reads, pauses while hidden, and observes handoff promptly) --> <!-- @test: web-ui/src/__tests__/hooks/usePiWebSurface.test.ts (REQ-AGENT-273: reconciles a locally pending switch in a continuously visible tab) --> <!-- @impl: src/routes/pi-web.ts::handlePiWebRequest --> <!-- @impl: host/src/pi-web-handoff.ts::createPiWebHandoff --> <!-- @test: host/__tests__/pi-web-handoff.test.js (REQ-AGENT-272 AC2+AC5: an admitted web request cannot outlive the writer or let a stale tab reopen it) --> <!-- @test: src/__tests__/container/terminal-ws-relay.test.ts (REQ-AGENT-272 AC5: reconnect after Pi web’s private process exits cannot start a new generation) -->
+2. Passive refresh or reconnect cannot acquire a writer or wake a stopped container. While visible, passive surface reads poll every 30 seconds when settled and every second during handoff. Hidden tabs pause those reads and refresh on return. <!-- @impl: web-ui/src/hooks/usePiWebSurface.ts::createPiWebSurface --> <!-- @test: web-ui/src/__tests__/hooks/usePiWebSurface.test.ts (REQ-AGENT-273: slows settled status reads, pauses while hidden, and observes handoff promptly) --> <!-- @test: web-ui/src/__tests__/hooks/usePiWebSurface.test.ts (REQ-AGENT-273: reconciles a locally pending switch in a continuously visible tab) --> <!-- @test: web-ui/src/__tests__/hooks/usePiWebSurface.test.ts (REQ-AGENT-273: observes a visible Code handoff one second after a read conflict) --> <!-- @impl: src/routes/pi-web.ts::handlePiWebRequest --> <!-- @impl: host/src/pi-web-handoff.ts::createPiWebHandoff --> <!-- @test: host/__tests__/pi-web-handoff.test.js (REQ-AGENT-272 AC2+AC5: an admitted web request cannot outlive the writer or let a stale tab reopen it) --> <!-- @test: src/__tests__/container/terminal-ws-relay.test.ts (REQ-AGENT-272 AC5: reconnect after Pi web’s private process exits cannot start a new generation) -->
 3. Normal handoff preserves the selected branch; [forced recovery](#req-agent-311-vibe-to-code-switch-recovery) opens the last saved branch. Neither path replays the interrupted prompt or queue. <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualifyHistory) --> <!-- @test: host/__tests__/pi-web-handoff.test.js (REQ-AGENT-272 AC3: ${source} requests abort before ${target} may open the saved conversation) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#switch-one-writer-at-a-time -->
 4. Terminal text recovered by Abort returns as an editable, unsent draft. <!-- @manual: documentation/lanes/terminal-and-ide.md#switch-one-writer-at-a-time -->
 5. Ordinary quit returns to a usable shell in the same Terminal pane. <!-- @manual: documentation/lanes/terminal-and-ide.md#quit-and-reopen-native-pi -->
@@ -1215,10 +1384,10 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 **Acceptance Criteria:**
 
 1. A ready, empty Chat without an open side pane starts compact with no history space, even if its history becomes ready after early measurements. On capable images, size the preloaded empty frame before enabling Open. <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (sizes late empty history before making the preloaded frame available to Open) --> <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts only ready empty history and expands in place on the first message) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts an empty history that becomes ready after startup sampling ends, without reloading) -->
-2. The first visible message expands compact Chat from its center to its normal limits. Reduced motion skips the animation. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts only ready empty history and expands in place on the first message) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+2. Compact Chat keeps history collapsed on focus or typing without sending. It expands to its normal limits on the first visible message, from the center when the keyboard is closed and without animation under reduced motion. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts only ready empty history and expands in place on the first message) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 3. A restored Chat with populated history opens at full size. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 4. With the keyboard closed, header and panel center together above the phone breakpoint. On phones, the outlined edge-to-edge panel centers below the header, which stays atop on expansion. See [tablet keyboard fit](#req-agent-292-tablet-chat-keyboard-fit) and the [touch-notice exception](github.md#req-github-320-nonblocking-terminal-repository-restore-notice). <!-- @impl: web-ui/src/styles/pi-web-chat.css::.layout-workspace--chat --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
-5. On phones, opening or resizing the keyboard keeps ready empty Chat compact while its controls fit (AC7); focusing or typing without sending does not expand history. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (keeps an empty Chat usable when the visual viewport shrinks (tablet: %s)) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+5. On phones, ready empty Chat docks directly above the keyboard while its controls fit (AC7). It follows keyboard resizing and recenters on dismissal. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @impl: web-ui/src/components/PiWebChat.tsx::PiWebChat --> <!-- @impl: web-ui/src/styles/pi-web-chat.css::[data-chat-keyboard] --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyPhoneChatDock) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (keeps an empty Chat usable when the visual viewport shrinks (tablet: %s)) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 6. Returning to a live Chat after screen lock refits the existing frame to the visible viewport without reopening the conversation. <!-- @impl: web-ui/src/components/PiWebChat.tsx::PiWebChat --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (refits the existing Chat frame on %s without a viewport resize event) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 7. If an empty Chat measurement would clip the composer or status controls, Chat uses its normal size rather than collapsing or reloading. It remeasures when those controls finish layout, including when they mount after the transcript. Rotation refits the footer without requiring keyboard interaction. <!-- @impl: web-ui/src/components/PiWebChat.tsx::watchCompactHistory --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts only ready empty history and expands in place on the first message) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts when composer and status finish layout after the empty history has mounted) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (keeps an empty Chat usable when the visual viewport shrinks (tablet: %s)) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
@@ -1234,7 +1403,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 **Dependencies:** [REQ-AGENT-280](#req-agent-280-attachment-gated-workspace-reveal)
 
-**Verification:** Automated: [Delayed history and preloaded Open sizing](../../web-ui/src/__tests__/components/PiWebChat.test.tsx); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
+**Verification:** Automated: [Delayed history and preloaded Open sizing](../../web-ui/src/__tests__/components/PiWebChat.test.tsx), [Phone keyboard geometry](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
 
 **Status:** Planned
 
@@ -1336,7 +1505,8 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 **Constraints:**
 
 - Chat-first services start after profile restore without opening a writer.
-- Static module preloads request neither transcript data nor a writer. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupDocument --> <!-- @test: scripts/ci/smoke-pi-web-candidate.mjs (verifyStartupModulePreloads) -->
+- After container Ready, Vibe surface read conflicts refresh the session catalog; only an ordered stop or newer generation returns that launch to Dashboard without restarting it. <!-- @impl: web-ui/src/hooks/usePiWebSurface.ts::createPiWebSurface --> <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (reconciles a Vibe startup read conflict against the catalog: %s) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (preserves Back to the current session when reselecting a superseded Vibe launch) -->
+- The scoped Chat document advertises pinned formatting, Markdown and CSS dependencies for parallel loading alongside entry chunks without requesting transcript data or a writer. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupDocument --> <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-candidate.mjs (verifyStartupModulePreloads) --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyScopedStartupHints) -->
 - Local Chat attachment links naming a project, workspace, and conversation without a tool overlap project and workspace discovery. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupDiscovery --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyEmbeddedDiscovery) -->
 - Stock still opens the selected transcript. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupDiscovery --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
 - The writer deadline starts on the first scoped writer-opening request, not passive preload or prior Abort. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualify) -->
@@ -1360,6 +1530,34 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 ---
 
+### REQ-AGENT-340: Embedded Chat first reveal
+
+**Intent:** Show a stable composer and transcript on new Chat documents without delaying a retained conversation.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Once the stock loader clears, keep the first reveal covered while the Codeflare styles, selected face and fonts used by the rendered transcript settle, even if the selected history arrives later. <!-- @impl: web-ui/src/components/PiWebChat.tsx::waitForChatStyles --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (keeps the first Chat reveal stable across background return: %s) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#compare-vibe-startup-and-return -->
+2. Release the presentation hold within 1.5 seconds of loader clearance even if an asset stalls or history is late. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @impl: web-ui/src/components/PiWebChat.tsx::waitForChatStyles = 1500 --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (keeps the first Chat reveal stable across background return: %s) -->
+3. Returning to a retained document skips this hold and preserves the draft and scroll position. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (keeps the first Chat reveal stable across background return: %s) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#compare-vibe-startup-and-return -->
+4. Load the Codeflare browser plugin without secondary script requests. <!-- @impl: Dockerfile::/tmp/codeflare-chrome.js --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeComposerHint) -->
+
+**Constraints:**
+
+- The presentation hold never hides a startup question or failure.
+- Open still requires writer confirmation and the matching conversation’s history.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AGENT-275](#req-agent-275-classic-pi-chat-startup), [REQ-AGENT-288](#req-agent-288-codeflare-chat-theme)
+
+**Verification:** Automated: [Chat frame](../../web-ui/src/__tests__/components/PiWebChat.test.tsx), [Plugin delivery](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Compare Vibe startup and return](../../documentation/lanes/terminal-and-ide.md#compare-vibe-startup-and-return)
+
+**Status:** Implemented
+
+---
+
 ### REQ-AGENT-284: Pi Web image prewarm
 
 **Intent:** Reduce cold stock Chat service startup work without opening a conversation.
@@ -1370,6 +1568,8 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 1. In Pi-enabled images, fresh launches of both the stock gateway and session daemon accept their entrypoints from the baked Node compile cache. <!-- @impl: Dockerfile::image/pi-web/warm-compile-cache.mjs --> <!-- @test: image/pi-web/warm-compile-cache.mjs (verifyBakedCache) -->
 2. Image prewarming starts no Pi conversation. <!-- @impl: host/src/pi-web-services.ts::createPiWebServices --> <!-- @test: image/pi-web/warm-compile-cache.mjs (measureStartup) -->
+
+3. Prewarm the stock service extension transforms in the image cache used at runtime. A clean service boot with that cache needs no new Jiti transforms. <!-- @impl: image/pi-web/warm-compile-cache.mjs::bakeCompileCache --> <!-- @test: image/pi-web/warm-compile-cache.mjs (verifyBakedCache) -->
 
 **Constraints:** Use an empty disposable profile and the installed package; no separate Pi Web version pin.
 
@@ -1591,7 +1791,8 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 - Dashboard Settings, Profile fallback and operator icons match the mode trigger’s white base color. <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-panel-header :is(.header-settings-button, .header-user-menu, .operator-activity-trigger) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyDashboardLayout) -->
 - The visible workspace session name matches the mode trigger’s font size and weight. <!-- @impl: web-ui/src/styles/session-switcher.css::.session-switcher__name --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyWorkspaceHeaderIcons) -->
 - The session switcher and neutral workspace action icons match the mode trigger’s white base without changing the Dashboard shortcut’s accent or action state colors. <!-- @impl: web-ui/src/styles/header.css::.header .session-switcher[role="button"] svg --> <!-- @impl: web-ui/src/styles/header.css::.header .header-actions :where( --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyWorkspaceHeaderIcons) -->
-- Sweep the selected accent across the label letters or compact mode icon, without a border or moving chevron. <!-- @impl: web-ui/src/components/PiWorkspaceMode.tsx::PiWorkspaceMode --> <!-- @impl: web-ui/src/styles/header.css::.session-switcher[data-workspace-mode] > span --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyDashboardLayout) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#workspace-header-acceptance -->
+- Unavailable Vault and disabled mode controls share one solid gray in the workspace header, except that active Vault preparation retains its accent. <!-- @impl: web-ui/src/styles/header.css::.header .session-switcher[data-workspace-mode]:disabled --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyWorkspaceHeaderIcons) -->
+- Sweep the selected accent across the enabled label letters or compact mode icon, without a border or moving chevron. <!-- @impl: web-ui/src/components/PiWorkspaceMode.tsx::PiWorkspaceMode --> <!-- @impl: web-ui/src/styles/header.css::.session-switcher[data-workspace-mode]:enabled > span --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyDashboardLayout) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#workspace-header-acceptance -->
 - The sweep runs left to right in Code and right to left in Vibe every 9.6 seconds, with static text and icon under reduced motion or forced colors. <!-- @impl: web-ui/src/styles/header.css::mode-sweep --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyDashboardLayout) -->
 
 **Priority:** P1
@@ -1825,19 +2026,19 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 ### REQ-AGENT-316: Vibe Loop and Goal composer controls
 
-**Intent:** Let users control Loop and Goal in the current Chat without typing a command or losing their draft.
+**Intent:** Let users control Validator, Loop and Goal in the current Chat without typing a command or losing their draft.
 
 **Applies To:** User
 
 **Acceptance Criteria:**
 
-1. Keyboard-operable Loop (`repeat`) and Goal (`flag-checkered`) buttons match Reasoning and follow it in the Vibe composer. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateWorkflowButtons --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
-2. Confirmed enabled or active state, including waiting, uses an accent-tinted button background, a neutral glyph at native enabled opacity, and the pressed accessibility state. Inactive glyphs dim like Reasoning. Unknown or unavailable controls are disabled. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateWorkflowButtons --> <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.codeflare-workflow-button --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
-3. The buttons run only the current-conversation pause or resume commands, with duplicate requests blocked while in flight. They do not change state on command acknowledgment. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateWorkflowButtons --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+1. Keyboard-operable Validator (`transit-connection-variant`), Loop (`repeat`) and Goal (`flag-checkered`) buttons match Reasoning and follow Todo in the Vibe composer. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateWorkflowButtons --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+2. Confirmed enabled or active state, including waiting, uses an accent-tinted button background, a neutral glyph at native enabled opacity, and the pressed accessibility state. Inactive glyphs dim like Reasoning. Unknown or unavailable controls are disabled. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateWorkflowButtons --> <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.codeflare-workflow-button --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) --> <!-- @manual: Compare the active tint and glyph opacity against Attach and the inactive state against Reasoning. -->
+3. Buttons pause or resume only the current conversation, block duplicate in-flight requests and await confirmed state beyond command acknowledgment. The Validator button and `/validator resume` or `/validator pause` affect only this branch, never Loop or Goal. `/validator` reports status, including unavailable on incompatible images. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateWorkflowButtons --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) --> <!-- @impl: preseed/agents/pi/extensions/todo-validator/index.ts::todoValidator --> <!-- @test: host/__tests__/pi-web-native-stop.test.js (REQ-AGENT-317: Validator follows only its native manager and never toggles Loop or Goal) --> <!-- @test: host/__tests__/pi-todo-validator.test.js (REQ-AGENT-341 AC1: ${mode} seed loads its own opt-in validator) -->
 4. Handoff disables actions when Chat does not accept work. A rejected or failed command is announced accessibly, without changing confirmed state, altering the draft, or retrying. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateWorkflowButtons --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) --> <!-- @impl: web-ui/src/components/PiWebChat.tsx::PiWebChat --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (REQ-AGENT-272: scopes workflow snapshots to the current Chat document and connection) -->
 5. With no current Goal or only a completed Goal, Goal focuses the composer and prefills `/goal execute open tasks without scope expansion, update and close finished tasks as you progress` only into an empty draft, without submitting. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateWorkflowButtons --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
 6. The controls use state only from the current same-origin Chat document. Disconnect or attachment replacement clears the old state. <!-- @impl: web-ui/src/components/PiWebChat.tsx::PiWebChat --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (REQ-AGENT-272: scopes workflow snapshots to the current Chat document and connection) -->
-7. Returning to a visible Vibe tab after background reconnect attempts fail restores Todo, Loop, and Goal state on the existing attachment without reloading Chat. Controls stay disabled until a new current-attachment snapshot arrives. <!-- @impl: web-ui/src/components/PiWebChat.tsx::PiWebChat --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (restores all workflow states when a backgrounded Chat exhausts reconnect attempts) -->
+7. Visible Vibe recovers Todo, Validator, Loop, Goal and agent counts after repeated disconnects or a stalled workflow connection, including when returning from the background. Keep Chat mounted and controls disabled until a fresh current-attachment snapshot arrives. <!-- @impl: web-ui/src/components/PiWebChat.tsx::PiWebChat --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (restores all workflow states when a backgrounded Chat exhausts reconnect attempts) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (REQ-AGENT-316: visible Chat recovers workflow controls and counts without reloading (%s)) -->
 
 **Constraints:** Use the existing attachment-scoped Chat connection and command route. Do not patch Pi Web, add polling, or change standalone Chat and Terminal.
 
@@ -1845,9 +2046,9 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 **Dependencies:** [REQ-AGENT-317](#req-agent-317-native-workflow-state-for-vibe-chat)
 
-**Verification:** Automated: [Packaged Chat browser smoke (order, disabled and pressed states, active/inactive background difference, and phone reachability)](../../scripts/ci/smoke-pi-web-system-rows.mjs), [Chat wrapper tests](../../web-ui/src/__tests__/components/PiWebChat.test.tsx); Manual: [Vibe visual checks](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
+**Verification:** Automated: [Validator commands](../../host/__tests__/pi-todo-validator.test.js), [Workflow state](../../host/__tests__/pi-web-native-stop.test.js), [Packaged Chat browser smoke (order, disabled and pressed states, active/inactive background difference, and phone reachability)](../../scripts/ci/smoke-pi-web-system-rows.mjs), [Chat wrapper tests](../../web-ui/src/__tests__/components/PiWebChat.test.tsx); Manual: [Vibe visual checks](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
 
-**Status:** Planned
+**Status:** Implemented
 
 ---
 
@@ -1859,11 +2060,13 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 **Acceptance Criteria:**
 
-1. The keyboard-operable Todo (`text-box-edit-outline`) button sits immediately before Loop and Goal. <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
-2. A pending or in-progress task activates Todo. <!-- @test: host/__tests__/pi-web-native-stop.test.js (REQ-AGENT-317: publishes committed Todo state on tool results and resumes from the same branch) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
-3. Active Todo opens the [task popup](#req-agent-332-vibe-todo-popup). Inactive Todo appends `create todos from open work and unfinished tasks, delete completed tasks` and focuses the draft without opening a popup, sending, or changing tasks. Unconfirmed Todo only dismisses an already-open popup. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateWorkflowButtons --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
-4. Todo, Loop, and Goal each show explanatory hover help. <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
-5. A narrow composer clips the beginning of the provider/model label when needed, preserving the model suffix and workflow controls. <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+1. The keyboard-operable Todo (`text-box-edit-outline`) button sits between Reasoning and Validator, followed by Loop and Goal. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateWorkflowButtons --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+2. A pending, in-progress or still-checking task activates Todo. <!-- @test: host/__tests__/pi-web-native-stop.test.js (REQ-AGENT-317: publishes committed Todo state on tool results and resumes from the same branch) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) --> <!-- @impl: image/pi-web/handoff-extension.ts::publishWorkflow --> <!-- @test: host/__tests__/pi-web-native-stop.test.js (REQ-AGENT-317: a last completed task stays accessible while checking and settles without a Todo tool call) -->
+3. Active Todo opens the [popup](#req-agent-332-vibe-todo-popup); unconfirmed Todo only dismisses it. Inactive Todo appends `create todos from open work and unfinished tasks, ` plus the cleanup suffix (AC6), focusing the draft without opening the popup, submitting or changing tasks. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateWorkflowButtons --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+4. Todo, Validator, Loop and Goal retain explanatory hover help. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateWorkflowButtons --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-workflow-labels -->
+5. A narrow composer clips the beginning of the provider/model label when needed, preserving the model suffix and workflow controls. Only the next-turn submit button may hide on small screens; Send, Stop and keyboard submission stay usable. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateWorkflowButtons --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+6. Todo cleanup drafts end in `delete only completed tasks accepted by Validator` when Validator is enabled and `delete completed tasks` otherwise. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::todoCleanupDraft --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+7. **Update Tasks** appears only with open tasks. It appends `update and consolidate tasks if necessary, ` plus the AC6 cleanup suffix, closes the popup and focuses the draft without submitting. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::mountTodoPopup --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) --> <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::todoCleanupDraft -->
 
 **Constraints:** Embedded Vibe only.
 
@@ -1871,9 +2074,36 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 **Dependencies:** [REQ-AGENT-316](#req-agent-316-vibe-loop-and-goal-composer-controls), [REQ-AGENT-317](#req-agent-317-native-workflow-state-for-vibe-chat)
 
-**Verification:** Automated: [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs)
+**Verification:** Automated: [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Workflow button titles](../../documentation/lanes/terminal-and-ide.md#vibe-workflow-labels)
 
-**Status:** Planned
+**Status:** Implemented
+
+---
+
+### REQ-AGENT-346: Vibe workflow labels
+
+**Intent:** Help users identify the four workflow buttons without having to hover over them.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. **Show button labels** controls both Vibe workflow captions and Terminal’s floating button labels. <!-- @impl: web-ui/src/components/settings/AppearanceSection.tsx::AppearanceSection --> <!-- @impl: web-ui/src/components/VibeButtonLabels.tsx::VibeButtonLabels --> <!-- @impl: web-ui/src/components/FloatingTerminalButtons.tsx::FloatingTerminalButtons --> <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (REQ-AGENT-346: desktop users can turn off Vibe labels with the shared button switch) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-workflow-labels -->
+2. With labels enabled, Vibe shows Task, Validator, Loop and Goal when the selected Chat and its controls become visible on open, load or return, including tab and session returns. Vibe requires neither focus nor a keyboard on phone or desktop. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @impl: web-ui/src/components/VibeButtonLabels.tsx::VibeButtonLabels --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (REQ-AGENT-346: Vibe workflow labels) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-workflow-labels -->
+3. With labels enabled, focusing the composer or reopening the keyboard shows the captions again. <!-- @impl: web-ui/src/components/VibeButtonLabels.tsx::VibeButtonLabels --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (REQ-AGENT-346: Vibe workflow labels) -->
+4. Staggered captions point to their icons (**Task** to **Todo**) without blocking taps. <!-- @impl: web-ui/src/lib/vibe-label-layout.ts::placeVibeLabels --> <!-- @impl: web-ui/src/styles/pi-web-chat.css::.vibe-button-labels --> <!-- @test: host/__tests__/vibe-button-labels.test.js (REQ-AGENT-346: stagger workflow captions above Chat without crossing labels or leaders) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (REQ-AGENT-346: Vibe workflow labels) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-workflow-labels -->
+5. Vibe captions share Terminal’s three-second display duration. <!-- @impl: web-ui/src/components/VibeButtonLabels.tsx::Captions --> <!-- @impl: web-ui/src/lib/constants.ts::BUTTON_LABEL_VISIBLE_DURATION_MS --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (REQ-AGENT-346: Vibe workflow labels) -->
+6. Vibe captions match Terminal’s uppercase white text on translucent black, using the [configured interface font](setup.md#req-setup-034-workspace-branding-presentation) at 0.6875rem (11 CSS px at 100% with browser defaults), weight 500 and 1.5 line height. <!-- @impl: web-ui/src/styles/floating-terminal-buttons.css::.floating-btn-label --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyButtonLabelTypography) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-workflow-labels -->
+
+**Constraints:** Embedded Vibe only.
+
+**Priority:** P2
+
+**Dependencies:** [REQ-AGENT-320](#req-agent-320-vibe-todo-access-and-composer-fit), [REQ-SETUP-034](setup.md#req-setup-034-workspace-branding-presentation)
+
+**Verification:** Automated: [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs), [Label visibility](../../web-ui/src/__tests__/components/PiWebChat.test.tsx), [Shared preference](../../web-ui/src/__tests__/components/SettingsPanel.test.tsx), [Label geometry](../../host/__tests__/vibe-button-labels.test.js); Manual: [Workflow labels](../../documentation/lanes/terminal-and-ide.md#vibe-workflow-labels)
+
+**Status:** Implemented
 
 ---
 
@@ -1885,10 +2115,10 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 **Acceptance Criteria:**
 
-1. Opening shows current-branch tasks, statuses and open blockers, distinguishable from loading, empty and unavailable states. It leaves the draft unchanged and does not send or focus the editor. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::mountTodoPopup --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
-2. **+ New Task** appends `create a new todo task: ` when tasks are open. **Update Tasks**, shown only with open tasks, appends `update and consolidate tasks if necessary, delete completed tasks`. Actions dismiss and focus without submitting. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::mountTodoPopup --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+1. Opening shows current-branch tasks, statuses, open blockers and any validation state or safe correction reason, distinguishable from loading, empty and unavailable states. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::mountTodoPopup --> It leaves the draft unchanged and does not send or focus the editor. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::mountTodoPopup --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+2. **+ New Task** appears only with open tasks, beside [**Update Tasks**](#req-agent-320-vibe-todo-access-and-composer-fit) (AC7). It appends `create a new todo task: `, closes the popup and focuses the draft without submitting. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::mountTodoPopup --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
 3. Desktop, tablet and compact phones anchor above Todo; desktop and tablet leave the draft reachable. Expanded phones anchor above the editor. The list fits its content through six rows and shows half of the rendered seventh when space permits. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::mountTodoPopup --> <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebTodoPopup --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
-4. Compact Chat stays centered if the popup fits and restores its size after any temporary expansion. Escape dismisses the popup and returns focus to Todo. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebTodoPopup --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-todo-popup-acceptance -->
+4. Compact Chat stays in place (centered or docked above the keyboard) if the popup fits and restores its size after any temporary expansion. Escape dismisses the popup and returns focus to Todo. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebTodoPopup --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-todo-popup-acceptance -->
 5. Title, count, and labeled composer-style `update`/`plus` buttons align vertically; there is no close button. Rows align icons and statuses to the first title line, keep one text size and mute details. Marks: active `play`, pending or blocked `pause` (blocked overrides in-progress), complete `check-bold`. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.codeflare-todo-row --> <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::composer-todo --> <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::mountTodoPopup --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
 6. On short screens only the list shrinks and scrolls, keeping the header actions visible. On tablets and phones it may reach the repository-restore anchor but cannot cover the workspace header or an active restore notice. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::mountTodoPopup --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) --> <!-- @impl: web-ui/src/styles/pi-web-chat.css::.repository-restore-anchor--chat --> <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (delivers Todo replies only to the current document and open request) -->
 7. Refreshes and task-state changes keep the popup open without stale rows or unconfirmed actions. An unchanged confirmed task view on the same branch does not flash or reset scroll. Clicking outside or clicking Todo again dismisses it without drafting. Owner replacement still clears the view. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateWorkflowButtons --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) --> <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (delivers Todo replies only to the current document and open request) -->
@@ -1901,7 +2131,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 **Verification:** Automated: [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs), [Chat frame open/close and document cleanup](../../web-ui/src/__tests__/components/PiWebChat.test.tsx); Manual: [Vibe Todo phone keyboard and compact layout](../../documentation/lanes/terminal-and-ide.md#vibe-todo-popup-acceptance)
 
-**Status:** Planned
+**Status:** Implemented
 
 ---
 
@@ -1913,15 +2143,19 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 **Acceptance Criteria:**
 
-1. Loop reports paused, enabled (including while waiting), or unavailable for the current Pi session without requiring a command. <!-- @impl: scripts/patch-pi-todo-loop-default-pause.mjs::patchTodoLoopDefaultPause --> <!-- @test: host/__tests__/pi-todo-loop-default-pause.test.js (REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed sessions) -->
+1. Loop and Validator independently report paused, enabled (including while waiting), or unavailable for the current Pi session without requiring a command. An older writer without Validator leaves the other controls usable. <!-- @impl: scripts/patch-pi-todo-loop-default-pause.mjs::patchTodoLoopDefaultPause --> <!-- @test: host/__tests__/pi-todo-loop-default-pause.test.js (REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed sessions) --> <!-- @impl: preseed/agents/pi/extensions/todo-validator/index.ts::publish --> <!-- @test: host/__tests__/pi-web-native-stop.test.js (REQ-AGENT-317: Validator follows only its native manager and never toggles Loop or Goal) -->
 2. Goal reports the canonical current-branch state on startup, reload, branch changes, and committed transitions, using the native resumability rule. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::preparePiGoalSources --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-293/294: reports only canonical Goal workflow state) -->
 3. The existing Chat connection supplies initial and changed states only for the confirmed current attachment. Loss or invalidation of the writer receipt revokes the snapshot. <!-- @impl: host/src/pi-web-runtime.ts::createPiWebRuntime --> <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @impl: image/pi-web/handoff-extension.ts::publishWorkflow --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (REQ-AGENT-317: confines the attention upgrade to the current owner and generation) --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyWorkflowState) -->
-4. Broadcast Todo state reports only whether the current session branch has open tasks. It reflects restored Todo snapshots and committed Todo mutations without publishing task data. An invalid newest native snapshot makes Todo unavailable. <!-- @test: host/__tests__/pi-web-native-stop.test.js (Vibe Todo is unavailable when the newest native snapshot is invalid) --> <!-- @impl: image/pi-web/handoff-extension.ts::readTodoState --> <!-- @test: host/__tests__/pi-web-native-stop.test.js (REQ-AGENT-317: publishes committed Todo state on tool results and resumes from the same branch) --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyWorkflowState) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (REQ-AGENT-272: scopes workflow snapshots to the current Chat document and connection) -->
-5. Opening Todo requests a bounded current-branch view containing only task IDs, titles, statuses, and dependencies. Respond only to the requesting authorized attachment. Branch and task-view changes invalidate old rows; writer and iframe document changes revoke the view. A revision change with identical confirmed tasks on the same branch does not invalidate the list. Exclude deleted tasks and private details. <!-- @impl: image/pi-web/handoff-extension.ts::readTodoState --> <!-- @impl: host/src/pi-web-runtime.ts::workflowState --> <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @impl: web-ui/src/components/PiWebChat.tsx::PiWebChat --> <!-- @test: host/__tests__/pi-web-native-stop.test.js (Vibe Todo private receipt projects only committed current-branch task fields) --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyWorkflowState) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (delivers Todo replies only to the current document and open request) -->
+4. Broadcast Todo state reports open or provisionally completed tasks on this branch. It reflects restored Todo snapshots, committed mutations and conditional reopens without publishing task data. A task awaiting validation keeps Todo accessible. An invalid newest native snapshot makes Todo unavailable. <!-- @test: host/__tests__/pi-web-native-stop.test.js (Vibe Todo is unavailable when the newest native snapshot is invalid) --> <!-- @impl: image/pi-web/handoff-extension.ts::readTodoState --> <!-- @test: host/__tests__/pi-web-native-stop.test.js (REQ-AGENT-317: publishes committed Todo state on tool results and resumes from the same branch) --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyWorkflowState) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (REQ-AGENT-272: scopes workflow snapshots to the current Chat document and connection) --> <!-- @test: host/__tests__/pi-web-native-stop.test.js (REQ-AGENT-317: a last completed task stays accessible while checking and settles without a Todo tool call) -->
+5. Only the requesting authorized attachment receives a bounded current-branch Todo view: IDs, titles, statuses, dependencies and optional validation state with bounded safe reasons. Branch, task-view, writer or iframe-document changes invalidate rows; revision-only changes with identical confirmed tasks do not. <!-- @impl: image/pi-web/handoff-extension.ts::readTodoState --> <!-- @impl: host/src/pi-web-runtime.ts::workflowState --> <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @impl: web-ui/src/components/PiWebChat.tsx::PiWebChat --> <!-- @test: host/__tests__/pi-web-native-stop.test.js (Vibe Todo private receipt projects only committed current-branch task fields) --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyWorkflowState) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (delivers Todo replies only to the current document and open request) --> <!-- @test: host/__tests__/pi-web-native-stop.test.js (REQ-AGENT-317/332: a conditional reopen rereads the same task beside live work and scopes the correction to this branch) -->
 6. The first unanswered Todo read retires its ID, clears old flags, and triggers one reconnect per opening. The popup shows unavailable until fresh confirmation permits a new current-branch read. <!-- @impl: web-ui/src/components/PiWebChat.tsx::PiWebChat --> <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::mountTodoPopup --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (REQ-AGENT-317: a retained Todo view only restarts after fresh workflow confirmation (%s)) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
 7. After an unanswered replacement read, the popup stays unavailable until dismissed. The same still-authorized socket waits if no snapshot is immediately available. Later valid flags restore controls without restarting Todo or reconnecting for it. Ordinary revocation still applies. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @impl: web-ui/src/components/PiWebChat.tsx::PiWebChat --> <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::mountTodoPopup --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyWorkflowState) --> <!-- @test: host/__tests__/session-wire-protocol.test.js (REQ-AGENT-317 AC7: an exhausted Todo refresh waits on the same socket for confirmed flags) --> <!-- @test: host/__tests__/session-wire-protocol.test.js (REQ-AGENT-317 AC7: ordinary writer evidence loss revokes a pending Todo refresh) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (REQ-AGENT-317: a retained Todo view only restarts after fresh workflow confirmation (%s)) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
 
-**Constraints:** Observation does not open or select a writer or alter continuation policy. Broadcasts never include task content.
+**Constraints:**
+
+- Observation never opens or selects a writer or alters continuation policy.
+- Broadcasts exclude task content; private views exclude deleted tasks and private details.
+- Replacing the writer or iframe document revokes the entire view.
 
 **Priority:** P2
 
@@ -1929,21 +2163,22 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 **Verification:** Automated: [Loop](../../host/__tests__/pi-todo-loop-default-pause.test.js), [Goal](../../host/__tests__/pi-goal-review-control-patch.test.js), [Chat handoff](../../scripts/ci/smoke-pi-web-host-handoff.mjs), [Chat wrapper](../../web-ui/src/__tests__/components/PiWebChat.test.tsx), [Packaged popup](../../scripts/ci/smoke-pi-web-system-rows.mjs), [Host attention wire](../../host/__tests__/session-wire-protocol.test.js)
 
-**Status:** Planned
+**Status:** Implemented
 
 ---
 
 ### REQ-AGENT-334: Vibe background agent activity
 
-**Intent:** Distinguish an idle parent waiting on background agents from a conversation with no work left.
+**Intent:** Keep background progress visible as the parent starts and finishes turns.
 
 **Applies To:** User
 
 **Acceptance Criteria:**
 
-1. Report running and queued background agent counts for the current Chat, including resumed work, until the agents settle. <!-- @impl: image/pi-web/handoff-extension.ts::observeAgents --> <!-- @test: host/__tests__/pi-web-native-stop.test.js (REQ-AGENT-334: Vibe counts only live background work through resume and settlement) -->
+1. Report running and queued background agent counts for the current Chat, including resumed work and Validator, until the agents settle. <!-- @impl: image/pi-web/handoff-extension.ts::observeAgents --> <!-- @test: host/__tests__/pi-web-native-stop.test.js (REQ-AGENT-334: Vibe counts only live background work through resume and settlement) --> <!-- @test: host/__tests__/pi-web-native-stop.test.js (REQ-AGENT-334: Validator and background agents contribute independent counts through resume and settlement) -->
 2. The confirmed attachment carries only counts for this activity and clears them on disconnect or replacement. <!-- @impl: host/src/pi-web-runtime.ts::createPiWebRuntime --> <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyWorkflowState) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (REQ-AGENT-272: scopes workflow snapshots to the current Chat document and connection) -->
-3. Above the composer, show background counts only when the foreground activity badge is absent. <!-- @impl: image/pi-web/codeflare-chrome/browser/status-bars.js::activateStatusBars --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+3. Show running and queued counts above the composer until settlement. When the foreground is active, show both in one badge. <!-- @impl: image/pi-web/codeflare-chrome/browser/status-bars.js::activateStatusBars --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+4. Keep the foreground label visible alongside background counts during silent streaming, even with Events hidden. <!-- @impl: image/pi-web/codeflare-chrome/browser/status-bars.js::activateStatusBars --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyLoopWait) -->
 
 **Constraints:** Presentation only. Preserve prompt availability, native idle and handoff decisions, and standalone Pi Web.
 
@@ -2193,7 +2428,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 1. With the tablet keyboard open, populated Chat uses the available height above the keyboard within its normal cap. <!-- @impl: web-ui/src/styles/pi-web-chat.css::.layout-workspace--framed[data-workspace-keyboard='open'] --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-tablet-chat-keyboard-fit --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (fits a touch tablet with a fine primary pointer to the actual workspace edge) -->
 2. Chat follows the keyboard without jitter or snapping, including when the browser shrinks its visual viewport before its layout viewport. On close, Chat returns to its prior sizing, preserving the frame, focus and transcript. <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (uses the layout viewport for keyboard clearance when innerHeight shrinks (tablet: %s)) --> <!-- @impl: web-ui/src/components/Layout.tsx::workspaceKeyboardInset --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (fits tablet Chat outside the frame through keyboard open, close and reopen) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-tablet-chat-keyboard-fit -->
 3. With reduced motion enabled, tablet keyboard fit applies without added animation. <!-- @manual: documentation/lanes/terminal-and-ide.md#check-tablet-chat-keyboard-fit -->
-4. With the tablet keyboard open, empty Chat and its attached header sit just above it when composer and status controls fit and no [touch notice is active](github.md#req-github-320-nonblocking-terminal-repository-restore-notice). If controls do not fit, use normal keyboard-fit sizing per [REQ-AGENT-287 AC7](#req-agent-287-empty-and-restored-vibe-layout). <!-- @impl: web-ui/src/components/PiWebChat.tsx::innerKeyboardInset --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (keeps an empty Chat usable when the visual viewport shrinks (tablet: %s)) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-tablet-chat-keyboard-fit -->
+4. With the tablet keyboard open, empty Chat and its attached header sit just above it when composer and status controls fit and no [touch notice is active](github.md#req-github-320-nonblocking-terminal-repository-restore-notice). If controls do not fit, use normal keyboard-fit sizing per [REQ-AGENT-287 AC7](#req-agent-287-empty-and-restored-vibe-layout). <!-- @impl: web-ui/src/components/PiWebChat.tsx::innerKeyboardInset --> <!-- @impl: web-ui/src/styles/pi-web-chat.css::[data-chat-compact]::after --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyTabletChatDock) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (keeps an empty Chat usable when the visual viewport shrinks (tablet: %s)) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-tablet-chat-keyboard-fit -->
 5. With the tablet keyboard open and Chat at normal size, the workspace halves its top gutter without cutting into the safe area. <!-- @impl: web-ui/src/styles/pi-web-chat.css::.layout-workspace--framed[data-workspace-keyboard='open'] --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-tablet-chat-keyboard-fit -->
 
 6. Focusing the tablet composer keeps the typing area visible above the software keyboard without manual scrolling. <!-- @manual: documentation/lanes/terminal-and-ide.md#check-tablet-chat-keyboard-fit -->
@@ -2218,7 +2453,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 **Acceptance Criteria:**
 
-1. In a fresh browser, embedded Vibe opens with the Codeflare palette. <!-- @impl: host/src/pi-web-services.ts::createPiWebServices --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+1. In a fresh browser, embedded Vibe shows the default Codeflare palette, dark loading screen and initial Chat typography before the browser plugin activates. <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyInitialChatFont) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyInitialComposerSizing) --> <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::--pi-font --> <!-- @test: scripts/ci/smoke-pi-web-services.mjs (checkReady) --> <!-- @impl: host/src/pi-web-services.ts::createPiWebServices --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 2. On first open after the change, the Chat wrapper clears any earlier stored theme override so the configured default can apply. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (returns a previously saved alternate theme to the gateway default on first open) -->
 3. A browser theme preference stored after that first open remains unchanged when Chat reopens. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (keeps a later browser theme choice on reopening Chat (%s)) -->
 4. The active Codeflare theme has a dark, 80%-transparent base. <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::--pi-bg = #18181833 --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
@@ -2234,7 +2469,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 **Dependencies:** [REQ-AGENT-274](#req-agent-274-stock-pi-chat-controls)
 
-**Verification:** Automated: [Stock preview rendering](../../scripts/ci/smoke-pi-web-system-rows.mjs), [Chat wrapper preference tests](../../web-ui/src/__tests__/components/PiWebChat.test.tsx); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout), [Prompt outline accent](../../documentation/lanes/terminal-and-ide.md#check-accent-preferences)
+**Verification:** Automated: [Startup theme](../../scripts/ci/smoke-pi-web-services.mjs), [Stock preview rendering](../../scripts/ci/smoke-pi-web-system-rows.mjs), [Chat wrapper preference tests](../../web-ui/src/__tests__/components/PiWebChat.test.tsx); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout), [Prompt outline accent](../../documentation/lanes/terminal-and-ide.md#check-accent-preferences)
 
 **Status:** Planned
 
@@ -2303,7 +2538,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 **Acceptance Criteria:**
 
-1. On the first managed push without a saved repository decision, including Ship to a new repository, ask whether to enable handover, with No first. Commit and reuse the preference without repeating that question. Explain that enabling handover automatically includes the eligible transcript on every authorized push. The Advanced Pi shell tool blocks unresolved pushes and direct pushes without a decision committed on the outgoing revision and routes back to the same preflight. Authorized one-time inclusion does not change the setting. <!-- @impl: preseed/agents/pi/extensions/codeflare-pi.ts::managedPushHandoverBlock --> <!-- @test: host/__tests__/pi-session-handover.test.js (REQ-AGENT-330: a managed first push waits for a committed handover decision) --> <!-- @impl: preseed/agents/claude/skills/ship/SKILL.md::Phase 4: Push to private GitHub --> <!-- @impl: preseed/agents/pi/skills/pr-workflow/SKILL.md::Session handover before a push --> <!-- @manual: documentation/lanes/preseed.md#verify-git-session-handover-publication -->
+1. On the first managed push without a saved decision, including Ship to a new repository, offer handover with No first. Explain automatic inclusion of the eligible transcript on every authorized push. Commit and reuse the preference without asking again. One-time inclusion leaves it unchanged. <!-- @impl: preseed/agents/pi/extensions/codeflare-pi.ts::managedPushHandoverBlock --> <!-- @test: host/__tests__/pi-session-handover.test.js (REQ-AGENT-330: a managed first push waits for a committed handover decision) --> <!-- @impl: preseed/agents/claude/skills/ship/references/publish.md::Phase 4: Push to private GitHub --> <!-- @impl: preseed/agents/pi/skills/pr-workflow/SKILL.md::Session handover before a push --> <!-- @manual: documentation/lanes/preseed.md#verify-git-session-handover-publication -->
 2. Audit outgoing commits for unauthorized transcript blobs, including blobs deleted later. For branch rewrites, also audit transcripts restored or replaced at the new tip. A saved enabled decision authorizes eligible transcript inclusion without another prompt; with handover disabled, code-push approval alone does not authorize inclusion. <!-- @impl: preseed/agents/pi/extensions/codeflare-pi.ts::managedPushHandoverBlock --> <!-- @test: host/__tests__/pi-session-handover.test.js (REQ-AGENT-330: a managed first push waits for a committed handover decision) --> <!-- @impl: preseed/agents/pi/skills/pr-workflow/SKILL.md::Session handover before a push --> <!-- @manual: documentation/lanes/preseed.md#verify-git-session-handover-publication -->
 3. Only the owning session initiates stock trim. After verified stock trim or an already-compliant result, publish exact persisted eligible root Pi JSONL under its original filename. Stage at most 25,000,000 bytes; keep one tracked transcript, removing its predecessor in the same commit. Check for a transcript update even when the code is already current. <!-- @impl: preseed/agents/pi/extensions/active-session-transcript-trimming.ts::createSimpleTrimRequest --> <!-- @impl: preseed/agents/pi/skills/pr-workflow/SKILL.md::Session handover before a push --> <!-- @test: host/__tests__/pi-trim-request-budget.test.js (REQ-AGENT-330: stock manual trim request at or below 25 MB is already compliant and leaves the file unchanged) --> <!-- @test: host/__tests__/pi-trim-request-budget.test.js (REQ-MEM-030 / REQ-AGENT-330: stock manual trim at) --> <!-- @manual: documentation/lanes/preseed.md#verify-git-session-handover-publication --> <!-- @test: host/__tests__/pi-trim-request-budget.test.js (REQ-AGENT-330: automatic cadence does not supersede a pending manual trim) -->
 
@@ -2312,6 +2547,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 5. Allow determinably non-pushing managed GitHub repository creation, including an explicitly empty literal description. Refuse enabled or ambiguous push requests. <!-- @impl: preseed/agents/pi/extensions/codeflare-pi.ts::managedPushHandoverBlock --> <!-- @test: host/__tests__/pi-session-handover.test.js (REQ-AGENT-330: a managed first push waits for a committed handover decision) -->
 
 6. Transfer only the audited commit to its verified endpoint and ref against the exact audited destination state, including absence. Require fast-forward for ordinary pushes. On explicit user instruction, accept a managed `--force` push without requiring a caller-supplied lease. If the caller supplies an exact lease, refuse it when stale or mismatched. <!-- @impl: preseed/agents/pi/extensions/codeflare-pi.ts::managedPushHandoverBlock --> <!-- @test: host/__tests__/pi-session-handover.test.js (REQ-AGENT-330: a managed first push waits for a committed handover decision) --> <!-- @impl: preseed/agents/pi/skills/pr-workflow/SKILL.md::Session handover before a push --> <!-- @manual: documentation/lanes/preseed.md#verify-git-session-handover-publication -->
+7. Advanced Pi blocks unresolved managed pushes and direct managed pushes lacking a committed decision on the outgoing revision, routing both back to the same preflight. <!-- @impl: preseed/agents/pi/extensions/codeflare-pi.ts::managedPushHandoverBlock --> <!-- @test: host/__tests__/pi-session-handover.test.js (REQ-AGENT-330: a managed first push waits for a committed handover decision) -->
 
 **Constraints:** Advanced Vibe and Pi Code, including Classic and Herdr. Managed pushes require a named remote resolving to `github.com` HTTPS; local destinations are refused without changing refs. Automatic trim admission and raw Git are unchanged. Preserve unrelated files and history.
 
@@ -2367,10 +2603,10 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 **Acceptance Criteria:**
 
-1. Embedded Vibe text uses 14 CSS px across the transcript, events, Message Info, composer and its touch attachment labels, header, tabs, notices and footer, except the tool activity label. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.msg-meta-details --> <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.attach-source-label --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+1. Embedded Vibe uses the [deployment scale](setup.md#req-setup-037-workspace-ui-scale) on a 14 CSS px base across the transcript, events, Message Info, composer and its touch attachment labels, header, tabs, notices and footer, except the tool activity label. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.msg-meta-details --> <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.attach-source-label --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 2. Prompts, replies, and saved questionnaire questions and answers use regular soft-white text. Content headings, including saved questionnaire summary titles, use that color at semibold weight. Live question emphasis follows [REQ-AGENT-327](#req-agent-327-vibe-active-questionnaire-input). <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::article[data-speaker="assistant"] --> <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::h6, strong --> <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebQuestionnaire --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVisibleReviewTriage) -->
 3. Notification labels are regular gray; informational counts and the composer hint are dimmer. Events header typography follows [REQ-AGENT-325](#req-agent-325-vibe-activity-visibility). <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.notification-heading --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeEventBars) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeComposerHint) -->
-4. The tool activity label uses 12 CSS px without changing the badge’s position or height. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.activity-dock = font-size: 12px --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeToolBadge) -->
+4. The tool activity label uses a scaled 12 CSS px base, preserving badge position and height at 100%. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.activity-dock = font-size: calc(12px * var(--codeflare-ui-scale, 1)) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeToolBadge) -->
 
 **Constraints:**
 
@@ -2395,7 +2631,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 **Acceptance Criteria:**
 
-1. Events start hidden in embedded Vibe. The header button shows or hides them in place. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateEventsToggle --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeEventsToggle) -->
+1. Embedded Vibe starts with Events hidden. The header button toggles them in place. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateEventsToggle --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeEventsToggle) -->
 2. Events and Live Events headers retain borders, typography, centered labels, and visible chevrons. Collapsed headers retain their translucent tint and fit text with 12 px trailing padding. Expanded sticky headers fill the content width and hide scrolling details with opaque, theme-matched backgrounds. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::details.event-group = padding: 3px 12px 3px 8px --> <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::details.event-group[open] --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeEventBars) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 3. Notifications start collapsed and open automatically on new errors. Its chevron matches Files in both states, and their left dividers align when both are shown. Clear has no left divider. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebActivityPresentation --> <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.notification-disclosure-icon --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeNotificationsDefault) -->
 4. The Events button uses MDI flip-vertical and matches Todo, Loop, and Goal in its inactive and accented active states, including the thin gray left separator at phone and desktop widths. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateEventsToggle --> <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.codeflare-events-toggle::before --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyEventsSeparator) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
@@ -2410,6 +2646,32 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 **Dependencies:** [REQ-AGENT-288](#req-agent-288-codeflare-chat-theme)
 
 **Verification:** Automated: [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
+
+**Status:** Implemented
+
+---
+
+### REQ-AGENT-343: Confirmed workflow outcomes in Vibe Chat
+
+**Intent:** Show why Loop or Goal stopped even when the turn has no assistant reply.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. With Events hidden, confirmed [Loop waits](#req-agent-302-todo-loop-review-waits), Goal completion summaries and Goal blocker reasons remain visible in Chat without another reply, including after routine maintenance. <!-- @impl: image/pi-web/codeflare-chrome/browser/status-bars.js::workflowResultRenderer --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyLoopWait) -->
+2. Outcomes match [agent replies](#req-agent-321-vibe-transcript-speaker-presentation) in gray left edge, insets, typography and speaker spacing, without a tool view switch. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::observeUserRowSpacing --> <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.codeflare-workflow-result --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyLoopWait) -->
+3. Pending, rejected and failed calls never announce confirmed outcomes. <!-- @impl: image/pi-web/codeflare-chrome/browser/status-bars.js::workflowResultRenderer --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-343: only confirmed terminal Goal results show the outcome outside Events) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyLoopWait) -->
+4. A confirmed Loop wait shows only the reason in Chat. <!-- @impl: image/pi-web/codeflare-chrome/browser/status-bars.js::workflowResultRenderer --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyLoopWait) -->
+5. Workflow tool cards and Details appear only inside Events, including for unconfirmed calls. <!-- @impl: image/pi-web/codeflare-chrome/browser/status-bars.js::workflowResultRenderer --> <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::details.event-group --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyLoopWait) -->
+
+**Constraints:** Leave standalone Pi Web, notification delivery and stored transcript data unchanged.
+
+**Priority:** P2
+
+**Dependencies:** [REQ-AGENT-321](#req-agent-321-vibe-transcript-speaker-presentation), [REQ-AGENT-325](#req-agent-325-vibe-activity-visibility)
+
+**Verification:** Automated: [Chat smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs), [Goal outcomes](../../host/__tests__/pi-goal-review-control-patch.test.js)
 
 **Status:** Implemented
 
@@ -2976,17 +3238,22 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 2. Fast Start suppresses supported update checks before agent startup, including interactive launch in both terminal modes. <!-- @impl: entrypoint.sh::configure_fast_start_environment --> <!-- @impl: entrypoint.sh::configure_tab_autostart --> <!-- @impl: image/herdr/codeflare-herdr-terminal::bootstrap --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-012/REQ-AGENT-206: Fast Start controls suppression and updates Pi and Codex) --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-012: Classic Codex launch honors Fast Start without changing user settings) --> <!-- @test: host/__tests__/herdr-launcher.test.js (REQ-AGENT-012: Herdr Codex launch honors Fast Start without changing tab configuration) -->
 3. Codeflare removes only its own settings-file suppressor and preserves an operator-owned Codex version preference. <!-- @impl: entrypoint.sh::configure_fast_start_tool_settings --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-012: disabled Fast Start removes only Codeflare-managed settings suppressors) -->
 4. Users can toggle the preference from the session defaults area of the application settings. <!-- @test: src/__tests__/routes/preferences.test.ts (Preferences Routes) --> <!-- @manual -->
+5. With Fast Start enabled, human Pi sessions in Code and Vibe refresh eligible public model catalogs in the background without blocking startup or losing cached choices on failure. <!-- @impl: preseed/agents/pi/extensions/model-catalog.ts::modelCatalog --> <!-- @test: host/__tests__/pi-model-catalog.test.js (REQ-AGENT-012 AC5: Code starts before discovery finishes) --> <!-- @test: host/__tests__/pi-model-catalog.test.js (REQ-AGENT-012 AC5: Vibe discovery survives concurrent selector reads without changing auth, scope or custom providers) -->
 
 **Constraints:**
 
 - Codex credentials, configuration and user skills remain eligible for sync; only explicitly listed ephemeral entries are excluded.
 - The managed version suppressor does not authorize replacing user configuration.
+- Catalog refresh preserves the user's model scope. <!-- @impl: preseed/agents/pi/extensions/model-catalog.ts::modelCatalog --> <!-- @test: host/__tests__/pi-model-catalog.test.js (REQ-AGENT-012 AC5: Vibe discovery survives concurrent selector reads without changing auth, scope or custom providers) -->
+- Enterprise catalog refresh requires personal-provider permission. <!-- @impl: preseed/agents/pi/extensions/model-catalog.ts::modelCatalog --> <!-- @test: host/__tests__/pi-model-catalog.test.js (REQ-AGENT-012 AC5: only permitted human Fast Start sessions contact public catalogs) -->
+- Explicit offline launches, Operators and subagents skip catalog refresh. <!-- @impl: preseed/agents/pi/extensions/model-catalog.ts::modelCatalog --> <!-- @test: host/__tests__/pi-model-catalog.test.js (REQ-AGENT-012 AC5: only permitted human Fast Start sessions contact public catalogs) -->
+- Background catalog requests must not use provider credentials. <!-- @impl: preseed/agents/pi/extensions/model-catalog.ts::refreshPublicCatalogs --> <!-- @test: host/__tests__/pi-model-catalog.test.js (REQ-AGENT-012 AC5: Vibe discovery survives concurrent selector reads without changing auth, scope or custom providers) -->
 
 **Priority:** P1
 
 **Dependencies:** [REQ-AGENT-003](#req-agent-003-agent-cli-auto-started-in-tab-1)
 
-**Verification:** Automated: [entrypoint-runtime-behavior.test.js](../../host/__tests__/entrypoint-runtime-behavior.test.js), [herdr-launcher.test.js](../../host/__tests__/herdr-launcher.test.js), [preferences.test.ts](../../src/__tests__/routes/preferences.test.ts), [Start configuration](../../src/__tests__/routes/container-lifecycle.test.ts), [container environment](../../src/__tests__/container/lifecycle.test.ts); Manual: [Agent settings and seed acceptance](../../documentation/lanes/preseed.md#agent-settings-and-seed-acceptance)
+**Verification:** Automated: [entrypoint-runtime-behavior.test.js](../../host/__tests__/entrypoint-runtime-behavior.test.js), [pi-model-catalog.test.js](../../host/__tests__/pi-model-catalog.test.js), [herdr-launcher.test.js](../../host/__tests__/herdr-launcher.test.js), [preferences.test.ts](../../src/__tests__/routes/preferences.test.ts), [Start configuration](../../src/__tests__/routes/container-lifecycle.test.ts), [container environment](../../src/__tests__/container/lifecycle.test.ts); Manual: [Agent settings and seed acceptance](../../documentation/lanes/preseed.md#agent-settings-and-seed-acceptance)
 
 **Status:** Implemented
 
@@ -3123,7 +3390,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 2. The complete specialist reports are cross-referenced and deduplicated. <!-- @manual -->
 3. Canonical findings are filtered against accepted architecture decisions. <!-- @manual -->
 4. A sequential Reality Filter evaluates every still-active finding; concrete evidence that a recorded revisit trigger is met reopens evaluation even without source changes. <!-- @impl: preseed/agents/claude/commands/review.md::Q1: Repeat-offender drop --> <!-- @impl: preseed/agents/pi/skills/review/SKILL.md::Q1: Repeat-offender drop --> <!-- @manual: Supply an unchanged-file deferral with a recorded trigger; verify met-trigger evidence causes re-evaluation, while unknown evidence is not invented or treated as proof of expiry. -->
-5. Optional external verification covers HIGH and CRITICAL findings other than those produced only by the deep reviewer. Deep-only findings retain their behavioral verification and continue to triage without an external call. <!-- @impl: preseed/agents/claude/commands/review.md::Skipped - no non-DEEP HIGH/CRITICAL findings to verify. --> <!-- @impl: preseed/agents/pi/skills/review/SKILL.md::Skipped - no non-DEEP HIGH/CRITICAL findings to verify. --> <!-- @manual -->
+5. Optional external verification covers HIGH and CRITICAL findings other than those produced only by the deep reviewer. Deep-only findings retain their behavioral verification and continue to triage without an external call. <!-- @impl: preseed/agents/claude/commands/review.md::Skipped - no non-DEEP HIGH/CRITICAL findings to verify. --> <!-- @impl: preseed/agents/pi/skills/review/references/verification.md::Skipped - no non-DEEP HIGH/CRITICAL findings to verify. --> <!-- @manual -->
 
 **Constraints:**
 
@@ -4155,10 +4422,10 @@ None.
 
 **Acceptance Criteria:**
 
-1. Before dispatching semantic-extraction subagents in a Claude `/graphify` build, the agent presents an `AskUserQuestion` with exactly two modes: AST-only and Full. The Full option includes the actual subagent count and a wall-time estimate. <!-- @impl: preseed/agents/claude/skills/graphify/SKILL.md::AskUserQuestion --> <!-- @impl: preseed/agents/claude/skills/graphify/SKILL.md::uncached_doc_paper_files --> <!-- @manual -->
-2. In Pi, after detection, the graph refresh choice offers Architecture graph, Full repo AST-only, Full repo semantic, and an explicit no-graph option that stops without modifying `graphify-out`. <!-- @impl: preseed/agents/pi/skills/graphify/SKILL.md::Architecture --> <!-- @impl: preseed/agents/pi/skills/graphify/SKILL.md::graphify-out --> <!-- @manual: Inspect Pi explicit graph refresh choices. -->
-3. Explicit AST-only and no-graph choices suppress the duplicate post-detection mode question; requested Full semantic is intent only, and the agent must show the actual uncached file/subagent counts after detection and get confirmation before dispatching semantic subagents. <!-- @impl: preseed/agents/claude/skills/graphify/SKILL.md::uncached --> <!-- @impl: preseed/agents/pi/skills/graphify/SKILL.md::uncached --> <!-- @manual: Inspect requested suppression and semantic confirmation behavior. -->
-4. The semantic option is hidden when the corpus contains zero docs/papers/images; code-only repos still offer the Pi Architecture graph, Full repo AST-only, and no-graph options. <!-- @manual -->
+1. Before dispatching semantic-extraction subagents in a Claude `/graphify` build, the agent presents an `AskUserQuestion` with exactly two modes: AST-only and Full. The Full option includes the actual subagent count and a wall-time estimate. <!-- @impl: preseed/agents/claude/skills/graphify/references/maintenance.md::AskUserQuestion --> <!-- @impl: preseed/agents/claude/skills/graphify/references/maintenance.md::uncached_doc_paper_files --> <!-- @manual -->
+2. In Pi, after detection, the graph refresh choice offers Architecture graph, Full repo AST-only, Full repo semantic, and an explicit no-graph option that stops without modifying `graphify-out`. <!-- @impl: preseed/agents/pi/skills/graphify/references/maintenance.md::Architecture --> <!-- @impl: preseed/agents/pi/skills/graphify/references/maintenance.md::graphify-out --> <!-- @manual: Inspect Pi explicit graph refresh choices. -->
+3. Explicit AST-only and no-graph choices suppress the duplicate post-detection mode question; requested Full semantic is intent only, and the agent must show the actual uncached file/subagent counts after detection and get confirmation before dispatching semantic subagents. <!-- @impl: preseed/agents/claude/skills/graphify/references/maintenance.md::uncached --> <!-- @impl: preseed/agents/pi/skills/graphify/references/maintenance.md::uncached --> <!-- @manual: Inspect requested suppression and semantic confirmation behavior. -->
+4. The semantic option is hidden when the corpus contains zero docs/papers/images; code-only repos still offer the Pi Architecture graph, Full repo AST-only, and no-graph options. <!-- @impl: preseed/agents/pi/skills/graphify/references/maintenance.md::zero docs/papers/images --> <!-- @manual -->
 
 **Constraints:**
 
@@ -4237,8 +4504,8 @@ None.
 
 **Acceptance Criteria:**
 
-1. Every Import-Mode triage entry carries concrete Context, Recommendation, and Rationale fields. <!-- @impl: preseed/agents/claude/skills/sdd-init/SKILL.md::Import Mode — two-output model --> <!-- @manual -->
-2. The enforce pass rejects missing, placeholder, or nonspecific Context, Recommendation, and Rationale guidance before an imported scaffold can commit. <!-- @impl: preseed/agents/claude/skills/spec-enforce/scripts/validate-import-triage.mjs::main --> <!-- @impl: preseed/agents/claude/skills/spec-enforce/SKILL.md::Import-triage substantive guidance --> <!-- @impl: preseed/agents/claude/skills/sdd-init/SKILL.md::Import Mode — two-output model --> <!-- @manual -->
+1. Every Import-Mode triage entry carries concrete Context, Recommendation, and Rationale fields. <!-- @impl: preseed/agents/claude/skills/sdd-init/references/import.md::Import Mode — two-output model --> <!-- @manual -->
+2. The enforce pass rejects missing, placeholder, or nonspecific Context, Recommendation, and Rationale guidance before an imported scaffold can commit. <!-- @impl: preseed/agents/claude/skills/spec-enforce/scripts/validate-import-triage.mjs::main --> <!-- @impl: preseed/agents/claude/skills/spec-enforce/SKILL.md::Import-triage substantive guidance --> <!-- @impl: preseed/agents/claude/skills/sdd-init/references/import.md::Import Mode — two-output model --> <!-- @manual -->
 3. A lost triage entry carries a one-line Reason. <!-- @impl: preseed/agents/claude/skills/sdd-init/SKILL.md::Resume Mode — picking up where you left off --> <!-- @manual -->
 
 **Constraints:**
@@ -4294,8 +4561,8 @@ None.
 
 **Acceptance Criteria:**
 
-1. Import Mode with `enforce_tdd: false` marks source-implemented CLEAR requirements Implemented. <!-- @impl: preseed/agents/claude/skills/sdd-init/SKILL.md::Import Mode — two-output model --> <!-- @manual -->
-2. Import Mode with `enforce_tdd: true` marks requirements Partial when their non-manual criteria lack required REQ-referencing tests; legitimate manual verification does not trigger demotion. <!-- @impl: preseed/agents/claude/skills/sdd-init/SKILL.md::Import Mode — two-output model --> <!-- @manual -->
+1. Import Mode with `enforce_tdd: false` marks source-implemented CLEAR requirements Implemented. <!-- @impl: preseed/agents/claude/skills/sdd-init/references/import.md::Import Mode — two-output model --> <!-- @manual -->
+2. Import Mode with `enforce_tdd: true` marks requirements Partial when their non-manual criteria lack required REQ-referencing tests; legitimate manual verification does not trigger demotion. <!-- @impl: preseed/agents/claude/skills/sdd-init/references/import.md::Import Mode — two-output model --> <!-- @manual -->
 
 **Constraints:**
 
@@ -4425,7 +4692,7 @@ None.
 
 1. During preseed sync, the dashboard and session menu disable New Session, display `UPDATING`, and expose the accessible label "Updating session environment". <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @impl: web-ui/src/components/SessionDropdown.tsx::SessionDropdown --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (should disable new session button and show Updating during preseed upgrade) --> <!-- @test: web-ui/src/__tests__/components/SessionDropdown.test.tsx (REQ-AGENT-175 AC1: disables New Session button and shows Updating during preseed sync) -->
 2. While managed reconciliation waits for an owning session to stop, both controls remain disabled, display `UPDATE PENDING`, and expose the accessible label "Session environment update pending until session stops". <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @impl: web-ui/src/components/SessionDropdown.tsx::SessionDropdown --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (disables New Session while a managed release is update_pending) --> <!-- @test: web-ui/src/__tests__/components/SessionDropdown.test.tsx (REQ-AGENT-175 AC2: disables New Session while a managed update waits for sessions to stop) -->
-3. From a pending managed seed update through reconciliation completion, stopped session cards are visually de-emphasized and cannot be opened. <!-- @impl: web-ui/src/components/SessionStatCard.tsx::SessionStatCard --> <!-- @test: web-ui/src/__tests__/components/SessionStatCard.test.tsx (REQ-AGENT-175 AC3: stopped card disabled throughout managed seed update) -->
+3. From a pending seed update through finalization, Dashboard New Session and cards that require a start or editor retry stay dimmed and cannot launch, including via the switcher. Live sessions remain accessible. <!-- @impl: web-ui/src/components/SessionStatCard.tsx::SessionStatCard --> <!-- @test: web-ui/src/__tests__/components/SessionStatCard.test.tsx (REQ-AGENT-175 AC3: stopped card disabled throughout managed seed update) --> <!-- @impl: web-ui/src/lib/session-presentation.ts::seedBlocksResume --> <!-- @impl: web-ui/src/components/SessionDropdown.tsx::handleCardSelect --> <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-new-session-btn[data-seed-update]:disabled --> <!-- @test: web-ui/src/__tests__/components/SessionDropdown.test.tsx (REQ-AGENT-175 AC3: the switcher wrapper cannot resume a dimmed session) --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-AGENT-175: the existing pending control advances through managed updating to ready) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyDashboardLayout) -->
 4. During managed reconciliation, the session menu disables New Session, displays `UPDATING`, and exposes the accessible label "Updating session environment". <!-- @impl: web-ui/src/components/SessionDropdown.tsx::SessionDropdown --> <!-- @test: web-ui/src/__tests__/components/SessionDropdown.test.tsx (REQ-AGENT-175 AC4: disables New Session button and shows Updating during managed reconciliation) -->
 
 **Constraints:**
@@ -4486,7 +4753,7 @@ None.
 
 1. The Pi `/review` command injects a dedicated native `review` skill mirroring user-invoked Claude review, rather than PR-boundary enforcement. <!-- @impl: preseed/agents/pi/extensions/review-command.ts::dispatchReview --> <!-- @test: src/__tests__/lib/pi-review-scope.test.ts (REQ-AGENT-050 AC1/REQ-AGENT-088 AC1: dispatches the dedicated /review workflow contract) -->
 2. The Pi `review` skill is the user-invoked review workflow (multi-perspective specialist subagents, cross-reference, architecture-decision filter, optional external verification, interactive triage), explicitly distinct from PR-boundary enforcement; it does not run the `git-review-pipeline`. <!-- @manual: Start Pi from a workspace parent, run `/review --diff`, confirm the dedicated review workflow receives the absolute project root and report-only execution contract, then repeat in a fixture lacking `sdd/` or `documentation/` and confirm the documentation lane produces the stable no-op report. -->
-3. The skill scopes review by `--all` or `--diff` parsed from the appended command line, prints help and runs no phases when neither flag is present, and supports the `--deep` and `--verify-high` flags. <!-- @impl: preseed/agents/pi/extensions/review-command.ts::dispatchReview --> <!-- @manual -->
+3. The command accepts `--all` or `--diff` and their `--scope=` equivalents with `--deep` and `--verify-high`. Missing or conflicting scope and unsupported switches never activate tools or dispatch a prompt, even alongside a valid flag. <!-- @impl: preseed/agents/pi/extensions/review-command.ts::dispatchReview --> <!-- @manual --> <!-- @test: src/__tests__/lib/pi-review-scope.test.ts (REQ-AGENT-050 AC3/REQ-AGENT-232 AC2: rejects /review "%s" without tool activation or prompt dispatch) -->
 4. The skill is static-analysis only: it never runs builds, tests, or linters (the container is resource-constrained). <!-- @manual -->
 5. The skill maps Claude primitives to Pi-native ones: subagents spawn via Pi's public `subagent` tool with `subagent_type`, graph queries use Pi-native `graphify_query`/`graphify_path`/`graphify_explain`, and plan entry uses the `Plan` agent or an explicit written-and-approved plan. <!-- @manual -->
 6. The native review skill is delivered advanced-only through the manifest-driven seed pipeline. <!-- @manual -->
@@ -4548,7 +4815,7 @@ None.
 
 1. Session guards reject build, test, lint, typecheck and development execution, including chained/nested runners, independently of deployment resources; runner names in metadata-only Git pathspecs, paths or package-name arrays neither count as execution nor consume an override. <!-- @impl: preseed/agents/pi/extensions/guard-helpers.ts::isLocalBuildCommand --> <!-- @test: src/__tests__/lib/pi-local-build-guard.test.ts (REQ-AGENT-052 AC4: Pi local-build guard classifies execution, not staged filenames) -->
 2. The local-build guard honors the documented user-only consume-on-use sentinel: when present, it is deleted before allowing one guarded command; failed consumption keeps blocking, and the block message names the override path. <!-- @impl: preseed/agents/pi/extensions/guard-helpers.ts::localBuildBlockReason --> <!-- @test: src/__tests__/lib/pi-local-build-guard.test.ts (REQ-AGENT-052 AC5: user-only consume-on-use build override) -->
-3. The seeded safe-local-check wrapper runs approved read-only analyzers, syntax checks, explicit Node test files, or one exact file with repository-contained or pinned image Vitest at low priority with a bounded deadline. <!-- @impl: preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs::checkVitest --> <!-- @impl: preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs::FORBIDDEN_ARGUMENTS --> <!-- @impl: preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs::repositoryBinary --> <!-- @impl: preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs::managedTimeout --> <!-- @impl: preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs::runBounded --> <!-- @impl: preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs::main --> <!-- @test: host/__tests__/safe-local-check.test.js (REQ-AGENT-052 AC6: managed safe local checks) --> <!-- @test: host/__tests__/safe-local-check-image.test.js (uses image-baked Oxlint without dependencies, ignores ancestor/PATH tools, and stays read-only) --> <!-- @test: host/__tests__/safe-local-check-image.test.js (runs an exact file with image-bundled Vitest and no repo installation) -->
+3. The seeded safe-local-check wrapper runs approved read-only analyzers, syntax checks, explicit Node test files, or one exact file with repository-contained or pinned image Vitest at low priority with a bounded deadline. Node and Vitest children do not inherit the session compile cache for disposable fixtures. <!-- @impl: preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs::runBounded --> <!-- @test: host/__tests__/safe-local-check.test.js (REQ-AGENT-052 AC3: disposable Node fixtures do not populate the session compile cache) --> <!-- @impl: preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs::checkVitest --> <!-- @impl: preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs::FORBIDDEN_ARGUMENTS --> <!-- @impl: preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs::repositoryBinary --> <!-- @impl: preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs::managedTimeout --> <!-- @impl: preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs::runBounded --> <!-- @impl: preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs::main --> <!-- @test: host/__tests__/safe-local-check.test.js (REQ-AGENT-052 AC6: managed safe local checks) --> <!-- @test: host/__tests__/safe-local-check-image.test.js (uses image-baked Oxlint without dependencies, ignores ancestor/PATH tools, and stays read-only) --> <!-- @test: host/__tests__/safe-local-check-image.test.js (runs an exact file with image-bundled Vitest and no repo installation) -->
 4. Session outer guards check analyzer argv against the actual tool cwd and canonical Git root, rejecting absolute, parent, config and symlink escapes and unresolved dynamic paths. Explicit-file modes enforce containment in the wrapper. <!-- @impl: preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs::repositoryFiles --> <!-- @test: host/__tests__/safe-local-check.test.js (REQ-AGENT-052 AC6: managed safe local checks) --> <!-- @test: src/__tests__/lib/pi-local-build-guard.test.ts (REQ-AGENT-052 AC4: analyzer argv uses actual cwd and canonical repository containment) --> <!-- @test: host/__tests__/context-mode-v2-guards.test.js (REQ-AGENT-052 AC4: Claude analyzer canonical containment) --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (REQ-AGENT-052 AC4: uses the native session cwd and cannot exempt a wrapper via graph-query text) -->
 5. Pi accepts the seeded Pi or Claude managed-wrapper invocation either directly or after one leading `cd … &&`; all other shell composition and redirection around it is rejected. <!-- @impl: preseed/agents/pi/extensions/guard-helpers.ts::isManagedSafeLocalCheckCommand --> <!-- @test: src/__tests__/lib/pi-local-build-guard.test.ts (delegates standalone managed wrapper validation without consuming an override: %s) --> <!-- @test: src/__tests__/lib/pi-local-build-guard.test.ts (fails closed for unmanaged wrapper composition: %s) --> <!-- @manual -->
 6. Direct analyzer and syntax commands remain blocked. <!-- @impl: preseed/agents/pi/extensions/guard-helpers.ts::localBuildBlockReason --> <!-- @impl: preseed/agents/claude/plugins/codeflare-hooks/scripts/block-local-builds.sh::PATTERNS --> <!-- @test: src/__tests__/lib/pi-local-build-guard.test.ts (blocks actual direct or nested execution: %s) --> <!-- @manual -->
@@ -4780,7 +5047,7 @@ None.
 
 **Acceptance Criteria:**
 
-1. Pi's system instructions contain only runtime bootstrap guidance and reach both session modes. <!-- @impl: preseed/agents/pi/manifest.json::SYSTEM.md --> <!-- @manual -->
+1. Both Pi modes receive concise bootstrap and response guidance: match detail to request and stakes, distinguish evidence from uncertainty and lead with failed checks. State results or required action in assistant text before ending a Goal, not solely in its brief tool message. <!-- @impl: preseed/agents/pi/manifest.json::SYSTEM.md --> <!-- @manual -->
 2. Detailed Git, review, CI, Graphify build, Todo, local-check, design, platform, memory-capture, and enforcement mechanics remain with their existing owners. <!-- @manual -->
 
 **Constraints:**
@@ -4894,6 +5161,39 @@ None.
 **Dependencies:** [REQ-AGENT-197](#req-agent-197-ambient-instruction-ownership-and-economy)
 
 **Verification:** Manual: [Managed workflow and policy inspection](../../documentation/lanes/preseed.md#managed-workflow-and-policy-inspection)
+
+**Status:** Implemented
+
+---
+
+### REQ-AGENT-342: Pi local disk pressure warning
+
+**Intent:** Give the root agent time to limit writes before local capacity exhaustion interrupts transcript or Goal persistence.
+
+**Applies To:** Agent
+
+**Acceptance Criteria:**
+
+1. Both Pi modes sample workspace, session directory and temporary filesystems at startup and every 30 seconds, even idle, including in user forks. <!-- @impl: preseed/agents/pi/extensions/disk-pressure.ts::sample --> <!-- @test: host/__tests__/pi-disk-pressure.test.js (REQ-AGENT-342: idle sampling reports available bytes and inodes without waking Pi) --> <!-- @impl: preseed/agents/pi/extensions/disk-pressure.ts::diskPressure --> <!-- @test: host/__tests__/pi-disk-pressure.test.js (REQ-AGENT-342: user forks receive startup and idle pressure alerts) -->
+2. Send one alert per episode. Rearm when all sampled locations confirm at least 10% free for bytes and reported inodes. A failed read cannot establish recovery or hide pressure on another filesystem. <!-- @impl: preseed/agents/pi/extensions/disk-pressure.ts::diskPressure --> <!-- @test: host/__tests__/pi-disk-pressure.test.js (REQ-AGENT-342: only confirmed recovery rearms a pressure episode) -->
+3. Sampling does not overlap or keep the process alive; replacement and shutdown retire the timer and fence outstanding results. <!-- @impl: preseed/agents/pi/extensions/disk-pressure.ts::diskPressure --> <!-- @test: host/__tests__/pi-disk-pressure.test.js (REQ-AGENT-342: child and retired sessions cannot emit stale alerts or overlap samples) -->
+4. A rejected alert submission warns once without exposing raw paths or errors and can retry under continued pressure. Pi owns subsequent persistence errors. <!-- @impl: preseed/agents/pi/extensions/disk-pressure.ts::diskPressure --> <!-- @test: host/__tests__/pi-disk-pressure.test.js (REQ-AGENT-342: failed alert warns once and retries until accepted) --> <!-- @test: host/__tests__/pi-disk-pressure.test.js (REQ-AGENT-342: warning survives unavailable UI without leaking the failed path) -->
+5. Direct the agent to pause large writes, check space and inodes, bound temporary work and reclaim only verified inactive agent-owned scratch or disposable regenerable caches. Uncertain ownership requires escalation, not deletion. <!-- @impl: preseed/agents/pi/extensions/disk-pressure.ts::guidance --> <!-- @test: host/__tests__/pi-disk-pressure.test.js (REQ-AGENT-342: cleanup guidance limits writes and protects active or unverified data) -->
+6. At 95% or higher byte or inode use, send hidden context naming locations, resource and available capacity without requiring input, another turn or settlement. <!-- @impl: preseed/agents/pi/extensions/disk-pressure.ts::sample --> <!-- @impl: preseed/agents/pi/extensions/disk-pressure.ts::diskPressure --> <!-- @test: host/__tests__/pi-disk-pressure.test.js (REQ-AGENT-342: idle sampling reports available bytes and inodes without waking Pi) -->
+7. Background agents start no monitor. <!-- @impl: preseed/agents/pi/extensions/disk-pressure.ts::diskPressure --> <!-- @test: host/__tests__/pi-disk-pressure.test.js (REQ-AGENT-342: child and retired sessions cannot emit stale alerts or overlap samples) -->
+
+**Constraints:**
+
+- The monitor never deletes files, follows links for cleanup, starts a model run or changes Goal or Loop.
+- Successful notification produces no chat row.
+- Protect active jobs, runtime and SDK caches, Git, transcripts, recovery material and user data.
+- Local headroom neither measures R2 quota nor guarantees successful writes.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AGENT-004](#req-agent-004-two-session-modes-standard-and-pro)
+
+**Verification:** Automated: [Pi local disk pressure](../../host/__tests__/pi-disk-pressure.test.js)
 
 **Status:** Implemented
 
@@ -5116,7 +5416,7 @@ None.
 **Acceptance Criteria:**
 
 1. Every ranged PR-boundary plan carries the executable diff work-set contract. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::sendLaunchMessage --> <!-- @impl: preseed/agents/pi/extensions/review-scope.ts::scopeContract --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (automatically emits the exact review plan after successful push) -->
-2. `/review` maps diff and all flags to their executable work sets. <!-- @impl: preseed/agents/pi/extensions/review-command.ts::reviewCommandDecision --> <!-- @impl: preseed/agents/pi/extensions/review-scope.ts::scopeContract --> <!-- @test: src/__tests__/lib/pi-review-scope.test.ts (AC3: resolves /review diff and all into executable work-set contracts) -->
+2. `/review` maps valid diff and all flags to their executable work sets. An unsupported or conflicting scope anywhere in the command prevents dispatch. <!-- @impl: preseed/agents/pi/extensions/review-command.ts::reviewCommandDecision --> <!-- @impl: preseed/agents/pi/extensions/review-scope.ts::scopeContract --> <!-- @test: src/__tests__/lib/pi-review-scope.test.ts (AC3: resolves /review diff and all into executable work-set contracts) --> <!-- @test: src/__tests__/lib/pi-review-scope.test.ts (REQ-AGENT-050 AC3/REQ-AGENT-232 AC2: rejects /review "%s" without tool activation or prompt dispatch) -->
 3. `/sdd clean` rejects invalid scope flags before dispatching its resolved work set. <!-- @impl: preseed/agents/pi/extensions/sdd-helpers.ts::sddCommandDecision --> <!-- @impl: preseed/agents/pi/extensions/sdd-helpers.ts::sddWorkflowScopeText --> <!-- @test: src/__tests__/lib/pi-review-scope.test.ts (dispatches the resolved /sdd clean work set and rejects ambiguous scope flags) -->
 4. The shared packet builder validates diff ancestry and returns only lane-owned changed hunks. <!-- @impl: preseed/agents/claude/skills/review-scope/scripts/build-review-packet.mjs::buildReviewPacket --> <!-- @manual -->
 5. All scope returns the tracked lane tree without a diff patch. <!-- @impl: preseed/agents/claude/skills/review-scope/scripts/build-review-packet.mjs::buildReviewPacket --> <!-- @manual -->
@@ -5443,23 +5743,23 @@ None.
 
 **Acceptance Criteria:**
 
-1. Guide unresolved project requirements and naming through the available structured questionnaire, with a grounded recommendation for each question. <!-- @impl: preseed/agents/claude/skills/ship/SKILL.md::Phase 1: Agree on the brief --> <!-- @manual: documentation/lanes/preseed.md#beginner-ship-workflow -->
-2. When authorized to publish a new repository, use the selected project name or infer one from requirements, create it privately, and choose an alternative slug automatically on a confirmed collision without touching the conflicting repository. <!-- @impl: preseed/agents/claude/skills/ship/SKILL.md::Phase 4: Push to private GitHub --> <!-- @manual: documentation/lanes/preseed.md#beginner-ship-workflow -->
-3. Include a professional README describing actual features and supported setup, test, and delivery instructions in the first push. <!-- @impl: preseed/agents/claude/skills/ship/SKILL.md::Phase 4: Push to private GitHub --> <!-- @manual: documentation/lanes/preseed.md#beginner-ship-workflow -->
+1. Guide unresolved project requirements and naming through the available structured questionnaire, with a grounded recommendation for each question. <!-- @impl: preseed/agents/claude/skills/ship/references/brief.md::Phase 1: Agree on the brief --> <!-- @manual: documentation/lanes/preseed.md#beginner-ship-workflow -->
+2. When authorized to publish a new repository, use the selected project name or infer one from requirements, create it privately, and choose an alternative slug automatically on a confirmed collision without touching the conflicting repository. <!-- @impl: preseed/agents/claude/skills/ship/references/publish.md::Phase 4: Push to private GitHub --> <!-- @manual: documentation/lanes/preseed.md#beginner-ship-workflow -->
+3. Include a professional README describing actual features and supported setup, test, and delivery instructions in the first push. <!-- @impl: preseed/agents/claude/skills/ship/references/publish.md::Phase 4: Push to private GitHub --> <!-- @manual: documentation/lanes/preseed.md#beginner-ship-workflow -->
 4. For new or changed interfaces, use Codeflare's design routing and the applicable project design system, with Impeccable for critique and bounded finishing when available. <!-- @impl: preseed/agents/claude/skills/ship/SKILL.md::Phase 3: Build and check the project --> <!-- @manual: documentation/lanes/preseed.md#beginner-ship-workflow -->
 5. Report a live deployment only after verifying the authorized target and intended release at its actual URL. <!-- @impl: preseed/agents/claude/skills/ship/SKILL.md::Phase 6: Verify and hand off --> <!-- @manual: documentation/lanes/preseed.md#beginner-ship-workflow -->
-6. For a Cloudflare website, offer the user's eligible connected domains and a recommended available subdomain through the questionnaire. <!-- @impl: preseed/agents/claude/skills/ship/SKILL.md::Phase 2: Choose the website address --> <!-- @manual: documentation/lanes/preseed.md#beginner-ship-workflow -->
-7. Deploy automatically to the approved hostname through the connected Cloudflare deployment path without taking over an unrelated hostname or silently choosing another. <!-- @impl: preseed/agents/claude/skills/ship/SKILL.md::Phase 5: Deploy the agreed release --> <!-- @manual: documentation/lanes/preseed.md#beginner-ship-workflow -->
+6. For a Cloudflare website, offer the user's eligible connected domains and a recommended available subdomain through the questionnaire. <!-- @impl: preseed/agents/claude/skills/ship/references/hostname.md::Phase 2: Choose the website address --> <!-- @manual: documentation/lanes/preseed.md#beginner-ship-workflow -->
+7. Deploy automatically to the approved hostname through the connected Cloudflare deployment path without taking over an unrelated hostname or silently choosing another. <!-- @impl: preseed/agents/claude/skills/ship/references/deploy.md::Phase 5: Deploy the agreed release --> <!-- @manual: documentation/lanes/preseed.md#beginner-ship-workflow -->
 8. When a Cloudflare transport fails, check approved managed tools for the same operation before declaring it blocked. Respect confirmed authorization denials. <!-- @impl: preseed/agents/claude/skills/ship/references/wrangler-templates.md::Direct deployment recovery --> <!-- @manual: documentation/lanes/preseed.md#beginner-ship-workflow -->
-9. For a static-only Workers site, deliver the dedicated public directory through Workers Static Assets rather than writing a substitute Worker. <!-- @impl: preseed/agents/claude/skills/ship/SKILL.md::Phase 5: Deploy the agreed release --> <!-- @manual: documentation/lanes/preseed.md#beginner-ship-workflow -->
+9. For a static-only Workers site, deliver the dedicated public directory through Workers Static Assets rather than writing a substitute Worker. <!-- @impl: preseed/agents/claude/skills/ship/references/deploy.md::Phase 5: Deploy the agreed release --> <!-- @manual: documentation/lanes/preseed.md#beginner-ship-workflow -->
 
 **Constraints:**
 
 - Load `ship` before design or coding for new projects. For existing work, use it only for requested delivery and keep the repository’s established workflow. <!-- @impl: preseed/agents/claude/rules/engineering-constitution.md::Engineering --> <!-- @manual: documentation/lanes/preseed.md#beginner-ship-workflow -->
-- Agree on GitHub and website delivery separately before a new build; continue approved steps across specialist handoffs, optional deferrals, or a blocked destination. Do not reopen settled decisions. <!-- @impl: preseed/agents/claude/skills/ship/SKILL.md::Phase 1: Agree on the brief --> <!-- @manual: documentation/lanes/preseed.md#beginner-ship-workflow -->
+- Agree on GitHub and website delivery separately before a new build; continue approved steps across specialist handoffs, optional deferrals, or a blocked destination. Do not reopen settled decisions. <!-- @impl: preseed/agents/claude/skills/ship/references/brief.md::Phase 1: Agree on the brief --> <!-- @manual: documentation/lanes/preseed.md#beginner-ship-workflow -->
 - Private source does not imply a private deployment; publication does not authorize deployment, credential changes, or deletion beyond the approved scope.
-- Default to direct Cloudflare deployment; set up Actions deployment workflows or repository deployment secrets only on request. <!-- @impl: preseed/agents/claude/skills/ship/SKILL.md::Phase 5: Deploy the agreed release --> <!-- @manual: documentation/lanes/preseed.md#beginner-ship-workflow -->
-- For requested Actions setup, ask whether a suitable deployment token is available when access is not verified; recommend direct deployment if it is unavailable or uncertain. <!-- @impl: preseed/agents/claude/skills/ship/SKILL.md::Phase 5: Deploy the agreed release --> <!-- @manual: documentation/lanes/preseed.md#beginner-ship-workflow -->
+- Default to direct Cloudflare deployment; set up Actions deployment workflows or repository deployment secrets only on request. <!-- @impl: preseed/agents/claude/skills/ship/references/deploy.md::Phase 5: Deploy the agreed release --> <!-- @manual: documentation/lanes/preseed.md#beginner-ship-workflow -->
+- For requested Actions setup, ask whether a suitable deployment token is available when access is not verified; recommend direct deployment if it is unavailable or uncertain. <!-- @impl: preseed/agents/claude/skills/ship/references/deploy.md::Phase 5: Deploy the agreed release --> <!-- @manual: documentation/lanes/preseed.md#beginner-ship-workflow -->
 
 **Priority:** P1
 
@@ -5539,7 +5839,7 @@ None.
 **Constraints:**
 
 - Keep related corrections in the active task and resolve current conflicts once. Reconcile stale trackers with newer authorized decisions without dropping other gates.
-- A successful automatic questionnaire answer settles the ordinary workflow decision without reconfirmation. Retain automatic provenance, honor later stops, and preserve manual-only gates, required checks and binding limits. Runtime delegation is separate ([REQ-AGENT-260](#req-agent-260-questionnaire-timeout-delegation)).
+- Follow each verified automatic questionnaire answer as if selected by the user, without reconfirming it or requiring a recommendation. Retain automatic provenance, honor later stops, and preserve manual-only gates, required checks and binding limits ([REQ-AGENT-260](#req-agent-260-questionnaire-timeout-delegation)).
 - Overrides remain bounded by the named action, security, privacy, authentication, authorization, tenant isolation, least privilege, secret handling, and system or platform limits outside Codeflare's control.
 - In Pi, Advisor requires an explicit request in the current message.
 - Do not ask for decisions already made or information that can be verified or inferred.
@@ -6783,12 +7083,12 @@ None.
 **Acceptance Criteria:**
 
 1. The pinned `@juicesharp/rpiv-todo` release ships session-keyed task state upstream (the reviewed equivalent of the retired [AD100](../../documentation/decisions/README.md#ad100-pin-the-upstream-rpiv-todo-session-isolation-fix) override), and every runtime pin surface names that exact release. <!-- @impl: preseed/agents/pi/package.json::dependencies --> <!-- @impl: entrypoint.sh::required --> <!-- @test: preseed/agents/pi/test/todo-isolation.test.mjs (REQ-AGENT-081 AC1: pinned rpiv-todo isolates foreground tasks through child/background lifecycles and switching back) -->
-2. No Codeflare source override of rpiv-todo remains: no postinstall guard, no payload files, no manifest entries. <!-- @impl: scripts/agent-seed-core.mjs::compileAgentSeed --> <!-- @test: host/__tests__/agent-seed-core.test.js (REQ-AGENT-081 AC2: generated seed delivers no retired todo source override or install hook) -->
+2. The seed ships no retired session-isolation override, install hook or replacement Todo source. Only image preparation may apply the [completion hook](#req-agent-341-optional-todo-validation). <!-- @impl: scripts/agent-seed-core.mjs::compileAgentSeed --> <!-- @test: host/__tests__/agent-seed-core.test.js (REQ-AGENT-081 AC2: generated seed delivers no retired todo source override or install hook) -->
 
 **Constraints:**
 
 - Task persistence remains transcript/branch-scoped; Codeflare adds no global task database.
-- Reintroducing a source override requires a new reviewed decision; the retired AD100 machinery must not return unreviewed.
+- The [temporary completion bridge](../../documentation/decisions/README.md#ad165-temporary-todo-completion-hook) must not reintroduce the retired isolation override. Other source overrides require a new reviewed decision.
 - User-added Pi packages and unrelated rpiv-todo behavior remain unchanged.
 
 **Priority:** P1
@@ -6984,6 +7284,32 @@ None.
 
 ---
 
+### REQ-AGENT-345: Selective skill authoring
+
+**Intent:** Let maintainers create, audit and organize skills without loading unrelated procedures or weakening required checks.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Skill authoring requires an explicit maintainer request in Advanced mode and is absent from automatic discovery. <!-- @impl: preseed/agents/claude/skills/skill-authoring/SKILL.md::Skill authoring --> <!-- @test: host/__tests__/agent-seed-core.test.js (REQ-AGENT-095: routes the selected Pi inventory without exposing explicit-only workflows) --> <!-- @manual -->
+2. An audit returns findings without editing the collection. <!-- @impl: preseed/agents/claude/skills/skill-authoring/references/optimization.md::Audit, standardize or optimize --> <!-- @manual -->
+3. Creation, audit, optimization, standardization, bundling and evaluation load only the guidance needed for the requested work. <!-- @impl: preseed/agents/claude/skills/skill-authoring/SKILL.md::Choose the next read --> <!-- @manual -->
+4. A bundle routes by observable conditions, clarifies material ambiguity and stops or redirects on a near miss. <!-- @impl: preseed/agents/claude/skills/skill-authoring/references/routing-bundles.md::Bundle and orchestrate --> <!-- @manual -->
+5. Direct and resumed handoffs require current prerequisite evidence and authority for the requested action. <!-- @impl: preseed/agents/claude/skills/skill-authoring/references/routing-bundles.md::Bundle and orchestrate --> <!-- @manual -->
+
+**Constraints:** Authoring does not authorize publication, external services or metered evaluations.
+
+**Priority:** P2
+
+**Dependencies:** [REQ-AGENT-095](#req-agent-095-compact-pi-skill-catalog)
+
+**Verification:** Manual: [Skill authoring routes](../../documentation/lanes/preseed.md#skill-authoring-routes)
+
+**Status:** Implemented
+
+---
+
 <a id="req-agent-096-registered-pi-tool-discovery-and-on-demand-activation"></a>
 ### REQ-AGENT-265: Pi event-owned subagent activation
 
@@ -7129,7 +7455,7 @@ None.
 
 1. Indexed retrieval and context-mode tools are unavailable to every reviewer. <!-- @impl: preseed/agents/pi/agents/code-reviewer.md::tools --> <!-- @impl: preseed/agents/pi/agents/spec-reviewer.md::tools --> <!-- @impl: preseed/agents/pi/agents/doc-updater.md::tools --> <!-- @manual -->
 2. Every reviewer exposes Bash as its direct evidence execution tool. <!-- @impl: preseed/agents/pi/agents/code-reviewer.md::tools --> <!-- @impl: preseed/agents/pi/agents/spec-reviewer.md::tools --> <!-- @impl: preseed/agents/pi/agents/doc-updater.md::tools --> <!-- @manual -->
-3. Reviewer Bash execution is rooted in the caller-supplied repository. <!-- @impl: preseed/agents/pi/extensions/review-tool-guard.ts::registerReviewerToolGuard --> <!-- @test: src/__tests__/lib/review-tool-guard.test.ts (REQ-AGENT-085: roots Bash-first fallback in the reviewer repository) -->
+3. Reviewer Bash execution is rooted in the caller-supplied repository. For local PR review, Pi binds every admitted launch and replacement to the verified checkout, even from a parent workspace. Conflicting root declarations block launch without reserving the lane. Unrelated audits retain their own root. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @impl: preseed/agents/pi/extensions/review-scope.ts::reviewerRepositories --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-085: every admitted PR reviewer starts in the verified checkout, not the parent workspace) --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-085: caller-supplied paths cannot redirect a reserved reviewer or bind an unrelated audit) --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-053: a completed reviewer without a verdict can be replaced without repeating siblings or CI) --> <!-- @impl: preseed/agents/pi/extensions/review-tool-guard.ts::registerReviewerToolGuard --> <!-- @test: src/__tests__/lib/review-tool-guard.test.ts (REQ-AGENT-085: roots Bash-first fallback in the reviewer repository) -->
 
 **Constraints:**
 
@@ -7145,7 +7471,7 @@ None.
 
 **Dependencies:** [REQ-AGENT-071](#req-agent-071-pr-boundary-review-agent-dispatch), [REQ-AGENT-084](#req-agent-084-reviewer-policy-contract)
 
-**Verification:** Automated: [review-tool-guard.test.ts](../../src/__tests__/lib/review-tool-guard.test.ts); Manual: [Review packet and ownership acceptance](../../documentation/lanes/preseed.md#review-packet-and-ownership-acceptance)
+**Verification:** Automated: [review-tool-guard.test.ts](../../src/__tests__/lib/review-tool-guard.test.ts), [reviewer launch and replacement](../../host/__tests__/pi-review-protocol.test.js); Manual: [Review packet and ownership acceptance](../../documentation/lanes/preseed.md#review-packet-and-ownership-acceptance)
 
 **Status:** Implemented
 
@@ -7464,9 +7790,9 @@ None.
 **Acceptance Criteria:**
 
 1. The root applies a review fix only after the user approves it. <!-- @impl: preseed/agents/claude/commands/review.md::Review ownership (binding) --> <!-- @impl: preseed/agents/pi/skills/review/SKILL.md::Review ownership (binding) --> <!-- @manual -->
-2. Interactive triage records exactly one decision for each surfaced finding. <!-- @impl: preseed/agents/claude/commands/review.md::Phase 8: Interactive Triage --> <!-- @impl: preseed/agents/pi/skills/review/SKILL.md::Phase 8: Interactive triage --> <!-- @manual -->
-3. Defer, ignore, and technical-debt decisions persist in the project's review-decision history. <!-- @impl: preseed/agents/claude/commands/review.md::Phase 9: Save Triage Results + Append to .review-decisions --> <!-- @impl: preseed/agents/pi/skills/review/SKILL.md::Phase 9: Save triage results + append to .review-decisions --> <!-- @manual -->
-4. Technical-debt records preserve optional accepted limits and revisit triggers through triage, history and approved issues; irrelevant fields are omitted and applicable unestablished values remain explicitly unknown. <!-- @impl: preseed/agents/claude/commands/review.md::Optional technical-debt context --> <!-- @impl: preseed/agents/pi/skills/review/SKILL.md::Optional technical-debt context --> <!-- @manual: Check debt output with known, applicable-but-unknown and irrelevant metadata; confirm history and approved issue bodies preserve supplied values without inventing thresholds or adding another tracker. -->
+2. Interactive triage records exactly one decision for each surfaced finding. <!-- @impl: preseed/agents/claude/commands/review.md::Phase 8: Interactive Triage --> <!-- @impl: preseed/agents/pi/skills/review/references/triage.md::Phase 8: Interactive triage --> <!-- @manual -->
+3. Defer, ignore, and technical-debt decisions persist in the project's review-decision history. <!-- @impl: preseed/agents/claude/commands/review.md::Phase 9: Save Triage Results + Append to .review-decisions --> <!-- @impl: preseed/agents/pi/skills/review/references/triage.md::Phase 9: Save triage results + append to .review-decisions --> <!-- @manual -->
+4. Technical-debt records preserve optional accepted limits and revisit triggers through triage, history and approved issues; irrelevant fields are omitted and applicable unestablished values remain explicitly unknown. <!-- @impl: preseed/agents/claude/commands/review.md::Optional technical-debt context --> <!-- @impl: preseed/agents/pi/skills/review/references/triage.md::Optional technical-debt context --> <!-- @manual: Check debt output with known, applicable-but-unknown and irrelevant metadata; confirm history and approved issue bodies preserve supplied values without inventing thresholds or adding another tracker. -->
 
 **Constraints:** Reviewer scope, evidence completeness, and severity remain unchanged.
 
@@ -7542,12 +7868,12 @@ None.
 
 **Acceptance Criteria:**
 
-1. The bundled templates cover Architecture, API, Configuration, Deployment, Security, Observability, Troubleshooting, and the shared envelope for optional indexed project lanes. <!-- @impl: preseed/agents/claude/skills/spec-driven-development/references/templates/documentation-architecture.md::System Components --> <!-- @impl: preseed/agents/claude/skills/spec-driven-development/SKILL.md::Templates location --> <!-- @manual -->
-2. Greenfield and Import Mode pass their evidence-selected lanes through one renderer. <!-- @impl: preseed/agents/claude/skills/sdd-init/references/render-documentation-templates.mjs::renderDocumentationTemplates --> <!-- @impl: preseed/agents/claude/skills/sdd-init/SKILL.md::Phase 6 — Documentation lane emission and audit (binding) --> <!-- @manual -->
+1. The bundled templates cover Architecture, API, Configuration, Deployment, Security, Observability, Troubleshooting, and the shared envelope for optional indexed project lanes. <!-- @impl: preseed/agents/claude/skills/spec-driven-development/references/templates/documentation-architecture.md::System Components --> <!-- @impl: preseed/agents/claude/skills/spec-driven-development/references/templates.md::Templates location --> <!-- @manual -->
+2. Greenfield and Import Mode pass their evidence-selected lanes through one renderer. <!-- @impl: preseed/agents/claude/skills/sdd-init/references/render-documentation-templates.mjs::renderDocumentationTemplates --> <!-- @impl: preseed/agents/claude/skills/sdd-init/references/documentation.md::Phase 6 — Documentation lane emission and audit (binding) --> <!-- @manual -->
 3. Rendering emits only selected lane files and matching index rows. <!-- @impl: preseed/agents/claude/skills/sdd-init/references/render-documentation-templates.mjs::renderDocumentationTemplates --> <!-- @manual -->
 4. Rendering requires a fresh non-symlink staging path. <!-- @impl: preseed/agents/claude/skills/sdd-init/references/render-documentation-templates.mjs::renderDocumentationTemplates --> <!-- @manual -->
 5. A rendering failure removes its partial staging output. <!-- @impl: preseed/agents/claude/skills/sdd-init/references/render-documentation-templates.mjs::renderDocumentationTemplates --> <!-- @manual -->
-6. Checked promotion keeps the live documentation tree restorable until post-promotion validation succeeds. <!-- @impl: preseed/agents/claude/skills/sdd-init/SKILL.md::Greenfield — lean two-confirm flow --> <!-- @manual: On a disposable Import Mode fixture with existing documentation, force post-promotion validation to fail and confirm the original tree is restored from the sibling backup. -->
+6. Checked promotion keeps the live documentation tree restorable until post-promotion validation succeeds. <!-- @impl: preseed/agents/claude/skills/sdd-init/references/scaffold.md::Greenfield — lean two-confirm flow --> <!-- @manual: On a disposable Import Mode fixture with existing documentation, force post-promotion validation to fail and confirm the original tree is restored from the sibling backup. -->
 7. The renderer and new templates reach Claude and Pi through the canonical manifest and generated-seed pipeline. <!-- @impl: preseed/agents/claude/manifest.json::skills/sdd-init/references/render-documentation-templates.mjs --> <!-- @manual -->
 
 **Constraints:**
@@ -8015,11 +8341,11 @@ None.
 
 **Acceptance Criteria:**
 
-1. Pi reviewer completion requires exact standalone `scope=diff`, expected `review_range` or `review_base`, and lane-specific `output_file` assignments; prefixed or suffixed lookalikes earn no credit. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewTranscriptFacts --> <!-- @test: src/__tests__/lib/review-helpers.test.ts (REQ-AGENT-177: counts full-PR reviewers only with exact scope, base, and output contract) -->
+1. Pi reviewer completion requires exactly one standalone `scope=diff`, one expected `review_range` or `review_base`, and one lane-specific `output_file` assignment; prefixed or suffixed lookalikes earn no credit. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewTranscriptFacts --> <!-- @test: src/__tests__/lib/review-helpers.test.ts (REQ-AGENT-177: counts full-PR reviewers only with exact scope, base, and output contract) --> <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewerLaunchProblems --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-177: contradictory reviewer assignments cannot earn replayed completion credit) -->
 2. A Pi reviewer launch without a complete authoritative review window earns no completion credit. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewTranscriptFacts --> <!-- @test: src/__tests__/lib/review-helpers.test.ts (REQ-AGENT-176/REQ-AGENT-177: leaves reviewer launches uncredited without an authoritative window) -->
 3. Claude reviewer completion requires an assistant-originated background call through the canonical runner using only emitted head and boundary environment assignments. <!-- @impl: preseed/agents/claude/plugins/codeflare-hooks/scripts/enforce-review-spawn.sh::launches --> <!-- @test: host/__tests__/enforce-review-spawn.test.js (rejects otherwise-complete rounds with noncanonical launch evidence) -->
 4. The Claude launch earns credit only after successful receipt with exact PR, lane, and range-or-base assignments. <!-- @impl: preseed/agents/claude/plugins/codeflare-hooks/scripts/enforce-review-spawn.sh::launches --> <!-- @test: host/__tests__/enforce-review-spawn.test.js (rejects otherwise-complete rounds with noncanonical launch evidence) --> <!-- @test: host/__tests__/enforce-review-spawn.test.js (does not reuse completed lane launches after the exact PR head advances) -->
-5. Before execution, local Pi rejects a standard reviewer assigning a reserved report unless the launch uses the owning lane’s exact name and sole canonical output assignment. Read-only references are allowed. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-177: reserve report assignments without blocking read-only references) -->
+5. Before execution, local Pi rejects a standard reviewer assigning a reserved report unless the launch uses the owning lane’s exact name, unique expected scope and base or range, and sole canonical output assignment. Read-only references are allowed. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-177: reserve report assignments without blocking read-only references) --> <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewerLaunchProblems --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-177/085: reject ambiguous scope and window assignments before reserving a reviewer) -->
 
 **Constraints:** Reviewer launch evidence never substitutes values from outside the active review contract.
 
@@ -8078,7 +8404,7 @@ None.
 
 **Acceptance Criteria:**
 
-1. The first provider step of a normal Pi turn exposes only registered `read`, `bash`, `edit`, `write`, and `capability`, even when other tools register during startup. <!-- @impl: preseed/agents/pi/extensions/zz-tool-exposure-finalizer.ts::finalizeToolExposure --> <!-- @impl: preseed/agents/pi/extensions/capability-helpers.ts::initialActiveTools --> <!-- @test: src/__tests__/lib/pi-capabilities.test.ts (REQ-AGENT-158 AC1+AC2: final filtering removes tools registered by an earlier before-agent handler) --> <!-- @test: src/__tests__/lib/pi-capabilities.test.ts (REQ-AGENT-096: registered Pi tool discovery and activation) -->
+1. The first provider step of a normal Pi turn, with or without a UI, exposes only registered `read`, `bash`, `edit`, `write`, and `capability`, even when other tools register during startup. <!-- @impl: preseed/agents/pi/extensions/zz-tool-exposure-finalizer.ts::finalizeToolExposure --> <!-- @impl: preseed/agents/pi/extensions/capability-helpers.ts::initialActiveTools --> <!-- @test: src/__tests__/lib/pi-capabilities.test.ts (REQ-AGENT-158 AC1+AC2: final filtering removes tools registered by an earlier before-agent handler) --> <!-- @test: src/__tests__/lib/pi-capabilities.test.ts (REQ-AGENT-096: registered Pi tool discovery and activation) --> <!-- @impl: scripts/patch-rpiv-question-timeout.mjs::patchQuestionnaireTimeout --> <!-- @test: host/__tests__/pi-questionnaire-exposure.test.js (REQ-AGENT-158 AC1–4: a UI does not expose the questionnaire until explicit activation) -->
 2. Eligible optional tools remain registered and searchable while inactive; adding any new optional tool, including one with a large schema, does not alter initial active-tool selection. <!-- @impl: preseed/agents/pi/extensions/capability-helpers.ts::searchCapabilities --> <!-- @test: src/__tests__/lib/pi-capabilities.test.ts (REQ-AGENT-158 AC1+AC2: keeps only bootstrap tools regardless of optional registrations) -->
 3. Exact capability activation adds the requested eligible registered tool for the next model step without removing current tools; activating `subagent` also activates `get_subagent_result` and `steer_subagent` when registered. <!-- @impl: preseed/agents/pi/extensions/capability-helpers.ts::activationGroup --> <!-- @impl: preseed/agents/pi/extensions/capability-helpers.ts::activateRegisteredTools --> <!-- @test: src/__tests__/lib/pi-capabilities.test.ts (REQ-AGENT-158 AC3: treats subagent and its controls as one additive activation group) -->
 4. A new user prompt restores bootstrap exposure while tools activated inside the current agent loop remain available for their next provider step. <!-- @impl: preseed/agents/pi/extensions/zz-tool-exposure-finalizer.ts::finalizeToolExposure --> <!-- @test: src/__tests__/lib/pi-capabilities.test.ts (REQ-AGENT-096: registered Pi tool discovery and activation) -->
@@ -8100,7 +8426,7 @@ None.
 
 **Dependencies:** [REQ-AGENT-076](#req-agent-076-pi-context-mode-enablement-and-tool-extension-defaults), [REQ-AGENT-096](#req-agent-096-registered-pi-tool-discovery-and-on-demand-activation), [REQ-AGENT-152](#req-agent-152-native-plan-mode-workflow-in-pi-sessions), [REQ-AGENT-156](#req-agent-156-bounded-lossless-pi-prompt)
 
-**Verification:** Automated: [pi-capabilities.test.ts](../../src/__tests__/lib/pi-capabilities.test.ts); Manual: [Pi prompt and exposure measurement review](../../documentation/lanes/preseed.md#pi-prompt-and-exposure-measurement-review)
+**Verification:** Automated: [pi-capabilities.test.ts](../../src/__tests__/lib/pi-capabilities.test.ts), [pi-questionnaire-exposure.test.js](../../host/__tests__/pi-questionnaire-exposure.test.js); Manual: [Pi prompt and exposure measurement review](../../documentation/lanes/preseed.md#pi-prompt-and-exposure-measurement-review)
 
 **Status:** Implemented
 

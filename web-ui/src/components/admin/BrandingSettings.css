@@ -47,8 +47,16 @@
 }
 .admin-branding-sample strong {
   color: var(--color-text-primary);
-  font-size: var(--text-lg);
+  font-size: calc(1em * 16 / 14);
   font-weight: var(--font-semibold);
+}
+
+.admin-branding-terminal {
+  margin-top: 0.5em;
+  padding: 0.5em 0.75em;
+  background: var(--color-bg-base);
+  color: var(--color-text-primary);
+  border-radius: var(--radius-sm);
 }
 
 .admin-branding-row {

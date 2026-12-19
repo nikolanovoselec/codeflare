@@ -263,6 +263,300 @@ async function createStallScenario(t, version, limits = {}, preferences = {}, st
   return { harness, state, tool, report, begin, finish, next, start };
 }
 
+function pendingValidation(t, sessionManager, { actionable = false } = {}) {
+  const gates = globalThis[Symbol.for('codeflare.pi.validatorGate')] ??= new WeakMap();
+  let pending = true;
+  let held;
+  gates.set(sessionManager, {
+    pending: () => pending,
+    waiting: () => !!held,
+    hold(id) {
+      if (actionable) return false;
+      held = id;
+      return true;
+    },
+  });
+  t.after(() => gates.delete(sessionManager));
+  return { heldGoal: () => held, release() { pending = false; held = undefined; } };
+}
+
+async function standaloneCompletion(s, goalId = s.state().id, summary = 'Verified all acceptance criteria') {
+  const { harness } = s;
+  const call = { type: 'toolCall', id: `complete-${harness.entries.length}`, name: 'goal_complete', arguments: { goal_id: goalId, summary } };
+  const message = { role: 'assistant', content: [call], stopReason: 'toolUse' };
+  harness.entries.push({ type: 'message', message });
+  const guard = await harness.dispatch('tool_call', { toolName: call.name, toolCallId: call.id, input: call.arguments });
+  assert.notEqual(guard?.block, true, guard?.reason);
+  const result = await s.tool(call.name).execute(call.id, call.arguments, undefined, undefined, harness.ctx);
+  const receipt = { role: 'toolResult', toolCallId: call.id, toolName: call.name, ...result };
+  harness.entries.push({ type: 'message', message: receipt });
+  await harness.dispatch('turn_end', { message, toolResults: [receipt] });
+  if (result.terminate) {
+    await harness.dispatch('agent_end', { messages: [message, receipt] });
+    await harness.dispatch('agent_settled');
+  }
+  return result;
+}
+
+it('REQ-AGENT-344 AC5: a final validation wait ends the turn without announcing or completing Goal', async t => {
+  const s = await createStallScenario(t, LATEST);
+  await s.begin();
+  const id = s.state().id;
+  const gate = pendingValidation(t, s.harness.ctx.sessionManager);
+  const result = await standaloneCompletion(s);
+  assert.equal(result.terminate, true, 'waiting must not request another model reply');
+  assert.equal(s.state()?.status, 'active', 'a deferred completion must not clear Goal');
+  assert.equal(gate.heldGoal(), id);
+  assert.ok(!s.harness.notifications.some(({ message }) => message.startsWith('Goal complete:')));
+  const { workflowResultRenderer } = await import('../../image/pi-web/codeflare-chrome/browser/status-bars.js');
+  const renderer = workflowResultRenderer(String.raw).resolve('goal_complete');
+  assert.doesNotMatch(renderer.render({ entry: { status: 'success', resultText: result.content[0].text } }), /Goal complete|Goal blocked/);
+  t.mock.timers.tick(3_600_000);
+  assert.deepEqual(s.harness.messages, [], 'no automatic reminder during validation');
+  gate.release();
+  t.mock.timers.tick(180_000);
+  assert.deepEqual(s.harness.messages, [], 'only Validator delivers the final wake');
+  assert.equal(s.state().id, id, 'acceptance alone cannot complete Goal');
+  await s.begin('Check the final verdict');
+  assert.match((await standaloneCompletion(s)).content[0].text, /^Goal complete:/);
+});
+
+// Run the actual Validator gate, cancellation and notification handlers alongside
+// the prepared native Goal. Only RPIV commit and the background verdict are controlled.
+async function validationScenario(t) {
+  const file = new URL('../../preseed/agents/pi/extensions/todo-validator/index.ts', import.meta.url);
+  const hooks = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      if (context.parentURL === file.href) {
+        const source = specifier === './agent.ts' ? 'export const evaluate = (_, provider) => provider.modelRegistry.verdict;'
+          : specifier.endsWith('/rpiv-todo/completion.ts') ? 'export function registerTodoCompletionGuard(manager, guard) { manager.admit = guard; return () => delete manager.admit; }'
+            : undefined;
+        if (source) return { url: `data:text/javascript,${encodeURIComponent(source)}`, shortCircuit: true };
+      }
+      return nextResolve(specifier, context);
+    },
+  });
+  t.after(() => hooks.deregister());
+  const { default: validator } = await import(file.href);
+  const cwd = mkdtempSync(join(tmpdir(), 'pi-goal-proof-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const verdict = Promise.withResolvers();
+  let job;
+  const s = await createStallScenario(t, LATEST, {}, {}, true, harness => {
+    const manager = harness.ctx.sessionManager;
+    manager.getHeader = () => ({});
+    manager.getEntry = id => harness.entries.find(entry => entry.id === id);
+    Object.assign(harness.ctx, { cwd, modelRegistry: { verdict: verdict.promise } });
+    const queues = globalThis[Symbol.for('codeflare.pi.validatorQueue')] ??= new WeakMap();
+    queues.set(manager, run => (job = run()));
+    t.after(() => queues.delete(manager));
+    validator(harness.api);
+  });
+  const { harness } = s;
+  const control = command => harness.commands.get('validator').handler(command, harness.ctx);
+  await control('resume');
+  await s.begin();
+  const criterion = { id: 'A1', requirement: 'Show the outcome', edges: ['Events hidden'], check: 'check history' };
+  await harness.dispatch('input', { source: 'interactive', text: criterion.requirement });
+  const message = { role: 'user', content: criterion.requirement };
+  harness.entries.push({ type: 'message', id: 'request', message });
+  await harness.dispatch('message_end', { message });
+  const before = { id: 1, status: 'in_progress', subject: criterion.requirement,
+    metadata: { validation: { files: ['history.txt'], criteria: [criterion] } } };
+  const after = { ...before, status: 'completed' };
+  const publish = task => harness.entries.push({ type: 'custom', id: task.status, customType: 'rpiv-todo-state',
+    data: { tasks: [task], nextId: 2, action: 'update' } });
+  publish(before);
+  await harness.dispatch('tool_result', { toolName: 'todo' });
+  writeFileSync(join(cwd, 'history.txt'), 'Goal complete');
+  await harness.dispatch('tool_result', { toolName: 'bash', toolCallId: 'proof', input: { command: criterion.check },
+    content: [{ type: 'text', text: 'Outcome visible' }] });
+  const admission = harness.ctx.sessionManager.admit({ toolCallId: 'commit', before, after });
+  assert.equal(admission.allow, true, admission.reason);
+  publish(after);
+  admission.onCommitted(() => { publish({ ...before, status: 'pending' }); return true; });
+  assert.equal((await standaloneCompletion(s)).terminate, true);
+  assert.equal(s.state()?.status, 'active');
+  return { ...s, control, async settle(outcome) {
+    verdict.resolve(outcome === 'reject' ? { accepted: false, gap: true, reason: 'Outcome is missing.' }
+      : outcome === 'unverified' ? { accepted: false, reason: 'Missing proof.' } : { accepted: true, reason: '' });
+    await job;
+    await harness.dispatch('agent_settled');
+    t.mock.timers.tick(3_600_000);
+  } };
+}
+
+for (const outcome of ['accept', 'reject', 'unverified', 'pause', 'clear', 'disable', 'abort']) {
+  it(`REQ-AGENT-341 AC7: Validator releases only a live final Goal wait (${outcome})`, async t => {
+    const s = await validationScenario(t);
+    const { harness } = s;
+    if (outcome === 'abort') await harness.dispatch('agent_settled', { aborted: true });
+    if (outcome === 'disable') await s.control('pause');
+    if (outcome === 'pause' || outcome === 'clear') await harness.commands.get('goal').handler(outcome, harness.ctx);
+    await s.settle(outcome);
+    if (!['accept', 'reject', 'unverified'].includes(outcome)) {
+      assert.deepEqual(harness.messages, []);
+      return;
+    }
+    assert.equal(s.state().status, 'active');
+    assert.equal(harness.messages.length, 1);
+    const [wake] = harness.messages;
+    assert.equal(wake.custom.display, false);
+    assert.equal(wake.custom.customType, 'codeflare:validation-result');
+    assert.match(wake.content, outcome === 'accept' ? /passed/ : outcome === 'reject' ? /#1 reopened/ : /#1 unverified/);
+    await s.begin();
+    const result = await standaloneCompletion(s);
+    if (outcome === 'accept') assert.match(result.content[0].text, /^Goal complete:/);
+    else {
+      assert.notEqual(result.terminate, true);
+      assert.equal(s.state().status, 'active');
+    }
+  });
+}
+
+it('REQ-AGENT-294/341: waiting for validation preserves four stalls without a timed retry', async t => {
+  const s = await createStallScenario(t, LATEST);
+  await s.begin();
+  await s.finish();
+  for (let i = 0; i < 4; i++) { await s.next(); await s.finish(); }
+  await s.next();
+  const gate = pendingValidation(t, s.harness.ctx.sessionManager);
+  await standaloneCompletion(s);
+  assert.equal(s.state()?.status, 'active');
+  assert.equal(s.state().stalledRuns, 4);
+  t.mock.timers.tick(3_600_000);
+  assert.deepEqual(s.harness.messages, []);
+  gate.release();
+  await s.begin('Check the verdict');
+  await s.finish();
+  await s.next();
+  await s.finish();
+  assert.equal(s.state().status, 'blocked', 'the next real stall still counts');
+});
+
+it('REQ-AGENT-293 AC6: pending validation prevents success but leaves actionable work and reminders live', async t => {
+  const s = await createStallScenario(t, LATEST);
+  await s.begin();
+  const gate = pendingValidation(t, s.harness.ctx.sessionManager, { actionable: true });
+  const result = await standaloneCompletion(s);
+  assert.notEqual(result.terminate, true);
+  assert.match(result.content[0].text, /validation/i);
+  assert.equal(gate.heldGoal(), undefined);
+  assert.equal(s.state().status, 'active');
+  await s.finish();
+  await s.next();
+  gate.release();
+  assert.match((await standaloneCompletion(s)).content[0].text, /^Goal complete:/);
+});
+
+it('REQ-AGENT-293 AC6: stale IDs, invalid summaries and lost workflow ownership never claim a validation wait', async t => {
+  const s = await createStallScenario(t, LATEST);
+  await s.begin();
+  const manager = s.harness.ctx.sessionManager;
+  const gate = pendingValidation(t, manager);
+  const id = s.state().id;
+  for (const [goalId, summary] of [['stale', 'Verified'], [id, ' ']]) {
+    assert.match((await standaloneCompletion(s, goalId, summary)).content[0].text, /rejected/);
+    assert.equal(gate.heldGoal(), undefined);
+  }
+  await s.harness.commands.get('goal').handler('pause', s.harness.ctx);
+  const result = await s.tool('goal_complete').execute('late', { goal_id: id, summary: 'Done' }, undefined, undefined, s.harness.ctx);
+  assert.match(result.content[0].text, /rejected/);
+  assert.equal(gate.heldGoal(), undefined);
+});
+
+it('REQ-AGENT-293 AC6: an ordinary turn cannot hold or complete a Goal activated mid-turn', async t => {
+  const s = await createStallScenario(t, LATEST, {}, {}, false);
+  await s.begin('Ordinary turn already in progress');
+  s.harness.ctx.isIdle = () => false;
+  await s.start();
+  const gate = pendingValidation(t, s.harness.ctx.sessionManager);
+  const result = await standaloneCompletion(s);
+  assert.notEqual(result.terminate, true);
+  assert.equal(gate.heldGoal(), undefined);
+  assert.equal(s.state().status, 'active');
+  s.harness.ctx.isIdle = () => true;
+  await s.finish();
+  await s.begin();
+  assert.equal((await standaloneCompletion(s)).terminate, true);
+  assert.equal(gate.heldGoal(), s.state().id);
+});
+
+it('REQ-AGENT-341 AC7: completion during a budget wrap-up cannot spend another turn waiting for validation', async t => {
+  const root = prepareGoal(t, LATEST);
+  const { GoalRuntime } = await loadFixture(t, root, './src/runtime.ts');
+  const { registerGoalTools } = await loadFixture(t, root, './src/tools.ts');
+  const harness = createExtensionHarness();
+  const runtime = new GoalRuntime(harness.api);
+  runtime.bindWorkflowSession(harness.ctx.sessionManager);
+  runtime.activeGoal = { id: 'budget', text: 'Complete approved objective', status: 'budget_limited',
+    iteration: 1, tokensUsed: 10, tokenBudget: 10, startedAt: Date.now(), updatedAt: Date.now(),
+    timeUsedSeconds: 0, baselineTokens: 0, automaticModelTurns: 1, toolFreeRepeatCount: 0 };
+  runtime.budgetWrapUp = { goalId: 'budget', delivered: true };
+  registerGoalTools(harness.api, runtime);
+  const gate = pendingValidation(t, harness.ctx.sessionManager);
+  const complete = harness.tools.find(tool => tool.name === 'goal_complete');
+  const result = await complete.execute('wrap', { goal_id: 'budget', summary: 'Verified' }, undefined, undefined, harness.ctx);
+  assert.match(result.content[0].text, /rejected.*validation/i);
+  assert.equal(result.terminate, true);
+  assert.equal(runtime.activeGoal.status, 'budget_limited');
+  assert.equal(gate.heldGoal(), undefined);
+});
+
+it('REQ-AGENT-344 AC6: a verdict arriving before agent_end cannot turn a validation wait into a fifth stall', async t => {
+  const s = await createStallScenario(t, LATEST);
+  await s.begin();
+  await s.finish();
+  for (let i = 0; i < 4; i++) { await s.next(); await s.finish(); }
+  await s.next();
+  const gate = pendingValidation(t, s.harness.ctx.sessionManager);
+  s.harness.api.on('turn_end', () => gate.release());
+  assert.equal((await standaloneCompletion(s)).terminate, true);
+  t.mock.timers.tick(3_600_000);
+  assert.equal(s.state().status, 'active');
+  assert.equal(s.state().stalledRuns, 4);
+  assert.deepEqual(s.harness.messages, []);
+});
+
+it('REQ-AGENT-299/341: pausing during a final wait survives validation release and settlement', async t => {
+  const s = await createStallScenario(t, LATEST);
+  await s.begin();
+  const gate = pendingValidation(t, s.harness.ctx.sessionManager);
+  await standaloneCompletion(s);
+  await s.harness.commands.get('goal').handler('pause', s.harness.ctx);
+  gate.release();
+  await s.harness.dispatch('agent_settled');
+  t.mock.timers.tick(3_600_000);
+  assert.equal(s.state()?.status, 'paused');
+  assert.deepEqual(s.harness.messages, []);
+});
+
+it('REQ-AGENT-343: only confirmed terminal Goal results show the outcome outside Events', async t => {
+  const { workflowResultRenderer } = await import('../../image/pi-web/codeflare-chrome/browser/status-bars.js');
+  const contribution = workflowResultRenderer(String.raw);
+  const fallback = { placement: 'activity' };
+  assert.equal(contribution.resolve('goal_progress', () => fallback), fallback);
+  const s = await createStallScenario(t, LATEST);
+  await s.begin();
+  const summary = 'All three reviewers used the intended checkout.\nVerified with a nested repository.';
+  const complete = goal_id => s.tool('goal_complete').execute('finish', { goal_id, summary }, undefined, undefined, s.harness.ctx);
+  const rejected = await complete('stale');
+  const accepted = await complete(s.state().id);
+  assert.equal(accepted.terminate, true);
+  const renderer = contribution.resolve('goal_complete', () => fallback);
+  assert.equal(renderer.placement, 'standalone');
+  const render = (result, status = 'success') => renderer.render({ entry: {
+    status, args: { summary: 'Unconfirmed' }, resultText: result.content[0].text,
+  } });
+  const eventsOnly = render(rejected);
+  assert.match(eventsOnly, /Events/);
+  assert.doesNotMatch(eventsOnly, /Unconfirmed|Goal complete|Goal blocked/);
+  for (const status of ['pending', 'running', 'error']) assert.equal(render(accepted, status), eventsOnly);
+  assert.ok(render(accepted).includes(summary));
+  assert.doesNotMatch(render(accepted), /Unconfirmed/);
+  assert.equal(renderer.render({ entry: { status: 'success', resultText: 'Goal blocked: not a completion' } }), eventsOnly);
+});
+
 it('REQ-AGENT-293/294: reports only canonical Goal workflow state', async t => {
   const reports = [];
   const s = await createStallScenario(t, LATEST, {}, {}, false, harness =>
@@ -342,6 +636,8 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
       const notice = '      try { ctx.ui.notify("Goal reminder fired", "info"); } catch { /* UI delivery must not retry the Goal. */ }';
       const previous = current['src/runtime.ts'].toString('utf8')
         .replace(/  \/\/ Observe native transitions after their persistence \/ settings commit\.\n  reportCodeflareWorkflowState\([\s\S]+?\n  }\n\n/, '')
+        .replace(/  \/\/ Only Validator can wake[\s\S]*?(?=  canRecordGoalUsage\()/, '')
+        .replace('    this.validationWaitGoalId = undefined;\n', '')
         .replace('      this.reportCodeflareWorkflowState(snapshot.status);\n', '')
         .replace(notice, `      if (ctx.mode === "rpc" && process.env.CODEFLARE_PI_WEB_DAEMON === "1") {\n  ${notice}\n      }`);
       // Verify the exact previously shipped artifact, not an approximation.
@@ -1013,6 +1309,14 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
           await rejected(50);
           const result = await block(5);
           assert.equal(result.terminate, true);
+          if (version === LATEST) {
+            const { workflowResultRenderer } = await import('../../image/pi-web/codeflare-chrome/browser/status-bars.js');
+            const renderer = workflowResultRenderer(String.raw).resolve('goal_blocked', () => undefined);
+            assert.equal(renderer.placement, 'standalone');
+            const render = resultText => renderer.render({ entry: { status: 'success', resultText } });
+            assert.doesNotMatch(render('goal_blocked rejected: stale'), /Goal blocked|stale/);
+            assert.match(render(result.content[0].text), /External prerequisite must be completed\./);
+          }
           assert.equal(result.details.repeated_turns, 5);
           assert.equal(s.state().status, 'blocked');
         }

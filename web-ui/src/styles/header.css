@@ -380,14 +380,14 @@
           right: 0;
           z-index: 70;
           width: max-content;
-          max-width: 240px;
+          max-width: min(240px, 45vw);
           padding: var(--space-2) var(--space-3);
           border: 1px solid var(--color-border);
           border-radius: var(--radius-md);
           background: var(--color-floating-panel);
           color: var(--color-text-primary);
           box-shadow: var(--shadow-lg);
-          font-size: var(--text-xs);
+          font-size: var(--text-base);
           line-height: 1.35;
           text-align: left;
         }
@@ -424,10 +424,14 @@
           color: var(--color-text-primary);
         }
 
-        /* Open-intent "breathing" states (Layout click guard).
-           preparing -> accent (theme) colour; armed -> green = ready to open.
-           The aria-disabled dimming above is overridden so the pulse stays
-           visible while preparing. */
+        .header .header-vault-button[aria-disabled="true"]:not(.header-vault-button--preparing),
+        .header-user-dropdown-item[data-vault-status][aria-disabled="true"]:not([data-vault-status="preparing"]) > svg,
+        .header .session-switcher[data-workspace-mode]:disabled {
+          color: var(--color-text-dimmed);
+          opacity: 1;
+        }
+
+        /* Preparing is an active status, not a neutral disabled icon. */
         .header-vault-button--preparing[aria-disabled="true"] {
           opacity: 1;
           cursor: progress;
@@ -645,24 +649,24 @@
 /* Sweep the visible glyphs only, never the chevron or hidden fit probe. */
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
   @supports (background-clip: text) and (-webkit-text-fill-color: transparent) and (mask-image: linear-gradient(black, black)) {
-    .session-switcher[data-workspace-mode] > span {
+    .session-switcher[data-workspace-mode]:enabled > span {
       background-image: linear-gradient(90deg, currentColor 42%, var(--color-accent) 48% 52%, currentColor 58%);
       background-size: 300% 100%;
       animation: mode-sweep 9.6s linear infinite;
     }
 
-    .session-switcher[data-workspace-mode]:not(.session-switcher--mobile) > span {
+    .session-switcher[data-workspace-mode]:enabled:not(.session-switcher--mobile) > span {
       background-clip: text;
       -webkit-text-fill-color: transparent;
     }
 
-    .session-switcher[data-workspace-mode].session-switcher--mobile > span {
+    .session-switcher[data-workspace-mode]:enabled.session-switcher--mobile > span {
       mask: var(--mode-icon) center / contain no-repeat;
     }
 
-    .session-switcher[data-workspace-mode].session-switcher--mobile > span > svg { visibility: hidden; }
+    .session-switcher[data-workspace-mode]:enabled.session-switcher--mobile > span > svg { visibility: hidden; }
 
-    .session-switcher[data-workspace-mode="chat"] > span { animation-direction: reverse; }
+    .session-switcher[data-workspace-mode="chat"]:enabled > span { animation-direction: reverse; }
   }
 }
 

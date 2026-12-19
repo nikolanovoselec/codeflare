@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { transformSync } from 'esbuild';
 import { tmpdir } from 'node:os';
@@ -33,6 +33,7 @@ function fixture(t) {
 const inertDependencies = `
 export const boundary = {};
 class Passive {
+  maxConcurrent = 1;
   load() {}
   add() {}
   handleTurnStart() {}
@@ -43,7 +44,7 @@ class Passive {
 export {
   Passive as AgentTypeRegistry, Passive as DefaultResourceLoader,
   Passive as InterruptHandler, Passive as WidgetEventsHandler,
-  Passive as ConcurrencyLimiter, Passive as SubagentManager,
+  Passive as SubagentManager,
   Passive as CompositeSubagentObserver, Passive as SubagentsServiceAdapter,
   Passive as SettingsManager, Passive as ModelRegistry, Passive as ModelRuntime,
   Passive as SessionManager, Passive as AgentTool, Passive as GetResultTool,
@@ -55,6 +56,7 @@ export class SubagentEventsObserver {
 }
 export class SessionLifecycleHandler {
   constructor(_runtime, _manager, dispose) { this.dispose = dispose; }
+  handleSessionStart() {}
   handleSessionShutdown() { this.dispose(); }
 }
 const noop = () => {};
@@ -74,7 +76,11 @@ export {
 async function host(t) {
   const root = fixture(t);
   patchPiSubagentsNotifications(root);
-  const inertUrl = `${moduleUrl(inertDependencies)}#${instance++}`;
+  const preseed = new URL('../../preseed/agents/pi/node_modules/', import.meta.url);
+  const limiter = new URL('@gotgenes/pi-subagents/src/lifecycle/concurrency-limiter.ts',
+    existsSync(preseed) ? preseed : 'file:///opt/codeflare/pi-agent/npm/node_modules/');
+  const nativeLimiter = transformSync(readFileSync(limiter, 'utf8'), { loader: 'ts', format: 'esm', target: 'es2022' }).code;
+  const inertUrl = `${moduleUrl(inertDependencies + nativeLimiter)}#${instance++}`;
   const real = new Set([
     'src/index.ts', 'src/observation/notification.ts', 'src/observation/outcome-delivery.ts',
     'src/lifecycle/usage.ts', 'src/lifecycle/turn-limits.ts', 'src/debug.ts',
@@ -116,13 +122,14 @@ async function host(t) {
       else followUps.push(message);
     },
   });
+  const sessionManager = {};
   async function emit(event, payload = {}) {
     if (event === 'agent_start') active = true;
     if (event === 'agent_settled') active = false;
-    for (const handler of handlers.get(event) ?? []) await handler(payload, {});
+    for (const handler of handlers.get(event) ?? []) await handler(payload, { sessionManager });
   }
   return {
-    notifications: boundary.notifications, sent, followUps, emit,
+    notifications: boundary.notifications, sent, followUps, emit, sessionManager,
     finish(record, run = record) { boundary.notifications.sendCompletion(record, run); },
     update(record, message, run = record) { boundary.notifications.sendUpdate(record, run, message); },
     queueUserFollowUp(content) { followUps.push({ role: 'user', content }); },
@@ -150,6 +157,26 @@ const announcements = messages => messages.filter(message => message.customType)
   type: message.customType, id: message.details.id, result: message.details.resultPreview,
 }));
 const completion = (id, result = `Result ${id}`) => ({ type: 'subagent-notification', id, result });
+
+test('REQ-AGENT-341 AC4: validation shares background admission and shutdown revokes it without announcements', async t => {
+  const h = await host(t);
+  await h.emit('session_start');
+  const queues = globalThis[Symbol.for('codeflare.pi.validatorQueue')];
+  const schedule = queues?.get(h.sessionManager);
+  assert.equal(typeof schedule, 'function');
+  assert.equal(queues.get({}), undefined);
+  const first = Promise.withResolvers();
+  const work = [];
+  const a = schedule(async () => { work.push('A'); await first.promise; });
+  const b = schedule(async () => { work.push('B'); });
+  assert.deepEqual(work, ['A']);
+  first.resolve();
+  await Promise.all([a, b]);
+  assert.deepEqual(work, ['A', 'B']);
+  await h.emit('session_shutdown');
+  assert.equal(queues.get(h.sessionManager), undefined);
+  assert.deepEqual(h.sent, []);
+});
 
 test('REQ-AGENT-053: queued parent follow-ups cannot starve completion past the next safe turn', async t => {
   const h = await host(t);

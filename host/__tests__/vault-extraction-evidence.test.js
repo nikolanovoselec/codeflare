@@ -72,6 +72,117 @@ function extractionChunk(paths) {
   });
 }
 
+function workerGraph(file) {
+  const graph = JSON.parse(extractionChunk([file]));
+  graph.nodes.push({ ...graph.nodes[0], id: 'topic', file_type: 'concept', source_file: null });
+  graph.edges.push({ source: 'doc-0', target: 'topic', relation: 'contains', confidence: 'EXTRACTED',
+    confidence_score: 1, source_file: file, source_location: null, weight: 1 });
+  return graph;
+}
+
+test('REQ-VAULT-038: prepare defaults only omitted mechanical fields and receipts stay strict', async t => {
+  const { isGraphifyExtractionChunk } = await import(new URL('../extensions/memory-vault-helpers.ts', helper));
+  for (const pattern of ['all nodes', 'mixed edges', 'concept only']) {
+    const h = await fixture(t);
+    const file = join(h.vaultRoot, 'note.md');
+    writeFileSync(file, 'topic');
+    const first = h.start([file]);
+    const expected = workerGraph(file);
+    if (pattern === 'mixed edges') {
+      expected.nodes[0].author = 'Known author';
+      expected.edges.push({ ...expected.edges[0], relation: 'references', source_location: 'line 1', weight: 0.5 });
+    }
+    const input = structuredClone(expected);
+    for (const node of input.nodes) {
+      if (pattern !== 'all nodes' && node.file_type !== 'concept') continue;
+      for (const key of ['source_location', 'source_url', 'captured_at', 'author', 'contributor']) delete node[key];
+    }
+    if (pattern === 'mixed edges') {
+      delete input.edges[0].source_location;
+      delete input.edges[0].weight;
+      assert.equal(isGraphifyExtractionChunk({ ...expected, edges: input.edges }), false);
+    }
+    assert.equal(isGraphifyExtractionChunk(input), false, pattern);
+    h.run(['prepare', /^VAULT SPOOL (.+)$/m.exec(first)[1], decodePage(first).receipt], JSON.stringify(input));
+    const saved = JSON.parse(readFileSync(h.workChunk));
+    assert.deepEqual(saved, { ...expected, reconcile: true }, pattern);
+    assert.equal(isGraphifyExtractionChunk(saved), true);
+  }
+});
+
+test('REQ-VAULT-038: prepare accepts equivalent worker spellings without changing evidence', async t => {
+  const h = await fixture(t);
+  const file = join(h.vaultRoot, 'note.md');
+  writeFileSync(file, 'topic');
+  const first = h.start([file]);
+  const expected = workerGraph(file);
+  Object.assign(expected.edges[0], { relation: 'conceptually_related_to', confidence: 'INFERRED', confidence_score: 0.8, weight: 0.5 });
+  const input = structuredClone(expected);
+  delete input.hyperedges;
+  input.input_tokens = '0';
+  input.nodes[0].file_type = ' Document ';
+  input.nodes[1].label = '  Keep This  ';
+  expected.nodes[1].label = input.nodes[1].label;
+  Object.assign(input.edges[0], { relation: 'Conceptually related-to', confidence: ' inferred ', confidence_score: '0.80', weight: ' 0.5 ' });
+  h.run(['prepare', /^VAULT SPOOL (.+)$/m.exec(first)[1], decodePage(first).receipt], JSON.stringify(input));
+  assert.deepEqual(JSON.parse(readFileSync(h.workChunk)), { ...expected, reconcile: true });
+});
+
+test('REQ-VAULT-038: preserve good relationships when one is malformed', async t => {
+  const h = await fixture(t);
+  const file = join(h.vaultRoot, 'note.md');
+  writeFileSync(file, 'topic');
+  const first = h.start([file]);
+  const args = ['prepare', /^VAULT SPOOL (.+)$/m.exec(first)[1], decodePage(first).receipt];
+  const graph = workerGraph(file);
+  const bad = { ...graph.edges[0], relation: 'secret-invalid' };
+  const prepare = (...extra) => h.run(args, JSON.stringify({ ...graph, edges: [...graph.edges, ...extra] }));
+  assert.throws(() => prepare({ ...bad, source_file: 'foreign.md' }), /provenance/);
+  assert.throws(() => prepare(bad, bad), /relation/);
+  assert.equal(existsSync(h.workChunk), false);
+  const warning = prepare(bad);
+  assert.match(warning, /Skipped.*edges\[1\]\.relation/);
+  assert.doesNotMatch(warning, /secret/);
+  assert.deepEqual(JSON.parse(readFileSync(h.workChunk)), { ...graph, reconcile: true });
+});
+
+test('REQ-VAULT-038: invalid worker fields are redacted and rejected before writing', async t => {
+  const h = await fixture(t);
+  const file = join(h.vaultRoot, 'private-note.md');
+  writeFileSync(file, 'private content');
+  const first = h.start([file]);
+  const args = ['prepare', /^VAULT SPOOL (.+)$/m.exec(first)[1], decodePage(first).receipt];
+  const reject = (raw, pattern) => {
+    assert.throws(() => h.run(args, raw), error => {
+      assert.doesNotMatch(error.message, /private|secret/);
+      assert.match(error.message, pattern);
+      return true;
+    });
+    assert.equal(existsSync(h.workChunk), false);
+  };
+  for (const weight of [null, 0, -1, 'secret', '0x10', '1 kg', false]) {
+    const graph = workerGraph(file);
+    graph.edges[0].weight = weight;
+    reject(JSON.stringify(graph), /edges\[0\]\.weight: expected a positive number/);
+  }
+  for (const [group, index, field, value] of [
+    ['nodes', 1, 'author', { secret: true }], ['nodes', 1, 'source_file', undefined],
+    ['nodes', 0, 'label', undefined], ['edges', 0, 'source_location', 3],
+    ['edges', 0, 'relation', 'secret'], ['edges', 0, 'confidence', undefined],
+    ['edges', 0, 'confidence_score', 2], ['edges', 0, 'confidence_score', ''], ['edges', 0, 'source_file', 'private-outside.md'],
+  ]) {
+    const graph = workerGraph(file);
+    delete graph.edges[0].weight;
+    graph[group][index][field] = value;
+    reject(JSON.stringify(graph), new RegExp(`${group}\\[${index}\\]\\.${field}:`));
+  }
+  const graph = workerGraph(file);
+  graph.nodes.shift();
+  delete graph.nodes[0].author;
+  reject(JSON.stringify(graph), /coverage/);
+  reject('secret invalid JSON', /JSON/);
+});
+
 test('REQ-VAULT-027: five Bash-sized pages losslessly deliver 226071 frozen bytes before commit', async (t) => {
   const h = await fixture(t);
   const files = new Map();

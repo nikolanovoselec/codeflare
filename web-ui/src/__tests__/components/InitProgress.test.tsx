@@ -143,6 +143,25 @@ describe('InitProgress Component', () => {
       expect(progressFill).toHaveStyle({ width: '50%' });
     });
 
+    it.each(['Vibe', 'Code'])('reserves the full bar and 100% for Open in %s', mode => {
+      const [attached, setAttached] = createSignal(false);
+      const [progress, setProgress] = createSignal<InitProgress>({ stage: 'ready', progress: 100, message: 'Container ready' });
+      render(() => <InitProgressComponent sessionName="Pi" progress={progress()}
+        openReady={mode === 'Vibe' ? attached() : undefined}
+        connectingTerminal={mode === 'Code' && !attached() ? 'Connecting Terminal' : undefined} />);
+      const fill = screen.getByTestId('init-progress-bar-fill');
+      expect(screen.queryByRole('button', { name: 'Open' })).not.toBeInTheDocument();
+      expect(screen.getByText('95%')).toBeVisible();
+      expect(fill).toHaveStyle({ width: '95%' });
+      setAttached(true);
+      expect(screen.getByRole('button', { name: 'Open' })).toBeVisible();
+      expect(screen.getByText('100%')).toBeVisible();
+      expect(fill).toHaveStyle({ width: '100%' });
+      setProgress({ stage: 'error', progress: 100, message: 'Connection lost' });
+      expect(screen.queryByText('100%')).not.toBeInTheDocument();
+      expect(fill).not.toHaveStyle({ width: '100%' });
+    });
+
     it('should show complete styling when progress is 100%', () => {
       const progress: InitProgress = {
         stage: 'ready',

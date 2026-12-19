@@ -92,23 +92,25 @@ const CLAUDE_ONLY_SKILLS = new Set(['consult-llm', 'impeccable']);
 // extension event, or reviewer embedding. Proactive skills stay model-visible.
 const PI_SKILL_DESCRIPTION_OVERRIDES = new Map([
   ['agents-sdk', 'Build AI agents on Cloudflare with Agents SDK state, Workflows, and WebSockets.'],
-  ['cloudflare', 'Cloudflare reference for Workers, Pages, storage, AI, networking, and security.'],
+  ['cloudflare', 'Read Worker logs; check Cloudflare APIs, storage, Pages, AI, network, security.'],
   ['cloudflare-email-service', 'Send Cloudflare email and configure routing, SPF, DKIM, and DMARC.'],
-  ['cloudflare-one', 'Design Cloudflare One Zero Trust with Access, Gateway, WARP, and DLP.'],
+  ['cloudflare-one', 'Configure Cloudflare One Zero Trust, Access, Gateway, WARP and DLP.'],
   ['cloudflare-one-migrations', 'Plan migrations from VPN, Zscaler, or Palo Alto to Cloudflare One.'],
   ['cloudflare-stack', 'Default Cloudflare stack for a new project without stated preferences.'],
-  ['deploy-credentials', 'Use GitHub and Cloudflare credentials safely for Git, Wrangler, and deploys.'],
+  ['deploy-credentials', 'GitHub access denied, Wrangler, Cloudflare OAuth account, token, authentication.'],
+  ['design', 'Route visual work and choose a design direction for an interface by platform.'],
   ['durable-objects', 'Build Cloudflare Durable Objects with RPC, SQLite, alarms, and WebSockets.'],
+  ['native-mobile-design', 'Native mobile app design for iOS and Android with platform-specific behavior.'],
   ['sandbox-stable', 'Build Cloudflare Sandbox apps against the current stable package.'],
   ['sandbox-next', 'Build Cloudflare Sandbox apps against the 1.0 preview package.'],
   ['sandbox-migrate-to-next', 'Migrate Cloudflare Sandbox apps from stable to the 1.0 preview.'],
-  ['ship', 'Ship, deploy, publish, or push a project to GitHub and Cloudflare.'],
-  ['turnstile-spin', 'Set up Cloudflare Turnstile widgets and server-side siteverify validation.'],
-  ['vault-note-capture', 'Save ordinary notes to Vault; in Pi, use planning for implementation plans.'],
+  ['ship', 'Create app or website, deploy Worker to Cloudflare, publish or push to GitHub.'],
+  ['turnstile-spin', 'Set up Turnstile widgets, migrate reCAPTCHA and validate with Siteverify.'],
+  ['vault-note-capture', 'Save ordinary notes, decisions and reminders in the Vault.'],
   ['vault-operations', 'Operate the persistent /home/user/Vault layout, sync, and graph safely.'],
   ['web-perf', 'Audit web performance and Core Web Vitals with Chrome DevTools.'],
-  ['workers-best-practices', 'Review Cloudflare Workers for production correctness, security, and efficiency.'],
-  ['wrangler', 'Use Cloudflare Wrangler to deploy and manage Workers, KV, R2, D1, and Queues.'],
+  ['workers-best-practices', 'Review Worker code for production correctness, security, and efficiency.'],
+  ['wrangler', 'List R2 objects and buckets; manage KV, D1 databases, Queues and Worker config.'],
 ]);
 
 const PI_MODEL_HIDDEN_SKILLS = new Set([
@@ -274,8 +276,8 @@ const PI_RUNTIME_REPLACEMENTS = [
     'The capture runs at medium reasoning effort, overridable with `CODEFLARE_MEMORY_EFFORT`.',
   ],
 
-  ['Claude Code: `EnterPlanMode`', 'Pi: use the `Plan` agent'],
-  ['`EnterPlanMode`', 'the Pi `Plan` agent'],
+  ['Claude Code: `EnterPlanMode`', 'Pi: load `planning` and follow the formal approval gate'],
+  ['`EnterPlanMode`', 'to load `planning` and follow the formal approval gate'],
   ['Task(subagent_type', 'subagent(subagent_type'],
   ['Task tool', 'subagent tool'],
   ['Agent tool', 'subagent tool'],
@@ -411,7 +413,7 @@ const PI_SDD_SKILLS = new Set([
   'tdd-enforce',
 ]);
 
-const PI_SDD_COMPATIBILITY_NOTE = `\n## Pi runtime compatibility\n\nThis transformed Pi skill uses Pi-native tool names and workflows:\n\n- Use only tools exposed by the current agent. Report-only reviewers use Bash; root sessions may use Bash/Read/Grep/Find/Edit/Write. Do not assume context-mode \`ctx_*\` tools exist.\n- Context-mode v2 uses \`ctx_batch\` with string command arrays, \`ctx_index({url})\` for URL indexing, and \`ctx_execute\` with \`file\` for file execution. Discover live schemas; legacy argument examples are not compatible.\n- Root sessions may use \`graphify_query\`, \`graphify_path\`, and \`graphify_explain\` directly. Report-only reviewers inspect repository artifacts through Bash and do not invoke Graphify tools.\n- Root sessions use Pi's \`subagent\` tool for delegation and the \`Plan\` agent for Plan Mode. Report-only reviewers never launch subagents or mutate files.\n`;
+const PI_SDD_COMPATIBILITY_NOTE = "\n## Pi runtime compatibility\n\nUse live schemas. Reviewers: Bash for read-only inspection; no edits, delegation or Graphify. Root: native file tools and Bash; optional context-mode v2 uses `ctx_batch` with string commands, `ctx_index({url})` and `ctx_execute` with `file`. Only on explicit request use `graphify_query`, `graphify_path` or `graphify_explain`. Delegate via `subagent` where allowed. Plan Mode: load `planning`, honor active `/plan` restrictions and obtain the required approval. Reading a skill does not enter /plan.\n";
 
 function compactPiSkillDescription(content, skillName) {
   return content.replace(/^description:\s*(.+)$/m, (_match, rawDescription) => {

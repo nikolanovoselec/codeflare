@@ -1996,6 +1996,37 @@ describe('useTerminal hook', () => {
   });
 
   describe('extracted functions', () => {
+    it.each([
+      ['mono', 'monospace'], ['ibm-plex-mono', "'Brand IBM Plex Mono'"], ['fira-code', "'Brand Fira Code'"],
+      ['inter', "'JetBrains Mono'"], ['georgia', "'JetBrains Mono'"], ['', "'JetBrains Mono'"],
+    ])('uses grid-safe Branding fonts for %s', (font, expected) => {
+      document.documentElement.dataset.brandFont = font;
+      const dispose = createRoot(dispose => {
+        useTerminal(defaultProps).containerRef(containerEl);
+        return dispose;
+      });
+      try {
+        expect(XTerm).toHaveBeenCalledWith(expect.objectContaining({ fontFamily: expect.stringMatching('^' + expected + '(,|$)') }));
+      } finally {
+        delete document.documentElement.dataset.brandFont;
+        dispose();
+      }
+    });
+
+    it.each([['80', 11.2], ['100', 14], ['120', 16.8]])('uses the saved %s percent scale for terminal cells', (scale, size) => {
+      document.documentElement.dataset.brandScale = String(scale);
+      const dispose = createRoot(dispose => {
+        useTerminal(defaultProps).containerRef(containerEl);
+        return dispose;
+      });
+      try {
+        expect(XTerm).toHaveBeenCalledWith(expect.objectContaining({ fontSize: size, fontFamily: expect.stringContaining('monospace') }));
+      } finally {
+        delete document.documentElement.dataset.brandScale;
+        dispose();
+      }
+    });
+
     it('initializeTerminal creates Terminal with correct options', async () => {
       const { Terminal } = await import('@xterm/xterm');
 
@@ -2010,7 +2041,7 @@ describe('useTerminal hook', () => {
         expect.objectContaining({
           cursorBlink: true,
           cursorStyle: 'bar',
-          fontSize: 14,
+          fontSize: 12.6,
           lineHeight: 1.2,
           allowProposedApi: true,
           convertEol: true,

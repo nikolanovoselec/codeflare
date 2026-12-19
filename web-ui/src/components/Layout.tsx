@@ -173,7 +173,22 @@ const Layout: Component<LayoutProps> = (props) => {
   const showTerminal = createMemo(() => viewState() === 'terminal' || viewState() === 'expanding');
   const showDashboard = createMemo(() => viewState() === 'dashboard' || viewState() === 'collapsing');
 
+  // A Ready receipt keeps the local row running through Open, even when
+  // the ordered catalog has already retired that launch. Never attach its
+  // startup screen to a replacement generation or restart it on a 409.
+  const retiredChatStart = createMemo(() => {
+    const session = showTerminal() && sessionStore.getActiveSession();
+    if (!session || !isPiWebSession(session) || !sessionStore.isSessionInitializing(session.id)) return;
+    const progress = sessionStore.getInitProgressForSession(session.id);
+    const ready = progress?.readyGeneration;
+    const requested = startupSurface();
+    const surface = progress?.effectivePiSurface ?? (requested?.id === session.id ? requested.surface : session.piSurface);
+    if (surface !== 'chat' || ready === undefined || session.generation === undefined) return;
+    if (session.generation > ready || (session.generation === ready && sessionCardStatus(session) === 'stopped')) return session.id;
+  });
+
   const piWebSession = () => {
+    if (retiredChatStart()) return undefined;
     if (!piSurfaceAllowed()) return undefined;
     if (!showTerminal()) {
       const terminal = retainedTerminal();
@@ -211,6 +226,10 @@ const Layout: Component<LayoutProps> = (props) => {
         const record = chatRecovery.get(id);
         const retry = record?.generation === generation ? record.writers.get(requestId) : undefined;
         if (retry) retry.denied = true;
+      }, () => {
+        if (sessionStore.getInitProgressForSession(id)?.readyGeneration === generation) {
+          void sessionStore.refreshSessionStatuses();
+        }
       });
       observers.set(observer, dispose);
       return observer;
@@ -1270,6 +1289,16 @@ const Layout: Component<LayoutProps> = (props) => {
     if (props.usageOpen) untrack(keepDashboardOwnership);
   });
 
+  createEffect(() => {
+    const id = retiredChatStart();
+    if (!id) return;
+    untrack(() => batch(() => {
+      keepDashboardOwnership(parseSessionPath(window.location.pathname) === id ? 'replace' : undefined);
+      setStartupSurface(undefined);
+      sessionStore.dismissInitProgressForSession(id);
+    }));
+  });
+
   const shutdownBlocksSelection = (session: SessionWithStatus) => isShutdownInProgress(session.shutdownPhase)
     || (session.shutdownPhase !== undefined && sessionStore.isMemoryRetryPending(session.id));
 
@@ -1316,8 +1345,9 @@ const Layout: Component<LayoutProps> = (props) => {
       sessionStore.setActiveSession(id);
       terminalWorkspaceStore.setSingleSessionWorkspace(id, terminalId, session);
       enterTerminalView();
+      // Retirement may replace this selection as soon as the batch flushes.
+      if (updateHistory) writeSessionHistoryPath(id, 'push');
     });
-    if (updateHistory) writeSessionHistoryPath(id, 'push');
     if (shouldStart) {
       void startWithVibeWarning(id, surface)
         .then(outcome => { if (outcome === 'cancelled') clearStartup?.(); }, () => clearStartup?.());

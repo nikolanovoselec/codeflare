@@ -1,0 +1,75 @@
+import fs from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname } from 'node:path';
+import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
+
+const guidance = [
+  'Stop large writes. Check df -h and df -i before more downloads, copies or probes and after cleanup. Bound output.',
+  'Use NODE_DISABLE_COMPILE_CACHE=1 only for disposable probes loading temporary SDK trees, never real warm checks.',
+  'Use the owning tool to remove only verified inactive agent-owned scratch or disposable regenerable caches.',
+  'No broad deletion or symlinks. Preserve active jobs, runtime and baked/SDK caches, Git, transcripts, recovery and user data.',
+  'If ownership, inactivity or headroom is uncertain, ask before proceeding.',
+].join(' ');
+
+async function sample([label, path]: [string, string]) {
+  try {
+    const { blocks, bavail, bsize, files, ffree } = await fs.statfs(path, { bigint: true });
+    const bytes = blocks > 0n && bavail * 20n <= blocks;
+    const inodes = files > 0n && ffree * 20n <= files;
+    return {
+      recovered: blocks > 0n && bavail * 10n >= blocks && (files === 0n || ffree * 10n >= files),
+      pressure: bytes || inodes ? `${label} (${[bytes && 'bytes', inodes && 'inodes'].filter(Boolean).join('+')}): `
+        + `${bavail * bsize / 1048576n} MiB available` + (files > 0n ? `, ${ffree} inodes free` : '') : undefined,
+    };
+  } catch {
+    // An unavailable mount proves neither pressure nor recovery. Keep sampling the others.
+    return undefined;
+  }
+}
+
+export default function diskPressure(pi: ExtensionAPI) {
+  let dispose: (() => void) | undefined;
+  pi.on('session_shutdown', () => dispose?.());
+  pi.on('session_start', (_, ctx) => {
+    dispose?.();
+    // User forks also have a parentSession. Only subagents register ask_parent.
+    if (!ctx.sessionManager.getHeader() || pi.getAllTools().some(tool => tool.name === 'ask_parent')) return;
+    const file = ctx.sessionManager.getSessionFile();
+    const sessions = file ? dirname(file) : ctx.sessionManager.getSessionDir();
+    const paths: [string, string][] = [['workspace', ctx.cwd], ['temp', tmpdir()]];
+    if (sessions) paths.push(['session', sessions]);
+    let stopped = false, sampling = false, alerted = false, warned = false;
+
+    async function check() {
+      if (stopped || sampling) return;
+      sampling = true;
+      try {
+        const results = await Promise.all(paths.map(sample));
+        if (stopped) return;
+        if (results.every(result => result?.recovered)) alerted = warned = false;
+        const pressure = results.map(result => result?.pressure).filter(Boolean);
+        if (alerted || !pressure.length) return;
+        // Context only: no steer, follow-up or idle turn. Pi reports its own async persistence errors.
+        await pi.sendMessage({ customType: 'codeflare:disk-pressure', display: false,
+          content: `Local disk pressure (>=95% used). ${pressure.join('; ')}. ${guidance}`,
+        }, { triggerTurn: false });
+        alerted = true;
+      } catch {
+        if (stopped || warned) return;
+        warned = true;
+        const warning = 'Local disk pressure: agent alert failed. Pause large writes and check df -h and df -i.';
+        try {
+          if (ctx.hasUI) return ctx.ui.notify(warning, 'warning');
+        } catch { /* UI disconnected; use stderr instead. */ }
+        console.error(warning);
+      } finally {
+        sampling = false;
+      }
+    }
+
+    const timer = setInterval(check, 30_000);
+    timer.unref();
+    dispose = () => { stopped = true; clearInterval(timer); dispose = undefined; };
+    void check();
+  });
+}

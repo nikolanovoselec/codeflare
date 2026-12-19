@@ -1,7 +1,9 @@
 /* Based on stock Pi Web v1.202611.5 Graphite. */
 :root {
-  --pi-font: system-ui, sans-serif;
-  --pi-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  /* The gateway delivers this sheet before browser plugins start. */
+  --pi-font: var(--brand-font, 'JetBrains Mono', monospace);
+  --pi-mono: 'JetBrains Mono', monospace;
+  --pi-control-font-family: var(--pi-font);
   --pi-thinking: var(--pi-muted);
   --pi-tool: var(--pi-muted);
   --pi-syntax-comment: var(--pi-muted);
@@ -52,6 +54,14 @@
   --pi-bg-overlay: #181818e6;
   --pi-success-bg-overlay: #1c241eee;
   --pi-terminal-selection: #484848;
+}
+
+/* Size the first composer before the theme-independent controls arrive. */
+:host(prompt-editor) .markdown-editor .cm-editor,
+:host(prompt-editor) .cm-content[data-empty]::before,
+:host(prompt-editor) .select-model,
+:host(status-bar) .bar > span {
+  font-size: calc(14px * var(--codeflare-ui-scale, 1));
 }
 
 /* Floating controls need a stronger background without dimming their contents. */

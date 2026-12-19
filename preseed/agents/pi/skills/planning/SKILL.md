@@ -22,7 +22,7 @@ Load this skill before creating, saving, updating or reviewing an implementation
 
 Search discoverable facts first. Ask only material decisions genuinely owned by the user: conflicting scope, consequential tradeoffs, missing permission or behavior that changes the design. Use one focused batch, not repeated busywork.
 
-Use the exposed `ask_user_question` tool (the installed questionnaire extension), not an invented `ask_the_user` alias. Follow its current schema: concise headers, distinct choices, recommendation only when justified, previews only for concrete alternatives. Do not author its reserved free-text row. Cancellation/errors are not approval; do not infer approval from silence. Follow automatic questionnaire answers for ordinary decisions without reconfirming. Preserve automatic provenance and distinguish the decision from runtime delegation as described in `../rpiv-ask-user-question/SKILL.md`. Never use timeout/default handling to bypass an explicit approval gate or protected boundary.
+Use the exposed `ask_user_question` tool (the installed questionnaire extension), not an invented `ask_the_user` alias. Follow its current schema: concise headers, distinct choices, recommendation only when justified, previews only for concrete alternatives. Do not author its reserved free-text row. Follow each verified automatic first choice exactly as if the user selected it, recommended or not. Label it automatic and do not ask again. Silence, cancellation and errors are not answers. Keep manual-only approvals, required checks and protected boundaries intact.
 
 If active `/plan` policy only permits `plan_mode_question`, use that exposed helper instead. If no structured UI is available, ask one concise plain-text question. Do not change extension settings or widen tool policy to obtain an answer. Read `../rpiv-ask-user-question/SKILL.md` only if further questionnaire guidance is needed; actual tool schemas outrank stale examples.
 
@@ -74,6 +74,12 @@ Size tasks by meaningful deliverables, not arbitrary time estimates, every file,
 - Follow the user’s delivery order. Keep local-only work local and keep RED local unless the user explicitly authorizes separate RED delivery for this task. When authorized to push, deliver tests and fixes together by default and run required CI on that exact head.
 - Do not add PRs, reviewer launches, deployments, merges or production actions by default. When requested, use their owning skills, exact-head evidence and current authorization. Respect immediate turn-ending after qualifying PR mutations and only execute an actual later boundary plan. No automatic reviewer fanout or merge.
 
+### Plan for task validation (Default and Advanced)
+
+Make each Todo readable without the conversation. State the current outcome, decisions, exclusions, relevant plan sections and ACs, edge cases, artifacts and permitted checks. Fold corrections into that task; give independent additions their own IDs. Choose proof of the outcome: review an outline against its sources, not its formatting. Preserve mandated checks. Never invent proof or copy chat history.
+
+Use the [Todo contract](../rpiv-todo/SKILL.md#validator-in-default-and-advanced) for authorized tasks, including batches. Standalone work needs no plan. Planning never enables Validator, Loop or Goal. Provisional completion is not approval.
+
 ## 4. Self-review, then stage TODOs
 
 Check the plan against the request/spec: every requested outcome has a task/test; every planned behavior is requested or necessary; no weak security workaround, invented fact, duplicate subsystem, signature mismatch or unowned verification gap. Check the important failure cases implied by the feature rather than manufacturing a fixed quota of risks. Cut prose that decides nothing. Use `advisor` only when the user explicitly requests advisor in the current message; do not create a mandatory review ceremony or suggest it as an automatic planning step.
@@ -82,7 +88,7 @@ Once the plan is accepted, or the user asks for implementation tasks, use the ex
 
 - For tasks derived from an existing Vault plan, follow the Todo skill's **Vault-plan task contract**; it owns the reference format and start/resume rereading procedure. Keep only task-specific action/acceptance context in descriptions rather than copying the plan. Record returned TODO IDs in the plan.
 - Create prerequisites first and use returned IDs; a batch may contain independent tasks but cannot reference sibling IDs not yet created. Never guess IDs.
-- Leave implementation tasks pending until authorized. During execution keep at most one task `in_progress`, complete each immediately when verified, and reconcile plan/TODO state after material changes. Saving a plan does not complete implementation tasks.
+- Leave implementation tasks pending until authorized. During execution keep at most one task `in_progress`, submit each completion immediately when verified, and reconcile plan/TODO state after material changes. If Validator is on, keep unaccepted work and its evidence until resolved; on reopen reread the task and named passages before resuming. Saving a plan does not complete implementation tasks.
 
 If the user requested plan-only, do not start execution, create unrelated tasks or manufacture an execution method. Reuse the approved workflow rather than asking the same preferences again.
 

@@ -231,14 +231,14 @@
      Layout
      ========================================================================== */
 
-  --header-height: 48px;
-  --tab-bar-height: 36px;
+  --header-height: max(44px, 3rem);
+  --tab-bar-height: 2.25rem;
 
   /* ==========================================================================
      Dashboard Layout
      ========================================================================== */
 
-  --dashboard-max-width: 960px;
+  --dashboard-max-width: 60rem;
   --dashboard-hero-padding-top: var(--space-10);
   --dashboard-hero-padding-bottom: var(--space-6);
   --dashboard-section-gap: var(--space-6);
