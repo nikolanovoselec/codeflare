@@ -6,7 +6,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-19
 
-- REQ-AGENT-316: tap active Validator to draft a request for the execution graph. Hold to pause. A paused Validator still resumes on tap.
+- REQ-AGENT-351: tap active Validator to draft a request for the execution graph. Hold to pause. A paused Validator still resumes on tap.
 - REQ-AGENT-350: in either Pi mode, ask for a read-only execution graph to see live Todo progress, blockers and Validator feedback. Shared tasks count once, and completion alone never counts as acceptance.
 - REQ-AGENT-175 and REQ-STOR-260: keep New Session and resumable cards visibly disabled through seed finalization. A full progress bar no longer looks like an enabled launch action.
 - REQ-AGENT-316: recover a stalled or repeatedly disconnected workflow connection in visible Vibe without replacing Chat or replaying commands.

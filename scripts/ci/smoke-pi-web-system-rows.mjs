@@ -4739,6 +4739,23 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   await clickAfterHold();
   assert.equal(await validatorDraft(), 'Keep this draft');
   assert.equal(workflowCommands.length, 6);
+  const validatorPoint = () => until('Validator center receives input', () => page(`(() => {
+    const button = ${validatorButton};
+    const box = button.getBoundingClientRect();
+    const x = box.left + box.width / 2, y = box.top + box.height / 2;
+    return !button.disabled && button.contains(button.getRootNode().elementFromPoint(x, y)) ? { x, y } : null;
+  })()`), Boolean);
+  const startPoint = await validatorPoint();
+  await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...startPoint, button: 'left', buttons: 1, clickCount: 1 });
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 2, y: 2, buttons: 1 });
+  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 2, y: 2, button: 'left', clickCount: 1 });
+  await delay(700);
+  const rightClick = await validatorPoint();
+  await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...rightClick, button: 'right', buttons: 2, clickCount: 1 });
+  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...rightClick, button: 'right', clickCount: 1 });
+  await afterRender();
+  assert.equal(workflowCommands.length, 6, 'right-click cannot finish an abandoned left press');
+  assert.equal(await validatorDraft(), 'Keep this draft');
   rejectWorkflowCommand = true;
   try {
     await pointer('pointerdown');
@@ -4754,21 +4771,26 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   await send('Emulation.setTouchEmulationEnabled', { enabled: true });
   try {
     await afterRender();
-    const point = await page(`(() => {
-      const box = ${validatorButton}.getBoundingClientRect();
-      return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    await page(`(() => {
+      const button = ${validatorButton};
+      window.validatorTrace = [];
+      for (const type of ['pointerdown', 'pointerup', 'pointercancel', 'contextmenu', 'click']) {
+        button.addEventListener(type, event => window.validatorTrace.push([type, event.button, Math.round(event.timeStamp)]));
+      }
     })()`);
-    await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+    await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [await validatorPoint()] });
     await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await until('active Validator tap only drafts a graph request', validatorDraft,
       draft => draft === 'Keep this draft\nShow execution graph.');
     assert.equal(workflowCommands.length, 7);
     await page(`(${workflowEditor}).replaceText('Keep this draft')`);
     await afterRender();
-    await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+    await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [await validatorPoint()] });
     await delay(700);
     await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await until('touch hold sends one pause and keeps the confirmed state until the report arrives', validatorState,
+    await until('touch hold sends one pause and keeps the confirmed state until the report arrives', async () => ({
+      ...await validatorState(), events: await page('window.validatorTrace'), commands: workflowCommands.length,
+    }),
       state => workflowCommands.length >= 8 && !state.disabled && !state.alert && state.pressed === 'true');
     assert.deepEqual(workflowCommands.slice(7), [{ cwd, text: '/validator pause' }]);
     await page(`document.documentElement.dataset.codeflareValidatorState = 'paused'`);

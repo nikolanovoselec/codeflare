@@ -405,6 +405,9 @@ function activateWorkflowButtons({ lifetimeSignal, selection }) {
         hold = page.getAttribute(control.state) === control.active ? event : undefined;
       }, { signal: lifetimeSignal });
       button.addEventListener('pointercancel', control.cancelHold, { signal: lifetimeSignal });
+      button.addEventListener('pointerleave', event => {
+        if (event.pointerType === 'mouse' && event.pointerId === hold?.pointerId) control.cancelHold();
+      }, { signal: lifetimeSignal });
       button.addEventListener('pointermove', event => {
         if (!hold || event.pointerId !== hold.pointerId) return;
         // Touch implicitly captures the pointer even if the finger slides off.
@@ -412,7 +415,7 @@ function activateWorkflowButtons({ lifetimeSignal, selection }) {
         if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) hold = null;
       }, { signal: lifetimeSignal });
       button.addEventListener('pointerup', event => {
-        if (!hold || event.pointerId !== hold.pointerId) return;
+        if (!hold || !event.isPrimary || event.button !== 0 || event.pointerId !== hold.pointerId) return;
         if (event.timeStamp - hold.timeStamp >= 550) {
           hold = null; // Consume the subsequent click, even if pause has already been confirmed.
           if (page.getAttribute(control.state) === control.active) void activate(true);
