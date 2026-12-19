@@ -238,15 +238,17 @@ test('REQ-AGENT-341 AC3: a valid correction survives malformed paused edits with
   await h.prepare();
   const keyboard = { ...criterion, id: 'M2', requirement: 'Keep Tab reachable', check: 'verify keyboard' };
   const broken = { ...criterion, check: '' };
+  const oversized = Array.from({ length: 25 }, (_, i) => ({ ...criterion, id: `extra${i}` }));
   await h.control('pause');
   await h.call(edit(criterion, criterion));
   await h.call(edit(broken, keyboard));
+  await h.call(edit(...oversized));
   await h.control('resume');
   await run(h);
   await h.call(done);
   assert.equal((await h.list())[0].status, 'in_progress');
   assert.equal(h.requests.length, 0);
-  for (const invalid of [edit(broken), edit(criterion, criterion), edit({ ...criterion, edges: null })]) {
+  for (const invalid of [edit(broken), edit(criterion, criterion), edit({ ...criterion, edges: null }), edit(...oversized)]) {
     assert.match(await h.call(invalid, { allowBlock: true }), /criteria/i);
   }
   await h.call(edit(criterion));
@@ -258,6 +260,7 @@ test('REQ-AGENT-341 AC3: a valid correction survives malformed paused edits with
   const packet = h.packet(0);
   assert.deepEqual(packet.criteria, [criterion, keyboard]);
   assert.deepEqual(packet.amendments[1].metadata.validation.criteria, [broken, keyboard]);
+  assert.deepEqual(packet.amendments[2].metadata.validation.criteria, oversized);
   h.requests[0].finish(JSON.stringify({ attempt: packet.attempt, findings: packet.criteria.map(({ id }) => ({
     id, verdict: 'SATISFIED', evidence: packet.evidence.map(e => e.id), reason: 'Both checks passed' })) }));
   await tick();
@@ -273,11 +276,13 @@ for (const reversed of [false, true]) test(`REQ-AGENT-344 AC1/3: keep a cited fa
   await tick();
   const packet = h.packet(0);
   const findings = [
-    { id: 'M1', verdict: 'UNSATISFIED', evidence: packet.evidence.map(e => e.id), reason: 'Fix Send clipping at 360px' },
+    { id: 'M1', verdict: 'UNSATISFIED', evidence: packet.evidence.map(e => e.id),
+      reason: 'Fix Send clipping at 360px. ' + 'The button extends past the viewport. '.repeat(120) },
     { id: 'M2', verdict: 'UNCLEAR', evidence: ['file/0'], reason: 'Measure contrast' },
   ];
   h.requests[0].finish(JSON.stringify({ attempt: packet.attempt, findings: reversed ? findings.reverse() : findings }));
   await tick();
+  await h.emit('session_compact');
   assert.equal(h.messages.length, 1);
   const text = await get(h);
   assert.match(text, /pending.*reopened.*M1.*Fix Send clipping at 360px/s);

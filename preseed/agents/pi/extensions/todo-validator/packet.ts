@@ -62,6 +62,8 @@ export interface Packet extends Omit<Input, 'receipts'> { criteria: Criterion[];
 
 const TEXT = 128 * 1024;
 const PACKET = 256 * 1024;
+const MAX_CRITERIA = 24;
+const MAX_REASON = 4096;
 const OID = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
 const sensitiveAssignment = /\b[\w-]{0,64}(?:authorization|cookie|token|secret|password|passwd|api[_-]?key|access[_-]?key|credentials?)["']?\s*[:=]\s*\S/i;
 
@@ -123,7 +125,7 @@ function validCriterion(c: Criterion) {
     && Array.isArray(c.edges) && c.edges.every(nonempty) && nonempty(c.check);
 }
 function checkCriteria(criteria: Criterion[]) {
-  requireProof(Array.isArray(criteria) && criteria.length <= 24 && criteria.every(validCriterion)
+  requireProof(Array.isArray(criteria) && criteria.length <= MAX_CRITERIA && criteria.every(validCriterion)
     && unique(criteria.map(c => c.id)), 'Supply unique criteria with requirements, edges and named checks.');
 }
 
@@ -131,7 +133,7 @@ function checkCriteria(criteria: Criterion[]) {
 // entries as checks. A malformed sibling must not erase a valid obligation.
 function historicalCriteria(task: Task) {
   const criteria = (task.metadata?.validation as Partial<Contract> | undefined)?.criteria;
-  return Array.isArray(criteria) ? criteria.filter(validCriterion) : [];
+  return Array.isArray(criteria) && criteria.length <= MAX_CRITERIA ? criteria.filter(validCriterion) : [];
 }
 
 // A check can change without changing the obligation. Keep the original
@@ -154,7 +156,7 @@ export function mergedCriteria(original: Task, amendments: Task[], current?: Tas
       merged.set(c.id, prior ? { ...c, edges: [...new Set([...prior.edges, ...c.edges])] } : c);
     }
   }
-  requireProof(merged.size <= 24, 'Limit the task to 24 validation criteria.');
+  requireProof(merged.size <= MAX_CRITERIA, `Limit the task to ${MAX_CRITERIA} validation criteria.`);
   return [...merged.values()];
 }
 
@@ -167,7 +169,7 @@ export function readableContract(source: Task, criteria: Criterion[]) {
 
 function contractFor(cwd: string, task: Task): Contract {
   const contract = task.metadata?.validation as Contract | undefined;
-  requireProof(contract && Array.isArray(contract.criteria) && contract.criteria.length && contract.criteria.length <= 24,
+  requireProof(contract && Array.isArray(contract.criteria) && contract.criteria.length && contract.criteria.length <= MAX_CRITERIA,
     'Supply validation criteria, checks and deliverable paths in the original task contract.');
   const { criteria, files, sections = [] } = contract;
   checkCriteria(criteria);
@@ -554,7 +556,7 @@ export function evidenceCurrent(packet: Packet): boolean {
 }
 
 function reject(reason: string, gap = false) {
-  return { accepted: false, reason: reason.slice(0, 4096), gap };
+  return { accepted: false, reason: reason.slice(0, MAX_REASON), gap };
 }
 
 // The evaluator judges applicability. Verify the cited user source and that the
@@ -616,7 +618,13 @@ export function assess(packet: Packet, rawText: string): { accepted: boolean; re
         gaps.push(`${id} ${verdict}: ${explanation}`);
       }
     }
-    if (gaps.length || needs.length) return reject([...gaps, ...needs].join(' • '), gaps.length > 0);
-    return { accepted: true, reason: '' };
+    const findings = [...gaps, ...needs];
+    if (!findings.length) return { accepted: true, reason: '' };
+    const separator = ' • ';
+    const reason = findings.join(separator);
+    if (reason.length <= MAX_REASON) return reject(reason, gaps.length > 0);
+    // Keep every criterion's ID, disposition and an excerpt in the single saved finding.
+    const limit = Math.floor((MAX_REASON - separator.length * (findings.length - 1)) / findings.length);
+    return reject(findings.map(text => text.length <= limit ? text : `${text.slice(0, limit - 1)}…`).join(separator), gaps.length > 0);
   } catch { return invalid; }
 }
