@@ -316,7 +316,8 @@ describe('Storage Store', () => {
       }
     });
 
-    it.each(['newer', 'partial', 'failed'])('REQ-STOR-267 AC7: standalone Delete preserves the correct selection (%s)', async outcome => {
+    it.each(['newer', 'newer after partial failure', 'partial', 'failed'])('REQ-STOR-267 AC7: standalone Delete preserves the correct selection (%s)', async outcome => {
+      const newerAfterFailure = outcome === 'newer after partial failure';
       const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
       const request = deferred<Awaited<ReturnType<typeof storageApi.deleteFiles>>>();
       mockDeleteFiles.mockReturnValueOnce(request.promise);
@@ -329,13 +330,14 @@ describe('Storage Store', () => {
         fireEvent.click(select);
         fireEvent.click(screen.getByText('drop.txt'));
         if (outcome !== 'newer') {
-          fireEvent.click(screen.getByText('keep.txt'));
+          if (!newerAfterFailure) fireEvent.click(screen.getByText('keep.txt'));
           fireEvent.click(screen.getByText('Old'));
         }
         fireEvent.click(action(/^Delete$/i));
         expect(select).toHaveAttribute('aria-pressed', 'true');
-        if (outcome === 'newer') {
+        if (outcome === 'newer' || newerAfterFailure) {
           fireEvent.click(screen.getByText('drop.txt'));
+          if (newerAfterFailure) fireEvent.click(screen.getByText('Old'));
           fireEvent.click(screen.getByText('keep.txt'));
         }
         if (outcome === 'failed') {
@@ -346,11 +348,13 @@ describe('Storage Store', () => {
           expect(screen.getByText('3 selected')).toBeVisible();
         } else {
           mockBrowseStorage.mockResolvedValue(remaining);
-          request.resolve({ deleted: ['Uploads/drop.txt'], errors: outcome === 'partial' ? [
-            { key: 'Uploads/keep.txt', error: 'Failed' }, { key: 'Uploads/Old/', error: 'Failed' },
-          ] : [] });
+          const errors = [];
+          if (outcome === 'partial') errors.push({ key: 'Uploads/keep.txt', error: 'Failed' });
+          if (outcome === 'partial' || newerAfterFailure) errors.push({ key: 'Uploads/Old/', error: 'Failed' });
+          request.resolve({ deleted: ['Uploads/drop.txt'], errors });
           await waitFor(() => expect(screen.queryByText('drop.txt')).not.toBeInTheDocument());
           expect(await screen.findByRole('checkbox', { name: /keep\.txt/ })).toBeChecked();
+          if (newerAfterFailure) expect(screen.getByText('Old')).toBeVisible();
           expect(screen.getByRole('checkbox', { name: /Old/ })).toHaveProperty('checked', outcome === 'partial');
           expect(screen.getByText(outcome === 'partial' ? '2 selected' : '1 selected')).toBeVisible();
         }
