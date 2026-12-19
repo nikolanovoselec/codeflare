@@ -9,7 +9,7 @@ async function denied(h, args, nested = false) {
   assert.deepEqual(await h.list(), before);
 }
 
-test('REQ-AGENT-347 AC7: lock definitions without blocking intake or remediation', async t => {
+test('REQ-AGENT-353 AC1: lock definitions without blocking intake or remediation', async t => {
   const h = await fixture(t);
   await h.prepare();
   await h.call({ action: 'create', tasks: [{ subject: 'Independent' }, { subject: 'Follow-up', blockedBy: [1] }] });
@@ -47,7 +47,7 @@ test('REQ-AGENT-347 AC7: lock definitions without blocking intake or remediation
   assert.deepEqual(await h.list(), []);
 });
 
-test('REQ-AGENT-347 AC8: cleanup permits accepted and unrelated completions, not unresolved work', async t => {
+test('REQ-AGENT-353 AC2: cleanup permits accepted and unrelated completions, not unresolved work', async t => {
   const h = await fixture(t);
   await h.call(create);
   await h.call(done);
@@ -69,11 +69,11 @@ test('REQ-AGENT-347 AC8: cleanup permits accepted and unrelated completions, not
   await h.call(done);
   h.requests[1].finish('invalid');
   await h.control('pause');
-  await h.call(done);
+  await h.call({ ...done, activeForm: 'Updated progress' });
   await h.emit('session_shutdown', { reason: 'reload' });
   await h.emit('session_start', { reason: 'reload' });
   await h.control('resume');
-  assert.equal((await h.list())[0].status, 'completed');
+  assert.equal((await h.list())[0].status, 'pending');
   await denied(h, { action: 'delete', id: 1 });
   await denied(h, { ...done, status: 'deleted' }, true);
   await denied(h, { action: 'clear' });
@@ -88,7 +88,7 @@ test('REQ-AGENT-320 AC6/7: both Vibe cleanup drafts include unrelated completion
   assert.equal(todoCleanupDraft(page), 'update and consolidate tasks if necessary, delete completed tasks');
 });
 
-test('REQ-AGENT-347 AC8: concurrent cleanup cannot remove newly created work', async t => {
+test('REQ-AGENT-353 AC2: concurrent cleanup cannot remove newly created work', async t => {
   const h = await fixture(t);
   await h.control('resume');
   const preflight = (toolCallId, input) => h.emit('tool_call', { toolCallId, toolName: 'todo', input });
@@ -100,4 +100,40 @@ test('REQ-AGENT-347 AC8: concurrent cleanup cannot remove newly created work', a
   }
   await h.call(create);
   assert.equal((await h.list())[0].status, 'pending');
+});
+
+test('REQ-AGENT-341 AC6: recovered checking work needs fresh proof and only reopens its own row', async t => {
+  const h = await fixture(t);
+  await h.prepare();
+  await h.call({ ...create, subject: 'Independent' });
+  await h.call(done);
+  const startB = { ...done, id: 2, status: 'in_progress' };
+  // Replay the branch at its durable checking entry, with no live reopen handle.
+  await h.emit('session_compact');
+  assert.deepEqual((await h.list()).map(t => t.status), ['pending', 'pending']);
+  await h.settle(0, true);
+  await denied(h, startB);
+  await h.call({ ...done, status: 'in_progress' });
+  assert.ok((await h.call(done)).error);
+  await h.call({ command: check });
+  await h.call(done);
+  await h.settle(1, true);
+  await h.call(startB);
+  assert.deepEqual((await h.list()).map(t => t.status), ['completed', 'in_progress']);
+});
+
+test('REQ-AGENT-341 AC6: recovery never reopens an unrelated completion reusing an ID', async t => {
+  const h = await fixture(t);
+  await h.prepare();
+  await h.call(done);
+  await h.control('pause');
+  await h.call({ action: 'clear' });
+  await h.call(create);
+  await h.call(done);
+  await h.emit('session_compact');
+  await h.control('resume');
+  await h.settle(0, false);
+  assert.equal((await h.list())[0].status, 'completed');
+  await h.call({ action: 'clear' });
+  assert.deepEqual(await h.list(), []);
 });

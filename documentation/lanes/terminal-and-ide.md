@@ -377,7 +377,8 @@ The [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks the
 - Check alignment with Files beside populated Chat, during rotation and with reduced motion. On short screens, expect hints to disappear rather than cover controls.
 - Focus the composer, then dismiss and reopen the keyboard without blurring the editor. Both focus and reopening should show the hints again.
 - Type or tap a workflow button immediately. The first input should work and dismiss the hints. Check Send and Stop with and without hints.
-- Hover over Tasks & Graphs, Validator, Loop, Goal and Events with and without hints. Repeat by holding for 700 ms on mobile. Check both Show events and Hide events, stay within the viewport and release without activation. Each [tooltip](../../sdd/spec/agents.md#req-agent-320-vibe-todo-access-and-composer-fit) should explain its action.
+- Hover over Tasks & Graphs, Validator, Loop, Goal and Events with and without hints. Each [tooltip](../../sdd/spec/agents.md#req-agent-320-vibe-todo-access-and-composer-fit) should explain its action.
+- Hold each icon for 700 ms on mobile. Check both Show events and Hide events. Help should stay within the viewport. Release without activating the control.
 - Turn the switch off. Expect no hints on Vibe entry, return or composer focus, or when opening the touch keyboard in Terminal. Re-enable it and verify both surfaces show their hints again without a reload.
 - Compare both surfaces with the default font and a different **Administration → Branding** font, then reset it. Both use the configured interface family at 0.6875rem, weight 500 and 1.5 line height.
 - Check both surfaces for uppercase white text on 80% black, 0.125rem × 0.5rem padding and 4 px corners. See [Terminal and editor fonts](#check-terminal-and-editor-fonts) for the separate fixed-width check.
@@ -389,12 +390,13 @@ The [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks the
 - The [wrapper test](../../web-ui/src/__tests__/components/PiWebChat.test.tsx) checks that Chat retires the unanswered request and can reconnect until fresh flags arrive. The popup retries the Todo read once per opening. If that read times out, Chat waits for fresh flags on the same socket.
 - The [packaged Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) injects confirmation and exhaustion into the document. It checks that the popup requests a fresh view after the first timeout but stays unavailable after exhaustion, even when controls recover.
 - The [Host wire test](../../host/__tests__/session-wire-protocol.test.js) controls writer evidence over a real local WebSocket. It checks same-socket reconfirmation of unchanged flags and ordinary revocation while refresh is pending.
-- In a disposable fixture, interrupt the last check by restoring its saved **Checking** state without a verdict. Open **Todo**. The completed row must remain accessible as **Unverified**, never **Accepted**.
+- In a disposable fixture, interrupt the last check by restoring its saved **Checking** state without a verdict. Resume Validator. Open **Tasks & Graphs**. Expect the same task pending with **Unverified** feedback, never **Accepted**.
 - With Validator off and no tasks or only settled completions, click inactive **Todo**. It skips the popup and appends `create todos from open work and unfinished tasks, delete completed tasks` without sending or deleting tasks.
 - An unsuccessful popup read shows **Tasks unavailable**.
 - With open tasks, the header **+ New Task** icon appends `create a new todo task: `, including the trailing space.
 - The header **Update Tasks** icon appears only with open tasks. With Validator off it appends `update and consolidate tasks if necessary, delete completed tasks`. Both actions close the popup and focus the editor without sending.
-- Enable Validator and repeat inactive **Todo** and **Update Tasks**. Preserve the draft and newline. **Update Tasks** starts with `review open tasks, ` while active. Both end with `delete completed tasks that passed Validator or never required validation`. Verify editor focus without sending or deleting tasks.
+- Enable Validator and repeat inactive **Todo** and **Update Tasks**. **Update Tasks** starts with `review open tasks, ` while active. Both end with `delete completed tasks that passed Validator or never required validation`.
+- Verify the original draft, newline and editor focus remain intact without sending or deleting tasks.
 - On desktop and tablet, confirm the popup anchors above Todo and the uncovered draft stays clickable. Compare its theme, accent and typography with Attachment Sources.
 - On a phone, confirm expanded Chat anchors above the editor and compact Chat above Todo. While the popup fits, opening leaves the frame and keyboard unchanged, including when the frame is docked.
 - On a physical phone, start with compact Chat and confirm Todo fits without moving the frame. Repeat with the keyboard already open.

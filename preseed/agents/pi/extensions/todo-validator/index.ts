@@ -15,7 +15,7 @@ type ValidatorService = {
   abort(id: string): boolean;
 };
 type Guard = (candidate: Candidate) => { allow: false; reason: string } | { allow: true; onCommitted(reopen: () => boolean): void };
-type Register = (manager: Manager, guard: Guard) => () => void;
+type Register = (manager: Manager, guard: Guard, unresolved: (task: Task) => boolean) => () => void;
 const shared = globalThis as typeof globalThis & { [serviceKey]?: WeakMap<Manager, ValidatorService>; [gateKey]?: WeakMap<Manager, Gate> };
 const gates = shared[gateKey] ??= new WeakMap<Manager, Gate>();
 
@@ -265,9 +265,10 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     return checkpoint;
   }
 
-  function progressionBlock(id: number) {
+  function progressionBlock(id: number, callId?: string) {
     const blocker = [...mutations.values()].find(m => m.completing)?.completing
-      ?? [...results.values()].find(row => row.validation !== 'accepted')?.id;
+      ?? [...results.values()].find(row => row.validation !== 'accepted')?.id
+      ?? (callId && siblingCompletion(callId, id));
     if (blocker && blocker !== id) return `Task progression is blocked by Codeflare policy until Validator accepts Todo #${blocker}.`;
   }
 
@@ -276,7 +277,24 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     return task.status === 'completed' && (!result || (result.validation === 'accepted' && versions.get(task.id) === digest(task)));
   }
 
-  function taskPolicy(input: Record<string, unknown>) {
+  function assistantCalls() {
+    const entry = manager.getBranch().findLast(e => e.type === 'message' && e.message.role === 'assistant');
+    return entry?.type === 'message' && entry.message.role === 'assistant' ? entry.message.content.filter(p => p.type === 'toolCall') : [];
+  }
+
+  // Pi exposes the complete assistant message before the first preflight.
+  // Inspect it before allowing a start that precedes a sibling completion.
+  function siblingCompletion(callId: string, id: number) {
+    const calls = assistantCalls();
+    if (!calls.some(call => call.id === callId)) return;
+    for (const call of calls) {
+      const args = call.arguments;
+      if (call.name === 'todo' && args?.action === 'update' && args.status === 'completed'
+        && typeof args.id === 'number' && args.id !== id) return args.id;
+    }
+  }
+
+  function taskPolicy(input: Record<string, unknown>, callId: string) {
     const { action, status, id } = input;
     if (action !== 'update' && action !== 'delete' && action !== 'clear') return;
     const { tasks } = current(manager);
@@ -291,7 +309,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       return;
     }
     if (typeof id === 'number' && (status === 'in_progress' || status === 'completed' || input.activeForm !== undefined)) {
-      return progressionBlock(id);
+      return progressionBlock(id, callId);
     }
   }
 
@@ -384,10 +402,19 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     }
     publish();
   }
+  function unresolved(task: Task) {
+    const result = results.get(task.id);
+    if (!result || result.validation === 'accepted' || jobs.has(task.id)) return false;
+    const live = current(manager).tasks.find(row => row.id === task.id);
+    if (!live || digest(live) !== digest(task)) return false;
+    // The branch may have ended while checking, or been marked complete
+    // while paused after the check failed. Only the matching work can reopen.
+    return versions.get(task.id) === digest(task) || checkpoints.get(task.id)?.revision === revision(task);
+  }
   function activate() {
     ready = available();
     dispose?.();
-    dispose = enabled && available() ? register!(manager, admit) : undefined;
+    dispose = enabled && available() ? register!(manager, admit, unresolved) : undefined;
     publish();
   }
   function restore() {
@@ -459,14 +486,13 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
         if (input.action === 'clear' ? mutations.size : [...mutations.values()].some(m => m.action === 'clear')) {
           return { block: true, reason: 'Codeflare policy requires clearing tasks separately from other changes.' };
         }
-        const reason = taskPolicy(input);
+        const reason = taskPolicy(input, callId);
         if (reason) return { block: true, reason };
         const completing = input.action === 'update' && input.status === 'completed' && typeof input.id === 'number' ? input.id : undefined;
         mutations.set(callId, { action: input.action, completing });
       }
       if (!enabled || name !== 'goal_complete') return;
-      const entry = manager.getBranch().findLast(e => e.type === 'message' && e.message.role === 'assistant');
-      const calls = entry?.type === 'message' && entry.message.role === 'assistant' ? entry.message.content.filter(p => p.type === 'toolCall') : [];
+      const calls = assistantCalls();
       if (nested || calls.length !== 1 || calls[0].id !== callId) return { block: true, reason: 'Finish Todo work first, then call goal_complete alone.' };
     },
     todo(details?: Snapshot & { params?: { id?: number; status?: string }; error?: string }) {

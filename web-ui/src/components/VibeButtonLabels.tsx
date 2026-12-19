@@ -5,7 +5,7 @@ import { loadSettings } from '../lib/settings';
 import { placeVibeLabels, vibeCaptions } from '../lib/vibe-label-layout';
 import '../styles/floating-terminal-buttons.css';
 
-const actions = vibeCaptions.map(caption => caption.replace('\n', ' '));
+const actions = vibeCaptions.map(caption => caption.replace(/\n/g, ' '));
 
 type Props = { frame: HTMLIFrameElement; shell: ShadowRoot; keyboardOpen: boolean };
 type Controls = { editor: ShadowRoot; input: Element; buttons: Element[] };

@@ -12,9 +12,9 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 - REQ-AGENT-346, REQ-AGENT-320 and REQ-AGENT-351: Vibe splits Tasks & Graphs over two lines. Touch previews explain all four actions and Events. Keep holding Validator until prompted to release for pause.
 
-- REQ-AGENT-347, REQ-AGENT-348 and REQ-AGENT-320: Active Validator locks definitions and protects unresolved work. Cleanup includes completed tasks that passed validation or never required it.
+- REQ-AGENT-353, REQ-AGENT-347, REQ-AGENT-348 and REQ-AGENT-320: Active Validator locks definitions and protects unresolved work. Cleanup includes completed tasks that passed validation or never required it.
 
-- REQ-AGENT-341: When Validator is active, wait for the current task to pass before advancing, including independent work.
+- REQ-AGENT-341, REQ-AGENT-293 and REQ-AGENT-353: Wait for acceptance even with independent tasks in the same batch. Reopen current interrupted completions for fresh proof when Validator resumes.
 
 - REQ-AGENT-104: Review fixes stay on the original PR branch. For `develop` → `main`, fixes go directly to `develop` without a second PR.
 - REQ-STOR-267: Delete distinguishes literal `%20` from spaces even in file and folder names at the 1,024-character limit. Failed items stay selected unless you made a newer selection.
