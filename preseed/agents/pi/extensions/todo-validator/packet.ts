@@ -118,10 +118,20 @@ function checkPath(path: string) {
   'Use explicit workspace-relative, non-sensitive evidence paths.');
 }
 
+function validCriterion(c: Criterion) {
+  return c && nonempty(c.id) && /^[\w./:-]{1,64}$/.test(c.id) && nonempty(c.requirement)
+    && Array.isArray(c.edges) && c.edges.every(nonempty) && nonempty(c.check);
+}
 function checkCriteria(criteria: Criterion[]) {
-  requireProof(Array.isArray(criteria) && criteria.length <= 24 && criteria.every(c => c && nonempty(c.id)
-    && /^[\w./:-]{1,64}$/.test(c.id) && nonempty(c.requirement) && Array.isArray(c.edges) && c.edges.every(nonempty)
-    && nonempty(c.check)) && unique(criteria.map(c => c.id)), 'Supply unique criteria with requirements, edges and named checks.');
+  requireProof(Array.isArray(criteria) && criteria.length <= 24 && criteria.every(validCriterion)
+    && unique(criteria.map(c => c.id)), 'Supply unique criteria with requirements, edges and named checks.');
+}
+
+// Preserve every revision in the packet, but only use well-formed historical
+// entries as checks. A malformed sibling must not erase a valid obligation.
+function historicalCriteria(task: Task) {
+  const criteria = (task.metadata?.validation as Partial<Contract> | undefined)?.criteria;
+  return Array.isArray(criteria) ? criteria.filter(validCriterion) : [];
 }
 
 // A check can change without changing the obligation. Keep the original
@@ -130,8 +140,11 @@ export function mergedCriteria(original: Task, amendments: Task[], current?: Tas
   const merged = new Map<string, Criterion>();
   for (const task of [original, ...amendments, ...(current ? [current] : [])]) {
     requireProof(task?.id === original.id, 'Missing task amendment.');
-    const criteria = (task.metadata?.validation as Partial<Contract> | undefined)?.criteria ?? [];
-    checkCriteria(criteria);
+    const criteria = task === current ? (task.metadata?.validation as Contract | undefined)?.criteria ?? [] : historicalCriteria(task);
+    if (task === current) {
+      checkCriteria(criteria);
+      requireProof(criteria.length, 'Supply the current validation criteria.');
+    }
     for (const c of criteria) {
       const prior = merged.get(c.id);
       if (prior && prior.requirement !== c.requirement) {
@@ -552,8 +565,7 @@ function validSupersession(packet: Packet, id: string, replacement: unknown, cor
     && typeof d.automatic === 'boolean' && Number.isInteger(d.after) && d.after > 0 && d.after <= packet.instructions.length);
   if (!instruction && !decision) return false;
   const tasks = [packet.original, ...(packet.amendments ?? []), packet.candidate.before, packet.candidate.after];
-  const first = (key: unknown) => tasks.findIndex(task =>
-    (task.metadata?.validation as Contract | undefined)?.criteria?.some(c => c.id === key));
+  const first = (key: unknown) => tasks.findIndex(task => historicalCriteria(task).some(c => c.id === key));
   const original = first(id);
   return original >= 0 && first(replacement) > original;
 }
@@ -572,6 +584,7 @@ export function assess(packet: Packet, rawText: string): { accepted: boolean; re
     const known = new Map(packet.evidence.map(e => [e.id, e]));
     const remaining = new Map(packet.criteria.map(c => [c.id, c]));
     const gaps: string[] = [];
+    const needs: string[] = [];
     for (const finding of result.findings) {
       const { id, evidence, verdict, reason } = finding;
       const criterion = remaining.get(id);
@@ -591,16 +604,19 @@ export function assess(packet: Packet, rawText: string): { accepted: boolean; re
         || !unique(evidence)
         || !['SATISFIED', 'PARTIAL', 'UNSATISFIED', 'UNCLEAR'].includes(verdict)) return invalid;
       if (!evidence.every((ref: string) => known.has(ref))) return reject(`${id} review cited unknown evidence.`);
-      if (verdict === 'UNCLEAR') return reject(`${id} needs evidence: ${explanation}`);
-      if (verdict !== 'SATISFIED') gaps.push(`${id} ${verdict}: ${explanation}`);
       const check = packet.evidence.findLast(e => e.kind === 'receipt' && e.command === criterion.check);
-      if (!check || check.kind !== 'receipt' || !check.ok || !check.output.trim() || !evidence.includes(check.id)) {
-        return reject(`${id} unverified: rerun and cite a successful result for ${criterion.check.replace(/\s+/g, ' ')}.`);
-      }
-      if (!evidence.some((ref: string) => known.get(ref)?.kind === 'file')) {
-        return reject(`${id} unverified: cite the actual deliverable.`);
+      if (verdict === 'UNCLEAR') {
+        needs.push(`${id} needs evidence: ${explanation}`);
+      } else if (!check || check.kind !== 'receipt' || !check.output.trim() || !evidence.includes(check.id)
+        || (verdict === 'SATISFIED' && !check.ok)) {
+        needs.push(`${id} unverified: rerun and cite ${criterion.check.replace(/\s+/g, ' ')}.`);
+      } else if (!evidence.some((ref: string) => known.get(ref)?.kind === 'file')) {
+        needs.push(`${id} unverified: cite the actual deliverable.`);
+      } else if (verdict !== 'SATISFIED') {
+        gaps.push(`${id} ${verdict}: ${explanation}`);
       }
     }
-    return gaps.length ? reject(gaps.join(' • '), true) : { accepted: true, reason: '' };
+    if (gaps.length || needs.length) return reject([...gaps, ...needs].join(' • '), gaps.length > 0);
+    return { accepted: true, reason: '' };
   } catch { return invalid; }
 }

@@ -127,7 +127,7 @@ test('REQ-AGENT-344 AC3: invalid evaluator output is not an implementation findi
   assert.equal((await h.list())[0].status, 'pending');
 });
 
-test('REQ-AGENT-341 AC5: greenfield nested project accepts fresh checks after init and first commit, never an old receipt', async t => {
+test('REQ-AGENT-341 AC6: greenfield nested project accepts fresh checks after init and first commit, never an old receipt', async t => {
   const h = await fixture(t);
   const dir = join(h.cwd, 'site');
   mkdirSync(dir);
@@ -156,7 +156,7 @@ test('REQ-AGENT-341 AC5: greenfield nested project accepts fresh checks after in
   assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
 });
 
-test('REQ-AGENT-341 AC5: an unborn repository is reviewable but replacing its Git directory is not', async t => {
+test('REQ-AGENT-341 AC6: an unborn repository is reviewable but replacing its Git directory is not', async t => {
   const h = await fixture(t);
   git(h.cwd, 'init', '-q');
   await h.prepare();
@@ -174,7 +174,7 @@ test('REQ-AGENT-341 AC5: an unborn repository is reviewable but replacing its Gi
   assert.notEqual((await h.list())[0].status, 'completed');
 });
 
-test('REQ-AGENT-341 AC5: do not adopt a populated checkout in place of an unversioned workspace', async t => {
+test('REQ-AGENT-341 AC6: do not adopt a populated checkout in place of an unversioned workspace', async t => {
   const h = await fixture(t);
   await h.prepare();
   git(h.cwd, 'init', '-q');
@@ -231,4 +231,55 @@ test('REQ-AGENT-341 AC5: a pending sibling retains proof while another task runs
   assert.equal(h.requests.length, 1);
   assert.deepEqual(h.packet(0).evidence.filter(e => e.kind === 'receipt').map(e => e.output), [proof]);
   await h.settle(0, true);
+});
+
+test('REQ-AGENT-341 AC3: a valid correction survives malformed paused edits without dropping prior obligations', async t => {
+  const h = await fixture(t);
+  await h.prepare();
+  const keyboard = { ...criterion, id: 'M2', requirement: 'Keep Tab reachable', check: 'verify keyboard' };
+  const broken = { ...criterion, check: '' };
+  await h.control('pause');
+  await h.call(edit(criterion, criterion));
+  await h.call(edit(broken, keyboard));
+  await h.control('resume');
+  await run(h);
+  await h.call(done);
+  assert.equal((await h.list())[0].status, 'in_progress');
+  assert.equal(h.requests.length, 0);
+  for (const invalid of [edit(broken), edit(criterion, criterion), edit({ ...criterion, edges: null })]) {
+    assert.match(await h.call(invalid, { allowBlock: true }), /criteria/i);
+  }
+  await h.call(edit(criterion));
+  await h.emit('session_compact');
+  await run(h);
+  await h.call({ command: keyboard.check });
+  await h.call(done);
+  await tick();
+  const packet = h.packet(0);
+  assert.deepEqual(packet.criteria, [criterion, keyboard]);
+  assert.deepEqual(packet.amendments[1].metadata.validation.criteria, [broken, keyboard]);
+  h.requests[0].finish(JSON.stringify({ attempt: packet.attempt, findings: packet.criteria.map(({ id }) => ({
+    id, verdict: 'SATISFIED', evidence: packet.evidence.map(e => e.id), reason: 'Both checks passed' })) }));
+  await tick();
+  assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
+});
+
+for (const reversed of [false, true]) test(`REQ-AGENT-344 AC1/3: keep a cited failed assertion and separate proof needs (reversed=${reversed})`, async t => {
+  const h = await fixture(t);
+  await h.prepare();
+  await h.call(edit(criterion, { ...criterion, id: 'M2', requirement: 'Keep contrast', check: 'verify contrast' }));
+  await h.call({ command: check }, { error: true, output: 'Assertion failed: Send clips at 360px' });
+  await h.call(done);
+  await tick();
+  const packet = h.packet(0);
+  const findings = [
+    { id: 'M1', verdict: 'UNSATISFIED', evidence: packet.evidence.map(e => e.id), reason: 'Fix Send clipping at 360px' },
+    { id: 'M2', verdict: 'UNCLEAR', evidence: ['file/0'], reason: 'Measure contrast' },
+  ];
+  h.requests[0].finish(JSON.stringify({ attempt: packet.attempt, findings: reversed ? findings.reverse() : findings }));
+  await tick();
+  assert.equal(h.messages.length, 1);
+  const text = await get(h);
+  assert.match(text, /pending.*reopened.*M1.*Fix Send clipping at 360px/s);
+  assert.match(text, /M2 needs evidence: Measure contrast/);
 });

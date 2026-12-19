@@ -377,23 +377,24 @@ async function validationScenario(t) {
   admission.onCommitted(() => { publish({ ...before, status: 'pending' }); return true; });
   assert.equal((await standaloneCompletion(s)).terminate, true);
   assert.equal(s.state()?.status, 'active');
-  return { ...s, control, async settle(accepted) {
-    verdict.resolve({ accepted, reason: 'Outcome is missing.' });
+  return { ...s, control, async settle(outcome) {
+    verdict.resolve(outcome === 'reject' ? { accepted: false, gap: true, reason: 'Outcome is missing.' }
+      : outcome === 'unverified' ? { accepted: false, reason: 'Missing proof.' } : { accepted: true, reason: '' });
     await job;
     await harness.dispatch('agent_settled');
     t.mock.timers.tick(3_600_000);
   } };
 }
 
-for (const outcome of ['accept', 'reject', 'pause', 'clear', 'disable', 'abort']) {
+for (const outcome of ['accept', 'reject', 'unverified', 'pause', 'clear', 'disable', 'abort']) {
   it(`REQ-AGENT-341 AC7: Validator releases only a live final Goal wait (${outcome})`, async t => {
     const s = await validationScenario(t);
     const { harness } = s;
     if (outcome === 'abort') await harness.dispatch('agent_settled', { aborted: true });
     if (outcome === 'disable') await s.control('pause');
     if (outcome === 'pause' || outcome === 'clear') await harness.commands.get('goal').handler(outcome, harness.ctx);
-    await s.settle(outcome !== 'reject');
-    if (outcome !== 'accept' && outcome !== 'reject') {
+    await s.settle(outcome);
+    if (!['accept', 'reject', 'unverified'].includes(outcome)) {
       assert.deepEqual(harness.messages, []);
       return;
     }
@@ -402,7 +403,7 @@ for (const outcome of ['accept', 'reject', 'pause', 'clear', 'disable', 'abort']
     const [wake] = harness.messages;
     assert.equal(wake.custom.display, false);
     assert.equal(wake.custom.customType, 'codeflare:validation-result');
-    assert.match(wake.content, outcome === 'accept' ? /passed/ : /#1 reopened/);
+    assert.match(wake.content, outcome === 'accept' ? /passed/ : outcome === 'reject' ? /#1 reopened/ : /#1 unverified/);
     await s.begin();
     const result = await standaloneCompletion(s);
     if (outcome === 'accept') assert.match(result.content[0].text, /^Goal complete:/);

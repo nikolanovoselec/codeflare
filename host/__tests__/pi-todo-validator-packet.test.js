@@ -425,3 +425,25 @@ test('REQ-AGENT-347 AC3: documentation about key formats is ordinary evidence', 
   await recordChecks(args);
   assert.ok(JSON.stringify(buildPacket(args).evidence).includes(example));
 });
+
+test('REQ-AGENT-344 AC3: missing proof cannot hide another gap or validate unsupported findings', async t => {
+  const { args } = input(t);
+  const { buildPacket, assess } = await api();
+  await recordChecks(args);
+  args.receipts.pop();
+  const packet = buildPacket(args);
+  const data = reply(packet);
+  const [gap, missing] = data.findings;
+  Object.assign(gap, { verdict: 'PARTIAL', reason: 'Fix clipping' });
+  const decide = () => assess(packet, JSON.stringify(data));
+  for (const order of [[gap, missing], [missing, gap]]) {
+    data.findings = order;
+    assert.equal(decide().gap, true);
+    assert.match(decide().reason, /Fix clipping.*B.*verify keys/);
+  }
+  gap.evidence = ['file/0'];
+  assert.equal(decide().gap, false);
+  gap.evidence = packet.evidence.map(e => e.id);
+  missing.evidence = ['invented'];
+  assert.equal(decide().gap, false);
+});
