@@ -414,6 +414,36 @@ describe('StorageBrowser / REQ-STOR-016 (standalone and Dashboard R2 browsing)',
       expectNoSelection();
     });
 
+    it('REQ-STOR-267 AC3: a successful in-flight download preserves a newer selection', async () => {
+      let respond!: (response: Response) => void;
+      const pending = new Promise<Response>(resolve => { respond = resolve; });
+      vi.mocked(globalThis.fetch).mockReturnValueOnce(pending);
+      const downloads: string[] = [];
+      vi.mocked(HTMLAnchorElement.prototype.click).mockImplementation(function (this: HTMLAnchorElement) {
+        downloads.push(this.download);
+      });
+      const panel = openUploads(390);
+      const select = panel.getByRole('button', { name: 'Select' });
+      fireEvent.click(select);
+      fireEvent.click(panel.getByText(photo));
+      fireEvent.click(selectionActions(1).download);
+      await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith(
+        `https://mock.test/storage/download?key=${encodeURIComponent(`Uploads/${photo}`)}`, expect.anything(),
+      ));
+
+      fireEvent.click(panel.getByText(photo));
+      fireEvent.click(panel.getByText(note));
+      fireEvent.click(panel.getByRole('checkbox', { name: /Reports/ }));
+      respond(new Response('photo'));
+      await vi.waitFor(() => expect(downloads).toEqual([photo]));
+
+      expect(select).toHaveAttribute('aria-pressed', 'true');
+      expect(panel.getByRole('checkbox', { name: /Reports/ })).toBeChecked();
+      expect(panel.getByRole('checkbox', { name: /openai-codex-support/ })).toBeChecked();
+      expect(panel.getByRole('checkbox', { name: /Screenshot/ })).not.toBeChecked();
+      expect(selectionActions(2).download).toBeEnabled();
+    });
+
     it('REQ-ENTERPRISE-019 AC2: dismissing Storage cancels a footer download awaiting policy verification', async () => {
       let verify!: (allowed: boolean) => void;
       const policy = new Promise<boolean>(resolve => { verify = resolve; });

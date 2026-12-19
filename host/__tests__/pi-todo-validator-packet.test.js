@@ -290,7 +290,7 @@ test('REQ-AGENT-347 AC3: documentation about key formats is ordinary evidence', 
   assert.ok(JSON.stringify(buildPacket(args).evidence).includes(example));
 });
 
-test('REQ-AGENT-344 AC3: missing proof cannot hide another gap or validate unsupported findings', async t => {
+test('REQ-AGENT-352 AC7: missing proof cannot hide another gap or validate unsupported findings', async t => {
   const { args } = input(t);
   const { buildPacket, assess } = await api();
   await recordChecks(args);
