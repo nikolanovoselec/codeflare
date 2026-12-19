@@ -122,6 +122,31 @@ test('REQ-AGENT-341 AC6: recovered checking work needs fresh proof and only reop
   assert.deepEqual((await h.list()).map(t => t.status), ['completed', 'in_progress']);
 });
 
+for (const [field, entry] of [['subject', 'resume'], ['description', 'replay']]) {
+  test(`REQ-AGENT-353 AC3: a paused ${field} change supersedes the old finding on ${entry}`, async t => {
+    const h = await fixture(t);
+    await h.prepare();
+    await h.call({ ...create, subject: 'Independent' });
+    await h.call(done);
+    await h.settle(0, false);
+    assert.equal(h.states.at(-1).tasks[0].validation, 'reopened');
+    await h.control('pause');
+    await h.call({ action: 'update', id: 1, [field]: 'Revised phone requirement' });
+    await h.call(done);
+    if (entry === 'replay') {
+      await h.emit('session_shutdown', { reason: 'reload' });
+      await h.emit('session_start', { reason: 'reload' });
+    }
+    await h.control('resume');
+    if (entry === 'replay') await h.emit('session_compact');
+    assert.equal((await h.list())[0].status, 'completed');
+    assert.ok(!h.states.at(-1).tasks.some(row => row.id === 1), 'no stale finding or inferred acceptance');
+    await h.call({ ...done, id: 2, status: 'in_progress' });
+    await h.call({ action: 'delete', id: 1 });
+    assert.deepEqual((await h.list()).map(row => row.status), ['deleted', 'in_progress']);
+  });
+}
+
 test('REQ-AGENT-341 AC6: recovery never reopens an unrelated completion reusing an ID', async t => {
   const h = await fixture(t);
   await h.prepare();

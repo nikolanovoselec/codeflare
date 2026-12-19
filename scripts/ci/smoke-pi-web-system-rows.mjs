@@ -3175,6 +3175,11 @@ let notifiedPrivateInput = false;
 const privateFixtureValue = 'synthetic-browser-only';
 const previousHistory = { role: 'user', entryId: 'bounded-earlier', content: [{ type: 'text', text: 'Earlier bounded page' }] };
 const privateTail = [
+  // Enough one-line exchanges to scroll, still below the automatic backfill target.
+  ...Array.from({ length: 24 }, (_, i) => ({
+    role: i % 2 ? 'assistant' : 'user', entryId: `bounded-row-${i}`,
+    content: [{ type: 'text', text: `History row ${i}` }],
+  })),
   { role: 'user', entryId: 'bounded-tail', content: [{ type: 'text', text: 'Latest bounded page' }] },
   { role: 'assistant', entryId: 'private-test-request', content: [
     { type: 'toolCall', id: 'private-test-call', name: 'request_private_input', arguments: { destination: privateRequest.destination, purpose: privateRequest.purpose } }] },
@@ -6135,9 +6140,25 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         button.click();
       })()`);
       await until('Settled Private input is no longer visible in history', formState, view => !view.section);
+      const replyOffset = center => page(`(() => {
+        const chat = (${transcript}).querySelector('.chat');
+        const reply = Array.from(chat.querySelectorAll('article[data-speaker="assistant"] formatted-text'))
+          .map(part => part.shadowRoot?.querySelector('.formatted'))
+          .find(text => text?.innerText.trim() === 'History row 13');
+        if (!reply || chat.scrollHeight <= chat.clientHeight) throw Error('Expected a scrollable tail with a reading anchor');
+        const viewport = chat.getBoundingClientRect();
+        if (${center}) chat.scrollTop += reply.getBoundingClientRect().top - viewport.top - viewport.height / 2;
+        const rect = reply.getBoundingClientRect();
+        if (!rect.height || rect.top < viewport.top || rect.bottom > viewport.bottom) throw Error('Reading anchor is not visible');
+        return rect.top - viewport.top;
+      })()`);
       const checkEarlier = async () => {
         await until('sparse history requests the earlier page without a swipe or click', () => earlierPage.requests, Boolean);
         assert.equal(earlierPage.requests, 1);
+        // Move only after the automatic request. Measure the same reply, not scrollTop.
+        await replyOffset(true);
+        await afterRender();
+        const before = await replyOffset(false);
         earlierPage.resolve();
         await until('earlier page precedes the bounded tail', messages, texts => {
           const first = texts.indexOf('Earlier bounded page');
@@ -6145,6 +6166,9 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           return first >= 0 && first < tail && texts.lastIndexOf('Earlier bounded page') === first
             && texts.lastIndexOf('Latest bounded page') === tail;
         });
+        await afterRender();
+        const after = await replyOffset(false);
+        assert.ok(Math.abs(after - before) <= 1, `Prepending moved the visible reply from ${before}px to ${after}px`);
       };
       milestone = 'checking earlier history before reload';
       await checkEarlier();

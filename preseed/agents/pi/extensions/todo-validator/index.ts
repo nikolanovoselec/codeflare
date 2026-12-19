@@ -414,6 +414,14 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
   function activate() {
     ready = available();
     dispose?.();
+    // A definition completed while paused skips the open-task reconciliation
+    // in changed(). Drop only findings superseded by that new definition.
+    if (results.size) for (const task of current(manager).tasks) {
+      const { id } = task;
+      if (task.status !== 'completed' || !results.has(id) || jobs.has(id)) continue;
+      const prior = checkpoints.get(id)?.revision;
+      if (prior && prior !== revision(task) && versions.get(id) !== digest(task)) invalidate(id);
+    }
     dispose = enabled && available() ? register!(manager, admit, unresolved) : undefined;
     publish();
   }

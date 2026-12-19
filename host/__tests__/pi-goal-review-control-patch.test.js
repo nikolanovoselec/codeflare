@@ -430,7 +430,7 @@ it('REQ-AGENT-294/341: waiting for validation preserves four stalls without a ti
   assert.equal(s.state().status, 'blocked', 'the next real stall still counts');
 });
 
-it('REQ-AGENT-293 AC6: pending validation prevents success but leaves actionable work and reminders live', async t => {
+it('REQ-AGENT-344 AC5: pending validation prevents success but leaves actionable work and reminders live', async t => {
   const s = await createStallScenario(t, LATEST);
   await s.begin();
   const gate = pendingValidation(t, s.harness.ctx.sessionManager, { actionable: true });

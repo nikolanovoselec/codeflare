@@ -175,7 +175,9 @@ If Validator cannot verify an older checkpoint, restore the original workspace a
 
 Terminal and Pi Web show the task number, title and [verdict](../../sdd/spec/agents.md#req-agent-352-native-validator-subagent) when the review finishes. **Accepted** needs no action. **Reopened** means the reviewer found a gap. **Unverified** means the evidence or review was insufficient. Read `todo get` for the full finding.
 
-The [image-only bridge](../../scripts/patch-rpiv-todo-completion.mjs) applies [RPIV PR 401](https://github.com/juicesharp/rpiv-mono/pull/401) and binds recovery to the current session before warming. It does not replace the session store, modify the npm lock or provide a general reverse transition. Unrecognized package bytes fail preparation. If the running package lacks the hook, Validator is unavailable; an extension reload alone cannot add it.
+Before warming, the [image-only bridge](../../scripts/patch-rpiv-todo-completion.mjs) installs [RPIV PR 401](https://github.com/juicesharp/rpiv-mono/pull/401) and recovery support. Todo binds recovery when the session starts. Validator recovers current unresolved completions on activation or replay while active.
+
+The bridge does not replace the session store, modify the npm lock or provide a general reverse transition. Unrecognized package bytes fail preparation. If the running package lacks the hook, Validator is unavailable; an extension reload alone cannot add it.
 
 For a Todo upgrade, run the [native bridge tests](../../host/__tests__/rpiv-todo-completion.test.js) against the published package. Once it supports precommit refusals, session-bound registration, conditional reopen after commit and recovery after replay, retire the transform, image and bump wiring, and patch-only checks in that update. Keep direct, nested and disk replay coverage. See [AD165](../decisions/README.md#ad165-temporary-todo-completion-hook).
 
