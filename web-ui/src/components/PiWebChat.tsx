@@ -35,7 +35,7 @@ function parseWorkflowState(raw: string): WorkflowState | undefined {
     if (running !== undefined || queued !== undefined) {
       if (![running, queued].every(n => Number.isSafeInteger(n) && n >= 0 && n <= 999999)) return;
       const count = (n: number) => `${n} agent${n === 1 ? '' : 's'}`;
-      if (running) agents = `${count(running)} working${queued ? ` · ${queued} queued` : ''}`;
+      if (running) agents = `${count(running)} running${queued ? ` · ${queued} queued` : ''}`;
       else if (queued) agents = `${count(queued)} queued`;
     }
     if ((loop === 'enabled' || loop === 'paused' || loop === 'unavailable')

@@ -429,14 +429,15 @@ describe('Vibe attention recovery', () => {
       const busy = { loop: 'enabled', goal: 'active', todo: 'active', running: 2, queued: 1 };
       first.receive(busy);
       const activity = (page: Document) => page.documentElement.getAttribute('data-codeflare-agents');
-      expect(activity(doc)).toBe('2 agents working · 1 queued');
+      expect(activity(doc)).toBe('2 agents running · 1 queued');
       first.receive({ ...busy, running: -1 });
-      expect(activity(doc)).toBe('2 agents working · 1 queued');
+      expect(activity(doc)).toBe('2 agents running · 1 queued');
       first.receive({ ...busy, running: 0 });
       expect(activity(doc)).toBe('1 agent queued');
       first.receive({ loop: 'enabled', goal: 'active', todo: 'active' });
       expect(activity(doc)).toBeNull();
       first.receive({ ...busy, running: 1, queued: 0 });
+      expect(activity(doc)).toBe('1 agent running');
       expect(attrs(doc)).toEqual(['enabled', 'active']);
       expect(doc.documentElement.getAttribute('data-codeflare-todo-state')).toBe('active');
       setStatus(waiting);
@@ -455,7 +456,7 @@ describe('Vibe attention recovery', () => {
       expect(attrs(doc)).toEqual([null, null]);
       const reloaded = load();
       expect(attrs(reloaded)).toEqual(['enabled', 'active']);
-      expect(activity(reloaded)).toBe('1 agent working');
+      expect(activity(reloaded)).toBe('1 agent running');
       first.close();
       expect(activity(reloaded)).toBeNull();
       expect(attrs(reloaded)).toEqual([null, null]);

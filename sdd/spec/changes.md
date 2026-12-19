@@ -6,6 +6,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-19
 
+- REQ-AGENT-334: Vibe keeps the background agent count visible alongside foreground activity, including while a CI monitor is the last agent running.
 - REQ-AGENT-341 and REQ-AGENT-347: review only the latest Todo and fresh evidence, without task history, a criterion count limit or an aggregate packet limit.
 - REQ-AGENT-349: keep the original checkout and base for retained files when a Todo changes. If an older checkpoint cannot prove that identity, explain recovery instead of trusting a replacement.
 - REQ-AGENT-344 and REQ-AGENT-348: keep unaffected requirements and decisions when a task changes. New or reopened tasks end a final validation wait and count toward “execute all open tasks”.

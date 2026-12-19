@@ -53,8 +53,8 @@ export function activateStatusBars({ lifetimeSignal }) {
   const dot = document.createElement('span');
   dot.className = 'dot';
   const caption = document.createElement('span');
-  caption.className = 'activity-text';
-  agents.append(dot, caption);
+  caption.className = 'activity-text codeflare-agent-count';
+  agents.append(dot);
   const attributes = { attributes: true, attributeFilter: ['data-codeflare-conversation-change', 'data-codeflare-agents'] };
   let statusRoot, layoutRoot;
   const stock = new MutationObserver(update);
@@ -86,10 +86,18 @@ export function activateStatusBars({ lifetimeSignal }) {
     const action = root.getAttribute('data-codeflare-conversation-change');
     const region = layoutRoot?.querySelector('.activity-region');
     const activity = root.getAttribute('data-codeflare-agents');
-    if (region && activity && !action && !region.querySelector('.activity-dock:not(.codeflare-agents)')) {
+    // Share the stock badge during a turn. Keep its label, dot and live region intact.
+    const foreground = region?.querySelector('.activity-dock:not(.codeflare-agents)');
+    if (region && activity && !action) {
+      const dock = foreground ?? agents;
       if (caption.textContent !== activity) caption.textContent = activity;
-      if (agents.parentNode !== region) region.prepend(agents);
-    } else agents.remove();
+      if (caption.parentNode !== dock) dock.append(caption);
+      if (foreground) agents.remove();
+      else if (agents.parentNode !== region) region.prepend(agents);
+    } else {
+      caption.remove();
+      agents.remove();
+    }
     const label = action === 'new' ? 'Creating conversation…' : action === 'select' ? 'Opening conversation…' : '';
     for (const [panel, bar] of sidebars) {
       const list = panel.querySelector('.navigation-sections');
@@ -105,6 +113,7 @@ export function activateStatusBars({ lifetimeSignal }) {
     stock.disconnect();
     clearTimeout(yearTimer);
     copyright.remove();
+    caption.remove();
     agents.remove();
     for (const bar of sidebars.values()) bar.remove();
   }, { once: true });

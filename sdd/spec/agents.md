@@ -2169,7 +2169,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 ### REQ-AGENT-334: Vibe background agent activity
 
-**Intent:** Distinguish an idle parent waiting on background agents from a conversation with no work left.
+**Intent:** Keep background progress visible as the parent starts and finishes turns.
 
 **Applies To:** User
 
@@ -2177,8 +2177,8 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 1. Report running and queued background agent counts for the current Chat, including resumed work and Validator, until the agents settle. <!-- @impl: image/pi-web/handoff-extension.ts::observeAgents --> <!-- @test: host/__tests__/pi-web-native-stop.test.js (REQ-AGENT-334: Vibe counts only live background work through resume and settlement) --> <!-- @test: host/__tests__/pi-web-native-stop.test.js (REQ-AGENT-334: Validator and background agents contribute independent counts through resume and settlement) -->
 2. The confirmed attachment carries only counts for this activity and clears them on disconnect or replacement. <!-- @impl: host/src/pi-web-runtime.ts::createPiWebRuntime --> <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyWorkflowState) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (REQ-AGENT-272: scopes workflow snapshots to the current Chat document and connection) -->
-3. Above the composer, show background counts only when the foreground activity badge is absent. <!-- @impl: image/pi-web/codeflare-chrome/browser/status-bars.js::activateStatusBars --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
-4. During silent streaming, the foreground badge stays visible above the composer instead of background counts, even with Events hidden. <!-- @impl: image/pi-web/codeflare-chrome/browser/status-bars.js::activateStatusBars --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyLoopWait) -->
+3. Show running and queued counts above the composer until settlement. When the foreground is active, show both in one badge. <!-- @impl: image/pi-web/codeflare-chrome/browser/status-bars.js::activateStatusBars --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+4. Keep the foreground label visible alongside background counts during silent streaming, even with Events hidden. <!-- @impl: image/pi-web/codeflare-chrome/browser/status-bars.js::activateStatusBars --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyLoopWait) -->
 
 **Constraints:** Presentation only. Preserve prompt availability, native idle and handoff decisions, and standalone Pi Web.
 

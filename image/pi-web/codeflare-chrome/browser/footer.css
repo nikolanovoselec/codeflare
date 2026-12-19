@@ -284,6 +284,13 @@
   font-size: calc(12px * var(--codeflare-ui-scale, 1));
 }
 
+:host(conversation-layout) .activity-dock:not(.codeflare-agents) > .codeflare-agent-count {
+  flex-shrink: 0.2;
+  min-inline-size: min(16ch, 60%);
+  border-inline-start: 1px solid var(--pi-success);
+  padding-inline-start: 5px;
+}
+
 /* The parent supplies the scale only to its same-origin Vibe frame. The
    stock app uses fixed px on each shadow host, so scale from the base once. */
 :host(chat-view) article.msg,

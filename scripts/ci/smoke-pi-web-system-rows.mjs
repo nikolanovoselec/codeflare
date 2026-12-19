@@ -3948,16 +3948,28 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     const badge = ${activityRoot}.querySelector('.codeflare-agents');
     return badge?.checkVisibility() ? badge.textContent : null;
   })()`);
-  await page(`document.documentElement.dataset.codeflareAgents = '2 agents working · 1 queued'`);
-  await until('idle composer shows background work', agentBadge, text => text === '2 agents working · 1 queued');
+  await page(`document.documentElement.dataset.codeflareAgents = '2 agents running · 1 queued'`);
+  await until('idle composer shows background work', agentBadge, text => text === '2 agents running · 1 queued');
   await page(`window.savedActivity = ${activityRoot}.host.activity;
     ${activityRoot}.host.activity = { phase: 'active', label: 'running tool', detail: 'bash' }`);
-  await until('foreground activity takes priority', () => page(`(() => {
+  const sharedActivity = () => page(`(() => {
     const docks = ${activityRoot}.querySelectorAll('.activity-dock');
-    return docks.length === 1 && docks[0].textContent.includes('bash');
+    const foreground = docks[0]?.querySelector('.activity-text:not(.codeflare-agent-count)');
+    const count = docks[0]?.querySelector('.codeflare-agent-count');
+    return docks.length === 1 && foreground?.checkVisibility() && foreground.clientWidth > 0 && foreground.textContent.includes('bash')
+      && count?.checkVisibility() && count.clientWidth >= count.scrollWidth ? count.textContent : null;
+  })()`);
+  await until('one badge keeps the tool and background count visible', sharedActivity, text => text === '2 agents running · 1 queued');
+  await page(`document.documentElement.dataset.codeflareAgents = '1 agent running'`);
+  await until('a single background agent remains visible through foreground work', sharedActivity, text => text === '1 agent running');
+  await page(`delete document.documentElement.dataset.codeflareAgents`);
+  await until('settlement removes only the count', () => page(`(() => {
+    const dock = ${activityRoot}.querySelector('.activity-dock');
+    return dock?.checkVisibility() && dock.textContent.includes('bash') && !dock.textContent.includes('agent');
   })()`), Boolean);
-  await page(`${activityRoot}.host.activity = window.savedActivity; delete window.savedActivity`);
-  await until('idle composer resumes background work', agentBadge, Boolean);
+  await page(`document.documentElement.dataset.codeflareAgents = '1 agent running';
+    ${activityRoot}.host.activity = window.savedActivity; delete window.savedActivity`);
+  await until('idle composer keeps the remaining agent', agentBadge, text => text === '1 agent running');
   await page(`delete document.documentElement.dataset.codeflareAgents`);
   await until('settled agents leave no badge', agentBadge, text => text === null);
 
@@ -4025,6 +4037,12 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       await send('Emulation.setDeviceMetricsOverride', { width, height: 840, deviceScaleFactor: 1, mobile: false });
       try {
         await afterRender();
+        await page(`window.savedActivity = ${activityRoot}.host.activity;
+          ${activityRoot}.host.activity = { phase: 'active', label: 'running tool', detail: 'bash ' + 'long command '.repeat(30) };
+          document.documentElement.dataset.codeflareAgents = '1 agent running'`);
+        await until('foreground and single agent fit at ' + width, sharedActivity, text => text === '1 agent running');
+        await page(`delete document.documentElement.dataset.codeflareAgents;
+          ${activityRoot}.host.activity = window.savedActivity; delete window.savedActivity`);
         const geometry = await page(`(async () => {
           const editor = ${workflowEditor}, root = editor.shadowRoot;
           const saved = { canSteer: editor.canSteer, isCompacting: editor.isCompacting, canStop: editor.canStop };
@@ -5219,10 +5237,13 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       await Promise.all([layout.updateComplete, view.updateComplete]);
     })()`);
     try {
-      await page(`document.documentElement.dataset.codeflareAgents = '1 agent working · 2 queued'`);
-      await until('silent streaming still shows foreground activity with Events hidden', () => page(`(() => {
+      await page(`document.documentElement.dataset.codeflareAgents = '1 agent running · 2 queued'`);
+      await until('silent streaming shows both activities with Events hidden', () => page(`(() => {
         const dock = ${activityRoot}.querySelector('.activity-dock');
-        return dock?.checkVisibility() && !!dock.textContent.trim() && !(${eventsToggle}).matches('[aria-pressed="true"]');
+        const foreground = dock?.querySelector('.activity-text');
+        const count = dock?.querySelector('.codeflare-agent-count');
+        return foreground?.checkVisibility() && foreground.clientWidth > 0 && !!foreground.textContent.trim()
+          && count?.checkVisibility() && count.textContent === '1 agent running · 2 queued' && !(${eventsToggle}).matches('[aria-pressed="true"]');
       })()`), Boolean);
       await afterRender();
       assert.equal(await agentBadge(), null, 'background counts cannot replace the silent foreground badge');
@@ -5238,7 +5259,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         const badge = ${activityRoot}.querySelector('.codeflare-agents');
         const box = badge?.getBoundingClientRect();
         const composer = (${workflowEditor}).getBoundingClientRect();
-        return badge?.checkVisibility() && badge.textContent === '1 agent working · 2 queued'
+        return badge?.checkVisibility() && badge.textContent === '1 agent running · 2 queued'
           && badge.closest('[aria-live="polite"]') && box.top < composer.top && box.bottom < composer.bottom;
       })()`), Boolean);
       await page(`delete document.documentElement.dataset.codeflareAgents`);

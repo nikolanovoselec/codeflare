@@ -48,7 +48,7 @@ Embedded Vibe gets a read-only `workflow-state` snapshot on its existing `_atten
 
 With Events hidden, a [confirmed Loop wait](../../sdd/spec/agents.md#req-agent-343-confirmed-workflow-outcomes-in-vibe-chat), Goal completion or Goal blocker appears once in Chat with the same gray left edge as an agent reply. Loop shows the reason alone. Open Events to inspect the tool and its Details. A pending, refused or failed call stays in Events only. The agent should give the result in its reply before closing a Goal.
 
-When the parent is idle, Vibe shows [background agent activity](../../sdd/spec/agents.md#req-agent-334-vibe-background-agent-activity) above the composer, for example **2 agents working · 1 queued**. Running and queued checks count separately from regular background jobs. A silent stream keeps its foreground indicator and takes priority. The badge disappears when no background work remains, and you can still send messages while it is visible.
+Vibe shows [background agent activity](../../sdd/spec/agents.md#req-agent-334-vibe-background-agent-activity) above the composer, for example **2 agents running · 1 queued**. The count includes CI monitors and Validator checks. During a turn, the same badge shows foreground activity alongside the count, even with Events hidden. When background work finishes, the count disappears without interrupting the foreground status or changing when you can send messages.
 
 ### Pi Chat handoff acceptance
 
