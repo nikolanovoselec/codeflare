@@ -146,12 +146,16 @@ for (const stale of ['dispose', 'session_shutdown', 'session_tree', 'session_com
 
 test('REQ-AGENT-341 AC1–6: SDK codemode and the actual isolated Validator reconcile a delayed result on disk', t => exerciseDispatch(t, 'sequential', { nested: true }));
 test('REQ-AGENT-341 AC4: sequential codemode starts B after acceptance', t => exerciseDispatch(t, 'sequential', { nested: true, accept: true }));
+test('REQ-AGENT-341 AC4: start-first codemode holds B through rejection of pending A with retained proof',
+  t => exerciseDispatch(t, 'start first', { nested: true, pending: true }));
+test('REQ-AGENT-341 AC4: sequential codemode starts B after pending A passes with retained proof',
+  t => exerciseDispatch(t, 'sequential', { nested: true, pending: true, accept: true }));
 for (const order of ['completion first', 'start first']) {
   test(`REQ-AGENT-341 AC4: parallel SDK dispatch holds B with ${order}`, t => exerciseDispatch(t, order));
   test(`REQ-AGENT-341 AC4: parallel codemode holds B with ${order}`, t => exerciseDispatch(t, order, { nested: true }));
 }
 
-async function exerciseDispatch(t, order, { nested = false, accept = false } = {}) {
+async function exerciseDispatch(t, order, { nested = false, accept = false, pending = false } = {}) {
   const { sdk, cwd, agentDir, home, entry } = await runtime(t);
   const { fauxProvider, fauxAssistantMessage, fauxToolCall } = await import(
     pathToFileURL(join(modules, '@earendil-works/pi-ai/dist/index.js')).href);
@@ -192,6 +196,7 @@ async function exerciseDispatch(t, order, { nested = false, accept = false } = {
     const setup = `await tools.todo(${JSON.stringify(payload)});
       await tools.todo({action:'update',id:1,status:'in_progress'});
       await tools.bash({command:'cat artifact.md'});
+      ${pending ? "await tools.todo({action:'update',id:1,status:'pending'});" : ''}
       await tools.todo({action:'create',subject:'B'});`;
     const updates = [complete, { ...complete, id: 2, status: 'in_progress' }];
     if (order === 'start first') updates.reverse();
@@ -204,6 +209,10 @@ async function exerciseDispatch(t, order, { nested = false, accept = false } = {
     const turn = session.prompt(`Parent secret sentinel. ${request}`);
     await Promise.race([queued.promise, turn]);
     const statuses = manager => snapshots(manager).at(-1)?.tasks.map(row => row.status);
+    if (pending) {
+      const intake = snapshots(session.sessionManager).find(row => row.tasks.length === 2);
+      assert.deepEqual(intake.tasks.map(row => row.status), ['pending', 'pending']);
+    }
     assert.deepEqual(statuses(session.sessionManager), ['completed', 'pending']);
     assert.deepEqual(agents.launches.map(agent => agent.type), ['todo-validator']);
     const [agent] = agents.launches;

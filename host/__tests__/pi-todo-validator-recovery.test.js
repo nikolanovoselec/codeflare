@@ -400,6 +400,22 @@ test('REQ-AGENT-341 AC5: a blocked check cannot leave a prior successful receipt
   assert.equal(h.requests.length, 0);
 });
 
+test('REQ-AGENT-341 AC4: nested starts allow same-task resumption and ignore stale sibling proof', async t => {
+  const h = await fixture(t);
+  await h.prepare();
+  const nested = { nested: true };
+  await h.call({ ...start, status: 'pending' }, nested);
+  await h.call({ ...create, subject: 'Independent' }, nested);
+  await h.call(start, nested);
+  assert.equal((await h.list())[0].status, 'in_progress');
+  await h.call({ ...start, status: 'pending' }, nested);
+  const next = { ...start, id: 2 };
+  assert.match(await h.call(next, { nested: true, allowBlock: true }), /Codeflare policy.*#1/);
+  writeFileSync(join(h.cwd, 'result.md'), 'Changed after the check');
+  await h.call(next, nested);
+  assert.deepEqual((await h.list()).map(row => row.status), ['pending', 'in_progress']);
+});
+
 test('REQ-AGENT-341 AC5: a pending sibling retains proof while another task runs the same check', async t => {
   const h = await fixture(t);
   await h.prepare();

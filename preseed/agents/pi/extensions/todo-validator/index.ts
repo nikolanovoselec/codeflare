@@ -294,6 +294,28 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     }
   }
 
+  function submission(task: Task, tasks: Task[], baseline: Baseline, attempt: string) {
+    const receipts = [...(proof.get(task.id)?.values() ?? [])];
+    const dependencies = tasks.filter(t => task.blockedBy?.includes(t.id));
+    // RPIV marks a task completed before its independent review finishes.
+    const acceptedDependencyIds = dependencies.filter(task => task.status === 'completed'
+      && results.get(task.id)?.validation === 'accepted' && versions.get(task.id) === digest(task)).map(task => task.id);
+    const packet = buildPacket({ cwd, attempt, task, baseline, dependencies, acceptedDependencyIds, receipts });
+    if (packet.evidence.some(e => e.kind === 'receipt')) return { packet, dependencies };
+  }
+
+  function nestedCurrent(tasks: Task[]) {
+    // A status-only return to pending retains proof. Use the same evidence
+    // check as admission, without saving feedback or starting a review.
+    return tasks.find(t => t.status === 'in_progress') ?? tasks.find(task => {
+      if (task.status !== 'pending' || !proof.get(task.id)?.size) return false;
+      const checkpoint = checkpoints.get(task.id);
+      if (!checkpoint?.baseline || checkpoint.revision !== revision(task)) return false;
+      try { return !!submission(task, tasks, checkpoint.baseline, 'preflight'); }
+      catch { return false; } // Unusable evidence cannot launch a sibling review.
+    });
+  }
+
   function taskPolicy(input: Record<string, unknown>, callId: string, nested: boolean) {
     const { action, status, id } = input;
     if (action !== 'update' && action !== 'delete' && action !== 'clear') return;
@@ -311,8 +333,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     if (typeof id === 'number' && (status === 'in_progress' || status === 'completed' || input.activeForm !== undefined)) {
       // Codemode dispatches calls individually. A start can arrive before its
       // sibling completion, so enforce the single current Todo at preflight.
-      const sibling = nested && task?.status === 'pending'
-        ? tasks.find(t => t.status === 'in_progress')?.id : siblingCompletion(callId, id);
+      const sibling = nested && task?.status === 'pending' ? nestedCurrent(tasks)?.id : siblingCompletion(callId, id);
       return progressionBlock(id, sibling);
     }
   }
@@ -330,22 +351,17 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       const task = candidate.after;
       const checkpoint = checkpointFor(task);
       const previous = results.get(id)?.reason;
-      const receipts = [...(proof.get(id)?.values() ?? [])];
       if (!service || !checkpoint?.baseline || checkpoint.revision !== revision(task)) {
         if (previous) return { allow: false, reason: previous };
         throw new Error('Missing contract');
       }
-      const dependencies = current(manager).tasks.filter(t => task.blockedBy?.includes(t.id));
-      // RPIV marks a task completed before its independent review finishes.
-      const acceptedDependencyIds = dependencies.filter(task => task.status === 'completed'
-        && results.get(task.id)?.validation === 'accepted' && versions.get(task.id) === digest(task)).map(task => task.id);
-      const packet = buildPacket({ cwd, attempt, task, baseline: checkpoint.baseline, dependencies, acceptedDependencyIds, receipts });
-      if (!packet.evidence.some(e => e.kind === 'receipt')) {
+      const review = submission(task, current(manager).tasks, checkpoint.baseline, attempt);
+      if (!review) {
         const reason = 'No current proof. Rerun the declared checks while in progress.';
         if (!previous) feedback({ id, validation: 'unverified', reason }, attempt, digest(candidate.before));
         return { allow: false, reason };
       }
-      return { allow: true, onCommitted: reopen => launch(candidate.toolCallId, packet, task, dependencies, reopen, service) };
+      return { allow: true, onCommitted: reopen => launch(candidate.toolCallId, review.packet, task, review.dependencies, reopen, service) };
     } catch (error) {
       const reason = error instanceof Error && error.name === 'EvidenceError' ? error.message :
         'Supply task criteria, readable proof and a fresh successful result for every declared check while in progress.';
