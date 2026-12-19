@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { ExtensionAPI, ExtensionContext, SessionEntry } from '@earendil-works/pi-coding-agent';
 import { evaluate } from './agent.ts';
-import { evidenceProblem, checkCriteria, contractFor, buildPacket, captureBaseline, evidenceCurrent, proofIdentity, safeText, type Baseline, type Candidate, type Packet, type ObservedReceipt, type Task } from './packet.ts';
+import { evidenceProblem, checkCriteria, contractFor, buildPacket, captureBaseline, retainedBaseline, evidenceCurrent, proofIdentity, safeText, type Baseline, type Candidate, type Packet, type ObservedReceipt, type Task } from './packet.ts';
 
 const journal = 'codeflare:todo-validation';
 const native = 'rpiv-todo-state';
@@ -250,13 +250,17 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     if (enabled) for (const task of rows.values()) {
       if (!open(task)) continue;
       const id = task.id;
-      const checkpoint: Checkpoint = { id, revision: revision(task) };
-      if (checkpoints.get(id)?.revision === checkpoint.revision) continue;
+      const prior = checkpoints.get(id);
+      const checkpoint: Checkpoint = { id, revision: revision(task), baseline: prior?.baseline };
+      if (prior?.revision === checkpoint.revision) continue;
       proof.delete(id);
       notices.delete(id);
       results.delete(id);
       versions.delete(id);
-      try { checkpoint.baseline = captureBaseline(cwd, task); } catch { /* Retry on the declared check. */ }
+      try {
+        if (prior?.baseline) checkpoint.baseline = retainedBaseline(contractFor(cwd, task).files, prior.baseline);
+        checkpoint.baseline = captureBaseline(cwd, task, checkpoint.baseline);
+      } catch { /* Retry missing files on the declared check without resetting retained paths. */ }
       checkpoints.set(id, checkpoint);
       save({ checkpoint });
     }
@@ -391,9 +395,10 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
         if (!checkpoint) continue;
         const receipts = proof.get(task.id) ?? new Map();
         try {
-          if (!contractFor(cwd, task).criteria.some(c => c.check === command)) continue;
-          if (!checkpoint.baseline) {
-            checkpoint.baseline = captureBaseline(cwd, task);
+          const { criteria, files } = contractFor(cwd, task);
+          if (!criteria.some(c => c.check === command)) continue;
+          if (!checkpoint.baseline || Object.keys(checkpoint.baseline).length !== files.length) {
+            checkpoint.baseline = captureBaseline(cwd, task, checkpoint.baseline);
             save({ checkpoint });
           }
           if (!safeText(output)) {

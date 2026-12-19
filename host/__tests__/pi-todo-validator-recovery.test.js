@@ -173,6 +173,61 @@ test('REQ-AGENT-341 AC6: do not adopt a populated checkout in place of an unvers
   assert.equal(h.requests.length, 0);
 });
 
+for (const replacement of ['unborn', 'populated']) test(`REQ-AGENT-341 AC6: a description edit cannot authorize a substituted ${replacement} checkout`, async t => {
+  const h = await fixture(t);
+  if (replacement === 'unborn') git(h.cwd, 'init', '-q');
+  await h.prepare();
+  if (replacement === 'unborn') renameSync(join(h.cwd, '.git'), join(h.cwd, 'saved'));
+  git(h.cwd, 'init', '-q');
+  if (replacement === 'populated') commit(h.cwd);
+  await h.call({ action: 'update', id: 1, description: 'Also keep Send visible in landscape.' });
+  await run(h);
+  await h.call(done);
+  await tick();
+  assert.equal((await h.list())[0].status, 'in_progress');
+  assert.equal(h.requests.length, 0);
+  assert.match(await get(h), /checkout|repository|baseline/i);
+});
+
+test('REQ-AGENT-341 AC6: a reordered file list preserves retained checkout trust after a failed capture', async t => {
+  const h = await fixture(t);
+  await h.prepare();
+  git(h.cwd, 'init', '-q');
+  commit(h.cwd);
+  writeFileSync(join(h.cwd, 'added.md'), 'invalid\0text');
+  const validation = { files: ['added.md', 'result.md'], criteria: [criterion] };
+  await h.call({ action: 'update', id: 1, metadata: { validation } });
+  writeFileSync(join(h.cwd, 'added.md'), 'New evidence');
+  await h.emit('session_compact');
+  await run(h);
+  await h.call(done);
+  await tick();
+  assert.equal((await h.list())[0].status, 'in_progress');
+  assert.equal(h.requests.length, 0);
+});
+
+test('REQ-AGENT-341 AC6: mixed edits bind only new paths at the new HEAD and forget removed paths', async t => {
+  const h = await fixture(t);
+  git(h.cwd, 'init', '-q');
+  commit(h.cwd);
+  await h.prepare();
+  const declare = files => h.call({ action: 'update', id: 1, metadata: { validation: { files, criteria: [criterion] } } });
+  await declare(['result.md', 'discarded.md']);
+  writeFileSync(join(h.cwd, 'added.md'), 'Added at the second commit');
+  git(h.cwd, 'add', 'added.md');
+  commit(h.cwd);
+  await declare(['added.md', 'result.md']);
+  await run(h);
+  await h.call(done);
+  await tick();
+  const files = h.packet(0).evidence.filter(e => e.kind === 'file');
+  assert.deepEqual(files.map(f => [f.path, f.contents[f.base.oid]]), [
+    ['added.md', 'Added at the second commit'], ['result.md', 'Original phone layout'],
+  ]);
+  await h.settle(0, true);
+  assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
+});
+
 test('REQ-AGENT-341 AC3/5: changing the proof method keeps the requirement and needs fresh evidence', async t => {
   const h = await fixture(t);
   await h.prepare();

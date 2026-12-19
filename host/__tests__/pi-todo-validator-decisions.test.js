@@ -237,7 +237,7 @@ test('REQ-AGENT-341 AC6/7: a correction to the last checking task cancels its fi
   assert.deepEqual(h.messages, []);
 });
 
-test('REQ-AGENT-347 AC1/2/3: only choices recorded on the current task reach review, even across pause and compaction', async t => {
+test('REQ-AGENT-347 AC2/3: only choices recorded on the current task reach review, even across pause and compaction', async t => {
   const h = await fixture(t);
   await h.prepare();
   await h.control('pause');
@@ -318,7 +318,7 @@ test('REQ-AGENT-347 AC4: editing a rejected task removes its obsolete finding an
   assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
 });
 
-test('REQ-AGENT-347 AC6: a plain edit during review reopens the same task and survives history reduction', async t => {
+test('REQ-AGENT-347 AC4: a plain edit during review reopens the same task and survives history reduction', async t => {
   const { prepareLocalTranscriptTrim, validateTranscriptTrimCandidate } = await import('../../preseed/agents/pi/extensions/transcript-trim/engine.mjs');
   const h = await fixture(t, { persisted: true });
   await h.prepare();

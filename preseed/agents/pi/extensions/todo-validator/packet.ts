@@ -32,12 +32,10 @@ interface FileState {
   index: BlobRef | null;
   worktree: BlobRef | null;
 }
-// Checkout identities for the current declaration. No file bodies in replay receipts.
-export interface Baseline {
-  scope: string;
-  files: { head: string | null; index: string | null; worktree: string | null;
-    checkout?: string; firstCommit?: string }[];
-}
+// Key by path digest, not declaration order. No task text or file bodies in checkpoints.
+export type Baseline = Record<string, {
+  scope: string; head: string | null; checkout?: string; firstCommit?: string;
+}>;
 type Evidence =
   | ({ kind: 'receipt' } & Receipt)
   | ({ id: string; kind: 'section'; text: string } & Section)
@@ -299,26 +297,28 @@ function identity(dir: string) {
 function snapshot(cwd: string, task: Task, paths: string[], mode: 'creation' | 'completion' | 'current', baseline?: Baseline,
   previous?: FileState[]) {
   const deadline = performance.now() + 2000;
-  const groups = new Map<string | null, number[]>();
-  const roots = paths.map((path, i) => {
-    const root = repository(cwd, path);
-    if (!groups.has(root)) groups.set(root, []);
-    groups.get(root)!.push(i);
-    return root;
-  });
-  const scopeOf = (dirs: (string | null)[]) => hash(JSON.stringify([cwd, task.id, paths,
-    dirs.map(root => [root, ...identity(root ?? cwd)])]));
-  const scope = scopeOf(roots);
-  // Only a fresh check can bind an unversioned path to a new, empty checkout.
-  const checking = mode === 'creation' ? baseline : undefined;
-  if (baseline) {
-    const prior = checking ? roots.map((root, i) => baseline.files[i].head || baseline.files[i].checkout ? root : null) : roots;
-    requireProof(baseline.files.length === paths.length && baseline.scope === (checking ? scopeOf(prior) : scope)
-      && baseline.files.every(file => [file.head, file.worktree, file.index].every(id => id === null || OID.test(id))),
-    'Validation baseline does not match this workspace and contract.');
+  const roots = paths.map(path => repository(cwd, path));
+  const scopeOf = (i: number, root: string | null) => hash(JSON.stringify([cwd, task.id, paths[i], root,
+    ...identity(root ?? cwd), ...(root ? identity(join(root, '.git')) : [])]));
+  const scopes = roots.map((root, i) => scopeOf(i, root));
+  const origins = paths.map(path => baseline?.[hash(path)]);
+  const checking = mode === 'creation' && !!baseline;
+  // Paths added at different commits in one repository can have different base trees.
+  const groups = new Map<string, number[]>();
+  for (const [i, root] of roots.entries()) {
+    const origin = origins[i];
+    if (baseline) {
+      const initializing = checking && root && !origin?.head && !origin?.checkout;
+      requireProof(origin && origin.scope === (initializing ? scopeOf(i, null) : scopes[i])
+        && (origin.head === null || OID.test(origin.head)), 'Validation baseline does not match this workspace and contract.');
+    }
+    const key = JSON.stringify([root, origin?.head, origin?.firstCommit]);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(i);
   }
   const files: Extract<Evidence, { kind: 'file' }>[] = [];
-  for (const [root, indices] of groups) {
+  for (const indices of groups.values()) {
+    const root = roots[indices[0]];
     const names = indices.map(i => root ? relative(root, join(cwd, paths[i])) : paths[i]);
     const git = root && gitReader(deadline, root);
     let head: string | null = null, branch: string | null = null;
@@ -337,9 +337,12 @@ function snapshot(cwd: string, task: Task, paths: string[], mode: 'creation' | '
       base = committed;
       if (baseline) {
         for (const i of indices) {
-          const file = baseline.files[i];
+          const file = origins[i]!;
           if (file.head) continue;
-          if (checking && !file.checkout && !head) file.checkout = checkout;
+          if (checking && !file.checkout && !head) {
+            file.checkout = checkout;
+            file.scope = scopes[i];
+          }
           requireProof(file.checkout === checkout, 'Repository changed. Use the original checkout.');
           if (checking && head && !file.firstCommit) {
             requireProof(i !== indices[0] || git('rev-list', '--parents', '-1', 'HEAD').trim() === head
@@ -348,7 +351,7 @@ function snapshot(cwd: string, task: Task, paths: string[], mode: 'creation' | '
           }
           requireProof(!!file.firstCommit === !!head, 'Rerun checks after the first commit.');
         }
-        const file = baseline.files[indices[0]];
+        const file = origins[indices[0]]!;
         const initial = previous ? previous[indices[0]].head : file.head ?? file.firstCommit;
         if (!file.head) base = new Map();
         if (initial !== head && (initial || head)) {
@@ -380,13 +383,12 @@ function snapshot(cwd: string, task: Task, paths: string[], mode: 'creation' | '
       }
     }
   }
-  if (checking) checking.scope = scope;
-  return { scope, files };
+  return { scopes, files };
 }
 
 // Bind the selected passages, not entire documents. Blob IDs alone omit executable mode.
-function proofKey({ scope, files }: ReturnType<typeof snapshot>, docs: ReturnType<typeof passages>) {
-  return hash(JSON.stringify([scope, files.map(({ index, worktree, root, head }) => [index, worktree, root && !head ? 'unborn' : null]), docs]));
+function proofKey({ scopes, files }: ReturnType<typeof snapshot>, docs: ReturnType<typeof passages>) {
+  return hash(JSON.stringify([scopes, files.map(({ index, worktree, root, head }) => [index, worktree, root && !head ? 'unborn' : null]), docs]));
 }
 
 export function proofIdentity(cwd: string, task: Task, baseline?: Baseline) {
@@ -396,11 +398,24 @@ export function proofIdentity(cwd: string, task: Task, baseline?: Baseline) {
   });
 }
 
-export function captureBaseline(cwd: string, task: Task): Baseline {
+// Discard removed paths before any attempt to read newly declared files.
+export function retainedBaseline(files: string[], prior: Baseline): Baseline {
+  const retained: Baseline = {};
+  for (const key of files.map(hash)) if (prior[key]) retained[key] = prior[key];
+  return retained;
+}
+
+export function captureBaseline(cwd: string, task: Task, retained: Baseline = {}): Baseline {
   return guarded(() => {
-    const { files, scope } = snapshot(cwd, task, contractFor(cwd, task).files, 'creation');
-    return { scope, files: files.map(f => ({ head: f.head, index: f.index?.oid ?? null, worktree: f.worktree?.oid ?? null,
-      ...(!f.head && f.root && { checkout: hash(JSON.stringify([f.root, ...identity(join(f.root, '.git')), f.branch])) }) })) };
+    const added = contractFor(cwd, task).files.filter(path => !retained[hash(path)]);
+    if (!added.length) return retained;
+    const { files, scopes } = snapshot(cwd, task, added, 'creation');
+    const baseline = { ...retained };
+    for (const [i, file] of files.entries()) {
+      baseline[hash(file.path)] = { scope: scopes[i], head: file.head,
+        ...(!file.head && file.root && { checkout: hash(JSON.stringify([file.root, ...identity(join(file.root, '.git')), file.branch])) }) };
+    }
+    return baseline;
   });
 }
 

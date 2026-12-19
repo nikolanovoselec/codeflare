@@ -129,7 +129,13 @@ Check [activation](../../sdd/spec/agents.md#req-agent-341-optional-todo-validati
 6. Test Terminal separately. A new writer starts paused, so a handoff cannot prove the button worked. Run `/validator` on entry, after `/validator resume` and after `/validator pause`. Expect paused, enabled and paused respectively, with Loop and Goal unchanged.
 7. Record the image revision, seed identity, mode and observed outcomes separately. Do not retain prompts, proof contents or private session files in deployment receipts.
 
-For an authorized combined replay, enable Validator and Loop, then start `/goal execute all open tasks`. Change a deliverable on an active task and add an independent task. Let the questionnaire time out on a safe choice. Observe the latest task, continued execution, acceptance of both IDs and Goal completion without a status prompt. Record any intervention separately. Do not treat the interval before a scheduled continuation as a stall.
+Check [live task intake](../../sdd/spec/agents.md#req-agent-348-live-todo-intake-during-execution) separately in an authorized disposable session:
+
+1. Enable Validator and Loop. Start `/goal execute all open tasks` with a task that has two deliverables. Let a safe questionnaire choice time out.
+2. Change one deliverable on the active task and add an independent outcome. Check that the original ID retains the other deliverable, its checks, unaffected constraints and the automatic choice marked as automatic. The new outcome must get a separate ID without interrupting current work.
+3. Observe without status prompts. Check that the agent consults the live list at handoffs and before finishing, selects the addition and any reopened work in dependency order, and finishes Goal only after acceptance. Respect stops and scope changes. Record interventions and mark any unobserved reopening **not exercised**.
+
+The automated [final wait test](../../host/__tests__/pi-todo-validator-decisions.test.js) starts the added tasks itself. It proves cancellation of the obsolete wait, not autonomous task selection. Allow the scheduled continuation interval before diagnosing a stall.
 
 Use controlled fixtures, not a live provider, for the remaining checks. The [SDK test](../../host/__tests__/rpiv-todo-completion.test.js) inspects the isolated packet, holds A's verdict while B starts, then verifies A reopens on disk without displacing B. The [persisted SDK fork case](../../host/__tests__/pi-todo-validator.test.js) checks a known rejection reason across fork, resume and reload. That suite also covers scoped corrections, compaction, fresh attempts, stale results and all four Loop/Goal combinations. Run each file with the [focused Node runner](../../preseed/agents/claude/skills/safe-local-checks/SKILL.md). These results do not qualify a deployed image.
 
