@@ -114,8 +114,10 @@ export async function deleteFiles(
   prefixes?: string[]
 ): Promise<{ deleted: string[]; deletedPrefixes?: { prefix: string; count: number }[]; errors: { key: string; error: string }[] }> {
   const body: Record<string, unknown> = {};
-  if (keys && keys.length > 0) body.keys = keys;
-  if (prefixes && prefixes.length > 0) body.prefixes = prefixes;
+  // Delete decodes each JSON name once. Keep literal escapes distinct from their decoded names.
+  const escapePercent = (name: string) => name.replace(/%/g, '%25');
+  if (keys && keys.length > 0) body.keys = keys.map(escapePercent);
+  if (prefixes && prefixes.length > 0) body.prefixes = prefixes.map(escapePercent);
   return storageFetch('/storage/delete', {
     method: 'POST',
     body: JSON.stringify(body),

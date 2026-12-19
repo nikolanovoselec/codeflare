@@ -1029,6 +1029,34 @@ describe('Storage Store', () => {
       await storageStore.browse();
     });
 
+    it('REQ-STOR-267 AC5: Delete distinguishes literal %20 from spaces in files and folders', async () => {
+      const client = await vi.importActual<typeof import('../../api/storage')>('../../api/storage');
+      const keys = ['Uploads/a%20b.txt', 'Uploads/a b.txt'];
+      const prefixes = ['Uploads/old%20files/', 'Uploads/old files/'];
+      const requests: { keys: string[]; prefixes: string[] }[] = [];
+      const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+        if (input !== '/api/storage/delete' || init?.method !== 'POST') throw Error('Unexpected storage request');
+        const body = JSON.parse(String(init.body)) as { keys: string[]; prefixes: string[] };
+        requests.push(body);
+        // The route decodes once before targeting objects and reporting failures.
+        const [file, deleted] = body.keys.map(decodeURIComponent);
+        const [folder, removed] = body.prefixes.map(decodeURIComponent);
+        return Response.json({ deleted: [deleted], deletedPrefixes: [{ prefix: removed, count: 1 }],
+          errors: [file, folder].map(key => ({ key, error: 'Failed' })) });
+      });
+      mockDeleteFiles.mockImplementationOnce(client.deleteFiles);
+      try {
+        storageStore.setSelection(keys, prefixes);
+        await storageStore.deleteSelected({ standalone: true });
+        expect(requests).toEqual([{
+          keys: ['Uploads/a%2520b.txt', 'Uploads/a b.txt'],
+          prefixes: ['Uploads/old%2520files/', 'Uploads/old files/'],
+        }]);
+        expect(storageStore.selectedKeys).toEqual(['Uploads/a%20b.txt']);
+        expect(storageStore.selectedPrefixes).toEqual(['Uploads/old%20files/']);
+      } finally { fetch.mockRestore(); }
+    });
+
     it('should call deleteFiles API with selected keys', async () => {
       mockDeleteFiles.mockResolvedValue({ deleted: ['workspace/a.txt'], errors: [] });
       mockBrowseStorage.mockResolvedValue({
