@@ -32,7 +32,7 @@ interface FileState {
   index: BlobRef | null;
   worktree: BlobRef | null;
 }
-// Aligned with the first verified file declaration. No paths, prompts or file bodies in replay receipts.
+// Checkout identities for the current declaration. No file bodies in replay receipts.
 export interface Baseline {
   scope: string;
   files: { head: string | null; index: string | null; worktree: string | null;
@@ -45,32 +45,30 @@ type Evidence =
 interface Input {
   cwd: string;
   attempt: string;
-  original: Task;
-  candidate: Candidate;
-  instructions: string[];
-  withheldRepair?: number; // Amendment index, never a user instruction or decision.
-  contextual?: number[]; // Zero-based instruction indices with shared rather than exclusive scope.
-  decisions?: { question: string; answer: string; automatic: boolean; after: number }[];
+  task: Task;
   dependencies: Task[];
   acceptedDependencyIds: number[];
-  amendments?: Task[];
-  repair?: number; // Index of the first usable declaration in amendments, never a replacement original.
-  previous?: string;
   receipts: ObservedReceipt[];
   baseline?: Baseline;
 }
-export interface Packet extends Omit<Input, 'receipts'> { criteria: Criterion[]; evidence: Evidence[] }
+export interface Packet {
+  attempt: string;
+  task: Pick<Task, 'id' | 'subject' | 'description'>;
+  criteria: Criterion[];
+  dependencies: Pick<Task, 'id' | 'status'>[];
+  acceptedDependencyIds: number[];
+  evidence: Evidence[];
+}
 
-const TEXT = 128 * 1024;
-const PACKET = 256 * 1024;
-const MAX_CRITERIA = 24;
+// Bound individual synchronous file reads, not the number of requirements or the review packet.
+const FILE_BYTES = 1024 * 1024;
 const MAX_REASON = 4096;
 const OID = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
 const sensitiveAssignment = /\b[\w-]{0,64}(?:authorization|cookie|token|secret|password|passwd|api[_-]?key|access[_-]?key|credentials?)["']?\s*[:=]\s*\S/i;
 
 /** Reject the whole input, not a redacted or truncated substitute for the evidence. */
 export function safeText(value: string): boolean {
-  return typeof value === 'string' && value.length <= TEXT && Buffer.byteLength(value) <= TEXT
+  return typeof value === 'string'
     && !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069\ufffd]/u.test(value)
     && !sensitiveAssignment.test(value) && !/\b(?:bearer\s+\S+|(?:gh[pousr]_|github_pat_|sk-|xox[baprs]-|AKIA|ASIA)[\w-]{12,}|eyJ[\w-]+\.[\w-]+\.[\w-]+)/i.test(value)
     && !/:\/\/[^\s/]+@|["']role["']\s*:\s*["'](?:system|assistant|toolResult)["']/i.test(value)
@@ -97,11 +95,10 @@ const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 
 // Screen all quoted fields, including keys and values of changed metadata, before cloning or I/O.
 function screen(input: unknown) {
-  let remaining = PACKET;
   function visit(value: unknown, depth: number) {
-    requireProof(depth < 16 && --remaining >= 0, 'Reduce oversized validation evidence.');
+    requireProof(depth < 16, 'Invalid validation evidence.');
     if (typeof value === 'string') {
-      requireProof(safeText(value) && (remaining -= Buffer.byteLength(value)) >= 0, 'Remove unsafe or oversized validation text.');
+      requireProof(safeText(value), 'Remove unsafe validation text.');
     } else if (value && typeof value === 'object') {
       requireProof(Array.isArray(value) || Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
       for (const key of Object.keys(value)) {
@@ -125,56 +122,19 @@ function validCriterion(c: Criterion) {
   return c && nonempty(c.id) && /^[\w./:-]{1,64}$/.test(c.id) && nonempty(c.requirement)
     && Array.isArray(c.edges) && c.edges.every(nonempty) && nonempty(c.check);
 }
-function checkCriteria(criteria: Criterion[]) {
-  requireProof(Array.isArray(criteria) && criteria.length <= MAX_CRITERIA && criteria.every(validCriterion)
+export function checkCriteria(criteria: unknown): asserts criteria is Criterion[] {
+  requireProof(Array.isArray(criteria) && criteria.length && criteria.every(validCriterion)
     && unique(criteria.map(c => c.id)), 'Supply unique criteria with requirements, edges and named checks.');
 }
 
-// Preserve every revision in the packet, but only use well-formed historical
-// entries as checks. A malformed sibling must not erase a valid obligation.
-function historicalCriteria(task: Task) {
-  const criteria = (task.metadata?.validation as Partial<Contract> | undefined)?.criteria;
-  return Array.isArray(criteria) && criteria.length <= MAX_CRITERIA ? criteria.filter(validCriterion) : [];
-}
-
-// A check can change without changing the obligation. Keep the original
-// requirement and edges, but never execute an obsolete intermediate edit.
-export function mergedCriteria(original: Task, amendments: Task[], current?: Task) {
-  const merged = new Map<string, Criterion>();
-  for (const task of [original, ...amendments, ...(current ? [current] : [])]) {
-    requireProof(task?.id === original.id, 'Missing task amendment.');
-    const criteria = task === current ? (task.metadata?.validation as Contract | undefined)?.criteria ?? [] : historicalCriteria(task);
-    if (task === current) {
-      checkCriteria(criteria);
-      requireProof(criteria.length, 'Supply the current validation criteria.');
-    }
-    for (const c of criteria) {
-      const prior = merged.get(c.id);
-      if (prior && prior.requirement !== c.requirement) {
-        requireProof(task !== current, `Criterion ${c.id}: use a distinct ID for a different requirement.`);
-        continue;
-      }
-      merged.set(c.id, prior ? { ...c, edges: [...new Set([...prior.edges, ...c.edges])] } : c);
-    }
-  }
-  requireProof(merged.size <= MAX_CRITERIA, `Limit the task to ${MAX_CRITERIA} validation criteria.`);
-  return [...merged.values()];
-}
-
-export function readableContract(source: Task, criteria: Criterion[]) {
-  const { files, sections } = source.metadata?.validation as Contract;
-  const data = { files, sections, criteria: criteria.map(({ id, requirement, edges, check }) => ({ id, requirement, edges, check })) };
-  screen(data);
-  return JSON.stringify(data);
-}
-
-function contractFor(cwd: string, task: Task): Contract {
+// Only these fields define the review. Never forward arbitrary metadata or ambient conversation.
+export function contractFor(cwd: string, task: Task): Contract {
   const contract = task.metadata?.validation as Contract | undefined;
-  requireProof(contract && Array.isArray(contract.criteria) && contract.criteria.length && contract.criteria.length <= MAX_CRITERIA,
-    'Supply validation criteria, checks and deliverable paths in the original task contract.');
+  requireProof(contract, 'Supply validation criteria, checks and deliverable paths on this Todo.');
   const { criteria, files, sections = [] } = contract;
   checkCriteria(criteria);
-  requireProof(Array.isArray(files) && files.length && files.length <= 24 && unique(files) && Array.isArray(sections) && sections.length <= 16);
+  requireProof(Array.isArray(files) && files.length && unique(files) && Array.isArray(sections));
+  screen({ subject: task.subject, description: task.description, criteria, files, sections });
   requireProof(isAbsolute(cwd) && resolve(cwd) === cwd && cwd !== '/');
   files.forEach(checkPath);
 
@@ -207,7 +167,10 @@ function contractFor(cwd: string, task: Task): Contract {
     'Match the READ FIRST plan, owning heading and all related headings exactly in validation sections.');
   }
   requireProof(realpathSync(cwd) === cwd && lstatSync(cwd).isDirectory(), 'Use a canonical workspace root.');
-  return contract;
+  return {
+    files, sections: sections.map(({ path, heading }) => ({ path, heading })),
+    criteria: criteria.map(({ id, requirement, edges, check }) => ({ id, requirement, edges, check })),
+  };
 }
 
 function readRegular(path: string, limit: number) {
@@ -304,7 +267,7 @@ function gitReader(deadline: number, root: string) {
     requireProof(remaining > 0, 'Git evidence exceeded its time budget.');
     return execFileSync('/usr/bin/git', ['--no-pager', '--literal-pathspecs', '-c', 'core.fsmonitor=false',
       '-c', 'core.hooksPath=/dev/null', ...args], {
-      cwd: root, timeout: Math.min(remaining, 1000), killSignal: 'SIGKILL', maxBuffer: TEXT, stdio: ['ignore', 'pipe', 'ignore'],
+      cwd: root, timeout: Math.min(remaining, 1000), killSignal: 'SIGKILL', maxBuffer: FILE_BYTES, stdio: ['ignore', 'pipe', 'ignore'],
       env: { PATH: '/usr/bin:/bin', GIT_DIR: dot, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null',
         GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GIT_NO_REPLACE_OBJECTS: '1', GIT_GRAFT_FILE: '/dev/null',
         GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' },
@@ -397,7 +360,7 @@ function snapshot(cwd: string, task: Task, paths: string[], mode: 'creation' | '
     }
     for (const [j, i] of indices.entries()) {
       const path = paths[i], name = names[j];
-      const work = readRegular(join(cwd, path), TEXT);
+      const work = readRegular(join(cwd, path), FILE_BYTES);
       requireProof(!work || safeText(work.text), 'Unsafe or oversized evidence file.');
       const worktree = work && { mode: work.mode, oid: blobId(work.text, head?.length ?? 64) };
       const file = files[i] = { id: `file/${i}`, kind: 'file', path, root, head, branch,
@@ -421,33 +384,6 @@ function snapshot(cwd: string, task: Task, paths: string[], mode: 'creation' | '
   return { scope, files };
 }
 
-// Recover only the declaration. The original description still governs plan access.
-export function declaredTask(original: Task, amendment?: Task): Task {
-  if (!amendment) return original;
-  requireProof(amendment.id === original.id);
-  const prior = original.metadata?.validation as Partial<Contract> | undefined;
-  const repair = amendment.metadata?.validation as Partial<Contract> | undefined;
-  // An incomplete criterion list does not make already named evidence optional.
-  if (Array.isArray(prior?.files)) {
-    requireProof(prior.files.every(path => !nonempty(path) || (Array.isArray(repair?.files) && repair.files.includes(path))),
-      'Preserve every declared deliverable when repairing validation.');
-  }
-  if (Array.isArray(prior?.sections)) {
-    requireProof(prior.sections.every(s => !nonempty(s?.path) || !nonempty(s?.heading) || (Array.isArray(repair?.sections)
-      && repair.sections.some(r => r?.path === s.path && r.heading === s.heading))),
-      'Preserve every declared path and heading when repairing validation.');
-  }
-  return { ...original, metadata: { ...original.metadata, validation: amendment.metadata?.validation } };
-}
-
-function declaration(input: Pick<Input, 'original' | 'repair' | 'amendments'>) {
-  const { original, repair, amendments } = input;
-  if (repair === undefined) return original;
-  const update = amendments?.[repair];
-  requireProof(update, 'Missing validation contract repair.');
-  return declaredTask(original, update);
-}
-
 // Bind the selected passages, not entire documents. Blob IDs alone omit executable mode.
 function proofKey({ scope, files }: ReturnType<typeof snapshot>, docs: ReturnType<typeof passages>) {
   return hash(JSON.stringify([scope, files.map(({ index, worktree, root, head }) => [index, worktree, root && !head ? 'unborn' : null]), docs]));
@@ -455,98 +391,51 @@ function proofKey({ scope, files }: ReturnType<typeof snapshot>, docs: ReturnTyp
 
 export function proofIdentity(cwd: string, task: Task, baseline?: Baseline) {
   return guarded(() => {
-    screen({ cwd, task });
     const { files, sections } = contractFor(cwd, task);
     return proofKey(snapshot(cwd, task, files, 'creation', baseline), passages(cwd, sections));
   });
 }
 
-export function captureBaseline(cwd: string, original: Task): Baseline {
+export function captureBaseline(cwd: string, task: Task): Baseline {
   return guarded(() => {
-    screen({ cwd, original });
-    const { files, scope } = snapshot(cwd, original, contractFor(cwd, original).files, 'creation');
+    const { files, scope } = snapshot(cwd, task, contractFor(cwd, task).files, 'creation');
     return { scope, files: files.map(f => ({ head: f.head, index: f.index?.oid ?? null, worktree: f.worktree?.oid ?? null,
       ...(!f.head && f.root && { checkout: hash(JSON.stringify([f.root, ...identity(join(f.root, '.git')), f.branch])) }) })) };
   });
 }
 
-// Compare prose only. Keep the original text and exact check commands in the packet.
-const prose = (value: string) => value.trim().replace(/\s+/gu, ' ');
-
-export function safeReplacement(original: Task, amendments: Task[], index: number): boolean {
-  const task = amendments[index];
-  const earlier = amendments.slice(0, index);
-  // A description and a criterion can express the same obligation. Moving
-  // one between fields or IDs is not a repair, but adding a new edge can be.
-  const known = new Map<string, Set<string>>();
-  for (const row of [original, ...earlier]) {
-    if (nonempty(row.description)) known.set(prose(row.description), new Set());
-  }
-  const after = (task.metadata?.validation as Partial<Contract> | undefined)?.criteria ?? [];
-  try {
-    checkCriteria(after);
-    for (const criterion of mergedCriteria(original, earlier)) {
-      const key = prose(criterion.requirement);
-      const edges = known.get(key) ?? new Set<string>();
-      for (const edge of criterion.edges) edges.add(prose(edge));
-      known.set(key, edges);
-    }
-  } catch { return false; }
-  const description = task.description;
-  if (nonempty(description) && safeText(description) && !known.has(prose(description))) return true;
-  return safeText(JSON.stringify(after)) && after.some(next => {
-    const edges = known.get(prose(next.requirement));
-    return !edges || next.edges.some(edge => !edges.has(prose(edge)));
-  });
-}
-
-export function buildPacket(args: Input): Packet {
+export function buildPacket({ cwd, attempt, task, dependencies, acceptedDependencyIds, receipts, baseline }: Input): Packet {
   return guarded(() => {
-    screen(args);
-    const { receipts, ...input } = structuredClone(args);
-    const { cwd, attempt, original, candidate, instructions, dependencies, baseline } = input;
-    const { files, sections } = contractFor(cwd, declaration(input));
-    const criteria = mergedCriteria(original, input.amendments ?? [], candidate.before);
-    requireProof(nonempty(attempt) && nonempty(candidate.toolCallId) && original.id === candidate.before.id
-      && original.id === candidate.after.id && candidate.before.status !== 'completed' && candidate.after.status === 'completed');
-    const { withheldRepair, amendments = [] } = input;
-    if (withheldRepair !== undefined) {
-      requireProof(Number.isSafeInteger(withheldRepair) && withheldRepair >= 0 && withheldRepair < amendments.length
-        && safeReplacement(original, amendments, withheldRepair));
-    }
-    requireProof(Array.isArray(instructions) && (instructions.length || withheldRepair !== undefined)
-      && instructions.every(nonempty), 'Missing task-specific user instructions.');
-    const blocked = new Set([original, candidate.before, candidate.after].flatMap(t => t.blockedBy ?? []));
-    requireProof(dependencies.length === blocked.size && dependencies.every(task => blocked.delete(task.id)), 'Missing or unrelated task dependencies.');
-    requireProof(Array.isArray(receipts) && receipts.length <= 64 && receipts.every(r => nonempty(r.id) && nonempty(r.command)
-      && typeof r.ok === 'boolean' && typeof r.output === 'string') && unique(receipts.map(r => r.id)), 'Invalid tool evidence.');
-    const checks = new Set(criteria.map(c => c.check));
-    // Compare with the exact evidence sent to the evaluator, not a separate preflight read.
+    screen(receipts);
+    const { id, subject, description, blockedBy = [] } = task;
+    const { files, sections, criteria } = contractFor(cwd, task);
+    const blocked = new Set(blockedBy);
+    requireProof(dependencies.length === blocked.size && dependencies.every(d => blocked.delete(d.id)), 'Missing task dependency.');
     const docs = passages(cwd, sections);
-    const submitted = snapshot(cwd, original, files, 'completion', baseline);
+    const submitted = snapshot(cwd, task, files, 'completion', baseline);
     const identity = proofKey(submitted, docs);
+    const checks = new Set(criteria.map(c => c.check));
     const results = receipts.filter(r => checks.has(r.command) && r.artifacts === identity)
       .map(({ command, ok, output }, i) => ({ kind: 'receipt' as const, id: `result/${i}`, command, ok, output }));
-    const evidence: Evidence[] = [...docs, ...submitted.files, ...results];
-    requireProof(unique(evidence.map(e => e.id)), 'Ambiguous evidence IDs.');
-    const packet: Packet = { ...input, criteria, evidence };
-    requireProof(Buffer.byteLength(JSON.stringify(packet)) <= PACKET, 'Reduce the evidence scope. The packet exceeds 256 KiB.');
-    return packet;
+    return {
+      attempt, task: { id, subject, description }, criteria: structuredClone(criteria),
+      dependencies: dependencies.map(({ id, status }) => ({ id, status })), acceptedDependencyIds,
+      evidence: [...docs, ...submitted.files, ...results],
+    };
   });
 }
 
 /** Compare only named passages and file states. Unrelated paths and index timestamps are not evidence. */
-export function evidenceCurrent(packet: Packet): boolean {
+export function evidenceCurrent({ evidence }: Packet, cwd: string, task: Task, baseline?: Baseline): boolean {
   try {
-    const { cwd, original, evidence } = packet;
-    const { files, sections } = contractFor(cwd, declaration(packet));
+    const { files, sections } = contractFor(cwd, task);
     const docs = passages(cwd, sections);
     if (!docs.every((doc, i) => {
       const prior = evidence[i];
       return prior.kind === 'section' && prior.path === doc.path && prior.heading === doc.heading && prior.text === doc.text;
     })) return false;
     const previous = evidence.filter(e => e.kind === 'file');
-    const current = snapshot(cwd, original, files, 'current', packet.baseline, previous);
+    const current = snapshot(cwd, task, files, 'current', baseline, previous);
     return current.files.every((file, i) => {
       const prior = previous[i];
       return prior.path === file.path && prior.root === file.root && prior.branch === file.branch
@@ -560,22 +449,9 @@ function reject(reason: string, gap = false) {
   return { accepted: false, reason: reason.slice(0, MAX_REASON), gap };
 }
 
-// The evaluator judges applicability. Verify the cited user source and that the
-// replacement was introduced later, not the same criterion or an existing sibling.
-function validSupersession(packet: Packet, id: string, replacement: unknown, correction: unknown) {
-  const instruction = packet.instructions.some((_, i) => i > 0 && correction === `instruction/${i}`);
-  const decision = packet.decisions?.some((d, i) => correction === `decision/${i}` && nonempty(d.question) && nonempty(d.answer)
-    && typeof d.automatic === 'boolean' && Number.isInteger(d.after) && d.after > 0 && d.after <= packet.instructions.length);
-  if (!instruction && !decision) return false;
-  const tasks = [packet.original, ...(packet.amendments ?? []), packet.candidate.before, packet.candidate.after];
-  const first = (key: unknown) => tasks.findIndex(task => historicalCriteria(task).some(c => c.id === key));
-  const original = first(id);
-  return original >= 0 && first(replacement) > original;
-}
-
 export function assess(packet: Packet, rawText: string): { accepted: boolean; reason: string; gap?: boolean } {
   const invalid = reject('Invalid review. Expected one finding per criterion.');
-  if (typeof rawText !== 'string' || rawText.length > 32_768) return invalid;
+  if (typeof rawText !== 'string') return invalid;
   try {
     let result;
     try { result = JSON.parse(rawText); } catch { return reject('Review returned invalid JSON.'); }
@@ -595,14 +471,6 @@ export function assess(packet: Packet, rawText: string): { accepted: boolean; re
       remaining.delete(id);
       const explanation = stripVTControlCharacters(reason).replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim();
       if (!explanation || !safeText(explanation)) return invalid;
-      if (verdict === 'SUPERSEDED') {
-        // The replacement's own finding must pass the ordinary file and latest receipt checks below.
-        if (Object.keys(finding).length !== 5 || !validSupersession(packet, id, finding.replacement, finding.correction)
-          || !result.findings.some((f: { id: string; verdict: string }) => f.id === finding.replacement && f.verdict === 'SATISFIED')) {
-          return reject(`${id} unverified: cite a user correction and a distinct, proven replacement criterion.`);
-        }
-        continue;
-      }
       if (Object.keys(finding).length !== 4 || !Array.isArray(evidence) || !evidence.length
         || !unique(evidence)
         || !['SATISFIED', 'PARTIAL', 'UNSATISFIED', 'UNCLEAR'].includes(verdict)) return invalid;
@@ -624,8 +492,9 @@ export function assess(packet: Packet, rawText: string): { accepted: boolean; re
     const separator = ' • ';
     const reason = findings.join(separator);
     if (reason.length <= MAX_REASON) return reject(reason, gaps.length > 0);
-    // Keep every criterion's ID, disposition and an excerpt in the single saved finding.
+    // Keep both implementation gaps and evidence needs in bounded feedback.
     const limit = Math.floor((MAX_REASON - separator.length * (findings.length - 1)) / findings.length);
+    if (limit < 1) return reject(reason, gaps.length > 0);
     return reject(findings.map(text => text.length <= limit ? text : `${text.slice(0, limit - 1)}…`).join(separator), gaps.length > 0);
   } catch { return invalid; }
 }

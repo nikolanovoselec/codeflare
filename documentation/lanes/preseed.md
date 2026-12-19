@@ -119,7 +119,7 @@ The Pi extension does not infer completion or failure from turn settlement. Clas
 
 #### Task validation acceptance
 
-Check [activation](../../sdd/spec/agents.md#req-agent-341-optional-todo-validation) and [feedback](../../sdd/spec/agents.md#req-agent-344-validator-session-feedback-and-delivery) in disposable Default and Advanced conversations. Leave Loop and Goal off throughout.
+Check [activation](../../sdd/spec/agents.md#req-agent-341-optional-todo-validation) and [feedback](../../sdd/spec/agents.md#req-agent-344-validator-session-feedback-and-delivery) in disposable Default and Advanced conversations. Leave Loop and Goal off for the activation checks.
 
 1. Run `/validator`. Expect paused. Complete a task without validation metadata. It should stay completed without a background check. On an incompatible image expect unavailable, not a successful enable.
 2. Stay in the same writing Vibe Chat. Compare the `/validator` status notification with the Validator button: paused initially, enabled after `/validator resume`, paused after clicking the button. Run `/validator` each time. Loop and Goal must stay off.
@@ -128,6 +128,8 @@ Check [activation](../../sdd/spec/agents.md#req-agent-341-optional-todo-validati
 5. Reopen the conversation, fork it and try `/reload`, enabling before each change. Each entry must start paused. After `/validator resume`, verify the same task still shows its known reason. Compaction alone should preserve the current setting.
 6. Test Terminal separately. A new writer starts paused, so a handoff cannot prove the button worked. Run `/validator` on entry, after `/validator resume` and after `/validator pause`. Expect paused, enabled and paused respectively, with Loop and Goal unchanged.
 7. Record the image revision, seed identity, mode and observed outcomes separately. Do not retain prompts, proof contents or private session files in deployment receipts.
+
+For an authorized combined replay, enable Validator and Loop, then start `/goal execute all open tasks`. Change a deliverable on an active task and add an independent task. Let the questionnaire time out on a safe choice. Observe the latest task, continued execution, acceptance of both IDs and Goal completion without a status prompt. Record any intervention separately. Do not treat the interval before a scheduled continuation as a stall.
 
 Use controlled fixtures, not a live provider, for the remaining checks. The [SDK test](../../host/__tests__/rpiv-todo-completion.test.js) inspects the isolated packet, holds A's verdict while B starts, then verifies A reopens on disk without displacing B. The [persisted SDK fork case](../../host/__tests__/pi-todo-validator.test.js) checks a known rejection reason across fork, resume and reload. That suite also covers scoped corrections, compaction, fresh attempts, stale results and all four Loop/Goal combinations. Run each file with the [focused Node runner](../../preseed/agents/claude/skills/safe-local-checks/SKILL.md). These results do not qualify a deployed image.
 

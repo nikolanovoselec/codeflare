@@ -76,7 +76,7 @@ Size tasks by meaningful deliverables, not arbitrary time estimates, every file,
 
 ### Plan for task validation (Default and Advanced)
 
-For each task name the requested outcome, corrections, exclusions, relevant plan sections and ACs, edge cases, artifacts and permitted checks. Choose proof of the outcome: review an outline against its sources, not its formatting. Preserve mandated checks. Never invent proof or copy chat history.
+Make each Todo readable without the conversation. State the current outcome, decisions, exclusions, relevant plan sections and ACs, edge cases, artifacts and permitted checks. Fold corrections into that task; give independent additions their own IDs. Choose proof of the outcome: review an outline against its sources, not its formatting. Preserve mandated checks. Never invent proof or copy chat history.
 
 Use the [Todo contract](../rpiv-todo/SKILL.md#validator-in-default-and-advanced) for authorized tasks, including batches. Standalone work needs no plan. Planning never enables Validator, Loop or Goal. Provisional completion is not approval.
 

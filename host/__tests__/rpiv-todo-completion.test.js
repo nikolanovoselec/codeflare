@@ -203,7 +203,7 @@ test('REQ-AGENT-341 AC1–6: SDK codemode and the actual isolated Validator reco
     assert.deepEqual(received?.messages.map(m => m.role), ['system', 'user']);
     assert.doesNotMatch(JSON.stringify(received), /Parent secret sentinel/);
     const packet = JSON.parse(received.messages.at(-1).content[0].text);
-    assert.deepEqual(packet.instructions, [request]);
+    assert.equal(packet.criteria[0].requirement, request);
     assert.ok(packet.evidence.some(e => e.kind === 'receipt' && e.ok && e.output.trim() === 'Real persisted deliverable'));
     assert.deepEqual(statuses(session.sessionManager), ['pending', 'in_progress']);
     assert.deepEqual(statuses(sdk.SessionManager.open(session.sessionFile, directory)), ['pending', 'in_progress']);

@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-19
 
+- REQ-AGENT-341 and REQ-AGENT-347: review only the latest self-contained Todo and fresh evidence. Replace obsolete criteria and paths, omit chat and amendment history, remove the packet and criterion ceilings, and release a final wait when new work arrives. Legacy references remain protected under REQ-MEM-048.
+
 - REQ-AGENT-275: leave Loading Vibes for Dashboard when the catalog confirms the launch stopped or was replaced. A conflict alone never starts a new session.
 - REQ-AGENT-341: show reviewers which prerequisite versions already passed Validator when the dependent task was submitted. Completion alone does not prove acceptance.
 - REQ-AGENT-341: use short, packet-local check references in Validator findings and reject unknown references.

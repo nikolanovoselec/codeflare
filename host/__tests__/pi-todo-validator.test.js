@@ -106,11 +106,10 @@ test('REQ-AGENT-341 AC2/3/4: delayed isolated rejection reopens A without losing
   assert.deepEqual(context.messages[0].tools ?? [], []);
   assert.doesNotMatch(JSON.stringify(context), /UNRELATED_HISTORY|PARENT_SYSTEM_SENTINEL|PROJECT_RULE_SENTINEL|PROJECT_OVERRIDE|SYNTHETIC_MAINTENANCE/);
   const packet = h.packet(0);
-  assert.deepEqual(packet.instructions, [request, 'Only hide next-turn submit, not Send.']);
+  assert.doesNotMatch(JSON.stringify(packet), /Only hide next-turn submit|No desktop changes/);
   assert.deepEqual(packet.criteria, [criterion]);
-  assert.equal(packet.original.description, 'No desktop changes');
-  assert.equal(packet.candidate.after.description, 'Updated layout');
-  assert.match(packet.candidate.toolCallId, /^outer\//);
+  assert.equal(packet.task.description, 'Updated layout');
+  assert.equal(packet.task.id, 1);
   assert.match(JSON.stringify(packet.evidence), /Phone layout after correction/);
   assert.ok(packet.evidence.some(e => e.output === proof));
   await h.settle(0, false);
@@ -129,7 +128,7 @@ test('REQ-AGENT-341 AC2/3/4: delayed isolated rejection reopens A without losing
   await h.call(done);
   await tick();
   assert.notEqual(h.packet(1).attempt, packet.attempt);
-  assert.match(h.packet(1).previous, /Send clips/);
+  assert.doesNotMatch(JSON.stringify(h.packet(1)), /Send clips/);
   await h.settle(1, true);
   assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
   assert.equal((await h.list())[0].status, 'completed');
@@ -163,7 +162,7 @@ test('REQ-AGENT-341 AC3: batch-created tasks carry their own evidence across com
   }
   await h.call({ ...done, metadata: { receipt: 'portrait' } });
   await tick();
-  assert.deepEqual(h.packet(0).instructions, [request, 'Todo #1: Also check portrait mode.']);
+  assert.match(h.packet(0).task.description, /Check portrait too/);
   assert.match(JSON.stringify(h.packet(0).evidence), /No clipping/);
   assert.doesNotMatch(JSON.stringify(h.packet(0)), /Sibling/);
   await h.settle(0, true);
@@ -481,12 +480,12 @@ test('REQ-AGENT-341 AC1: a persisted SDK fork restores feedback but not activati
   await h.call({ command: check });
   await h.call(done);
   await tick();
-  assert.deepEqual(h.packet(1).instructions, [request]);
+  assert.deepEqual(h.packet(1).criteria, [criterion]);
   await h.settle(1, true);
   assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
 });
 
-for (const early of [false, true]) test(`REQ-AGENT-341 AC3: contract repair cannot replace the original task (${early ? 'before' : 'after'} opt-in)`, async t => {
+for (const early of [false, true]) test(`REQ-AGENT-341 AC3: only the current contract is reviewed after repair (${early ? 'before' : 'after'} opt-in)`, async t => {
   const h = await fixture(t);
   if (!early) await h.control('resume');
   await h.input(request);
@@ -499,23 +498,21 @@ for (const early of [false, true]) test(`REQ-AGENT-341 AC3: contract repair cann
   await h.call(done);
   await tick();
   const packet = h.packet(0);
-  assert.equal(packet.original.subject, 'Phone layout');
-  assert.equal(packet.original.description, 'Preserve Send and keyboard.');
-  assert.equal(packet.original.metadata?.validation, undefined);
-  assert.ok(packet.amendments.some(row => row.description === 'Preserve portrait too.'));
-  assert.equal(packet.candidate.after.description, 'Check only desktop.');
+  assert.equal(packet.task.subject, 'Layout');
+  assert.doesNotMatch(JSON.stringify(packet), /Preserve portrait|Preserve Send and keyboard/);
+  assert.equal(packet.task.description, 'Check only desktop.');
   assert.deepEqual(packet.criteria, [criterion]);
   assert.ok(packet.evidence.some(e => e.output === proof));
   await h.settle(0, false);
   assert.equal((await h.list())[0].status, 'pending');
 });
 
-test('REQ-AGENT-341 AC3: repairing metadata cannot bypass missing original plan evidence', async t => {
+test('REQ-AGENT-341 AC3: missing current plan evidence blocks submission', async t => {
   const h = await fixture(t);
   await h.control('resume');
   await h.input(request);
   await h.call({ action: 'create', subject: 'Phone layout', description: 'READ FIRST: plan.md\nOwn section: Portrait' });
-  await h.call({ action: 'update', id: 1, status: 'in_progress', description: 'No plan', metadata: create.metadata });
+  await h.call({ action: 'update', id: 1, status: 'in_progress', metadata: create.metadata });
   await h.call({ command: check });
   await h.call(done);
   await tick();
@@ -575,7 +572,7 @@ for (const change of ['amended', 'checking', 'accepted']) test(`REQ-AGENT-344 AC
   }
 });
 
-test('REQ-AGENT-341 AC3: resume retains every paused amendment exactly once even after a revert', async t => {
+test('REQ-AGENT-341 AC3: resume uses only the restored current requirement after a revert', async t => {
   const h = await fixture(t);
   await h.prepare();
   await h.control('pause');
@@ -590,13 +587,13 @@ test('REQ-AGENT-341 AC3: resume retains every paused amendment exactly once even
   await h.call(done);
   await tick();
   const packet = h.packet(0);
-  assert.equal(packet.original.description, create.description);
-  assert.deepEqual(packet.amendments.map(a => a.description), ['Also preserve landscape.', create.description]);
+  assert.equal(packet.task.description, create.description);
+  assert.doesNotMatch(JSON.stringify(packet), /Also preserve landscape/);
   await h.settle(0, true);
   assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
 });
 
-test('REQ-AGENT-341 AC3/5: original and intermediate commands remain provable after repair', async t => {
+test('REQ-AGENT-341 AC3/5: obsolete commands do not enter review after repair', async t => {
   const h = await fixture(t);
   const intermediate = { ...criterion, id: 'M2', requirement: 'Keep Tab reachable', check: 'verify keyboard' };
   const newest = { ...criterion, id: 'M3', requirement: 'Preserve drafts', check: 'verify drafts' };
@@ -606,28 +603,16 @@ test('REQ-AGENT-341 AC3/5: original and intermediate commands remain provable af
   await h.call({ action: 'update', id: 1, metadata: { validation: { criteria: [intermediate] } } });
   await h.call({ action: 'update', id: 1, status: 'in_progress',
     metadata: { validation: { criteria: [newest], files: ['result.md'] } } });
-  const submit = async (i, checks) => {
-    for (const command of checks) await h.call({ command }, { output: `${command} passed` });
-    await h.call(done);
-    await tick();
-    const packet = h.packet(i);
-    assert.deepEqual(packet.criteria.map(c => c.id).sort(), ['M1', 'M2', 'M3']);
-    const receipts = packet.evidence.filter(e => e.kind === 'receipt');
-    assert.deepEqual(receipts.map(e => e.command).sort(), [...checks].sort());
-    h.requests[i].finish(JSON.stringify({ attempt: packet.attempt, findings: packet.criteria.map(({ id }) => ({
-      id, verdict: 'SATISFIED', reason: 'Verified against the result', evidence: packet.evidence.map(e => e.id),
-    })) }));
-    await tick();
-  };
-  await submit(0, [intermediate.check, newest.check]);
-  assert.equal((await h.list())[0].status, 'pending');
-  assert.match(h.states.at(-1).tasks[0].reason, /verify 360px/);
-  await h.call({ action: 'update', id: 1, status: 'in_progress' });
-  await submit(1, [check, intermediate.check, newest.check]);
+  for (const command of [check, intermediate.check, newest.check]) await h.call({ command });
+  await h.call(done);
+  await tick();
+  assert.deepEqual(h.packet(0).criteria, [newest]);
+  assert.deepEqual(h.packet(0).evidence.filter(e => e.kind === 'receipt').map(e => e.command), [newest.check]);
+  await h.settle(0, true, 'Draft preserved', 'M3');
   assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
 });
 
-test('REQ-AGENT-341 AC3: a narrowing repair cannot freeze an incomplete baseline', async t => {
+test('REQ-AGENT-341 AC3: a newly declared deliverable needs a fresh check', async t => {
   const h = await fixture(t);
   const files = ['result.md', 'keys.md'];
   writeFileSync(join(h.cwd, 'keys.md'), 'Tab verified');
@@ -636,10 +621,10 @@ test('REQ-AGENT-341 AC3: a narrowing repair cannot freeze an incomplete baseline
   await h.call({ ...create, metadata: { validation: { files, criteria: [] } } });
   await h.call({ action: 'update', id: 1, status: 'in_progress', metadata: create.metadata });
   await h.call({ command: check });
+  await h.call({ action: 'update', id: 1, metadata: { validation: { files, criteria: [criterion] } } });
   await h.call(done);
   assert.equal((await h.list())[0].status, 'in_progress');
   assert.deepEqual(h.requests, []);
-  await h.call({ action: 'update', id: 1, metadata: { validation: { files, criteria: [criterion] } } });
   await h.call({ command: check });
   await h.call(done);
   await tick();
