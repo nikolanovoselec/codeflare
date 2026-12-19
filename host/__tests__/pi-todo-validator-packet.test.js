@@ -188,8 +188,8 @@ async function correctedLayout(t) {
   const result = reply(packet);
   result.findings[0] = { id: 'A', verdict: 'SUPERSEDED', correction: 'instruction/1', replacement: 'C',
     reason: 'The user changed both buttons to Send only. C preserves 360px coverage.' };
-  result.findings[1].evidence = ['file/0', 'run/1'];
-  result.findings[2].evidence = ['file/0', 'run/2'];
+  result.findings[1].evidence = ['file/0', 'result/1'];
+  result.findings[2].evidence = ['file/0', 'result/2'];
   const decide = (data = result) => assess(buildPacket(args), JSON.stringify(data));
   return { args, packet, result, decide };
 }
@@ -200,6 +200,9 @@ test('REQ-AGENT-341 AC3/5: a proven replacement supersedes a failed check after 
   assert.ok(packet.evidence.some(e => e.command === 'verify phone' && !e.ok));
   assert.equal(decide().accepted, true);
   args.receipts.shift(); // The obsolete command need not be run again.
+  assert.equal(decide().accepted, false); // The old citations do not describe this packet.
+  result.findings[1].evidence = ['file/0', 'result/0'];
+  result.findings[2].evidence = ['file/0', 'result/1'];
   result.findings.reverse();
   assert.equal(decide().accepted, true);
   args.instructions.pop();
@@ -240,7 +243,7 @@ test('REQ-AGENT-341 AC5: replacement and unaffected criteria still require fresh
       assert.equal(decide().accepted, false);
     }
     args.receipts[i] = receipt;
-    for (const change of [{ verdict: 'UNCLEAR' }, { evidence: ['file/0'] }, { evidence: [receipt.id] }]) {
+    for (const change of [{ verdict: 'UNCLEAR' }, { evidence: ['file/0'] }, { evidence: [`result/${i}`] }]) {
       const data = structuredClone(result);
       Object.assign(data.findings[i], change);
       assert.equal(decide(data).accepted, false);
@@ -311,7 +314,7 @@ test('REQ-AGENT-341 AC3/5: screen before retention and reject stale successes, d
   const claim = reply(packet);
   const duplicate = JSON.stringify(claim).replace('{', '{"attempt":"wrong",');
   assert.equal(assess(packet, duplicate).accepted, false);
-  claim.findings[0].evidence = [args.receipts[0].id];
+  claim.findings[0].evidence = ['result/0'];
   assert.equal(assess(packet, JSON.stringify(claim)).accepted, false);
   args.receipts.push({ ...args.receipts[0], id: 'later', ok: false, output: 'Geometry failed' });
   const changed = buildPacket(args);

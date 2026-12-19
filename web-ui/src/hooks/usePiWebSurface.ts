@@ -11,7 +11,8 @@ export function isPiWebSwitchPending(status?: PiWebStatus): boolean {
 }
 
 /** A read-only observer by default, scoped to the selected session generation. */
-export function createPiWebSurface(sessionId: string, generation: number, onDefinitiveRejection?: (requestId: string) => void) {
+export function createPiWebSurface(sessionId: string, generation: number, onDefinitiveRejection?: (requestId: string) => void,
+  onReadConflict?: () => void) {
   const [status, setStatus] = createSignal<PiWebStatus>();
   const [unavailable, setUnavailable] = createSignal(false);
   const [showUnavailable, setShowUnavailable] = createSignal(false);
@@ -45,6 +46,7 @@ export function createPiWebSurface(sessionId: string, generation: number, onDefi
     read?.abort();
     if (lifetime.signal.aborted || isHidden()) return;
     const current = read = new AbortController();
+    let conflict = false;
     try {
       const next = await getPiWebStatus(sessionId, generation, AbortSignal.any([current.signal, AbortSignal.timeout(5000)]));
       if (current.signal.aborted) return;
@@ -60,6 +62,8 @@ export function createPiWebSurface(sessionId: string, generation: number, onDefi
         // already-open composer. Keep the mutation guard immediate.
         if (!settledChat || !transient || unavailable()) setShowUnavailable(true);
         setUnavailable(true);
+        conflict = error instanceof ApiError && error.status === 409;
+        if (conflict) onReadConflict?.();
       }
     } finally {
       if (!current.signal.aborted && !isHidden()) {
@@ -67,7 +71,7 @@ export function createPiWebSurface(sessionId: string, generation: number, onDefi
         const switching = mutation() || isPiWebSwitchPending(currentStatus);
         const settled = (currentStatus?.phase === 'active' || currentStatus?.phase === 'complete')
           && !!currentStatus.surface && !currentStatus.startupQuestion && !unavailable() && !attempt() && !mutationError();
-        timer = setTimeout(() => void refresh(), switching ? 1_000 : settled ? SETTLED_POLL_MS : 5_000);
+        timer = setTimeout(() => void refresh(), switching && !conflict ? 1_000 : settled ? SETTLED_POLL_MS : 5_000);
       }
     }
   };

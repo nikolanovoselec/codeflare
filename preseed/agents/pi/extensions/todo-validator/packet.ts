@@ -525,7 +525,7 @@ export function buildPacket(args: Input): Packet {
     const submitted = snapshot(cwd, original, files, 'completion', baseline);
     const identity = proofKey(submitted, docs);
     const results = receipts.filter(r => checks.has(r.command) && r.artifacts === identity)
-      .map(({ id, command, ok, output }) => ({ kind: 'receipt' as const, id, command, ok, output }));
+      .map(({ command, ok, output }, i) => ({ kind: 'receipt' as const, id: `result/${i}`, command, ok, output }));
     const evidence: Evidence[] = [...docs, ...submitted.files, ...results];
     requireProof(unique(evidence.map(e => e.id)), 'Ambiguous evidence IDs.');
     const packet: Packet = { ...input, criteria, evidence };

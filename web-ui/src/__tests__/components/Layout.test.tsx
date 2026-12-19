@@ -207,6 +207,7 @@ vi.mock('../../stores/session', () => ({
     get sessions() { readSessionStoreVersion(); return mockSessions; },
     get bucketMigrationHaltedAt() { readSessionStoreVersion(); return mockMigrationHalt; },
     refreshSessionAncillaryStatus: vi.fn().mockResolvedValue(undefined),
+    refreshSessionStatuses: vi.fn().mockResolvedValue(undefined),
     startR2Polling: vi.fn(),
     isAtSessionLimit: vi.fn(() => false),
     get repositoryRestoreNotices() { readSessionStoreVersion(); return mockRepositoryNotices; },
@@ -1019,6 +1020,65 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       cleanup();
       vi.useRealTimers();
       vi.unstubAllGlobals();
+      vi.mocked(sessionStore.isSessionInitializing).mockReturnValue(false);
+      vi.mocked(sessionStore.getInitProgressForSession).mockReturnValue(null);
+      vi.mocked(sessionStore.dismissInitProgressForSession).mockReset();
+    }
+  });
+
+  it.each(['stopped', 'replaced', 'still running'] as const)('reconciles a Vibe startup read conflict against the catalog: %s', async outcome => {
+    navigationRendering.realTerminalArea = true;
+    const id = 'abcdef0123456789';
+    const running = createMockSession({ id, workspace: 'terminal', agentType: 'pi', generation: 7, revision: 10,
+      lifecycle: 'running', status: 'running', piSurface: 'chat', effectivePiSurface: 'chat' });
+    mockSessions = [running];
+    window.history.replaceState(null, '', `/app/session/${id}`);
+    const [initializing, setInitializing] = createSignal(true);
+    vi.mocked(sessionStore.isSessionInitializing).mockImplementation(initializing);
+    vi.mocked(sessionStore.getInitProgressForSession).mockReturnValue({ stage: 'ready', readyGeneration: 7, progress: 100, message: 'Ready' });
+    vi.mocked(sessionStore.dismissInitProgressForSession).mockImplementation(() => setInitializing(false));
+    let catalogRead = false;
+    vi.mocked(sessionStore.refreshSessionStatuses).mockImplementation(async () => {
+      catalogRead = true;
+      if (outcome === 'still running') return;
+      mockSessions = [outcome === 'stopped'
+        ? { ...running, lifecycle: 'stopped', revision: 11, cardStoppedGeneration: 7, effectivePiSurface: undefined }
+        : { ...running, generation: 8, revision: 12 }];
+      bumpSessionStoreVersion();
+    });
+    const requests: string[] = [];
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (!url.includes('/_switch')) return Response.json({});
+      requests.push(`${init?.method ?? 'GET'} ${url}`);
+      if (requests.length === 1) return Response.json({ phase: 'opening', surface: null, target: 'chat' });
+      if (!catalogRead) return Response.json({ error: 'Pi web session is not running' }, { status: 409 });
+      return Response.json({ phase: 'active', surface: 'chat', chatUrl: `/api/pi-web/${id}/g/7/a/00000000-0000-4000-8000-000000000001/?view=chat` });
+    });
+    vi.useFakeTimers();
+    try {
+      render(() => <Layout />);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(screen.getByText('Loading Vibes', { selector: 'p' })).toBeVisible();
+      await vi.advanceTimersByTimeAsync(12_000);
+      if (outcome === 'still running') {
+        expect(screen.getByTitle('Pi Chat')).not.toBeVisible();
+        expect(window.location.pathname).toBe(`/app/session/${id}`);
+      } else {
+        expect(screen.getByRole('region', { name: 'Session dashboard' })).toBeVisible();
+        expect(window.location.pathname).toBe('/app/');
+        expect(screen.queryByTitle('Pi Chat')).not.toBeInTheDocument();
+        expect(initializing()).toBe(false);
+        const before = requests.slice();
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(requests).toEqual(before);
+      }
+      expect(screen.queryByRole('button', { name: 'Open' })).not.toBeInTheDocument();
+      expect(requests.every(request => request === `GET /api/pi-web/${id}/_switch?generation=7`)).toBe(true);
+    } finally {
+      cleanup();
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      vi.mocked(sessionStore.refreshSessionStatuses).mockReset().mockResolvedValue(undefined);
       vi.mocked(sessionStore.isSessionInitializing).mockReturnValue(false);
       vi.mocked(sessionStore.getInitProgressForSession).mockReturnValue(null);
       vi.mocked(sessionStore.dismissInitProgressForSession).mockReset();

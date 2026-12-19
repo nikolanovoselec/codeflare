@@ -70,6 +70,8 @@ For [REQ-AGENT-340](../../sdd/spec/agents.md#req-agent-340-embedded-chat-first-r
 
 Record the **Loading Vibes** row’s frozen duration through **Open** becoming available. Separately time from tapping **Open** to a styled, interactive composer. Exclude time waiting for the tap. A dash is not zero. Correlate with the [Host milestones](container.md#stock-pi-web-and-the-native-pi-writer); writer and transcript work can overlap.
 
+If the container stops or another launch replaces it during **Loading Vibes**, the session returns to Dashboard once the catalog confirms the change. A `409` on the surface read prompts a catalog check, not an automatic restart. Select the stopped session to resume it.
+
 For running reopen, retained background return and a discarded page, time from selection or foregrounding to usable Chat. Note whether the document survived. A retained Chat must not restart its loader, discard unsent text or jump in history.
 
 On a slow network, check the selected font, fixed-width code, prompt, accent and geometry from the first visible frame. Repeat with a saved theme. Block the font and plugin stylesheet separately. When the stock loader clears, [`waitForChatStyles`](../../web-ui/src/components/PiWebChat.tsx) allows up to 1.5 seconds for presentation, not a target for time to **Open**. Startup questions and failures must remain accessible. The fallback cannot bypass writer or history checks. Report unobserved cases separately.

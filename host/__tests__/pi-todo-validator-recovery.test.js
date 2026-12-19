@@ -61,6 +61,27 @@ test('REQ-AGENT-341 AC3/5: a corrected legacy conflict reaches review with the o
   assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
 });
 
+test('REQ-AGENT-341 AC5: packet-local check citations bind to the latest results, not provider call IDs', async t => {
+  const h = await fixture(t);
+  await h.prepare();
+  const second = { ...criterion, id: 'M2', check: 'verify keyboard' };
+  await h.call(edit(criterion, second));
+  await h.call({ command: check }, { error: true, output: 'Old failure' });
+  await h.call({ command: second.check }, { output: 'Keyboard works' });
+  await h.call({ command: check }, { nested: true });
+  await h.call(done);
+  await tick();
+  const packet = h.packet(0);
+  const receipts = packet.evidence.filter(e => e.kind === 'receipt');
+  assert.deepEqual(receipts.map(e => [e.id, e.output]), [['result/0', 'Keyboard works'], ['result/1', proof]]);
+  h.requests[0].finish(JSON.stringify({ attempt: packet.attempt, findings: [
+    { id: 'M1', verdict: 'SATISFIED', evidence: ['file/0', 'result/1'], reason: 'Fits' },
+    { id: 'M2', verdict: 'SATISFIED', evidence: ['file/0', 'result/0'], reason: 'Reachable' },
+  ] }));
+  await tick();
+  assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
+});
+
 test('REQ-AGENT-344 AC1: get exposes scoped checks and complete actionable feedback after replay', async t => {
   const h = await fixture(t);
   await h.prepare();
