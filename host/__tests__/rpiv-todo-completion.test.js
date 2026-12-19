@@ -144,12 +144,14 @@ for (const stale of ['dispose', 'session_shutdown', 'session_tree', 'session_com
   });
 }
 
-test('REQ-AGENT-341 AC1–6: SDK codemode and the actual isolated Validator reconcile a delayed result on disk', t => exerciseDispatch(t, 'codemode'));
+test('REQ-AGENT-341 AC1–6: SDK codemode and the actual isolated Validator reconcile a delayed result on disk', t => exerciseDispatch(t, 'sequential', { nested: true }));
+test('REQ-AGENT-341 AC4: sequential codemode starts B after acceptance', t => exerciseDispatch(t, 'sequential', { nested: true, accept: true }));
 for (const order of ['completion first', 'start first']) {
   test(`REQ-AGENT-341 AC4: parallel SDK dispatch holds B with ${order}`, t => exerciseDispatch(t, order));
+  test(`REQ-AGENT-341 AC4: parallel codemode holds B with ${order}`, t => exerciseDispatch(t, order, { nested: true }));
 }
 
-async function exerciseDispatch(t, order) {
+async function exerciseDispatch(t, order, { nested = false, accept = false } = {}) {
   const { sdk, cwd, agentDir, home, entry } = await runtime(t);
   const { fauxProvider, fauxAssistantMessage, fauxToolCall } = await import(
     pathToFileURL(join(modules, '@earendil-works/pi-ai/dist/index.js')).href);
@@ -163,7 +165,7 @@ async function exerciseDispatch(t, order) {
   copyFileSync(join(preseed, 'extensions/questionnaire-timeout-authorization.ts'), join(path, '../questionnaire-timeout-authorization.ts'));
   cpSync(join(preseed, 'extensions/todo-validator'), path, { recursive: true });
   writeFileSync(join(cwd, 'artifact.md'), 'Real persisted deliverable');
-  const settingsManager = sdk.SettingsManager.inMemory({ defaultTools: ['+codemode'], codemode: { mode: order === 'codemode' ? 'only' : 'on' }, retry: { enabled: false } });
+  const settingsManager = sdk.SettingsManager.inMemory({ defaultTools: ['+codemode'], codemode: { mode: nested ? 'only' : 'on' }, retry: { enabled: false } });
   let agents;
   const queued = Promise.withResolvers();
   const resourceLoader = new sdk.DefaultResourceLoader({
@@ -191,13 +193,13 @@ async function exerciseDispatch(t, order) {
       await tools.todo({action:'update',id:1,status:'in_progress'});
       await tools.bash({command:'cat artifact.md'});
       await tools.todo({action:'create',subject:'B'});`;
-    const code = `${setup}
-      await tools.todo({action:'update',id:1,status:'completed'});
-      await tools.todo({action:'update',id:2,status:'in_progress'}); text('done');`;
-    const siblings = [fauxToolCall('todo', complete), fauxToolCall('todo', { ...complete, id: 2, status: 'in_progress' })];
-    if (order === 'start first') siblings.reverse();
-    const responses = order === 'codemode' ? [fauxAssistantMessage(fauxToolCall('codemode', { code }))]
-      : [fauxAssistantMessage(fauxToolCall('codemode', { code: setup })), fauxAssistantMessage(siblings)];
+    const updates = [complete, { ...complete, id: 2, status: 'in_progress' }];
+    if (order === 'start first') updates.reverse();
+    const calls = updates.map(update => `tools.todo(${JSON.stringify(update)})`);
+    const code = order === 'sequential' ? `${setup} await ${calls[0]}; await ${calls[1]}; text('done');`
+      : `${setup} await Promise.allSettled([${calls.join(', ')}]); text('done');`;
+    const responses = nested ? [fauxAssistantMessage(fauxToolCall('codemode', { code }))]
+      : [fauxAssistantMessage(fauxToolCall('codemode', { code: setup })), fauxAssistantMessage(updates.map(update => fauxToolCall('todo', update)))];
     faux.setResponses([...responses, fauxAssistantMessage('Started B')]);
     const turn = session.prompt(`Parent secret sentinel. ${request}`);
     await Promise.race([queued.promise, turn]);
@@ -213,9 +215,19 @@ async function exerciseDispatch(t, order) {
     assert.equal(packet.task.id, 1);
     assert.equal(packet.criteria[0].requirement, request);
     assert.ok(packet.evidence.some(e => e.kind === 'receipt' && e.ok && e.output.trim() === 'Real persisted deliverable'));
+    if (accept) {
+      await agents.verdict(0, 'SATISFIED', 'Artifact check passed');
+      await turn;
+      assert.deepEqual(statuses(session.sessionManager), ['completed', 'in_progress']);
+      return;
+    }
     await agents.verdict(0, 'PARTIAL', 'Missing empty file check');
     await turn;
-    if (order !== 'codemode') {
+    if (nested) {
+      const denied = session.sessionManager.getBranch().filter(e => e.type === 'message' && e.message.role === 'toolResult')
+        .flatMap(e => e.message.nestedCalls?.calls ?? []).find(call => call.arguments?.id === 2 && call.status === 'error');
+      assert.match(denied?.error ?? '', /Codeflare policy.*#1/);
+    } else {
       const denied = session.sessionManager.getBranch().filter(e => e.type === 'message' && e.message.role === 'toolResult' && e.message.isError);
       assert.match(JSON.stringify(denied), /Codeflare policy.*#1/);
     }

@@ -69,7 +69,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
   const results = new Map<number, Feedback>();
   const versions = new Map<number, string>();
   const jobs = new Map<number, Attempt>();
-  // Pi preflights siblings before executing any of them, including nested tools.
+  // Track preflighted mutations until the call settles.
   const mutations = new Map<string, { action: string; completing?: number }>();
   const proof = new Map<number, Map<string, ObservedReceipt>>();
   // The feedback object identifies this particular verdict, even across identical retries.
@@ -265,10 +265,10 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     return checkpoint;
   }
 
-  function progressionBlock(id: number, callId?: string) {
+  function progressionBlock(id: number, sibling?: number) {
     const blocker = [...mutations.values()].find(m => m.completing)?.completing
       ?? [...results.values()].find(row => row.validation !== 'accepted')?.id
-      ?? (callId && siblingCompletion(callId, id));
+      ?? sibling;
     if (blocker && blocker !== id) return `Task progression is blocked by Codeflare policy until Validator accepts Todo #${blocker}.`;
   }
 
@@ -294,7 +294,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     }
   }
 
-  function taskPolicy(input: Record<string, unknown>, callId: string) {
+  function taskPolicy(input: Record<string, unknown>, callId: string, nested: boolean) {
     const { action, status, id } = input;
     if (action !== 'update' && action !== 'delete' && action !== 'clear') return;
     const { tasks } = current(manager);
@@ -309,7 +309,11 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       return;
     }
     if (typeof id === 'number' && (status === 'in_progress' || status === 'completed' || input.activeForm !== undefined)) {
-      return progressionBlock(id, callId);
+      // Codemode dispatches calls individually. A start can arrive before its
+      // sibling completion, so enforce the single current Todo at preflight.
+      const sibling = nested && task?.status === 'pending'
+        ? tasks.find(t => t.status === 'in_progress')?.id : siblingCompletion(callId, id);
+      return progressionBlock(id, sibling);
     }
   }
 
@@ -365,6 +369,11 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     save({ checkpoint });
   }
 
+  function superseded(task: Task) {
+    const prior = checkpoints.get(task.id)?.revision;
+    return task.status === 'completed' && !!prior && prior !== revision(task) && versions.get(task.id) !== digest(task);
+  }
+
   function changed() {
     const { tasks } = current(manager);
     revokeStaleWait();
@@ -377,7 +386,9 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
         invalidate(id);
       } else if ((jobs.has(id) || results.get(id)?.validation === 'accepted') && digest(task) !== versions.get(id)) {
         cancel(id, false);
-        feedback({ id, validation: 'unverified', reason: interrupted }, randomUUID(), digest(task));
+        // Never stamp an old verdict with the replacement definition's digest.
+        if (superseded(task)) invalidate(id);
+        else feedback({ id, validation: 'unverified', reason: interrupted }, randomUUID(), digest(task));
       }
     }
     if (enabled) for (const task of rows.values()) {
@@ -418,9 +429,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     // in changed(). Drop only findings superseded by that new definition.
     if (results.size) for (const task of current(manager).tasks) {
       const { id } = task;
-      if (task.status !== 'completed' || !results.has(id) || jobs.has(id)) continue;
-      const prior = checkpoints.get(id)?.revision;
-      if (prior && prior !== revision(task) && versions.get(id) !== digest(task)) invalidate(id);
+      if (results.has(id) && !jobs.has(id) && superseded(task)) invalidate(id);
     }
     dispose = enabled && available() ? register!(manager, admit, unresolved) : undefined;
     publish();
@@ -494,7 +503,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
         if (input.action === 'clear' ? mutations.size : [...mutations.values()].some(m => m.action === 'clear')) {
           return { block: true, reason: 'Codeflare policy requires clearing tasks separately from other changes.' };
         }
-        const reason = taskPolicy(input, callId);
+        const reason = taskPolicy(input, callId, nested);
         if (reason) return { block: true, reason };
         const completing = input.action === 'update' && input.status === 'completed' && typeof input.id === 'number' ? input.id : undefined;
         mutations.set(callId, { action: input.action, completing });

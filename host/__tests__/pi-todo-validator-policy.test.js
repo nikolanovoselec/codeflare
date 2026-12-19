@@ -29,6 +29,7 @@ test('REQ-AGENT-353 AC1: lock definitions without blocking intake or remediation
   await denied(h, { ...done, status: 'deleted' });
   await h.call(done);
   await denied(h, { action: 'delete', id: 1 });
+  await denied(h, { action: 'update', id: 1, activeForm: 'Checking' });
   await denied(h, { ...done, status: 'pending', subject: 'Changed' });
   await h.settle(0, false);
   await denied(h, { action: 'update', id: 1, metadata: { validation: {} } });
@@ -123,16 +124,16 @@ test('REQ-AGENT-341 AC6: recovered checking work needs fresh proof and only reop
 });
 
 for (const [field, entry] of [['subject', 'resume'], ['description', 'replay']]) {
-  test(`REQ-AGENT-353 AC4: a paused ${field} change supersedes the old finding on ${entry}`, async t => {
+  for (const prior of ['accepted', 'reopened']) test(`REQ-AGENT-353 AC4: a paused ${field} change supersedes ${prior} on ${entry}`, async t => {
     const h = await fixture(t);
     await h.prepare();
     await h.call({ ...create, subject: 'Independent' });
     await h.call(done);
-    await h.settle(0, false);
-    assert.equal(h.states.at(-1).tasks[0].validation, 'reopened');
+    await h.settle(0, prior === 'accepted');
+    assert.equal(h.states.at(-1).tasks[0].validation, prior);
     await h.control('pause');
     await h.call({ action: 'update', id: 1, [field]: 'Revised phone requirement' });
-    await h.call(done);
+    if (prior === 'reopened') await h.call(done);
     if (entry === 'replay') {
       await h.emit('session_shutdown', { reason: 'reload' });
       await h.emit('session_start', { reason: 'reload' });

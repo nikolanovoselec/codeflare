@@ -14,7 +14,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 - REQ-AGENT-353, REQ-AGENT-347, REQ-AGENT-348 and REQ-AGENT-320: Active Validator locks definitions and protects unresolved work. Cleanup includes completed tasks that passed validation or never required it.
 
-- REQ-AGENT-341, REQ-AGENT-293, REQ-AGENT-344 and REQ-AGENT-353: Wait for acceptance even with independent tasks in the same batch, keeping Goal active during validation. On resume, recover interrupted completions for fresh proof without blocking on superseded findings.
+- REQ-AGENT-341, REQ-AGENT-293, REQ-AGENT-344, REQ-AGENT-347 and REQ-AGENT-353: Wait for acceptance even for independent tasks in nested calls, keeping Goal active during validation. On resume, repair interrupted work on the same task with fresh proof; superseded findings no longer block progress.
 
 - REQ-AGENT-104: Review fixes stay on the original PR branch. For `develop` → `main`, fixes go directly to `develop` without a second PR.
 - REQ-STOR-267: Delete distinguishes literal `%20` from spaces even in file and folder names at the 1,024-character limit. Failed items stay selected unless you made a newer selection.
