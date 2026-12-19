@@ -620,36 +620,44 @@ describe('Vibe attention recovery', () => {
       first.receive(reply);
       renewed.receive(reply);
       expect(list).not.toHaveBeenCalled();
-      if (result !== 'no-snapshot') {
-        renewed.receive({ type: 'workflow-state', loop: 'paused', goal: 'none', todo: 'active' });
-        expect(workflowStates()).toEqual(['active', 'paused', 'none']);
-        open('current-branch', false);
-        expect(renewed.sent).toContainEqual({ type: 'todo-open', requestId: 'current-branch' });
-        renewed.receive(reply);
-        expect(list).not.toHaveBeenCalled();
-        if (result === 'new-branch') renewed.receive({ ...reply, requestId: 'current-branch', revision: 'r2',
-          tasks: [{ id: 2, subject: 'Current branch task', status: 'pending', blockedBy: [] }] });
-      }
-      await vi.advanceTimersByTimeAsync(20_000);
-      expect(clients).toHaveLength(2);
-      expect(workflowStates()).toEqual(result === 'new-branch' ? ['active', 'paused', 'none'] : [null, null, null]);
+      const flags = { type: 'workflow-state', loop: 'paused', goal: 'none', todo: 'active', running: 1, queued: 0 };
       if (result === 'no-snapshot') {
-        expect(list).not.toHaveBeenCalled();
-      } else {
-        expect(list.mock.calls.map(([event]) => event.detail.tasks)).toEqual([result === 'new-branch'
-          ? [{ id: 2, subject: 'Current branch task', status: 'pending', blockedBy: [] }] : null]);
-        if (result === 'no-reply') {
-          expect(list.mock.lastCall?.[0].detail).toMatchObject({ requestId: 'current-branch', tasks: null, exhausted: true });
-          expect(renewed.sent).toEqual([
-            { type: 'todo-open', requestId: 'current-branch' },
-            { type: 'todo-close', requestId: 'current-branch', refreshWorkflow: true },
-          ]);
-          renewed.receive({ type: 'workflow-state', loop: 'paused', goal: 'none', todo: 'active' });
-          expect(workflowStates()).toEqual(['active', 'paused', 'none']);
-          renewed.receive({ ...reply, requestId: 'current-branch' });
-          expect(list).toHaveBeenCalledTimes(1);
-          expect(clients).toHaveLength(2);
-        }
+        // The replacement transport stalled before the popup could retry its read.
+        await vi.advanceTimersByTimeAsync(15_000);
+        expect(clients).toHaveLength(3);
+        renewed.receive(flags);
+        expect(workflowStates()).toEqual([null, null, null]);
+        expect(doc.documentElement.dataset.codeflareAgents).toBeUndefined();
+        expect(renewed.sent).toEqual([]);
+      }
+      const current = result === 'no-snapshot' ? clients[2]! : renewed;
+      current.receive(flags);
+      expect(chatFrame()).toBe(frame);
+      expect(workflowStates()).toEqual(['active', 'paused', 'none']);
+      expect(doc.documentElement.dataset.codeflareAgents).toBe('1 agent running');
+      expect(current.sent).toEqual([]);
+      open('current-branch', false);
+      expect(current.sent).toEqual([{ type: 'todo-open', requestId: 'current-branch' }]);
+      current.receive(reply);
+      expect(list).not.toHaveBeenCalled();
+      if (result === 'new-branch') current.receive({ ...reply, requestId: 'current-branch', revision: 'r2',
+        tasks: [{ id: 2, subject: 'Current branch task', status: 'pending', blockedBy: [] }] });
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(clients).toHaveLength(result === 'no-snapshot' ? 3 : 2);
+      expect(workflowStates()).toEqual(result === 'new-branch' ? ['active', 'paused', 'none'] : [null, null, null]);
+      expect(list.mock.calls.map(([event]) => event.detail.tasks)).toEqual([result === 'new-branch'
+        ? [{ id: 2, subject: 'Current branch task', status: 'pending', blockedBy: [] }] : null]);
+      if (result !== 'new-branch') {
+        expect(list.mock.lastCall?.[0].detail).toMatchObject({ requestId: 'current-branch', tasks: null, exhausted: true });
+        current.receive(flags);
+        expect(workflowStates()).toEqual(['active', 'paused', 'none']);
+        current.receive({ ...reply, requestId: 'current-branch' });
+        expect(list).toHaveBeenCalledTimes(1);
+        expect(current.sent).toEqual([
+          { type: 'todo-open', requestId: 'current-branch' },
+          { type: 'todo-close', requestId: 'current-branch', refreshWorkflow: true },
+        ]);
+        expect(clients[clients.length - 1]).toBe(current);
       }
     } finally { view.unmount(); vi.unstubAllGlobals(); vi.useRealTimers(); }
   });

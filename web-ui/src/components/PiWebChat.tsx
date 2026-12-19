@@ -808,7 +808,7 @@ export default function PiWebChat(props: PiWebChatProps) {
           setWorkflowSnapshot(undefined);
           stale?.close();
           attempts = 0;
-          connect(true);
+          connect();
         }, todoReplyTimeoutMs);
       }
       if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type, requestId }));
@@ -820,7 +820,7 @@ export default function PiWebChat(props: PiWebChatProps) {
     const scheduleRetry = () => {
       retry = setTimeout(connect, Math.max(3_000, reconnectBackoffMs(attempts)));
     };
-    function connect(todoRecovery = false) {
+    const connect = () => {
       if (disposed || (attempts >= 3 && (document.visibilityState !== 'visible' || props.recoveryEnabled === false))) return;
       attempts++;
       clearTimeout(startup);
@@ -846,8 +846,6 @@ export default function PiWebChat(props: PiWebChatProps) {
       // workflow controls even while the separate conversation stream is healthy.
       startup = setTimeout(() => {
         if (disposed || client !== socket) return;
-        // A Todo read gets one replacement. Wait for confirmation on that socket.
-        if (todoRecovery && client.readyState === WebSocket.OPEN) return;
         disconnected();
         client.close();
       }, WS_CONNECT_TIMEOUT_MS);
@@ -894,7 +892,7 @@ export default function PiWebChat(props: PiWebChatProps) {
           else send({ type: 'agent-event-displayed', eventId: message.eventId });
         }
       };
-    }
+    };
     const recover = () => {
       attempts = 0;
       if (socket && socket.readyState !== WebSocket.CLOSED) return;

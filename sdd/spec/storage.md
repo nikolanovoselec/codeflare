@@ -1424,7 +1424,7 @@ R2 persistence, rclone bisync, quotas, and file browser.
 
 **Dependencies:** [REQ-STOR-036](#req-stor-036-managed-reconciliation-progress-reads)
 
-**Verification:** Automated: [session.test.ts](../../web-ui/src/__tests__/stores/session.test.ts), [storage.test.ts](../../web-ui/src/__tests__/api/storage.test.ts), [Dashboard.test.tsx](../../web-ui/src/__tests__/components/Dashboard.test.tsx), [contrast](../../web-ui/src/__tests__/lib/settings.test.ts), [browser layout](../../scripts/ci/smoke-pi-web-system-rows.mjs)
+**Verification:** Automated: [session.test.ts](../../web-ui/src/__tests__/stores/session.test.ts), [storage.test.ts](../../web-ui/src/__tests__/api/storage.test.ts), [Dashboard.test.tsx](../../web-ui/src/__tests__/components/Dashboard.test.tsx), [browser layout and progress contrast](../../scripts/ci/smoke-pi-web-system-rows.mjs)
 
 **Status:** Implemented
 
