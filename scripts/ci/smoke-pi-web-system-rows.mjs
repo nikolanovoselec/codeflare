@@ -6140,25 +6140,41 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         button.click();
       })()`);
       await until('Settled Private input is no longer visible in history', formState, view => !view.section);
-      const replyOffset = center => page(`(() => {
+      const readingPosition = () => page(`(() => {
         const chat = (${transcript}).querySelector('.chat');
         const reply = Array.from(chat.querySelectorAll('article[data-speaker="assistant"] formatted-text'))
           .map(part => part.shadowRoot?.querySelector('.formatted'))
           .find(text => text?.innerText.trim() === 'History row 13');
         if (!reply || chat.scrollHeight <= chat.clientHeight) throw Error('Expected a scrollable tail with a reading anchor');
         const viewport = chat.getBoundingClientRect();
-        if (${center}) chat.scrollTop += reply.getBoundingClientRect().top - viewport.top - viewport.height / 2;
         const rect = reply.getBoundingClientRect();
-        if (!rect.height || rect.top < viewport.top || rect.bottom > viewport.bottom) throw Error('Reading anchor is not visible');
-        return rect.top - viewport.top;
+        return {
+          x: viewport.left + viewport.width / 2, y: viewport.top + viewport.height / 2,
+          bottomGap: chat.scrollHeight - chat.clientHeight - chat.scrollTop,
+          following: chat.getRootNode().host.followingLive,
+          visible: rect.height > 0 && rect.top >= viewport.top && rect.bottom <= viewport.bottom,
+          offset: rect.top - viewport.top, centerDelta: rect.top - viewport.top - viewport.height / 2,
+        };
       })()`);
+      const wheel = ({ x, y }, deltaY) => send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY });
       const checkEarlier = async () => {
         await until('sparse history requests the earlier page without a swipe or click', () => earlierPage.requests, Boolean);
         assert.equal(earlierPage.requests, 1);
-        // Move only after the automatic request. Measure the same reply, not scrollTop.
-        await replyOffset(true);
+        // Reload can restore a mid-history position. Start at the tail, then let
+        // a real upward wheel gesture pause native follow before the prepend.
         await afterRender();
-        const before = await replyOffset(false);
+        const initial = await readingPosition();
+        if (initial.bottomGap > 1) await wheel(initial, initial.bottomGap + 1);
+        const tail = await until('scroll to the bounded tail', readingPosition, pos => pos.bottomGap <= 1);
+        assert.ok(tail.centerDelta < 0, 'the reading target must be above the tail viewport center');
+        await wheel(tail, tail.centerDelta);
+        let previous;
+        const before = await until('upward wheel settles on the visible reply with follow paused', readingPosition, pos => {
+          const reading = pos.following === false && pos.visible && pos.bottomGap > 1;
+          const settled = reading && previous !== undefined && Math.abs(pos.offset - previous) <= 1;
+          previous = reading ? pos.offset : undefined;
+          return settled;
+        });
         earlierPage.resolve();
         await until('earlier page precedes the bounded tail', messages, texts => {
           const first = texts.indexOf('Earlier bounded page');
@@ -6167,8 +6183,9 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
             && texts.lastIndexOf('Latest bounded page') === tail;
         });
         await afterRender();
-        const after = await replyOffset(false);
-        assert.ok(Math.abs(after - before) <= 1, `Prepending moved the visible reply from ${before}px to ${after}px`);
+        const after = await readingPosition();
+        assert.ok(after.visible && Math.abs(after.offset - before.offset) <= 1,
+          `Prepending moved the visible reply: ${JSON.stringify({ before, after })}`);
       };
       milestone = 'checking earlier history before reload';
       await checkEarlier();

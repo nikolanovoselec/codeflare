@@ -123,7 +123,7 @@ test('REQ-AGENT-341 AC6: recovered checking work needs fresh proof and only reop
 });
 
 for (const [field, entry] of [['subject', 'resume'], ['description', 'replay']]) {
-  test(`REQ-AGENT-353 AC3: a paused ${field} change supersedes the old finding on ${entry}`, async t => {
+  test(`REQ-AGENT-353 AC4: a paused ${field} change supersedes the old finding on ${entry}`, async t => {
     const h = await fixture(t);
     await h.prepare();
     await h.call({ ...create, subject: 'Independent' });
