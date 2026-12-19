@@ -386,7 +386,7 @@ The [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks the
 
 - Type an unsent draft, then open **Todo**. Verify only the current branch's tasks, statuses, open blockers and optional validation feedback appear. Opening preserves the draft and starts no turn.
 - Switch away from a Chat with open tasks, return, and open **Todo**. Verify the current tasks appear and the draft stays unchanged.
-- The [wrapper test](../../web-ui/src/__tests__/components/PiWebChat.test.tsx) simulates WebSocket messages and missing replies. It checks request retirement, the single reconnect, and how Chat receives fresh flags.
+- The [wrapper test](../../web-ui/src/__tests__/components/PiWebChat.test.tsx) checks that Chat retires the unanswered request and can reconnect until fresh flags arrive. The popup retries the Todo read only once per opening. If that read times out, Chat waits for fresh flags on the same socket.
 - The [packaged Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) injects confirmation and exhaustion into the document. It checks that the popup requests a fresh view after the first timeout but stays unavailable after exhaustion, even when controls recover.
 - The [Host wire test](../../host/__tests__/session-wire-protocol.test.js) controls writer evidence over a real local WebSocket. It checks same-socket reconfirmation of unchanged flags and ordinary revocation while refresh is pending.
 - In a disposable fixture, interrupt the last check by restoring its saved **Checking** state without a verdict. Open **Todo**. The completed row must remain accessible as **Unverified**, never **Accepted**.
