@@ -122,7 +122,7 @@ The Pi extension does not infer completion or failure from turn settlement. Clas
 Check [activation](../../sdd/spec/agents.md#req-agent-341-optional-todo-validation) and [feedback](../../sdd/spec/agents.md#req-agent-344-validator-session-feedback-and-delivery) in disposable Default and Advanced conversations. Leave Loop and Goal off for the activation checks.
 
 1. Run `/validator`. Expect paused. Complete a task without validation metadata. It should stay completed without a background check. On an incompatible image expect unavailable, not a successful enable.
-2. Stay in the same writing Vibe Chat. Compare the `/validator` status notification with the Validator button: paused initially, enabled after `/validator resume`, paused after clicking the button. Run `/validator` each time. Loop and Goal must stay off.
+2. Check `/validator` after each action in the same Chat. Tap to resume. Tap again to draft the graph request without pausing. Hold and release to pause. Loop and Goal should stay off.
 3. Enable again. Follow the [Todo skill](../../preseed/agents/pi/skills/rpiv-todo/SKILL.md) to declare a small deliverable and named check. Run it while the task is in progress, complete the task and inspect its verdict in Todo.
 4. For feedback preservation, identify a reopened task and its reason before each reentry. Without a known reason, record preservation as **not exercised**, not passed. Still check activation.
 5. Reopen the conversation, fork it and try `/reload`, enabling before each change. Each entry must start paused. After `/validator resume`, verify the same task still shows its known reason. Compaction alone should preserve the current setting.
@@ -140,6 +140,16 @@ Check [live task intake](../../sdd/spec/agents.md#req-agent-348-live-todo-intake
 The automated [final wait test](../../host/__tests__/pi-todo-validator-decisions.test.js) starts the added tasks itself. It proves cancellation of the obsolete wait, not autonomous task selection. Allow the scheduled continuation interval before diagnosing a stall.
 
 Use controlled fixtures, not a live provider, for the remaining checks. The [SDK test](../../host/__tests__/rpiv-todo-completion.test.js) inspects the isolated packet, holds A's verdict while B starts, then verifies A reopens on disk without displacing B. The [persisted SDK fork case](../../host/__tests__/pi-todo-validator.test.js) checks a known rejection reason across fork, resume and reload. That suite also covers scoped corrections, compaction, fresh attempts, stale results and all four Loop/Goal combinations. Run each file with the [focused Node runner](../../preseed/agents/claude/skills/safe-local-checks/SKILL.md). These results do not qualify a deployed image.
+
+#### Execution graph acceptance
+
+Check the [execution graph](../../sdd/spec/agents.md#req-agent-350-read-only-pi-execution-graph) in disposable Default and Advanced Pi sessions. Compare the reply and tool trace against the live tasks, not chat history.
+
+1. Ask “Show execution graph.” and try “task dependencies”, “visualize progress” and “what is blocking execution” separately. Expect `capability` to recommend [execution-graph](../../preseed/agents/pi/skills/execution-graph/SKILL.md) and Pi to read it unless already loaded.
+2. Match the first [mobile tree](../../preseed/agents/pi/skills/execution-graph/SKILL.md#mobile-tree) example: seven live IDs, two completed, only one accepted. Include a deleted eighth task. Expect `7 tasks | 2 done | 1 accepted` first, with no double count for the shared prerequisite.
+3. At phone width compare each ID, status and dependency to Todo. Expect one expanded shared task and a reference on the other branch. Only the open prerequisite blocks. Check that reopened and unverified tasks have distinct labels and safe reasons.
+4. Repeat with Validator confirmed paused, then with no activation information. Missing feedback alone establishes neither acceptance nor a pause. Try an empty list and a denied read. Expect “no tasks” and “unavailable” respectively.
+5. Check the trace. After discovery and activation, expect only Todo list and necessary get reads. Fail on task edits, workflow changes, started work or Graphify calls.
 
 #### Skill authoring routes
 

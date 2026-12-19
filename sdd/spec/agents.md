@@ -398,6 +398,32 @@ These compatibility anchors resolve dated changelog references to retired review
 
 ---
 
+### REQ-AGENT-350: Read-only Pi execution graph
+
+**Intent:** See current task progress, dependencies and blockers without starting or changing work.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. In Default and Advanced, capability recommends the on-demand execution-graph skill for “Show execution graph.”, “task dependencies”, “visualize progress” and “what is blocking execution”. The skill stays out of the permanent prompt. A repository graph query alone must not suggest it. <!-- @impl: preseed/agents/pi/extensions/capability-helpers.ts::searchCapabilities --> <!-- @impl: scripts/agent-seed-core.mjs::finalizePiSkillDiscovery --> <!-- @impl: preseed/agents/pi/skills/execution-graph/SKILL.md::Execution graph --> <!-- @test: host/__tests__/agent-seed-core.test.js (REQ-AGENT-095: routes the selected Pi inventory without exposing explicit-only workflows) -->
+2. A compact ASCII tree shows live session Todo IDs, short titles, status and declared prerequisites. Shared prerequisites appear once with references from other branches. Explain blockers from current evidence. <!-- @impl: preseed/agents/pi/skills/execution-graph/SKILL.md::Mobile tree --> <!-- @manual: Compare both branches and their shared prerequisite against the live list on a phone. -->
+3. Distinguish checking, accepted, reopened and unverified from task status. Report a confirmed pause without inferring acceptance or a pause from missing feedback. <!-- @impl: preseed/agents/pi/skills/execution-graph/SKILL.md::Live snapshot --> <!-- @manual: Compare the tree to current Validator feedback, then repeat with validation paused. -->
+4. Distinguish an empty list from an unavailable read. Neither case reconstructs work from history. <!-- @impl: preseed/agents/pi/skills/execution-graph/SKILL.md::Live snapshot --> <!-- @manual: Compare empty and denied reads and verify no fallback or mutation. -->
+5. Lead the tree with counts of unique nondeleted tasks and completions. Count only explicitly reported acceptances. <!-- @impl: preseed/agents/pi/skills/execution-graph/SKILL.md::Mobile tree --> <!-- @manual: Check totals with a shared prerequisite, a deletion and two completions but only one acceptance. -->
+
+**Constraints:** Only inspect the current session. No Graphify, task changes, workflow controls, execution or new persistence.
+
+**Priority:** P2
+
+**Dependencies:** [REQ-AGENT-095](#req-agent-095-compact-pi-skill-catalog), [REQ-AGENT-081](#req-agent-081-rpiv-todo-session-isolation), [REQ-AGENT-341](#req-agent-341-optional-todo-validation)
+
+**Verification:** Automated: [Pi discovery](../../host/__tests__/agent-seed-core.test.js); Manual: [Execution graph acceptance](../../documentation/lanes/preseed.md#execution-graph-acceptance)
+
+**Status:** Implemented
+
+---
+
 ### REQ-AGENT-348: Live Todo intake during execution
 
 **Intent:** Keep the current task self-contained as the user changes or adds work.
@@ -2039,6 +2065,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 5. With no current Goal or only a completed Goal, Goal focuses the composer and prefills `/goal execute open tasks without scope expansion, update and close finished tasks as you progress` only into an empty draft, without submitting. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateWorkflowButtons --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
 6. The controls use state only from the current same-origin Chat document. Disconnect or attachment replacement clears the old state. <!-- @impl: web-ui/src/components/PiWebChat.tsx::PiWebChat --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (REQ-AGENT-272: scopes workflow snapshots to the current Chat document and connection) -->
 7. Visible Vibe recovers Todo, Validator, Loop, Goal and agent counts after repeated disconnects or a stalled workflow connection, including when returning from the background. Keep Chat mounted and controls disabled until a fresh current-attachment snapshot arrives. <!-- @impl: web-ui/src/components/PiWebChat.tsx::PiWebChat --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (restores all workflow states when a backgrounded Chat exhausts reconnect attempts) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (REQ-AGENT-316: visible Chat recovers workflow controls and counts without reloading (%s)) -->
+8. Tap a paused Validator to resume. Tap or use Enter while enabled to append `Show execution graph.` on its own line and focus the draft without submitting. Hold the active button for at least 550 ms and release to pause once, without editing the draft. Cancellation or handoff abandons the hold. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateWorkflowButtons --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
 
 **Constraints:** Use the existing attachment-scoped Chat connection and command route. Do not patch Pi Web, add polling, or change standalone Chat and Terminal.
 

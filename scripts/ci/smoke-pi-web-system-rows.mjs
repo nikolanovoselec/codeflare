@@ -4710,14 +4710,45 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     await page(`${validatorButton}.click(); document.documentElement.removeAttribute('${attr}')`);
     await until('current conversation restores Validator', validatorState, state => !state.disabled);
   }
+  const validatorDraft = () => page(`(${workflowEditor}).view.state.doc.toString()`);
+  assert.equal(await validatorDraft(), 'Keep this draft');
+  assert.match(await page(`${validatorButton}.title`), /execution graph.*hold.*pause/i);
+  await press(validatorButton);
+  assert.equal(await page(`(${workflowEditor}).view.hasFocus`), true);
+  assert.equal(await validatorDraft(), 'Keep this draft\nShow execution graph.');
+  assert.equal((await validatorState()).pressed, 'true');
+  await page(`(${workflowEditor}).replaceText(''); ${validatorButton}.click()`);
+  assert.equal(await validatorDraft(), 'Show execution graph.');
+  await page(`(${workflowEditor}).replaceText('Keep this draft')`);
+  const pointer = type => page(`${validatorButton}.dispatchEvent(new PointerEvent('${type}',
+    { pointerId: 7, isPrimary: true, button: 0, bubbles: true }))`);
+  await pointer('pointerdown');
+  await pointer('pointercancel');
+  await pointer('pointerup');
+  await pointer('pointerdown');
+  await page(`document.documentElement.setAttribute('data-codeflare-workflow-blocked', 'select')`);
+  await until('handoff interrupts a Validator hold', validatorState, state => state.disabled);
+  await page(`document.documentElement.removeAttribute('data-codeflare-workflow-blocked')`);
+  await until('Validator restored after interrupted hold', validatorState, state => !state.disabled);
+  await pointer('pointerup');
+  const clickAfterHold = () => page(`${validatorButton}.dispatchEvent(new MouseEvent('click', { detail: 1, bubbles: true }))`);
+  await clickAfterHold();
+  await pointer('pointerdown');
+  await pointer('pointermove'); // Default coordinates (0, 0) are outside the button.
+  await pointer('pointerup');
+  await clickAfterHold();
+  assert.equal(await validatorDraft(), 'Keep this draft');
   assert.equal(workflowCommands.length, 6);
   rejectWorkflowCommand = true;
   try {
-    await page(`${validatorButton}.click(); ${validatorButton}.click()`);
-    await until('failed command announced, no optimistic change or duplicate', validatorState,
+    await pointer('pointerdown');
+    await delay(700);
+    await pointer('pointerup');
+    await clickAfterHold();
+    await until('failed hold announced without changing the confirmed state', validatorState,
       state => !state.disabled && state.pressed === 'true' && /Validator/.test(state.alert));
     assert.deepEqual(workflowCommands.slice(6), [{ cwd, text: '/validator pause' }]);
-    assert.equal(await page(`(${workflowEditor}).view.state.doc.toString()`), 'Keep this draft');
+    assert.equal(await validatorDraft(), 'Keep this draft');
   } finally { rejectWorkflowCommand = false; }
   await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: false });
   await send('Emulation.setTouchEmulationEnabled', { enabled: true });
@@ -4729,7 +4760,15 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     })()`);
     await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
     await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await until('touch sends one pause and keeps the confirmed state until the report arrives', validatorState,
+    await until('active Validator tap only drafts a graph request', validatorDraft,
+      draft => draft === 'Keep this draft\nShow execution graph.');
+    assert.equal(workflowCommands.length, 7);
+    await page(`(${workflowEditor}).replaceText('Keep this draft')`);
+    await afterRender();
+    await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+    await delay(700);
+    await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await until('touch hold sends one pause and keeps the confirmed state until the report arrives', validatorState,
       state => workflowCommands.length >= 8 && !state.disabled && !state.alert && state.pressed === 'true');
     assert.deepEqual(workflowCommands.slice(7), [{ cwd, text: '/validator pause' }]);
     await page(`document.documentElement.dataset.codeflareValidatorState = 'paused'`);
@@ -4739,6 +4778,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     await send('Emulation.setTouchEmulationEnabled', { enabled: false });
     await send('Emulation.clearDeviceMetricsOverride');
   }
+  assert.deepEqual(sessionWrites.slice(inputOffset), [], 'Validator never submits a graph prompt');
   await page(`delete document.documentElement.dataset.codeflareValidatorState`);
   await page(`(${workflowEditor}).replaceText(''); delete document.documentElement.dataset.codeflareLoopState; delete document.documentElement.dataset.codeflareGoalState;`);
   await until('state loss disables Validator, Loop and Goal', () => page(`${validatorButton}?.disabled && ${workflowButton('Loop')}?.disabled && ${workflowButton('Goal')}?.disabled`), Boolean);

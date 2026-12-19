@@ -85,6 +85,26 @@ describe('shared agent seed compiler', () => {
           assert.equal(result?.name, expected, `${mode}: ${query}`);
           assert.equal(result.nextAction.path, join(root, 'skills', expected, 'SKILL.md'));
         }
+
+        // REQ-AGENT-350: absent from the eager catalog, but recommended through capability.
+        assert.equal(loaded.find(skill => skill.name === 'execution-graph')?.disableModelInvocation, true, mode);
+        const tools = [
+          { name: 'todo', description: 'Manage a task list for tracking multi-step progress. Actions: create, update (change status/fields/dependencies), list, get, delete, clear.' },
+          { name: 'graphify_query', description: 'Run an explicitly requested knowledge graph query.' },
+          { name: 'todo_loop_block', description: 'Block execution until a reply or event.' },
+        ];
+        const recommend = query => searchCapabilities({ query, tools, skills })[0];
+        for (const query of ['Show execution graph.', 'task dependencies', 'visualize progress',
+          'what is blocking execution', 'skill:execution-graph', 'Can you show my task dependencies?']) {
+          assert.deepEqual(recommend(query)?.nextAction, {
+            action: 'read-skill', path: join(root, 'skills/execution-graph/SKILL.md'),
+          }, `${mode}: ${query}`);
+        }
+        assert.equal(recommend('query the knowledge graph')?.name, 'graphify_query');
+        for (const query of ['graphify', 'show repository graph', 'query the knowledge graph']) {
+          assert.ok(!search(query).some(match => match.name === 'execution-graph'), `${mode}: ${query}`);
+        }
+        assert.equal(recommend('manage my task list')?.name, 'todo');
       }
     } finally {
       await rm(dir, { recursive: true, force: true });

@@ -441,6 +441,12 @@
       "advanced"
     ]
   },
+  "skills/execution-graph/SKILL.md": {
+    "modes": [
+      "default",
+      "advanced"
+    ]
+  },
   "skills/git-review-pipeline/SKILL.md": {
     "modes": [
       "advanced"

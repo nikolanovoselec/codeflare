@@ -406,7 +406,9 @@ The [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks the
 - Click outside or click **Todo** again to close without inserting text. While state is unconfirmed, click Todo again after closing: it must neither reopen nor edit the draft.
 - If shortening the viewport causes Todo to temporarily expand compact Chat, dismiss Todo and confirm the same compact layout returns. Otherwise mark expansion unexercised.
 - Press Escape with Todo open. In the same live Chat, focus returns to Todo even if actions become unavailable. Enter must not reopen or edit the draft while actions are unavailable.
-- From Reasoning, check the order **Todo → Validator → Loop → Goal**. Hover for an explanation. With an unsent draft, use Enter on the [Validator](https://pictogrammers.com/library/mdi/icon/transit-connection-variant/) button. Only confirmed Validator state changes its pressed appearance; neither Loop nor Goal changes.
+- From Reasoning, check the order **Todo → Validator → Loop → Goal**. Hover for an explanation. With an unsent draft, use Enter on the paused [Validator](https://pictogrammers.com/library/mdi/icon/transit-connection-variant/) button. Only confirmed Validator state changes its pressed appearance; neither Loop nor Goal changes.
+- Tap active **Validator**. Check that `Show execution graph.` appears below your draft without sending. Press Send only when ready. With an empty composer, check that the request has no leading blank line.
+- Hold active **Validator** for at least 550 ms and release. It should pause once without changing the draft. Keyboard users can send `/validator pause`.
 - Check the last task while validation is pending. Todo stays accessible. Verify a rejection shows the reason on the reopened row, even when another task is running.
 - Updating tasks must not suggest deleting unaccepted work. Switch conversations and verify neither the row nor the reason follows you.
 - On a narrow screen, verify that a long provider/model label truncates from the left. The separate next-turn button may hide, but keyboard submission and Send or Stop remain usable. Confirm the button returns on a wide screen.
