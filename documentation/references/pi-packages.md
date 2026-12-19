@@ -155,7 +155,11 @@ The [disposable suite](../../host/__tests__/pi-smart-compact-repair.test.js) che
 
 ## Todo validation
 
-Use `/validator resume` to check subsequent task completions or `/validator pause` to stop checking. Check the current state with `/validator`. Every session starts paused, including a user fork, resume or reload. Compaction within a running session preserves its setting. Each admitted completion runs one [native background Validator](../../preseed/agents/pi/agents/todo-validator.md). Open `/subagents:sessions` to inspect its assignment and verdict. The main agent can continue before acceptance. A failed check can return only that task to `pending`, leaving newer tasks intact. See [task validation acceptance](../lanes/preseed.md#task-validation-acceptance) for the evidence and interruption cases.
+Use `/validator resume` to check subsequent task completions or `/validator pause` to stop checking. Check the current state with `/validator`. Every session [starts paused](../../sdd/spec/agents.md#req-agent-341-optional-todo-validation), including a user fork, resume or reload. Compaction within a running session preserves its setting.
+
+Each admitted completion that passes the [managed role check](../../sdd/spec/agents.md#req-agent-352-native-validator-subagent) starts one [native background Validator](../../preseed/agents/pi/agents/todo-validator.md). The main agent can continue before acceptance. Open `/subagents:sessions` to inspect the running review’s assignment and eventual verdict. If the role is missing or changed after a registry reload, no child starts, no fallback receives evidence, and the Todo returns to `pending` with an **Unverified** verdict.
+
+A failed check can [reopen only that task](../../sdd/spec/agents.md#req-agent-341-optional-todo-validation), leaving newer tasks intact. See [task validation acceptance](../lanes/preseed.md#task-validation-acceptance) for the evidence and interruption cases.
 
 A dependent review can see [which prerequisite versions passed Validator](../../sdd/spec/agents.md#req-agent-341-optional-todo-validation) before submission. Marking a Todo `completed` does not prove it passed. Only an explicit requirement makes prior acceptance necessary; other work can continue while checks run.
 
