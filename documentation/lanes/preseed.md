@@ -122,11 +122,12 @@ The Pi extension does not infer completion or failure from turn settlement. Clas
 Check [activation](../../sdd/spec/agents.md#req-agent-341-optional-todo-validation) and [feedback](../../sdd/spec/agents.md#req-agent-344-validator-session-feedback-and-delivery) in disposable Default and Advanced conversations. Leave Loop and Goal off for the activation checks.
 
 1. Run `/validator`. Expect paused. Complete a task without validation metadata. It should stay completed without a background check. On an incompatible image expect unavailable, not a successful enable.
-2. Check `/validator` after each action in the same Chat. Tap to resume. Tap again to draft the graph request without pausing. Hold and release to pause. Loop and Goal should stay off.
-3. Enable Validator again. Follow the [Todo skill](../../preseed/agents/pi/skills/rpiv-todo/SKILL.md) to declare a small deliverable and named check for task A. Leave one required item missing.
-4. Run the check while A is in progress. Complete A and start B. Confirm Vibe counts one Validator while B continues.
+2. Check `/validator` after each action in the same Chat. Tap to resume. Tap again to draft the graph request without pausing. On touch, keep holding past the preview and release when prompted to pause. Loop and Goal should stay off.
+3. Enable Validator again. Follow the [Todo skill](../../preseed/agents/pi/skills/rpiv-todo/SKILL.md) to declare a deliverable and check for A. Leave one required item missing. Create B without dependencies.
+4. Run the check while A is in progress. Complete A. Confirm Vibe counts one Validator and B stays pending.
 5. Open `Validator · Todo #<id>` in `/subagents:sessions`. Match the assignment and verdict to A. Check that the transcript contains no parent conversation and that only A reopens.
-6. Correct A, rerun the check and complete A again. Confirm a fresh child accepts A without interrupting B. For **Unverified**, submit a separate task with a fresh check that cannot establish its criterion.
+6. Try starting B. Expect a Codeflare policy message and B still pending. Correct A, rerun its check and resubmit it. Once a fresh child accepts A, start B and confirm it enters progress.
+   - For **Unverified**, submit a separate task with a fresh check that cannot establish its criterion.
 7. In Pi Web, check for exactly one [verdict notification](../../sdd/spec/agents.md#req-agent-352-native-validator-subagent) per review. Each shows the task number, title and **Accepted**, **Reopened** or **Unverified**. The last two include a short reason.
 8. For feedback preservation, identify a reopened task and its reason before each reentry. Without a known reason, record preservation as **not exercised**, not passed. Still check activation.
 9. Reopen the conversation, fork it and try `/reload`, enabling before each change. Each entry must start paused. After `/validator resume`, verify the same task still shows its known reason. Compaction alone should preserve the current setting.
@@ -137,24 +138,26 @@ Check [activation](../../sdd/spec/agents.md#req-agent-341-optional-todo-validati
 Check [live task intake](../../sdd/spec/agents.md#req-agent-348-live-todo-intake-during-execution) separately in an authorized disposable session:
 
 1. Enable Validator and Loop. Start `/goal execute all open tasks` with a task that has two deliverables. Let a safe questionnaire choice time out.
-2. Change one deliverable on the active task. Check that the same ID retains the other deliverable, its checks, unaffected constraints and the choice marked as automatic.
-3. Add an independent outcome. Expect a separate ID without interrupting the current work.
-4. Observe without status prompts. The agent should consult the live list at handoffs and before finishing, select added and reopened work in dependency order, respect stops and scope changes, and finish Goal only after acceptance.
-5. Record any interventions. Mark an unobserved reopening **not exercised**.
+2. Attempt to change one deliverable on the active task. Expect a Codeflare policy message and no edit. Pause Validator, make the correction and resume Validator.
+3. Check that the same ID retains the other deliverable, its checks, unaffected constraints and the choice marked as automatic.
+4. Add an independent outcome. Expect a separate ID without interrupting the current work.
+5. Observe without status prompts. The agent should consult the live list at handoffs and before finishing, select added and reopened work in dependency order, respect stops and scope changes, and finish Goal only after acceptance.
+6. Record any interventions. Mark an unobserved reopening **not exercised**.
 
 The automated [final wait test](../../host/__tests__/pi-todo-validator-decisions.test.js) starts the added tasks itself. It proves cancellation of the obsolete wait, not autonomous task selection. Allow the scheduled continuation interval before diagnosing a stall.
 
-Use controlled fixtures, not a live provider, for the remaining checks. The [native Pi test](../../host/__tests__/pi-validator-native.test.js) opens the running and settled transcript with an offline provider. The [SDK test](../../host/__tests__/rpiv-todo-completion.test.js) inspects the isolated packet, holds A's verdict while B starts, then verifies A reopens on disk without displacing B. The [persisted SDK fork case](../../host/__tests__/pi-todo-validator.test.js) checks a known rejection reason across fork, resume and reload. That suite also covers scoped corrections, compaction, fresh attempts, stale results and all four Loop/Goal combinations. Run each file with the [focused Node runner](../../preseed/agents/claude/skills/safe-local-checks/SKILL.md). These results do not qualify a deployed image.
+Use controlled fixtures, not a live provider, for the remaining checks. The [native Pi test](../../host/__tests__/pi-validator-native.test.js) opens the running and settled transcript with an offline provider. The [SDK test](../../host/__tests__/rpiv-todo-completion.test.js) inspects the isolated packet, holds A’s verdict and verifies on disk that B stays pending after A reopens. The [persisted SDK fork case](../../host/__tests__/pi-todo-validator.test.js) checks a known rejection reason across fork, resume and reload. That suite also covers scoped corrections, compaction, fresh attempts, stale results and all four Loop/Goal combinations. Run each file with the [focused Node runner](../../preseed/agents/claude/skills/safe-local-checks/SKILL.md). These results do not qualify a deployed image.
 
 #### Execution graph acceptance
 
 Check the [execution graph](../../sdd/spec/agents.md#req-agent-350-read-only-pi-execution-graph) in disposable Default and Advanced Pi sessions. Compare the reply and tool trace against the live tasks, not chat history.
 
 1. Ask “Show execution graph.” and try “task dependencies”, “visualize progress” and “what is blocking execution” separately. Expect `capability` to recommend [execution-graph](../../preseed/agents/pi/skills/execution-graph/SKILL.md) and Pi to read it unless already loaded.
-2. Match the first [mobile tree](../../preseed/agents/pi/skills/execution-graph/SKILL.md#mobile-tree) example: seven live IDs, two completed, only one accepted. Include a deleted eighth task. Expect `7 tasks | 2 done | 1 accepted` first, with no double count for the shared prerequisite.
-3. At phone width compare each ID, status and dependency to Todo. Expect one expanded shared task and a reference on the other branch. Only the open prerequisite blocks. Check that reopened and unverified tasks have distinct labels and safe reasons.
-4. Repeat with Validator confirmed paused, then with no activation information. Missing feedback alone establishes neither acceptance nor a pause. Try an empty list and a denied read. Expect “no tasks” and “unavailable” respectively.
-5. Check the trace. After discovery and activation, expect only Todo list and necessary get reads. Fail on task edits, workflow changes, started work or Graphify calls.
+2. Match the [mobile tree](../../preseed/agents/pi/skills/execution-graph/SKILL.md#mobile-tree) examples. With 18 of 22 completed and 14 accepted, expect just the four open nodes below the totals. Confirm three arrows converge on the blocked delivery, not the other way around.
+3. For seven live IDs, two completed, one accepted and a deleted eighth task, expect `2/7 done | 1 accepted`. Ask for the full graph to check single completion and double acceptance checkmarks.
+4. At phone width check one shared prerequisite points to both dependents. Independent tasks get a checklist. Verify distinct checking, reopened and unverified marks and safe reasons.
+5. Repeat with Validator confirmed paused, then with no activation information. Missing feedback alone establishes neither acceptance nor a pause. Try an empty list and a denied read. Expect “no tasks” and “unavailable” respectively.
+6. Check the trace. After discovery and activation, expect only Todo list and necessary get reads. Fail on task edits, workflow changes, started work or Graphify calls.
 
 #### Skill authoring routes
 

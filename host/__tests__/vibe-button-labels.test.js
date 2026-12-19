@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { placeVibeLabels } from '../../web-ui/src/lib/vibe-label-layout.ts';
+import { placeVibeLabels, vibeCaptions } from '../../web-ui/src/lib/vibe-label-layout.ts';
 
 // 11px type × 1.5 line height + 2px top and bottom padding, rounded by offsetHeight.
 const controls = [43, 76, 43, 43].map((width, index) => ({ width, height: 21, x: 82 + index * 44, y: 380 }));
@@ -38,4 +38,35 @@ test('REQ-AGENT-346: keep captions inside pane edges and omit them rather than c
   assert.deepEqual(placeVibeLabels({ ...bounds, bottom: 24 }, controls), []);
   assert.deepEqual(placeVibeLabels({ ...bounds, left: 90 }, controls), []);
   assert.deepEqual(placeVibeLabels(bounds, controls.map(control => ({ ...control, width: 120 }))), []);
+});
+
+test('REQ-AGENT-346: two-line Tasks & Graphs fits above or below single-line neighbours', () => {
+  assert.deepEqual(vibeCaptions[0].split('\n'), ['Tasks &', 'Graphs']);
+  for (const width of [320, 390, 1280]) for (const step of [36, 44]) {
+    const labels = [64, 76, 43, 43].map((w, i) => ({ width: w, height: Math.round(vibeCaptions[i].split('\n').length * 16.5 + 4),
+      x: width - 260 + step * i, y: 200 }));
+    const placed = placeVibeLabels({ left: 6, right: width - 6, top: 46, bottom: 121 }, labels);
+    assert.equal(placed.length, 4);
+    for (const [i, a] of placed.entries()) {
+      assert.equal(a.left + a.lineX, labels[i].x);
+      assert.ok(a.top >= 46 && a.top + labels[i].height < 121);
+      for (const [j, b] of placed.entries()) if (i !== j) {
+        assert.ok(a.left + labels[i].width < b.left || b.left + labels[j].width < a.left ||
+          a.top + labels[i].height < b.top || b.top + labels[j].height < a.top);
+        if (b.top > a.top + labels[i].height) assert.ok(labels[i].x < b.left || labels[i].x > b.left + labels[j].width);
+      }
+    }
+  }
+});
+
+test('REQ-AGENT-346: wide branded labels stay clear at 120% on a narrow phone', () => {
+  const labels = [76, 91, 52, 52].map((width, i) => ({ width, height: i ? 25 : 45, x: 65 + i * 36, y: 200 }));
+  const positions = placeVibeLabels({ left: 6, right: 314, top: 20, bottom: 140 }, labels);
+  assert.equal(positions.length, 4);
+  for (const [i, a] of positions.entries()) for (const [j, b] of positions.entries()) {
+    if (i === j) continue;
+    assert.equal(a.left + a.lineX, labels[i].x);
+    if (b.top > a.top + labels[i].height) assert.ok(labels[i].x < b.left || labels[i].x > b.left + labels[j].width);
+    else if (a.top < b.top + labels[j].height) assert.ok(a.left + labels[i].width < b.left || b.left + labels[j].width < a.left);
+  }
 });

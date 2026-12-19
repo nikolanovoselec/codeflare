@@ -31,16 +31,16 @@ function fixture(t) {
   return { home, agentDir, cwd, pkg, prepare, entry: join(pkg, 'index.ts') };
 }
 
-// Release contract: exact runtime files from juicesharp/rpiv-mono#401 at 7fd368c0.
-test('REQ-AGENT-341: preparation produces the reviewed upstream runtime, twice, without changing the manifest', t => {
+// Release contract: juicesharp/rpiv-mono#401 at 7fd368c0 plus activation recovery.
+test('REQ-AGENT-341: preparation produces the reviewed runtime, twice, without changing the manifest', t => {
   const { pkg, prepare } = fixture(t);
   const manifest = digest(join(pkg, 'package.json'));
   for (let i = 0; i < 2; i++) {
     prepare();
     assert.equal(digest(join(pkg, 'package.json')), manifest);
     assert.equal(digest(join(pkg, 'todo.ts')), '99547d94999f8d0bd0052b30f83a553336b51f695bb0434e25d40209a9a3f2f7');
-    assert.equal(digest(join(pkg, 'index.ts')), 'e4056eab02fa40bcd9cd6a43a557edfe8d378c70d188c0dc1d2d691c57ba21dd');
-    assert.equal(digest(join(pkg, 'completion.ts')), '566fecb5c218d25e69ce53df3f592020f434ba9a012c70c31959a9d72c4f61a3');
+    assert.equal(digest(join(pkg, 'index.ts')), 'eac4b1d0951d769f1d57a10a539882589c78e7253504d8fb8fa3e1c64f327dad');
+    assert.equal(digest(join(pkg, 'completion.ts')), 'd1f55e997a3a98a849d35a4d7d59c099a8c577a3ea8cb066ddf02d49311fde00');
   }
 });
 
@@ -144,7 +144,12 @@ for (const stale of ['dispose', 'session_shutdown', 'session_tree', 'session_com
   });
 }
 
-test('REQ-AGENT-341 AC1–6: SDK codemode and the actual isolated Validator reconcile a delayed result on disk', async t => {
+test('REQ-AGENT-341 AC1–6: SDK codemode and the actual isolated Validator reconcile a delayed result on disk', t => exerciseDispatch(t, 'codemode'));
+for (const order of ['completion first', 'start first']) {
+  test(`REQ-AGENT-341 AC4: parallel SDK dispatch holds B with ${order}`, t => exerciseDispatch(t, order));
+}
+
+async function exerciseDispatch(t, order) {
   const { sdk, cwd, agentDir, home, entry } = await runtime(t);
   const { fauxProvider, fauxAssistantMessage, fauxToolCall } = await import(
     pathToFileURL(join(modules, '@earendil-works/pi-ai/dist/index.js')).href);
@@ -158,13 +163,15 @@ test('REQ-AGENT-341 AC1–6: SDK codemode and the actual isolated Validator reco
   copyFileSync(join(preseed, 'extensions/questionnaire-timeout-authorization.ts'), join(path, '../questionnaire-timeout-authorization.ts'));
   cpSync(join(preseed, 'extensions/todo-validator'), path, { recursive: true });
   writeFileSync(join(cwd, 'artifact.md'), 'Real persisted deliverable');
-  const settingsManager = sdk.SettingsManager.inMemory({ defaultTools: ['+codemode'], codemode: { mode: 'only' }, retry: { enabled: false } });
+  const settingsManager = sdk.SettingsManager.inMemory({ defaultTools: ['+codemode'], codemode: { mode: order === 'codemode' ? 'only' : 'on' }, retry: { enabled: false } });
   let agents;
+  const queued = Promise.withResolvers();
   const resourceLoader = new sdk.DefaultResourceLoader({
     cwd, agentDir, settingsManager, noExtensions: true, additionalExtensionPaths: [entry, join(path, 'index.ts')],
     noSkills: true, noContextFiles: true, noPromptTemplates: true, noThemes: true,
     extensionFactories: [sdk.createCodemodeExtension(), pi => {
       pi.on('session_start', (_event, ctx) => {
+        pi.events.on('codeflare:workflow:validator', event => { if (event.queued) queued.resolve(); });
         agents = controlledValidators(t, pi.events, ctx.sessionManager, { queued: true });
       });
     }],
@@ -180,16 +187,22 @@ test('REQ-AGENT-341 AC1–6: SDK codemode and the actual isolated Validator reco
     const request = 'Check my saved artifact.';
     const payload = { action: 'create', subject: 'A', metadata: { validation: { files: ['artifact.md'],
       criteria: [{ id: 'R', requirement: request, edges: ['empty file'], check: 'cat artifact.md' }] } } };
-    const code = `await tools.todo(${JSON.stringify(payload)});
+    const setup = `await tools.todo(${JSON.stringify(payload)});
       await tools.todo({action:'update',id:1,status:'in_progress'});
       await tools.bash({command:'cat artifact.md'});
+      await tools.todo({action:'create',subject:'B'});`;
+    const code = `${setup}
       await tools.todo({action:'update',id:1,status:'completed'});
-      await tools.todo({action:'create',subject:'B'});
       await tools.todo({action:'update',id:2,status:'in_progress'}); text('done');`;
-    faux.setResponses([fauxAssistantMessage(fauxToolCall('codemode', { code })), fauxAssistantMessage('Started B')]);
-    await session.prompt(`Parent secret sentinel. ${request}`);
+    const siblings = [fauxToolCall('todo', complete), fauxToolCall('todo', { ...complete, id: 2, status: 'in_progress' })];
+    if (order === 'start first') siblings.reverse();
+    const responses = order === 'codemode' ? [fauxAssistantMessage(fauxToolCall('codemode', { code }))]
+      : [fauxAssistantMessage(fauxToolCall('codemode', { code: setup })), fauxAssistantMessage(siblings)];
+    faux.setResponses([...responses, fauxAssistantMessage('Started B')]);
+    const turn = session.prompt(`Parent secret sentinel. ${request}`);
+    await Promise.race([queued.promise, turn]);
     const statuses = manager => snapshots(manager).at(-1)?.tasks.map(row => row.status);
-    assert.deepEqual(statuses(session.sessionManager), ['completed', 'in_progress']);
+    assert.deepEqual(statuses(session.sessionManager), ['completed', 'pending']);
     assert.deepEqual(agents.launches.map(agent => agent.type), ['todo-validator']);
     const [agent] = agents.launches;
     assert.equal(agents.service.getRecord(agent.id).status, 'queued');
@@ -201,11 +214,16 @@ test('REQ-AGENT-341 AC1–6: SDK codemode and the actual isolated Validator reco
     assert.equal(packet.criteria[0].requirement, request);
     assert.ok(packet.evidence.some(e => e.kind === 'receipt' && e.ok && e.output.trim() === 'Real persisted deliverable'));
     await agents.verdict(0, 'PARTIAL', 'Missing empty file check');
-    assert.deepEqual(statuses(session.sessionManager), ['pending', 'in_progress']);
-    assert.deepEqual(statuses(sdk.SessionManager.open(session.sessionFile, directory)), ['pending', 'in_progress']);
+    await turn;
+    if (order !== 'codemode') {
+      const denied = session.sessionManager.getBranch().filter(e => e.type === 'message' && e.message.role === 'toolResult' && e.message.isError);
+      assert.match(JSON.stringify(denied), /Codeflare policy.*#1/);
+    }
+    assert.deepEqual(statuses(session.sessionManager), ['pending', 'pending']);
+    assert.deepEqual(statuses(sdk.SessionManager.open(session.sessionFile, directory)), ['pending', 'pending']);
     assert.ok(session.sessionManager.getBranch().some(e => e.type === 'custom_message' && !e.display && /Missing empty file check/.test(e.content)));
   } finally {
     await session.extensionRunner.emit({ type: 'session_shutdown', reason: 'quit' });
     session.dispose();
   }
-});
+}

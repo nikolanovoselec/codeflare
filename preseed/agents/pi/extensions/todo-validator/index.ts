@@ -1,10 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { ExtensionAPI, ExtensionContext, SessionEntry } from '@earendil-works/pi-coding-agent';
-import { assess, evidenceProblem, checkCriteria, contractFor, buildPacket, captureBaseline, recoverBaseline, retainedBaseline, evidenceCurrent, proofIdentity, safeText, type Baseline, type Candidate, type Packet, type ObservedReceipt, type Task } from './packet.ts';
+import { assess, evidenceProblem, contractFor, buildPacket, captureBaseline, recoverBaseline, retainedBaseline, evidenceCurrent, proofIdentity, safeText, type Baseline, type Candidate, type Packet, type ObservedReceipt, type Task } from './packet.ts';
 
 const journal = 'codeflare:todo-validation';
 const native = 'rpiv-todo-state';
-const reducer = '../../npm/node_modules/@juicesharp/rpiv-todo/state/state-reducer.ts';
 const completion = '../../npm/node_modules/@juicesharp/rpiv-todo/completion.ts';
 const serviceKey = Symbol.for('codeflare.pi.validatorService');
 const gateKey = Symbol.for('codeflare.pi.validatorGate');
@@ -16,8 +15,7 @@ type ValidatorService = {
   abort(id: string): boolean;
 };
 type Guard = (candidate: Candidate) => { allow: false; reason: string } | { allow: true; onCommitted(reopen: () => boolean): void };
-type ApplyUpdate = (state: { tasks: Task[]; nextId: number }, action: 'update', params: Record<string, unknown>) => { op: { kind: string }; state: { tasks: Task[] } };
-type Register = (manager: Manager, guard: Guard) => () => void;
+type Register = (manager: Manager, guard: Guard, unresolved: (task: Task) => boolean) => () => void;
 const shared = globalThis as typeof globalThis & { [serviceKey]?: WeakMap<Manager, ValidatorService>; [gateKey]?: WeakMap<Manager, Gate> };
 const gates = shared[gateKey] ??= new WeakMap<Manager, Gate>();
 
@@ -25,7 +23,7 @@ type Feedback = { id: number; validation: 'checking' | 'accepted' | 'reopened' |
 // A revision hash invalidates proof without storing or reconstructing past tasks.
 type Checkpoint = { id: number; revision: string; baseline?: Baseline };
 type RecordEntry = { enabled: boolean; activation: string } | { checkpoint: Checkpoint } | { feedback: Feedback; attempt: string; version: string };
-type Attempt = { packet: Packet; dependencies: Task[]; version: string; reopen(): boolean; child?: string; service: ValidatorService; timeout?: ReturnType<typeof setTimeout>; running: boolean };
+type Attempt = { callId: string; settled: PromiseWithResolvers<void>; packet: Packet; dependencies: Task[]; version: string; reopen(): boolean; child?: string; service: ValidatorService; timeout?: ReturnType<typeof setTimeout>; running: boolean };
 type Snapshot = { tasks: Task[]; action: string; nextId: number };
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const open = (task: Task) => task.status === 'in_progress' || task.status === 'pending';
@@ -62,7 +60,7 @@ function notifyVerdict(ctx: ExtensionContext, task: Task, verdict: 'Accepted' | 
   ctx.ui.notify(`Validator · #${task.id} ${brief(task.subject, 52)} · ${verdict}${detail}`, verdict === 'Accepted' ? 'info' : 'warning');
 }
 
-function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | undefined, applyUpdate?: ApplyUpdate) {
+function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | undefined) {
   const { sessionManager: manager, cwd } = ctx;
   // Replay opt-ins on the same live branch across compaction, never across
   // session_start. Findings and checkout identities survive reentry.
@@ -71,6 +69,8 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
   const results = new Map<number, Feedback>();
   const versions = new Map<number, string>();
   const jobs = new Map<number, Attempt>();
+  // Pi preflights siblings before executing any of them, including nested tools.
+  const mutations = new Map<string, { action: string; completing?: number }>();
   const proof = new Map<number, Map<string, ObservedReceipt>>();
   // The feedback object identifies this particular verdict, even across identical retries.
   const notices = new Map<number, { content: string; verdict?: Feedback }>();
@@ -139,6 +139,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     const job = jobs.get(id);
     if (!job) return;
     jobs.delete(id);
+    job.settled.resolve();
     clearTimeout(job.timeout);
     if (job.child) job.service.abort(job.child);
     held = undefined;
@@ -147,6 +148,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
   }
   function stop(reopen: boolean) {
     notices.clear();
+    mutations.clear();
     held = undefined;
     for (const id of jobs.keys()) {
       cancel(id, reopen);
@@ -172,6 +174,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       reason = 'Evidence changed during validation. Verify the current deliverable again.';
     }
     jobs.delete(id);
+    job.settled.resolve();
     clearTimeout(job.timeout);
     if (!accepted) {
       held = undefined;
@@ -216,10 +219,10 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     }
   }
 
-  function launch(packet: Packet, task: Task, dependencies: Task[], reopen: () => boolean, service: ValidatorService) {
+  function launch(callId: string, packet: Packet, task: Task, dependencies: Task[], reopen: () => boolean, service: ValidatorService) {
     const { id } = packet.task;
     const version = digest(task);
-    const job: Attempt = { packet, dependencies, reopen, version, running: false, service };
+    const job: Attempt = { callId, settled: Promise.withResolvers<void>(), packet, dependencies, reopen, version, running: false, service };
     proof.delete(id);
     jobs.set(id, job);
     feedback({ id, validation: 'checking' }, packet.attempt, version);
@@ -262,8 +265,58 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     return checkpoint;
   }
 
+  function progressionBlock(id: number, callId?: string) {
+    const blocker = [...mutations.values()].find(m => m.completing)?.completing
+      ?? [...results.values()].find(row => row.validation !== 'accepted')?.id
+      ?? (callId && siblingCompletion(callId, id));
+    if (blocker && blocker !== id) return `Task progression is blocked by Codeflare policy until Validator accepts Todo #${blocker}.`;
+  }
+
+  function canDelete(task: Task) {
+    const result = results.get(task.id);
+    return task.status === 'completed' && (!result || (result.validation === 'accepted' && versions.get(task.id) === digest(task)));
+  }
+
+  function assistantCalls() {
+    const entry = manager.getBranch().findLast(e => e.type === 'message' && e.message.role === 'assistant');
+    return entry?.type === 'message' && entry.message.role === 'assistant' ? entry.message.content.filter(p => p.type === 'toolCall') : [];
+  }
+
+  // Pi exposes the complete assistant message before the first preflight.
+  // Inspect it before allowing a start that precedes a sibling completion.
+  function siblingCompletion(callId: string, id: number) {
+    const calls = assistantCalls();
+    if (!calls.some(call => call.id === callId)) return;
+    for (const call of calls) {
+      const args = call.arguments;
+      if (call.name === 'todo' && args?.action === 'update' && args.status === 'completed'
+        && typeof args.id === 'number' && args.id !== id) return args.id;
+    }
+  }
+
+  function taskPolicy(input: Record<string, unknown>, callId: string) {
+    const { action, status, id } = input;
+    if (action !== 'update' && action !== 'delete' && action !== 'clear') return;
+    const { tasks } = current(manager);
+    const task = tasks.find(t => t.id === id);
+    if (action === 'update' && (Object.keys(input).some(k => !['action', 'id', 'status', 'activeForm'].includes(k))
+      || (task?.status === 'completed' && input.activeForm !== undefined))) {
+      return 'Task modification is disabled by Codeflare policy while Validator is active. Ask the user to pause Validator for requirement changes.';
+    }
+    if (action === 'delete' || action === 'clear' || status === 'deleted') {
+      const allowed = action === 'clear' ? tasks.every(t => t.status === 'deleted' || canDelete(t)) : task && canDelete(task);
+      if (!allowed) return 'Deletion blocked by Codeflare policy. Only completed tasks that passed Validator or never required validation can be deleted.';
+      return;
+    }
+    if (typeof id === 'number' && (status === 'in_progress' || status === 'completed' || input.activeForm !== undefined)) {
+      return progressionBlock(id, callId);
+    }
+  }
+
   const admit: Guard = candidate => {
     const { id } = candidate.after;
+    const reason = progressionBlock(id);
+    if (reason) return { allow: false, reason };
     if (revision(candidate.before) !== revision(candidate.after)) {
       return { allow: false, reason: `Edit Todo #${id} separately, rerun its checks, then complete it.` };
     }
@@ -288,7 +341,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
         if (!previous) feedback({ id, validation: 'unverified', reason }, attempt, digest(candidate.before));
         return { allow: false, reason };
       }
-      return { allow: true, onCommitted: reopen => launch(packet, task, dependencies, reopen, service) };
+      return { allow: true, onCommitted: reopen => launch(candidate.toolCallId, packet, task, dependencies, reopen, service) };
     } catch (error) {
       const reason = error instanceof Error && error.name === 'EvidenceError' ? error.message :
         'Supply task criteria, readable proof and a fresh successful result for every declared check while in progress.';
@@ -349,10 +402,27 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     }
     publish();
   }
+  function unresolved(task: Task) {
+    const result = results.get(task.id);
+    if (!result || result.validation === 'accepted' || jobs.has(task.id)) return false;
+    const live = current(manager).tasks.find(row => row.id === task.id);
+    if (!live || digest(live) !== digest(task)) return false;
+    // The branch may have ended while checking, or been marked complete
+    // while paused after the check failed. Only the matching work can reopen.
+    return versions.get(task.id) === digest(task) || checkpoints.get(task.id)?.revision === revision(task);
+  }
   function activate() {
     ready = available();
     dispose?.();
-    dispose = enabled && available() ? register!(manager, admit) : undefined;
+    // A definition completed while paused skips the open-task reconciliation
+    // in changed(). Drop only findings superseded by that new definition.
+    if (results.size) for (const task of current(manager).tasks) {
+      const { id } = task;
+      if (task.status !== 'completed' || !results.has(id) || jobs.has(id)) continue;
+      const prior = checkpoints.get(id)?.revision;
+      if (prior && prior !== revision(task) && versions.get(id) !== digest(task)) invalidate(id);
+    }
+    dispose = enabled && available() ? register!(manager, admit, unresolved) : undefined;
     publish();
   }
   function restore() {
@@ -391,7 +461,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     hint(systemPrompt: string) {
       if (ready !== available()) activate();
       if (enabled && ready) return {
-        systemPrompt: systemPrompt + '\nTodo validation is on. Read ~/.pi/agent/skills/rpiv-todo/SKILL.md. Keep each Todo self-contained. Edit changed work on the same ID; add new work separately. Run current checks and continue while reviewed.',
+        systemPrompt: systemPrompt + '\nTodo validation is on. Read ~/.pi/agent/skills/rpiv-todo/SKILL.md. Keep each Todo self-contained. Add new work separately. Definitions are locked; ask the user to pause Validator for changes. Delete only completed tasks that passed or never needed validation. Run current checks. Submit completion alone and wait for acceptance before other work. Resolve reopened or unverified tasks first.',
       };
     },
     control(args: string) {
@@ -407,34 +477,30 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       const findings = command ? [] : [...results.values()].filter(r => r.reason).map(r => `#${r.id}: ${r.reason!.slice(0, 240)}`);
       ctx.ui.notify([`Validator ${state}.`, ...findings].join('\n'), available() ? 'info' : 'warning');
     },
+    endCall(callId: string) {
+      mutations.delete(callId);
+    },
+    async waitForVerdict(callId: string, signal?: AbortSignal) {
+      const job = [...jobs.values()].find(job => job.callId === callId);
+      if (!job) return;
+      const abort = () => { if (jobs.get(job.packet.task.id) === job) stop(true); };
+      if (signal?.aborted) abort();
+      else signal?.addEventListener('abort', abort, { once: true });
+      try { await job.settled.promise; }
+      finally { signal?.removeEventListener('abort', abort); }
+    },
     guard(name: string, callId: string, nested: boolean, input: Record<string, unknown>) {
-      if (enabled && name === 'todo' && input.action === 'update' && input.status !== 'completed'
-        && input.metadata && typeof input.metadata === 'object' && 'validation' in input.metadata) {
-        try { checkCriteria((input.metadata.validation as { criteria?: unknown } | null)?.criteria); }
-        catch (error) { return { block: true, reason: evidenceProblem(error) }; }
-      }
-      // RPIV completion is one-way. Validate the edit against a pending copy
-      // before spending the live attempt's exact-row reopen handle.
-      if (enabled && name === 'todo' && input.action === 'update' && typeof input.id === 'number' && input.status !== 'deleted') {
-        const job = jobs.get(input.id);
-        if (!job || !applyUpdate) return;
-        const state = snapshot(current(manager).entry);
-        const row = state?.tasks.find(task => task.id === input.id);
-        if (!state || !row || digest(row) !== job.version) return;
-        const pending: Task = { ...row, status: 'pending' };
-        const tasks = state.tasks.map(task => task === row ? pending : task);
-        const next = applyUpdate({ tasks, nextId: state.nextId }, 'update', input);
-        if (next.op.kind !== 'update') return;
-        const edited = next.state.tasks.find(task => task.id === row.id)!;
-        if (input.status !== 'pending' && revision(row) === revision(edited)) return;
-        if (input.status === 'completed') return { block: true, reason: `Edit Todo #${row.id} separately, then rerun its checks.` };
-        if (!job.reopen()) return;
-        cancel(input.id, false);
-        feedback({ id: input.id, validation: 'unverified', reason: interrupted }, job.packet.attempt, digest(pending));
+      if (enabled && name === 'todo' && typeof input.action === 'string' && !['list', 'get'].includes(input.action)) {
+        if (input.action === 'clear' ? mutations.size : [...mutations.values()].some(m => m.action === 'clear')) {
+          return { block: true, reason: 'Codeflare policy requires clearing tasks separately from other changes.' };
+        }
+        const reason = taskPolicy(input, callId);
+        if (reason) return { block: true, reason };
+        const completing = input.action === 'update' && input.status === 'completed' && typeof input.id === 'number' ? input.id : undefined;
+        mutations.set(callId, { action: input.action, completing });
       }
       if (!enabled || name !== 'goal_complete') return;
-      const entry = manager.getBranch().findLast(e => e.type === 'message' && e.message.role === 'assistant');
-      const calls = entry?.type === 'message' && entry.message.role === 'assistant' ? entry.message.content.filter(p => p.type === 'toolCall') : [];
+      const calls = assistantCalls();
       if (nested || calls.length !== 1 || calls[0].id !== callId) return { block: true, reason: 'Finish Todo work first, then call goal_complete alone.' };
     },
     todo(details?: Snapshot & { params?: { id?: number; status?: string }; error?: string }) {
@@ -536,11 +602,7 @@ export default function todoValidator(pi: ExtensionAPI) {
     if (pi.getAllTools().some(tool => tool.name === 'ask_parent')) return;
     let register: Register | undefined;
     try { register = (await import(completion)).registerTodoCompletionGuard; } catch { /* Older image. */ }
-    let applyUpdate: ApplyUpdate | undefined;
-    if (register) {
-      try { applyUpdate = (await import(reducer)).applyTaskMutation; } catch { /* No pending edits without native validation. */ }
-    }
-    owner = session(pi, ctx, typeof register === 'function' ? register : undefined, applyUpdate);
+    owner = session(pi, ctx, typeof register === 'function' ? register : undefined);
     for (const [key, state] of workflow.get(ctx.sessionManager) ?? []) owner.workflow(key, state);
   });
   pi.events.on('codeflare:validator-service-ready', manager => {
@@ -561,8 +623,11 @@ export default function todoValidator(pi: ExtensionAPI) {
   pi.on('tool_execution_start', event => {
     if (event.toolName === 'bash') owner?.starting((event.args as { command?: unknown })?.command);
   });
-  pi.on('tool_result', event => {
+  pi.on('tool_execution_end', event => owner?.endCall(event.toolCallId));
+  pi.on('tool_result', async (event, ctx) => {
     if (event.toolName === 'todo') {
+      owner?.endCall(event.toolCallId);
+      await owner?.waitForVerdict(event.toolCallId, ctx.signal);
       const text = owner?.todo(event.details as Snapshot);
       if (text && !event.isError) return { content: [...event.content, { type: 'text' as const, text }] };
       return;

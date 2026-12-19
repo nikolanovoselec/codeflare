@@ -752,3 +752,17 @@
     padding-inline: clamp(0px, 50vw - 164px, 12px);
   }
 }
+
+.codeflare-workflow-tip {
+  position: fixed;
+  z-index: 1000;
+  box-sizing: border-box;
+  max-width: min(250px, 100vw - 8px);
+  padding: 6px 10px;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 90%);
+  color: white;
+  font: 500 var(--pi-control-font-size)/1.4 var(--pi-control-font-family);
+  text-align: center;
+  pointer-events: none;
+}

@@ -61,7 +61,7 @@ describe('REQ-AGENT-346: Vibe workflow labels', () => {
     const editor = shell.querySelector('prompt-editor')!.attachShadow({ mode: 'open' });
     editor.innerHTML = '<div class="editor-input"><div class="cm-content" tabindex="0" contenteditable="true">my draft</div></div>'
       + '<button data-composer-action="thinking">Reasoning</button>'
-      + ['Todo', 'Validator', 'Loop', 'Goal'].map(name => `<button class="codeflare-workflow-button" aria-label="${name}" aria-pressed="false"></button>`).join('')
+      + ['Tasks & Graphs', 'Validator', 'Loop', 'Goal'].map(name => `<button class="codeflare-workflow-button" aria-label="${name}" aria-pressed="false"></button>`).join('')
       + '<button>Send</button><button>Stop</button>';
     const input = editor.querySelector<HTMLElement>('.cm-content')!;
     const buttons = Array.from(editor.querySelectorAll<HTMLButtonElement>('.codeflare-workflow-button'));
@@ -92,18 +92,19 @@ describe('REQ-AGENT-346: Vibe workflow labels', () => {
     const { load, view, input, editor, shell } = prepareComposer(width);
     load();
     await vi.advanceTimersByTimeAsync(32);
-    for (const name of ['Task', 'Validator', 'Loop', 'Goal']) expect(screen.getByText(name)).toBeVisible();
+    for (const name of ['Tasks & Graphs', 'Validator', 'Loop', 'Goal']) expect(screen.getByText(name)).toBeVisible();
+    expect(screen.getByText('Tasks & Graphs').textContent).toBe('Tasks &\nGraphs');
     expect(editor.activeElement).toBeNull();
     expect(input.textContent).toBe('my draft');
     // Routine Chat updates must neither prolong the hint nor replay it.
     shell.querySelector('main')!.classList.add('updated');
     await vi.advanceTimersByTimeAsync(2967);
-    expect(screen.getByText('Task')).toBeVisible();
+    expect(screen.getByText('Tasks & Graphs')).toBeVisible();
     await vi.advanceTimersByTimeAsync(1);
-    expect(screen.queryByText('Task')).toBeNull();
+    expect(screen.queryByText('Tasks & Graphs')).toBeNull();
     shell.querySelector('main')!.classList.remove('updated');
     await vi.advanceTimersByTimeAsync(32);
-    expect(screen.queryByText('Task')).toBeNull();
+    expect(screen.queryByText('Tasks & Graphs')).toBeNull();
     view.unmount();
   });
 
@@ -114,18 +115,18 @@ describe('REQ-AGENT-346: Vibe workflow labels', () => {
     const history = Object.assign(shell.querySelector('chat-view')!, { sessionId: 'native-pi-a', historyReady: false });
     load();
     await vi.advanceTimersByTimeAsync(3500);
-    expect(screen.queryByText('Task')).toBeNull();
+    expect(screen.queryByText('Tasks & Graphs')).toBeNull();
     doc.documentElement.removeAttribute('data-pi-web-loading');
     await vi.advanceTimersByTimeAsync(100);
-    expect(screen.queryByText('Task')).toBeNull();
+    expect(screen.queryByText('Tasks & Graphs')).toBeNull();
     buttons[3].remove();
     history.historyReady = true;
     doc.dispatchEvent(new Event('codeflare-transcript-readiness'));
     await vi.advanceTimersByTimeAsync(3500);
-    expect(screen.queryByText('Task')).toBeNull();
+    expect(screen.queryByText('Tasks & Graphs')).toBeNull();
     editor.append(buttons[3]);
     await vi.advanceTimersByTimeAsync(32);
-    expect(screen.getByText('Task')).toBeVisible();
+    expect(screen.getByText('Tasks & Graphs')).toBeVisible();
     expect(editor.activeElement).toBeNull();
     view.unmount();
   });
@@ -136,14 +137,14 @@ describe('REQ-AGENT-346: Vibe workflow labels', () => {
     frame.getBoundingClientRect = () => new DOMRect();
     load();
     await vi.advanceTimersByTimeAsync(5000);
-    const hint = screen.queryByText('Task');
+    const hint = screen.queryByText('Tasks & Graphs');
     if (hint) expect(hint).not.toBeVisible();
     frame.getBoundingClientRect = measured;
     resize(0);
     await vi.advanceTimersByTimeAsync(2999);
-    expect(screen.getByText('Task')).toBeVisible();
+    expect(screen.getByText('Tasks & Graphs')).toBeVisible();
     await vi.advanceTimersByTimeAsync(1);
-    expect(screen.queryByText('Task')).toBeNull();
+    expect(screen.queryByText('Tasks & Graphs')).toBeNull();
     view.unmount();
   });
 
@@ -154,7 +155,7 @@ describe('REQ-AGENT-346: Vibe workflow labels', () => {
     startup.setAttribute('inert', '');
     load();
     await vi.advanceTimersByTimeAsync(6000);
-    expect(screen.queryByText('Task')).toBeNull();
+    expect(screen.queryByText('Tasks & Graphs')).toBeNull();
     startup.removeAttribute('inert');
     await vi.advanceTimersByTimeAsync(32);
     expect(screen.getByText('Goal')).toBeVisible();
@@ -184,7 +185,7 @@ describe('REQ-AGENT-346: Vibe workflow labels', () => {
     header.getBoundingClientRect = () => settled;
     load();
     await vi.advanceTimersByTimeAsync(3500);
-    expect(screen.queryByText('Task')).toBeNull();
+    expect(screen.queryByText('Tasks & Graphs')).toBeNull();
     pane.setAttribute('inert', '');
     header.remove();
     await vi.advanceTimersByTimeAsync(32);
@@ -193,18 +194,18 @@ describe('REQ-AGENT-346: Vibe workflow labels', () => {
     header.getBoundingClientRect = () => new DOMRect(0, settled.top + 8, 800, 48);
     pane.removeAttribute('inert');
     await vi.advanceTimersByTimeAsync(32);
-    for (const name of ['Task', 'Validator', 'Loop', 'Goal']) {
+    for (const name of ['Tasks & Graphs', 'Validator', 'Loop', 'Goal']) {
       const label = screen.getByText(name);
       expect(label).toBeVisible();
       expect(parseFloat(label.style.top) + label.offsetHeight).toBeLessThan(settled.top);
     }
     header.getBoundingClientRect = () => settled;
     await vi.advanceTimersByTimeAsync(2967);
-    expect(screen.getByText('Task')).toBeVisible();
+    expect(screen.getByText('Tasks & Graphs')).toBeVisible();
     expect(chatFrame()).toBe(frame);
     expect(editor.activeElement).toBeNull();
     await vi.advanceTimersByTimeAsync(1);
-    expect(screen.queryByText('Task')).toBeNull();
+    expect(screen.queryByText('Tasks & Graphs')).toBeNull();
     view.unmount();
   });
 
@@ -213,26 +214,26 @@ describe('REQ-AGENT-346: Vibe workflow labels', () => {
     background(true);
     load();
     await vi.advanceTimersByTimeAsync(3500);
-    expect(screen.queryByText('Task')).toBeNull();
+    expect(screen.queryByText('Tasks & Graphs')).toBeNull();
     background(false);
     await vi.advanceTimersByTimeAsync(2000);
-    expect(screen.getByText('Task')).toBeVisible();
+    expect(screen.getByText('Tasks & Graphs')).toBeVisible();
     background(true);
-    expect(screen.queryByText('Task')).toBeNull();
+    expect(screen.queryByText('Tasks & Graphs')).toBeNull();
     background(false);
     await vi.advanceTimersByTimeAsync(2999);
-    expect(screen.getByText('Task')).toBeVisible();
+    expect(screen.getByText('Tasks & Graphs')).toBeVisible();
     await vi.advanceTimersByTimeAsync(1);
-    expect(screen.queryByText('Task')).toBeNull();
+    expect(screen.queryByText('Tasks & Graphs')).toBeNull();
     saveSettings({ showButtonLabels: false });
     background(true);
     background(false);
     await vi.advanceTimersByTimeAsync(32);
-    expect(screen.queryByText('Task')).toBeNull();
+    expect(screen.queryByText('Tasks & Graphs')).toBeNull();
     saveSettings({ showButtonLabels: true });
     window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
     await vi.advanceTimersByTimeAsync(32);
-    expect(screen.getByText('Task')).toBeVisible();
+    expect(screen.getByText('Tasks & Graphs')).toBeVisible();
     view.unmount();
   });
 
@@ -240,10 +241,10 @@ describe('REQ-AGENT-346: Vibe workflow labels', () => {
     const { input, buttons, focus, resize, load, view } = prepareComposer();
     load();
     await vi.advanceTimersByTimeAsync(3000);
-    expect(screen.queryByText('Task')).toBeNull();
+    expect(screen.queryByText('Tasks & Graphs')).toBeNull();
     focus();
     await vi.advanceTimersByTimeAsync(32);
-    const captions = ['Task', 'Validator', 'Loop', 'Goal'].map(name => screen.getByText(name));
+    const captions = ['Tasks & Graphs', 'Validator', 'Loop', 'Goal'].map(name => screen.getByText(name));
     for (const caption of captions) {
       expect(caption).toBeVisible();
       expect(caption.closest('[aria-hidden="true"]')).not.toBeNull();
@@ -254,13 +255,13 @@ describe('REQ-AGENT-346: Vibe workflow labels', () => {
     await vi.advanceTimersByTimeAsync(1000);
     resize(330);
     await vi.advanceTimersByTimeAsync(1200);
-    expect(screen.getByText('Task').style.top).not.toBe(initial);
-    expect(buttons[0]).toHaveAccessibleName('Todo');
+    expect(screen.getByText('Tasks & Graphs').style.top).not.toBe(initial);
+    expect(buttons[0]).toHaveAccessibleName('Tasks & Graphs');
     expect(buttons[1]).toHaveAttribute('aria-pressed', 'false');
     expect(input.getRootNode()).toHaveProperty('activeElement', input);
     expect(input.textContent).toBe('my draft');
     await vi.advanceTimersByTimeAsync(900);
-    expect(screen.queryByText('Task')).toBeNull();
+    expect(screen.queryByText('Tasks & Graphs')).toBeNull();
     view.unmount();
   });
 
@@ -269,7 +270,7 @@ describe('REQ-AGENT-346: Vibe workflow labels', () => {
     view.container.querySelector('header')!.getBoundingClientRect = () => new DOMRect(0, 212, 800, 48);
     load();
     await vi.advanceTimersByTimeAsync(32);
-    const task = screen.getByText('Task');
+    const task = screen.getByText('Tasks & Graphs');
     expect(task).toBeVisible();
     expect(parseFloat(task.style.top) + task.offsetHeight).toBeLessThan(212);
     expect(parseFloat(task.style.left)).toBeGreaterThan(480);
@@ -286,10 +287,10 @@ describe('REQ-AGENT-346: Vibe workflow labels', () => {
     buttons.forEach((button, index) => { button.getBoundingClientRect = () => new DOMRect(100 + 44 * index, 382, 44, 44); });
     load();
     await vi.advanceTimersByTimeAsync(32);
-    expect(parseFloat(screen.getByText('Task').style.top)).toBeGreaterThan(94);
-    expect(parseFloat(screen.getByText('Task').style.top)).toBeLessThan(344);
+    expect(parseFloat(screen.getByText('Tasks & Graphs').style.top)).toBeGreaterThan(94);
+    expect(parseFloat(screen.getByText('Tasks & Graphs').style.top)).toBeLessThan(344);
     fireEvent.pointerDown(buttons[0], { composed: true });
-    expect(screen.queryByText('Task')).toBeNull();
+    expect(screen.queryByText('Tasks & Graphs')).toBeNull();
     view.unmount();
   });
 
@@ -298,38 +299,38 @@ describe('REQ-AGENT-346: Vibe workflow labels', () => {
     saveSettings({ showButtonLabels: false });
     load();
     await vi.advanceTimersByTimeAsync(32);
-    expect(screen.queryByText('Task')).toBeNull();
+    expect(screen.queryByText('Tasks & Graphs')).toBeNull();
     focus();
     resize(300);
     await vi.advanceTimersByTimeAsync(32);
-    expect(screen.queryByText('Task')).toBeNull();
+    expect(screen.queryByText('Tasks & Graphs')).toBeNull();
     resize(0);
     saveSettings({ showButtonLabels: true });
     resize(300);
     await vi.advanceTimersByTimeAsync(32);
-    expect(screen.getByText('Task')).toBeInTheDocument();
+    expect(screen.getByText('Tasks & Graphs')).toBeInTheDocument();
     fireEvent.input(input, { composed: true });
     resize(310);
     await vi.advanceTimersByTimeAsync(32);
-    expect(screen.queryByText('Task')).toBeNull();
+    expect(screen.queryByText('Tasks & Graphs')).toBeNull();
     focus();
     await vi.advanceTimersByTimeAsync(32);
-    expect(screen.getByText('Task')).toBeInTheDocument();
+    expect(screen.getByText('Tasks & Graphs')).toBeInTheDocument();
     const main = shell.querySelector('main')!;
     main.className = 'files-view';
     await vi.advanceTimersByTimeAsync(32);
-    expect(screen.queryByText('Task')).toBeNull();
+    expect(screen.queryByText('Tasks & Graphs')).toBeNull();
     focus();
     await vi.advanceTimersByTimeAsync(32);
-    expect(screen.queryByText('Task')).toBeNull();
+    expect(screen.queryByText('Tasks & Graphs')).toBeNull();
     input.blur();
     main.className = 'chat-view';
     await vi.advanceTimersByTimeAsync(32);
-    expect(screen.getByText('Task')).toBeInTheDocument();
+    expect(screen.getByText('Tasks & Graphs')).toBeInTheDocument();
     view.unmount();
     focus();
     await vi.advanceTimersByTimeAsync(32);
-    expect(screen.queryByText('Task')).toBeNull();
+    expect(screen.queryByText('Tasks & Graphs')).toBeNull();
   });
 });
 

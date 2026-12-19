@@ -22,9 +22,11 @@ async function submit(h) {
   writeFileSync(join(h.cwd, 'result.md'), 'Send clipped');
   await h.session.prompt('/validator resume');
   assert.equal(h.workflow().state, 'enabled');
-  await h.run(create, { ...start, description: 'Portrait layout' }, check, done,
-    { action: 'create', subject: 'SIBLING_WORK' }, { action: 'update', id: 2, status: 'in_progress' });
-  assert.deepEqual(statuses(h), [[1, 'completed'], [2, 'in_progress']]);
+  h.turn = h.run({ ...create, description: 'Portrait layout' }, start, { action: 'create', subject: 'SIBLING_WORK' }, check, done);
+  await h.request(0);
+  await tick();
+  assert.notEqual(h.session.getLastAssistantText(), 'PARENT_REPLY');
+  assert.deepEqual(statuses(h), [[1, 'completed'], [2, 'pending']]);
   assert.equal(feedback(h).validation, 'checking');
 }
 
@@ -109,21 +111,23 @@ for (const replacement of ['missing', 'project alias', 'changed policy']) {
   });
 }
 
-for (const mode of ['tui', 'rpc']) test(`REQ-AGENT-341 AC2/3/4 and REQ-AGENT-352: visible Pi verdict reopens A, a fresh child accepts A while B stays active (${mode})`,
+for (const mode of ['tui', 'rpc']) test(`REQ-AGENT-341 AC2/3/4 and REQ-AGENT-352: visible Pi verdict reopens A, a fresh child accepts A before B starts (${mode})`,
   { timeout: 30_000 }, async t => {
     const h = await nativeValidator(t, mode);
     await submit(h);
     const first = await inspect(h, 0, 'Send clipped');
     const sibling = structuredClone(h.tasks()[1]);
     const rejected = await deliver(h, first, 'UNSATISFIED', 'Send clips at 360px');
-    assert.deepEqual(statuses(h), [[1, 'pending'], [2, 'in_progress']]);
+    await h.turn;
+    assert.deepEqual(statuses(h), [[1, 'pending'], [2, 'pending']]);
     assert.deepEqual(h.tasks()[1], sibling);
     assert.equal(feedback(h).validation, 'reopened');
     assert.match(feedback(h).reason, /Fit.*Send clips at 360px/);
 
     writeFileSync(join(h.cwd, 'result.md'), 'Send fits');
     h.session.setThinkingLevel('low');
-    await h.run(start, check, done);
+    h.turn = h.run(start, check, done);
+    await h.request(1);
     assert.deepEqual(h.tasks()[1], sibling);
     const second = await inspect(h, 1, 'Send fits');
     assert.notEqual(second.agent.id, first.agent.id);
@@ -136,9 +140,12 @@ for (const mode of ['tui', 'rpc']) test(`REQ-AGENT-341 AC2/3/4 and REQ-AGENT-352
     await tick();
     assert.equal(feedback(h).validation, 'checking');
     await deliver(h, second, 'SATISFIED', 'Send is reachable');
+    await h.turn;
     assert.equal(feedback(h).validation, 'accepted');
-    assert.deepEqual(statuses(h), [[1, 'completed'], [2, 'in_progress']]);
+    assert.deepEqual(statuses(h), [[1, 'completed'], [2, 'pending']]);
     assert.deepEqual(h.tasks()[1], sibling);
+    await h.run({ ...start, id: 2 });
+    assert.deepEqual(statuses(h), [[1, 'completed'], [2, 'in_progress']]);
     assert.deepEqual(h.service.listAgents().map(r => r.id).sort(), [first.agent.id, second.agent.id].sort());
     assert.deepEqual(h.requests.map(r => r.sessionId), [first.request.sessionId, second.request.sessionId]);
     const visible = h.notifications.filter(n => n.message.includes('#1'));
@@ -168,5 +175,6 @@ test('REQ-AGENT-341 AC6: another native child returning a valid verdict for the 
     await tick();
     assert.equal(feedback(h).validation, 'reopened');
     assert.match(feedback(h).reason, /Still clipped/);
-    assert.deepEqual(statuses(h), [[1, 'pending'], [2, 'in_progress']]);
+    await h.turn;
+    assert.deepEqual(statuses(h), [[1, 'pending'], [2, 'pending']]);
   });
