@@ -285,8 +285,10 @@
 }
 
 :host(conversation-layout) .activity-dock:not(.codeflare-agents) > .codeflare-agent-count {
-  flex-shrink: 0.2;
-  min-inline-size: min(16ch, 60%);
+  /* Truncate long commands first, leaving room for the foreground label. */
+  flex-shrink: 0;
+  box-sizing: border-box;
+  max-inline-size: 80%;
   border-inline-start: 1px solid var(--pi-success);
   padding-inline-start: 5px;
 }

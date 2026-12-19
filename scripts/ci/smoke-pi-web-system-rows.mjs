@@ -3952,12 +3952,13 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   await until('idle composer shows background work', agentBadge, text => text === '2 agents running · 1 queued');
   await page(`window.savedActivity = ${activityRoot}.host.activity;
     ${activityRoot}.host.activity = { phase: 'active', label: 'running tool', detail: 'bash' }`);
-  const sharedActivity = () => page(`(() => {
+  const sharedActivity = (label = 'bash') => page(`(() => {
     const docks = ${activityRoot}.querySelectorAll('.activity-dock');
     const foreground = docks[0]?.querySelector('.activity-text:not(.codeflare-agent-count)');
     const count = docks[0]?.querySelector('.codeflare-agent-count');
-    return docks.length === 1 && foreground?.checkVisibility() && foreground.clientWidth > 0 && foreground.textContent.includes('bash')
-      && count?.checkVisibility() && count.clientWidth >= count.scrollWidth ? count.textContent : null;
+    return docks.length === 1 && foreground?.checkVisibility() && foreground.clientWidth > 0
+      && foreground.textContent.includes(${JSON.stringify(label)}) && count?.checkVisibility()
+      && count.clientWidth > 0 && count.clientWidth >= count.scrollWidth ? count.textContent : null;
   })()`);
   await until('one badge keeps the tool and background count visible', sharedActivity, text => text === '2 agents running · 1 queued');
   await page(`document.documentElement.dataset.codeflareAgents = '1 agent running'`);
@@ -3970,6 +3971,12 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   await page(`document.documentElement.dataset.codeflareAgents = '1 agent running';
     ${activityRoot}.host.activity = window.savedActivity; delete window.savedActivity`);
   await until('idle composer keeps the remaining agent', agentBadge, text => text === '1 agent running');
+  // A continuing CI monitor sends no new count when parent compaction ends.
+  await page(`window.beforeCompact = ${activityRoot}.host.status;
+    ${activityRoot}.host.status = { ...window.beforeCompact, isCompacting: true }`);
+  await until('compaction shares the badge with the last agent', () => sharedActivity('compacting'), text => text === '1 agent running');
+  await page(`${activityRoot}.host.status = window.beforeCompact; delete window.beforeCompact`);
+  await until('the same agent remains visible after compaction', agentBadge, text => text === '1 agent running');
   await page(`delete document.documentElement.dataset.codeflareAgents`);
   await until('settled agents leave no badge', agentBadge, text => text === null);
 
@@ -4041,6 +4048,8 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           ${activityRoot}.host.activity = { phase: 'active', label: 'running tool', detail: 'bash ' + 'long command '.repeat(30) };
           document.documentElement.dataset.codeflareAgents = '1 agent running'`);
         await until('foreground and single agent fit at ' + width, sharedActivity, text => text === '1 agent running');
+        await page(`document.documentElement.dataset.codeflareAgents = '2 agents running · 1 queued'`);
+        await until('foreground and mixed counts fit at ' + width, sharedActivity, text => text === '2 agents running · 1 queued');
         await page(`delete document.documentElement.dataset.codeflareAgents;
           ${activityRoot}.host.activity = window.savedActivity; delete window.savedActivity`);
         const geometry = await page(`(async () => {
@@ -5240,7 +5249,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       await page(`document.documentElement.dataset.codeflareAgents = '1 agent running · 2 queued'`);
       await until('silent streaming shows both activities with Events hidden', () => page(`(() => {
         const dock = ${activityRoot}.querySelector('.activity-dock');
-        const foreground = dock?.querySelector('.activity-text');
+        const foreground = dock?.querySelector('.activity-text:not(.codeflare-agent-count)');
         const count = dock?.querySelector('.codeflare-agent-count');
         return foreground?.checkVisibility() && foreground.clientWidth > 0 && !!foreground.textContent.trim()
           && count?.checkVisibility() && count.textContent === '1 agent running · 2 queued' && !(${eventsToggle}).matches('[aria-pressed="true"]');

@@ -233,6 +233,11 @@ test('REQ-AGENT-334: Vibe counts only live background work through resume and se
   first.status = 'running';
   f.emit('subagents:resuming', first);
   assert.deepEqual(counts(), [1, 0]);
+  // Force a fresh workflow snapshot without another agent event.
+  f.commitTodoEntry(todoEntry({ id: 1, subject: 'Wait for CI', status: 'in_progress', blockedBy: [] }));
+  f.emit('session_compact', {});
+  assert.equal(f.workflow().todo, 'active');
+  assert.deepEqual(counts(), [1, 0], 'the last running agent survives compaction');
   first.status = 'completed';
   f.emit('subagents:resumed', first);
   assert.deepEqual(counts(), [undefined, undefined]);
