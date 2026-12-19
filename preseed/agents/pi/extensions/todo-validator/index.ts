@@ -198,11 +198,22 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     }).then(() => { if (!job.running) failed(); }, failed);
   }
 
+  function invalidate(id: number) {
+    proof.delete(id);
+    notices.delete(id);
+    results.delete(id);
+    versions.delete(id);
+  }
+
   function checkpointFor(task: Task) {
     const checkpoint = checkpoints.get(task.id);
     if (checkpoint?.baseline) {
       const baseline = recoverBaseline(cwd, task, checkpoint.baseline);
       if (baseline !== checkpoint.baseline) {
+        // The Todo may have changed while its original checkout was unavailable.
+        const currentRevision = revision(task);
+        if (checkpoint.revision !== currentRevision) invalidate(task.id);
+        checkpoint.revision = currentRevision;
         checkpoint.baseline = baseline;
         save({ checkpoint });
       }
@@ -216,12 +227,12 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       return { allow: false, reason: `Edit Todo #${id} separately, rerun its checks, then complete it.` };
     }
     const schedule = queue();
-    const previous = results.get(id)?.reason;
-    const receipts = [...(proof.get(id)?.values() ?? [])];
     const attempt = randomUUID();
     try {
       const task = candidate.after;
       const checkpoint = checkpointFor(task);
+      const previous = results.get(id)?.reason;
+      const receipts = [...(proof.get(id)?.values() ?? [])];
       if (!schedule || !checkpoint?.baseline || checkpoint.revision !== revision(task)) {
         if (previous) return { allow: false, reason: previous };
         throw new Error('Missing contract');
@@ -240,10 +251,25 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     } catch (error) {
       const reason = error instanceof Error && error.name === 'EvidenceError' ? error.message :
         'Supply task criteria, readable proof and a fresh successful result for every declared check while in progress.';
-      if (previous !== reason) feedback({ id, validation: 'unverified', reason }, attempt, digest(candidate.before));
+      if (results.get(id)?.reason !== reason) feedback({ id, validation: 'unverified', reason }, attempt, digest(candidate.before));
       return { allow: false, reason };
     }
   };
+
+  function prunePaused(task: Task) {
+    const prior = checkpoints.get(task.id)?.baseline;
+    // Positional records must pass recovery before any per-path changes.
+    if (!prior || 'files' in prior || 'scope' in prior) return;
+    let files: string[];
+    try { files = contractFor(cwd, task).files; } catch { return; }
+    const baseline = retainedBaseline(files, prior);
+    if (Object.keys(baseline).length === Object.keys(prior).length) return;
+    // Leave the revision unbound so resume captures additions even after a revert.
+    const checkpoint = { id: task.id, revision: '', baseline };
+    invalidate(task.id);
+    checkpoints.set(task.id, checkpoint);
+    save({ checkpoint });
+  }
 
   function changed() {
     const { tasks } = current(manager);
@@ -253,7 +279,8 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       const task = rows.get(id);
       if (!task) {
         cancel(id, false);
-        checkpoints.delete(id); results.delete(id); versions.delete(id); proof.delete(id); notices.delete(id);
+        checkpoints.delete(id);
+        invalidate(id);
       } else if ((jobs.has(id) || results.get(id)?.validation === 'accepted') && digest(task) !== versions.get(id)) {
         cancel(id, false);
         feedback({ id, validation: 'unverified', reason: interrupted }, randomUUID(), digest(task));
@@ -271,10 +298,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       }
       const checkpoint: Checkpoint = { id, revision: revision(task), baseline: prior?.baseline };
       if (prior?.revision === checkpoint.revision) continue;
-      proof.delete(id);
-      notices.delete(id);
-      results.delete(id);
-      versions.delete(id);
+      invalidate(id);
       try {
         if (prior?.baseline) checkpoint.baseline = retainedBaseline(contractFor(cwd, task).files, prior.baseline);
         checkpoint.baseline = captureBaseline(cwd, task, checkpoint.baseline);
@@ -373,6 +397,10 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       if (nested || calls.length !== 1 || calls[0].id !== callId) return { block: true, reason: 'Finish Todo work first, then call goal_complete alone.' };
     },
     todo(details?: Snapshot & { params?: { id?: number; status?: string }; error?: string }) {
+      if (!enabled && details?.action === 'update' && !details.error && Array.isArray(details.tasks)) {
+        const task = details.tasks.find(t => t.id === details.params?.id);
+        if (task && open(task)) prunePaused(task);
+      }
       if (enabled || results.size) changed();
       if (!enabled || !details || details.error || !Array.isArray(details.tasks)) return;
       const { action, params } = details;
@@ -409,7 +437,6 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       if (!enabled || typeof command !== 'string') return;
       for (const task of current(manager).tasks) {
         if (task.status !== 'in_progress') continue;
-        const receipts = proof.get(task.id) ?? new Map();
         try {
           const { criteria, files } = contractFor(cwd, task);
           if (!criteria.some(c => c.check === command)) continue;
@@ -423,6 +450,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
             feedback({ id: task.id, validation: 'unverified', reason: 'Unsafe check output.' }, id, digest(task));
             continue;
           }
+          const receipts = proof.get(task.id) ?? new Map();
           const baseline = structuredClone(checkpoint.baseline);
           const artifacts = proofIdentity(cwd, task, baseline);
           if (digest(baseline) !== digest(checkpoint.baseline)) {

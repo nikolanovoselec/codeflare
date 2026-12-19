@@ -234,6 +234,41 @@ test('REQ-AGENT-349 AC1/2: mixed edits bind only new paths at the new HEAD and f
   assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
 });
 
+test('REQ-AGENT-349 AC1/2: a paused removal ends the binding even when the same file list returns', async t => {
+  const h = await fixture(t);
+  const path = join(h.cwd, 'extra.md');
+  git(h.cwd, 'init', '-q');
+  writeFileSync(path, 'Original extra');
+  git(h.cwd, 'add', 'extra.md');
+  commit(h.cwd);
+  await h.prepare();
+  const declare = files => h.call({ action: 'update', id: 1, metadata: { validation: { files, criteria: [criterion] } } });
+  const both = ['result.md', 'extra.md'];
+  await declare(both);
+  await h.control('pause');
+  await declare(['result.md']);
+  writeFileSync(path, 'Reintroduced extra');
+  git(h.cwd, 'commit', '-qam', 'Change both files during pause');
+  await declare(both);
+  writeFileSync(path, 'At resume');
+  git(h.cwd, 'commit', '-qam', 'Change extra before resume');
+  await run(h);
+  await h.emit('session_compact');
+  assert.equal(h.requests.length, 0);
+  await h.control('resume');
+  writeFileSync(path, 'After resume');
+  git(h.cwd, 'commit', '-qam', 'Change extra before proof');
+  await run(h);
+  await h.call(done);
+  await tick();
+  const files = h.packet(0).evidence.filter(e => e.kind === 'file');
+  assert.deepEqual(files.map(f => [f.path, f.contents[f.base.oid]]), [
+    ['result.md', 'Original phone layout'], ['extra.md', 'At resume'],
+  ]);
+  await h.settle(0, true);
+  assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
+});
+
 // Persist the positional journal format from before per-path checkout identities.
 async function positionalTask(t, count, kind = 'unversioned') {
   const h = await fixture(t, { persisted: true });
@@ -294,7 +329,7 @@ for (const count of [1, 2]) {
   });
 }
 
-test('REQ-AGENT-349 AC5: a rejected positional checkout can recover when the original Git directory returns', async t => {
+for (const edited of [false, true]) test(`REQ-AGENT-349 AC5: a rejected positional checkout can recover when the original Git directory returns (edited=${edited})`, async t => {
   const h = await positionalTask(t, 1, 'unborn');
   const dot = join(h.cwd, '.git'), original = join(h.cwd, 'original');
   renameSync(dot, original);
@@ -306,12 +341,15 @@ test('REQ-AGENT-349 AC5: a rejected positional checkout can recover when the ori
   await tick();
   assert.equal((await h.list())[0].status, 'in_progress');
   assert.equal(h.requests.length, 0);
+  if (edited) await h.call({ action: 'update', id: 1, description: 'Keep the landscape layout reachable.' });
   renameSync(dot, join(h.cwd, 'replacement'));
   renameSync(original, dot);
-  await run(h);
+  await h.call({ command: check }, { output: 'Landscape passed after restoration' });
   await h.call(done);
   await tick();
   assert.equal(h.requests.length, 1);
+  assert.equal(h.packet(0).task.description, edited ? 'Keep the landscape layout reachable.' : create.description);
+  assert.deepEqual(h.packet(0).evidence.filter(e => e.kind === 'receipt').map(e => e.output), ['Landscape passed after restoration']);
   await h.settle(0, true);
   assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
 });
