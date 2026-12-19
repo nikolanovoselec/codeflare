@@ -573,6 +573,23 @@ for (const [field, edit] of [
   }
 });
 
+for (const state of ['accepted', 'checking', 'edited', 'unrelated']) {
+  test(`REQ-AGENT-341 AC4: dependent review sees only prior acceptance of the exact prerequisite (${state})`, async t => {
+    const h = await twoTasks(t);
+    if (state !== 'unrelated') await h.call({ action: 'update', id: 2, addBlockedBy: [1] });
+    await h.call({ command: check });
+    await submit(h, 1);
+    if (state !== 'checking') await h.settle(0, true);
+    if (state === 'edited') await h.call({ action: 'update', id: 1, metadata: { accepted: true } });
+    await start(h, 2);
+    const packet = await submit(h, 2);
+    if (state === 'checking') await h.settle(0, true);
+    assert.deepEqual(packet.dependencies.map(task => [task.id, task.status]), state === 'unrelated' ? [] : [[1, 'completed']]);
+    assert.deepEqual(packet.acceptedDependencyIds, state === 'accepted' ? [1] : []);
+    await h.settle(1, true);
+  });
+}
+
 async function amendBoth(h) {
   await h.call({ action: 'update', id: 1, description: 'Check portrait layout.' });
   await h.call({ action: 'update', id: 2, description: 'Check Tab order.' });

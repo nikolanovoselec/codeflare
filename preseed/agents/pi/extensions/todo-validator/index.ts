@@ -259,7 +259,11 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       }
       const refs = new Map(manager.getBranch().map(e => [e.id, e]));
       const { original, amendments } = declarations(binding, refs);
-      const dependencies = new Set([original, candidate.before, candidate.after].flatMap(t => t.blockedBy ?? []));
+      const dependencyIds = new Set([original, candidate.before, candidate.after].flatMap(t => t.blockedBy ?? []));
+      const dependencies = current(manager).tasks.filter(task => dependencyIds.has(task.id));
+      // RPIV marks a task completed before its independent review finishes.
+      const acceptedDependencyIds = dependencies.filter(task => task.status === 'completed'
+        && results.get(task.id)?.validation === 'accepted' && versions.get(task.id) === digest(task)).map(task => task.id);
       const instructions: string[] = [];
       const contextual: number[] = [];
       const decisions: NonNullable<Packet['decisions']> = [];
@@ -277,7 +281,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       }
       const packet = buildPacket({ cwd, attempt, candidate, original, amendments, previous, baseline: binding.baseline, repair: binding.repair,
         instructions, contextual, decisions, withheldRepair: binding.withheldRepair,
-        dependencies: current(manager).tasks.filter(t => dependencies.has(t.id)), receipts,
+        dependencies, acceptedDependencyIds, receipts,
       });
       if (!packet.evidence.some(e => e.kind === 'receipt')) {
         const reason = 'No current proof. Rerun the declared checks while in progress.';

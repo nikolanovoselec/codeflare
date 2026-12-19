@@ -23,7 +23,8 @@ function input(t) {
   const receipts = criteria.map((c, i) => ({ id: `run/${i}`, command: c.check, ok: true, output: `${c.id} verified` }));
   const args = { cwd, attempt: 'attempt-8', original, candidate: { toolCallId: 'outer/3', before, after },
     instructions: ['Keep both buttons on phones', 'Correction: only hide the next-turn button, never Send.'],
-    dependencies: [{ id: 2, subject: 'Inspect controls', status: 'completed' }], previous: 'Missing keyboard check', receipts };
+    dependencies: [{ id: 2, subject: 'Inspect controls', status: 'completed' }], acceptedDependencyIds: [2],
+    previous: 'Missing keyboard check', receipts };
   return { args, put, cwd, contract: original.metadata.validation };
 }
 
