@@ -1293,7 +1293,7 @@ const Layout: Component<LayoutProps> = (props) => {
     const id = retiredChatStart();
     if (!id) return;
     untrack(() => batch(() => {
-      keepDashboardOwnership('replace');
+      keepDashboardOwnership(parseSessionPath(window.location.pathname) === id ? 'replace' : undefined);
       setStartupSurface(undefined);
       sessionStore.dismissInitProgressForSession(id);
     }));
@@ -1345,8 +1345,9 @@ const Layout: Component<LayoutProps> = (props) => {
       sessionStore.setActiveSession(id);
       terminalWorkspaceStore.setSingleSessionWorkspace(id, terminalId, session);
       enterTerminalView();
+      // Retirement may replace this selection as soon as the batch flushes.
+      if (updateHistory) writeSessionHistoryPath(id, 'push');
     });
-    if (updateHistory) writeSessionHistoryPath(id, 'push');
     if (shouldStart) {
       void startWithVibeWarning(id, surface)
         .then(outcome => { if (outcome === 'cancelled') clearStartup?.(); }, () => clearStartup?.());

@@ -551,7 +551,7 @@ Switching from `exclusive` to `immutable`, or from protected mode to `mutable`, 
 - If it reports unavailable, verify the image revision and loaded seed separately. Deploy a compatible image and matching seed; a seed update alone cannot install the hook or queue. Do not edit the installed npm tree.
 - If the command works but Vibe is disabled, reconnect the writing Chat and wait for fresh workflow state. Compare the button with the command again.
 - For a pending task, use `todo get` on the same ID. If `reopened`, fix the reported gap. If `unverified`, resolve the evidence or review failure without assuming a product defect. Rerun the named checks before resubmitting.
-- `Review cited unknown evidence` means the reviewer cited an ID outside the current packet. Each check has a short reference such as `result/0`, valid only for that review. Do not change the requirements or resubmit unchanged work repeatedly to get past this error.
+- `Review cited unknown evidence` means the reviewer used an ID missing from this packet. References like `result/0` apply only to this review. Don’t change requirements or repeatedly resubmit unchanged work to bypass the error.
 
 Verify with [task validation acceptance](preseed.md#task-validation-acceptance).
 

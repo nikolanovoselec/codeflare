@@ -1085,6 +1085,46 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     }
   });
 
+  it('preserves Back to the current session when reselecting a superseded Vibe launch', async () => {
+    navigationRendering.realTerminalArea = true;
+    const a = 'abcdef0123456789';
+    const b = 'fedcba9876543210';
+    mockSessions = [
+      createMockSession({ id: a, workspace: 'terminal', agentType: 'pi', generation: 7, lifecycle: 'running', piSurface: 'chat' }),
+      createMockSession({ id: b, workspace: 'terminal', agentType: 'bash', generation: 1, lifecycle: 'running' }),
+    ];
+    window.history.replaceState(null, '', `/app/session/${a}`);
+    const [initializing, setInitializing] = createSignal(true);
+    vi.mocked(sessionStore.isSessionInitializing).mockImplementation(id => id === a && initializing());
+    vi.mocked(sessionStore.getInitProgressForSession).mockImplementation(id => id === a && initializing()
+      ? { stage: 'ready', readyGeneration: 7, progress: 100, message: 'Ready', effectivePiSurface: 'chat' } : null);
+    vi.mocked(sessionStore.dismissInitProgressForSession).mockImplementation(id => { if (id === a) setInitializing(false); });
+    vi.stubGlobal('fetch', async () => Response.json({ phase: 'opening', surface: null, target: 'chat' }));
+    try {
+      render(() => <Layout />);
+      expect(await screen.findByText('Loading Vibes', { selector: 'p' })).toBeVisible();
+      (window as any).__headerProps.onSelectSession(b);
+      expect(window.location.pathname).toBe(`/app/session/${b}`);
+      mockSessions = [{ ...mockSessions[0], generation: 8 }, mockSessions[1]];
+      bumpSessionStoreVersion();
+      expect(screen.getByTestId('workspace-content')).toBeVisible();
+      (window as any).__headerProps.onSelectSession(a);
+      expect(screen.getByRole('region', { name: 'Session dashboard' })).toBeVisible();
+      expect(window.location.pathname).toBe('/app/');
+      window.history.back();
+      await waitFor(() => expect(window.location.pathname).toBe(`/app/session/${b}`));
+      expect(await screen.findByTestId('workspace-content')).toBeVisible();
+      expect(mockActiveSessionId).toBe(b);
+      expect(sessionStore.startSession).not.toHaveBeenCalled();
+    } finally {
+      cleanup();
+      vi.unstubAllGlobals();
+      vi.mocked(sessionStore.isSessionInitializing).mockReturnValue(false);
+      vi.mocked(sessionStore.getInitProgressForSession).mockReturnValue(null);
+      vi.mocked(sessionStore.dismissInitProgressForSession).mockReset();
+    }
+  });
+
   describe('REQ-AGENT-275: startup Open and the phone prompt', () => {
     const scenarios = ['fresh empty', 'Resume', 'desktop', 'mouse on phone', 'keyboard activation', 'nonempty', 'unknown history',
       'native question', 'transcript question', 'stock modal', 'activity notice', 'replaced document', 'different conversation',

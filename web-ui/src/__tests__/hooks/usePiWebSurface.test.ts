@@ -113,6 +113,27 @@ it('REQ-AGENT-273: slows settled status reads, pauses while hidden, and observes
 });
 
 
+it('REQ-AGENT-273: observes a visible Code handoff one second after a read conflict', async () => {
+  vi.useFakeTimers();
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  vi.stubGlobal('fetch', vi.fn()
+    .mockResolvedValueOnce(Response.json({ phase: 'opening', surface: null, target: 'terminal' }))
+    .mockResolvedValueOnce(Response.json({ error: 'Conflict' }, { status: 409 }))
+    .mockResolvedValueOnce(Response.json({ phase: 'complete', surface: 'terminal', target: 'terminal' })));
+  const { observer, dispose } = createRoot(dispose => ({ observer: createPiWebSurface(sessionId, generation), dispose }));
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    expect(observer.status()?.phase).toBe('opening');
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(observer.unavailable()).toBe(true);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(observer.status()?.phase).toBe('opening');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(observer.status()?.surface).toBe('terminal');
+    expect(observer.unavailable()).toBe(false);
+  } finally { dispose(); visibility.mockRestore(); }
+});
+
 it('REQ-AGENT-273: reconciles a locally pending switch in a continuously visible tab', async () => {
   vi.useFakeTimers();
   const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
