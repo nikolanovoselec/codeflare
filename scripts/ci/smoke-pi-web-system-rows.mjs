@@ -6206,6 +6206,12 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         assert.equal(privateOperations.filter(received => received === operation).length, 1, 'recovery never replays the prior value');
       }
       assert.ok(privateOperations.every(operation => ['status', 'submit', 'unavailable-submit', 'active-submit', 'notify'].includes(operation)));
+
+      // The next fixture reuses this session ID with a different transcript.
+      milestone = 'restoring live follow before questionnaire replay';
+      const reader = await readingPosition();
+      await wheel(reader, reader.bottomGap + 1);
+      await until(milestone, readingPosition, pos => pos.bottomGap <= 1 && pos.following === true);
     } catch (cause) {
       const view = await formState().catch(() => undefined);
       const visible = await messages().catch(() => []);
