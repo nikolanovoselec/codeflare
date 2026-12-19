@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-19
 
+- REQ-AGENT-275: leave Loading Vibes for Dashboard when the catalog confirms the launch stopped or was replaced. A conflict alone never starts a new session.
+- REQ-AGENT-341: use short, packet-local check references in Validator findings and reject unknown references.
 - REQ-AGENT-341, REQ-AGENT-344 and REQ-AGENT-347: let a corrected Todo proceed with fresh checks, including in new repositories. Show findings on the task and distinguish review failures from defects.
 
 ## 2026-12-18
