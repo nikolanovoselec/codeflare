@@ -2061,10 +2061,10 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 1. Tap or press Enter on paused Validator to resume validation immediately. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateWorkflowButtons --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
 2. Tap or press Enter on enabled Validator to append `Show execution graph.` on its own line. Focus the preserved draft without submitting or pausing. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateWorkflowButtons --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
-3. Hold enabled Validator for at least 550 ms and release the primary pointer to pause once without changing the draft. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateWorkflowButtons --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+3. Hold enabled Validator for at least 550 ms and release the primary pointer to pause once without changing the draft. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateWorkflowButtons = 550 --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
 4. Cancel the hold on pointer cancellation, leaving the button or handoff. A later right-click must not complete an abandoned hold. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateWorkflowButtons --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
 
-**Constraints:** Keep `/validator pause` available. Use the same current-conversation guards as the other workflow buttons.
+**Constraints:** Retain `/validator pause` and the other workflow buttons’ current-conversation guards.
 
 **Priority:** P2
 
