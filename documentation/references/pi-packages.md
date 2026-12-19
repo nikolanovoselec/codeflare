@@ -157,7 +157,7 @@ The [disposable suite](../../host/__tests__/pi-smart-compact-repair.test.js) che
 
 Use `/validator resume` to check subsequent task completions or `/validator pause` to stop checking. Check the current state with `/validator`. Every session starts paused, including a user fork, resume or reload. Compaction within a running session preserves its setting. A completion can free the agent for other work before acceptance. A failed check can return only that task to `pending`, leaving newer tasks intact. See [task validation acceptance](../lanes/preseed.md#task-validation-acceptance) for the evidence and interruption cases.
 
-A dependent review can see which prerequisite versions passed Validator before submission. Marking a Todo `completed` does not prove it passed. Only an explicit requirement makes prior acceptance necessary; other work can continue while checks run.
+A dependent review can see [which prerequisite versions passed Validator](../../sdd/spec/agents.md#req-agent-341-optional-todo-validation) before submission. Marking a Todo `completed` does not prove it passed. Only an explicit requirement makes prior acceptance necessary; other work can continue while checks run.
 
 The current Todo defines the work. The agent applies corrections and questionnaire decisions, automatic or manual, to that task. Chat alone does not change it. If the request was sensitive or an image, use a safe description. [Todo validation](../../sdd/spec/agents.md#req-agent-341-optional-todo-validation) compares the revised task with its history and actual results.
 
