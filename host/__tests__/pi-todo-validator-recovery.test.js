@@ -416,7 +416,7 @@ test('REQ-AGENT-341 AC4: nested starts allow same-task resumption and ignore sta
   assert.deepEqual((await h.list()).map(row => row.status), ['pending', 'in_progress']);
 });
 
-test('REQ-AGENT-341 AC5: a pending sibling retains proof while another task runs the same check', async t => {
+async function twoPendingWithProof(t) {
   const h = await fixture(t);
   await h.prepare();
   await h.call({ ...start, status: 'pending' });
@@ -424,6 +424,31 @@ test('REQ-AGENT-341 AC5: a pending sibling retains proof while another task runs
   await h.call({ ...start, id: 2 });
   await h.call({ command: check }, { output: 'Sibling result' });
   await h.call({ ...start, id: 2, status: 'pending' });
+  return h;
+}
+
+for (const id of [2, 1]) test(`REQ-AGENT-341 AC4: nested work follows the latest active Todo #${id} when both retain proof`, async t => {
+  const h = await twoPendingWithProof(t);
+  if (id === 1) { // Resuming without a new check must also change priority.
+    await h.call(start);
+    await h.call({ ...start, status: 'pending' });
+  }
+  const sibling = { ...start, id: id === 2 ? 1 : 2 };
+  const blocked = async () => assert.match(await h.call(sibling, { nested: true, allowBlock: true }), new RegExp(`Codeflare policy.*#${id}`));
+  await blocked();
+  await h.call({ ...start, id }, { nested: true });
+  await h.call({ ...done, id }, { nested: true });
+  await tick();
+  assert.equal(h.packet(0).task.id, id);
+  assert.equal(h.packet(0).evidence.find(e => e.kind === 'receipt').output, id === 1 ? proof : 'Sibling result');
+  await blocked();
+  assert.equal((await h.list()).find(row => row.id === sibling.id).status, 'pending');
+  await h.settle(0, true);
+  await h.call(sibling, { nested: true });
+});
+
+test('REQ-AGENT-341 AC5: a pending sibling retains proof while another task runs the same check', async t => {
+  const h = await twoPendingWithProof(t);
   await h.call(start);
   await h.call(done);
   await tick();

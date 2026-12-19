@@ -305,15 +305,17 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
   }
 
   function nestedCurrent(tasks: Task[]) {
-    // A status-only return to pending retains proof. Use the same evidence
-    // check as admission, without saving feedback or starting a review.
-    return tasks.find(t => t.status === 'in_progress') ?? tasks.find(task => {
-      if (task.status !== 'pending' || !proof.get(task.id)?.size) return false;
-      const checkpoint = checkpoints.get(task.id);
-      if (!checkpoint?.baseline || checkpoint.revision !== revision(task)) return false;
-      try { return !!submission(task, tasks, checkpoint.baseline, 'preflight'); }
-      catch { return false; } // Unusable evidence cannot launch a sibling review.
-    });
+    const active = tasks.find(t => t.status === 'in_progress');
+    if (active) return active;
+    const byId = new Map(tasks.map(t => [t.id, t]));
+    for (const id of [...proof.keys()].reverse()) {
+      const task = byId.get(id);
+      if (task?.status !== 'pending' || !proof.get(id)?.size) continue;
+      const checkpoint = checkpoints.get(id);
+      if (!checkpoint?.baseline || checkpoint.revision !== revision(task)) continue;
+      try { if (submission(task, tasks, checkpoint.baseline, 'preflight')) return task; }
+      catch { continue; } // Unusable evidence cannot launch a sibling review.
+    }
   }
 
   function taskPolicy(input: Record<string, unknown>, callId: string, nested: boolean) {
@@ -536,6 +538,12 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       if (enabled || results.size) changed();
       if (!enabled || !details || details.error || !Array.isArray(details.tasks)) return;
       const { action, params } = details;
+      // Keep proof in activation order, including resumes without a new check.
+      if (action === 'update' && params?.status === 'in_progress' && params.id !== undefined) {
+        const receipts = proof.get(params.id) ?? new Map();
+        proof.delete(params.id);
+        proof.set(params.id, receipts);
+      }
       if (action !== 'get' && action !== 'list' && action !== 'update') return;
       // Supplement only the text the caller requested, never the native replay snapshot.
       const lines: string[] = [];
