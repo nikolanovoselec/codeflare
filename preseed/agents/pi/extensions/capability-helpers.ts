@@ -322,7 +322,9 @@ export function searchCapabilities(input: {
   const best = Math.max(0, ...scored.map(({ score }) => score));
   const ranked = scored
     .filter((item) => item.score >= Math.max(6, best * 0.4))
-    .sort((a, b) => b.score - a.score || b.nameHits - a.nameHits || order(a.candidate, b.candidate))
+    // Prefer full query coverage in the name or purpose over incidental matches in examples.
+    .sort((a, b) => Number(b.strong === terms.length) - Number(a.strong === terms.length)
+      || b.score - a.score || b.nameHits - a.nameHits || order(a.candidate, b.candidate))
     .map((item) => item.candidate);
   return ranked.slice(0, limit).map(result);
 }

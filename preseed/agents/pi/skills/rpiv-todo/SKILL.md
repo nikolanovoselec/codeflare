@@ -55,6 +55,8 @@ For “execute all open tasks”, use `todo list` at handoffs and before finishi
 
 Validator starts paused on startup, reload, resume and fork. `/validator` shows status. Use `/validator resume` or `/validator pause` only on request. It does not enable Loop or Goal or replace permission, required checks, `/evaluate` or PR Review.
 
+Completion automatically launches `Validator · Todo #<id>` in the background. Inspect it with `/subagents:sessions`. Do not launch another reviewer.
+
 **The latest Todo is the entire brief.** The reviewer has no chat or earlier task versions. State the outcome, constraints, decisions, exclusions and exceptions in the description. Put each testable requirement, its edge cases, the exact permitted Bash check and the workspace-relative deliverables in `metadata.validation` on each task. Example value:
 
 ```json

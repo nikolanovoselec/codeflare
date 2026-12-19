@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, within } from '@solidjs/testing-library';
 import { mdiFileDocumentOutline, mdiFolderOutline, mdiSync } from '@mdi/js';
@@ -12,8 +13,9 @@ let mockLoadingMore = false;
 let mockLoadMoreError: string | null = null;
 let mockError: string | null = null;
 let mockUploads: any[] = [];
-let mockSelectedKeys: string[] = [];
-let mockSelectedPrefixes: string[] = [];
+// Use the real reactive selection (including its revision) so row clicks,
+// range selection and clearing drive the UI just as they do with a live listing.
+const { storageStore: selection } = await vi.importActual<typeof import('../../stores/storage')>('../../stores/storage');
 const [mockBreadcrumbs, setMockBreadcrumbs] = createSignal<string[]>([]);
 let mockStats: any = null;
 let mockPreviewFile: any = null;
@@ -37,12 +39,8 @@ const mockRefresh = vi.fn();
 const mockLoadMore = vi.fn();
 const mockRetryLoadMore = vi.fn();
 const mockDeleteSelected = vi.fn();
-const mockToggleSelect = vi.fn();
-const mockToggleSelectPrefix = vi.fn();
-const mockSetSelection = vi.fn();
 const mockUploadFiles = vi.fn();
 const mockSelectAll = vi.fn();
-const mockClearSelection = vi.fn();
 // Match the real store contract: a search query filters by case-insensitive
 // substring against the object key and prefix string. Returning the full
 // unfiltered state (the previous behaviour) silently passed any test that
@@ -75,8 +73,9 @@ vi.mock('../../stores/storage', () => ({
     get loadMoreError() { return mockLoadMoreError; },
     get error() { return mockError; },
     get uploads() { return mockUploads; },
-    get selectedKeys() { return mockSelectedKeys; },
-    get selectedPrefixes() { return mockSelectedPrefixes; },
+    get selectedKeys() { return selection.selectedKeys; },
+    get selectedPrefixes() { return selection.selectedPrefixes; },
+    get selectionRevision() { return selection.selectionRevision; },
     get breadcrumbs() { return mockBreadcrumbs(); },
     get stats() { return mockStats; },
     workerName: 'codeflare',
@@ -93,32 +92,12 @@ vi.mock('../../stores/storage', () => ({
     loadMore: (...args: any[]) => mockLoadMore(...args),
     retryLoadMore: (...args: any[]) => mockRetryLoadMore(...args),
     deleteSelected: (...args: any[]) => mockDeleteSelected(...args),
-    toggleSelect: (key: string) => {
-      mockToggleSelect(key);
-      const idx = mockSelectedKeys.indexOf(key);
-      if (idx >= 0) {
-        mockSelectedKeys.splice(idx, 1);
-      } else {
-        mockSelectedKeys.push(key);
-      }
-    },
-    toggleSelectPrefix: (prefix: string) => {
-      mockToggleSelectPrefix(prefix);
-      const idx = mockSelectedPrefixes.indexOf(prefix);
-      if (idx >= 0) {
-        mockSelectedPrefixes.splice(idx, 1);
-      } else {
-        mockSelectedPrefixes.push(prefix);
-      }
-    },
-    setSelection: (keys: string[], prefixes: string[]) => {
-      mockSetSelection(keys, prefixes);
-      mockSelectedKeys = [...keys];
-      mockSelectedPrefixes = [...prefixes];
-    },
+    toggleSelect: (key: string) => selection.toggleSelect(key),
+    toggleSelectPrefix: (prefix: string) => selection.toggleSelectPrefix(prefix),
+    setSelection: (keys: string[], prefixes: string[]) => selection.setSelection(keys, prefixes),
     uploadFiles: (...args: any[]) => mockUploadFiles(...args),
     selectAll: (...args: any[]) => mockSelectAll(...args),
-    clearSelection: (...args: any[]) => mockClearSelection(...args),
+    clearSelection: () => selection.clearSelection(),
     searchFiles: (q: string) => mockSearchFiles(q),
     fetchStats: (...args: any[]) => mockFetchStats(...args),
     openPreview: (...args: any[]) => mockOpenPreview(...args),
@@ -201,8 +180,7 @@ describe('StorageBrowser / REQ-STOR-016 (standalone and Dashboard R2 browsing)',
     mockLoadMoreError = null;
     mockError = null;
     mockUploads = [];
-    mockSelectedKeys = [];
-    mockSelectedPrefixes = [];
+    selection.clearSelection();
     setMockBreadcrumbs([]);
     mockStats = null;
     mockPreviewFile = null;
@@ -266,18 +244,193 @@ describe('StorageBrowser / REQ-STOR-016 (standalone and Dashboard R2 browsing)',
   });
 
   describe('Standalone Storage', () => {
-    it('REQ-STOR-016: the panel keeps all six toolbar actions and reveals hidden files for selection', () => {
-      mockObjects = [{ key: '.notes.md', size: 1024, lastModified: '2024-01-15T11:00:00Z' }];
-      render(() => <StoragePanel isOpen onClose={() => {}} />);
-      const panel = within(screen.getByRole('dialog', { name: 'Storage' }));
-      for (const name of [/^Sync/i, /Show Hidden Items/i, /Selection mode/i, /New Folder/i, /^Upload$/i, /^Refresh$/i]) {
-        expect(panel.getByRole('button', { name })).toBeEnabled();
+    const photo = 'Screenshot_20261218_112743_Samsung Browser.jpg';
+    const note = 'openai-codex-support.txt';
+    const labels = ['Sync now', 'Hidden', 'Select', 'New folder', 'Upload', 'Refresh'];
+
+    function openUploads(width: number, onStorageEntry?: () => Promise<boolean>) {
+      vi.stubGlobal('innerWidth', width);
+      setMockCurrentPrefix('Uploads/');
+      setMockBreadcrumbs(['Uploads/']);
+      mockPrefixes = ['Uploads/Reports/'];
+      mockObjects = [photo, note, '.notes.md'].map((name, i) => ({
+        key: `Uploads/${name}`, size: i === 0 ? 298 * 1024 : 903, lastModified: new Date().toISOString(),
+      }));
+      const [open, setOpen] = createSignal(false);
+      let trigger!: HTMLButtonElement;
+      render(() => <>
+        <button ref={trigger} type="button" onClick={() => setOpen(true)}>Storage</button>
+        <StoragePanel anchorRef={trigger} isOpen={open()} onClose={() => setOpen(false)} onStorageEntry={onStorageEntry} />
+      </>);
+      fireEvent.click(trigger);
+      return within(screen.getByRole('dialog', { name: 'Storage' }));
+    }
+
+    function expectNoSelection() {
+      expect(screen.queryByText(/^\d+ selected$/i)).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^(download|delete)\b/i })).not.toBeInTheDocument();
+      expect(screen.queryByTitle(/^(download|delete) selected$/i)).not.toBeInTheDocument();
+    }
+
+    function selectionActions(count: number) {
+      const dialog = within(screen.getByRole('dialog', { name: 'Storage' }));
+      const list = dialog.getByTestId('storage-drop-zone');
+      const summary = dialog.getByText(`${count} selected`);
+      const download = dialog.getByRole('button', { name: /^Download\b/i });
+      const remove = dialog.getByRole('button', { name: /^Delete\b/i });
+      // Reading order must follow the scrollable files, not the header or a row.
+      for (const control of [summary, download, remove]) {
+        expect(control).toBeVisible();
+        expect(list).not.toContainElement(control);
+        expect(list.compareDocumentPosition(control) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      }
+      expect(summary.closest('button')).toBeNull();
+      expect(summary.compareDocumentPosition(download) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(download.compareDocumentPosition(remove) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(download).toHaveTextContent(/^Download$/);
+      expect(remove).toHaveTextContent(/^Delete$/);
+      expect(remove).toBeEnabled();
+      return { download, remove };
+    }
+
+    it('REQ-STOR-016/REQ-TERM-052: the listing shares the opaque dialog surface without an inset frame', () => {
+      // Vitest strips CSS imports. Apply both real sheets; the browser smoke
+      // measures responsive geometry, which jsdom cannot compute.
+      const styles = document.createElement('style');
+      styles.textContent = ['storage-browser', 'storage-panel'].map(name => readFileSync(`src/styles/${name}.css`, 'utf8')).join('\n');
+      document.head.append(styles);
+      try {
+        const panel = openUploads(1280);
+        const dialog = screen.getByRole('dialog', { name: 'Storage' });
+        const surface = getComputedStyle(dialog);
+        expect(surface.backgroundColor).toMatch(/^rgb\(/);
+        expect(Number(surface.opacity || 1)).toBe(1);
+        expect(surface.getPropertyValue('backdrop-filter') || 'none').toBe('none');
+        for (let region: HTMLElement | null = panel.getByTestId('storage-drop-zone'); region && region !== dialog; region = region.parentElement) {
+          const paint = getComputedStyle(region);
+          expect(parseFloat(paint.borderLeftWidth) || 0).toBe(0);
+          expect(parseFloat(paint.borderRightWidth) || 0).toBe(0);
+          expect(paint.boxShadow || 'none').toBe('none');
+          expect(['transparent', 'rgba(0, 0, 0, 0)', surface.backgroundColor]).toContain(paint.backgroundColor);
+        }
+      } finally { styles.remove(); }
+    });
+
+    it.each([390, 820, 1280])('REQ-STOR-016/REQ-STOR-261: shows the current path and six labeled actions without a header X at %s px', width => {
+      const panel = openUploads(width);
+      expect(panel.getByRole('heading', { name: /^storage$/i })).toBeVisible();
+      expect(panel.queryByRole('button', { name: /close|dismiss|^[×x]$/i })).not.toBeInTheDocument();
+      const path = panel.getByRole('navigation', { name: 'Storage path' });
+      const current = within(path).getByRole('button', { name: 'Uploads', current: 'location' });
+      expect(current).toHaveAccessibleDescription('Uploads/');
+      const up = panel.getByRole('button', { name: /go up/i });
+      const list = panel.getByTestId('storage-drop-zone');
+      const actions = panel.getAllByRole('button').filter(button => button !== up && !path.contains(button) && !list.contains(button));
+      expect(actions.map(button => button.textContent?.trim())).toEqual(labels);
+      for (const [index, button] of actions.entries()) {
+        expect(button).toBeEnabled();
+        expect(button).toHaveAccessibleName(new RegExp(labels[index], 'i'));
+        expect(panel.getByText(labels[index])).toBeVisible();
       }
       expect(panel.queryByText('.notes.md')).not.toBeInTheDocument();
-      fireEvent.click(panel.getByRole('button', { name: /Show Hidden Items/i }));
-      fireEvent.click(panel.getByRole('button', { name: /Selection mode/i }));
-      const file = panel.getByTestId('file-.notes.md');
-      expect(within(file).getByRole('checkbox')).toBeEnabled();
+      const hidden = panel.getByRole('button', { name: /hidden/i, pressed: false });
+      fireEvent.click(hidden);
+      expect(hidden).toHaveAttribute('aria-pressed', 'true');
+      expect(panel.getByText('.notes.md')).toBeVisible();
+      fireEvent.click(panel.getByRole('button', { name: /select/i }));
+      expect(panel.getByRole('checkbox', { name: /\.notes\.md/ })).toBeEnabled();
+      fireEvent.click(hidden);
+      expect(panel.queryByText('.notes.md')).not.toBeInTheDocument();
+    });
+
+    it.each([390, 1280])('REQ-STOR-016/REQ-STOR-265: selection adds one live footer after the files, not actions above them (%s px)', width => {
+      const panel = openUploads(width);
+      const select = panel.getByRole('button', { name: /select/i, pressed: false });
+      expect(panel.queryByRole('checkbox')).not.toBeInTheDocument();
+      expectNoSelection();
+      fireEvent.click(select);
+      expect(select).toHaveAttribute('aria-pressed', 'true');
+      expectNoSelection();
+      const file = within(panel.getByTestId(`file-${photo}`));
+      const checkbox = file.getByRole('checkbox', { name: new RegExp(photo, 'i') });
+      checkbox.focus();
+      expect(checkbox).toHaveFocus();
+      fireEvent.click(checkbox);
+      expect(checkbox).toBeChecked();
+      expect(selectionActions(1).download).toBeEnabled();
+      fireEvent.click(panel.getByText(note));
+      expect(panel.getByRole('checkbox', { name: /openai-codex-support\.txt/ })).toBeChecked();
+      expect(file.getByText(photo)).toBeVisible();
+      expect(file.getByText('298 KB')).toBeVisible();
+      expect(file.getByText(/just now/)).toBeVisible();
+      expect(selectionActions(2).download).toBeEnabled();
+      expect(panel.queryByText('1 selected')).not.toBeInTheDocument();
+      for (const label of labels) expect(panel.getByText(label)).toBeVisible();
+      fireEvent.click(checkbox);
+      expect(checkbox).not.toBeChecked();
+      selectionActions(1);
+      fireEvent.click(panel.getByText(note));
+      expectNoSelection();
+      expect(select).toHaveAttribute('aria-pressed', 'true');
+      fireEvent.click(checkbox);
+      fireEvent.click(select);
+      expectNoSelection();
+      expect(panel.queryByRole('checkbox')).not.toBeInTheDocument();
+      fireEvent.click(select);
+      expectNoSelection();
+      expect(panel.queryByRole('checkbox', { checked: true })).not.toBeInTheDocument();
+    });
+
+    it('REQ-STOR-007/REQ-STOR-016: folder-only selection allows Delete; a mixed range downloads just its files and restores inline viewing', async () => {
+      const opened = vi.fn();
+      vi.stubGlobal('open', opened);
+      const downloads: string[] = [];
+      vi.mocked(HTMLAnchorElement.prototype.click).mockImplementation(function (this: HTMLAnchorElement) {
+        downloads.push(this.download);
+      });
+      const panel = openUploads(390);
+      fireEvent.click(panel.getByRole('button', { name: /select/i }));
+      const folder = panel.getByRole('checkbox', { name: /Reports/ });
+      fireEvent.click(folder);
+      expect(folder).toBeChecked();
+      expect(selectionActions(1).download).toBeDisabled();
+      fireEvent.click(panel.getByText(note), { shiftKey: true });
+      expect(panel.getAllByRole('checkbox', { checked: true })).toHaveLength(3);
+      expect(opened).not.toHaveBeenCalled();
+      const { download } = selectionActions(3);
+      expect(download).toBeEnabled();
+      fireEvent.click(download);
+      await waitFor(() => expect(panel.queryAllByRole('checkbox')).toHaveLength(0));
+      expect(downloads).toEqual([photo, note]);
+      expect(vi.mocked(globalThis.fetch).mock.calls.map(([url]) => new URL(String(url)).searchParams.get('key')))
+        .toEqual([`Uploads/${photo}`, `Uploads/${note}`]);
+      expectNoSelection();
+      fireEvent.click(panel.getByText(photo));
+      const key = encodeURIComponent(`Uploads/${photo}`);
+      expect(opened).toHaveBeenCalledWith(`https://mock.test/storage/download?key=${key}&disposition=inline`, '_blank', 'noopener,noreferrer');
+      fireEvent.click(panel.getByRole('button', { name: 'Select' }));
+      expect(panel.queryAllByRole('checkbox', { checked: true })).toHaveLength(0);
+      expectNoSelection();
+    });
+
+    it('REQ-ENTERPRISE-019 AC2: dismissing Storage cancels a footer download awaiting policy verification', async () => {
+      let verify!: (allowed: boolean) => void;
+      const policy = new Promise<boolean>(resolve => { verify = resolve; });
+      const panel = openUploads(390, () => policy);
+      fireEvent.click(panel.getByRole('button', { name: /select/i }));
+      fireEvent.click(panel.getByText(note));
+      const { download } = selectionActions(1);
+      download.focus();
+      expect(download).toHaveFocus();
+      fireEvent.click(download);
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+      fireEvent.keyDown(download, { key: 'Escape' });
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Storage' })).toHaveFocus();
+      verify(true);
+      // Let both the entry check and its dependent download continuation settle.
+      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(globalThis.fetch).not.toHaveBeenCalled();
     });
 
     it('REQ-STOR-016: standalone rows use folder and document glyphs with separate special-folder help', () => {
@@ -455,7 +608,8 @@ describe('StorageBrowser / REQ-STOR-016 (standalone and Dashboard R2 browsing)',
       expect(checkbox).toBeInTheDocument();
 
       fireEvent.click(checkbox!);
-      expect(mockToggleSelectPrefix).toHaveBeenCalledWith('workspace/src/');
+      expect(checkbox).toBeChecked();
+      expect(selection.selectedPrefixes).toEqual(['workspace/src/']);
     });
   });
 
@@ -493,7 +647,8 @@ describe('StorageBrowser / REQ-STOR-016 (standalone and Dashboard R2 browsing)',
       expect(checkbox).toBeInTheDocument();
 
       fireEvent.click(checkbox!);
-      expect(mockToggleSelect).toHaveBeenCalledWith('workspace/test.txt');
+      expect(checkbox).toBeChecked();
+      expect(selection.selectedKeys).toEqual(['workspace/test.txt']);
     });
 
     it('shift-click selects a range across folders and files', () => {
@@ -511,10 +666,8 @@ describe('StorageBrowser / REQ-STOR-016 (standalone and Dashboard R2 browsing)',
       fireEvent.click(folderCheckbox!);
       fireEvent.click(fileCheckbox!, { shiftKey: true });
 
-      expect(mockSetSelection).toHaveBeenCalledWith(
-        expect.arrayContaining(['workspace/file1.txt', 'workspace/file2.txt']),
-        expect.arrayContaining(['workspace/a/', 'workspace/b/']),
-      );
+      expect(selection.selectedKeys).toEqual(['workspace/file1.txt', 'workspace/file2.txt']);
+      expect(selection.selectedPrefixes).toEqual(['workspace/a/', 'workspace/b/']);
     });
   });
 
@@ -781,7 +934,7 @@ describe('StorageBrowser / REQ-STOR-016 (standalone and Dashboard R2 browsing)',
     });
 
     it('shows Delete button when keys are selected', () => {
-      mockSelectedKeys = ['workspace/test.txt'];
+      selection.setSelection(['workspace/test.txt'], []);
       render(() => <StorageBrowser />);
       enableSelectionMode();
 
@@ -790,7 +943,7 @@ describe('StorageBrowser / REQ-STOR-016 (standalone and Dashboard R2 browsing)',
     });
 
     it('shows Delete button when prefixes are selected', () => {
-      mockSelectedPrefixes = ['workspace/src/'];
+      selection.setSelection([], ['workspace/src/']);
       render(() => <StorageBrowser />);
       enableSelectionMode();
 
@@ -799,7 +952,7 @@ describe('StorageBrowser / REQ-STOR-016 (standalone and Dashboard R2 browsing)',
     });
 
     it('clicking Delete button calls storageStore.deleteSelected', () => {
-      mockSelectedKeys = ['workspace/test.txt'];
+      selection.setSelection(['workspace/test.txt'], []);
       render(() => <StorageBrowser />);
       enableSelectionMode();
 
@@ -809,7 +962,6 @@ describe('StorageBrowser / REQ-STOR-016 (standalone and Dashboard R2 browsing)',
     });
 
     it('hides Delete button when no keys selected', () => {
-      mockSelectedKeys = [];
       render(() => <StorageBrowser />);
 
       expect(screen.queryByTitle('Delete selected')).not.toBeInTheDocument();
@@ -1002,7 +1154,7 @@ describe('StorageBrowser / REQ-STOR-016 (standalone and Dashboard R2 browsing)',
       fireEvent.click(screen.getByTestId('folder-src'));
 
       // Should toggle selection, NOT navigate
-      expect(mockToggleSelectPrefix).toHaveBeenCalledWith('workspace/src/');
+      expect(selection.selectedPrefixes).toEqual(['workspace/src/']);
       expect(mockNavigateTo).not.toHaveBeenCalled();
     });
 
@@ -1018,7 +1170,7 @@ describe('StorageBrowser / REQ-STOR-016 (standalone and Dashboard R2 browsing)',
       fireEvent.click(fileName!);
 
       // Should toggle selection, NOT download
-      expect(mockToggleSelect).toHaveBeenCalledWith('workspace/readme.md');
+      expect(selection.selectedKeys).toEqual(['workspace/readme.md']);
       expect(globalThis.fetch).not.toHaveBeenCalled();
     });
 
@@ -1029,11 +1181,11 @@ describe('StorageBrowser / REQ-STOR-016 (standalone and Dashboard R2 browsing)',
       fireEvent.click(screen.getByTestId('folder-src'));
 
       expect(mockNavigateTo).toHaveBeenCalledWith('workspace/src/');
-      expect(mockToggleSelectPrefix).not.toHaveBeenCalled();
+      expect(selection.selectedPrefixes).toEqual([]);
     });
 
     it('deactivates select mode after delete action', () => {
-      mockSelectedKeys = ['workspace/test.txt'];
+      selection.setSelection(['workspace/test.txt'], []);
       render(() => <StorageBrowser />);
       enableSelectionMode();
 
@@ -1047,7 +1199,7 @@ describe('StorageBrowser / REQ-STOR-016 (standalone and Dashboard R2 browsing)',
     });
 
     it('deactivates select mode after download action', async () => {
-      mockSelectedKeys = ['workspace/test.txt'];
+      selection.setSelection(['workspace/test.txt'], []);
       render(() => <StorageBrowser />);
       enableSelectionMode();
 
@@ -1064,7 +1216,7 @@ describe('StorageBrowser / REQ-STOR-016 (standalone and Dashboard R2 browsing)',
   describe('REQ-ENTERPRISE-019: view-only storage download guard', () => {
     it('renders the download control blocked (visible, not the disabled attribute) when downloads are disabled', () => {
       mockDownloadsDisabled = true;
-      mockSelectedKeys = ['workspace/test.txt'];
+      selection.setSelection(['workspace/test.txt'], []);
       render(() => <StorageBrowser />);
       enableSelectionMode();
 
@@ -1078,7 +1230,7 @@ describe('StorageBrowser / REQ-STOR-016 (standalone and Dashboard R2 browsing)',
 
     it('clicking the blocked download control opens the notice and never hits the server (no 403, no console error)', () => {
       mockDownloadsDisabled = true;
-      mockSelectedKeys = ['workspace/test.txt'];
+      selection.setSelection(['workspace/test.txt'], []);
       render(() => <StorageBrowser />);
       enableSelectionMode();
 
@@ -1092,7 +1244,7 @@ describe('StorageBrowser / REQ-STOR-016 (standalone and Dashboard R2 browsing)',
     // blocked and behaves exactly as before — clicking it performs the download.
     it('with downloads enabled, the download control is not blocked and clicking it triggers the download', async () => {
       mockDownloadsDisabled = false;
-      mockSelectedKeys = ['workspace/test.txt'];
+      selection.setSelection(['workspace/test.txt'], []);
       render(() => <StorageBrowser />);
       enableSelectionMode();
 
@@ -1258,8 +1410,14 @@ describe('StorageBrowser / REQ-STOR-016 (standalone and Dashboard R2 browsing)',
       // The short-pane browser check bounds this scroll region independently of files.
       expect(screen.getByTestId('storage-sync-now-btn').closest('.storage-browser-header')).toContainElement(notice);
       expect(screen.getByTestId('storage-sync-now-btn')).toBeEnabled();
-      fireEvent.click(screen.getByTitle('Selection mode'));
-      expect(within(screen.getByTestId('file-notes.md')).getByRole('checkbox')).toBeEnabled();
+      fireEvent.click(screen.getByRole('button', { name: /select/i }));
+      const checkbox = within(screen.getByTestId('file-notes.md')).getByRole('checkbox');
+      expect(checkbox).toBeEnabled();
+      fireEvent.click(checkbox);
+      expect(screen.getByText('1 selected')).toBeVisible();
+      expect(screen.getByRole('button', { name: /^Download\b/i })).toBeEnabled();
+      expect(screen.getByRole('button', { name: /^Delete\b/i })).toBeEnabled();
+      expect(notice).toBeVisible();
     });
 
     it('shows a recovery notice and leaves the cloud button usable after sync failure', () => {

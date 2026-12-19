@@ -38,7 +38,17 @@ describe('StoragePanel Component', () => {
     expect(workspace).toHaveFocus();
   });
 
-  it.each(['Escape inside Storage', 'Escape on the backdrop', 'Backdrop click', 'Close button'])(
+  it('REQ-STOR-016: opens a named, focused dialog without a header close control', () => {
+    const { anchor, panel } = renderStorage();
+    anchor.focus();
+    fireEvent.click(anchor);
+    expect(screen.getByRole('dialog', { name: 'Storage' })).toBe(panel);
+    expect(within(panel).queryByRole('button', { name: /close|dismiss|^[×x]$/i })).not.toBeInTheDocument();
+    expect(panel.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).toBeVisible();
+  });
+
+  it.each(['Escape inside Storage', 'Escape on the backdrop', 'Backdrop click'])(
     'REQ-STOR-016: %s dismisses Storage, restores trigger focus and leaves the dialog inert until reopened',
     async dismissal => {
       const { anchor, backdrop, panel } = renderStorage();
@@ -55,10 +65,14 @@ describe('StoragePanel Component', () => {
       expect(refresh).toHaveFocus();
       expect(screen.getByRole('dialog')).toBe(panel);
 
-      if (dismissal === 'Escape inside Storage') fireEvent.keyDown(refresh, { key: 'Escape' });
-      else if (dismissal === 'Escape on the backdrop') fireEvent.keyDown(backdrop, { key: 'Escape' });
-      else if (dismissal === 'Backdrop click') fireEvent.click(backdrop);
-      else fireEvent.click(within(panel).getByRole('button', { name: /close storage/i }));
+      if (dismissal === 'Escape inside Storage') {
+        const handled = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+        handled.preventDefault();
+        fireEvent(refresh, handled);
+        expect(screen.getByRole('dialog')).toBe(panel);
+        fireEvent.keyDown(refresh, { key: 'Escape' });
+      } else if (dismissal === 'Escape on the backdrop') fireEvent.keyDown(backdrop, { key: 'Escape' });
+      else fireEvent.click(backdrop);
 
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
       expect(panel).toHaveAttribute('aria-hidden', 'true');
@@ -68,6 +82,7 @@ describe('StoragePanel Component', () => {
 
       fireEvent.click(anchor);
       expect(screen.getByRole('dialog', { name: 'Storage' })).not.toHaveAttribute('inert');
+      expect(panel.contains(document.activeElement)).toBe(true);
     },
   );
 });

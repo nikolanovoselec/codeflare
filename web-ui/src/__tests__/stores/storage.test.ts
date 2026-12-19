@@ -190,6 +190,132 @@ describe('Storage Store', () => {
 
   });
 
+  describe('Standalone Storage actions', () => {
+    const object = (key: string) => ({ key, size: 12, lastModified: '2026-12-18T12:00:00Z' });
+    const action = (name: RegExp) => screen.getByRole('button', { name });
+
+    it('REQ-STOR-015 AC6: labeled Sync now locks during fan-out and keeps the selected file available on return', async () => {
+      const response = deferred<Response>();
+      const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+        if (input === '/api/sessions/sync' && init?.method === 'POST') return response.promise;
+        throw Error('Unexpected storage request');
+      });
+      mockBrowseStorage.mockResolvedValue({ objects: [object('Uploads/current.txt')], prefixes: [], isTruncated: false });
+      try {
+        await storageStore.navigateTo('Uploads/');
+        render(() => createComponent(StorageBrowser, { standalone: true }));
+        fireEvent.click(action(/select/i));
+        fireEvent.click(screen.getByText('current.txt'));
+        const sync = action(/sync now/i);
+        fireEvent.click(sync);
+        expect(sync).toBeDisabled();
+        expect(screen.getByText('1 selected')).toBeVisible();
+        response.resolve(Response.json({ sessions: [{ sessionId: 'running', status: 'failed', error: 'Session unavailable' }], count: 1 }));
+        expect(await screen.findByText(/Sync failed on 1 session: Session unavailable/)).toBeVisible();
+        expect(sync).toBeEnabled();
+        expect(screen.getByRole('checkbox', { name: /current\.txt/ })).toBeChecked();
+        expect(action(/^Download\b/i)).toBeEnabled();
+        expect(action(/^Delete\b/i)).toBeEnabled();
+      } finally {
+        cleanup();
+        fetch.mockRestore();
+        mockBrowseStorage.mockReset();
+      }
+    });
+
+    it('REQ-STOR-007/REQ-ENTERPRISE-019 AC2: a blocked footer download shows the notice; Delete removes only the chosen file and prefix', async () => {
+      const client = await vi.importActual<typeof import('../../api/storage')>('../../api/storage');
+      const kept = object('Uploads/keep.txt');
+      const requests: { url: string; body: unknown }[] = [];
+      const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+        requests.push({ url: String(input), body: init?.body && JSON.parse(String(init.body)) });
+        if (input !== '/api/storage/delete' || init?.method !== 'POST') throw Error('Unexpected storage request');
+        return Response.json({ deleted: ['Uploads/drop.txt'], deletedPrefixes: [{ prefix: 'Uploads/Old/', count: 2 }], errors: [] });
+      });
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true);
+      mockDeleteFiles.mockImplementation(client.deleteFiles);
+      mockBrowseStorage.mockResolvedValueOnce({ objects: [kept, object('Uploads/drop.txt')], prefixes: ['Uploads/Old/'], isTruncated: false })
+        .mockResolvedValue({ objects: [kept], prefixes: [], isTruncated: false });
+      try {
+        await storageStore.navigateTo('Uploads/');
+        storageStore.setDownloadsDisabled(true);
+        render(() => [createComponent(StorageBrowser, { standalone: true }), createComponent(DownloadsDisabledPopup, {})]);
+        fireEvent.click(action(/select/i));
+        fireEvent.click(screen.getByText('Old'));
+        fireEvent.click(screen.getByText('drop.txt'));
+        expect(screen.getByText('2 selected')).toBeVisible();
+        const download = action(/^Download\b/i);
+        expect(download).toBeVisible();
+        expect(download).toBeEnabled(); // Still tappable to explain the policy.
+        expect(download).toHaveAttribute('aria-disabled', 'true');
+        fireEvent.click(download);
+        expect(await screen.findByRole('alertdialog', { name: 'Downloads disabled' })).toBeVisible();
+        expect(requests).toEqual([]);
+        fireEvent.click(action(/got it/i));
+        fireEvent.click(action(/^Delete\b/i));
+        expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/2 selected items.*folder contents/i));
+        expect(requests).toEqual([]);
+        expect(screen.getByText('2 selected')).toBeVisible();
+        fireEvent.click(action(/^Delete\b/i));
+        await waitFor(() => expect(screen.queryByText('drop.txt')).not.toBeInTheDocument());
+        expect(await screen.findByText('keep.txt')).toBeVisible();
+        expect(requests).toEqual([{ url: '/api/storage/delete', body: { keys: ['Uploads/drop.txt'], prefixes: ['Uploads/Old/'] } }]);
+        expect(screen.queryByText('Old')).not.toBeInTheDocument();
+        expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+        expect(screen.queryByText(/\d+ selected/i)).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /^(Download|Delete)\b/i })).not.toBeInTheDocument();
+      } finally {
+        cleanup();
+        fetch.mockRestore();
+        confirm.mockRestore();
+        mockDeleteFiles.mockReset();
+        mockBrowseStorage.mockReset();
+      }
+    });
+
+    it('REQ-STOR-007/REQ-STOR-261: New folder, Upload and Refresh use the current folder; going up clears the selection', async () => {
+      const files: string[] = [];
+      const folders: string[] = [];
+      const prompt = vi.spyOn(window, 'prompt').mockReturnValue('Reports');
+      mockUploadFile.mockImplementation(async key => {
+        (key.endsWith('/') ? folders : files).push(key);
+        return { key };
+      });
+      mockBrowseStorage.mockImplementation(async prefix => ({
+        objects: prefix === 'Uploads/' ? files.map(object) : [],
+        prefixes: prefix === 'Uploads/' ? [...folders] : [], isTruncated: false,
+      }));
+      try {
+        await storageStore.navigateTo('Uploads/');
+        render(() => createComponent(StorageBrowser, { standalone: true }));
+        fireEvent.click(action(/new folder/i));
+        expect(await screen.findByText('~/Uploads/Reports')).toBeVisible();
+        const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+        const chosen = new File(['report'], 'today.txt');
+        input.addEventListener('click', () => fireEvent.change(input, { target: { files: [chosen] } }), { once: true });
+        fireEvent.click(action(/^Upload$/i));
+        expect(await screen.findByTestId('file-today.txt')).toBeVisible();
+        expect(files).toEqual(['Uploads/today.txt']);
+        files.push('Uploads/remote.txt');
+        fireEvent.click(action(/^Refresh$/i));
+        expect(await screen.findByText('remote.txt')).toBeVisible();
+        fireEvent.click(action(/select/i));
+        fireEvent.click(screen.getByText('remote.txt'));
+        expect(screen.getByText('1 selected')).toBeVisible();
+        fireEvent.click(action(/go up/i));
+        expect(await screen.findByTestId('folder-Uploads')).toBeVisible();
+        expect(screen.queryByText('1 selected')).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /^(Download|Delete)\b/i })).not.toBeInTheDocument();
+        expect(storageStore.selectedKeys).toEqual([]);
+      } finally {
+        cleanup();
+        prompt.mockRestore();
+        mockUploadFile.mockReset();
+        mockBrowseStorage.mockReset();
+      }
+    });
+  });
+
   describe('browse()', () => {
     it('should call browseStorage API and set objects/prefixes/isTruncated', async () => {
       mockBrowseStorage.mockResolvedValue({

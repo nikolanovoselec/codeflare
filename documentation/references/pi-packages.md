@@ -155,7 +155,7 @@ The [disposable suite](../../host/__tests__/pi-smart-compact-repair.test.js) che
 
 ## Todo validation
 
-Use `/validator resume` to check subsequent task completions or `/validator pause` to stop checking. Check the current state with `/validator`. Every session starts paused, including a user fork, resume or reload. Compaction within a running session preserves its setting. A completion can free the agent for other work before acceptance. A failed check can return only that task to `pending`, leaving newer tasks intact. See [task validation acceptance](../lanes/preseed.md#task-validation-acceptance) for the evidence and interruption cases.
+Use `/validator resume` to check subsequent task completions or `/validator pause` to stop checking. Check the current state with `/validator`. Every session starts paused, including a user fork, resume or reload. Compaction within a running session preserves its setting. Each admitted completion runs one [native background Validator](../../preseed/agents/pi/agents/todo-validator.md). Open `/subagents:sessions` to inspect its assignment and verdict. The main agent can continue before acceptance. A failed check can return only that task to `pending`, leaving newer tasks intact. See [task validation acceptance](../lanes/preseed.md#task-validation-acceptance) for the evidence and interruption cases.
 
 A dependent review can see [which prerequisite versions passed Validator](../../sdd/spec/agents.md#req-agent-341-optional-todo-validation) before submission. Marking a Todo `completed` does not prove it passed. Only an explicit requirement makes prior acceptance necessary; other work can continue while checks run.
 
@@ -167,7 +167,7 @@ Use `todo get` for the current checks and finding. [Edit the same open task](../
 
 If Validator cannot verify an older checkpoint, restore the original workspace and file list. If the checkpoint lacks a Git directory identity for an existing commit, use a new Todo in a verified checkout.
 
-`reopened` means the reviewer found a gap. `unverified` means the evidence or review was insufficient.
+Terminal and Pi Web show the task number, title and verdict when the review finishes. **Accepted** needs no action. **Reopened** means the reviewer found a gap. **Unverified** means the evidence or review was insufficient. Read `todo get` for the full finding.
 
 The [image-only bridge](../../scripts/patch-rpiv-todo-completion.mjs) applies the runtime delta from [RPIV PR 401](https://github.com/juicesharp/rpiv-mono/pull/401) before warming. It does not replace the session store, modify the npm lock or provide a general reverse transition. Unrecognized package bytes fail preparation. If the running package lacks the hook, Validator is unavailable; an extension reload alone cannot add it.
 

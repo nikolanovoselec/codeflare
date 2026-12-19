@@ -1014,10 +1014,10 @@ RUN --network=none mkdir -p /opt/codeflare/jiti-warm-tmp /home/user/.pi/agent &&
       "$pi_warm" /opt/codeflare/jiti-warm-tmp/jiti "$@" /home/user/.pi/agent/extensions/*.ts \
       "$validator_dir/index.ts" /opt/codeflare/pi-web/handoff-extension.ts \
       --dependencies /home/user/.pi/agent/extensions/transcript-trim/engine.mjs "$hermes_source" "$todo_completion_source" \
-      "$validator_dir/packet.ts" "$validator_dir/agent.ts" && \
+      "$validator_dir/packet.ts" && \
     mv /opt/codeflare/jiti-warm-tmp/jiti /opt/codeflare/jiti-cache && \
     test -n "$(ls -A /opt/codeflare/jiti-cache)" && \
-    for ext in /home/user/.pi/agent/extensions/*.ts "$validator_dir/index.ts" "$validator_dir/packet.ts" "$validator_dir/agent.ts" /opt/codeflare/pi-web/handoff-extension.ts; do \
+    for ext in /home/user/.pi/agent/extensions/*.ts "$validator_dir/index.ts" "$validator_dir/packet.ts" /opt/codeflare/pi-web/handoff-extension.ts; do \
         node /opt/codeflare/scripts/verify-pi-lockstep.mjs --verify-jiti-cache "$ext" /opt/codeflare/jiti-cache || exit 1; \
     done && \
     todo_loop_hit="$(node /opt/codeflare/scripts/verify-pi-lockstep.mjs --verify-jiti-cache "$todo_loop_source" /opt/codeflare/jiti-cache)" && \

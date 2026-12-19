@@ -10,6 +10,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { CONTROL_CHANNEL, patchPiGoalDirectory } from '../../scripts/patch-pi-goal-review-control.mjs';
 import { patchPiPlanModeDirectory } from '../../scripts/patch-pi-plan-mode-tool-policy.mjs';
+import { controlledValidators } from '../__fixtures__/pi-todo-validator.mjs';
 
 // Exercise exact registry captures, without reconstructing sources or installing dependencies.
 const GOAL_FIXTURES = {
@@ -327,11 +328,9 @@ async function validationScenario(t) {
   const file = new URL('../../preseed/agents/pi/extensions/todo-validator/index.ts', import.meta.url);
   const hooks = registerHooks({
     resolve(specifier, context, nextResolve) {
-      if (context.parentURL === file.href) {
-        const source = specifier === './agent.ts' ? 'export const evaluate = (_, provider) => provider.modelRegistry.verdict;'
-          : specifier.endsWith('/rpiv-todo/completion.ts') ? 'export function registerTodoCompletionGuard(manager, guard) { manager.admit = guard; return () => delete manager.admit; }'
-            : undefined;
-        if (source) return { url: `data:text/javascript,${encodeURIComponent(source)}`, shortCircuit: true };
+      if (context.parentURL === file.href && specifier.endsWith('/rpiv-todo/completion.ts')) {
+        const source = 'export function registerTodoCompletionGuard(manager, guard) { manager.admit = guard; return () => delete manager.admit; }';
+        return { url: `data:text/javascript,${encodeURIComponent(source)}`, shortCircuit: true };
       }
       return nextResolve(specifier, context);
     },
@@ -340,16 +339,13 @@ async function validationScenario(t) {
   const { default: validator } = await import(file.href);
   const cwd = mkdtempSync(join(tmpdir(), 'pi-goal-proof-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  const verdict = Promise.withResolvers();
-  let job;
+  let agents;
   const s = await createStallScenario(t, LATEST, {}, {}, true, harness => {
     const manager = harness.ctx.sessionManager;
     manager.getHeader = () => ({});
     manager.getEntry = id => harness.entries.find(entry => entry.id === id);
-    Object.assign(harness.ctx, { cwd, modelRegistry: { verdict: verdict.promise } });
-    const queues = globalThis[Symbol.for('codeflare.pi.validatorQueue')] ??= new WeakMap();
-    queues.set(manager, run => (job = run()));
-    t.after(() => queues.delete(manager));
+    Object.assign(harness.ctx, { cwd, model: { provider: 'offline', id: 'current-model' }, thinkingLevel: 'medium' });
+    agents = controlledValidators(t, harness.api.events, manager);
     validator(harness.api);
   });
   const { harness } = s;
@@ -378,9 +374,9 @@ async function validationScenario(t) {
   assert.equal((await standaloneCompletion(s)).terminate, true);
   assert.equal(s.state()?.status, 'active');
   return { ...s, control, async settle(outcome) {
-    verdict.resolve(outcome === 'reject' ? { accepted: false, gap: true, reason: 'Outcome is missing.' }
-      : outcome === 'unverified' ? { accepted: false, reason: 'Missing proof.' } : { accepted: true, reason: '' });
-    await job;
+    if (outcome === 'reject') await agents.verdict(0, 'UNSATISFIED', 'Outcome is missing.');
+    else if (outcome === 'unverified') await agents.verdict(0, 'UNCLEAR', 'Missing proof.');
+    else await agents.verdict(0, 'SATISFIED', 'Outcome visible.');
     await harness.dispatch('agent_settled');
     t.mock.timers.tick(3_600_000);
   } };

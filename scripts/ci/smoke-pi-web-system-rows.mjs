@@ -1829,17 +1829,37 @@ try {
     const storage = doc.body.appendChild(doc.createElement('aside'));
     storage.className = 'storage-panel open';
     storage.style.cssText = 'max-height:300px;transition:none;animation:none';
-    storage.innerHTML = '<header class="storage-panel-header">Storage</header>'
-      + '<div class="storage-panel-content"><div class="storage-browser"><div class="storage-browser-header">'
-      + '<nav class="storage-breadcrumbs">Uploads</nav><div class="storage-actions"><button class="storage-icon-btn">+</button></div></div>'
-      + '<div class="storage-drop-zone"></div></div></div>';
+    // REQ-STOR-016/265: measure the production styles with the same labels and
+    // selection states exercised through the Solid controls in StorageBrowser.test.
+    const icon = '<svg width="19" height="19" aria-hidden="true"></svg>';
+    const actions = ['Sync now', 'Hidden', 'Select', 'New folder', 'Upload', 'Refresh'];
+    storage.innerHTML = '<style>:where(.storage-panel *){box-sizing:border-box;margin:0;padding:0;font-family:inherit;scrollbar-width:thin}'
+      + ':where(.storage-panel button){font-size:inherit;color:inherit;background:none;border:0}</style>'
+      + '<div class="storage-browser"><header class="storage-panel-header"><h2 class="storage-panel-title">' + icon + 'Storage</h2>'
+      + '<button class="storage-icon-btn">↑</button><nav class="storage-breadcrumbs"><button class="breadcrumb-item">Uploads</button></nav></header>'
+      + '<div class="storage-browser-header"><div class="storage-actions">'
+      + actions.map(label => '<button class="storage-icon-btn">' + icon + '<span>' + label + '</span></button>').join('')
+      + '</div></div><div class="storage-drop-zone"></div></div>';
     const zone = storage.querySelector('.storage-drop-zone');
     const toolbar = storage.querySelector('.storage-actions');
-    const file = '<div class="storage-item storage-item--file"><span class="storage-item-name">Getting Started.md</span>'
-      + '<span class="storage-item-size">4.8 KB</span><span class="storage-item-modified">Nov 6</span></div>';
+    const controls = storage.querySelector('.storage-browser-header');
+    const box = element => element.getBoundingClientRect();
+    const inside = (child, parent) => {
+      const rect = box(child), bounds = box(parent);
+      return rect.height > 0 && rect.width > 0 && rect.top >= bounds.top - 1 && rect.bottom <= bounds.bottom + 1
+        && rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1;
+    };
+    const file = '<div class="storage-item storage-item--file"><svg class="storage-item-icon" width="19" height="19"></svg>'
+      + '<button class="storage-item-name">Getting Started.md</button>'
+      + '<span class="storage-item-details"><span class="storage-item-size">4.8 KB</span><span class="storage-item-modified">Nov 6</span></span></div>';
     zone.innerHTML = file;
-    const sizes = Array.from(zone.firstElementChild.children, cell => doc.defaultView.getComputedStyle(cell).fontSize);
-    if (new Set(sizes).size !== 1) throw Error(width + ': Storage filename, size and date must use the same text size: ' + sizes);
+    const cells = [...zone.querySelectorAll('.storage-item-name, .storage-item-size, .storage-item-modified')];
+    const sizes = cells.map(cell => doc.defaultView.getComputedStyle(cell).fontSize);
+    const [name, size, date] = cells.map(box);
+    if (new Set(sizes).size !== 1 || !cells.every(cell => inside(cell, zone)) || name.bottom > size.top + 1
+        || size.right > date.left || Math.abs(size.top - date.top) > 1) {
+      throw Error(width + ': Storage needs a matching size and date beneath the filename: ' + sizes);
+    }
     const small = storage.offsetHeight;
     zone.innerHTML = file.repeat(30);
     const top = toolbar.getBoundingClientRect().top;
@@ -1862,15 +1882,75 @@ try {
       }
       storage.style.removeProperty('height');
     }
+    const resizeStorage = height => {
+      storage.style.maxHeight = height + 'px';
+      storage.style.setProperty('--storage-available', height + 'px');
+    };
+    resizeStorage(480);
+    const surface = doc.defaultView.getComputedStyle(storage.querySelector('.storage-browser'));
+    if (parseFloat(surface.borderLeftWidth) || parseFloat(surface.borderRightWidth) || surface.boxShadow !== 'none'
+        || Math.abs(box(storage).width - (width <= 640 ? width : 468)) > 1) {
+      throw Error(width + ': expected one flat Storage surface at the panel or sheet width');
+    }
+    const title = storage.querySelector('.storage-panel-title');
+    const crumb = storage.querySelector('.breadcrumb-item');
+    if (!inside(crumb, storage) || box(crumb).left < box(title).right || box(crumb).top >= box(title).bottom
+        || box(crumb).bottom <= box(title).top || box(crumb).bottom > box(toolbar).top) {
+      throw Error(width + ': current folder must fit beside Storage above the actions');
+    }
+    for (const button of toolbar.children) {
+      const label = button.querySelector('span');
+      if (!inside(button, controls) || !inside(label, button) || label.scrollWidth > button.clientWidth + 1
+          || Math.abs(box(button).top - box(toolbar.firstElementChild).top) > 1
+          || box(button.querySelector('svg')).bottom > box(label).top + 1) {
+        throw Error(width + ': clipped or misplaced Storage toolbar label: ' + label.textContent);
+      }
+    }
+    const checkbox = '<input type="checkbox" class="storage-item-checkbox">';
+    const selectable = file.replace('</div>', checkbox + '</div>');
+    const photo = selectable.replace('Getting Started.md', 'Screenshot_20261218_112743_Samsung Browser.jpg');
+    const folder = '<div class="storage-item storage-item--folder"><button class="storage-item-name">Reports</button>'
+      + '<span class="storage-item-folder-meta">~/Uploads/Reports</span>' + checkbox + '</div>';
+    zone.innerHTML = folder + photo + selectable.repeat(30);
+    zone.scrollTop = 0;
+    const firstBoxes = [...zone.querySelectorAll('input')].slice(0, 2);
+    for (const check of firstBoxes) {
+      check.checked = true;
+      check.parentElement.classList.add('storage-item--selected');
+    }
+    const footer = doc.createElement('footer');
+    footer.className = 'storage-selection-footer';
+    footer.innerHTML = '<span role="status">2 selected</span><button class="storage-action-btn storage-action-btn--download">' + icon + '<span>Download</span></button>'
+      + '<button class="storage-action-btn storage-action-btn--delete">' + icon + '<span>Delete</span></button>';
+    zone.after(footer);
+    const [count, download, remove] = footer.children;
+    function checkFooter() {
+      if (!inside(footer, storage) || box(zone).bottom > box(footer).top + 1
+          || box(count).right > box(download).left || box(download).right > box(remove).left
+          || [count, download, remove].some(item => !inside(item, footer) || item.scrollWidth > item.clientWidth + 1
+            || Math.abs(box(item).top + box(item).bottom - box(count).top - box(count).bottom) > 2)) {
+        throw Error(width + ': selected count, Download and Delete must fit together below the list');
+      }
+    }
+    checkFooter();
+    for (const check of firstBoxes) {
+      const row = check.parentElement;
+      if (!inside(check, zone) || !inside(check, row) || Math.abs(box(check).right - box(firstBoxes[0]).right) > 1
+          || [...row.querySelectorAll('span, button')].some(cell => !inside(cell, row) || box(cell).right > box(check).left)) {
+        throw Error(width + ': long names and metadata must leave the right-hand checkbox reachable');
+      }
+    }
+    const footerTop = box(footer).top;
+    const toolbarTop = box(toolbar).top;
+    zone.scrollTop = zone.scrollHeight;
+    checkFooter();
+    if (!zone.scrollTop || box(footer).top !== footerTop || box(toolbar).top !== toolbarTop || !inside(zone.lastElementChild, zone)) {
+      throw Error(width + ': scrolling to the last file moved Storage actions or obscured the file');
+    }
     storage.style.width = '360px';
-    storage.style.maxHeight = '184px';
-    storage.style.setProperty('--storage-available', '184px');
-    const controls = storage.querySelector('.storage-browser-header');
-    controls.innerHTML = '<button class="storage-icon-btn">Up</button><nav class="storage-breadcrumbs"><button>Uploads</button></nav>'
-      + '<div class="storage-actions">' + '<button class="storage-icon-btn">+</button>'.repeat(6)
-      + '<button class="storage-action-btn">Delete 1</button><button class="storage-action-btn">Download 1</button></div>'
-      + '<div class="storage-sync-notice storage-sync-notice--error" role="status">Sync failed. If local disk is full, free local space, then click the cloud Sync now button to retry. Deleting only from R2 does not immediately free local disk space.</div>';
-    zone.innerHTML = file.repeat(30);
+    // Leave room for the extra action row while still forcing the notice to scroll.
+    resizeStorage(248);
+    controls.insertAdjacentHTML('beforeend', '<div class="storage-sync-notice storage-sync-notice--error" role="status">Sync failed. If local disk is full, free local space, then click the cloud Sync now button to retry. Deleting only from R2 does not immediately free local disk space.</div>');
     const notice = controls.querySelector('[role="status"]');
     const controlTop = controls.getBoundingClientRect().top;
     controls.scrollTop = controls.scrollHeight;
@@ -1879,48 +1959,42 @@ try {
     }
     controls.scrollTop += notice.getBoundingClientRect().top - controlTop;
     if (notice.getBoundingClientRect().top < controlTop - 1) throw Error(width + ': sync error start unreachable');
-    const selection = controls.querySelector('.storage-action-btn');
-    controls.scrollTop += selection.getBoundingClientRect().top - controlTop - 2;
-    for (const action of controls.querySelectorAll('.storage-action-btn')) {
-      const rect = action.getBoundingClientRect();
-      if (rect.top < controlTop - 1 || rect.bottom > controls.getBoundingClientRect().bottom + 1) {
-        throw Error(width + ': selection action clipped in a short pane');
-      }
-    }
+    checkFooter();
     zone.scrollTop = zone.scrollHeight;
-    if (storage.offsetHeight > 184 || zone.clientHeight < 44 || !zone.scrollTop
+    if (storage.offsetHeight > 248 || zone.clientHeight < 44 || !zone.scrollTop
         || controls.getBoundingClientRect().top !== controlTop
-        || zone.lastElementChild.getBoundingClientRect().bottom > storage.getBoundingClientRect().bottom + 1) {
+        || box(zone.lastElementChild).bottom > box(footer).top + 1) {
       throw Error(width + ': short Storage pane must keep the last file reachable');
     }
     // A keyboard can leave less room than the title, controls and one file.
-    const resizeStorage = height => {
-      storage.style.maxHeight = height + 'px';
-      storage.style.setProperty('--storage-available', height + 'px');
-    };
-    resizeStorage(104);
-    controls.scrollTop += selection.getBoundingClientRect().top - controls.getBoundingClientRect().top - 1;
-    storage.scrollTop += controls.getBoundingClientRect().top - storage.getBoundingClientRect().top - 2;
-    const inside = (child, parent) => {
-      const rect = child.getBoundingClientRect(), bounds = parent.getBoundingClientRect();
-      return rect.height > 0 && rect.top >= bounds.top - 1 && rect.bottom <= bounds.bottom + 1;
-    };
-    for (const action of controls.querySelectorAll('.storage-action-btn')) {
-      if (!inside(action, controls) || !inside(action, storage)) throw Error(width + ': compact selection clipped');
+    for (const height of [184, 104]) {
+      resizeStorage(height);
+      controls.scrollTop = controls.scrollHeight;
+      storage.scrollTop += box(controls).bottom - box(storage).bottom + 2;
+      if (box(notice).bottom > box(controls).bottom + 1 || box(notice).bottom > box(storage).bottom + 1) {
+        throw Error(width + ': compact sync notice clipped');
+      }
+      storage.scrollTop = storage.scrollHeight;
+      checkFooter();
+      zone.scrollTop = zone.scrollHeight;
+      storage.scrollTop += box(zone).bottom - box(storage).bottom + 2;
+      const lastName = zone.lastElementChild.querySelector('.storage-item-name');
+      if (storage.offsetHeight > height || zone.clientHeight < 44 || !inside(lastName, zone) || !inside(lastName, storage)) {
+        throw Error(width + ': compact listing clipped');
+      }
     }
-    controls.scrollTop = controls.scrollHeight;
-    if (notice.getBoundingClientRect().bottom > controls.getBoundingClientRect().bottom + 1) {
-      throw Error(width + ': compact sync notice clipped');
-    }
-    storage.scrollTop = storage.scrollHeight;
-    zone.scrollTop = zone.scrollHeight;
-    if (storage.offsetHeight > 104 || zone.clientHeight < 44 || !inside(zone.lastElementChild.firstElementChild, zone)
-        || !inside(zone.lastElementChild.firstElementChild, storage)) {
-      throw Error(width + ': compact listing clipped');
-    }
-    resizeStorage(184);
-    if (storage.scrollTop || storage.offsetHeight > 184 || controls.getBoundingClientRect().top !== controlTop) {
+    resizeStorage(248);
+    if (storage.scrollTop || storage.offsetHeight > 248 || controls.getBoundingClientRect().top !== controlTop) {
       throw Error(width + ': pinned layout did not recover');
+    }
+    checkFooter();
+    footer.remove();
+    zone.innerHTML = file.repeat(30);
+    resizeStorage(184);
+    zone.scrollTop = zone.scrollHeight;
+    if (storage.scrollTop || storage.offsetHeight > 184 || zone.clientHeight < 44 || !zone.scrollTop
+        || box(zone.lastElementChild).bottom > box(storage).bottom + 1) {
+      throw Error(width + ': short Storage pane must recover after leaving selection mode');
     }
     const failure = doc.createElement('div');
     failure.className = 'storage-error';

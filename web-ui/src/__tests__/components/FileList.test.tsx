@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, cleanup, fireEvent, waitFor } from '@solidjs/testing-library';
+import { render, cleanup, fireEvent, waitFor, within } from '@solidjs/testing-library';
 import { createSignal, type ComponentProps } from 'solid-js';
 import FileList from '../../components/storage/FileList';
 import { getViewUrl } from '../../api/storage';
@@ -109,6 +109,30 @@ describe('Storage Browser row content', () => {
     })} />);
     expect(getByTestId('folder-Documentation')).toHaveTextContent(/^Documentation\s*~\/Documentation$/);
     expect(getByTestId('file-photo.jpeg')).toHaveTextContent(/^photo\.jpeg\s*1\.5 KB\s*just now$/);
+  });
+
+  it('REQ-STOR-016: standalone file and folder checkboxes follow their labels and metadata in reading order', () => {
+    const name = 'Screenshot_20261218_112743_Samsung Browser.jpg';
+    const props = makeProps({
+      prefixes: ['Uploads/Reports/'],
+      objects: [{ key: `Uploads/${name}`, size: 298 * 1024, lastModified: new Date().toISOString() }],
+    });
+    const { getByTestId } = render(() => <FileList {...props} standalone selectionModeEnabled={() => true} />);
+    const file = within(getByTestId(`file-${name}`));
+    const folder = within(getByTestId('folder-Reports'));
+    const fileBox = file.getByRole('checkbox', { name: /Screenshot_20261218_112743_Samsung Browser\.jpg/ });
+    const folderBox = folder.getByRole('checkbox', { name: /Reports/ });
+    for (const [box, content] of [
+      [fileBox, [file.getByText(name), file.getByText('298 KB'), file.getByText(/just now/)]],
+      [folderBox, [folder.getByText('Reports'), folder.getByText('~/Uploads/Reports')]],
+    ] as const) {
+      expect(box).toBeEnabled();
+      expect(box).not.toBeChecked();
+      for (const label of content) {
+        expect(label).toBeVisible();
+        expect(label.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      }
+    }
   });
 });
 
@@ -305,7 +329,7 @@ it.each([false, true])('REQ-STOR-016: only visible overflowing filenames and pat
   } finally { vi.useRealTimers(); }
 });
 
-it('REQ-STOR-016 AC7: a visible filename reveals its end when selection narrows the row', async () => {
+async function verifySelectionOverflow(standalone: boolean) {
   vi.useFakeTimers();
   try {
     const show = mockLabelVisibility();
@@ -317,9 +341,10 @@ it('REQ-STOR-016 AC7: a visible filename reveals its end when selection narrows 
       unobserve(target: Element) { resizes.delete(target); }
     });
     const [selecting, setSelecting] = createSignal(false);
-    const props = makeProps({ prefixes: [], objects: [{ key: 'example.md', size: 12, lastModified: '2026-01-01' }] });
-    const { getByText } = render(() => <FileList {...props} selectionModeEnabled={selecting} />);
-    const file = getByText('example.md');
+    const name = 'Quarterly-review-and-results.md';
+    const props = makeProps({ prefixes: [], objects: [{ key: name, size: 12, lastModified: '2026-01-01' }] });
+    const { getByText, getByRole } = render(() => <FileList {...props} standalone={standalone} selectionModeEnabled={selecting} />);
+    const file = getByText(name);
     Object.defineProperties(file, {
       clientWidth: { get: () => selecting() ? 80 : 110 },
       scrollWidth: { value: 110 },
@@ -336,8 +361,16 @@ it('REQ-STOR-016 AC7: a visible filename reveals its end when selection narrows 
     resizes.get(file)?.([{ target: file }]);
     await vi.advanceTimersByTimeAsync(1);
     expect(file.scrollLeft).toBe(30);
+    expect(getByText('12 B').scrollLeft).toBe(0);
+    expect(getByRole('checkbox')).toBeVisible();
+    setSelecting(false);
+    resizes.get(file)?.([{ target: file }]);
+    expect(file.scrollLeft).toBe(0);
   } finally { vi.useRealTimers(); }
-});
+}
+
+it('REQ-STOR-016 AC7: a visible filename reveals its end when selection narrows the row', () => verifySelectionOverflow(false));
+it('REQ-STOR-016 AC7: standalone selection reveals overflow without scrolling the file size', () => verifySelectionOverflow(true));
 
 it('REQ-STOR-016: long folder paths reveal their end two seconds after appearing', async () => {
   vi.useFakeTimers();

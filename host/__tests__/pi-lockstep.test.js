@@ -346,7 +346,7 @@ const sources = args.flatMap((arg, i) => arg === '--extension' ? [args[i + 1]] :
 // Match the loader: the helper modules are dependencies, never extension factories.
 const completion = ${JSON.stringify(completionSource)};
 const validator = join(process.env.PI_CODING_AGENT_DIR, 'extensions/todo-validator');
-const helpers = ['packet.ts', 'agent.ts'].map(file => join(validator, file));
+const helpers = ['packet.ts'].map(file => join(validator, file));
 if ([completion, ...helpers].some(file => sources.includes(file))) throw new Error('Helper loaded as an extension');
 if (sources.includes(join(validator, 'index.ts'))) sources.push(...helpers);
 if (sources.includes(join(dirname(completion), 'index.ts'))) sources.push(completion);

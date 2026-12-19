@@ -16,13 +16,16 @@
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
+  container: storage-panel / inline-size;
   width: 468px;
   max-width: calc(100vw - 16px);
   max-height: calc(100dvh - 16px);
-  --storage-title-height: clamp(44px, var(--storage-available, 100dvh) - 160px, 56px);
-  --storage-foot: 16px;
+  --storage-title-height: clamp(46px, var(--storage-available, 100dvh) - 160px, 56px);
+  --storage-row-height: 66px;
   --storage-handle: 0px;
-  padding: 0 16px;
+  --storage-safe-area: 0px;
+  --storage-divider: #36464d;
+  --storage-secondary: #afbec5;
   overflow-y: auto;
   overscroll-behavior: contain;
   border: 1px solid #53656d;
@@ -30,17 +33,20 @@
   box-shadow: var(--shadow-lg);
   background: #191f23;
   color: var(--color-text-primary);
-  font: var(--text-base)/var(--leading-normal) var(--font-mono);
+  font: var(--text-base)/var(--leading-normal) var(--font-sans);
 }
-.storage-panel::after {
-  content: '';
-  flex: 0 0 var(--storage-foot);
+.storage-panel .storage-browser {
+  flex: auto;
+  min-height: 0;
+  overflow: visible;
+  padding-bottom: var(--storage-safe-area);
 }
 .storage-panel-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   min-height: var(--storage-title-height);
+  padding: 0 16px;
+  border-bottom: 1px solid var(--storage-divider);
   flex: none;
 }
 .storage-panel-title {
@@ -48,50 +54,170 @@
   align-items: center;
   gap: 10px;
   margin: 0;
-  font: 600 var(--text-lg) var(--font-mono);
+  font: 600 var(--text-lg)/var(--leading-tight) var(--font-sans);
   text-transform: uppercase;
 }
-.storage-panel-title svg { color: var(--color-accent); }
-.storage-panel-close-button {
-  display: grid;
-  place-items: center;
+.storage-panel-title svg, .storage-panel .storage-item--folder .storage-item-icon { color: var(--color-accent); }
+.storage-panel-title:has(+ .storage-icon-btn) {
+  padding-right: 16px;
+  margin-right: 4px;
+  border-right: 1px solid #526169;
+}
+.storage-panel .storage-breadcrumbs:not(:has(button)) { display: none; }
+.storage-panel .breadcrumb-item { min-height: 44px; padding: 0 4px; font-size: inherit; }
+.storage-panel .storage-icon-btn {
+  border: none;
   width: 44px;
   height: 44px;
-  margin-right: -10px;
-  border-radius: var(--radius-md);
-  color: var(--color-text-secondary);
+  color: #c3ced3;
 }
-.storage-panel-close-button:hover { background: var(--color-bg-muted); color: var(--color-text-primary); }
-.storage-panel-content {
-  flex: 1 1 auto;
-  display: flex;
-  flex-direction: column;
-  /* Below one control (44px), one file (52px) and the two browser borders,
-     let the panel scroll instead of collapsing either region. */
-  min-height: 98px;
+.storage-panel .storage-icon-btn svg { width: 19px; height: 19px; }
+.storage-panel :is(button, .storage-drop-zone):focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
 }
-.storage-panel-content .storage-browser {
-  flex: 1 1 auto;
-  min-height: 0;
-  border: 1px solid #526169;
-  border-radius: var(--radius-lg);
-  background: #141c20;
-}
-.storage-panel .storage-drop-zone { flex: 1 1 auto; }
-.storage-panel .storage-error {
-  min-height: 0;
+
+/* Reserve one visible file and the selection bar before scrolling notices.
+   When even these minima don't fit, the outer dialog itself scrolls. */
+.storage-panel .storage-browser:has(.storage-selection-footer) { --storage-footer-height: 64px; }
+.storage-panel .storage-browser-header {
+  display: block;
+  flex: none;
+  max-height: max(44px, var(--storage-available, 100dvh) - var(--storage-title-height)
+    - var(--storage-handle) - var(--storage-safe-area) - var(--storage-footer-height, 0px) - var(--storage-row-height) - 2px);
   overflow-y: auto;
-  overflow-wrap: anywhere;
-  padding: var(--space-2);
+  padding: 0;
+  border-color: var(--storage-divider);
 }
+.storage-panel .storage-sync-notice { margin-block: 0 8px; overflow-wrap: anywhere; }
+.storage-panel .storage-actions { gap: 0; padding: 0 4px; flex-wrap: wrap; }
+.storage-panel .storage-actions .storage-icon-btn {
+  position: relative;
+  flex: 1 0 auto;
+  width: auto;
+  min-width: 44px;
+  min-height: 62px;
+  height: auto;
+  flex-direction: column;
+  gap: 6px;
+  font: var(--text-sm)/var(--leading-tight) var(--font-sans);
+  white-space: nowrap;
+}
+.storage-panel .storage-icon-btn--active {
+  background: transparent;
+  color: var(--color-accent);
+  font-weight: var(--font-semibold);
+}
+.storage-panel .storage-icon-btn--active::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  width: 44px;
+  height: 3px;
+  border-radius: 2px;
+  background: currentColor;
+}
+.storage-panel :is(.storage-drop-zone, .storage-error, .storage-loading) {
+  flex: auto;
+  min-height: var(--storage-row-height);
+  overflow-y: auto;
+  padding: 0;
+}
+.storage-panel .storage-error { overflow-wrap: anywhere; padding: var(--space-2); }
 .storage-panel .storage-error > * { flex: none; }
+.storage-panel .storage-upload-queue { min-height: 44px; }
+
+.storage-panel .storage-item {
+  position: relative;
+  display: grid;
+  grid-template-columns: 19px minmax(0, 1fr) auto auto;
+  align-content: center;
+  gap: 2px 0;
+  min-height: var(--storage-row-height);
+  padding: 10px 16px;
+  border-radius: 0;
+}
+.storage-panel .storage-item + .storage-item::before {
+  content: '';
+  position: absolute;
+  inset: 0 16px auto;
+  border-top: 1px solid var(--storage-divider);
+}
+.storage-panel .storage-item--selected:has(.storage-item-checkbox) { background: #122126; }
+.storage-panel .storage-item-icon { grid-area: 1 / 1 / 3; color: var(--storage-secondary); }
+.storage-panel .storage-item-name {
+  grid-area: 1 / 2;
+  margin-left: 12px;
+  font: inherit;
+  text-align: left;
+}
+.storage-panel .storage-item-details, .storage-panel .storage-item-folder-meta {
+  grid-area: 2 / 2;
+  margin-left: 12px;
+  font: inherit;
+  color: var(--storage-secondary);
+}
+.storage-panel .storage-item-details { display: flex; flex-wrap: wrap; }
+.storage-panel .storage-item-size, .storage-panel .storage-item-modified {
+  width: auto;
+  white-space: nowrap;
+  font: inherit;
+  color: inherit;
+}
+.storage-panel .storage-item-modified:not(:empty)::before { content: '·'; margin: 0 8px; }
+.storage-panel .workspace-container-icon { grid-area: 1 / 3 / 3; padding: 12px; opacity: 1; }
+.storage-panel .workspace-sync-tooltip { grid-column: 1 / -1; max-width: 100%; overflow-wrap: anywhere; }
+.storage-panel .storage-item-checkbox {
+  grid-area: 1 / 4 / 3;
+  width: 17px;
+  height: 17px;
+  margin: 0 0 0 12px;
+  padding: 0;
+  cursor: pointer;
+}
+.storage-panel .storage-item-checkbox:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
+
+.storage-selection-footer {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--storage-footer-height);
+  padding: 8px 16px;
+  border-top: 1px solid var(--storage-divider);
+  font-weight: var(--font-medium);
+}
+.storage-selection-footer [role="status"] { margin-right: auto; }
+.storage-selection-footer .storage-action-btn {
+  height: auto;
+  min-height: 36px;
+  gap: 6px;
+  padding: 0 12px;
+  border: 1px solid #526169;
+  border-radius: var(--radius-md);
+  font: inherit;
+  background: transparent;
+  color: inherit;
+}
+.storage-selection-footer .storage-action-btn--download:not(:disabled, [aria-disabled]) svg { color: var(--color-accent); }
+.storage-selection-footer .storage-action-btn--delete { color: #ff8989; }
+.storage-selection-footer .storage-action-btn:not(:disabled, [aria-disabled]):hover { background: var(--color-row-hover); }
+@media (pointer: coarse), (max-width: 640px) {
+  .storage-selection-footer .storage-action-btn { min-height: 44px; }
+}
+@container storage-panel (max-width: 400px) {
+  .storage-panel .storage-item--file .storage-item-name { white-space: pre-wrap; }
+  .storage-selection-footer { padding-inline: 12px; gap: 8px; }
+  .storage-selection-footer .storage-action-btn { padding-inline: 8px; }
+}
 @media (max-width: 640px) {
   .storage-panel {
     width: 100%;
     max-width: 100%;
     bottom: 0;
     right: 0;
-    --storage-foot: max(16px, env(safe-area-inset-bottom));
+    --storage-safe-area: env(safe-area-inset-bottom, 0px);
     --storage-handle: 14px;
     border-radius: var(--radius-xl) var(--radius-xl) 0 0;
   }
@@ -105,64 +231,4 @@
     border-radius: 2px;
     background: #59666a;
   }
-}
-
-.storage-panel .storage-browser-header {
-  flex: none;
-  /* Keep a 52px file row plus both panels' borders below a pinned toolbar.
-     Only scroll the controls themselves when the full stack cannot fit. */
-  box-sizing: border-box;
-  max-height: max(44px, calc(var(--storage-available, 100dvh) - var(--storage-title-height) - var(--storage-foot) - var(--storage-handle) - 56px));
-  overflow-y: auto;
-  padding: 5px 0;
-  gap: 0;
-  background: #202e35;
-  border-color: #44545c;
-}
-.storage-panel .storage-sync-notice {
-  flex: 0 0 calc(100% - 2 * var(--space-3));
-  box-sizing: border-box;
-  overflow-wrap: anywhere;
-}
-.storage-panel .storage-breadcrumbs:not(:has(button)) { display: none; }
-.storage-panel .storage-actions {
-  flex-basis: 100%;
-  gap: 0;
-  align-items: center;
-  flex-wrap: wrap;
-}
-.storage-panel .storage-icon-btn {
-  border: none;
-  width: 44px;
-  height: 44px;
-}
-.storage-panel .storage-actions .storage-icon-btn { flex: 1 0 15%; }
-.storage-panel .storage-icon-btn svg { width: 19px; height: 19px; }
-.storage-panel .storage-toolbar-separator { height: 20px; background: #4e6069; }
-.storage-panel .storage-action-btn { flex: 1 1 42%; min-height: 40px; }
-.storage-panel :is(button, .storage-drop-zone):focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: -2px;
-}
-.storage-panel .storage-drop-zone { padding: 0; }
-.storage-panel .storage-item {
-  border-radius: 0;
-  padding: 6px 15px;
-  min-height: 46px;
-  gap: 10px;
-}
-.storage-panel .storage-item + .storage-item { border-top: 1px solid #2c3a40; }
-.storage-panel .storage-item--folder .storage-item-icon { color: var(--color-accent); }
-.storage-panel .storage-item-folder-meta, .storage-panel .storage-item-size {
-  color: #afbec5;
-  font-size: 0.8125rem;
-}
-.storage-panel .storage-item-folder-meta { max-width: 46%; }
-.storage-panel .storage-item-size { width: auto; order: 1; }
-.storage-panel .storage-item-modified { width: auto; font-size: var(--text-sm); }
-.storage-panel .workspace-container-icon { padding: 8px; margin: -8px; opacity: 1; }
-.storage-panel .storage-item:has(.workspace-sync-tooltip) { flex-wrap: wrap; }
-.storage-panel .workspace-sync-tooltip { flex-basis: 100%; max-width: 100%; overflow-wrap: anywhere; }
-@media (max-width: 1023px) {
-  .storage-panel .storage-item { min-height: 52px; }
 }

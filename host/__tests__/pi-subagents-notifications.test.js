@@ -2,13 +2,14 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { transformSync } from 'esbuild';
+import { fixtureEsbuild } from '../__fixtures__/pi-esbuild.mjs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { patchPiSubagentsNotifications } from '../../scripts/patch-pi-subagents-notifications.mjs';
 
+const { esbuild: { transformSync } } = fixtureEsbuild();
 const capture = JSON.parse(readFileSync(new URL('../__fixtures__/pi-subagents-26.0.2-source.json', import.meta.url)));
 const lock = JSON.parse(readFileSync(new URL('../../preseed/agents/pi/package-lock.json', import.meta.url)));
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -35,6 +36,7 @@ export const boundary = {};
 class Passive {
   maxConcurrent = 1;
   load() {}
+  isValidType() { return false; }
   add() {}
   handleTurnStart() {}
   handleSessionStart() {}
@@ -61,7 +63,7 @@ export class SessionLifecycleHandler {
 }
 const noop = () => {};
 export {
-  noop as createAgentSession, noop as getAgentDir, noop as loadProjectContextFiles,
+  noop as createAgentSession, noop as getAgentDir, noop as loadProjectContextFiles, noop as parseFrontmatter,
   noop as loadCustomAgents, noop as createChildLifecyclePublisher,
   noop as createSubagentSession, noop as createSubagentRuntime,
   noop as publishSubagentsService, noop as unpublishSubagentsService,
@@ -158,24 +160,13 @@ const announcements = messages => messages.filter(message => message.customType)
 }));
 const completion = (id, result = `Result ${id}`) => ({ type: 'subagent-notification', id, result });
 
-test('REQ-AGENT-341 AC4: validation shares background admission and shutdown revokes it without announcements', async t => {
+test('REQ-AGENT-341 AC4: Validator verdicts stay quiet without hiding sibling outcomes', async t => {
   const h = await host(t);
-  await h.emit('session_start');
-  const queues = globalThis[Symbol.for('codeflare.pi.validatorQueue')];
-  const schedule = queues?.get(h.sessionManager);
-  assert.equal(typeof schedule, 'function');
-  assert.equal(queues.get({}), undefined);
-  const first = Promise.withResolvers();
-  const work = [];
-  const a = schedule(async () => { work.push('A'); await first.promise; });
-  const b = schedule(async () => { work.push('B'); });
-  assert.deepEqual(work, ['A']);
-  first.resolve();
-  await Promise.all([a, b]);
-  assert.deepEqual(work, ['A', 'B']);
-  await h.emit('session_shutdown');
-  assert.equal(queues.get(h.sessionManager), undefined);
-  assert.deepEqual(h.sent, []);
+  await h.emit('agent_start');
+  h.finish(record('check', { type: 'todo-validator', result: 'Private validation evidence' }));
+  h.finish(record('sibling'));
+  await h.toolBatch('done');
+  assert.deepEqual(announcements(h.nextModelMessages()), [completion('sibling')]);
 });
 
 test('REQ-AGENT-053: queued parent follow-ups cannot starve completion past the next safe turn', async t => {

@@ -123,7 +123,7 @@ Check [activation](../../sdd/spec/agents.md#req-agent-341-optional-todo-validati
 
 1. Run `/validator`. Expect paused. Complete a task without validation metadata. It should stay completed without a background check. On an incompatible image expect unavailable, not a successful enable.
 2. Check `/validator` after each action in the same Chat. Tap to resume. Tap again to draft the graph request without pausing. Hold and release to pause. Loop and Goal should stay off.
-3. Enable again. Follow the [Todo skill](../../preseed/agents/pi/skills/rpiv-todo/SKILL.md) to declare a small deliverable and named check. Run it while the task is in progress, complete the task and inspect its verdict in Todo.
+3. Enable again. Follow the [Todo skill](../../preseed/agents/pi/skills/rpiv-todo/SKILL.md) to declare a small deliverable and named check. Run it while the task is in progress, complete task A and start B. Open `Validator · Todo #<id>` in `/subagents:sessions`. Match the assignment and verdict to A. Check that the parent conversation is absent, Vibe counts the child once, and B continues. Rejection must reopen only A; correcting and completing A starts a fresh child.
 4. For feedback preservation, identify a reopened task and its reason before each reentry. Without a known reason, record preservation as **not exercised**, not passed. Still check activation.
 5. Reopen the conversation, fork it and try `/reload`, enabling before each change. Each entry must start paused. After `/validator resume`, verify the same task still shows its known reason. Compaction alone should preserve the current setting.
 6. Test Terminal separately. A new writer starts paused, so a handoff cannot prove the button worked. Run `/validator` on entry, after `/validator resume` and after `/validator pause`. Expect paused, enabled and paused respectively, with Loop and Goal unchanged.
@@ -139,7 +139,7 @@ Check [live task intake](../../sdd/spec/agents.md#req-agent-348-live-todo-intake
 
 The automated [final wait test](../../host/__tests__/pi-todo-validator-decisions.test.js) starts the added tasks itself. It proves cancellation of the obsolete wait, not autonomous task selection. Allow the scheduled continuation interval before diagnosing a stall.
 
-Use controlled fixtures, not a live provider, for the remaining checks. The [SDK test](../../host/__tests__/rpiv-todo-completion.test.js) inspects the isolated packet, holds A's verdict while B starts, then verifies A reopens on disk without displacing B. The [persisted SDK fork case](../../host/__tests__/pi-todo-validator.test.js) checks a known rejection reason across fork, resume and reload. That suite also covers scoped corrections, compaction, fresh attempts, stale results and all four Loop/Goal combinations. Run each file with the [focused Node runner](../../preseed/agents/claude/skills/safe-local-checks/SKILL.md). These results do not qualify a deployed image.
+Use controlled fixtures, not a live provider, for the remaining checks. The [native Pi test](../../host/__tests__/pi-validator-native.test.js) opens the running and settled transcript with an offline provider. The [SDK test](../../host/__tests__/rpiv-todo-completion.test.js) inspects the isolated packet, holds A's verdict while B starts, then verifies A reopens on disk without displacing B. The [persisted SDK fork case](../../host/__tests__/pi-todo-validator.test.js) checks a known rejection reason across fork, resume and reload. That suite also covers scoped corrections, compaction, fresh attempts, stale results and all four Loop/Goal combinations. Run each file with the [focused Node runner](../../preseed/agents/claude/skills/safe-local-checks/SKILL.md). These results do not qualify a deployed image.
 
 #### Execution graph acceptance
 
@@ -226,7 +226,7 @@ Default and advanced Pi projections include an on-demand Herdr control skill. It
 
 [Validator](../references/pi-packages.md#todo-validation) checks individual completions in both Pi modes. It starts paused on every session entry, including resume and reload. The Vibe Validator button and terminal commands use the same control: `/validator` shows status, `/validator resume` enables checks and `/validator pause` stops them. Enabling Validator does not enable Loop or Goal, run `/evaluate`, replace review or grant permission.
 
-A correction can wake an active Loop or Goal once the agent is idle with no queued messages. Acceptance stays quiet unless it releases a pending final Goal check. Neither outcome restarts stopped work.
+A correction can wake an active Loop or Goal once the agent is idle with no queued messages. Terminal and Pi Web show a short verdict notification. Acceptance starts no new turn unless it releases a pending final Goal check. Neither outcome restarts stopped work.
 
 Planning records the acceptance criteria and expected proof. The Todo skill owns the per-task declaration and resume instructions. Keep only the relevant plan headings, requirements and artifact paths on each item, including in a batch.
 
@@ -1034,8 +1034,9 @@ Advanced delivery registers `memory-vault.ts` for [capture and extraction](vault
 
 Pi subagents are provided by `@gotgenes/pi-subagents`; the generator adapts
   Claude agent definitions into `.pi/agent/agents/*.md`. The container image
-  preinstalls Pi extension npm dependencies into an image-local cache, and
-  entrypoint copies that cache into `~/.pi/agent/npm` after R2 restore.
+  preinstalls Pi extension npm dependencies into an image-local cache. After R2
+  restore, the entrypoint links `~/.pi/agent/npm/node_modules` to that cache and
+  [refreshes only unchanged image metadata](container.md#pi-extension-npm-cache).
 
 <a id="multi-agent-preseed"></a>
 ## Agent-Specific Projection
