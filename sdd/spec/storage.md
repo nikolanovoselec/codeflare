@@ -616,7 +616,7 @@ R2 persistence, rclone bisync, quotas, and file browser.
 
 **Dependencies:** [REQ-STOR-016](#req-stor-016-file-browser-presentation-and-traversal-safety)
 
-**Verification:** Automated: [Storage browser](../../web-ui/src/__tests__/components/StorageBrowser.test.tsx), [Storage actions](../../web-ui/src/__tests__/stores/storage.test.ts), [Dialog focus](../../web-ui/src/__tests__/components/StoragePanel.test.tsx), [Browser layout](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Standalone panel placement](../../documentation/lanes/storage-and-sync.md#standalone-storage-placement)
+**Verification:** Manual: [Standalone panel placement](../../documentation/lanes/storage-and-sync.md#standalone-storage-placement)
 
 **Status:** Implemented
 
