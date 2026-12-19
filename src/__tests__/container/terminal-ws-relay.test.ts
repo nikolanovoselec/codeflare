@@ -96,6 +96,7 @@ async function upgrade(options: {
   readonly readOwner?: string;
   readonly shutdownTiming?: 'before-request' | 'during-forward';
   readonly beforeReadPort?: (instance: ContainerClass) => void;
+  readonly duringReadPort?: (instance: ContainerClass) => void;
 }): Promise<{ response: Response; fixture: Omit<RelayFixture, 'response' | 'client'> }> {
   const persisted = new Map<string, unknown>([['containerAuthToken', CONTAINER_TOKEN], ['lifecycleGeneration', 7]]);
   const mockKV = createMockKV();
@@ -136,6 +137,7 @@ async function upgrade(options: {
       });
     }
     if (options.httpMethod) {
+      options.duringReadPort?.(instance);
       const body = request.method === 'HEAD' ? null : new ReadableStream<Uint8Array>({
         start(controller) {
           const encoder = new TextEncoder();
@@ -528,6 +530,16 @@ describe('terminal and IDE WebSocket relay owned by the Container Durable Object
       sdkRunning: false, port: 'answers-with-socket', httpMethod: 'GET', readOwner: 'other@example.test' });
     expect(response.ok).toBe(false);
     expect(fixture.privateRequests).toEqual([]);
+    expect(fixture.wasStarted()).toBe(false);
+  });
+
+  it('REQ-AGENT-272 AC5: discards the private response if the owner changes at the port', async () => {
+    const { response, fixture } = await upgrade({ path: `/api/pi-web/${PI_WEB_SESSION}/g/7/assets/main.js`,
+      sdkRunning: false, port: 'answers-with-socket', httpMethod: 'GET', readOwner: 'owner@example.test',
+      duringReadPort: instance => { instance._userEmail = 'other@example.test'; } });
+    expect(response.status).toBe(409);
+    expect(await response.text()).not.toContain('private app asset');
+    expect(fixture.privateRequests).toHaveLength(1);
     expect(fixture.wasStarted()).toBe(false);
   });
 

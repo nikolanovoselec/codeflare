@@ -9,7 +9,7 @@ import { extname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Script } from 'node:vm';
-import { transform } from 'esbuild';
+import { build, transform } from 'esbuild';
 import { FixtureTimeout, startStockFixture } from './smoke-pi-web-startup.mjs';
 import { patchQuestionnaireTimeout } from '../patch-rpiv-question-timeout.mjs';
 
@@ -25,9 +25,12 @@ const { resolve: resolveImport } = stockRequire('import-meta-resolve');
 const browserModules = new Map(installedBrowserModules.map(({ path, entry, parent }) => [
   path, new URL(resolveImport(entry, parent ? resolveImport(parent, moduleManifest.href) : moduleManifest.href)),
 ]));
+// Exercise the same single-request Codeflare plugin as the deployed image.
+const chromeBundle = await build({ entryPoints: [fileURLToPath(new URL('index.js', chromePlugin))],
+  bundle: true, format: 'esm', write: false });
 const css = await readFile(new URL('footer.css', chromePlugin), 'utf8');
 const palette = await readFile(new URL('graphite.css', chromePlugin), 'utf8');
-const workspaceCss = await Promise.all(['layout', 'header', 'animations', 'pi-web-chat', 'dashboard', 'dashboard-card', 'storage-browser', 'storage-panel'].map(file =>
+const workspaceCss = await Promise.all(['layout', 'header', 'animations', 'floating-terminal-buttons', 'pi-web-chat', 'dashboard', 'dashboard-card', 'storage-browser', 'storage-panel'].map(file =>
   readFile(new URL(`../../web-ui/src/styles/${file}.css`, import.meta.url), 'utf8')));
 const bootStyle = (await readFile(new URL('../../web-ui/index.html', import.meta.url), 'utf8'))
   .match(/<style id="boot-style">([\s\S]*?)<\/style>/)?.[1];
@@ -43,6 +46,7 @@ const { code: presentationScript } = await transform(await readFile(new URL('../
   loader: 'ts', format: 'iife', globalName: 'presentation',
 });
 // Mirror index.css without importing the app shell into the stock renderer.
+const appBaseCss = (await readFile(new URL('../../web-ui/src/index.css', import.meta.url), 'utf8')).replace(/^@import .*;$/gm, '');
 const dashboardReset = ':where(.dashboard, .dashboard *) { box-sizing:border-box; margin:0; padding:0; font-family:inherit; scrollbar-width:thin;'
   + 'transition:none !important } :where(.dashboard *:not([data-workspace-mode], [data-workspace-mode] *)) { animation:none !important }'
   + ':where(.dashboard button) { font-size:inherit; border:none; background:none; color:inherit } :where(.dashboard) button:disabled { opacity:0.5 }';
@@ -323,6 +327,11 @@ try {
   theme.replaceSync(${JSON.stringify(palette).replaceAll('<', '\\u003c')});
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, theme];
   root.adoptedStyleSheets = [...root.adoptedStyleSheets, theme];
+  function verifyInitialChatFont() {
+    const initialFont = getComputedStyle(document.documentElement).getPropertyValue('--pi-font');
+    if (!initialFont.includes('JetBrains Mono')) throw Error('Codeflare base font must apply before Chat plugin activation');
+  }
+  verifyInitialChatFont();
   const surface = document.body.appendChild(document.createElement('div'));
   surface.style.backgroundColor = 'var(--pi-bg)';
   if (getComputedStyle(surface).backgroundColor !== 'rgba(24, 24, 24, 0.2)') throw Error('Graphite base must be 80% transparent');
@@ -393,6 +402,11 @@ try {
         await new Promise(requestAnimationFrame);
       }
       checkText(shadow, '.enhanced-content p', alignment);
+      text.style.setProperty('--codeflare-ui-scale', '0.9');
+      if (getComputedStyle(shadow.querySelector('.enhanced-content p')).fontSize !== '12.6px') {
+        throw Error('Rendered Vibe prose did not follow the compact scale');
+      }
+      text.style.removeProperty('--codeflare-ui-scale');
     }
     checkTurns();
 
@@ -729,6 +743,11 @@ try {
     if (getComputedStyle(dock.querySelector('.activity-text')).fontSize !== '12px'
         || position().some((value, i) => Math.abs(value - resting[i]) > 1)) {
       throw Error('Tool status must use 12px text without moving the badge or changing its height');
+    }
+    for (const scale of [0.8, 1.2]) {
+      layout.style.setProperty('--codeflare-ui-scale', String(scale));
+      const size = getComputedStyle(dock.querySelector('.activity-text')).fontSize;
+      if (Math.abs(parseFloat(size) - 12 * scale) > 0.01) throw Error('Unexpected tool label size at scale ' + scale + ': ' + size);
     }
     layout.remove();
   }
@@ -1309,10 +1328,23 @@ try {
   const prompt = editor.querySelector('.markdown-editor');
   editor.activeElement?.blur();
   const restingBorder = getComputedStyle(prompt).borderColor;
+  function verifyInitialComposerSizing() {
+    assertTextSize(editor.querySelector('.markdown-editor .cm-editor'), 'initial composer before plugin styles');
+    assertTextSize(editor.querySelector('.select-model'), 'initial model selector before plugin styles');
+  }
+  verifyInitialComposerSizing();
   editor.adoptedStyleSheets = [...editor.adoptedStyleSheets, sheet];
   for (const selector of ['.cm-content[data-empty][data-placeholder]', '.select-model']) {
     assertTextSize(editor.querySelector(selector), 'composer ' + selector);
   }
+  for (const scale of [0.8, 0.9, 1.2]) {
+    document.documentElement.style.setProperty('--codeflare-ui-scale', String(scale));
+    for (const node of [root.querySelector('article.msg.user'), root.querySelector('article.msg.assistant'),
+      editor.querySelector('.markdown-editor .cm-editor'), editor.querySelector('.select-model')]) {
+      if (Math.abs(parseFloat(getComputedStyle(node).fontSize) - 14 * scale) > 0.01) throw Error('Incorrect Vibe scale on ' + node.className);
+    }
+  }
+  document.documentElement.style.removeProperty('--codeflare-ui-scale');
   composer.isCompacting = true;
   await composer.updateComplete;
   assertTextSize(editor.querySelector('footer[data-compacting="true"] .mode-hint'), 'composer compaction hint');
@@ -1520,6 +1552,32 @@ try {
       head.top <= 0 || head.bottom !== chat.top || Math.abs(head.top + chat.bottom - 844) > 1)) {
       throw Error(width + ': above the phone breakpoint the header must stay with the centered frame');
     }
+    if (width <= 640) verifyPhoneChatDock();
+    // REQ-AGENT-287 AC5: phone Chat reserves the inset inside the compact cap.
+    function verifyPhoneChatDock() {
+      const active = doc.createElement('div');
+      active.className = 'pi-web-chat pi-web-chat--active';
+      const region = doc.createElement('section');
+      region.className = 'pi-web-chat';
+      middle.append(active);
+      active.append(region);
+      region.append(frame);
+      workspace.setAttribute('data-chat-compact', '');
+      for (const inset of [300, 345, 0, 240, 0]) {
+        workspace.style.setProperty('--chat-compact-height', 200 + inset + 'px');
+        region.style.marginBlockEnd = inset + 'px';
+        region.toggleAttribute('data-chat-keyboard', inset > 0);
+        const box = frame.getBoundingClientRect();
+        if (box.height !== 200 || header.getBoundingClientRect().top !== 0 ||
+            Math.abs(box.bottom - (inset ? 844 - inset : compactFrame.bottom)) > 1) {
+          throw Error(width + ': compact phone Chat must dock at the keyboard and recenter on close: inset=' + inset);
+        }
+      }
+      workspace.removeAttribute('data-chat-compact');
+      workspace.style.removeProperty('--chat-compact-height');
+      middle.append(frame);
+      active.remove();
+    }
     if (width === 1024) {
       workspace.style.setProperty('--workspace-keyboard-inset', '30px');
       workspace.setAttribute('data-workspace-keyboard', 'open');
@@ -1530,16 +1588,17 @@ try {
       workspace.style.setProperty('--workspace-keyboard-inset', '360px');
       workspace.style.setProperty('--chat-compact-height', '200px');
       workspace.setAttribute('data-chat-compact', '');
-      for (const inset of [0, 30, 280, 320, 360, 320, 280, 30, 0]) {
+      function verifyTabletChatDock(inset) {
         if (inset > 0) workspace.setAttribute('data-workspace-keyboard', 'open');
         else workspace.removeAttribute('data-workspace-keyboard');
         workspace.style.setProperty('--workspace-keyboard-inset', inset + 'px');
         const emptyFrame = frame.getBoundingClientRect();
-        if (emptyFrame.height !== 200 || Math.abs(emptyFrame.bottom - Math.min(compactFrame.bottom, 844 - inset)) > 1 ||
+        if (emptyFrame.height !== 200 || Math.abs(emptyFrame.bottom - (inset ? 844 - inset : compactFrame.bottom)) > 1 ||
           header.getBoundingClientRect().bottom !== emptyFrame.top) {
-          throw Error('Compact tablet Chat must stay centered until the keyboard reaches it, then follow the keyboard: inset=' + inset);
+          throw Error('Compact tablet Chat and its header must dock at the keyboard and recenter on close: inset=' + inset);
         }
       }
+      for (const inset of [0, 30, 280, 320, 360, 320, 280, 30, 0]) verifyTabletChatDock(inset);
       // With no valid compact measurement, use the same fit as populated Chat.
       workspace.setAttribute('data-workspace-keyboard', 'open');
       workspace.style.setProperty('--workspace-keyboard-inset', '360px');
@@ -1679,6 +1738,36 @@ try {
       if (word.scrollWidth > word.clientWidth + 1) throw Error('Clipped loader title: ' + family);
     }
   }
+  // REQ-AGENT-346 AC6 / REQ-SETUP-034 AC4–5: measure the same word in
+  // Terminal's button row and Vibe's portal with the deployed font sheet.
+  function verifyButtonLabelTypography(doc) {
+    const terminal = doc.body.appendChild(doc.createElement('div'));
+    terminal.className = 'floating-terminal-buttons';
+    terminal.innerHTML = '<div class="floating-btn-row"><span class="floating-btn-label visible">VALIDATOR</span></div>';
+    const vibe = doc.body.appendChild(doc.createElement('div'));
+    vibe.className = 'vibe-button-labels';
+    vibe.style.visibility = 'visible';
+    vibe.innerHTML = '<span class="floating-btn-label visible">Validator</span>';
+    const reference = terminal.querySelector('span');
+    const hint = vibe.querySelector('span');
+    for (const [id, family] of [['system', 'system-ui'], ['georgia', 'Georgia'], ['inter', 'Brand Inter'], ['', 'JetBrains Mono']]) {
+      if (id) doc.documentElement.dataset.brandFont = id;
+      else delete doc.documentElement.dataset.brandFont;
+      const style = doc.defaultView.getComputedStyle(reference);
+      const actual = doc.defaultView.getComputedStyle(hint);
+      if (!style.fontFamily.includes(family) || style.fontSize !== '11px' || style.fontWeight !== '500' ||
+          style.lineHeight !== '16.5px' || style.color !== 'rgb(255, 255, 255)' || style.backgroundColor !== 'rgba(0, 0, 0, 0.8)' ||
+          style.padding !== '2px 8px' || style.borderRadius !== '4px' || hint.innerText !== reference.innerText ||
+          reference.getBoundingClientRect().width !== hint.getBoundingClientRect().width ||
+          reference.getBoundingClientRect().height !== hint.getBoundingClientRect().height ||
+          ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'color', 'backgroundColor', 'padding', 'borderRadius',
+            'boxShadow', 'transition', 'opacity', 'pointerEvents'].some(key => style[key] !== actual[key])) {
+        throw Error('Vibe and Terminal labels must match at 11px with the configured interface font: ' + family);
+      }
+    }
+    terminal.remove();
+    vibe.remove();
+  }
   async function verifyResponsiveDashboard(doc, width, fullFrame) {
     // Compare the Dashboard to the populated Chat frame at the same viewport.
     const styles = doc.createElement('style');
@@ -1721,6 +1810,7 @@ try {
     boot.remove();
     bootCss.remove();
     delete doc.documentElement.dataset.booting;
+    if (width === 390 || width === 1024) verifyButtonLabelTypography(doc);
     function checkFloatingPanels() {
       for (const classes of ['operator-activity-panel operator-dropdown', 'header-user-dropdown', 'header-user-profile-actions',
         'header-timer-dropdown', 'create-session-dialog', 'clone-picker', 'session-context-menu', 'session-limit-popup',
@@ -1760,6 +1850,18 @@ try {
         || toolbar.getBoundingClientRect().top !== top) throw Error(width + ': Storage must grow, then scroll files only');
     zone.innerHTML = file;
     if (storage.offsetHeight !== small) throw Error(width + ': Storage did not shrink after navigating back');
+    if (width <= 640) {
+      // Compact Vibe gives the sheet a definite height even for a single file.
+      const available = fullFrame.height;
+      storage.style.height = storage.style.maxHeight = available + 'px';
+      storage.style.setProperty('--storage-available', available + 'px');
+      const sheet = storage.getBoundingClientRect();
+      if (Math.abs(sheet.bottom - doc.defaultView.innerHeight) > 1 || Math.abs(sheet.height - available) > 1
+          || sheet.bottom - zone.getBoundingClientRect().bottom > 20) {
+        throw Error(width + ': expanded phone Storage must fill the sheet down to its footer');
+      }
+      storage.style.removeProperty('height');
+    }
     storage.style.width = '360px';
     storage.style.maxHeight = '184px';
     storage.style.setProperty('--storage-available', '184px');
@@ -1847,6 +1949,7 @@ try {
     header.innerHTML = '<div class="header-navigation"><div class="header-logo"><svg class="header-logo-icon" width="22" height="22" fill="currentColor"></svg></div>'
       + '<div class="session-switcher-wrapper"><div class="session-switcher' + (width <= 640 ? ' session-switcher--mobile' : '') + '" role="button">' + sessions + '</div></div></div>'
       + '<div class="header-actions"><button class="session-switcher" data-workspace-mode="chat">Vibe Mode</button></div>';
+    header.classList.add('header-with-workspace-mode');
     const actions = header.querySelector('.header-actions');
     const modeStyle = doc.defaultView.getComputedStyle(actions.firstElementChild);
     if (width > 640) {
@@ -1884,6 +1987,65 @@ try {
     }
     checkAction('header-vault-button header-vault-button--preparing', accent, { 'aria-disabled': 'true' });
     checkAction('header-vault-button header-vault-button--armed', 'rgb(34, 197, 94)', { 'aria-disabled': 'false' });
+    const vault = doc.createElement('div');
+    vault.className = 'header-vault-button-wrap';
+    vault.innerHTML = '<button class="header-vault-button header-vault-button--idle" aria-disabled="true">' + icon
+      + '</button><span class="header-vault-status" role="status"></span>';
+    actions.replaceChildren(vault);
+    for (const action of ['storage', 'settings']) {
+      const button = actions.appendChild(doc.createElement('button'));
+      button.className = 'header-' + action + '-button';
+    }
+    const popup = vault.lastElementChild;
+    popup.style.boxSizing = 'border-box';
+    for (const message of ['Preparing your Vault. The terminal may briefly stop accepting input for a few seconds. It will come right back.', 'Your Vault is ready.']) {
+      popup.textContent = message;
+      const box = popup.getBoundingClientRect();
+      if (doc.defaultView.getComputedStyle(popup).fontSize !== '14px' || box.left < 0 || box.right > width
+          || !box.height || popup.scrollHeight > popup.clientHeight || popup.scrollWidth > popup.clientWidth) {
+        throw Error(width + ': Vault status must fit at 14px');
+      }
+    }
+    const mode = doc.createElement('button');
+    mode.disabled = true;
+    actions.prepend(mode);
+    const checkDisabled = control => {
+      checkIcon(control.querySelector('svg'), 'rgb(82, 82, 91)');
+      if (doc.defaultView.getComputedStyle(control).opacity !== '1'
+          || doc.defaultView.getComputedStyle(control.querySelector('svg')).visibility !== 'visible') {
+        throw Error(width + ': disabled workspace icons must be solid muted gray');
+      }
+    };
+    checkDisabled(vault.firstElementChild);
+    if (width <= 640) {
+      const menu = doc.querySelector('.header-user-dropdown--sheet .header-user-profile-actions');
+      const overflow = menu.appendChild(doc.createElement('button'));
+      overflow.className = 'header-user-dropdown-item';
+      overflow.innerHTML = icon + '<span>Vault</span>';
+      for (const status of ['idle', 'prewarming', 'preparing', 'armed', 'available']) {
+        overflow.dataset.vaultStatus = status;
+        const unavailable = status === 'idle' || status === 'prewarming';
+        overflow.setAttribute('aria-disabled', String(unavailable || status === 'preparing'));
+        if (unavailable) checkDisabled(overflow);
+        else checkIcon(overflow.firstElementChild, primary);
+        if (doc.defaultView.getComputedStyle(overflow.lastElementChild).color !== primary) {
+          throw Error(width + ': Vault icon state must not recolor the Profile label');
+        }
+      }
+      overflow.remove();
+    }
+    for (const surface of ['chat', 'terminal']) {
+      mode.dataset.workspaceMode = surface;
+      mode.className = 'session-switcher session-switcher--mobile';
+      mode.innerHTML = '<span>' + icon + '</span>';
+      checkDisabled(mode);
+      if (doc.defaultView.getComputedStyle(mode.firstElementChild).backgroundImage !== 'none') {
+        throw Error(width + ': disabled mode must not sweep');
+      }
+      mode.className = 'session-switcher';
+      mode.innerHTML = '<span>Mode</span>' + icon;
+      checkDisabled(mode);
+    }
   }
   function verifyCodeFrame(doc, width, fullFrame) {
     const layout = doc.querySelector('.layout');
@@ -2087,6 +2249,20 @@ try {
     };
     checkFrame();
     checkLaunch();
+    // REQ-GITHUB-332 AC7: the two strips share the free height below any guide.
+    const latestCard = summaries.querySelector('.stat-card');
+    const disconnected = latestCard.cloneNode(true);
+    disconnected.querySelector('.stat-card__header').remove();
+    disconnected.querySelector('.stat-card__metrics').remove();
+    const connect = disconnected.appendChild(doc.createElement('div'));
+    connect.innerHTML = '<button class="dashboard-github-card__empty dashboard-github-card__connect"><span>NOT CONNECTED</span><span>CONNECT GITHUB</span></button>';
+    latestCard.replaceWith(disconnected);
+    const strips = connect.querySelectorAll('span');
+    const tip = disconnected.querySelector('.dashboard-guide');
+    const center = (box(strips[0]).top + box(strips[1]).bottom) / 2;
+    if (tip) near(center, (box(tip).bottom + box(disconnected).bottom) / 2, 'center GitHub action below guide');
+    else near(center, (box(disconnected).top + box(disconnected).bottom) / 2, 'center disconnected GitHub Latest');
+    disconnected.replaceWith(latestCard);
     // Compare the visible capitals, not the font's line box.
     function checkCapCenter(label, target, description) {
       const cap = doc.createElement('span');
@@ -2171,11 +2347,14 @@ try {
     button.disabled = true;
     button.dataset.seedUpdate = '';
     checkLaunchLabels(button, ['Update pending', 'Updating']);
-    for (const percent of [0, 50, 100]) {
+    for (const [label, percent] of [['Upgrading', 0], ['Upgrading', 50], ['Upgrading', 100], ['Finalizing', 100]]) {
+      button.textContent = label;
       button.style.setProperty('--upgrade-progress', percent + '%');
       const status = textStyle(button);
-      if (status.color !== 'rgb(255, 255, 255)' || status.opacity !== '1' || !status.backgroundImage.includes('linear-gradient')) {
-        throw Error(width + ': dimmed or missing seed progress at ' + percent + '%');
+      const colors = status.backgroundImage.match(/rgb[(][^)]+[)]/g) ?? [];
+      if (status.opacity !== '1' || colors.length !== 2 || colors.some(color => luminance(color) > .12)
+          || !status.backgroundImage.includes(percent + '%')) {
+        throw Error(width + ': seed progress must stay muted through ' + label + ' at ' + percent + '%');
       }
     }
     checkLaunchLabels(button, ['Upgrading', 'Finalizing']);
@@ -2190,9 +2369,8 @@ try {
       });
       return .2126 * r + .7152 * g + .0722 * b;
     }
-    for (const [fill, track, ink] of [['#fff', '#adbdc9', '#000'], ['#000', '#49677e', '#fff']]) {
+    for (const [fill, ink] of [['#fff', '#000'], ['#000', '#fff'], ['#e77129', '#000']]) {
       button.style.setProperty('--dashboard-action-fill', fill);
-      button.style.setProperty('--dashboard-action-track', track);
       button.style.setProperty('--dashboard-action-ink', ink);
       const status = textStyle(button);
       const stops = status.backgroundImage.match(/rgb[(][^)]+[)](?= 50%)/g) ?? [];
@@ -2203,10 +2381,10 @@ try {
       for (const stop of stops) {
         const surface = luminance(stop);
         const ratio = (Math.max(text, surface) + .05) / (Math.min(text, surface) + .05);
-        if (!(ratio >= 4.5)) throw Error(width + ': insufficient disabled progress contrast on ' + stop + ': ' + ratio);
+        if (surface > .12 || !(ratio >= 4.5)) throw Error(width + ': expected muted, readable disabled progress on ' + stop + ': ' + ratio);
       }
     }
-    for (const part of ['fill', 'track', 'ink']) button.style.removeProperty('--dashboard-action-' + part);
+    for (const part of ['fill', 'ink']) button.style.removeProperty('--dashboard-action-' + part);
     const countRange = doc.createRange();
     countRange.setStart(button.firstChild, 10);
     countRange.setEnd(button.firstChild, 15);
@@ -2217,6 +2395,7 @@ try {
     button.style.removeProperty('--upgrade-progress');
     delete button.dataset.seedUpdate;
     button.disabled = false;
+    if (textStyle(button).backgroundImage !== 'none' || textStyle(button).backgroundColor !== 'rgb(7, 91, 153)') throw Error(width + ': restore enabled launch appearance');
     button.replaceChildren(launchLabel);
     const typeSamples = [button, find('.header-logo-text'), find('.stat-card__metric-label')];
     const sizes = typeSamples.map(element => textStyle(element).fontSize);
@@ -2303,11 +2482,7 @@ try {
         }
       }
       if (wide && count === 1) checkSessionCard(list.firstElementChild);
-      if (count === 4) {
-        find('.dashboard-session-heading').insertAdjacentHTML('beforeend', '<small>Scroll to see more</small>');
-        checkBodyType(find('.dashboard-session-heading small'));
-        list.tabIndex = 0;
-      }
+      if (count === 4) list.tabIndex = 0;
       if (textStyle(frame).borderTopStyle !== 'solid' || list.clientTop || textStyle(list.firstElementChild).borderLeftStyle !== 'none') throw Error(width + ': expected one session frame');
       for (const label of [list.querySelector('.session-stat-card__name'), find('.dashboard-github-card__link'), summaries.lastElementChild.querySelector('.stat-card__title')]) {
         if (textStyle(label).textTransform !== 'uppercase' || textStyle(label).fontWeight !== '400') throw Error(width + ': card title hierarchy');
@@ -2497,9 +2672,21 @@ try {
     doc.body.append(picker);
     const create = doc.createElement('button');
     create.className = 'session-dropdown__new-session';
+    create.style.transition = 'none'; // Compare both steady-state colors on the same button.
     picker.prepend(create);
     if (!textStyle(picker).backgroundColor.startsWith('rgb(')) throw Error(width + ': translucent session switcher');
     checkLaunchLabels(create, ['New Session', 'Updating', 'Update pending']);
+    // REQ-TERM-051: Vibe uses the dashed launcher, not Code's filled picker toggle.
+    picker.classList.remove('session-dropdown--code');
+    create.innerHTML = '<svg width="16" height="16" fill="currentColor"></svg><span>New Session</span>';
+    const nameStyle = textStyle(picker.querySelector('.session-stat-card__name'));
+    const launchStyle = textStyle(create.lastElementChild);
+    if (launchStyle.color !== primary || textStyle(create.firstElementChild).fill !== primary
+        || launchStyle.fontSize !== nameStyle.fontSize || launchStyle.fontSize !== '14px'
+        || launchStyle.fontFamily !== nameStyle.fontFamily || create.scrollWidth > create.clientWidth + 1) {
+      throw Error(width + ': Vibe New Session must match the white session labels');
+    }
+    picker.classList.add('session-dropdown--code');
     create.remove();
     const [current, nextCard] = picker.querySelectorAll('.session-stat-card');
     checkSessionCard(current);
@@ -3348,7 +3535,11 @@ export default { ...plugin, activate(context) {
     return;
   }
   const assetPath = scoped ?? pathname.slice(1);
-  const pluginAsset = /^pi-web-plugins\/codeflare-chrome\/(index\.js|transcript-intent\.js|status-bars\.js|footer\.css)$/.exec(assetPath)?.[1];
+  if (assetPath === 'pi-web-plugins/codeflare-chrome/index.js') {
+    res.writeHead(200, { 'content-type': 'text/javascript' }).end(chromeBundle.outputFiles[0].contents);
+    return;
+  }
+  const pluginAsset = /^pi-web-plugins\/codeflare-chrome\/(footer\.css)$/.exec(assetPath)?.[1];
   const name = /^assets\/([\w.-]+)$/.exec(assetPath)?.[1];
   const stockPlugin = /^pi-web-plugins\/(code-highlight|files|pi-web\.terminal)\/pi-web-plugin\.js$/.exec(assetPath)?.[1];
   const file = assetPath === 'pi-web-plugins/private-input/pi-web-plugin.js'
@@ -3647,7 +3838,9 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   await verifyPassive('reload');
 
   async function verifyDashboardHover() {
-    const html = '<!doctype html><style>' + [dashboardReset, ...dashboardCss, ...workspaceCss].join('\n') + '</style>'
+    const controlCss = await Promise.all(['button', 'onboarding-page', 'configure-step', 'settings-panel'].map(file =>
+      readFile(new URL(`../../web-ui/src/styles/${file}.css`, import.meta.url), 'utf8')));
+    const html = '<!doctype html><style>' + [dashboardReset, ...dashboardCss, ...workspaceCss, ...controlCss].join('\n') + '</style>'
       + '<div class="dashboard dashboard-container" style="display:block">'
       + '<button class="dashboard-new-session-btn">+ New Session</button>'
       + '<div class="dashboard-browsers" style="display:block">' + dashboardRows.file + dashboardRows.repo + '</div>'
@@ -3664,6 +3857,61 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       document.body.append(frame);
     })`);
     try {
+      await page(`(() => {
+        const doc = document.getElementById('hover-check').contentDocument;
+        const base = doc.createElement('style');
+        base.textContent = ${JSON.stringify(appBaseCss)};
+        const measure = () => {
+          const button = doc.querySelector('.dashboard-new-session-btn');
+          const style = doc.defaultView.getComputedStyle(button);
+          return [parseFloat(style.fontSize), parseFloat(style.paddingInlineStart), button.getBoundingClientRect().height];
+        };
+        const original = measure();
+        doc.head.prepend(base);
+        // REQ-SETUP-037: exercise the production control styles in the 400px frame.
+        const controls = doc.body.appendChild(doc.createElement('div'));
+        controls.innerHTML = '<a class="onboarding-continue-btn" href="/app/">Continue to Codeflare<svg width="16" height="16"></svg></a>';
+        const sizes = [['sm', 12, 6, 12, 6], ['md', 14, 8, 16, 8], ['lg', 16, 12, 24, 10]];
+        for (const [size] of sizes) {
+          const button = controls.appendChild(doc.createElement('button'));
+          button.className = 'button';
+          button.dataset.variant = 'secondary';
+          button.dataset.size = size;
+          button.innerHTML = '<span class="button-content">Load more</span>';
+        }
+        controls.insertAdjacentHTML('beforeend',
+          '<div class="configure-step"><div class="email-input-row"><button class="button" data-size="sm" data-variant="secondary"><span class="button-content">Add</span></button></div></div>'
+          + '<div class="settings-panel open"><div class="accent-color-row"><button class="button" data-size="sm" data-variant="ghost"><span class="button-content">Reset</span></button></div></div>');
+        const add = controls.querySelector('.email-input-row button');
+        const reset = controls.querySelector('.accent-color-row button');
+        for (const control of controls.querySelectorAll('button, a')) control.style.transition = 'none';
+        for (const scale of [90, 80, 100, 110, 120]) {
+          if (scale !== 90) doc.documentElement.dataset.brandScale = String(scale);
+          const compact = measure();
+          if (compact.some((value, i) => Math.abs(value - Math.max(i === 2 ? 44 : 0, original[i] * scale / 100)) > 0.1)) {
+            throw Error('Expected Codeflare type, spacing and launch height at ' + scale + '%');
+          }
+          if (controls.firstElementChild.getBoundingClientRect().height < 44) throw Error('Continue target too short at ' + scale + '%');
+          if (add.getBoundingClientRect().height < 44) throw Error('Setup Add target too short at ' + scale + '%');
+          const resetStyle = doc.defaultView.getComputedStyle(reset);
+          if (Math.abs(parseFloat(resetStyle.paddingBlockStart) - 7 * scale / 100) > 0.1 ||
+              Math.abs(parseFloat(resetStyle.paddingInlineStart) - 12 * scale / 100) > 0.1) {
+            throw Error('Incorrect Settings Reset padding at ' + scale + '%: ' + resetStyle.padding);
+          }
+          for (const [size, ...expected] of sizes) {
+            const button = controls.querySelector(':scope > [data-size="' + size + '"]');
+            const style = doc.defaultView.getComputedStyle(button);
+            const actual = [style.fontSize, style.paddingBlockStart, style.paddingInlineStart, style.columnGap];
+            const rect = button.getBoundingClientRect();
+            if (Math.min(rect.width, rect.height) < 44 || actual.some((px, i) => Math.abs(parseFloat(px) - expected[i] * scale / 100) > 0.1)) {
+              throw Error('Incorrect ' + size + ' button at ' + scale + '%: ' + actual.join(', ') + ', height ' + rect.height);
+            }
+          }
+        }
+        controls.remove();
+        delete doc.documentElement.dataset.brandScale;
+        base.remove();
+      })()`);
       for (const selector of ['.dashboard-new-session-btn', '.storage-item-name', '.github-repo-name', '.github-repo-clone-btn',
         '.dashboard-github-card__link', '.dashboard-github-card__repo', '.dashboard-github-card__age',
         '.stat-card:last-child .stat-card__header', '.stat-card:last-child .stat-card__metric', '.session-stat-card__selector']) {
@@ -3703,28 +3951,52 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     const badge = ${activityRoot}.querySelector('.codeflare-agents');
     return badge?.checkVisibility() ? badge.textContent : null;
   })()`);
-  await page(`document.documentElement.dataset.codeflareAgents = '2 agents working · 1 queued'`);
-  await until('idle composer shows background work', agentBadge, text => text === '2 agents working · 1 queued');
+  await page(`document.documentElement.dataset.codeflareAgents = '2 agents running · 1 queued'`);
+  await until('idle composer shows background work', agentBadge, text => text === '2 agents running · 1 queued');
   await page(`window.savedActivity = ${activityRoot}.host.activity;
     ${activityRoot}.host.activity = { phase: 'active', label: 'running tool', detail: 'bash' }`);
-  await until('foreground activity takes priority', () => page(`(() => {
+  const sharedActivity = (label = 'bash') => page(`(() => {
     const docks = ${activityRoot}.querySelectorAll('.activity-dock');
-    return docks.length === 1 && docks[0].textContent.includes('bash');
+    const foreground = docks[0]?.querySelector('.activity-text:not(.codeflare-agent-count)');
+    const count = docks[0]?.querySelector('.codeflare-agent-count');
+    return docks.length === 1 && foreground?.checkVisibility() && foreground.clientWidth > 0
+      && foreground.textContent.includes(${JSON.stringify(label)}) && count?.checkVisibility()
+      && count.clientWidth > 0 && count.clientWidth >= count.scrollWidth ? count.textContent : null;
+  })()`);
+  await until('one badge keeps the tool and background count visible', sharedActivity, text => text === '2 agents running · 1 queued');
+  await page(`document.documentElement.dataset.codeflareAgents = '1 agent running'`);
+  await until('a single background agent remains visible through foreground work', sharedActivity, text => text === '1 agent running');
+  await page(`delete document.documentElement.dataset.codeflareAgents`);
+  await until('settlement removes only the count', () => page(`(() => {
+    const dock = ${activityRoot}.querySelector('.activity-dock');
+    return dock?.checkVisibility() && dock.textContent.includes('bash') && !dock.textContent.includes('agent');
   })()`), Boolean);
-  await page(`${activityRoot}.host.activity = window.savedActivity; delete window.savedActivity`);
-  await until('idle composer resumes background work', agentBadge, Boolean);
+  await page(`document.documentElement.dataset.codeflareAgents = '1 agent running';
+    ${activityRoot}.host.activity = window.savedActivity; delete window.savedActivity`);
+  await until('idle composer keeps the remaining agent', agentBadge, text => text === '1 agent running');
+  // A continuing CI monitor sends no new count when parent compaction ends.
+  await page(`window.beforeCompact = ${activityRoot}.host.status;
+    ${activityRoot}.host.status = { ...window.beforeCompact, isCompacting: true }`);
+  await until('compaction shares the badge with the last agent', () => sharedActivity('compacting'), text => text === '1 agent running');
+  await page(`${activityRoot}.host.status = window.beforeCompact; delete window.beforeCompact`);
+  await until('the same agent remains visible after compaction', agentBadge, text => text === '1 agent running');
   await page(`delete document.documentElement.dataset.codeflareAgents`);
   await until('settled agents leave no badge', agentBadge, text => text === null);
 
   const workflowEditor = "document.querySelector('pi-web-app')?.shadowRoot?.querySelector('prompt-editor')";
   const workflowButtons = `((${workflowEditor})?.shadowRoot)`;
   const workflowButton = label => `${workflowButtons}?.querySelector('button[aria-label="${label}"]')`;
-  const waitForWorkflowButtons = () => until('Loop and Goal sit next to Reasoning, disabled before a state snapshot', () => page(`(() => {
+  const validatorButton = workflowButton('Validator');
+  const waitForWorkflowButtons = () => until('Reasoning → Todo → Validator → Loop → Goal, disabled before a state snapshot', () => page(`(() => {
     const thinking = ${workflowButtons}?.querySelector('[data-composer-action="thinking"]');
     const loop = ${workflowButton('Loop')};
     const goal = ${workflowButton('Goal')};
     const todo = ${workflowButton('Todo')};
-    return !!todo && !!loop && !!goal && thinking?.nextElementSibling === todo && todo.nextElementSibling === loop && loop.nextElementSibling === goal
+    const validator = ${validatorButton};
+    return !!todo && !!validator && !!loop && !!goal && thinking?.nextElementSibling === todo && todo.nextElementSibling === validator
+      && validator.nextElementSibling === loop && loop.nextElementSibling === goal && validator.disabled
+      && validator.querySelector('path')?.getAttribute('d') === 'M18,11H14.82C14.4,9.84 13.3,9 12,9C10.7,9 9.6,9.84 9.18,11H6C5.67,11 4,10.9 4,9V8C4,6.17 5.54,6 6,6H16.18C16.6,7.16 17.7,8 19,8A3,3 0 0,0 22,5A3,3 0 0,0 19,2C17.7,2 16.6,2.84 16.18,4H6C4.39,4 2,5.06 2,8V9C2,11.94 4.39,13 6,13H9.18C9.6,14.16 10.7,15 12,15C13.3,15 14.4,14.16 14.82,13H18C18.33,13 20,13.1 20,15V16C20,17.83 18.46,18 18,18H7.82C7.4,16.84 6.3,16 5,16A3,3 0 0,0 2,19A3,3 0 0,0 5,22C6.3,22 7.4,21.16 7.82,20H18C19.61,20 22,18.93 22,16V15C22,12.07 19.61,11 18,11M19,4A1,1 0 0,1 20,5A1,1 0 0,1 19,6A1,1 0 0,1 18,5A1,1 0 0,1 19,4M5,20A1,1 0 0,1 4,19A1,1 0 0,1 5,18A1,1 0 0,1 6,19A1,1 0 0,1 5,20Z'
+      && /task/i.test(validator.title) && /check/i.test(validator.title)
       && todo.disabled && loop.disabled && goal.disabled
       && todo.title === 'View tasks for this conversation' && loop.title === 'Enable loop for active To-Do tasks'
       && goal.title === 'Create a goal for the agent to work against';
@@ -3735,6 +4007,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     const root = document.documentElement;
     root.style.setProperty('--codeflare-prompt-focus', '#123456');
     root.dataset.codeflareTodoState = 'none';
+    root.dataset.codeflareValidatorState = 'paused';
     root.dataset.codeflareLoopState = 'enabled';
     root.dataset.codeflareGoalState = 'none';
   })()`);
@@ -3750,7 +4023,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   try {
     await until('phone composer controls are visible and reachable', () => page(`(() => {
       const root = ${workflowButtons};
-      const controls = [root?.querySelector('[data-composer-action="thinking"]'), ${workflowButton('Todo')}, ${workflowButton('Loop')}, ${workflowButton('Goal')}];
+      const controls = [root?.querySelector('[data-composer-action="thinking"]'), ${workflowButton('Todo')}, ${validatorButton}, ${workflowButton('Loop')}, ${workflowButton('Goal')}];
       return controls.every(button => {
         if (!button?.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || button.disabled) return false;
         const { left, right, top, bottom, width, height } = button.getBoundingClientRect();
@@ -3767,6 +4040,45 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   } finally {
     await send('Emulation.clearDeviceMetricsOverride');
     await afterRender();
+  }
+  await verifyComposerFit();
+  async function verifyComposerFit() {
+    for (const width of [320, 390, 640, 1024]) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height: 840, deviceScaleFactor: 1, mobile: false });
+      try {
+        await afterRender();
+        await page(`window.savedActivity = ${activityRoot}.host.activity;
+          ${activityRoot}.host.activity = { phase: 'active', label: 'running tool', detail: 'bash ' + 'long command '.repeat(30) };
+          document.documentElement.dataset.codeflareAgents = '1 agent running'`);
+        await until('foreground and single agent fit at ' + width, sharedActivity, text => text === '1 agent running');
+        await page(`document.documentElement.dataset.codeflareAgents = '2 agents running · 1 queued'`);
+        await until('foreground and mixed counts fit at ' + width, sharedActivity, text => text === '2 agents running · 1 queued');
+        await page(`delete document.documentElement.dataset.codeflareAgents;
+          ${activityRoot}.host.activity = window.savedActivity; delete window.savedActivity`);
+        const geometry = await page(`(async () => {
+          const editor = ${workflowEditor}, root = editor.shadowRoot;
+          const saved = { canSteer: editor.canSteer, isCompacting: editor.isCompacting, canStop: editor.canStop };
+          const visible = action => !!root.querySelector('[data-composer-action="' + action + '"]')?.checkVisibility();
+          const output = [];
+          try {
+            for (const [canSteer, isCompacting] of [[false, false], [true, false], [false, true]]) {
+              Object.assign(editor, { canSteer, canStop: canSteer, isCompacting });
+              await editor.updateComplete;
+              const controls = [...root.querySelectorAll('.ui-composer-toolbar button')].filter(button => button.checkVisibility());
+              const fits = controls.every(button => {
+                const box = button.getBoundingClientRect();
+                return box.width > 0 && box.left >= 0 && box.right <= innerWidth + 0.5
+                  && button.contains(root.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+              });
+              output.push([fits, visible('send'), visible('queue'), visible('steer'), visible('stop')]);
+            }
+            return output;
+          } finally { Object.assign(editor, saved); await editor.updateComplete; }
+        })()`);
+        assert.deepEqual(geometry, [[true, true, false, false, true], [true, false, width > 640, true, true],
+          [true, false, true, false, true]], 'only duplicate queue action may collapse at ' + width);
+      } finally { await send('Emulation.clearDeviceMetricsOverride'); await afterRender(); }
+    }
   }
   const enter = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 };
   // Pass the browser object and options to fixed code, rather than composing a
@@ -3906,6 +4218,34 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         && view.state.selection.main.head === ${draft.length};
     })()`), Boolean);
   }
+  await page(`document.documentElement.dataset.codeflareValidatorState = 'enabled';
+    window.fixtureTodoDelay = true; (${workflowEditor}).replaceText('Keep my task note');`);
+  await press(workflowButton('Todo'));
+  const reason = 'Missing <login> evidence.';
+  await page(`document.dispatchEvent(new CustomEvent('codeflare-todo-list', { detail: {
+    requestId: window.fixtureTodoRequest, revision: 'validator', tasks: [
+      { id: 1, subject: 'Fix redirect', status: 'pending', blockedBy: [], validation: 'reopened', reason: ${JSON.stringify(reason)} },
+      { id: 2, subject: 'Lint', status: 'completed', blockedBy: [], validation: 'accepted' },
+      { id: 3, subject: 'Routing', status: 'completed', blockedBy: [], validation: 'checking' },
+      { id: 4, subject: 'Screenshot', status: 'completed', blockedBy: [], validation: 'unverified', reason: 'Missing phone evidence.' },
+    ] } })); window.fixtureTodoDelay = false;`);
+  await until('Todo shows the reason as text against the right task, not a child message', () => page(`(() => {
+    const panel = ${todoPanel};
+    const rows = [...panel.querySelectorAll('.codeflare-todo-row')].map(row => row.innerText);
+    return panel.matches(':popover-open') && !panel.querySelector('login')
+      && rows.some(text => text.includes('Fix redirect') && text.includes(${JSON.stringify(reason)}) && /reopened/i.test(text))
+      && rows.some(text => text.includes('Lint') && /accepted/i.test(text))
+      && rows.some(text => text.includes('Routing') && /checking/i.test(text))
+      && rows.some(text => text.includes('Screenshot') && /unverified/i.test(text) && text.includes('Missing phone evidence.'));
+  })()`), Boolean);
+  await press(`(${todoPanel}).querySelector('[aria-label="Update Tasks"]')`);
+  await until('Update Tasks preserves the draft and protects unaccepted work', () => page(`(${workflowEditor}).view.state.doc.toString()`),
+    draft => draft === 'Keep my task note\nupdate and consolidate tasks if necessary, delete only completed tasks accepted by Validator');
+  await page(`document.documentElement.dataset.codeflareTodoState = 'none'; (${workflowEditor}).replaceText('');`);
+  await press(workflowButton('Todo'));
+  assert.equal(await page(`(${workflowEditor}).view.state.doc.toString()`),
+    'create todos from open work and unfinished tasks, delete only completed tasks accepted by Validator');
+  await page(`document.documentElement.dataset.codeflareValidatorState = 'paused'`);
   const idleDraft = 'Keep my task note\ncreate todos from open work and unfinished tasks, delete completed tasks';
   await page(`document.documentElement.dataset.codeflareTodoState = 'none';
     window.fixtureTodoRequest = undefined; (${workflowEditor}).replaceText('Keep my task note');`);
@@ -4351,8 +4691,119 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     assert.equal(await page(`${workflowButton('Goal')}.getAttribute('aria-pressed')`), 'true');
     assert.equal(await page(`(${workflowEditor}).view.state.doc.toString()`), 'Keep this draft');
   } finally { rejectWorkflowCommand = false; }
+  const validatorState = () => page(`(() => {
+    const button = ${validatorButton};
+    return { disabled: button.disabled, pressed: button.getAttribute('aria-pressed'),
+      alert: ${workflowButtons}.querySelector('[role="alert"]').textContent,
+      accent: getComputedStyle(button).backgroundColor === getComputedStyle(${workflowButton('Goal')}).backgroundColor };
+  })()`);
+  await until('paused Validator can resume', validatorState, state => !state.disabled && state.pressed === 'false');
+  await press(validatorButton);
+  await until('Enter requests validation for the attached session', () => workflowCommands.length, length => length >= 6);
+  assert.deepEqual(workflowCommands[5], { cwd, text: '/validator resume' });
+  await until('command acknowledgement cannot enable validation', validatorState, state => !state.disabled && !state.alert && state.pressed === 'false');
+  await page(`document.documentElement.dataset.codeflareValidatorState = 'enabled'`);
+  await until('confirmed Validator uses the active Goal accent', validatorState, state => state.pressed === 'true' && state.accent);
+  for (const attr of ['data-codeflare-workflow-blocked', 'data-codeflare-conversation-change']) {
+    await page(`document.documentElement.setAttribute('${attr}', 'select')`);
+    await until('Validator disables during handoff or conversation change', validatorState, state => state.disabled);
+    await page(`${validatorButton}.click(); document.documentElement.removeAttribute('${attr}')`);
+    await until('current conversation restores Validator', validatorState, state => !state.disabled);
+  }
+  const validatorDraft = () => page(`(${workflowEditor}).view.state.doc.toString()`);
+  assert.equal(await validatorDraft(), 'Keep this draft');
+  assert.match(await page(`${validatorButton}.title`), /execution graph.*hold.*pause/i);
+  await press(validatorButton);
+  assert.equal(await page(`(${workflowEditor}).view.hasFocus`), true);
+  assert.equal(await validatorDraft(), 'Keep this draft\nShow execution graph.');
+  assert.equal((await validatorState()).pressed, 'true');
+  await page(`(${workflowEditor}).replaceText(''); ${validatorButton}.click()`);
+  assert.equal(await validatorDraft(), 'Show execution graph.');
+  await page(`(${workflowEditor}).replaceText('Keep this draft')`);
+  const pointer = type => page(`${validatorButton}.dispatchEvent(new PointerEvent('${type}',
+    { pointerId: 7, isPrimary: true, button: 0, bubbles: true }))`);
+  await pointer('pointerdown');
+  await pointer('pointercancel');
+  await pointer('pointerup');
+  await pointer('pointerdown');
+  await page(`document.documentElement.setAttribute('data-codeflare-workflow-blocked', 'select')`);
+  await until('handoff interrupts a Validator hold', validatorState, state => state.disabled);
+  await page(`document.documentElement.removeAttribute('data-codeflare-workflow-blocked')`);
+  await until('Validator restored after interrupted hold', validatorState, state => !state.disabled);
+  await pointer('pointerup');
+  const clickAfterHold = () => page(`${validatorButton}.dispatchEvent(new MouseEvent('click', { detail: 1, bubbles: true }))`);
+  await clickAfterHold();
+  await pointer('pointerdown');
+  await pointer('pointermove'); // Default coordinates (0, 0) are outside the button.
+  await pointer('pointerup');
+  await clickAfterHold();
+  assert.equal(await validatorDraft(), 'Keep this draft');
+  assert.equal(workflowCommands.length, 6);
+  const validatorPoint = () => until('Validator center receives input', () => page(`(() => {
+    const button = ${validatorButton};
+    const box = button.getBoundingClientRect();
+    const x = box.left + box.width / 2, y = box.top + box.height / 2;
+    return !button.disabled && button.contains(button.getRootNode().elementFromPoint(x, y)) ? { x, y } : null;
+  })()`), Boolean);
+  const startPoint = await validatorPoint();
+  await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...startPoint, button: 'left', buttons: 1, clickCount: 1 });
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 2, y: 2, buttons: 1 });
+  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 2, y: 2, button: 'left', clickCount: 1 });
+  await delay(700);
+  const rightClick = await validatorPoint();
+  await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...rightClick, button: 'right', buttons: 2, clickCount: 1 });
+  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...rightClick, button: 'right', clickCount: 1 });
+  await afterRender();
+  assert.equal(workflowCommands.length, 6, 'right-click cannot finish an abandoned left press');
+  assert.equal(await validatorDraft(), 'Keep this draft');
+  rejectWorkflowCommand = true;
+  try {
+    await pointer('pointerdown');
+    await delay(700);
+    await pointer('pointerup');
+    await clickAfterHold();
+    await until('failed hold announced without changing the confirmed state', validatorState,
+      state => !state.disabled && state.pressed === 'true' && /Validator/.test(state.alert));
+    assert.deepEqual(workflowCommands.slice(6), [{ cwd, text: '/validator pause' }]);
+    assert.equal(await validatorDraft(), 'Keep this draft');
+  } finally { rejectWorkflowCommand = false; }
+  await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: false });
+  await send('Emulation.setTouchEmulationEnabled', { enabled: true });
+  try {
+    await afterRender();
+    await page(`(() => {
+      const button = ${validatorButton};
+      window.validatorTrace = [];
+      for (const type of ['pointerdown', 'pointerup', 'pointercancel', 'contextmenu', 'click']) {
+        button.addEventListener(type, event => window.validatorTrace.push([type, event.button, Math.round(event.timeStamp)]));
+      }
+    })()`);
+    await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [await validatorPoint()] });
+    await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await until('active Validator tap only drafts a graph request', validatorDraft,
+      draft => draft === 'Keep this draft\nShow execution graph.');
+    assert.equal(workflowCommands.length, 7);
+    await page(`(${workflowEditor}).replaceText('Keep this draft')`);
+    await afterRender();
+    await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [await validatorPoint()] });
+    await delay(700);
+    await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await until('touch hold sends one pause and keeps the confirmed state until the report arrives', async () => ({
+      ...await validatorState(), events: await page('window.validatorTrace'), commands: workflowCommands.length,
+    }),
+      state => workflowCommands.length >= 8 && !state.disabled && !state.alert && state.pressed === 'true');
+    assert.deepEqual(workflowCommands.slice(7), [{ cwd, text: '/validator pause' }]);
+    await page(`document.documentElement.dataset.codeflareValidatorState = 'paused'`);
+    await until('native pause is reflected without changing the draft', validatorState, state => state.pressed === 'false');
+    assert.equal(await page(`(${workflowEditor}).view.state.doc.toString()`), 'Keep this draft');
+  } finally {
+    await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    await send('Emulation.clearDeviceMetricsOverride');
+  }
+  assert.deepEqual(sessionWrites.slice(inputOffset), [], 'Validator never submits a graph prompt');
+  await page(`delete document.documentElement.dataset.codeflareValidatorState`);
   await page(`(${workflowEditor}).replaceText(''); delete document.documentElement.dataset.codeflareLoopState; delete document.documentElement.dataset.codeflareGoalState;`);
-  await until('state loss disables both workflow controls', () => page(`${workflowButton('Loop')}?.disabled && ${workflowButton('Goal')}?.disabled`), Boolean);
+  await until('state loss disables Validator, Loop and Goal', () => page(`${validatorButton}?.disabled && ${workflowButton('Loop')}?.disabled && ${workflowButton('Goal')}?.disabled`), Boolean);
 
   async function click(selector) {
     const point = await until(`visible stock control ${selector}`, () => page(`(() => {
@@ -4552,7 +5003,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       await editor.updateComplete;
       const root = editor.shadowRoot;
       const model = root.querySelector('[data-composer-action="model"]');
-      const controls = [${workflowButton('Todo')}, ${workflowButton('Loop')}, ${workflowButton('Goal')}];
+      const controls = [${workflowButton('Todo')}, ${validatorButton}, ${workflowButton('Loop')}, ${workflowButton('Goal')}];
       return model.scrollWidth > model.clientWidth && model.clientWidth > 0
         && getComputedStyle(model).direction === 'rtl' && getComputedStyle(model).textOverflow === 'ellipsis'
         && controls.every(button => button.checkVisibility() && button.getBoundingClientRect().right <= innerWidth);
@@ -4784,6 +5235,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           && Math.abs(button.getBoundingClientRect().right - chevron.getBoundingClientRect().left) <= 1;
       })()`), Boolean);
       await verifyEventsSeparator('Desktop Events off', false);
+      await verifyLoopWait();
       await press(eventsToggle);
       await until('Events toggle reveals existing event groups and shows its active style', () => page(`(() => {
         const button = ${eventsToggle}, group = ${eventGroup};
@@ -4843,6 +5295,164 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       })()`), Boolean);
     } finally {
       await page(`(${appRoot}).querySelector('chat-view').messages = ${JSON.stringify(setupEvents)}`);
+    }
+  }
+  async function verifyLoopWait() {
+    // REQ-AGENT-325: a tool-only turn can terminate without any assistant text.
+    const reason = 'Run /reload and reply <ready>.';
+    const resultText = `The loop is stopped until a person replies or the work you named wakes you; the human sees: ${reason}. Do not look for other work in the meantime.`;
+    await page(`(async () => {
+      const view = ${appRoot}.querySelector('chat-view');
+      const layout = ${activityRoot}.host;
+      window.beforeLoopWait = { messages: view.messages, status: layout.status, activity: layout.activity };
+      layout.status = { ...layout.status, isStreaming: true };
+      layout.activity = { phase: 'idle' };
+      view.messages = [{ role: 'assistant', parts: [{ type: 'thinking', text: 'No visible reply' }] }];
+      await Promise.all([layout.updateComplete, view.updateComplete]);
+    })()`);
+    try {
+      await page(`document.documentElement.dataset.codeflareAgents = '1 agent running · 2 queued'`);
+      await until('silent streaming shows both activities with Events hidden', () => page(`(() => {
+        const dock = ${activityRoot}.querySelector('.activity-dock');
+        const foreground = dock?.querySelector('.activity-text:not(.codeflare-agent-count)');
+        const count = dock?.querySelector('.codeflare-agent-count');
+        return foreground?.checkVisibility() && foreground.clientWidth > 0 && !!foreground.textContent.trim()
+          && count?.checkVisibility() && count.textContent === '1 agent running · 2 queued' && !(${eventsToggle}).matches('[aria-pressed="true"]');
+      })()`), Boolean);
+      await afterRender();
+      assert.equal(await agentBadge(), null, 'background counts cannot replace the silent foreground badge');
+      await page(`(async () => {
+        const view = ${appRoot}.querySelector('chat-view');
+        const layout = ${activityRoot}.host;
+        layout.status = { isStreaming: false, pendingMessageCount: 0 };
+        view.messages = [...view.messages, { role: 'tool', parts: [{ type: 'toolExecution', toolName: 'todo_loop_block',
+          toolCallId: 'wait', status: 'success', resultText: ${JSON.stringify(resultText)} }] }];
+        await Promise.all([layout.updateComplete, view.updateComplete]);
+      })()`);
+      await until('background counts return above the composer when silent streaming ends', () => page(`(() => {
+        const badge = ${activityRoot}.querySelector('.codeflare-agents');
+        const box = badge?.getBoundingClientRect();
+        const composer = (${workflowEditor}).getBoundingClientRect();
+        return badge?.checkVisibility() && badge.textContent === '1 agent running · 2 queued'
+          && badge.closest('[aria-live="polite"]') && box.top < composer.top && box.bottom < composer.bottom;
+      })()`), Boolean);
+      await page(`delete document.documentElement.dataset.codeflareAgents`);
+      await until('idle Vibe shows the literal wait reason, not a spinner or a hidden event', () => page(`(() => {
+        const root = ${appRoot}.querySelector('chat-view').shadowRoot;
+        const wait = [...root.querySelectorAll('pi-web-transcript-renderer')]
+          .map(host => host.shadowRoot?.querySelector('[role="status"]')).find(node => node?.checkVisibility());
+        return wait?.textContent.trim() === ${JSON.stringify(reason)} && !wait.querySelector('ready')
+          && !wait.getRootNode().querySelector('summary')?.checkVisibility()
+          && !root.querySelector('tool-execution-view')?.checkVisibility()
+          && !${activityRoot}.querySelector('.activity-dock') && !root.querySelector('details.event-group')?.checkVisibility();
+      })()`), Boolean);
+      await page(`(async () => {
+        const view = ${appRoot}.querySelector('chat-view');
+        const text = (role, text) => ({ role, parts: [{ type: 'text', text }] });
+        view.messages = [text('assistant', 'A previous reply.'), text('user', 'Check this.'),
+          ...view.messages, text('user', 'Continue.')];
+        await view.updateComplete;
+      })()`);
+      await until('replayed wait matches the agent edge, text and speaker gaps without a tool view switch', () => page(`(() => {
+        const root = ${appRoot}.querySelector('chat-view').shadowRoot;
+        const reply = root.querySelector('article[data-speaker="assistant"]');
+        const prose = reply?.querySelector('formatted-text')?.shadowRoot?.querySelector('.enhanced-content p');
+        const [before, after] = root.querySelectorAll('article[data-speaker="user"]');
+        const renderer = root.querySelector('article.tool-execution-shell > pi-web-transcript-renderer');
+        const wait = renderer?.shadowRoot?.querySelector('[role="status"]');
+        if (!prose?.checkVisibility() || !wait?.checkVisibility() || !before || !after
+            || [...renderer.shadowRoot.querySelectorAll('button')].some(button => button.checkVisibility())) return false;
+        const row = renderer.closest('article');
+        const same = (a, b, properties) => properties.every(key => getComputedStyle(a)[key] === getComputedStyle(b)[key]);
+        const bounds = node => node.getBoundingClientRect();
+        const near = (a, b) => Math.abs(a - b) < 1;
+        return same(row, reply, ['borderLeft', 'backgroundColor', 'borderRadius'])
+          && getComputedStyle(row).borderLeftWidth === '2px'
+          && same(wait, prose, ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'color', 'textAlign'])
+          && near(bounds(row).width, bounds(reply).width) && near(bounds(wait).left, bounds(prose).left)
+          && near(bounds(wait).top - bounds(row).top, bounds(prose).top - bounds(reply).top)
+          && near(bounds(row).bottom - bounds(wait).bottom, bounds(reply).bottom - bounds(prose).bottom)
+          && near(bounds(row).top - bounds(before).bottom, 8) && near(bounds(after).top - bounds(row).bottom, 8);
+      })()`), Boolean);
+      const assistantEdge = await page(`getComputedStyle(${appRoot}.querySelector('chat-view').shadowRoot
+        .querySelector('article[data-speaker="assistant"]')).borderLeftColor`);
+      await page(`(async () => {
+        const view = ${appRoot}.querySelector('chat-view');
+        const wait = view.messages.find(message => message.role === 'tool');
+        view.messages = [structuredClone(wait), { role: 'tool', parts: [{ type: 'toolExecution', toolName: 'subagent',
+          toolCallId: 'wait-maintenance', status: 'success', resultText: 'Routine work finished' }] }];
+        await view.updateComplete;
+      })()`);
+      await until('restored Loop wait survives maintenance exactly once without tool instructions', () => page(`(() => {
+        const root = ${appRoot}.querySelector('chat-view').shadowRoot;
+        const visible = [...root.querySelectorAll('pi-web-transcript-renderer')]
+          .map(host => host.shadowRoot?.querySelector('[role="status"]')).filter(node => node?.checkVisibility());
+        return visible.length === 1 && visible[0].innerText.includes(${JSON.stringify(reason)})
+          && !/Do not look|the human sees|Routine work finished/.test(visible[0].innerText)
+          && !root.querySelector('details.event-group')?.checkVisibility();
+      })()`), Boolean);
+      // A paused Loop returns a successful tool result, but no confirmed wait.
+      await page(`(async () => {
+        const view = ${appRoot}.querySelector('chat-view');
+        view.messages = [{ role: 'tool', parts: [{ type: 'toolExecution', toolName: 'todo_loop_block',
+          toolCallId: 'paused', status: 'success', args: { reason: 'Waiting for explicit approval.' },
+          resultText: 'The todo loop is not running in this session, so there is nothing to block.' }] }];
+        await view.updateComplete;
+      })()`);
+      const paused = `${appRoot}.querySelector('chat-view').shadowRoot.querySelector('pi-web-transcript-renderer')`;
+      await until('paused Loop leaves no standalone tool card in Chat', () => page(`!!(${paused}) && !(${paused}).checkVisibility()`), Boolean);
+      await press(eventsToggle);
+      await until('Events reveals the paused Loop tool on demand', () => page(`(() => {
+        const host = ${paused};
+        const summary = host.shadowRoot.querySelector('summary');
+        if (!summary?.checkVisibility()) return false;
+        if (!summary.parentElement.open) summary.click();
+        const tool = host.querySelector('tool-execution-view');
+        return tool?.checkVisibility() && tool.shadowRoot.textContent.includes('todo_loop_block');
+      })()`), Boolean);
+      await press(eventsToggle);
+      await until('hiding Events hides even the expanded tool', () => page(`!(${paused}).checkVisibility()`), Boolean);
+      for (const [toolName, label] of [['goal_complete', 'Goal complete'], ['goal_blocked', 'Goal blocked']]) {
+        // A saved Goal can end with only a tool result. Neither an earlier
+        // assistant row nor a later message may be needed to reveal it.
+        const detail = toolName === 'goal_complete'
+          ? 'Checked <checkout>.\n' + 'Verified a separate route.\n'.repeat(50) + 'Last finding: invalid scope.'
+          : 'Confirm the <checkout> before retrying.';
+        const terminal = { role: 'tool', parts: [{ type: 'toolExecution', toolName, toolCallId: toolName,
+          status: 'success', resultText: `${label}: ${detail}` }] };
+        const visibleOutcome = () => page(`(() => {
+          const root = ${appRoot}.querySelector('chat-view').shadowRoot;
+          const outcomes = [...root.querySelectorAll('pi-web-transcript-renderer')]
+            .map(host => host.shadowRoot?.querySelector('[role="status"]')).filter(node => node?.checkVisibility());
+          const outcome = outcomes[0];
+          if (outcomes.length !== 1 || !outcome.textContent.includes(${JSON.stringify(label)})
+            || !outcome.textContent.includes(${JSON.stringify(detail)}) || outcome.querySelector('checkout')) return false;
+          const renderer = outcome.getRootNode();
+          const edge = getComputedStyle(renderer.host.closest('article'));
+          return edge.borderLeftWidth === '2px' && edge.borderLeftColor === ${JSON.stringify(assistantEdge)}
+            && ![...renderer.querySelectorAll('button')].some(button => button.checkVisibility())
+            && !root.querySelector('details.event-group')?.checkVisibility();
+        })()`);
+        await page(`(${appRoot}).querySelector('chat-view').messages = [${JSON.stringify(terminal)}]`);
+        await until(label + ' shows the full answer without a subsequent reply', visibleOutcome, Boolean);
+        await page(`(${appRoot}).querySelector('chat-view').messages = [${JSON.stringify(terminal)},
+          { role: 'tool', parts: [{ type: 'toolExecution', toolName: 'subagent', toolCallId: 'maintenance',
+            status: 'success', resultText: 'Routine maintenance finished' }] }]`);
+        await afterRender();
+        await until(label + ' survives restored history and maintenance', visibleOutcome, Boolean);
+      }
+    } finally {
+      await page(`(async () => {
+        const view = ${appRoot}.querySelector('chat-view');
+        const layout = ${activityRoot}.host;
+        const { messages, status, activity } = window.beforeLoopWait;
+        delete window.beforeLoopWait;
+        delete document.documentElement.dataset.codeflareAgents;
+        view.messages = messages;
+        layout.status = status;
+        layout.activity = activity;
+        await Promise.all([layout.updateComplete, view.updateComplete]);
+      })()`);
     }
   }
   async function verifyVibeHistoryMenus() {
@@ -6072,6 +6682,11 @@ async function verifyVibeComposerHint(page, send, until) {
     }
   }
   await checkHint('Vibe composer');
+  assert.equal(await page(`(() => {
+    const style = getComputedStyle(document.documentElement);
+    return ['--codeflare-chrome-ready', '--codeflare-fonts-ready'].every(key => style.getPropertyValue(key).trim() === '1')
+      && !performance.getEntriesByType('resource').some(({ name }) => /codeflare-chrome\\/(status-bars|transcript-intent)\\.js/.test(name));
+  })()`), true, 'the scoped plugin styles and local fonts apply without secondary JS fetches');
   assert.equal(await page(`(() => {
     const content = ${emptyContent};
     const size = getComputedStyle(content).fontSize;

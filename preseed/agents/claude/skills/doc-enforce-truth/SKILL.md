@@ -123,7 +123,7 @@ Each load-bearing fact must satisfy ONE of:
 
 ### Validation contract — Phase 7a is the canonical implementation
 
-During `/sdd init`, anchor validation across both `sdd/**/*.md` and `documentation/**/*.md` is performed by the Phase 7a verifier (`~/.claude/skills/sdd-init/references/verify-source-anchors.py`). Pass 15 consumes the resulting JSON (`.verify-anchors.json`) rather than re-deriving — see `sdd-init/SKILL.md` step 7. The agent never claims "I checked the doc anchors" without the verifier output line in the commit body; that self-attestation is **CRITICAL `phase-7a-self-attestation`** (catalogued in `sdd-init`).
+During `/sdd init`, anchor validation across both `sdd/**/*.md` and `documentation/**/*.md` is performed by the Phase 7a verifier (`~/.claude/skills/sdd-init/references/verify-source-anchors.py`). Pass 15 consumes the resulting JSON (`.verify-anchors.json`) rather than re-deriving — see `sdd-init/references/scaffold.md` step 7. The agent never claims "I checked the doc anchors" without the verifier output line in the commit body; that self-attestation is **CRITICAL `phase-7a-self-attestation`** (catalogued in `sdd-init`).
 
 Outside `/sdd init` (steady-state doc-updater on existing lane files), Pass 15 performs the checks inline using the same algorithm:
 
@@ -131,14 +131,14 @@ For each direct `<!-- @impl: ... -->` comment in a doc file:
 
 1. **Resolve symbol** by searching for `<symbol>` in `<path>`. Symbol not resolved → HIGH `doc-anchor-orphaned` listing file, section, anchor.
 2. **Verify value (when `<value-pattern>` present).** Grep symbol body for literal pattern. Not found → HIGH `doc-value-drift`.
-3. **Verify behaviour overlap (when no `<value-pattern>`).** Token overlap between the fact's surrounding prose (≥4-char content words) and the symbol body must be ≥3. Below threshold → MEDIUM `doc-behavior-orphaned`.
-4. **Verify the claim, not the vocabulary.** Overlap answers "is this the right symbol"; it never answers "is the documented fact true", and passing it discharges nothing. Read the resolved body and check what the prose actually claims — especially its scope words. A fact claiming *every*, *any*, *all* or *always* against a body that handles some is MEDIUM `doc-claim-broader-than-source`, listing file, the claim and the case the source does not cover. Documentation stating a narrower truth is never a finding; documentation stating a wider one is, because a reader takes the wider claim and stops checking. This is the doc mirror of CQ-SOURCE's `spec-claim-contradicted`, and it fails the same way: the overlap is strongest exactly where the prose enumerates the cases, which is where an over-broad claim is written.
+3. Check that the resolved implementation actually owns the documented behavior. An unrelated symbol is MEDIUM `doc-behavior-orphaned`; never use a word-count threshold.
+4. Check the fact against the body, even when a literal matched. Claims such as “every”, “any”, “all” or “always” that exceed the implemented cases are MEDIUM `doc-claim-broader-than-source`. Cite the file, claim and uncovered case. A narrower true statement is not a finding.
 
 For each load-bearing fact WITHOUT direct anchor AND WITHOUT REQ backlink: MEDIUM `doc-fact-not-anchored` listing file, section, the fact. Auto-fix in `auto`/`unleashed`: best-effort retrofit — attempt to source-scan the fact's noun phrase against the project source; on plausible match, insert `<!-- @impl: ... -->`. On no plausible match, escalate to `documentation/.doc-coverage.md` under `## Anchor gaps`.
 
 ### Block-emit at /sdd init time
 
-When Pass 15 runs as part of `/sdd init`'s Phase 7a (and downstream step 8 iterate-to-clean), any HIGH finding blocks the file write. Doc-updater retries: source-scan for plausible anchors, regenerate the section, attempt emit again. On second-pass failure, the section content becomes a `sdd/spec/.review-queue.md` entry instead of being emitted. The Phase 7a verifier is the deterministic source of these findings — see `sdd-init/SKILL.md` step 7 for the CRITICAL anti-substitution catalogue.
+When Pass 15 runs as part of `/sdd init`'s Phase 7a (and downstream step 9 iterate-to-clean), any HIGH finding blocks the file write. The root retries: source-scan for plausible anchors, regenerate the section, attempt emit again. On second-pass failure, the section content becomes a `sdd/spec/.review-queue.md` entry instead of being emitted. The Phase 7a verifier is the deterministic source of these findings — see `sdd-init/references/scaffold.md` step 7 for the CRITICAL anti-substitution catalogue.
 
 The block-emit rule is `/sdd init`-specific because that's the one moment where the agent can hold the entire lane file in-memory and choose not to commit a fabricated fact. Steady-state doc-updater on existing files cannot rewrite history; it flags and escalates.
 
@@ -151,7 +151,7 @@ CQ-SOURCE (in `spec-enforce-truth`) verifies the spec side. Pass 15 verifies the
 | Severity | Definition |
 |---|---|
 | **HIGH** | `route-not-in-source`, `function-removed`, `env-var-removed-from-source`, `implements-field-mismatched` (Pass 9 case c), `doc-anchor-orphaned`, `doc-value-drift` |
-| **MEDIUM** | `verification-field-cites-unrelated-test`, `route-handler-renamed`, `function-signature-drift`, `json-example-shape-drift`, `implements-field-too-narrow`, `implements-field-low-confidence`, `trim-would-lose-load-bearing-content`, `stranger-cold-read-gap`, `doc-behavior-orphaned`, `doc-fact-not-anchored` |
+| **MEDIUM** | `verification-field-cites-unrelated-test`, `route-handler-renamed`, `function-signature-drift`, `json-example-shape-drift`, `implements-field-too-narrow`, `implements-field-low-confidence`, `trim-would-lose-load-bearing-content`, `stranger-cold-read-gap`, `doc-behavior-orphaned`, `doc-claim-broader-than-source`, `doc-fact-not-anchored` |
 | **LOW** | none in this skill |
 
 Mode-dependent action mirrors the spine. Pass 15 HIGH findings (`doc-anchor-orphaned`, `doc-value-drift`) NEVER silently rewrite — Truth findings always escalate to `documentation/.doc-coverage.md` (or `sdd/spec/.review-queue.md` when fired during `/sdd init`).

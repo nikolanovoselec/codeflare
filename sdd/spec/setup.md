@@ -1074,8 +1074,8 @@ First-time setup wizard, deployment modes, custom domain configuration, bootstra
 1. Show the saved title on the Dashboard and startup loader, defaulting to CODEFLARE. <!-- @impl: src/lib/branding.ts::brandedDocument --> <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: src/__tests__/index.test.ts (REQ-SETUP-034: deliver safe branding before the startup script without stale HTML validators) --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-SETUP-034: shows the configured title and only an uploaded Dashboard icon) --> <!-- @test: host/__tests__/app-boot.test.js (REQ-SETUP-034: branding wins over personal color and the default wordmark from first paint) -->
 2. Show an icon to the left of the Dashboard title only when uploaded. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-SETUP-034: shows the configured title and only an uploaded Dashboard icon) -->
 3. Background color overrides the accent and background tint, hiding the Appearance accent group until cleared. Restore personal colors or default blue without changing saved preferences. <!-- @impl: web-ui/src/lib/brand.ts::applyBranding --> <!-- @impl: web-ui/src/components/settings/AppearanceSection.tsx::AppearanceSection --> <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (REQ-SETUP-034: hides the managed accent and restores the saved personal choice after clearing) --> <!-- @test: host/__tests__/app-boot.test.js (REQ-SETUP-034: branding wins over personal color and the default wordmark from first paint) -->
-4. The loader and Codeflare interface, including retained Chat, use the saved font for everyone or the original families when cleared. <!-- @impl: src/lib/branding.ts::brandedDocument --> <!-- @impl: web-ui/src/lib/brand.ts::applyBranding --> <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeComposerHint) --> <!-- @test: src/__tests__/index.test.ts (REQ-SETUP-034: a font alone reaches the launch document and clears on reset) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (propagates the deployment font and its reset to retained Chat) -->
-5. Changing the interface font preserves text sizes and the fixed-width fonts of code, terminal cells and IDE editor content. <!-- @impl: web-ui/src/index.css::html[data-brand-font] :is(pre, code, kbd, samp) --> <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::--pi-mono --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyFixedWidthCode) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeComposerHint) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-terminal-and-editor-fonts -->
+4. The loader and Codeflare interface, including retained Chat and both Vibe and Terminal button labels, use the saved font for everyone or the original families when cleared. <!-- @impl: web-ui/src/styles/floating-terminal-buttons.css::.floating-btn-label --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyButtonLabelTypography) --> <!-- @impl: src/lib/branding.ts::brandedDocument --> <!-- @impl: web-ui/src/lib/brand.ts::applyBranding --> <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeComposerHint) --> <!-- @test: src/__tests__/index.test.ts (REQ-SETUP-034: a font alone reaches the launch document and clears on reset) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (propagates the deployment font and its reset to retained Chat) -->
+5. Changing family alone preserves text sizes and the fixed-width fonts of code and IDE editor content. Terminal follows JetBrains Mono, system monospace, IBM Plex Mono and Fira Code. Proportional selections keep the JetBrains Mono terminal grid. <!-- @impl: web-ui/src/lib/brand.ts::terminalFontFamily --> <!-- @test: web-ui/src/__tests__/hooks/useTerminal.test.ts (uses grid-safe Branding fonts for %s) --> <!-- @impl: web-ui/src/index.css::html[data-brand-font] :is(pre, code, kbd, samp) --> <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::--pi-mono --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyFixedWidthCode) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeComposerHint) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-terminal-and-editor-fonts -->
 6. The ten [bundled Branding choices](../../documentation/lanes/configuration.md#branding-and-domain) load their Latin fonts from Codeflare without local installation. <!-- @impl: web-ui/public/fonts/mono.css::@font-face = src: url('./inter.woff2') --> <!-- @impl: web-ui/public/fonts/mono.css::@font-face = src: url('./fira-code.woff2') --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyBrandFonts) -->
 7. On reload, Dashboard receives the saved tips default and recognizes a reset even when all other branding is unchanged. <!-- @impl: src/lib/branding.ts::brandedDocument = data-brand-tips --> <!-- @impl: src/lib/branding.ts::brandedDocument = data-brand-tips-revision --> <!-- @test: src/__tests__/index.test.ts (REQ-SETUP-034: the launch document carries the saved tips default and reset revision) -->
 
@@ -1086,6 +1086,58 @@ First-time setup wizard, deployment modes, custom domain configuration, bootstra
 **Dependencies:** [REQ-SETUP-032](#req-setup-032-deployment-branding), [REQ-SETUP-035](#req-setup-035-dashboard-tips-default-and-reset), [REQ-AUTH-029](authentication.md#req-auth-029-application-startup-wordmark)
 
 **Verification:** Automated: [startup](../../host/__tests__/app-boot.test.js), [Dashboard](../../web-ui/src/__tests__/components/Dashboard.test.tsx), [appearance](../../web-ui/src/__tests__/components/SettingsPanel.test.tsx), [shell](../../src/__tests__/index.test.ts), [Chat](../../web-ui/src/__tests__/components/PiWebChat.test.tsx), [browser typography](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Terminal and editor fonts](../../documentation/lanes/terminal-and-ide.md#check-terminal-and-editor-fonts)
+
+**Status:** Implemented
+
+---
+
+### REQ-SETUP-036: Deployment UI scale
+
+**Intent:** Let administrators compare interface and terminal sizes before changing the workspace for everyone.
+
+**Applies To:** Admin
+
+**Acceptance Criteria:**
+
+1. Preview interface and terminal text together without applying the new scale to the workspace until save succeeds. <!-- @impl: web-ui/src/components/admin/BrandingSettings.tsx::BrandingSettings --> <!-- @test: web-ui/src/__tests__/components/admin/BrandingSettings.test.tsx (previews UI scale locally and applies it to the workspace only after save) -->
+2. Save only 80%, 90%, 100%, 110% or 120% for the deployment. An invalid scale rejects the entire edit. <!-- @impl: src/lib/brand-fonts.ts::uiScales = [80, 90, 100, 110, 120] --> <!-- @impl: src/lib/branding.ts::brandingPatch --> <!-- @test: src/__tests__/routes/admin-configuration.test.ts (limits UI scale to the five admin choices and rejects invalid edits atomically) -->
+3. New and upgraded deployments default to 90%. <!-- @impl: src/lib/branding-storage.ts::readBranding = uiScale: 90 --> <!-- @test: host/__tests__/branding-storage.test.js (REQ-SETUP-036: scale defaults to 90 and survives unrelated saves and tip resets) --> <!-- @test: src/__tests__/routes/admin-configuration.test.ts (limits UI scale to the five admin choices and rejects invalid edits atomically) -->
+4. Unrelated edits and dashboard tips resets preserve the saved scale. <!-- @impl: src/lib/branding-storage.ts::patchBranding --> <!-- @impl: src/lib/branding-storage.ts::resetDashboardTips --> <!-- @test: host/__tests__/branding-storage.test.js (REQ-SETUP-036: scale defaults to 90 and survives unrelated saves and tip resets) -->
+
+**Constraints:** None.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-SETUP-032](#req-setup-032-deployment-branding)
+
+**Verification:** Automated: [editor](../../web-ui/src/__tests__/components/admin/BrandingSettings.test.tsx), [administration](../../src/__tests__/routes/admin-configuration.test.ts), [storage](../../host/__tests__/branding-storage.test.js)
+
+**Status:** Implemented
+
+---
+
+### REQ-SETUP-037: Workspace UI scale
+
+**Intent:** Keep workspace text and spacing consistent across surfaces without shrinking mobile touch targets.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Apply the saved scale once to interface type and spacing relative to the browser’s preferred text size, without changing browser zoom. <!-- @impl: src/lib/branding.ts::brandedDocument = data-brand-scale --> <!-- @impl: web-ui/src/index.css::html = font-size: 90% --> <!-- @test: src/__tests__/index.test.ts (REQ-SETUP-034: a font alone reaches the launch document and clears on reset) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyDashboardHover) -->
+2. Scale shared button text, padding and gaps, including Reset in Settings. <!-- @impl: web-ui/src/styles/button.css::.button[data-size="sm"] --> <!-- @impl: web-ui/src/styles/settings-panel.css::.settings-panel button.button --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyDashboardHover) -->
+3. Scale Terminal cells from 14 CSS px at 100%. <!-- @impl: web-ui/src/hooks/useTerminal.ts::useTerminal = fontSize: 14 * readUiScale() / 100 --> <!-- @test: web-ui/src/__tests__/hooks/useTerminal.test.ts (uses the saved %s percent scale for terminal cells) -->
+4. Embedded Vibe applies the same scale to transcript and composer text. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame = --codeflare-ui-scale --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (propagates the deployment font and its reset to retained Chat) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-terminal-and-editor-fonts -->
+5. Terminal and Vibe button labels scale together. <!-- @impl: web-ui/src/styles/floating-terminal-buttons.css::.floating-btn-label --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyButtonLabelTypography) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-terminal-and-editor-fonts -->
+6. On mobile, shared buttons (including Setup’s Add button) and Guided Setup’s Continue link stay at least 44 px tall. <!-- @impl: web-ui/src/styles/button.css::.button = min-block-size: 44px --> <!-- @impl: web-ui/src/styles/configure-step.css::.email-input-row .button[data-size="sm"] = min-height: 44px --> <!-- @impl: web-ui/src/styles/onboarding-page.css::.onboarding-continue-btn = min-block-size: 44px --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyDashboardHover) -->
+
+**Constraints:** None.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-SETUP-036](#req-setup-036-deployment-ui-scale)
+
+**Verification:** Automated: [launch](../../src/__tests__/index.test.ts), [workspace](../../scripts/ci/smoke-pi-web-system-rows.mjs), [Terminal](../../web-ui/src/__tests__/hooks/useTerminal.test.ts), [Vibe](../../web-ui/src/__tests__/components/PiWebChat.test.tsx); Manual: [font and scale checks](../../documentation/lanes/terminal-and-ide.md#check-terminal-and-editor-fonts)
 
 **Status:** Implemented
 

@@ -8,7 +8,7 @@ Load this only for an explicitly requested repository rebuild using `--update` o
 
 Three modes:
 1. **AST-only** (default, free): `bash /home/user/.claude/plugins/graphify/scripts/safe-graphify-update.sh .` - re-extracts code structure only.
-2. **Full semantic update**: Runs the full extraction pipeline on all uncached non-code files. See Recipe 2 in the core skill's Quick Reference.
+2. **Full semantic update**: Runs the full extraction pipeline on all uncached non-code files. See Recipe 2 in `maintenance.md`.
 3. **Code-only fast path**: When `--update` detects only code file changes, semantic extraction is automatically skipped.
 
 ### --update procedure

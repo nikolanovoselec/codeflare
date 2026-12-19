@@ -368,6 +368,26 @@ describe('GET /auth/cloudflare/connect/callback', () => {
     expect(await mockKV.get('deploy-keys:foreign-bucket')).toBe(foreign);
   });
 
+  it.each(['connected', 'select-account', 'denied'])('REQ-AUTH-015: Cloudflare returns to Guided Setup for %s', async outcome => {
+    configureClient();
+    const app = createTestApp(BASE_ENV);
+    const start = await app.request('/api/cloudflare/connect?from=onboarding&tier=recommended');
+    const state = new URL(start.headers.get('location')!).searchParams.get('state')!;
+    const query = new URLSearchParams({ state });
+    if (outcome === 'denied') query.set('error', 'access_denied');
+    else {
+      query.set('code', 'new');
+      const accounts = [{ id: 'a', name: 'A' }];
+      if (outcome === 'select-account') accounts.push({ id: 'b', name: 'B' });
+      mockFetch.mockResolvedValueOnce(ok({ access_token: 'cf_t', refresh_token: 'cf_r', expires_in: 3600 }))
+        .mockResolvedValueOnce(ok({ success: true, result: accounts }));
+    }
+    const result = await app.request(`/auth/cloudflare/connect/callback?${query}`);
+    const location = new URL(result.headers.get('location')!);
+    expect(location.pathname).toBe('/app/onboarding');
+    expect(location.search).toBe(`?cloudflare=${outcome}`);
+  });
+
   it('redirects to account selection when several accounts are accessible', async () => {
     configureClient();
     const state = await validState();

@@ -276,9 +276,12 @@ export function searchCapabilities(input: {
 
   const terms = tokens(query);
   if (terms.length === 0) return [];
+  // Exact names won above. A shared word alone should not route deployment
+  // to credentials or repository graph queries to the Todo execution graph.
+  const skillTerms = new Map([["deploy-credentials", "credentials"], ["execution-graph", "execution"]]);
   const prepared = candidates.map((candidate) => ({
     candidate,
-    name: tokens(candidate.name),
+    name: tokens(candidate.kind === "skill" ? skillTerms.get(candidate.name) ?? candidate.name : candidate.name),
     summary: tokens(purpose(candidate.description)),
     full: tokens(candidate.description),
   }));

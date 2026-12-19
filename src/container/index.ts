@@ -1420,15 +1420,10 @@ export class container extends Container<Env> implements ContainerEnvState {
       && this._userEmail?.toLowerCase() === authority.email.toLowerCase() && this._teardownEpoch === epoch
       && !this._operatorContainerProfile && !this._operatorPolicy && !this._shutdownStartedAt
       && !this.sessionStopInFlight && !this.sessionKillInFlight;
-    try {
-      const ordinary = await getPersonalPiSession(this.interceptionHost, authority, true);
-      if (ordinary.generation !== authority.generation || !stillOwned()) {
-        return Response.json({ error: 'Pi web generation changed' }, { status: 409 });
-      }
-    } catch (error) {
-      if (error instanceof AppError) return Response.json(error.toJSON(), { status: error.statusCode });
-      throw error;
-    }
+    if (!stillOwned()) return Response.json({ error: 'Pi web session is not authorized' }, { status: 403 });
+    // The path and generation header are bound to this owner above. Use the
+    // stricter running-session check in admitsPiWeb on both sides of the port
+    // instead of also fetching the same D1 row before loading the port token.
     return this.#forwardPrivatePort(request, undefined, stillOwned);
   }
 

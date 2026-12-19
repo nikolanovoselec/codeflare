@@ -35,7 +35,8 @@ try {
   process.exit(0);
 }
 
-const files = readdirSync(EXT_DIR).filter((f) => f.endsWith('.ts'));
+// Pi also discovers nested entrypoints such as todo-validator/index.ts.
+const files = readdirSync(EXT_DIR, { recursive: true }).filter((f) => f.endsWith('.ts'));
 let failures = 0;
 
 for (const file of files) {

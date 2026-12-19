@@ -152,6 +152,59 @@ async function listenOnLoopback(t, server) {
     'X-Forwarded-Proto': 'http', 'X-Codeflare-Pi-Generation': '7' } };
 }
 
+it('REQ-AGENT-317/334: only the requesting v2 socket sees corrections; changed reasons invalidate and replacement revokes', { timeout: 5000 }, async t => {
+  const session = new Session('workspace-1');
+  const flags = { loop: 'enabled', goal: 'none', todo: 'active', running: 1, queued: 0 };
+  const task = { id: 1, subject: 'Publish', status: 'pending', blockedBy: [] };
+  const feedback = { validation: 'reopened', reason: 'Missing receipt' };
+  const report = { flags: { ...flags, validator: 'enabled' }, todoView: {
+    revision: 'r1', branchEpoch: 'branch', tasks: [{ ...task, ...feedback }],
+  } };
+  let changed;
+  const { proxy, app, runtime } = attentionProxy(session, {
+    onWorkflowChange: handler => { changed = handler; }, workflowState: () => report,
+  });
+  const server = http.createServer();
+  server.on('upgrade', proxy.upgrade);
+  const clients = [];
+  t.after(async () => { for (const client of clients) client.terminate(); session.kill(); await proxy.close(); });
+  const { host, headers } = await listenOnLoopback(t, server);
+  const connect = query => {
+    const client = new WebSocket(`ws://${host}${app}/_attention${query}`, { headers });
+    clients.push(client);
+    client.on('error', () => {});
+    return client;
+  };
+  const read = client => once(client, 'message', { signal: AbortSignal.timeout(2000) }).then(([data]) => JSON.parse(data));
+  for (const query of ['?cfWorkflow=3', '?cfWorkflow=2&cfWorkflow=2', '?cfWorkflow=2&extra=1']) {
+    await assert.rejects(once(connect(query), 'open'), /409/);
+  }
+  const legacy = connect('');
+  assert.deepEqual(await read(legacy), { type: 'workflow-state', ...flags });
+  const current = connect('?cfWorkflow=2');
+  assert.deepEqual(await read(current), { type: 'workflow-state', ...report.flags });
+  const peer = connect('?cfWorkflow=2');
+  assert.deepEqual(await read(peer), { type: 'workflow-state', ...report.flags });
+  const open = async (client, requestId, tasks) => {
+    const reply = read(client);
+    client.send(JSON.stringify({ type: 'todo-open', requestId }));
+    assert.deepEqual(await reply, { type: 'todo-list', requestId, revision: 'r1', tasks });
+  };
+  await open(legacy, 'old', [task]);
+  await open(current, 'new', report.todoView.tasks);
+  report.todoView.revision = 'r2';
+  report.todoView.tasks[0].reason = 'New evidence needed';
+  report.flags.queued = 1;
+  const frames = Promise.all([read(current), read(legacy), read(peer)]);
+  changed();
+  assert.deepEqual(await frames, [{ type: 'todo-invalidated', requestId: 'new' },
+    { type: 'workflow-state', ...flags, queued: 1 }, { type: 'workflow-state', ...report.flags }]);
+  const closed = Promise.all([legacy, current, peer].map(socket => once(socket, 'close')));
+  runtime.attachment = 'replacement';
+  changed();
+  await closed;
+});
+
 async function pendingTodoRefresh(t) {
   const session = new Session('workspace-1');
   const flags = { loop: 'paused', goal: 'none', todo: 'active' };

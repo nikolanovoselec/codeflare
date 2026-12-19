@@ -234,69 +234,66 @@ const GRAPHIFY_RELATIONS = new Set(["contains", "references", "conceptually_rela
 const GRAPHIFY_HYPEREDGE_RELATIONS = new Set(["form", "implement", "participate_in"]);
 const GRAPHIFY_CONFIDENCE = new Set(["EXTRACTED", "INFERRED"]);
 
-function nullableString(value: unknown): boolean {
-  return value === null || typeof value === "string";
-}
+export const GRAPHIFY_NODE_METADATA = ["source_location", "source_url", "captured_at", "author", "contributor"] as const;
 
-function finiteNumber(value: unknown): boolean {
+function finiteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
 
-/** Validate the canonical chunk written by the bounded Pi extraction contract. */
-export function isGraphifyExtractionChunk(value: unknown): boolean {
+export function graphifyRecordIssue(group: string, index: number, item: unknown): string | undefined {
+  const row = record(item);
+  const path = `${group}[${index}]`;
+  if (!row) return `${path}: expected an object`;
+  for (const key of group === "edges" ? ["source", "target"] : ["id", "label"]) {
+    if (!nonEmptyString(row[key])) return `${path}.${key}: expected a nonempty string`;
+  }
+  const concept = group === "nodes" && row.file_type === "concept";
+  if (!nonEmptyString(row.source_file) && !(concept && row.source_file === null)) {
+    return `${path}.source_file: expected ${concept ? "a nonempty string or null" : "a nonempty string"}`;
+  }
+  if (group === "nodes") {
+    if (typeof row.file_type !== "string" || !GRAPHIFY_FILE_TYPES.has(row.file_type)) return `${path}.file_type: unsupported file type`;
+    for (const key of GRAPHIFY_NODE_METADATA) {
+      if (row[key] !== null && typeof row[key] !== "string") return `${path}.${key}: expected a string or null`;
+    }
+    return undefined;
+  }
+  const relations = group === "edges" ? GRAPHIFY_RELATIONS : GRAPHIFY_HYPEREDGE_RELATIONS;
+  if (typeof row.relation !== "string" || !relations.has(row.relation)) return `${path}.relation: unsupported relation`;
+  if (typeof row.confidence !== "string" || !GRAPHIFY_CONFIDENCE.has(row.confidence)) return `${path}.confidence: unsupported confidence`;
+  if (!finiteNumber(row.confidence_score) || row.confidence_score < 0 || row.confidence_score > 1) {
+    return `${path}.confidence_score: expected a number from 0 to 1`;
+  }
+  if (group === "edges") {
+    if (row.source_location !== null && typeof row.source_location !== "string") return `${path}.source_location: expected a string or null`;
+    if (!finiteNumber(row.weight) || row.weight <= 0) return `${path}.weight: expected a positive number`;
+  } else if (!Array.isArray(row.nodes) || !row.nodes.length || row.nodes.some(node => !nonEmptyString(node))) {
+    return `${path}.nodes: expected a nonempty array of node IDs`;
+  }
+  return undefined;
+}
+
+/** Strict for both worker preparation and root receipts. Report only schema-owned names and indices. */
+export function graphifyExtractionIssue(value: unknown): string | undefined {
   const chunk = record(value);
-  if (!chunk || !Array.isArray(chunk.nodes) || !Array.isArray(chunk.edges) || !Array.isArray(chunk.hyperedges)) return false;
-  if (!finiteNumber(chunk.input_tokens) || Number(chunk.input_tokens) < 0) return false;
-  if (!finiteNumber(chunk.output_tokens) || Number(chunk.output_tokens) < 0) return false;
-  if (chunk.nodes.some((value) => {
-    const node = record(value);
-    return !node
-      || !nonEmptyString(node.id)
-      || !nonEmptyString(node.label)
-      || typeof node.file_type !== "string"
-      || !GRAPHIFY_FILE_TYPES.has(node.file_type)
-      || (!nonEmptyString(node.source_file) && !(node.file_type === "concept" && node.source_file === null))
-      || !nullableString(node.source_location)
-      || !nullableString(node.source_url)
-      || !nullableString(node.captured_at)
-      || !nullableString(node.author)
-      || !nullableString(node.contributor);
-  })) return false;
-  if (chunk.edges.some((value) => {
-    const edge = record(value);
-    return !edge
-      || !nonEmptyString(edge.source)
-      || !nonEmptyString(edge.target)
-      || typeof edge.relation !== "string"
-      || !GRAPHIFY_RELATIONS.has(edge.relation)
-      || typeof edge.confidence !== "string"
-      || !GRAPHIFY_CONFIDENCE.has(edge.confidence)
-      || !finiteNumber(edge.confidence_score)
-      || Number(edge.confidence_score) < 0
-      || Number(edge.confidence_score) > 1
-      || !nonEmptyString(edge.source_file)
-      || !nullableString(edge.source_location)
-      || !finiteNumber(edge.weight)
-      || Number(edge.weight) <= 0;
-  })) return false;
-  if (chunk.hyperedges.some((value) => {
-    const hyperedge = record(value);
-    return !hyperedge
-      || !nonEmptyString(hyperedge.id)
-      || !nonEmptyString(hyperedge.label)
-      || !Array.isArray(hyperedge.nodes)
-      || hyperedge.nodes.length === 0
-      || hyperedge.nodes.some((node) => !nonEmptyString(node))
-      || typeof hyperedge.relation !== "string"
-      || !GRAPHIFY_HYPEREDGE_RELATIONS.has(hyperedge.relation)
-      || typeof hyperedge.confidence !== "string"
-      || !GRAPHIFY_CONFIDENCE.has(hyperedge.confidence)
-      || !finiteNumber(hyperedge.confidence_score)
-      || Number(hyperedge.confidence_score) < 0
-      || Number(hyperedge.confidence_score) > 1
-      || !nonEmptyString(hyperedge.source_file);
-  })) return false;
-  return true;
+  if (!chunk) return "chunk: expected an object";
+  for (const key of ["input_tokens", "output_tokens"]) {
+    const count = chunk[key];
+    if (!finiteNumber(count) || count < 0) return `${key}: expected a nonnegative number`;
+  }
+  for (const group of ["nodes", "edges", "hyperedges"]) {
+    const rows = chunk[group];
+    if (!Array.isArray(rows)) return `${group}: expected an array`;
+    for (const [index, item] of rows.entries()) {
+      const issue = graphifyRecordIssue(group, index, item);
+      if (issue) return issue;
+    }
+  }
+  return undefined;
+}
+
+export function isGraphifyExtractionChunk(value: unknown): boolean {
+  return graphifyExtractionIssue(value) === undefined;
 }
 
 export function parseSessionEntries(content: string): any[] {

@@ -45,6 +45,28 @@ Use either a single `subject` or a nonempty `tasks` array, never both. Batch fie
 
 A batch item's `blockedBy` may name only already-existing tasks, not siblings in that batch. Create a prerequisite first, read its returned ID, then create the dependent with `blockedBy: [<returned ID>]`; do not guess future IDs. Keep dependency chains ordered across calls. Batch creation does **not** change the one-`in_progress` rule or authorize batching completions. To change status, use `{"action":"update","id":3,"status":"completed"}` with the actual task ID.
 
+## Changes during execution
+
+Record incoming work before continuing. Use `todo get` to read the current task. A correction changes that ID; a separate outcome gets a new task. Apply verified questionnaire answers, automatic or manual, without reconfirming. Keep automatic provenance. Continue the current task unless the user changes priority. Do not restart unrelated work.
+
+For “execute all open tasks”, use `todo list` at handoffs and before finishing. Include later additions and reopened work, not just the initial IDs. Respect explicit scope, dependencies and stops. After acceptance, use a follow-up task for new changes.
+
+## Validator in Default and Advanced
+
+Validator starts paused on startup, reload, resume and fork. `/validator` shows status. Use `/validator resume` or `/validator pause` only on request. It does not enable Loop or Goal or replace permission, required checks, `/evaluate` or PR Review.
+
+**The latest Todo is the entire brief.** The reviewer has no chat or earlier task versions. State the outcome, constraints, decisions, exclusions and exceptions in the description. Put each testable requirement, its edge cases, the exact permitted Bash check and the workspace-relative deliverables in `metadata.validation` on each task. Example value:
+
+```json
+{"criteria":[{"id":"facts","requirement":"Three cat facts, each with an explanation and source link","edges":["no duplicate facts"],"check":"cat outline.md"}],"files":["outline.md"]}
+```
+
+Select exact plan or spec passages with `sections: [{path, heading}]`. Match READ FIRST’s absolute Vault plan path and named headings. Include applicable ACs and actual proof. Describe image requirements in safe text. Never include secrets, transcripts or unrelated files.
+
+On correction, replace the affected fields together. Carry forward every still-required constraint, check and file. Drop only what the user replaced or withdrew. Never weaken a task to pass. Example: “also include a bibliography” keeps the outline, adds the bibliography file and checks both. “Replace the outline with a bibliography” requires only the bibliography. Do not append a change log.
+
+Edit separately from completion. If checking, update with `status: pending`. Run the current checks on final artifacts while `in_progress`, including after edits, Git initialization and the first commit. Submit once and keep working while review runs. On `reopened`, read the finding with `todo get`, fix the gap and resubmit fresh proof. On refusal or `unverified`, resolve the evidence or review problem. Never retry unchanged, delete unaccepted tasks or claim completion with checks outstanding.
+
 ## When NOT to use
 
 - Single-step or trivial tasks — a todo list is overhead, just do it.

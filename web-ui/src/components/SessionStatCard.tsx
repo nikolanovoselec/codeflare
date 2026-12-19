@@ -7,7 +7,7 @@ import { terminalStore } from '../stores/terminal';
 import { AGENT_ICON_MAP } from '../lib/terminal-config';
 import { formatSize } from '../lib/format';
 import { getSleepTimerInfo } from '../lib/sleep-timer';
-import { isShutdownInProgress, sessionCardIndicator, sessionCardStatus } from '../lib/session-presentation';
+import { isShutdownInProgress, seedBlocksResume, sessionCardIndicator, sessionCardStatus } from '../lib/session-presentation';
 import { SessionPresence, terminalIdForSession } from '../lib/session-presence';
 import '../styles/stat-cards.css';
 import '../styles/session-stat-card.css';
@@ -74,17 +74,13 @@ const SessionStatCard: Component<SessionStatCardProps> = (props) => {
     || cardStatus() === 'error'
     || props.session.editorReadyError === true
     || ((cardStatus() === 'running' || cardStatus() === 'unreachable') && props.session.editorReady === true);
-  const managedSeedUpdateActive = () => sessionStore.preseedUpgrading
-    || sessionStore.managedReleaseStatus === 'update_pending'
-    || sessionStore.managedReleaseStatus === 'upgrading';
-  const isStoppedForManagedSeedUpdate = () => managedSeedUpdateActive()
-    && cardStatus() === 'stopped';
+  const resumeBlocked = () => seedBlocksResume(props.session, sessionStore);
   const canRecoverMemory = () => memoryNotMerged() && cardStatus() === 'stopped'
-    && !sessionStore.isMemoryRetryPending(props.session.id) && !isStoppedForManagedSeedUpdate();
+    && !sessionStore.isMemoryRetryPending(props.session.id) && !resumeBlocked();
   const isSelectionEnabled = () => !props.selectionDisabled && (memoryNotMerged()
     ? canRecoverMemory() && !props.resumeDisabled
-    : !props.activationDisabled && isActionable() && !phase() && !isStoppedForManagedSeedUpdate());
-  const muted = () => props.selectionDisabled || (isStoppedForManagedSeedUpdate() && !shutdownInProgress());
+    : !props.activationDisabled && isActionable() && !phase() && !resumeBlocked());
+  const muted = () => props.selectionDisabled || (resumeBlocked() && !shutdownInProgress());
   const select = () => {
     if (!isSelectionEnabled()) return;
     props.onSelect();

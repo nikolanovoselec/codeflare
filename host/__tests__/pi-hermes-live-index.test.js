@@ -207,8 +207,11 @@ test('REQ-MEM-046: live transcript search reads appended bytes without blocking 
   // Observe the real scheduler publish an entry before taking the competing lock.
   appendFileSync(input, message('workerready'));
   index.enqueue(input, 'fixture');
-  for (let i = 0; i < 80 && !search('workerready').length; i++) await sleep(25);
-  assert.deepEqual(search('workerready'), ['workerready']);
+  // Cold start includes loading the Hermes parser on a low-priority worker.
+  const readyBy = performance.now() + 10_000;
+  while (!errors.length && !search('workerready').length && performance.now() < readyBy) await sleep(25);
+  assert.deepEqual(errors, [], 'live index worker reported an error during startup');
+  assert.deepEqual(search('workerready'), ['workerready'], 'live index worker did not publish within 10 seconds');
   db.exec('BEGIN IMMEDIATE');
   try {
     appendFileSync(input, message('busyappend'));

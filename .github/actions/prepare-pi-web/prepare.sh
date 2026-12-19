@@ -14,6 +14,7 @@ fi
   cd preseed/agents/pi
   npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
   node ../../../scripts/patch-rpiv-host-peers.mjs node_modules
+  node ../../../scripts/patch-rpiv-todo-completion.mjs node_modules/@juicesharp/rpiv-todo
   node ../../../scripts/patch-rpiv-advisor-picker.mjs node_modules/@juicesharp/rpiv-advisor
 ) &
 pids=("$!")

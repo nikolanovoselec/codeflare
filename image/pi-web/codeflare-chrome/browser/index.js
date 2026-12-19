@@ -1,4 +1,4 @@
-import { activateStatusBars } from './status-bars.js';
+import { activateStatusBars, workflowResultRenderer } from './status-bars.js';
 import { activateTranscriptIntent } from './transcript-intent.js';
 
 // The pinned stock notice uses identical markup for stale and failed refreshes
@@ -145,7 +145,14 @@ function workflowIcon(d) {
   return svg;
 }
 
-const idleTodoDraft = 'create todos from open work and unfinished tasks, delete completed tasks';
+function todoCleanupDraft(page, request) {
+  const cleanup = page.dataset.codeflareValidatorState === 'enabled'
+    ? 'delete only completed tasks accepted by Validator' : 'delete completed tasks';
+  return `${request}, ${cleanup}`;
+}
+
+const validationLabels = { checking: 'Checking', accepted: 'Accepted', reopened: 'Reopened', unverified: 'Unverified' };
+const todoLabels = { pending: 'Pending', in_progress: 'In progress', completed: 'Complete' };
 
 function appendTodoDraft(view, text) {
   const end = view.state.doc.length;
@@ -182,7 +189,8 @@ function mountTodoPopup({ anchor, editor, canAct, page, lifetimeSignal }) {
   const render = tasks => {
     if (!popup) return;
     const { panel, owner, observer } = popup;
-    const active = tasks?.filter(task => task.status !== 'completed') ?? [];
+    const unfinished = task => task.status !== 'completed' || task.validation === 'checking' || task.validation === 'unverified';
+    const active = tasks?.filter(unfinished) ?? [];
     const actionsAvailable = active.length > 0 && Boolean(canAct());
     const projection = tasks === undefined ? 'loading' : JSON.stringify(tasks);
     const sameRows = popup.projection === projection;
@@ -208,11 +216,11 @@ function mountTodoPopup({ anchor, editor, canAct, page, lifetimeSignal }) {
           if (popup?.panel !== panel || !panel.contains(button) || !canAct() || !owner.view) return;
           const view = owner.view;
           close();
-          appendTodoDraft(view, text);
+          appendTodoDraft(view, label === 'Update Tasks' ? todoCleanupDraft(page, text) : text);
         });
         return button;
       };
-      group.append(action('Update Tasks', todoIcons.update, 'update and consolidate tasks if necessary, delete completed tasks'),
+      group.append(action('Update Tasks', todoIcons.update, 'update and consolidate tasks if necessary'),
         action('+ New Task', todoIcons.plus, 'create a new todo task: '));
       actions.append(group);
       heading.append(actions);
@@ -225,14 +233,16 @@ function mountTodoPopup({ anchor, editor, canAct, page, lifetimeSignal }) {
     const activeIds = new Set(active.map(task => task.id));
     const list = element('div', 'codeflare-todo-list');
     if (!tasks?.length) list.append(element('div', 'codeflare-todo-row', tasks === undefined ? 'Loading tasks…' : tasks === null ? 'Tasks unavailable' : 'No open tasks'));
-    else for (const task of [...active, ...tasks.filter(task => task.status === 'completed')]) {
+    else for (const task of [...active, ...tasks.filter(task => !unfinished(task))]) {
       const blockers = task.blockedBy.filter(id => activeIds.has(id));
       const row = element('div', 'codeflare-todo-row');
-      const icon = workflowIcon(todoIcons[task.status !== 'completed' && blockers.length ? 'pending' : task.status]);
+      const pending = task.status === 'completed' && unfinished(task);
+      const icon = workflowIcon(todoIcons[pending || (task.status !== 'completed' && blockers.length) ? 'pending' : task.status]);
       const text = element('span', 'codeflare-todo-text');
       text.append(element('span', '', task.subject), element('span', 'codeflare-todo-detail',
         `#${task.id}${blockers.length ? ` · Waiting for ${blockers.map(id => `#${id}`).join(', ')}` : ''}`));
-      const status = task.status === 'completed' ? 'Complete' : blockers.length ? 'Blocked' : task.status === 'in_progress' ? 'In progress' : 'Pending';
+      if (task.reason) text.append(element('span', 'codeflare-todo-detail', task.reason));
+      const status = validationLabels[task.validation] ?? (task.status !== 'completed' && blockers.length ? 'Blocked' : todoLabels[task.status]);
       row.append(icon, text, element('span', 'codeflare-todo-detail codeflare-todo-status', status));
       list.append(row);
     }
@@ -332,6 +342,8 @@ function activateWorkflowButtons({ lifetimeSignal, selection }) {
   const controls = [
     { label: 'Todo', tooltip: 'View tasks for this conversation', state: 'data-codeflare-todo-state', active: 'active', empty: 'none',
       path: 'M10 21H5C3.89 21 3 20.11 3 19V5C3 3.89 3.89 3 5 3H19C20.11 3 21 3.89 21 5V10.33C20.7 10.21 20.37 10.14 20.04 10.14C19.67 10.14 19.32 10.22 19 10.37V5H5V19H10.11L10 19.11V21M7 9H17V7H7V9M7 17H12.11L14 15.12V15H7V17M7 13H16.12L17 12.12V11H7V13M21.7 13.58L20.42 12.3C20.21 12.09 19.86 12.09 19.65 12.3L18.65 13.3L20.7 15.35L21.7 14.35C21.91 14.14 21.91 13.79 21.7 13.58M12 22H14.06L20.11 15.93L18.06 13.88L12 19.94V22Z' },
+    { label: 'Validator', tooltip: 'Independently check completed tasks and reopen any that need work', state: 'data-codeflare-validator-state', active: 'enabled', resume: 'paused',
+      path: 'M18,11H14.82C14.4,9.84 13.3,9 12,9C10.7,9 9.6,9.84 9.18,11H6C5.67,11 4,10.9 4,9V8C4,6.17 5.54,6 6,6H16.18C16.6,7.16 17.7,8 19,8A3,3 0 0,0 22,5A3,3 0 0,0 19,2C17.7,2 16.6,2.84 16.18,4H6C4.39,4 2,5.06 2,8V9C2,11.94 4.39,13 6,13H9.18C9.6,14.16 10.7,15 12,15C13.3,15 14.4,14.16 14.82,13H18C18.33,13 20,13.1 20,15V16C20,17.83 18.46,18 18,18H7.82C7.4,16.84 6.3,16 5,16A3,3 0 0,0 2,19A3,3 0 0,0 5,22C6.3,22 7.4,21.16 7.82,20H18C19.61,20 22,18.93 22,16V15C22,12.07 19.61,11 18,11M19,4A1,1 0 0,1 20,5A1,1 0 0,1 19,6A1,1 0 0,1 18,5A1,1 0 0,1 19,4M5,20A1,1 0 0,1 4,19A1,1 0 0,1 5,18A1,1 0 0,1 6,19A1,1 0 0,1 5,20Z' },
     { label: 'Loop', tooltip: 'Enable loop for active To-Do tasks', state: 'data-codeflare-loop-state', active: 'enabled', resume: 'paused',
       path: 'M17,17H7V14L3,18L7,22V19H19V13H17M7,7H17V10L21,6L17,2V5H5V11H7V7Z' },
     { label: 'Goal', tooltip: 'Create a goal for the agent to work against', state: 'data-codeflare-goal-state', active: 'active', resume: 'resumable', empty: 'none',
@@ -354,7 +366,7 @@ function activateWorkflowButtons({ lifetimeSignal, selection }) {
     for (const control of controls) {
       const state = session && page.getAttribute(control.state);
       const active = state === control.active;
-      const prefill = control.label === 'Todo' || state === control.empty;
+      const prefill = control.label === 'Todo' || state === control.empty || (control.label === 'Validator' && active);
       const available = active || (!!control.empty && state === control.empty) || (!!control.resume && state === control.resume);
       const todoOpen = control.label === 'Todo' && todoPopup?.open;
       const unavailable = !todoOpen && (blocked() || !available || (prefill && !editor?.view) || !!control.pending);
@@ -365,6 +377,10 @@ function activateWorkflowButtons({ lifetimeSignal, selection }) {
       if (unavailable && retainFocus) control.button.setAttribute('aria-disabled', 'true');
       else control.button.removeAttribute('aria-disabled');
       control.button.setAttribute('aria-pressed', String(active));
+      if (control.label === 'Validator') {
+        control.button.title = active ? 'Draft a request to show the execution graph. Hold to pause Validator.' : control.tooltip;
+        if (unavailable || !active) control.cancelHold?.();
+      }
       if (control.label === 'Todo') {
         control.button.title = todoOpen ? 'Close tasks' : state === control.empty ? 'Draft a request to create and clean up tasks' : control.tooltip;
         if (page.hasAttribute('data-codeflare-conversation-change')) todoPopup?.close();
@@ -380,6 +396,35 @@ function activateWorkflowButtons({ lifetimeSignal, selection }) {
     button.title = control.tooltip;
     button.append(workflowIcon(control.path));
     let dismissOnClick = false;
+    let hold; // undefined: ordinary click, pointer event: tracking, null: suppress release click.
+    if (control.label === 'Validator') {
+      // Resolve the gesture on release, so a cancelled press never sends a command.
+      control.cancelHold = () => { if (hold) hold = null; };
+      button.addEventListener('pointerdown', event => {
+        if (!event.isPrimary || event.button !== 0) return;
+        hold = page.getAttribute(control.state) === control.active ? event : undefined;
+      }, { signal: lifetimeSignal });
+      button.addEventListener('pointercancel', control.cancelHold, { signal: lifetimeSignal });
+      button.addEventListener('pointerleave', event => {
+        if (event.pointerType === 'mouse' && event.pointerId === hold?.pointerId) control.cancelHold();
+      }, { signal: lifetimeSignal });
+      button.addEventListener('pointermove', event => {
+        if (!hold || event.pointerId !== hold.pointerId) return;
+        // Touch implicitly captures the pointer even if the finger slides off.
+        const box = button.getBoundingClientRect();
+        if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) hold = null;
+      }, { signal: lifetimeSignal });
+      button.addEventListener('pointerup', event => {
+        if (!hold || !event.isPrimary || event.button !== 0 || event.pointerId !== hold.pointerId) return;
+        if (event.timeStamp - hold.timeStamp >= 550) {
+          hold = null; // Consume the subsequent click, even if pause has already been confirmed.
+          if (page.getAttribute(control.state) === control.active) void activate(true);
+        }
+      }, { signal: lifetimeSignal });
+      button.addEventListener('contextmenu', event => {
+        if (hold?.pointerType === 'touch') event.preventDefault();
+      }, { signal: lifetimeSignal });
+    }
     if (control.label === 'Todo') {
       button.addEventListener('blur', () => queueMicrotask(render));
       // Native light-dismiss can close the popover between pointerdown and click.
@@ -389,7 +434,10 @@ function activateWorkflowButtons({ lifetimeSignal, selection }) {
       }, { signal: lifetimeSignal });
       button.addEventListener('pointercancel', () => { dismissOnClick = false; }, { signal: lifetimeSignal });
     }
-    button.addEventListener('click', async event => {
+    button.addEventListener('click', event => {
+      const consumed = event.detail > 0 && hold === null;
+      hold = undefined;
+      if (consumed) return;
       const pointerDismiss = event.detail > 0 && dismissOnClick;
       dismissOnClick = false;
       if (control.label === 'Todo' && (todoPopup?.open || pointerDismiss)) {
@@ -398,19 +446,26 @@ function activateWorkflowButtons({ lifetimeSignal, selection }) {
         render();
         return;
       }
+      void activate(false);
+    }, { signal: lifetimeSignal });
+    async function activate(pauseValidator) {
       const session = current();
       if (!session || blocked() || button.disabled || button.getAttribute('aria-disabled') === 'true' || !button.isConnected) return;
       error.textContent = '';
       const state = page.getAttribute(control.state);
       if (control.label === 'Todo') {
         if (state === control.empty) {
-          if (editor?.view) appendTodoDraft(editor.view, idleTodoDraft);
+          if (editor?.view) appendTodoDraft(editor.view, todoCleanupDraft(page, 'create todos from open work and unfinished tasks'));
           return;
         }
         if (state !== control.active) return;
         todoPopup ??= mountTodoPopup({ anchor: button, editor: () => editor,
           canAct: () => current() && !blocked() && page.getAttribute(control.state) === control.active, page, lifetimeSignal });
         todoPopup.show();
+        return;
+      }
+      if (control.label === 'Validator' && state === control.active && !pauseValidator) {
+        if (editor?.view) appendTodoDraft(editor.view, 'Show execution graph.');
         return;
       }
       if (state === control.empty) {
@@ -439,7 +494,7 @@ function activateWorkflowButtons({ lifetimeSignal, selection }) {
         control.pending = false;
         render();
       }
-    }, { signal: lifetimeSignal });
+    }
   }
   const mount = () => {
     const thinking = editor?.shadowRoot?.querySelector('[data-composer-action="thinking"]');
@@ -482,17 +537,28 @@ function activateWorkflowButtons({ lifetimeSignal, selection }) {
 export function observeUserRowSpacing(root) {
   const marker = 'data-codeflare-after-user-row';
   const transition = 'data-codeflare-speaker-transition';
+  // The tool body lives in a separate shadow root. Mirror its confirmed state
+  // on the renderer so the existing spacing observer sees live changes too.
+  const standalone = 'article.tool-execution-shell > pi-web-transcript-renderer';
+  const markResult = host => {
+    const confirmed = !!host.shadowRoot?.querySelector('.codeflare-workflow-result');
+    host.classList.toggle('codeflare-result-renderer', confirmed);
+    host.classList.toggle('codeflare-event-only', !confirmed && !!host.shadowRoot?.querySelector('.codeflare-workflow-event'));
+  };
+  const onLayout = ({ target }) => {
+    if (target.matches(standalone)) markResult(target);
+  };
   const refresh = () => {
     const transcript = root.querySelector('.chat');
     if (!transcript) return;
     let previous;
     for (const row of transcript.children) {
-      // Both are hidden when the spacing rules are in effect; other rows break adjacency.
-      if (row.matches('article.msg.system, details.event-group')) continue;
+      // Hidden events do not break adjacency. A mixed row can still contain a reply.
+      if (row.matches('article.msg.system, details.event-group, article.tool-execution-shell:not(:has(> :not(.codeflare-event-only)))')) continue;
       let speaker;
       if (row.matches('article:has(formatted-text.codeflare-questionnaire)')) speaker = 'questionnaire';
       else if (row.matches('article[data-speaker="user"]')) speaker = 'user';
-      else if (row.matches('article[data-speaker="assistant"]')) speaker = 'assistant';
+      else if (row.matches('article[data-speaker="assistant"], article:has(> .codeflare-result-renderer)')) speaker = 'assistant';
       const userSide = role => role === 'user' || role === 'questionnaire';
       row.toggleAttribute(marker, userSide(speaker) && userSide(previous));
       row.toggleAttribute(transition, (userSide(speaker) && previous === 'assistant')
@@ -500,11 +566,17 @@ export function observeUserRowSpacing(root) {
       previous = speaker;
     }
   };
+  root.addEventListener('content-layout-changed', onLayout, true);
+  for (const host of root.querySelectorAll(standalone)) markResult(host);
   const observer = new MutationObserver(refresh);
   observer.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
   refresh();
   return () => {
     observer.disconnect();
+    root.removeEventListener('content-layout-changed', onLayout, true);
+    for (const host of root.querySelectorAll('.codeflare-result-renderer, .codeflare-event-only')) {
+      host.classList.remove('codeflare-result-renderer', 'codeflare-event-only');
+    }
     for (const row of root.querySelectorAll(`[${marker}], [${transition}]`)) {
       row.removeAttribute(marker);
       row.removeAttribute(transition);
@@ -599,10 +671,12 @@ export default {
     hideStaleConversationNotice(context);
     hideEmptySessionTitle(context);
     fixVibeNavigation(context);
+    const embedded = location.pathname.startsWith('/api/pi-web/');
     return { contributions: {
+      transcriptRenderers: embedded ? [workflowResultRenderer(context.html)] : [],
       stylesheets: [
         { id: 'footer', url: new URL('./footer.css', import.meta.url).href },
-        ...(location.pathname.startsWith('/api/pi-web/')
+        ...(embedded
           ? [{ id: 'mono', url: new URL('/fonts/mono.css', import.meta.url).href }]
           : []),
       ],

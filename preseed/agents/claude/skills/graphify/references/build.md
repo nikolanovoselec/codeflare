@@ -1,6 +1,6 @@
 # Steps 3-7 - Build, cluster, optionally label, visualize, report
 
-Load this after extraction (Step 2 / `references/extraction-spec.md`) produces `.graphify_extract.json`. For each `'<scan-root>'` argument, use the same shell-quoted literal selected root as Step 1; never insert it into Python source. These steps build the graph, cluster it, optionally label communities, generate the Obsidian vault + HTML, benchmark, save the manifest, and report.
+Load this after extraction (Step 2 / [extraction spec](extraction-spec.md)) produces `.graphify_extract.json`. For each `'<scan-root>'` argument, use the same shell-quoted literal selected root as Step 1; never insert it into Python source. These steps build the graph, cluster it, optionally label communities, generate the Obsidian vault + HTML, benchmark, save the manifest, and report.
 
 ## Step 3 - Build graph, cluster, analyze, generate outputs
 
@@ -222,17 +222,4 @@ Full path: PATH_TO_DIR/graphify-out/
 
 Replace PATH_TO_DIR with the actual absolute path of the directory that was processed.
 
-Then paste these sections from GRAPH_REPORT.md directly into the chat:
-- God Nodes
-- Surprising Connections
-- Suggested Questions
-
-Do NOT paste the full report - just those three sections. Keep it concise.
-
-Then immediately offer to explore. Pick the single most interesting suggested question from the report - the one that crosses the most community boundaries or has the most surprising bridge node - and ask:
-
-> "The most interesting question this graph can answer: **[question]**. Want me to trace it?"
-
-If the user says yes, run the query on the graph using MCP tools and walk them through the answer using the graph structure - which nodes connect, which community boundaries get crossed, what the path reveals. Keep going as long as they want to explore. Each answer should end with a natural follow-up ("this connects to X - want to go deeper?") so the session feels like navigation, not a one-shot report.
-
-The graph is the map. Your job after the pipeline is to be the guide.
+Summarize the requested findings from the report and link to the outputs. Answer follow-up questions only on request, using the [read-only query route](query.md). Do not save the conversation or start another extraction.

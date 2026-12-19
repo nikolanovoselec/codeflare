@@ -1,3 +1,36 @@
+// These tools can end a turn without another assistant reply. Rejections can
+// have a successful tool status too, so render only the confirmed result.
+export function workflowResultRenderer(html) {
+  const outcome = (label, pattern) => ({
+    placement: 'standalone',
+    render({ entry }) {
+      // An undefined standalone preview falls back to a raw tool card in Chat.
+      // Keep the original execution in its slot, behind the Events disclosure.
+      const message = entry.status === 'success' && typeof entry.resultText === 'string'
+        ? pattern.exec(entry.resultText)?.[1] : undefined;
+      const reply = message?.trim()
+        ? html`<div class="codeflare-workflow-result" role="status">${label ? html`<strong>${label}</strong> · ` : ''}${message}</div>`
+        : '';
+      return html`${reply}<details class="event-group codeflare-workflow-event">
+        <summary><span class="label">Events</span></summary>
+        <slot></slot>
+      </details>`;
+    },
+  });
+  const wait = outcome('', /^The loop is stopped until a person replies or the work you named wakes you; the human sees: (.{1,200})\. Do not look for other work in the meantime\.$/u);
+  const completed = outcome('Goal complete', /^Goal complete: (.+)$/s);
+  const blocked = outcome('Goal blocked', /^Goal blocked: (.+)$/s);
+  return {
+    id: 'workflow-result', target: 'tool',
+    resolve(name, next) {
+      if (name === 'todo_loop_block') return wait;
+      if (name === 'goal_complete') return completed;
+      if (name === 'goal_blocked') return blocked;
+      return next();
+    },
+  };
+}
+
 // The pinned stock components use open shadow roots but expose no footer slot.
 export function activateStatusBars({ lifetimeSignal }) {
   const shell = document.querySelector('pi-web-app')?.shadowRoot;
@@ -20,8 +53,8 @@ export function activateStatusBars({ lifetimeSignal }) {
   const dot = document.createElement('span');
   dot.className = 'dot';
   const caption = document.createElement('span');
-  caption.className = 'activity-text';
-  agents.append(dot, caption);
+  caption.className = 'activity-text codeflare-agent-count';
+  agents.append(dot);
   const attributes = { attributes: true, attributeFilter: ['data-codeflare-conversation-change', 'data-codeflare-agents'] };
   let statusRoot, layoutRoot;
   const stock = new MutationObserver(update);
@@ -53,10 +86,18 @@ export function activateStatusBars({ lifetimeSignal }) {
     const action = root.getAttribute('data-codeflare-conversation-change');
     const region = layoutRoot?.querySelector('.activity-region');
     const activity = root.getAttribute('data-codeflare-agents');
-    if (region && activity && !action && !region.querySelector('.activity-dock:not(.codeflare-agents)')) {
+    // Share the stock badge during a turn. Keep its label, dot and live region intact.
+    const foreground = region?.querySelector('.activity-dock:not(.codeflare-agents)');
+    if (region && activity && !action) {
+      const dock = foreground ?? agents;
       if (caption.textContent !== activity) caption.textContent = activity;
-      if (agents.parentNode !== region) region.prepend(agents);
-    } else agents.remove();
+      if (caption.parentNode !== dock) dock.append(caption);
+      if (foreground) agents.remove();
+      else if (agents.parentNode !== region) region.prepend(agents);
+    } else {
+      caption.remove();
+      agents.remove();
+    }
     const label = action === 'new' ? 'Creating conversation…' : action === 'select' ? 'Opening conversation…' : '';
     for (const [panel, bar] of sidebars) {
       const list = panel.querySelector('.navigation-sections');
@@ -72,6 +113,7 @@ export function activateStatusBars({ lifetimeSignal }) {
     stock.disconnect();
     clearTimeout(yearTimer);
     copyright.remove();
+    caption.remove();
     agents.remove();
     for (const bar of sidebars.values()) bar.remove();
   }, { once: true });

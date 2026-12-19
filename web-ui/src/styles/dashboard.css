@@ -1,6 +1,6 @@
 /* Populated Chat and Dashboard share the frame geometry in pi-web-chat.css. */
 .dashboard-container {
-  --dashboard-inset: 16px;
+  --dashboard-inset: 1rem;
   --dashboard-border: 1px solid #555;
   --color-text-primary: #e8e8e8;
   --color-text-secondary: #bcbcbc;
@@ -56,7 +56,7 @@
   overflow: auto;
   overflow-anchor: none;
   scrollbar-width: none;
-  padding: 24px var(--dashboard-inset) max(24px, env(safe-area-inset-bottom));
+  padding: var(--space-6) var(--dashboard-inset) max(var(--space-6), env(safe-area-inset-bottom));
 }
 
 .dashboard-content {
@@ -78,7 +78,7 @@
   display: flex;
   justify-content: flex-end;
   align-items: center;
-  gap: 16px;
+  gap: var(--space-4);
 }
 
 .dashboard-new-session-wrapper {
@@ -112,13 +112,15 @@
 .dashboard-container :is(a, button),
 .dashboard-container :is(a, button):hover { text-decoration: none; }
 .dashboard-new-session-btn:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
-/* A disabled update is still a live status. Keep its ink opaque on both stops. */
-.dashboard-new-session-btn[data-seed-update] {
+/* A full progress bar is not launch permission. Dim both surfaces, not the text. */
+.dashboard-new-session-btn[data-seed-update]:disabled {
+  cursor: not-allowed;
   opacity: 1;
-  -webkit-text-fill-color: var(--dashboard-action-ink, #fff);
-  background-image: linear-gradient(to right,
-    var(--dashboard-action-fill, #075b99) var(--upgrade-progress, 100%),
-    var(--dashboard-action-track, #102638) var(--upgrade-progress, 100%));
+  color: var(--color-text-primary);
+  -webkit-text-fill-color: currentColor;
+  background: linear-gradient(to right,
+    var(--color-text-dimmed) var(--upgrade-progress, 100%),
+    var(--color-bg-elevated) var(--upgrade-progress, 100%));
   white-space: pre;
   text-align: center;
 }
@@ -195,20 +197,13 @@
 
 .dashboard-session-heading,
 .dashboard-stats-section > h2,
-.dashboard-browser-heading { margin-block-end: 12px; }
+.dashboard-browser-heading { margin-block-end: var(--space-3); }
 
-.dashboard-session-heading,
 .dashboard-browser-heading {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: var(--space-2);
-}
-
-.dashboard-session-heading small {
-  color: var(--color-text-secondary);
-  font-size: var(--text-base);
-  text-align: end;
 }
 
 .dashboard-session-frame,
@@ -273,7 +268,7 @@
 .dashboard-guide {
   position: relative;
   flex: none;
-  min-block-size: 64px;
+  min-block-size: 4rem;
   color: var(--color-text-secondary);
   box-sizing: border-box;
   display: flex;
@@ -281,8 +276,8 @@
   justify-content: flex-end;
   text-align: end;
   white-space: pre-line;
-  padding: 12px var(--dashboard-inset);
-  font: var(--text-base)/20px var(--font-mono);
+  padding: var(--space-3) var(--dashboard-inset);
+  font: var(--text-base)/1.25rem var(--font-mono);
   overflow-wrap: anywhere;
 }
 
@@ -303,15 +298,15 @@
   margin: calc(-1 * var(--dashboard-inset)) calc(-1 * var(--dashboard-inset)) 0;
 }
 
-.dashboard-summaries .dashboard-guide { margin-bottom: -4px; }
-.dashboard-summaries .stat-card:has(> .dashboard-guide) { --guide-height: 64px; }
+.dashboard-summaries .dashboard-guide { margin-bottom: -0.25rem; }
+.dashboard-summaries .stat-card:has(> .dashboard-guide) { --guide-height: 4rem; }
 
 .dashboard-summaries .stat-card {
   flex: 1;
   /* Reserve all three lines even when the summary is empty. */
-  min-block-size: calc(var(--guide-height, 0px) + 2 * var(--dashboard-inset) + 2px + 18px + 20px + 2 * var(--summary-pitch, 36px) + 18px);
+  min-block-size: calc(var(--guide-height, 0px) + 2 * var(--dashboard-inset) + 2px + 3.5rem + 2 * var(--summary-pitch, 2.25rem));
   justify-content: flex-start;
-  gap: 20px;
+  gap: 1.25rem;
 }
 
 .dashboard-summaries .stat-card__header { text-transform: uppercase; font-weight: normal; min-height: 0; line-height: 1.125rem; }
@@ -347,7 +342,7 @@
 .dashboard-summaries .stat-card__metric {
   position: relative;
   gap: var(--space-2);
-  padding-block: calc((var(--summary-pitch, 36px) - 16px) / 2) calc((var(--summary-pitch, 36px) - 20px) / 2);
+  padding-block: calc((var(--summary-pitch, 2.25rem) - 1rem) / 2) calc((var(--summary-pitch, 2.25rem) - 1.25rem) / 2);
 }
 .dashboard-summaries :is(.stat-card__metric, .stat-card__header) {
   margin-inline: calc(-1 * var(--dashboard-inset));
@@ -437,6 +432,12 @@
   text-align: center;
 }
 
+/* The compact ConnectCard wrapper, not its button, is the flex child.
+   Center the two lines in the remaining card area without moving the guide. */
+.dashboard-summaries .stat-card > :has(> .dashboard-github-card__connect) {
+  margin-block: auto;
+}
+
 .dashboard-github-card__connect {
   inline-size: 100%;
   border: 0;
@@ -487,7 +488,8 @@
 .dashboard-browsers[data-layout="flip"] .dashboard-browser-heading { margin-block-end: 0; }
 .dashboard-browsers[data-layout="flip"] .dashboard-browser-heading h2 { margin-block: 12px; }
 
-@container dashboard (min-width: 850px) {
+/* Keep the same number of text columns at every Branding scale. */
+@container dashboard (min-width: 53.125rem) {
   .dashboard-overview:has(.dashboard-sessions-section) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .dashboard-sessions-section { display: flex; flex-direction: column; min-height: 0; }
   .dashboard-session-frame { flex: 1; min-height: 0; }
@@ -501,20 +503,20 @@
     grid-template-columns: minmax(0, 1fr);
   }
   .dashboard-sessions-section + .dashboard-summaries:not(:has(.dashboard-guide)) {
-    --summary-pitch: 45px;
+    --summary-pitch: 2.8125rem;
   }
   .dashboard-summaries,
   .dashboard-browsers { gap: var(--dashboard-section-gap); }
 }
 
-@container dashboard (max-width: 465px) {
+@container dashboard (max-width: 29.0625rem) {
   .dashboard-summaries { grid-template-columns: minmax(0, 1fr); }
 }
 
 .dashboard-new-session-btn:not(.dashboard-recovery-btn) {
   text-transform: uppercase;
-  width: 162px;
-  min-height: 50px;
+  width: 10.125rem;
+  min-height: max(44px, 3.125rem);
   min-width: 0;
   font-size: var(--text-lg);
   overflow-wrap: anywhere;

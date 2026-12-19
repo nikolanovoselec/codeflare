@@ -455,6 +455,7 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 2. On a cold available control, the first click prepares the current session's proxied editor and arms the control; the second click opens it. An already armed/ready control opens on the first click. <!-- @impl: web-ui/src/components/Layout.tsx::handleVaultOpen --> <!-- @impl: web-ui/src/components/VaultButton.tsx::VaultButton --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (Vault button gating (CF-075 / REQ-VAULT-012 / REQ-VAULT-018 / REQ-VAULT-019 / REQ-VAULT-020)) -->
 3. The eligible Vault control remains accessible in the toolbar or Profile overflow while its server probe is unavailable and shows click or tap feedback without opening the editor. <!-- @impl: web-ui/src/components/Header.tsx::Header --> <!-- @test: web-ui/src/__tests__/components/Header.test.tsx (moves VS Code, Operators, then Vault into Profile and restores them in reverse order) --> <!-- @impl: web-ui/src/components/VaultButton.tsx::VaultButton --> <!-- @test: web-ui/src/__tests__/components/VaultButton.test.tsx (REQ-VAULT-033 AC3: unavailable $status control stays visible and explains the wait without opening) -->
 4. The first preparation click requests best-effort persistent browser storage. Denial does not block preparation. <!-- @impl: web-ui/src/lib/browser-storage-persistence.ts::requestBrowserStoragePersistence --> <!-- @test: web-ui/src/__tests__/lib/browser-storage-persistence.test.ts (requests persistence when not already persisted) --> <!-- @test: web-ui/src/__tests__/lib/browser-storage-persistence.test.ts (does not treat a denied persistence request as fatal) -->
+5. The workspace Vault button’s preparation and ready messages fit on phones at 14 px at default scale. <!-- @impl: web-ui/src/styles/header.css::.header-vault-status = font-size: var(--text-base) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyWorkspaceHeaderIcons) --> <!-- @manual: documentation/lanes/vault.md#vault-control-presentation -->
 
 **Constraints:**
 
@@ -464,7 +465,7 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 
 **Dependencies:** [REQ-VAULT-005](#req-vault-005-worker-proxy-exposes-the-in-container-vault-editor), [REQ-VAULT-012](#req-vault-012-vault-button-render-and-dashboard-landing)
 
-**Verification:** Automated: [Header.test.tsx](../../web-ui/src/__tests__/components/Header.test.tsx), [Layout.test.tsx](../../web-ui/src/__tests__/components/Layout.test.tsx), [VaultButton.test.tsx](../../web-ui/src/__tests__/components/VaultButton.test.tsx), [preferences-hydration.test.tsx](../../web-ui/src/__tests__/components/preferences-hydration.test.tsx), [browser-storage-persistence.test.ts](../../web-ui/src/__tests__/lib/browser-storage-persistence.test.ts)
+**Verification:** Automated: [Header.test.tsx](../../web-ui/src/__tests__/components/Header.test.tsx), [Layout.test.tsx](../../web-ui/src/__tests__/components/Layout.test.tsx), [VaultButton.test.tsx](../../web-ui/src/__tests__/components/VaultButton.test.tsx), [preferences-hydration.test.tsx](../../web-ui/src/__tests__/components/preferences-hydration.test.tsx), [browser-storage-persistence.test.ts](../../web-ui/src/__tests__/lib/browser-storage-persistence.test.ts), [Header layout](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Vault control presentation](../../documentation/lanes/vault.md#vault-control-presentation)
 
 **Status:** Implemented
 
@@ -1166,6 +1167,32 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 **Verification:** Automated: [Evidence delivery](../../host/__tests__/vault-extraction-evidence.test.js); Manual: [Native extraction qualification](../../documentation/lanes/vault.md#qualify-five-page-native-pi-extraction)
 
 **Status:** Planned
+
+---
+
+### REQ-VAULT-043: Pi Vault worker intake
+
+**Intent:** Preserve usable graph evidence when a worker omits mechanical fields or supplies one malformed relationship.
+
+**Applies To:** Agent
+
+**Acceptance Criteria:**
+
+1. Worker preparation supplies `null` for omitted nullable node metadata and edge `source_location`, and `1` for omitted edge `weight`. <!-- @impl: preseed/agents/pi/scripts/vault-extraction-evidence.mjs::prepareWorkerGraph --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-038: prepare defaults only omitted mechanical fields and receipts stay strict) -->
+2. Accept an omitted hyperedge list, decimal strings for numeric fields and equivalent enum casing, whitespace and relation separators without changing identifiers, labels or provenance. <!-- @impl: preseed/agents/pi/scripts/vault-extraction-evidence.mjs::prepareWorkerGraph --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-038: prepare accepts equivalent worker spellings without changing evidence) -->
+3. Skip and report at most one malformed in-scope relationship per batch, only if another of its kind remains. <!-- @impl: preseed/agents/pi/scripts/vault-extraction-evidence.mjs::prepareWorkerGraph --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-038: preserve good relationships when one is malformed) -->
+4. Report invalid record fields by index and schema key without exposing submitted text or values. <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::graphifyExtractionIssue --> <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::graphifyRecordIssue --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-038: invalid worker fields are redacted and rejected before writing) -->
+5. Root receipt validation requires canonical records without applying worker defaults. <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::isGraphifyExtractionChunk --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-038: prepare defaults only omitted mechanical fields and receipts stay strict) -->
+
+**Constraints:** Preserve frozen document coverage and reject out-of-scope provenance before writing a chunk.
+
+**Priority:** P0
+
+**Dependencies:** [REQ-VAULT-038](#req-vault-038-bounded-pi-vault-extraction-evidence)
+
+**Verification:** Automated: [Worker intake](../../host/__tests__/vault-extraction-evidence.test.js)
+
+**Status:** Implemented
 
 ---
 

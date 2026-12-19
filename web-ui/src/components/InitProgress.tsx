@@ -110,7 +110,9 @@ const InitProgressComponent: Component<InitProgressProps> = (props) => {
   };
 
   const isError = () => props.progress?.stage === 'error';
-  const progressPercent = () => props.progress?.progress ?? 0;
+  // Host admission follows environment preparation (90%). The browser still
+  // has to attach; only the same gate as Open can finish the last step.
+  const progressPercent = () => isComplete() ? 100 : Math.min(props.progress?.progress ?? 0, 95);
   const finalLabel = () => isVibeStartup() ? 'Loading Vibes' : 'Loading Terminal';
   const statusMessage = () => {
     if (preparingChat()) return 'Loading Vibes';

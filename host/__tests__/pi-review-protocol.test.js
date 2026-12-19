@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -10,14 +10,19 @@ import { build } from 'esbuild';
 
 const extensions = fileURLToPath(new URL('../../preseed/agents/pi/extensions/', import.meta.url));
 const bundleRoot = mkdtempSync(join(tmpdir(), 'pi-review-protocol-module-'));
-let registerCodeflarePi, registerReviewEnforcement, registerOperatorReviewSelector, PR_LOOKUP_FAILED, readCompletion, writeCompletion, finalizeToolExposure;
+let registerCodeflarePi, registerReviewEnforcement, registerReviewerToolGuard, registerOperatorReviewSelector, PR_LOOKUP_FAILED, readCompletion, writeCompletion, finalizeToolExposure;
 try {
   const output = join(bundleRoot, 'review.mjs');
   await build({
-    stdin: { contents: 'export { registerReviewEnforcement, PR_LOOKUP_FAILED } from "./review-enforcement.ts"; export { readCompletion, writeCompletion } from "./review-completion-state.ts"; export { registerOperatorReviewSelector } from "./operator-review-selector.ts";', resolveDir: extensions },
+    stdin: { contents: `
+      export { registerReviewEnforcement, PR_LOOKUP_FAILED } from './review-enforcement.ts';
+      export { registerReviewerToolGuard } from './review-tool-guard.ts';
+      export { readCompletion, writeCompletion } from './review-completion-state.ts';
+      export { registerOperatorReviewSelector } from './operator-review-selector.ts';
+    `, resolveDir: extensions },
     bundle: true, platform: 'node', format: 'esm', outfile: output, logLevel: 'silent',
   });
-  ({ registerReviewEnforcement, registerOperatorReviewSelector, PR_LOOKUP_FAILED, readCompletion, writeCompletion } = await import(pathToFileURL(output).href));
+  ({ registerReviewEnforcement, registerReviewerToolGuard, registerOperatorReviewSelector, PR_LOOKUP_FAILED, readCompletion, writeCompletion } = await import(pathToFileURL(output).href));
   // Separate bundles model extension loaders that do not share module instances.
   const handover = join(bundleRoot, 'handover.mjs');
   await build({ entryPoints: [join(extensions, 'codeflare-pi.ts')],
@@ -31,7 +36,7 @@ try {
   rmSync(bundleRoot, { recursive: true, force: true });
 }
 
-function fixture(t) {
+function fixture(t, checkout = 'checkout') {
   const home = mkdtempSync(join(tmpdir(), 'pi-review-protocol-'));
   const savedHome = process.env.HOME;
   const savedMode = process.env.SESSION_MODE;
@@ -45,7 +50,7 @@ function fixture(t) {
     if (savedRepo === undefined) delete globalThis[Symbol.for('codeflare.activeRepo')]; else globalThis[Symbol.for('codeflare.activeRepo')] = savedRepo;
     rmSync(home, { recursive: true, force: true });
   });
-  const repo = join(home, 'checkout');
+  const repo = join(home, checkout);
   // Most cases substitute checkout and GitHub reads; the Git-status case
   // initializes this disposable checkout and uses the production verifier.
   mkdirSync(join(repo, '.git'), { recursive: true });
@@ -447,7 +452,62 @@ test('REQ-AGENT-177: reserve report assignments without blocking read-only refer
   };
   assert.deepEqual(admission, { readOnlyBlocked: false, neighborBlocked: false, wrongLaneBlocked: true,
     caseVariantBlocked: true, conflictBlocked: true });
-  assert.equal((await check('owner', 'code-reviewer', ownerPrompt))?.block, undefined);
+  const input = { ...args, subagent_type: 'code-reviewer', prompt: ownerPrompt };
+  assert.equal((await app.emit('tool_call', { toolName: 'subagent', toolCallId: 'owner', input }))?.block, undefined);
+  assert.equal(reviewerCwd(input, f.home), f.repo);
+});
+
+function reviewerCwd(input, cwd) {
+  const hooks = {};
+  registerReviewerToolGuard({ on: (name, handler) => { hooks[name] = handler; } });
+  const systemPrompt = readFileSync(join(extensions, '../agents', `${input.subagent_type}.md`), 'utf8');
+  hooks.session_start();
+  hooks.before_agent_start({ systemPrompt, prompt: input.prompt });
+  const bash = { command: 'pwd -P' };
+  hooks.tool_call({ toolName: 'bash', input: bash });
+  return execFileSync('bash', ['-c', bash.command], { cwd, encoding: 'utf8' }).trimEnd();
+}
+
+test('REQ-AGENT-085: every admitted PR reviewer starts in the verified checkout, not the parent workspace', async t => {
+  const f = fixture(t, "team's checkout");
+  const app = f.application({ loadReviewerService: async () => undefined });
+  app.ctx.cwd = f.home;
+  await app.emit('session_start');
+  const push = f.push('from-parent');
+  push.input.command = `cd "team's checkout" && ${push.input.command}`;
+  await app.emit('tool_result', push);
+  await app.emit('agent_end');
+  const plan = app.messages.find(m => m.customType === 'pr-boundary-launch-plan');
+  assert.equal(plan.details.repo, f.repo);
+  const roots = {};
+  for (const lane of plan.details.requiredLanes) {
+    const input = f.reviewerCall(plan, lane, lane).arguments;
+    assert.equal((await app.emit('tool_call', { toolName: 'subagent', toolCallId: lane, input }))?.block, undefined);
+    roots[lane] = reviewerCwd(input, app.ctx.cwd);
+  }
+  assert.deepEqual(roots, { 'code-reviewer': f.repo, 'spec-reviewer': f.repo, 'doc-updater': f.repo });
+});
+
+test('REQ-AGENT-085: caller-supplied paths cannot redirect a reserved reviewer or bind an unrelated audit', async t => {
+  const f = fixture(t);
+  const app = f.application({ loadReviewerService: async () => undefined });
+  await app.emit('session_start');
+  await app.emit('tool_result', f.push('verified-root'));
+  await app.emit('agent_end');
+  const plan = app.messages.find(m => m.customType === 'pr-boundary-launch-plan');
+  const input = f.reviewerCall(plan, 'code-reviewer', 'review').arguments;
+  const launch = (toolCallId, prompt) => app.emit('tool_call', { toolName: 'subagent', toolCallId, input: { ...input, prompt } });
+  const redirects = [`Project root: ${f.home}`, `Repository root: ${f.home}`, `repo=${f.home} scope=diff`,
+    `Project root: ${f.repo}\nrepo=${f.home}`];
+  for (const [index, redirect] of redirects.entries()) {
+    assert.equal((await launch(`redirect-${index}`, `${input.prompt}\n${redirect}`))?.block, true);
+  }
+  const audit = { ...input, prompt: `Project root: ${f.home}\nInspect this directory only.` };
+  assert.equal((await app.emit('tool_call', { toolName: 'subagent', toolCallId: 'audit', input: audit }))?.block, undefined);
+  assert.equal(reviewerCwd(audit, f.repo), f.home);
+  input.prompt += `\nProject root: ${f.repo}`;
+  assert.equal((await app.emit('tool_call', { toolName: 'subagent', toolCallId: 'owner', input }))?.block, undefined);
+  assert.equal(reviewerCwd(input, f.home), f.repo);
 });
 
 const cleanResult = 'REVIEW_RESULT clean\nNo findings in the assigned diff.';
@@ -473,6 +533,7 @@ test('REQ-AGENT-053: a completed reviewer without a verdict can be replaced with
       await app.emit('tool_result', { ...event, details, isError: false });
       assert.match(event.input.prompt, /REVIEW_RESULT clean/); // Native reviewer wire contract.
       assert.match(event.input.prompt, /REVIEW_RESULT findings/);
+      if (id === 'replacement') assert.equal(reviewerCwd(event.input, f.home), f.repo);
       if (id === call.id) {
         f.entries.find(e => e.message?.toolCallId === id).message.details = details;
         f.entries.splice(f.entries.findIndex(e => e.content?.includes(`<tool-use-id>${id}</tool-use-id>`)), 1);
@@ -1395,4 +1456,35 @@ test('REQ-AGENT-168/171: unfinished reload reoffers consent; default and child s
   await reloaded.emit('tool_result', f.push('child'));
   assert.deepEqual(reloaded.messages, []);
   assert.equal(f.status(), 'missing');
+});
+
+test('REQ-AGENT-177/085: reject ambiguous scope and window assignments before reserving a reviewer', async t => {
+  for (const extra of ['scope=all', 'SCOPE = all', 'scope=diff', 'review_base=origin/main', 'review_base=origin/other', 'review_range=wrong', 'REVIEW_RANGE = other']) {
+    await t.test(extra, async t => {
+      const f = fixture(t);
+      const app = f.application({ loadReviewerService: async () => undefined });
+      await app.emit('session_start');
+      await app.emit('tool_result', f.push('scope'));
+      await app.emit('agent_end');
+      const plan = app.messages.find(m => m.customType === 'pr-boundary-launch-plan');
+      const input = f.reviewerCall(plan, 'code-reviewer', 'review').arguments;
+      const launch = (toolCallId, prompt) => app.emit('tool_call', { toolName: 'subagent', toolCallId, input: { ...input, prompt } });
+      assert.equal((await launch('bad', `${input.prompt}\n${extra}`))?.block, true);
+      assert.equal((await launch('valid', input.prompt))?.block, undefined);
+    });
+  }
+});
+
+test('REQ-AGENT-177: contradictory reviewer assignments cannot earn replayed completion credit', async t => {
+  const f = fixture(t);
+  const app = f.application();
+  await app.emit('before_agent_start');
+  await app.emit('tool_result', f.push('scope-replay'));
+  f.terminal(app.messages[0]);
+  const call = f.entries.find(e => e.message?.content?.[0]?.arguments?.subagent_type === 'code-reviewer').message.content[0];
+  call.arguments.prompt += '\nreview_base=origin/other';
+  await app.submit({ expectError: true });
+  await app.turn();
+  assert.notEqual(f.status(), 'complete');
+  assert.equal(app.messages.some(m => m.customType === 'pr-boundary-triage-report'), false);
 });

@@ -7,9 +7,10 @@ import { terminalStore } from '../../stores/terminal';
 import { mdiPi, mdiRobotOutline } from '@mdi/js';
 
 // Mock stores
-vi.mock('../../stores/session', () => {
-  let _preseedUpgrading = false;
-  let _managedReleaseStatus: 'current' | 'upgrading' | 'update_pending' | null = null;
+vi.mock('../../stores/session', async () => {
+  const { createSignal } = await vi.importActual<typeof import('solid-js')>('solid-js');
+  const [preseedUpgrading, setPreseedUpgrading] = createSignal(false);
+  const [managedReleaseStatus, setManagedReleaseStatus] = createSignal<'current' | 'upgrading' | 'update_pending' | null>(null);
   return {
     sessionStore: {
       getMetricsForSession: vi.fn(() => ({
@@ -21,10 +22,10 @@ vi.mock('../../stores/session', () => {
       getTerminalsForSession: vi.fn(() => null),
       getInitProgressForSession: vi.fn(() => ({ progress: 50 })),
       preferences: { sleepAfter: '30m' },
-      get preseedUpgrading() { return _preseedUpgrading; },
-      get managedReleaseStatus() { return _managedReleaseStatus; },
-      _setPreseedUpgrading: (v: boolean) => { _preseedUpgrading = v; },
-      _setManagedReleaseStatus: (v: 'current' | 'upgrading' | 'update_pending' | null) => { _managedReleaseStatus = v; },
+      get preseedUpgrading() { return preseedUpgrading(); },
+      get managedReleaseStatus() { return managedReleaseStatus(); },
+      _setPreseedUpgrading: setPreseedUpgrading,
+      _setManagedReleaseStatus: setManagedReleaseStatus,
     },
   };
 });
@@ -500,6 +501,30 @@ describe('SessionStatCard', () => {
       })} onSelect={onSelect} />);
       const selector = screen.getByTestId('session-stat-card-test-1-select');
       fireEvent.click(selector);
+      expect(onSelect).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+      { workspace: 'terminal', status: 'stopped' },
+      { workspace: 'vscode', status: 'error' },
+      { workspace: 'vscode', status: 'running', editorReadyError: true },
+    ] as const)('keeps a resumable $workspace $status card dim until authoritative completion', session => {
+      const onSelect = vi.fn();
+      render(() => <SessionStatCard {...defaultProps} session={createSession(session)} onSelect={onSelect} />);
+      const card = screen.getByTestId('session-stat-card-test-1');
+      const selector = () => screen.queryByTestId('session-stat-card-test-1-select');
+      expect(selector()).toBeEnabled();
+      (sessionStore as any)._setManagedReleaseStatus('upgrading');
+      for (const requestActive of [true, false]) {
+        (sessionStore as any)._setPreseedUpgrading(requestActive);
+        expect(card.style.opacity).toBe('0.6');
+        expect(selector()).toBeNull();
+        fireEvent.click(card);
+        expect(onSelect).not.toHaveBeenCalled();
+      }
+      (sessionStore as any)._setManagedReleaseStatus('current');
+      expect(card.style.opacity).toBe('');
+      fireEvent.click(selector()!);
       expect(onSelect).toHaveBeenCalledOnce();
     });
 

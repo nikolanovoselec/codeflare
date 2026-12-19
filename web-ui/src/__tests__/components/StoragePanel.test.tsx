@@ -14,8 +14,10 @@ function renderStorage() {
   let workspace!: HTMLElement;
   render(() => (
     <>
-      <button ref={anchor} type="button" onClick={() => setOpen(true)}>Storage</button>
-      <div class="layout-workspace"><main ref={workspace} tabIndex={-1} /></div>
+      <div class="layout-workspace">
+        <header><button ref={anchor} type="button" onClick={() => setOpen(true)}>Storage</button></header>
+        <main ref={workspace} tabIndex={-1} />
+      </div>
       <StoragePanel anchorRef={anchor} workspaceRef={workspace} isOpen={open()} onClose={() => setOpen(false)} />
     </>
   ));
@@ -72,6 +74,55 @@ describe('StoragePanel Component', () => {
 
 describe('Storage placement', () => {
   afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+  it('REQ-STOR-016/REQ-STOR-265: expands Storage to the visible phone bottom in empty Vibe', async () => {
+    vi.stubGlobal('innerWidth', 390);
+    vi.stubGlobal('innerHeight', 844);
+    const viewport = Object.assign(new EventTarget(), { width: 390, height: 844, offsetTop: 0, offsetLeft: 0 });
+    vi.stubGlobal('visualViewport', viewport);
+    const { anchor, workspace, panel, backdrop } = renderStorage();
+    const layout = workspace.parentElement!;
+    layout.classList.add('layout-workspace--framed', 'layout-workspace--chat');
+    layout.dataset.chatCompact = '';
+    layout.getBoundingClientRect = () => new DOMRect(0, 0, 390, 844);
+    anchor.closest('header')!.getBoundingClientRect = () => new DOMRect(0, 0, 390, 48);
+    const chat = document.createElement('section');
+    chat.className = 'pi-web-chat--active';
+    const frame = chat.appendChild(document.createElement('iframe'));
+    frame.className = 'pi-web-chat__frame';
+    frame.getBoundingClientRect = () => new DOMRect(0, 346, 390, 200);
+    workspace.append(chat);
+    fireEvent.click(anchor);
+    expect(panel.style.bottom).toBe('0px');
+    expect(panel.style.height).toBe('796px');
+    expect(panel.style.maxHeight).toBe('796px');
+
+    viewport.height = 504;
+    viewport.dispatchEvent(new Event('resize'));
+    expect(panel.style.bottom).toBe('340px');
+    expect(panel.style.height).toBe('456px');
+    fireEvent.click(backdrop);
+    viewport.height = 844;
+    fireEvent.click(anchor);
+    expect(panel.style.bottom).toBe('0px');
+    expect(panel.style.height).toBe('796px');
+
+    frame.getBoundingClientRect = () => new DOMRect(0, 48, 390, 796);
+    delete layout.dataset.chatCompact;
+    await waitFor(() => expect(panel.style.height).toBe(''));
+    expect(panel.style.maxHeight).toBe('796px');
+    expect(panel.style.bottom).toBe('0px');
+
+    layout.dataset.chatCompact = '';
+    frame.getBoundingClientRect = () => new DOMRect(0, 346, 390, 200);
+    await waitFor(() => expect(panel.style.height).toBe('796px'));
+    vi.stubGlobal('innerWidth', 641);
+    fireEvent.resize(window);
+    expect(panel.style.height).toBe('');
+    expect(panel.style.bottom).toBe('');
+    expect(panel.style.top).toBe('354px');
+    expect(panel.style.maxHeight).toBe('184px');
+  });
 
   it('keeps a lower Classic split above an overlay keyboard without resizing the viewport', async () => {
     vi.stubGlobal('innerWidth', 1200);

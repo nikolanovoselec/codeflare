@@ -5,7 +5,7 @@
   gap: 11px;
   flex: 1;
   min-width: 0;
-  min-height: 50px;
+  min-height: max(44px, 3.125rem);
   padding: 0 15px;
   border: 1px solid #28424f;
   border-radius: 7px;
@@ -61,5 +61,5 @@
 .dashboard-card__slot svg { display: block; fill: currentColor; font-size: 14px; }
 
 @media (max-width: 640px) {
-  .tips-card { flex: none; width: 100%; min-height: 64px; }
+  .tips-card { flex: none; width: 100%; min-height: max(44px, 4rem); }
 }

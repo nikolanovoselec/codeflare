@@ -192,6 +192,19 @@ describe('Pi web Worker proxy (REQ-AGENT-272 AC5)', () => {
     expect(await kv.get(`session:${OWNER}:${SID}`, 'json')).toMatchObject({ lifecycleGeneration: GENERATION, lastAccessedAt: LAST_ACCESS });
   });
 
+  it.each(['pi-web-plugins/codeflare-chrome/index.js', 'pi-web-plugins/manifest.json', 'api/theme-bootstrap',
+    'api/sessions/fixture/snapshot'])('never caches scoped Chat startup responses across generations: %s', async path => {
+    const url = `${APP}a/${ATTEMPT}/${path}`;
+    upstreamHeaders = { 'Cache-Control': 'public, immutable', 'CDN-Cache-Control': 'max-age=3600' };
+    const response = await handlePiWebRequest(request(url), env);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Cache-Control')).toBe('no-store');
+    expect(response.headers.has('CDN-Cache-Control')).toBe(false);
+    putSession({ lifecycleGeneration: GENERATION + 1 });
+    expect((await handlePiWebRequest(request(url), env)).ok).toBe(false);
+    expect(ingress).toHaveLength(1);
+  });
+
   it('reports bounded proxy timings only for a successful authorized document', async () => {
     const logs: { message: string; data?: Record<string, unknown> }[] = [];
     const log = vi.spyOn(console, 'log').mockImplementation((output: string) => {

@@ -1,4 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { reviewerRepositories } from "./review-scope";
 
 export const REVIEWER_RUNTIME_MARKER = "<!-- codeflare-reviewer-runtime -->";
 
@@ -6,14 +7,6 @@ function mutableInput(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === "object"
     ? value as Record<string, unknown>
     : undefined;
-}
-
-function repositoryFromPrompt(prompt: string | undefined): string | undefined {
-  const labeled = prompt?.match(/(?:^|\n)(?:Project|Repository) root:[ \t]*(\/[^\r\n]+)/)?.[1];
-  if (labeled) return labeled;
-  return prompt?.match(
-    /(?:^|\n)repo=(\/[^\r\n]*?)(?=[ \t]+(?:scope|review_range|pr|head)=|$)/m,
-  )?.[1];
 }
 
 function shellQuote(value: string): string {
@@ -31,7 +24,7 @@ export function registerReviewerToolGuard(pi: ExtensionAPI): void {
 
   pi.on("before_agent_start", (event: { systemPrompt: string; prompt?: string }) => {
     reviewerSession = event.systemPrompt.includes(REVIEWER_RUNTIME_MARKER);
-    reviewerRepository = reviewerSession ? repositoryFromPrompt(event.prompt) : undefined;
+    reviewerRepository = reviewerSession ? reviewerRepositories(event.prompt ?? "")[0] : undefined;
   });
 
   pi.on("tool_call", (event: { toolName: string; input: unknown }) => {

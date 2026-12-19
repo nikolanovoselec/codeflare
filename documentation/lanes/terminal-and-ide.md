@@ -44,9 +44,11 @@ Browser Back or Dashboard during terminal startup selects a usable dashboard ind
 
 Herdr image settings manage mobile layout, mouse capture, browser-owned clipboard, 10 MB pane scrollback, palette, labels and static status symbols. Updates, remote manifests, sound, pane history persistence, nested launches and Kitty graphics stay disabled. Named runtime lifetime/readiness/recovery belongs to [Sessions & Runtime](container.md#runtime-lifecycle); normal [Storage & Sync](storage-and-sync.md) retains the structural `session.json` and the current Herdr session’s exact Pi `agent-session-id` under private home metadata ([REQ-TERM-033](../../sdd/spec/terminal.md#req-term-033-durable-herdr-structural-session-recovery)). Pane output and arbitrary processes do not survive. Pi defaults to Regular; in Fullscreen, Pi owns its transcript.
 
-Embedded Vibe gets a read-only `workflow-state` snapshot on its existing `_attention` connection. The Host checks the report against the confirmed native instance, transcript, generation, and current Chat attachment; reconnecting does not open a writer. The Todo, Loop, and Goal values contain no workflow text or process details. The Vibe parent reflects them only on the current same-origin Chat document and removes them on disconnect or attachment replacement. See [REQ-AGENT-317](../../sdd/spec/agents.md#req-agent-317-native-workflow-state-for-vibe-chat) and [REQ-AGENT-316](../../sdd/spec/agents.md#req-agent-316-vibe-loop-and-goal-composer-controls).
+Embedded Vibe gets a read-only `workflow-state` snapshot on its existing `_attention` connection. The Host checks the report against the confirmed native instance, transcript, generation, and current Chat attachment; reconnecting does not open a writer. The Todo, Validator, Loop and Goal values contain no workflow text or process details. Older writers without validation support leave Validator disabled. Only an authorized open Todo view may receive a task’s validation state and short correction reason, never its evidence packet. The Vibe parent reflects them only on the current same-origin Chat document and removes them on disconnect or attachment replacement. See [REQ-AGENT-317](../../sdd/spec/agents.md#req-agent-317-native-workflow-state-for-vibe-chat) and [REQ-AGENT-316](../../sdd/spec/agents.md#req-agent-316-vibe-loop-and-goal-composer-controls).
 
-When the parent is idle, Vibe shows [background agent activity](../../sdd/spec/agents.md#req-agent-334-vibe-background-agent-activity) above the composer, for example **2 agents working · 1 queued**. Foreground activity takes priority. The badge disappears when no background work remains, and you can still send messages while it is visible.
+With Events hidden, a [confirmed Loop wait](../../sdd/spec/agents.md#req-agent-343-confirmed-workflow-outcomes-in-vibe-chat), Goal completion or Goal blocker appears once in Chat with the same gray left edge as an agent reply. Loop shows the reason alone. Open Events to inspect the tool and its Details. A pending, refused or failed call stays in Events only. The agent should give the result in its reply before closing a Goal.
+
+Vibe shows [background agent activity](../../sdd/spec/agents.md#req-agent-334-vibe-background-agent-activity) above the composer, for example **2 agents running · 1 queued**. The count includes CI monitors and Validator checks. During a turn, the same badge shows foreground activity alongside the count, even with Events hidden. When background work finishes, the count disappears without interrupting the foreground status or changing when you can send messages.
 
 ### Pi Chat handoff acceptance
 
@@ -61,6 +63,18 @@ When the parent is idle, Vibe shows [background agent activity](../../sdd/spec/a
 | Passive clients and stock controls | [Check stale frames and native questions](#check-stale-frames-and-native-questions). |
 
 [Pi Web image prewarm](container.md#stock-pi-web-and-the-native-pi-writer) timings do not measure browser readiness or time to **Open**.
+
+#### Compare Vibe startup and return
+
+For [REQ-AGENT-340](../../sdd/spec/agents.md#req-agent-340-embedded-chat-first-reveal), compare disposable sessions with the same profile, history size, viewport and network conditions before and after the change. Keep fresh Start and stopped Resume separate.
+
+Record the **Loading Vibes** row’s frozen duration through **Open** becoming available. Separately time from tapping **Open** to a styled, interactive composer. Exclude time waiting for the tap. A dash is not zero. Correlate with the [Host milestones](container.md#stock-pi-web-and-the-native-pi-writer); writer and transcript work can overlap.
+
+If the container stops or another launch replaces it during **Loading Vibes**, the session returns to Dashboard once the catalog confirms the change. A `409` on the surface read prompts a catalog check, not an automatic restart. Select the stopped session to resume it.
+
+For running reopen, retained background return and a discarded page, time from selection or foregrounding to usable Chat. Note whether the document survived. A retained Chat must not restart its loader, discard unsent text or jump in history.
+
+On a slow network, check the selected font, fixed-width code, prompt, accent and geometry from the first visible frame. Repeat with a saved theme. Block the font and plugin stylesheet separately. When the stock loader clears, [`waitForChatStyles`](../../web-ui/src/components/PiWebChat.tsx) allows up to 1.5 seconds for presentation, not a target for time to **Open**. Startup questions and failures must remain accessible. The fallback cannot bypass writer or history checks. Report unobserved cases separately.
 
 #### Choose the starting writer
 
@@ -84,6 +98,7 @@ When **VS Code** is the effective workspace, Dashboard **New Session** starts Pi
 - In a running Classic split, focus tab 2, visit Dashboard and return. Verify both panes remain visible and tab 2 still has focus ([REQ-TERM-007 AC2](../../sdd/spec/terminal.md#req-term-007-classic-topology-remains-available)).
 - Compare Vibe Start and Resume with untiled Code. On desktop and tablet the header should already be centered at the same width and height above the loading area. Phones stay edge to edge. Compact Chat may recenter after **Open**.
 - In both modes, check that startup uses the Dashboard’s font (JetBrains Mono by default) without changing text sizes or weights.
+- Verify **Loading Vibes** and **Loading Terminal** stay at or below 95% even after Host readiness. The timer shows elapsed time. Only **Open** brings a full bar and 100% ([REQ-TERM-049 AC7](../../sdd/spec/terminal.md#req-term-049-shared-workspace-startup-progress)).
 - Times and detail values align right. Check long values wrap, and **Open** stays reachable by scrolling on short screens.
 - For [REQ-TERM-049](../../sdd/spec/terminal.md#req-term-049-shared-workspace-startup-progress), check that **Syncing workspace** stays active through verification, then advances to **Preparing environment**.
 - Start Vibe, switch tabs during Chat bootstrap, and confirm `document.hidden` becomes true in the original tab. On return, the original startup screen should remain until Open reveals the same conversation.
@@ -228,16 +243,18 @@ Check centering without an active [repository restore notice](#repository-restor
 - At 1440 CSS px wide with 900 CSS px left below the header, expect a 1200 × 720 CSS px frame. Check the split separately with the workspace chevron below.
 - At 390 and 640 CSS px, verify the single outer header stays at the top edge, inside the safe area, for compact and full Chat. Full Chat fills the remaining area without gutters, border, or rounding.
 - With empty Chat and both side panes closed, rotate a phone from landscape to portrait without opening the keyboard.
-- In portrait, the compact panel stays centered and edge to edge, with a gray outline and the complete copyright and context footer visible. The footer must not require a keyboard cycle.
+- In portrait with the keyboard closed, the compact panel stays centered and edge to edge, with a gray outline and the complete copyright and context footer visible. The footer must not require a keyboard cycle.
+- Open the phone keyboard and change its height. The compact frame’s bottom edge should follow the keyboard without a second gap below the footer. The header stays at the top.
+- Close the keyboard and verify the same frame recenters. Repeat the open, resize and close checks with an active repository restore notice.
 - At 641 CSS px, verify the centered header and frame return.
 - For [Vibe speaker presentation](../../sdd/spec/agents.md#req-agent-321-vibe-transcript-speaker-presentation), check a long prompt and an ordinary agent reply at phone and desktop widths. Both stay full-width. The prompt has the Codeflare `#00baff30` tint and aligns right; the untinted reply aligns left.
 - The [packaged browser fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks visible pending source and rendered prose separately, without requiring a source flash. It samples typography; the manual check covers all listed surfaces.
 - Check equal-width, square, full-height accent edges: right for prompts, left for ordinary agent replies.
 - With Events hidden at phone width, check for an 8 px gap between prompts or saved questionnaires and adjacent agent replies, including across hidden rows ([REQ-AGENT-321 AC4](../../sdd/spec/agents.md#req-agent-321-vibe-transcript-speaker-presentation)).
 - With Events hidden, check for 3 px of empty space and no divider between a saved questionnaire and the next prompt, including when hidden system and Events rows fall between them ([REQ-AGENT-326 AC1](../../sdd/spec/agents.md#req-agent-326-vibe-history-and-events-spacing)).
-- For [Vibe text size](../../sdd/spec/agents.md#req-agent-322-vibe-text-size), check 14 CSS px in the header, tabs, notices, transcript, expanded events and Message Info, composer and footer. Include shell and compaction hints and notice sources and paths.
-- Attach a non-image file. Check that its filename is 14 CSS px and does not overlap the file-type badge.
-- Check that attachment errors and prompt-chip errors are 14 CSS px. The [packaged browser fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) shows how to render both states with disposable inputs.
+- For [Vibe text size](../../sdd/spec/agents.md#req-agent-322-vibe-text-size), at 100% UI scale check 14 CSS px (12.6 at 90%) in the header, tabs, notices, transcript, expanded events and Message Info, composer and footer. Include shell and compaction hints and notice sources and paths.
+- Attach a non-image file. Check that its filename is 14 CSS px at 100% and does not overlap the file-type badge.
+- Check that attachment errors and prompt-chip errors are 14 CSS px at 100%. The [packaged browser fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) shows how to render both states with disposable inputs.
 - With default branding, verify JetBrains Mono loads from the app origin. Switch from Codeflare to a retained theme and back.
 - Repeat with a [custom font](configuration.md#branding-and-domain). Messages, composer, menus, dialogs and footer follow the selection. Code stays monospaced. Icon dimensions and text weights stay unchanged.
 - Above the phone breakpoint, compare workspace widths of 760 and 761 CSS px at a height above 480 px. Expect 12 px gutters plus safe-area insets at 760 px and proportional sizing at 761 px.
@@ -257,7 +274,9 @@ Check centering without an active [repository restore notice](#repository-restor
 - For [REQ-AGENT-282 AC3](../../sdd/spec/agents.md#req-agent-282-stock-pi-chat-navigation-and-footer-defaults), verify context usage remains visible without cumulative input/output token totals or a USD amount.
 - On a disposable session, queue a harmless message during a turn and verify the nonzero queued count remains visible.
 - In the disposable Chat frame’s DevTools network log, inspect the successful scoped `GET …/api/machines` response. Verify the local machine is named **Codeflare**; the embedded label is hidden ([REQ-AGENT-274 AC5](../../sdd/spec/agents.md#req-agent-274-stock-pi-chat-controls)).
-- In a fresh browser, open embedded Vibe. Inside the Chat iframe, verify `--pi-bg` is `#18181833` or equivalent ([REQ-AGENT-288 AC1](../../sdd/spec/agents.md#req-agent-288-codeflare-chat-theme)).
+- Open embedded Vibe in a fresh browser. Before plugin activation, check the dark loader, base font, 14 px composer controls and `--pi-bg` of `#18181833` or equivalent ([REQ-AGENT-288 AC1](../../sdd/spec/agents.md#req-agent-288-codeflare-chat-theme)).
+- Check the network log for one Codeflare plugin script. Its two local dependencies ship in the entry module ([REQ-AGENT-340 AC4](../../sdd/spec/agents.md#req-agent-340-embedded-chat-first-reveal)).
+- Verify scoped assets remain `no-store` across attachments. Never reuse a previous attachment’s responses or treat prepared stock filenames as content hashes.
 - Check that the iframe’s `pi-web-app` has computed `background-color: rgba(24, 24, 24, 0.2)` or equivalent and that the outer gradient shows through ([REQ-AGENT-288 AC4](../../sdd/spec/agents.md#req-agent-288-codeflare-chat-theme)).
 - With the Codeflare theme active, open a TOML file in **Files** that contains a section, a quoted string, and a number. Choose **Highlighted** and check that these tokens have distinct colors from each other and from plain text ([REQ-AGENT-288 AC7](../../sdd/spec/agents.md#req-agent-288-codeflare-chat-theme)).
 - In Vibe **Files**, select a PNG and press **Open ↗**. The new tab should show the image, not an origin error. Close the tab to return to Files ([REQ-AGENT-305 AC6](../../sdd/spec/agents.md#req-agent-305-side-by-side-files-in-vibe)).
@@ -315,6 +334,9 @@ The [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks the
 - Scroll an open menu’s button toward the composer. While partly visible, its menu stays usable above it and clears the composer. Once the button leaves the transcript, the menu closes ([REQ-AGENT-329 AC6](../../sdd/spec/agents.md#req-agent-329-vibe-history-menu-usability)).
 - Repeat the opacity check in supported browser engines. Record the engine and version, and mark each unexercised case unverified.
 - Check that Events start hidden. Focus the Events button and use Enter to show Events, then Space to hide them again ([REQ-AGENT-325 AC1](../../sdd/spec/agents.md#req-agent-325-vibe-activity-visibility)).
+- With Events hidden and Notifications collapsed, finish a Goal in a disposable session. Look for the substantive assistant reply before the short **Goal complete** confirmation ([confirmed workflow outcomes](../../sdd/spec/agents.md#req-agent-343-confirmed-workflow-outcomes-in-vibe-chat)).
+- Check a saved tool-only turn separately: its full result must remain visible after background maintenance and reopening. Verify the browser serves the updated plugin; Pi `/reload` alone cannot update it.
+- In a blocked Goal, check for **Goal blocked** with the required action. A rejected or in-progress call must not announce either outcome.
 - Look for the [MDI flip-vertical](https://pictogrammers.com/library/mdi/icon/flip-vertical/) glyph. At phone and desktop widths, compare its thin gray left separator and its inactive and accented active styles with Todo, Loop, and Goal ([REQ-AGENT-325 AC4](../../sdd/spec/agents.md#req-agent-325-vibe-activity-visibility)).
 - At phone width with no Files chevron, verify that the thin gray left separator is visible with Events off and on.
 - Focus Events immediately before the Files chevron. Resize until the chevron disappears. Events stays focused at the right edge ([REQ-AGENT-325 AC5](../../sdd/spec/agents.md#req-agent-325-vibe-activity-visibility)).
@@ -330,29 +352,51 @@ The [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks the
 - For direct and nested questionnaire summaries, check the user tint, right-aligned text, and selected right accent live and after reopening ([REQ-AGENT-324 AC1](../../sdd/spec/agents.md#req-agent-324-vibe-saved-questionnaire-presentation)).
 - For direct and nested questionnaire summaries, check live and after reopening that the `…` trigger overlays the lower left at the same position as the prompt trigger ([REQ-AGENT-324 AC2](../../sdd/spec/agents.md#req-agent-324-vibe-saved-questionnaire-presentation)).
 - Check the open questionnaire popup separately in the [history menu check](#vibe-history-menu-check).
-- On mobile, open the composer attachment menu and check that Photos, Camera, and Files each use 14 CSS px ([REQ-AGENT-322 AC1](../../sdd/spec/agents.md#req-agent-322-vibe-text-size)).
-- Check saved questionnaire questions and answers for regular 14 px soft white, a semibold title and gray answer labels. The hint and event details are dimmer ([REQ-AGENT-322 AC1–3](../../sdd/spec/agents.md#req-agent-322-vibe-text-size)).
-- Compare the badge above the composer before and after applying Vibe styling, at the same viewport and running-tool state. Position and height stay unchanged; the label’s computed font size is 12 CSS px ([REQ-AGENT-322 AC4](../../sdd/spec/agents.md#req-agent-322-vibe-text-size)).
+- On mobile, open the composer attachment menu and check that Photos, Camera, and Files each use 14 CSS px at 100% ([REQ-AGENT-322 AC1](../../sdd/spec/agents.md#req-agent-322-vibe-text-size)).
+- Check saved questionnaire questions and answers for regular 14 px soft white at 100%, a semibold title and gray answer labels. The hint and event details are dimmer ([REQ-AGENT-322 AC1–3](../../sdd/spec/agents.md#req-agent-322-vibe-text-size)).
+- Compare the badge above the composer before and after applying Vibe styling, at the same viewport and running-tool state. Position and height stay unchanged; the label’s computed font size is 12 CSS px at 100% ([REQ-AGENT-322 AC4](../../sdd/spec/agents.md#req-agent-322-vibe-text-size)).
 - Verify the session-start summary has top padding and the controls remain usable ([REQ-AGENT-282 AC7](../../sdd/spec/agents.md#req-agent-282-stock-pi-chat-navigation-and-footer-defaults)).
-- Open fresh Chat with its side pane closed. Verify zero-height history and a usable composer. Without an [active notice](#repository-restore-notice), the header touches the frame on wider screens; only the panel centers below the phone header ([REQ-AGENT-287](../../sdd/spec/agents.md#req-agent-287-empty-and-restored-vibe-layout)).
-- Send the first message. Verify Chat grows up and down without replacing the frame or losing composer focus. On phones, confirm the same header stays at the top.
+- Open fresh Chat with its side pane and keyboard closed. Verify zero-height history and a usable composer. Without an [active notice](#repository-restore-notice), the header touches the frame on wider screens; only the panel centers below the phone header ([REQ-AGENT-287](../../sdd/spec/agents.md#req-agent-287-empty-and-restored-vibe-layout)).
+- Send the first message with the keyboard closed. Verify Chat grows up and down without replacing the frame or losing composer focus.
+- Repeat in fresh Chat with the phone keyboard open. History should grow above the composer and the same header should stay at the top.
 - Open a saved populated conversation and verify it starts full-size. Enable reduced motion and verify empty Chat expands instantly after the first message.
 - In a Vibe workspace narrower than 1440 CSS px, open Files and return before sending a message. Files gets the full panel. An early native question remains reachable without typing a message.
 - At 1440 CSS px in a fresh browser profile, verify the Files pane is closed. Use **Expand workspace panel**, choose Files, and preview a file beside empty Chat. The open pane uses the normal frame height ([REQ-AGENT-305](../../sdd/spec/agents.md#req-agent-305-side-by-side-files-in-vibe)).
 - In empty Vibe, open the model and reasoning pickers and submit `/model`, `/login`, and `/advisor`. Each picker expands the frame without clipping or a second click.
-- For [Vibe Todo and composer fit](../../sdd/spec/agents.md#req-agent-320-vibe-todo-access-and-composer-fit), **Todo** is highlighted when any task is pending or in progress.
+- For [Vibe Todo and composer fit](../../sdd/spec/agents.md#req-agent-320-vibe-todo-access-and-composer-fit), **Todo** stays highlighted for pending or in-progress tasks and for completed tasks marked **Checking** or **Unverified**. <!-- @impl: image/pi-web/handoff-extension.ts::readTodoState -->
+
+<a id="vibe-workflow-labels"></a>
+
+**Vibe workflow labels.** **Settings → Appearance → Show button labels** controls both [Vibe workflow hints](../../sdd/spec/agents.md#req-agent-346-vibe-workflow-labels) and the floating Terminal labels.
+
+- At 320 and 390 CSS px and on desktop, open or reload a saved Chat without touching the composer. Check **TASK**, **VALIDATOR**, **LOOP** and **GOAL** as soon as the controls are visible, even with the keyboard closed.
+- For a preloaded Chat, wait at **Open** for more than three seconds. Hints should start only after Open. Showing hints must not move focus, open the keyboard or change a draft.
+- Return from a background tab, Dashboard, another running Vibe session and the phone Files view. Each return should show one fresh set of hints for the visible Chat only.
+- Leave Chat idle. Like Terminal, the labels begin fading after three seconds. Resizing or receiving a message must not restart the timer.
+- Check the staggered captions above the composer, outside the frame in compact Chat. Each line should meet its icon’s centerline without crossing another caption. **TASK** points to the button still named **Todo**.
+- Check alignment with Files beside populated Chat, during rotation and with reduced motion. On short screens, expect hints to disappear rather than cover controls.
+- Focus the composer, then dismiss and reopen the keyboard without blurring the editor. Both focus and reopening should show the hints again.
+- Type or tap a workflow button immediately. The first input should work and dismiss the hints. Check Send and Stop with and without hints.
+- Hover over Todo, Validator, Loop and Goal with and without hints. Each [button title](../../sdd/spec/agents.md#req-agent-320-vibe-todo-access-and-composer-fit) should explain its action.
+- Turn the switch off. Expect no hints on Vibe entry, return or composer focus, or when opening the touch keyboard in Terminal. Re-enable it and verify both surfaces show their hints again without a reload.
+- Compare both surfaces with the default font and a different **Administration → Branding** font, then reset it. Both use the configured interface family at 0.6875rem, weight 500 and 1.5 line height.
+- Check both surfaces for uppercase white text on 80% black, 0.125rem × 0.5rem padding and 4 px corners. See [Terminal and editor fonts](#check-terminal-and-editor-fonts) for the separate fixed-width check.
+
 <a id="vibe-todo-popup-acceptance"></a>
 
-- Type an unsent draft, then open **Todo**. Verify only the current branch's tasks, statuses and open blockers appear. Opening preserves the draft and starts no turn.
+- Type an unsent draft, then open **Todo**. Verify only the current branch's tasks, statuses, open blockers and optional validation feedback appear. Opening preserves the draft and starts no turn.
 - Switch away from a Chat with open tasks, return, and open **Todo**. Verify the current tasks appear and the draft stays unchanged.
-- The [wrapper test](../../web-ui/src/__tests__/components/PiWebChat.test.tsx) simulates WebSocket messages and missing replies. It checks request retirement, the single reconnect, and how Chat receives fresh flags.
+- The [wrapper test](../../web-ui/src/__tests__/components/PiWebChat.test.tsx) checks that Chat retires the unanswered request and can reconnect until fresh flags arrive. The popup retries the Todo read once per opening. If that read times out, Chat waits for fresh flags on the same socket.
 - The [packaged Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) injects confirmation and exhaustion into the document. It checks that the popup requests a fresh view after the first timeout but stays unavailable after exhaustion, even when controls recover.
 - The [Host wire test](../../host/__tests__/session-wire-protocol.test.js) controls writer evidence over a real local WebSocket. It checks same-socket reconfirmation of unchanged flags and ordinary revocation while refresh is pending.
-- With no open tasks, including completed-only conversations, click inactive **Todo**. It skips the popup and appends `create todos from open work and unfinished tasks, delete completed tasks` without sending or deleting tasks. An unsuccessful popup read shows **Tasks unavailable**.
+- In a disposable fixture, interrupt the last check by restoring its saved **Checking** state without a verdict. Open **Todo**. The completed row must remain accessible as **Unverified**, never **Accepted**.
+- With Validator off and no tasks or only settled completions, click inactive **Todo**. It skips the popup and appends `create todos from open work and unfinished tasks, delete completed tasks` without sending or deleting tasks.
+- An unsuccessful popup read shows **Tasks unavailable**.
 - With open tasks, the header **+ New Task** icon appends `create a new todo task: `, including the trailing space.
-- The header **Update Tasks** icon appears only with open tasks and appends `update and consolidate tasks if necessary, delete completed tasks`. Both actions close the popup and focus the editor without sending.
+- The header **Update Tasks** icon appears only with open tasks. With Validator off it appends `update and consolidate tasks if necessary, delete completed tasks`. Both actions close the popup and focus the editor without sending.
+- Enable Validator and repeat inactive **Todo** and **Update Tasks**. Preserve the draft, newline and each prefix; expect the suffix `delete only completed tasks accepted by Validator`. Verify editor focus without sending or deleting tasks.
 - On desktop and tablet, confirm the popup anchors above Todo and the uncovered draft stays clickable. Compare its theme, accent and typography with Attachment Sources.
-- On a phone, confirm expanded Chat anchors above the editor and compact Chat above Todo. While the popup fits, opening leaves the centered frame and keyboard unchanged.
+- On a phone, confirm expanded Chat anchors above the editor and compact Chat above Todo. While the popup fits, opening leaves the frame and keyboard unchanged, including when the frame is docked.
 - On a physical phone, start with compact Chat and confirm Todo fits without moving the frame. Repeat with the keyboard already open.
 - With two tasks and enough room, verify the popup shows just two rows without scrolling. With seven or more, verify it shows six full rows plus half of the seventh, even when its title wraps.
 - On a short tablet or phone with a repository restore in progress, open a long task list. Check the popup stays below the header and visible notice. Swipe the list; the workspace stays still and both header actions remain usable.
@@ -362,12 +406,17 @@ The [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks the
 - Click outside or click **Todo** again to close without inserting text. While state is unconfirmed, click Todo again after closing: it must neither reopen nor edit the draft.
 - If shortening the viewport causes Todo to temporarily expand compact Chat, dismiss Todo and confirm the same compact layout returns. Otherwise mark expansion unexercised.
 - Press Escape with Todo open. In the same live Chat, focus returns to Todo even if actions become unavailable. Enter must not reopen or edit the draft while actions are unavailable.
-- Hover over Todo, Loop, or Goal for an explanation.
-- On a narrow screen, verify that a long provider/model label truncates from the left.
-- Beside Reasoning, use **Loop** to pause or resume. An active **Goal** pauses; a paused or otherwise resumable goal resumes ([REQ-AGENT-316](../../sdd/spec/agents.md#req-agent-316-vibe-loop-and-goal-composer-controls)).
+- From Reasoning, check the order **Todo → Validator → Loop → Goal**. Hover for an explanation. With an unsent draft, use Enter on the paused [Validator](https://pictogrammers.com/library/mdi/icon/transit-connection-variant/) button. Only confirmed Validator state changes its pressed appearance; neither Loop nor Goal changes.
+- Tap [active Validator](../../sdd/spec/agents.md#req-agent-351-vibe-validator-gestures). Check that `Show execution graph.` appears below your draft without sending. Press Send only when ready. With an empty composer, check that the request has no leading blank line.
+- Hold active **Validator** for at least 550 ms and release. It should pause once without changing the draft. Keyboard users can send `/validator pause`.
+- Check the last task while validation is pending. Todo stays accessible. Verify a rejection shows the reason on the reopened row, even when another task is running.
+- Updating tasks must not suggest deleting unaccepted work. Switch conversations and verify neither the row nor the reason follows you.
+- On a narrow screen, verify that a long provider/model label truncates from the left. The separate next-turn button may hide, but keyboard submission and Send or Stop remain usable. Confirm the button returns on a wide screen.
+- Use **Loop** to pause or resume. An active **Goal** pauses; a paused or otherwise resumable goal resumes ([REQ-AGENT-316](../../sdd/spec/agents.md#req-agent-316-vibe-loop-and-goal-composer-controls)).
 - For REQ-AGENT-316 AC2, check that inactive icons dim like Reasoning. Active icons are neutral at the enabled Attach icon’s opacity, with the accent on the button background only. Verify these states follow Pi, including after a slash command. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.codeflare-workflow-button -->
 - With no current goal or only a completed goal, **Goal** focuses the composer. It prefills `/goal execute open tasks without scope expansion, update and close finished tasks as you progress` into an empty draft without sending, and leaves a nonempty draft unchanged.
 - During handoff or before the new conversation reports state, workflow actions are unavailable. Rejected commands are announced without changing their confirmed state.
+- Interrupt the workflow connection while Chat stays visible. After several failed connections, restore the network. Verify the controls and any running agent count return with fresh state and the same draft, without switching tabs, reloading Chat or resending a command.
 - With empty Vibe visibly compact and Sessions and Files closed, type `/codex` without submitting. Verify the frame expands to normal height and the suggestions are readable and selectable ([REQ-AGENT-310 AC2](../../sdd/spec/agents.md#req-agent-310-empty-vibe-picker-sizing)).
 - Close the suggestions without selecting a command. The same frame returns to compact height.
 - For [REQ-AGENT-310 AC3](../../sdd/spec/agents.md#req-agent-310-empty-vibe-picker-sizing), open a new Vibe conversation with disposable Pi settings. Start with compact Chat, Sessions and Files closed, and no notification tray header.
@@ -379,7 +428,7 @@ The [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks the
 - Use **+** and select a different, non-archived conversation in Sessions. Its footer shows **Creating conversation…** or **Opening conversation…**, then clears on Ready or failure ([REQ-AGENT-308](../../sdd/spec/agents.md#req-agent-308-vibe-conversation-switch-feedback)).
 - The main context bar shows `© <current year> Coreflare Inc.` at its left edge, using the browser’s calendar year ([REQ-AGENT-309](../../sdd/spec/agents.md#req-agent-309-vibe-status-bar-copyright)).
 - Use **Collapse workspace panel** and reopen it. Chat stays on the same conversation without a reload. Reload explicitly to check the saved choice, then resize to a narrow viewport where Chat and Files switch views.
-- On a phone, type without sending, then close and reopen the keyboard. History stays collapsed while the controls fit. Otherwise, Chat uses normal sizing without reloading ([REQ-AGENT-287 AC5](../../sdd/spec/agents.md#req-agent-287-empty-and-restored-vibe-layout)).
+- On a phone, focus the composer and type without sending, then close and reopen the keyboard. History stays collapsed while the controls fit. Otherwise, Chat uses normal sizing without reloading ([REQ-AGENT-287 AC2, AC5 and AC7](../../sdd/spec/agents.md#req-agent-287-empty-and-restored-vibe-layout)).
 - On mobile, switch between Chat and Files. The selected tab keeps its background shade but has no underline ([REQ-AGENT-289 AC9](../../sdd/spec/agents.md#req-agent-289-embedded-chat-chrome)).
 - In Samsung Browser, lock then unlock the phone with Chat open, once empty and once populated. Check that the same frame visibly refits without a reload or another handoff ([REQ-AGENT-287 AC6](../../sdd/spec/agents.md#req-agent-287-empty-and-restored-vibe-layout)).
 - Repeat the [failed frame navigation check](#switch-one-writer-at-a-time). Verify automatic recovery still opens the same conversation and navigation stays available ([REQ-AGENT-282 AC5](../../sdd/spec/agents.md#req-agent-282-stock-pi-chat-navigation-and-footer-defaults)).
@@ -403,7 +452,10 @@ Dismiss the keyboard and compare the frame bounds to the starting size. Check th
 
 1. For [REQ-SETUP-034 AC5](../../sdd/spec/setup.md#req-setup-034-workspace-branding-presentation), record the test deployment’s [branding font](configuration.md#branding-and-domain). With default branding, display `iiii` and `WWWW` on separate lines in a terminal and a VS Code editor. Record each surface’s font family, size and column alignment.
 2. Save Georgia and reload at unchanged zoom. Verify the Dashboard changes family. In both terminal and editor, confirm the family and size match their respective baselines and both lines end at the same column.
-3. Restore the original branding font. Mark any unavailable surface unverified.
+3. Save IBM Plex Mono, Fira Code and System monospace in turn. Reload each time and confirm the selected family in Terminal, fixed columns and an unchanged IDE editor.
+4. Compare [UI scales](../../sdd/spec/setup.md#req-setup-037-workspace-ui-scale) of 80%, 90%, 100%, 110% and 120% at the same browser zoom. Terminal and Vibe body text should measure 11.2, 12.6, 14, 15.4 and 16.8 CSS px respectively.
+5. At each scale, check typing, wrapping and the last visible row after resizing. Confirm Terminal and Vibe captions match in size and mobile controls remain usable.
+6. Restore the original branding font and scale. Mark any unavailable surface unverified.
 
 #### Check accent preferences
 
@@ -623,9 +675,11 @@ For [REQ-AGENT-303](../../sdd/spec/agents.md#req-agent-303-session-surfaces-afte
 
 At 390px verify the icon-only dropdown sits before Profile and opens the same choices. Separately, on desktop, narrow the Dashboard card until the text no longer fits; the icon should replace it, and the label should return when it fits again.
 
-Use an authorized running Enterprise workspace with the mode selector, VS Code, Vault, and the sleep countdown visible. Check uppercase mode labels in both headers and menus. At default scale the text trigger uses 16 px at weight 600. On Dashboard and in the workspace, compare the vertical center of each mode’s capitals with the chevron and neighboring icons.
+Use an authorized running Enterprise workspace with the mode selector, VS Code, Vault, and the sleep countdown visible. Check uppercase mode labels in both headers and menus. At 100% the text trigger uses 16 px at weight 600. On Dashboard and in the workspace, compare the vertical center of each mode’s capitals with the chevron and neighboring icons.
 
 Check both triggers are borderless. The selected accent crosses the letters or compact icon every 9.6 seconds: left to right in Code, right to left in Vibe. The chevron stays still. Reduced motion and forced colors keep both triggers static. On Dashboard, Settings, the Profile fallback and the operator icon match the mode trigger’s white base.
+
+During startup compare the disabled Vibe and Code controls with the unavailable Vault icon. All should be the same solid gray with no sweep. Vault preparation still pulses in the accent and readiness uses green.
 
 In a running workspace, compare the session switcher icon or chevron, Profile fallback, VS Code, Operators, available Vault, closed Storage and Settings with the mode trigger’s white base. The Dashboard shortcut keeps the selected accent, as does open Storage. Check that the profile photo and mode sweep are unchanged.
 
@@ -663,7 +717,7 @@ For [Dashboard tips](../../sdd/spec/agents.md#req-agent-300-dashboard-tip-rotati
 2. Enable the default in Branding, save, reload and verify tips appear.
 3. In Code, check five guides: opening or managing sessions, using GitHub names and timestamps, understanding bucket totals, cloning by visibility or size, and browsing folders and totals.
 4. On mobile flip to inspect both browsers. Vibe keeps the overview only. Check disconnected GitHub guidance, then repeat with GitHub disabled and with no sessions: absent sections have no guide.
-5. Compare two non-blue accents. Guides sit above the rows, right-aligned with a 16 px inset, two lines at 20 px leading at default scale. Allow extra wrapping for enlarged text.
+5. Compare two non-blue accents. Guides sit above the rows, right-aligned with a 16 px inset, two lines at 20 px leading at 100% scale. Allow extra wrapping for enlarged text.
 6. Check the right edge matches the selected accent and fades to the normal border 53.2% of the way left. Reject an icon, gradient behind the text, or a guide that scrolls away inside a list.
 7. Turn tips off while the strip is rotating. In both modes verify no strip, guide, Welcome card, gap, guide accent or extra tab stop. In a timer trace confirm rotation stops, including after reload.
 8. Keep New Session, headings, data, toolbars and browser switching usable. Repeat with a status notice and an error visible: neither may disappear.
@@ -677,7 +731,7 @@ For [Dashboard tips](../../sdd/spec/agents.md#req-agent-300-dashboard-tip-rotati
 16. Leave it alone for two 15-second changes. With reduced motion expect the same changes without scrambling.
 17. Compare complete cycles on touch and non-touch devices. Expect 32 and 28 distinct tips respectively before repetition, with 26 shared. Check the paste shortcut only on touch and tiling only on desktop. Compare fresh visits for shuffled order.
 18. Measure the rendered strip: no heading, a 19 px outline bulb on the left and 18 px multiple-circle outline on the right, no tip chevron.
-19. Check 46 px left inset, regular 14 px deployment font (default JetBrains Mono) and 20 px leading. Vertically center one line if possible, otherwise two balanced lines. Longest settled line: 80–100% of reserved width.
+19. Check 46 px left inset, regular 0.875rem deployment font (default JetBrains Mono) and 1.25rem leading. Vertically center one line if possible, otherwise two balanced lines. Longest settled line: 80–100% of reserved width.
 20. Inspect transition frames for short and long messages at each width and after zooming. Glyphs must stay in the final text’s slots and lines, clear both icons and remain legible.
 21. Reject clipping, a third line, changing line breaks during a scramble or movement of New Session or the overview. Mark missing device or font cases unverified.
 
@@ -687,7 +741,7 @@ For [Dashboard tips](../../sdd/spec/agents.md#req-agent-300-dashboard-tip-rotati
 
 Compare the [Dashboard launcher](../../sdd/spec/github.md#req-github-331-dashboard-launcher-across-modes) in Vibe and Code at desktop, tablet and phone sizes. Check that the [shuffling **CODEFLARE** title](../../sdd/spec/github.md#req-github-323-responsive-vibe-dashboard-layout) matches **GITHUB LATEST** in size. With branding, check that the title keeps its configured case and the capitals align with the uploaded icon. Without an icon the title starts at the content edge. Keep 24 px between launcher and overview. On phones with space to spare, check equal space above the header and below the final section. Add enough sessions for overflow: the header stays at the top and the last section remains reachable by scrolling.
 
-At default scale, check the 64 px tip strip sits 12 px above a full-width, 50 px tall **+ NEW SESSION** button on phones. Above 640 CSS px, check the 50 px strip sits 16 px left of a 162 × 50 px button.
+At 100% scale, check the 64 px tip strip sits 12 px above a full-width, 50 px tall **+ NEW SESSION** button on phones. Above 640 CSS px, check the 50 px strip sits 16 px left of a 162 × 50 px button.
 
 Check equal space above and below the **NEW SESSION** capitals inside the button. Keep the launcher centered through small resizes, including 1023–1024 px, with room for two lines where needed. Repeat with tips off: verify the same button dimensions without an empty strip.
 
@@ -699,13 +753,19 @@ In Code, open the agent picker. Its right edge follows the launcher where space 
 
 Move the pointer across GitHub Latest, Storage Usage, both Code browsers and Recent Sessions. Scroll under a stationary pointer. Check that the 50% gray shade follows the whole row without separate cell shading or underlined links, with the running accent still visible. Storage counts remain informational. Check the separate clone, session menu and keyboard focus actions still work.
 
-Check **+ NEW SESSION** and its replacement labels in uppercase, including **UPDATE PENDING**, **UPGRADING** and **FINALIZING**. At zero, partial and complete progress, verify that disabled labels and counts remain fully opaque with at least 4.5:1 contrast on both sides of the fill boundary. Check uppercase creation labels in the switcher too. Hover over **+ NEW SESSION**: the edge highlights without underlining the label. Tab to it and confirm the focus outline remains visible. Repeat the [rotation checks](#dashboard-tips-acceptance). Confirm white ink on deep blue and at least 4.5:1 action contrast for light and dark custom accents. With GitHub disabled, a denied callback still shows the error, not a GitHub card.
+Check uppercase creation labels on Dashboard and in the switcher. On Dashboard, check **UPDATE PENDING**, **UPGRADING** and **FINALIZING**. At zero, partial and complete progress, verify fully opaque text and at least 4.5:1 contrast on both sides of the muted progress bar ([REQ-STOR-260 AC6](../../sdd/spec/storage.md#req-stor-260-dashboard-reconciliation-progress-and-ordering)).
+
+On both surfaces, try **+ NEW SESSION**, stopped cards and editor retries by click, tap and keyboard during **UPGRADING**, at 100% and through **FINALIZING**, even after the update request returns. They must stay visible, dim and unable to launch. Live sessions remain accessible. After completion, verify that launch actions and the normal accent return only when other blockers clear ([REQ-AGENT-175 AC3](../../sdd/spec/agents.md#req-agent-175-environment-update-ui-lockdown)).
+
+Hover over **+ NEW SESSION**: the edge highlights without underlining the label. Tab to it and confirm the focus outline remains visible. Repeat the [rotation checks](#dashboard-tips-acceptance). Confirm white ink on deep blue and at least 4.5:1 action contrast for light and dark custom accents. With GitHub disabled, a denied callback still shows the error, not a GitHub card.
 
 In Vibe, verify there is no grip or browser tab stop. On mobile, pull at both scroll edges: ordinary scrolling must not be intercepted and no browsers should appear. Switch to Code: the browsers follow the overview. The launcher stays in place except when the whole phone stack recenters. Switch back from a focused browser and check focus returns to the mode control.
 
-In both modes, check a borderless Dashboard panel with up to 960 px of centered content, edge-to-edge on phones. The logo and Settings icon align with the outer card edges. At default scale check 16 px semibold uppercase headings and 14 px regular names, values and tips. Session names, account names and bucket titles are uppercase. Check 16 px summary insets, 12 px below titles, 24 px between stacked sections and 20 px between the summary header and first label. Summary rows have a 36 px pitch, increasing to 45 px only beside Recent Sessions with tips off. Thin separators appear only between adjacent rows.
+Codeflare defaults to 90% of the preferred browser text size (14.4 CSS px per rem with a 16 px browser default). Browser zoom and minimum touch hit areas remain independent.
 
-With GitHub enabled, check both a disconnected account and a `409 NOT_CONNECTED` list response. GitHub Latest shows **NOT CONNECTED** and **CONNECT GITHUB** on two centered black strips. In a fixture with corporate sign-in configured, the button opens the corporate sign-in dialog ([REQ-GITHUB-332 AC7](../../sdd/spec/github.md#req-github-332-vibe-repository-list-recovery)).
+In both modes, check a borderless Dashboard panel with up to 60rem of centered content, edge-to-edge on phones. The logo and Settings icon align with the outer card edges. Check 1rem semibold uppercase headings and 0.875rem regular names, values and tips. Session names, account names and bucket titles are uppercase. Check 1rem summary insets, 0.75rem below titles, 1.5rem between stacked sections and 1.25rem between the summary header and first label. Summary rows have a 2.25rem pitch, increasing to 2.8125rem only beside Recent Sessions with tips off. Thin separators appear only between adjacent rows.
+
+With GitHub enabled, check both a disconnected account and a `409 NOT_CONNECTED` list response. GitHub Latest shows **NOT CONNECTED** and **CONNECT GITHUB** on two black strips centered together horizontally and vertically below any guide. In a fixture with corporate sign-in configured, the button opens the corporate sign-in dialog ([REQ-GITHUB-332 AC7](../../sdd/spec/github.md#req-github-332-vibe-repository-list-recovery)).
 
 With a connected account, compare the [profile links](../../sdd/spec/github.md#req-github-321-vibe-dashboard-browser-disclosure) in GitHub Latest and GitHub Browser. Both show the same accent-colored GitHub icon before the uppercase name without an `@` prefix, and open the profile in a new tab. For [Vibe repository shortcuts](../../sdd/spec/github.md#req-github-327-vibe-repository-shortcuts), use an authorized fixture with at least four loaded, accessible repositories with distinct activity timestamps. Shortcuts use `pushed_at` (any branch) when valid, otherwise `updated_at`, for both order and age. Verify the shortcuts appear without a request to `/api/github/owned-repo-counts`.
 
@@ -743,19 +803,21 @@ In both modes, verify Profile stays icon-only and the email appears on a black l
 
 ### Recent Sessions acceptance
 
-For [REQ-GITHUB-334](../../sdd/spec/github.md#req-github-334-recent-sessions-in-the-vibe-summary), use both modes with GitHub enabled. At 1440 × 844 check the session border aligns to the combined height of both summary cards and intervening heading and gap (468 × 416 px at default scale with tips off). Turn tips on: the border still aligns with the taller stack. Even one session keeps this full border. Check the thin separator between rows and below the last row when space remains. During consolidation and shutdown, verify the separator and accent fill stay visible with an amber dot. The fill clears when shutdown ends.
+For [REQ-GITHUB-334](../../sdd/spec/github.md#req-github-334-recent-sessions-in-the-vibe-summary), use both modes with GitHub enabled. At 1440 × 844 check the session border aligns to the combined height of both summary cards and intervening heading and gap with tips off. Turn tips on: the border still aligns with the taller stack. Even one session keeps this full border. Check the thin separator between rows and below the last row when space remains. During consolidation and shutdown, verify the separator and accent fill stay visible with an amber dot. The fill clears when shutdown ends.
 
-Leave 24 px above both Storage Usage and Storage Browser. With zero sessions the section is absent, GitHub Latest moves left and Storage Usage moves right. Only Code adds the browsers below.
+Leave 1.5rem above both Storage Usage and Storage Browser. With zero sessions the section is absent, GitHub Latest moves left and Storage Usage moves right. Only Code adds the browsers below.
 
-With authorized disposable sessions, start two and reopen the first. Verify both use the chosen action accent, the earlier start stays first and other sessions follow by most recent activity. With both bright and dark accents, verify that text and visible controls contrast with the fill while the session runs, consolidates memory and shuts down. The Dashboard and switcher each use one frame. Check for a 3 px dark strip only between accented sessions, including while shutting down. On desktop check a 468 px switcher frame and 124 px ordinary rows. CPU, MEM and HDD span the row, with labels above the values when space is tight. Look for 12 px between inline labels and values, including Transcript and Repos.
+With authorized disposable sessions, start two and reopen the first. Verify both use the chosen action accent, the earlier start stays first and other sessions follow by most recent activity. With both bright and dark accents, verify that text and visible controls contrast with the fill while the session runs, consolidates memory and shuts down. The Dashboard and switcher each use one frame. Check for a 3 px dark strip only between accented sessions, including while shutting down.
 
-On the Dashboard and in the switcher, use a test fixture with CPU samples of `0%`, `18%` and `124%`. Expect `0/100%`, `18/100%` and `124/100%`, not a capped value. With no sample expect `...`. Verify status colors, idle timers, the session menu and conditional controls remain distinct and reachable. Repeat the [shutdown, Retry and Resume checks](container.md#shutdown-card-layout-acceptance). Compare the readings, Transcript and Repos with GitHub Latest: at default scale the text matches the 14 px repository names and the resource icons are 16 px. Confirm the [resume details](../../sdd/spec/session-lifecycle.md#req-session-248-session-card-summaries) show size and count without repository names.
+On wide desktops, check a 29.25rem switcher frame and ordinary rows at least 7.75rem tall. CPU, MEM and HDD span the row, with labels above the values when space is tight. Check 0.75rem gaps between inline labels and values, including Transcript and Repos.
 
-With up to three ordinary sessions, check the cards retain their natural height. Below 850 px of usable width, check for three full cards and 42 px of the fourth, even when metrics stack. Scroll inside Recent Sessions to reach older cards and scroll the overview to reach the summaries.
+On the Dashboard and in the switcher, use a test fixture with CPU samples of `0%`, `18%` and `124%`. Expect `0/100%`, `18/100%` and `124/100%`, not a capped value. With no sample expect `...`. Verify status colors, idle timers, the session menu and conditional controls remain distinct and reachable. Repeat the [shutdown, Retry and Resume checks](container.md#shutdown-card-layout-acceptance). Compare the readings, Transcript and Repos with GitHub Latest: the text matches the 0.875rem repository names and the resource icons are 16 px. Confirm the [resume details](../../sdd/spec/session-lifecycle.md#req-session-248-session-card-summaries) show size and count without repository names.
 
-With four ordinary sessions at desktop reference size and tips off, expect three 124 px rows and a 42 px preview of the fourth session’s name and status dot. Turn tips on and confirm more of the fourth row is visible below the three full rows.
+With up to three ordinary sessions, check the cards retain their natural height. Below 53.125rem of usable width, check for three full cards and 42 px of the fourth, even when metrics stack. Scroll inside Recent Sessions to reach older cards and scroll the overview to reach the summaries.
 
-Check **Scroll to see more** independently of scrolling in both modes and tip states. Count cards in the list, including those below the fold, not hidden sessions. Verify no hint for zero to three cards, even when wrapped lifecycle information makes three overflow. With four or more cards, the hint must appear. Drop back to three and verify it disappears. Only an actually overflowing list gains a keyboard scroll stop. Resize and repeat, reaching the final card by keyboard and touch.
+With four ordinary sessions at desktop reference size, 100% scale and tips off, expect three 124 px rows and a 42 px preview of the fourth session’s name and status dot. Turn tips on and confirm more of the fourth row is visible below the three full rows.
+
+In both modes with tips on and off, confirm that no scroll hint appears, including with four or more cards. Only an actually overflowing list gains a keyboard scroll stop. Resize and repeat, reaching the final card by keyboard and touch.
 
 - **Narrow tablet Code:** For [REQ-GITHUB-338](../../sdd/spec/github.md#req-github-338-storage-navigation-in-code), open Storage at 660 CSS px. Verify all Storage toolbar controls, including Upload and Refresh, fully fit.
 - **Fitting Storage breadcrumb:** At 797 and 1440 CSS px, open a nested folder with a name that fits the rail. Verify the whole name is visible at the scroll end and all toolbar controls fit.
@@ -1137,7 +1199,7 @@ Activate login and repository-name links by pointer and keyboard. Pass only if e
 
 For [REQ-GITHUB-012](../../sdd/spec/github.md#req-github-012-responsive-github-and-storage-panel-allocation), check Code at desktop and tablet sizes with tips on and off. Both browsers align at the top. Each list ends after its last row and normal padding or scrolls internally after 264 CSS px.
 
-Compare both browsers, including on mobile. Check single-line 44 px rows and 44 px targets. Measure right-aligned metadata 16 px from the edge: 4 px gaps either side of the 1ch separator, 10ch for size and at least 3ch for [Storage counts](storage-and-sync.md#dashboard-storage-row-acceptance). Compare `0 B`, `206.13 MB` and `1023.99 GB` in successive rows: both the separators and the right edges of units must line up. Hover across the entire row, including links, values and separators. Expect a single uniform highlight without underlines. Tab through actions to confirm visible focus; Storage totals have no independent action.
+Compare both browsers, including on mobile. Check single-line 44 px rows and 44 px targets. Measure right-aligned metadata 1rem from the edge: 4 px gaps either side of the 1ch separator, 10ch for size and at least 3ch for [Storage counts](storage-and-sync.md#dashboard-storage-row-acceptance). Compare `0 B`, `206.13 MB` and `1023.99 GB` in successive rows: both the separators and the right edges of units must line up. Hover across the entire row, including links, values and separators. Expect a single uniform highlight without underlines. Tab through actions to confirm visible focus; Storage totals have no independent action.
 
 For [GitHub Browser rows](../../sdd/spec/github.md#req-github-329-repository-browser-row-metadata), compare short and long repository names. Keep the branch icon, name and metadata in one 44 px row without subtitle, timestamp or clone icon. Narrow the browser until a name no longer fits. Check for `...` at the beginning, the distinctive suffix still visible and the full `owner/repo` in both tooltip and accessible link name. Widen it again; fitting names must display in full. GitHub Latest still has timestamps.
 
@@ -1217,6 +1279,8 @@ AC6: While harmless output is pending, leave the visible terminal so its client 
 AC6: On tablet or desktop in Code, use a browser workspace with no saved MultiView and two authorized running Code sessions that aren’t shutting down. Enter MultiView selection and toggle an initially unselected row on then off without launching. Pass only when its selected appearance uses the success visual variant, is distinct from the unselected row, and clears when deselected. Record the visible row states, not merely a DOM attribute. A selected attribute with the wrong visual variant fails.
 
 AC7 and [REQ-TERM-051](../../sdd/spec/terminal.md#req-term-051-session-switcher-cards): Check the **host session switcher** over Chat, terminal and IDE, with high-contrast content behind it. Repeat for the desktop and tablet popover and the phone sheet. This check is separate from [Chat’s own overlays](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays).
+
+In Vibe, check that the dashed **+ NEW SESSION** uses the same white as inactive session names and matches their 0.875rem text. Code retains its filled button and contrasting text.
 
 On desktop and tablet check that a mixed-case running session name appears in capitals on the closed trigger but keeps its original case in the list. The phone trigger remains icon-only.
 

@@ -625,7 +625,6 @@ const Dashboard: Component<DashboardProps> = (props) => {
                     <section class="dashboard-sessions-section">
                       <div class="dashboard-session-heading">
                         <h2>Recent Sessions</h2>
-                        <Show when={visibleSessions().length > 3}><small>Scroll to see more</small></Show>
                       </div>
                       <div class="dashboard-session-frame">
                         <Show when={showTips()}><DashboardGuide topic="sessions" /></Show>

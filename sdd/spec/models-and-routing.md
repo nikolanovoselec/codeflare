@@ -335,6 +335,7 @@ Setup and Administration configuration remains in [Setup](setup.md); tier behavi
 - Stale handles cannot borrow personal permission.
 - Fixed native destinations and cloud region/resource families retain network policy, without arbitrary origins.
 - Native OpenAI JSON remains bounded at eight MiB.
+- With strict egress active, personal Pi requests to `chatgpt.com/backend-api/codex/responses` exclude inherited `cf-*` headers at the Gateway binding for both HTTPS streaming and WebSocket upgrades. <!-- @impl: src/lib/personal-pi-forwarding.ts::forwardPersonalPi --> <!-- @test: src/__tests__/personal-pi-interception.test.ts (REQ-ENTERPRISE-090 AC8: strict Codex %s excludes inherited CF headers at the Gateway boundary) -->
 
 **Priority:** P1
 

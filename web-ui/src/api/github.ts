@@ -68,7 +68,7 @@ export async function disconnectGithub(): Promise<{ success: boolean }> {
 }
 
 // Connect is a top-level browser navigation (the Worker 302s to GitHub
-// and returns to /app/?github=connected). This is not a fetch — the
+// and returns to the initiating app surface). This is not a fetch — the
 // caller assigns window.location.href to this value.
 export function githubConnectUrl(): string {
   return '/api/github/connect';

@@ -751,7 +751,7 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
   describe('LocalStorage Persistence', () => {
     it('REQ-SETUP-034: hides the managed accent and restores the saved personal choice after clearing', () => {
       localStorageMock.getItem.mockReturnValue(JSON.stringify({ accentColor: '#ff0000' }));
-      const blank = { tipsDefault: false, tipsRevision: 0, title: '', accentColor: '', iconVersion: '', fontFamily: '' } as const;
+      const blank = { tipsDefault: false, tipsRevision: 0, uiScale: 90, title: '', accentColor: '', iconVersion: '', fontFamily: '' } as const;
       try {
         applyBranding({ ...blank, accentColor: '#00ff00' });
         render(() => <SettingsPanel isOpen={true} onClose={() => {}} />);
@@ -802,6 +802,15 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
       const input = screen.getByTestId('accent-color-input');
       expect(input).toHaveValue('#ff0000');
     });
+  });
+
+  it('REQ-AGENT-346: desktop users can turn off Vibe labels with the shared button switch', () => {
+    render(() => <SettingsPanel isOpen onClose={() => {}} />);
+    const toggle = screen.getByRole('switch', { name: 'Show button labels' });
+    expect(toggle).toHaveAccessibleDescription(/open or return to Vibe.*keyboard in Terminal/i);
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+    expect(JSON.parse(localStorageMock.setItem.mock.calls.slice(-1)[0][1]).showButtonLabels).toBe(false);
   });
 
   describe('Button Labels Toggle', () => {

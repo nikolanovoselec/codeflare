@@ -11,7 +11,7 @@ import { Hono } from 'hono';
 import type { Env } from '../types';
 import { createLogger } from '../lib/logger';
 import { getBaseUrl } from '../lib/kv-keys';
-import { verifyOauthState, parseOauthState, claimOauthNonce } from '../lib/oauth-state';
+import { verifyOauthState, parseOauthState, claimOauthNonce, connectReturnPath } from '../lib/oauth-state';
 import { createRateLimiter } from '../middleware/rate-limit';
 import { authenticateRequest } from '../lib/access';
 import {
@@ -44,20 +44,19 @@ const callbackRateLimiter = createRateLimiter({
 // GET /connect/callback — capture an account-scoped Cloudflare token.
 app.get('/connect/callback', callbackRateLimiter, async (c) => {
   const base = await getBaseUrl(c.env.KV, c.req.url);
-  const appUrl = `${base}/app/`;
+  const dashboard = `${base}/app/`;
   const url = new URL(c.req.url);
-
+  const queryState = url.searchParams.get('state');
   const providerError = url.searchParams.get('error');
-  if (providerError) {
-    // Never reflect provider text, authorization codes, or state on this early return.
-    const outcome = providerError === 'access_denied' ? 'denied' : providerFailureOutcome(providerError);
-    return c.redirect(`${appUrl}?cloudflare=${outcome}`);
+  const failure = providerError === 'access_denied' ? 'denied' : providerFailureOutcome(providerError ?? undefined);
+  if (providerError && !queryState) {
+    return c.redirect(`${dashboard}?cloudflare=${failure}`);
   }
 
   const secret = connectStateSecret(c.env);
   const provider = await getCloudflareProvider(c.env);
   if (!secret || !provider) {
-    return c.redirect(`${appUrl}?cloudflare=unavailable`);
+    return c.redirect(`${dashboard}?cloudflare=unavailable`);
   }
 
   // Re-derive identity from the live session FIRST so the bucket is known before
@@ -69,14 +68,16 @@ app.get('/connect/callback', callbackRateLimiter, async (c) => {
     return c.redirect(`${base}/?error=session-expired`);
   }
 
-  const queryState = url.searchParams.get('state');
   if (!queryState || !(await verifyOauthState(queryState, secret, 1800, bucketName))) {
-    return c.redirect(`${appUrl}?cloudflare=expired`);
+    return c.redirect(`${dashboard}?cloudflare=expired`);
   }
   const parsed = parseOauthState(queryState);
   if (!parsed || !(await claimOauthNonce(c.env.KV, parsed.nonce, 1800))) {
-    return c.redirect(`${appUrl}?cloudflare=expired`);
+    return c.redirect(`${dashboard}?cloudflare=expired`);
   }
+
+  const appUrl = base + connectReturnPath(parsed.nonce);
+  if (providerError) return c.redirect(`${appUrl}?cloudflare=${failure}`);
 
   const code = url.searchParams.get('code');
   if (!code) {

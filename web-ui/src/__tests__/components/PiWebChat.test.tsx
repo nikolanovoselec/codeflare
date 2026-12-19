@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@solidjs/testing-library';
 import { createSignal } from 'solid-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import PiWebChat from '../../components/PiWebChat';
+import { saveSettings } from '../../lib/settings';
 import PiWebSwitchControls from '../../components/PiWebSwitchControls';
 
 const SESSION_ID = 'abcdef1234567890';
@@ -23,7 +24,376 @@ function chatFrame(): HTMLIFrameElement {
   return frame;
 }
 
+describe('REQ-AGENT-346: Vibe workflow labels', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    localStorage.clear();
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    localStorage.clear();
+  });
+
+  function prepareComposer(width = 390) {
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    const viewport = Object.assign(new EventTarget(), { height: window.innerHeight, width, offsetTop: 0, offsetLeft: 0, scale: 1 });
+    vi.stubGlobal('visualViewport', width > 640 ? undefined : viewport);
+    const view = render(() => <div class="layout-workspace layout-workspace--chat" data-chat-compact="">
+      <header />
+      <div class="repository-restore-anchor--chat"><section class="repository-restore-notices" /></div>
+      <div class="pi-web-chat">
+        <div class="pi-web-chat pi-web-chat--active">
+          <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active} />
+        </div>
+      </div>
+    </div>);
+    const frame = chatFrame();
+    const notices = view.container.querySelector('.repository-restore-notices')!;
+    notices.getBoundingClientRect = () => new DOMRect(16, window.innerHeight - 16, 350, 0);
+    const doc = frame.contentDocument!;
+    Object.defineProperty(doc, 'URL', { value: frame.src });
+    if (!doc.documentElement) doc.appendChild(doc.createElement('html'));
+    if (!doc.body) doc.documentElement.appendChild(doc.createElement('body'));
+    const shell = doc.body.appendChild(doc.createElement('pi-web-app')).attachShadow({ mode: 'open' });
+    shell.innerHTML = '<main class="chat-view"><conversation-layout><chat-view></chat-view><div slot="composer"><prompt-editor></prompt-editor></div></conversation-layout></main>';
+    const editor = shell.querySelector('prompt-editor')!.attachShadow({ mode: 'open' });
+    editor.innerHTML = '<div class="editor-input"><div class="cm-content" tabindex="0" contenteditable="true">my draft</div></div>'
+      + '<button data-composer-action="thinking">Reasoning</button>'
+      + ['Todo', 'Validator', 'Loop', 'Goal'].map(name => `<button class="codeflare-workflow-button" aria-label="${name}" aria-pressed="false"></button>`).join('')
+      + '<button>Send</button><button>Stop</button>';
+    const input = editor.querySelector<HTMLElement>('.cm-content')!;
+    const buttons = Array.from(editor.querySelectorAll<HTMLButtonElement>('.codeflare-workflow-button'));
+    let frameTop = 260;
+    frame.getBoundingClientRect = () => new DOMRect(0, frameTop, width, 200);
+    frame.style.border = 'none';
+    editor.querySelector('.editor-input')!.getBoundingClientRect = () => new DOMRect(0, 44, width, 88);
+    buttons.forEach((button, index) => { button.getBoundingClientRect = () => new DOMRect(width - 290 + 44 * index, 132, 44, 44); });
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.textContent === 'Validator' ? 76 : 43;
+    });
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(21);
+    const load = () => fireEvent.load(frame);
+    const background = (value: boolean) => {
+      hidden.mockReturnValue(value);
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+    const focus = () => { input.blur(); input.focus(); };
+    const resize = (inset: number) => {
+      frameTop = window.innerHeight - inset - 200;
+      viewport.height = window.innerHeight - inset;
+      viewport.dispatchEvent(new Event('resize'));
+    };
+    return { frame, doc, shell, editor, view, input, buttons, load, background, focus, resize };
+  }
+
+  it.each([320, 390, 800])('shows the four hints for three seconds on load without keyboard or focus at %ipx', async width => {
+    const { load, view, input, editor, shell } = prepareComposer(width);
+    load();
+    await vi.advanceTimersByTimeAsync(32);
+    for (const name of ['Task', 'Validator', 'Loop', 'Goal']) expect(screen.getByText(name)).toBeVisible();
+    expect(editor.activeElement).toBeNull();
+    expect(input.textContent).toBe('my draft');
+    // Routine Chat updates must neither prolong the hint nor replay it.
+    shell.querySelector('main')!.classList.add('updated');
+    await vi.advanceTimersByTimeAsync(2967);
+    expect(screen.getByText('Task')).toBeVisible();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(screen.queryByText('Task')).toBeNull();
+    shell.querySelector('main')!.classList.remove('updated');
+    await vi.advanceTimersByTimeAsync(32);
+    expect(screen.queryByText('Task')).toBeNull();
+    view.unmount();
+  });
+
+  it('waits for the selected transcript and late workflow buttons, then shows labels without focusing', async () => {
+    const { doc, shell, editor, buttons, load, view } = prepareComposer();
+    doc.documentElement.setAttribute('data-codeflare-transcript-readiness', '');
+    doc.documentElement.setAttribute('data-pi-web-loading', '');
+    const history = Object.assign(shell.querySelector('chat-view')!, { sessionId: 'native-pi-a', historyReady: false });
+    load();
+    await vi.advanceTimersByTimeAsync(3500);
+    expect(screen.queryByText('Task')).toBeNull();
+    doc.documentElement.removeAttribute('data-pi-web-loading');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(screen.queryByText('Task')).toBeNull();
+    buttons[3].remove();
+    history.historyReady = true;
+    doc.dispatchEvent(new Event('codeflare-transcript-readiness'));
+    await vi.advanceTimersByTimeAsync(3500);
+    expect(screen.queryByText('Task')).toBeNull();
+    editor.append(buttons[3]);
+    await vi.advanceTimersByTimeAsync(32);
+    expect(screen.getByText('Task')).toBeVisible();
+    expect(editor.activeElement).toBeNull();
+    view.unmount();
+  });
+
+  it('does not spend the hint interval while the loaded frame still has no layout', async () => {
+    const { frame, load, resize, view } = prepareComposer();
+    const measured = frame.getBoundingClientRect;
+    frame.getBoundingClientRect = () => new DOMRect();
+    load();
+    await vi.advanceTimersByTimeAsync(5000);
+    const hint = screen.queryByText('Task');
+    if (hint) expect(hint).not.toBeVisible();
+    frame.getBoundingClientRect = measured;
+    resize(0);
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(screen.getByText('Task')).toBeVisible();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(screen.queryByText('Task')).toBeNull();
+    view.unmount();
+  });
+
+  it('waits for Open and replays only on the selected session when a retained frame returns', async () => {
+    const { frame, load, background, editor, view } = prepareComposer(800);
+    const panel = frame.closest<HTMLElement>('.pi-web-chat--active')!;
+    const startup = panel.parentElement!;
+    startup.setAttribute('inert', '');
+    load();
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(screen.queryByText('Task')).toBeNull();
+    startup.removeAttribute('inert');
+    await vi.advanceTimersByTimeAsync(32);
+    expect(screen.getByText('Goal')).toBeVisible();
+    panel.classList.remove('pi-web-chat--active');
+    panel.style.display = 'none';
+    await vi.advanceTimersByTimeAsync(32);
+    expect(screen.queryByText('Goal')).toBeNull();
+    background(true);
+    background(false);
+    await vi.advanceTimersByTimeAsync(32);
+    expect(screen.queryByText('Goal')).toBeNull();
+    panel.style.removeProperty('display');
+    panel.classList.add('pi-web-chat--active');
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(screen.getByText('Goal')).toBeVisible();
+    expect(chatFrame()).toBe(frame);
+    expect(editor.activeElement).toBeNull();
+    view.unmount();
+  });
+
+  it('shows compact labels above the returning Dashboard header throughout its entrance without a resize', async () => {
+    const { frame, load, view, editor } = prepareComposer(800);
+    const workspace = frame.closest('.layout-workspace')!;
+    const pane = frame.closest('.pi-web-chat--active')!.parentElement!;
+    const header = workspace.querySelector('header')!;
+    const settled = new DOMRect(0, 212, 800, 48);
+    header.getBoundingClientRect = () => settled;
+    load();
+    await vi.advanceTimersByTimeAsync(3500);
+    expect(screen.queryByText('Task')).toBeNull();
+    pane.setAttribute('inert', '');
+    header.remove();
+    await vi.advanceTimersByTimeAsync(32);
+    // Dashboard retains the frame. Only the returning header slides up by 8px.
+    workspace.prepend(header);
+    header.getBoundingClientRect = () => new DOMRect(0, settled.top + 8, 800, 48);
+    pane.removeAttribute('inert');
+    await vi.advanceTimersByTimeAsync(32);
+    for (const name of ['Task', 'Validator', 'Loop', 'Goal']) {
+      const label = screen.getByText(name);
+      expect(label).toBeVisible();
+      expect(parseFloat(label.style.top) + label.offsetHeight).toBeLessThan(settled.top);
+    }
+    header.getBoundingClientRect = () => settled;
+    await vi.advanceTimersByTimeAsync(2967);
+    expect(screen.getByText('Task')).toBeVisible();
+    expect(chatFrame()).toBe(frame);
+    expect(editor.activeElement).toBeNull();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(screen.queryByText('Task')).toBeNull();
+    view.unmount();
+  });
+
+  it('gives each foreground return a fresh interval and reads the shared preference again', async () => {
+    const { load, background, view } = prepareComposer();
+    background(true);
+    load();
+    await vi.advanceTimersByTimeAsync(3500);
+    expect(screen.queryByText('Task')).toBeNull();
+    background(false);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(screen.getByText('Task')).toBeVisible();
+    background(true);
+    expect(screen.queryByText('Task')).toBeNull();
+    background(false);
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(screen.getByText('Task')).toBeVisible();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(screen.queryByText('Task')).toBeNull();
+    saveSettings({ showButtonLabels: false });
+    background(true);
+    background(false);
+    await vi.advanceTimersByTimeAsync(32);
+    expect(screen.queryByText('Task')).toBeNull();
+    saveSettings({ showButtonLabels: true });
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    await vi.advanceTimersByTimeAsync(32);
+    expect(screen.getByText('Task')).toBeVisible();
+    view.unmount();
+  });
+
+  it('shows Task through Goal above compact Chat on focus and follows keyboard changes without extending the hint on resize', async () => {
+    const { input, buttons, focus, resize, load, view } = prepareComposer();
+    load();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(screen.queryByText('Task')).toBeNull();
+    focus();
+    await vi.advanceTimersByTimeAsync(32);
+    const captions = ['Task', 'Validator', 'Loop', 'Goal'].map(name => screen.getByText(name));
+    for (const caption of captions) {
+      expect(caption).toBeVisible();
+      expect(caption.closest('[aria-hidden="true"]')).not.toBeNull();
+      expect(parseFloat(caption.style.top)).toBeLessThan(260);
+    }
+    const initial = captions[0].style.top;
+    resize(300);
+    await vi.advanceTimersByTimeAsync(1000);
+    resize(330);
+    await vi.advanceTimersByTimeAsync(1200);
+    expect(screen.getByText('Task').style.top).not.toBe(initial);
+    expect(buttons[0]).toHaveAccessibleName('Todo');
+    expect(buttons[1]).toHaveAttribute('aria-pressed', 'false');
+    expect(input.getRootNode()).toHaveProperty('activeElement', input);
+    expect(input.textContent).toBe('my draft');
+    await vi.advanceTimersByTimeAsync(900);
+    expect(screen.queryByText('Task')).toBeNull();
+    view.unmount();
+  });
+
+  it('places compact desktop captions above the attached header, ignoring the empty notification region', async () => {
+    const { load, view } = prepareComposer(800);
+    view.container.querySelector('header')!.getBoundingClientRect = () => new DOMRect(0, 212, 800, 48);
+    load();
+    await vi.advanceTimersByTimeAsync(32);
+    const task = screen.getByText('Task');
+    expect(task).toBeVisible();
+    expect(parseFloat(task.style.top) + task.offsetHeight).toBeLessThan(212);
+    expect(parseFloat(task.style.left)).toBeGreaterThan(480);
+    view.unmount();
+  });
+
+  it('keeps expanded hints in the transcript pane and dismisses them before a workflow interaction', async () => {
+    const { frame, shell, view, buttons, load } = prepareComposer();
+    frame.closest('.layout-workspace')!.removeAttribute('data-chat-compact');
+    frame.getBoundingClientRect = () => new DOMRect(0, 50, 390, 450);
+    shell.querySelector('chat-view')!.getBoundingClientRect = () => new DOMRect(0, 44, 390, 250);
+    const root = buttons[0].getRootNode() as ShadowRoot;
+    root.querySelector('.editor-input')!.getBoundingClientRect = () => new DOMRect(0, 294, 390, 88);
+    buttons.forEach((button, index) => { button.getBoundingClientRect = () => new DOMRect(100 + 44 * index, 382, 44, 44); });
+    load();
+    await vi.advanceTimersByTimeAsync(32);
+    expect(parseFloat(screen.getByText('Task').style.top)).toBeGreaterThan(94);
+    expect(parseFloat(screen.getByText('Task').style.top)).toBeLessThan(344);
+    fireEvent.pointerDown(buttons[0], { composed: true });
+    expect(screen.queryByText('Task')).toBeNull();
+    view.unmount();
+  });
+
+  it('honors Show button labels on every keyboard opening and clears labels on typing, Files, and frame disposal', async () => {
+    const { focus, resize, input, shell, load, view } = prepareComposer();
+    saveSettings({ showButtonLabels: false });
+    load();
+    await vi.advanceTimersByTimeAsync(32);
+    expect(screen.queryByText('Task')).toBeNull();
+    focus();
+    resize(300);
+    await vi.advanceTimersByTimeAsync(32);
+    expect(screen.queryByText('Task')).toBeNull();
+    resize(0);
+    saveSettings({ showButtonLabels: true });
+    resize(300);
+    await vi.advanceTimersByTimeAsync(32);
+    expect(screen.getByText('Task')).toBeInTheDocument();
+    fireEvent.input(input, { composed: true });
+    resize(310);
+    await vi.advanceTimersByTimeAsync(32);
+    expect(screen.queryByText('Task')).toBeNull();
+    focus();
+    await vi.advanceTimersByTimeAsync(32);
+    expect(screen.getByText('Task')).toBeInTheDocument();
+    const main = shell.querySelector('main')!;
+    main.className = 'files-view';
+    await vi.advanceTimersByTimeAsync(32);
+    expect(screen.queryByText('Task')).toBeNull();
+    focus();
+    await vi.advanceTimersByTimeAsync(32);
+    expect(screen.queryByText('Task')).toBeNull();
+    input.blur();
+    main.className = 'chat-view';
+    await vi.advanceTimersByTimeAsync(32);
+    expect(screen.getByText('Task')).toBeInTheDocument();
+    view.unmount();
+    focus();
+    await vi.advanceTimersByTimeAsync(32);
+    expect(screen.queryByText('Task')).toBeNull();
+  });
+});
+
 describe('Vibe attention recovery', () => {
+  it.each(['', '&cfWorkflow=1', '&cfWorkflow=2&cfWorkflow=2', '&cfWorkflow=2'])('negotiates private validation only on the advertising attachment (%s)', async suffix => {
+    const v2 = suffix === '&cfWorkflow=2';
+    const clients: Socket[] = [];
+    class Socket {
+      static OPEN = 1;
+      readyState = 1;
+      onmessage?: (event: { data: string }) => void;
+      onclose?: () => void;
+      url: URL;
+      constructor(url: string) { this.url = new URL(url); clients.push(this); }
+      close() { this.readyState = 3; this.onclose?.(); }
+      send() {}
+      receive(payload: object) { this.onmessage?.({ data: JSON.stringify(payload) }); }
+    }
+    vi.stubGlobal('WebSocket', Socket);
+    const chatUrl = CHAT_URL + suffix;
+    const view = render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={{ ...active, chatUrl }} />);
+    try {
+      const socket = clients[0]!;
+      expect(socket.url.search).toBe(v2 ? '?cfWorkflow=2' : '');
+      const frame = chatFrame();
+      const doc = document.implementation.createHTMLDocument('Chat');
+      Object.defineProperty(doc, 'URL', { value: new URL(chatUrl, location.origin).href });
+      doc.body.append(doc.createElement('pi-web-app'));
+      Object.defineProperty(frame, 'contentDocument', { configurable: true, value: doc });
+      fireEvent.load(frame);
+      const state = doc.documentElement.dataset;
+      const flags = { type: 'workflow-state', loop: 'enabled', goal: 'resumable', todo: 'active' };
+      socket.receive(flags);
+      expect(state.codeflareValidatorState).toBe('unavailable');
+      expect(state.codeflareLoopState).toBe('enabled');
+      socket.receive({ ...flags, validator: 'paused', running: 999999, queued: 999999 });
+      expect(state.codeflareValidatorState).toBe(v2 ? 'paused' : 'unavailable');
+      socket.receive({ ...flags, validator: 'enabled', packet: 'private' });
+      socket.receive({ ...flags, validator: 'unrecognized' });
+      expect(state.codeflareValidatorState).toBe(v2 ? 'paused' : 'unavailable');
+      const requestId = 'task1';
+      const replies: unknown[] = [];
+      doc.addEventListener('codeflare-todo-list', event => replies.push((event as CustomEvent).detail));
+      doc.dispatchEvent(new CustomEvent('codeflare-todo-open', { detail: { requestId } }));
+      const task = { id: 1, subject: 'Publish', status: 'pending', blockedBy: [], validation: 'reopened', reason: 'Missing receipt' };
+      const response = { type: 'todo-list', requestId, revision: 'version1', tasks: [task] };
+      for (const invalid of [{ reason: 'a\nb' }, { reason: 'a'.repeat(241) }, { packet: {} }, { validation: 'approved' }, { validation: 'accepted' }]) {
+        socket.receive({ ...response, tasks: [{ ...task, ...invalid }] });
+      }
+      expect(replies).toEqual([]);
+      socket.receive(response);
+      expect(replies).toEqual(v2 ? [response] : []);
+      const invalidation = { type: 'todo-invalidated', requestId };
+      socket.receive(invalidation);
+      socket.receive({ ...response, tasks: [] });
+      expect(replies).toEqual(v2 ? [response] : []);
+      socket.close();
+      expect(state.codeflareValidatorState).toBeUndefined();
+    } finally {
+      view.unmount();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('REQ-AGENT-272: scopes workflow snapshots to the current Chat document and connection', async () => {
     vi.useFakeTimers();
     const clients: AttentionSocket[] = [];
@@ -59,14 +429,15 @@ describe('Vibe attention recovery', () => {
       const busy = { loop: 'enabled', goal: 'active', todo: 'active', running: 2, queued: 1 };
       first.receive(busy);
       const activity = (page: Document) => page.documentElement.getAttribute('data-codeflare-agents');
-      expect(activity(doc)).toBe('2 agents working · 1 queued');
+      expect(activity(doc)).toBe('2 agents running · 1 queued');
       first.receive({ ...busy, running: -1 });
-      expect(activity(doc)).toBe('2 agents working · 1 queued');
+      expect(activity(doc)).toBe('2 agents running · 1 queued');
       first.receive({ ...busy, running: 0 });
       expect(activity(doc)).toBe('1 agent queued');
       first.receive({ loop: 'enabled', goal: 'active', todo: 'active' });
       expect(activity(doc)).toBeNull();
       first.receive({ ...busy, running: 1, queued: 0 });
+      expect(activity(doc)).toBe('1 agent running');
       expect(attrs(doc)).toEqual(['enabled', 'active']);
       expect(doc.documentElement.getAttribute('data-codeflare-todo-state')).toBe('active');
       setStatus(waiting);
@@ -85,7 +456,7 @@ describe('Vibe attention recovery', () => {
       expect(attrs(doc)).toEqual([null, null]);
       const reloaded = load();
       expect(attrs(reloaded)).toEqual(['enabled', 'active']);
-      expect(activity(reloaded)).toBe('1 agent working');
+      expect(activity(reloaded)).toBe('1 agent running');
       first.close();
       expect(activity(reloaded)).toBeNull();
       expect(attrs(reloaded)).toEqual([null, null]);
@@ -249,38 +620,110 @@ describe('Vibe attention recovery', () => {
       first.receive(reply);
       renewed.receive(reply);
       expect(list).not.toHaveBeenCalled();
-      if (result !== 'no-snapshot') {
-        renewed.receive({ type: 'workflow-state', loop: 'paused', goal: 'none', todo: 'active' });
-        expect(workflowStates()).toEqual(['active', 'paused', 'none']);
-        open('current-branch', false);
-        expect(renewed.sent).toContainEqual({ type: 'todo-open', requestId: 'current-branch' });
-        renewed.receive(reply);
-        expect(list).not.toHaveBeenCalled();
-        if (result === 'new-branch') renewed.receive({ ...reply, requestId: 'current-branch', revision: 'r2',
-          tasks: [{ id: 2, subject: 'Current branch task', status: 'pending', blockedBy: [] }] });
-      }
-      await vi.advanceTimersByTimeAsync(20_000);
-      expect(clients).toHaveLength(2);
-      expect(workflowStates()).toEqual(result === 'new-branch' ? ['active', 'paused', 'none'] : [null, null, null]);
+      const flags = { type: 'workflow-state', loop: 'paused', goal: 'none', todo: 'active', running: 1, queued: 0 };
       if (result === 'no-snapshot') {
-        expect(list).not.toHaveBeenCalled();
-      } else {
-        expect(list.mock.calls.map(([event]) => event.detail.tasks)).toEqual([result === 'new-branch'
-          ? [{ id: 2, subject: 'Current branch task', status: 'pending', blockedBy: [] }] : null]);
-        if (result === 'no-reply') {
-          expect(list.mock.lastCall?.[0].detail).toMatchObject({ requestId: 'current-branch', tasks: null, exhausted: true });
-          expect(renewed.sent).toEqual([
-            { type: 'todo-open', requestId: 'current-branch' },
-            { type: 'todo-close', requestId: 'current-branch', refreshWorkflow: true },
-          ]);
-          renewed.receive({ type: 'workflow-state', loop: 'paused', goal: 'none', todo: 'active' });
-          expect(workflowStates()).toEqual(['active', 'paused', 'none']);
-          renewed.receive({ ...reply, requestId: 'current-branch' });
-          expect(list).toHaveBeenCalledTimes(1);
-          expect(clients).toHaveLength(2);
-        }
+        // The replacement transport stalled before the popup could retry its read.
+        await vi.advanceTimersByTimeAsync(15_000);
+        expect(clients).toHaveLength(3);
+        renewed.receive(flags);
+        expect(workflowStates()).toEqual([null, null, null]);
+        expect(doc.documentElement.dataset.codeflareAgents).toBeUndefined();
+        expect(renewed.sent).toEqual([]);
+      }
+      const current = result === 'no-snapshot' ? clients[2]! : renewed;
+      current.receive(flags);
+      expect(chatFrame()).toBe(frame);
+      expect(workflowStates()).toEqual(['active', 'paused', 'none']);
+      expect(doc.documentElement.dataset.codeflareAgents).toBe('1 agent running');
+      expect(current.sent).toEqual([]);
+      open('current-branch', false);
+      expect(current.sent).toEqual([{ type: 'todo-open', requestId: 'current-branch' }]);
+      current.receive(reply);
+      expect(list).not.toHaveBeenCalled();
+      if (result === 'new-branch') current.receive({ ...reply, requestId: 'current-branch', revision: 'r2',
+        tasks: [{ id: 2, subject: 'Current branch task', status: 'pending', blockedBy: [] }] });
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(clients).toHaveLength(result === 'no-snapshot' ? 3 : 2);
+      expect(workflowStates()).toEqual(result === 'new-branch' ? ['active', 'paused', 'none'] : [null, null, null]);
+      expect(list.mock.calls.map(([event]) => event.detail.tasks)).toEqual([result === 'new-branch'
+        ? [{ id: 2, subject: 'Current branch task', status: 'pending', blockedBy: [] }] : null]);
+      if (result !== 'new-branch') {
+        expect(list.mock.lastCall?.[0].detail).toMatchObject({ requestId: 'current-branch', tasks: null, exhausted: true });
+        current.receive(flags);
+        expect(workflowStates()).toEqual(['active', 'paused', 'none']);
+        current.receive({ ...reply, requestId: 'current-branch' });
+        expect(list).toHaveBeenCalledTimes(1);
+        expect(current.sent).toEqual([
+          { type: 'todo-open', requestId: 'current-branch' },
+          { type: 'todo-close', requestId: 'current-branch', refreshWorkflow: true },
+        ]);
+        expect(clients[clients.length - 1]).toBe(current);
       }
     } finally { view.unmount(); vi.unstubAllGlobals(); vi.useRealTimers(); }
+  });
+
+  it.each(['closed', 'connecting', 'no initial state'] as const)('REQ-AGENT-316: visible Chat recovers workflow controls and counts without reloading (%s)', async failure => {
+    vi.useFakeTimers();
+    const clients: Socket[] = [];
+    class Socket {
+      static OPEN = 1;
+      static CLOSED = 3;
+      readyState = 0;
+      onmessage?: (event: { data: string }) => void;
+      onclose?: () => void;
+      onopen?: () => void;
+      constructor() { clients.push(this); }
+      open() { this.readyState = 1; this.onopen?.(); }
+      close() { this.readyState = 3; this.onclose?.(); }
+      confirm() {
+        this.onmessage?.({ data: JSON.stringify({ type: 'workflow-state', todo: 'active', loop: 'enabled', goal: 'resumable', running: 1, queued: 0 }) });
+      }
+    }
+    vi.stubGlobal('WebSocket', Socket);
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    const view = render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active} />);
+    try {
+      const frame = chatFrame();
+      const doc = document.implementation.createHTMLDocument('Chat');
+      Object.defineProperty(doc, 'URL', { value: frame.src });
+      doc.body.append(doc.createElement('pi-web-app'));
+      Object.defineProperty(frame, 'contentDocument', { value: doc });
+      fireEvent.load(frame);
+      const state = doc.documentElement.dataset;
+      clients[0]!.open();
+      clients[0]!.confirm();
+      expect(state.codeflareLoopState).toBe('enabled');
+      clients[0]!.close();
+      expect(state.codeflareLoopState).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(3000);
+      if (failure === 'closed') {
+        clients[1]!.close();
+        await vi.advanceTimersByTimeAsync(3000);
+        clients[2]!.close();
+        await vi.advanceTimersByTimeAsync(3000);
+        clients[3]!.close();
+      } else if (failure === 'no initial state') clients[1]!.open();
+      const stale = clients[clients.length - 1]!;
+      await vi.advanceTimersByTimeAsync(failure === 'closed' ? 6000 : 15_000);
+      const current = clients[clients.length - 1]!;
+      expect(current).not.toBe(stale);
+      stale.open();
+      stale.confirm();
+      current.open();
+      expect(state.codeflareTodoState).toBeUndefined();
+      expect(state.codeflareAgents).toBeUndefined();
+      current.confirm();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(state).toMatchObject({ codeflareTodoState: 'active', codeflareLoopState: 'enabled',
+        codeflareGoalState: 'resumable', codeflareAgents: '1 agent running' });
+      expect(chatFrame()).toBe(frame);
+      expect(clients[clients.length - 1]).toBe(current);
+    } finally {
+      view.unmount();
+      visibility.mockRestore();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
   });
 
   it('restores all workflow states when a backgrounded Chat exhausts reconnect attempts', async () => {
@@ -297,7 +740,7 @@ describe('Vibe attention recovery', () => {
     }
     vi.stubGlobal('WebSocket', AttentionSocket);
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
-    const view = render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active} />);
+    const view = render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={{ ...active, chatUrl: CHAT_URL + '&cfWorkflow=2' }} />);
     try {
       const frame = chatFrame();
       const doc = document.implementation.createHTMLDocument('Chat');
@@ -317,9 +760,9 @@ describe('Vibe attention recovery', () => {
       expect(clients).toHaveLength(4);
       const resumed = clients[3]!;
       resumed.readyState = AttentionSocket.OPEN;
-      resumed.onmessage?.({ data: JSON.stringify({ type: 'workflow-state', todo: 'active', loop: 'enabled', goal: 'active' }) });
+      resumed.onmessage?.({ data: JSON.stringify({ type: 'workflow-state', todo: 'active', validator: 'paused', loop: 'enabled', goal: 'active' }) });
       expect(doc.documentElement.dataset).toMatchObject({
-        codeflareTodoState: 'active', codeflareLoopState: 'enabled', codeflareGoalState: 'active',
+        codeflareTodoState: 'active', codeflareValidatorState: 'paused', codeflareLoopState: 'enabled', codeflareGoalState: 'active',
       });
       expect(chatFrame()).toBe(frame);
     } finally {
@@ -475,6 +918,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
   it('propagates the deployment font and its reset to retained Chat', async () => {
     const shell = document.documentElement;
     try {
+      shell.dataset.brandScale = '120';
       shell.dataset.brandFont = 'system';
       render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active} />);
       const frame = chatFrame();
@@ -484,14 +928,17 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       Object.defineProperty(frame, 'contentDocument', { value: doc });
       fireEvent.load(frame);
       expect(doc.documentElement.dataset.brandFont).toBe('system');
+      expect(doc.documentElement.style.getPropertyValue('--codeflare-ui-scale')).toBe('1.2');
+      delete shell.dataset.brandScale;
       shell.dataset.brandFont = 'arial';
       await Promise.resolve();
       expect(doc.documentElement.dataset.brandFont).toBe('arial');
+      expect(doc.documentElement.style.getPropertyValue('--codeflare-ui-scale')).toBe('0.9');
       delete shell.dataset.brandFont;
       await Promise.resolve();
       expect(doc.documentElement.dataset.brandFont).toBeUndefined();
       expect(chatFrame()).toBe(frame);
-    } finally { delete shell.dataset.brandFont; }
+    } finally { delete shell.dataset.brandFont; delete shell.dataset.brandScale; }
   });
 
   it('updates the retained Stock Chat document when the shell accent changes', async () => {
@@ -516,6 +963,132 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       if (original) style.setProperty('--color-accent', original);
       else style.removeProperty('--color-accent');
     }
+  });
+
+  it.each([
+    'ready', 'missing CSS', 'failed font', 'stalled font', 'code font', 'late history', 'late code', 'stalled late code',
+  ])('keeps the first Chat reveal stable across background return: %s', async outcome => {
+    vi.useFakeTimers();
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    try {
+      let open = false;
+      const [question, setQuestion] = createSignal(false);
+      render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={{ ...active, startupQuestion: question() }}
+        onStartupReady={value => { open = value; }} />);
+      const frame = chatFrame();
+      const doc = document.implementation.createHTMLDocument();
+      const root = doc.documentElement;
+      let finishFont!: () => void;
+      let finishCode!: () => void;
+      const lateCode = outcome === 'late code' || outcome === 'stalled late code';
+      const codeReady = new Promise<void>(resolve => { finishCode = resolve; });
+      const fonts = {
+        load: () => lateCode ? Promise.resolve([]) : new Promise<FontFace[]>((resolve, reject) => {
+          finishFont = () => outcome === 'failed font' ? reject(new Error('unavailable')) : resolve([]);
+        }),
+        ready: outcome === 'code font' ? codeReady : Promise.resolve(),
+      };
+      // A detached document has no style engine. Reflect its live declarations,
+      // rather than asking the parent window to compute another document's CSS.
+      Object.defineProperties(doc, {
+        URL: { value: frame.src }, fonts: { value: fonts },
+        defaultView: { value: { getComputedStyle: (element: HTMLElement) => element.style } },
+      });
+      root.setAttribute('data-codeflare-transcript-readiness', '');
+      const shell = doc.body.appendChild(doc.createElement('pi-web-app')).attachShadow({ mode: 'open' });
+      shell.innerHTML = '<main class="chat-view"><conversation-layout><chat-view></chat-view></conversation-layout></main>';
+      const chat = Object.assign(shell.querySelector('chat-view')!, {
+        sessionId: 'native-pi-a', historyReady: outcome !== 'ready' && outcome !== 'late history',
+      });
+      if (outcome === 'code font') chat.appendChild(doc.createElement('code')).textContent = 'const value = 1;';
+      const draft = chat.appendChild(doc.createElement('textarea'));
+      draft.value = 'unsent';
+      chat.scrollTop = 42;
+      Object.defineProperty(frame, 'contentDocument', { value: doc });
+      if (outcome === 'ready') root.setAttribute('data-pi-web-loading', '');
+      if (lateCode) {
+        root.style.setProperty('--codeflare-chrome-ready', '1');
+        root.style.setProperty('--codeflare-fonts-ready', '1');
+        root.style.setProperty('--pi-font', 'system-ui');
+      }
+      fireEvent.load(frame);
+      if (outcome === 'ready') {
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(open).toBe(false);
+        root.removeAttribute('data-pi-web-loading');
+        await vi.advanceTimersByTimeAsync(100);
+        expect(frame).not.toBeVisible(); // The stock loader can clear before the selected history arrives.
+        expect(open).toBe(false);
+        chat.historyReady = true;
+        chat.setAttribute('data-codeflare-history-ready', '');
+        await vi.advanceTimersByTimeAsync(0);
+      }
+      expect(open).toBe(false);
+      expect(frame).not.toBeVisible();
+      if (lateCode) {
+        // The parent reports history before its descendants render. The old
+        // fulfilled FontFaceSet.ready cannot account for this new code face.
+        await Promise.resolve();
+        chat.appendChild(doc.createElement('code')).textContent = 'const value = 1;';
+        fonts.ready = codeReady;
+        await vi.advanceTimersByTimeAsync(100);
+        expect(frame).not.toBeVisible();
+        expect(open).toBe(false);
+        if (outcome === 'late code') {
+          finishCode();
+          await vi.advanceTimersByTimeAsync(0);
+        } else {
+          await vi.advanceTimersByTimeAsync(1399);
+          expect(frame).not.toBeVisible();
+          expect(open).toBe(false);
+          await vi.advanceTimersByTimeAsync(1);
+        }
+      } else if (outcome === 'late history') {
+        await vi.advanceTimersByTimeAsync(1500);
+        expect(frame).toBeVisible();
+        expect(open).toBe(false);
+        chat.historyReady = true;
+        chat.setAttribute('data-codeflare-history-ready', '');
+        await vi.advanceTimersByTimeAsync(100);
+      } else if (outcome === 'missing CSS') {
+        setQuestion(true);
+        expect(frame).toBeVisible();
+        setQuestion(false);
+        await vi.advanceTimersByTimeAsync(2000);
+      } else {
+        root.style.setProperty('--codeflare-chrome-ready', '1');
+        await vi.advanceTimersByTimeAsync(100);
+        expect(open).toBe(false);
+        root.style.setProperty('--codeflare-fonts-ready', '1');
+        root.style.setProperty('--pi-font', outcome === 'code font' ? 'system-ui' : '"JetBrains Mono", monospace');
+        await vi.advanceTimersByTimeAsync(100);
+        expect(open).toBe(false);
+        if (outcome === 'stalled font') {
+          await vi.advanceTimersByTimeAsync(1300);
+        } else {
+          finishFont();
+          await vi.advanceTimersByTimeAsync(0);
+          if (outcome === 'code font') {
+            expect(frame).not.toBeVisible();
+            expect(open).toBe(false);
+            finishCode();
+            await vi.advanceTimersByTimeAsync(0);
+          }
+        }
+      }
+      expect(open).toBe(true);
+      expect(frame).toBeVisible();
+      root.style.removeProperty('--codeflare-chrome-ready');
+      for (const background of [true, false]) {
+        hidden.mockReturnValue(background);
+        document.dispatchEvent(new Event('visibilitychange'));
+        await vi.advanceTimersByTimeAsync(100);
+        expect(open).toBe(true);
+        expect(chatFrame().contentDocument).toBe(doc);
+        expect(shell.querySelector('textarea')?.value).toBe('unsent');
+        expect(chat.scrollTop).toBe(42);
+      }
+    } finally { hidden.mockRestore(); vi.useRealTimers(); }
   });
 
   it('enables Open on the exact loaded transcript without a fixed delay on capable images', async () => {
@@ -819,6 +1392,18 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       expect(panel.style.maxHeight).toBe('160px');
       expect(chatFrame()).toBe(frame);
 
+      // A hidden document can report an empty layout during reconnection.
+      const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+      try {
+        controlsMeasurable = false;
+        history.appendChild(doc.createElement('div'));
+        await Promise.resolve();
+        expect(panel.style.maxHeight).toBe('160px');
+        controlsMeasurable = true;
+      } finally { hidden.mockRestore(); }
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(panel.style.maxHeight).toBe('160px');
+
       // A foreground relayout briefly reports history almost as tall as the frame.
       // That cannot be a usable cap: it would clip even the existing composer.
       historyHeight = 559;
@@ -1058,6 +1643,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
         viewport.height = window.innerHeight - inset;
         viewport.dispatchEvent(new Event('resize'));
         expect(frameHeight()).toBe(initialHeight);
+        expect(region.hasAttribute('data-chat-keyboard')).toBe(!tablet && inset > 0);
         expect(chat.offsetHeight).toBe(0);
       }
 

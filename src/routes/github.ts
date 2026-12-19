@@ -286,7 +286,7 @@ app.get('/connect', connectRateLimiter, async (c) => {
   // redeem it against the same session — closes the OAuth token-fixation CSRF
   // where an attacker's code+state plants the attacker's token in a victim's
   // bucket (the callback re-derives identity from the ambient cookie).
-  const state = await signOauthState(secret, c.get('bucketName'));
+  const state = await signOauthState(secret, c.get('bucketName'), c.req.query('from'));
   const redirectUri = `${base}${CONNECT_CALLBACK_PATH}`;
   // GitHub Apps use fixed permissions and ignore both tiers and custom scopes.
   const custom = provider.source === 'oauth' ? await c.env.KV.get(SETUP_KEYS.GITHUB_OAUTH_CUSTOM_SCOPES) : null;

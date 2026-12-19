@@ -63,6 +63,7 @@
 }
 .storage-panel-close-button:hover { background: var(--color-bg-muted); color: var(--color-text-primary); }
 .storage-panel-content {
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
   /* Below one control (44px), one file (52px) and the two browser borders,
@@ -70,13 +71,13 @@
   min-height: 98px;
 }
 .storage-panel-content .storage-browser {
-  flex: 0 1 auto;
+  flex: 1 1 auto;
   min-height: 0;
   border: 1px solid #526169;
   border-radius: var(--radius-lg);
   background: #141c20;
 }
-.storage-panel .storage-drop-zone { flex: 0 1 auto; }
+.storage-panel .storage-drop-zone { flex: 1 1 auto; }
 .storage-panel .storage-error {
   min-height: 0;
   overflow-y: auto;
