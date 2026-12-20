@@ -771,7 +771,7 @@ test('REQ-VAULT-042: extracted matches take precedence over matching or unusable
   }
 });
 
-for (const damage of ['duplicate path', 'malformed JSON', 'transient failure', 'stopped', 'stale owner']) {
+for (const damage of ['duplicate path', 'malformed JSON', 'transient failure', 'stopped', 'stale owner', 'verified blocker']) {
   test(`REQ-VAULT-044: protect Vault ownership and recover retryable failures: ${damage}`, async t => {
     const { importPiExtension } = await import('./fixtures/pi-extension-module.mjs');
     const { registerMemoryVault } = await importPiExtension('memory-vault');
@@ -780,7 +780,7 @@ for (const damage of ['duplicate path', 'malformed JSON', 'transient failure', '
     const paths = { vaultRoot: h.vaultRoot, cacheDir: join(root, 'cache'), memoryCounterDir: join(root, 'counts'),
       memoryPromptFile: join(root, 'capture.md'), vaultPromptFile: prompt, vaultManifestFile: join(out, 'manifest.json'),
       vaultInitializationFile: join(out, 'initialized'), vaultMarkerFile: join(root, 'marker') };
-    const launches = [];
+    const launches = [], notices = [];
     function startRoot(id, now = Date.now) {
       const file = join(root, `${id}.jsonl`), handlers = new Map();
       const append = entry => fs.appendFileSync(file, JSON.stringify(entry) + '\n');
@@ -790,6 +790,7 @@ for (const damage of ['duplicate path', 'malformed JSON', 'transient failure', '
       registerMemoryVault({ on: (name, fn) => handlers.set(name, fn), getActiveTools: () => [], getAllTools: () => [],
         setActiveTools() {}, events: { emit() {} }, sendMessage(message) {
           append({ type: 'custom_message', ...message });
+          if (message.customType === 'background-extraction-blocked') return notices.push(message.content);
           for (const item of message.details.items) if (item.jobType === 'vault-extract') {
             assert.equal(message.display, false);
             launches.push(item);
@@ -815,6 +816,13 @@ for (const damage of ['duplicate path', 'malformed JSON', 'transient failure', '
     settle();
     const first = launches[0];
     call('first', first);
+    if (damage === 'verified blocker') {
+      const previous = process.env.TMPDIR;
+      process.env.TMPDIR = root;
+      t.after(() => { if (previous === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = previous; });
+      writeFileSync(graph, JSON.stringify({ nodes: [{ id: 'ref', file_type: null, source_file: 42 }], links: [] }));
+      assert.throws(() => h.run(['start', prompt, vars(first), first.requestId]), /Missing Vault evidence source/);
+    }
     if (damage !== 'transient failure') {
       const snapshot = JSON.parse(readFileSync(vars(first)));
       writeFileSync(vars(first), damage === 'malformed JSON' ? '{' : JSON.stringify({ ...snapshot, changedFiles: [note, note] }));
@@ -851,6 +859,14 @@ for (const damage of ['duplicate path', 'malformed JSON', 'transient failure', '
     }
     settle();
     settle();
+    if (damage === 'verified blocker') {
+      startRoot('later').settle();
+      assert.equal(notices.length, 1);
+      assert.match(notices[0], /node=1.*--audit/s);
+      assert.equal(launches.length, 1, 'a verified blocker suppresses retries on the unchanged graph');
+      assert.deepEqual(readFileSync(paths.vaultManifestFile), original);
+      return;
+    }
     assert.equal(launches.length, 2, 'one automatic recovery');
     const next = launches[1];
     assert.equal(next.requestId === first.requestId, damage === 'transient failure');

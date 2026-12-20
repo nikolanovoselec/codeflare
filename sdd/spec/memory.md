@@ -138,7 +138,7 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 
 **Acceptance Criteria:**
 
-1. Memory capture and transcript trimming proceed independently when Vault delivery fails or is deferred. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::sendDueExtractionMessages --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-MEM-049 AC1: memory and trim proceed independently when joint Vault delivery fails) -->
+1. Memory capture and transcript trimming proceed independently when Vault delivery fails or is deferred. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::sendDueExtractionMessages --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-MEM-049 AC1: memory and trim proceed independently when joint Vault delivery fails) --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-MEM-049 AC1: memory and trim proceed while an unresolved Vault send defers delivery) -->
 
 **Constraints:** None.
 

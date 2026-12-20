@@ -316,9 +316,13 @@ function readActiveVaultRequest(paths: MemoryVaultPaths, forTakeover = false): A
   const snapshot = readJson(executionPath);
   const request = parseVaultExtractRequest(snapshot, paths.vaultRoot);
   if (request?.requestId === pointer.requestId) return { pointer, request, executionPath };
-  // Only stale takeover can use ownership metadata without valid input paths.
-  // The replacement always rescans the Vault; never dispatch this projection.
-  if (!forTakeover || !snapshot || typeof snapshot !== "object") return undefined;
+  return forTakeover ? damagedVaultOwner(paths, pointer, executionPath, snapshot) : undefined;
+}
+
+// Only takeover and blocker verification may use metadata without input paths.
+// Never dispatch this projection or use it to qualify a successful extraction.
+function damagedVaultOwner(paths: MemoryVaultPaths, pointer: ActiveExtractionRequest, executionPath: string, snapshot: unknown): ActiveVaultRequest | undefined {
+  if (!snapshot || typeof snapshot !== "object") return undefined;
   const owner = parseVaultExtractRequest({ ...snapshot, changedFiles: [] }, paths.vaultRoot);
   if (owner?.requestId !== pointer.requestId || !owner.ownerSessionId || owner.createdAt === undefined) return undefined;
   return { pointer, request: owner, executionPath, damagedSnapshot: JSON.stringify(snapshot) };
@@ -741,6 +745,7 @@ function commitVaultManifest(paths: MemoryVaultPaths): void {
 }
 
 function finalizeVaultSuccess(
+  pi: MemoryVaultPi,
   paths: MemoryVaultPaths,
   dependencies: MemoryVaultDependencies,
   entries: any[],
@@ -773,6 +778,8 @@ function finalizeVaultSuccess(
       if (parseVaultExtractRequest(snapshot, paths.vaultRoot)
         || (snapshot?.requestId !== undefined && snapshot.requestId !== pointer.requestId)
         || (snapshot?.ownerSessionId !== undefined && snapshot.ownerSessionId !== session)) return false;
+      const owner = damagedVaultOwner(paths, pointer, executionPath, snapshot);
+      if (owner && retireBlockedVault(pi, paths, owner, dispatch.reminder)) return true;
       return retireVaultFiles(paths, pointer.requestId) && removeVaultPointer(paths, pointer.requestId);
     });
     // Reconcile on this boundary, or retry if the claim was busy.
@@ -1336,7 +1343,7 @@ export function registerMemoryVault(pi: MemoryVaultPi, dependencies: MemoryVault
       aliasServicedWindow(session, beforeTranslation, count, translatedSuccess, count);
     }
     if (translatedCapture && !readActiveMemoryRequest(paths, session)) translatedCapture = undefined;
-    if (!finalizeVaultSuccess(paths, dependencies, entries, session, ctx)) {
+    if (!finalizeVaultSuccess(pi, paths, dependencies, entries, session, ctx)) {
       queuedLaunches.add(`vault-scan:${session}`);
     }
     // Queued real prompts may cross a boundary inside the current agent run.

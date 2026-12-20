@@ -907,6 +907,23 @@ describe('REQ-MEM-001/REQ-MEM-002: root-owned memory delivery lifecycle', () => 
     expect(latestLaunch(h.pi, 'vault-extract').reminder).toBe(0);
   });
 
+  it('REQ-MEM-049 AC1: memory and trim proceed while an unresolved Vault send defers delivery', async () => {
+    const h = makeHarness();
+    await h.emit('session_start');
+    writeFileSync(join(h.paths.vaultRoot, 'Notes/first.md'), 'pending');
+    for (let n = 1; n <= 20; n++) appendEntry(h.sessionFile, userMessage(`prompt ${n}`));
+    makeTrimEligible(h);
+    await h.emit('before_agent_start', { prompt: 'prompt 20' });
+    const execution = activeExecutionPath(h, 'vault-extract');
+    const frozen = readFileSync(execution);
+    // The first send is prepared but not yet confirmed in the owner's history.
+    writeFileSync(`${execution}.attempt.pending`, '0');
+    await h.emit('agent_settled');
+    expect(deliveredItems(h).map(item => item.jobType)).toEqual(['memory-capture', 'transcript-trim']);
+    expect(readFileSync(activeExecutionPath(h, 'vault-extract'))).toEqual(frozen);
+    expect(readFileSync(`${execution}.attempt.pending`, 'utf8')).toBe('0');
+  });
+
   it('REQ-MEM-015 AC4: exposes identical extraction items to the model and durable metadata', async () => {
     const harness = makeHarness();
     await harness.emit('session_start');

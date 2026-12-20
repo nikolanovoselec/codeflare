@@ -378,7 +378,11 @@ export function isLocalBuildCommand(command: string): boolean {
     const index = words.indexOf(executable);
     const args = words.slice(index + 1);
     const binary = executable.split("/").at(-1) ?? executable;
-    if (["pytest", "vitest", "tsc", "eslint", "oxlint", "prettier", "shellcheck", "actionlint"].includes(binary)) return true;
+    if (binary === "shellcheck" || binary === "actionlint") {
+      // A lookup is inert; chained commands and substitutions are separate entries.
+      return !(words[0] === "command" && /^-p*[vV][pvV]*$/u.test(words[1] ?? ""));
+    }
+    if (["pytest", "vitest", "tsc", "eslint", "oxlint", "prettier"].includes(binary)) return true;
     if (["npm", "pnpm", "yarn", "bun"].includes(binary)) {
       const operation = args[0] === "run" ? args[1] : args[0];
       return /^(?:build|test|lint|typecheck|dev)\b/u.test(operation ?? "")

@@ -20,6 +20,11 @@ for (const [mode, file] of [['shellcheck', 'check.sh'], ['actionlint', '.github/
     for (const [command, allowed] of [[`${mode} ${file}`, false], [`/opt/codeflare/oxlint/bin/${mode} ${file}`, false],
       [`nice -n 10 /opt/codeflare/oxlint/bin/${mode}`, false], [`env CI=1 ${mode}`, false],
       [`CHECK=1 /usr/bin/nice -n 5 "/opt/codeflare/oxlint/bin/${mode}"`, false], [`command ${mode}`, false],
+      [`env -u CI ${mode}`, false], [`command -v ${mode}`, true], [`command -V ${mode}`, true],
+      [`echo "example; nice -n 10 ${mode} ${file}"`, true], [`echo 'example; ${mode} ${file}'`, true],
+      [`echo "example; not a command"; nice -n 10 ${mode} ${file}`, false],
+      [`command -v ${mode} && ${mode} ${file}`, false], [`echo "$(${mode} ${file})"`, false],
+      [`echo "$(true; ${mode} ${file})"`, false], [`echo '$(true; ${mode} ${file})'`, true],
       [`echo nice -n 10 ${mode}`, true], [`git log -- ${mode}`, true],
       [`${managed} ${file}`, true], [`${managed} ../outside`, false], [`${managed} ${file} | cat`, false]]) {
       assert.equal(!localBuildBlockReason(command, fs, cwd), allowed, command);

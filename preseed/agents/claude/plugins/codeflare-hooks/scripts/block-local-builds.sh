@@ -178,8 +178,12 @@ fi
 #
 # CMDPOS = start-of-line plus optional leading whitespace.
 CMDPOS='(^|\n)[[:space:]]*'
-# Match launch prefixes only in command position, not mentions in arguments.
-LINT_PREFIX='([A-Za-z_][A-Za-z0-9_]*=[^[:space:];&|()]*|([^[:space:];&|()]*/)?(command|exec|env|time|sudo|builtin|nice)([[:space:]]+(-n[[:space:]]+[-+]?[0-9]+|-[^[:space:];&|()]*))*)'
+# Skip complete quoted arguments before a separator. Double-quoted command
+# substitutions still execute; command -v/-V only look up names.
+LINT_DOUBLE='([^"\\]|\\.)*'
+LINT_BOUNDARY="^(([^\"'\\\\]|\\\\.|'[^']*'|\"${LINT_DOUBLE}\")*([;&|()]|\"${LINT_DOUBLE}[$][(]([^)]+[;&|])?))?"
+LINT_OPTION='(-n[[:space:]]+[-+]?[0-9]+|(-u|--unset)[[:space:]]+[A-Za-z_][A-Za-z0-9_]*|-[^[:space:];&|()]*)'
+LINT_PREFIX="([A-Za-z_][A-Za-z0-9_]*=[^[:space:];&|()]*|command([[:space:]]+(-p|--))*|([^[:space:];&|()]*/)?(exec|env|time|sudo|builtin|nice)([[:space:]]+${LINT_OPTION})*)"
 
 PATTERNS=(
   # Test runners (binaries that are the first word of a command).
@@ -218,7 +222,7 @@ PATTERNS=(
   # Direct compiler / linter / formatter binaries
   "${CMDPOS}tsc([[:space:]]|$)"
   "${CMDPOS}oxlint([[:space:]]|$)"
-  "(^|[;&|()])[[:space:]]*(${LINT_PREFIX}[[:space:]]+)*[\"']?([^[:space:];&|()]*/)?(shellcheck|actionlint)[\"']?([[:space:];&|)]|$)"
+  "${LINT_BOUNDARY}[[:space:]]*(${LINT_PREFIX}[[:space:]]+)*[\"']?([^[:space:];&|()]*/)?(shellcheck|actionlint)[\"']?([[:space:];&|)]|$)"
   "${CMDPOS}eslint([[:space:]]|$)"
   "${CMDPOS}biome([[:space:]]|$)"
   "${CMDPOS}prettier([[:space:]]|$)"
