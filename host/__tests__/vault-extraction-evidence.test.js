@@ -770,3 +770,90 @@ test('REQ-VAULT-042: extracted matches take precedence over matching or unusable
     assert.deepEqual(decodePage(output).records.filter(r => r.recoveryOnly).map(r => r.path), [policy]);
   }
 });
+
+for (const damage of ['duplicate path', 'malformed JSON', 'transient failure']) {
+  test(`REQ-VAULT-027: recover a failed Vault attempt without user intervention: ${damage}`, async t => {
+    const { importPiExtension } = await import('./fixtures/pi-extension-module.mjs');
+    const { registerMemoryVault } = await importPiExtension('memory-vault');
+    const h = await fixture(t);
+    const root = join(h.vaultRoot, '..'), out = join(h.vaultRoot, 'graphify-out');
+    const paths = { vaultRoot: h.vaultRoot, cacheDir: join(root, 'cache'), memoryCounterDir: join(root, 'counts'),
+      memoryPromptFile: join(root, 'capture.md'), vaultPromptFile: prompt, vaultManifestFile: join(out, 'manifest.json'),
+      vaultInitializationFile: join(out, 'initialized'), vaultMarkerFile: join(root, 'marker') };
+    const file = join(root, 'session.jsonl'), handlers = new Map(), launches = [];
+    const append = entry => fs.appendFileSync(file, JSON.stringify(entry) + '\n');
+    const header = { type: 'session', id: 'fixture', version: 3 };
+    append(header);
+    const ctx = { sessionManager: { getSessionId: () => header.id, getSessionFile: () => file, getHeader: () => header } };
+    registerMemoryVault({ on: (name, fn) => handlers.set(name, fn), getActiveTools: () => [], getAllTools: () => [],
+      setActiveTools() {}, events: { emit() {} }, sendMessage(message) {
+        append({ type: 'custom_message', ...message });
+        for (const item of message.details.items) if (item.jobType === 'vault-extract') {
+          assert.equal(message.display, false);
+          launches.push(item);
+        }
+      } }, { paths, now: Date.now, randomUUID: () => crypto.randomUUID() });
+    const settle = () => handlers.get('agent_settled')({}, ctx);
+    const call = (id, item) => append({ type: 'message', message: { role: 'assistant', content: [
+      { type: 'toolCall', id, name: 'subagent', arguments: item.request },
+    ] } });
+    const finish = (id, status) => append({ type: 'custom_message', customType: 'subagent-notification',
+      content: `<tool-use-id>${id}</tool-use-id><status>${status}</status>` });
+    const vars = item => /^VARS_FILE=(.+)$/m.exec(item.request.prompt)[1];
+    const graph = join(out, 'vault-graph.json');
+    const note = join(h.vaultRoot, 'Notes', 'new.md');
+    writeFileSync(paths.vaultInitializationFile, '1');
+    writeFileSync(paths.vaultManifestFile, JSON.stringify({ version: 1, files: {} }));
+    const original = readFileSync(paths.vaultManifestFile);
+    handlers.get('session_start')({}, ctx);
+    writeFileSync(note, 'Frozen decision');
+    for (let n = 0; n < 2; n++) append({ type: 'message', message: { role: 'user', content: `prompt ${n}` } });
+    settle();
+    const first = launches[0];
+    call('first', first);
+    if (damage !== 'transient failure') {
+      const snapshot = JSON.parse(readFileSync(vars(first)));
+      writeFileSync(vars(first), damage === 'malformed JSON' ? '{' : JSON.stringify({ ...snapshot, changedFiles: [note, note] }));
+      assert.throws(() => h.run(['start', prompt, vars(first), first.requestId]), /snapshot|JSON/i);
+    }
+    settle();
+    assert.equal(launches.length, 1, 'never replace a running attempt');
+    finish('first', 'Failed');
+    settle();
+    settle();
+    assert.equal(launches.length, 2, 'one automatic recovery');
+    const next = launches[1];
+    assert.equal(next.requestId === first.requestId, damage === 'transient failure');
+    assert.equal(next.reminder, damage === 'transient failure' ? 1 : 0);
+    if (next.requestId !== first.requestId) {
+      assert.equal(existsSync(vars(first)), false);
+      assert.equal(existsSync(join(out, `vault-extract-manifest.${first.requestId}.pending.json`)), false);
+    }
+    assert.deepEqual(readFileSync(paths.vaultManifestFile), original);
+    assert.equal(existsSync(graph), false);
+    call('retry', next);
+    const attempt = /^VAULT_ATTEMPT_ID=(.+)$/m.exec(next.request.prompt)[1];
+    const page = h.run(['start', prompt, vars(next), attempt]);
+    const { receipt, records } = decodePage(page);
+    assert.deepEqual(records.map(record => record.path), [note]);
+    h.run(['prepare', /^VAULT SPOOL (.+)$/m.exec(page)[1], receipt], extractionChunk([note]));
+    const target = join(out, `.graphify_chunk_${attempt}.json`);
+    const { substituteGraphEngine } = await import('../__fixtures__/vault-graph-engine.mjs');
+    substituteGraphEngine(root);
+    const merged = spawnSync('python3', ['-BS', fileURLToPath(new URL('merge-vault-graph.py', helper)), `${target}.work`, graph],
+      { env: { PYTHONPATH: `${root}:${join(root, 'lib')}` }, encoding: 'utf8' });
+    assert.equal(merged.status, 0, merged.stderr);
+    fs.renameSync(`${target}.work`, target);
+    settle();
+    assert.deepEqual(readFileSync(paths.vaultManifestFile), original, 'receipt alone cannot advance progress');
+    const frozen = readFileSync(join(out, `vault-extract-manifest.${next.requestId}.pending.json`));
+    finish('retry', 'Done');
+    settle();
+    settle();
+    assert.deepEqual(readFileSync(paths.vaultManifestFile), frozen);
+    assert.equal(JSON.parse(readFileSync(graph)).nodes.filter(node => node.file_type === 'document').length, 1);
+    assert.equal(existsSync(target), false);
+    assert.equal(existsSync(join(paths.cacheDir, 'vault-extract.pi.vars')), false);
+    assert.equal(launches.length, 2);
+  });
+}

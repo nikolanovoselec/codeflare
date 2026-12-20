@@ -312,7 +312,7 @@ function readActiveVaultRequest(paths: MemoryVaultPaths): ActiveVaultRequest | u
   const pointer = readActivePointer(vaultActiveVarsPath(paths));
   if (!pointer) return undefined;
   const executionPath = vaultExecutionVarsPath(paths, pointer.requestId);
-  const request = parseVaultExtractRequest(readJson(executionPath));
+  const request = parseVaultExtractRequest(readJson(executionPath), paths.vaultRoot);
   if (!request || request.requestId !== pointer.requestId) return undefined;
   return { pointer, request, executionPath };
 }
@@ -438,34 +438,38 @@ function cleanupVaultEvidence(requestId: string): void {
 }
 
 function cleanupVaultRequest(paths: MemoryVaultPaths, active: ActiveVaultRequest): boolean {
+  return retireVaultFiles(paths, active.pointer.requestId) && removeVaultPointer(paths, active.pointer.requestId);
+}
+
+function retireVaultFiles(paths: MemoryVaultPaths, requestId: string): boolean {
+  const executionPath = vaultExecutionVarsPath(paths, requestId);
   // Workers recheck the frozen bytes before publication. A failed unlink is
   // not retirement: atomically invalidate those bytes or keep ownership.
   try {
-    unlinkSync(active.executionPath);
+    unlinkSync(executionPath);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
       try {
-        writeJsonAtomic(active.executionPath, null);
+        writeJsonAtomic(executionPath, null);
       } catch {
         console.warn("Vault snapshot retirement failed; retaining the request for cleanup.");
         return false;
       }
       console.warn("Vault snapshot removal failed; retired the snapshot by invalidating it.");
-      safeUnlink(active.executionPath); // Only inert data remains.
+      safeUnlink(executionPath); // Only inert data remains.
     }
   }
-  safeUnlink(`${active.executionPath}.attempt.rejected`);
-  safeUnlink(`${active.executionPath}.attempt.pending`);
-  safeUnlink(`${active.executionPath}.attempt`);
-  cleanupVaultEvidence(active.request.requestId);
-  const released = removeVaultPointer(paths, active.pointer.requestId);
-  safeUnlink(stagedManifestPath(paths, active.request.requestId));
+  safeUnlink(`${executionPath}.attempt.rejected`);
+  safeUnlink(`${executionPath}.attempt.pending`);
+  safeUnlink(`${executionPath}.attempt`);
+  cleanupVaultEvidence(requestId);
+  safeUnlink(stagedManifestPath(paths, requestId));
   for (let reminder = 0; reminder <= 5; reminder++) {
-    const receipt = requestChunkPath(paths, active.request.requestId, reminder);
+    const receipt = requestChunkPath(paths, requestId, reminder);
     safeUnlink(receipt);
     safeUnlink(`${receipt}.work`);
   }
-  return released;
+  return true;
 }
 
 function regularVaultFile(path: string): boolean {
@@ -736,14 +740,19 @@ function finalizeVaultSuccess(
   ctx: any,
 ): boolean {
   const active = readActiveVaultRequest(paths);
-  if (!active || (active.request.ownerSessionId && active.request.ownerSessionId !== session)) return true;
+  if (active?.request.ownerSessionId && active.request.ownerSessionId !== session) return true;
+  const pointer = active?.pointer ?? readActivePointer(vaultActiveVarsPath(paths));
+  if (!pointer) return true;
   const facts = extractionTranscriptFacts({
     entries,
-    requestId: active.request.requestId,
+    requestId: pointer.requestId,
     job: "vault-extract",
     now: dependencies.now(),
-    successQualifies: reminder => vaultSuccessQualifies(paths, active.request, reminder),
+    successQualifies: reminder => !!active && vaultSuccessQualifies(paths, active.request, reminder),
   });
+  // Only an exact, settled, retryable call can trigger an early rescan. The
+  // normal recovery path rechecks the pointer and snapshot under its claim.
+  if (!active) return facts.state !== "failed" || extractionDue(facts).kind !== "launch";
   if (facts.giveup || facts.stopped || facts.state !== "succeeded") return true;
 
   const promotion = promoteVaultManifest(
@@ -836,19 +845,21 @@ function replaceVaultRequest(
 function removeVaultPointer(paths: MemoryVaultPaths, retiringId?: string): boolean {
   const path = vaultActiveVarsPath(paths);
   return withVaultClaim(spawnSync, path, () => {
+    let pointer: ActiveExtractionRequest | undefined;
     try {
-      const pointer = parseActiveExtractionRequest(JSON.parse(readFileSync(path, "utf8")));
+      pointer = parseActiveExtractionRequest(JSON.parse(readFileSync(path, "utf8")));
       if (retiringId !== undefined) {
         if (pointer?.requestId !== retiringId) return false;
       } else if (pointer) {
         const snapshot = readFileSync(vaultExecutionVarsPath(paths, pointer.requestId), "utf8");
-        if (parseVaultExtractRequest(JSON.parse(snapshot))?.requestId === pointer.requestId) return false;
+        if (parseVaultExtractRequest(JSON.parse(snapshot), paths.vaultRoot)?.requestId === pointer.requestId) return false;
       }
     } catch (error) {
       // Only a recovery scan may reclaim malformed or dangling state.
       if (retiringId !== undefined || (!(error instanceof SyntaxError)
         && (error as NodeJS.ErrnoException).code !== "ENOENT")) return false;
     }
+    if (retiringId === undefined && pointer && !retireVaultFiles(paths, pointer.requestId)) return false;
     unlinkSync(path);
     return true;
   }, "allow-missing");
@@ -977,7 +988,11 @@ function sendDueExtractionMessages(
         "## Extraction jobs ready",
         "",
         "**Action:** Start every `item.request` as a public background subagent call, unchanged exactly once. Start all calls together.",
-        "This is background maintenance. Do not narrate routine launches or successes. Preserve any pending user-facing answer; surface actionable failures.",
+        "Preserve the pending user answer. Keep routine background work and recoverable failures quiet. Surface only blockers requiring user action.",
+        ...(items.some(item => item.jobType === "vault-extract") ? [
+          "Own Vault recovery. Diagnose failed attempts and correct recoverable errors on the next root delivery. Never ask the user to request a retry or replay an old payload. After a failed attempt, let the turn finish so automatic recovery can run.",
+          "Do not claim publication from a worker message. The root verifies the matching post-merge receipt and promotes the frozen manifest. Respect stops and evidence blocks.",
+        ] : []),
         "",
         "**Jobs**",
         "",

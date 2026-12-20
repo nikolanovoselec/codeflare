@@ -802,7 +802,9 @@ Pi extraction is driven by `prompts/memory-agent-prompt.md` and `prompts/vault-e
 
 Clients that honor `display: false` hide new routine extraction launches and retries ([REQ-MEM-045](../../sdd/spec/memory.md#req-mem-045-hide-background-extraction-requests)) as well as routine successful native subagent notifications ([REQ-AGENT-216 AC3](../../sdd/spec/agents.md#req-agent-216-quiet-pi-subagent-defaults)). These messages remain in model context and the durable root transcript. Errors, stops, aborts, pending questions, resume refusals, workspace notices, run updates, and extraction GIVEUP remain visible. Existing transcript entries are not rewritten.
 
-The launch tells the agent to preserve any pending user answer, skip routine maintenance chatter and surface actionable failures. Each model-facing launch includes a job/delivery summary followed by pretty-printed `<extraction-items-json>` whose request items exactly match durable details metadata. Jobs ready for delivery share one launch.
+The agent preserves any pending answer and reports only blockers that require user action. After a failed Vault attempt it diagnoses the cause without asking the user to restart. The root [retries valid inputs or rescans invalid snapshots](../../sdd/spec/vault.md#req-vault-027-pi-vault-extraction-delivery-is-visible-and-transactional). A worker message alone never confirms publication.
+
+Each model-facing launch includes a job/delivery summary followed by pretty-printed `<extraction-items-json>` whose request items exactly match durable details metadata. Jobs ready for delivery share one launch.
 
 If Vault delivery fails or is deferred, memory and transcript trim can proceed without it. A rejected retry preserves the previous Vault attempt. If rollback fails, Pi warns and blocks Vault delivery until rollback succeeds. The running owner retries rollback at its next eligible check. Trimming has no separate trigger or follow-up. Its agent calls one local operation and receives compact size/status data, not transcript pages or full ancestry arrays. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::sendDueExtractionMessages -->
 

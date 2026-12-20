@@ -4,6 +4,10 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-20
+
+- REQ-VAULT-027, REQ-MEM-015: Recover invalid Vault snapshots automatically after failed delivery and keep recoverable attempts quiet.
+
 ## 2026-12-19
 
 - REQ-AGENT-200, REQ-AGENT-348: Immediately reconcile prerequisites and dependents on every task addition. Include late requests in the next authorized push and review.

@@ -1,6 +1,6 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { isAbsolute, join, relative, sep } from "node:path";
+import { isAbsolute, join, normalize, relative, sep } from "node:path";
 
 export const MEMORY_EVERY_N_PROMPTS = 20;
 export const VAULT_EVERY_N_PROMPTS = 20;
@@ -200,10 +200,13 @@ export function parseMemoryCaptureRequest(value: unknown): MemoryCaptureRequest 
   };
 }
 
-export function parseVaultExtractRequest(value: unknown): VaultExtractRequest | undefined {
+export function parseVaultExtractRequest(value: unknown, vaultRoot?: string): VaultExtractRequest | undefined {
   const candidate = record(value);
   if (candidate?.version !== 1 || !validRequestId(candidate.requestId)) return undefined;
   if (!Array.isArray(candidate.changedFiles) || candidate.changedFiles.some((path) => typeof path !== "string" || !isAbsolute(path) || !/\.md$/i.test(path))) return undefined;
+  if (new Set(candidate.changedFiles).size !== candidate.changedFiles.length
+    || candidate.changedFiles.some(path => path.includes("\0") || path.endsWith("/")
+      || path !== normalize(path) || (vaultRoot !== undefined && isVaultExcludedPath(vaultRoot, path)))) return undefined;
   const archived = record(candidate.archived);
   if (candidate.archived !== undefined && (!archived || !Object.keys(archived).length
     || Object.entries(archived).some(([name, hash]) => !/^\d{4}-\d{2}-\d{2}T[\w.+-]+\.md$/.test(name)

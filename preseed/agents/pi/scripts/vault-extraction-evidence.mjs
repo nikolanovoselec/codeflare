@@ -5,7 +5,7 @@ import {
   realpathSync, rmdirSync, rmSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, normalize, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import {
   EXTRACTION_MAX_TURNS, GRAPHIFY_NODE_METADATA, graphifyExtractionIssue, graphifyRecordIssue, isVaultExcludedPath, parseVaultExtractRequest, vaultAttemptId, vaultEvidenceSpoolRoot, vaultGraphRevision, vaultCandidateRevision, withVaultClaim,
 } from '../extensions/memory-vault-helpers.ts';
@@ -235,11 +235,9 @@ export function runVaultEvidence(args, { vaultRoot, tempRoot, emit, chunk, cache
   }
   if (operation === 'start' && args.length === 4) {
     const snapshot = readFileSync(second, 'utf8');
-    const request = parseVaultExtractRequest(JSON.parse(snapshot));
+    const request = parseVaultExtractRequest(JSON.parse(snapshot), vaultRoot);
     const reminder = Number(attemptId.split('.')[1] ?? 0);
-    if (!request || vaultAttemptId(request.requestId, reminder) !== attemptId || new Set(request.changedFiles).size !== request.changedFiles.length
-      || request.changedFiles.some((path) => path.includes('\0') || path.endsWith('/')
-        || path !== normalize(path) || isVaultExcludedPath(vaultRoot, path))) {
+    if (!request || vaultAttemptId(request.requestId, reminder) !== attemptId) {
       throw new Error('Invalid Vault extraction snapshot');
     }
     // Retire abandoned pages even when the audit fails. Never reach forward:
