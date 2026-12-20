@@ -906,7 +906,7 @@ export async function resolveManagedEnvironmentRelease(input: {
       // Only verified mismatches are reusable; nothing here authorizes activation.
       const minimumSequence = observedActive?.sequence ?? 1;
       const progressKey = `${input.stateKey}:history:${expectedRuntimeHash}:${minimumSequence}`;
-      const prior = input.requireFresh ? undefined : await input.kv.get(progressKey, 'json');
+      const prior = input.requireFresh ? undefined : await input.kv.get(progressKey, 'json').catch(() => undefined);
       const parsed = z.array(Hex64).max(MAX_RELEASE_HISTORY_PAGES * 100).safeParse(prior);
       const verifiedMismatches = new Set(parsed.success ? parsed.data : []);
       const mismatches: string[] = [];
@@ -933,7 +933,13 @@ export async function resolveManagedEnvironmentRelease(input: {
           if (!input.requireFresh && remaining === 0) {
             // A partial scan is not a completed attempt. Leave freshness and its
             // ETag untouched so a subsequent dashboard read can make progress.
-            await input.kv.put(progressKey, JSON.stringify(mismatches), { expirationTtl: 24 * 60 * 60 });
+            try {
+              await input.kv.put(progressKey, JSON.stringify(mismatches), { expirationTtl: 24 * 60 * 60 });
+            } catch {
+              // A concurrent checkpoint can hit KV's write limit. Retry from
+              // the last available checkpoint, never the incomplete scan's ETag.
+              return { active: observedActive, freshness: 'degraded', lastError: 'Compatible release progress could not be saved' };
+            }
             return { active: observedActive, freshness: 'degraded', lastError: 'Compatible release discovery in progress' };
           }
           try {
@@ -1091,7 +1097,12 @@ async function prepareManagedCacheMigration(input: {
   token: string;
   fetcher?: typeof fetch;
   now?: Date;
-}): Promise<{ config: ManagedEnvironmentConfig; migration?: ManagedCacheMigration }> {
+  requireFresh?: boolean;
+}): Promise<{
+  config: ManagedEnvironmentConfig;
+  migration?: ManagedCacheMigration;
+  resolved?: Awaited<ReturnType<typeof resolveManagedEnvironmentRelease>>;
+}> {
   const workerName = input.env.CLOUDFLARE_WORKER_NAME?.trim() || 'codeflare';
   const [legacyBucketName, cacheBucketName, storedMigration] = await Promise.all([
     getLegacyManagedReleaseCacheBucketName(input.accountId, workerName),
@@ -1132,8 +1143,11 @@ async function prepareManagedCacheMigration(input: {
     expectedRuntimeHash: PRESEED_RUNTIME_DEPENDENCY_HASH,
     fetcher: input.fetcher,
     now: input.now,
-    requireFresh: true,
+    requireFresh: input.requireFresh,
   });
+  // A degraded result may be the legacy KV fallback. It does not establish
+  // that the destination contains any bytes, even if an active pointer exists.
+  if (resolved.freshness !== 'fresh') return { config: input.config, resolved };
   if (!resolved.active) throw new Error('Recognizable managed release cache has no verified active release');
 
   const migration: ManagedCacheMigration = {
@@ -1143,7 +1157,7 @@ async function prepareManagedCacheMigration(input: {
     cleanupPending: true,
   };
   await input.env.KV.put(SETUP_KEYS.MANAGED_ENVIRONMENT_CACHE_MIGRATION, JSON.stringify(migration));
-  return { config: { ...input.config, cacheBucketName }, migration };
+  return { config: { ...input.config, cacheBucketName }, migration, resolved };
 }
 
 async function cleanupLegacyManagedCache(input: {
@@ -1496,6 +1510,7 @@ export async function resolveManagedEnvironment(input: {
 
   const stateKey = getManagedEnvironmentStateKey(config.configFingerprint);
   const state = await readFreshnessState(input.env.KV, stateKey);
+  const previousActive = state.active?.runtimeDependencyHash === PRESEED_RUNTIME_DEPENDENCY_HASH ? state.active : undefined;
   // Declared outside the try so the catch below can redact it: this error message is
   // persisted to KV and surfaced in the admin prefill.
   let storedPat = '';
@@ -1518,19 +1533,20 @@ export async function resolveManagedEnvironment(input: {
       token: storedPat,
       fetcher: input.fetcher,
       now: input.now,
+      requireFresh: input.requireFresh,
     });
     config = preparedMigration.config;
-    const cache = createR2ManagedReleaseCache({
-      env: input.env,
-      endpoint,
-      bucketName: config.cacheBucketName,
-      configFingerprint: config.configFingerprint,
-      fetcher: input.fetcher,
-    });
-    const resolved = await resolveManagedEnvironmentRelease({
+    // Migration has already spent this request's discovery budget.
+    const resolved = preparedMigration.resolved ?? await resolveManagedEnvironmentRelease({
       kv: input.env.KV,
       stateKey,
-      cache,
+      cache: createR2ManagedReleaseCache({
+        env: input.env,
+        endpoint,
+        bucketName: config.cacheBucketName,
+        configFingerprint: config.configFingerprint,
+        fetcher: input.fetcher,
+      }),
       repository: config.repository,
       repositoryId: config.repositoryId,
       token: storedPat,
@@ -1554,7 +1570,8 @@ export async function resolveManagedEnvironment(input: {
       configured: true,
       enabled: true,
       config,
-      active: resolved.active,
+      // A partial migration still reads from the legacy bucket, not the destination.
+      active: preparedMigration.resolved?.freshness === 'degraded' ? previousActive : resolved.active,
       freshness: resolved.freshness,
       ...(resolved.lastCheckedAt ? { lastCheckedAt: resolved.lastCheckedAt } : {}),
       ...(resolved.lastError ? { lastError: resolved.lastError } : {}),
@@ -1571,7 +1588,7 @@ export async function resolveManagedEnvironment(input: {
       configured: true,
       enabled: true,
       config,
-      ...(state.active?.runtimeDependencyHash === PRESEED_RUNTIME_DEPENDENCY_HASH ? { active: state.active } : {}),
+      ...(previousActive ? { active: previousActive } : {}),
       freshness: 'degraded',
       ...(state.lastCheckedAt ? { lastCheckedAt: state.lastCheckedAt } : {}),
       lastError: message,

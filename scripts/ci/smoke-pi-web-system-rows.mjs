@@ -3276,12 +3276,13 @@ const catchUpMarker = 'Bounded tail caught up';
 const privateCatchUpMessage = { role: 'user', entryId: 'bounded-catch-up', timestamp: Date.parse(created),
   content: [{ type: 'text', text: catchUpMarker }] };
 let privateSocketJoined = false;
+let savedLiveRows = [];
 const acknowledgedPrivateOutcome = { role: 'custom', customType: 'private-input.outcome', entryId: 'private-test-outcome',
   display: true, content: 'Private input outcome acknowledged', details: { requestId: privateRequest.requestId, status: 'saved' } };
 // Catch-up appends a row without moving the overlapping snapshot entries.
 const currentPrivateTail = () => [...privateTail,
   ...(notifiedPrivateInput ? [acknowledgedPrivateOutcome] : []),
-  ...(privateSocketJoined ? [privateCatchUpMessage] : [])];
+  ...(privateSocketJoined ? [privateCatchUpMessage] : []), ...savedLiveRows];
 const { WebSocketServer } = stockRequire('ws');
 const triageSockets = new WebSocketServer({ noServer: true });
 const triageReport = { role: 'custom', customType: 'pr-boundary-triage-report', entryId: 'triage-report',
@@ -3594,7 +3595,7 @@ const server = createServer(async (req, res) => {
     const tail = currentPrivateTail();
     const page = privateHistoryFixture && snapshot === bound && prefix === attachment ?
       { messages: tail, start: 1, total: tail.length + 1 } : { messages, start: 0, total: messages.length };
-    res.end(JSON.stringify({ page, status, seq: includesReport ? 9 : 0, partial: null }));
+    res.end(JSON.stringify({ page, status, seq: includesReport ? 9 : savedLiveRows.length ? 5 : 0, partial: null }));
     return;
   }
   if (reviewTriageFixture && prefix === attachment && req.method === 'POST'
@@ -6287,9 +6288,13 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       const wheel = ({ x, y }, deltaY) => send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY });
       const prompt = { role: 'user', content: [{ type: 'text', text: 'Prompt during history load' }] };
       const answer = { role: 'assistant', streamId: 'live-history-answer', content: [{ type: 'text', text: 'Reply during history load' }] };
-      const live = (type, seq, message) => {
-        for (const socket of triageSockets.clients) socket.send(JSON.stringify({ type, seq, message }));
+      const partial = 'Reply during';
+      const live = (type, seq, fields) => {
+        for (const socket of triageSockets.clients) socket.send(JSON.stringify({ type, seq, ...fields }));
       };
+      const assertPair = (texts, reply) => assert.deepEqual(
+        texts.filter(text => [prompt.content[0].text, partial, answer.content[0].text].includes(text)),
+        [prompt.content[0].text, reply], 'one prompt followed by one reply');
       const checkEarlier = async ({ retryWithEvents = false } = {}) => {
         await until('sparse history requests the earlier page without a swipe or click', () => earlierPage.requests, Boolean);
         assert.equal(earlierPage.requests, 1);
@@ -6324,9 +6329,11 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           return settled;
         });
         if (retryWithEvents) {
-          live('message.append', 1, prompt);
-          live('message.end', 2, prompt);
-          await until('live prompt renders before the earlier page', messages, texts => texts.includes(prompt.content[0].text));
+          live('message.append', 1, { message: prompt });
+          live('message.end', 2, { message: prompt });
+          live('assistant.start', 3, { message: { ...answer, content: [] } });
+          live('assistant.delta', 4, { streamId: answer.streamId, text: partial });
+          assertPair(await until('partial reply before prepend', messages, texts => texts.includes(partial)), partial);
         }
         earlierPage.resolve();
         await until('earlier page precedes the bounded tail', messages, texts => {
@@ -6336,16 +6343,21 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
             && texts.lastIndexOf('Latest bounded page') === tail;
         });
         await afterRender();
-        if (retryWithEvents) {
-          // Neither row exists in the fixture snapshot: a refresh cannot rescue a dropped echo.
-          live('message.end', 3, answer);
-          const texts = await until('reply renders after the prepend', messages, rows => rows.includes(answer.content[0].text));
-          assert.deepEqual(texts.filter(text => text === prompt.content[0].text || text === answer.content[0].text),
-            [prompt.content[0].text, answer.content[0].text], 'live prompt stays above its reply exactly once');
-        }
         const after = await readingPosition();
         assert.ok(after.visible && Math.abs(after.offset - before.offset) <= 1,
           `Prepending moved the visible reply: ${JSON.stringify({ before, after })}`);
+        if (retryWithEvents) {
+          // Until both live assertions pass, no snapshot can supply the pair.
+          assertPair(await messages(), partial);
+          live('message.end', 5, { message: answer });
+          const finalText = answer.content[0].text;
+          assertPair(await until('completed reply after prepend', messages, rows => rows.includes(finalText)), finalText);
+          const marker = 'Saved live pair caught up';
+          savedLiveRows = [{ ...prompt, entryId: 'live-user' }, { ...answer, entryId: 'live-assistant' },
+            { role: 'user', entryId: 'live-snapshot', content: [{ type: 'text', text: marker }] }];
+          await page(`document.querySelector('pi-web-app').refreshSelectedTranscript()`);
+          assertPair(await until('saved pair reconciled', messages, rows => rows.includes(marker)), finalText);
+        }
       };
       milestone = 'checking earlier history before reload';
       await checkEarlier();
@@ -6382,6 +6394,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       earlierPage?.resolve();
       earlierPage = undefined;
       privateHistoryFixture = false;
+      savedLiveRows = [];
       privateSocketJoined = false;
       for (const socket of triageSockets.clients) socket.terminate();
     }
@@ -7148,7 +7161,14 @@ try {
       browserClosed.then(({ code, signal }) => {
         throw Error(`Chromium exited before the fixtures completed (${code ?? signal}); ${diagnostics()}`);
       }),
-      new Promise((_, reject) => browser.once('error', reject)),
+      new Promise((_, reject) => {
+        browser.once('error', reject);
+        // Keep listeners through teardown: killing Chromium can reset its pipes
+        // after the phase has already failed. Never replace that first failure.
+        for (const pipe of browser.stdio.slice(2)) {
+          pipe.on('error', cause => reject(Error(`Chromium pipe failed; ${diagnostics()}`, { cause })));
+        }
+      }),
     ]);
     assert.equal(await runPhase('stock SYSTEM row fixture', () => browserResult), 'pass', 'stock SYSTEM row fixture');
   }, closeBrowser, fixtureStartup);
