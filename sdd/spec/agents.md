@@ -434,8 +434,8 @@ These compatibility anchors resolve dated changelog references to retired review
 
 **Acceptance Criteria:**
 
-1. With Validator paused, apply a correction to the same active Todo, carrying forward unaffected requirements, checks, deliverables and verified decisions, including automatic provenance. <!-- @impl: preseed/agents/pi/skills/rpiv-todo/SKILL.md::Changes during execution --> <!-- @impl: preseed/agents/pi/skills/rpiv-todo/SKILL.md::Validator in Default and Advanced --> <!-- @manual: Compare the amended ID and retained obligations and decisions with the original request. -->
-2. Immediately create a separate Todo for each new outcome during active work, however small, without interrupting the current task unless the user reprioritizes it. <!-- @impl: preseed/agents/pi/skills/rpiv-todo/SKILL.md::Changes during execution --> <!-- @manual: Observe the new ID and continued work on the original task. -->
+1. With Validator paused, confirm local proof is feasible before correcting the same active Todo. Preserve unaffected requirements, checks, deliverables and verified decisions, including automatic provenance. <!-- @impl: preseed/agents/pi/skills/rpiv-todo/SKILL.md::Changes during execution --> <!-- @impl: preseed/agents/pi/skills/rpiv-todo/SKILL.md::Validator in Default and Advanced --> <!-- @impl: preseed/agents/pi/skills/rpiv-todo/SKILL.md::Before creating or changing a task --> <!-- @manual: Check local proof feasibility and compare the amended ID and retained obligations and decisions with the original request. -->
+2. During active work, immediately check local proof feasibility and create a separate Todo for each new outcome, however small, including each batch item. Continue current work unless the user reprioritizes it. <!-- @impl: preseed/agents/pi/skills/rpiv-todo/SKILL.md::Changes during execution --> <!-- @impl: preseed/agents/pi/skills/rpiv-todo/SKILL.md::Before creating or changing a task --> <!-- @manual: Check offline proof for each batch item and observe new IDs and continued work on the original task. -->
 3. For “execute all open tasks”, consult the live list at handoffs and before finishing so later additions and reopened tasks remain in scope. <!-- @impl: preseed/agents/pi/skills/rpiv-todo/SKILL.md::Changes during execution --> <!-- @manual: Observe task selection and completion without intervention after activation. -->
 4. Include additions in the next authorized push and review unless the user explicitly separates them. <!-- @impl: preseed/agents/pi/skills/rpiv-todo/SKILL.md::Changes during execution --> <!-- @manual: Trace a late request to the next pushed revision and review. -->
 5. Before pushing, compare live tasks with outgoing commits and outstanding changes. <!-- @impl: preseed/agents/pi/skills/pr-workflow/SKILL.md::Session handover before a push (Advanced Pi only) --> <!-- @manual: Leave a requested file untracked and confirm the push waits for its inclusion. -->
@@ -444,7 +444,7 @@ These compatibility anchors resolve dated changelog references to retired review
 
 **Constraints:**
 
-- Before creating or amending each Todo, choose locally available, meaningful evidence. Validator never depends on external results, even for delivery. The agent verifies remote gates separately. <!-- @impl: preseed/agents/pi/skills/rpiv-todo/SKILL.md::Before creating or changing a task --> <!-- @manual: Check an offline batch and a delivery task with no external evidence. -->
+- Validator requires only meaningful local evidence, even for delivery tasks. <!-- @impl: preseed/agents/pi/skills/rpiv-todo/SKILL.md::Before creating or changing a task --> <!-- @manual: Check an offline batch and a delivery task with no external evidence. -->
 - Respect explicit scope, dependencies and stops.
 - Validator does not select the next task.
 

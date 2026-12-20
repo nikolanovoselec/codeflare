@@ -47,8 +47,8 @@ Create independent tasks together with the public `tasks` array:
 
 ```json
 {"action":"create","tasks":[
-  {"subject":"Draft outline","metadata":{"validation":{"files":["outline.md"],"criteria":[{"id":"topics","requirement":"Cover each requested topic once","edges":["overlap"],"check":"cat outline.md"}]}}},
-  {"subject":"Define terms","metadata":{"validation":{"files":["terms.md"],"criteria":[{"id":"terms","requirement":"Define each requested term","edges":["aliases"],"check":"cat terms.md"}]}}}
+  {"subject":"Draft outline","metadata":{"validation":{"files":["outline.md"],"criteria":[{"id":"topics","requirement":"Give backup and restore one section each","edges":["Cover shared prerequisites once, not in both sections"],"check":"cat outline.md"}]}}},
+  {"subject":"Define terms","metadata":{"validation":{"files":["terms.md"],"criteria":[{"id":"terms","requirement":"Define snapshot and backup in separate entries","edges":["List point-in-time copy as an alias for snapshot, not a third entry"],"check":"cat terms.md"}]}}}
 ]}
 ```
 
