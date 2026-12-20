@@ -5506,17 +5506,18 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         const wait = renderer?.shadowRoot?.querySelector('[role="status"]');
         if (!prose?.checkVisibility() || !wait?.checkVisibility() || !before || !after
             || [...renderer.shadowRoot.querySelectorAll('button')].some(button => button.checkVisibility())) return false;
-        const row = renderer.closest('article');
         const same = (a, b, properties) => properties.every(key => getComputedStyle(a)[key] === getComputedStyle(b)[key]);
         const bounds = node => node.getBoundingClientRect();
         const near = (a, b) => Math.abs(a - b) < 1;
-        return same(row, reply, ['borderLeft', 'backgroundColor', 'borderRadius'])
-          && getComputedStyle(row).borderLeftWidth === '2px'
+        const style = getComputedStyle(wait);
+        return same(wait, reply, ['borderLeft', 'backgroundColor', 'borderRadius'])
+          && style.borderLeftWidth === '2px'
           && same(wait, prose, ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'color', 'textAlign'])
-          && near(bounds(row).width, bounds(reply).width) && near(bounds(wait).left, bounds(prose).left)
-          && near(bounds(wait).top - bounds(row).top, bounds(prose).top - bounds(reply).top)
-          && near(bounds(row).bottom - bounds(wait).bottom, bounds(reply).bottom - bounds(prose).bottom)
-          && near(bounds(row).top - bounds(before).bottom, 8) && near(bounds(after).top - bounds(row).bottom, 8);
+          && near(bounds(wait).width, bounds(reply).width)
+          && near(bounds(wait).left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft), bounds(prose).left)
+          && near(parseFloat(style.paddingTop), bounds(prose).top - bounds(reply).top)
+          && near(parseFloat(style.paddingBottom), bounds(reply).bottom - bounds(prose).bottom)
+          && near(bounds(wait).top - bounds(before).bottom, 8) && near(bounds(after).top - bounds(wait).bottom, 8);
       })()`), Boolean);
       const assistantEdge = await page(`getComputedStyle(${appRoot}.querySelector('chat-view').shadowRoot
         .querySelector('article[data-speaker="assistant"]')).borderLeftColor`);
@@ -5535,6 +5536,41 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           && !/Do not look|the human sees|Routine work finished/.test(visible[0].innerText)
           && !root.querySelector('details.event-group')?.checkVisibility();
       })()`), Boolean);
+      // The maintenance tool supplies an ordinary Events row for comparison.
+      const verifyFlatEvents = async label => {
+        await press(eventsToggle);
+        await afterRender();
+        await page(`(() => {
+          const root = ${appRoot}.querySelector('chat-view').shadowRoot;
+          const ordinary = root.querySelector('details.event-group > summary');
+          const status = [...root.querySelectorAll('pi-web-transcript-renderer')]
+            .map(host => host.shadowRoot?.querySelector('[role="status"]')).find(Boolean);
+          const events = status.nextElementSibling;
+          const summary = events.querySelector('summary');
+          const host = status.getRootNode().host;
+          const shell = host.closest('article');
+          const bounds = node => node.getBoundingClientRect();
+          if (!ordinary?.checkVisibility() || !summary?.checkVisibility() || getComputedStyle(shell).borderLeftWidth !== '0px') {
+            throw Error('Workflow Events must be visible outside the speaker edge');
+          }
+          for (const open of [false, true]) {
+            events.open = open;
+            if (Math.abs(bounds(summary).left - bounds(ordinary).left) > 1
+              || bounds(summary).top < bounds(status).bottom
+              || Math.abs(bounds(events).width - bounds(ordinary.parentElement).width) > 1
+              || host.querySelector('tool-execution-view').checkVisibility() !== open) {
+              throw Error('Workflow Events must align with ordinary Events and disclose only their own tool: open=' + open);
+            }
+          }
+        })()`);
+        await press(eventsToggle);
+        await until(label + ' stays visible when its expanded Events are hidden', () => page(`(() => {
+          const root = ${appRoot}.querySelector('chat-view').shadowRoot;
+          const status = root.querySelector('.codeflare-result-renderer').shadowRoot.querySelector('[role="status"]');
+          return status.checkVisibility() && !status.nextElementSibling.querySelector('summary').checkVisibility();
+        })()`), Boolean);
+      };
+      await verifyFlatEvents('Loop wait');
       // A paused Loop returns a successful tool result, but no confirmed wait.
       await page(`(async () => {
         const view = ${appRoot}.querySelector('chat-view');
@@ -5572,7 +5608,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           if (outcomes.length !== 1 || !outcome.textContent.includes(${JSON.stringify(label)})
             || !outcome.textContent.includes(${JSON.stringify(detail)}) || outcome.querySelector('checkout')) return false;
           const renderer = outcome.getRootNode();
-          const edge = getComputedStyle(renderer.host.closest('article'));
+          const edge = getComputedStyle(outcome);
           return edge.borderLeftWidth === '2px' && edge.borderLeftColor === ${JSON.stringify(assistantEdge)}
             && ![...renderer.querySelectorAll('button')].some(button => button.checkVisibility())
             && !root.querySelector('details.event-group')?.checkVisibility();
@@ -5584,6 +5620,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
             status: 'success', resultText: 'Routine maintenance finished' }] }]`);
         await afterRender();
         await until(label + ' survives restored history and maintenance', visibleOutcome, Boolean);
+        await verifyFlatEvents(label);
       }
     } finally {
       await page(`(async () => {

@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-20
 
+- REQ-AGENT-343: Keep Loop and Goal Events aligned with ordinary Events outside the reply’s gray edge, whether collapsed or expanded.
+
 - REQ-AGENT-222, REQ-AGENT-336, REQ-OPS-025 and REQ-OPS-178: Smart Memory owns local SQLite access and pauses on invalid settings. Shadow Pins qualifies it alongside Smart Compact and Smart Session.
 
 - REQ-MEM-035, REQ-MEM-046 and REQ-MEM-047: Qualify Hermes 0.14.1 streaming and child tool boundaries. Refresh only the bound transcript on first use and preserve learned skill metadata during edits.
