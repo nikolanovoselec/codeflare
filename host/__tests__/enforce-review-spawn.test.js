@@ -255,6 +255,8 @@ describe('Claude current-round completion enforcement', () => {
       const result = stop(fx);
       assert.equal(result.status, 2);
       assert.match(result.stderr, /Review complete for repo:feature\. Remediation:/);
+      assert.match(result.stderr, /Combine authorized additions and accepted fixes in the very next push/);
+      assert.match(result.stderr, /If neither exists, do not edit, commit or push/);
       assert.equal(markerStatus(fx), 'complete');
     }
   });

@@ -66,7 +66,7 @@ describe('Storage Browser row content', () => {
     expect(getByTestId('folder-workspace')).toHaveTextContent(/^~\/Workspace\/workspace\s*1\s*\|\s*220 B$/);
   });
 
-  it('REQ-STOR-264 AC2: only an exact complete prefix shows count and size, including a confirmed empty folder', async () => {
+  it.each([false, true])('REQ-STOR-264 AC2: only an exact complete prefix shows count and size, including a confirmed empty folder (standalone=%s)', async standalone => {
     const stats = {
       bucketName: 'owner', totalFiles: 6, totalFolders: 3, totalSizeBytes: 1024 ** 3,
       folderTotals: {
@@ -75,7 +75,7 @@ describe('Storage Browser row content', () => {
       },
     };
     vi.spyOn(storageApi, 'getStats').mockResolvedValueOnce(stats);
-    const { getByTestId, getByTitle, queryByRole } = render(() => <FileList {...makeProps({
+    const { getByTestId, getByTitle, queryByRole } = render(() => <FileList standalone={standalone} {...makeProps({
       objects: [], prefixes: ['docs/', 'Docs/', 'doc/', 'empty/'],
     })} />);
     expect(getByTestId('folder-docs')).not.toHaveTextContent(/\||\d/);
@@ -83,7 +83,8 @@ describe('Storage Browser row content', () => {
     expect(getByTestId('folder-docs')).toHaveTextContent(/5\s*\|\s*1 GB$/);
     expect(getByTestId('folder-Docs')).toHaveTextContent(/1\s*\|\s*0 B$/);
     expect(getByTitle('5 files including subfolders; 1 GB stored')).toBeVisible();
-    expect(queryByRole('button')).not.toBeInTheDocument();
+    if (standalone) expect(getByTestId('folder-docs')).toHaveTextContent(/^~\/docs\s*5\s*\|\s*1 GB$/);
+    else expect(queryByRole('button')).not.toBeInTheDocument();
     expect(getByTestId('folder-empty')).toHaveTextContent(/^~\/empty\s*0\s*\|\s*0 B$/);
     expect(getByTestId('folder-doc')).toHaveTextContent(/^~\/doc$/);
   });
@@ -102,12 +103,12 @@ describe('Storage Browser row content', () => {
     expect(getByTestId(`file-${name}`).textContent?.replace(/\s/g, '')).toBe(`${name}${label}`.replace(/\s/g, ''));
   });
 
-  it('keeps standalone folder names, paths, one-decimal file sizes and modification times', () => {
+  it('keeps standalone paths, one-decimal file sizes and modification times', () => {
     const { getByTestId } = render(() => <FileList standalone {...makeProps({
       objects: [{ key: 'photo.jpeg', size: 1500, lastModified: new Date().toISOString() }],
       prefixes: ['Documentation/'],
     })} />);
-    expect(getByTestId('folder-Documentation')).toHaveTextContent(/^Documentation\s*~\/Documentation$/);
+    expect(getByTestId('folder-Documentation')).toHaveTextContent(/^~\/Documentation$/);
     expect(getByTestId('file-photo.jpeg')).toHaveTextContent(/^photo\.jpeg\s*1\.5 KB\s*just now$/);
   });
 
@@ -124,7 +125,7 @@ describe('Storage Browser row content', () => {
     const folderBox = folder.getByRole('checkbox', { name: /Reports/ });
     for (const [box, content] of [
       [fileBox, [file.getByText(name), file.getByText('298 KB'), file.getByText(/just now/)]],
-      [folderBox, [folder.getByText('Reports'), folder.getByText('~/Uploads/Reports')]],
+      [folderBox, [folder.getByText('~/Uploads/Reports')]],
     ] as const) {
       expect(box).toBeEnabled();
       expect(box).not.toBeChecked();

@@ -220,7 +220,9 @@ else
 Do not reuse prior results:
 $LANE_COMMANDS
 $CI_DIRECTIVE
-Issue all required reviewer calls together. Each command is background. After final launch, end turn. Wait for terminal evidence from all required reviewers and from exact-head CI when the plan requires it, then publish exactly one canonical triage table:
+Issue all required reviewer calls together. Each command is background. After final launch, end turn.
+On subsequent turns, do not defer open work. Immediately implement and test ready, authorized tasks in isolation while review or CI runs. Keep the reviewed checkout clean through triage and acknowledgement.
+Wait for terminal evidence from all required reviewers and from exact-head CI when the plan requires it, then publish exactly one canonical triage table:
 | FINDING | VALIDITY | PROPOSED FIX | PROPORTIONALITY | MINIMAL DECISION |
 |---|---|---|---|---|
 CI failure or timeout uses FINDING Exact-head CI and PROPOSED FIX CI_RESULT failure or CI_RESULT timeout.

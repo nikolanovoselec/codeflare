@@ -6,7 +6,7 @@ import { formatRelativeTime, formatSize } from '../../lib/format';
 import { isTouchDevice } from '../../lib/mobile';
 import Icon from '../Icon';
 import Button from '../ui/Button';
-import { mdiFileDocumentOutline, mdiFolderOutline, mdiTrainCarContainer } from '@mdi/js';
+import { mdiFileDocumentOutline, mdiFolderOutline } from '@mdi/js';
 import { SpecialFolder, getSpecialFolder } from '../../lib/special-folders';
 import { getViewUrl } from '../../api/storage';
 
@@ -103,6 +103,8 @@ const FileList: Component<FileListProps> = (props) => {
           const rawName = prefix.split('/').filter(Boolean).pop() || prefix;
           const special = getSpecialFolder(prefix);
           const name = special?.label ?? rawName;
+          const path = folderShortPath(prefix);
+          const pathId = special ? `special-folder-path-${special.id}` : `folder-path-${rawName}`;
           const checkbox = selectionBox(`p:${prefix}`, name, () => props.selectedPrefixSet().has(prefix));
           return (
             <div
@@ -118,11 +120,7 @@ const FileList: Component<FileListProps> = (props) => {
               }}
             >
               {!props.standalone && checkbox}
-              <Show when={props.standalone}>
-                <Icon path={mdiFolderOutline} size={19} class="storage-item-icon" aria-hidden="true" />
-                <button type="button" class="storage-item-name" tabIndex={props.selectionModeEnabled() ? -1 : 0}>{name}</button>
-              </Show>
-              <Show when={special} keyed fallback={!props.standalone && <Icon path={mdiFolderOutline} size={16} class="storage-item-icon" />}>
+              <Show when={special} keyed fallback={<Icon path={mdiFolderOutline} size={props.standalone ? 19 : 16} class="storage-item-icon" aria-hidden="true" />}>
                 {(sf: SpecialFolder) => (
                   <button
                     type="button"
@@ -135,17 +133,17 @@ const FileList: Component<FileListProps> = (props) => {
                       props.setOpenSpecialTooltip(props.openSpecialTooltip() === prefix ? null : prefix);
                     }}
                   >
-                    <Icon path={props.standalone ? mdiTrainCarContainer : mdiFolderOutline} size={props.standalone ? 14 : 16} />
+                    <Icon path={mdiFolderOutline} size={props.standalone ? 19 : 16} />
                   </button>
                 )}
               </Show>
-              <span
-                ref={revealOverflow}
-                class="storage-item-folder-meta"
-                data-testid={special ? `special-folder-path-${special.id}` : `folder-path-${rawName}`}
-              >{folderShortPath(prefix)}</span>
-              {props.standalone && checkbox}
-              <Show when={!props.standalone && prefix.endsWith('/') ? storageStore.stats?.folderTotals?.[prefix] : undefined}>
+              <Show when={props.standalone} fallback={
+                <span ref={revealOverflow} class="storage-item-folder-meta" data-testid={pathId}>{path}</span>
+              }>
+                <button type="button" ref={revealOverflow} class="storage-item-folder-meta" data-testid={pathId}
+                  tabIndex={props.selectionModeEnabled() ? -1 : 0}>{path}</button>
+              </Show>
+              <Show when={prefix.endsWith('/') ? storageStore.stats?.folderTotals?.[prefix] : undefined}>
                 {(total) => (
                   <span class="storage-folder-totals"
                     title={`${total().count} files including subfolders; ${formatSize(total().sizeBytes)} stored`}>
@@ -155,6 +153,7 @@ const FileList: Component<FileListProps> = (props) => {
                   </span>
                 )}
               </Show>
+              {props.standalone && checkbox}
               <Show when={props.openSpecialTooltip() === prefix ? special : null} keyed>
                 {(sf: SpecialFolder) => (
                   <span class="workspace-sync-tooltip" data-testid={`special-folder-tooltip-${sf.id}`}>

@@ -144,6 +144,8 @@ test('REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed 
     await prompt(runtime.session, 2);
     assert.ok(deliveredContinuations.size > 0);
     for (const body of deliveredContinuations) {
+      assert.match(body, /Immediately implement and test ready, authorized tasks in isolation while review or CI runs/);
+      assert.match(body, /Only if no work can proceed and you are waiting on PR reviewers/);
       assert.match(body, /waiting on PR reviewers or exact-head CI.*call todo_loop_block once.*Wait for the next completion notification or human reply.*Do not poll, relaunch, or post an unchanged status/);
     }
     await runtime.session.prompt('/loop pause');

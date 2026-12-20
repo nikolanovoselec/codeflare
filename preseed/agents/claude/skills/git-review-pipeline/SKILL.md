@@ -24,6 +24,8 @@ Run every emitted `run-review-lane.sh` Bash command unchanged and in the backgro
 
 When the directive includes CI, launch its exact background `ci-monitor` Agent immediately after reviewer calls. Do not wait first. End the turn after the final launch. Never poll or duplicate in-flight work.
 
+Immediately implement and test ready, authorized tasks in isolation while review or CI runs. Keep the reviewed checkout clean through triage and acknowledgement. Use a detached worktree for the reviewed repository, not a new delivery branch. Never wait for a clean round to start user work.
+
 ## Joint triage and Remediation
 
 Wait for every required headless lane and required exact-head CI result. Publish one tool-free canonical table after terminal evidence:
@@ -37,7 +39,7 @@ Use the cheapest independent check of evidence, scope, and impact. Judge validit
 
 Make no mutation in the triage turn. The Stop hook inspects only transcript bytes after the current SessionStart offset, revalidates the exact identity, writes completion, and emits the separate Remediation reminder.
 
-In Remediation, stop if the checkout no longer matches the reviewed PR head branch and commit. Root alone applies, commits and pushes only accepted fixes directly on that branch without renewed consent. For `feature` → `develop`, push to `feature`; for `develop` → `main`, push to `develop`. Never create a separate branch or PR, merge or make an empty commit.
+In Remediation, stop if the checkout no longer matches the reviewed PR head branch and commit. Check the live task list and user instructions. Root alone integrates authorized additions and accepted review fixes, verifies the complete batch, commits and pushes once on that branch without renewed consent. Never push fixes first. With no fixes, ship authorized additions alone. With neither, do nothing. Respect user holds or separation. For `feature` → `develop`, push to `feature`; for `develop` → `main`, push to `develop`. Never create a separate branch or PR, merge or make an empty commit.
 
 Stopped or failed work advances the ephemeral offset and emits no missing-work directive. Reload clears active coordination. The next delivery emits a fresh plan; the next non-delivery exposure asks again and replans. Never read, write, migrate, or delete legacy `.git/sdd-review-*` state.
 

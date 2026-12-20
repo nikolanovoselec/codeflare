@@ -1738,9 +1738,12 @@ try {
       if (word.scrollWidth > word.clientWidth + 1) throw Error('Clipped loader title: ' + family);
     }
   }
-  // REQ-AGENT-346 AC6 / REQ-SETUP-034 AC4–5: measure the same word in
+  // REQ-AGENT-346 AC6 / REQ-SETUP-034 AC4 / REQ-SETUP-037 AC5: measure the same word in
   // Terminal's button row and Vibe's portal with the deployed font sheet.
   function verifyButtonLabelTypography(doc) {
+    const base = doc.createElement('style');
+    base.textContent = ${JSON.stringify(appBaseCss)};
+    doc.head.prepend(base);
     const terminal = doc.body.appendChild(doc.createElement('div'));
     terminal.className = 'floating-terminal-buttons';
     terminal.innerHTML = '<div class="floating-btn-row"><span class="floating-btn-label visible">VALIDATOR</span></div>';
@@ -1750,21 +1753,30 @@ try {
     vibe.innerHTML = '<span class="floating-btn-label visible">Validator</span>';
     const reference = terminal.querySelector('span');
     const hint = vibe.querySelector('span');
-    for (const [id, family] of [['system', 'system-ui'], ['georgia', 'Georgia'], ['inter', 'Brand Inter'], ['', 'JetBrains Mono']]) {
+    for (const [id, family, scale] of [['system', 'system-ui', 80], ['georgia', 'Georgia', 100],
+      ['inter', 'Brand Inter', 110], ['', 'JetBrains Mono', 120], ['', 'JetBrains Mono', 90]]) {
+      if (scale === 90) delete doc.documentElement.dataset.brandScale;
+      else doc.documentElement.dataset.brandScale = String(scale);
       if (id) doc.documentElement.dataset.brandFont = id;
       else delete doc.documentElement.dataset.brandFont;
       const style = doc.defaultView.getComputedStyle(reference);
       const actual = doc.defaultView.getComputedStyle(hint);
-      if (!style.fontFamily.includes(family) || style.fontSize !== '11px' || style.fontWeight !== '500' ||
-          style.lineHeight !== '16.5px' || style.color !== 'rgb(255, 255, 255)' || style.backgroundColor !== 'rgba(0, 0, 0, 0.8)' ||
-          style.padding !== '2px 8px' || style.borderRadius !== '4px' || hint.innerText !== reference.innerText ||
+      const body = doc.defaultView.getComputedStyle(doc.body);
+      if (!style.fontFamily.includes(family) || style.fontFamily !== body.fontFamily || style.fontSize !== body.fontSize ||
+          Math.abs(parseFloat(style.fontSize) - 14 * scale / 100) > 0.01 || style.fontWeight !== body.fontWeight ||
+          style.lineHeight !== body.lineHeight || style.color !== 'rgb(255, 255, 255)' || style.backgroundColor !== 'rgba(0, 0, 0, 0.8)' ||
+          Math.abs(parseFloat(style.paddingTop) - 2 * scale / 100) > 0.01 ||
+          Math.abs(parseFloat(style.paddingLeft) - 8 * scale / 100) > 0.01 ||
+          style.borderRadius !== '4px' || hint.innerText !== 'VALIDATOR' || hint.innerText !== reference.innerText ||
           reference.getBoundingClientRect().width !== hint.getBoundingClientRect().width ||
           reference.getBoundingClientRect().height !== hint.getBoundingClientRect().height ||
           ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'color', 'backgroundColor', 'padding', 'borderRadius',
             'boxShadow', 'transition', 'opacity', 'pointerEvents'].some(key => style[key] !== actual[key])) {
-        throw Error('Vibe and Terminal labels must match at 11px with the configured interface font: ' + family);
+        throw Error('Vibe and Terminal labels must match scaled workspace text: ' + family);
       }
     }
+    delete doc.documentElement.dataset.brandScale;
+    base.remove();
     terminal.remove();
     vibe.remove();
   }
@@ -1835,7 +1847,7 @@ try {
     const actions = ['Sync now', 'Hidden', 'Select', 'New folder', 'Upload', 'Refresh'];
     storage.innerHTML = '<style>:where(.storage-panel *){box-sizing:border-box;margin:0;padding:0;font-family:inherit;scrollbar-width:thin}'
       + ':where(.storage-panel button){font-size:inherit;color:inherit;background:none;border:0}</style>'
-      + '<div class="storage-browser"><header class="storage-panel-header"><h2 class="storage-panel-title">' + icon + 'Storage</h2>'
+      + '<div class="storage-browser"><header class="storage-panel-header"><h2 class="storage-panel-title">' + icon + 'Storage Browser</h2>'
       + '<button class="storage-icon-btn">↑</button><nav class="storage-breadcrumbs"><button class="breadcrumb-item">Uploads</button></nav></header>'
       + '<div class="storage-browser-header"><div class="storage-actions">'
       + actions.map(label => '<button class="storage-icon-btn">' + icon + '<span>' + label + '</span></button>').join('')
@@ -1909,10 +1921,15 @@ try {
     const checkbox = '<input type="checkbox" class="storage-item-checkbox">';
     const selectable = file.replace('</div>', checkbox + '</div>');
     const photo = selectable.replace('Getting Started.md', 'Screenshot_20261218_112743_Samsung Browser.jpg');
-    const folder = '<div class="storage-item storage-item--folder"><button class="storage-item-name">Reports</button>'
-      + '<span class="storage-item-folder-meta">~/Uploads/Reports</span>' + checkbox + '</div>';
+    const folder = '<div class="storage-item storage-item--folder"><svg class="storage-item-icon" width="19" height="19"></svg>'
+      + '<button class="storage-item-folder-meta">~/Uploads/Reports</button>'
+      + '<span class="storage-folder-totals"><span>555</span><span aria-hidden="true">|</span><span class="storage-item-size">72.25 MB</span></span>' + checkbox + '</div>';
     zone.innerHTML = folder + photo + selectable.repeat(30);
     zone.scrollTop = 0;
+    const totals = zone.querySelector('.storage-folder-totals');
+    if (box(zone.querySelector('.storage-item-folder-meta')).right > box(totals).left || totals.scrollWidth > totals.clientWidth + 1) {
+      throw Error(width + ': folder path must leave count and size visible');
+    }
     const firstBoxes = [...zone.querySelectorAll('input')].slice(0, 2);
     for (const check of firstBoxes) {
       check.checked = true;

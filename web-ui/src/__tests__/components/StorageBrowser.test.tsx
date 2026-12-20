@@ -263,7 +263,7 @@ describe('StorageBrowser / REQ-STOR-016 (standalone and Dashboard R2 browsing)',
         <StoragePanel anchorRef={trigger} isOpen={open()} onClose={() => setOpen(false)} onStorageEntry={onStorageEntry} />
       </>);
       fireEvent.click(trigger);
-      return within(screen.getByRole('dialog', { name: 'Storage' }));
+      return within(screen.getByRole('dialog', { name: 'Storage Browser' }));
     }
 
     function expectNoSelection() {
@@ -273,7 +273,7 @@ describe('StorageBrowser / REQ-STOR-016 (standalone and Dashboard R2 browsing)',
     }
 
     function selectionActions(count: number) {
-      const dialog = within(screen.getByRole('dialog', { name: 'Storage' }));
+      const dialog = within(screen.getByRole('dialog', { name: 'Storage Browser' }));
       const list = dialog.getByTestId('storage-drop-zone');
       const summary = dialog.getByText(`${count} selected`);
       const download = dialog.getByRole('button', { name: /^Download\b/i });
@@ -301,7 +301,7 @@ describe('StorageBrowser / REQ-STOR-016 (standalone and Dashboard R2 browsing)',
       document.head.append(styles);
       try {
         const panel = openUploads(1280);
-        const dialog = screen.getByRole('dialog', { name: 'Storage' });
+        const dialog = screen.getByRole('dialog', { name: 'Storage Browser' });
         const surface = getComputedStyle(dialog);
         expect(surface.backgroundColor).toMatch(/^rgb\(/);
         expect(Number(surface.opacity || 1)).toBe(1);
@@ -319,7 +319,7 @@ describe('StorageBrowser / REQ-STOR-016 (standalone and Dashboard R2 browsing)',
 
     it.each([390, 820, 1280])('REQ-STOR-266/REQ-STOR-261: shows the current path and six labeled actions without a header X at %s px', width => {
       const panel = openUploads(width);
-      expect(panel.getByRole('heading', { name: /^storage$/i })).toBeVisible();
+      expect(panel.getByRole('heading', { name: /^storage browser$/i })).toBeVisible();
       expect(panel.queryByRole('button', { name: /close|dismiss|^[×x]$/i })).not.toBeInTheDocument();
       const path = panel.getByRole('navigation', { name: 'Storage path' });
       const current = within(path).getByRole('button', { name: 'Uploads', current: 'location' });

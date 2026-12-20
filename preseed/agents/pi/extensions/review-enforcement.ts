@@ -581,8 +581,8 @@ function sendLaunchMessage(pi: ReviewPi, ctx: ReviewContext, input: LaunchMessag
       ...input.reviewers.flatMap((lane) => reviewerPromptContract(input.pr, input.range, lane)),
       ...(input.autonomyOverride ? ["Include autonomy_override=fully-autonomous in each reviewer prompt (direct current-session user authority; all other gates remain binding)."] : []),
       "- Keep every assignment on its own line. Do not add punctuation or Markdown delimiters to assignment values.",
-      "- Below the assignments, put the same short **Approved requirements and non-goals** block in every reviewer prompt for this head. Use the approved plan and latest explicit user corrections; include what must stay unchanged and what was superseded. Keep reviewer feedback and suggested fixes out of the requirements block unless the user explicitly adopted them. State unknowns. Omit chat, secrets and unrelated context.",
-      "- Include this instruction with the block: For each finding, cite the approved requirement or existing invariant and identify the supported action, expected result and concrete impact. Flag contradictory older specs or docs as stale rather than asking to restore superseded behavior. Still report real security, data-loss, and regression risks; flag uncertainty rather than inventing requirements.",
+      "- Below the assignments, put the same short **Approved requirements and non-goals** block in every reviewer prompt for this head. Identify what changed in this range and which supported outcomes it can affect. Use the approved plan and latest explicit user corrections. Name relevant invariants and superseded behavior. Keep reviewer feedback and suggested fixes out of the requirements block unless the user explicitly adopted them. State unknowns. Omit chat, secrets and unrelated context.",
+      "- Include this instruction with the block: For each finding, cite the approved requirement or existing invariant and identify the supported action, expected result and concrete impact. Tie the issue to the changed hunk or a direct invalidation. Check related coverage before calling proof missing; name the unverified outcome. Do not treat editorial preferences or duplicate coverage as blockers. Flag contradictory older specs or docs as stale rather than asking to restore superseded behavior. Still report real security, data-loss, and regression risks; flag uncertainty rather than inventing requirements.",
     ].join("\n"));
   }
   if (input.ciEvent) {
@@ -608,6 +608,8 @@ function sendLaunchMessage(pi: ReviewPi, ctx: ReviewContext, input: LaunchMessag
   sections[sections.length - 1] = [
     sections.at(-1), "", "**After the final launch:** End this turn immediately.", "",
     "Do not poll or retrieve in-flight results. Let native task notifications drive subsequent turns.",
+    "On subsequent turns, do not defer open work. Immediately implement and test ready, authorized tasks in isolation while review or CI runs.",
+    ...(input.reviewers.length ? ["Keep the reviewed checkout clean through triage and acknowledgement. Use a detached worktree for concurrent edits."] : []),
   ].join("\n");
   if (input.reviewers.length > 0) {
     order.push("JOINT TRIAGE", "REMEDIATION");
@@ -716,11 +718,12 @@ function fixFollowUp(round: ActiveRound, submission: TriageSubmission) {
       `- Head: \`${round.identity.head}\``,
       `- Scope: ${scopeSummary(round.pr, round.range)}`,
       "- Review completion: saved", "",
-      "Apply only accepted minimal decisions from the preceding triage.",
-      ...(accepted.length > 0 ? [
-        `Accepted decision text (JSON): ${JSON.stringify(accepted.map(({ decision }) => decision.text))}`,
-        "Once complete, push the fixes automatically.",
-      ] : ["No fixes were accepted. Do not edit, commit, or push."]),
+      "Apply only accepted minimal decisions from the preceding triage as review fixes. Check the live task list and user instructions separately.",
+      accepted.length > 0
+        ? `Accepted decision text (JSON): ${JSON.stringify(accepted.map(({ decision }) => decision.text))}`
+        : "No fixes were accepted. Still include authorized additions.",
+      "Respect explicit holds and separation. Combine authorized additions and accepted fixes in the very next push. Do not push fixes first.",
+      "If neither exists, do not edit, commit or push. Otherwise verify the complete batch on the reviewed branch and push it automatically once ready.",
     ].join("\n"),
     display: false,
     details: { head: round.identity.head, reviewRange: round.range, boundaryToolUseId: round.boundaryToolUseId },

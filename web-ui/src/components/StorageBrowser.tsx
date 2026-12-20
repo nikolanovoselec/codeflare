@@ -363,7 +363,7 @@ const StorageBrowser: Component<StorageBrowserProps> = (props) => {
       {props.guide}
       <Show when={props.standalone}>
         <header class="storage-panel-header">
-          <h2 class="storage-panel-title"><Icon path={mdiDatabase} size={19} aria-hidden="true" />Storage</h2>
+          <h2 class="storage-panel-title"><Icon path={mdiDatabase} size={19} aria-hidden="true" />Storage Browser</h2>
           <StorageBreadcrumbs currentPrefix={storageStore.currentPrefix} standalone />
         </header>
       </Show>

@@ -78,6 +78,8 @@ Size tasks by meaningful deliverables, not arbitrary time estimates, every file,
 
 Make each Todo readable without the conversation. State the current outcome, decisions, exclusions, relevant plan sections and ACs, edge cases, artifacts and permitted checks. Fold corrections into that task; give independent additions their own IDs. Choose proof of the outcome: review an outline against its sources, not its formatting. Preserve mandated checks. Never invent proof or copy chat history.
 
+Plan implementation so it can pass validation before the first push. For each task, identify a meaningful local check and readable artifacts. Verify the runner and dependencies are available here. Keep remote review, CI and rollout checks in the delivery workflow, never in Validator criteria, including for delivery itself. Local acceptance does not prove shipment.
+
 Use the [Todo contract](../rpiv-todo/SKILL.md#validator-in-default-and-advanced) for authorized tasks, including batches. Standalone work needs no plan. Planning never enables Validator, Loop or Goal. Provisional completion is not approval.
 
 ## 4. Self-review, then stage TODOs

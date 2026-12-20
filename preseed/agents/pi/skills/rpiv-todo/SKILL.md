@@ -33,12 +33,23 @@ Then: <bounded action and observable completion criteria; preserve approval gate
 
 If the file moved or a heading no longer resolves, locate and verify the current reference; ask only if unresolved. Do not guess the missing contract or silently execute from an outdated task summary. Keep references current when the plan changes, updating existing tasks without resetting their status, dependencies or approval gates. This is agent guidance, not automatic enforcement by the TODO extension.
 
+## Before creating or changing a task
+
+Check each item, including batch entries and repairs, before its definition locks. Can the agent prove the stated outcome here, offline, before any push?
+
+- Confirm the exact command is permitted, its runner and dependencies are installed, and success yields meaningful output. Check existing evidence for readable, safe, in-scope content. For future files, verify the intended path and proof method, not their existence.
+- If a suite cannot run here, use a relevant local check. For example, without the Solid plugin, inspect the changed folder rendering and regression cases for missing and zero totals. State what that proves. Do not claim a browser run or substitute a summary of success.
+- Keep external evidence out of every validation contract, including descriptions, criteria and selected passages. Never require a network call, CI result, remote review or deployment receipt, even copied into a local file. For delivery, validate local release contents. Independently verify actual delivery before closing it.
+
 ## 2.15 atomic creation and dependency ordering
 
 Create independent tasks together with the public `tasks` array:
 
 ```json
-{"action":"create","tasks":[{"subject":"Inspect published API"},{"subject":"Read managed guidance"}]}
+{"action":"create","tasks":[
+  {"subject":"Draft outline","metadata":{"validation":{"files":["outline.md"],"criteria":[{"id":"topics","requirement":"Give backup and restore one section each","edges":["Cover shared prerequisites once, not in both sections"],"check":"cat outline.md"}]}}},
+  {"subject":"Define terms","metadata":{"validation":{"files":["terms.md"],"criteria":[{"id":"terms","requirement":"Define snapshot and backup in separate entries","edges":["List point-in-time copy as an alias for snapshot, not a third entry"],"check":"cat terms.md"}]}}}
+]}
 ```
 
 Use either a single `subject` or a nonempty `tasks` array, never both. Batch fields such as `description`, `activeForm`, `blockedBy`, `owner` and `metadata` belong on each item, not at the top level. The entire batch is validated before committing: one invalid item leaves the task list unchanged.
@@ -59,7 +70,9 @@ While tasks are active, create a Todo immediately for each new requested outcome
 
 For “execute all open tasks”, use `todo list` at handoffs and before finishing. Include additions and reopened work. Respect scope, dependencies and stops. After acceptance, use a follow-up task for changes.
 
-For authorized delivery, immediately include new work in the next push and review. Keep a delivery Todo open; create one if missing or already closed. Before pushing, reconcile the live list with the outgoing commits. If anything is missing or unverified, finish it first unless the user explicitly separates it. Close delivery only after verifying the remote head and required review and CI results.
+Immediately implement and test ready, authorized tasks in isolation while review or CI runs. Keep the reviewed checkout clean through triage and acknowledgement. A detached worktree lets you work on the same revision without changing the reviewed files. Block only when nothing can proceed.
+
+Include additions in the very next authorized push and review, together with any accepted fixes. Never send fixes first. Keep a delivery Todo open; create one if missing or already closed. Before pushing, reconcile the live list with the outgoing commits. If implementation or local verification is incomplete, finish it first unless the user explicitly separates it. Close delivery only after verifying the remote head and required review and CI results.
 
 ## Validator in Default and Advanced
 
@@ -75,11 +88,13 @@ Completion automatically launches `Validator · Todo #<id>` in the background. I
 
 Select exact plan or spec passages with `sections: [{path, heading}]`. Match READ FIRST’s absolute Vault plan path and named headings. Include applicable ACs and actual proof. Describe image requirements in safe text. Never include secrets, transcripts or unrelated files.
 
+When Validator requests private repair, do not narrate it. Before activation, read the named open tasks and update only their invalid validation declarations. Preserve requirements, dependencies and status. Activation follows the last valid update. For a rejected create, correct the indicated items and retry the whole original request, not just the bad items. Never invent proof or weaken requirements.
+
 While active, Codeflare policy locks task definitions. Create new work with complete criteria. Read tasks freely. Update only status and progress labels. If requirements change, ask the user to pause Validator before editing. Never pause it yourself to bypass a rejection. On authorized cleanup, delete only completed tasks that passed Validator or never required validation. Clear only when every remaining task qualifies.
 
 While paused, replace the affected fields together. Carry forward every still-required constraint, check and file. Drop only what the user replaced or withdrew. Never weaken a task to pass. Example: “also include a bibliography” keeps the outline, adds the bibliography file and checks both. “Replace the outline with a bibliography” requires only the bibliography. Do not append a change log.
 
-Run the current checks on final artifacts while `in_progress`, including after edits, Git initialization and the first commit. Submit completion alone. Wait for acceptance before starting or continuing another task, even independent work. On `reopened`, read the finding with `todo get`, fix the gap and resubmit fresh proof. On refusal or `unverified`, resolve the evidence or review problem. Never retry unchanged or claim completion with checks outstanding.
+Run the current checks on final artifacts while `in_progress`, including after edits, Git initialization and the first commit. Submit completion alone. Wait for acceptance before starting or continuing another task, even independent work. On `reopened`, read the finding with `todo get`, fix the gap and resubmit fresh proof. On refusal or `unverified`, resolve the evidence or review problem. Never retry unchanged or claim an outstanding check passed.
 
 ## When NOT to use
 

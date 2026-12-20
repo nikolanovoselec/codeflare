@@ -240,5 +240,5 @@ TRIAGED_IDENTITY=$(printf '%s' "$STATUS" | jq -ce '.identity | objects' 2>/dev/n
 VERIFY=$(node "$STATE_HELPER" mark --cwd "$REPO" --expected-identity "$TRIAGED_IDENTITY" 2>/dev/null) || exit 0
 [ "$(printf '%s' "$VERIFY" | jq -r '.eligible // false' 2>/dev/null)" = "true" ] || exit 0
 
-printf '%s\n' "Review complete for ${REPOSITORY##*/}:$(printf '%s' "$STATUS" | jq -r '.identity.branch'). Remediation: apply only accepted minimal decisions from canonical triage; do not relaunch completed review." >&2
+printf '%s\n' "Review complete for ${REPOSITORY##*/}:$(printf '%s' "$STATUS" | jq -r '.identity.branch'). Remediation: apply only accepted minimal decisions from canonical triage as review fixes. Check the live task list and user instructions separately. Respect explicit holds and separation. Combine authorized additions and accepted fixes in the very next push. Do not push fixes first. If neither exists, do not edit, commit or push. Do not relaunch completed review." >&2
 exit 2

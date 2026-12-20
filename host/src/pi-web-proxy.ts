@@ -480,8 +480,12 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
             if (url.search || Object.keys(data).length !== 2 || (data.text !== '/validator resume' && data.text !== '/validator pause')) {
               send(res, 400, { error: 'Invalid Validator command' }); return;
             }
-            if (req.headers.origin !== origin || !runtime.handoff.permits('chat', 'work')
-              || runtime.workflowState(attachment)?.flags.validator !== (data.text === '/validator resume' ? 'paused' : 'enabled')) {
+            const flags = req.headers.origin === origin && runtime.handoff.permits('chat', 'work')
+              ? runtime.workflowState(attachment)?.flags : undefined;
+            // A private repair still looks paused in Chat, but the user can cancel it.
+            const allowed = data.text === '/validator resume' ? flags?.validator === 'paused'
+              : flags?.validator === 'enabled' || (flags?.validator === 'paused' && flags.validatorRepairPending);
+            if (!allowed) {
               send(res, 409, { error: 'Validator state is not current' }); return;
             }
           }

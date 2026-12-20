@@ -765,6 +765,11 @@ describe('Pi marker-or-dialog review ingress', () => {
     expect(content).not.toMatch(/output_file=\S+\.md[.,]/);
     expect(content).toContain('put the same short **Approved requirements and non-goals** block in every reviewer prompt for this head');
     expect(content).toContain('Keep reviewer feedback and suggested fixes out of the requirements block');
+    expect(content).toContain('Identify what changed in this range and which supported outcomes it can affect');
+    expect(content).toContain('Check related coverage before calling proof missing');
+    expect(content).toContain('Do not treat editorial preferences or duplicate coverage as blockers');
+    expect(content).toContain('Immediately implement and test ready, authorized tasks in isolation while review or CI runs');
+    expect(content).toContain('Keep the reviewed checkout clean through triage and acknowledgement');
     expect(content).toContain('identify the supported action, expected result and concrete impact');
     expect(content).toContain('Flag contradictory older specs or docs as stale');
     expect(content).toContain('Still report real security, data-loss, and regression risks');
@@ -1671,6 +1676,9 @@ describe('Pi marker-or-dialog review ingress', () => {
       const fix = app.sent.find((message) => message.customType === 'pr-boundary-fix-follow-up');
       expect(marker.status).toBe('complete');
       expect(fix).toMatchObject({ display: false, content: expect.stringContaining('Apply only accepted minimal decisions') });
+      expect(fix?.content).toContain('No fixes were accepted. Still include authorized additions');
+      expect(fix?.content).toContain('If neither exists, do not edit, commit or push');
+      expect(fix?.content).not.toContain('No fixes were accepted. Do not edit');
       expect(app.notices).toEqual(['Codeflare Review System Launched: PR #42', 'Codeflare Review Remediation Launched: PR #42']);
     }
   });
@@ -1903,6 +1911,9 @@ describe('Pi marker-or-dialog review ingress', () => {
     expect(fix.customType).toBe('pr-boundary-fix-follow-up');
     expect(fix.content).toContain('**Phase:** Remediation');
     expect(fix.content).toContain('Narrow accepted correction');
+    expect(fix.content).toContain('Combine authorized additions and accepted fixes in the very next push');
+    expect(fix.content).toContain('Do not push fixes first');
+    expect(fix.content).toContain('Respect explicit holds and separation');
     for (const text of ['Rewrite everything', 'Deferred correction', 'Rejected correction', 'CI_RESULT failure']) {
       expect(fix.content).not.toContain(text);
     }

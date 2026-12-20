@@ -24,7 +24,7 @@ Only execute a boundary plan when it appears in a later turn. Start reviewers to
 
 `pr-boundary-recovery` signals Pi Web timeout: recover without asking, never on Cancel or checkout alone. For any missed launch, verify failed delivery or reviewed `develop` promotion, original and current destination, and clean checkout at the exact remote PR head. Stop on doubt or conflicting review, CI, consent, triage or Remediation on any head. Otherwise push one empty commit to that branch and end the turn for normal review. Never force, launch manually or repeat. Keep the acknowledged-head range.
 
-After terminal review results and terminal exact-head CI when required, publish mutation-free triage. Verify evidence and scope, judge findings separately, and choose the smallest correction. Record completion before Remediation. Root applies, commits and pushes accepted fixes on the reviewed PR head branch (`develop` for `develop` → `main`). Never create a remediation branch or PR.
+After terminal review results and terminal exact-head CI when required, publish mutation-free triage. Verify evidence and scope, judge findings separately, and choose the smallest correction. Record completion before Remediation. Root combines verified user additions and accepted fixes in one push on the reviewed PR head branch (`develop` for `develop` → `main`). Never create a remediation branch or PR.
 
 <!-- git-workflow-hard-obligations -->
 

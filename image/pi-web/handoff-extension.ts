@@ -123,6 +123,7 @@ type TodoState = "active" | "none" | "unavailable";
 type Feedback = { validation: "checking" | "accepted" | "reopened" | "unverified"; reason?: string };
 type TodoTask = { id: number; subject: string; status: "pending" | "in_progress" | "completed"; blockedBy: number[] } & Partial<Feedback>;
 type Validator = {
+	repairing?: boolean;
 	state: "enabled" | "paused" | "unavailable";
 	running: number;
 	queued: number;
@@ -135,8 +136,9 @@ const validCount = (n: unknown): n is number => typeof n === "number" && Number.
 
 function validatorDeclaration(event: Record<string, unknown>): Validator | undefined {
 	const { state, running, queued, tasks } = event;
+	const repairing = state === "paused" && event.repairing === true;
 	if ((state !== "enabled" && state !== "paused" && state !== "unavailable") || !Array.isArray(tasks)
-		|| !validCount(running) || !validCount(queued) || Object.keys(event).length !== 5) return;
+		|| !validCount(running) || !validCount(queued) || Object.keys(event).length !== (repairing ? 6 : 5)) return;
 	const feedback = new Map<number, Feedback>();
 	if (state === "unavailable") return { state, running: 0, queued: 0, feedback };
 	for (const row of tasks) {
@@ -148,7 +150,7 @@ function validatorDeclaration(event: Record<string, unknown>): Validator | undef
 			&& reason.length <= 240 && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(reason);
 		feedback.set(id, correction ? { validation, reason } : { validation });
 	}
-	return { state, running, queued, feedback };
+	return { state, running, queued, feedback, repairing };
 }
 
 type TodoView = { revision: string; branchEpoch: string; tasks: TodoTask[] | null };
@@ -460,6 +462,7 @@ export default function (pi: ExtensionAPI) {
 			const running = Math.min(maxAgents, agents?.running ?? 0);
 			const queued = Math.min(maxAgents, agents?.queued ?? 0);
 			const report = JSON.stringify({ generation, pid: process.pid, startTime, instance, id, cwd, path,
+				...(state?.validator?.repairing ? { validatorRepairPending: true } : {}),
 				validator: state?.validator?.state ?? "unavailable", ...(running || queued ? { running, queued } : {}),
 				loop: state?.loop ?? "unavailable", goal: state?.goal ?? "unavailable", todo: state?.todo ?? "unavailable", todoView: state?.todoView }) + "\n";
 			if (report === publishedWorkflow) return;
