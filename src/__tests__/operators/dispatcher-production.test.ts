@@ -2945,6 +2945,22 @@ describe('REQ-OPERATOR-047/048: production Dispatcher lease and restricted effec
       1, 'cancelDrive')).rejects.toThrow();
     expect(f.sent.map(r => r.method)).toEqual(['GET']);
   }));
+  it('REQ-OPERATOR-048 AC2/AC7: rejects foreign and stale fiber and keepalive requests', () => fixture(async f => {
+    await start(f);
+    const path = [{ className: 'OperatorActivity', name: f.activityId }, { className: 'FlueDispatcherAgent', name: 'dispatcher' }];
+    const foreign = [path[0], { ...path[1], name: 'foreign' }];
+    await expect(f.capability._cf_registerFacetRun(foreign, 'fiber')).rejects.toThrow();
+    await expect(f.capability._cf_acquireFacetKeepAlive(foreign)).rejects.toThrow();
+    const token = await f.capability._cf_acquireFacetKeepAlive(path);
+    await expect(f.activity.dispatcherBridge(2, '_cf_releaseFacetKeepAlive', [token])).rejects.toThrow();
+    await f.capability._cf_releaseFacetKeepAlive(token);
+    await expect(f.capability._cf_releaseFacetKeepAlive(token)).rejects.toThrow();
+    await f.capability._cf_registerFacetRun(path, 'fiber');
+    await expect(f.activity.dispatcherBridge(2, '_cf_unregisterFacetRun', [path, 'fiber'])).rejects.toThrow();
+    await f.capability._cf_unregisterFacetRun(path, 'fiber');
+    await f.activity.cancelDrive();
+    await expect(f.capability._cf_registerFacetRun(path, 'late')).rejects.toThrow();
+  }, { facetContract: true }));
   it('delegates only the pinned child wake callback and scopes cancellation to that facet', () => fixture(async f => {
     await start(f);
     const plan = await f.activity.getRuntimePlan();
@@ -3004,7 +3020,13 @@ describe('REQ-OPERATOR-047/048: production Dispatcher lease and restricted effec
   // Seed authentic column shapes, then observe migration through the public bridge.
   function seedLegacySchedule(storage: DurableObjectStorage, path: Array<{ className: string; name: string }>,
     kind: 'delayed' | 'scheduled' | 'interval', due: number) {
-    // A genuine Agents0.20.1 snapshot has no version marker from the already-started 0.28 fixture.
+    // A 0.20.1 snapshot predates both the old marker and the 0.36 consolidated
+    // scheduler version. Preserve all unrelated capability versions on the warmed fixture.
+    const versions = storage.kv.get<Record<string, number>>('cf_agents:schema_versions');
+    if (versions) {
+      delete versions.scheduler;
+      storage.kv.put('cf_agents:schema_versions', versions);
+    }
     storage.kv.delete('cf_agents:schedules_schema_version');
     storage.sql.exec(`CREATE TABLE cf_agents_schedules (id TEXT PRIMARY KEY, callback TEXT NOT NULL,
       payload TEXT, type TEXT NOT NULL, time INTEGER NOT NULL, delayInSeconds INTEGER, cron TEXT,

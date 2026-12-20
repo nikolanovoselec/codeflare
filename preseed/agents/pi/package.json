@@ -42,6 +42,7 @@
     "ip-address": "10.7.7",
     "protobufjs": "7.6.6",
     "semver@7.8.5": "7.8.6",
+    "stream-json": "3.9.0",
     "undici": "8.14.1",
     "ws": "8.23.2"
   },

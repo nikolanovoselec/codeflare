@@ -175,6 +175,39 @@ const parser = change(files['src/store/session-parser.ts'], '  const collect = (
 // Share the streaming parser but lend it our O_NOFOLLOW descriptor. Live Pi
 // records commit at a newline; a complete-looking tail can still be in flight.
 let stream = change(files['src/store/session-stream.ts'], '  filePath: string,', '  filePath: string | number,');
+// The patched 3.x tokenizer exposes a synchronous text-to-token batch API.
+// A Node Transform can deliver after finish(), so consume each chunk inline.
+stream = changeUntil(stream, 'interface ParserInstance {', 'export interface SearchEntry {', `type Tokenizer = (text: string) => symbol | { values: ParserToken[] };
+let jsonParser: ((options: { packValues: boolean }) => Tokenizer) | undefined;
+
+`);
+stream = change(stream, '  destroy(): void;\n', '');
+stream = change(stream, '  const parser = new (parserConstructor())({ packValues: false, packKeys: false });',
+  `  jsonParser ??= createRequire(import.meta.url)('stream-json/core/parser.js').jsonParser;
+  if (!jsonParser) throw new Error('stream-json tokenizer is unavailable');
+  const parse = jsonParser({ packValues: false });
+  const decoder = new TextDecoder('utf-8', { fatal: true });`);
+stream = changeUntil(stream, "  parser.on('error'", '    switch (token.name)', '  function consume(token: ParserToken) {\n');
+stream = changeUntil(stream, '  });\n\n  return {\n    write(chunk: Buffer)', '      const rawContent = text.value();', `  }
+
+  function feed(text: string) {
+    const batch = parse(text);
+    if (typeof batch !== 'symbol') for (const token of batch.values) consume(token);
+  }
+
+  return {
+    write(chunk: Buffer) {
+      if (invalid) return;
+      try { feed(decoder.decode(chunk, { stream: true })); } catch { invalid = true; }
+    },
+    finish(): SearchEntry | null {
+      if (invalid) return null;
+      try { feed(decoder.decode()); } catch { return null; }
+      if (!complete || invalid) return null;
+`);
+stream = changeUntil(stream, '    destroy() {', '  };\n}\n\nexport interface SessionRecord');
+stream = change(stream, '        record.destroy();\n', '');
+stream = change(stream, '    record?.destroy();\n', '');
 stream = change(stream, '  types?: readonly string[],\n): Generator<SessionRecord',
   '  types?: readonly string[],\n  onRead?: (size: number) => void,\n): Generator<SessionRecord');
 stream = change(stream, '      if (read === 3 &&', '      onRead?.(read);\n      if (read === 3 &&');

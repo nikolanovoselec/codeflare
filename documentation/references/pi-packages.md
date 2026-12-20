@@ -157,7 +157,7 @@ The [disposable suite](../../host/__tests__/pi-smart-compact-repair.test.js) che
 
 Use `/validator resume` to check subsequent task completions or `/validator pause` to stop checking. Check the current state with `/validator`. Every session [starts paused](../../sdd/spec/agents.md#req-agent-341-optional-todo-validation), including a user fork, resume or reload. Compaction within a running session preserves its setting.
 
-Subagents 27 carries the parent’s project trust decision into child settings. Validator stays isolated from project extensions even in a trusted workspace.
+Subagents 27 carries the parent’s project trust decision into child settings. Validator [stays isolated from project extensions](../../sdd/spec/agents.md#req-agent-352-native-validator-subagent) even in a trusted workspace.
 
 Each admitted completion that passes the [managed role check](../../sdd/spec/agents.md#req-agent-352-native-validator-subagent) starts one [native background Validator](../../preseed/agents/pi/agents/todo-validator.md). The main agent waits for the verdict. Even independent tasks cannot advance until the current task passes. Open `/subagents:sessions` to inspect the running review’s assignment and eventual verdict. If the role is missing or changed after a registry reload, no child starts, no fallback receives evidence, and the Todo returns to `pending` with an **Unverified** verdict.
 
@@ -185,7 +185,7 @@ For a Todo upgrade, run the [native bridge tests](../../host/__tests__/rpiv-todo
 
 ## Goal
 
-Goal 0.56.0 treats former queue commands as new objective text. For example, `/goal add docs` can start a paid turn. Saved queues do not run automatically. Use `/goal edit` to change the current objective.
+Goal 0.56.0 treats former queue commands as new objective text. For example, [`/goal add docs` can start a paid turn](../../sdd/spec/agents.md#req-agent-293-managed-goal-alongside-todo-loop). [Saved queues do not run automatically](../../sdd/spec/agents.md#req-agent-317-native-workflow-state-for-vibe-chat). Use `/goal edit` to change the current objective.
 
 Use `/goal` for a session-owned objective and `/todoloop` for continuation driven by open tasks. They can run separately or together. Todo Loop starts paused and does not read `pi-goal.json`. Validator does not turn on either one.
 

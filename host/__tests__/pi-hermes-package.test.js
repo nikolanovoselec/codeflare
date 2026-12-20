@@ -1,10 +1,10 @@
 // Qualify the image transform on disposable upstream sources, without opening a Pi profile.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, cpSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { getPriority, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Worker } from 'node:worker_threads';
@@ -19,6 +19,7 @@ async function verifySearch(pkg) {
   const sdk = join(existsSync(deps) ? deps : '/opt/codeflare/pi-agent/npm/node_modules', '@earendil-works/pi-coding-agent/dist/index.js');
   const jiti = createRequire(sdk)('jiti').createJiti(import.meta.url, { fsCache: false });
   const store = file => jiti.import(join(pkg, 'src/store', file));
+  await verifyStreaming(pkg, store);
   const { DatabaseManager } = await store('db.ts');
   const { reconcileMarkdownMemoryScope, searchMemories } = await store('sqlite-memory-store.ts');
   const { searchSessions } = await store('session-search.ts');
@@ -37,6 +38,32 @@ async function verifySearch(pkg) {
     reconcileMarkdownMemoryScope(manager, [], 'memory', 'workspace');
     assert.deepEqual(searchMemories(manager, 'Observatory'), []);
   } finally { manager.close(); }
+}
+
+async function verifyStreaming(pkg, store) {
+  // The transformed package is a scratch copy. Resolve the real tokenizer
+  // from the same dependency tree as the image, never a test double.
+  symlinkSync(dirname(resolve(upstream)), join(pkg, 'node_modules'), 'dir');
+  const { readSessionRecords } = await store('session-stream.ts');
+  const path = join(pkg, 'scratch.jsonl');
+  const start = '{"type":"message","id":"one","message":{"role":"assistant","content":[{"type":"text","text":"';
+  const first = start.padEnd(65535, 'a') + '📚end"},{"type":"thinking","thinking":"private"},' +
+    '{"type":"toolCall","name":"read","arguments":{"path":"hidden"}}]}}\n';
+  const last = JSON.stringify({ type: 'message', id: 'two', message: { role: 'user', content: 'next' } });
+  writeFileSync(path, first + '{broken}\n' + last);
+  const fd = openSync(path, 'r');
+  try {
+    const rows = [...readSessionRecords(fd)].filter(Boolean);
+    assert.equal(rows.length, 2);
+    assert.equal(rows[0].offset, Buffer.byteLength(first));
+    assert.equal(rows[0].entry.content, 'a'.repeat(65535 - start.length) + '📚end');
+    assert.deepEqual(rows[0].entry.toolCalls, ['read']);
+    assert.doesNotMatch(JSON.stringify(rows[0]), /private|hidden/);
+    assert.equal(rows[1].entry, null);
+    appendFileSync(path, '\n');
+    const [next] = [...readSessionRecords(fd, rows[1].offset)].filter(Boolean);
+    assert.equal(next.entry.content, 'next');
+  } finally { closeSync(fd); }
 }
 
 async function verifyIntegrityWorker(pkg) {

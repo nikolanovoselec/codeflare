@@ -10,7 +10,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 - REQ-OPS-020: Reject incompatible Pi Web helper bindings as well as changed replacement sites before writing the prepared client.
 
-- REQ-AGENT-059, REQ-AGENT-317 and REQ-AGENT-352: Preserve native result retrieval and Validator isolation with project-aware Subagents. Legacy Goal queues remain inactive.
+- REQ-AGENT-059, REQ-AGENT-293, REQ-AGENT-317 and REQ-AGENT-352: Preserve native result retrieval and Validator isolation with project-aware Subagents. Saved Goal queues remain inactive. Entering a former queue command can start a new objective.
 
 - REQ-BROWSER-009 and REQ-OPS-033: Refresh reviewed Chrome SDK bytes while retaining remote protocol deadlines, paired locks and refusal on source drift.
 
