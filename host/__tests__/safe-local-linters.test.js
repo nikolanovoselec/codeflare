@@ -26,16 +26,25 @@ for (const [mode, file] of [['shellcheck', 'check.sh'], ['actionlint', '.github/
       [`echo "first\nnice -n 10 ${mode} ${file}"`, true],
       [`echo "first\nsecond"; nice -n 10 ${mode} ${file}`, false],
       [`echo "first\nsecond" && \\\nnice -n 10 ${mode} ${file}`, false],
+      [`echo "first\nsecond" \\\nnice -n 10 ${mode} ${file}`, true],
+      [`echo "first\nsecond # text"\nnice -n 10 ${mode} ${file}`, false],
+      [`echo "first\nsecond" \\\\\nnice -n 10 ${mode} ${file}`, false],
+      [`echo 'example # text'\n${mode} ${file}`, false],
       [`echo 'first\nsecond'\n${mode} ${file}`, false],
       [`command -v ${mode} && ${mode} ${file}`, false], [`echo "$(${mode} ${file})"`, false],
       [`echo "$(true; ${mode} ${file})"`, false], [`echo '$(true; ${mode} ${file})'`, true],
       [`echo nice -n 10 ${mode}`, true], [`git log -- ${mode}`, true],
       [`${managed} ${file}`, true], [`${managed} ../outside`, false], [`${managed} ${file} | cat`, false]]) {
       assert.equal(!localBuildBlockReason(command, fs, cwd), allowed, command);
+      assert.equal(claudeAllows(command), allowed, command);
+    }
+    assert.equal(claudeAllows(`echo ok # example; nice -n 10 ${mode} ${file}`), true);
+
+    function claudeAllows(command) {
       const result = spawnSync('bash', [hook], { cwd, encoding: 'utf8', env: { ...process.env, LOCAL_BUILD_BYPASS_FILE: join(cwd, 'absent') },
         input: JSON.stringify({ tool_name: 'Bash', cwd, tool_input: { command } }) });
       assert.equal(result.status, 0, result.stderr);
-      assert.equal(!result.stdout.trim(), allowed, command);
+      return !result.stdout.trim();
     }
   });
 

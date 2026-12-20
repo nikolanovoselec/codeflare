@@ -54,6 +54,9 @@ esac
 
 [ -z "$CMD" ] && exit 0
 
+# The multiline linter matcher needs quotes intact across physical lines.
+LINT_SOURCE=$CMD
+
 # Strip shell comments before pattern matching. A comment like
 # "# typecheck via tsc has been my CI failure" mentions a build-tool
 # binary innocently; we must not block on that. Awk strips everything
@@ -237,10 +240,28 @@ PATTERNS=(
 for pat in "${PATTERNS[@]}"; do
   input=$CMD
   if [[ $pat == "$LINT_PATTERN" ]]; then
-    # Keep one grep record: join continuations, then let the existing quote
-    # rules distinguish literal newlines from real command separators.
-    input=${CMD//$'\\\n'/}
-    input=${input//$'\n'/;}
+    # Consume escaped pairs together so only an unpaired backslash joins
+    # lines. Preserve quoted hashes; a real comment ends at the newline.
+    input=$(printf '%s\n' "$LINT_SOURCE" | LC_ALL=C awk '
+      BEGIN { boundary = 1 }
+      {
+        for (i = 1; i <= length($0); i++) {
+          c = substr($0, i, 1)
+          if (c == "\\" && quote != "\047") {
+            if (i == length($0)) next
+            printf "%s", substr($0, i, 2)
+            i++; boundary = 0
+            continue
+          }
+          if (!quote && boundary && c == "#") break
+          if (c == quote) quote = ""
+          else if (!quote && (c == "\047" || c == "\"")) quote = c
+          boundary = !quote && c ~ /[[:space:];&|()<>]/
+          printf "%s", c
+        }
+        printf ";"
+        boundary = 1
+      }')
   fi
   if echo "$input" | grep -qE "$pat"; then
     REASON="BLOCKED. Direct local builds, tests, type-checks, lints, and dev servers are prohibited. For bounded read-only lint or syntax checks, load the safe-local-checks skill and use its managed wrapper. Push and verify everything else with CI. USER bypass: touch /tmp/local-build-bypass (one-shot, USER-only; the assistant must never create this)."
