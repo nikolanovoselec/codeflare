@@ -10,8 +10,8 @@ Fetch https://developers.cloudflare.com/agents/api-reference/routing/ for comple
 import { routeAgentRequest } from "agents";
 
 export default {
-  fetch: (req, env) =>
-    routeAgentRequest(req, env) ?? new Response("Not found", { status: 404 })
+  fetch: async (req, env) =>
+    (await routeAgentRequest(req, env)) ?? new Response("Not found", { status: 404 })
 };
 ```
 
@@ -26,7 +26,7 @@ Subpaths after the instance name (e.g. `/agents/my-agent/default/api/data`) rout
 ## Custom Routing with `getAgentByName`
 
 ```typescript
-import { getAgentByName } from "agents";
+import { getAgentByName, routeAgentRequest } from "agents";
 
 export default {
   async fetch(req, env) {
@@ -35,7 +35,7 @@ export default {
       const agent = await getAgentByName(env.MyAgent, "singleton");
       return agent.fetch(req);
     }
-    return routeAgentRequest(req, env);
+    return (await routeAgentRequest(req, env)) ?? new Response("Not found", { status: 404 });
   }
 };
 ```
@@ -47,7 +47,7 @@ export default {
 ```typescript
 routeAgentRequest(req, env, {
   cors: true,
-  prefix: "/api/agents",
+  prefix: "api/agents",
   locationHint: "enam",
   jurisdiction: "eu",
   props: { userId: "123" },
@@ -65,10 +65,12 @@ useAgent({
   agent: "MyAgent",
   name: "instance-1",
   host: "https://my-worker.workers.dev",
-  basePath: "/api/agents",
+  prefix: "api/agents",
   path: "/custom-subpath"
 });
 ```
+
+[Agents 0.35.1 and later](https://github.com/cloudflare/agents/releases/tag/agents%400.35.1) return `null` for empty path segments before the instance name. Use matching prefixes without surrounding slashes. If specifying the full instance route via `basePath`, omit its leading slash for compatibility with older clients.
 
 ## Common Mistakes
 

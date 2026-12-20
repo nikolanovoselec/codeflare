@@ -1361,6 +1361,8 @@ Graphify extraction topology can change without changing the query wire format: 
 
 [Graphify 0.9.124](https://github.com/Graphify-Labs/graphify/releases/tag/v0.9.124) advances the AST cache schema from 59 to 60 and adds extraction for supported GitHub Actions `run:` steps. A separately authorized refresh may change edges or counts; the upgrade itself does not authorize cache clearing or graph rewriting. <!-- @impl: preseed/agents/pi/skills/graphify/references/compatibility.md::Graphify 0.9.124 compatibility -->
 
+[Graphify 0.9.131](https://github.com/Graphify-Labs/graphify/releases/tag/v0.9.131) advances the AST cache schema from 67 to 68. The next explicitly authorized refresh may change Objective-C, Kotlin, Java and C++ edges. Do not clear caches or rebuild graphs just to adopt the pin.
+
 ### Search without graph probes ([REQ-AGENT-091](../../sdd/spec/agents.md#req-agent-091-advanced-session-graph-first-runtime-reminders))
 
 Searches do not inspect graphs or inject reminders. Only requested Graphify tool calls read them.

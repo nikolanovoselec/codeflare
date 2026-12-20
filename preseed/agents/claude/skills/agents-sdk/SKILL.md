@@ -47,9 +47,9 @@ Cloudflare docs: https://developers.cloudflare.com/agents/
 | Think | [Think](https://developers.cloudflare.com/agents/api-reference/think/) | Experimental higher-level chat agent class |
 | Migrations | [AI SDK v5](https://developers.cloudflare.com/agents/guides/migration-to-ai-sdk-v5/), [AI SDK v6](https://developers.cloudflare.com/agents/guides/migration-to-ai-sdk-v6/) | Upgrading `@cloudflare/ai-chat` |
 
-## Agents 0.34 compatibility
+## Agents 0.36.0 compatibility
 
-For the [Agents 0.34 Pi harness](https://github.com/cloudflare/agents/releases/tag/agents%400.34.1), align the harness dependencies to Pi `~1.6.1`. Parking tools must return `{ kind: "sleep", signals, until }`; the old `{ sleep: … }` shape can compile but return an empty result. After a conversation runs on Pi 1.6, roll forward rather than rolling it back to 1.5. This guidance does not change Codeflare’s separate Pi TUI pin. See [MCP Integration](references/mcp.md) for reauthorization and reconnect behavior.
+For the [Agents 0.36.0 Pi harness](https://github.com/cloudflare/agents/releases/tag/agents%400.36.0), align optional Pi peers to `~1.9.0`. Check the exact release’s peers before changing Pi. When upgrading through [0.35](https://github.com/cloudflare/agents/releases/tag/agents%400.35.0), replace `AiSdkHarness` with `ThinkHarness` and read experimental task `status` rather than `state`. Parking tools must return `{ kind: "sleep", signals, until }`; the old `{ sleep: … }` shape can compile but return an empty result. After a conversation runs on Pi 1.6, roll forward rather than rolling it back to 1.5. This guidance does not change Codeflare’s separate Pi TUI pin. See [MCP Integration](references/mcp.md) for reauthorization and reconnect behavior.
 
 ## Capabilities
 
