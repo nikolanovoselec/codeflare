@@ -184,7 +184,7 @@ CMDPOS='(^|\n)[[:space:]]*'
 # Skip complete quoted arguments before a separator. Double-quoted command
 # substitutions still execute; command -v/-V only look up names.
 LINT_DOUBLE='([^"\\]|\\.)*'
-LINT_BOUNDARY="^(([^\"'\\\\]|\\\\.|'[^']*'|\"${LINT_DOUBLE}\")*([;&|()]|\"${LINT_DOUBLE}[$][(]([^)]+[;&|])?))?"
+LINT_BOUNDARY="^(([^\"'\\\\]|\\\\.|'[^']*'|\"${LINT_DOUBLE}\")*([;&|()]|\"${LINT_DOUBLE}[$][(]([^)]*[;&|])?))?"
 LINT_OPTION='(-n[[:space:]]+[-+]?[0-9]+|(-u|--unset)[[:space:]]+[A-Za-z_][A-Za-z0-9_]*|-[^[:space:];&|()]*)'
 LINT_PREFIX="([A-Za-z_][A-Za-z0-9_]*=[^[:space:];&|()]*|command([[:space:]]+(-p|--))*|([^[:space:];&|()]*/)?(exec|env|time|sudo|builtin|nice)([[:space:]]+${LINT_OPTION})*)"
 LINT_PATTERN="${LINT_BOUNDARY}[[:space:]]*(${LINT_PREFIX}[[:space:]]+)*[\"']?([^[:space:];&|()]*/)?(shellcheck|actionlint)[\"']?([[:space:];&|)]|$)"
@@ -254,7 +254,17 @@ for pat in "${PATTERNS[@]}"; do
             continue
           }
           if (!quote && boundary && c == "#") break
-          if (c == quote) quote = ""
+          # Inside "$(...)" comments belong to the inner command. Balance
+          # unquoted parentheses before restoring the enclosing quote.
+          if (quote == "\"" && substr($0, i, 2) == "$(") {
+            outer[++depth] = quote
+            quote = ""; boundary = 1
+            printf "$("; i++
+            continue
+          }
+          if (!quote && depth && c == "(") outer[++depth] = ""
+          else if (!quote && depth && c == ")") quote = outer[depth--]
+          else if (c == quote) quote = ""
           else if (!quote && (c == "\047" || c == "\"")) quote = c
           boundary = !quote && c ~ /[[:space:];&|()<>]/
           printf "%s", c
