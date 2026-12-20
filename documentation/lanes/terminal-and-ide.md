@@ -46,7 +46,7 @@ Herdr image settings manage mobile layout, mouse capture, browser-owned clipboar
 
 Embedded Vibe gets a read-only `workflow-state` snapshot on its existing `_attention` connection. The Host checks the report against the confirmed native instance, transcript, generation, and current Chat attachment; reconnecting does not open a writer. The Todo, Validator, Loop and Goal values contain no workflow text or process details. Older writers without validation support leave Validator disabled. Only an authorized open Todo view may receive a task’s validation state and short correction reason, never its evidence packet. The Vibe parent reflects them only on the current same-origin Chat document and removes them on disconnect or attachment replacement. See [REQ-AGENT-317](../../sdd/spec/agents.md#req-agent-317-native-workflow-state-for-vibe-chat) and [REQ-AGENT-316](../../sdd/spec/agents.md#req-agent-316-vibe-loop-and-goal-composer-controls).
 
-With Events hidden, a [confirmed Loop wait](../../sdd/spec/agents.md#req-agent-343-confirmed-workflow-outcomes-in-vibe-chat), Goal completion or Goal blocker appears once in Chat with the same gray left edge as an agent reply. Loop shows the reason alone. Open Events to inspect the tool and its Details. A pending, refused or failed call stays in Events only. The agent should give the result in its reply before closing a Goal.
+With Events hidden, a [confirmed Loop wait](../../sdd/spec/agents.md#req-agent-343-confirmed-workflow-outcomes-in-vibe-chat), Goal completion or Goal blocker appears once in Chat with the same gray left edge as an agent reply. Loop shows the reason alone. Turn on Events, then expand the separate Events row below the message to inspect the tool and its Details. A pending, refused or failed call stays in Events only. The agent should give the result in its reply before closing a Goal.
 
 Vibe shows [background agent activity](../../sdd/spec/agents.md#req-agent-334-vibe-background-agent-activity) above the composer, for example **2 agents running · 1 queued**. The count includes CI monitors and Validator checks. During a turn, the same badge shows foreground activity alongside the count, even with Events hidden. When background work finishes, the count disappears without interrupting the foreground status or changing when you can send messages.
 
@@ -496,7 +496,11 @@ The manual procedure checks exact file contents and absence from the visible con
 
 For bounded history, open DevTools Network in a conversation with a turn longer than one page. Check that the message count in `transcript-snapshot` (`page.messages`) and earlier `messages` responses is at most the requested `limit`. Across a split turn, verify that `earlier.start + earlier.messages.length` equals `later.start`, with no duplicate entries. Reload the same idle conversation and verify it restores the bounded tail. Confirm each older entry appears once, before the tail. This does not check Events disclosure persistence.
 
-With Events hidden, open a long conversation whose last 100 messages show only a handful of replies. Without swiping, expect earlier pages until roughly 100 lines are available and Chat scrolls, or history ends. Confirm the latest reply stays in view, then scroll up and load more. Try a short conversation too: reaching the beginning must stop requests.
+With Events hidden, open and reload a conversation where the last 200 records show only three replies and the preceding page contains only Events. The range counts records, not readable lines. Without a swipe, Chat should keep loading earlier pages until it can scroll and contains roughly 2,000 rendered lines of text, or reaches the beginning. Check that the latest reply stays in view. Scroll up during a load and verify that the reply you’re reading stays in place.
+
+While an older page is in flight, send a prompt. Check that the prompt stays above the streaming reply when the earlier messages arrive, and that both appear exactly once after refresh.
+
+If older records remain after Chat reaches the target, verify that **Load earlier messages** still works. At the beginning of history, verify that requests stop. If an earlier page fails, check that it does not retry in a loop and that you can retry it manually.
 
 #### Check Code startup questions
 

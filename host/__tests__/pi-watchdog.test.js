@@ -17,7 +17,7 @@ async function lifecycle(t) {
   symlinkSync(deps, join(root, 'node_modules'), 'dir');
   const agents = join(root, 'agents');
   cpSync(join(deps, '@gotgenes/pi-subagents'), agents, { recursive: true });
-  const capture = JSON.parse(readFileSync(new URL('../__fixtures__/pi-subagents-26.0.2-source.json', import.meta.url)));
+  const capture = JSON.parse(readFileSync(new URL('../__fixtures__/pi-subagents-27.0.0-source.json', import.meta.url)));
   for (const [path, content] of Object.entries(capture.sources)) writeFileSync(join(agents, path), content);
   patchPiSubagentsNotifications(agents);
   const { createJiti } = createRequire(join(deps, '@earendil-works/pi-coding-agent/package.json'))('jiti');

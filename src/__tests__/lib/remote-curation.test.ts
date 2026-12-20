@@ -738,6 +738,97 @@ describe('managed release resolver', () => {
     expect(historyUrls.at(-1)).toContain('page=10');
   });
 
+  async function historyFixture(keyPair: CryptoKeyPair, runtimeHash: string, existing?: Awaited<ReturnType<typeof signedFixture>>) {
+    const candidates = await Promise.all([10, 9, 8, 7].map(async sequence => {
+      const releaseTag = `release-${sequence}`;
+      const signed = sequence === 7 && existing ? existing : await signedFixture(release({ sequence,
+        source: { ...release().source, releaseTag },
+        runtimeDependencyHash: sequence === 7 ? runtimeHash : (sequence === 9 ? 'b' : 'd').repeat(64),
+      }), keyPair);
+      const metadata = releaseMetadata({ releaseId: sequence * 11, releaseTag,
+        bundleDigest: await sha256(signed.compressed), signatureDigest: await sha256(signed.signature) });
+      return { signed, metadata, sequence };
+    }));
+    const downloads: number[] = [];
+    const serve = async (request: Request) => {
+      const path = new URL(request.url).pathname;
+      if (path.endsWith('/latest')) {
+        const etag = '"latest-10"';
+        if (request.headers.get('if-none-match') === etag) return new Response(null, { status: 304 });
+        return Response.json(candidates[0].metadata, { headers: { etag } });
+      }
+      if (path.endsWith('/releases')) return releaseListResponse(candidates.map(c => c.metadata));
+      for (const { metadata, signed, sequence } of candidates) {
+        if (request.url === metadata.assets[0].url) {
+          downloads.push(sequence);
+          return new Response(signed.compressed);
+        }
+        if (request.url === metadata.assets[1].url) return new Response(signed.signature);
+      }
+      throw new Error('Unexpected release asset');
+    };
+    return { candidates, downloads, serve };
+  }
+
+  it.each(['resume', 'changed asset', 'changed tag', 'new runtime', 'fresh validation'] as const)(
+    'REQ-STOR-040 AC6: dashboard limits expensive history checks and rechecks eligibility (%s)', async scenario => {
+      const keyPair = await crypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']) as CryptoKeyPair;
+      const { candidates, downloads, serve } = await historyFixture(keyPair, 'c'.repeat(64));
+      const fetcher: typeof fetch = input => serve(new Request(input));
+      const state = resolverCache();
+      const input = { kv: createMockKV() as unknown as KVNamespace, stateKey: 'state', cache: state.cache,
+        repository: 'acme/curation', repositoryId: 123456, token: 'fixture', publicKeyHex: candidates[0].signed.publicKeyHex,
+        expectedRuntimeHash: 'c'.repeat(64), fetcher };
+      const first = await resolveManagedEnvironmentRelease(input);
+      expect(first.active).toBeUndefined();
+      expect(state.active()).toBeUndefined();
+      expect(downloads).toEqual([10, 9, 8]);
+      downloads.length = 0;
+      if (scenario === 'changed asset') {
+        candidates[1].metadata.assets[1].digest = `sha256:${'0'.repeat(64)}`;
+        expect((await resolveManagedEnvironmentRelease(input)).lastError).toMatch(/signature immutable asset digest/i);
+        expect(state.active()).toBeUndefined();
+      } else if (scenario === 'changed tag') {
+        candidates[1].metadata.tag_name = 'wrong-tag';
+        expect((await resolveManagedEnvironmentRelease(input)).lastError).toMatch(/tag does not match/i);
+        expect(state.active()).toBeUndefined();
+      } else if (scenario === 'new runtime') {
+        expect((await resolveManagedEnvironmentRelease({ ...input, expectedRuntimeHash: 'b'.repeat(64) })).active?.sequence).toBe(9);
+      } else {
+        const requireFresh = scenario === 'fresh validation';
+        const next = await resolveManagedEnvironmentRelease({ ...input, requireFresh });
+        expect(next.active?.sequence).toBe(7);
+        expect(state.active()?.digest).toBe(await sha256(candidates[3].signed.compressed));
+        expect(downloads).toEqual(requireFresh ? [10, 9, 8, 7] : [10, 7]);
+      }
+    });
+
+  it('REQ-STOR-040 AC6: rejected progress writes do not hide a newer compatible release behind a 304', async () => {
+    const keyPair = await crypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']) as CryptoKeyPair;
+    const expectedRuntimeHash = 'c'.repeat(64);
+    const { candidates, serve } = await historyFixture(keyPair, expectedRuntimeHash);
+    const kv = createMockKV();
+    const active: ActiveManagedRelease = {
+      schemaVersion: 1, seedAbi: 1, sequence: 6, digest: '6'.repeat(64), repositoryId: 123456,
+      releaseId: 6, releaseTag: 'release-6', sourceCommit: 'a'.repeat(40), runtimeDependencyHash: expectedRuntimeHash,
+      activatedAt: '2026-08-18T00:00:00.000Z',
+    };
+    const previous = { schemaVersion: 1, active, etag: '"latest-6"', lastCheckedAt: active.activatedAt };
+    kv._set('state', previous);
+    kv.put.mockRejectedValueOnce(new Error('Concurrent checkpoint write'));
+    const state = resolverCache(active);
+    const input = { kv: kv as unknown as KVNamespace, stateKey: 'state', cache: state.cache,
+      repository: 'acme/curation', repositoryId: active.repositoryId, token: 'fixture', publicKeyHex: candidates[0].signed.publicKeyHex,
+      expectedRuntimeHash, now: new Date('2026-08-18T00:05:01.000Z'),
+      fetcher: (request: RequestInfo | URL) => serve(new Request(request)) };
+    const first = await resolveManagedEnvironmentRelease(input);
+    expect(first).toMatchObject({ freshness: 'degraded', active });
+    expect(await kv.get('state', 'json')).toEqual(previous);
+    expect((await resolveManagedEnvironmentRelease(input)).active).toEqual(active);
+    expect((await resolveManagedEnvironmentRelease(input)).active?.sequence).toBe(7);
+    expect(state.active()?.digest).toBe(await sha256(candidates[3].signed.compressed));
+  });
+
   it('REQ-STOR-040 AC5: status refresh caches failed compatible discovery for five minutes', async () => {
     const fixture = await signedFixture(release({ runtimeDependencyHash: 'd'.repeat(64) }));
     const kv = createMockKV();
@@ -1402,7 +1493,23 @@ describe('managed release resolver', () => {
       },
       fetcher: fetcher as typeof fetch,
     };
-    const pendingCleanup = await resolveManagedEnvironment(resolverInput);
+    // A compatible legacy pointer is not proof of a populated destination.
+    const history = await historyFixture(firstKeyPair, PRESEED_RUNTIME_DEPENDENCY_HASH, firstFixture);
+    const migrationFetch: typeof fetch = input => {
+      const request = input instanceof Request ? input : new Request(input);
+      return new URL(request.url).hostname === 'api.github.com' ? history.serve(request) : fetcher(request);
+    };
+    const migrationInput = { ...resolverInput, fetcher: migrationFetch };
+    const partial = await resolveManagedEnvironment(migrationInput);
+    expect(history.downloads).toEqual([10, 9, 8]);
+    expect(partial.freshness).toBe('degraded');
+    expect(partial.config?.cacheBucketName).toBe(legacyBucketName);
+    expect(partial.active?.digest).toBe(releases.first.bundleDigest);
+    expect(kv._store.has(SETUP_KEYS.MANAGED_ENVIRONMENT_CACHE_MIGRATION)).toBe(false);
+    expect(r2.has(`/${firstConfig.cacheBucketName}/configs/${firstConfig.configFingerprint}/active.json`)).toBe(false);
+    expect(bucketMocks.remove).not.toHaveBeenCalled();
+    const pendingCleanup = await resolveManagedEnvironment(migrationInput);
+    expect(history.downloads).toEqual([10, 9, 8, 10, 7]);
     expect(pendingCleanup.config?.cacheBucketName).toBe(firstConfig.cacheBucketName);
     expect(JSON.parse(kv._store.get(SETUP_KEYS.MANAGED_ENVIRONMENT_CONFIG)!).cacheBucketName).toBe(legacyBucketName);
     expect(JSON.parse(kv._store.get(SETUP_KEYS.MANAGED_ENVIRONMENT_CACHE_MIGRATION)!).cleanupPending).toBe(true);

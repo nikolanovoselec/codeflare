@@ -67,11 +67,11 @@ RUN mkdir -p /out \
 # ---- Same gh release with the fixed HTML parser dependency (CVE-2026-78661) ----
 FROM rclone-builder AS gh-builder
 WORKDIR /src/gh
-RUN curl -fsSL "https://codeload.github.com/cli/cli/tar.gz/402901daf95f1035868ff9b3ca73ed4e5a9c9e5c" -o /tmp/gh-src.tar.gz && \
-    echo "59a7bcf13f91b10d83998c8a5d34728377c1bde2d92570902ff36d0f83d94953  /tmp/gh-src.tar.gz" | sha256sum -c - && \
+RUN curl -fsSL "https://codeload.github.com/cli/cli/tar.gz/2f28d66fec4786d7e0fe6e549407932b73435b81" -o /tmp/gh-src.tar.gz && \
+    echo "9acde209b1dbde4d69fd249c58443906e02f45ac116a405ba61ff53e43774433  /tmp/gh-src.tar.gz" | sha256sum -c - && \
     tar --strip-components=1 -xzf /tmp/gh-src.tar.gz && rm /tmp/gh-src.tar.gz && \
     go mod edit -require=golang.org/x/net@v0.65.0 && go mod tidy && \
-    GH_VERSION=2.107.0-codeflare-xnet1 SOURCE_DATE_EPOCH=1796924727 GO_LDFLAGS="-s -w" go run script/build.go bin/gh && \
+    GH_VERSION=2.108.0-codeflare-xnet1 SOURCE_DATE_EPOCH=1797453297 GO_LDFLAGS="-s -w" go run script/build.go bin/gh && \
     cp bin/gh /out/gh && \
     go version -m /out/gh | grep -E '^/out/gh: go1\.27\.5$' && \
     go version -m /out/gh | grep -E 'dep[[:space:]]+golang.org/x/net[[:space:]]+v0\.65\.0([[:space:]]|$)' && \
@@ -367,19 +367,19 @@ RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.l
 # follow-redirects 1.16.2 fixes CVE-2026-111755/111756/116689 in its upstream 1.x API.
 # Drop each overlay after its upstream artifact contains at least the pinned
 # fixed version.
-RUN CODE_SERVER_VERSION="4.150.0" && \
-    CODE_SERVER_SHA256="d3f85e164e984c41c763fe15583a3c12644849fa353f10a04c48e96a5a4ff210" && \
-    CODE_SERVER_COMMIT="1728082c60d40a36e4ded3a6f8e36432f4af3453" && \
-    CODE_SERVER_CODE_VERSION="1.150.0" && \
-    CODE_SERVER_VSCODE_COMMIT="c1c08d4bc39acf595a956a93846b9cd257d466af" && \
+RUN CODE_SERVER_VERSION="4.151.0" && \
+    CODE_SERVER_SHA256="91df6a8166151ff511b353a9e6b55eb07ac510c72f22d1ec2b6283e97a3bdd1a" && \
+    CODE_SERVER_COMMIT="65ea9ef6762a592e3cf1bf0d5ca810d8d86b86f4" && \
+    CODE_SERVER_CODE_VERSION="1.151.0" && \
+    CODE_SERVER_VSCODE_COMMIT="b0a88f1ae0e77a6c2f8c67a67ff4f514ab307a97" && \
     CODE_SERVER_JS_YAML_VERSION="5.5.0" && \
-    CODE_SERVER_IDE_TAR_VERSION="7.5.22" && \
+    CODE_SERVER_IDE_TAR_VERSION="7.5.24" && \
     NODE_TAR_VERSION="7.5.24" && \
     NODE_TAR_SHA512="b68fcec6e0a4e4379538d7238ce0d3eda7a846ae4d20f3e57cf734b4d30bfb02e59dfeaee41709cfded4ba4bf7a53de3ce8ae416151ebf296402206bf99995db" && \
     IDE_TAR_OVERLAY_VERSION="8.0.5" && \
     IDE_TAR_OVERLAY_SHA512="898ae8487bff895b3905fcbbb97099553c9eeb8a1e72a1044cfde3bf192c0dc2657fc13786b787632853f90bbb6fe2609e2762b4b6906e4e19ba33409cf117f7" && \
-    CODE_SERVER_WS_VERSION="8.23.1" && \
-    CODE_SERVER_WS_SHA512="d6bcd60d237434e8b7b69c201ec404c63591a0a506b630a427681945a691b738582dba0ccad388f698fd3d4ef20a0637edabaa75de0ec8ba1f6436e47ae6663c" && \
+    CODE_SERVER_WS_VERSION="8.23.2" && \
+    CODE_SERVER_WS_SHA512="93c65cec7b2aa513876caa501ca2ebc219b10a3b508e29d068cd3ef4a4e632fc25fa42af2ca4b70d95af25870155c7356d15f4968f53d33815c2699c950f55ee" && \
     BRACE_EXPANSION_VERSION="5.1.4" && \
     BRACE_EXPANSION_SHA512="ebbc5b0661ec2d4c9bc14b15dc66a4cc3abf21c684edb770aa3dc155ab1fe3b464c6d8474bc8d65130d5c9da0e0c68885096ec82a0e5208f5200803cdd895f1d" && \
     UNDICI_NPM_VERSION="6.29.2" && \
@@ -578,8 +578,8 @@ COPY .cache-bust /tmp/.cache-bust
 COPY preseed/silverbullet/ /opt/silverbullet-preseed/
 
 # Install an integrity-pinned gh release built with Go 1.27.3 (CVE-2026-111943).
-RUN GH_VERSION="2.107.0" && \
-    GH_SHA256="eef63efde703127117947baa68b4b21d29b3959a839a5ff131bcbad5e1967ba2" && \
+RUN GH_VERSION="2.108.0" && \
+    GH_SHA256="76a64c047e63e296c7dc193ec56918dd852b6da8f1dbeeab5e60eb1faed01b7f" && \
     curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 30 \
       "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_amd64.deb" \
       -o /tmp/gh.deb && \
@@ -589,7 +589,7 @@ RUN GH_VERSION="2.107.0" && \
     rm /tmp/gh.deb /usr/bin/gh
 # Retain official support files; replace only the dependency-rebuilt executable.
 COPY --from=gh-builder /out/gh /usr/bin/gh
-RUN gh --version | grep -F "gh version 2.107.0-codeflare-xnet1"
+RUN gh --version | grep -F "gh version 2.108.0-codeflare-xnet1"
 
 # Privileged npm tools execute user code, hold OAuth tokens, or participate in
 # image builds. Install from one committed lock so exact package bytes and
@@ -670,9 +670,9 @@ RUN --mount=from=openvscode-official-claude-extension,source=/out,target=/codefl
 # only in bump-shadow-pins.yml; image builds consume this committed identity,
 # never the mutable manifest or installer. Verify before reading archive members.
 # The 512 MiB extraction ceiling is a resource bound, not a per-release size pin.
-ARG ANTIGRAVITY_VERSION=1.5.31
-ARG ANTIGRAVITY_URL=https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.31-6688508300099584/linux-x64/cli_linux_x64.tar.gz
-ARG ANTIGRAVITY_SHA512=b9ac5518d117a83a2e785a9d8e82f923a3b90fc2babf412fce90d374d82627a1b40e3b54896420e70b2cb2ecbdd92ba83f14b1400ca543d377da1ade3437bb9b
+ARG ANTIGRAVITY_VERSION=1.6.1
+ARG ANTIGRAVITY_URL=https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.1-5833254750781440/linux-x64/cli_linux_x64.tar.gz
+ARG ANTIGRAVITY_SHA512=30b9f46b8d3574f6b264ea4599d98ef026e32b46e0bcb1605221d8e2796968adf7ab5e5fafefde73719bca5fc3cc481fdc2716061d0463c76961533e3ebcf2c0
 RUN if node /opt/codeflare/scripts/coding-agent-selection.mjs has "$CODEFLARE_CODING_AGENTS" antigravity; then \
       curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 30 --max-time 300 --max-filesize 268435456 "$ANTIGRAVITY_URL" -o /tmp/agy.tar.gz && \
       printf '%s  %s\n' "$ANTIGRAVITY_SHA512" /tmp/agy.tar.gz | sha512sum -c - && \
@@ -843,8 +843,8 @@ RUN node -e "import('/opt/codeflare/browser-run-mcp/index.mjs').then(() => conso
 # ---------------------------------------------------------------------------
 # Upstream 0.9.72+ auto-refresh must not replace signed managed skills.
 ENV GRAPHIFY_NO_AUTO_REFRESH=1
-ARG UV_VERSION=0.13.13
-ARG UV_X86_64_LINUX_SHA256=f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9
+ARG UV_VERSION=0.13.15
+ARG UV_X86_64_LINUX_SHA256=0bfe1e1319fcf977189b2cae1e39de6525f9412714a580b5c6d209d03e7dceab
 COPY preseed/agents/claude/plugins/graphify/.claude-plugin/plugin.json /tmp/graphify-plugin.json
 RUN <<'EOF'
 set -e
@@ -1004,12 +1004,13 @@ RUN --network=none mkdir -p /opt/codeflare/jiti-warm-tmp /home/user/.pi/agent &&
     todo_completion_source="${todo_source%/*}/completion.ts" && \
     validator_dir=/home/user/.pi/agent/extensions/todo-validator && \
     web_source="/opt/codeflare/pi-agent/npm/node_modules/pi-web-access/dist/index.js" && \
+    smart_memory_source="/opt/codeflare/pi-agent/npm/node_modules/pi-smart-memory/dist/extension.js" && \
     smart_session_source="/opt/codeflare/pi-agent/npm/node_modules/pi-smart-session/dist/extension.js" && \
     smart_compact_source="/opt/codeflare/pi-agent/npm/node_modules/pi-smart-compact/dist/index.js" && \
     context_source="/opt/codeflare/pi-agent/npm/node_modules/context-mode/pi/index.js" && \
     hermes_source="/opt/codeflare/pi-agent/npm/node_modules/pi-hermes-memory/src/index.ts" && \
     set -- "$todo_loop_source" "$goal_source" "$plan_source" "$open_tui_source" "$evaluate_source" "$codex_fast_source" "$subagents_source" "$mcp_source" \
-      "$advisor_source" "$ask_user_source" "$todo_source" "$web_source" "$smart_compact_source" "$smart_session_source" "$context_source" && \
+      "$advisor_source" "$ask_user_source" "$todo_source" "$web_source" "$smart_compact_source" "$smart_session_source" "$smart_memory_source" "$context_source" && \
     HOME=/home/user PI_OFFLINE=1 node /opt/codeflare/scripts/verify-pi-lockstep.mjs --verify-jiti-inventory \
       /opt/codeflare/pi-agent/npm/node_modules/@earendil-works/pi-coding-agent/dist/index.js /home/user/.pi/agent "$@" "$hermes_source" && \
     pi_warm=/opt/codeflare/pi-agent/npm/node_modules/.bin/pi && \

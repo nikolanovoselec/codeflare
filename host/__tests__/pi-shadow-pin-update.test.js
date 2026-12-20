@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-for (const name of ['pi-mcp-adapter', 'pi-open-tui', 'pi-smart-compact', 'pi-smart-session', 'pi-hermes-memory']) {
+for (const name of ['pi-mcp-adapter', 'pi-open-tui', 'pi-smart-compact', 'pi-smart-session', 'pi-smart-memory', 'pi-hermes-memory']) {
 test(`REQ-OPS-054 AC6: the real Pi updater preserves aligned pins and startup filters (${name})`, () => {
   const updater = fileURLToPath(new URL('../../scripts/ci/apply-pi-extension-pin.mjs', import.meta.url));
   const root = mkdtempSync(join(tmpdir(), 'pi-shadow-pin-'));
@@ -54,6 +54,8 @@ test('REQ-OPS-054 AC6: workflow discovery includes Open TUI and Hermes and exclu
   const names = JSON.parse(result.stdout);
   assert.ok(names.includes('pi-open-tui'));
   assert.ok(names.includes('pi-hermes-memory'));
+  for (const name of ['pi-smart-compact', 'pi-smart-session', 'pi-smart-memory']) assert.ok(names.includes(name), name);
+  assert.ok(!names.includes('codeflare-smart-memory'));
   for (const name of ['@narumitw/pi-usage', 'context-mode', '@earendil-works/pi-coding-agent']) {
     assert.ok(!names.includes(name), `${name} must not get an extension bump leg`);
   }
@@ -76,7 +78,7 @@ test('REQ-OPS-178: Shadow Pins reports Smart Compact qualification failure after
   assert.equal(setup.status, 1, setup.stderr);
   assert.match(setup.stdout, /^::error .*pi-smart-session@999\.0\.0.*patch-pi-smart-compact-repair\.mjs/);
   assert.doesNotMatch(setup.stdout, /stop-commands|candidate-log|^::[a-f0-9-]+::$/m);
-  for (const [pkg, status] of [['pi-smart-compact', 1], ['pi-smart-session', 1], ['pi-smart-compact', 0], ['pi-web-access', 17], ['@narumitw/pi-goal', 2], ['@gotgenes/pi-subagents', 0]]) {
+  for (const [pkg, status] of [['pi-smart-compact', 1], ['pi-smart-session', 1], ['pi-smart-memory', 1], ['pi-smart-compact', 0], ['pi-web-access', 17], ['@narumitw/pi-goal', 2], ['@gotgenes/pi-subagents', 0]]) {
     const result = spawnSync('bash', ['-e', '-c', script], { cwd, encoding: 'utf8', env: {
       PATH: `${bin}:/usr/bin:/bin`, GITHUB_WORKSPACE: cwd, PKG: pkg, LAT: '999.0.0', RESULT: String(status),
     } });

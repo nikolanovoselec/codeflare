@@ -11,6 +11,7 @@ const installed = process.env.SMART_COMPACT_TEST_PACKAGE ?? fileURLToPath(
   new URL('../../preseed/agents/pi/node_modules/pi-smart-compact', import.meta.url));
 const deps = process.env.SMART_COMPACT_TEST_DEPS ?? dirname(installed);
 const memory = process.env.SMART_COMPACT_TEST_MEMORY ?? join(deps, 'codeflare-smart-memory');
+const standalone = join(deps, 'pi-smart-memory');
 const session = process.env.SMART_COMPACT_TEST_SESSION ?? join(deps, 'pi-smart-session');
 const version = JSON.parse(readFileSync(
   new URL('../../preseed/agents/pi/package.json', import.meta.url), 'utf8')).dependencies['pi-smart-compact'];
@@ -28,14 +29,16 @@ function copyBundle(t) {
   const legacy = join(temp, 'codeflare-smart-memory');
   mkdirSync(join(legacy, 'dist'), { recursive: true });
   for (const file of ['package.json', 'dist/index.js']) cpSync(join(memory, file), join(legacy, file));
-  const navigation = join(temp, 'pi-smart-session');
-  mkdirSync(join(navigation, 'dist'), { recursive: true });
-  for (const file of ['package.json', 'dist/extension.js']) cpSync(join(session, file), join(navigation, file));
-  return { temp, pkg, entry, legacy, navigation };
+  for (const [name, source] of [['pi-smart-session', session], ['pi-smart-memory', standalone]]) {
+    const target = join(temp, name);
+    mkdirSync(join(target, 'dist'), { recursive: true });
+    for (const file of ['package.json', 'dist/extension.js']) cpSync(join(source, file), join(target, file));
+  }
+  return { temp, pkg, entry, legacy };
 }
 
 test('REQ-OPS-025: Smart Compact rejects incompatible candidates without writing', t => {
-  const { pkg, entry, legacy, navigation } = copyBundle(t);
+  const { temp, pkg, entry, legacy } = copyBundle(t);
   const original = readFileSync(entry, 'utf8');
   const unreviewed = prepare(pkg, '999.0.0');
   assert.notEqual(unreviewed.status, 0);
@@ -62,14 +65,17 @@ test('REQ-OPS-025: Smart Compact rejects incompatible candidates without writing
   assert.match(incompatible.stderr, /FATAL: Smart Compact .* source drift/);
   assert.equal(readFileSync(entry, 'utf8'), drift);
   writeFileSync(entry, originalBytes);
-  const sessionEntry = join(navigation, 'dist/extension.js');
-  const sessionBytes = readFileSync(sessionEntry);
-  writeFileSync(sessionEntry, 'unreviewed');
-  const badSession = prepare(pkg);
-  assert.notEqual(badSession.status, 0);
-  assert.match(badSession.stderr, /session.*source drift/i);
-  assert.deepEqual(readFileSync(entry), originalBytes);
-  writeFileSync(sessionEntry, sessionBytes);
+  for (const name of ['pi-smart-session', 'pi-smart-memory']) {
+    const path = join(temp, name, 'dist/extension.js');
+    const bytes = readFileSync(path);
+    writeFileSync(path, 'unreviewed');
+    const rejected = prepare(pkg);
+    assert.notEqual(rejected.status, 0, name);
+    assert.match(rejected.stderr, new RegExp(`${name}.*source drift`));
+    assert.deepEqual(readFileSync(entry), originalBytes);
+    assert.equal(readFileSync(path, 'utf8'), 'unreviewed');
+    writeFileSync(path, bytes);
+  }
   writeFileSync(join(legacy, 'dist/index.js'), 'unreviewed');
   const rejected = prepare(pkg);
   assert.notEqual(rejected.status, 0);
@@ -95,8 +101,8 @@ async function fixture(t, settings = {}) {
   const prepared = prepare(pkg);
   assert.equal(prepared.status, 0, prepared.stderr);
   const path = join(pkg, 'dist/probe.mjs');
-  writeFileSync(path, `${readFileSync(entry, 'utf8')}\nexport { K as loadConfig, Lu as createServices, Hm as prepareRun,
-    lf as runBlockEngine, ka as trackedComplete, Xd as notifySummaryFallback };\n`);
+  writeFileSync(path, `${readFileSync(entry, 'utf8')}\nexport { z as loadConfig, Gu as createServices, mp as prepareRun,
+    Pf as runBlockEngine, Ba as trackedComplete, bm as notifySummaryFallback };\n`);
   const compact = await import(pathToFileURL(path).href);
   return { compact, temp, legacy };
 }
@@ -107,7 +113,7 @@ test('REQ-AGENT-222 AC1: offline Pi loads one owner for each Smart tool on start
   mkdirSync(join(agentDir, 'npm'));
   symlinkSync(temp, join(agentDir, 'npm/node_modules'), 'dir');
   const sdk = await import(pathToFileURL(join(deps, '@earendil-works/pi-coding-agent/dist/index.js')).href);
-  const packages = ['pi-smart-compact', 'pi-smart-session'].map(name => {
+  const packages = ['pi-smart-compact', 'pi-smart-session', 'pi-smart-memory'].map(name => {
     const manifest = JSON.parse(readFileSync(join(temp, name, 'package.json'), 'utf8'));
     return `npm:${name}@${manifest.version}`;
   });
@@ -338,9 +344,9 @@ test('REQ-AGENT-222 AC7: notifier warns with simulated consecutive applied fallb
 });
 
 test('REQ-AGENT-336: retain local project memory and session navigation without a second compactor', async t => {
-  const { compact, temp, legacy } = await fixture(t, {
-    zeroCallEnabled: false, contextAnchorStatusEnabled: false, adaptiveDamageFeedback: true,
-  });
+  const { compact, temp, legacy } = await fixture(t);
+  const { configureSmartCompact } = await import('../../preseed/agents/pi/extensions/00-smart-compact-config.ts');
+  assert.ok(configureSmartCompact(join(temp, '.pi/agent'), true));
   const prior = join(temp, 'prior-tools.mjs');
   writeFileSync(prior, `${readFileSync(join(legacy, 'dist/index.js'), 'utf8')}\nexport { registerContextTools };`);
   const tools = new Map(), commands = new Set(), listeners = new Map();
@@ -359,6 +365,7 @@ test('REQ-AGENT-336: retain local project memory and session navigation without 
   pi.events.on('smart-compact.issue', issue => issues.push(issue.message));
   const entries = [{ id: 'm1', type: 'custom_message', customType: 'smart-context-anchor',
     details: { anchor: { name: 'Previous checkpoint', summary: 'Work in progress', targetId: 'm1' } } }];
+  for (const name of ['first', 'second']) mkdirSync(join(temp, name));
   const ctx = { hasUI: false, cwd: join(temp, 'first'), sessionManager: {
     getSessionId: () => 'saved', getBranch: () => entries, getEntries: () => entries,
   } };
@@ -367,22 +374,65 @@ test('REQ-AGENT-336: retain local project memory and session navigation without 
   const save = await invoke('smart_save_memory', { kind: 'decision', content: 'Keep the marigold index local' });
   assert.match(save.content[0].text, /local:/);
   tools.clear();
-  const sessionModule = join(temp, 'pi-smart-session/dist/extension.js');
   compact.default(pi);
-  (await import(pathToFileURL(sessionModule).href)).default(pi);
+  assert.ok(!tools.has('smart_recall') && !tools.has('smart_save_memory'));
+  for (const name of ['pi-smart-session', 'pi-smart-memory']) {
+    (await import(pathToFileURL(join(temp, name, 'dist/extension.js')).href)).default(pi);
+  }
   assert.ok(commands.has('smart-compact'));
   for (const name of ['smart_navigation', 'smart_context', 'smart_tools', 'smart_save_memory', 'smart_recall']) assert.ok(tools.has(name), name);
   assert.ok(commands.has('smart-session'));
-  assert.equal(compact.loadConfig().memoryBackend, 'local');
+  const config = compact.loadConfig();
+  assert.equal(config.memoryBackend, 'local');
+  assert.equal(config.memoryConfigError, undefined);
   await invoke('smart_tools', { action: 'unload', group: 'memory' });
   assert.ok(!active.includes('smart_recall'));
   await invoke('smart_tools', { action: 'load', group: 'memory' });
   await invoke('smart_tools', { action: 'load', group: 'navigation' });
   assert.match((await invoke('smart_navigation', { action: 'view' })).content[0].text, /Previous checkpoint/);
-  assert.deepEqual(issues, [], 'both extensions accept the managed local memory profile');
+  const checkpoint = await invoke('smart_navigation', { action: 'view', target: 'm1' });
+  assert.match(checkpoint.content[0].text, /Work in progress/);
+  assert.deepEqual(issues, [], 'all three extensions accept the managed local memory profile');
   const recall = { query: 'marigold' };
   assert.match((await invoke('smart_recall', recall)).content[0].text, /marigold index local/);
   assert.doesNotMatch((await invoke('smart_recall', recall, { ...ctx, cwd: join(temp, 'second') })).content[0].text, /marigold index local/);
   assert.match((await invoke('smart_save_memory', { kind: 'decision', content: 'Keep the jasmine record' })).content[0].text, /local:/);
   assert.match((await invoke('smart_recall', { query: 'jasmine' })).content[0].text, /jasmine record/);
+
+  const request = {};
+  pi.events.emit('smart-compact.extensions.v1', request);
+  const { memory: store } = request.links;
+  const handoff = store.recall(ctx);
+  assert.match(await handoff('marigold'), /marigold index local/);
+  assert.equal((await store.readiness(config)).ready, true);
+  assert.match(store.destination(config).dbPath, /context-graph\.sqlite$/);
+  const path = join(temp, '.pi/agent/settings.json');
+  const original = readFileSync(path, 'utf8');
+  const settings = JSON.parse(original);
+  for (const backend of ['hindsigth', 'hindsight', 'mnemopi', null]) {
+    settings.smartCompact.memoryBackend = backend;
+    writeFileSync(path, backend === null ? '{' : JSON.stringify(settings));
+    const paused = compact.loadConfig();
+    assert.ok(paused.memoryConfigError);
+    assert.equal((await store.readiness(paused)).ready, false);
+    assert.match((await invoke('smart_recall', recall)).content[0].text, /not read.*settings/);
+    assert.match(await handoff('marigold'), /not read.*settings/);
+    for (const operation of [{ kind: 'decision', content: 'Unwanted hyacinth' }, { status: 'resolved', ref: save.details.ref }]) {
+      assert.match((await invoke('smart_save_memory', operation)).content[0].text, /not changed.*settings/);
+    }
+  }
+  settings.smartCompact.memoryBackend = 'local';
+  settings.smartCompact.contextGraphEnabled = false;
+  writeFileSync(path, JSON.stringify(settings));
+  assert.match(await handoff('marigold'), /disabled/);
+  assert.match((await invoke('smart_save_memory', { kind: 'decision', content: 'Unwanted hyacinth' })).content[0].text, /disabled/);
+  writeFileSync(path, original);
+  assert.match(await handoff('marigold'), /marigold index local/);
+  assert.doesNotMatch((await invoke('smart_recall', { query: 'hyacinth' })).content[0].text, /Unwanted hyacinth/);
+  assert.match((await invoke('smart_save_memory', { status: 'resolved', ref: save.details.ref })).content[0].text, /Resolved local/);
+  assert.doesNotMatch(await handoff('marigold'), /marigold index local/);
+  symlinkSync(temp, join(temp, 'home-alias'), 'dir');
+  const home = { ...ctx, cwd: join(temp, 'home-alias') };
+  assert.match((await invoke('smart_save_memory', { kind: 'decision', content: 'Not a project' }, home)).content[0].text, /project directory/);
+  assert.match((await invoke('smart_recall', recall, home)).content[0].text, /project directory/);
 });

@@ -1066,6 +1066,7 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 7. Direct Advanced startup retires the obsolete managed-adapter exclusion; refused admission does not launch a legacy bridge. Default-mode behavior, other exclusions and unrelated packages and settings remain unchanged. <!-- @impl: entrypoint.sh::configure_pi_packages_and_review_inventory --> <!-- @test: host/__tests__/pi-settings-packages.test.js (REQ-MEM-035: Advanced startup removes the obsolete managed Hermes exclusion without changing user settings) --> <!-- @test: host/__tests__/pi-settings-packages.test.js (REQ-MEM-035: default startup preserves the managed Hermes exclusion and user settings) --> <!-- @test: host/__tests__/pi-settings-packages.test.js (REQ-MEM-035: Advanced startup removes only the exact managed absolute negative Hermes selector) --> <!-- @test: host/__tests__/pi-settings-packages.test.js (REQ-MEM-043: never loads the old bridge for a refused Hermes admission) -->
 
 **Constraints:**
+- Review subprocesses have only the memory write tools, not MCP or skill management. <!-- @impl: scripts/patch-pi-hermes-live-index.mjs::reviewed --> <!-- @test: host/__tests__/pi-hermes-live-index.test.js (REQ-MEM-035: a Hermes review subprocess gets only the memory write tools, not MCP or skill management) -->
 - One stable workspace scope for facts, not one index per clone.
 - Missing or incompatible upstream code neither claims successful activation nor triggers runtime dependency installation.
 - Deferred admission leaves Hermes unavailable without preventing ordinary Advanced startup (see [Hermes retention](#req-mem-042-retain-ten-recent-session-memory-stores)).
@@ -1079,7 +1080,7 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 
 **Dependencies:** [REQ-MEM-004](#req-mem-004-vault-contents-synced-to-r2-across-sessions), [REQ-MEM-006](#req-mem-006-memory-available-only-in-pro-advanced-mode), [REQ-MEM-015](#req-mem-015-pi-extraction-transcript-visibility-and-child-session-guard), [REQ-STOR-005](storage.md#req-stor-005-graceful-shutdown-performs-final-sync)
 
-**Verification:** Automated: [pi-settings-packages.test.js](../../host/__tests__/pi-settings-packages.test.js), [pi-hermes-startup.test.js](../../host/__tests__/pi-hermes-startup.test.js), [pi-hermes-native.test.js](../../host/__tests__/pi-hermes-native.test.js), [pi-hermes-memory.test.js](../../host/__tests__/pi-hermes-memory.test.js), [pi-memory-shutdown.test.js](../../host/__tests__/pi-memory-shutdown.test.js), [final-sync-endpoint.test.js](../../host/__tests__/final-sync-endpoint.test.js), [agent-seed-core.test.js](../../host/__tests__/agent-seed-core.test.js)
+**Verification:** Automated: [pi-settings-packages.test.js](../../host/__tests__/pi-settings-packages.test.js), [pi-hermes-startup.test.js](../../host/__tests__/pi-hermes-startup.test.js), [pi-hermes-native.test.js](../../host/__tests__/pi-hermes-native.test.js), [pi-hermes-live-index.test.js](../../host/__tests__/pi-hermes-live-index.test.js), [pi-hermes-memory.test.js](../../host/__tests__/pi-hermes-memory.test.js), [pi-memory-shutdown.test.js](../../host/__tests__/pi-memory-shutdown.test.js), [final-sync-endpoint.test.js](../../host/__tests__/final-sync-endpoint.test.js), [agent-seed-core.test.js](../../host/__tests__/agent-seed-core.test.js)
 
 **Status:** Implemented
 
@@ -1124,13 +1125,13 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 3. Foreground memory writes can finish during a transcript rebuild. <!-- @impl: scripts/hermes-live-index-worker.mjs::index --> <!-- @test: host/__tests__/pi-hermes-live-index.test.js (REQ-MEM-046: foreground memory writes can finish before a message-heavy transcript rebuild completes) --> <!-- @test: host/__tests__/pi-hermes-native.test.js (REQ-MEM-046: the prepared foreground extension publishes transcript search during a session) -->
 
 **Constraints:**
-- The image rejects unreviewed Hermes live-index source or versions. <!-- @impl: scripts/patch-pi-hermes-live-index.mjs::reviewed --> <!-- @test: host/__tests__/pi-hermes-live-index.test.js (REQ-MEM-046: image qualification rejects Hermes source drift before changing package files) --> <!-- @test: host/__tests__/pi-hermes-live-index.test.js (REQ-MEM-046: image qualification rejects an unsupported Hermes version before writing) -->
+- The image rejects unreviewed Hermes live-index source or versions. <!-- @test: host/__tests__/pi-hermes-package.test.js (REQ-MEM-046: image admits only the qualified Hermes streaming, child and storage boundaries) --> <!-- @impl: scripts/patch-pi-hermes-live-index.mjs::reviewed --> <!-- @test: host/__tests__/pi-hermes-live-index.test.js (REQ-MEM-046: image qualification rejects Hermes source drift before changing package files) --> <!-- @test: host/__tests__/pi-hermes-live-index.test.js (REQ-MEM-046: image qualification rejects an unsupported Hermes version before writing) -->
 
 **Priority:** P1
 
 **Dependencies:** [REQ-MEM-035](#req-mem-035-durable-pi-facts-with-disposable-local-search)
 
-**Verification:** Automated: [Worker and SQLite checks](../../host/__tests__/pi-hermes-live-index.test.js), [Native foreground checks](../../host/__tests__/pi-hermes-native.test.js); Manual: [Transcript search under tool output](../../documentation/lanes/vault.md#transcript-search-under-tool-output)
+**Verification:** Automated: [Package qualification](../../host/__tests__/pi-hermes-package.test.js), [Worker and SQLite checks](../../host/__tests__/pi-hermes-live-index.test.js), [Native foreground checks](../../host/__tests__/pi-hermes-native.test.js); Manual: [Transcript search under tool output](../../documentation/lanes/vault.md#transcript-search-under-tool-output)
 
 **Status:** Implemented
 

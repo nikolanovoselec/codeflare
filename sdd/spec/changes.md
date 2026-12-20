@@ -6,13 +6,29 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-20
 
+- REQ-STOR-040, REQ-AGENT-154: Dashboard refresh resumes compatible history across requests so one check cannot expand hundreds of signed bundles. Explicit validation still searches the full bounded history.
+
+- REQ-AGENT-323: Loading earlier messages keeps live prompts above their replies without waiting for a transcript refresh.
+
+- REQ-AGENT-323: With Events hidden, Vibe continues past pages with no visible replies until roughly 2,000 rendered text lines are scrollable or history ends. A stalled request leaves manual retry available.
+
+- REQ-AGENT-343: Keep Loop and Goal Events aligned with ordinary Events outside the reply’s gray edge, whether collapsed or expanded.
+
+- REQ-AGENT-222, REQ-AGENT-336, REQ-OPS-025 and REQ-OPS-178: Smart Memory owns local SQLite access and pauses on invalid settings. Shadow Pins qualifies it alongside Smart Compact and Smart Session.
+
+- REQ-MEM-035, REQ-MEM-046 and REQ-MEM-047: Qualify Hermes 0.14.1 streaming and child tool boundaries. Refresh only the bound transcript on first use and preserve learned skill metadata during edits.
+
+- REQ-OPS-020: Reject incompatible Pi Web helper bindings as well as changed replacement sites before writing the prepared client.
+
+- REQ-AGENT-059, REQ-AGENT-293, REQ-AGENT-317, REQ-AGENT-352 and REQ-AGENT-355: Preserve native result retrieval and Validator isolation with project-aware Subagents. Saved Goal queues remain inactive, but entering a former queue command can start a new objective.
+
 - REQ-AGENT-348, REQ-AGENT-302 and REQ-AGENT-104: Continue ready work in isolation during review and CI. Combine authorized additions with accepted fixes in the next push.
 
 - REQ-AGENT-080: Focus reviewer briefs on affected outcomes and distinguish missing proof from redundant coverage or editorial preferences.
 
 - REQ-AGENT-348: Check local proof availability at task creation and amendment. Verify external delivery gates outside Validator.
 
-- REQ-AGENT-350: Replace fragile ASCII connectors with short Markdown status groups and explicit prerequisite IDs.
+- REQ-AGENT-350: Show task dependencies as compact or full ASCII diagrams. Each graph includes a status legend and highlights active work.
 
 - REQ-AGENT-341 and REQ-AGENT-353: Limit pending repairs to invalid declarations, allow cancellation from Chat or Terminal and privately retry malformed creates atomically during repair or active validation.
 

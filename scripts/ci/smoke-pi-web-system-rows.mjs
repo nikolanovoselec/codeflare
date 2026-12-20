@@ -345,7 +345,58 @@ try {
   }
   chat.setAttribute('data-codeflare-embedded-vibe', '');
   document.documentElement.setAttribute('data-codeflare-vibe-events', '');
-  const { observeUserRowSpacing } = await import('/pi-web-plugins/codeflare-chrome/index.js');
+  const { historyBackfill, observeUserRowSpacing } = await import('/pi-web-plugins/codeflare-chrome/index.js');
+  await verifySparseHistoryPaging();
+  async function verifySparseHistoryPaging() {
+    const view = document.createElement('chat-view');
+    view.style.cssText = 'width:390px;height:720px';
+    view.behaviors = { ...chat.behaviors, automaticHistory: false, rememberPosition: false };
+    view.sessionId = 'sparse-history';
+    view.historyReady = true;
+    view.hasMore = true;
+    view.messageTotal = view.messageEnd = 401;
+    view.messageStart = 201;
+    const hidden = () => line('assistant', 'thinking', 'Hidden event');
+    view.messages = [...Array.from({ length: 197 }, hidden), ...['First', 'Second', 'Third'].map(text => line('assistant', 'text', text))];
+    const cursors = [];
+    view.onLoadMore = () => { cursors.push(view.messageStart); view.loadingMore = true; };
+    document.documentElement.setAttribute('data-codeflare-events-hidden', '');
+    document.body.append(view);
+    let stop, frame;
+    try {
+      await view.updateComplete;
+      const transcript = view.shadowRoot;
+      transcript.adoptedStyleSheets = [...transcript.adoptedStyleSheets, sheet];
+      const scroller = transcript.querySelector('.chat');
+      const fill = historyBackfill(transcript);
+      stop = observeUserRowSpacing(transcript, () => {
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(fill);
+      });
+      for (const cursor of [201, 101, 1]) {
+        for (let i = 0; i < 20 && !view.loadingMore; i++) await new Promise(requestAnimationFrame);
+        if (!view.loadingMore || cursors.at(-1) !== cursor) throw Error('History stalled at ' + cursor + ': ' + cursors);
+        if ((scroller.scrollHeight > scroller.clientHeight) !== (cursor === 1)) throw Error('Unexpected sparse history scroll range at ' + cursor);
+        const page = cursor === 201 ? Array.from({ length: 100 }, hidden)
+          : cursor === 101 ? Array.from({ length: 100 }, (_, i) => line('user', 'text', 'Older reply ' + i))
+          : [line('user', 'text', 'Beginning')];
+        view.messages = [...page, ...view.messages];
+        view.messageStart -= page.length;
+        view.hasMore = view.messageStart > 0;
+        view.loadingMore = false;
+        await view.updateComplete;
+      }
+      await new Promise(requestAnimationFrame);
+      if (cursors.join() !== '201,101,1' || !scroller.querySelector('article.msg.user formatted-text')?.text?.includes('Beginning')) {
+        throw Error('History must reach the first visible reply without a swipe or duplicate request');
+      }
+    } finally {
+      stop?.();
+      cancelAnimationFrame(frame);
+      view.remove();
+      document.documentElement.removeAttribute('data-codeflare-events-hidden');
+    }
+  }
   const stopSpacing = observeUserRowSpacing(root);
   try { await verifyVibePresentation(); } finally { stopSpacing(); }
   async function verifyVibePresentation() {
@@ -3225,12 +3276,13 @@ const catchUpMarker = 'Bounded tail caught up';
 const privateCatchUpMessage = { role: 'user', entryId: 'bounded-catch-up', timestamp: Date.parse(created),
   content: [{ type: 'text', text: catchUpMarker }] };
 let privateSocketJoined = false;
+let savedLiveRows = [];
 const acknowledgedPrivateOutcome = { role: 'custom', customType: 'private-input.outcome', entryId: 'private-test-outcome',
   display: true, content: 'Private input outcome acknowledged', details: { requestId: privateRequest.requestId, status: 'saved' } };
 // Catch-up appends a row without moving the overlapping snapshot entries.
 const currentPrivateTail = () => [...privateTail,
   ...(notifiedPrivateInput ? [acknowledgedPrivateOutcome] : []),
-  ...(privateSocketJoined ? [privateCatchUpMessage] : [])];
+  ...(privateSocketJoined ? [privateCatchUpMessage] : []), ...savedLiveRows];
 const { WebSocketServer } = stockRequire('ws');
 const triageSockets = new WebSocketServer({ noServer: true });
 const triageReport = { role: 'custom', customType: 'pr-boundary-triage-report', entryId: 'triage-report',
@@ -3501,13 +3553,11 @@ const server = createServer(async (req, res) => {
   if (privateHistoryFixture && prefix === attachment && req.method === 'GET'
     && scoped === `api/machines/local/sessions/${bound}/messages` && searchParams.get('before') === '1') {
     const pending = earlierPage;
-    if (pending) {
-      pending.requests++;
-      await pending.promise;
-    }
+    if (pending) pending.requests++;
+    const stalled = await pending?.promise === 'stall';
     if (res.destroyed) return;
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
-      messages: [{ ...previousHistory, timestamp: Date.parse(created) }], start: 0,
+      messages: stalled ? [] : [{ ...previousHistory, timestamp: Date.parse(created) }], start: stalled ? 1 : 0,
       total: currentPrivateTail().length + 1,
     }));
     return;
@@ -3545,7 +3595,7 @@ const server = createServer(async (req, res) => {
     const tail = currentPrivateTail();
     const page = privateHistoryFixture && snapshot === bound && prefix === attachment ?
       { messages: tail, start: 1, total: tail.length + 1 } : { messages, start: 0, total: messages.length };
-    res.end(JSON.stringify({ page, status, seq: includesReport ? 9 : 0, partial: null }));
+    res.end(JSON.stringify({ page, status, seq: includesReport ? 9 : savedLiveRows.length ? 5 : 0, partial: null }));
     return;
   }
   if (reviewTriageFixture && prefix === attachment && req.method === 'POST'
@@ -5506,17 +5556,18 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         const wait = renderer?.shadowRoot?.querySelector('[role="status"]');
         if (!prose?.checkVisibility() || !wait?.checkVisibility() || !before || !after
             || [...renderer.shadowRoot.querySelectorAll('button')].some(button => button.checkVisibility())) return false;
-        const row = renderer.closest('article');
         const same = (a, b, properties) => properties.every(key => getComputedStyle(a)[key] === getComputedStyle(b)[key]);
         const bounds = node => node.getBoundingClientRect();
         const near = (a, b) => Math.abs(a - b) < 1;
-        return same(row, reply, ['borderLeft', 'backgroundColor', 'borderRadius'])
-          && getComputedStyle(row).borderLeftWidth === '2px'
+        const style = getComputedStyle(wait);
+        return same(wait, reply, ['borderLeft', 'backgroundColor', 'borderRadius'])
+          && style.borderLeftWidth === '2px'
           && same(wait, prose, ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'color', 'textAlign'])
-          && near(bounds(row).width, bounds(reply).width) && near(bounds(wait).left, bounds(prose).left)
-          && near(bounds(wait).top - bounds(row).top, bounds(prose).top - bounds(reply).top)
-          && near(bounds(row).bottom - bounds(wait).bottom, bounds(reply).bottom - bounds(prose).bottom)
-          && near(bounds(row).top - bounds(before).bottom, 8) && near(bounds(after).top - bounds(row).bottom, 8);
+          && near(bounds(wait).width, bounds(reply).width)
+          && near(bounds(wait).left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft), bounds(prose).left)
+          && near(parseFloat(style.paddingTop), bounds(prose).top - bounds(reply).top)
+          && near(parseFloat(style.paddingBottom), bounds(reply).bottom - bounds(prose).bottom)
+          && near(bounds(wait).top - bounds(before).bottom, 8) && near(bounds(after).top - bounds(wait).bottom, 8);
       })()`), Boolean);
       const assistantEdge = await page(`getComputedStyle(${appRoot}.querySelector('chat-view').shadowRoot
         .querySelector('article[data-speaker="assistant"]')).borderLeftColor`);
@@ -5535,6 +5586,41 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           && !/Do not look|the human sees|Routine work finished/.test(visible[0].innerText)
           && !root.querySelector('details.event-group')?.checkVisibility();
       })()`), Boolean);
+      // The maintenance tool supplies an ordinary Events row for comparison.
+      const verifyFlatEvents = async label => {
+        await press(eventsToggle);
+        await afterRender();
+        await page(`(() => {
+          const root = ${appRoot}.querySelector('chat-view').shadowRoot;
+          const ordinary = root.querySelector('details.event-group > summary');
+          const status = [...root.querySelectorAll('pi-web-transcript-renderer')]
+            .map(host => host.shadowRoot?.querySelector('[role="status"]')).find(Boolean);
+          const events = status.nextElementSibling;
+          const summary = events.querySelector('summary');
+          const host = status.getRootNode().host;
+          const shell = host.closest('article');
+          const bounds = node => node.getBoundingClientRect();
+          if (!ordinary?.checkVisibility() || !summary?.checkVisibility() || getComputedStyle(shell).borderLeftWidth !== '0px') {
+            throw Error('Workflow Events must be visible outside the speaker edge');
+          }
+          for (const open of [false, true]) {
+            events.open = open;
+            if (Math.abs(bounds(summary).left - bounds(ordinary).left) > 1
+              || bounds(summary).top < bounds(status).bottom
+              || Math.abs(bounds(events).width - bounds(ordinary.parentElement).width) > 1
+              || host.querySelector('tool-execution-view').checkVisibility() !== open) {
+              throw Error('Workflow Events must align with ordinary Events and disclose only their own tool: open=' + open);
+            }
+          }
+        })()`);
+        await press(eventsToggle);
+        await until(label + ' stays visible when its expanded Events are hidden', () => page(`(() => {
+          const root = ${appRoot}.querySelector('chat-view').shadowRoot;
+          const status = root.querySelector('.codeflare-result-renderer').shadowRoot.querySelector('[role="status"]');
+          return status.checkVisibility() && !status.nextElementSibling.querySelector('summary').checkVisibility();
+        })()`), Boolean);
+      };
+      await verifyFlatEvents('Loop wait');
       // A paused Loop returns a successful tool result, but no confirmed wait.
       await page(`(async () => {
         const view = ${appRoot}.querySelector('chat-view');
@@ -5572,7 +5658,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           if (outcomes.length !== 1 || !outcome.textContent.includes(${JSON.stringify(label)})
             || !outcome.textContent.includes(${JSON.stringify(detail)}) || outcome.querySelector('checkout')) return false;
           const renderer = outcome.getRootNode();
-          const edge = getComputedStyle(renderer.host.closest('article'));
+          const edge = getComputedStyle(outcome);
           return edge.borderLeftWidth === '2px' && edge.borderLeftColor === ${JSON.stringify(assistantEdge)}
             && ![...renderer.querySelectorAll('button')].some(button => button.checkVisibility())
             && !root.querySelector('details.event-group')?.checkVisibility();
@@ -5584,6 +5670,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
             status: 'success', resultText: 'Routine maintenance finished' }] }]`);
         await afterRender();
         await until(label + ' survives restored history and maintenance', visibleOutcome, Boolean);
+        await verifyFlatEvents(label);
       }
     } finally {
       await page(`(async () => {
@@ -6199,9 +6286,33 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         };
       })()`);
       const wheel = ({ x, y }, deltaY) => send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY });
-      const checkEarlier = async () => {
+      const prompt = { role: 'user', content: [{ type: 'text', text: 'Prompt during history load' }] };
+      const answer = { role: 'assistant', streamId: 'live-history-answer', content: [{ type: 'text', text: 'Reply during history load' }] };
+      const partial = 'Reply during';
+      const live = (type, seq, fields) => {
+        for (const socket of triageSockets.clients) socket.send(JSON.stringify({ type, seq, ...fields }));
+      };
+      const assertPair = (texts, reply) => assert.deepEqual(
+        texts.filter(text => [prompt.content[0].text, partial, answer.content[0].text].includes(text)),
+        [prompt.content[0].text, reply], 'one prompt followed by one reply');
+      const checkEarlier = async ({ retryWithEvents = false } = {}) => {
         await until('sparse history requests the earlier page without a swipe or click', () => earlierPage.requests, Boolean);
         assert.equal(earlierPage.requests, 1);
+        if (retryWithEvents) {
+          await press(eventsToggle);
+          await afterRender(); // Finish the toggle frame before the stalled response arrives.
+          assert.equal(await page(`(${eventsToggle}).getAttribute('aria-pressed')`), 'true');
+          earlierPage.resolve('stall');
+          earlierPage = { ...Promise.withResolvers(), requests: 0 };
+          const retry = `(${transcript}).querySelector('.history-load-button:enabled')`;
+          await until('manual retry is available with Events shown', () => page(`!!(${retry})`), Boolean);
+          await afterRender();
+          assert.equal(earlierPage.requests, 0, 'a stalled page must not retry automatically');
+          await page(`(${retry}).click()`);
+          await until('manual retry requests the same earlier page', () => earlierPage.requests, Boolean);
+          assert.equal(earlierPage.requests, 1);
+          await press(eventsToggle);
+        }
         // Reload can restore a mid-history position. Start at the tail, then let
         // a real upward wheel gesture pause native follow before the prepend.
         await afterRender();
@@ -6217,6 +6328,13 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           previous = reading ? pos.offset : undefined;
           return settled;
         });
+        if (retryWithEvents) {
+          live('message.append', 1, { message: prompt });
+          live('message.end', 2, { message: prompt });
+          live('assistant.start', 3, { message: { ...answer, content: [] } });
+          live('assistant.delta', 4, { streamId: answer.streamId, text: partial });
+          assertPair(await until('partial reply before prepend', messages, texts => texts.includes(partial)), partial);
+        }
         earlierPage.resolve();
         await until('earlier page precedes the bounded tail', messages, texts => {
           const first = texts.indexOf('Earlier bounded page');
@@ -6228,6 +6346,18 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         const after = await readingPosition();
         assert.ok(after.visible && Math.abs(after.offset - before.offset) <= 1,
           `Prepending moved the visible reply: ${JSON.stringify({ before, after })}`);
+        if (retryWithEvents) {
+          // Until both live assertions pass, no snapshot can supply the pair.
+          assertPair(await messages(), partial);
+          live('message.end', 5, { message: answer });
+          const finalText = answer.content[0].text;
+          assertPair(await until('completed reply after prepend', messages, rows => rows.includes(finalText)), finalText);
+          const marker = 'Saved live pair caught up';
+          savedLiveRows = [{ ...prompt, entryId: 'live-user' }, { ...answer, entryId: 'live-assistant' },
+            { role: 'user', entryId: 'live-snapshot', content: [{ type: 'text', text: marker }] }];
+          await page(`document.querySelector('pi-web-app').refreshSelectedTranscript()`);
+          assertPair(await until('saved pair reconciled', messages, rows => rows.includes(marker)), finalText);
+        }
       };
       milestone = 'checking earlier history before reload';
       await checkEarlier();
@@ -6241,8 +6371,8 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           && rows.some(row => row.parts.some(part => part.customType === 'private-input.outcome'
             && part.details?.requestId === ${JSON.stringify(privateRequest.requestId)} && part.details.status === 'saved'));
       })()`), true, 'Reload retains the persisted request and outcome without the interactive card');
-      milestone = 'checking earlier history after reload';
-      await checkEarlier();
+      milestone = 'checking manual history retry with Events shown after reload';
+      await checkEarlier({ retryWithEvents: true });
       assert.equal(privateOperations.filter(operation => operation === 'submit').length, 1, 'reload and recovery never resend the value');
       for (const operation of ['unavailable-submit', 'active-submit']) {
         assert.equal(privateOperations.filter(received => received === operation).length, 1, 'recovery never replays the prior value');
@@ -6251,8 +6381,9 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
 
       // The next fixture reuses this session ID with a different transcript.
       milestone = 'restoring live follow before questionnaire replay';
-      const reader = await readingPosition();
-      await wheel(reader, reader.bottomGap + 1);
+      // Mounted Chat delegates the navigation buttons to the editor. Use the same handler.
+      await page(`(${transcript}).host.handleJumpEnd()`);
+      await afterRender();
       await until(milestone, readingPosition, pos => pos.bottomGap <= 1 && pos.following === true);
     } catch (cause) {
       const view = await formState().catch(() => undefined);
@@ -6264,6 +6395,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       earlierPage?.resolve();
       earlierPage = undefined;
       privateHistoryFixture = false;
+      savedLiveRows = [];
       privateSocketJoined = false;
       for (const socket of triageSockets.clients) socket.terminate();
     }
@@ -7030,7 +7162,14 @@ try {
       browserClosed.then(({ code, signal }) => {
         throw Error(`Chromium exited before the fixtures completed (${code ?? signal}); ${diagnostics()}`);
       }),
-      new Promise((_, reject) => browser.once('error', reject)),
+      new Promise((_, reject) => {
+        browser.once('error', reject);
+        // Keep listeners through teardown: killing Chromium can reset its pipes
+        // after the phase has already failed. Never replace that first failure.
+        for (const pipe of browser.stdio.slice(2)) {
+          pipe.on('error', cause => reject(Error(`Chromium pipe failed; ${diagnostics()}`, { cause })));
+        }
+      }),
     ]);
     assert.equal(await runPhase('stock SYSTEM row fixture', () => browserResult), 'pass', 'stock SYSTEM row fixture');
   }, closeBrowser, fixtureStartup);

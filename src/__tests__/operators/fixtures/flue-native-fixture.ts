@@ -10,6 +10,7 @@ import { Agent, getAgentByName, type RetryOptions, type Schedule, type ScheduleC
 import { z } from 'zod';
 import type { FixtureActivity } from './loader-worker';
 import { parseDispatcherOperation, readDispatcherBody } from '../../../operators/operator-runtime-capability';
+import { DispatcherFacetLifecycle } from '../../../operators/dispatcher-facet-lifecycle';
 import { OperatorDispatcherTail } from '../../../operators/activity';
 import { setLogLevel } from '../../../lib/logger';
 import { readDispatcherUpdates, type DispatcherResultProjection } from '../../../operators/dispatcher-result';
@@ -61,6 +62,7 @@ export type FlueFixtureCommand =
       productionEvidence?: ProductionEvidence; productionDecision?: unknown;
       productionBehavior?: 'finish-early' | 'persistent-malformed' | 'model-error' | 'model-error-empty' | 'fetch-reject' | 'abort-reject' | 'stream-fail'; holdResearch?: boolean; holdInference?: boolean }
   | { action: 'snapshot' }
+  | { action: 'hold-facet' }
   | { action: 'release' }
   | { action: 'evict' }
   | { action: 'abort' }
@@ -115,6 +117,7 @@ export class FixtureFlueRoot extends Agent<NativeEnv> {
   private reconcileExpiredAt = 0;
   private authorityInterruptedAt = 0;
   private readonly researchBarriers = new Map<string, () => void>();
+  readonly #facetLifecycle = new DispatcherFacetLifecycle(this);
   private scheduleQueue: Promise<void> = Promise.resolve();
 
   constructor(ctx: DurableObjectState, env: NativeEnv) {
@@ -427,6 +430,7 @@ export class FlueDispatcherAgent extends Pinned {
         } else {
           await activity.interruptDrive(active.generation);
         }
+        await this.#facetLifecycle.retire(active.generation);
         await this.ctx.storage.delete('fixture:active-submission');
         this.reconcileOutcome = 'settled';
         return;
@@ -437,6 +441,7 @@ export class FlueDispatcherAgent extends Pinned {
     this.reconcileOutcome = 'expiring';
     await this.env.ACTIVITY.getByName(this.name).interruptDrive(active.generation);
     this.authorityInterruptedAt = Date.now();
+    await this.#facetLifecycle.retire(active.generation);
     this.reconcileOutcome = 'interrupted';
     await this.ctx.storage.delete('fixture:active-submission');
   }
@@ -509,6 +514,7 @@ export class FlueDispatcherAgent extends Pinned {
       productionCalls: await this.ctx.storage.get<ProductionCall[]>('fixture:production-calls') ?? [],
       streamPhase: this.streamPhase,
       reconcileOutcome: this.reconcileOutcome,
+      rootHolds: this._keepAlive.holds,
       streamErrorVsExpiry: this.streamErrorAt && this.reconcileExpiredAt
         ? this.streamErrorAt <= this.reconcileExpiredAt ? 'before' : 'after' : 'unobserved',
       interruptionVsError: this.authorityInterruptedAt && this.streamErrorAt
@@ -1089,20 +1095,20 @@ export class FlueDispatcherAgent extends Pinned {
       return entry && await this.scheduler.cancel(id) ? { ok: true, callback: entry.envelope.callback } : { ok: false };
     });
   }
-  override _cf_acquireFacetKeepAlive(ownerPath: FacetPath): Promise<string> {
+  async _cf_acquireFacetKeepAlive(generation: number, ownerPath: FacetPath): Promise<string> {
     this.#path(ownerPath);
-    return super._cf_acquireFacetKeepAlive(ownerPath);
+    return this.#facetLifecycle.acquire(generation);
   }
-  override _cf_releaseFacetKeepAlive(token: string): Promise<void> {
-    return super._cf_releaseFacetKeepAlive(token);
+  async _cf_releaseFacetKeepAlive(generation: number, token: string): Promise<void> {
+    this.#facetLifecycle.release(generation, token);
   }
-  override _cf_registerFacetRun(ownerPath: FacetPath, runId: string): Promise<void> {
+  _cf_registerFacetRun(generation: number, ownerPath: FacetPath, runId: string): Promise<void> {
     this.#path(ownerPath);
-    return super._cf_registerFacetRun(ownerPath, runId);
+    return this.serializeSchedules(() => this.#facetLifecycle.register(generation, ownerPath, runId));
   }
-  override _cf_unregisterFacetRun(ownerPath: FacetPath, runId: string): Promise<void> {
+  _cf_unregisterFacetRun(generation: number, ownerPath: FacetPath, runId: string): Promise<void> {
     this.#path(ownerPath);
-    return super._cf_unregisterFacetRun(ownerPath, runId);
+    return this.serializeSchedules(() => this.#facetLifecycle.unregister(generation, runId));
   }
 
   // Physical alarms remain SDK-owned. Reconstruct the pinned child's storage
@@ -1133,9 +1139,12 @@ export class FlueDispatcherAgent extends Pinned {
       await this.ctx.storage.put('fixture:probe:callback-returned', true);
     }
   }
-  override async _cf_checkRunFibersForFacet(ownerPath: FacetPath): Promise<number> {
-    this.#path(ownerPath);
-    return (await this.child())._cf_checkRunFibersForFacet(ownerPath);
+  async recoverDispatcherFiber(_payload: unknown, schedule: Schedule<unknown>): Promise<void> {
+    await this.#facetLifecycle.recover(schedule, async (generation, path) => {
+      this.#path(path);
+      if ((await this.facetBridgeBinding(generation)).status !== 'current') return 0;
+      return (await this.child())._cf_checkRunFibersForFacet(path);
+    });
   }
 }
 
@@ -1258,16 +1267,16 @@ export class FixtureFlueTransport extends WorkerEntrypoint<NativeEnv> {
     return this.#bridge((root, generation) => root._cf_cancelScheduleForFacet(generation, ownerPath, id));
   }
   async _cf_acquireFacetKeepAlive(ownerPath: FacetPath): Promise<string> {
-    return this.#bridge(root => root._cf_acquireFacetKeepAlive(ownerPath));
+    return this.#bridge((root, generation) => root._cf_acquireFacetKeepAlive(generation, ownerPath));
   }
   async _cf_releaseFacetKeepAlive(token: string): Promise<void> {
-    return this.#bridge(root => root._cf_releaseFacetKeepAlive(token));
+    return this.#bridge((root, generation) => root._cf_releaseFacetKeepAlive(generation, token));
   }
   async _cf_registerFacetRun(ownerPath: FacetPath, runId: string): Promise<void> {
-    return this.#bridge(root => root._cf_registerFacetRun(ownerPath, runId));
+    return this.#bridge((root, generation) => root._cf_registerFacetRun(generation, ownerPath, runId));
   }
   async _cf_unregisterFacetRun(ownerPath: FacetPath, runId: string): Promise<void> {
-    return this.#bridge(root => root._cf_unregisterFacetRun(ownerPath, runId));
+    return this.#bridge((root, generation) => root._cf_unregisterFacetRun(generation, ownerPath, runId));
   }
 }
 
@@ -1305,6 +1314,15 @@ export async function flueFixture(request: Request, env: NativeEnv) {
     case 'journey-diagnostic': return Response.json(await root.journeyDiagnostic(command.submissionId));
     case 'send': return Response.json(await root.send(command.delivery, command.productionEvidence,
       command.productionDecision, command.productionBehavior, command.holdResearch, command.holdInference));
+    case 'hold-facet': {
+      const binding = await root.facetBridgeBinding();
+      if (binding.status !== 'current') return new Response(null, { status: 403 });
+      // Deliberately omit release: after retirement the transport no longer accepts it.
+      await root._cf_acquireFacetKeepAlive(binding.generation, [
+        { className: 'FixtureFlueRoot', name: id }, { className: 'FlueDispatcherAgent', name: 'dispatcher' },
+      ]);
+      return Response.json({ held: true });
+    }
     case 'snapshot': return Response.json(await root.snapshot());
     case 'release': return Response.json(await root.release());
     case 'abort': return Response.json(await root.abort());

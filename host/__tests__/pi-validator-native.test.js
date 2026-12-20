@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { setImmediate as tick } from 'node:timers/promises';
@@ -178,3 +178,25 @@ test('REQ-AGENT-341 AC6: another native child returning a valid verdict for the 
     await h.turn;
     assert.deepEqual(statuses(h), [[1, 'pending'], [2, 'pending']]);
   });
+
+for (const trusted of [false, true]) {
+  test(`REQ-AGENT-352 AC3: native children respect project trust (${trusted}) and Validator excludes project extensions`, async t => {
+    const h = await nativeValidator(t);
+    h.session.settingsManager.setProjectTrusted(trusted);
+    const extensions = join(h.cwd, '.pi/extensions');
+    mkdirSync(extensions, { recursive: true });
+    writeFileSync(join(extensions, 'project.ts'), `export default pi => {
+      pi.on('before_agent_start', () => ({ systemPrompt: 'PROJECT_EXTENSION' }));
+    };`);
+    await submit(h);
+    const owned = await h.request(0);
+    assert.doesNotMatch(JSON.stringify(owned.messages), /PROJECT_EXTENSION/);
+    h.service.spawn('general-purpose', 'Check project trust', { foreground: false });
+    const other = await h.request(1);
+    assert.equal(JSON.stringify(other.messages).includes('PROJECT_EXTENSION'), trusted);
+    await h.answer(other, 'Done');
+    await h.answer(owned, verdict(assignment(owned), 'UNSATISFIED', 'Send clips at 360px'));
+    await h.turn;
+    assert.equal(feedback(h).validation, 'reopened');
+  });
+}

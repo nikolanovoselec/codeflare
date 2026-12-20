@@ -39,6 +39,8 @@ const MAX_SAFE_ERROR_BYTES = 512;
 const MAX_GITHUB_METADATA_BYTES = 1024 * 1024;
 const GITHUB_REQUEST_TIMEOUT_MS = 10_000;
 const MAX_RELEASE_HISTORY_PAGES = 10;
+// In addition to latest, each history candidate expands and validates a full seed.
+const BACKGROUND_HISTORY_BUDGET = 2;
 
 class ManagedRuntimeMismatchError extends Error {}
 
@@ -544,6 +546,7 @@ export async function verifyManagedReleaseStream(input: {
   expectedRepositoryId: number;
   minimumSequence: number;
   expectedRuntimeHash: string;
+  expectedReleaseTag?: string;
 }): Promise<VerifiedManagedReleaseStream> {
   if (input.compressed.byteLength > MANAGED_RELEASE_LIMITS.compressedBytes) {
     throw new Error(`Compressed managed release exceeds ${MANAGED_RELEASE_LIMITS.compressedBytes} bytes`);
@@ -562,6 +565,9 @@ export async function verifyManagedReleaseStream(input: {
   const release = await parseManagedReleaseStream(input.compressed);
   if (release.source.repositoryId !== input.expectedRepositoryId) throw new Error('Managed release repository identity does not match configuration');
   if (release.sequence < input.minimumSequence) throw new Error('Managed release sequence is older than active state');
+  if (input.expectedReleaseTag !== undefined && release.source.releaseTag !== input.expectedReleaseTag) {
+    throw new Error('Managed release tag does not match signed source metadata');
+  }
   if (release.runtimeDependencyHash !== input.expectedRuntimeHash) throw new ManagedRuntimeMismatchError('Managed release requires a different runtime dependency set');
   return { compressed: input.compressed, release, digest: await sha256Hex(input.compressed) };
 }
@@ -765,8 +771,8 @@ async function verifyGithubReleaseCandidate(input: {
     expectedRepositoryId: input.repositoryId,
     minimumSequence: input.minimumSequence,
     expectedRuntimeHash: input.expectedRuntimeHash,
+    expectedReleaseTag: input.metadata.tag_name,
   });
-  if (verified.release.source.releaseTag !== input.metadata.tag_name) throw new Error('Managed release tag does not match signed source metadata');
   return {
     compressed,
     signature,
@@ -896,6 +902,15 @@ export async function resolveManagedEnvironmentRelease(input: {
       });
     } catch (error) {
       if (!(error instanceof ManagedRuntimeMismatchError)) throw error;
+      // Re-read ordered metadata, not an offset that could skip a newer release.
+      // Only verified mismatches are reusable; nothing here authorizes activation.
+      const minimumSequence = observedActive?.sequence ?? 1;
+      const progressKey = `${input.stateKey}:history:${expectedRuntimeHash}:${minimumSequence}`;
+      const prior = input.requireFresh ? undefined : await input.kv.get(progressKey, 'json').catch(() => undefined);
+      const parsed = z.array(Hex64).max(MAX_RELEASE_HISTORY_PAGES * 100).safeParse(prior);
+      const verifiedMismatches = new Set(parsed.success ? parsed.data : []);
+      const mismatches: string[] = [];
+      let remaining = BACKGROUND_HISTORY_BUDGET;
       for (let page = 1; page <= MAX_RELEASE_HISTORY_PAGES && !selected; page += 1) {
         const historyResponse = await fetchGithub(fetcher, `${GITHUB_API_ORIGIN}/repos/${input.repository}/releases?per_page=100&page=${page}`, {
           headers: githubHeaders(input.token),
@@ -907,6 +922,26 @@ export async function resolveManagedEnvironmentRelease(input: {
           if (metadata.id === latestMetadata.id) continue;
           const cached = await returnCached(metadata);
           if (cached) return cached;
+          const { bundle, signature } = exactReleaseAssets(metadata);
+          const identity = await sha256Hex(new TextEncoder().encode(JSON.stringify([
+            metadata.id, metadata.tag_name, bundle.id, bundle.url, bundle.digest, signature.id, signature.url, signature.digest,
+          ])));
+          if (verifiedMismatches.has(identity)) {
+            mismatches.push(identity);
+            continue;
+          }
+          if (!input.requireFresh && remaining === 0) {
+            // A partial scan is not a completed attempt. Leave freshness and its
+            // ETag untouched so a subsequent dashboard read can make progress.
+            try {
+              await input.kv.put(progressKey, JSON.stringify(mismatches), { expirationTtl: 24 * 60 * 60 });
+            } catch {
+              // A concurrent checkpoint can hit KV's write limit. Retry from
+              // the last available checkpoint, never the incomplete scan's ETag.
+              return { active: observedActive, freshness: 'degraded', lastError: 'Compatible release progress could not be saved' };
+            }
+            return { active: observedActive, freshness: 'degraded', lastError: 'Compatible release discovery in progress' };
+          }
           try {
             selected = await verifyGithubReleaseCandidate({
               metadata,
@@ -914,13 +949,15 @@ export async function resolveManagedEnvironmentRelease(input: {
               publicKeyHex: input.publicKeyHex,
               repositoryId: input.repositoryId,
               expectedRuntimeHash,
-              minimumSequence: observedActive?.sequence ?? 1,
+              minimumSequence,
               checkedAt,
               fetcher,
             });
             break;
           } catch (candidateError) {
             if (!(candidateError instanceof ManagedRuntimeMismatchError)) throw candidateError;
+            mismatches.push(identity);
+            remaining -= 1;
           }
         }
         if (!history.full) break;
@@ -1060,7 +1097,12 @@ async function prepareManagedCacheMigration(input: {
   token: string;
   fetcher?: typeof fetch;
   now?: Date;
-}): Promise<{ config: ManagedEnvironmentConfig; migration?: ManagedCacheMigration }> {
+  requireFresh?: boolean;
+}): Promise<{
+  config: ManagedEnvironmentConfig;
+  migration?: ManagedCacheMigration;
+  resolved?: Awaited<ReturnType<typeof resolveManagedEnvironmentRelease>>;
+}> {
   const workerName = input.env.CLOUDFLARE_WORKER_NAME?.trim() || 'codeflare';
   const [legacyBucketName, cacheBucketName, storedMigration] = await Promise.all([
     getLegacyManagedReleaseCacheBucketName(input.accountId, workerName),
@@ -1101,8 +1143,11 @@ async function prepareManagedCacheMigration(input: {
     expectedRuntimeHash: PRESEED_RUNTIME_DEPENDENCY_HASH,
     fetcher: input.fetcher,
     now: input.now,
-    requireFresh: true,
+    requireFresh: input.requireFresh,
   });
+  // A degraded result may be the legacy KV fallback. It does not establish
+  // that the destination contains any bytes, even if an active pointer exists.
+  if (resolved.freshness !== 'fresh') return { config: input.config, resolved };
   if (!resolved.active) throw new Error('Recognizable managed release cache has no verified active release');
 
   const migration: ManagedCacheMigration = {
@@ -1112,7 +1157,7 @@ async function prepareManagedCacheMigration(input: {
     cleanupPending: true,
   };
   await input.env.KV.put(SETUP_KEYS.MANAGED_ENVIRONMENT_CACHE_MIGRATION, JSON.stringify(migration));
-  return { config: { ...input.config, cacheBucketName }, migration };
+  return { config: { ...input.config, cacheBucketName }, migration, resolved };
 }
 
 async function cleanupLegacyManagedCache(input: {
@@ -1465,6 +1510,7 @@ export async function resolveManagedEnvironment(input: {
 
   const stateKey = getManagedEnvironmentStateKey(config.configFingerprint);
   const state = await readFreshnessState(input.env.KV, stateKey);
+  const previousActive = state.active?.runtimeDependencyHash === PRESEED_RUNTIME_DEPENDENCY_HASH ? state.active : undefined;
   // Declared outside the try so the catch below can redact it: this error message is
   // persisted to KV and surfaced in the admin prefill.
   let storedPat = '';
@@ -1487,19 +1533,20 @@ export async function resolveManagedEnvironment(input: {
       token: storedPat,
       fetcher: input.fetcher,
       now: input.now,
+      requireFresh: input.requireFresh,
     });
     config = preparedMigration.config;
-    const cache = createR2ManagedReleaseCache({
-      env: input.env,
-      endpoint,
-      bucketName: config.cacheBucketName,
-      configFingerprint: config.configFingerprint,
-      fetcher: input.fetcher,
-    });
-    const resolved = await resolveManagedEnvironmentRelease({
+    // Migration has already spent this request's discovery budget.
+    const resolved = preparedMigration.resolved ?? await resolveManagedEnvironmentRelease({
       kv: input.env.KV,
       stateKey,
-      cache,
+      cache: createR2ManagedReleaseCache({
+        env: input.env,
+        endpoint,
+        bucketName: config.cacheBucketName,
+        configFingerprint: config.configFingerprint,
+        fetcher: input.fetcher,
+      }),
       repository: config.repository,
       repositoryId: config.repositoryId,
       token: storedPat,
@@ -1523,7 +1570,8 @@ export async function resolveManagedEnvironment(input: {
       configured: true,
       enabled: true,
       config,
-      active: resolved.active,
+      // A partial migration still reads from the legacy bucket, not the destination.
+      active: preparedMigration.resolved?.freshness === 'degraded' ? previousActive : resolved.active,
       freshness: resolved.freshness,
       ...(resolved.lastCheckedAt ? { lastCheckedAt: resolved.lastCheckedAt } : {}),
       ...(resolved.lastError ? { lastError: resolved.lastError } : {}),
@@ -1540,7 +1588,7 @@ export async function resolveManagedEnvironment(input: {
       configured: true,
       enabled: true,
       config,
-      ...(state.active?.runtimeDependencyHash === PRESEED_RUNTIME_DEPENDENCY_HASH ? { active: state.active } : {}),
+      ...(previousActive ? { active: previousActive } : {}),
       freshness: 'degraded',
       ...(state.lastCheckedAt ? { lastCheckedAt: state.lastCheckedAt } : {}),
       lastError: message,

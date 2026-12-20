@@ -263,6 +263,7 @@ export async function fixture(test: (f: {
   changeRetiredPin: (field: 'inputDigest' | 'artifactDigest') => Promise<void>;
   ownedChildReadbacks: () => Array<() => Promise<Response>>;
   interruptOwnedChild: (error: Error) => void;
+  onFiberRecovery: (recover: () => void) => void;
   failOwnedAbort: () => void;
   seedCancelledReleased: () => Promise<void>;
 }) => Promise<void>, options: { delegated?: boolean; humanLifetimeSeconds?: number; repositoryOnly?: boolean; prospective?: boolean;
@@ -454,10 +455,16 @@ export async function fixture(test: (f: {
     const phaseAdmissions = new Map<string, { submissionId: string; offset: string }>();
     let phaseAcknowledgementLost = false;
     let statusFault: (() => Response | Promise<Response>) | undefined;
+    let recoverFiber: (() => void) | undefined;
     let admissionFault: (() => Response | Promise<Response>) | undefined;
     const child = {
       _cf_initAsFacet: async () => {},
-      _cf_checkRunFibersForFacet: async () => 0,
+      _cf_checkRunFibersForFacet: async () => {
+        const recover = recoverFiber;
+        recoverFiber = undefined;
+        recover?.();
+        return 0;
+      },
       _cf_dispatchScheduledCallback: async () => true,
       sql: async (strings: readonly string[], ...values: (string | number | null)[]) =>
         native.storage.sql.exec(strings.join('?'), ...values).toArray(),
@@ -937,6 +944,7 @@ export async function fixture(test: (f: {
         },
         nextAlarm: () => native.storage.getAlarm(),
         ownedChildReadbacks: () => [...ownedChildReadbacks],
+        onFiberRecovery: recover => { recoverFiber = recover; },
         interruptOwnedChild: error => {
           if (!ownedRuntime?.valid) throw new Error('Fixture requires a live owned child connection');
           ownedRuntime.failure = error;

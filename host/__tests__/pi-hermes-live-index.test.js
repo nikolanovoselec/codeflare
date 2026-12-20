@@ -34,9 +34,9 @@ function fixture(t) {
   const pkg = join(tmp, 'pi-hermes-memory');
   cpSync(join(installed, 'src'), join(pkg, 'src'), { recursive: true });
   cpSync(join(installed, 'package.json'), join(pkg, 'package.json'));
-  const sdk = join(dirname(installed), '@earendil-works/pi-coding-agent');
-  mkdirSync(join(pkg, 'node_modules/@earendil-works'), { recursive: true });
-  symlinkSync(sdk, join(pkg, 'node_modules/@earendil-works/pi-coding-agent'), 'dir');
+  // Use the same hoisted and package-local dependencies as the locked install.
+  symlinkSync(dirname(installed), join(tmp, 'node_modules'), 'dir');
+  if (existsSync(join(installed, 'node_modules'))) symlinkSync(join(installed, 'node_modules'), join(pkg, 'node_modules'), 'dir');
   return { tmp, pkg, prepare: () => spawnSync(process.execPath, [patch, pkg], { encoding: 'utf8' }) };
 }
 
@@ -53,6 +53,27 @@ test('Hermes watchdog runs memory children at nice 19 without renicing the owner
   assert.equal(child.status, 0, child.stderr);
   assert.equal(child.stdout.trim(), '19 1');
   assert.equal(getPriority(0), owner);
+});
+
+test('REQ-MEM-035: a Hermes review subprocess gets only the memory write tools, not MCP or skill management', async t => {
+  const f = fixture(t);
+  const result = f.prepare();
+  assert.equal(result.status, 0, result.stderr);
+  const sdkRequire = createRequire(join(dirname(installed), '@earendil-works/pi-coding-agent/dist/index.js'));
+  const jiti = sdkRequire('jiti').createJiti(import.meta.url, { fsCache: false });
+  const previous = process.env.PI_CODING_AGENT_DIR;
+  process.env.PI_CODING_AGENT_DIR = f.tmp;
+  try {
+    const { buildChildPiPromptArgs } = await jiti.import(join(f.pkg, 'src/handlers/pi-child-process.ts'));
+    const args = buildChildPiPromptArgs('fixture', {}, [], { provider: 'fixture', id: 'memory' });
+    assert.ok(args.includes('--no-session') && args.includes('--no-extensions'));
+    assert.deepEqual(args.filter((_, i) => args[i - 1] === '--tools'), ['memory_add,memory_replace,memory_remove']);
+    assert.deepEqual(args.filter((_, i) => args[i - 1] === '--exclude-tools'), ['mcp__*']);
+    assert.deepEqual(args.filter((_, i) => args[i - 1] === '--model'), ['fixture/memory']);
+  } finally {
+    if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR;
+    else process.env.PI_CODING_AGENT_DIR = previous;
+  }
 });
 
 test('REQ-AGENT-271 AC5: a fresh Hermes worker reuses the disk cache without a transcript', t => {
@@ -164,6 +185,17 @@ test('REQ-MEM-046: live transcript search reads appended bytes without blocking 
   assert.ok((await run()).bytesRead < 1024, 'does not reread the 35 MiB prefix');
   assert.deepEqual(search('résumé'), ['appended']);
   assert.deepEqual(search('following'), ['following']);
+  const huge = 'StreamingHead ' + 'x'.repeat(256 * 1024) + ' StreamingTail';
+  appendFileSync(input, line({ type: 'message', id: 'streamed', timestamp: ts, message: { role: 'assistant', content: [
+    { type: 'thinking', thinking: 'PrivateThoughtCanary' }, { type: 'text', text: huge },
+    { type: 'toolCall', name: 'read', arguments: { path: 'HiddenArgumentCanary' } },
+  ] } }));
+  await run();
+  assert.deepEqual(search('StreamingHead AND StreamingTail'), ['streamed']);
+  assert.deepEqual(search('PrivateThoughtCanary OR HiddenArgumentCanary'), []);
+  const streamed = db.prepare('SELECT content, tool_calls FROM messages WHERE id = ?').get('streamed');
+  assert.ok(streamed.content.length <= 100 * 1024);
+  assert.deepEqual(JSON.parse(streamed.tool_calls), ['read']);
   const replacement = header + message('replacement');
   writeFileSync(input + '.next', replacement);
   renameSync(input + '.next', input);
@@ -278,7 +310,9 @@ test('REQ-MEM-046: an interrupted rebuild stays hidden through backfill and reco
   await retired.terminate();
   db.exec('DROP TRIGGER stop_rebuild');
   assert.deepEqual(search('removed'), []);
-  indexChangedSessions(manager, sessions);
+  const pass = indexChangedSessions(manager, sessions);
+  assert.deepEqual(pass.errors, [], 'an incomplete live receipt is a skip, not a failed backfill');
+  assert.equal(pass.sessionsSkipped, 1);
   assert.deepEqual(search('removed'), []);
   assert.deepEqual(search('resumed'), []);
   assert.equal((await index(createWorker())).error, undefined);

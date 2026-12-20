@@ -81,6 +81,43 @@ export function childScheduleRow(schedule: Schedule<unknown>, envelope: Dispatch
     cron: schedule.type === 'cron' ? schedule.cron : null };
 }
 
+const FIBER_HANDOFF = 'dispatcher:legacy-fiber-handoff';
+type FiberHandoff = DispatcherScheduleBinding & { runIds: string[] };
+
+// Agents 0.36 consumes the old root index on startup, but its native wakes
+// cannot reach the separately pinned child. Move only that child's index to
+// durable staging before super(). A crash can repeat the idempotent SDK arm.
+export function takeDispatcherFibers(storage: DurableObjectStorage,
+  originalBinding: () => DispatcherScheduleBinding | undefined): FiberHandoff | undefined {
+  const pending = storage.kv.get<FiberHandoff>(FIBER_HANDOFF);
+  if (pending) return pending;
+  if (!storage.sql.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'cf_agents_facet_runs'").toArray().length) return;
+  const binding = originalBinding();
+  if (!binding) return;
+  const key = pathKey(dispatcherSchedulePath(binding.activityId));
+  return storage.transactionSync(() => {
+    const rows = storage.sql.exec('SELECT owner_path, run_id FROM cf_agents_facet_runs WHERE owner_path_key = ?', key).toArray();
+    if (!rows.length) return;
+    // These rows carry no generation. A later lease cannot prove their origin.
+    if (binding.generation !== 1) throw new Error('Legacy fiber generation ownership is unproven');
+    const runIds = rows.map(row => {
+      if (typeof row.owner_path !== 'string' || pathKey(pathSchema.parse(JSON.parse(row.owner_path))) !== key
+        || typeof row.run_id !== 'string' || !/^[A-Za-z0-9:._-]{1,128}$/.test(row.run_id)) {
+        throw new Error('Invalid legacy Dispatcher fiber');
+      }
+      return row.run_id;
+    });
+    const handoff = { ...binding, runIds };
+    storage.kv.put(FIBER_HANDOFF, handoff);
+    storage.sql.exec('DELETE FROM cf_agents_facet_runs WHERE owner_path_key = ?', key);
+    return handoff;
+  });
+}
+
+export function finishDispatcherFiberHandoff(storage: DurableObjectStorage): void {
+  storage.kv.delete(FIBER_HANDOFF);
+}
+
 /** Runs before Agent construction: Scheduler migrates legacy rows before host onStart. */
 export function migrateDispatcherSchedules(storage: DurableObjectStorage,
   originalBinding: () => DispatcherScheduleBinding): void {

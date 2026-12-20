@@ -28,6 +28,7 @@ type Snapshot = {
   productionCalls: Array<{ path: string; resource?: string; status?: number; modelTurn?: 'initial' | 'after-tool' }>;
   streamPhase: 'not-pulled' | 'prefix-enqueued' | 'error-injected';
   reconcileOutcome: 'active' | 'settled' | 'expiring' | 'interrupted';
+  rootHolds: number;
   streamErrorVsExpiry: 'before' | 'after' | 'unobserved';
   interruptionVsError: 'before' | 'after' | 'unobserved';
   diagnosticReports: Array<{ activityId: string; generation: number; stage: string; status?: number }>;
@@ -1110,8 +1111,10 @@ export function registerNativeDispatcherCases(
       const a = delivery(id, { mode: 'hold', marker: 'segment-a' });
       const submitted = await send(id, a);
       await observe(id, value => value.barrierReached);
+      await command(id, { action: 'hold-facet' });
       for (let i = 0; i < 3; i++) {
         const read = await snapshot(id);
+        expect(read.rootHolds).toBeGreaterThan(0);
         expect(read.activity).toMatchObject({ executionStatus: 'running', checkpoint: null });
         expect(read.external).toEqual([]);
         expect(await harness.activity(id, { action: 'begin-drive' })).toEqual({ ok: false, reason: 'drive-active' });
@@ -1121,7 +1124,8 @@ export function registerNativeDispatcherCases(
       expect(finished.conversation?.settlements).toEqual(expect.arrayContaining([
         expect.objectContaining({ submissionId: submitted, outcome: 'completed' }),
       ]));
-      const checkpoint = await observe(id, value => value.activity.executionStatus === 'waiting');
+      const checkpoint = await observe(id, value => value.activity.executionStatus === 'waiting' && value.reconcileOutcome === 'settled');
+      expect(checkpoint.rootHolds).toBe(0);
       expect(checkpoint.activity.checkpoint).not.toBeNull();
       await command(id, { action: 'evict' });
       await harness.activity(id, { action: 'evict' });
@@ -1201,7 +1205,10 @@ export function registerNativeDispatcherCases(
         const started = Date.now();
         await send(id, delivery(id, { mode: 'hold' }));
         await observe(id, value => value.barrierReached);
-        const timedOut = await observe(id, value => value.activity.executionStatus === 'unknown', 26_000);
+        await command(id, { action: 'hold-facet' });
+        expect((await snapshot(id)).rootHolds).toBeGreaterThan(0);
+        const timedOut = await observe(id, value => value.activity.executionStatus === 'unknown' && value.reconcileOutcome === 'interrupted', 26_000);
+        expect(timedOut.rootHolds).toBe(0);
         expect(Date.now() - started).toBeLessThan(30_000);
         expect(timedOut.activity.checkpoint).toBeNull();
         expect(timedOut.external).toEqual([]);

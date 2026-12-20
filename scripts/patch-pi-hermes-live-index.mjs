@@ -1,29 +1,46 @@
 #!/usr/bin/env node
 // Qualify the exact locked Hermes build before writing any package files.
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { lstatSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 
 const pkg = process.argv[2];
-if (!pkg || JSON.parse(readFileSync(join(pkg, 'package.json'), 'utf8')).version !== '0.13.0') {
+const manifest = pkg && JSON.parse(readFileSync(join(pkg, 'package.json'), 'utf8'));
+if (manifest?.name !== 'pi-hermes-memory' || manifest.version !== '0.14.1') {
   throw new Error('Unsupported Hermes version: review the live index patch before updating the pin');
 }
 const reviewed = {
+  'src/config.ts': 'd1eb13942fb2392d20f028704040d327c50cf109a7cdb8eddf9d3946ad175e03',
+  'src/constants.ts': '81b43720a83289d2ea51f316e2775a7509a3eb4b7819868c0263a186765c54b0',
   'src/handlers/child-process-watchdog.mjs': '040f4b9f963ef2ed7850d47cb457368333e0f76b6086b81f3f13ae4de4e52d3b',
-  'src/handlers/sync-markdown-memories.ts': 'dca297e7467d4b9bd22ba9b570ca5cc62185053008139e957af34b30dacde91f',
-  'src/index.ts': 'b684f8cc536f60fc2c77210ed6b837d750fd0da1de87b34629ad00acd554c2cd',
-  'src/store/session-parser.ts': 'e83f2894585f395b6e692f96bab97639e79a90015251dec2ed43af0b916e7c80',
-  'src/store/session-indexer.ts': '158a56fbb96218af1326c183a2f58d5ffb3875a7d830a899d7633afb9f7c64e7',
-  'src/store/session-search.ts': 'd3ca27865a52ffbf287f48daa82a8d33fdb940458c12dd33211a3740f3e89f8b',
-  'src/store/sqlite-memory-store.ts': 'bb8ebc23e6f415b9a9ab46c8efce13e7d259c95d664f5f95bef54d5ce2832476',
-  'src/tools/skill-tool.ts': '7c7fe5ca6ef9d1ee2d097a4e300bb1cea7f776e2330495d2dfd9bc91d1f36cf6',
-  'src/constants.ts': '1eb169eedab4b0c5dec6729b85f3c6b02fe1d7fa441b3588849eca7ed83d07d1',
-  'src/store/skill-store.ts': 'b2be395196a748f0ff058efc7ed358f2d4b5944dc175c9bfbf7f618814071232',
+  'src/handlers/pi-child-process.ts': 'ed444c3ac28b9f14054686550f6f7e8b9381fca7ec4dbdb124efbae1830383dd',
+  'src/handlers/sync-markdown-memories.ts': '06627e2962619c030f129b7b924bbe2ba63c8a3df41d908e8a01d8680c31afad',
+  'src/index.ts': '6aa33ef411a341143767ab174a0d368f1e7f9e611eff35feeb7ccb86d5d23dd2',
+  'src/memory-initialization.ts': 'd56b98d112df9a73fa7622d8436123e885e92c89603ebf681b6be8e7d086b0bb',
+  'src/project.ts': '6fc0188e8415d27fa35eda76d403c4ced319d1ee90b4562b39f4d9991096c3da',
+  'src/store/db-integrity-worker.mjs': '899b1cebb898b25c49519d50bab6f1e8fd16e669561667ad1fbe56878724413e',
+  'src/store/db.ts': 'beae1d6f7749c942ef7d60cb926b5773e72c5d506cbb2f962c1de55ae49027a2',
+  'src/store/schema.ts': '5c4fe19b10be2986d7cab9784b7016ba68376aeb8dcdaeaceab60300af298a46',
+  'src/store/session-checkpoint.ts': '709f45f674f475ec076dffe4e3d0d0cd2942a8035f36db6e06026da70e7640f5',
+  'src/store/session-indexer.ts': '87b93390f5da572be020e7cd0b621f85611266c2b7a14cc93cefa4ef46b5c531',
+  'src/store/session-parser.ts': '3ad5a800e00403215228bf112a3c7a92e545648231ef65f0bb215572ab65603a',
+  'src/store/session-search.ts': '58b429c616829300a2d3202a5bbc57b37be3037ba5e18b0b8dee387848c6bd3e',
+  'src/store/session-stream.ts': '46bddfbc5cd5025230e21f7cad28cdb28ce70faa76b8b52a08edfd86eab1c826',
+  'src/store/skill-store.ts': '1566d6ee6924ced63e8f4078e165efec79123c28233d140b5e4b810b5f93eeb9',
+  'src/store/skill-utils.ts': 'a3119d97d14d59f85017e4463e57e8cdf8ca7c85e218595d3c67b89bd2e3cc42',
+  'src/store/sqlite-memory-store.ts': 'd12bbac30e4848549977a5355d482e74c4a9ee23061e57d9f12f75babc20963f',
+  'src/store/sqlite/node-driver.ts': 'ac70d4ace8bf550e7f4cb981056032d66568251c2e244e989099dfa1326b28d8',
+  'src/tools/memory-tool.ts': '8f2876a19e2f7e66538e655d2b42b053c17c62e167445610d9f4b539fafa3e19',
+  'src/tools/skill-tool.ts': '7b7b6b21ed6367a264744a084a220d2e62b47e14ba6a43944ca7593b80110e63',
+  'src/user-message.ts': '865f435dee4045e48a8a8f6229e212565d11df4a434d863e432790bf2b4844bd',
 };
 const files = {};
 for (const [file, hash] of Object.entries(reviewed)) {
   const path = join(pkg, file);
-  if (!lstatSync(path).isFile()) throw new Error(`Hermes ${file} is not a regular file`);
+  const info = lstatSync(path);
+  if (!info.isFile() || info.nlink !== 1 || realpathSync(path) !== resolve(path)) {
+    throw new Error(`Hermes ${file} is not an owned regular file`);
+  }
   const source = readFileSync(path, 'utf8');
   if (createHash('sha256').update(source).digest('hex') !== hash) {
     throw new Error(`Hermes ${file} source drift: review the live index patch`);
@@ -34,24 +51,26 @@ function change(src, from, to) {
   if (!src.includes(from) || src.indexOf(from) !== src.lastIndexOf(from)) throw new Error('Hermes live index boundary changed');
   return src.replace(from, to);
 }
+// All boundaries below are inside digest-qualified files. Keep the end marker.
+function changeUntil(src, start, end, replacement = '') {
+  const from = src.indexOf(start);
+  const to = src.indexOf(end, from + start.length);
+  if (from < 0 || to < 0) throw new Error('Hermes live index boundary changed');
+  return change(src, src.slice(from, to), replacement);
+}
 const additions = {};
 for (const file of ['hermes-live-index.mjs', 'hermes-live-index-worker.mjs']) {
   const target = `src/handlers/codeflare-${file.replace(/^hermes-/, '')}`;
-  if (existsSync(join(pkg, target))) throw new Error(`Hermes patch destination already exists: ${target}`);
+  if (lstatSync(join(pkg, target), { throwIfNoEntry: false })) throw new Error(`Hermes patch destination already exists: ${target}`);
   additions[target] = readFileSync(new URL(file, import.meta.url), 'utf8');
 }
 let main = files['src/index.ts'];
 // Only the admitted session's working Markdown may seed its project store.
-main = change(main, 'import { migrateLegacyProjectMemoryDirs } from "./project-memory-migration.js";\n', '');
-main = change(main, `  // Keep project memory available for users upgrading from the old
-  // ~/.pi/agent/<project>/ layout. This is non-destructive: legacy folders
-  // remain in place while entries are copied/merged into projects-memory/.
-  if (!lazy) migrateLegacyProjectMemoryDirs(agentRoot, config.projectsMemoryDir);
-`, '');
+main = change(main, 'import { migrateLegacyProjectMemoryDirs } from "./project-memory-migration.ts";\n', '');
 main = change(main, '    if (lazy) migrateLegacyProjectMemoryDirs(agentRoot, config.projectsMemoryDir);\n', '');
-main = change(main, 'indexSessionFromFile, pruneEphemeralReviewSessions', 'isLiveIndexIncomplete, pruneEphemeralReviewSessions');
-main = change(main, main.split('\n').find(line => line.startsWith('import { scheduleLiveSessionIndex,')),
-  'import { createLiveIndex } from "./handlers/codeflare-live-index.mjs";');
+main = change(main, 'indexSessionFromFileAsync, pruneEphemeralReviewSessions', 'pruneEphemeralReviewSessions');
+main = changeUntil(main, 'import { scheduleLiveSessionIndex,', '\n',
+  'import { createLiveIndex } from "./handlers/codeflare-live-index.mjs";\nimport { existsSync } from "node:fs";');
 main = change(main, 'const liveIndexState: SessionLiveIndexState = { inProgress: false, promise: null };',
   'const liveIndex = createLiveIndex(path.join(globalDir, "sessions.db"), (error) => console.warn(`⚠️ Live session indexing failed: ${error}`));');
 main = change(main, `scheduleLiveSessionIndex(dbManager, ctx.sessionManager, {
@@ -61,18 +80,17 @@ main = change(main, `scheduleLiveSessionIndex(dbManager, ctx.sessionManager, {
     });`, 'liveIndex.enqueue(ctx.sessionManager.getSessionFile(), ctx.sessionManager.getSessionId());');
 main = change(main, '      scheduleSessionBackfill(dbManager, sessionsDir, {', `      const current = sessionContext?.sessionManager;
       const input = current?.getSessionFile();
-      if (current && input && isLiveIndexIncomplete(dbManager, input)) {
-        liveIndex.enqueue(input, current.getSessionId());
-      }
+      if (current && input && existsSync(input)) liveIndex.enqueue(input, current.getSessionId());
       scheduleSessionBackfill(dbManager, sessionsDir, {`);
-const start = main.indexOf('    // First, before anything is closed: no further live-index timer');
-const end = main.indexOf('\n  });', start);
-if (start < 0 || end < 0) throw new Error('Hermes shutdown boundary changed');
-main = main.slice(0, start) + `    liveIndex.stop();
+// Keep upstream's Effect initialization/sweep and lock ownership. Only replace
+// the in-process scan and timer with the bounded, separately owned worker.
+main = changeUntil(main, '    closeLiveSessionIndex(liveIndexState);', '\n  }\n}', `    liveIndex.stop();
+    closeSessionBackfill(backfillState);
     try {
-      await initialization.close();
+      try { await initialization.close(); }
+      finally { await sweeps.close(); }
       const ready = !lazy || initialization.isReady();
-      await measureLifecycle("shutdown.index-waits", () => Promise.all([
+      await measureLifecycle("shutdown.index-waits", () => Promise.allSettled([
         waitForSessionBackfill(SESSION_BACKFILL_SHUTDOWN_TIMEOUT_MS, backfillState),
         liveIndex.close(ready ? ctx.sessionManager.getSessionFile() : undefined, ctx.sessionManager.getSessionId()),
       ]));
@@ -83,66 +101,25 @@ main = main.slice(0, start) + `    liveIndex.stop();
         try { measureLifecycleSync("shutdown.database-close", () => dbManager.close()); }
         catch { /* Best effort only. */ }
       }
-    }` + main.slice(end);
+    }`);
 // Skills belong to the bucket owner, not to the configured session fact store.
 main = change(main, 'globalSkillsDir: path.join(globalDir, "skills"),',
   'globalSkillsDir: path.join(agentRoot, "pi-hermes-memory", "skills"),');
 main = change(main, '    piGlobalSkillsDir: path.join(agentRoot, "skills"),', `    piGlobalSkillsDir: path.join(agentRoot, "skills"),
     loadedSkillPath: (name) => pi.getCommands().find(command => command.source === "skill" && command.name === \`skill:\${name}\`)?.sourceInfo.path,`);
-main = change(main, 'import { detectProject, detectProjectSkills } from "./project.js";',
-  'import { detectProject } from "./project.js";');
-main = change(main, `export function resolveProjectSkillDiscovery(
-  skillStore: SkillStore,
-  projectsMemoryDir: string | undefined,
-  cwd?: string,
-): { skillPaths: string[] } {
-  const detected = detectProjectSkills(projectsMemoryDir, cwd);
-  skillStore.setProjectContext(detected.name, detected.skillsDir);
-
-  // Pi auto-discovers its own \`~/.pi/agent/skills/\`, but this extension keeps
-  // its generated skills in a directory of its own so users can audit, wipe, or
-  // ignore them without touching skills they installed themselves (#126). Both
-  // of ours must therefore be contributed here.
-  const skillPaths = [skillStore.getGlobalSkillsDir()];
-  if (detected.skillsDir) skillPaths.push(detected.skillsDir);
-  return { skillPaths };
-}
-
-export function registerProjectSkillDiscoveryHandler(
-  pi: Pick<ExtensionAPI, "on">,
-  skillStore: SkillStore,
-  projectsMemoryDir: string | undefined,
-): void {
-  pi.on("resources_discover", async (event, _ctx) => {
-    return resolveProjectSkillDiscovery(skillStore, projectsMemoryDir, (event as { cwd?: string }).cwd);
-  });
-}
-
-`, '');
-main = change(main, `  const refreshSkillProjectContext = (cwd?: string) => {
-    const resource = resolveProjectSkillDiscovery(skillStore, config.projectsMemoryDir, cwd);
-    return {
-      name: skillStore.getProjectName(),
-      skillsDir: skillStore.getProjectSkillsDir(),
-      resource,
-    };
-  };
-
-`, '');
-main = change(main, `    refreshSkillProjectContext(ctx.cwd);
-    if (config.skillsEnabled) {
-      await skillStore.migrateLegacySkills();
-      await skillStore.ensureDiscoveredRoots();
-    }
-  });
-
-  if (config.skillsEnabled) registerProjectSkillDiscoveryHandler(pi, skillStore, config.projectsMemoryDir);`,
+main = change(main, 'import type { ProjectSkillsLocation } from "./types.ts";\n', '');
+main = change(main, 'import { detectProject, detectProjectSkills }', 'import { detectProject }');
+main = changeUntil(main, '/**\n * Whether Pi has trusted the current project.', 'export default function (pi: ExtensionAPI)');
+main = changeUntil(main, '  const refreshSkillProjectContext =', '  // Project-scoped store:');
+main = changeUntil(main, '    refreshSkillProjectContext(ctx.cwd,', '  // ── 2. Inject memory policy',
   `    if (config.skillsEnabled) await skillStore.ensureDiscoveredRoots();
   });
 
   if (config.skillsEnabled) {
     pi.on("resources_discover", () => ({ skillPaths: [skillStore.getGlobalSkillsDir()] }));
-  }`);
+  }
+
+`);
 let skillTool = change(files['src/tools/skill-tool.ts'],
   'result = await store.create(name, description, createBodyResult.body, scope);',
   'result = await store.create(name, description, createBodyResult.body, "global");');
@@ -159,15 +136,10 @@ skillGuidance = change(skillGuidance, 'On create, scope is required: global for 
 skillGuidance = change(skillGuidance, "When creating a skill, scope is required: use global for portable workflows and project for procedures tied to this repo's paths, scripts, architecture, deploy steps, or conventions.",
   'When creating a skill, scope is required. Both inputs save to the same owner-wide library.');
 skillGuidance = change(skillGuidance, `- 'global': transferable procedures that can be reused across repositories. Written to ~/.pi/agent/pi-hermes-memory/skills/<slug>/SKILL.md, this extension's own directory, kept separate from skills the user installed themselves. Pi also loads its own ~/.pi/agent/skills/ first, so a name already used there is rejected rather than silently shadowed.
-- 'project': procedures tied to this repo's paths, scripts, architecture, deploy flow, or conventions. Written to ~/.pi/agent/projects-memory/<project>/skills/<slug>/SKILL.md.`,
+- 'project': procedures tied to this repo's paths, scripts, architecture, deploy flow, or conventions. Written to ~/.pi/agent/projects-memory/<project>/skills/<slug>/SKILL.md by default, or to <worktreeTop>/.agents/skills/<slug>/SKILL.md when the user sets projectSkillsLocation to "repo" (committable, team-shared; Pi loads .agents/skills natively after the project is trusted, and writes there are refused until it is trusted).`,
   `- 'global' and 'project': both write to ~/.pi/agent/pi-hermes-memory/skills/<slug>/SKILL.md, shared by the same bucket owner's sessions across repositories when policy permits. Pi's governed skills take precedence; a name already used there is rejected. Describe repository applicability in the skill's description.`);
-// Hermes serializes doc.name on revision, which may differ from Pi's current name.
-const shadowGuard = (revising = false) => `    if (await this.findShadowingPiGlobalSkill(doc.piName, doc.path)${revising ? ` ||
-        (doc.name !== doc.piName && await this.findShadowingPiGlobalSkill(doc.name, doc.path))` : ''}) {
-      return { success: false, error: "A governed skill has this name; the learned copy was not changed." };
-    }
-
-`;
+// Keep upstream's metadata-preserving rewrite and mutation lock. Check the
+// current Pi name and Hermes's saved name inside that same critical section.
 let skillStore = change(files['src/store/skill-store.ts'], '  piGlobalSkillsDir?: string;',
   '  piGlobalSkillsDir?: string;\n  loadedSkillPath?: (name: string) => string | undefined;');
 skillStore = change(skillStore, '  constructor(options: SkillStoreOptions = {}) {', '  constructor(private readonly options: SkillStoreOptions = {}) {');
@@ -177,16 +149,16 @@ skillStore = change(skillStore, `    if (path.resolve(this.piGlobalSkillsDir) ==
     const candidate = path.join(this.piGlobalSkillsDir, slug, "SKILL.md");
     return await exists(candidate) ? candidate : null;`, `    const winner = this.options.loadedSkillPath?.(slug);
     return winner && path.resolve(winner) !== path.resolve(destination) ? winner : null;`);
-skillStore = change(skillStore, '    const sectionHeader = `## ${sectionName}`;', `${shadowGuard(true)}    const sectionHeader = \`## \${sectionName}\`;`);
-skillStore = change(skillStore, '    const newDescription = description || doc.description;', `${shadowGuard(true)}    const newDescription = description || doc.description;`);
-skillStore = change(skillStore, '\n    await fs.unlink(doc.path);', `\n${shadowGuard()}    await fs.unlink(doc.path);`);
+skillStore = change(skillStore, '        return mutate(doc);', `        if (await this.findShadowingPiGlobalSkill(doc.piName, doc.path) ||
+            (action === "update" && doc.name !== doc.piName && await this.findShadowingPiGlobalSkill(doc.name, doc.path))) {
+          return { success: false, error: "A governed skill has this name; the learned copy was not changed." };
+        }
+        return mutate(doc);`);
 // Use Pi's identity for the shadow check, not for management or serialization.
 skillStore = change(skillStore, 'import * as fs from "node:fs/promises";',
   'import * as fs from "node:fs/promises";\nimport { parseFrontmatter as parsePiFrontmatter } from "@earendil-works/pi-coding-agent";');
 skillStore = change(skillStore, 'interface SkillStoreOptions {',
   'type ManagedSkillDocument = SkillDocument & { piName: string };\n\ninterface SkillStoreOptions {');
-skillStore = change(skillStore, 'async loadSkill(skillId: string): Promise<SkillDocument | null>',
-  'async loadSkill(skillId: string): Promise<ManagedSkillDocument | null>');
 skillStore = change(skillStore, 'async readLocation(location: SkillLocation): Promise<SkillDocument | null>',
   'async readLocation(location: SkillLocation): Promise<ManagedSkillDocument | null>');
 skillStore = change(skillStore, '      const skillName = meta.name?.trim() || location.slug;', `      const skillName = meta.name?.trim() || location.slug;
@@ -196,30 +168,65 @@ skillStore = change(skillStore, '      const skillName = meta.name?.trim() || lo
         piName = typeof name === "string" && name ? name : path.basename(path.dirname(location.path));
       } catch { /* Invalid Pi metadata does not make the Hermes document uneditable. */ }`);
 skillStore = change(skillStore, '        name: skillName,', '        name: skillName,\n        piName,');
-const parser = change(files['src/store/session-parser.ts'],
-  "  const content = readUtf8WithoutBom(filePath);\n  const lines = content.split('\\n').filter(line => line.trim());",
-  "  return parseSessionText(readUtf8WithoutBom(filePath), types);\n}\n\nexport function parseSessionText(content: string, types?: readonly string[]): ParsedSession | null {\n  const lines = stripLeadingBom(content).split('\\n').filter(line => line.trim());");
-// Backfill must not expose partial worker rows or publish a stale file receipt.
-let indexer = change(files['src/store/session-indexer.ts'], 'function storedSessionFileMatches(', `export function isLiveIndexIncomplete(dbManager: DatabaseManager, filePath: string): boolean {
-  return getStoredSessionFileMetadata(dbManager, filePath)?.size === -1;
-}
+// The upstream wildcard excludes project folders only. In this profile no
+// history (including top-level JSONL) may be scanned during initialization.
+const parser = change(files['src/store/session-parser.ts'], '  const collect = (dir:',
+  "  if (!projectDir && excludeDirs.includes('*')) return [];\n  const collect = (dir:");
+// Share the streaming parser but lend it our O_NOFOLLOW descriptor. Live Pi
+// records commit at a newline; a complete-looking tail can still be in flight.
+let stream = change(files['src/store/session-stream.ts'], '  filePath: string,', '  filePath: string | number,');
+// The patched 3.x tokenizer exposes a synchronous text-to-token batch API.
+// A Node Transform can deliver after finish(), so consume each chunk inline.
+stream = changeUntil(stream, 'interface ParserInstance {', 'export interface SearchEntry {', `type Tokenizer = (text: string) => symbol | { values: ParserToken[] };
+let jsonParser: ((options: { packValues: boolean }) => Tokenizer) | undefined;
 
-function storedSessionFileMatches(`);
-indexer = change(indexer, '  const indexResult = indexSessionFromFile(dbManager, file);', `  if (isLiveIndexIncomplete(dbManager, file)) {
-    result.sessionsSkipped++;
-    return;
+`);
+stream = change(stream, '  destroy(): void;\n', '');
+stream = change(stream, '  const parser = new (parserConstructor())({ packValues: false, packKeys: false });',
+  `  jsonParser ??= createRequire(import.meta.url)('stream-json/core/parser.js').jsonParser;
+  if (!jsonParser) throw new Error('stream-json tokenizer is unavailable');
+  const parse = jsonParser({ packValues: false });
+  const decoder = new TextDecoder('utf-8', { fatal: true });`);
+stream = changeUntil(stream, "  parser.on('error'", '    switch (token.name)', '  function consume(token: ParserToken) {\n');
+stream = changeUntil(stream, '  });\n\n  return {\n    write(chunk: Buffer)', '      const rawContent = text.value();', `  }
+
+  function feed(text: string) {
+    const batch = parse(text);
+    if (typeof batch !== 'symbol') for (const token of batch.values) consume(token);
   }
-  const indexResult = indexSessionFromFile(dbManager, file);`);
-indexer = change(indexer, '  const writeSession = () => {', `  let stale = false;
-  const writeSession = () => {
-    if (metadata) {
-      const current = getSessionFileMetadata(metadata.path);
-      if (isLiveIndexIncomplete(dbManager, metadata.path) || current.size !== metadata.size || current.mtimeMs !== metadata.mtimeMs) {
-        stale = true;
-        return;
-      }
-    }`);
-indexer = change(indexer, 'skipped: Boolean(existingSession) && !added && !removed', 'skipped: stale || (Boolean(existingSession) && !added && !removed)');
+
+  return {
+    write(chunk: Buffer) {
+      if (invalid) return;
+      try { feed(decoder.decode(chunk, { stream: true })); } catch { invalid = true; }
+    },
+    finish(): SearchEntry | null {
+      if (invalid) return null;
+      try { feed(decoder.decode()); } catch { return null; }
+      if (!complete || invalid) return null;
+`);
+stream = changeUntil(stream, '    destroy() {', '  };\n}\n\nexport interface SessionRecord');
+stream = change(stream, '        record.destroy();\n', '');
+stream = change(stream, '    record?.destroy();\n', '');
+stream = change(stream, '  types?: readonly string[],\n): Generator<SessionRecord',
+  '  types?: readonly string[],\n  onRead?: (size: number) => void,\n): Generator<SessionRecord');
+stream = change(stream, '      if (read === 3 &&', '      onRead?.(read);\n      if (read === 3 &&');
+stream = change(stream, '      if (!size) break;', '      onRead?.(size);\n      if (!size) break;');
+stream = change(stream, "const fd = fs.openSync(filePath, 'r');",
+  "const fd = typeof filePath === 'number' ? filePath : fs.openSync(filePath, 'r');");
+stream = change(stream, '    if (entry) yield { entry, offset: position };',
+  `    if (typeof filePath === 'string' && entry) yield { entry, offset: position };`);
+stream = change(stream, '    fs.closeSync(fd);', "    if (typeof filePath === 'string') fs.closeSync(fd);");
+// Both synchronous and asynchronous incremental scans use this predicate.
+// A scan already staging rows must not publish over a live worker's receipt.
+let indexer = change(files['src/store/session-indexer.ts'], '  return Boolean(row && row.size === metadata.size',
+  '  return row?.size === -1 || Boolean(row && row.size === metadata.size');
+indexer = change(indexer, '      let updated = 0;', `      if (getStoredSessionFileMetadata(dbManager, filePath)?.size === -1 ||
+          !mutationDetected(filePath, stat, beforeFingerprint)) throw new Error('Session changed during indexing');
+      let updated = 0;`);
+indexer = change(indexer, `      db.prepare('DELETE FROM messages WHERE session_id = ?').run(sessionId);`,
+  `      if (getStoredSessionFileMetadata(dbManager, filePath)?.size === -1) return;
+      db.prepare('DELETE FROM messages WHERE session_id = ?').run(sessionId);`);
 const search = change(files['src/store/session-search.ts'], '    const conditions: string[] = [];',
   '    const conditions = ["NOT EXISTS (SELECT 1 FROM session_files sf WHERE sf.session_id = m.session_id AND sf.size = -1)"];');
 // A deferred WAL read transaction cannot upgrade after the transcript worker
@@ -272,15 +279,23 @@ const watched = change(files[watchdog], 'const child = spawn(command, args, {',
   `import { setPriority } from "node:os";
 if (import.meta.main) setPriority(0, 19);
 const child = spawn(command, args, {`);
+// The upstream quick_check now runs in its own worker, not on the owner.
+const integrityWorker = 'src/store/db-integrity-worker.mjs';
+const integrity = change(files[integrityWorker], "import { parentPort, workerData } from 'node:worker_threads';",
+  `import { isMainThread, parentPort, workerData } from 'node:worker_threads';
+import { setPriority } from 'node:os';
+if (process.platform === 'linux' && !isMainThread) setPriority(0, 19);`);
 for (const [file, source] of Object.entries(additions)) writeFileSync(join(pkg, file), source, { flag: 'wx' });
 writeFileSync(join(pkg, watchdog), watched);
+writeFileSync(join(pkg, integrityWorker), integrity);
 writeFileSync(join(pkg, 'src/handlers/sync-markdown-memories.ts'), syncMarkdown);
 writeFileSync(join(pkg, 'src/index.ts'), main);
 writeFileSync(join(pkg, 'src/store/session-parser.ts'), parser);
+writeFileSync(join(pkg, 'src/store/session-stream.ts'), stream);
 writeFileSync(join(pkg, 'src/store/session-indexer.ts'), indexer);
 writeFileSync(join(pkg, 'src/store/session-search.ts'), search);
 writeFileSync(join(pkg, 'src/store/sqlite-memory-store.ts'), memoryStore);
 writeFileSync(join(pkg, 'src/tools/skill-tool.ts'), skillTool);
 writeFileSync(join(pkg, 'src/constants.ts'), skillGuidance);
 writeFileSync(join(pkg, 'src/store/skill-store.ts'), skillStore);
-console.log('Prepared Hermes live transcript index worker and owner-wide skills (0.13.0)');
+console.log('Prepared Hermes live transcript index worker and owner-wide skills (0.14.1)');

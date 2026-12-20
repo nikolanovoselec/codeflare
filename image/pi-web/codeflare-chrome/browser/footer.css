@@ -90,15 +90,11 @@
   background-color: rgb(from color-mix(in srgb, var(--pi-bg), var(--pi-text) 8%) r g b / .9);
 }
 
+/* The status and Events are siblings. Never frame their shared tool shell as a reply. */
 :host(chat-view) article[data-speaker="assistant"]:not(:has(formatted-text.codeflare-questionnaire)),
-:host(chat-view) article.tool-execution-shell:has(> .codeflare-result-renderer) {
+:host(pi-web-transcript-renderer) .codeflare-workflow-result {
   --ui-transcript-bg: transparent;
   border-left: var(--codeflare-speaker-edge, 4px) solid #818181;
-}
-
-/* Match the stock conversation body and formatted prose, not a tool card. */
-:host(chat-view) .codeflare-result-renderer {
-  padding: 12px;
 }
 
 :host(pi-web-transcript-renderer) .controls:has(~ .codeflare-workflow-event),
@@ -108,6 +104,7 @@
 }
 
 :host(pi-web-transcript-renderer) .codeflare-workflow-result {
+  padding: 12px;
   white-space: pre-wrap;
   text-align: left;
   line-height: 1.45;
@@ -127,7 +124,7 @@
   --codeflare-speaker-alignment: left;
 }
 
-:host(chat-view) article:is([data-speaker="assistant"], :has(> .codeflare-result-renderer)) + article[data-speaker="user"],
+:host(chat-view) article[data-speaker="assistant"] + article[data-speaker="user"],
 :host(chat-view) article[data-speaker="user"] + :is(article[data-speaker="assistant"], article:has(> .codeflare-result-renderer), details.event-group),
 :host(chat-view) details.event-group + article[data-speaker="user"] {
   margin-block-start: 8px;
@@ -163,7 +160,8 @@
   font-style: normal;
 }
 
-:host(chat-view) details.event-group {
+:host(chat-view) details.event-group,
+:host(pi-web-transcript-renderer) details.codeflare-workflow-event {
   --ui-activity-edge-width: 0px;
   --ui-transcript-bg: var(--pi-bg-overlay);
   --ui-transcript-heading-bg: var(--pi-bg-overlay);

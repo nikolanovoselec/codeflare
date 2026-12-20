@@ -427,6 +427,10 @@ async function run() {
     const surface = web ? 'Pi Web' : 'Classic Pi';
     await saveAndUse({ action: 'patch', skill_id: id, section: 'Procedure', content: `Patched in ${surface}.` }, name, `Patched in ${surface}.`);
     await saveAndUse({ action: 'update', skill_id: id, description: `Ledger procedure updated in ${surface}.`, content: `# Updated in ${surface}` }, name, `# Updated in ${surface}`);
+    const edited = sdk.parseFrontmatter(readFileSync(path, 'utf8')).frontmatter;
+    assert.equal(edited.metadata.owner, 'observatory');
+    assert.equal(edited['allowed-tools'], 'read');
+    assert.equal(existsSync(join(f.session.sessionManager.getCwd(), '.agents/skills')), false);
     await f.session.reload();
     await verifyDiscovery('reload');
     assert.equal(existsSync(join(workspaceMemoryDir, 'skills', name, 'SKILL.md')), false);
@@ -469,6 +473,18 @@ async function run() {
         AND EXISTS (SELECT 1 FROM session_files WHERE path = ? AND size >= 0)`).get(recovered, transcript),
       'managed initialization to recover the current transcript before another conversation turn');
     } finally { drained.close(); }
+    await f.session.reload();
+    const stale = 'RestoredQuartz';
+    appendFileSync(transcript, JSON.stringify({ type: 'message', id: 'recovery2', timestamp: new Date().toISOString(),
+      message: { role: 'user', content: `${stale} predates this foreground binding.` } }) + '\n');
+    assert.ok((await f.search({ query: facts.global.split(' ')[0] })).details.output.includes(facts.global));
+    const restored = openDatabase();
+    try {
+      await until(() => restored.prepare(`SELECT rowid FROM message_fts WHERE message_fts MATCH ?
+        AND EXISTS (SELECT 1 FROM session_files WHERE path = ? AND size >= 0)`).get(stale, transcript),
+      'first use to index the bound transcript even without an interrupted receipt or another turn');
+      assert.equal((await f.search({ query: stale }, 'session_search')).details.count, 1);
+    } finally { restored.close(); }
     await promptText(f, 'AfterReloadQuartz is indexed by the new foreground owner.');
     const reopened = openDatabase();
     try {
