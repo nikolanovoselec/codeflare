@@ -5,11 +5,18 @@ import { lstatSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+// These unmodified 27.0.0 modules carry the parent trust decision to the
+// child settings factory. Pi defaults to trusted if that decision is lost.
+const trustSources = {
+  'src/lifecycle/parent-snapshot.ts': '89090aa671f412b82ce363f7b63071bb1b7405b736b16092c04ab4c8857b1686',
+  'src/lifecycle/create-subagent-session.ts': '4c3f34532b18a3d6d948151250bbcea2e95354e4dd2e96454efaaee8eb2f6565',
+};
+
 const layouts = [
   {
     path: 'src/index.ts',
-    pristine: '3c40ea414c1afbc9ed79e430f9c7b68597f1efa3e0c48ff727bd2377cf64170a',
-    prepared: '29711c3620ed2d05944be8115c944d2d3a64c9bafe80dc07e01711abe9a90260',
+    pristine: '5b838932b686e57ac5f14976de2153dde803968bf54b31fd0b31279a2d082084',
+    prepared: '1441b88b37374b5e7cc8324c6ec7d4c21dc08c2a24c511f9a3a3f792c477c556',
     replacements: [
       ['  loadProjectContextFiles,\n  ModelRuntime,', '  loadProjectContextFiles, parseFrontmatter,\n  ModelRuntime,'],
       ['  const registry = new AgentTypeRegistry(() => loadCustomAgents(process.cwd()));',
@@ -40,7 +47,7 @@ const layouts = [
       return createSubagentSession({ ...params, askParent: undefined, notifyParent: undefined,
         snapshot: { ...params.snapshot, parentContext: undefined } }, {
         ...subagentSessionDeps, io: { ...subagentSessionDeps.io,
-          createSettingsManager: () => SdkSettingsManager.inMemory({ retry: { enabled: false }, compaction: { enabled: false } }),
+          createSettingsManager: (_cwd, _dir, options) => SdkSettingsManager.inMemory({ retry: { enabled: false }, compaction: { enabled: false } }, options),
           createLoaderSettingsManager: settings => settings,
           assemblerIO: { ...subagentSessionDeps.io.assemblerIO, buildAgentPrompt: () => policy.systemPrompt },
           createResourceLoader: opts => new DefaultResourceLoader({ ...opts, noSkills: true, noExtensions: true,
@@ -246,7 +253,7 @@ export class Subagent {
     ],
   },
 ];
-const manifestDigest = 'df909f1c8dc560a63702f60ef205cf3a6244b4e3a1916103eac17a2374c0f224';
+const manifestDigest = 'cdd3a20a3c299ff0e64539da4599f0708ebc8b96a1d673c14a2b8531282b72f5';
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
 function readRegular(path) {
@@ -262,10 +269,14 @@ export function patchPiSubagentsNotifications(root) {
   }
   const manifestBytes = readRegular(join(root, 'package.json'));
   const manifest = JSON.parse(manifestBytes.toString('utf8'));
-  if (manifest.name !== '@gotgenes/pi-subagents' || manifest.version !== '26.0.2') {
-    throw new Error('Unsupported subagents package identity/version; expected @gotgenes/pi-subagents 26.0.2');
+  if (manifest.name !== '@gotgenes/pi-subagents' || manifest.version !== '27.0.0') {
+    throw new Error('Unsupported subagents package identity/version; expected @gotgenes/pi-subagents 27.0.0');
   }
   if (digest(manifestBytes) !== manifestDigest) throw new Error('Subagents manifest digest changed');
+
+  for (const [path, expected] of Object.entries(trustSources)) {
+    if (digest(readRegular(join(root, path))) !== expected) throw new Error(`Subagents source digest changed: ${path}`);
+  }
 
   // Authentic npm file hashes, with only the exact prepared hashes allowed on
   // repeat. Calculate and validate all changes before the first write.

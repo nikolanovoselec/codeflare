@@ -24,7 +24,7 @@ function prepare(home, agentDir) {
   cpSync(join(modules, '@gotgenes/pi-subagents'), agents, { recursive: true });
   // The image copy is already prepared. Restore the locked npm inputs in this
   // disposable copy before applying the checkout's image transform, as in CI.
-  const capture = JSON.parse(readFileSync(new URL('./pi-subagents-26.0.2-source.json', import.meta.url)));
+  const capture = JSON.parse(readFileSync(new URL('./pi-subagents-27.0.0-source.json', import.meta.url)));
   for (const [file, source] of Object.entries(capture.sources)) writeFileSync(join(agents, file), source);
   patchPiSubagentsNotifications(agents);
   for (const path of ['agents', 'extensions/todo-validator', 'extensions/guard-helpers.ts', 'extensions/questionnaire-timeout-authorization.ts']) {

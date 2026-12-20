@@ -37,3 +37,7 @@ Existing flat semantic cache entries remain readable; new entries are sharded by
 ## Graphify 0.9.130 compatibility
 
 [Graphify 0.9.130](https://github.com/Graphify-Labs/graphify/releases/tag/v0.9.130) advances the AST cache schema from 66 to 67. The next explicitly authorized refresh may re-extract affected sources, including Markdown image references, and change edges or counts. Do not clear caches or refresh graphs just to adopt the pin; keep `GRAPHIFY_NO_AUTO_REFRESH=1` and the existing managed query tools.
+
+## Graphify 0.9.131 compatibility
+
+[Graphify 0.9.131](https://github.com/Graphify-Labs/graphify/releases/tag/v0.9.131) advances the AST cache schema from 67 to 68. The next explicitly authorized refresh may change Objective-C, Kotlin, Java and C++ edges. Do not clear caches or rebuild graphs just to adopt the pin.

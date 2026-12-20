@@ -25,9 +25,11 @@ import { appendDiagnostic, initializeDiagnostics, diagnosticLoss, observeOutbox,
   type FailureObservation, type FenceReason, type EventObservation, type DiagnosticCapsule } from './dispatcher-diagnostics-store';
 import { readActivityDiagnostics, DiagnosticReadError, type DiagnosticReadOptions, type DiagnosticReadState,
   type OperationRecord } from './dispatcher-diagnostics-read';
+import { DispatcherFacetLifecycle } from './dispatcher-facet-lifecycle';
 import { Agent, type RetryOptions, type Schedule, type ScheduleCriteria } from 'agents';
 import { DISPATCHER_SCHEDULE_CALLBACK, childScheduleRow, dispatcherScheduleEnvelope,
-  dispatcherSchedulePath, migrateDispatcherSchedules, parseDispatcherSchedule, projectChildSchedule } from './dispatcher-scheduler';
+  dispatcherSchedulePath, migrateDispatcherSchedules, parseDispatcherSchedule, projectChildSchedule,
+  takeDispatcherFibers, finishDispatcherFiberHandoff } from './dispatcher-scheduler';
 import type { Env as AppEnv } from '../types';
 import { getContainerId, getPersonalPiSession } from '../lib/container-helpers';
 import { parseDispatcherBundle, type DispatcherBundle } from './distribution';
@@ -800,11 +802,12 @@ export class OperatorActivity extends Agent {
   #rawCaptureWriters = new Map<string, Promise<void>>();
   #coldDispatcherLease?: DispatcherLease;
   #diagnosticQueue: Promise<void> = Promise.resolve();
+  readonly #facetLifecycle = new DispatcherFacetLifecycle(this);
   #dispatcherScheduleQueue: Promise<void> = Promise.resolve();
 
   constructor(ctx: DurableObjectState, env: AppEnv) {
     recordActivityRpcCheckpoint(ctx, 'constructor-migration');
-    migrateDispatcherSchedules(ctx.storage, () => {
+    const originalBinding = () => {
       const record = ctx.storage.kv.get<AdmissionState>('admission');
       const lease = ctx.storage.kv.get<DispatcherLease>(DISPATCHER_LEASE);
       if (!record?.receipt || !lease || record.drive?.generation !== lease.generation
@@ -814,12 +817,30 @@ export class OperatorActivity extends Agent {
       }
       return { activityId: record.intent.activityId, generation: lease.generation,
         inputDigest: lease.inputDigest, artifactDigest: lease.artifactDigest };
+    };
+    migrateDispatcherSchedules(ctx.storage, originalBinding);
+    const fibers = takeDispatcherFibers(ctx.storage, () => {
+      const lease = ctx.storage.kv.get<DispatcherLease>(DISPATCHER_LEASE);
+      if (!lease || lease.hosting === 'normal' || lease.sdkReleased
+        || (lease.status !== 'running' && lease.status !== 'admitting')) return;
+      return originalBinding();
     });
     super(ctx, env as unknown as Env);
     this.#appEnv = env as AppEnv & { OPERATOR_REGISTRY: NonNullable<AppEnv['OPERATOR_REGISTRY']> };
     // A diagnostics-only cold wake must not enter admission recovery or cleanup.
     ctx.blockConcurrencyWhile(async () => {
-      this.#coldDispatcherLease = await ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE);
+      const lease = await ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE);
+      this.#coldDispatcherLease = lease;
+      if (fibers) {
+        const record = ctx.storage.kv.get<AdmissionState>('admission');
+        if (lease && lease.hosting !== 'normal' && !lease.sdkReleased && record?.intent.activityId === fibers.activityId
+          && lease.inputDigest === fibers.inputDigest && lease.artifactDigest === fibers.artifactDigest
+          && this.#leaseMatches(record, lease, fibers.generation)) {
+          const path = dispatcherSchedulePath(fibers.activityId);
+          for (const id of fibers.runIds) await this.#facetLifecycle.register(fibers.generation, path, id);
+        }
+        finishDispatcherFiberHandoff(ctx.storage);
+      }
       recordActivityRpcCheckpoint(ctx, 'agent-initialized');
     });
   }
@@ -6183,6 +6204,7 @@ export class OperatorActivity extends Agent {
     // including descendants. Bookkeeping cleanup alone cannot stop an SDK callback.
     if (lease.serial) this.abortDispatcherFacet('Dispatcher generation retired');
     await this.#serializeDispatcherSchedules(async () => {
+      await this.#facetLifecycle.retire(lease.generation);
       for (const schedule of await this.scheduler.list()) {
         if (schedule.callback !== DISPATCHER_SCHEDULE_CALLBACK) continue;
         const envelope = parseDispatcherSchedule(schedule.payload);
@@ -6195,10 +6217,6 @@ export class OperatorActivity extends Agent {
     });
     await super._cf_cleanupFacetPrefix([{ className: 'OperatorActivity', name: admission.intent.activityId },
       { className: 'FlueDispatcherAgent', name: 'dispatcher' }]);
-    const tokens = await this.ctx.storage.get<Record<string, number>>('dispatcher:keepalive') ?? {};
-    for (const [token, generation] of Object.entries(tokens)) {
-      if (generation === lease.generation) await super._cf_releaseFacetKeepAlive(token);
-    }
     const released = await this.ctx.storage.transaction(async tx => {
       const current = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
       if (current?.generation === lease.generation) {
@@ -6336,7 +6354,7 @@ export class OperatorActivity extends Agent {
       if (typeof args[0] !== 'string' || !Object.hasOwn(tokens, args[0]) || tokens[args[0]] !== generation) {
         throw new Error('Dispatcher keepalive denied');
       }
-      await super._cf_releaseFacetKeepAlive(args[0]);
+      this.#facetLifecycle.release(generation, args[0]);
       delete tokens[args[0]];
       await this.ctx.storage.put('dispatcher:keepalive', tokens);
       return;
@@ -6365,7 +6383,7 @@ export class OperatorActivity extends Agent {
     if (method === '_cf_acquireFacetKeepAlive') {
       const tokens = await this.ctx.storage.get<Record<string, number>>('dispatcher:keepalive') ?? {};
       if (Object.keys(tokens).length >= 64) throw new Error('Dispatcher keepalive limit');
-      const token = await super._cf_acquireFacetKeepAlive(ownerPath);
+      const token = await this.#facetLifecycle.acquire(generation);
       try {
         await this.ctx.storage.transaction(async tx => {
           const record = await tx.get<AdmissionState>('admission');
@@ -6375,14 +6393,17 @@ export class OperatorActivity extends Agent {
           await tx.put('dispatcher:keepalive', { ...current, [token]: generation });
         });
         return token;
-      } catch (error) { await super._cf_releaseFacetKeepAlive(token); throw error; }
+      } catch (error) { this.#facetLifecycle.release(generation, token); throw error; }
     }
     if (method === '_cf_registerFacetRun') {
-      await super._cf_registerFacetRun(ownerPath, z.string().parse(args[1]));
+      await this.#serializeDispatcherSchedules(async () => {
+        if (!await this.dispatcherGenerationCurrent(generation)) throw new Error('Dispatcher SDK generation changed');
+        await this.#facetLifecycle.register(generation, ownerPath, z.string().parse(args[1]));
+      });
       return;
     }
     if (method === '_cf_unregisterFacetRun') {
-      await super._cf_unregisterFacetRun(ownerPath, z.string().parse(args[1]));
+      await this.#serializeDispatcherSchedules(() => this.#facetLifecycle.unregister(generation, z.string().parse(args[1])));
       // A real SDK run-finish event wakes the existing owner. It is NOT terminal proof:
       // reconciliation still requires the exact original submission settlement. Retain
       // a wake that arrives during a read, rather than waiting5seconds for every PR.
@@ -6393,12 +6414,21 @@ export class OperatorActivity extends Agent {
     throw new Error('Dispatcher SDK method denied');
   }
 
-  override async _cf_checkRunFibersForFacet(ownerPath: DispatcherFacetPath): Promise<number> {
+  async recoverDispatcherFiber(_payload: unknown, schedule: Schedule<unknown>): Promise<void> {
+    await this.#facetLifecycle.recover(schedule, (generation, path) => this._cf_checkRunFibersForFacet(path, generation));
+  }
+
+  async _cf_checkRunFibersForFacet(ownerPath: DispatcherFacetPath, generation?: number): Promise<number> {
     this.#resumeDispatcherOnEntry();
     await this.#dispatcherPath(ownerPath);
     const lease = await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE);
-    if (!lease || !await this.dispatcherGenerationCurrent(lease.generation)) return 0;
-    return (await this.#dispatcherFacet(lease))._cf_checkRunFibersForFacet(ownerPath);
+    if (!lease || (generation !== undefined && generation !== lease.generation)) return 0;
+    const authority = await this.#readDispatcherGeneration(lease.generation);
+    if (authority === 'unavailable') throw new Error('Dispatcher authority unavailable');
+    if (authority !== 'current') return 0;
+    const child = await this.#dispatcherFacet(lease);
+    if (!await this.dispatcherGenerationCurrent(lease.generation)) throw new Error('Dispatcher SDK generation changed');
+    return child._cf_checkRunFibersForFacet(ownerPath);
   }
 
   private browserSummary(state: AdmissionState, lease?: DispatcherLease): OperatorBrowserSummary {

@@ -251,7 +251,7 @@ export async function verifyPiClassicSessionStartup({
 
 export function verifyOxlintRuntime({
   path = '/usr/local/bin/oxlint',
-  expectedVersion = '1.96.0',
+  expectedVersion = '1.97.0',
   run = execFileSync,
 } = {}) {
   const output = run(path, ['--version'], { encoding: 'utf8', timeout: 10_000 }).trim();
@@ -669,7 +669,7 @@ async function verifyCodeServerRuntime() {
   assert.equal(await readlink('/usr/local/bin/code-server'), '/opt/code-server/bin/code-server');
 
   const requireFromIde = createRequire(join(CODE_SERVER_ROOT, 'lib', 'vscode', 'package.json'));
-  assert.equal(requireFromIde('ws/package.json').version, '8.23.1');
+  assert.equal(requireFromIde('ws/package.json').version, '8.23.2');
   assert.equal(typeof requireFromIde('ws').WebSocketServer, 'function');
 
   // Exercise the patched FTP module through its installed get-uri consumer.

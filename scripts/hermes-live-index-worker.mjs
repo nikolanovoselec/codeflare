@@ -13,8 +13,11 @@ if (process.platform === 'linux' && !isMainThread) setPriority(0, 19);
 const sdkRequire = createRequire(import.meta.resolve('@earendil-works/pi-coding-agent'));
 const jiti = sdkRequire('jiti').createJiti(import.meta.url);
 const { openSqliteDatabase } = await jiti.import('../store/sqlite/index.ts');
-const { parseSessionText } = await jiti.import('../store/session-parser.ts');
-const { truncateMessageContent, upsertSessionFileMetadata } = await jiti.import('../store/session-indexer.ts');
+const { readSessionRecords } = await jiti.import('../store/session-stream.ts');
+const { messageFromSearchEntry } = await jiti.import('../store/session-parser.ts');
+const { deleteCheckpoint, deleteFailureRecord } = await jiti.import('../store/session-checkpoint.ts');
+const { isDatabaseBusyError } = await jiti.import('../store/db.ts');
+const { upsertSessionFileMetadata } = await jiti.import('../store/session-indexer.ts');
 let checkpoint;
 const sameFile = (a, b) => a.dev === b.dev && a.ino === b.ino;
 
@@ -22,6 +25,7 @@ const BATCH_SIZE = 32;
 
 async function index({ input, database, sessionId }) {
   const fd = openSync(input, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  let records;
   try {
     const source = fstatSync(fd);
     if (!source.isFile()) throw new Error('not a transcript file');
@@ -49,42 +53,22 @@ async function index({ input, database, sessionId }) {
       ? checkpoint : undefined;
     if (prior?.offset === source.size) return { bytesRead };
     const snapshotEdge = edgeAt(source.size);
-    let header = prior?.header, offset = prior?.offset ?? 0;
-    const start = offset;
-    let cursor = offset;
-    const chunk = Buffer.allocUnsafe(256 * 1024);
-    let partial = [];
-    const messages = [];
-    function consume(block) {
-      let text = block.toString('utf8');
-      if (!header) {
-        const end = text.indexOf('\n');
-        header = text.slice(0, end + 1);
-        if (parseSessionText(header)?.id !== sessionId) throw new Error('unexpected transcript identity');
-        text = text.slice(end + 1);
-      }
-      for (const message of parseSessionText(header + text).messages) {
-        messages.push({ ...message, content: truncateMessageContent(message.content) });
-      }
+    const start = prior?.offset ?? 0;
+    records = readSessionRecords(fd, start, source.size, undefined, [], size => { bytesRead += size; });
+    // Hermes yields undefined for progress inside a long line. The borrowed
+    // descriptor is closed by this worker, including on an early failure.
+    let first;
+    for (;;) {
+      const next = records.next();
+      if (next.done) return { bytesRead };
+      if (next.value) { first = next.value; break; }
     }
-    while (cursor < source.size) {
-      const count = readSync(fd, chunk, 0, Math.min(chunk.length, source.size - cursor), cursor);
-      if (!count) throw new Error('transcript changed during indexing');
-      bytesRead += count;
-      const data = chunk.subarray(0, count);
-      const last = data.lastIndexOf(10);
-      if (last < 0) {
-        partial.push(Buffer.from(data));
-      } else {
-        const complete = data.subarray(0, last + 1);
-        consume(partial.length ? Buffer.concat([...partial, complete]) : complete);
-        partial = last + 1 < count ? [Buffer.from(data.subarray(last + 1))] : [];
-        offset = cursor + last + 1;
-      }
-      cursor += count;
+    const header = prior?.header ?? first.entry;
+    if (header?.type !== 'session' || header.id !== sessionId || !header.cwd || !header.timestamp) {
+      throw new Error('unexpected transcript identity');
     }
-    if (!header || offset === start) return { bytesRead };
-    const edge = edgeAt(offset);
+    let offset = first.offset;
+    const cwd = header.cwd, project = cwd.split('/').pop();
     const db = openSqliteDatabase(database, { fileMustExist: true, timeout: 100 });
     let incomplete = false;
     try {
@@ -109,7 +93,6 @@ async function index({ input, database, sessionId }) {
           throw error;
         }
       };
-      const { project, cwd, startedAt } = parseSessionText(header);
       if (!prior) checkpoint = undefined;
       const clearBatch = db.prepare(`DELETE FROM messages WHERE rowid IN
         (SELECT rowid FROM messages WHERE session_id = ? LIMIT ?)`);
@@ -120,22 +103,46 @@ async function index({ input, database, sessionId }) {
       // the writer lock between bounded FTS batches so memory saves can proceed.
       write(() => {
         db.prepare('INSERT OR IGNORE INTO sessions (id, project, cwd, started_at) VALUES (?, ?, ?, ?)')
-          .run(sessionId, project, cwd, startedAt);
+          .run(sessionId, project, cwd, header.timestamp);
+        // A stock scan cursor must not survive a different writer rebuilding
+        // this file. Keep only the live receipt until publication succeeds.
+        deleteCheckpoint(manager, input);
+        deleteFailureRecord(manager, input);
         upsertSessionFileMetadata(manager, input, sessionId, { path: input, size: -1, mtimeMs: Math.trunc(source.mtimeMs) });
       });
       incomplete = true;
       if (!prior) {
         while (write(() => clearBatch.run(sessionId, BATCH_SIZE).changes) === BATCH_SIZE) await yieldToWriter(1);
       }
-      for (let i = 0; i < messages.length; i += BATCH_SIZE) {
+      const batch = [];
+      const publishBatch = () => {
         write(() => {
-          for (const msg of messages.slice(i, i + BATCH_SIZE)) {
+          for (const msg of batch) {
             insert.run(msg.id, sessionId, msg.role, msg.content, msg.timestamp,
               msg.toolCalls ? JSON.stringify(msg.toolCalls) : null);
           }
         });
-        if (i + BATCH_SIZE < messages.length) await yieldToWriter(1);
+        batch.length = 0;
+      };
+      // Do not retain the transcript or an unbounded line in memory. Upstream
+      // bounds text and only projects allowed message fields and tool names.
+      const accept = record => {
+        offset = record.offset;
+        if (!record.entry) return;
+        const message = messageFromSearchEntry(record.entry, []);
+        if (message) batch.push(message);
+      };
+      if (prior) accept(first);
+      for (const record of records) {
+        if (!record) continue;
+        accept(record);
+        if (batch.length === BATCH_SIZE) {
+          publishBatch();
+          await yieldToWriter(1);
+        }
       }
+      if (batch.length) publishBatch();
+      const edge = edgeAt(offset);
       write(() => {
         if (!edgeAt(source.size).equals(snapshotEdge)) throw Object.assign(new Error('index inputs changed'), { code: 'INDEX_CHANGED' });
         db.prepare(`UPDATE sessions SET project = ?, cwd = ?, message_count =
@@ -150,7 +157,10 @@ async function index({ input, database, sessionId }) {
       throw error;
     } finally { db.close(); }
     return { bytesRead };
-  } finally { closeSync(fd); }
+  } finally {
+    try { records?.return(); }
+    finally { closeSync(fd); }
+  }
 }
 
 // The image verifier starts the same worker but only exercises its imports.
@@ -159,7 +169,7 @@ if (workerData !== 'codeflare-warm-jiti') {
     try { parentPort.postMessage(await index(job)); }
     catch (error) {
       // Do not leak absolute paths, transcript text, or database content to Pi.
-      const retry = error.code === 'SQLITE_BUSY' || error.code === 'INDEX_CHANGED';
+      const retry = isDatabaseBusyError(error) || error.code === 'INDEX_CHANGED';
       parentPort.postMessage({ error: retry ? 'search index could not settle' : 'could not update transcript search', retry });
     }
   });
