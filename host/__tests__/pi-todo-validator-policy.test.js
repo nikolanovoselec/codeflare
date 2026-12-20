@@ -212,6 +212,14 @@ test('REQ-AGENT-353 AC6: repair open declarations privately before enabling Vali
   assert.equal(repair.triggerTurn, true);
   assert.match(repair.content, /#2.*#3/s);
   assert.doesNotMatch(repair.content, /#1|Private title/);
+  const pending = await h.list();
+  const rejected = await h.call({ action: 'create', tasks: [
+    { subject: 'Valid', metadata: create.metadata }, { subject: 'Missing declaration' },
+  ] }, { allowBlock: true, readText: true });
+  assert.doesNotMatch(rejected, /repair|declaration|validation/i);
+  assert.deepEqual(await h.list(), pending);
+  assert.equal(h.messages.at(-1).display, false);
+  assert.match(h.messages.at(-1).content, /retry the entire create/);
   const before = await h.list();
   for (const mutation of [{ ...done, id: 2 }, { ...done, id: 2, status: 'deleted' },
     { action: 'delete', id: 2 }, { action: 'clear' }]) {
@@ -230,14 +238,41 @@ test('REQ-AGENT-353 AC6: repair open declarations privately before enabling Vali
   await denied(h, { action: 'update', id: 2, subject: 'Different scope' });
 });
 
+test('REQ-AGENT-353 AC6: pending repair only corrects invalid declarations without advancing past a finding', async t => {
+  const h = await fixture(t);
+  await h.prepare();
+  await h.call(done);
+  await h.settle(0, false);
+  await h.control('pause');
+  await h.call({ action: 'create', subject: 'Unverified draft', metadata: { category: 'layout' } });
+  await h.control('resume');
+  await h.call({ ...create, subject: 'Valid intake' });
+  const before = await h.list();
+  const repair = { action: 'update', id: 2, metadata: create.metadata };
+  for (const change of [{ action: 'update', id: 1, subject: 'Different scope' },
+    { action: 'update', id: 3, status: 'in_progress' }, { ...repair, id: 3 },
+    { ...repair, status: 'in_progress' }, { ...repair, addBlockedBy: [1] },
+    { ...repair, metadata: { ...create.metadata, category: null } }, { ...repair, metadata: { validation: {} } }]) {
+    assert.match(await h.call(change, { allowBlock: true, nested: true, readText: true }), /Codeflare policy/);
+    assert.deepEqual(await h.list(), before);
+  }
+  await h.call(repair);
+  assert.equal(h.states.at(-1).state, 'enabled');
+  assert.deepEqual(await h.list(), before.map(task => task.id === 2
+    ? { ...task, metadata: { ...task.metadata, ...create.metadata } } : task));
+  await denied(h, { action: 'update', id: 2, status: 'in_progress' });
+});
+
 for (const stop of ['pause', 'abort', 'tree']) test(`REQ-AGENT-353 AC6: ${stop} cancels pending activation`, async t => {
   const h = await fixture(t);
   await h.call({ action: 'create', subject: 'Open' });
   await h.control('resume');
   assert.equal(h.states.at(-1).state, 'paused');
+  assert.equal(h.states.at(-1).repairing, true);
   if (stop === 'pause') await h.control('pause');
   else if (stop === 'abort') await h.emit('agent_settled', { aborted: true });
   else await h.emit('session_tree');
+  assert.equal(h.states.at(-1).repairing, undefined);
   await h.call({ action: 'update', id: 1, metadata: create.metadata });
   assert.equal(h.states.at(-1).state, 'paused');
   await h.control('resume');
@@ -245,7 +280,7 @@ for (const stop of ['pause', 'abort', 'tree']) test(`REQ-AGENT-353 AC6: ${stop} 
   assert.equal(h.messages.length, 1);
 });
 
-for (const nested of [false, true]) test(`REQ-AGENT-353 AC1: malformed creates get a private retry without partial intake (nested=${nested})`, async t => {
+for (const nested of [false, true]) test(`REQ-AGENT-353 AC7: malformed creates get a private retry without partial intake (nested=${nested})`, async t => {
   const h = await fixture(t);
   await h.control('resume');
   await h.call(create);

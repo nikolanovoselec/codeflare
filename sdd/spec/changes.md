@@ -10,7 +10,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 - REQ-AGENT-350: Replace fragile ASCII connectors with short Markdown status groups and explicit prerequisite IDs.
 
-- REQ-AGENT-341 and REQ-AGENT-353: Privately repair incomplete task declarations before activation and reject malformed creates atomically for private retry while active.
+- REQ-AGENT-341 and REQ-AGENT-353: Limit pending repairs to invalid declarations, allow cancellation from Chat or Terminal and privately retry malformed creates atomically during repair or active validation.
 
 - REQ-STOR-264 and REQ-STOR-266: Show Dashboard folder counts and sizes beside one path and use the same Storage Browser title in sessions.
 

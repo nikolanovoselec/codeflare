@@ -267,6 +267,18 @@ test('REQ-AGENT-317: Validator follows only its native manager and never toggles
   assert.deepEqual(f.appendedEntries, []);
 });
 
+test('REQ-AGENT-353 AC6: only the current paused writer can report pending activation', async t => {
+  const f = await fixture(t, { surface: 'chat' });
+  const pending = { state: 'paused', repairing: true };
+  f.emit('codeflare:workflow:validator', validatorEvent(f.foreign.sessionManager, pending));
+  assert.equal(f.workflow().validatorRepairPending, undefined);
+  f.emit('codeflare:workflow:validator', validatorEvent(f.session, pending));
+  assert.equal(f.workflow().validator, 'paused');
+  assert.equal(f.workflow().validatorRepairPending, true);
+  f.emit('codeflare:workflow:validator', validatorEvent(f.session, { state: 'paused' }));
+  assert.equal(f.workflow().validatorRepairPending, undefined);
+});
+
 test('REQ-AGENT-317: a last completed task stays accessible while checking and settles without a Todo tool call', async t => {
   const task = { id: 1, subject: 'Publish', status: 'completed', blockedBy: [] };
   const f = await fixture(t, { surface: 'chat', branch: [todoEntry(task)] });

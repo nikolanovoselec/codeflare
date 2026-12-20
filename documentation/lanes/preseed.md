@@ -125,7 +125,8 @@ Check [activation](../../sdd/spec/agents.md#req-agent-341-optional-todo-validati
 
 1. Run `/validator`. Expect paused. Complete a task without validation metadata. It should stay completed without a background check. On an incompatible image expect unavailable, not a successful enable.
    - Leave two open tasks without declarations. Resume twice. Expect one hidden repair request, no visible prompt or warning, and automatic activation only after both updates.
-   - Pause, create another incomplete task and resume. Pause before the repair finishes. Confirm the late correction leaves Validator paused.
+   - During repair, try to change a task’s status with its declaration. Expect neither change to persist. Reads and valid creates still work. A malformed batch saves nothing.
+   - Pause, create another incomplete task and resume. Send `/validator pause` in Chat before repair finishes. Confirm the late correction leaves Validator paused.
    - Resume with valid tasks. Submit a malformed batch. Expect no saved items until the corrected retry. Check that existing definitions remain locked, then pause.
 2. Check `/validator` after each action in the same Chat. Tap to resume. Tap again to draft the graph request without pausing. On touch, keep holding past the preview and release when prompted to pause. Loop and Goal should stay off.
 3. Enable Validator again. Follow the [Todo skill](../../preseed/agents/pi/skills/rpiv-todo/SKILL.md) to declare a deliverable and check for A. Leave one required item missing. Create B without dependencies.

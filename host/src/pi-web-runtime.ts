@@ -28,6 +28,7 @@ type WorkflowState = {
   queued?: number;
   todo: 'active' | 'none' | 'unavailable';
   validator: 'enabled' | 'paused' | 'unavailable';
+  validatorRepairPending?: boolean;
   loop: 'enabled' | 'paused' | 'unavailable';
   goal: 'active' | 'resumable' | 'none' | 'unavailable';
 };
@@ -251,7 +252,8 @@ export function createPiWebRuntime(options: {
         const { running, queued } = report;
         const validCount = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 && n <= 999999;
         const agents = validCount(running) && validCount(queued) && (running || queued) ? { running, queued } : {};
-        return { flags: { loop, goal, todo, validator, ...agents }, todoView };
+        const validatorRepairPending = validator === 'paused' && report.validatorRepairPending === true;
+        return { flags: { loop, goal, todo, validator, validatorRepairPending, ...agents }, todoView };
       }
     } catch { /* Invalid evidence can never supply workflow state. */ }
   }

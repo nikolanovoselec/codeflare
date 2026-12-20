@@ -568,6 +568,49 @@ it('recovers passive reads and sends writer requests once on a fresh socket', { 
     operation: 'POST', kind: 'stop', stage: 'stock-response', cause: 'http-status', status: 409, rootCause: 'unknown' });
 });
 
+it('REQ-AGENT-353 AC6: Chat pause cancels pending activation before a late repair', async t => {
+  const { fixture, create } = await import('../__fixtures__/pi-todo-validator.mjs');
+  const h = await fixture(t);
+  await h.call({ action: 'create', subject: 'Missing declaration' });
+  const session = new Session('workspace-1');
+  const { runtime, proxy, app } = attentionProxy(session, {
+    workflowState() {
+      const { state, repairing } = h.states.at(-1);
+      return { flags: { validator: state, validatorRepairPending: repairing } };
+    },
+  });
+  t.after(async () => { session.kill(); await proxy.close(); });
+  const { origin, headers } = await listenOnLoopback(t, http.createServer((req, res) => { void proxy.handle(req, res); }));
+  const nativeRequest = http.request;
+  t.mock.method(http, 'request', (options, receive) => {
+    if (options.port !== PI_WEB_PORT) return nativeRequest(options, receive);
+    const request = new PassThrough();
+    request.once('finish', async () => {
+      const { text } = JSON.parse(request.read().toString());
+      await h.control(text.split(' ')[1]);
+      const response = Object.assign(new PassThrough(), { statusCode: 200, headers: {} });
+      receive(response);
+      response.end(JSON.stringify({ type: 'done' }));
+    });
+    return request;
+  });
+  const send = async command => {
+    const response = await fetch(origin + app + '/api/sessions/pi-session/commands/run', {
+      method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cwd: runtime.cwd, text: `/validator ${command}` }),
+    });
+    await response.text();
+    return response.status;
+  };
+  assert.equal(await send('pause'), 409);
+  assert.equal(await send('resume'), 200);
+  assert.equal(h.states.at(-1).state, 'paused');
+  assert.equal(await send('pause'), 200);
+  assert.equal(await send('pause'), 409);
+  await h.call({ action: 'update', id: 1, metadata: create.metadata });
+  assert.equal(h.states.at(-1).state, 'paused');
+});
+
 it('reports a private Chat deadline when the upstream command body stalls after headers', { timeout: 5000 }, async t => {
   const session = new Session('workspace-1');
   const { runtime, proxy, app } = attentionProxy(session);

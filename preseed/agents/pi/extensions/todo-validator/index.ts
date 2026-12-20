@@ -112,6 +112,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     const running = [...jobs.values()].filter(job => job.running).length;
     pi.events.emit('codeflare:workflow:validator', {
       session: manager, state: !available() ? 'unavailable' : enabled ? 'enabled' : 'paused',
+      ...(repairing && available() ? { repairing: true } : {}),
       running, queued: jobs.size - running, tasks: available() ? [...results.values()].map(row => row.reason && row.reason.length > 240
         ? { ...row, reason: `${row.reason.slice(0, 239)}…` } : row) : [],
     });
@@ -468,6 +469,15 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     try { contractFor(cwd, task); return false; }
     catch { return true; }
   }
+  function repairsDeclaration(input: Record<string, unknown>) {
+    if (Object.keys(input).some(key => !['action', 'id', 'metadata'].includes(key))) return false;
+    const { metadata } = input;
+    if (!metadata || typeof metadata !== 'object' || !Object.hasOwn(metadata, 'validation')
+      || Object.keys(metadata).length !== 1) return false;
+    const task = current(manager).tasks.find(t => t.id === input.id);
+    return task && open(task) && invalidDeclaration(task)
+      && !invalidDeclaration({ ...task, metadata: { ...task.metadata, ...metadata } });
+  }
   function requestRepair(instruction: string) {
     pi.sendMessage({ customType: 'codeflare:todo-repair', display: false,
       content: `${instruction} Read ~/.pi/agent/skills/rpiv-todo/SKILL.md. Supply metadata.validation with criteria ` +
@@ -480,6 +490,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     if (invalid.length) {
       if (!repairing) {
         repairing = true;
+        publish();
         requestRepair(`Before Validator activation, repair only the declarations of ${invalid.map(t => `#${t.id}`).join(', ')} ` +
           'using todo get and update. Activation follows automatically.');
       }
@@ -533,7 +544,10 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     },
     control(args: string) {
       const command = args.trim();
-      if (command === 'pause') repairing = false;
+      if (command === 'pause' && repairing) {
+        repairing = false;
+        publish();
+      }
       if (available() && command === 'resume' && !enabled && !resume()) return;
       if (available() && command === 'pause' && enabled) {
         stop(true);
@@ -558,8 +572,8 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       finally { signal?.removeEventListener('abort', abort); }
     },
     guard(name: string, callId: string, nested: boolean, input: Record<string, unknown>) {
-      if (repairing && name === 'todo' && (input.status === 'completed' || input.status === 'deleted' ||
-        input.action === 'delete' || input.action === 'clear')) {
+      if (repairing && name === 'todo' && (input.action === 'delete' || input.action === 'clear'
+        || (input.action === 'update' && !repairsDeclaration(input)))) {
         return { block: true as const, reason: 'Codeflare policy blocked this task change.' };
       }
       if ((enabled || repairing) && name === 'todo' && input.action === 'create') {
