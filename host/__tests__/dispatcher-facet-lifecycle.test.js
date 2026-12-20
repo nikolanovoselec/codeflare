@@ -81,3 +81,20 @@ test('REQ-OPERATOR-048 AC2/AC7: completion, stale wakes and retirement cannot ca
   await root.retire(2);
   assert.deepEqual([...schedules.keys()], ['other']);
 });
+
+test('REQ-OPERATOR-048 AC7: retirement fences queued and in-flight work without stopping a continuation', async () => {
+  const { holds, schedules, open } = fixture();
+  const root = open();
+  await root.acquire(1);
+  await root.register(1, path, 'active');
+  await root.acquire(2);
+  await root.register(2, path, 'continuation');
+  const opening = root.acquire(1);
+  const registering = root.register(1, path, 'late');
+  const retired = root.retire(1);
+  await Promise.all([retired, assert.rejects(opening, /retired/), assert.rejects(registering, /retired/)]);
+  await assert.rejects(root.acquire(1), /retired/);
+  await assert.rejects(root.register(1, path, 'queued'), /retired/);
+  assert.equal(holds.size, 1);
+  assert.deepEqual([...schedules.values()].map(s => s.payload.runId), ['continuation']);
+});

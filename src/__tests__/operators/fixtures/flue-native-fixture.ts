@@ -62,6 +62,7 @@ export type FlueFixtureCommand =
       productionEvidence?: ProductionEvidence; productionDecision?: unknown;
       productionBehavior?: 'finish-early' | 'persistent-malformed' | 'model-error' | 'model-error-empty' | 'fetch-reject' | 'abort-reject' | 'stream-fail'; holdResearch?: boolean; holdInference?: boolean }
   | { action: 'snapshot' }
+  | { action: 'hold-facet' }
   | { action: 'release' }
   | { action: 'evict' }
   | { action: 'abort' }
@@ -429,6 +430,7 @@ export class FlueDispatcherAgent extends Pinned {
         } else {
           await activity.interruptDrive(active.generation);
         }
+        await this.#facetLifecycle.retire(active.generation);
         await this.ctx.storage.delete('fixture:active-submission');
         this.reconcileOutcome = 'settled';
         return;
@@ -439,6 +441,7 @@ export class FlueDispatcherAgent extends Pinned {
     this.reconcileOutcome = 'expiring';
     await this.env.ACTIVITY.getByName(this.name).interruptDrive(active.generation);
     this.authorityInterruptedAt = Date.now();
+    await this.#facetLifecycle.retire(active.generation);
     this.reconcileOutcome = 'interrupted';
     await this.ctx.storage.delete('fixture:active-submission');
   }
@@ -511,6 +514,7 @@ export class FlueDispatcherAgent extends Pinned {
       productionCalls: await this.ctx.storage.get<ProductionCall[]>('fixture:production-calls') ?? [],
       streamPhase: this.streamPhase,
       reconcileOutcome: this.reconcileOutcome,
+      rootHolds: this._keepAlive.holds,
       streamErrorVsExpiry: this.streamErrorAt && this.reconcileExpiredAt
         ? this.streamErrorAt <= this.reconcileExpiredAt ? 'before' : 'after' : 'unobserved',
       interruptionVsError: this.authorityInterruptedAt && this.streamErrorAt
@@ -1310,6 +1314,15 @@ export async function flueFixture(request: Request, env: NativeEnv) {
     case 'journey-diagnostic': return Response.json(await root.journeyDiagnostic(command.submissionId));
     case 'send': return Response.json(await root.send(command.delivery, command.productionEvidence,
       command.productionDecision, command.productionBehavior, command.holdResearch, command.holdInference));
+    case 'hold-facet': {
+      const binding = await root.facetBridgeBinding();
+      if (binding.status !== 'current') return new Response(null, { status: 403 });
+      // Deliberately omit release: after retirement the transport no longer accepts it.
+      await root._cf_acquireFacetKeepAlive(binding.generation, [
+        { className: 'FixtureFlueRoot', name: id }, { className: 'FlueDispatcherAgent', name: 'dispatcher' },
+      ]);
+      return Response.json({ held: true });
+    }
     case 'snapshot': return Response.json(await root.snapshot());
     case 'release': return Response.json(await root.release());
     case 'abort': return Response.json(await root.abort());

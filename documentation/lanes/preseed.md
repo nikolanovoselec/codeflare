@@ -167,9 +167,9 @@ Use controlled fixtures, not a live provider, for the remaining checks. The [nat
 Check the [execution graph](../../sdd/spec/agents.md#req-agent-350-read-only-pi-execution-graph) in disposable Default and Advanced Pi sessions. Compare the reply and tool trace against the live tasks, not chat history.
 
 1. Ask “Show execution graph.” and try “task graph”, “Tasks & Graphs”, “task dependencies”, “visualize progress” and “what is blocking execution” separately. Expect `capability` to recommend [execution-graph](../../preseed/agents/pi/skills/execution-graph/SKILL.md) and Pi to read it unless already loaded.
-2. Match the [mobile tree](../../preseed/agents/pi/skills/execution-graph/SKILL.md#mobile-tree) examples. With 18 of 22 completed and 14 accepted, expect just the four open nodes below the totals. Confirm the release lists all three prerequisite IDs beneath it, without arrows or horizontal scrolling.
-3. For seven live IDs, two completed, one accepted and a deleted eighth task, expect `2/7 done · 1 accepted`. Ask for the full graph to check single completion and double acceptance checkmarks.
-4. At phone width check both dependents name their shared prerequisite ID. Each task appears once in its status group. Verify distinct checking, reopened and unverified marks and safe reasons.
+2. Compare the [compact and full diagrams](../../preseed/agents/pi/skills/execution-graph/SKILL.md#ascii-graph) for the same tasks. Ask for compact on a phone and full on desktop. With no width information, expect compact. Each diagram must explain done, in progress, waiting and any other marks it uses.
+3. Set up seven live IDs, two completed, one accepted and a deleted eighth task. Expect `2/7 done` and one acceptance. Full shows every live node, including independent work. Compact may group finished branches but must keep unresolved work visible.
+4. Check that two prerequisites point into the boxed active task and it points to two waiting tasks. Verify there is no edge between those dependents. Compare checking, reopened and unverified labels and safe reasons with the current verdicts.
 5. Repeat with Validator confirmed paused, then with no activation information. Missing feedback alone establishes neither acceptance nor a pause. Try an empty list and a denied read. Expect “no tasks” and “unavailable” respectively.
 6. Check the trace. After discovery and activation, expect only Todo list and necessary get reads. Fail on task edits, workflow changes, started work or Graphify calls.
 

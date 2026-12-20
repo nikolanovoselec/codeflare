@@ -10,7 +10,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 - REQ-OPS-020: Reject incompatible Pi Web helper bindings as well as changed replacement sites before writing the prepared client.
 
-- REQ-AGENT-059, REQ-AGENT-293, REQ-AGENT-317 and REQ-AGENT-352: Preserve native result retrieval and Validator isolation with project-aware Subagents. Saved Goal queues remain inactive. Entering a former queue command can start a new objective.
+- REQ-AGENT-059, REQ-AGENT-293, REQ-AGENT-317 and REQ-AGENT-352: Preserve native result retrieval and Validator isolation with project-aware Subagents. Saved Goal queues remain inactive, but entering a former queue command can start a new objective.
 
 - REQ-BROWSER-009 and REQ-OPS-033: Refresh reviewed Chrome SDK bytes while retaining remote protocol deadlines, paired locks and refusal on source drift.
 
@@ -20,7 +20,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 - REQ-AGENT-348: Check local proof availability at task creation and amendment. Verify external delivery gates outside Validator.
 
-- REQ-AGENT-350: Replace fragile ASCII connectors with short Markdown status groups and explicit prerequisite IDs.
+- REQ-AGENT-350: Show task dependencies as compact or full ASCII diagrams. Each graph includes a status legend and highlights active work.
 
 - REQ-AGENT-341 and REQ-AGENT-353: Limit pending repairs to invalid declarations, allow cancellation from Chat or Terminal and privately retry malformed creates atomically during repair or active validation.
 

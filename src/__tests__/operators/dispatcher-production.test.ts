@@ -3016,6 +3016,57 @@ describe('REQ-OPERATOR-047/048: production Dispatcher lease and restricted effec
     for (const readback of f.ownedChildReadbacks()) await expect(readback()).rejects.toBeInstanceOf(Error);
     expect((await f.capability.fetch(sourceRead('retired-after-connection-recovery', 'https://api.github.com/repos/owner/repo/pulls/17'))).status).toBe(403);
   }, { facetContract: true }));
+  // Agents 0.34 stored the run in the child and only its alarm index in the root.
+  function seedLegacyFiber(storage: DurableObjectStorage, activityId: string) {
+    const path = [{ className: 'OperatorActivity', name: activityId }, { className: 'FlueDispatcherAgent', name: 'dispatcher' }];
+    storage.sql.exec(`CREATE TABLE IF NOT EXISTS cf_agents_facet_runs (owner_path TEXT NOT NULL,
+      owner_path_key TEXT NOT NULL, run_id TEXT NOT NULL, created_at INTEGER NOT NULL,
+      PRIMARY KEY (owner_path_key, run_id))`);
+    storage.sql.exec('INSERT INTO cf_agents_facet_runs VALUES (?, ?, ?, ?)', JSON.stringify(path),
+      `OperatorActivity:${encodeURIComponent(activityId)}/FlueDispatcherAgent:dispatcher`, 'old-run', Date.now());
+  }
+
+  it('REQ-OPERATOR-048 AC2/AC7: an interrupted pre-upgrade fiber recovers the original submission without replay', () => fixture(async f => {
+    await start(f);
+    const submissions = await Promise.all(f.childSubmissions.map(request => request.clone().text()));
+    expect(submissions).toHaveLength(1);
+    await f.mutateEvidence(async storage => { seedLegacyFiber(storage, f.activityId); });
+    const restored = f.restart();
+    await f.drainBackground();
+    const wake = (await restored.scheduler.list()).find(row => row.callback === 'recoverDispatcherFiber');
+    expect(wake).toMatchObject({ type: 'interval', payload: { generation: 1, runId: 'old-run' } });
+    const cold = f.restart();
+    await f.drainBackground();
+    const unavailable = new Error('Interrupted pinned child');
+    await cold._cf_checkRunFibersForFacet([{ className: 'OperatorActivity', name: f.activityId },
+      { className: 'FlueDispatcherAgent', name: 'dispatcher' }]);
+    // Only the pinned child's successful recovery can settle the old submission.
+    f.onFiberRecovery(() => f.settle('submission-1'));
+    f.interruptOwnedChild(unavailable);
+    await expect(cold.recoverDispatcherFiber(wake!.payload, wake!)).rejects.toBe(unavailable);
+    expect(await cold.scheduler.get(wake!.id)).toBeDefined();
+    await cold.recoverDispatcherFiber(wake!.payload, wake!);
+    expect(await cold.scheduler.get(wake!.id)).toBeUndefined();
+    await cold.reconcileDispatcherLease();
+    expect((await cold.getBrowserDetail())?.executionStatus).toBe('waiting');
+    expect(await Promise.all(f.childSubmissions.map(request => request.clone().text()))).toEqual(submissions);
+  }, { facetContract: true }));
+
+  it('REQ-OPERATOR-048 AC7: a legacy fiber without generation proof cannot attach to a later lease', () => fixture(async f => {
+    await start(f);
+    await f.mutateEvidence(async storage => {
+      seedLegacyFiber(storage, f.activityId);
+      const admission = await storage.get<{ drive: Record<string, unknown> }>('admission');
+      const lease = await storage.get<Record<string, unknown>>('dispatcher:lease');
+      await storage.put('admission', { ...admission, drive: { ...admission!.drive, generation: 2 } });
+      await storage.put('dispatcher:lease', { ...lease, generation: 2 });
+    });
+    expect(() => f.restart()).toThrow(/legacy.*generation/i);
+    await f.mutateEvidence(async storage => {
+      expect(storage.sql.exec('SELECT run_id FROM cf_agents_facet_runs').toArray()).toEqual([{ run_id: 'old-run' }]);
+    });
+  }));
+
   // Historical storage contract: these rows predate host generation envelopes.
   // Seed authentic column shapes, then observe migration through the public bridge.
   function seedLegacySchedule(storage: DurableObjectStorage, path: Array<{ className: string; name: string }>,

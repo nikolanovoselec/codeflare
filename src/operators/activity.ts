@@ -28,7 +28,8 @@ import { readActivityDiagnostics, DiagnosticReadError, type DiagnosticReadOption
 import { DispatcherFacetLifecycle } from './dispatcher-facet-lifecycle';
 import { Agent, type RetryOptions, type Schedule, type ScheduleCriteria } from 'agents';
 import { DISPATCHER_SCHEDULE_CALLBACK, childScheduleRow, dispatcherScheduleEnvelope,
-  dispatcherSchedulePath, migrateDispatcherSchedules, parseDispatcherSchedule, projectChildSchedule } from './dispatcher-scheduler';
+  dispatcherSchedulePath, migrateDispatcherSchedules, parseDispatcherSchedule, projectChildSchedule,
+  takeDispatcherFibers, finishDispatcherFiberHandoff } from './dispatcher-scheduler';
 import type { Env as AppEnv } from '../types';
 import { getContainerId, getPersonalPiSession } from '../lib/container-helpers';
 import { parseDispatcherBundle, type DispatcherBundle } from './distribution';
@@ -806,7 +807,7 @@ export class OperatorActivity extends Agent {
 
   constructor(ctx: DurableObjectState, env: AppEnv) {
     recordActivityRpcCheckpoint(ctx, 'constructor-migration');
-    migrateDispatcherSchedules(ctx.storage, () => {
+    const originalBinding = () => {
       const record = ctx.storage.kv.get<AdmissionState>('admission');
       const lease = ctx.storage.kv.get<DispatcherLease>(DISPATCHER_LEASE);
       if (!record?.receipt || !lease || record.drive?.generation !== lease.generation
@@ -816,12 +817,30 @@ export class OperatorActivity extends Agent {
       }
       return { activityId: record.intent.activityId, generation: lease.generation,
         inputDigest: lease.inputDigest, artifactDigest: lease.artifactDigest };
+    };
+    migrateDispatcherSchedules(ctx.storage, originalBinding);
+    const fibers = takeDispatcherFibers(ctx.storage, () => {
+      const lease = ctx.storage.kv.get<DispatcherLease>(DISPATCHER_LEASE);
+      if (!lease || lease.hosting === 'normal' || lease.sdkReleased
+        || (lease.status !== 'running' && lease.status !== 'admitting')) return;
+      return originalBinding();
     });
     super(ctx, env as unknown as Env);
     this.#appEnv = env as AppEnv & { OPERATOR_REGISTRY: NonNullable<AppEnv['OPERATOR_REGISTRY']> };
     // A diagnostics-only cold wake must not enter admission recovery or cleanup.
     ctx.blockConcurrencyWhile(async () => {
-      this.#coldDispatcherLease = await ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE);
+      const lease = await ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE);
+      this.#coldDispatcherLease = lease;
+      if (fibers) {
+        const record = ctx.storage.kv.get<AdmissionState>('admission');
+        if (lease && lease.hosting !== 'normal' && !lease.sdkReleased && record?.intent.activityId === fibers.activityId
+          && lease.inputDigest === fibers.inputDigest && lease.artifactDigest === fibers.artifactDigest
+          && this.#leaseMatches(record, lease, fibers.generation)) {
+          const path = dispatcherSchedulePath(fibers.activityId);
+          for (const id of fibers.runIds) await this.#facetLifecycle.register(fibers.generation, path, id);
+        }
+        finishDispatcherFiberHandoff(ctx.storage);
+      }
       recordActivityRpcCheckpoint(ctx, 'agent-initialized');
     });
   }

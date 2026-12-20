@@ -8,6 +8,7 @@ const RECOVER = 'recoverDispatcherFiber';
 // can recover a fiber. Its parent owns the SDK heartbeat and durable wakes.
 export class DispatcherFacetLifecycle {
   readonly #host: Pick<Agent, 'keepAlive' | 'scheduler'>;
+  #retiredThrough = 0;
   readonly #holds = new Map<string, { generation: number; dispose: () => void }>();
 
   constructor(host: Pick<Agent, 'keepAlive' | 'scheduler'>) {
@@ -15,8 +16,13 @@ export class DispatcherFacetLifecycle {
   }
 
   async acquire(generation: number): Promise<string> {
+    if (generation <= this.#retiredThrough) throw new Error('Dispatcher generation retired');
     const token = crypto.randomUUID();
     const dispose = await this.#host.keepAlive();
+    if (generation <= this.#retiredThrough) {
+      dispose();
+      throw new Error('Dispatcher generation retired');
+    }
     this.#holds.set(token, { generation, dispose });
     return token;
   }
@@ -32,8 +38,13 @@ export class DispatcherFacetLifecycle {
   async register(generation: number, ownerPath: FacetPath, runId: string): Promise<void> {
     // The SDK deduplicates by callback, interval and payload. The schedule is
     // the durable registration; there is no second index to reconcile.
-    await this.#host.scheduler.every(30, RECOVER, { generation, ownerPath, runId },
+    if (generation <= this.#retiredThrough) throw new Error('Dispatcher generation retired');
+    const wake = await this.#host.scheduler.every(30, RECOVER, { generation, ownerPath, runId },
       { idempotent: true, retry: { maxAttempts: 1 } });
+    if (generation <= this.#retiredThrough) {
+      await this.#host.scheduler.cancel(wake.id);
+      throw new Error('Dispatcher generation retired');
+    }
   }
 
   async unregister(generation: number, runId: string): Promise<void> {
@@ -41,8 +52,10 @@ export class DispatcherFacetLifecycle {
   }
 
   async retire(generation: number): Promise<void> {
-    await this.#cancel(generation);
+    // A generation never reopens. Fence queued calls before the first await.
+    this.#retiredThrough = Math.max(this.#retiredThrough, generation);
     for (const token of this.#holds.keys()) this.release(generation, token);
+    await this.#cancel(generation);
   }
 
   async #cancel(generation: number, runId?: string): Promise<void> {
