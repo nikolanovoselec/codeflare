@@ -345,7 +345,194 @@ try {
   }
   chat.setAttribute('data-codeflare-embedded-vibe', '');
   document.documentElement.setAttribute('data-codeflare-vibe-events', '');
-  const { historyBackfill, observeUserRowSpacing } = await import('/pi-web-plugins/codeflare-chrome/index.js');
+  const { historyBackfill, observeUserRowSpacing, observeHistoryPosition, changeEventsVisibility } = await import('/pi-web-plugins/codeflare-chrome/index.js');
+  for (const width of [390, 800]) await verifyReadingPosition(width);
+  async function verifyReadingPosition(width) {
+    const view = document.createElement('chat-view');
+    view.style.cssText = 'width:' + width + 'px;height:420px;--codeflare-ui-scale:' + (width === 390 ? 1.25 : 1);
+    view.behaviors = { ...chat.behaviors, rememberPosition: false };
+    view.sessionId = 'reading-position';
+    view.historyReady = view.hasMore = true;
+    // A raw page may project to fewer rows when records fold together.
+    view.messageStart = width === 390 ? 4 : 300;
+    // Live and imported transcripts can contain rows without persisted IDs.
+    const identity = id => width === 390 ? { entryId: 'message-' + id } : {};
+    const text = id => ({ ...line('user', 'text', 'Reading landmark ' + id), ...identity(id) });
+    const event = id => ({ ...line('assistant', 'thinking', 'Earlier activity'), ...identity('event-' + id) });
+    view.messages = [...Array.from({ length: 10 }, (_, i) => text(i)), event(0), ...Array.from({ length: 24 }, (_, i) => text(i + 10))];
+    view.messageTotal = view.messageEnd = view.messageStart + view.messages.length;
+    const frame = () => new Promise(requestAnimationFrame);
+    document.documentElement.setAttribute('data-codeflare-events-hidden', '');
+    document.body.append(view);
+    let stop, stopSpacing;
+    try {
+      await view.updateComplete;
+      const transcript = view.shadowRoot;
+      transcript.adoptedStyleSheets = [...transcript.adoptedStyleSheets, theme, sheet];
+      stop = observeHistoryPosition(transcript);
+      stopSpacing = observeUserRowSpacing(transcript);
+      const scroller = transcript.querySelector('.chat');
+      const gap = () => scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
+      const events = show => changeEventsVisibility(transcript, () => document.documentElement.toggleAttribute('data-codeflare-events-hidden', !show));
+      const offset = () => {
+        const part = [...scroller.querySelectorAll('article formatted-text')].find(el => el.text === 'Reading landmark 15');
+        return part.shadowRoot.querySelector('.formatted').getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+      };
+      await frame(); await frame();
+      view.handleJumpEnd();
+      events(true);
+      if (!scroller.querySelector('details.event-group')?.offsetHeight || Math.abs(gap()) > 1) throw Error('Showing Events lost the live tail');
+      events(false);
+      scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: -120 }));
+      scroller.scrollTop += offset() - 70;
+      await frame(); await frame();
+      const initial = offset(); // Before loading starts, not just before the response.
+      if (initial < 0 || initial > 150 || view.followingLive) throw Error('Expected to be reading above the tail');
+      const stable = async (phase, expected = initial) => {
+        for (let i = 0; i < 2; i++) {
+          await frame();
+          const actual = offset();
+          if (Math.abs(actual - expected) > 1) throw Error(width + ': ' + phase + ' moved the reader ' + (actual - expected) + 'px');
+        }
+      };
+      events(true); await stable('show Events');
+      events(false); await stable('hide Events');
+      for (const page of [[], [event(1)], [text(99)], [text(100), text(101)]]) {
+        view.loadingMore = true;
+        await view.updateComplete;
+        await stable('loading');
+        view.loadingMore = false;
+        if (page.length) {
+          view.messageStart -= width === 390 ? page.length : 100;
+          view.hasMore = view.messageStart > 0;
+          if (page[0].role === 'assistant') {
+            // Live projection rebuilds wrappers but retains text parts. A
+            // simultaneous reply must not count as another prepended row.
+            const retained = view.messages.map(message => ({ ...message, parts: [...message.parts] }));
+            view.messages = [...page, ...retained, line('assistant', 'text', 'Current reply')];
+          } else {
+            // Reloaded pages can also arrive as entirely new objects.
+            view.messages = [...page, ...structuredClone(view.messages)];
+          }
+        }
+        await view.updateComplete;
+        if (!view.hasMore) {
+          scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: -30 }));
+          scroller.scrollTop -= 30;
+        }
+        await stable('stalled, hidden-only or final page', initial + (view.hasMore ? 0 : 30));
+      }
+      // Closing the keyboard can shorten the scroll range past a paused
+      // reader. Reopening must recover just that lost distance, not follow.
+      const resize = async height => { view.style.height = height + 'px'; await frame(); await frame(); };
+      // Notify the native flow of the gesture so its pending layout correction
+      // cannot replace our reading position with the preceding page anchor.
+      scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: 400 }));
+      scroller.scrollTop = scroller.scrollHeight - scroller.clientHeight - 136;
+      await frame(); await frame();
+      if (Math.abs(gap() - 136) > 1 || view.followingLive) throw Error('Expected to be reading 136px above the live edge');
+      const reading = scroller.scrollTop;
+      await resize(730);
+      if (Math.abs(gap()) > 1 || view.followingLive) throw Error('Expected a clamped, paused reader');
+      await resize(420);
+      if (Math.abs(scroller.scrollTop - reading) > 1 || view.followingLive) throw Error('Keyboard reopen lost the reader');
+      await resize(730);
+      scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: -40 }));
+      scroller.scrollTop -= 40;
+      await frame(); await frame();
+      const moved = scroller.scrollTop;
+      await resize(420);
+      if (Math.abs(scroller.scrollTop - moved) > 1) throw Error('Keyboard reopen undid scrolling');
+      view.handleJumpEnd();
+      await resize(730); await resize(420);
+      if (Math.abs(gap()) > 1 || !view.followingLive) throw Error('Keyboard resize lost deliberate live follow');
+    } finally {
+      stop?.(); stopSpacing?.(); view.remove();
+      document.documentElement.removeAttribute('data-codeflare-events-hidden');
+    }
+  }
+  for (const width of [390, 480]) {
+    await verifyHandsOffHistory(width, true);
+    await verifyHandsOffHistory(width, false);
+  }
+  async function verifyHandsOffHistory(width, hiddenOnly) {
+    const view = document.createElement('chat-view');
+    view.style.cssText = 'height:730px;width:' + width + 'px;--codeflare-ui-scale:1';
+    view.behaviors = { ...view.behaviors, rememberPosition: false, automaticHistory: false };
+    view.sessionId = 'hands-off';
+    view.historyReady = view.hasMore = true;
+    const text = i => ({ ...line(i % 2 ? 'user' : 'assistant', 'text', 'Stationary marker ' + i), entryId: 'text-' + i });
+    view.messages = Array.from({ length: 80 }, (_, i) => text(i));
+    view.messageStart = 1400;
+    view.messageEnd = view.messageTotal = 1480;
+    const cursors = [];
+    view.onLoadMore = () => { cursors.push(view.messageStart); view.loadingMore = true; };
+    document.documentElement.setAttribute('data-codeflare-events-hidden', '');
+    document.body.append(view);
+    let stop, spacing, frame, enabled = false;
+    try {
+      await view.updateComplete;
+      const root = view.shadowRoot;
+      root.adoptedStyleSheets = [...root.adoptedStyleSheets, theme, sheet];
+      const scroller = root.querySelector('.chat');
+      const offset = () => {
+        const part = [...root.querySelectorAll('formatted-text')].find(el => el.text === 'Stationary marker 31');
+        return part.shadowRoot.querySelector('.formatted').getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+      };
+      stop = observeHistoryPosition(root);
+      const fill = historyBackfill(root);
+      const schedule = () => {
+        if (!enabled || frame !== undefined || cursors.length >= 13) return;
+        frame = requestAnimationFrame(() => { frame = undefined; fill(); });
+      };
+      spacing = observeUserRowSpacing(root, schedule);
+      const tick = () => new Promise(requestAnimationFrame);
+      for (let i = 0; i < 5; i++) await tick();
+      view.handleJumpEnd();
+      scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: -25 }));
+      scroller.scrollTop += offset() - 385;
+      for (let i = 0; i < 4; i++) await tick();
+      const before = offset();
+      if (before < 300 || before > 430 || view.followingLive) throw Error('Expected a visible paused landmark');
+      // From here until cleanup, only the real backfill helper can request a page.
+      const sample = async () => {
+        await tick();
+        const drift = offset() - before;
+        if (view.followingLive || Math.abs(drift) > 1) {
+          throw Error('Hands-off ' + width + 'px, hidden=' + hiddenOnly + ', page ' + cursors.length + ': drift ' + drift);
+        }
+      };
+      enabled = true;
+      schedule();
+      for (let i = 1; i <= 13; i++) {
+        for (let n = 0; n < 20 && !view.loadingMore; n++) await sample();
+        if (!view.loadingMore || cursors.length !== i || cursors.at(-1) !== view.messageStart) throw Error('Expected automatic page ' + i);
+        await sample(); await sample();
+        const page = [{ ...line('assistant', 'thinking', 'Hidden event'), entryId: 'event-' + i }];
+        if (!hiddenOnly && i % 3) page.push(text(1000 + i));
+        view.messages = [...page, ...view.messages];
+        view.messageStart -= 100;
+        view.loadingMore = false;
+        await view.updateComplete;
+        await sample();
+        if (i === 10) {
+          view.messages = [...view.messages, text(2000)];
+          view.messageTotal = ++view.messageEnd;
+          await view.updateComplete;
+          await sample();
+        }
+      }
+      for (let i = 0; i < 4; i++) await sample();
+      if (!scroller.querySelector('article.msg.assistant') || ![...root.querySelectorAll('formatted-text')].some(el => el.text === 'Stationary marker 2000')) {
+        throw Error('Earlier history dropped the late reply');
+      }
+    } finally {
+      enabled = false;
+      cancelAnimationFrame(frame);
+      spacing?.(); stop?.(); view.remove();
+      document.documentElement.removeAttribute('data-codeflare-events-hidden');
+    }
+  }
   await verifySparseHistoryPaging();
   async function verifySparseHistoryPaging() {
     const view = document.createElement('chat-view');
@@ -4584,6 +4771,8 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   await page(`document.documentElement.dataset.codeflareTodoState = 'active';`);
   await afterRender();
   assert.equal(await page('window.fixtureTodoRequest'), liveTodoRequest, 'Confirmed flags alone do not request tasks');
+  assert.equal(await page(`!!window.fixtureOpenTodo.querySelector('button')`), false,
+    'Returning active flags cannot offer actions until a confirmed active list arrives');
   const renewedTodoRequest = await page(`(() => {
     document.dispatchEvent(new CustomEvent('codeflare-todo-invalidated', { detail: { requestId: window.fixtureTodoRequest } }));
     const requestId = window.fixtureTodoRequest;
@@ -4593,7 +4782,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   assert.notEqual(renewedTodoRequest, liveTodoRequest, 'Matching invalidation renews the request');
   await afterRender();
   assert.equal(await page('window.fixtureTodoRequest'), renewedTodoRequest, 'Changed flags do not replace the renewed request');
-  await until('Last-task completion keeps the popup open while clearing the old view', () => page(`(() => {
+  await until('Branch invalidation keeps the popup open while clearing the old view', () => page(`(() => {
     const popup = ${todoPanel};
     return popup === window.fixtureOpenTodo && popup?.matches(':popover-open') && popup.textContent.includes('Loading tasks…')
       && !popup.querySelector('button') && !popup.textContent.includes('Review <scope>');
@@ -4766,6 +4955,41 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           return box.height >= 44 && box.top >= bounds.top && box.bottom <= bounds.bottom && action.contains(hit);
         });
       })()`), Boolean);
+      if (width === 1198 || height === 330) {
+        assert.equal(await page(`(async () => {
+          const popup = ${todoPanel}, list = popup.lastElementChild, header = popup.firstElementChild;
+          const action = header.querySelector('[aria-label="+ New Task"]');
+          const { requestId, tasks } = window.fixtureTodoReply;
+          const subject = title => [...list.querySelectorAll('span > span:first-child')].find(el => el.textContent === title);
+          const reader = subject('Task 9'), neighbour = subject('Task 10');
+          const offset = el => el.closest('.codeflare-todo-row').getBoundingClientRect().top - list.getBoundingClientRect().top;
+          const draft = (${workflowEditor}).view.state.doc.toString();
+          action.focus({ preventScroll: true });
+          list.scrollTop += offset(reader) + 7;
+          const initial = offset(reader);
+          if (Math.abs(initial + 7) > 1) return 'could not position the reader';
+          const update = async (revision, tasks) => {
+            document.dispatchEvent(new CustomEvent('codeflare-todo-list', { detail: { requestId, revision, tasks } }));
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            if (popup !== ${todoPanel} || !popup.matches(':popover-open') || popup.lastElementChild !== list
+              || popup.firstElementChild !== header || popup.getRootNode().activeElement !== action
+              || window.fixtureTodoRequest !== requestId || (${workflowEditor}).view.state.doc.toString() !== draft
+              || popup.textContent.includes('Loading tasks') || popup.scrollTop !== 0) throw Error('Todo lost its open surface or focus on ' + revision);
+          };
+          const changed = tasks.map(task => task.id === 12 ? { ...task, subject: 'A much longer title '.repeat(8) } : task);
+          await update('edit', changed);
+          if (subject('Task 8') || subject('Task 9') !== reader || Math.abs(offset(reader) - initial) > 1) return 'edit';
+          changed.splice(11, 0, { id: 26, subject: 'Added', status: 'pending', blockedBy: [] });
+          await update('insert', changed);
+          if (!subject('Added') || Math.abs(offset(reader) - initial) > 1) return 'insert';
+          await update('delete', tasks.filter(task => task.id !== 13));
+          if (subject('Task 9') || subject('Added') || subject('Task 10') !== neighbour || Math.abs(offset(neighbour) - initial) > 1) return 'delete';
+          await update('shrink', tasks.filter(task => task.id <= 14 && task.id !== 13 && task.id !== 1));
+          if (list.scrollTop <= 0 || Math.abs(list.scrollTop + list.clientHeight - list.scrollHeight) > 1) return 'clamp';
+          await update('restore', tasks);
+          return true;
+        })()`), true, 'Live Todo edits, insertions, deletion and shrink preserve the mounted list, reader and focused action');
+      }
       if (width === 1198) {
         assert.equal(await page(`(() => {
           const popup = ${todoPanel};

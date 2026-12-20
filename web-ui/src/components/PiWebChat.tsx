@@ -670,12 +670,64 @@ function StockChatFrame(props: ConversationFeedback & { onConnectionChange?: PiW
   </>;
 }
 
+// A retained Chat keeps its frame and draft while the terminal owns the
+// keyboard. Refit on selection even if the viewport sent no resize event.
+export function watchChatViewport(section: HTMLElement, apply: (inner: number, outer: number) => void) {
+  const workspace = section.closest('.layout-workspace');
+  const viewport = window.visualViewport;
+  let fitTablet = false;
+  // External mice and trackpads can become the primary pointer on tablets.
+  const media = window.matchMedia?.('(width > 640px) and (any-pointer: coarse)');
+  // The fixed workspace can still extend below the keyboard when the browser
+  // reports a smaller document viewport. Fit the box that actually owns Chat.
+  const fitViewport = () => {
+    // Some mobile browsers briefly report zero height or a rounded unit scale.
+    if (!viewport || !(viewport.height > 0)) return;
+    const layoutBottom = workspace?.getBoundingClientRect().bottom;
+    const bottom = layoutBottom && layoutBottom > 0 ? layoutBottom : document.documentElement.clientHeight || window.innerHeight;
+    const inset = Math.abs(viewport.scale - 1) < 0.001 ? Math.max(0, bottom - viewport.height - viewport.offsetTop) : 0;
+    if (fitTablet && media?.matches) apply(0, inset);
+    else apply(inset, 0);
+  };
+  media?.addEventListener?.('change', fitViewport);
+  const workspaceResize = workspace && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(fitViewport) : undefined;
+  if (workspace) workspaceResize?.observe(workspace);
+  // The returned viewport can settle one frame after visibility without a resize.
+  let refit: number | undefined;
+  const fitOnVisibilityReturn = () => {
+    if (refit !== undefined) cancelAnimationFrame(refit);
+    if (document.visibilityState !== 'visible') return;
+    fitViewport();
+    refit = requestAnimationFrame(fitViewport);
+  };
+  const fitOnPageRestore = (event: PageTransitionEvent) => { if (event.persisted) fitOnVisibilityReturn(); };
+  viewport?.addEventListener('resize', fitViewport);
+  viewport?.addEventListener('scroll', fitViewport);
+  window.addEventListener('resize', fitViewport);
+  document.addEventListener('visibilitychange', fitOnVisibilityReturn);
+  window.addEventListener('pageshow', fitOnPageRestore);
+  return {
+    select(selected: boolean | undefined) {
+      if (selected !== false) disableVirtualKeyboardOverlay();
+      fitTablet = !!selected;
+      fitViewport();
+    },
+    dispose() {
+      if (refit !== undefined) cancelAnimationFrame(refit);
+      workspaceResize?.disconnect();
+      media?.removeEventListener?.('change', fitViewport);
+      viewport?.removeEventListener('resize', fitViewport);
+      viewport?.removeEventListener('scroll', fitViewport);
+      window.removeEventListener('resize', fitViewport);
+      document.removeEventListener('visibilitychange', fitOnVisibilityReturn);
+      window.removeEventListener('pageshow', fitOnPageRestore);
+    },
+  };
+}
+
 export default function PiWebChat(props: PiWebChatProps) {
-  const [keyboardInset, setKeyboardInset] = createSignal(0);
-  const [tablet, setTablet] = createSignal(false);
-  const fitWorkspace = () => tablet() && props.fitTabletKeyboard;
-  const innerKeyboardInset = () => fitWorkspace() ? 0 : keyboardInset();
-  createEffect(() => props.onKeyboardInset?.(fitWorkspace() ? keyboardInset() : 0));
+  const [innerKeyboardInset, setInnerKeyboardInset] = createSignal(0);
+  const [keyboardOpen, setKeyboardOpen] = createSignal(false);
   const [frameRevision, setFrameRevision] = createSignal(0);
   const localRetryBudgets = new Map<string, { attempts: number }>();
   const [frameFailed, setFrameFailed] = createSignal(false);
@@ -686,41 +738,13 @@ export default function PiWebChat(props: PiWebChatProps) {
     onCleanup(() => document.removeEventListener('visibilitychange', syncVisibility));
   });
   onMount(() => {
-    disableVirtualKeyboardOverlay();
-    const viewport = window.visualViewport;
-    if (!viewport) return;
-    // External mice and trackpads can become the primary pointer on tablets.
-    const media = window.matchMedia?.('(width > 640px) and (any-pointer: coarse)');
-    const workspace = chatSection?.closest('.layout-workspace');
-    // The fixed workspace can still extend below the keyboard when the browser
-    // reports a smaller document viewport. Fit the box that actually owns Chat.
-    const fitViewport = () => {
-      const layoutBottom = workspace?.getBoundingClientRect().bottom;
-      const bottom = layoutBottom && layoutBottom > 0 ? layoutBottom : document.documentElement.clientHeight || window.innerHeight;
-      setKeyboardInset(viewport.scale === 1 ? Math.max(0, bottom - viewport.height - viewport.offsetTop) : 0);
-    };
-    const updateTablet = () => { setTablet(media?.matches ?? false); fitViewport(); };
-    updateTablet();
-    media?.addEventListener?.('change', updateTablet);
-    const workspaceResize = workspace && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(fitViewport) : undefined;
-    if (workspace) workspaceResize?.observe(workspace);
-    // A resumed document may not get a visualViewport event for the new size.
-    const fitOnVisibilityReturn = () => { if (document.visibilityState === 'visible') fitViewport(); };
-    const fitOnPageRestore = (event: PageTransitionEvent) => { if (event.persisted) fitOnVisibilityReturn(); };
-    viewport.addEventListener('resize', fitViewport);
-    viewport.addEventListener('scroll', fitViewport);
-    window.addEventListener('resize', fitViewport);
-    document.addEventListener('visibilitychange', fitOnVisibilityReturn);
-    window.addEventListener('pageshow', fitOnPageRestore);
-    onCleanup(() => {
-      workspaceResize?.disconnect();
-      media?.removeEventListener?.('change', updateTablet);
-      viewport.removeEventListener('resize', fitViewport);
-      viewport.removeEventListener('scroll', fitViewport);
-      window.removeEventListener('resize', fitViewport);
-      document.removeEventListener('visibilitychange', fitOnVisibilityReturn);
-      window.removeEventListener('pageshow', fitOnPageRestore);
+    const viewport = watchChatViewport(chatSection!, (inner, outer) => {
+      setInnerKeyboardInset(inner);
+      setKeyboardOpen(inner + outer > 0);
+      untrack(() => props.onKeyboardInset?.(outer));
     });
+    createEffect(() => viewport.select(props.fitTabletKeyboard));
+    onCleanup(viewport.dispose);
   });
 
   const frameUrl = createMemo(() => {
@@ -959,7 +983,7 @@ export default function PiWebChat(props: PiWebChatProps) {
               if (src === attentionSource()) todoIntent?.(frame, doc, type, requestId, allowReconnect);
             }}
             conversationAction={props.conversationAction}
-            onConversationChange={props.onConversationChange} keyboardInset={innerKeyboardInset()} keyboardOpen={keyboardInset() > 0}
+            onConversationChange={props.onConversationChange} keyboardInset={innerKeyboardInset()} keyboardOpen={keyboardOpen()}
             startupQuestion={props.status.startupQuestion} onPanelSize={props.onPanelSize} onStartupReady={(...result) => {
             if (result[0]) source.budget.attempts = 0;
             props.onStartupReady?.(...result);

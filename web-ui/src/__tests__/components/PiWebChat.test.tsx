@@ -383,10 +383,16 @@ describe('Vibe attention recovery', () => {
       expect(replies).toEqual([]);
       socket.receive(response);
       expect(replies).toEqual(v2 ? [response] : []);
+      const edit = { ...response, revision: 'version2', tasks: [{ ...task, reason: 'Missing signature' }] };
+      const cleared = { ...response, revision: 'version3', tasks: [] };
+      socket.receive(edit);
+      socket.receive(cleared);
+      const confirmed = v2 ? [response, edit, cleared] : [cleared];
+      expect(replies).toEqual(confirmed);
       const invalidation = { type: 'todo-invalidated', requestId };
       socket.receive(invalidation);
       socket.receive({ ...response, tasks: [] });
-      expect(replies).toEqual(v2 ? [response] : []);
+      expect(replies).toEqual(confirmed);
       socket.close();
       expect(state.codeflareValidatorState).toBeUndefined();
     } finally {
@@ -1698,6 +1704,64 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
     } finally {
       layout.mockRestore();
       vi.unstubAllGlobals();
+    }
+  });
+
+  it.each([false, true])('keeps a retained Chat above the keyboard across scale rounding and a delayed return (tablet: %s)', async tablet => {
+    vi.useFakeTimers();
+    const viewport = Object.assign(new EventTarget(), { height: 900, offsetTop: 0, scale: 1 });
+    vi.stubGlobal('visualViewport', viewport);
+    vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), { matches: tablet }));
+    const keyboard = { overlaysContent: true };
+    Object.defineProperty(navigator, 'virtualKeyboard', { configurable: true, value: keyboard });
+    const visible = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    try {
+      const [inset, setInset] = createSignal(0);
+      const [selected, select] = createSignal(true);
+      render(() => <div class="layout-workspace" ref={el => { el.getBoundingClientRect = () => new DOMRect(0, 0, tablet ? 800 : 390, 900); }}>
+        <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active}
+          fitTabletKeyboard={selected()} onKeyboardInset={setInset} />
+      </div>);
+      const frame = chatFrame();
+      const region = screen.getByRole('region', { name: 'Pi Chat' });
+      const clearance = () => inset() + parseFloat(region.style.marginBlockEnd);
+      const doc = document.implementation.createHTMLDocument();
+      Object.defineProperty(frame, 'contentDocument', { value: doc });
+      const draft = doc.body.appendChild(doc.createElement('textarea'));
+      draft.value = 'unsent';
+      select(false);
+      keyboard.overlaysContent = true;
+      viewport.height = 600;
+      select(true);
+      expect(keyboard.overlaysContent).toBe(false);
+      expect(clearance()).toBe(300);
+      viewport.scale = 1.0000001;
+      viewport.height = 525;
+      viewport.dispatchEvent(new Event('resize'));
+      expect(clearance()).toBe(375);
+      viewport.height = 0;
+      viewport.dispatchEvent(new Event('resize'));
+      expect(clearance()).toBe(375);
+      hidden.mockReturnValue(true);
+      visible.mockReturnValue('hidden');
+      document.dispatchEvent(new Event('visibilitychange'));
+      viewport.height = 900;
+      hidden.mockReturnValue(false);
+      visible.mockReturnValue('visible');
+      document.dispatchEvent(new Event('visibilitychange'));
+      viewport.height = 580; // Browser settles after foregrounding, without a resize event.
+      await vi.advanceTimersByTimeAsync(35);
+      expect(clearance()).toBe(320);
+      expect(chatFrame()).toBe(frame);
+      expect(frame.contentDocument!.querySelector('textarea')?.value).toBe('unsent');
+      viewport.scale = 1.5;
+      viewport.height = 600;
+      viewport.dispatchEvent(new Event('resize'));
+      expect(clearance()).toBe(0);
+    } finally {
+      Reflect.deleteProperty(navigator, 'virtualKeyboard');
+      hidden.mockRestore(); visible.mockRestore(); vi.unstubAllGlobals(); vi.useRealTimers();
     }
   });
 

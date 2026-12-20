@@ -1,0 +1,94 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { existsSync, readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+import { fixtureEsbuild } from '../__fixtures__/pi-esbuild.mjs';
+
+// Exercise the real viewport adapter without mounting Solid or a network session.
+const source = readFileSync(new URL('../../web-ui/src/components/PiWebChat.tsx', import.meta.url), 'utf8');
+const { code } = fixtureEsbuild().esbuild.transformSync(source, { loader: 'tsx', format: 'cjs' });
+
+const local = new URL('../../preseed/agents/pi/node_modules/linkedom/esm/index.js', import.meta.url);
+const { parseHTML } = await import(existsSync(local) ? local.href : '/opt/codeflare/pi-agent/npm/node_modules/linkedom/esm/index.js');
+
+// Linkedom supplies retained DOM; model its missing layout engine. The Solid
+// component and packaged Chromium cases cover actual layout and frame lifetime.
+for (const tablet of [false, true]) test(`REQ-AGENT-287 AC6: keep the typing edge visible across keyboard resize and a delayed return, tablet=${tablet}`, () => {
+  const viewport = Object.assign(new EventTarget(), { height: 900, scale: 1, offsetTop: 0 });
+  const win = Object.assign(new EventTarget(), { visualViewport: viewport, innerHeight: 900, matchMedia: () => ({ matches: tablet }) });
+  const doc = Object.assign(new EventTarget(), { visibilityState: 'visible', documentElement: { clientHeight: 900 } });
+  const frames = new Set();
+  const module = { exports: {} };
+  const keyboard = { overlaysContent: true };
+  const mobile = { disableVirtualKeyboardOverlay() { keyboard.overlaysContent = false; } };
+  runInNewContext(code, { module, require: name => name === '../lib/mobile' ? mobile : {}, window: win, document: doc,
+    requestAnimationFrame(fn) { frames.add(fn); return fn; }, cancelAnimationFrame(fn) { frames.delete(fn); } });
+  const { document } = parseHTML('<html><body><main class="layout-workspace"><section><iframe></iframe></section></main></body></html>');
+  const workspace = document.querySelector('main'), region = document.querySelector('section'), frame = region.querySelector('iframe');
+  const content = parseHTML('<html><body><textarea></textarea></body></html>').document;
+  Object.defineProperty(frame, 'contentDocument', { value: content });
+  const composer = content.querySelector('textarea');
+  composer.value = 'unsent';
+  let bottom = 900, inset;
+  workspace.getBoundingClientRect = () => ({ bottom });
+  frame.getBoundingClientRect = () => ({ top: 60, bottom: bottom - parseFloat(region.style.marginBlockEnd)
+    - parseFloat(workspace.style.getPropertyValue('--workspace-keyboard-inset')) });
+  composer.getBoundingClientRect = () => ({ bottom: frame.getBoundingClientRect().bottom - 60 - 24 });
+  const binding = module.exports.watchChatViewport(region, (inner, outer) => {
+    region.style.marginBlockEnd = inner + 'px';
+    workspace.style.setProperty('--workspace-keyboard-inset', outer + 'px');
+    inset = inner + outer;
+  });
+  const visible = () => {
+    assert.equal(region.querySelector('iframe'), frame);
+    assert.equal(frame.contentDocument.querySelector('textarea'), composer);
+    assert.equal(composer.value, 'unsent');
+    assert.equal(keyboard.overlaysContent, false);
+    assert.equal(tablet ? region.style.marginBlockEnd : workspace.style.getPropertyValue('--workspace-keyboard-inset'), '0px');
+    const edge = viewport.offsetTop + viewport.height;
+    assert.equal(frame.getBoundingClientRect().bottom, Math.min(bottom, edge));
+    assert.ok(frame.getBoundingClientRect().top + composer.getBoundingClientRect().bottom <= edge);
+  };
+  binding.select(true);
+  visible();
+  assert.equal(inset, 0);
+  win.innerHeight = viewport.height = 600;
+  viewport.dispatchEvent(new Event('resize'));
+  assert.equal(inset, 300);
+  visible();
+  viewport.scale = 1.0000001;
+  viewport.height = 525;
+  viewport.offsetTop = 35;
+  viewport.dispatchEvent(new Event('scroll'));
+  assert.equal(inset, 340);
+  visible();
+  viewport.height = 0;
+  viewport.dispatchEvent(new Event('resize'));
+  assert.equal(inset, 340, 'ignore transient zero-sized viewport');
+  viewport.height = 525;
+  bottom = 560;
+  win.dispatchEvent(new Event('resize'));
+  assert.equal(inset, 0, 'the workspace already fits');
+  binding.select(false);
+  keyboard.overlaysContent = true;
+  bottom = 900;
+  binding.select(true);
+  visible();
+  assert.equal(inset, 340, 'reselect Chat with the keyboard already open');
+  viewport.height = 865;
+  doc.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(inset, 0);
+  viewport.height = 565;
+  for (const frame of [...frames]) if (frames.delete(frame)) frame();
+  assert.equal(inset, 300, 'foreground without a second viewport event');
+  visible();
+  viewport.scale = 1.25;
+  viewport.dispatchEvent(new Event('resize'));
+  assert.equal(inset, 0, 'zoom is not a keyboard');
+  win.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+  binding.dispose();
+  viewport.scale = 1;
+  viewport.dispatchEvent(new Event('resize'));
+  for (const frame of frames) frame();
+  assert.equal(inset, 0, 'retired listeners and frames no longer resize Chat');
+});

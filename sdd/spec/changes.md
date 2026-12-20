@@ -4,7 +4,15 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-21
+
+- REQ-AGENT-287 and REQ-AGENT-292: Refit the retained Vibe composer on return. Restore only reading distance lost to a temporary keyboard resize without overwriting later scrolling or live follow.
+
 ## 2026-12-20
+
+- REQ-AGENT-317 and REQ-AGENT-332: Send confirmed changes directly to an open Tasks & Graphs list on the same branch. Update rows in place without losing the reading position or focus. Revoke stale views on owner or branch changes.
+
+- REQ-AGENT-323, REQ-AGENT-325 and REQ-AGENT-326: Keep the reader’s place or the live edge while loading earlier pages and toggling Events. Preserve scroll input and spacing between adjacent prompts.
 
 - REQ-TERM-016 and REQ-TERM-054: Default Classic Pi to Codeflare without replacing saved themes. Keep the base clear and tint user messages and tool results at 20% opacity.
 

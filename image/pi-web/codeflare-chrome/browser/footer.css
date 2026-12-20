@@ -139,6 +139,8 @@
   margin-block-start: 0;
 }
 
+/* Adjacent prompts must not compress when unrelated Events become visible. */
+:host-context(html[data-codeflare-vibe-events]) .chat > article[data-speaker] + article[data-codeflare-after-user-row],
 :host-context(html[data-codeflare-vibe-events][data-codeflare-events-hidden]) .chat > article[data-codeflare-after-user-row] {
   margin-block-start: 3px;
 }
@@ -623,6 +625,8 @@
   min-block-size: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* Task IDs, not browser-selected descendants, anchor live edits. */
+  overflow-anchor: none;
 }
 :host(prompt-editor) .codeflare-todo-row {
   display: flex;

@@ -187,24 +187,15 @@ function mountTodoPopup({ anchor, editor, canAct, page, lifetimeSignal }) {
     popup.requestId = crypto.randomUUID();
     dispatch('open', { requestId: popup.requestId, allowReconnect: !popup.reconnected });
   };
-  const render = tasks => {
-    if (!popup) return;
-    const { panel, owner, observer } = popup;
-    const unfinished = task => task.status !== 'completed' || task.validation === 'checking' || task.validation === 'unverified';
-    const active = tasks?.filter(unfinished) ?? [];
-    const actionsAvailable = active.length > 0 && Boolean(canAct());
-    const projection = tasks === undefined ? 'loading' : JSON.stringify(tasks);
-    const sameRows = popup.projection === projection;
-    if (sameRows && popup.actionsAvailable === actionsAvailable) return;
-    popup.tasks = tasks;
-    popup.projection = projection;
-    popup.actionsAvailable = actionsAvailable;
-    const heading = element('div', 'codeflare-todo-header');
-    const title = element('div', 'codeflare-todo-heading');
-    title.append(element('strong', 'codeflare-todo-title', 'Tasks'));
-    if (tasks) title.append(element('span', 'codeflare-todo-detail', `${active.length} open · ${tasks.length - active.length} done`));
-    heading.append(title);
-    if (actionsAvailable) {
+  const syncActions = available => {
+    const { panel, heading, owner } = popup;
+    if (available === Boolean(popup.actions)) return;
+    if (!available) {
+      const focused = owner.shadowRoot.activeElement;
+      if (focused && popup.actions.contains(focused)) anchor.focus({ preventScroll: true });
+      popup.actions.remove();
+      popup.actions = undefined;
+    } else {
       const actions = element('div', 'ui-toolbar ui-toolbar--primary ui-toolbar--borderless codeflare-todo-actions');
       const group = element('div', 'ui-toolbar-group ui-composer-settings');
       const action = (label, icon, text) => {
@@ -225,32 +216,106 @@ function mountTodoPopup({ anchor, editor, canAct, page, lifetimeSignal }) {
         action('+ New Task', todoIcons.plus, 'create a new todo task: '));
       actions.append(group);
       heading.append(actions);
+      popup.actions = actions;
     }
-    if (sameRows) {
-      panel.firstElementChild.replaceWith(heading);
-      return;
-    }
-    observer.disconnect();
-    const activeIds = new Set(active.map(task => task.id));
-    const list = element('div', 'codeflare-todo-list');
-    if (!tasks?.length) list.append(element('div', 'codeflare-todo-row', tasks === undefined ? 'Loading tasks…' : tasks === null ? 'Tasks unavailable' : 'No open tasks'));
-    else for (const task of [...active, ...tasks.filter(task => !unfinished(task))]) {
-      const blockers = task.blockedBy.filter(id => activeIds.has(id));
+  };
+  const setText = (node, text) => {
+    if (node.textContent !== text) node.textContent = text;
+  };
+  const unfinished = task => task.status !== 'completed' || task.validation === 'checking' || task.validation === 'unverified';
+  const updateRow = (item, task, activeIds) => {
+    const blockers = task.blockedBy.filter(id => activeIds.has(id));
+    const blocked = task.status !== 'completed' && blockers.length > 0;
+    const mark = blocked || (task.status === 'completed' && unfinished(task)) ? 'pending' : task.status;
+    if (!item) {
       const row = element('div', 'codeflare-todo-row');
-      const pending = task.status === 'completed' && unfinished(task);
-      const icon = workflowIcon(todoIcons[pending || (task.status !== 'completed' && blockers.length) ? 'pending' : task.status]);
       const text = element('span', 'codeflare-todo-text');
-      text.append(element('span', '', task.subject), element('span', 'codeflare-todo-detail',
-        `#${task.id}${blockers.length ? ` · Waiting for ${blockers.map(id => `#${id}`).join(', ')}` : ''}`));
-      if (task.reason) text.append(element('span', 'codeflare-todo-detail', task.reason));
-      const status = validationLabels[task.validation] ?? (task.status !== 'completed' && blockers.length ? 'Blocked' : todoLabels[task.status]);
-      row.append(icon, text, element('span', 'codeflare-todo-detail codeflare-todo-status', status));
-      list.append(row);
+      const subject = element('span', '');
+      const detail = element('span', 'codeflare-todo-detail');
+      const status = element('span', 'codeflare-todo-detail codeflare-todo-status');
+      text.append(subject, detail);
+      row.append(workflowIcon(todoIcons[mark]), text, status);
+      item = { row, text, subject, detail, status, mark };
     }
-    panel.replaceChildren(heading, list);
+    if (item.mark !== mark) {
+      item.row.firstElementChild.replaceWith(workflowIcon(todoIcons[mark]));
+      item.mark = mark;
+    }
+    setText(item.subject, task.subject);
+    setText(item.detail, `#${task.id}${blockers.length ? ` · Waiting for ${blockers.map(id => `#${id}`).join(', ')}` : ''}`);
+    setText(item.status, validationLabels[task.validation] ?? (blocked ? 'Blocked' : todoLabels[task.status]));
+    if (task.reason) {
+      if (!item.reason) {
+        item.reason = element('span', 'codeflare-todo-detail');
+        item.text.append(item.reason);
+      }
+      setText(item.reason, task.reason);
+    } else if (item.reason) {
+      item.reason.remove();
+      item.reason = undefined;
+    }
+    item.open = activeIds.has(task.id);
+    return item;
+  };
+  // Rows are in reading order. If the first visible one vanished, put its
+  // next surviving neighbour in the same slot, or the previous one at the end.
+  const readingPosition = (list, rows, ids) => {
+    const top = list.getBoundingClientRect().top;
+    let previous, offset;
+    for (const [id, { row }] of rows) {
+      if (offset === undefined) {
+        const box = row.getBoundingClientRect();
+        if (box.bottom > top) offset = box.top - top;
+      }
+      if (!ids.has(id)) continue;
+      if (offset !== undefined) return { row, offset };
+      previous = row;
+    }
+    if (previous && offset !== undefined) return { row: previous, offset };
+  };
+  const render = tasks => {
+    const { panel, list, observer, rows, count, title } = popup;
+    const ids = new Set(tasks?.map(task => task.id));
+    if (tasks && ids.size !== tasks.length) tasks = null;
+    const active = tasks?.filter(unfinished) ?? [];
+    const projection = tasks === undefined ? 'loading' : JSON.stringify(tasks);
+    syncActions(active.length > 0 && Boolean(canAct()));
+    if (popup.projection === projection) return;
+    popup.projection = projection;
+    const position = tasks?.length && rows.size ? readingPosition(list, rows, ids) : undefined;
+    observer.disconnect();
+    if (tasks) {
+      setText(count, `${active.length} open · ${tasks.length - active.length} done`);
+      if (!count.parentNode) title.append(count);
+    } else count.remove();
+    const next = new Map();
+    if (!tasks?.length) {
+      list.replaceChildren(element('div', 'codeflare-todo-row', tasks === undefined ? 'Loading tasks…' : tasks === null ? 'Tasks unavailable' : 'No open tasks'));
+    } else {
+      const activeIds = new Set(active.map(task => task.id));
+      if (!rows.size) list.replaceChildren();
+      for (const [id, item] of rows) {
+        if (!ids.has(id) || item.open !== activeIds.has(id)) item.row.remove();
+      }
+      let cursor = list.firstElementChild;
+      for (const task of [...active, ...tasks.filter(task => !unfinished(task))]) {
+        const item = updateRow(rows.get(task.id), task, activeIds);
+        if (item.row !== cursor) list.insertBefore(item.row, cursor);
+        next.set(task.id, item);
+        cursor = item.row.nextElementSibling;
+      }
+    }
+    popup.rows = next;
     observer.observe(panel);
     for (const row of Array.from(list.children).slice(0, 7)) observer.observe(row);
     fit();
+    if (position) {
+      const box = position.row.getBoundingClientRect();
+      const offset = Math.max(position.offset, 1 - box.height);
+      const delta = box.top - list.getBoundingClientRect().top - offset;
+      const top = Math.max(0, Math.min(list.scrollTop + delta, list.scrollHeight - list.clientHeight));
+      if (list.scrollTop !== top) list.scrollTop = top;
+    } else list.scrollTop = 0;
   };
   const fit = () => {
     if (!popup) return;
@@ -264,7 +329,7 @@ function mountTodoPopup({ anchor, editor, canAct, page, lifetimeSignal }) {
       const seventhBox = seventh.getBoundingClientRect();
       const height = `${seventhBox.top - firstBox.top + seventhBox.height / 2}px`;
       if (list.style.maxBlockSize !== height) list.style.maxBlockSize = height;
-    }
+    } else if (list.style.maxBlockSize) list.style.maxBlockSize = '';
     if (page.hasAttribute('data-codeflare-chat-compact') && list.clientHeight < (list.firstElementChild?.offsetHeight ?? 0)) {
       dispatch('fit', { expanded: true });
     }
@@ -298,8 +363,8 @@ function mountTodoPopup({ anchor, editor, canAct, page, lifetimeSignal }) {
     popup.state = state;
     if (state === 'active' || state === 'none') {
       if (popup.requestId) {
-        // Flags can change the actions, but only matching invalidation renews a live request.
-        render(popup.tasks);
+        // Flags can withdraw actions. Only a confirmed list can offer them.
+        if (state === 'none') syncActions(false);
       } else {
         render(undefined);
         request();
@@ -318,7 +383,14 @@ function mountTodoPopup({ anchor, editor, canAct, page, lifetimeSignal }) {
     panel.setAttribute('data-ui-context', 'composer-todo');
     panel.setAttribute('role', 'dialog');
     panel.setAttribute('aria-label', 'Tasks');
-    popup = { owner, panel, requestId: '', state: 'active', observer: new ResizeObserver(fit) };
+    const heading = element('div', 'codeflare-todo-header');
+    const title = element('div', 'codeflare-todo-heading');
+    const count = element('span', 'codeflare-todo-detail');
+    const list = element('div', 'codeflare-todo-list');
+    title.append(element('strong', 'codeflare-todo-title', 'Tasks'));
+    heading.append(title);
+    panel.append(heading, list);
+    popup = { owner, panel, heading, title, count, list, rows: new Map(), requestId: '', state: 'active', observer: new ResizeObserver(fit) };
     render(undefined);
     owner.shadowRoot.append(panel);
     anchor.setAttribute('aria-expanded', 'true');
@@ -585,6 +657,203 @@ function activateWorkflowButtons({ lifetimeSignal, selection }) {
   }, { once: true });
 }
 
+// Pick a conversation row, never an Event that may be about to disappear.
+function readingLandmark(chat, target = chat.scrollTop) {
+  const top = chat.getBoundingClientRect().top;
+  const edge = top + target - chat.scrollTop;
+  let mark;
+  for (const row of chat.querySelectorAll(':scope > article[data-speaker], :scope > article:has(> .codeflare-result-renderer)')) {
+    const rect = row.getBoundingClientRect();
+    if (!rect.height) continue;
+    mark = { row, offset: rect.top - top, top: chat.scrollTop };
+    if (rect.bottom > edge) break;
+  }
+  return mark;
+}
+
+function restoreLandmark(flow, chat, mark) {
+  if (!mark?.row?.isConnected) return;
+  const delta = mark.row.getBoundingClientRect().top - chat.getBoundingClientRect().top - mark.offset;
+  if (delta) flow.commitViewport({ kind: 'layout', top: chat.scrollTop + delta });
+  flow.tail.recordScrollBaseline(true);
+}
+
+// Both prepend and Events can move the same text without user input.
+const readingRanges = new WeakMap();
+
+// Growing the viewport can clamp a paused reader to the end. Remember only
+// that lost distance, not a second saved position for the conversation.
+function observeReadingRange(root) {
+  const { host } = root;
+  let previous;
+  const range = {};
+  readingRanges.set(root, range);
+  const sample = () => {
+    const chat = root.querySelector('.chat');
+    const flow = host.scrollFlows;
+    if (!chat || flow.followingLive || flow.restoration || flow.disposed) {
+      previous = range.clippedTop = undefined;
+      return;
+    }
+    // Hidden frames can briefly have no measurable viewport on return.
+    if (!chat.clientHeight) return;
+    const { scrollTop, scrollHeight, clientHeight } = chat;
+    const limit = Math.max(0, scrollHeight - clientHeight);
+    // Appends below the reader and a temporary loss of overflow both change
+    // scrollHeight without changing which text the user was reading.
+    if (previous?.chat !== chat || previous.session !== host.sessionId || previous.machine !== host.machineId) {
+      range.clippedTop = undefined;
+    } else if (clientHeight > previous.clientHeight && previous.top > limit && Math.abs(scrollTop - limit) < 1) {
+      range.clippedTop ??= previous.top;
+    } else if (scrollTop !== previous.top) {
+      range.clippedTop = undefined; // A gesture or navigation supersedes the clamp.
+    } else if (range.clippedTop !== undefined && clientHeight < previous.clientHeight) {
+      flow.commitViewport({ kind: 'layout', top: Math.min(range.clippedTop, limit) });
+      flow.tail.recordScrollBaseline(true);
+      if (limit >= range.clippedTop) range.clippedTop = undefined;
+    }
+    previous = { chat, session: host.sessionId, machine: host.machineId, clientHeight, top: chat.scrollTop };
+  };
+  range.rebase = (mark, chat) => {
+    if (range.clippedTop === undefined || previous?.chat !== chat || previous.top !== mark?.top || !mark.row.isConnected) return;
+    // Use the row's content coordinate. Hiding activity *below* it may
+    // clamp scrollTop a second time without moving the text at all.
+    const offset = mark.row.getBoundingClientRect().top - chat.getBoundingClientRect().top;
+    range.clippedTop = Math.max(0, range.clippedTop + (offset + chat.scrollTop) - (mark.offset + mark.top));
+    previous.top = chat.scrollTop;
+  };
+  const resize = new ResizeObserver(sample);
+  resize.observe(host);
+  root.addEventListener('scroll', sample, true);
+  return () => {
+    readingRanges.delete(root);
+    resize.disconnect();
+    root.removeEventListener('scroll', sample, true);
+  };
+}
+
+// Keep the loader's outer height (including wrapped hints and Graphite padding).
+// Use the pinned chat-view's own scroll flows for prepend, follow and restoration.
+export function observeHistoryPosition(root) {
+  const { host } = root;
+  let loading = host.loadingMore, session = host.sessionId, machine = host.machineId;
+  let start = host.messageStart, messages = host.messages, height, reader, rounding = 0, attached = true;
+  const controller = {
+    hostUpdate() {
+      const same = session === host.sessionId && machine === host.machineId;
+      const flow = host.scrollFlows;
+      if (!same || flow.followingLive || flow.restoration) rounding = 0;
+      reader = undefined;
+      if (same && host.messageStart < start && host.behaviors.anchorPrepends && !flow.followingLive && !flow.restoration) {
+        const chat = root.querySelector('.chat');
+        if (chat?.clientHeight) reader = readingLandmark(chat);
+        if (reader && !reader.row.dataset.scrollAnchorId) {
+          // Raw cursors include folded records; length changes also include
+          // live replies. Pi Web rewraps retained parts during projection.
+          const slot = Number(reader.row.dataset.index) - start;
+          const message = messages[slot];
+          if (message) {
+            const part = message.parts[0];
+            const next = host.messages.findIndex(row => row === message || (part && row.parts[0] === part));
+            // A freshly read page shares no objects. Preserve its suffix by
+            // position rather than comparing text that may occur many times.
+            const retained = next >= 0 ? next : slot + host.messages.length - messages.length;
+            if (retained >= 0) reader.index = host.messageStart + retained;
+          }
+        }
+      }
+      start = host.messageStart;
+      messages = host.messages;
+      height = same && !loading && host.loadingMore
+        ? root.querySelector('.history-boundary')?.getBoundingClientRect().height : undefined;
+      loading = host.loadingMore;
+      session = host.sessionId;
+      machine = host.machineId;
+    },
+    hostUpdated() {
+      if (height) {
+        const boundary = root.querySelector('.history-boundary');
+        if (boundary) {
+          boundary.style.boxSizing = 'border-box';
+          boundary.style.minHeight = `${height}px`;
+        }
+      }
+      const flow = host.scrollFlows;
+      const pending = flow.prepend;
+      const mark = reader;
+      if (!pending && !mark) return;
+      // Carry only the previous fractional scrollTop error, never a user's
+      // intervening movement. Stock owns the persistent anchor.
+      if (pending) pending.offset -= rounding;
+      if (mark) mark.offset -= rounding;
+      rounding = 0;
+      // A prepend normally takes precedence over the live edge. Do not lose
+      // simultaneous output or an opening form when already following.
+      if (flow.followingLive) {
+        flow.prepend = undefined;
+        flow.scheduleFollow();
+      }
+      // Complete Pi Web's own correction after Lit children render and before
+      // another input task can cancel it. Never replay a superseded position.
+      const { sessionId, machineId } = host;
+      // A full Lit list replacement may already have clamped scrollTop. Only
+      // movement after that render can be input during the pending correction.
+      const renderedTop = mark && root.querySelector('.chat').scrollTop;
+      queueMicrotask(() => {
+        if (!attached || flow.disposed || flow.restoration || host.scrollFlows !== flow
+            || sessionId !== host.sessionId || machineId !== host.machineId) return;
+        const chat = root.querySelector('.chat');
+        if (!chat?.clientHeight) return;
+        const moved = mark && chat.scrollTop !== renderedTop;
+        if (mark?.index !== undefined) mark.row = chat.querySelector(`:scope > article[data-index="${mark.index}"]`);
+        if (pending && (flow.prepend === pending || (flow.followingLive && flow.follow && !flow.prepend))) {
+          flow.cancelFrame();
+          flow.flushViewport();
+        } else if (mark && !flow.prepend && !flow.followingLive) {
+          // Input can retire a native prepend before this microtask. Apply only
+          // the inserted distance, not a return to the pre-gesture position.
+          if (chat.scrollTop === 0 && (pending || renderedTop > 0)) return;
+          mark.offset -= chat.scrollTop - renderedTop;
+          restoreLandmark(flow, chat, mark);
+        }
+        if (mark?.row?.isConnected) {
+          if (!moved && !flow.followingLive) readingRanges.get(root)?.rebase(mark, chat);
+          const error = mark.row.getBoundingClientRect().top - chat.getBoundingClientRect().top - mark.offset;
+          if (Math.abs(error) < 1) rounding = error;
+        }
+      });
+    },
+  };
+  host.addController(controller);
+  const stopRange = typeof ResizeObserver !== 'undefined' && observeReadingRange(root);
+  return () => {
+    attached = false;
+    host.removeController(controller);
+    if (stopRange) stopRange();
+  };
+}
+
+// CSS hides the event rows themselves. Anchor a surviving conversation row
+// rather than an event that is about to disappear, even for an unsaved reply.
+export function changeEventsVisibility(root, apply) {
+  const flow = root?.host.scrollFlows;
+  const chat = root?.querySelector('.chat');
+  if (!flow || flow.restoration || !chat?.clientHeight) return apply();
+  const mark = flow.followingLive ? undefined : readingLandmark(chat);
+  const range = readingRanges.get(root);
+  // The keyboard may have exposed a different first row. Keep that row
+  // stable now and independently track the original row for reopening.
+  const original = range?.clippedTop === undefined ? mark : readingLandmark(chat, range.clippedTop);
+  apply();
+  if (!flow.followingLive) {
+    restoreLandmark(flow, chat, mark);
+    range?.rebase(original, chat);
+    return;
+  }
+  flow.commitViewport({ kind: 'tail', form: false });
+  flow.tail.recordScrollBaseline(true);
+}
+
 // A stock page counts raw records, most of which can be hidden Events.
 // Let the native pager own the cursor, scroll anchor and manual retries.
 export function historyBackfill(root) {
@@ -712,7 +981,10 @@ function activateEventsToggle({ lifetimeSignal }) {
     button.ariaDescription = shown ? 'Hide events' : 'Show events';
   };
   bindWorkflowTooltip(button, lifetimeSignal);
-  button.addEventListener('click', () => { shown = !shown; render(); }, { signal: lifetimeSignal });
+  button.addEventListener('click', () => {
+    shown = !shown;
+    changeEventsVisibility(chatRoot, render);
+  }, { signal: lifetimeSignal });
   let tabs;
   const place = () => {
     const tabList = tabs?.querySelector('.mobile-tabs-frame > .mobile-tabs');
@@ -720,7 +992,7 @@ function activateEventsToggle({ lifetimeSignal }) {
     if (tabList && tabList.nextSibling !== button) tabList.after(button);
   };
   const tabObserver = new MutationObserver(place);
-  let chatRoot, composer, stopSpacing;
+  let chatRoot, composer, stopSpacing, stopHistory;
   const markEmbedded = (previous, next) => {
     if (previous !== next) {
       previous?.removeAttribute('data-codeflare-embedded-vibe');
@@ -732,12 +1004,14 @@ function activateEventsToggle({ lifetimeSignal }) {
     const nextChat = shell.querySelector('chat-view')?.shadowRoot;
     if (nextChat !== chatRoot) {
       stopSpacing?.();
+      stopHistory?.();
       markEmbedded(chatRoot?.host, nextChat?.host);
       chatRoot = nextChat;
       resize.disconnect();
       fill = chatRoot ? historyBackfill(chatRoot) : undefined;
       if (chatRoot) resize.observe(chatRoot.host);
       stopSpacing = chatRoot ? observeUserRowSpacing(chatRoot, scheduleFill) : undefined;
+      stopHistory = chatRoot ? observeHistoryPosition(chatRoot) : undefined;
     }
     composer = markEmbedded(composer, shell.querySelector('prompt-editor'));
     const next = shell.querySelector('main > app-mobile-main-tabs')?.shadowRoot;
@@ -760,6 +1034,7 @@ function activateEventsToggle({ lifetimeSignal }) {
     resize.disconnect();
     cancelAnimationFrame(frame);
     stopSpacing?.();
+    stopHistory?.();
     markEmbedded(chatRoot?.host);
     markEmbedded(composer);
     tabs?.host.removeAttribute('data-codeflare-events-header');
