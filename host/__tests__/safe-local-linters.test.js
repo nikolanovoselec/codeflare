@@ -42,9 +42,10 @@ for (const [mode, file] of [['shellcheck', 'check.sh'], ['actionlint', '.github/
     assert.deepEqual({
       comment: claudeAllows(`echo "$(true # example; nice -n 10 ${mode} ${file}\n)"`),
       nextLine: claudeAllows(`echo "$(true # example \\\nnice -n 10 ${mode} ${file}\n)"`),
+      literalClose: claudeAllows(`echo "$(printf ')' # example \\\n${mode} ${file}\n)"`),
       leadingComment: claudeAllows(`echo "$(# example \\\nnice -n 10 ${mode} ${file}\n)"`),
       afterQuote: claudeAllows(`echo "$(true # ignored )\n) # literal"\n${mode} ${file}`),
-    }, { comment: true, nextLine: false, leadingComment: false, afterQuote: false });
+    }, { comment: true, nextLine: false, literalClose: false, leadingComment: false, afterQuote: false });
 
     function claudeAllows(command) {
       const result = spawnSync('bash', [hook], { cwd, encoding: 'utf8', env: { ...process.env, LOCAL_BUILD_BYPASS_FILE: join(cwd, 'absent') },
