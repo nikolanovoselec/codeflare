@@ -669,7 +669,7 @@ async function verifyCodeServerRuntime() {
   assert.equal(await readlink('/usr/local/bin/code-server'), '/opt/code-server/bin/code-server');
 
   const requireFromIde = createRequire(join(CODE_SERVER_ROOT, 'lib', 'vscode', 'package.json'));
-  assert.equal(requireFromIde('ws/package.json').version, '8.23.1');
+  assert.equal(requireFromIde('ws/package.json').version, '8.23.2');
   assert.equal(typeof requireFromIde('ws').WebSocketServer, 'function');
 
   // Exercise the patched FTP module through its installed get-uri consumer.
