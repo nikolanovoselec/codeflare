@@ -85,6 +85,7 @@ async function fixture(t) {
   mkdirSync(managedDeps, { recursive: true });
   const managedPackage = join(managedDeps, 'pi-hermes-memory');
   renameSync(join(unpacked, 'package'), managedPackage);
+  if (existsSync(join(candidate, 'node_modules'))) symlinkSync(join(candidate, 'node_modules'), join(managedPackage, 'node_modules'), 'dir');
   await child(process.execPath, [join(repo, 'scripts/patch-pi-hermes-live-index.mjs'), managedPackage]);
   mkdirSync(join(home, 'workspace/unrelated-clone'), { recursive: true });
   for (const name of ['USER.md', 'MEMORY.md', 'failures.md']) put(join(memory, name), '');
@@ -177,6 +178,7 @@ test('REQ-MEM-035 AC4: cold startup defers indexing until first search and warm 
       { type: 'message', id: 'history-message', parentId: null, timestamp: new Date().toISOString(),
         message: { role: 'user', content: f.facts.excluded, timestamp: Date.now() } },
     ].map(row => JSON.stringify(row)).join('\n') + '\n');
+    put(join(f.agent, 'sessions/flat-history.jsonl'), readFileSync(join(f.agent, 'sessions/unrelated-clone/history.jsonl')));
     const before = ['USER.md', 'MEMORY.md', 'failures.md'].map(name => readFileSync(join(f.memory, name)));
     const legacy = join(f.agent, 'workspace/MEMORY.md');
     const legacyFact = 'LegacyWorkspaceImportCanary must not enter this session.';
@@ -217,7 +219,7 @@ function seedSkillDiscovery(f) {
   put(join(root, 'numbered-learned/SKILL.md'), '---\nname: 123\ndescription: Learned numerical procedure\n---\n# Learned number\n');
   put(join(f.agent, 'skills/excluded-governed/SKILL.md'), '---\nname: excluded-governed\ndescription: Disabled procedure\n---\n# Disabled\n');
   put(join(root, 'excluded-governed/SKILL.md'), '---\nname: excluded-governed\ndescription: Active learned procedure\n---\n# Active\n');
-  put(join(root, 'calibration-ledger/SKILL.md'), '---\nname: calibration-ledger\ndescription: Verify the calibration ledger.\n---\n## Procedure\nCheck the ledger.\n');
+  put(join(root, 'calibration-ledger/SKILL.md'), '---\nname: calibration-ledger\ndescription: Verify the calibration ledger.\nmetadata:\n  owner: observatory\nallowed-tools: read\n---\n## Procedure\nCheck the ledger.\n');
   return root;
 }
 

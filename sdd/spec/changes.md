@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-20
 
+- REQ-MEM-035, REQ-MEM-046 and REQ-MEM-047: Qualify Hermes 0.14.1 streaming and child tool boundaries. Refresh only the bound transcript on first use and preserve learned skill metadata during edits.
+
 - REQ-OPS-020: Reject incompatible Pi Web helper bindings as well as changed replacement sites before writing the prepared client.
 
 - REQ-AGENT-059, REQ-AGENT-317 and REQ-AGENT-352: Preserve native result retrieval and Validator isolation with project-aware Subagents. Legacy Goal queues remain inactive.

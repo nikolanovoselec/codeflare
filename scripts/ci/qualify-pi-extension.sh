@@ -96,5 +96,5 @@ if [ "$PKG" = 'pi-hermes-memory' ]; then
   (cd preseed/agents/pi && npm ci --ignore-scripts --no-audit --no-fund)
   # The same image transform must accept the candidate and pass behavioral
   # worker/SQLite and managed foreground qualification before publishing.
-  node --test host/__tests__/pi-hermes-live-index.test.js host/__tests__/pi-hermes-native.test.js
+  node --test host/__tests__/pi-hermes-package.test.js host/__tests__/pi-hermes-live-index.test.js host/__tests__/pi-hermes-native.test.js
 fi

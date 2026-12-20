@@ -4113,7 +4113,7 @@ const required = [
   'npm:pi-smart-compact@11.0.0',
   'npm:pi-smart-session@0.1.0',
   // The Advanced-only Codeflare adapter owns foreground initialization.
-  { source: 'npm:pi-hermes-memory@0.13.0', extensions: [] },
+  { source: 'npm:pi-hermes-memory@0.14.1', extensions: [] },
   'npm:@narumitw/pi-goal@0.56.0',
   'npm:@narumitw/pi-plan-mode@0.62.0',
   // The managed terminal adapter initializes the native UI once.

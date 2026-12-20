@@ -1,0 +1,93 @@
+// Qualify the image transform on disposable upstream sources, without opening a Pi profile.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { appendFileSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { getPriority, tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { Worker } from 'node:worker_threads';
+
+const repo = fileURLToPath(new URL('../../', import.meta.url));
+const upstream = process.env.HERMES_TEST_PACKAGE ?? join(repo, 'preseed/agents/pi/node_modules/pi-hermes-memory');
+
+// The 0.13 schema and file receipts are still the on-disk contract. Exercise
+// the published SQLite driver on scratch files even in a source-only checkout.
+async function verifySearch(pkg) {
+  const deps = join(repo, 'preseed/agents/pi/node_modules');
+  const sdk = join(existsSync(deps) ? deps : '/opt/codeflare/pi-agent/npm/node_modules', '@earendil-works/pi-coding-agent/dist/index.js');
+  const jiti = createRequire(sdk)('jiti').createJiti(import.meta.url, { fsCache: false });
+  const store = file => jiti.import(join(pkg, 'src/store', file));
+  const { DatabaseManager } = await store('db.ts');
+  const { reconcileMarkdownMemoryScope, searchMemories } = await store('sqlite-memory-store.ts');
+  const { searchSessions } = await store('session-search.ts');
+  const manager = new DatabaseManager(pkg);
+  try {
+    const db = manager.getDb();
+    const fact = 'Observatory uses kelvins';
+    reconcileMarkdownMemoryScope(manager, [fact], 'memory', 'workspace');
+    db.exec(`INSERT INTO sessions (id, project, cwd, started_at) VALUES ('active', 'workspace', '/workspace', '2026-01-01');
+      INSERT INTO session_files (path, session_id, size, mtime_ms, indexed_at) VALUES ('active.jsonl', 'active', -1, 0, '2026-01-01');
+      INSERT INTO messages (id, session_id, role, content, timestamp) VALUES ('sample', 'active', 'user', 'Observatory transcript', '2026-01-01');`);
+    assert.deepEqual(searchSessions(manager, 'Observatory'), []);
+    assert.deepEqual(searchMemories(manager, 'Observatory', { project: 'workspace' }).map(row => row.content), [fact]);
+    db.exec("UPDATE session_files SET size = 100 WHERE session_id = 'active'");
+    assert.deepEqual(searchSessions(manager, 'Observatory').map(row => row.content), ['Observatory transcript']);
+    reconcileMarkdownMemoryScope(manager, [], 'memory', 'workspace');
+    assert.deepEqual(searchMemories(manager, 'Observatory'), []);
+  } finally { manager.close(); }
+}
+
+async function verifyIntegrityWorker(pkg) {
+  const owner = getPriority(0);
+  const entry = pathToFileURL(join(pkg, 'src/store/db-integrity-worker.mjs'));
+  const probe = `import '${entry}';
+    import { parentPort } from 'node:worker_threads';
+    import { getPriority } from 'node:os';
+    parentPort.postMessage(getPriority(0));`;
+  const worker = new Worker(new URL('data:text/javascript,' + encodeURIComponent(probe)), {
+    workerData: { dbPath: join(pkg, 'sessions.db') },
+  });
+  const messages = [];
+  worker.on('message', value => messages.push(value));
+  const exit = await new Promise((resolve, reject) => worker.once('error', reject).once('exit', resolve));
+  assert.equal(exit, 0);
+  assert.deepEqual(messages, [{ status: 'ok' }, 19]);
+  assert.equal(getPriority(0), owner);
+}
+
+test('REQ-MEM-046: image admits only the qualified Hermes streaming, child and storage boundaries', async t => {
+  for (const boundary of ['pristine', 'identity', 'src/store/session-stream.ts', 'src/store/session-checkpoint.ts',
+    'src/handlers/pi-child-process.ts', 'src/store/db-integrity-worker.mjs', 'src/store/skill-utils.ts', 'occupied destination']) {
+    await t.test(boundary, async t => {
+      const pkg = mkdtempSync(join(tmpdir(), 'hermes-package-'));
+      t.after(() => rmSync(pkg, { recursive: true, force: true }));
+      for (const entry of ['package.json', 'src']) cpSync(join(upstream, entry), join(pkg, entry), { recursive: true });
+      const manifest = join(pkg, 'package.json');
+      const entry = join(pkg, 'src/index.ts');
+      const initial = readFileSync(entry);
+      const worker = join(pkg, 'src/handlers/codeflare-live-index-worker.mjs');
+      const handler = join(pkg, 'src/handlers/codeflare-live-index.mjs');
+      if (boundary === 'identity') {
+        writeFileSync(manifest, JSON.stringify({ ...JSON.parse(readFileSync(manifest)), name: 'other-package' }));
+      } else if (boundary === 'occupied destination') {
+        symlinkSync('absent', worker);
+      } else if (boundary !== 'pristine') {
+        appendFileSync(join(pkg, boundary), '\n// unreviewed change\n');
+      }
+      const result = spawnSync(process.execPath, [join(repo, 'scripts/patch-pi-hermes-live-index.mjs'), pkg], { encoding: 'utf8' });
+      if (boundary === 'pristine') {
+        assert.equal(result.status, 0, result.stderr);
+        await verifySearch(pkg);
+        if (process.platform === 'linux') await verifyIntegrityWorker(pkg);
+        return;
+      }
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, boundary === 'identity' ? /Unsupported Hermes/ : boundary === 'occupied destination' ? /destination already exists/ : /source drift/);
+      assert.deepEqual(readFileSync(entry), initial);
+      assert.equal(existsSync(handler), false);
+      assert.equal(existsSync(worker), false);
+    });
+  }
+});
