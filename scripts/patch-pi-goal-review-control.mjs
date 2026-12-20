@@ -24,6 +24,7 @@ export const SUPPORTED_PI_GOAL_VERSIONS = Object.freeze([
   '0.55.11',
   '0.55.12',
   '0.55.13',
+  '0.56.0',
 ]);
 // 0.54.15 npm SHA-512 verified; all src bytes also matched authenticated
 // narumiruna/pi-extensions@980db40db9b1db3b8dc92b2b1837eb06841bfea2.
@@ -133,11 +134,27 @@ const REVIEWED_05513 = {
   'src/settings-ui.ts': ['05784eed423d5ef0b3c5f648d7751eaf74de6e3281873f4978e9f13ce23a743c'],
   'src/tools.ts': ['aaff10b88d05b786c212ec0692fa1834792eaceafa454533676c2169536df151', '65e8ff49f1969e6b36638fc7f711cd713277641e5c356b33706805d6aaf49032', '762a060eb7f81f7e57753e628c9519a9b696b4d933266a7a2c51b5322d5a3903', '8035b3f6adcebbfe24f3b3024b844f655ba8f391ce051728ea6044eba94017e3'],
 };
+// Registry SHA-512 verified. 0.56.0 drops the queue migration interface
+// and avoids slash commands in model-facing copy. The native session and
+// review hooks still take the same workflow and Validator transforms.
+const REVIEWED_0560 = {
+  ...REVIEWED_05513,
+  'src/command-registration.ts': ['32a49416fa0349b585496a54f56f12fcc49c6e7029f70eb973809b42cb9995f0'],
+  'src/command.ts': ['cbe366605232a8bc5bb2295ed79a55f0d3f0dc30920434cda67249e4a6a19189'],
+  'src/commands.ts': ['0f5d8e88b0cb58594e34fe9576c93100bb99900d94582e1deaf083f55f1fd2fe', '6e6aefeb708efc37ff0a520056d9fc5dd5e3a9fa9cf7efa3bd203d56c379d429'],
+  'src/lifecycle.ts': ['0921fc8e2f16b3807a832429661450ee6afe9e5a89cbbe8fedcafce6881dcc1e', '649b18f3618f2fee23c44c9a5e8089e6e733309ea79f4499599121cf1294aac8'],
+  'src/persistence.ts': ['bc0b3f05ca31a09f0aca149c4b2ff86de348de7a6533b70beff85f3dd02c13ef', '13bce2b7522ad8800d11d413a29a1aaf2df13641dad39faf958f2ba42645517c'],
+  'src/prompts.ts': ['fdc074cc685d8c8a3c9e322433bebf417a31a4f43056ff9a6f46c74fa5729025', '11c9e0e3148ff8c0754fc75c6137836fc4b4c36063dfdb068083d8bb50de021b'],
+  'src/runtime.ts': ['07b6962ab0e9edc9a8a79c92eb0ef3552f040e0c693f8a00e60ab6be09df5c2f', '571f352aa0c0605ecf96e84d01c5ad1be7159db790707e956ae9174cdfb03257'],
+  'src/settings.ts': ['020f01027b1f10d45f396561791d60e5e47e9469c65b3ecdcc59a7d92c60235e', '5f4b4b777aa440c44405dac9effdeae528357e6147a97acb67c27a772f6bfd82'],
+  'src/tools.ts': ['8e152854b06665139f1c71a52f535adce16e238b7169105e3fbead25bcc9af36', '93371ca1badd4d7b0c61302d3ae7b849a6892bea028886f822a7afdaa2df6bd4'],
+};
 const WORKFLOW_REVIEWED_GOAL = {
   '0.55.5': REVIEWED_0555,
   '0.55.11': REVIEWED_05511,
   '0.55.12': REVIEWED_05512,
   '0.55.13': REVIEWED_05513,
+  '0.56.0': REVIEWED_0560,
 };
 function validateReviewedGoal(directory, profile) {
   for (const [path, reviewed] of Object.entries(profile)) {

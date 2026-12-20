@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { patchPiSubagentsNotifications } from '../../scripts/patch-pi-subagents-notifications.mjs';
 
 const { esbuild: { transformSync } } = fixtureEsbuild();
-const capture = JSON.parse(readFileSync(new URL('../__fixtures__/pi-subagents-26.0.2-source.json', import.meta.url)));
+const capture = JSON.parse(readFileSync(new URL('../__fixtures__/pi-subagents-27.0.0-source.json', import.meta.url)));
 const lock = JSON.parse(readFileSync(new URL('../../preseed/agents/pi/package-lock.json', import.meta.url)));
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const moduleUrl = source => `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`;
@@ -469,29 +469,38 @@ test('Task118: image PREPARE is byte-idempotent and does not rewrite pristine pa
   }
 });
 
-for (const drift of ['name', 'version', 'manifest', 'index', 'notification', 'run', 'prepared', 'symlink']) {
+for (const [drift, path, diagnostic] of [
+  ['name', 'package.json', /identity\/version/],
+  ['version', 'package.json', /identity\/version/],
+  ['manifest', 'package.json', /manifest digest changed/],
+  ['malformed manifest', 'package.json', SyntaxError],
+  ['index', 'src/index.ts', /source digest changed/],
+  ['notification', 'src/observation/notification.ts', /source digest changed/],
+  ['run', 'src/lifecycle/subagent.ts', /source digest changed/],
+  ['parent', 'src/lifecycle/parent-snapshot.ts', /source digest changed/],
+  ['session', 'src/lifecycle/create-subagent-session.ts', /source digest changed/],
+  ['prepared', 'src/observation/notification.ts', /source digest changed/],
+  ['symlink', 'src/observation/notification.ts', /Unsafe subagents file/],
+]) {
   test(`Task118: PREPARE rejects ${drift} drift without partially modifying the package`, t => {
     const root = fixture(t);
-    let path = 'package.json';
     if (drift === 'name' || drift === 'version') {
       const manifest = JSON.parse(capture.sources[path]);
-      manifest[drift] = drift === 'name' ? 'unrelated-package' : '25.0.6';
+      manifest[drift] = drift === 'name' ? 'unrelated-package' : '26.0.2';
       writeFileSync(join(root, path), JSON.stringify(manifest));
+    } else if (drift === 'manifest') {
+      writeFileSync(join(root, path), capture.sources[path] + '\n');
     } else if (drift === 'symlink') {
-      path = 'src/observation/notification.ts';
       const outside = join(root, 'untouched-notification.ts');
       writeFileSync(outside, capture.sources[path]);
       rmSync(join(root, path));
       symlinkSync(outside, join(root, path));
     } else {
       if (drift === 'prepared') patchPiSubagentsNotifications(root);
-      if (drift === 'index') path = 'src/index.ts';
-      if (drift === 'run') path = 'src/lifecycle/subagent.ts';
-      if (drift === 'notification' || drift === 'prepared') path = 'src/observation/notification.ts';
       writeFileSync(join(root, path), readFileSync(join(root, path), 'utf8') + '\n// unreviewed drift\n');
     }
     const before = Object.fromEntries(Object.keys(capture.sources).map(file => [file, readFileSync(join(root, file))]));
-    assert.throws(() => patchPiSubagentsNotifications(root));
+    assert.throws(() => patchPiSubagentsNotifications(root), diagnostic);
     for (const [file, bytes] of Object.entries(before)) {
       assert.deepEqual(readFileSync(join(root, file)), bytes, 'fail-closed no-partial-write artifact contract');
     }

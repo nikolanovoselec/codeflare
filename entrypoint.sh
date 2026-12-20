@@ -4101,7 +4101,7 @@ const path = process.argv[2];
 const required = [
   'npm:@dumbmice/pi-todo-loop@0.4.2',
   'npm:@calesennett/pi-codex-fast@0.1.16',
-  'npm:@gotgenes/pi-subagents@26.0.2',
+  'npm:@gotgenes/pi-subagents@27.0.0',
   // Pi tool extensions, always enabled (in `required`) so they are available
   // independently of the context-mode toggle — toggling /ctx never disables them.
   'npm:@juicesharp/rpiv-advisor@2.16.0',
@@ -4114,7 +4114,7 @@ const required = [
   'npm:pi-smart-session@0.1.0',
   // The Advanced-only Codeflare adapter owns foreground initialization.
   { source: 'npm:pi-hermes-memory@0.13.0', extensions: [] },
-  'npm:@narumitw/pi-goal@0.55.13',
+  'npm:@narumitw/pi-goal@0.56.0',
   'npm:@narumitw/pi-plan-mode@0.62.0',
   // The managed terminal adapter initializes the native UI once.
   { source: 'npm:pi-open-tui@0.4.10', extensions: [] },

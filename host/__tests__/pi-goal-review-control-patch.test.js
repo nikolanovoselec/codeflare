@@ -18,8 +18,9 @@ const GOAL_FIXTURES = {
   '0.55.5': 'sha512-rM3PzGFehFAF/6FD/JrN694G254uZqTaZIZwU8gtyPvBzoyTSGHwcBUKXfHbPGnoyBZ7BHdgD4LFlBJmzkd8nA==',
   '0.55.11': 'sha512-4AiswhBPxnEvozJypbanFBSlWORmemSXs9LVRiVBsEjZaCeUh/chDIdYbO1C3hmf2fpj00eXxQB7+TGLoxWibA==',
   '0.55.13': 'sha512-kJYjfI8mw+tOICtf8SoyXc9WCAUUDXRkoytgkMeLvep6nnUJ6HBKORzkHHNegXZXNs9XR0HgzN0NvvB4qwL6OQ==',
+  '0.56.0': 'sha512-B3XriiKbiPYtMNzBnwECmvATf4VM5BN5eFdvJL6zBarMUej5RlGyYbMp7z2Qe39BUCWsfNr6cfqR6IuuPzt4eg==',
 };
-const LATEST = '0.55.13';
+const LATEST = '0.56.0';
 
 function unpack(t, fixture, integrity) {
   const archive = fileURLToPath(new URL(`../__fixtures__/${fixture}`, import.meta.url));
@@ -594,6 +595,40 @@ it('REQ-AGENT-293/294: reports only canonical Goal workflow state', async t => {
   expectState('active');
 });
 
+it('REQ-AGENT-317 AC2: saved queues stay inactive until a new explicit Goal objective', async t => {
+  const states = [];
+  const s = await createStallScenario(t, LATEST, {}, { experimental: { goals: true } }, true, harness =>
+    harness.api.events.on('codeflare:workflow:goal', report => states.push(report.state)));
+  const { harness } = s;
+  await s.begin();
+  await s.finish();
+  await harness.dispatch('session_shutdown', { reason: 'reload' });
+  const saved = structuredClone(s.state());
+  harness.entries.push({ type: 'custom', customType: 'goal-state', data: { goal: saved, queue: [saved] } });
+  await harness.dispatch('session_start', { reason: 'reload' });
+  t.mock.timers.tick(600_000);
+  assert.equal(states.at(-1), 'none');
+  assert.deepEqual(harness.messages, []);
+  assert.equal(harness.statuses.has('goal'), false);
+  await harness.commands.get('goal').handler('add docs', harness.ctx);
+  assert.equal(states.at(-1), 'active');
+  assert.equal(s.state().text, 'add docs');
+  assert.notEqual(s.state().id, saved.id);
+  assert.equal(harness.messages.length, 1);
+  assert.equal(harness.messages[0].custom.display, false);
+  assert.match(harness.messages[0].content, /add docs/);
+  assert.ok(!harness.messages[0].content.includes(saved.text));
+});
+
+it('REQ-OPS-025 AC6: Goal 0.56.0 rejects a prepared 0.55 runtime before writing', t => {
+  const root = unpackGoal(t, '0.56.0');
+  const previous = prepareGoal(t, '0.55.13');
+  writeFileSync(join(root, 'src/runtime.ts'), readFileSync(join(previous, 'src/runtime.ts')));
+  const before = snapshot(root);
+  assert.throws(() => patchPiGoalDirectory('0.56.0', root), /source digest changed: src\/runtime\.ts/);
+  assert.deepEqual(snapshot(root), before);
+});
+
 for (const version of Object.keys(GOAL_FIXTURES)) {
   describe(`Goal ${version}`, () => {
     it('REQ-AGENT-111 / REQ-OPS-020: prepares the exact release and repeats byte-identically', t => {
@@ -612,7 +647,7 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
         ['package.json', manifest => ({ ...manifest, pi: { extensions: ['./unknown.ts'] } }), /unsupported Pi extension entrypoint/],
         ...['index', 'commands', 'goal', 'lifecycle', 'persistence', 'prompts', 'runtime', 'safety',
           'settings', 'tool-policy', 'tools', 'usage-limit-recovery', 'usage-reset',
-          ...(version === LATEST ? ['wait-renderer'] : [])].map(name => [`src/${name}.ts`, null, /source digest changed/]),
+          ...(version !== '0.55.1' ? ['wait-renderer'] : []), 'command-registration', 'command'].map(name => [`src/${name}.ts`, null, /source digest changed/]),
       ]) {
         it(`rejects ${phase} ${path} drift (${diagnostic.source}) before any package write`, t => {
           const root = prepared ? prepareGoal(t, version) : unpackGoal(t, version);
@@ -626,7 +661,8 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
       }
     }
 
-    it('REQ-AGENT-299: upgrades the exact Vibe-only runtime to the fresh prepared artifact', t => {
+    // The Vibe-only artifact shipped with the 0.55 runtime, never the 0.56 layout.
+    if (version.startsWith('0.55.')) it('REQ-AGENT-299: upgrades the exact Vibe-only runtime to the fresh prepared artifact', t => {
       const root = prepareGoal(t, version);
       const current = snapshot(root);
       const notice = '      try { ctx.ui.notify("Goal reminder fired", "info"); } catch { /* UI delivery must not retry the Goal. */ }';
@@ -1606,7 +1642,7 @@ it('REQ-AGENT-111: emits compact Goal prompts without blocked or wait tool coach
     assert.match(prompt, /concrete evidence/i);
     assert.match(prompt, /five|fifth|5/i);
     assert.match(prompt, /blocked/i);
-    assert.doesNotMatch(prompt, /goal_blocked|goal_wait/);
+    assert.doesNotMatch(prompt, /goal_blocked|goal_wait|(?:^|\s)\/goal\b/);
     assert.ok(prompt.length < 1_600);
   }
 });

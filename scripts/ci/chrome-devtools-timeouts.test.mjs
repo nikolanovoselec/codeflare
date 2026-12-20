@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { appendFileSync, cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import test from 'node:test';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -9,13 +11,34 @@ import { prepareChromeTimeouts } from '../patch-chrome-devtools-timeouts.mjs';
 test('REQ-BROWSER-009 AC3: the real Chrome SDK applies six-minute page and remote protocol defaults', { timeout: 60_000 }, async t => {
   assert.ok(process.env.CHROME_SDK_ROOT, 'CI must supply the locked Chrome SDK tree');
   assert.ok(process.env.CI_CHROMIUM_EXECUTABLE, 'CI must supply its Chromium executable');
-  const root = resolve(process.env.CHROME_SDK_ROOT);
-  // The same guarded image transformation, including safe repeated preparation.
+  const root = mkdtempSync(resolve(tmpdir(), 'chrome-sdk-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  cpSync(process.env.CHROME_SDK_ROOT, root, { recursive: true });
+
+  // Fail before writing the page if the second artifact has drifted, even
+  // when the package version and the replacement site still match.
+  const src = resolve(root, 'out/Default/gen/src');
+  const pagePath = resolve(src, 'McpPage.js');
+  const managerPath = resolve(src, 'BrowserManager.js');
+  const originalPage = readFileSync(pagePath);
+  const originalManager = readFileSync(managerPath);
+  appendFileSync(managerPath, '\n');
+  assert.throws(() => prepareChromeTimeouts(root), /Unreviewed Chrome SDK bytes: BrowserManager/);
+  assert.deepEqual(readFileSync(pagePath), originalPage);
+  writeFileSync(managerPath, originalManager);
+
+  // Repeat preparation only on the exact reviewed output.
   prepareChromeTimeouts(root);
   prepareChromeTimeouts(root);
-  const { McpPage } = await import(pathToFileURL(resolve(root, 'out/Default/gen/src/McpPage.js')).href);
-  const { ServerConfig } = await import(pathToFileURL(resolve(root, 'out/Default/gen/src/config/ServerConfig.js')).href);
-  const { loadBrowser } = await import(pathToFileURL(resolve(root, 'out/Default/gen/src/third_party/index.js')).href);
+  const preparedPage = readFileSync(pagePath);
+  appendFileSync(pagePath, '\n');
+  assert.throws(() => prepareChromeTimeouts(root), /Unreviewed Chrome SDK bytes: McpPage/);
+  writeFileSync(pagePath, preparedPage);
+
+  const load = file => import(pathToFileURL(resolve(src, file)).href);
+  const { McpPage } = await load('McpPage.js');
+  const { ServerConfig } = await load('config/ServerConfig.js');
+  const { loadBrowser } = await load('third_party/index.js');
   const { puppeteer, Locator } = await loadBrowser();
   const browser = await puppeteer.launch({
     executablePath: process.env.CI_CHROMIUM_EXECUTABLE,
@@ -28,7 +51,10 @@ test('REQ-BROWSER-009 AC3: the real Chrome SDK applies six-minute page and remot
   let wrapper;
   let manager;
   try {
-    const config = ServerConfig.create({ cliArgs: { wsEndpoint: browser.wsEndpoint() }, fileArgs: {} });
+    const config = ServerConfig.create({
+      cliArgs: { wsEndpoint: browser.wsEndpoint(), wsHeaders: { Authorization: 'Bearer fixture-only' } },
+      fileArgs: {},
+    });
     const page = await browser.newPage();
     wrapper = new McpPage(page.target(), 1, {
       config,
@@ -48,9 +74,17 @@ test('REQ-BROWSER-009 AC3: the real Chrome SDK applies six-minute page and remot
     // Attach through the actual SDK's public remote-browser boundary. A public
     // CDP evaluation that never resolves observes Puppeteer's default deadline;
     // only the platform clock is accelerated, not the CDP implementation.
-    const { BrowserManager } = await import(pathToFileURL(resolve(root, 'out/Default/gen/src/BrowserManager.js')).href);
+    const { BrowserManager } = await load('BrowserManager.js');
     manager = new BrowserManager(config);
-    const remote = await manager.ensureBrowser();
+    // A real connection should still carry the header in its options, but
+    // connection diagnostics must never disclose its value.
+    const { saveLogsToFile, flushLogs } = await load('utils/logger.js');
+    const logPath = resolve(root, 'connect.log');
+    const log = saveLogsToFile(logPath);
+    const remote = await manager.ensureBrowser().finally(() => flushLogs(log));
+    const diagnostics = readFileSync(logPath, 'utf8');
+    assert.match(diagnostics, /Authorization/);
+    assert.doesNotMatch(diagnostics, /fixture-only/);
     const [remotePage] = await remote.pages();
     const cdp = await remotePage.createCDPSession();
     t.mock.timers.enable({ apis: ['setTimeout'] });

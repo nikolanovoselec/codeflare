@@ -6,6 +6,10 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-20
 
+- REQ-AGENT-059, REQ-AGENT-317 and REQ-AGENT-352: Preserve native result retrieval and Validator isolation with project-aware Subagents. Legacy Goal queues remain inactive.
+
+- REQ-BROWSER-009 and REQ-OPS-033: Refresh reviewed Chrome SDK bytes while retaining remote protocol deadlines, paired locks and refusal on source drift.
+
 - REQ-AGENT-348, REQ-AGENT-302 and REQ-AGENT-104: Continue ready work in isolation during review and CI. Combine authorized additions with accepted fixes in the next push.
 
 - REQ-AGENT-080: Focus reviewer briefs on affected outcomes and distinguish missing proof from redundant coverage or editorial preferences.
