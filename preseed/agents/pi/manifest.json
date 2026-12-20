@@ -31,6 +31,12 @@
       "advanced"
     ]
   },
+  "agents/todo-validator.md": {
+    "modes": [
+      "default",
+      "advanced"
+    ]
+  },
   "agents/transcript-trim.md": {
     "modes": [
       "advanced"
@@ -275,12 +281,6 @@
     ]
   },
   "extensions/startup-header.ts": {
-    "modes": [
-      "default",
-      "advanced"
-    ]
-  },
-  "extensions/todo-validator/agent.ts": {
     "modes": [
       "default",
       "advanced"

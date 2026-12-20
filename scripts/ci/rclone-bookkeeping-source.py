@@ -157,6 +157,9 @@ func main() {{
 
 
 def main() -> None:
+    # Shadow Pins must qualify the candidate, never the previous reviewed source.
+    if len(sys.argv) > 1 and sys.argv[1:] != [VERSION]:
+        raise SystemExit(f"rclone {sys.argv[1]} requires reviewed source and patch compatibility (currently {VERSION})")
     root = Path(__file__).resolve().parents[2]
     if shutil.which("go") is None:
         raise RuntimeError("The CI runner must provide Go")

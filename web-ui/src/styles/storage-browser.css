@@ -223,43 +223,26 @@
   scrollbar-width: none;
 }
 
-/* Standalone keeps the path as right-hand metadata. */
 .storage-item-folder-meta {
   font-size: var(--text-xs);
   color: var(--color-text-secondary);
   white-space: nowrap;
   min-width: 0;
-  /* Pin the path to the right edge so every folder row — special or not —
-     aligns its path identically. The special-folder icon sits left of this,
-     right after the name; this auto margin eats the gap between them. */
   margin-left: auto;
 }
 
-/* Folder names do not grow (files keep flex:1) so the special-folder icon
-   hugs the name on the left rather than being pushed to the right edge. */
 .storage-item--folder .storage-item-name {
-  flex: 0 1 auto;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.storage-item-size,
-.storage-item-modified {
+.storage-item-size {
   font-size: var(--text-xs);
   color: var(--color-text-secondary);
   flex-shrink: 0;
   white-space: nowrap;
-}
-
-.storage-item-size {
   width: 70px;
   text-align: right;
-}
-
-.storage-item-modified {
-  width: 100px;
-  text-align: right;
-  padding-right: var(--space-2);
 }
 
 .storage-loading {
@@ -467,17 +450,9 @@
 }
 
 /* ======================================
-   Mobile: hide date column, enlarge touch targets
+   Mobile touch targets
    ====================================== */
 @media (max-width: 640px) {
-  .storage-item-modified {
-    display: none;
-  }
-
-  .storage-item-size {
-    width: 70px;
-  }
-
   .storage-item {
     min-height: 36px;
     padding: var(--space-1) var(--space-2);

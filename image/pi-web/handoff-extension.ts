@@ -457,8 +457,8 @@ export default function (pi: ExtensionAPI) {
 			if (!accepts(owner) || !binding || !matchesBinding(owner?.binding, binding)) return;
 			const { id, cwd, path } = binding;
 			const state = observedWorkflows.get(ctx.sessionManager);
-			const running = Math.min(maxAgents, (agents?.running ?? 0) + (state?.validator?.running ?? 0));
-			const queued = Math.min(maxAgents, (agents?.queued ?? 0) + (state?.validator?.queued ?? 0));
+			const running = Math.min(maxAgents, agents?.running ?? 0);
+			const queued = Math.min(maxAgents, agents?.queued ?? 0);
 			const report = JSON.stringify({ generation, pid: process.pid, startTime, instance, id, cwd, path,
 				validator: state?.validator?.state ?? "unavailable", ...(running || queued ? { running, queued } : {}),
 				loop: state?.loop ?? "unavailable", goal: state?.goal ?? "unavailable", todo: state?.todo ?? "unavailable", todoView: state?.todoView }) + "\n";

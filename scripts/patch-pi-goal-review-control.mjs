@@ -49,7 +49,7 @@ const REVIEWED_05415 = {
   'src/settings-ui.ts': ['a0482ed1fb6bf15a00a251ea576419248e9ae81fbae485145ae78a62798127d5'],
   'src/settings.ts': ['0a16915b084ffc1ec69e3884fe29e8ab2edb3675e5d87f8ccff67e386c3bd4b9', 'e2fafa65a07b40a8c7fbd46fcf95c3177ecd16afaa961443dbdd69d312689ba4', 'b849014f307cafca8195ecbaafd95c2c075226542b9c86a4a025214aa06210e3', 'e579b7dce3886a111e91e5731a3b4f63de0386bfbe7981198c7803246ff362bf'],
   'src/tool-policy.ts': ['c0aec081211be439d6dd8ee752240989697e6178673540d7212d1708ba15c627', '863ad95d1d4b5891fbc7b9756be89a4f366027b44e7c46b7c6929f72ef3f5ee0', '6b64f8dea9b2d03119371b3e27352837f97239fa028938447cfb4198e3ec2665'],
-  'src/tools.ts': ['97a365b184c80d78444719fd90ab1ccec69ba54675b0d679feccdd36ade99feb', '0b3a6d03446208caddf4ac659693a1eac91b0546459f6ce4c516252e5b240641', '1983a25e794fb09112d259f0f99669e3d4ae5854c4e90bf0c253dfd80bc1647a', '6857e69cef66cf560ef550908820cec4e87dc146cbbe1d9e8387d478f53197e9'],
+  'src/tools.ts': ['97a365b184c80d78444719fd90ab1ccec69ba54675b0d679feccdd36ade99feb', '0b3a6d03446208caddf4ac659693a1eac91b0546459f6ce4c516252e5b240641', '1983a25e794fb09112d259f0f99669e3d4ae5854c4e90bf0c253dfd80bc1647a', '6857e69cef66cf560ef550908820cec4e87dc146cbbe1d9e8387d478f53197e9', '45df48850bde811165d8399b0689228979544c41d061b87f961b4f92937370d6'],
   'src/wait.ts': ['5ab36f8be3270aa9cb34c36cb77c0b696453e4e378f756b159b5274d45711347'],
   'src/workflow-mutex.ts': ['46b8103f49e48092d95d00b5e0877041537c7ee41453689def457c4addbc15d3'],
 };
@@ -79,7 +79,7 @@ const REVIEWED_0550 = {
   'src/settings-ui.ts': ['f53f1bdd172677f94086e2337f70156fb32b96fdf5575bc990cb514aff6b46ca'],
   'src/settings.ts': ['13f44680f34aa5faf06e7fbb172afbed815d705dc225f57930435a4cb5a54dcd', 'fde069d225410345e89e6ec20ec0bf3a01294a76034f09a395d4823d8f8d8293', '581a46716081b85f0f43a3d2662fdfc0e258a9a77cab68104968b5bd5f5427cc'],
   'src/tool-policy.ts': ['c0aec081211be439d6dd8ee752240989697e6178673540d7212d1708ba15c627', '6b64f8dea9b2d03119371b3e27352837f97239fa028938447cfb4198e3ec2665'],
-  'src/tools.ts': ['97a365b184c80d78444719fd90ab1ccec69ba54675b0d679feccdd36ade99feb', '0b3a6d03446208caddf4ac659693a1eac91b0546459f6ce4c516252e5b240641', '1983a25e794fb09112d259f0f99669e3d4ae5854c4e90bf0c253dfd80bc1647a', '6857e69cef66cf560ef550908820cec4e87dc146cbbe1d9e8387d478f53197e9'],
+  'src/tools.ts': ['97a365b184c80d78444719fd90ab1ccec69ba54675b0d679feccdd36ade99feb', '0b3a6d03446208caddf4ac659693a1eac91b0546459f6ce4c516252e5b240641', '1983a25e794fb09112d259f0f99669e3d4ae5854c4e90bf0c253dfd80bc1647a', '6857e69cef66cf560ef550908820cec4e87dc146cbbe1d9e8387d478f53197e9', '45df48850bde811165d8399b0689228979544c41d061b87f961b4f92937370d6'],
   'src/usage-limit-recovery.ts': ['a95b9a5855691c155cb645e940386f6842eb5e74e33fd8b4577f03835f0fc88d'],
   'src/usage-reset.ts': ['378fbb2a5ddf5f3c478661b68de93b245a6457b61faf72ce3506ac2664334788'],
   'src/wait.ts': ['49590fa18cfdc14dd456349fc36acdc6fb9020d054ae3dd12f58fc54f1e31406'],
@@ -107,7 +107,7 @@ const REVIEWED_0555 = {
   'src/settings-ui.ts': ['f53f1bdd172677f94086e2337f70156fb32b96fdf5575bc990cb514aff6b46ca'],
   'src/settings.ts': ['13f44680f34aa5faf06e7fbb172afbed815d705dc225f57930435a4cb5a54dcd', 'fde069d225410345e89e6ec20ec0bf3a01294a76034f09a395d4823d8f8d8293', '581a46716081b85f0f43a3d2662fdfc0e258a9a77cab68104968b5bd5f5427cc'],
   'src/tool-policy.ts': ['c0aec081211be439d6dd8ee752240989697e6178673540d7212d1708ba15c627', '6b64f8dea9b2d03119371b3e27352837f97239fa028938447cfb4198e3ec2665'],
-  'src/tools.ts': ['422711ae483882b7b16c36879a971c3cf1c89806ee8cb0eca54b4ee881c8b3d9', 'ea3f263afbd945b68e2e00b80dedeb2a4eb3eaedc3fac06933ae89d45049cad2', '97755ab8b01a9eece10f9241e6440d2a9810f785ebd77d3e9729a01c2909fdb5', '1cf83a6ca7fc6c45a2c6e6b6d53d2d6a0167d874c09f4bffb4a5ce41a3af50b7', '6518a3f891ca2ffe145744d744590582065c79a24658521a863142a2141fca20'],
+  'src/tools.ts': ['422711ae483882b7b16c36879a971c3cf1c89806ee8cb0eca54b4ee881c8b3d9', 'ea3f263afbd945b68e2e00b80dedeb2a4eb3eaedc3fac06933ae89d45049cad2', '97755ab8b01a9eece10f9241e6440d2a9810f785ebd77d3e9729a01c2909fdb5', '1cf83a6ca7fc6c45a2c6e6b6d53d2d6a0167d874c09f4bffb4a5ce41a3af50b7', '6518a3f891ca2ffe145744d744590582065c79a24658521a863142a2141fca20', '01e7a167af3f178ac07e498df83e694e94e6bac7c774e026c8cb1ba2908c4d5d'],
   'src/usage-limit-recovery.ts': ['a95b9a5855691c155cb645e940386f6842eb5e74e33fd8b4577f03835f0fc88d'],
   'src/usage-reset.ts': ['378fbb2a5ddf5f3c478661b68de93b245a6457b61faf72ce3506ac2664334788'],
   'src/wait-renderer.ts': ['8b44a833ce2aa00b7d41ab1efad0ec6a56e711c9c7615efc0e5f11cbf5fe6ff7'],
@@ -131,7 +131,7 @@ const REVIEWED_05513 = {
   'src/prompts.ts': ['43f75de31aab73730f1db0833f826927b4c9a90fb4f3da65a1327cd3c02034ab', REVIEWED_05512['src/prompts.ts'].at(-1)],
   'src/settings.ts': ['29bcee4092816d94fdff35b33c7e9c98597b25dee78073229a86ba721c2d71b0', 'e87ee7a42fca90f0a872ce487d3a4d2d13412b0877d31d7b7185fb058082b9ce'],
   'src/settings-ui.ts': ['05784eed423d5ef0b3c5f648d7751eaf74de6e3281873f4978e9f13ce23a743c'],
-  'src/tools.ts': ['aaff10b88d05b786c212ec0692fa1834792eaceafa454533676c2169536df151', '65e8ff49f1969e6b36638fc7f711cd713277641e5c356b33706805d6aaf49032', '762a060eb7f81f7e57753e628c9519a9b696b4d933266a7a2c51b5322d5a3903'],
+  'src/tools.ts': ['aaff10b88d05b786c212ec0692fa1834792eaceafa454533676c2169536df151', '65e8ff49f1969e6b36638fc7f711cd713277641e5c356b33706805d6aaf49032', '762a060eb7f81f7e57753e628c9519a9b696b4d933266a7a2c51b5322d5a3903', '8035b3f6adcebbfe24f3b3024b844f655ba8f391ce051728ea6044eba94017e3'],
 };
 const WORKFLOW_REVIEWED_GOAL = {
   '0.55.5': REVIEWED_0555,
@@ -1509,11 +1509,20 @@ function patchProgressActivationLifecycle(source) {
 
 function patchProgressActivationTools(source) {
   const call = '\t\t\tconst rejection = runtime.reportGoalProgress(ctx, params.goal_id, params.state, params.evidence);';
-  if (isCompleteMarkedPatch(source, 'rejection === "activated-during-run"', [call, 'The next Goal turn will run under it.'], 'Goal progress activation result')) return source;
-  return replaceOnce(source, call, `${call}
+  if (!isCompleteMarkedPatch(source, 'rejection === "activated-during-run"', [call, 'The next Goal turn will run under it.'], 'Goal progress activation result')) {
+    source = replaceOnce(source, call, `${call}
 \t\t\tif (rejection === "activated-during-run") {
 \t\t\t\treturn { content: toolContent("The Goal is active. Nothing failed. The next Goal turn will run under it.") };
 \t\t\t}`, 'neutral activation result');
+  }
+  const ownership = 'rejection === "current run does not own the active Goal workflow"';
+  if (isCompleteMarkedPatch(source, ownership, ['ctx.ui.notify(message, "warning")'], 'Goal progress ownership warning')) return source;
+  const result = 'rejection ? "goal_progress rejected: " + rejection + "." : "Goal progress recorded: " + params.state + "."';
+  return replaceOnce(source, `\t\t\treturn { content: toolContent(${result}) };`, `\t\t\tconst message = ${result};
+\t\t\tif (${ownership}) {
+\t\t\t\ttry { ctx.ui.notify(message, "warning"); } catch { /* Notification delivery must not change the denial. */ }
+\t\t\t}
+\t\t\treturn { content: toolContent(message) };`, 'Goal progress ownership warning');
 }
 
 function preserveProgressActivationOnRetry(source) {

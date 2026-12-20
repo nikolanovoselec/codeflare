@@ -2,10 +2,10 @@ import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Sh
 import { Portal } from 'solid-js/web';
 import { BUTTON_LABEL_VISIBLE_DURATION_MS } from '../lib/constants';
 import { loadSettings } from '../lib/settings';
-import { placeVibeLabels } from '../lib/vibe-label-layout';
+import { placeVibeLabels, vibeCaptions } from '../lib/vibe-label-layout';
 import '../styles/floating-terminal-buttons.css';
 
-const actions = ['Todo', 'Validator', 'Loop', 'Goal'];
+const actions = vibeCaptions.map(caption => caption.replace(/\n/g, ' '));
 
 type Props = { frame: HTMLIFrameElement; shell: ShadowRoot; keyboardOpen: boolean };
 type Controls = { editor: ShadowRoot; input: Element; buttons: Element[] };
@@ -179,7 +179,7 @@ function Captions(props: { frame: HTMLIFrameElement; controls: Controls; dismiss
     update();
   });
   return <div ref={layer} class="vibe-button-labels" aria-hidden="true">
-    <For each={actions}>{(name, index) => <span ref={element => { captions[index()] = element; }}
-      class="floating-btn-label" classList={{ visible: visible() }}>{name === 'Todo' ? 'Task' : name}</span>}</For>
+    <For each={vibeCaptions}>{(name, index) => <span ref={element => { captions[index()] = element; }}
+      class="floating-btn-label" classList={{ visible: visible() }}>{name}</span>}</For>
   </div>;
 }

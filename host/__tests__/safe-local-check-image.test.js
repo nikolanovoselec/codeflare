@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { it } from 'node:test';
@@ -142,6 +143,47 @@ it('REQ-AGENT-192 AC2-AC3: parses TypeScript without project dependencies or rep
   assert.equal(readFileSync(join(root, 'valid.ts'), 'utf8'), 'const value: number = 1;\n');
 });
 
+it('REQ-AGENT-052 AC3: low-priority bundled Vitest resolves TypeBox in config and tests, preferring local exports', {
+  skip: process.env.CODEFLARE_IMAGE_TEST !== '1' && !existsSync('/opt/codeflare/npm-tools/node_modules/vitest'),
+}, t => {
+  const root = mkdtempSync(join(tmpdir(), 'safe-local-typebox-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, '.git'));
+  const wrapper = fileURLToPath(new URL('../../preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs', import.meta.url));
+  const imports = `import { Type } from 'typebox'; import { Value } from 'typebox/value';`;
+  writeFileSync(join(root, 'vitest.node.config.ts'), `
+    ${imports}
+    import { defineConfig } from 'vitest/config';
+    export default defineConfig({ test: { env: { CONFIG_RESULT: String(Value.Check(Type.String(), 'ok')) } } });
+  `);
+  writeFileSync(join(root, 'check.test.ts'), `
+    ${imports}
+    import { getPriority } from 'node:os';
+    import { test, expect } from 'vitest';
+    test('checks the same schema in the worker', () => {
+      expect(getPriority()).toBeGreaterThanOrEqual(10);
+      expect(process.env.CONFIG_RESULT).toBe(process.env.EXPECTED);
+      expect(String(Value.Check(Type.String(), 'ok'))).toBe(process.env.EXPECTED);
+      expect(Value.Check(Type.String(), 42)).toBe(false);
+    });
+  `);
+  const check = expected => {
+    const { NODE_TEST_CONTEXT: _runnerContext, ...env } = process.env;
+    const result = spawnSync(process.execPath, [wrapper, 'vitest', '--node-suite', 'check.test.ts'], {
+      cwd: root, encoding: 'utf8', env: { ...env, EXPECTED: expected },
+    });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+  };
+  check('true');
+  assert.equal(existsSync(join(root, 'node_modules')), false);
+  const local = join(root, 'node_modules', 'typebox');
+  mkdirSync(local, { recursive: true });
+  writeFileSync(join(local, 'package.json'), JSON.stringify({ exports: { '.': './index.mjs', './value': './index.mjs' } }));
+  writeFileSync(join(local, 'index.mjs'), `export const Type = { String: () => 'local' };
+    export const Value = { Check: (schema, input) => input === 'ok' ? schema : false };`);
+  check('local');
+});
+
 it('runs an exact file with image-bundled Vitest and no repo installation', {
   skip: process.env.CODEFLARE_IMAGE_TEST !== '1',
 }, () => {
@@ -167,5 +209,33 @@ it('runs an exact file with image-bundled Vitest and no repo installation', {
     const result = spawnSync(process.execPath, [WRAPPER, 'vitest', 'selected.test.mjs'], { cwd: root, encoding: 'utf8' });
     assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
     assert.equal(readFileSync(receipt, 'utf8'), 'selected');
+  }
+});
+
+it('REQ-AGENT-354: image linters catch shell and workflow mistakes without rewriting files', {
+  skip: process.env.CODEFLARE_IMAGE_TEST !== '1',
+}, t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'image-linters-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  mkdirSync(join(cwd, '.git'));
+  mkdirSync(join(cwd, '.github/workflows'), { recursive: true });
+  const workflow = 'on: push\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n';
+  for (const [mode, file, valid, invalid, diagnostic] of [
+    ['shellcheck', 'check.sh', '#!/bin/sh\necho "$1"\n', '#!/bin/sh\necho $1\n', /SC2086/],
+    ['actionlint', '.github/workflows/check.yml', workflow, workflow.replace('echo ok', 'echo ${{ bogus.value }}'), /bogus/],
+  ]) {
+    const run = (...files) => spawnSync(process.execPath, [WRAPPER, mode, ...files], { cwd, encoding: 'utf8',
+      env: { ...process.env, SHELLCHECK_OPTS: '--exclude=SC2086' } });
+    writeFileSync(join(cwd, file), valid);
+    const clean = run(file);
+    assert.equal(clean.status, 0, clean.stdout + clean.stderr);
+    const other = file.replace('check.', 'bad.');
+    writeFileSync(join(cwd, other), invalid);
+    const bad = run(file, other);
+    assert.notEqual(bad.status, 0);
+    assert.match(bad.stdout + bad.stderr, diagnostic);
+    assert.equal(readFileSync(join(cwd, other), 'utf8'), invalid);
+    assert.equal(run('--fix', other).status, 2);
+    assert.equal(run(file).status, 0, 'unlisted invalid files are not checked');
   }
 });

@@ -1,6 +1,6 @@
 ---
 name: git-review-pipeline
-description: "Execute an automatic-delivery or user-selected SDD exact-head review round with parallel reviewers, exact-head CI when planned, canonical triage, and separate Remediation."
+description: "Run an authorized Pi SDD review round with exact-head CI when required."
 version: 4.0.0
 disable-model-invocation: true
 ---
@@ -31,9 +31,11 @@ Wait for every required reviewer and required exact-head CI result. CI success, 
 
 For **local Pi review**, call `submit_review_triage` with rows containing `finding`, `validity`, `proposedFix`, `proportionality`, and `decision: { action, text }` (`fix`, `defer`, or `reject`). For a clean round, pass an empty `rows` array. The tool posts the visible table and adds the actual CI verdict; do not write another table. For protected Operator Review, follow its own decision contract.
 
-Use the cheapest independent evidence check. Judge validity separately from usefulness: accept the smallest material correction and defer valid low-impact findings when another cycle costs more than the fix delivers. A severity label or blocked verdict is not proof. Report material evidence gaps without submitting triage.
+Reviewer feedback is evidence to check, not authority to expand scope. Verify the violation independently against the approved brief, later user corrections or an existing invariant. Severity alone proves nothing. Accept only the smallest necessary correction; reject speculative additions and defer low-impact issues when another round costs more than the fix delivers. Report material evidence gaps without submitting triage. Never carry a proposed fix into the next round as a requirement without user approval.
 
-Make no file or Git change in the triage turn. End the turn. Agent-end handling revalidates the identity, writes completion, and emits a separate Remediation reminder. Apply only accepted decisions in Remediation. Root alone mutates, commits, and pushes. When accepted file changes exist, root commits and pushes without renewed consent; never merge or create an empty/no-op commit.
+Make no file or Git change in the triage turn. End the turn. Agent-end handling revalidates the identity, writes completion, and emits a separate Remediation reminder.
+
+In Remediation, stop if the checkout no longer matches the reviewed PR head branch and commit. Root alone applies, commits and pushes only accepted fixes directly on that branch without renewed consent. For `feature` → `develop`, push to `feature`; for `develop` → `main`, push to `develop`. Never create a separate branch or PR, merge or make an empty commit.
 
 Stopped or interrupted work stores no progress and emits no missing-work demand. After live siblings settle, the next delivery creates a fresh plan and the next non-delivery exposure asks again. Never read, write, migrate, or delete legacy `.git/sdd-review-*` state.
 

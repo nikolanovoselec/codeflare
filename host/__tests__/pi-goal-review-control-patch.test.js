@@ -10,6 +10,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { CONTROL_CHANNEL, patchPiGoalDirectory } from '../../scripts/patch-pi-goal-review-control.mjs';
 import { patchPiPlanModeDirectory } from '../../scripts/patch-pi-plan-mode-tool-policy.mjs';
+import { controlledValidators } from '../__fixtures__/pi-todo-validator.mjs';
 
 // Exercise exact registry captures, without reconstructing sources or installing dependencies.
 const GOAL_FIXTURES = {
@@ -327,11 +328,9 @@ async function validationScenario(t) {
   const file = new URL('../../preseed/agents/pi/extensions/todo-validator/index.ts', import.meta.url);
   const hooks = registerHooks({
     resolve(specifier, context, nextResolve) {
-      if (context.parentURL === file.href) {
-        const source = specifier === './agent.ts' ? 'export const evaluate = (_, provider) => provider.modelRegistry.verdict;'
-          : specifier.endsWith('/rpiv-todo/completion.ts') ? 'export function registerTodoCompletionGuard(manager, guard) { manager.admit = guard; return () => delete manager.admit; }'
-            : undefined;
-        if (source) return { url: `data:text/javascript,${encodeURIComponent(source)}`, shortCircuit: true };
+      if (context.parentURL === file.href && specifier.endsWith('/rpiv-todo/completion.ts')) {
+        const source = 'export function registerTodoCompletionGuard(manager, guard) { manager.admit = guard; return () => delete manager.admit; }';
+        return { url: `data:text/javascript,${encodeURIComponent(source)}`, shortCircuit: true };
       }
       return nextResolve(specifier, context);
     },
@@ -340,16 +339,13 @@ async function validationScenario(t) {
   const { default: validator } = await import(file.href);
   const cwd = mkdtempSync(join(tmpdir(), 'pi-goal-proof-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  const verdict = Promise.withResolvers();
-  let job;
+  let agents;
   const s = await createStallScenario(t, LATEST, {}, {}, true, harness => {
     const manager = harness.ctx.sessionManager;
     manager.getHeader = () => ({});
     manager.getEntry = id => harness.entries.find(entry => entry.id === id);
-    Object.assign(harness.ctx, { cwd, modelRegistry: { verdict: verdict.promise } });
-    const queues = globalThis[Symbol.for('codeflare.pi.validatorQueue')] ??= new WeakMap();
-    queues.set(manager, run => (job = run()));
-    t.after(() => queues.delete(manager));
+    Object.assign(harness.ctx, { cwd, model: { provider: 'offline', id: 'current-model' }, thinkingLevel: 'medium' });
+    agents = controlledValidators(t, harness.api.events, manager);
     validator(harness.api);
   });
   const { harness } = s;
@@ -378,9 +374,9 @@ async function validationScenario(t) {
   assert.equal((await standaloneCompletion(s)).terminate, true);
   assert.equal(s.state()?.status, 'active');
   return { ...s, control, async settle(outcome) {
-    verdict.resolve(outcome === 'reject' ? { accepted: false, gap: true, reason: 'Outcome is missing.' }
-      : outcome === 'unverified' ? { accepted: false, reason: 'Missing proof.' } : { accepted: true, reason: '' });
-    await job;
+    if (outcome === 'reject') await agents.verdict(0, 'UNSATISFIED', 'Outcome is missing.');
+    else if (outcome === 'unverified') await agents.verdict(0, 'UNCLEAR', 'Missing proof.');
+    else await agents.verdict(0, 'SATISFIED', 'Outcome visible.');
     await harness.dispatch('agent_settled');
     t.mock.timers.tick(3_600_000);
   } };
@@ -434,7 +430,7 @@ it('REQ-AGENT-294/341: waiting for validation preserves four stalls without a ti
   assert.equal(s.state().status, 'blocked', 'the next real stall still counts');
 });
 
-it('REQ-AGENT-293 AC6: pending validation prevents success but leaves actionable work and reminders live', async t => {
+it('REQ-AGENT-344 AC5: pending validation prevents success but leaves actionable work and reminders live', async t => {
   const s = await createStallScenario(t, LATEST);
   await s.begin();
   const gate = pendingValidation(t, s.harness.ctx.sessionManager, { actionable: true });
@@ -1450,13 +1446,20 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
       await s.start();
       const goal = structuredClone(s.state());
       const writes = s.harness.entries.length;
-      const result = await s.tool('goal_progress').execute('foreign-session',
-        { goal_id: goal.id, state: 'advanced', evidence: 'Valid evidence' }, undefined, undefined,
-        { ...s.harness.ctx, sessionManager: createExtensionHarness().ctx.sessionManager });
+      const foreign = createExtensionHarness();
+      const notices = s.harness.notifications.length;
+      const report = () => s.tool('goal_progress').execute('foreign-session',
+        { goal_id: goal.id, state: 'advanced', evidence: 'Valid evidence' }, undefined, undefined, foreign.ctx);
+      const result = await report();
       assert.match(result.content[0].text, /^goal_progress rejected: current run does not own/);
       assert.doesNotMatch(result.content[0].text, /next Goal turn/);
+      assert.deepEqual(foreign.notifications, [{ message: result.content[0].text, level: 'warning' }]);
+      foreign.ctx.ui.notify = () => { throw new Error('disconnected'); };
+      assert.deepEqual(await report(), result);
       const own = await s.report('advanced');
       assert.match(own.content[0].text, /The next Goal turn will run under it\./);
+      assert.match((await s.report('advanced', 'Valid evidence', 'wrong-id')).content[0].text, /goal_id does not match/);
+      assert.equal(s.harness.notifications.length, notices);
       assert.equal(s.harness.entries.length, writes);
       assert.deepEqual(s.state(), goal);
     });

@@ -1,6 +1,7 @@
 import { readFileSync, openSync, closeSync, readSync, fstatSync, lstatSync, realpathSync, constants } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import type { PolicyContext } from "./guard-helpers";
 
 export type RegisteredTool = { name: string; description?: string };
 
@@ -11,7 +12,7 @@ export type ToolActivationPi = {
 };
 
 type SessionEntry = { type?: string; customType?: string; data?: unknown };
-export type SessionContext = {
+export type SessionContext = PolicyContext & {
   sessionManager?: {
     getSessionFile?(): string | undefined;
     getHeader?(): { parentSession?: unknown } | null | undefined;
@@ -278,7 +279,13 @@ export function searchCapabilities(input: {
   if (terms.length === 0) return [];
   // Exact names won above. A shared word alone should not route deployment
   // to credentials or repository graph queries to the Todo execution graph.
-  const skillTerms = new Map([["deploy-credentials", "credentials"], ["execution-graph", "execution"]]);
+  const taskGraph = terms.some(term => term === "task" || term === "tasks");
+  const skillTerms = new Map([
+    ["deploy-credentials", "credentials"],
+    ["execution-graph", taskGraph ? "execution graph" : "execution"],
+    // Distinctive mode terms that do not fit in the compact skill description.
+    ["safe-local-checks", "safe-local-checks oxlint eslint biome prettier yaml json typebox consistency preseed"],
+  ]);
   const prepared = candidates.map((candidate) => ({
     candidate,
     name: tokens(candidate.kind === "skill" ? skillTerms.get(candidate.name) ?? candidate.name : candidate.name),
@@ -322,7 +329,9 @@ export function searchCapabilities(input: {
   const best = Math.max(0, ...scored.map(({ score }) => score));
   const ranked = scored
     .filter((item) => item.score >= Math.max(6, best * 0.4))
-    .sort((a, b) => b.score - a.score || b.nameHits - a.nameHits || order(a.candidate, b.candidate))
+    // Prefer full query coverage in the name or purpose over incidental matches in examples.
+    .sort((a, b) => Number(b.strong === terms.length) - Number(a.strong === terms.length)
+      || b.score - a.score || b.nameHits - a.nameHits || order(a.candidate, b.candidate))
     .map((item) => item.candidate);
   return ranked.slice(0, limit).map(result);
 }

@@ -35,10 +35,22 @@ if [ "$PKG" = '@dumbmice/pi-todo-loop' ]; then
   node scripts/patch-pi-todo-loop-default-pause.mjs preseed/agents/pi/node_modules/@dumbmice/pi-todo-loop
   node --test host/__tests__/pi-todo-loop-default-pause.test.js
 fi
-if [ "$PKG" = '@gotgenes/pi-subagents' ]; then
+# Load the same fixed entrypoints the image warms. A successful npm install
+# alone cannot prove these packages still load under the locked Pi SDK.
+case "$PKG" in
+  @gotgenes/pi-subagents) entry=src/index.ts ;;
+  @calesennett/pi-codex-fast) entry=extensions/codex-fast.ts ;;
+  pi-evaluate) entry=extensions/evaluate.ts ;;
+  pi-open-tui) entry=extensions/open-tui/index.ts ;;
+  pi-web-access) entry=dist/index.js ;;
+  *) entry= ;;
+esac
+if [[ -n "$entry" ]]; then
   (cd preseed/agents/pi && npm ci --ignore-scripts --no-audit --no-fund)
   deps=preseed/agents/pi/node_modules
-  node scripts/patch-pi-subagents-notifications.mjs "$deps/@gotgenes/pi-subagents"
+  if [[ "$PKG" == '@gotgenes/pi-subagents' ]]; then
+    node scripts/patch-pi-subagents-notifications.mjs "$deps/$PKG"
+  fi
   (
     scratch=$(mktemp -d)
     trap 'rm -rf -- "$scratch"' EXIT
@@ -46,7 +58,7 @@ if [ "$PKG" = '@gotgenes/pi-subagents' ]; then
     TMPDIR="$scratch" HOME="$scratch" PI_CODING_AGENT_DIR="$scratch/agent" \
       PI_OFFLINE=1 PI_SKIP_VERSION_CHECK=1 \
       node scripts/verify-pi-lockstep.mjs --warm-jiti-entrypoints \
-        "$deps/.bin/pi" "$scratch/jiti" "$deps/@gotgenes/pi-subagents/src/index.ts"
+        "$deps/.bin/pi" "$scratch/jiti" "$deps/$PKG/$entry"
   )
 fi
 case "$PKG" in

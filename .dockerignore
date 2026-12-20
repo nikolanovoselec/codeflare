@@ -1,5 +1,8 @@
 *
 !host/
+!.github/
+.github/*
+!.github/workflow-tool-pins.json
 # Codeflare-owned OpenVSCode extension and Claude sidebar runtime files.
 !openvscode/
 !entrypoint.sh

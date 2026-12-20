@@ -1,6 +1,6 @@
 ---
 name: git-review-pipeline
-description: Execute an automatic-delivery or user-selected SDD exact-head review round with headless parallel reviewers, exact-head CI when planned, canonical triage, and separate Remediation.
+description: "Run an authorized SDD review round with exact-head CI when required."
 version: 2.0.0
 ---
 
@@ -35,7 +35,9 @@ CI failure or timeout requires FINDING `Exact-head CI` and PROPOSED FIX `CI_RESU
 
 Use the cheapest independent check of evidence, scope, and impact. Judge validity separately from usefulness: accept the smallest material correction and defer valid low-impact findings when another review cycle costs more than the fix delivers. Briefly explain the decision. A severity label or blocked verdict is not proof. If a material risk remains unverified, report the gap without publishing the final triage table. Start that reply with "Review evidence gap:" followed by the missing evidence.
 
-Make no mutation in the triage turn. The Stop hook inspects only transcript bytes after the current SessionStart offset, revalidates the exact identity, writes completion, and emits the separate Remediation reminder. Root applies accepted changes only in Remediation.
+Make no mutation in the triage turn. The Stop hook inspects only transcript bytes after the current SessionStart offset, revalidates the exact identity, writes completion, and emits the separate Remediation reminder.
+
+In Remediation, stop if the checkout no longer matches the reviewed PR head branch and commit. Root alone applies, commits and pushes only accepted fixes directly on that branch without renewed consent. For `feature` → `develop`, push to `feature`; for `develop` → `main`, push to `develop`. Never create a separate branch or PR, merge or make an empty commit.
 
 Stopped or failed work advances the ephemeral offset and emits no missing-work directive. Reload clears active coordination. The next delivery emits a fresh plan; the next non-delivery exposure asks again and replans. Never read, write, migrate, or delete legacy `.git/sdd-review-*` state.
 

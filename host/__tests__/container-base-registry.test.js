@@ -23,6 +23,7 @@ describe('REQ-OPS-011 AC5: approved immutable Node base source', () => {
       ['rclone-builder', node26],
       ['gh-builder', 'rclone-builder'],
       ['lazygit-builder', 'rclone-builder'],
+      ['local-linters', 'rclone-builder'],
       ['impeccable-builder', node26],
       ['openvscode-agent-sidebar-dependencies', node22],
       ['openvscode-agent-sidebar-builder', sidebarTooling],

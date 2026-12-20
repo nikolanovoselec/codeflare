@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { createRequire } from 'node:module';
+import { fixtureEsbuild } from '../__fixtures__/pi-esbuild.mjs';
 import { it } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -75,30 +75,6 @@ const PINNED_RUNTIME_STUBS = {
     }));
   },
 };
-
-const fixtureRequire = createRequire(import.meta.url);
-function fixtureEsbuild() {
-  let modulePath;
-  let imageFallback = false;
-  try {
-    modulePath = fixtureRequire.resolve('esbuild');
-  } catch (error) {
-    const installedPackage = fixtureRequire.resolve.paths('esbuild')
-      ?.some((root) => existsSync(join(root, 'esbuild/package.json')));
-    if (error.code !== 'MODULE_NOT_FOUND' || installedPackage) throw error;
-    const imageRoot = '/opt/codeflare/npm-tools/node_modules/esbuild';
-    const locked = JSON.parse(readFileSync(new URL('../../package-lock.json', import.meta.url), 'utf8'))
-      .packages['node_modules/esbuild'].version;
-    const installed = JSON.parse(readFileSync(join(imageRoot, 'package.json'), 'utf8'));
-    if (installed.name !== 'esbuild' || installed.version !== locked) {
-      throw new Error(`Approved image esbuild must match the locked version ${locked}`);
-    }
-    modulePath = join(imageRoot, 'lib/main.js');
-    imageFallback = true;
-  }
-  // Loading failures are not a missing-package fallback: preserve them as failures.
-  return { esbuild: fixtureRequire(modulePath), imageFallback };
-}
 
 async function bundleFixture(entryPoint, outputPath, exportName = 'default') {
   const { esbuild: { build }, imageFallback } = fixtureEsbuild();

@@ -1,6 +1,6 @@
 // Image-only backport of https://github.com/juicesharp/rpiv-mono/pull/401 at
-// 7fd368c0405039facb80ab3ad685fd27fada41bc. Remove when the locked release
-// passes the same completion and replay tests without preparation.
+// 7fd368c0405039facb80ab3ad685fd27fada41bc plus recovery on registration.
+// Remove when the locked release passes completion and replay tests unmodified.
 /*
 MIT License
 
@@ -48,14 +48,33 @@ export type TodoCompletionGuard = (candidate: TodoCompletion) => Decision;
 // Pi can load the same package separately for the tool and the consumer. Share
 // only the registration table, keyed by the actual manager, not a reusable id.
 const key = Symbol.for("@juicesharp/rpiv-todo:completion-guards");
-const registry = globalThis as typeof globalThis & { [key]?: WeakMap<Session, Set<TodoCompletionGuard>> };
+const recoveryKey = Symbol.for("@juicesharp/rpiv-todo:completion-recovery");
+type Unresolved = (task: Task) => boolean;
+const registry = globalThis as typeof globalThis & {
+	[key]?: WeakMap<Session, Set<TodoCompletionGuard>>;
+	[recoveryKey]?: WeakMap<Session, (unresolved: Unresolved) => void>;
+};
+
+// Only the native tool's module owns the replayed state. Never retain a row
+// or an undo handle across replay, even when the new row has the same ID.
+export function bindTodoRecovery(pi: ExtensionAPI, session: Session, onReopen: () => void): void {
+	registry[recoveryKey] ??= new WeakMap();
+	registry[recoveryKey].set(session, unresolved => {
+		const id = session.getSessionId();
+		for (const task of getState(id).tasks) {
+			if (task.status !== "completed" || !unresolved(structuredClone(task))) continue;
+			notifyCompletion(pi, id, task, [reopen => { reopen(); }], onReopen);
+		}
+	});
+}
 
 /** Register on session_start. Disposing also revokes outstanding reopen handles. */
-export function registerTodoCompletionGuard(session: Session, guard: TodoCompletionGuard): () => void {
+export function registerTodoCompletionGuard(session: Session, guard: TodoCompletionGuard, unresolved?: Unresolved): () => void {
 	registry[key] ??= new WeakMap();
 	const guards = registry[key].get(session) ?? new Set<TodoCompletionGuard>();
 	// Each registration has its own lifetime, even for the same function.
 	const check: TodoCompletionGuard = (candidate) => guard(candidate);
+	if (unresolved) registry[recoveryKey]?.get(session)?.(unresolved);
 	guards.add(check);
 	registry[key].set(session, guards);
 	return () => {
@@ -64,6 +83,7 @@ export function registerTodoCompletionGuard(session: Session, guard: TodoComplet
 }
 
 export function clearCompletionGuards(session: Session): void {
+	registry[recoveryKey]?.delete(session);
 	registry[key]?.get(session)?.clear();
 	registry[key]?.delete(session);
 }
@@ -134,15 +154,21 @@ export function notifyCompletion(
 }
 `;
 
+// The previous complete backport can also be present in an image fixture.
+const bindRecovery = source => source
+  .replace('import { clearCompletionGuards }', 'import { bindTodoRecovery, clearCompletionGuards }')
+  .replace('if (!ctx.hasUI) return;', 'bindTodoRecovery(pi, ctx.sessionManager, () => todoOverlay?.update());\n\t\tif (!ctx.hasUI) return;');
+
 const files = [
   {
     name: 'index.ts',
     pristine: 'bd70bce30accf9260194eaa54e09228af8c307ba2e012c395e6c4e4ac05c5f79',
-    prepared: 'e4056eab02fa40bcd9cd6a43a557edfe8d378c70d188c0dc1d2d691c57ba21dd',
-    transform: source => source
+    previous: 'e4056eab02fa40bcd9cd6a43a557edfe8d378c70d188c0dc1d2d691c57ba21dd',
+    prepared: 'eac4b1d0951d769f1d57a10a539882589c78e7253504d8fb8fa3e1c64f327dad',
+    transform: source => bindRecovery(source
       .replace('import { COLLAPSE_KEY_OFF', 'import { clearCompletionGuards } from "./completion.ts";\nimport { COLLAPSE_KEY_OFF')
       .replace('registerTodoTool(pi);', 'registerTodoTool(pi, () => todoOverlay?.update());')
-      .replace('s = sid(ctx);', 's = sid(ctx);\n\t\t\tclearCompletionGuards(ctx.sessionManager);'),
+      .replace('s = sid(ctx);', 's = sid(ctx);\n\t\t\tclearCompletionGuards(ctx.sessionManager);')),
   },
   {
     name: 'todo.ts',
@@ -196,7 +222,8 @@ const files = [
   {
     name: 'completion.ts',
     pristine: undefined,
-    prepared: '566fecb5c218d25e69ce53df3f592020f434ba9a012c70c31959a9d72c4f61a3',
+    previous: '566fecb5c218d25e69ce53df3f592020f434ba9a012c70c31959a9d72c4f61a3',
+    prepared: 'd1f55e997a3a98a849d35a4d7d59c099a8c577a3ea8cb066ddf02d49311fde00',
     transform: () => completion,
   },
 ];
@@ -226,9 +253,10 @@ export function patchRpivTodoCompletion(root) {
     return { ...file, path, source, hash: digest(source) };
   });
   if (inputs.every(file => file.hash === file.prepared)) return;
-  const changes = inputs.map(file => {
-    if (file.hash !== file.pristine) throw new Error(`RPIV Todo source changed: ${file.name}`);
-    const output = file.transform(file.source);
+  const previous = inputs.every(file => file.hash === (file.previous ?? file.prepared));
+  const changes = inputs.filter(file => !previous || file.previous).map(file => {
+    if (!previous && file.hash !== file.pristine) throw new Error(`RPIV Todo source changed: ${file.name}`);
+    const output = previous && file.name === 'index.ts' ? bindRecovery(file.source) : file.transform(file.source);
     if (digest(output) !== file.prepared) throw new Error(`RPIV Todo output mismatch: ${file.name}`);
     return { path: file.path, output, flag: file.source === undefined ? 'wx' : 'w' };
   });

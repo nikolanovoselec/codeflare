@@ -54,6 +54,9 @@ esac
 
 [ -z "$CMD" ] && exit 0
 
+# The multiline linter matcher needs quotes intact across physical lines.
+LINT_SOURCE=$CMD
+
 # Strip shell comments before pattern matching. A comment like
 # "# typecheck via tsc has been my CI failure" mentions a build-tool
 # binary innocently; we must not block on that. Awk strips everything
@@ -102,7 +105,7 @@ if (started) words.push(word);
 const node = words[0] === 'cd' ? 3 : 0;
 if (words[node] !== 'node') process.exit(1);
 const mode = words[node + 2];
-if (!['oxlint', 'eslint', 'biome', 'prettier'].includes(mode)) process.exit(0);
+if (!['oxlint', 'eslint', 'biome', 'prettier', 'shellcheck', 'actionlint'].includes(mode)) process.exit(0);
 function canonical(value, cwd) {
   if (/[\$`*?\[\]{}]/u.test(value)) throw new Error('unresolved analyzer path');
   if (value.startsWith('~')) {
@@ -178,6 +181,13 @@ fi
 #
 # CMDPOS = start-of-line plus optional leading whitespace.
 CMDPOS='(^|\n)[[:space:]]*'
+# Skip complete quoted arguments before a separator. Double-quoted command
+# substitutions still execute; command -v/-V only look up names.
+LINT_DOUBLE='([^"\\]|\\.)*'
+LINT_BOUNDARY="^(([^\"'\\\\]|\\\\.|'[^']*'|\"${LINT_DOUBLE}\")*[;&|()])?"
+LINT_OPTION='(-n[[:space:]]+[-+]?[0-9]+|(-u|--unset)[[:space:]]+[A-Za-z_][A-Za-z0-9_]*|-[^[:space:];&|()]*)'
+LINT_PREFIX="([A-Za-z_][A-Za-z0-9_]*=[^[:space:];&|()]*|command([[:space:]]+(-p|--))*|([^[:space:];&|()]*/)?(exec|env|time|sudo|builtin|nice)([[:space:]]+${LINT_OPTION})*)"
+LINT_PATTERN="${LINT_BOUNDARY}[[:space:]]*(${LINT_PREFIX}[[:space:]]+)*[\"']?([^[:space:];&|()]*/)?(shellcheck|actionlint)[\"']?([[:space:];&|)]|$)"
 
 PATTERNS=(
   # Test runners (binaries that are the first word of a command).
@@ -201,7 +211,7 @@ PATTERNS=(
   # the letter `n` (e.g. `--no-install`, `--include-node`). `grep -E`
   # matches per-line, so newlines never appear in the haystack
   # mid-match, making `.*` the correct primitive here.
-  "${CMDPOS}npx[[:space:]]+(.*[[:space:]])?(vitest|jest|mocha|tsc|oxlint|eslint|biome|@biomejs/biome|prettier|playwright)([[:space:]@]|$)"
+  "${CMDPOS}npx[[:space:]]+(.*[[:space:]])?(vitest|jest|mocha|tsc|oxlint|eslint|shellcheck|actionlint|biome|@biomejs/biome|prettier|playwright)([[:space:]@]|$)"
   "${CMDPOS}npx[[:space:]]+(((-p|--package)[[:space:]]+[^[:space:]]+|-[^[:space:]]+)[[:space:]]+)*(-c|--call)(=|[[:space:]])[\"']?(biome|@biomejs/biome)([[:space:]\"']|$)"
   "${CMDPOS}npx[[:space:]]+(.*[[:space:]])?wrangler[[:space:]]+(dev|build|deploy)"
   "${CMDPOS}npm[[:space:]]+test([[:space:]]|$)"
@@ -216,6 +226,7 @@ PATTERNS=(
   # Direct compiler / linter / formatter binaries
   "${CMDPOS}tsc([[:space:]]|$)"
   "${CMDPOS}oxlint([[:space:]]|$)"
+  "$LINT_PATTERN"
   "${CMDPOS}eslint([[:space:]]|$)"
   "${CMDPOS}biome([[:space:]]|$)"
   "${CMDPOS}prettier([[:space:]]|$)"
@@ -227,7 +238,48 @@ PATTERNS=(
 )
 
 for pat in "${PATTERNS[@]}"; do
-  if echo "$CMD" | grep -qE "$pat"; then
+  input=$CMD
+  if [[ $pat == "$LINT_PATTERN" ]]; then
+    # Consume escaped pairs together so only an unpaired backslash joins
+    # lines. Preserve quoted hashes; a real comment ends at the newline.
+    input=$(printf '%s\n' "$LINT_SOURCE" | LC_ALL=C awk '
+      BEGIN { boundary = 1 }
+      {
+        for (i = 1; i <= length($0); i++) {
+          c = substr($0, i, 1)
+          # A continuation contributes no character between $ and (.
+          escaped = c == "\\" && quote != "\047"
+          if (escaped && i == length($0)) next
+          opens = pendingDollar && c == "("
+          pendingDollar = quote == "\"" && c == "$"
+          if (escaped) {
+            printf "%s", substr($0, i, 2)
+            i++; boundary = 0
+            continue
+          }
+          if (!quote && boundary && c == "#") break
+          # Give the inner command its own grep record. Only the matching
+          # unquoted close ends it and resumes the outer quoted argument.
+          if (opens) {
+            outer[++depth] = quote
+            quote = ""; boundary = 1
+            printf "(\n"
+            continue
+          }
+          if (!quote && depth && c == "(") outer[++depth] = ""
+          else if (!quote && depth && c == ")") {
+            quote = outer[depth--]
+            if (quote) printf "\n%s", quote
+          } else if (c == quote) quote = ""
+          else if (!quote && (c == "\047" || c == "\"")) quote = c
+          boundary = !quote && c ~ /[[:space:];&|()<>]/
+          printf "%s", c
+        }
+        printf ";"
+        pendingDollar = 0; boundary = 1
+      }')
+  fi
+  if echo "$input" | grep -qE "$pat"; then
     REASON="BLOCKED. Direct local builds, tests, type-checks, lints, and dev servers are prohibited. For bounded read-only lint or syntax checks, load the safe-local-checks skill and use its managed wrapper. Push and verify everything else with CI. USER bypass: touch /tmp/local-build-bypass (one-shot, USER-only; the assistant must never create this)."
     jq -n --arg r "$REASON" '{decision:"block", reason:$r}' 2>/dev/null
     exit 0

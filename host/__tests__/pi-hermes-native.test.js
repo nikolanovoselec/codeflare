@@ -115,7 +115,7 @@ async function fixture(t) {
   const run = async scenario => {
     const skills = scenario.startsWith('skills-');
     if (skills) {
-      for (const name of ['memory-vault-helpers.ts', 'capability.ts', 'capability-helpers.ts']) {
+      for (const name of ['memory-vault-helpers.ts', 'capability.ts', 'capability-helpers.ts', 'guard-helpers.ts']) {
         put(join(agent, 'extensions', name), readFileSync(join(warmExtensions, name)));
       }
       if (scenario === 'skills-classic') {

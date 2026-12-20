@@ -802,9 +802,11 @@ Pi extraction is driven by `prompts/memory-agent-prompt.md` and `prompts/vault-e
 
 Clients that honor `display: false` hide new routine extraction launches and retries ([REQ-MEM-045](../../sdd/spec/memory.md#req-mem-045-hide-background-extraction-requests)) as well as routine successful native subagent notifications ([REQ-AGENT-216 AC3](../../sdd/spec/agents.md#req-agent-216-quiet-pi-subagent-defaults)). These messages remain in model context and the durable root transcript. Errors, stops, aborts, pending questions, resume refusals, workspace notices, run updates, and extraction GIVEUP remain visible. Existing transcript entries are not rewritten.
 
-The launch tells the agent to preserve any pending user answer, skip routine maintenance chatter and surface actionable failures. Each model-facing launch includes a job/delivery summary followed by pretty-printed `<extraction-items-json>` whose request items exactly match durable details metadata. Jobs ready for delivery share one launch.
+The agent preserves any pending answer and reports only blockers that require user action. After a failed Vault attempt it diagnoses the cause without asking the user to restart. The root [retries valid inputs or rescans invalid snapshots](../../sdd/spec/vault.md#req-vault-044-owner-verified-vault-recovery) only after confirming the failed delivery. A worker message alone never confirms publication.
 
-If Vault delivery fails or is deferred, memory and transcript trim can proceed without it. A rejected retry preserves the previous Vault attempt. If rollback fails, Pi warns and blocks Vault delivery until rollback succeeds. The running owner retries rollback at its next eligible check. Trimming has no separate trigger or follow-up. Its agent calls one local operation and receives compact size/status data, not transcript pages or full ancestry arrays. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::sendDueExtractionMessages -->
+Each model-facing launch includes a job/delivery summary followed by pretty-printed `<extraction-items-json>` whose request items exactly match durable details metadata. Jobs ready for delivery share one launch.
+
+If Vault delivery fails or is deferred, [memory and transcript trim can proceed without it](../../sdd/spec/memory.md#req-mem-049-independent-background-delivery). A rejected retry preserves the previous Vault attempt. If rollback fails, Pi warns and blocks Vault delivery until rollback succeeds. The running owner retries rollback at its next eligible check. Trimming has no separate trigger or follow-up. Its agent calls one local operation and receives compact size/status data, not transcript pages or full ancestry arrays. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::sendDueExtractionMessages -->
 
 Standard JSON `\n` escapes inside `prompt` decode to line breaks when the public call is submitted; terminal wrapping does not alter the value.
 
@@ -1043,7 +1045,7 @@ AC2: Confirm the complete extraction merged successfully before the frozen hashe
 
 ### Vault control presentation
 
-For [REQ-VAULT-033 AC5](../../sdd/spec/vault.md#req-vault-033-vault-button-availability-and-opening), check the header’s preparation and ready messages on a phone. Both must fit without clipping at 14 px (default scale).
+For [REQ-VAULT-033 AC5](../../sdd/spec/vault.md#req-vault-033-vault-button-availability-and-opening), check the header’s preparation and ready messages on a phone. Change the font and UI scale in Administration → Branding. Both messages should match the workspace body text and wrap without clipping. With a 16 px browser default, expect 14 px at 100% and 12.6 px at the default 90%.
 
 For [REQ-VAULT-022](../../sdd/spec/vault.md#req-vault-022-vault-armed-state-open-flow-and-persistence) AC4 and [REQ-VAULT-037](../../sdd/spec/vault.md#req-vault-037-vault-on-vs-code-dashboard-cards), inspect authorized browser observations of the ordinary prepare/open sequence in the open-session header and on an Advanced mode VS Code Dashboard card. In the workspace header, check that the Vault icon is white before hover or focus, both when available and when offering a retry after a timeout or error. Verify that accent preparation and green readiness retain their state colors under reduced motion without breathing; on a touch browser, check that sticky hover does not overwrite armed green.
 

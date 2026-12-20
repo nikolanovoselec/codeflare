@@ -21,7 +21,7 @@ for (const checking of [false, true]) test(`REQ-AGENT-347 AC6: invalid nested ed
   const before = await h.list();
   const result = await h.call({ ...edit({ ...criterion, requirement: '' }), ...(checking && { status: 'pending' }) },
     { nested: true, allowBlock: true });
-  assert.match(result, /criteria/i);
+  assert.match(result, /Codeflare policy/i);
   assert.deepEqual(await h.list(), before);
   if (!checking) { await h.call(done); await tick(); }
   assert.ok(h.packet(0).evidence.some(e => e.output === proof));
@@ -33,7 +33,7 @@ test('REQ-AGENT-341 AC5: packet-local check citations bind to the latest results
   const h = await fixture(t);
   await h.prepare();
   const second = { ...criterion, id: 'M2', check: 'verify keyboard' };
-  await h.call(edit(criterion, second));
+  await h.revise(edit(criterion, second));
   await h.call({ command: check }, { error: true, output: 'Old failure' });
   await h.call({ command: second.check }, { output: 'Keyboard works' });
   await h.call({ command: check }, { nested: true });
@@ -53,7 +53,7 @@ test('REQ-AGENT-341 AC5: packet-local check citations bind to the latest results
 test('REQ-AGENT-344 AC1: get exposes scoped checks and complete actionable feedback after replay', async t => {
   const h = await fixture(t);
   await h.prepare();
-  await h.call({ action: 'update', id: 1, metadata: { other: 'UNRELATED_METADATA' } });
+  assert.match(await h.call({ action: 'update', id: 1, metadata: { other: 'UNRELATED_METADATA' } }, { allowBlock: true }), /Codeflare policy/);
   const before = await get(h);
   for (const field of [criterion.id, criterion.requirement, check, 'result.md', 'captured']) assert.ok(before.includes(field), field);
   assert.doesNotMatch(before, /UNRELATED_METADATA/);
@@ -103,7 +103,7 @@ test('REQ-AGENT-341 AC5: unsafe result invalidates the last receipt and explains
   assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
 });
 
-test('REQ-AGENT-344 AC3: invalid evaluator output is not an implementation finding', async t => {
+test('REQ-AGENT-352 AC7: invalid evaluator output is not an implementation finding', async t => {
   const h = await fixture(t);
   await h.prepare();
   await h.call(done);
@@ -181,7 +181,7 @@ for (const replacement of ['unborn', 'populated']) test(`REQ-AGENT-349 AC3: a de
   if (replacement === 'unborn') renameSync(join(h.cwd, '.git'), join(h.cwd, 'saved'));
   git(h.cwd, 'init', '-q');
   if (replacement === 'populated') commit(h.cwd);
-  await h.call({ action: 'update', id: 1, description: 'Also keep Send visible in landscape.' });
+  await h.revise({ action: 'update', id: 1, description: 'Also keep Send visible in landscape.' });
   await run(h);
   await h.call(done);
   await tick();
@@ -197,7 +197,7 @@ test('REQ-AGENT-349 AC3: a reordered file list preserves retained checkout trust
   commit(h.cwd);
   writeFileSync(join(h.cwd, 'added.md'), 'invalid\0text');
   const validation = { files: ['added.md', 'result.md'], criteria: [criterion] };
-  await h.call({ action: 'update', id: 1, metadata: { validation } });
+  await h.revise({ action: 'update', id: 1, metadata: { validation } });
   writeFileSync(join(h.cwd, 'added.md'), 'New evidence');
   await h.emit('session_compact');
   await run(h);
@@ -212,7 +212,7 @@ test('REQ-AGENT-349 AC1/2: mixed edits bind only new paths at the new HEAD and f
   git(h.cwd, 'init', '-q');
   commit(h.cwd);
   await h.prepare();
-  const declare = files => h.call({ action: 'update', id: 1, metadata: { validation: { files, criteria: [criterion] } } });
+  const declare = files => h.revise({ action: 'update', id: 1, metadata: { validation: { files, criteria: [criterion] } } });
   await declare(['result.md', 'discarded.md']);
   writeFileSync(join(h.cwd, 'added.md'), 'Added at the second commit');
   git(h.cwd, 'add', 'added.md');
@@ -244,7 +244,7 @@ test('REQ-AGENT-349 AC1/2: a paused removal ends the binding even when the same 
   await h.prepare();
   const declare = files => h.call({ action: 'update', id: 1, metadata: { validation: { files, criteria: [criterion] } } });
   const both = ['result.md', 'extra.md'];
-  await declare(both);
+  await h.revise({ action: 'update', id: 1, metadata: { validation: { files: both, criteria: [criterion] } } });
   await h.control('pause');
   await declare(['result.md']);
   writeFileSync(path, 'Reintroduced extra');
@@ -319,7 +319,7 @@ for (const count of [1, 2]) {
     commit(h.cwd);
     await h.emit('session_start', { reason: 'resume' });
     await h.control('resume');
-    if (action === 'edit') await h.call({ action: 'update', id: 1, description: 'Revised layout' });
+    if (action === 'edit') await h.revise({ action: 'update', id: 1, description: 'Revised layout' });
     await run(h);
     await h.call(done);
     await tick();
@@ -341,7 +341,7 @@ for (const edited of [false, true]) test(`REQ-AGENT-349 AC5: a rejected position
   await tick();
   assert.equal((await h.list())[0].status, 'in_progress');
   assert.equal(h.requests.length, 0);
-  if (edited) await h.call({ action: 'update', id: 1, description: 'Keep the landscape layout reachable.' });
+  if (edited) await h.revise({ action: 'update', id: 1, description: 'Keep the landscape layout reachable.' });
   renameSync(dot, join(h.cwd, 'replacement'));
   renameSync(original, dot);
   await h.call({ command: check }, { output: 'Landscape passed after restoration' });
@@ -358,7 +358,7 @@ test('REQ-AGENT-349 AC5: a positional commit without a Git directory identity ne
   const h = await positionalTask(t, 1, 'committed');
   await h.emit('session_start', { reason: 'resume' });
   await h.control('resume');
-  await h.call({ action: 'update', id: 1, description: 'New brief' });
+  await h.revise({ action: 'update', id: 1, description: 'New brief' });
   await h.emit('session_compact');
   await run(h);
   await h.call(done);
@@ -372,7 +372,7 @@ test('REQ-AGENT-341 AC3/5: changing the proof method keeps the requirement and n
   const h = await fixture(t);
   await h.prepare();
   const revised = { ...criterion, check: 'read outline' };
-  await h.call(edit(revised));
+  await h.revise(edit(revised));
   await h.call(done);
   assert.equal((await h.list())[0].status, 'in_progress');
   await h.call({ command: revised.check }, { output: 'Outline covers the phone layout' });
@@ -400,7 +400,23 @@ test('REQ-AGENT-341 AC5: a blocked check cannot leave a prior successful receipt
   assert.equal(h.requests.length, 0);
 });
 
-test('REQ-AGENT-341 AC5: a pending sibling retains proof while another task runs the same check', async t => {
+test('REQ-AGENT-341 AC4: nested starts allow same-task resumption and ignore stale sibling proof', async t => {
+  const h = await fixture(t);
+  await h.prepare();
+  const nested = { nested: true };
+  await h.call({ ...start, status: 'pending' }, nested);
+  await h.call({ ...create, subject: 'Independent' }, nested);
+  await h.call(start, nested);
+  assert.equal((await h.list())[0].status, 'in_progress');
+  await h.call({ ...start, status: 'pending' }, nested);
+  const next = { ...start, id: 2 };
+  assert.match(await h.call(next, { nested: true, allowBlock: true }), /Codeflare policy.*#1/);
+  writeFileSync(join(h.cwd, 'result.md'), 'Changed after the check');
+  await h.call(next, nested);
+  assert.deepEqual((await h.list()).map(row => row.status), ['pending', 'in_progress']);
+});
+
+async function twoPendingWithProof(t) {
   const h = await fixture(t);
   await h.prepare();
   await h.call({ ...start, status: 'pending' });
@@ -408,6 +424,31 @@ test('REQ-AGENT-341 AC5: a pending sibling retains proof while another task runs
   await h.call({ ...start, id: 2 });
   await h.call({ command: check }, { output: 'Sibling result' });
   await h.call({ ...start, id: 2, status: 'pending' });
+  return h;
+}
+
+for (const id of [2, 1]) test(`REQ-AGENT-341 AC4: nested work follows the latest active Todo #${id} when both retain proof`, async t => {
+  const h = await twoPendingWithProof(t);
+  if (id === 1) { // Resuming without a new check must also change priority.
+    await h.call(start);
+    await h.call({ ...start, status: 'pending' });
+  }
+  const sibling = { ...start, id: id === 2 ? 1 : 2 };
+  const blocked = async () => assert.match(await h.call(sibling, { nested: true, allowBlock: true }), new RegExp(`Codeflare policy.*#${id}`));
+  await blocked();
+  await h.call({ ...start, id }, { nested: true });
+  await h.call({ ...done, id }, { nested: true });
+  await tick();
+  assert.equal(h.packet(0).task.id, id);
+  assert.equal(h.packet(0).evidence.find(e => e.kind === 'receipt').output, id === 1 ? proof : 'Sibling result');
+  await blocked();
+  assert.equal((await h.list()).find(row => row.id === sibling.id).status, 'pending');
+  await h.settle(0, true);
+  await h.call(sibling, { nested: true });
+});
+
+test('REQ-AGENT-341 AC5: a pending sibling retains proof while another task runs the same check', async t => {
+  const h = await twoPendingWithProof(t);
   await h.call(start);
   await h.call(done);
   await tick();
@@ -430,9 +471,9 @@ test('REQ-AGENT-341 AC3: a valid correction survives malformed paused edits usin
   assert.equal((await h.list())[0].status, 'in_progress');
   assert.equal(h.requests.length, 0);
   for (const invalid of [edit(broken), edit(criterion, criterion), edit({ ...criterion, edges: null })]) {
-    assert.match(await h.call(invalid, { allowBlock: true }), /criteria/i);
+    assert.match(await h.call(invalid, { allowBlock: true }), /Codeflare policy/i);
   }
-  await h.call(edit(criterion, keyboard));
+  await h.revise(edit(criterion, keyboard));
   await h.emit('session_compact');
   await run(h);
   await h.call({ command: keyboard.check });
@@ -446,10 +487,10 @@ test('REQ-AGENT-341 AC3: a valid correction survives malformed paused edits usin
   assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
 });
 
-for (const reversed of [false, true]) test(`REQ-AGENT-344 AC1/3: keep a cited failed assertion and separate proof needs (reversed=${reversed})`, async t => {
+for (const reversed of [false, true]) test(`REQ-AGENT-344 AC1 and REQ-AGENT-352 AC7: keep a cited failed assertion and separate proof needs (reversed=${reversed})`, async t => {
   const h = await fixture(t);
   await h.prepare();
-  await h.call(edit(criterion, { ...criterion, id: 'M2', requirement: 'Keep contrast', check: 'verify contrast' }));
+  await h.revise(edit(criterion, { ...criterion, id: 'M2', requirement: 'Keep contrast', check: 'verify contrast' }));
   await h.call({ command: check }, { error: true, output: 'Assertion failed: Send clips at 360px' });
   await h.call(done);
   await tick();

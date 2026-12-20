@@ -61,11 +61,26 @@ function folderShortPath(prefix: string): string {
 
 const FileList: Component<FileListProps> = (props) => {
   const observeLabel = createStorageLabelObserver();
-  const revealOverflow = (label: HTMLSpanElement) => {
+  const revealOverflow = (label: HTMLElement) => {
     createEffect(() => {
       if (props.active !== false) onCleanup(observeLabel(label));
     });
   };
+
+  const selectionBox = (id: string, name: string, checked: Accessor<boolean>) => (
+    <Show when={props.selectionModeEnabled()}>
+      <input
+        type="checkbox"
+        class="storage-item-checkbox"
+        aria-label={`Select ${name}`}
+        checked={checked()}
+        onClick={(event) => {
+          event.stopPropagation();
+          props.applySelection(id, event.shiftKey);
+        }}
+      />
+    </Show>
+  );
 
   return (
     <div
@@ -87,6 +102,8 @@ const FileList: Component<FileListProps> = (props) => {
         {(prefix) => {
           const rawName = prefix.split('/').filter(Boolean).pop() || prefix;
           const special = getSpecialFolder(prefix);
+          const name = special?.label ?? rawName;
+          const checkbox = selectionBox(`p:${prefix}`, name, () => props.selectedPrefixSet().has(prefix));
           return (
             <div
               class="storage-item storage-item--folder"
@@ -100,20 +117,10 @@ const FileList: Component<FileListProps> = (props) => {
                 }
               }}
             >
-              <Show when={props.selectionModeEnabled()}>
-                <input
-                  type="checkbox"
-                  class="storage-item-checkbox"
-                  checked={props.selectedPrefixSet().has(prefix)}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    props.applySelection(`p:${prefix}`, e.shiftKey);
-                  }}
-                />
-              </Show>
+              {!props.standalone && checkbox}
               <Show when={props.standalone}>
                 <Icon path={mdiFolderOutline} size={19} class="storage-item-icon" aria-hidden="true" />
-                <span class="storage-item-name">{special?.label ?? rawName}</span>
+                <button type="button" class="storage-item-name" tabIndex={props.selectionModeEnabled() ? -1 : 0}>{name}</button>
               </Show>
               <Show when={special} keyed fallback={!props.standalone && <Icon path={mdiFolderOutline} size={16} class="storage-item-icon" />}>
                 {(sf: SpecialFolder) => (
@@ -137,6 +144,7 @@ const FileList: Component<FileListProps> = (props) => {
                 class="storage-item-folder-meta"
                 data-testid={special ? `special-folder-path-${special.id}` : `folder-path-${rawName}`}
               >{folderShortPath(prefix)}</span>
+              {props.standalone && checkbox}
               <Show when={!props.standalone && prefix.endsWith('/') ? storageStore.stats?.folderTotals?.[prefix] : undefined}>
                 {(total) => (
                   <span class="storage-folder-totals"
@@ -165,6 +173,14 @@ const FileList: Component<FileListProps> = (props) => {
       <For each={props.displayedItems().objects}>
         {(obj) => {
           const name = getFileName(obj.key);
+          const checkbox = selectionBox(`f:${obj.key}`, name, () => props.selectedKeySet().has(obj.key));
+          const openFile = (event: MouseEvent) => {
+            if (props.selectionModeEnabled()) {
+              props.applySelection(`f:${obj.key}`, event.shiftKey);
+            } else {
+              window.open(getViewUrl(obj.key), '_blank', 'noopener,noreferrer');
+            }
+          };
           return (
             <div
               class="storage-item storage-item--file"
@@ -172,37 +188,27 @@ const FileList: Component<FileListProps> = (props) => {
               classList={{ 'storage-item--selected': props.selectedKeySet().has(obj.key) }}
               draggable="true"
               onDragStart={(e) => props.handleFileDragStart(obj.key, e)}
+              onClick={(event) => { if (props.standalone && props.selectionModeEnabled()) openFile(event); }}
             >
-              <Show when={props.selectionModeEnabled()}>
-                <input
-                  type="checkbox"
-                  class="storage-item-checkbox"
-                  checked={props.selectedKeySet().has(obj.key)}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    props.applySelection(`f:${obj.key}`, e.shiftKey);
-                  }}
-                />
-              </Show>
+              {!props.standalone && checkbox}
               <Icon path={mdiFileDocumentOutline} size={props.standalone ? 19 : 16} class="storage-item-icon"
                 aria-label={props.standalone ? getFileIcon(name).label : undefined} />
-              <span
-                ref={revealOverflow}
-                class="storage-item-name"
-                title={props.standalone ? name : undefined}
-                onClick={(e) => {
-                  if (props.selectionModeEnabled()) {
-                    props.applySelection(`f:${obj.key}`, e.shiftKey);
-                  } else {
-                    // Open the file inline in a new browser tab (view) instead of
-                    // forcing a download. The view URL serves it with an XSS-safe
-                    // Content-Type + nosniff (src/routes/storage/download.ts).
-                    window.open(getViewUrl(obj.key), '_blank', 'noopener,noreferrer');
-                  }
-                }}
-              >{name}</span>
-              <span class="storage-item-size">{formatSize(obj.size, props.standalone ? 1 : 2)}</span>
-              <Show when={props.standalone}><span class="storage-item-modified">{formatLastModified(obj.lastModified)}</span></Show>
+              <Show when={props.standalone} fallback={
+                <>
+                  <span ref={revealOverflow} class="storage-item-name" onClick={openFile}>{name}</span>
+                  <span class="storage-item-size">{formatSize(obj.size)}</span>
+                </>
+              }>
+                <button type="button" ref={revealOverflow} class="storage-item-name" title={name}
+                  tabIndex={props.selectionModeEnabled() ? -1 : 0}
+                  onClick={(event) => { if (!props.selectionModeEnabled()) openFile(event); }}
+                >{name}</button>
+                <span class="storage-item-details">
+                  <span class="storage-item-size">{formatSize(obj.size, 1)}</span>
+                  <span class="storage-item-modified">{formatLastModified(obj.lastModified)}</span>
+                </span>
+                {checkbox}
+              </Show>
             </div>
           );
         }}

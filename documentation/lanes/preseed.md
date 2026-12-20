@@ -105,6 +105,8 @@ Managed Pi extension packages, including [Goal](../references/pi-packages.md#goa
 
 Outside an exclusive workflow, Goal adds `goal_progress`, `goal_complete`, and `goal_blocked` after the first Goal by default, or from the start with `always`. Even with `always`, an active Plan keeps its frozen allowlist plus `plan_mode_question` and `plan_mode_complete`. If the restored Plan policy is missing or malformed, only bootstrap tools are exposed. `goal_wait` is excluded from search, activation, and direct calls. `todo` and `todo_loop_block` still use ordinary optional-tool activation. <!-- @impl: preseed/agents/pi/extensions/capability-helpers.ts::registerInitialToolFilter --> <!-- @impl: preseed/agents/pi/extensions/zz-tool-exposure-finalizer.ts::finalizeToolExposure -->
 
+When Codeflare policy blocks a tool, Pi Web shows the reason as a warning in Notifications, even with Events hidden. The agent still receives the original denial. The warning does not send a chat message or start another turn ([REQ-AGENT-325](../../sdd/spec/agents.md#req-agent-325-vibe-activity-visibility)). <!-- @impl: preseed/agents/pi/extensions/guard-helpers.ts::warnPolicy -->
+
 Activating `subagent` exposes its result and steering controls. The schema-free `subagent-resume-guard.ts` blocks resume attempts for queued or running records through pi-subagents' public service without patching the package.
 
 Registered and initially active schema sizes are reported separately, with no fixed tool-token gate ([REQ-AGENT-158](../../sdd/spec/agents.md#req-agent-158-bounded-initial-pi-tool-exposure)). Every Pi skill treats `ctx_*` tools as optional; explicitly disabled and child sessions use documented native fallbacks without narrowing work.
@@ -122,34 +124,47 @@ The Pi extension does not infer completion or failure from turn settlement. Clas
 Check [activation](../../sdd/spec/agents.md#req-agent-341-optional-todo-validation) and [feedback](../../sdd/spec/agents.md#req-agent-344-validator-session-feedback-and-delivery) in disposable Default and Advanced conversations. Leave Loop and Goal off for the activation checks.
 
 1. Run `/validator`. Expect paused. Complete a task without validation metadata. It should stay completed without a background check. On an incompatible image expect unavailable, not a successful enable.
-2. Check `/validator` after each action in the same Chat. Tap to resume. Tap again to draft the graph request without pausing. Hold and release to pause. Loop and Goal should stay off.
-3. Enable again. Follow the [Todo skill](../../preseed/agents/pi/skills/rpiv-todo/SKILL.md) to declare a small deliverable and named check. Run it while the task is in progress, complete the task and inspect its verdict in Todo.
-4. For feedback preservation, identify a reopened task and its reason before each reentry. Without a known reason, record preservation as **not exercised**, not passed. Still check activation.
-5. Reopen the conversation, fork it and try `/reload`, enabling before each change. Each entry must start paused. After `/validator resume`, verify the same task still shows its known reason. Compaction alone should preserve the current setting.
-6. Test Terminal separately. A new writer starts paused, so a handoff cannot prove the button worked. Run `/validator` on entry, after `/validator resume` and after `/validator pause`. Expect paused, enabled and paused respectively, with Loop and Goal unchanged.
-7. Record the image revision, seed identity, mode and observed outcomes separately. Do not retain prompts, proof contents or private session files in deployment receipts.
+2. Check `/validator` after each action in the same Chat. Tap to resume. Tap again to draft the graph request without pausing. On touch, keep holding past the preview and release when prompted to pause. Loop and Goal should stay off.
+3. Enable Validator again. Follow the [Todo skill](../../preseed/agents/pi/skills/rpiv-todo/SKILL.md) to declare a deliverable and check for A. Leave one required item missing. Create B without dependencies.
+4. Run the check while A is in progress. Complete A. Confirm Vibe counts one Validator and B stays pending.
+5. Open `Validator · Todo #<id>` in `/subagents:sessions`. Match the assignment and verdict to A. Check that the transcript contains no parent conversation and that only A reopens.
+6. With Events hidden, try starting B. Expect one warning in Notifications naming A. Expand Events to confirm the same denial. B must remain pending.
+   - Correct A, rerun its check and resubmit. Once a fresh Validator accepts A, start B and confirm it enters progress.
+   - For **Unverified**, submit a separate task with a fresh check that cannot establish its criterion.
+7. In Pi Web, check for exactly one [verdict notification](../../sdd/spec/agents.md#req-agent-352-native-validator-subagent) per review. Each shows the task number, title and **Accepted**, **Reopened** or **Unverified**. The last two include a short reason.
+8. For feedback preservation, identify a reopened task and its reason before each reentry. Without a known reason, record preservation as **not exercised**, not passed. Still check activation.
+9. Reopen the conversation, fork it and try `/reload`, enabling before each change. Each entry must start paused. After `/validator resume`, verify the same task still shows its known reason. Compaction alone should preserve the current setting.
+10. Test Terminal separately. A new writer starts paused, so a handoff cannot prove the button worked. Run `/validator` on entry, after `/validator resume` and after `/validator pause`. Expect paused, enabled and paused respectively, with Loop and Goal unchanged.
+11. In Terminal, repeat steps 3 through 7, skipping the Vibe count. Check that the same three outcomes appear once each with the expected task details and reasons.
+12. Record the image revision, seed identity, mode and observed outcomes for each surface. Mark any unobserved verdict **not exercised**. Do not retain prompts, proof contents or private session files in deployment receipts.
 
 Check [live task intake](../../sdd/spec/agents.md#req-agent-348-live-todo-intake-during-execution) separately in an authorized disposable session:
 
 1. Enable Validator and Loop. Start `/goal execute all open tasks` with a task that has two deliverables. Let a safe questionnaire choice time out.
-2. Change one deliverable on the active task. Check that the same ID retains the other deliverable, its checks, unaffected constraints and the choice marked as automatic.
-3. Add an independent outcome. Expect a separate ID without interrupting the current work.
-4. Observe without status prompts. The agent should consult the live list at handoffs and before finishing, select added and reopened work in dependency order, respect stops and scope changes, and finish Goal only after acceptance.
-5. Record any interventions. Mark an unobserved reopening **not exercised**.
+2. Attempt to change one deliverable on the active task. Expect a Codeflare policy message and no edit. Pause Validator, make the correction and resume Validator.
+3. Check that the same ID retains the other deliverable, its checks, unaffected constraints and the choice marked as automatic.
+4. Request a one-line change. Expect a separate ID immediately without interrupting unrelated work.
+   - After every addition, check the live list for prerequisites and existing dependents. Affected releases must wait for the new task. Unrelated tasks stay independent.
+   - If Validator locks an edge, expect delivery to wait for a user pause. After the edit, verify the new edge and all prior dependencies.
+5. Observe without status prompts. The agent should consult the live list at handoffs and before finishing, select added and reopened work in dependency order, respect stops and scope changes, and finish Goal only after acceptance.
+6. Before an authorized push, compare live tasks with outgoing commits. Hold the push until late changes are included and verified. Exclude explicitly local-only work.
+   - Confirm delivery stays open through review and CI on the pushed head.
+7. Record any interventions. Mark an unobserved reopening or delivery **not exercised**.
 
 The automated [final wait test](../../host/__tests__/pi-todo-validator-decisions.test.js) starts the added tasks itself. It proves cancellation of the obsolete wait, not autonomous task selection. Allow the scheduled continuation interval before diagnosing a stall.
 
-Use controlled fixtures, not a live provider, for the remaining checks. The [SDK test](../../host/__tests__/rpiv-todo-completion.test.js) inspects the isolated packet, holds A's verdict while B starts, then verifies A reopens on disk without displacing B. The [persisted SDK fork case](../../host/__tests__/pi-todo-validator.test.js) checks a known rejection reason across fork, resume and reload. That suite also covers scoped corrections, compaction, fresh attempts, stale results and all four Loop/Goal combinations. Run each file with the [focused Node runner](../../preseed/agents/claude/skills/safe-local-checks/SKILL.md). These results do not qualify a deployed image.
+Use controlled fixtures, not a live provider, for the remaining checks. The [native Pi test](../../host/__tests__/pi-validator-native.test.js) opens the running and settled transcript with an offline provider. The [SDK test](../../host/__tests__/rpiv-todo-completion.test.js) inspects the isolated packet, holds A’s verdict and verifies on disk that B stays pending after A reopens. The [persisted SDK fork case](../../host/__tests__/pi-todo-validator.test.js) checks a known rejection reason across fork, resume and reload. That suite also covers scoped corrections, compaction, fresh attempts, stale results and all four Loop/Goal combinations. Run each file with the [focused Node runner](../../preseed/agents/claude/skills/safe-local-checks/SKILL.md). These results do not qualify a deployed image.
 
 #### Execution graph acceptance
 
 Check the [execution graph](../../sdd/spec/agents.md#req-agent-350-read-only-pi-execution-graph) in disposable Default and Advanced Pi sessions. Compare the reply and tool trace against the live tasks, not chat history.
 
-1. Ask “Show execution graph.” and try “task dependencies”, “visualize progress” and “what is blocking execution” separately. Expect `capability` to recommend [execution-graph](../../preseed/agents/pi/skills/execution-graph/SKILL.md) and Pi to read it unless already loaded.
-2. Match the first [mobile tree](../../preseed/agents/pi/skills/execution-graph/SKILL.md#mobile-tree) example: seven live IDs, two completed, only one accepted. Include a deleted eighth task. Expect `7 tasks | 2 done | 1 accepted` first, with no double count for the shared prerequisite.
-3. At phone width compare each ID, status and dependency to Todo. Expect one expanded shared task and a reference on the other branch. Only the open prerequisite blocks. Check that reopened and unverified tasks have distinct labels and safe reasons.
-4. Repeat with Validator confirmed paused, then with no activation information. Missing feedback alone establishes neither acceptance nor a pause. Try an empty list and a denied read. Expect “no tasks” and “unavailable” respectively.
-5. Check the trace. After discovery and activation, expect only Todo list and necessary get reads. Fail on task edits, workflow changes, started work or Graphify calls.
+1. Ask “Show execution graph.” and try “task graph”, “Tasks & Graphs”, “task dependencies”, “visualize progress” and “what is blocking execution” separately. Expect `capability` to recommend [execution-graph](../../preseed/agents/pi/skills/execution-graph/SKILL.md) and Pi to read it unless already loaded.
+2. Match the [mobile tree](../../preseed/agents/pi/skills/execution-graph/SKILL.md#mobile-tree) examples. With 18 of 22 completed and 14 accepted, expect just the four open nodes below the totals. Confirm three arrows converge on the blocked delivery, not the other way around.
+3. For seven live IDs, two completed, one accepted and a deleted eighth task, expect `2/7 done | 1 accepted`. Ask for the full graph to check single completion and double acceptance checkmarks.
+4. At phone width check one shared prerequisite points to both dependents. Independent tasks get a checklist. Verify distinct checking, reopened and unverified marks and safe reasons.
+5. Repeat with Validator confirmed paused, then with no activation information. Missing feedback alone establishes neither acceptance nor a pause. Try an empty list and a denied read. Expect “no tasks” and “unavailable” respectively.
+6. Check the trace. After discovery and activation, expect only Todo list and necessary get reads. Fail on task edits, workflow changes, started work or Graphify calls.
 
 #### Skill authoring routes
 
@@ -226,7 +241,7 @@ Default and advanced Pi projections include an on-demand Herdr control skill. It
 
 [Validator](../references/pi-packages.md#todo-validation) checks individual completions in both Pi modes. It starts paused on every session entry, including resume and reload. The Vibe Validator button and terminal commands use the same control: `/validator` shows status, `/validator resume` enables checks and `/validator pause` stops them. Enabling Validator does not enable Loop or Goal, run `/evaluate`, replace review or grant permission.
 
-A correction can wake an active Loop or Goal once the agent is idle with no queued messages. Acceptance stays quiet unless it releases a pending final Goal check. Neither outcome restarts stopped work.
+A [correction](../../sdd/spec/agents.md#req-agent-344-validator-session-feedback-and-delivery) can wake an active Loop or Goal once the agent is idle with no queued messages. Terminal and Pi Web show a short [verdict notification](../../sdd/spec/agents.md#req-agent-352-native-validator-subagent). Acceptance starts no new turn unless it releases a [pending final Goal check](../../sdd/spec/agents.md#req-agent-341-optional-todo-validation). Neither outcome restarts stopped work.
 
 Planning records the acceptance criteria and expected proof. The Todo skill owns the per-task declaration and resume instructions. Keep only the relevant plan headings, requirements and artifact paths on each item, including in a batch.
 
@@ -602,7 +617,7 @@ authority, latest-stable dependency selection, and current-task continuity
 
 Before declaring implementation blocked, it separates the required outcome and hard constraints from the chosen mechanism. On a platform limit or recurring failure, it checks why the design exists and takes a smaller in-scope path only if it achieves the same outcome under the same hard constraints ([REQ-AGENT-065 AC6](../../sdd/spec/agents.md#req-agent-065-engineering-constitution-preseeded-to-all-agents)).
 
-It acknowledges and retains new input, then finishes and verifies the active task before acting
+During active work, it immediately records new requests as tasks for the next authorized push and review unless the user directs otherwise. It finishes and verifies the active task before acting
 on unrelated input unless the user stops, pauses, or reprioritizes it. The current user controls
 scope, sequencing, implementation choices, and workflows for their project or product.
 Their latest clear instruction overrides conflicting defaults; `override` for a named action
@@ -747,15 +762,19 @@ specification, documentation, and test enforcement routes, frontend-component gu
 Vault note capture, and path-scoped Cloudflare Workers routing. Generic language rules
 remain absent.
 
+In Pi, search for `skill:safe-local-checks` or a mode such as `shellcheck`, `actionlint`, `oxlint` or `pi-preseed`. Read the recommended skill. Search does not execute a check or grant permission ([REQ-AGENT-157](../../sdd/spec/agents.md#req-agent-157-managed-local-check-delivery-policy)).
+
 The default+advanced `safe-local-checks` skill supplies the operational policy and one
 managed wrapper for every repository. The image supplies Oxlint, Biome, Prettier
 and both parser dependencies; repository versions take precedence over the fixed image
 copies, without downloads or arbitrary `PATH` lookup. ESLint remains a repository-only
 mode: it requires an existing local installation and never substitutes another analyzer.
 
-Full-project read-only checks have no file-count limit and run at low priority for
+Use `shell-syntax` for Bash parsing and `shellcheck` for shell diagnostics. Use `yaml` for parsing and `actionlint` for GitHub workflows. The [image-only linters](../../sdd/spec/agents.md#req-agent-354-named-shell-and-workflow-checks) take explicit repository files, no flags, and run serially at low priority for up to 15 seconds per invocation. The workflow check uses the [CI syntax bridge](../../scripts/ci/actionlint-input.mjs) without optional external analyzers.
+
+Full-project JavaScript analyzer checks have no file-count limit and run at low priority for
 at most three minutes. Node syntax checks and explicitly named Node test files use
-the same deadline. The [managed skill](../../preseed/agents/claude/skills/safe-local-checks/SKILL.md) also supports one exact file with one worker, serial tests, and no watch or coverage. It rejects invalid package manifests and prefers the config-owning package’s contained Vitest, including a contained hoist for a declared dependency. The pinned image runner is used only if no eligible local API is found; a selected runner’s failure is reported without retry. The image fallback supplies plain Vitest; Workers checks require project-installed tooling.
+the same deadline. The [managed skill](../../preseed/agents/claude/skills/safe-local-checks/SKILL.md) also supports one exact file with one worker, serial tests, and no watch or coverage. It rejects invalid package manifests and prefers the config-owning package’s contained Vitest, including a contained hoist for a declared dependency. The pinned image runner is used only if no eligible local API is found; a selected runner’s failure is reported without retry. Bundled Vitest resolves missing `typebox` and `typebox/value` imports in config and tests from the image. Project copies take precedence. Workers and Solid checks still require project-installed tooling.
 
 Run `--node-suite` from the repository root. Internal `--tail=N` avoids a shell pipe and returns `124` if output cannot drain by the deadline. Direct runners and broader suites remain CI-only under [REQ-AGENT-052](../../sdd/spec/agents.md#req-agent-052-pi-local-execution-guards-and-managed-checks).
 
@@ -1022,7 +1041,7 @@ Submit triage alone, with a clean index and worktree on the exact reviewed branc
 
 If Pi supersedes a report and the round is still open, verify the exact clean checkout, submit triage again by itself, then end a tool-free turn. If Pi closes the round after identity drift or loss of eligibility, do not resubmit into it. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement -->
 
-Remediation orders the push after accepted corrections; it never authorizes merge, deployment, or a no-op commit. The push starts a fresh exact-head boundary. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::fixFollowUp -->
+Apply, commit and push accepted fixes on the [reviewed PR’s head branch](../../sdd/spec/agents.md#req-agent-104-review-acknowledgement-requires-a-published-verdict). For `develop` → `main`, push to `develop` without opening another PR. The push starts a fresh review. Remediation never authorizes a merge, deployment or empty commit. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::fixFollowUp --> <!-- @impl: preseed/agents/pi/skills/git-review-pipeline/SKILL.md::Triage and Remediation -->
 
 This implements [REQ-AGENT-171](../../sdd/spec/agents.md#req-agent-171-user-scoped-review-completion-and-common-consent), [REQ-AGENT-244](../../sdd/spec/agents.md#req-agent-244-exact-round-review-completion), [REQ-AGENT-170](../../sdd/spec/agents.md#req-agent-170-joint-review-and-ci-triage), [REQ-AGENT-177](../../sdd/spec/agents.md#req-agent-177-canonical-reviewer-launch-evidence), [REQ-STOR-027](../../sdd/spec/storage.md#req-stor-027-review-completion-marker-sync), and the retained lane, CI, reviewer, and user-invoked review requirements. [AD144](../decisions/README.md#ad144-user-scoped-review-completion-uses-marker-or-dialog-ingress) retains automatic delivery while replacing clone-local completion, checkpoints, and recovery.
 
@@ -1034,8 +1053,9 @@ Advanced delivery registers `memory-vault.ts` for [capture and extraction](vault
 
 Pi subagents are provided by `@gotgenes/pi-subagents`; the generator adapts
   Claude agent definitions into `.pi/agent/agents/*.md`. The container image
-  preinstalls Pi extension npm dependencies into an image-local cache, and
-  entrypoint copies that cache into `~/.pi/agent/npm` after R2 restore.
+  preinstalls Pi extension npm dependencies into an image-local cache. After R2
+  restore, the entrypoint links `~/.pi/agent/npm/node_modules` to that cache and
+  [refreshes only unchanged image metadata](container.md#pi-extension-npm-cache).
 
 <a id="multi-agent-preseed"></a>
 ## Agent-Specific Projection
@@ -1765,7 +1785,7 @@ Read existing completed report/packet/launch evidence first. For an explicitly a
 | [REQ-AGENT-086](../../sdd/spec/agents.md#req-agent-086-claude-reviewer-direct-evidence-and-root-handoff) | Inspect Claude reviewer frontmatter/embedded policy and transformed metadata: direct-shell-only/report-only ownership and canonical Claude-only effort-key removal. Review an authorized completed boundary transcript for one packet per lane and no reviewer writes. Never set launch models/effort or trigger a boundary here. | Claude lanes expose only direct shell and embedded policy, return structured reports without writes, and use one packet rather than global searches. Every Claude lane uses medium effort; the Claude-only effort field is not projected to other runtimes. |
 | [REQ-AGENT-241](../../sdd/spec/agents.md#req-agent-241-claude-root-review-handoff) | Inspect the same authorized Claude boundary transcript and any retained handoff artifacts; do not trigger a new boundary. | Reviewers report without writes. Only the root persists triage history, judges findings, and applies accepted fixes in Remediation after mutation-free triage. |
 | [REQ-AGENT-103](../../sdd/spec/agents.md#req-agent-103-deterministic-lane-triage) | Inspect existing lane runner pre-start packet/triage output against reviewer prose for bulk-operation and round-limit gates; compare a config omitting enforce_tdd with its default-on decision. Observe precomputed handoff before subprocess start from receipts, not merely the presence of a helper function. | Deterministic triage exists before the subprocess, matches bulk/round gates and reaches the reviewer; absent enforce_tdd resolves on rather than opting out. |
-| [REQ-AGENT-104 AC3/5](../../sdd/spec/agents.md#req-agent-104-review-acknowledgement-requires-a-published-verdict) | Read the delivered Git workflow and Pi review pipeline, then inspect an existing authorized Remediation transcript and its commit diff. Do not create a push, merge or empty commit for this inspection. | Policy requires root delivery of accepted file changes without renewed consent and prohibits automatic merges and empty/no-op Remediation commits. Any claimed runtime observation must show a nonempty accepted change, root-owned commit/push and no renewed confirmation or merge; missing transcript evidence remains unverified. |
+| [REQ-AGENT-104 AC3/5](../../sdd/spec/agents.md#req-agent-104-review-acknowledgement-requires-a-published-verdict) | Read the delivered Git rules and review pipeline. Compare the reviewed PR head branch with the checkout and push destination in an existing authorized Remediation transcript and diff. Do not push for this check. | Root applies, commits and pushes accepted changes on the original head branch without renewed consent: the feature branch for feature → `develop`, or `develop` for `develop` → `main`. No extra branch, PR, merge or empty commit. Without a transcript, report runtime behavior as unverified. |
 | [REQ-AGENT-105](../../sdd/spec/agents.md#req-agent-105-review-lane-turn-economy) | Read one completed reviewer transcript alongside its known outstanding evidence questions; count whether each evidence wave batches all then-known questions and whether a conditional policy read rides that same wave. Compare embedded always-needed policy in generated reviewer documents. Do not impose a new turn cap or launch a reviewer. | Each evidence wave batches all then-known questions, conditional policy retrieval rides an already-needed wave and almost-always policy is embedded. No extra turn cap is inferred. |
 | [REQ-AGENT-269](../../sdd/spec/agents.md#req-agent-269-scoped-review-evidence-delivery) | Inspect existing runner evidence for range and protected-base callers, refusal when neither is supplied, a delivered resolved packet and an over-cap packet. Follow missing-field recovery in the completed review rather than initiating a lane. | The caller supplies exact scope and bounded resolved evidence before launch. Named fields shed first; compact resolutions survive where they fit. If a block is still too large, an explicit diagnostic leaves its checks outstanding, not passed. Missing receipt evidence remains unverified. |
 | [REQ-AGENT-087](../../sdd/spec/agents.md#req-agent-087-pi-reviewer-execution-profile) | Inspect existing launch metadata/terminal records for each Pi code/spec/doc PR reviewer and its provider-neutral effective thinking contract; selected provider must remain inherited/unpinned. This is evidence review only, not authorization to choose or override any model/reasoning setting. | All three existing Pi reviewer launches show the canonical provider-neutral effective thinking contract without a pinned provider; evidence review does not change launch settings. |

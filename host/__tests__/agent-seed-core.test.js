@@ -17,6 +17,29 @@ const generatedPath = join(repoRoot, 'src/lib/agent-seed.generated.ts');
 // deleting the core, restoring import-time generation, or changing generated
 // bytes makes them fail.
 describe('shared agent seed compiler', () => {
+  const hermesTools = [
+    { name: 'memory_search', description: 'Search extended memory store for relevant entries.' },
+    ...['memory_add', 'memory_replace', 'memory_remove'].map(name => ({
+      name, description: 'Save durable information to persistent memory that survives across sessions. Do NOT save task progress.',
+    })),
+    { name: 'session_search', description: 'Search across past Pi coding sessions for relevant conversation context.' },
+    { name: 'skill_manage', description: 'Manage reusable procedures and patterns as Pi-native skills that survive across sessions. After completing a complex task, create a skill. View full content or list.' },
+  ];
+
+  it('REQ-AGENT-096 AC2: distinguishes task lists from managing reusable skills', () => {
+    const tools = [
+      { name: 'todo', description: 'Manage a task list for tracking multi-step progress. Actions: create, update, list, get, delete, clear.' },
+      ...hermesTools,
+    ];
+    for (const query of ['manage my task list', 'tool:manage tasks', 'list tasks']) {
+      assert.deepEqual(searchCapabilities({ query, tools })[0]?.nextAction, { action: 'activate-tool', name: 'todo' }, query);
+    }
+    for (const query of ['manage my skills', 'skill_manage']) {
+      assert.equal(searchCapabilities({ query, tools })[0]?.name, 'skill_manage', query);
+    }
+    assert.deepEqual(searchCapabilities({ query: 'skill:manage my task list', tools }), []);
+  });
+
   it('REQ-MEM-035 AC1/AC6: advanced Pi receives the memory owner and explicit native tool guidance', async () => {
     const { compileAgentSeed } = await import(coreUrl);
     const compiled = await compileAgentSeed({ rootDir: repoRoot });
@@ -92,9 +115,16 @@ describe('shared agent seed compiler', () => {
           { name: 'todo', description: 'Manage a task list for tracking multi-step progress. Actions: create, update (change status/fields/dependencies), list, get, delete, clear.' },
           { name: 'graphify_query', description: 'Run an explicitly requested knowledge graph query.' },
           { name: 'todo_loop_block', description: 'Block execution until a reply or event.' },
+          ...(mode === 'advanced' ? hermesTools : []),
         ];
         const recommend = query => searchCapabilities({ query, tools, skills })[0];
-        for (const query of ['Show execution graph.', 'task dependencies', 'visualize progress',
+        for (const query of ['shellcheck', 'ShellCheck', 'actionlint', 'lint GitHub Actions workflows', 'local lint', 'Vitest', 'Node tests', 'syntax check',
+          'parse YAML', 'parse JSON', 'shell-syntax', 'ts-syntax', 'oxlint', 'eslint', 'prettier', 'biome check', 'lock-consistency', 'pi-preseed', 'node-test']) {
+          assert.deepEqual(recommend(query)?.nextAction, {
+            action: 'read-skill', path: join(root, 'skills/safe-local-checks/SKILL.md'),
+          }, `${mode}: ${query}`);
+        }
+        for (const query of ['Show execution graph.', 'task graph', 'Tasks & Graphs', 'task dependencies', 'visualize progress',
           'what is blocking execution', 'skill:execution-graph', 'Can you show my task dependencies?']) {
           assert.deepEqual(recommend(query)?.nextAction, {
             action: 'read-skill', path: join(root, 'skills/execution-graph/SKILL.md'),
@@ -105,6 +135,9 @@ describe('shared agent seed compiler', () => {
           assert.ok(!search(query).some(match => match.name === 'execution-graph'), `${mode}: ${query}`);
         }
         assert.equal(recommend('manage my task list')?.name, 'todo');
+        assert.equal(recommend('watch CI checks')?.name, 'ci-monitoring');
+        assert.equal(recommend('open pull request')?.name, 'pr-workflow');
+        assert.equal(recommend('tool:actionlint'), undefined);
       }
     } finally {
       await rm(dir, { recursive: true, force: true });
@@ -191,16 +224,15 @@ describe('shared agent seed compiler', () => {
           key: '.pi/agent/skills/planning/SKILL.md', modes: ['default', 'advanced'],
         }]);
       // REQ-AGENT-014/341: Pi discovers one directory entry in each mode, with
-      // its private modules alongside it, not a shadowable subagent definition.
+      // the native Validator role and evidence helper in both profiles.
       for (const mode of ['default', 'advanced']) {
         const delivered = compiled.documents.filter(document => document.modes.includes(mode));
         assert.deepEqual(delivered.map(({ key }) => key)
           .filter(key => key.startsWith('.pi/agent/extensions/todo-validator/')).sort(), [
-          '.pi/agent/extensions/todo-validator/agent.ts',
           '.pi/agent/extensions/todo-validator/index.ts',
           '.pi/agent/extensions/todo-validator/packet.ts',
         ]);
-        assert.ok(!delivered.some(({ key }) => key === '.pi/agent/agents/todo-validator.md'));
+        assert.ok(delivered.some(({ key }) => key === '.pi/agent/agents/todo-validator.md'));
         assert.ok(delivered.some(({ key }) => key === '.pi/agent/skills/rpiv-todo/SKILL.md'));
       }
       const planningNotice = compiled.documents.find(({ key }) => key === '.pi/agent/skills/_licenses/superpowers-MIT.txt');

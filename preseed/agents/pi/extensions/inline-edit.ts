@@ -1,5 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
+import { blockTool } from "./guard-helpers.ts";
 
 export const INLINE_EDIT_COMMAND = "codeflare-inline-edit";
 export const INLINE_EDIT_TOOL = "codeflare_submit_inline_result";
@@ -229,9 +230,9 @@ export default function registerInlineEditMode(pi: ExtensionAPI): void {
     return requestSidebarReasoningSummary(event?.payload);
   });
 
-  pi.on("tool_call", (event: any) => {
+  pi.on("tool_call", (event, ctx) => {
     if (!active || event?.toolName === INLINE_EDIT_TOOL) return;
-    return { block: true, reason: "Native Inline Chat permits only the host-owned result tool" };
+    return blockTool(ctx, "Native Inline Chat permits only the host-owned result tool");
   });
 
   pi.on("agent_settled", restoreTools);

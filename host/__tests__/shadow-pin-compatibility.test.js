@@ -1,0 +1,100 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { parse } from 'yaml';
+
+const root = fileURLToPath(new URL('../..', import.meta.url));
+const { jobs } = parse(readFileSync(join(root, '.github/workflows/bump-shadow-pins.yml'), 'utf8'));
+function run(script, cwd, env) {
+  const PATH = `${cwd}:${dirname(process.execPath)}:/usr/bin:/bin`;
+  return spawnSync('bash', ['-eo', 'pipefail', '-c', script], { cwd, encoding: 'utf8', env: { PATH, ...env } });
+}
+
+test('REQ-OPS-020: failed update jobs identify their own candidate without publishing a successful status', () => {
+  for (const [id, job] of Object.entries(jobs)) {
+    if (id === 'pi-extensions-discover') continue;
+    const report = job.steps.find(step => step.if?.includes('failure()'));
+    assert.ok(report, id);
+    const matrix = job.strategy?.matrix;
+    const member = matrix?.include?.[0] ?? (matrix ? Object.fromEntries(Object.keys(matrix).map(key => [key, '@fixture/component'])) : {});
+    const field = report.env.COMPONENT?.match(/^\$\{\{ matrix\.(\w+) \}\}$/)?.[1];
+    const component = matrix ? member[field] : id;
+    assert.ok(component, id);
+    const result = run(report.run, root, { GITHUB_JOB: id, COMPONENT: member[field] ?? '', VERSION: '2.1.0' });
+    assert.equal(result.status, 1, id);
+    assert.match(result.stdout, /^::error /, id);
+    assert.ok(result.stdout.includes(`${component}@2.1.0`), id);
+  }
+});
+
+for (const name of ['context-mode', 'chrome-devtools-mcp']) {
+  test(`REQ-OPS-020: ${name} rejects an incompatible locked candidate before push`, t => {
+    const cwd = mkdtempSync(join(tmpdir(), 'shadow-patch-'));
+    t.after(() => rmSync(cwd, { recursive: true, force: true }));
+    mkdirSync(join(cwd, 'scripts'));
+    const script = name === 'context-mode' ? 'patch-context-mode-bundles.mjs' : 'patch-chrome-devtools-timeouts.mjs';
+    copyFileSync(join(root, 'scripts', script), join(cwd, 'scripts', script));
+    const write = (path, text) => writeFileSync(join(cwd, path), text);
+    const latest = '9.9.9';
+    // Substitute only the registry install. Run the actual image patchers on disposable package files.
+    writeFileSync(join(cwd, 'npm'), '#!/bin/sh\n[ "$1" = ci ] && [ -z "$GH_TOKEN" ]\n', { mode: 0o755 });
+    for (const tree of ['preseed/npm-tools', 'preseed/agents/pi']) {
+      const target = `${tree}/node_modules/${name}`;
+      mkdirSync(join(cwd, target, 'pi'), { recursive: true });
+      write(`${target}/package.json`, JSON.stringify({ name, version: latest }));
+      if (name === 'context-mode') for (const file of ['cli.mjs', 'server.mjs', 'hook.mjs', 'pi/index.js', 'run.mjs', 'search.mjs']) {
+        if (tree.endsWith('/pi') && file === 'server.mjs') continue;
+        write(`${target}/${file}`, 'export {};');
+      }
+    }
+    const steps = jobs[name].steps;
+    const gate = steps.find(step => step.name === 'Check image patch compatibility');
+    assert.ok(gate);
+    assert.ok(steps.indexOf(gate) < steps.findIndex(step => step.run?.includes('git push ')));
+    const check = () => run(gate.run, cwd, { LAT: latest });
+    const failed = check();
+    assert.notEqual(failed.status, 0);
+    assert.match(failed.stderr, name === 'context-mode' ? /server.mjs not found/ : /Unreviewed Chrome SDK version/);
+    if (name === 'context-mode') {
+      write('preseed/agents/pi/node_modules/context-mode/server.mjs', 'export {};');
+      const passed = check();
+      assert.equal(passed.status, 0, passed.stderr);
+    }
+  });
+}
+
+test('REQ-OPS-020: an unreviewed rclone bump must not qualify against the previous source', () => {
+  const steps = jobs['image-ci-pins'].steps;
+  const gate = steps.find(step => step.name === 'Check rclone patch compatibility');
+  assert.ok(gate);
+  assert.ok(steps.indexOf(gate) < steps.findIndex(step => step.run?.includes('git push ')));
+  const result = run(gate.run, root, { LAT: '1.999.0' });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /rclone 1\.999\.0/);
+});
+
+test('REQ-OPS-020: Pi loader diagnostics fail extension bumps even when Pi exits zero', t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'shadow-load-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const deps = join(cwd, 'preseed/agents/pi/node_modules');
+  mkdirSync(join(deps, '.bin'), { recursive: true });
+  symlinkSync(join(root, 'scripts'), join(cwd, 'scripts'), 'dir');
+  writeFileSync(join(cwd, 'npm'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  writeFileSync(join(deps, '.bin/pi'), '#!/bin/sh\necho "Error: Failed to load extension $3" >&2\nexit 0\n', { mode: 0o755 });
+  for (const [pkg, entry] of Object.entries({
+    'pi-web-access': 'dist/index.js', 'pi-evaluate': 'extensions/evaluate.ts',
+    'pi-open-tui': 'extensions/open-tui/index.ts', '@calesennett/pi-codex-fast': 'extensions/codex-fast.ts',
+  })) {
+    const path = join(deps, pkg, entry);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, 'export default function () {}');
+    const result = run('bash scripts/ci/qualify-pi-extension.sh', cwd, { PKG: pkg, LAT: '2.1.0' });
+    assert.notEqual(result.status, 0, pkg);
+    assert.match(result.stderr, /Pi JITI extension loading failed/);
+    assert.ok(result.stderr.includes(`${pkg}/${entry}`));
+  }
+});

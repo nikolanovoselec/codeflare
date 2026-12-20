@@ -4,7 +4,42 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-20
+
+- REQ-AGENT-095, REQ-AGENT-157, REQ-AGENT-350: Keep local check modes discoverable and distinguish Todo graphs from repository graphs.
+
+- REQ-AGENT-052, REQ-AGENT-157, REQ-AGENT-354: Discover and run ShellCheck and actionlint on named files through the managed wrapper.
+
+- REQ-VAULT-044, REQ-MEM-015: Recover invalid Vault snapshots quietly after a confirmed retryable failure without interrupting an active extraction.
+
 ## 2026-12-19
+
+- REQ-AGENT-200, REQ-AGENT-348: Immediately reconcile prerequisites and dependents on every task addition. Include late requests in the next authorized push and review.
+
+- REQ-OPS-020, REQ-OPS-178: Bump Shadow Pins identifies failed candidates in Actions and checks image patch and Pi loader compatibility before publishing updates.
+
+- REQ-AGENT-325: A Codeflare policy block now appears as a warning in Pi Web Notifications even when Events are hidden.
+
+- REQ-VAULT-033: The Vault status bubble follows the workspace font and UI scale instead of assuming 14 px at the default scale.
+
+- REQ-AGENT-323: With Events hidden, Vibe loads enough earlier history to scroll without waiting for a first swipe.
+
+- REQ-AGENT-350: The live execution graph shows work that needs attention, joins shared dependencies with arrows and summarizes finished work.
+
+- REQ-AGENT-346, REQ-AGENT-320 and REQ-AGENT-351: Vibe splits Tasks & Graphs over two lines. Touch previews explain all four actions and Events. Keep holding Validator until prompted to release for pause.
+
+- REQ-AGENT-353, REQ-AGENT-347, REQ-AGENT-348 and REQ-AGENT-320: Active Validator locks definitions and protects unresolved work. Cleanup includes completed tasks that passed validation or never required it.
+
+- REQ-AGENT-341, REQ-AGENT-293, REQ-AGENT-344, REQ-AGENT-347 and REQ-AGENT-353: Wait for acceptance even for independent tasks in nested calls, keeping Goal active during validation. On resume, repair interrupted work on the same task with fresh proof; superseded findings no longer block progress.
+
+- REQ-AGENT-104: Review fixes stay on the original PR branch. For `develop` → `main`, fixes go directly to `develop` without a second PR.
+- REQ-STOR-267: Delete distinguishes literal `%20` from spaces even in file and folder names at the 1,024-character limit. Failed items stay selected unless you made a newer selection.
+
+- REQ-STOR-016, REQ-STOR-265, REQ-STOR-266 and REQ-STOR-267: in-session Storage shows the path beside the title, labels the toolbar and keeps selections in the footer after blocked or failed downloads. Press Escape or tap outside to dismiss the panel or sheet without a header X.
+
+- REQ-AGENT-271: Pi refreshes the npm manifest and lockfile together on image updates. Editing either file keeps both restored versions.
+
+- REQ-AGENT-341, REQ-AGENT-344, REQ-AGENT-334 and REQ-AGENT-352: Vibe counts each named Todo Validator once, and you can inspect its assignment and verdict in Pi. Terminal and Pi Web show the task and verdict through the same notifications used for Review launch.
 
 - REQ-AGENT-351: tap active Validator to draft a request for the execution graph. Hold to pause. A paused Validator still resumes on tap.
 - REQ-AGENT-350: in either Pi mode, ask for a read-only execution graph to see live Todo progress, blockers and Validator feedback. Shared tasks count once, and completion alone never counts as acceptance.
@@ -125,7 +160,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 - REQ-VAULT-027 AC3: defer pre-call edits while delivery is unresolved or owner history lacks the recorded launch.
 - REQ-VAULT-030 AC2–4: the 30-minute takeover window does not override an unresolved delivery. Rejection preserves the prior attempt; failed rollback blocks delivery, warns and is retried by the running owner.
-- REQ-MEM-015 AC4: memory capture and transcript maintenance can proceed when Vault delivery fails or is deferred.
+- REQ-MEM-049 AC1: memory capture and transcript maintenance can proceed when Vault delivery fails or is deferred.
 - REQ-VAULT-016 AC3 and REQ-VAULT-040 AC1–4: restore untyped node attribution only with direct evidence, and pause unchanged graph failures independently of memory capture.
 
 ## 2026-12-15: Recover saved evidence and drain Vault deltas

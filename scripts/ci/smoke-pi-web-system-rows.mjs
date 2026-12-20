@@ -1829,17 +1829,37 @@ try {
     const storage = doc.body.appendChild(doc.createElement('aside'));
     storage.className = 'storage-panel open';
     storage.style.cssText = 'max-height:300px;transition:none;animation:none';
-    storage.innerHTML = '<header class="storage-panel-header">Storage</header>'
-      + '<div class="storage-panel-content"><div class="storage-browser"><div class="storage-browser-header">'
-      + '<nav class="storage-breadcrumbs">Uploads</nav><div class="storage-actions"><button class="storage-icon-btn">+</button></div></div>'
-      + '<div class="storage-drop-zone"></div></div></div>';
+    // REQ-STOR-016/265: measure the production styles with the same labels and
+    // selection states exercised through the Solid controls in StorageBrowser.test.
+    const icon = '<svg width="19" height="19" aria-hidden="true"></svg>';
+    const actions = ['Sync now', 'Hidden', 'Select', 'New folder', 'Upload', 'Refresh'];
+    storage.innerHTML = '<style>:where(.storage-panel *){box-sizing:border-box;margin:0;padding:0;font-family:inherit;scrollbar-width:thin}'
+      + ':where(.storage-panel button){font-size:inherit;color:inherit;background:none;border:0}</style>'
+      + '<div class="storage-browser"><header class="storage-panel-header"><h2 class="storage-panel-title">' + icon + 'Storage</h2>'
+      + '<button class="storage-icon-btn">↑</button><nav class="storage-breadcrumbs"><button class="breadcrumb-item">Uploads</button></nav></header>'
+      + '<div class="storage-browser-header"><div class="storage-actions">'
+      + actions.map(label => '<button class="storage-icon-btn">' + icon + '<span>' + label + '</span></button>').join('')
+      + '</div></div><div class="storage-drop-zone"></div></div>';
     const zone = storage.querySelector('.storage-drop-zone');
     const toolbar = storage.querySelector('.storage-actions');
-    const file = '<div class="storage-item storage-item--file"><span class="storage-item-name">Getting Started.md</span>'
-      + '<span class="storage-item-size">4.8 KB</span><span class="storage-item-modified">Nov 6</span></div>';
+    const controls = storage.querySelector('.storage-browser-header');
+    const box = element => element.getBoundingClientRect();
+    const inside = (child, parent) => {
+      const rect = box(child), bounds = box(parent);
+      return rect.height > 0 && rect.width > 0 && rect.top >= bounds.top - 1 && rect.bottom <= bounds.bottom + 1
+        && rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1;
+    };
+    const file = '<div class="storage-item storage-item--file"><svg class="storage-item-icon" width="19" height="19"></svg>'
+      + '<button class="storage-item-name">Getting Started.md</button>'
+      + '<span class="storage-item-details"><span class="storage-item-size">4.8 KB</span><span class="storage-item-modified">Nov 6</span></span></div>';
     zone.innerHTML = file;
-    const sizes = Array.from(zone.firstElementChild.children, cell => doc.defaultView.getComputedStyle(cell).fontSize);
-    if (new Set(sizes).size !== 1) throw Error(width + ': Storage filename, size and date must use the same text size: ' + sizes);
+    const cells = [...zone.querySelectorAll('.storage-item-name, .storage-item-size, .storage-item-modified')];
+    const sizes = cells.map(cell => doc.defaultView.getComputedStyle(cell).fontSize);
+    const [name, size, date] = cells.map(box);
+    if (new Set(sizes).size !== 1 || !cells.every(cell => inside(cell, zone)) || name.bottom > size.top + 1
+        || size.right > date.left || Math.abs(size.top - date.top) > 1) {
+      throw Error(width + ': Storage needs a matching size and date beneath the filename: ' + sizes);
+    }
     const small = storage.offsetHeight;
     zone.innerHTML = file.repeat(30);
     const top = toolbar.getBoundingClientRect().top;
@@ -1862,15 +1882,75 @@ try {
       }
       storage.style.removeProperty('height');
     }
+    const resizeStorage = height => {
+      storage.style.maxHeight = height + 'px';
+      storage.style.setProperty('--storage-available', height + 'px');
+    };
+    resizeStorage(480);
+    const surface = doc.defaultView.getComputedStyle(storage.querySelector('.storage-browser'));
+    if (parseFloat(surface.borderLeftWidth) || parseFloat(surface.borderRightWidth) || surface.boxShadow !== 'none'
+        || Math.abs(box(storage).width - (width <= 640 ? width : 468)) > 1) {
+      throw Error(width + ': expected one flat Storage surface at the panel or sheet width');
+    }
+    const title = storage.querySelector('.storage-panel-title');
+    const crumb = storage.querySelector('.breadcrumb-item');
+    if (!inside(crumb, storage) || box(crumb).left < box(title).right || box(crumb).top >= box(title).bottom
+        || box(crumb).bottom <= box(title).top || box(crumb).bottom > box(toolbar).top) {
+      throw Error(width + ': current folder must fit beside Storage above the actions');
+    }
+    for (const button of toolbar.children) {
+      const label = button.querySelector('span');
+      if (!inside(button, controls) || !inside(label, button) || label.scrollWidth > button.clientWidth + 1
+          || Math.abs(box(button).top - box(toolbar.firstElementChild).top) > 1
+          || box(button.querySelector('svg')).bottom > box(label).top + 1) {
+        throw Error(width + ': clipped or misplaced Storage toolbar label: ' + label.textContent);
+      }
+    }
+    const checkbox = '<input type="checkbox" class="storage-item-checkbox">';
+    const selectable = file.replace('</div>', checkbox + '</div>');
+    const photo = selectable.replace('Getting Started.md', 'Screenshot_20261218_112743_Samsung Browser.jpg');
+    const folder = '<div class="storage-item storage-item--folder"><button class="storage-item-name">Reports</button>'
+      + '<span class="storage-item-folder-meta">~/Uploads/Reports</span>' + checkbox + '</div>';
+    zone.innerHTML = folder + photo + selectable.repeat(30);
+    zone.scrollTop = 0;
+    const firstBoxes = [...zone.querySelectorAll('input')].slice(0, 2);
+    for (const check of firstBoxes) {
+      check.checked = true;
+      check.parentElement.classList.add('storage-item--selected');
+    }
+    const footer = doc.createElement('footer');
+    footer.className = 'storage-selection-footer';
+    footer.innerHTML = '<span role="status">2 selected</span><button class="storage-action-btn storage-action-btn--download">' + icon + '<span>Download</span></button>'
+      + '<button class="storage-action-btn storage-action-btn--delete">' + icon + '<span>Delete</span></button>';
+    zone.after(footer);
+    const [count, download, remove] = footer.children;
+    function checkFooter() {
+      if (!inside(footer, storage) || box(zone).bottom > box(footer).top + 1
+          || box(count).right > box(download).left || box(download).right > box(remove).left
+          || [count, download, remove].some(item => !inside(item, footer) || item.scrollWidth > item.clientWidth + 1
+            || Math.abs(box(item).top + box(item).bottom - box(count).top - box(count).bottom) > 2)) {
+        throw Error(width + ': selected count, Download and Delete must fit together below the list');
+      }
+    }
+    checkFooter();
+    for (const check of firstBoxes) {
+      const row = check.parentElement;
+      if (!inside(check, zone) || !inside(check, row) || Math.abs(box(check).right - box(firstBoxes[0]).right) > 1
+          || [...row.querySelectorAll('span, button')].some(cell => !inside(cell, row) || box(cell).right > box(check).left)) {
+        throw Error(width + ': long names and metadata must leave the right-hand checkbox reachable');
+      }
+    }
+    const footerTop = box(footer).top;
+    const toolbarTop = box(toolbar).top;
+    zone.scrollTop = zone.scrollHeight;
+    checkFooter();
+    if (!zone.scrollTop || box(footer).top !== footerTop || box(toolbar).top !== toolbarTop || !inside(zone.lastElementChild, zone)) {
+      throw Error(width + ': scrolling to the last file moved Storage actions or obscured the file');
+    }
     storage.style.width = '360px';
-    storage.style.maxHeight = '184px';
-    storage.style.setProperty('--storage-available', '184px');
-    const controls = storage.querySelector('.storage-browser-header');
-    controls.innerHTML = '<button class="storage-icon-btn">Up</button><nav class="storage-breadcrumbs"><button>Uploads</button></nav>'
-      + '<div class="storage-actions">' + '<button class="storage-icon-btn">+</button>'.repeat(6)
-      + '<button class="storage-action-btn">Delete 1</button><button class="storage-action-btn">Download 1</button></div>'
-      + '<div class="storage-sync-notice storage-sync-notice--error" role="status">Sync failed. If local disk is full, free local space, then click the cloud Sync now button to retry. Deleting only from R2 does not immediately free local disk space.</div>';
-    zone.innerHTML = file.repeat(30);
+    // Leave room for the extra action row while still forcing the notice to scroll.
+    resizeStorage(248);
+    controls.insertAdjacentHTML('beforeend', '<div class="storage-sync-notice storage-sync-notice--error" role="status">Sync failed. If local disk is full, free local space, then click the cloud Sync now button to retry. Deleting only from R2 does not immediately free local disk space.</div>');
     const notice = controls.querySelector('[role="status"]');
     const controlTop = controls.getBoundingClientRect().top;
     controls.scrollTop = controls.scrollHeight;
@@ -1879,48 +1959,42 @@ try {
     }
     controls.scrollTop += notice.getBoundingClientRect().top - controlTop;
     if (notice.getBoundingClientRect().top < controlTop - 1) throw Error(width + ': sync error start unreachable');
-    const selection = controls.querySelector('.storage-action-btn');
-    controls.scrollTop += selection.getBoundingClientRect().top - controlTop - 2;
-    for (const action of controls.querySelectorAll('.storage-action-btn')) {
-      const rect = action.getBoundingClientRect();
-      if (rect.top < controlTop - 1 || rect.bottom > controls.getBoundingClientRect().bottom + 1) {
-        throw Error(width + ': selection action clipped in a short pane');
-      }
-    }
+    checkFooter();
     zone.scrollTop = zone.scrollHeight;
-    if (storage.offsetHeight > 184 || zone.clientHeight < 44 || !zone.scrollTop
+    if (storage.offsetHeight > 248 || zone.clientHeight < 44 || !zone.scrollTop
         || controls.getBoundingClientRect().top !== controlTop
-        || zone.lastElementChild.getBoundingClientRect().bottom > storage.getBoundingClientRect().bottom + 1) {
+        || box(zone.lastElementChild).bottom > box(footer).top + 1) {
       throw Error(width + ': short Storage pane must keep the last file reachable');
     }
     // A keyboard can leave less room than the title, controls and one file.
-    const resizeStorage = height => {
-      storage.style.maxHeight = height + 'px';
-      storage.style.setProperty('--storage-available', height + 'px');
-    };
-    resizeStorage(104);
-    controls.scrollTop += selection.getBoundingClientRect().top - controls.getBoundingClientRect().top - 1;
-    storage.scrollTop += controls.getBoundingClientRect().top - storage.getBoundingClientRect().top - 2;
-    const inside = (child, parent) => {
-      const rect = child.getBoundingClientRect(), bounds = parent.getBoundingClientRect();
-      return rect.height > 0 && rect.top >= bounds.top - 1 && rect.bottom <= bounds.bottom + 1;
-    };
-    for (const action of controls.querySelectorAll('.storage-action-btn')) {
-      if (!inside(action, controls) || !inside(action, storage)) throw Error(width + ': compact selection clipped');
+    for (const height of [184, 104]) {
+      resizeStorage(height);
+      controls.scrollTop = controls.scrollHeight;
+      storage.scrollTop += box(controls).bottom - box(storage).bottom + 2;
+      if (box(notice).bottom > box(controls).bottom + 1 || box(notice).bottom > box(storage).bottom + 1) {
+        throw Error(width + ': compact sync notice clipped');
+      }
+      storage.scrollTop = storage.scrollHeight;
+      checkFooter();
+      zone.scrollTop = zone.scrollHeight;
+      storage.scrollTop += box(zone).bottom - box(storage).bottom + 2;
+      const lastName = zone.lastElementChild.querySelector('.storage-item-name');
+      if (storage.offsetHeight > height || zone.clientHeight < 44 || !inside(lastName, zone) || !inside(lastName, storage)) {
+        throw Error(width + ': compact listing clipped');
+      }
     }
-    controls.scrollTop = controls.scrollHeight;
-    if (notice.getBoundingClientRect().bottom > controls.getBoundingClientRect().bottom + 1) {
-      throw Error(width + ': compact sync notice clipped');
-    }
-    storage.scrollTop = storage.scrollHeight;
-    zone.scrollTop = zone.scrollHeight;
-    if (storage.offsetHeight > 104 || zone.clientHeight < 44 || !inside(zone.lastElementChild.firstElementChild, zone)
-        || !inside(zone.lastElementChild.firstElementChild, storage)) {
-      throw Error(width + ': compact listing clipped');
-    }
-    resizeStorage(184);
-    if (storage.scrollTop || storage.offsetHeight > 184 || controls.getBoundingClientRect().top !== controlTop) {
+    resizeStorage(248);
+    if (storage.scrollTop || storage.offsetHeight > 248 || controls.getBoundingClientRect().top !== controlTop) {
       throw Error(width + ': pinned layout did not recover');
+    }
+    checkFooter();
+    footer.remove();
+    zone.innerHTML = file.repeat(30);
+    resizeStorage(184);
+    zone.scrollTop = zone.scrollHeight;
+    if (storage.scrollTop || storage.offsetHeight > 184 || zone.clientHeight < 44 || !zone.scrollTop
+        || box(zone.lastElementChild).bottom > box(storage).bottom + 1) {
+      throw Error(width + ': short Storage pane must recover after leaving selection mode');
     }
     const failure = doc.createElement('div');
     failure.className = 'storage-error';
@@ -1997,15 +2071,33 @@ try {
       button.className = 'header-' + action + '-button';
     }
     const popup = vault.lastElementChild;
-    popup.style.boxSizing = 'border-box';
-    for (const message of ['Preparing your Vault. The terminal may briefly stop accepting input for a few seconds. It will come right back.', 'Your Vault is ready.']) {
-      popup.textContent = message;
-      const box = popup.getBoundingClientRect();
-      if (doc.defaultView.getComputedStyle(popup).fontSize !== '14px' || box.left < 0 || box.right > width
-          || !box.height || popup.scrollHeight > popup.clientHeight || popup.scrollWidth > popup.clientWidth) {
-        throw Error(width + ': Vault status must fit at 14px');
+    // REQ-VAULT-033 AC5: change Branding while the same status bubble stays open.
+    const base = doc.createElement('style');
+    base.textContent = ${JSON.stringify(appBaseCss)};
+    doc.head.prepend(base);
+    const branding = doc.documentElement.dataset;
+    for (const [font, family, scale] of [['system', 'system-ui', 80], ['georgia', 'Georgia', 100],
+      ['mono', 'monospace', 120], ['', 'JetBrains Mono', 90]]) {
+      if (font) branding.brandFont = font;
+      else delete branding.brandFont;
+      if (scale === 90) delete branding.brandScale;
+      else branding.brandScale = String(scale);
+      for (const message of ['Preparing your Vault. The terminal may briefly stop accepting input for a few seconds. It will come right back.', 'Your Vault is ready.']) {
+        popup.textContent = message;
+        const style = doc.defaultView.getComputedStyle(popup);
+        const box = popup.getBoundingClientRect();
+        const primaryFamily = style.fontFamily.split(',')[0].replaceAll('"', '');
+        if (primaryFamily !== family || Math.abs(parseFloat(style.fontSize) - 14 * scale / 100) > 0.01
+            || box.left < 0 || box.right > width || !box.height || box.bottom > doc.defaultView.innerHeight
+            || popup.scrollHeight > popup.clientHeight || popup.scrollWidth > popup.clientWidth) {
+          throw Error(width + ': Vault status must fit using ' + family + ' at ' + scale + '%');
+        }
+        if (message.startsWith('Preparing') && Math.abs(box.width - Math.min(240 * scale / 100, width * 0.45)) > 1) {
+          throw Error(width + ': Vault preparation bubble did not scale at ' + scale + '%');
+        }
       }
     }
+    base.remove();
     const mode = doc.createElement('button');
     mode.disabled = true;
     actions.prepend(mode);
@@ -3101,6 +3193,11 @@ let notifiedPrivateInput = false;
 const privateFixtureValue = 'synthetic-browser-only';
 const previousHistory = { role: 'user', entryId: 'bounded-earlier', content: [{ type: 'text', text: 'Earlier bounded page' }] };
 const privateTail = [
+  // Enough one-line exchanges to scroll, still below the automatic backfill target.
+  ...Array.from({ length: 24 }, (_, i) => ({
+    role: i % 2 ? 'assistant' : 'user', entryId: `bounded-row-${i}`,
+    content: [{ type: 'text', text: `History row ${i}` }],
+  })),
   { role: 'user', entryId: 'bounded-tail', content: [{ type: 'text', text: 'Latest bounded page' }] },
   { role: 'assistant', entryId: 'private-test-request', content: [
     { type: 'toolCall', id: 'private-test-call', name: 'request_private_input', arguments: { destination: privateRequest.destination, purpose: privateRequest.purpose } }] },
@@ -3991,16 +4088,33 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     const thinking = ${workflowButtons}?.querySelector('[data-composer-action="thinking"]');
     const loop = ${workflowButton('Loop')};
     const goal = ${workflowButton('Goal')};
-    const todo = ${workflowButton('Todo')};
+    const todo = ${workflowButton('Tasks & Graphs')};
     const validator = ${validatorButton};
     return !!todo && !!validator && !!loop && !!goal && thinking?.nextElementSibling === todo && todo.nextElementSibling === validator
       && validator.nextElementSibling === loop && loop.nextElementSibling === goal && validator.disabled
       && validator.querySelector('path')?.getAttribute('d') === 'M18,11H14.82C14.4,9.84 13.3,9 12,9C10.7,9 9.6,9.84 9.18,11H6C5.67,11 4,10.9 4,9V8C4,6.17 5.54,6 6,6H16.18C16.6,7.16 17.7,8 19,8A3,3 0 0,0 22,5A3,3 0 0,0 19,2C17.7,2 16.6,2.84 16.18,4H6C4.39,4 2,5.06 2,8V9C2,11.94 4.39,13 6,13H9.18C9.6,14.16 10.7,15 12,15C13.3,15 14.4,14.16 14.82,13H18C18.33,13 20,13.1 20,15V16C20,17.83 18.46,18 18,18H7.82C7.4,16.84 6.3,16 5,16A3,3 0 0,0 2,19A3,3 0 0,0 5,22C6.3,22 7.4,21.16 7.82,20H18C19.61,20 22,18.93 22,16V15C22,12.07 19.61,11 18,11M19,4A1,1 0 0,1 20,5A1,1 0 0,1 19,6A1,1 0 0,1 18,5A1,1 0 0,1 19,4M5,20A1,1 0 0,1 4,19A1,1 0 0,1 5,18A1,1 0 0,1 6,19A1,1 0 0,1 5,20Z'
-      && /task/i.test(validator.title) && /check/i.test(validator.title)
+      && /task/i.test(validator.ariaDescription) && /check/i.test(validator.ariaDescription)
       && todo.disabled && loop.disabled && goal.disabled
-      && todo.title === 'View tasks for this conversation' && loop.title === 'Enable loop for active To-Do tasks'
-      && goal.title === 'Create a goal for the agent to work against';
+      && todo.ariaDescription === 'Tasks & Graphs' && loop.ariaDescription === 'Enable loop for active To-Do tasks'
+      && goal.ariaDescription === 'Create a goal for the agent to work against';
   })()`), Boolean);
+  async function checkHelp(expression, touch = false) {
+    const result = await page(`(async () => {
+      const button = ${expression};
+      const event = type => button.dispatchEvent(new PointerEvent(type, { pointerType: '${touch ? 'touch' : 'mouse'}', isPrimary: true, button: 0, pointerId: 5 }));
+      const active = button.ariaPressed;
+      if (${touch}) { event('pointerdown'); await new Promise(resolve => setTimeout(resolve, 600)); }
+      else event('pointerenter');
+      const tip = document.querySelector('.codeflare-workflow-tip');
+      const box = tip?.getBoundingClientRect();
+      const scaled = tip && Math.abs(parseFloat(getComputedStyle(tip).fontSize) - 14 * (Number(getComputedStyle(document.documentElement).getPropertyValue("--codeflare-ui-scale")) || 1)) < 0.1;
+      const fits = tip?.textContent === button.ariaDescription && box?.width > 0 && box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight;
+      if (${touch}) { event('pointerup'); button.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); }
+      else event('pointerleave');
+      return scaled && fits && button.ariaPressed === active && !tip?.isConnected;
+    })()`);
+    assert.equal(result, true, 'workflow help matches the button, stays visible and does not activate it');
+  }
   progress.step = 'composer workflow controls';
   await waitForWorkflowButtons();
   await page(`(() => {
@@ -4019,11 +4133,12 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       && goal.getAttribute('aria-pressed') === 'false' && active.backgroundColor !== inactive.backgroundColor
       && active.color !== 'rgb(18, 52, 86)' && inactive.color !== 'rgb(18, 52, 86)';
   })()`), Boolean);
+  await checkHelp(workflowButton('Tasks & Graphs'));
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
   try {
     await until('phone composer controls are visible and reachable', () => page(`(() => {
       const root = ${workflowButtons};
-      const controls = [root?.querySelector('[data-composer-action="thinking"]'), ${workflowButton('Todo')}, ${validatorButton}, ${workflowButton('Loop')}, ${workflowButton('Goal')}];
+      const controls = [root?.querySelector('[data-composer-action="thinking"]'), ${workflowButton('Tasks & Graphs')}, ${validatorButton}, ${workflowButton('Loop')}, ${workflowButton('Goal')}];
       return controls.every(button => {
         if (!button?.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || button.disabled) return false;
         const { left, right, top, bottom, width, height } = button.getBoundingClientRect();
@@ -4031,6 +4146,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           && button.contains(root.elementFromPoint(left + width / 2, top + height / 2));
       });
     })()`), Boolean);
+    for (const label of ['Tasks & Graphs', 'Validator', 'Loop', 'Goal']) await checkHelp(workflowButton(label), true);
     const directory = process.env.CI_PI_WEB_COMPOSER_SCREENSHOTS;
     if (directory) {
       await mkdir(directory, { recursive: true });
@@ -4176,7 +4292,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   ]) {
     await page(`document.documentElement.dataset.codeflareTodoState = 'active';
       (${workflowEditor}).replaceText('Keep my task note');`);
-    await press(workflowButton('Todo'));
+    await press(workflowButton('Tasks & Graphs'));
     await until('Todo opens a stock popup without editing the draft', () => page(`(() => {
       const popup = ${todoPanel};
       return popup?.matches(':popover-open') && !(${workflowEditor}).view.hasFocus
@@ -4220,7 +4336,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   }
   await page(`document.documentElement.dataset.codeflareValidatorState = 'enabled';
     window.fixtureTodoDelay = true; (${workflowEditor}).replaceText('Keep my task note');`);
-  await press(workflowButton('Todo'));
+  await press(workflowButton('Tasks & Graphs'));
   const reason = 'Missing <login> evidence.';
   await page(`document.dispatchEvent(new CustomEvent('codeflare-todo-list', { detail: {
     requestId: window.fixtureTodoRequest, revision: 'validator', tasks: [
@@ -4240,16 +4356,16 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   })()`), Boolean);
   await press(`(${todoPanel}).querySelector('[aria-label="Update Tasks"]')`);
   await until('Update Tasks preserves the draft and protects unaccepted work', () => page(`(${workflowEditor}).view.state.doc.toString()`),
-    draft => draft === 'Keep my task note\nupdate and consolidate tasks if necessary, delete only completed tasks accepted by Validator');
+    draft => draft === 'Keep my task note\nreview open tasks, delete completed tasks that passed Validator or never required validation');
   await page(`document.documentElement.dataset.codeflareTodoState = 'none'; (${workflowEditor}).replaceText('');`);
-  await press(workflowButton('Todo'));
+  await press(workflowButton('Tasks & Graphs'));
   assert.equal(await page(`(${workflowEditor}).view.state.doc.toString()`),
-    'create todos from open work and unfinished tasks, delete only completed tasks accepted by Validator');
+    'create todos from open work and unfinished tasks, delete completed tasks that passed Validator or never required validation');
   await page(`document.documentElement.dataset.codeflareValidatorState = 'paused'`);
   const idleDraft = 'Keep my task note\ncreate todos from open work and unfinished tasks, delete completed tasks';
   await page(`document.documentElement.dataset.codeflareTodoState = 'none';
     window.fixtureTodoRequest = undefined; (${workflowEditor}).replaceText('Keep my task note');`);
-  await press(workflowButton('Todo'));
+  await press(workflowButton('Tasks & Graphs'));
   await until('Inactive Todo appends the draft without opening or reading tasks', () => page(`(() => {
     const view = (${workflowEditor}).view;
     return !(${todoPanel}) && window.fixtureTodoRequest === undefined && view.hasFocus
@@ -4258,7 +4374,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   await page(`(${workflowEditor}).replaceText('');`);
   assert.deepEqual(sessionWrites.slice(inputOffset), [], 'Todo popover never submits a prompt');
   await page(`document.documentElement.dataset.codeflareTodoState = 'active';`);
-  await press(workflowButton('Todo'));
+  await press(workflowButton('Tasks & Graphs'));
   await until('Todo shows tasks before branch invalidation', () => page(`(${todoPanel})?.textContent.includes('Review <scope>')`), Boolean);
   await page(`(() => {
     const requestId = window.fixtureTodoRequest;
@@ -4286,7 +4402,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 });
   };
   const todoTogglePoint = await page(`(() => {
-    const box = (${workflowButton('Todo')}).getBoundingClientRect();
+    const box = (${workflowButton('Tasks & Graphs')}).getBoundingClientRect();
     return [box.x + box.width / 2, box.y + box.height / 2];
   })()`);
   const requestBeforeToggle = await page('window.fixtureTodoRequest');
@@ -4311,11 +4427,11 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' });
     await until('Escape dismisses Todo and restores trigger focus', () => page(`!(${todoPanel})?.matches(':popover-open') &&
-      (${workflowEditor}).shadowRoot.activeElement === (${workflowButton('Todo')})`), Boolean);
+      (${workflowEditor}).shadowRoot.activeElement === (${workflowButton('Tasks & Graphs')})`), Boolean);
   };
   await dismissTodo();
   await page(`window.fixtureTodoCount = 2; (${workflowEditor}).replaceText('Keep this draft');`);
-  await press(workflowButton('Todo'));
+  await press(workflowButton('Tasks & Graphs'));
   await until('Two rows fit without scrolling or empty space', () => page(`(() => {
     const popup = ${todoPanel};
     const subjects = [...(popup?.querySelectorAll('span > span:first-child') ?? [])];
@@ -4419,7 +4535,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   await page(`delete document.documentElement.dataset.codeflareTodoState`);
   await afterRender();
   const triggerPoint = await page(`(() => {
-    const box = (${workflowButton('Todo')}).getBoundingClientRect();
+    const box = (${workflowButton('Tasks & Graphs')}).getBoundingClientRect();
     return [box.left + box.width / 2, box.top + box.height / 2];
   })()`);
   await clickAt(...triggerPoint);
@@ -4433,7 +4549,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   for (const blocked of [false, true]) {
     await page(`document.documentElement.dataset.codeflareTodoState = 'active'; window.fixtureTodoCount = undefined;`);
     await page(`window.fixtureTodoUnavailable = true; (${workflowEditor}).replaceText('Keep this draft');`);
-    await press(workflowButton('Todo'));
+    await press(workflowButton('Tasks & Graphs'));
     await until('Unavailable Todo does not offer actions or alter draft', () => page(`(() => {
       const popup = ${todoPanel};
       const editor = ${workflowEditor};
@@ -4447,16 +4563,16 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     await afterRender();
     await dismissTodo();
     await afterRender();
-    assert.equal(await page(`(${workflowEditor}).shadowRoot.activeElement === (${workflowButton('Todo')})`), true,
+    assert.equal(await page(`(${workflowEditor}).shadowRoot.activeElement === (${workflowButton('Tasks & Graphs')})`), true,
       'Escape leaves keyboard focus on Todo after state becomes unconfirmed');
     const escapeTodoRequest = await page('window.fixtureTodoRequest');
-    await press(workflowButton('Todo'));
+    await press(workflowButton('Tasks & Graphs'));
     await afterRender();
     assert.equal(await page(`!(${todoPanel}) && window.fixtureTodoRequest === ${JSON.stringify(escapeTodoRequest)}
       && (${workflowEditor}).view.state.doc.toString() === 'Keep this draft'`), true,
       'Enter on the focus-restored unconfirmed Todo cannot reopen or draft');
-    await page(`(${workflowButton('Todo')}).blur()`);
-    await until('Unconfirmed Todo disables after leaving restored focus', () => page(`(${workflowButton('Todo')}).disabled`), Boolean);
+    await page(`(${workflowButton('Tasks & Graphs')}).blur()`);
+    await until('Unconfirmed Todo disables after leaving restored focus', () => page(`(${workflowButton('Tasks & Graphs')}).disabled`), Boolean);
     await page(`document.documentElement.removeAttribute('data-codeflare-workflow-blocked');`);
   }
   await page(`document.documentElement.dataset.codeflareTodoState = 'active'; window.fixtureTodoUnavailable = false; (${workflowEditor}).replaceText('');`);
@@ -4464,13 +4580,13 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     for (const [width, height, compact] of [[1198, 650, false], [820, 650, false], [390, 650, false], [390, 650, true], [390, 330, true]]) {
       await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
       await page(`document.documentElement.toggleAttribute('data-codeflare-chat-compact', ${compact}); window.fixtureTodoLong = true;`);
-      await press(workflowButton('Todo'));
+      await press(workflowButton('Tasks & Graphs'));
       const point = await until(`Todo uses bounded scroll and the correct anchor at ${width}×${height}, compact=${compact}`, () => page(`(() => {
         const popup = ${todoPanel};
         if (!popup?.matches(':popover-open')) return null;
         const bounds = popup.getBoundingClientRect();
         const editor = ${workflowEditor};
-        const trigger = (${workflowButton('Todo')}).getBoundingClientRect();
+        const trigger = (${workflowButton('Tasks & Graphs')}).getBoundingClientRect();
         const reference = ${width <= 640 && !compact} ? editor.shadowRoot.querySelector('.editor-input').getBoundingClientRect() : trigger;
         const title = [...popup.querySelectorAll('span')].find(el => el.textContent === 'Review <scope>');
         const style = title && getComputedStyle(title);
@@ -4574,7 +4690,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       const frame = `(${viewport}).contentDocument.querySelector('.pi-web-chat--active .pi-web-chat__frame')`;
       const doc = `(${frame}).contentDocument`;
       const editor = `(${doc})?.querySelector('pi-web-app')?.shadowRoot?.querySelector('prompt-editor')`;
-      const trigger = `(${editor})?.shadowRoot?.querySelector('button[aria-label="Todo"]')`;
+      const trigger = `(${editor})?.shadowRoot?.querySelector('button[aria-label="Tasks & Graphs"]')`;
       await until('Stock composer is ready under a visible restore notice', () => page(`!!(${trigger}) && !!(${editor}).view`), Boolean);
       await page(`(() => {
         const frame = ${frame}, doc = ${doc};
@@ -4712,7 +4828,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   }
   const validatorDraft = () => page(`(${workflowEditor}).view.state.doc.toString()`);
   assert.equal(await validatorDraft(), 'Keep this draft');
-  assert.match(await page(`${validatorButton}.title`), /execution graph.*hold.*pause/i);
+  assert.match(await page(`${validatorButton}.ariaDescription`), /execution graph.*hold.*pause/i);
   await press(validatorButton);
   assert.equal(await page(`(${workflowEditor}).view.hasFocus`), true);
   assert.equal(await validatorDraft(), 'Keep this draft\nShow execution graph.');
@@ -4787,6 +4903,13 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     await afterRender();
     await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [await validatorPoint()] });
     await delay(700);
+    assert.match(await page(`document.querySelector('[role="tooltip"].codeflare-workflow-tip')?.textContent`), /execution graph/i);
+    await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await afterRender();
+    assert.equal(workflowCommands.length, 7);
+    assert.equal(await validatorDraft(), 'Keep this draft');
+    await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [await validatorPoint()] });
+    await until('deliberate hold arms pause', () => page(`document.querySelector('.codeflare-workflow-tip')?.textContent`), text => /release to pause/i.test(text));
     await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await until('touch hold sends one pause and keeps the confirmed state until the report arrives', async () => ({
       ...await validatorState(), events: await page('window.validatorTrace'), commands: workflowCommands.length,
@@ -5003,7 +5126,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       await editor.updateComplete;
       const root = editor.shadowRoot;
       const model = root.querySelector('[data-composer-action="model"]');
-      const controls = [${workflowButton('Todo')}, ${validatorButton}, ${workflowButton('Loop')}, ${workflowButton('Goal')}];
+      const controls = [${workflowButton('Tasks & Graphs')}, ${validatorButton}, ${workflowButton('Loop')}, ${workflowButton('Goal')}];
       return model.scrollWidth > model.clientWidth && model.clientWidth > 0
         && getComputedStyle(model).direction === 'rtl' && getComputedStyle(model).textOverflow === 'ellipsis'
         && controls.every(button => button.checkVisibility() && button.getBoundingClientRect().right <= innerWidth);
@@ -5234,6 +5357,8 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           && chevron && group && !group.checkVisibility()
           && Math.abs(button.getBoundingClientRect().right - chevron.getBoundingClientRect().left) <= 1;
       })()`), Boolean);
+      await checkHelp(eventsToggle, true);
+      assert.equal(await page(`(${eventsToggle}).ariaDescription`), 'Show events');
       await verifyEventsSeparator('Desktop Events off', false);
       await verifyLoopWait();
       await press(eventsToggle);
@@ -5242,6 +5367,8 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         return button?.getAttribute('aria-pressed') === 'true' && group?.checkVisibility()
           && getComputedStyle(button).backgroundColor !== 'rgba(0, 0, 0, 0)';
       })()`), Boolean);
+      await checkHelp(eventsToggle, true);
+      assert.equal(await page(`(${eventsToggle}).ariaDescription`), 'Hide events');
       await verifyEventsSeparator('Desktop Events on', true);
       assert.deepEqual(await page(`(async () => {
         const view = ${appRoot}.querySelector('chat-view');
@@ -5748,8 +5875,15 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         };
         const initial = toggle.getAttribute('aria-expanded');
         const collapsedStyle = compareChevron();
+        const message = 'goal_wait is disabled by Codeflare policy.';
+        area.groups = [{ items: [{ id: 'notice-policy', severity: 'warning', source: 'session', message }] }];
+        await area.updateComplete;
+        if ((${eventsToggle}).getAttribute('aria-pressed') !== 'false' || !area.shadowRoot.querySelector('.notification-count.warning')?.checkVisibility()) {
+          throw Error('A warning must be visible in Notifications with Events hidden');
+        }
         toggle.click();
         await area.updateComplete;
+        if (!area.shadowRoot.textContent.includes(message)) throw Error('Policy warning reason is missing');
         const opened = toggle.getAttribute('aria-expanded');
         const expandedStyle = compareChevron();
         toggle.click();
@@ -6031,13 +6165,41 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         button.click();
       })()`);
       await until('Settled Private input is no longer visible in history', formState, view => !view.section);
-      const earlier = `${transcript}?.querySelector('.history-load-button:not(:disabled)')`;
+      const readingPosition = () => page(`(() => {
+        const chat = (${transcript}).querySelector('.chat');
+        const reply = Array.from(chat.querySelectorAll('article[data-speaker="assistant"] formatted-text'))
+          .map(part => part.shadowRoot?.querySelector('.formatted'))
+          .find(text => text?.innerText.trim() === 'History row 13');
+        if (!reply || chat.scrollHeight <= chat.clientHeight) throw Error('Expected a scrollable tail with a reading anchor');
+        const viewport = chat.getBoundingClientRect();
+        const rect = reply.getBoundingClientRect();
+        return {
+          x: viewport.left + viewport.width / 2, y: viewport.top + viewport.height / 2,
+          bottomGap: chat.scrollHeight - chat.clientHeight - chat.scrollTop,
+          following: chat.getRootNode().host.followingLive,
+          visible: rect.height > 0 && rect.top >= viewport.top && rect.bottom <= viewport.bottom,
+          offset: rect.top - viewport.top, centerDelta: rect.top - viewport.top - viewport.height / 2,
+        };
+      })()`);
+      const wheel = ({ x, y }, deltaY) => send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY });
       const checkEarlier = async () => {
-        await until('earlier page is requested', async () => {
-          if (earlierPage.requests > 0) return true;
-          await page(`${earlier}?.click()`);
-          return earlierPage.requests > 0;
-        }, Boolean);
+        await until('sparse history requests the earlier page without a swipe or click', () => earlierPage.requests, Boolean);
+        assert.equal(earlierPage.requests, 1);
+        // Reload can restore a mid-history position. Start at the tail, then let
+        // a real upward wheel gesture pause native follow before the prepend.
+        await afterRender();
+        const initial = await readingPosition();
+        if (initial.bottomGap > 1) await wheel(initial, initial.bottomGap + 1);
+        const tail = await until('scroll to the bounded tail', readingPosition, pos => pos.bottomGap <= 1);
+        assert.ok(tail.centerDelta < 0, 'the reading target must be above the tail viewport center');
+        await wheel(tail, tail.centerDelta);
+        let previous;
+        const before = await until('upward wheel settles on the visible reply with follow paused', readingPosition, pos => {
+          const reading = pos.following === false && pos.visible && pos.bottomGap > 1;
+          const settled = reading && previous !== undefined && Math.abs(pos.offset - previous) <= 1;
+          previous = reading ? pos.offset : undefined;
+          return settled;
+        });
         earlierPage.resolve();
         await until('earlier page precedes the bounded tail', messages, texts => {
           const first = texts.indexOf('Earlier bounded page');
@@ -6045,6 +6207,10 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           return first >= 0 && first < tail && texts.lastIndexOf('Earlier bounded page') === first
             && texts.lastIndexOf('Latest bounded page') === tail;
         });
+        await afterRender();
+        const after = await readingPosition();
+        assert.ok(after.visible && Math.abs(after.offset - before.offset) <= 1,
+          `Prepending moved the visible reply: ${JSON.stringify({ before, after })}`);
       };
       milestone = 'checking earlier history before reload';
       await checkEarlier();
@@ -6065,6 +6231,12 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         assert.equal(privateOperations.filter(received => received === operation).length, 1, 'recovery never replays the prior value');
       }
       assert.ok(privateOperations.every(operation => ['status', 'submit', 'unavailable-submit', 'active-submit', 'notify'].includes(operation)));
+
+      // The next fixture reuses this session ID with a different transcript.
+      milestone = 'restoring live follow before questionnaire replay';
+      const reader = await readingPosition();
+      await wheel(reader, reader.bottomGap + 1);
+      await until(milestone, readingPosition, pos => pos.bottomGap <= 1 && pos.following === true);
     } catch (cause) {
       const view = await formState().catch(() => undefined);
       const visible = await messages().catch(() => []);

@@ -64,7 +64,7 @@ import {
   type ReviewLane,
   type ReviewLaunchIssue,
 } from "./review-helpers";
-import { executableShellCommands, shellCommandArguments } from "./guard-helpers";
+import { blockTool, executableShellCommands, shellCommandArguments } from "./guard-helpers";
 import { reviewerRepositories, scopeContract } from "./review-scope";
 
 type PrState = {
@@ -581,8 +581,8 @@ function sendLaunchMessage(pi: ReviewPi, ctx: ReviewContext, input: LaunchMessag
       ...input.reviewers.flatMap((lane) => reviewerPromptContract(input.pr, input.range, lane)),
       ...(input.autonomyOverride ? ["Include autonomy_override=fully-autonomous in each reviewer prompt (direct current-session user authority; all other gates remain binding)."] : []),
       "- Keep every assignment on its own line. Do not add punctuation or Markdown delimiters to assignment values.",
-      "- Below the assignments, put the same short **Approved requirements and non-goals** block in every reviewer prompt for this head. Use the approved plan and latest explicit user corrections; include what must stay unchanged and what was superseded. If anything is unknown, say so. Do not copy the chat, secrets, or unrelated context.",
-      "- Include this instruction with the block: Review against these requirements and cite the requirement or invariant behind each finding. Flag contradictory older specs or docs as stale rather than asking to restore superseded behavior. Still report real security, data-loss, and regression risks; flag uncertainty rather than inventing requirements.",
+      "- Below the assignments, put the same short **Approved requirements and non-goals** block in every reviewer prompt for this head. Use the approved plan and latest explicit user corrections; include what must stay unchanged and what was superseded. Keep reviewer feedback and suggested fixes out of the requirements block unless the user explicitly adopted them. State unknowns. Omit chat, secrets and unrelated context.",
+      "- Include this instruction with the block: For each finding, cite the approved requirement or existing invariant and identify the supported action, expected result and concrete impact. Flag contradictory older specs or docs as stale rather than asking to restore superseded behavior. Still report real security, data-loss, and regression risks; flag uncertainty rather than inventing requirements.",
     ].join("\n"));
   }
   if (input.ciEvent) {
@@ -623,7 +623,7 @@ function sendLaunchMessage(pi: ReviewPi, ctx: ReviewContext, input: LaunchMessag
       "For every finding:", "",
       "- verify that it is evidence-backed and in scope",
       "- check the finding and its proposed fix against the approved requirements and non-goals sent to reviewers and any later explicit user correction; reject scope expansion, and flag ambiguity instead of assuming approval",
-      "- judge the finding separately from its proposed fix",
+      "- judge the finding separately from its proposed fix; accepting a fix does not create a new requirement for later rounds",
       "- reject unsupported or overengineered proposals",
       "- prefer the smallest correction that reuses existing machinery",
       "- make the cheapest independent check of evidence, scope, and impact; reviewer severity or a blocked verdict is not proof",
@@ -917,23 +917,23 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     if (!round?.reviewerDeadlines || !ownsRound(ctx, round) || event.toolName !== "subagent") return;
     if (typeof event.input?.resume === "string" && event.input.resume) {
       if (!round.protectedAgentIds.has(event.input.resume.trim())) return;
-      return { block: true, reason: "Do not resume a reviewer or CI monitor from this round. Use the existing plan for an authorized fresh replacement." };
+      return blockTool(ctx, "Do not resume a reviewer or CI monitor from this round. Use the existing plan for an authorized fresh replacement.");
     }
     const requestedType = event.input?.subagent_type;
     if (typeof requestedType !== "string" || typeof event.toolCallId !== "string") return;
     if (requestedType.toLowerCase() === "ci-monitor" && round.ciEvent) {
       const problems = ciLaunchProblems(event.input, { repository: round.repository, repo: round.repo,
         prNumber: round.pr.number, head: round.identity.head });
-      if (problems.length) return { block: true, reason: `Use the original CI resolver request: ${problems.join("; ")}.` };
+      if (problems.length) return blockTool(ctx, `Use the original CI resolver request: ${problems.join("; ")}.`);
       const facts = roundFacts(ctx, round);
       if (round.pendingMonitor && round.pendingMonitor !== facts.ciAttempt) {
-        return { block: true, reason: "The CI monitor launch is still pending." };
+        return blockTool(ctx, "The CI monitor launch is still pending.");
       }
-      if (facts.ciStopped) return { block: true, reason: "The CI monitor was stopped. Do not retry." };
+      if (facts.ciStopped) return blockTool(ctx, "The CI monitor was stopped. Do not retry.");
       if (facts.ciTerminal || (facts.ciLaunched && !facts.ciMonitorSettled)) {
-        return { block: true, reason: "The current CI monitor is still running or already supplied a verdict." };
+        return blockTool(ctx, "The current CI monitor is still running or already supplied a verdict.");
       }
-      if ((facts.ciStalls ?? 0) >= 3) return { block: true, reason: "CI monitor stalled three times. Hold triage." };
+      if ((facts.ciStalls ?? 0) >= 3) return blockTool(ctx, "CI monitor stalled three times. Hold triage.");
       round.pendingMonitor = event.toolCallId;
       return;
     }
@@ -944,7 +944,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     const destinations = outputs.map(output => output.slice(output.indexOf("=") + 1).trim());
     const targetsRoundReport = round.reviewers.some(owner => destinations.includes(reviewerOutputPath(round.pr, owner)));
     if (requestedType !== lane || !round.reviewers.includes(lane)) {
-      if (targetsRoundReport) return { block: true, reason: "Use the exact reviewer name and report assignment from the current plan." };
+      if (targetsRoundReport) return blockTool(ctx, "Use the exact reviewer name and report assignment from the current plan.");
       return;
     }
     const current = round.reviewerAttempts.get(lane);
@@ -952,33 +952,33 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       prNumber: round.pr.number, head: round.identity.head }, lane);
     if (problems.length) {
       if (targetsRoundReport) {
-        return { block: true, reason: `Use the exact reviewer assignments from the current plan: ${problems.join("; ")}.` };
+        return blockTool(ctx, `Use the exact reviewer assignments from the current plan: ${problems.join("; ")}.`);
       }
       return;
     }
-    if (event.parentToolCallId) return { block: true, reason: "Launch the exact reviewer as a public top-level tool call." };
+    if (event.parentToolCallId) return blockTool(ctx, "Launch the exact reviewer as a public top-level tool call.");
     const roots = reviewerRepositories(event.input.prompt);
     if (/[\r\n]/.test(round.repo) || roots.some(root => root !== round.repo)) {
-      return { block: true, reason: "Reviewer root must match the verified checkout on a single line. Omit caller-supplied paths." };
+      return blockTool(ctx, "Reviewer root must match the verified checkout on a single line. Omit caller-supplied paths.");
     }
     let recoveringIncomplete = false;
     let previousStalls = 0;
     if (current) {
       const finished = current.agentId ? settledReviewer(ctx, lane, current.agentId) : undefined;
       if (finished?.status === "stopped" && !current.timedOut) {
-        return { block: true, reason: "The reviewer was stopped. Do not retry." };
+        return blockTool(ctx, "The reviewer was stopped. Do not retry.");
       }
       const fact = roundFacts(ctx, round).lanes[lane];
       const incomplete = fact.state === "incomplete" && fact.toolUseId === current.callId;
       if (incomplete && fact.stalled) {
         previousStalls = (current.previousStalls ?? 0) + 1;
-        if (previousStalls >= 3) return { block: true, reason: `${lane} stalled three times. Hold triage.` };
+        if (previousStalls >= 3) return blockTool(ctx, `${lane} stalled three times. Hold triage.`);
       }
       recoveringIncomplete = incomplete || current.recoveringIncomplete === true;
       const failedInRetainedRound = finished && finished.status !== "completed" && fact.state !== "terminal"
         && (round.reviewerTimedOut || current.recoveringIncomplete);
       if (!incomplete && (!finished || (!current.timedOut && !failedInRetainedRound))) {
-        return { block: true, reason: "This lane already has a reviewer. Use the existing plan to replace a settled timed-out or failed lane in a retained round." };
+        return blockTool(ctx, "This lane already has a reviewer. Use the existing plan to replace a settled timed-out or failed lane in a retained round.");
       }
       clearTimeout(current.timer);
       // Keep the settled receipt until the replacement actually launches.

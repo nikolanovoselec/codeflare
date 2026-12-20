@@ -455,7 +455,7 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 2. On a cold available control, the first click prepares the current session's proxied editor and arms the control; the second click opens it. An already armed/ready control opens on the first click. <!-- @impl: web-ui/src/components/Layout.tsx::handleVaultOpen --> <!-- @impl: web-ui/src/components/VaultButton.tsx::VaultButton --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (Vault button gating (CF-075 / REQ-VAULT-012 / REQ-VAULT-018 / REQ-VAULT-019 / REQ-VAULT-020)) -->
 3. The eligible Vault control remains accessible in the toolbar or Profile overflow while its server probe is unavailable and shows click or tap feedback without opening the editor. <!-- @impl: web-ui/src/components/Header.tsx::Header --> <!-- @test: web-ui/src/__tests__/components/Header.test.tsx (moves VS Code, Operators, then Vault into Profile and restores them in reverse order) --> <!-- @impl: web-ui/src/components/VaultButton.tsx::VaultButton --> <!-- @test: web-ui/src/__tests__/components/VaultButton.test.tsx (REQ-VAULT-033 AC3: unavailable $status control stays visible and explains the wait without opening) -->
 4. The first preparation click requests best-effort persistent browser storage. Denial does not block preparation. <!-- @impl: web-ui/src/lib/browser-storage-persistence.ts::requestBrowserStoragePersistence --> <!-- @test: web-ui/src/__tests__/lib/browser-storage-persistence.test.ts (requests persistence when not already persisted) --> <!-- @test: web-ui/src/__tests__/lib/browser-storage-persistence.test.ts (does not treat a denied persistence request as fatal) -->
-5. The workspace Vault button’s preparation and ready messages fit on phones at 14 px at default scale. <!-- @impl: web-ui/src/styles/header.css::.header-vault-status = font-size: var(--text-base) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyWorkspaceHeaderIcons) --> <!-- @manual: documentation/lanes/vault.md#vault-control-presentation -->
+5. The workspace Vault button’s preparation and ready messages follow the saved Branding font and UI scale, including changes while visible, and fit on phones without clipping. <!-- @impl: web-ui/src/styles/header.css::.header-vault-status = font-size: var(--text-base) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyWorkspaceHeaderIcons) --> <!-- @manual: documentation/lanes/vault.md#vault-control-presentation -->
 
 **Constraints:**
 
@@ -1090,7 +1090,7 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 
 **Acceptance Criteria:**
 
-1. On a confirmed missing-source failure for the current attempt, report counts and recovery guidance once and suppress unchanged-graph deliveries across Pi reloads and later checks. <!-- @impl: preseed/agents/pi/scripts/vault-extraction-evidence.mjs::runVaultEvidence --> <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::retireBlockedVault --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-040: block unresolved evidence once across reload and cadence, then recheck a changed graph) --> <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::announceVaultBlock --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-040: reconcile a failed audit across roots: %s) -->
+1. On a confirmed missing-source failure for the current attempt, report counts and recovery guidance once and suppress unchanged-graph deliveries across Pi reloads and later checks. <!-- @impl: preseed/agents/pi/scripts/vault-extraction-evidence.mjs::runVaultEvidence --> <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::retireBlockedVault --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-040: block unresolved evidence once across reload and cadence, then recheck a changed graph) --> <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::announceVaultBlock --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-040: reconcile a failed audit across roots: %s) --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-044: protect Vault ownership and recover retryable failures) -->
 2. A changed graph reopens delivery with fresh inputs without advancing committed progress until verified success. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::registerMemoryVault --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-040: block unresolved evidence once across reload and cadence, then recheck a changed graph) -->
 3. Operational audit failures retain bounded retries; neither worker messages nor note text establishes a provenance blocker. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::sendDueExtractionMessages --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-040: operational audit failures retry and cannot permanently block the graph) -->
 4. Independent memory capture can save session notes while Vault indexing is paused. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::finalizeMemorySuccess --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-040: block unresolved evidence once across reload and cadence, then recheck a changed graph) -->
@@ -1219,6 +1219,31 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 **Dependencies:** [REQ-VAULT-027](#req-vault-027-pi-vault-extraction-delivery-is-visible-and-transactional)
 
 **Verification:** Automated: [pi-memory-vault-delivery.test.ts](../../src/__tests__/lib/pi-memory-vault-delivery.test.ts)
+
+**Status:** Implemented
+
+---
+
+### REQ-VAULT-044: Owner-verified Vault recovery
+
+**Intent:** A failed extraction recovers automatically without disturbing another root's work or advancing unverified progress.
+
+**Applies To:** System
+
+**Acceptance Criteria:**
+
+1. After an exact retryable failure, the owner rescans an invalid snapshot automatically but keeps valid inputs frozen for the retry. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::finalizeVaultSuccess --> <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::parseVaultExtractRequest --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-044: protect Vault ownership and recover retryable failures) -->
+2. A routine scan cannot retire a damaged snapshot while its owner is active, stopped or awaiting delivery confirmation. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::removeVaultPointer --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-044: protect Vault ownership and recover retryable failures) -->
+
+**Constraints:**
+
+- Recovery stays quiet and respects stop, retry and receipt boundaries. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::sendDueExtractionMessages --> <!-- @manual: Observe a recoverable failure and confirm that the root retries without a routine reply or a restart request. -->
+
+**Priority:** P0
+
+**Dependencies:** [REQ-VAULT-027](#req-vault-027-pi-vault-extraction-delivery-is-visible-and-transactional), [REQ-VAULT-030](#req-vault-030-pi-vault-request-delivery-has-one-root-owner)
+
+**Verification:** Automated: [vault-extraction-evidence.test.js](../../host/__tests__/vault-extraction-evidence.test.js)
 
 **Status:** Implemented
 

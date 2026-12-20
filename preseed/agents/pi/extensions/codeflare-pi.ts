@@ -13,7 +13,7 @@ import { activateRegisteredTools, type ToolActivationPi } from "./capability-hel
 import { sddCommandDecision, sddWorkflowExecutionText, sddWorkflowScopeText, type SddRepoState, SDD_HELP_TEXT } from "./sdd-helpers";
 import { rememberActiveRepo, shellInvocations } from "./active-repo-memory";
 import { MANAGED_PUSH } from "./review-helpers";
-import { attributionBlockReason, localBuildBlockReason, executableShellCommands, shellCommandArguments, shellCommandExecutable } from "./guard-helpers";
+import { blockTool, attributionBlockReason, localBuildBlockReason, executableShellCommands, shellCommandArguments, shellCommandExecutable } from "./guard-helpers";
 
 export { recallActiveRepo, rememberActiveRepo } from "./active-repo-memory";
 
@@ -626,7 +626,7 @@ export default function registerCodeflarePi(pi: ExtensionAPI) {
     // and `git -C ...` forms into the active-repo sentinel without loading a graph.
     if (command) {
       const attributionReason = attributionBlockReason(command);
-      if (attributionReason) return { block: true, reason: attributionReason };
+      if (attributionReason) return blockTool(ctx, attributionReason);
       const buildReason = localBuildBlockReason(command, { existsSync, unlinkSync, realpathSync,
         repositoryRoot: (cwd) => {
           try {
@@ -636,7 +636,7 @@ export default function registerCodeflarePi(pi: ExtensionAPI) {
           } catch { return undefined; }
         },
       }, ctx.sessionManager.getCwd());
-      if (buildReason) return { block: true, reason: buildReason };
+      if (buildReason) return blockTool(ctx, buildReason);
       if (isGraphifyQuery(command)) return;
       const id = toolEventId(event);
       const cloneCmd = shellCommandText(event);
@@ -662,7 +662,7 @@ export default function registerCodeflarePi(pi: ExtensionAPI) {
     // This extension is installed only in Advanced Pi. `user_bash`/raw Git
     // is not intercepted; the skill still owns consent and the outgoing audit.
     const handoverReason = await managedPushHandoverBlock(event, ctx);
-    if (handoverReason) return { block: true, reason: handoverReason };
+    if (handoverReason) return blockTool(ctx, handoverReason);
     const id = toolEventId(event);
     if (id) gatedToolIds.add(id);
     return onToolStart(event, ctx);

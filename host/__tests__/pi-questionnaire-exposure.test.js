@@ -44,7 +44,7 @@ test('REQ-AGENT-158 AC1–4: a UI does not expose the questionnaire until explic
   patchQuestionnaireTimeout(pkg);
   symlinkSync(modules, join(home, 'node_modules'), 'dir');
   mkdirSync(join(agentDir, 'extensions'));
-  for (const file of ['capability.ts', 'capability-helpers.ts', 'zz-tool-exposure-finalizer.ts']) {
+  for (const file of ['capability.ts', 'capability-helpers.ts', 'guard-helpers.ts', 'zz-tool-exposure-finalizer.ts']) {
     copyFileSync(join(preseed, 'extensions', file), join(agentDir, 'extensions', file));
   }
   for (const [key, value] of Object.entries({ HOME: home, PI_CODING_AGENT_DIR: agentDir, PI_OFFLINE: '1', PI_SKIP_VERSION_CHECK: '1' })) {

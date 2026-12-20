@@ -369,48 +369,52 @@ The [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks the
 
 **Vibe workflow labels.** **Settings → Appearance → Show button labels** controls both [Vibe workflow hints](../../sdd/spec/agents.md#req-agent-346-vibe-workflow-labels) and the floating Terminal labels.
 
-- At 320 and 390 CSS px and on desktop, open or reload a saved Chat without touching the composer. Check **TASK**, **VALIDATOR**, **LOOP** and **GOAL** as soon as the controls are visible, even with the keyboard closed.
+- At 320 and 390 CSS px and on desktop, open or reload a saved Chat without touching the composer. Check **TASKS &** over **GRAPHS**, **VALIDATOR**, **LOOP** and **GOAL** as soon as the controls are visible, even with the keyboard closed.
 - For a preloaded Chat, wait at **Open** for more than three seconds. Hints should start only after Open. Showing hints must not move focus, open the keyboard or change a draft.
 - Return from a background tab, Dashboard, another running Vibe session and the phone Files view. Each return should show one fresh set of hints for the visible Chat only.
 - Leave Chat idle. Like Terminal, the labels begin fading after three seconds. Resizing or receiving a message must not restart the timer.
-- Check the staggered captions above the composer, outside the frame in compact Chat. Each line should meet its icon’s centerline without crossing another caption. **TASK** points to the button still named **Todo**.
+- Check staggered captions above the composer, outside the frame in compact Chat. Lines should meet each icon’s centerline without crossing another caption.
+- Confirm both lines of the first caption, **Tasks & Graphs**, clear the other labels.
 - Check alignment with Files beside populated Chat, during rotation and with reduced motion. On short screens, expect hints to disappear rather than cover controls.
 - Focus the composer, then dismiss and reopen the keyboard without blurring the editor. Both focus and reopening should show the hints again.
 - Type or tap a workflow button immediately. The first input should work and dismiss the hints. Check Send and Stop with and without hints.
-- Hover over Todo, Validator, Loop and Goal with and without hints. Each [button title](../../sdd/spec/agents.md#req-agent-320-vibe-todo-access-and-composer-fit) should explain its action.
+- Hover over Tasks & Graphs, Validator, Loop, Goal and Events with and without hints. Each [tooltip](../../sdd/spec/agents.md#req-agent-320-vibe-todo-access-and-composer-fit) should explain its action.
+- Hold each icon for 700 ms on mobile. Check both Show events and Hide events. Help should stay within the viewport. Release without activating the control.
 - Turn the switch off. Expect no hints on Vibe entry, return or composer focus, or when opening the touch keyboard in Terminal. Re-enable it and verify both surfaces show their hints again without a reload.
 - Compare both surfaces with the default font and a different **Administration → Branding** font, then reset it. Both use the configured interface family at 0.6875rem, weight 500 and 1.5 line height.
 - Check both surfaces for uppercase white text on 80% black, 0.125rem × 0.5rem padding and 4 px corners. See [Terminal and editor fonts](#check-terminal-and-editor-fonts) for the separate fixed-width check.
 
 <a id="vibe-todo-popup-acceptance"></a>
 
-- Type an unsent draft, then open **Todo**. Verify only the current branch's tasks, statuses, open blockers and optional validation feedback appear. Opening preserves the draft and starts no turn.
-- Switch away from a Chat with open tasks, return, and open **Todo**. Verify the current tasks appear and the draft stays unchanged.
+- Type an unsent draft, then open **Tasks & Graphs**. Verify only the current branch's tasks, statuses, open blockers and optional validation feedback appear. Opening preserves the draft and starts no turn.
+- Switch away from a Chat with open tasks, return, and open **Tasks & Graphs**. Verify the current tasks appear and the draft stays unchanged.
 - The [wrapper test](../../web-ui/src/__tests__/components/PiWebChat.test.tsx) checks that Chat retires the unanswered request and can reconnect until fresh flags arrive. The popup retries the Todo read once per opening. If that read times out, Chat waits for fresh flags on the same socket.
 - The [packaged Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) injects confirmation and exhaustion into the document. It checks that the popup requests a fresh view after the first timeout but stays unavailable after exhaustion, even when controls recover.
 - The [Host wire test](../../host/__tests__/session-wire-protocol.test.js) controls writer evidence over a real local WebSocket. It checks same-socket reconfirmation of unchanged flags and ordinary revocation while refresh is pending.
-- In a disposable fixture, interrupt the last check by restoring its saved **Checking** state without a verdict. Open **Todo**. The completed row must remain accessible as **Unverified**, never **Accepted**.
-- With Validator off and no tasks or only settled completions, click inactive **Todo**. It skips the popup and appends `create todos from open work and unfinished tasks, delete completed tasks` without sending or deleting tasks.
+- In a disposable fixture, interrupt the last check by restoring its saved **Checking** state without a verdict. Resume Validator. Open **Tasks & Graphs**. Expect the same task pending with **Unverified** feedback, never **Accepted**.
+- With Validator off and no tasks or only settled completions, click inactive **Tasks & Graphs**. It skips the popup and appends `create todos from open work and unfinished tasks, delete completed tasks` without sending or deleting tasks.
 - An unsuccessful popup read shows **Tasks unavailable**.
 - With open tasks, the header **+ New Task** icon appends `create a new todo task: `, including the trailing space.
 - The header **Update Tasks** icon appears only with open tasks. With Validator off it appends `update and consolidate tasks if necessary, delete completed tasks`. Both actions close the popup and focus the editor without sending.
-- Enable Validator and repeat inactive **Todo** and **Update Tasks**. Preserve the draft, newline and each prefix; expect the suffix `delete only completed tasks accepted by Validator`. Verify editor focus without sending or deleting tasks.
-- On desktop and tablet, confirm the popup anchors above Todo and the uncovered draft stays clickable. Compare its theme, accent and typography with Attachment Sources.
-- On a phone, confirm expanded Chat anchors above the editor and compact Chat above Todo. While the popup fits, opening leaves the frame and keyboard unchanged, including when the frame is docked.
-- On a physical phone, start with compact Chat and confirm Todo fits without moving the frame. Repeat with the keyboard already open.
+- Enable Validator and repeat inactive **Tasks & Graphs** and **Update Tasks**. **Update Tasks** starts with `review open tasks, ` while active. Both end with `delete completed tasks that passed Validator or never required validation`.
+- Verify the original draft, newline and editor focus remain intact without sending or deleting tasks.
+- On desktop and tablet, confirm the popup anchors above **Tasks & Graphs** and the uncovered draft stays clickable. Compare its theme, accent and typography with Attachment Sources.
+- On a phone, confirm expanded Chat anchors above the editor and compact Chat above **Tasks & Graphs**. While the popup fits, opening leaves the frame and keyboard unchanged, including when the frame is docked.
+- On a physical phone, start with compact Chat and confirm the popup fits without moving the frame. Repeat with the keyboard already open.
 - With two tasks and enough room, verify the popup shows just two rows without scrolling. With seven or more, verify it shows six full rows plus half of the seventh, even when its title wraps.
 - On a short tablet or phone with a repository restore in progress, open a long task list. Check the popup stays below the header and visible notice. Swipe the list; the workspace stays still and both header actions remain usable.
 - The [controlled Chromium smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs) replays an identical confirmed reply with a long list scrolled down in the same popup and document. The rows and scroll offset stay steady without a loading flash.
-- Keep Todo open through task changes and last-task completion. Stale rows clear while loading a changed view; only confirmed rows return. Actions disappear when task data is unavailable or no task is open.
-- In the [controlled Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs), make task state unavailable while Todo is open. The same popup shows **Tasks unavailable**, without old rows or actions.
-- Click outside or click **Todo** again to close without inserting text. While state is unconfirmed, click Todo again after closing: it must neither reopen nor edit the draft.
-- If shortening the viewport causes Todo to temporarily expand compact Chat, dismiss Todo and confirm the same compact layout returns. Otherwise mark expansion unexercised.
-- Press Escape with Todo open. In the same live Chat, focus returns to Todo even if actions become unavailable. Enter must not reopen or edit the draft while actions are unavailable.
-- From Reasoning, check the order **Todo → Validator → Loop → Goal**. Hover for an explanation. With an unsent draft, use Enter on the paused [Validator](https://pictogrammers.com/library/mdi/icon/transit-connection-variant/) button. Only confirmed Validator state changes its pressed appearance; neither Loop nor Goal changes.
+- Keep the popup open through task changes and last-task completion. Stale rows clear while loading a changed view; only confirmed rows return. Actions disappear when task data is unavailable or no task is open.
+- In the [controlled Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs), make task state unavailable while the popup is open. The same popup shows **Tasks unavailable**, without old rows or actions.
+- Click outside or click **Tasks & Graphs** again to close without inserting text. While state is unconfirmed, click the button again after closing: it must neither reopen nor edit the draft.
+- If shortening the viewport causes the popup to expand compact Chat, dismiss it and confirm the same compact layout returns. Otherwise mark expansion unexercised.
+- Press Escape with the popup open. In the same live Chat, focus returns to **Tasks & Graphs** even if actions become unavailable. Enter must not reopen or edit the draft while actions are unavailable.
+- From Reasoning, check the order **Tasks & Graphs → Validator → Loop → Goal**. Hover for an explanation.
+- With an unsent draft, use Enter on the paused [Validator](https://pictogrammers.com/library/mdi/icon/transit-connection-variant/) button. Only confirmed Validator state changes its pressed appearance; neither Loop nor Goal changes.
 - Tap [active Validator](../../sdd/spec/agents.md#req-agent-351-vibe-validator-gestures). Check that `Show execution graph.` appears below your draft without sending. Press Send only when ready. With an empty composer, check that the request has no leading blank line.
-- Hold active **Validator** for at least 550 ms and release. It should pause once without changing the draft. Keyboard users can send `/validator pause`.
-- Check the last task while validation is pending. Todo stays accessible. Verify a rejection shows the reason on the reopened row, even when another task is running.
-- Updating tasks must not suggest deleting unaccepted work. Switch conversations and verify neither the row nor the reason follows you.
+- Hold active **Validator** for 550 ms with a mouse or keep touching past the preview until “Release to pause Validator” appears at 1.5 s, then release. It should pause once without changing the draft. Keyboard users can send `/validator pause`.
+- Check the last task while validation is pending. **Tasks & Graphs** stays accessible. Verify a rejection shows the reason on the reopened row, before the next task starts.
+- Cleanup must not include any unresolved validation. Switch conversations and verify neither the row nor the reason follows you.
 - On a narrow screen, verify that a long provider/model label truncates from the left. The separate next-turn button may hide, but keyboard submission and Send or Stop remain usable. Confirm the button returns on a wide screen.
 - Use **Loop** to pause or resume. An active **Goal** pauses; a paused or otherwise resumable goal resumes ([REQ-AGENT-316](../../sdd/spec/agents.md#req-agent-316-vibe-loop-and-goal-composer-controls)).
 - For REQ-AGENT-316 AC2, check that inactive icons dim like Reasoning. Active icons are neutral at the enabled Attach icon’s opacity, with the accent on the button background only. Verify these states follow Pi, including after a slash command. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.codeflare-workflow-button -->
@@ -489,7 +493,9 @@ After an unavailable or uncertain Save, or while the request is still active and
 
 The manual procedure checks exact file contents and absence from the visible conversation. The [packaged Host fixture](../../scripts/ci/smoke-pi-web-host-handoff.mjs) also checks an existing-file collision and absence from model input, the Save response, the persisted transcript, and captured Host console output. It does not collect every upstream or browser log.
 
-For bounded history, open DevTools Network in a conversation with a turn longer than one page. Check that the message count in `transcript-snapshot` (`page.messages`) and earlier `messages` responses is at most the requested `limit`. Across a split turn, verify that `earlier.start + earlier.messages.length` equals `later.start`, with no duplicate entries. Reload the same idle conversation and verify it restores the bounded tail. Load earlier messages again and confirm each older entry appears once, before the tail. This does not check Events disclosure persistence.
+For bounded history, open DevTools Network in a conversation with a turn longer than one page. Check that the message count in `transcript-snapshot` (`page.messages`) and earlier `messages` responses is at most the requested `limit`. Across a split turn, verify that `earlier.start + earlier.messages.length` equals `later.start`, with no duplicate entries. Reload the same idle conversation and verify it restores the bounded tail. Confirm each older entry appears once, before the tail. This does not check Events disclosure persistence.
+
+With Events hidden, open a long conversation whose last 100 messages show only a handful of replies. Without swiping, expect earlier pages until roughly 100 lines are available and Chat scrolls, or history ends. Confirm the latest reply stays in view, then scroll up and load more. Try a short conversation too: reaching the beginning must stop requests.
 
 #### Check Code startup questions
 

@@ -1,6 +1,6 @@
 ---
 name: review-scope
-description: Canonical executable Pi scope resolver shared by PR-boundary review, /review, and /sdd clean.
+description: "Resolve the Pi review scope for PR boundaries, /review and /sdd clean."
 version: 2.0.0
 disable-model-invocation: true
 ---
@@ -8,6 +8,8 @@ disable-model-invocation: true
 # Pi Review Scope
 
 Resolve one scope before any reviewer or enforcement pass starts. Start the report body with scope, work set and exact Git range, after the `REVIEW_RESULT` header when required.
+
+Reviewer feedback is not a requirement. For each finding, cite an approved requirement or existing invariant. Show the supported action, expected result and concrete impact of the violation. Keep suggested fixes separate. Do not invent edge cases or new limits. Report credible security, data-loss and regression risks even when the brief omits them; state any uncertainty.
 
 <!-- review-scope-contract -->
 | Input | Resolved scope | Work set |

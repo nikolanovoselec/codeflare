@@ -169,6 +169,37 @@ describe('Storage Delete Route', () => {
     expect(res.status).toBe(200);
   });
 
+  it('REQ-STOR-267 AC5: Delete preserves literal percent escapes in 1024-character keys and prefixes', async () => {
+    const key = 'a'.repeat(1021) + '%20';
+    const prefix = '%'.repeat(1023) + '/';
+    mockFetch.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    mockEmptyR2Bucket.mockResolvedValueOnce(1);
+    const res = await app.request('/delete', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ keys: [key.replace('%', '%25')], prefixes: [prefix.replace(/%/g, '%25')] }),
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ deleted: [key], deletedPrefixes: [{ prefix, count: 1 }], errors: [] });
+  });
+
+  it.each(['keys', 'prefixes'])('REQ-STOR-267 AC5: Delete rejects oversized %s after one decode', async field => {
+    const escaped = 'a'.repeat(1021) + '%2520/';
+    const res = await app.request('/delete', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ [field]: [escaped] }),
+    });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: 'VALIDATION_ERROR' });
+  });
+
+  it('keeps the original wire limit for escapes other than literal percent signs', async () => {
+    const res = await app.request('/delete', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ keys: ['a'.repeat(1023) + '%20'] }),
+    });
+    expect(res.status).toBe(400);
+  });
+
   it('rejects more than 1000 keys with 400', async () => {
     const keys = Array.from({ length: 1001 }, (_, i) => `file-${i}.ts`);
 

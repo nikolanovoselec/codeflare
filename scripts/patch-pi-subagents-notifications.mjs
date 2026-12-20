@@ -9,19 +9,64 @@ const layouts = [
   {
     path: 'src/index.ts',
     pristine: '3c40ea414c1afbc9ed79e430f9c7b68597f1efa3e0c48ff727bd2377cf64170a',
-    prepared: 'fb89c8166b2d5dd94515fe2242fda1c56e64c67a52aa8623bae06410597447eb',
+    prepared: '29711c3620ed2d05944be8115c944d2d3a64c9bafe80dc07e01711abe9a90260',
     replacements: [
-      ['  const limiter = new ConcurrencyLimiter(() => settings.maxConcurrent);',
-        `  const limiter = new ConcurrencyLimiter(() => settings.maxConcurrent);
-  // The tool-free validator uses the same FIFO and capacity as background
-  // subagents, but does not publish a second subagent result or transcript.
-  const key = Symbol.for("codeflare.pi.validatorQueue");
-  const queues = ((globalThis as any)[key] ??= new WeakMap());
-  pi.on("session_start", (_event, ctx) => {
-    queues.set(ctx.sessionManager, limiter.schedule.bind(limiter));
-    pi.events.emit("codeflare:validator-queue-ready", ctx.sessionManager);
+      ['  loadProjectContextFiles,\n  ModelRuntime,', '  loadProjectContextFiles, parseFrontmatter,\n  ModelRuntime,'],
+      ['  const registry = new AgentTypeRegistry(() => loadCustomAgents(process.cwd()));',
+        `  // A checkout cannot replace the agent that judges its own changes.
+  const validator = "todo-validator";
+  const registry = new AgentTypeRegistry(() => {
+    const agents = loadCustomAgents(process.cwd());
+    agents.delete(validator);
+    try {
+      const { body } = parseFrontmatter(readFileSync(join(getAgentDir(), "agents", validator + ".md"), "utf8"));
+      if (body.trim()) agents.set(validator, { name: validator, source: "global", description: "Validate a completed Todo",
+        systemPrompt: body.trim(), promptMode: "replace", toolNames: [], inheritContext: false, runInBackground: true });
+    } catch { /* No managed role on older seeds. */ }
+    return agents;
   });
-  pi.on("session_shutdown", (_event, ctx) => { queues.delete(ctx.sessionManager); });`],
+  // Native lookup accepts project aliases and falls back to general-purpose.
+  // Only the exact key comes from the managed loader above.
+  const validatorPolicy = () => registry.isValidType(validator) && registry.resolveType(validator) === validator
+    ? registry.resolveAgentConfig(validator) : undefined;
+  const policy = validatorPolicy();
+  const hasValidator = () => !!policy && validatorPolicy()?.systemPrompt === policy.systemPrompt;`],
+      ['    createSubagentSession: (params) => createSubagentSession(params, subagentSessionDeps),',
+        `    createSubagentSession: (params) => {
+      if (params.type !== validator) return createSubagentSession(params, subagentSessionDeps);
+      if (!policy || !hasValidator()) throw new Error("Missing Validator policy");
+      // Keep native lifecycle, transcript and model. Only the role and packet
+      // enter this child; Pi otherwise appends project rules and protocol tools.
+      return createSubagentSession({ ...params, askParent: undefined, notifyParent: undefined,
+        snapshot: { ...params.snapshot, parentContext: undefined } }, {
+        ...subagentSessionDeps, io: { ...subagentSessionDeps.io,
+          createSettingsManager: () => SdkSettingsManager.inMemory({ retry: { enabled: false }, compaction: { enabled: false } }),
+          createLoaderSettingsManager: settings => settings,
+          assemblerIO: { ...subagentSessionDeps.io.assemblerIO, buildAgentPrompt: () => policy.systemPrompt },
+          createResourceLoader: opts => new DefaultResourceLoader({ ...opts, noSkills: true, noExtensions: true,
+            extensionFactories: [api => { api.on("before_agent_start", () => ({ systemPrompt: policy.systemPrompt })); }] }),
+        },
+      });
+    },`],
+      ['  publishSubagentsService(service);',
+        `  publishSubagentsService(service);
+  // The public accessor is process-wide. Capture the root's own service before
+  // any child registers its extensions, and never fall back to general-purpose.
+  const key = Symbol.for("codeflare.pi.validatorService");
+  const services = ((globalThis as any)[key] ??= new WeakMap());
+  pi.on("session_start", (_event, ctx) => {
+    if (!hasValidator()) return;
+    services.set(ctx.sessionManager, {
+      spawn(type: string, prompt: string, options: Parameters<typeof service.spawn>[2]) {
+        if (type !== validator || !hasValidator()) throw new Error("Missing Validator policy");
+        return service.spawn(validator, prompt, options);
+      },
+      getRecord: service.getRecord.bind(service),
+      abort: service.abort.bind(service),
+    });
+    pi.events.emit("codeflare:validator-service-ready", ctx.sessionManager);
+  });
+  pi.on("session_shutdown", (_event, ctx) => { services.delete(ctx.sessionManager); });`],
       [`  // Gate nudge delivery on the parent's agent run. agent_settled fires exactly
   // once per run (from a finally block, so it also covers error and abort),
   // whereas agent_end fires once per run segment — retries, auto-compaction and
@@ -36,8 +81,11 @@ const layouts = [
   {
     path: 'src/observation/notification.ts',
     pristine: 'c28122cde4de0d068d740bd17bddaec9c2ae1eeffd7215bce9bf84e62756126e',
-    prepared: 'ecd11694d210dae195fd6c5788e2fef6cadc4302d6d07a612d2a2b11988f21c3',
+    prepared: 'b8e5e8417a8c898e1fa1bc181c81f5be3e0e537e13599d46701e007614e3d077',
     replacements: [
+      ['  sendCompletion(record: Subagent, run: RunOutcome): void {',
+        `  sendCompletion(record: Subagent, run: RunOutcome): void {
+    if (record.type === "todo-validator") return; // Todo owns the verdict and any correction.`],
       [`  // pi.sendMessage is fire-and-forget: while the parent's agent run is active,
   // a followUp is handed to a queue the extension cannot recall, yet it is only
   // delivered when the run drains that queue at turn end. A parent that pulls
@@ -116,8 +164,10 @@ const layouts = [
   {
     path: 'src/lifecycle/subagent.ts',
     pristine: 'f52bfe4a4a286e3b58b493a084b4fe4b9c3aed99c1328518fc78432d98adb490',
-    prepared: 'dfb482048f0a6a25d9bd4d34d572f90b47dcff2842b03573b4e99ac9bc8f0fd9',
+    prepared: 'e25b2a5d946429d81ca20e777692b1c4ae23abdbf4a46cc6cf7304d65ad69383',
     replacements: [
+      ['canBeSteered(): boolean { return this.currentRun.canBeSteered(); }',
+        'canBeSteered(): boolean { return this.type !== "todo-validator" && this.currentRun.canBeSteered(); }'],
       ['export class Subagent {',
         `import { AsyncLocalStorage } from "node:async_hooks";
 const priorityKey = Symbol.for("codeflare.pi.toolPriority");

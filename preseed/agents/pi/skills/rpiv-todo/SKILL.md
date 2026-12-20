@@ -1,6 +1,6 @@
 ---
 name: rpiv-todo
-description: Track a multi-step task as a live to-do overlay (tool todo) that survives /reload and conversation compaction. Create/update/list/get/delete/clear tasks with a 4-state machine and blockedBy dependencies.
+description: "Track live Todo tasks, dependencies and validation across turns and reloads."
 disable-model-invocation: true
 ---
 
@@ -45,15 +45,27 @@ Use either a single `subject` or a nonempty `tasks` array, never both. Batch fie
 
 A batch item's `blockedBy` may name only already-existing tasks, not siblings in that batch. Create a prerequisite first, read its returned ID, then create the dependent with `blockedBy: [<returned ID>]`; do not guess future IDs. Keep dependency chains ordered across calls. Batch creation does **not** change the one-`in_progress` rule or authorize batching completions. To change status, use `{"action":"update","id":3,"status":"completed"}` with the actual task ID.
 
+## Every task addition
+
+1. Read `todo list` before creating work. Set `blockedBy` to the new task’s actual prerequisites. Use returned IDs, including for every item in a batch.
+2. Immediately update existing tasks that must now wait. On each dependent use `addBlockedBy: [newId]`, not the reverse. Include affected push, review, deployment, merge and publication tasks across repositories. Return affected in-progress delivery to pending. Preserve existing edges and avoid cycles.
+3. Read `todo list` again before continuing. Verify prerequisites and dependents for each new ID. Leave truly independent tasks unconnected. If Validator locks a required edit, hold the dependent work and ask the user to pause Validator; never bypass the lock.
+
+Example: if fix #34 must ship with release #32, update #32 with `addBlockedBy: [34]`. A higher ID does not mean later execution.
+
 ## Changes during execution
 
-Record incoming work before continuing. Use `todo get` to read the current task. A correction changes that ID; a separate outcome gets a new task. Apply verified questionnaire answers, automatic or manual, without reconfirming. Keep automatic provenance. Continue the current task unless the user changes priority. Do not restart unrelated work.
+While tasks are active, create a Todo immediately for each new requested outcome, even a one-line fix. For corrections, read the matching task with `todo get`. Edit that ID only while Validator is paused. If locked, record the correction as a follow-up without weakening the original task. Apply verified questionnaire answers, automatic or manual, without reconfirming. Keep automatic provenance. Continue the current task unless the user changes priority. Do not restart unrelated work.
 
-For “execute all open tasks”, use `todo list` at handoffs and before finishing. Include later additions and reopened work, not just the initial IDs. Respect explicit scope, dependencies and stops. After acceptance, use a follow-up task for new changes.
+For “execute all open tasks”, use `todo list` at handoffs and before finishing. Include additions and reopened work. Respect scope, dependencies and stops. After acceptance, use a follow-up task for changes.
+
+For authorized delivery, immediately include new work in the next push and review. Keep a delivery Todo open; create one if missing or already closed. Before pushing, reconcile the live list with the outgoing commits. If anything is missing or unverified, finish it first unless the user explicitly separates it. Close delivery only after verifying the remote head and required review and CI results.
 
 ## Validator in Default and Advanced
 
 Validator starts paused on startup, reload, resume and fork. `/validator` shows status. Use `/validator resume` or `/validator pause` only on request. It does not enable Loop or Goal or replace permission, required checks, `/evaluate` or PR Review.
+
+Completion automatically launches `Validator · Todo #<id>` in the background. Inspect it with `/subagents:sessions`. Do not launch another reviewer.
 
 **The latest Todo is the entire brief.** The reviewer has no chat or earlier task versions. State the outcome, constraints, decisions, exclusions and exceptions in the description. Put each testable requirement, its edge cases, the exact permitted Bash check and the workspace-relative deliverables in `metadata.validation` on each task. Example value:
 
@@ -63,11 +75,13 @@ Validator starts paused on startup, reload, resume and fork. `/validator` shows 
 
 Select exact plan or spec passages with `sections: [{path, heading}]`. Match READ FIRST’s absolute Vault plan path and named headings. Include applicable ACs and actual proof. Describe image requirements in safe text. Never include secrets, transcripts or unrelated files.
 
-On correction, replace the affected fields together. Carry forward every still-required constraint, check and file. Drop only what the user replaced or withdrew. Never weaken a task to pass. Example: “also include a bibliography” keeps the outline, adds the bibliography file and checks both. “Replace the outline with a bibliography” requires only the bibliography. Do not append a change log.
+While active, Codeflare policy locks task definitions. Create new work with complete criteria. Read tasks freely. Update only status and progress labels. If requirements change, ask the user to pause Validator before editing. Never pause it yourself to bypass a rejection. On authorized cleanup, delete only completed tasks that passed Validator or never required validation. Clear only when every remaining task qualifies.
 
-Edit separately from completion. If checking, update with `status: pending`. Run the current checks on final artifacts while `in_progress`, including after edits, Git initialization and the first commit. Submit once and keep working while review runs. On `reopened`, read the finding with `todo get`, fix the gap and resubmit fresh proof. On refusal or `unverified`, resolve the evidence or review problem. Never retry unchanged, delete unaccepted tasks or claim completion with checks outstanding.
+While paused, replace the affected fields together. Carry forward every still-required constraint, check and file. Drop only what the user replaced or withdrew. Never weaken a task to pass. Example: “also include a bibliography” keeps the outline, adds the bibliography file and checks both. “Replace the outline with a bibliography” requires only the bibliography. Do not append a change log.
+
+Run the current checks on final artifacts while `in_progress`, including after edits, Git initialization and the first commit. Submit completion alone. Wait for acceptance before starting or continuing another task, even independent work. On `reopened`, read the finding with `todo get`, fix the gap and resubmit fresh proof. On refusal or `unverified`, resolve the evidence or review problem. Never retry unchanged or claim completion with checks outstanding.
 
 ## When NOT to use
 
-- Single-step or trivial tasks — a todo list is overhead, just do it.
+- Standalone trivial work when no tasks are active.
 - As a substitute for actually doing the work, or to narrate steps you'll do immediately anyway.

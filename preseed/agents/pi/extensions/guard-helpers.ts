@@ -1,5 +1,5 @@
 /**
- * Pure PreToolUse guard predicates shared by codeflare-pi.ts.
+ * Shared Pi policy guards and user-facing denials.
  *
  * Extracted into a helper with no node:child_process dependency so the guards can be
  * unit-tested directly in the Cloudflare Workers test pool. codeflare-pi.ts itself cannot
@@ -12,6 +12,18 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 
 export const LOCAL_BUILD_BYPASS = "/tmp/local-build-bypass";
+
+export type PolicyContext = { ui?: { notify(message: string, level: "warning"): void } };
+
+// A blocked call skips tool_result. Notify at the decision, never by scanning tool output.
+export function warnPolicy(ctx: PolicyContext | undefined, reason: string): void {
+  try { ctx?.ui?.notify(reason, "warning"); } catch { /* A disconnected UI must not change enforcement. */ }
+}
+
+export function blockTool(ctx: PolicyContext | undefined, reason: string) {
+  warnPolicy(ctx, reason);
+  return { block: true as const, reason };
+}
 
 type Heredoc = { value: string; stripTabs: boolean };
 
@@ -350,7 +362,7 @@ function isDirectManagedCheck(words: string[]): boolean {
   return /^(?:biome|@biomejs\/biome)(?:@|$)/u.test(args[packageIndex] ?? "");
 }
 
-const LOCAL_CHECK_RUNNER = /^(?:pytest|vitest|tsc|eslint|oxlint|prettier)(?:\.(?:[cm]?js|py))?$/u;
+const LOCAL_CHECK_RUNNER = /^(?:pytest|vitest|tsc|eslint|oxlint|prettier|shellcheck|actionlint)(?:\.(?:[cm]?js|py))?$/u;
 
 export function isLocalBuildCommand(command: string): boolean {
   // Non-shell ctx_* programs can launch subprocesses too. Preserve conservative
@@ -358,7 +370,7 @@ export function isLocalBuildCommand(command: string): boolean {
   // arrays used for metadata fetches as shell execution.
   if (/\b(?:exec|execSync|execFile|execFileSync|spawn|spawnSync|system|Popen)\s*\(/u.test(command)
     && (/\b(npm|pnpm|yarn|bun)\s+(run\s+)?(build|test|lint|typecheck|dev)\b/u.test(command)
-      || /\b(pytest|vitest|go\s+test|swift\s+test|cargo\s+test|tsc|eslint|oxlint|prettier|wrangler\s+dev)\b/u.test(command))) return true;
+      || /\b(pytest|vitest|go\s+test|swift\s+test|cargo\s+test|tsc|eslint|oxlint|prettier|shellcheck|actionlint|wrangler\s+dev)\b/u.test(command))) return true;
   return executableShellCommands(command).some((words) => {
     if (isDirectManagedCheck(words)) return true;
     const executable = shellCommandExecutable(words);
@@ -366,6 +378,10 @@ export function isLocalBuildCommand(command: string): boolean {
     const index = words.indexOf(executable);
     const args = words.slice(index + 1);
     const binary = executable.split("/").at(-1) ?? executable;
+    if (binary === "shellcheck" || binary === "actionlint") {
+      // A lookup is inert; chained commands and substitutions are separate entries.
+      return !(words[0] === "command" && /^-p*[vV][pvV]*$/u.test(words[1] ?? ""));
+    }
     if (["pytest", "vitest", "tsc", "eslint", "oxlint", "prettier"].includes(binary)) return true;
     if (["npm", "pnpm", "yarn", "bun"].includes(binary)) {
       const operation = args[0] === "run" ? args[1] : args[0];
@@ -382,7 +398,7 @@ export function isLocalBuildCommand(command: string): boolean {
       const assigned = args.find((arg) => arg.startsWith("--call="));
       return (call >= 0 && isLocalBuildCommand(args[call + 1] ?? ""))
         || Boolean(assigned && isLocalBuildCommand(assigned.slice("--call=".length)))
-        || args.some((arg) => /^(?:pytest|vitest|tsc|eslint|oxlint|prettier|wrangler)(?:@[^/\s]+)?$/u.test(arg))
+        || args.some((arg) => /^(?:pytest|vitest|tsc|eslint|oxlint|prettier|shellcheck|actionlint|wrangler)(?:@[^/\s]+)?$/u.test(arg))
         || isLocalBuildCommand(args.join(" "));
     }
     // Shell/interpreter source is executable, unlike ordinary command arguments
@@ -464,7 +480,7 @@ function managedAnalyzerContained(command: string, fs: BypassFs, cwd?: string): 
   const commands = executableShellCommands(command);
   const words = commands.at(-1) ?? [];
   const args = words.slice(words.indexOf("node") + 2);
-  if (!["oxlint", "eslint", "biome", "prettier"].includes(args[0] ?? "")) return true;
+  if (!["oxlint", "eslint", "biome", "prettier", "shellcheck", "actionlint"].includes(args[0] ?? "")) return true;
   if (!cwd || !fs.realpathSync || !fs.repositoryRoot) return false;
   try {
     const realpath = fs.realpathSync;
