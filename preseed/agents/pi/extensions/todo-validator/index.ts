@@ -274,10 +274,10 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
   }
 
   function progressionBlock(id: number, sibling?: number) {
+    const outstanding = [...results.values()].find(row => row.validation !== 'accepted');
     const blocker = [...mutations.values()].find(m => m.completing)?.completing
-      ?? [...results.values()].find(row => row.validation !== 'accepted' && row.id !== id
-        && (row.validation === 'checking' || !isPrerequisite(row.id, id)))?.id
-      ?? sibling;
+      ?? jobs.keys().next().value
+      ?? (outstanding && outstanding.id !== id && !isPrerequisite(outstanding.id, id) ? outstanding.id : sibling);
     if (blocker && blocker !== id) return `Task progression is blocked by Codeflare policy until Validator accepts Todo #${blocker}.`;
   }
 
@@ -389,6 +389,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       }
       const review = submission(task, current(manager).tasks, checkpoint.baseline, attempt);
       if (!review) {
+        proof.delete(id);
         const reason = 'No current proof. Rerun the declared checks while in progress.';
         if (!previous) feedback({ id, validation: 'unverified', reason }, attempt, digest(candidate.before));
         return { allow: false, reason };
@@ -422,7 +423,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     return task.status === 'completed' && !!prior && prior !== revision(task) && versions.get(task.id) !== digest(task);
   }
 
-  function changed(activating = false) {
+  function changed(activating = false, repairId?: number) {
     const { tasks } = current(manager);
     revokeStaleWait();
     const rows = new Map(tasks.filter(t => t.status !== 'deleted').map(t => [t.id, t]));
@@ -439,8 +440,8 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
         else feedback({ id, validation: 'unverified', reason: interrupted }, randomUUID(), digest(task));
       }
     }
-    if (enabled) for (const task of rows.values()) {
-      if (!open(task)) continue;
+    for (const task of rows.values()) {
+      if (!open(task) || (!enabled && task.id !== repairId)) continue;
       const id = task.id;
       let prior: Checkpoint | undefined;
       try { prior = checkpointFor(task); }
@@ -661,7 +662,11 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     todo(details?: Snapshot & { params?: { id?: number; status?: string }; error?: string }) {
       if (!enabled && details?.action === 'update' && !details.error && Array.isArray(details.tasks)) {
         const task = details.tasks.find(t => t.id === details.params?.id);
-        if (task && open(task)) prunePaused(task);
+        // Reconcile just this repair before activation, even if other tasks still need repair.
+        if (task && open(task)) {
+          if (repairing) changed(false, task.id);
+          else prunePaused(task);
+        }
       }
       if (repairing && available() && details && ['update', 'get', 'list'].includes(details.action ?? '')
         && !details.error && Array.isArray(details.tasks)) {

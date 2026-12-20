@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { renameSync, symlinkSync, writeFileSync } from 'node:fs';
+import { renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { check, create, criterion, done, fixture } from '../__fixtures__/pi-todo-validator.mjs';
@@ -116,11 +116,12 @@ test('REQ-AGENT-356 AC2: restoring a missing section resumes on reread without c
   assert.equal(h.messages.length, 1);
 });
 
-for (const edit of ['prerequisite', 'evidence']) test(`REQ-AGENT-341 AC4: ${edit} amendment keeps unrelated work gated`, async t => {
+for (const edit of ['prerequisite', 'evidence', 'reactivation']) test(`REQ-AGENT-341 AC4: ${edit} amendment keeps unrelated work gated`, async t => {
   const h = await fixture(t);
   await h.prepare();
-  await h.call({ ...create, subject: 'Prerequisite' });
-  await h.call({ ...create, subject: 'Unrelated' });
+  writeFileSync(join(h.cwd, 'other.md'), 'Independent proof');
+  await h.call({ ...create, metadata: validation(['other.md']), subject: 'Prerequisite' });
+  await h.call({ ...create, metadata: validation(['other.md']), subject: 'Unrelated' });
   const start = id => ({ ...update, id, status: 'in_progress' });
   const unrelated = async () => assert.match(await h.call(start(3), refuse), /policy.*#1/i);
   if (edit === 'prerequisite') {
@@ -128,11 +129,18 @@ for (const edit of ['prerequisite', 'evidence']) test(`REQ-AGENT-341 AC4: ${edit
     await h.settle(0, false);
     await h.call({ ...update, addBlockedBy: [2] });
   } else {
+    if (edit === 'reactivation') {
+      await h.call(done);
+      await h.settle(0, false);
+      await h.control('pause');
+    }
     writeFileSync(join(h.cwd, 'result.md'), 'bad\0');
-    await h.call(done, refuse);
+    if (edit === 'reactivation') await h.control('resume');
+    else await h.call(done, refuse);
     writeFileSync(join(h.cwd, 'summary.md'), 'Portrait measurements');
     await h.call({ ...update, metadata: validation(['summary.md']) });
   }
+  assert.equal(h.states.at(-1).state, 'enabled');
   await unrelated();
   await h.emit('session_compact');
   await unrelated();
@@ -142,8 +150,8 @@ for (const edit of ['prerequisite', 'evidence']) test(`REQ-AGENT-341 AC4: ${edit
     await h.call({ ...done, id: 2 });
     await h.settle(1, true);
     await unrelated();
-    await h.call(start(1));
   }
+  if (edit !== 'evidence') await h.call(start(1));
   await h.call({ command: check });
   await h.call(done);
   await h.settle(h.requests.length - 1, true);
@@ -151,11 +159,11 @@ for (const edit of ['prerequisite', 'evidence']) test(`REQ-AGENT-341 AC4: ${edit
   assert.equal((await h.list())[2].status, 'in_progress');
 });
 
-test('REQ-AGENT-356 AC2: restoring identical evidence after rejection requires fresh proof', async t => {
+for (const readable of [false, true]) test(`REQ-AGENT-356 AC2: restoring identical evidence after rejection requires fresh proof (readable=${readable})`, async t => {
   const h = await fixture(t);
   await h.prepare();
   const path = join(h.cwd, 'result.md');
-  writeFileSync(path, 'bad\0');
+  writeFileSync(path, readable ? 'different evidence' : 'bad\0');
   await h.call(done, refuse);
   writeFileSync(path, 'Phone layout after correction');
   await h.call(done);
@@ -184,4 +192,55 @@ test('REQ-AGENT-349 AC3: replacing the last rejected path cannot adopt a substit
   renameSync(saved, dot);
   await h.call(repair);
   assert.deepEqual((await h.list())[0].metadata, repair.metadata);
+});
+
+test('REQ-AGENT-341 AC4: independent outstanding tasks recover sequentially', async t => {
+  const h = await fixture(t);
+  await h.prepare();
+  await h.call({ ...create, subject: 'Second' });
+  await h.call({ ...create, subject: 'Unrelated' });
+  await h.call(done);
+  await h.settle(0, false);
+  await h.control('pause');
+  const start = id => ({ ...update, id, status: 'in_progress' });
+  await h.call(start(2));
+  await h.control('resume');
+  await h.call({ command: check }, { output: 'bad\0' });
+  assert.equal(h.states.at(-1).tasks.filter(row => row.validation !== 'accepted').length, 2);
+  await h.call({ ...update, id: 2, status: 'pending' });
+  for (const id of [1, 2]) {
+    assert.match(await h.call(start(3), refuse), /Codeflare policy/);
+    await h.call(start(id));
+    await h.call({ command: check });
+    await h.call({ ...done, id });
+    assert.match(await h.call(start(3), refuse), /Codeflare policy/);
+    await h.settle(id, true);
+  }
+  await h.call(start(3));
+  assert.equal((await h.list())[2].status, 'in_progress');
+});
+
+for (const firstCommit of [true, false]) test(`REQ-AGENT-356 AC2: repair in original Git checkout (firstCommit=${firstCommit})`, async t => {
+  const h = await fixture(t);
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=test@example.invalid', ...args], { cwd: h.cwd });
+  git('init', '-q');
+  await h.prepare();
+  const path = join(h.cwd, 'result.md');
+  writeFileSync(join(h.cwd, 'summary.md'), 'Portrait measurements');
+  if (firstCommit) {
+    git('add', 'summary.md');
+    git('commit', '-qm', 'Initial report');
+    writeFileSync(path, 'bad\0');
+  } else {
+    rmSync(path);
+    symlinkSync('summary.md', path);
+    git('add', 'result.md');
+  }
+  await h.call({ command: check });
+  assert.equal(h.states.at(-1).tasks[0].validation, 'unverified');
+  await h.call({ ...update, metadata: validation(['summary.md']) });
+  await h.call({ command: check });
+  await h.call(done);
+  await h.settle(0, true);
+  assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
 });

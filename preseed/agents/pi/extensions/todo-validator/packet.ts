@@ -360,9 +360,11 @@ function snapshot(cwd: string, task: Task, paths: string[], mode: 'checkout' | '
         'Cannot verify Git checkout and HEAD.');
       const checkout = hash(JSON.stringify([root, ...identity(join(root, '.git')), branch]));
       const tree = (id: string) => entries(git('ls-tree', '-z', id, '--', ...names), names);
-      if (head) committed = tree(head);
-      index = entries(git('ls-files', '--stage', '-z', '--', ...names), names);
-      base = committed;
+      if (mode !== 'checkout') {
+        if (head) committed = tree(head);
+        index = entries(git('ls-files', '--stage', '-z', '--', ...names), names);
+        base = committed;
+      }
       if (baseline) {
         for (const i of indices) {
           const file = origins[i]!;
@@ -372,7 +374,7 @@ function snapshot(cwd: string, task: Task, paths: string[], mode: 'checkout' | '
             file.scope = scopes[i];
           }
           requireProof(file.checkout === checkout, 'Repository changed. Use the original checkout.');
-          if (checking && head && !file.firstCommit) {
+          if ((checking || mode === 'checkout') && head && !file.firstCommit) {
             requireProof(i !== indices[0] || git('rev-list', '--parents', '-1', 'HEAD').trim() === head
               && git('rev-parse', '--is-shallow-repository').trim() === 'false', 'Expected the first commit.');
             file.firstCommit = head;
@@ -417,7 +419,7 @@ function snapshot(cwd: string, task: Task, paths: string[], mode: 'checkout' | '
 
 export function verifyRepairCheckout(cwd: string, task: Task, paths: string[], baseline: Baseline) {
   const bound = paths.filter(path => baseline[hash(path)]);
-  snapshot(cwd, task, bound, 'checkout', baseline);
+  snapshot(cwd, task, bound, 'checkout', structuredClone(baseline));
 }
 
 // Before locking, inspect the same local versions and passages used at submission.

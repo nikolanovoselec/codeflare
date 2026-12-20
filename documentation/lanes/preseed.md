@@ -128,7 +128,8 @@ Check [activation](../../sdd/spec/agents.md#req-agent-341-optional-todo-validati
    - During repair, try to change a task’s status with its declaration. Expect neither change to persist. Reads and valid creates still work. A malformed batch saves nothing.
    - Pause, create another incomplete task and resume. Send `/validator pause` in Chat before repair finishes. Confirm the late correction leaves Validator paused.
    - Resume with valid tasks. Submit a batch containing an oversized evidence file. Expect no saved items until the corrected retry. A future deliverable need not exist yet.
-   - Start a task with two declared fixture files. Run its check, make one file unreadable and attempt completion. Expect refusal and private repair. Verify that changing a criterion or removing the readable file fails. Replace only the rejected path, rerun the check and submit for approval. After acceptance, pause Validator.
+   - Start a task with two declared fixture files. Run its check, make one file unreadable and attempt completion. Expect refusal and private repair.
+   - Verify that changing a criterion or removing the readable file fails. Replace only the rejected path, rerun the check and submit for approval. After acceptance, pause Validator.
 2. Check `/validator` after each action in the same Chat. Tap to resume. Tap again to draft the graph request without pausing. On touch, keep holding past the preview and release when prompted to pause. Loop and Goal should stay off.
 3. Enable Validator again. Follow the [Todo skill](../../preseed/agents/pi/skills/rpiv-todo/SKILL.md) to declare a deliverable and check for A. Leave one required item missing. Create B without dependencies.
 4. Run the check while A is in progress. Complete A. Confirm Vibe counts one Validator and B stays pending.
