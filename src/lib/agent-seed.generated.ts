@@ -12,7 +12,7 @@ type SeedDocument = {
 export const PRESEED_CONTENT_HASH = '286edc1107c42ca7';
 
 /** Composite digest of the managed npm runtime locks defining the release ABI. */
-export const PRESEED_RUNTIME_DEPENDENCY_HASH = '5ee1cdb600099428091be93d3615441ec2f93cbe44689dae21ac8fdc69f43327';
+export const PRESEED_RUNTIME_DEPENDENCY_HASH = 'b94b656996de8be619ac74b7ac985715e45fd6ea465c4bf1a2962d2158003e32';
 
 export const AGENTS_SEEDED_CONFIGS: SeedDocument[] = [
   {

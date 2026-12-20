@@ -1,6 +1,6 @@
 {
   "dependencies": {
-    "@anthropic-ai/claude-code": "2.1.340",
+    "@anthropic-ai/claude-code": "2.1.346",
     "@earendil-works/pi-coding-agent": "1.10.0",
     "@github/copilot": "1.0.123",
     "@openai/codex": "0.174.0",
