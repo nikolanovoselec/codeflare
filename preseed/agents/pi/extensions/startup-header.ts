@@ -68,6 +68,16 @@ function brandHeaderLine(line: string, index: number, width: number, accent: (te
 		+ sliceByColumn(line, paneEnd, width - paneEnd);
 }
 
+// Theme previews repaint the native UI without starting a new session. Report
+// transitions only; never send a theme name or user-controlled terminal bytes.
+let classicTheme: boolean | undefined;
+function reportClassicTheme(enabled: boolean) {
+	if (process.env.TERMINAL_ID !== "1" || process.env.HERDR_ENV === "1" || process.env.MANUAL_TAB === "1") return;
+	if (classicTheme === enabled) return;
+	classicTheme = enabled;
+	process.stdout.write(enabled ? "\x1b]6973;1\x07" : "\x1b]6973;0\x07");
+}
+
 function terminalContext<T extends ExtensionContext>(ctx: T): T {
 	// Older Open TUI versions ask separately for full and compact labels.
 	let footerDraw: { model: ExtensionContext["model"]; usage?: ReturnType<ExtensionContext["getContextUsage"]> } | undefined;
@@ -87,6 +97,7 @@ function terminalContext<T extends ExtensionContext>(ctx: T): T {
 							if (property !== "render") return boundProperty(target, property);
 							return (width: number) => {
 								if (width <= 0) return [];
+								reportClassicTheme(ui.theme.name === "Codeflare");
 								const accent = (text: string) => ui.theme.fg("accent", text);
 								const previous = footerDraw;
 								if (key === "setFooter") {
@@ -126,7 +137,11 @@ export default function (pi: ExtensionAPI): void {
 			if (key === "on") return (event: string, handler: (event: unknown, ctx: ExtensionContext) => unknown) =>
 				Reflect.apply(target.on, target, [event, async (data: unknown, ctx: ExtensionContext) => {
 					if (ctx.mode !== "tui" || !ctx.hasUI) return;
-					if (event === "session_start") prepared = validateConfig(ctx);
+					if (event === "session_start") {
+						reportClassicTheme(ctx.ui.theme.name === "Codeflare");
+						prepared = validateConfig(ctx);
+					}
+					if (event === "session_shutdown") reportClassicTheme(false);
 					if (!prepared) return;
 					try { return await handler(data, terminalContext(ctx)); }
 					finally { if (event === "session_shutdown") prepared = false; }

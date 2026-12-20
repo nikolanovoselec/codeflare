@@ -922,7 +922,9 @@ EOF
 # Re-enable by restoring the two commented lines into the RUN.
 #   codex --version 2>&1 || true && \
 #   copilot --version 2>&1 || true && \
-RUN /opt/codeflare/pi-agent/npm/node_modules/.bin/pi --version
+COPY image/pi-classic-theme.mjs /opt/codeflare/pi-agent/pi-classic-theme.mjs
+RUN node /opt/codeflare/pi-agent/pi-classic-theme.mjs && \
+    /opt/codeflare/pi-agent/npm/node_modules/.bin/pi --version
 
 # Local Pi extensions are copied only after dependency/tool installation, so an
 # extension-only edit invalidates Jiti prewarm and later assembly rather than the

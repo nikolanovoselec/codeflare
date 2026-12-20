@@ -539,6 +539,9 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
   function resume() {
     const invalid = current(manager).tasks.flatMap(task => {
       const issue = open(task) && invalidDeclaration(task);
+      // Compare before repair changes the evidence paths. A paused amendment
+      // supersedes the old finding even when it kept every file binding.
+      if (issue && checkpoints.get(task.id)?.revision !== revision(task)) invalidate(task.id);
       return issue ? [`#${task.id}: ${issue}`] : [];
     });
     if (invalid.length) {

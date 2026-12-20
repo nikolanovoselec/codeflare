@@ -244,3 +244,23 @@ for (const firstCommit of [true, false]) test(`REQ-AGENT-356 AC2: repair in orig
   await h.settle(0, true);
   assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
 });
+
+test('REQ-AGENT-353 AC4: pending repair does not restore a superseded finding', async t => {
+  const h = await fixture(t);
+  await h.prepare();
+  await h.call(done);
+  await h.settle(0, false);
+  await h.control('pause');
+  await h.call({ ...create, subject: 'Independent', metadata: validation(['other.md']) });
+  const revised = [{ ...criterion, requirement: 'Keep Send reachable in landscape' }];
+  await h.call({ ...update, metadata: validation(['result.md'], revised) });
+  writeFileSync(join(h.cwd, 'result.md'), 'bad\0');
+  await h.control('resume');
+  assert.equal(h.states.at(-1).repairing, true);
+  writeFileSync(join(h.cwd, 'summary.md'), 'Landscape measurements');
+  await h.call({ ...update, metadata: validation(['summary.md'], revised) });
+  assert.equal(h.states.at(-1).state, 'enabled');
+  await h.call({ ...update, id: 2, status: 'in_progress' });
+  assert.deepEqual((await h.list()).map(task => task.status), ['pending', 'in_progress']);
+  assert.equal(h.states.at(-1).tasks.some(row => row.id === 1), false);
+});

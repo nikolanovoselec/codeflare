@@ -3838,6 +3838,62 @@ async function verifyAnalyticsLayout(page, send) {
   }
 }
 
+// Exercise Pi's actual SGR backgrounds through the pinned xterm DOM renderer.
+async function verifyClassicTheme(page) {
+  const { classicTheme } = await import('../../image/pi-classic-theme.mjs');
+  const modules = fileURLToPath(new URL('../../preseed/agents/pi/node_modules/', import.meta.url));
+  const config = await classicTheme(modules);
+  const { loadThemeFromPath, setThemeInstance } = await import(join(modules, '@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js'));
+  const dir = await mkdtemp(join(tmpdir(), 'classic-theme-'));
+  try {
+    const path = join(dir, 'Codeflare.json');
+    await writeFile(path, JSON.stringify(config));
+    const theme = loadThemeFromPath(path, 'truecolor');
+    setThemeInstance(theme);
+    const { UserMessageComponent } = await import(join(modules, '@earendil-works/pi-coding-agent/dist/modes/interactive/components/user-message.js'));
+    const text = new UserMessageComponent('U', undefined, 0).render(10).find(line => line.includes('U'))
+      + ['toolPendingBg', 'toolSuccessBg', 'toolErrorBg'].map((role, i) => theme.bg(role, String(i + 1))).join('')
+      + '\x1b[48;2;12;34;56m4\x1b[49m';
+    const web = createRequire(new URL('../../web-ui/package.json', import.meta.url));
+    const bundle = await build({ entryPoints: [web.resolve('@xterm/xterm')], bundle: true, format: 'iife', globalName: 'xt', write: false });
+    const styles = await readFile(new URL('../../web-ui/src/styles/terminal.css', import.meta.url), 'utf8');
+    const binding = await transform(await readFile(new URL('../../web-ui/src/lib/terminal-theme.ts', import.meta.url), 'utf8'),
+      { loader: 'ts', format: 'iife', globalName: 'classic' });
+    await page(`(async () => {
+      ${bundle.outputFiles[0].text}
+      ${binding.code}
+      const host = document.createElement('div');
+      const style = document.createElement('style');
+      style.textContent = ${JSON.stringify(styles)};
+      host.className = 'terminal-container--pi';
+      host.style.cssText = 'position:fixed;left:0;top:0;width:500px;height:80px;--accent-hsl:120,100%,50%';
+      document.body.append(host, style);
+      const term = new xt.Terminal({cols: 20, rows: 2, allowProposedApi: true, allowTransparency: true, theme: {background:'#00000000'}});
+      try {
+        term.open(host);
+        classic.attachClassicTheme(term.parser, host);
+        const select = flag => new Promise(resolve => term.write('\\x1b]6973;' + flag + '\\x07', resolve));
+        await select(1);
+        await new Promise(resolve => term.write(${JSON.stringify(text)}, resolve));
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const cells = [...host.querySelectorAll('.xterm-rows span')];
+        const fill = i => getComputedStyle(cells.find(cell => cell.textContent.trim() === (i === 0 ? 'U' : String(i)))).backgroundColor;
+        if (fill(0) !== 'rgba(0, 255, 0, 0.2)' || fill(4) !== 'rgb(12, 34, 56)') throw Error('Wrong Classic user or unrelated background');
+        if (fill(1) !== 'rgba(40, 44, 50, 0.2)' || fill(2) !== 'rgba(25, 50, 31, 0.2)' || fill(3) !== 'rgba(65, 34, 31, 0.2)') {
+          throw Error('Wrong Classic tool backgrounds: ' + [1,2,3].map(fill));
+        }
+        host.style.setProperty('--accent-hsl', '0,100%,50%');
+        if (fill(0) !== 'rgba(255, 0, 0, 0.2)') throw Error('Classic did not follow accent');
+        await select(0);
+        if (fill(0) !== 'rgb(1, 74, 101)') throw Error('Overrode personal theme with identical RGB');
+        host.className = '';
+        await select(1);
+        if (!fill(0).startsWith('rgb(')) throw Error('Classic style leaked into another terminal');
+      } finally { term.dispose(); host.remove(); style.remove(); }
+    })()`);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+}
+
 async function verifyStockTranscriptControls(child, origin, progress, runSeparately) {
   const requests = [];
   const sessionWrites = [];
@@ -4116,6 +4172,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       }
     } finally { await page(`document.getElementById('hover-check').remove()`); }
   }
+  await verifyClassicTheme(page);
   await verifyDashboardHover();
   const activityRoot = "document.querySelector('pi-web-app').shadowRoot.querySelector('conversation-layout').shadowRoot";
   const agentBadge = () => page(`(() => {

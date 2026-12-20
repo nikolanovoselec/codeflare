@@ -1140,3 +1140,18 @@ describe('REQ-TERM-019 AC1: host-originated control frames are typed JSON', () =
     session.kill();
   });
 });
+
+it('REQ-TERM-054: restore the latest Classic theme choice on attachment', async t => {
+  const session = new Session('1', 'Pi');
+  session.start();
+  t.after(() => session.kill());
+  for (const choice of ['1', '0']) {
+    const signal = `\x1b]6973;${choice}\x07`;
+    await new Promise(resolve => session.headlessTerminal.write(signal + 'prompt', resolve));
+    const ws = createWs();
+    session.attach(ws);
+    const restored = ws.sent.map(frame => JSON.parse(frame)).find(message => message.type === 'restore');
+    assert.ok(restored.state.includes(signal));
+    assert.ok(!restored.state.includes(`\x1b]6973;${choice === '1' ? '0' : '1'}\x07`));
+  }
+});

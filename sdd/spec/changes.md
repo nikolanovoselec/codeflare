@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-20
 
+- REQ-TERM-016 and REQ-TERM-054: Default Classic Pi to Codeflare without replacing saved themes. Keep the base clear and tint user messages and tool results at 20% opacity.
+
 - REQ-AGENT-341, REQ-AGENT-353 and REQ-AGENT-356: Check existing evidence before locking tasks. Allow private evidence repair and standalone prerequisite additions without unlocking requirements or releasing unrelated work.
 
 - REQ-STOR-016, REQ-STOR-265 and REQ-STOR-266: Fit phone Storage to short listings even in empty Vibe, keep size and date beside the filename, and dismiss the session overlay on return to Dashboard.
