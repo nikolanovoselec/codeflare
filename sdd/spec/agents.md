@@ -9040,12 +9040,13 @@ None.
 
 - Native completion results and parent questions remain available.
 - Explicit project overrides retain upstream precedence.
+- Ordinary native subagents inherit the parent’s project trust decision when loading project extensions. <!-- @impl: scripts/patch-pi-subagents-notifications.mjs::trustSources --> <!-- @test: host/__tests__/pi-validator-native.test.js (REQ-AGENT-352 AC3: native children respect project trust (${trusted}) and Validator excludes project extensions) -->
 
 **Priority:** P1
 
 **Dependencies:** None.
 
-**Verification:** Automated: [entrypoint-runtime-behavior.test.js](../../host/__tests__/entrypoint-runtime-behavior.test.js), [native subagent notifications](../../host/__tests__/pi-subagents-notifications.test.js)
+**Verification:** Automated: [entrypoint-runtime-behavior.test.js](../../host/__tests__/entrypoint-runtime-behavior.test.js), [native subagent notifications](../../host/__tests__/pi-subagents-notifications.test.js), [Native project trust](../../host/__tests__/pi-validator-native.test.js)
 
 **Status:** Implemented
 
