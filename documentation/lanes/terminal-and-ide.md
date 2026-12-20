@@ -496,7 +496,9 @@ The manual procedure checks exact file contents and absence from the visible con
 
 For bounded history, open DevTools Network in a conversation with a turn longer than one page. Check that the message count in `transcript-snapshot` (`page.messages`) and earlier `messages` responses is at most the requested `limit`. Across a split turn, verify that `earlier.start + earlier.messages.length` equals `later.start`, with no duplicate entries. Reload the same idle conversation and verify it restores the bounded tail. Confirm each older entry appears once, before the tail. This does not check Events disclosure persistence.
 
-With Events hidden, open and reload a conversation where the last 200 records show only three replies and the preceding page contains only Events. The range counts records, not readable lines. Without a swipe, Chat should keep loading earlier pages until it can scroll and contains roughly 2,000 rendered lines of text, or reaches the beginning. Check that the latest reply stays in view. Scroll up during a load and verify that the reply you’re reading stays in place. If older records remain after Chat reaches the target, verify that **Load earlier messages** still works. At the beginning of history, verify that requests stop. If an earlier page fails, check that it does not retry in a loop and that you can retry it manually.
+With Events hidden, open and reload a conversation where the last 200 records show only three replies and the preceding page contains only Events. The range counts records, not readable lines. Without a swipe, Chat should keep loading earlier pages until it can scroll and contains roughly 2,000 rendered lines of text, or reaches the beginning. Check that the latest reply stays in view. Scroll up during a load and verify that the reply you’re reading stays in place.
+
+If older records remain after Chat reaches the target, verify that **Load earlier messages** still works. At the beginning of history, verify that requests stop. If an earlier page fails, check that it does not retry in a loop and that you can retry it manually.
 
 #### Check Code startup questions
 

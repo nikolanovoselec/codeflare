@@ -3552,13 +3552,11 @@ const server = createServer(async (req, res) => {
   if (privateHistoryFixture && prefix === attachment && req.method === 'GET'
     && scoped === `api/machines/local/sessions/${bound}/messages` && searchParams.get('before') === '1') {
     const pending = earlierPage;
-    if (pending) {
-      pending.requests++;
-      await pending.promise;
-    }
+    if (pending) pending.requests++;
+    const stalled = await pending?.promise === 'stall';
     if (res.destroyed) return;
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
-      messages: [{ ...previousHistory, timestamp: Date.parse(created) }], start: 0,
+      messages: stalled ? [] : [{ ...previousHistory, timestamp: Date.parse(created) }], start: stalled ? 1 : 0,
       total: currentPrivateTail().length + 1,
     }));
     return;
@@ -6287,9 +6285,24 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         };
       })()`);
       const wheel = ({ x, y }, deltaY) => send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY });
-      const checkEarlier = async () => {
+      const checkEarlier = async ({ retryWithEvents = false } = {}) => {
         await until('sparse history requests the earlier page without a swipe or click', () => earlierPage.requests, Boolean);
         assert.equal(earlierPage.requests, 1);
+        if (retryWithEvents) {
+          await press(eventsToggle);
+          await afterRender(); // Finish the toggle frame before the stalled response arrives.
+          assert.equal(await page(`(${eventsToggle}).getAttribute('aria-pressed')`), 'true');
+          earlierPage.resolve('stall');
+          earlierPage = { ...Promise.withResolvers(), requests: 0 };
+          const retry = `(${transcript}).querySelector('.history-load-button:enabled')`;
+          await until('manual retry is available with Events shown', () => page(`!!(${retry})`), Boolean);
+          await afterRender();
+          assert.equal(earlierPage.requests, 0, 'a stalled page must not retry automatically');
+          await page(`(${retry}).click()`);
+          await until('manual retry requests the same earlier page', () => earlierPage.requests, Boolean);
+          assert.equal(earlierPage.requests, 1);
+          await press(eventsToggle);
+        }
         // Reload can restore a mid-history position. Start at the tail, then let
         // a real upward wheel gesture pause native follow before the prepend.
         await afterRender();
@@ -6329,8 +6342,8 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           && rows.some(row => row.parts.some(part => part.customType === 'private-input.outcome'
             && part.details?.requestId === ${JSON.stringify(privateRequest.requestId)} && part.details.status === 'saved'));
       })()`), true, 'Reload retains the persisted request and outcome without the interactive card');
-      milestone = 'checking earlier history after reload';
-      await checkEarlier();
+      milestone = 'checking manual history retry with Events shown after reload';
+      await checkEarlier({ retryWithEvents: true });
       assert.equal(privateOperations.filter(operation => operation === 'submit').length, 1, 'reload and recovery never resend the value');
       for (const operation of ['unavailable-submit', 'active-submit']) {
         assert.equal(privateOperations.filter(received => received === operation).length, 1, 'recovery never replays the prior value');
