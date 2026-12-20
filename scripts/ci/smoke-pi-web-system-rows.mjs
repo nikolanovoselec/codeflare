@@ -6381,8 +6381,8 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
 
       // The next fixture reuses this session ID with a different transcript.
       milestone = 'restoring live follow before questionnaire replay';
-      // After a height change, a wheel event can reach the bottom without resuming follow.
-      await page(`(${transcript}).querySelector('.chat-jumps button:last-of-type').click()`);
+      // Mounted Chat delegates the navigation buttons to the editor. Use the same handler.
+      await page(`(${transcript}).host.handleJumpEnd()`);
       await afterRender();
       await until(milestone, readingPosition, pos => pos.bottomGap <= 1 && pos.following === true);
     } catch (cause) {
