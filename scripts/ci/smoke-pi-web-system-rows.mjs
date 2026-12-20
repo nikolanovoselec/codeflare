@@ -1968,7 +1968,7 @@ try {
     }
     const checkbox = '<input type="checkbox" class="storage-item-checkbox">';
     const selectable = file.replace('</div>', checkbox + '</div>');
-    const photo = selectable.replace('Getting Started.md', 'Screenshot_20261218_112743_Samsung Browser.jpg');
+    const photo = selectable.replace('Getting Started.md', 'Screenshot_20261218_112743_Samsung Browser_Storage Browser selection with a long filename.jpg');
     const folder = '<div class="storage-item storage-item--folder"><svg class="storage-item-icon" width="19" height="19"></svg>'
       + '<button class="storage-item-folder-meta">~/Uploads/Reports</button>'
       + '<span class="storage-folder-totals"><span>555</span><span aria-hidden="true">|</span><span class="storage-item-size">72.25 MB</span></span>' + checkbox + '</div>';
@@ -1980,7 +1980,11 @@ try {
     }
     const longFileName = zone.querySelector('.storage-item-name');
     const details = zone.querySelector('.storage-item-details');
-    if (longFileName.scrollWidth <= longFileName.clientWidth || box(longFileName).right > box(details).left
+    const longCheck = longFileName.parentElement.querySelector('input');
+    const detailsLeft = box(details).left, checkLeft = box(longCheck).left;
+    longFileName.scrollLeft = longFileName.scrollWidth;
+    if (!longFileName.scrollLeft || box(details).left !== detailsLeft || box(longCheck).left !== checkLeft
+        || box(longFileName).right > box(details).left
         || Math.abs(box(longFileName).top + box(longFileName).bottom - box(details).top - box(details).bottom) > 2) {
       throw Error(width + ': long names must scroll independently beside file metadata');
     }
