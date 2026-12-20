@@ -408,11 +408,12 @@ These compatibility anchors resolve dated changelog references to retired review
 **Acceptance Criteria:**
 
 1. In Default and Advanced, capability recommends the on-demand execution-graph skill for “Show execution graph.”, “task graph”, “Tasks & Graphs”, “task dependencies”, “visualize progress” and “what is blocking execution”. A repository graph query alone must not suggest it. <!-- @impl: preseed/agents/pi/extensions/capability-helpers.ts::searchCapabilities --> <!-- @impl: preseed/agents/pi/skills/execution-graph/SKILL.md::Execution graph --> <!-- @test: host/__tests__/agent-seed-core.test.js (REQ-AGENT-095: routes the selected Pi inventory without exposing explicit-only workflows) -->
-2. Draw an ASCII graph with IDs, short titles, directed prerequisite edges and boxed active tasks. Include a status legend in every diagram. Compact views may collapse settled branches. Full views show all nodes and direct edges. <!-- @impl: preseed/agents/pi/skills/execution-graph/SKILL.md::ASCII graph --> <!-- @manual: Trace the same fork and join in compact and full views, including the legend and active box. -->
+2. Every ASCII diagram includes a status legend, task IDs, short titles, directed prerequisite edges and boxes around active tasks. <!-- @impl: preseed/agents/pi/skills/execution-graph/SKILL.md::ASCII graph --> <!-- @manual: Trace the same fork and join in compact and full views, including the legend and active box. -->
 3. Distinguish checking, accepted, reopened and unverified from task status. Explain blockers from current evidence. Report a confirmed pause without inferring acceptance or a pause from missing feedback. <!-- @impl: preseed/agents/pi/skills/execution-graph/SKILL.md::Live snapshot --> <!-- @manual: Compare the tree to current Validator feedback, then repeat with validation paused. -->
 4. Distinguish an empty list from an unavailable read. Neither case reconstructs work from history. <!-- @impl: preseed/agents/pi/skills/execution-graph/SKILL.md::Live snapshot --> <!-- @manual: Compare empty and denied reads and verify no fallback or mutation. -->
 5. Lead the graph with counts of unique nondeleted tasks and completions. Count only explicitly reported acceptances. <!-- @impl: preseed/agents/pi/skills/execution-graph/SKILL.md::ASCII graph --> <!-- @manual: Check totals with a shared prerequisite, a deletion and two completions but only one acceptance. -->
 6. In both Pi modes, keep the execution graph skill out of the permanent prompt. <!-- @impl: scripts/agent-seed-core.mjs::finalizePiSkillDiscovery --> <!-- @test: host/__tests__/agent-seed-core.test.js (REQ-AGENT-095: routes the selected Pi inventory without exposing explicit-only workflows) -->
+7. Unless explicitly overridden, use compact diagrams (settled branches may collapse) on phones or at unknown widths, and full diagrams (all nodes and direct edges) at known desktop widths. <!-- @impl: preseed/agents/pi/skills/execution-graph/SKILL.md::ASCII graph --> <!-- @manual: Compare default views for phone, desktop and unknown widths, then request the opposite view. -->
 
 **Constraints:** Only inspect the current session. No Graphify, task changes, workflow controls, execution or new persistence.
 
@@ -705,7 +706,7 @@ These compatibility anchors resolve dated changelog references to retired review
 4. Startup applies a three-minute floor and replaces the former five-minute managed value with three minutes. Other longer intervals are preserved. <!-- @impl: entrypoint.sh::configure_pi_goal_defaults --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-293: creates every Codeflare-owned Goal startup default when config is absent) --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-293: enforces three-minute pacing while preserving unrelated preferences) --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-293 AC3: treats three minutes as a floor and preserves explicit retry preferences) -->
 5. The compact Goal footer reports the state and shows accumulated duration only while active. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::preparePiGoalSources --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-111 AC7: publishes concise Goal status without changing accounting or continuation details) --> <!-- @manual: Agent packaged-runtime acceptance -->
 6. Progress and completion may change only the current Goal in its owned run; stale or unrelated calls cannot change it. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::preparePiGoalSources --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-111/178: progress rejects an owned run whose workflow session has been replaced) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-111/178: progress rejects empty, oversized, invalid, stale, inactive and non-owned reports without mutation) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-293: the prepared entrypoint lazily exposes Goal tools and shares session ownership with Plan) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-293 AC6: stale IDs, invalid summaries and lost workflow ownership never claim a validation wait) -->
-7. Goal and Plan refuse to start while the other owns the session, preserving the incumbent. Under normal start rules, a former queue command such as `/goal add docs` can start a paid turn with `add docs` as its objective. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::preparePiGoalSources --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-293: the prepared entrypoint lazily exposes Goal tools and shares session ownership with Plan) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-317 AC2: saved queues stay inactive until a new explicit Goal objective) -->
+7. Goal and Plan refuse to start while the other owns the session, preserving the incumbent. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::preparePiGoalSources --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-293: the prepared entrypoint lazily exposes Goal tools and shares session ownership with Plan) -->
 
 **Constraints:**
 
@@ -719,6 +720,28 @@ These compatibility anchors resolve dated changelog references to retired review
 **Dependencies:** [REQ-AGENT-111](#req-agent-111-native-todo-loop-workflow-in-pi-sessions), [REQ-AGENT-248](#req-agent-248-managed-goal_wait-exclusion)
 
 **Verification:** Automated: [Pi package assembly](../../host/__tests__/pi-settings-packages.test.js), [Pi warm cache](../../host/__tests__/pi-lockstep.test.js), [Goal startup defaults](../../host/__tests__/entrypoint-runtime-behavior.test.js), [Prepared Goal runtime](../../host/__tests__/pi-goal-review-control-patch.test.js); Manual: [Agent packaged-runtime acceptance](../../documentation/lanes/container.md#agent-packaged-runtime-acceptance)
+
+**Status:** Implemented
+
+---
+
+### REQ-AGENT-355: Explicit Goal objectives
+
+**Intent:** Distinguish an explicit new objective from a saved queue that stays inactive.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Under normal start rules, a former queue command such as `/goal add docs` can start a paid turn with `add docs` as its objective. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::preparePiGoalSources --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-317 AC2: saved queues stay inactive until a new explicit Goal objective) -->
+
+**Constraints:** A [saved queue](#req-agent-317-native-workflow-state-for-vibe-chat) alone never starts a Goal.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AGENT-293](#req-agent-293-managed-goal-alongside-todo-loop)
+
+**Verification:** Automated: [Prepared Goal runtime](../../host/__tests__/pi-goal-review-control-patch.test.js)
 
 **Status:** Implemented
 
