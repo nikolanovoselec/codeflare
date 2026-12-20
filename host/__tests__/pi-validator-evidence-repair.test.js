@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { symlinkSync, writeFileSync } from 'node:fs';
+import { renameSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { check, create, criterion, done, fixture } from '../__fixtures__/pi-todo-validator.mjs';
@@ -9,7 +9,7 @@ const update = { action: 'update', id: 1 };
 const validation = (files, criteria = [criterion]) => ({ validation: { files, criteria } });
 const refuse = { allowBlock: true, readText: true };
 
-test('REQ-AGENT-353 AC8: preflight rejects unusable evidence atomically but allows future files', async t => {
+test('REQ-AGENT-356 AC1: preflight rejects unusable evidence atomically but allows future files', async t => {
   const h = await fixture(t);
   await h.control('resume');
   const { action, ...item } = create;
@@ -32,7 +32,7 @@ test('REQ-AGENT-353 AC8: preflight rejects unusable evidence atomically but allo
   assert.equal((await h.list())[0].id, 1);
 });
 
-for (const activation of [true, false]) test(`REQ-AGENT-353 AC9: privately repair only bad evidence, activation=${activation}`, async t => {
+for (const activation of [true, false]) test(`REQ-AGENT-356 AC2: privately repair only bad evidence, activation=${activation}`, async t => {
   const h = await fixture(t);
   if (!activation) await h.control('resume');
   const bad = join(h.cwd, 'bad.md');
@@ -98,7 +98,7 @@ test('REQ-AGENT-353 AC1: active additions preserve existing edges and native cyc
   assert.deepEqual(await h.list(), closed);
 });
 
-test('REQ-AGENT-353 AC9: restoring a missing section resumes on reread without changing scope', async t => {
+test('REQ-AGENT-356 AC2: restoring a missing section resumes on reread without changing scope', async t => {
   const h = await fixture(t);
   const task = { ...create, metadata: { validation: { ...create.metadata.validation,
     sections: [{ path: 'spec.md', heading: 'Phone' }] } } };
@@ -114,4 +114,74 @@ test('REQ-AGENT-353 AC9: restoring a missing section resumes on reread without c
   await h.list();
   assert.equal(h.states.at(-1).state, 'enabled');
   assert.equal(h.messages.length, 1);
+});
+
+for (const edit of ['prerequisite', 'evidence']) test(`REQ-AGENT-341 AC4: ${edit} amendment keeps unrelated work gated`, async t => {
+  const h = await fixture(t);
+  await h.prepare();
+  await h.call({ ...create, subject: 'Prerequisite' });
+  await h.call({ ...create, subject: 'Unrelated' });
+  const start = id => ({ ...update, id, status: 'in_progress' });
+  const unrelated = async () => assert.match(await h.call(start(3), refuse), /policy.*#1/i);
+  if (edit === 'prerequisite') {
+    await h.call(done);
+    await h.settle(0, false);
+    await h.call({ ...update, addBlockedBy: [2] });
+  } else {
+    writeFileSync(join(h.cwd, 'result.md'), 'bad\0');
+    await h.call(done, refuse);
+    writeFileSync(join(h.cwd, 'summary.md'), 'Portrait measurements');
+    await h.call({ ...update, metadata: validation(['summary.md']) });
+  }
+  await unrelated();
+  await h.emit('session_compact');
+  await unrelated();
+  if (edit === 'prerequisite') {
+    await h.call(start(2));
+    await h.call({ command: check });
+    await h.call({ ...done, id: 2 });
+    await h.settle(1, true);
+    await unrelated();
+    await h.call(start(1));
+  }
+  await h.call({ command: check });
+  await h.call(done);
+  await h.settle(h.requests.length - 1, true);
+  await h.call(start(3));
+  assert.equal((await h.list())[2].status, 'in_progress');
+});
+
+test('REQ-AGENT-356 AC2: restoring identical evidence after rejection requires fresh proof', async t => {
+  const h = await fixture(t);
+  await h.prepare();
+  const path = join(h.cwd, 'result.md');
+  writeFileSync(path, 'bad\0');
+  await h.call(done, refuse);
+  writeFileSync(path, 'Phone layout after correction');
+  await h.call(done);
+  assert.equal(h.launches.length, 0);
+  await h.call({ command: check });
+  await h.call(done);
+  await h.settle(0, true);
+  assert.equal((await h.list())[0].status, 'completed');
+});
+
+test('REQ-AGENT-349 AC3: replacing the last rejected path cannot adopt a substituted checkout', async t => {
+  const h = await fixture(t);
+  const init = () => execFileSync('git', ['init', '-q'], { cwd: h.cwd });
+  init();
+  await h.prepare();
+  const dot = join(h.cwd, '.git'), saved = join(h.cwd, 'original');
+  renameSync(dot, saved);
+  init();
+  writeFileSync(join(h.cwd, 'result.md'), 'bad\0');
+  writeFileSync(join(h.cwd, 'summary.md'), 'Portrait measurements');
+  await h.call({ command: check });
+  const repair = { ...update, metadata: validation(['summary.md']) };
+  await h.call(repair, refuse);
+  assert.deepEqual((await h.list())[0].metadata, create.metadata);
+  renameSync(dot, join(h.cwd, 'substitute'));
+  renameSync(saved, dot);
+  await h.call(repair);
+  assert.deepEqual((await h.list())[0].metadata, repair.metadata);
 });

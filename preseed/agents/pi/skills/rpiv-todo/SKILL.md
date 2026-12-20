@@ -94,7 +94,7 @@ While active, Codeflare policy locks task definitions. Create new work with comp
 
 While paused, replace the affected fields together. Carry forward every still-required constraint, check and file. Drop only what the user replaced or withdrew. Never weaken a task to pass. Example: “also include a bibliography” keeps the outline, adds the bibliography file and checks both. “Replace the outline with a bibliography” requires only the bibliography. Do not append a change log.
 
-Run the current checks on final artifacts while `in_progress`, including after edits, Git initialization and the first commit. Submit completion alone. Wait for acceptance before starting or continuing another task, even independent work. On `reopened`, read the finding with `todo get`, fix the gap and resubmit fresh proof. On refusal or `unverified`, resolve the evidence or review problem. Never retry unchanged or claim an outstanding check passed.
+Run the current checks on final artifacts while `in_progress`, including after edits, Git initialization and the first commit. Submit completion alone. Wait for the verdict. Until acceptance, advance only the unresolved task or an open prerequisite it needs. Keep unrelated work blocked even after evidence repairs or prerequisite additions. On `reopened`, read the finding with `todo get`, fix the gap and resubmit fresh proof. On refusal or `unverified`, resolve the evidence or review problem. Never retry unchanged or claim an outstanding check passed.
 
 ## When NOT to use
 

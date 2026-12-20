@@ -323,7 +323,7 @@ export function recoverBaseline(cwd: string, task: Task, saved: Baseline): Basel
   });
 }
 
-function snapshot(cwd: string, task: Task, paths: string[], mode: 'preflight' | 'creation' | 'completion' | 'current', baseline?: Baseline,
+function snapshot(cwd: string, task: Task, paths: string[], mode: 'checkout' | 'preflight' | 'creation' | 'completion' | 'current', baseline?: Baseline,
   previous?: FileState[]) {
   const deadline = performance.now() + 2000;
   const roots = paths.map(path => repository(cwd, path));
@@ -389,6 +389,7 @@ function snapshot(cwd: string, task: Task, paths: string[], mode: 'preflight' | 
         }
       }
     }
+    if (mode === 'checkout') continue; // Verify bindings without reading rejected bytes.
     for (const [j, i] of indices.entries()) {
       const path = paths[i], name = names[j];
       const work = readRegular(join(cwd, path), FILE_BYTES);
@@ -412,6 +413,11 @@ function snapshot(cwd: string, task: Task, paths: string[], mode: 'preflight' | 
     }
   }
   return { scopes, files };
+}
+
+export function verifyRepairCheckout(cwd: string, task: Task, paths: string[], baseline: Baseline) {
+  const bound = paths.filter(path => baseline[hash(path)]);
+  snapshot(cwd, task, bound, 'checkout', baseline);
 }
 
 // Before locking, inspect the same local versions and passages used at submission.

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { blockTool, warnPolicy } from '../guard-helpers.ts';
 import type { ExtensionAPI, ExtensionContext, SessionEntry } from '@earendil-works/pi-coding-agent';
-import { assess, evidenceProblem, preflightEvidence, contractFor, buildPacket, captureBaseline, recoverBaseline, retainedBaseline, evidenceCurrent, proofIdentity, safeText, type Baseline, type Candidate, type Packet, type ObservedReceipt, type Task } from './packet.ts';
+import { assess, evidenceProblem, preflightEvidence, verifyRepairCheckout, contractFor, buildPacket, captureBaseline, recoverBaseline, retainedBaseline, evidenceCurrent, proofIdentity, safeText, type Baseline, type Candidate, type Packet, type ObservedReceipt, type Task } from './packet.ts';
 
 const journal = 'codeflare:todo-validation';
 const native = 'rpiv-todo-state';
@@ -275,9 +275,24 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
 
   function progressionBlock(id: number, sibling?: number) {
     const blocker = [...mutations.values()].find(m => m.completing)?.completing
-      ?? [...results.values()].find(row => row.validation !== 'accepted')?.id
+      ?? [...results.values()].find(row => row.validation !== 'accepted' && row.id !== id
+        && (row.validation === 'checking' || !isPrerequisite(row.id, id)))?.id
       ?? sibling;
     if (blocker && blocker !== id) return `Task progression is blocked by Codeflare policy until Validator accepts Todo #${blocker}.`;
+  }
+
+  // An unresolved task may need its own prerequisites completed before retrying.
+  function isPrerequisite(dependent: number, id: number) {
+    const tasks = new Map(current(manager).tasks.filter(open).map(task => [task.id, task]));
+    const pending = new Set([dependent]);
+    for (const next of pending) {
+      for (const dep of tasks.get(next)?.blockedBy ?? []) {
+        if (!tasks.has(dep)) continue;
+        if (dep === id) return true;
+        pending.add(dep);
+      }
+    }
+    return false;
   }
 
   function canDelete(task: Task) {
@@ -407,7 +422,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     return task.status === 'completed' && !!prior && prior !== revision(task) && versions.get(task.id) !== digest(task);
   }
 
-  function changed() {
+  function changed(activating = false) {
     const { tasks } = current(manager);
     revokeStaleWait();
     const rows = new Map(tasks.filter(t => t.status !== 'deleted').map(t => [t.id, t]));
@@ -436,6 +451,8 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       }
       const checkpoint: Checkpoint = { id, revision: revision(task), baseline: prior?.baseline };
       if (prior?.revision === checkpoint.revision) continue;
+      // Active repairs and edge additions change proof, not the duty to pass.
+      const outstanding = !activating && results.has(id);
       invalidate(id);
       try {
         if (prior?.baseline) checkpoint.baseline = retainedBaseline(contractFor(cwd, task).files, prior.baseline);
@@ -443,6 +460,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       } catch { /* Retry missing files on the declared check without resetting retained paths. */ }
       checkpoints.set(id, checkpoint);
       save({ checkpoint });
+      if (outstanding) feedback({ id, validation: 'unverified' }, randomUUID(), digest(task));
     }
     publish();
   }
@@ -493,12 +511,18 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     // Never trade away a usable deliverable. Recheck each removed path now,
     // rather than authorizing arbitrary edits based on an old error message.
     const removed = original.files.filter(path => !replacement.files.includes(path));
-    return replacement.files.some(path => !original.files.includes(path)) && removed.length > 0 && removed.every(path => {
+    if (!removed.length || !replacement.files.some(path => !original.files.includes(path))) return false;
+    try {
+      const baseline = checkpoints.get(task.id)?.baseline;
+      if (baseline) verifyRepairCheckout(cwd, task, removed, recoverBaseline(cwd, task, baseline));
+    } catch { return false; }
+    return removed.every(path => {
       try { preflightEvidence(cwd, task, { ...original, files: [path], sections: [] }); return false; }
       catch { return true; }
     });
   }
   function evidenceFailure(task: Task, reason: string, attempt: string) {
+    proof.delete(task.id);
     if (results.get(task.id)?.reason === reason) return;
     feedback({ id: task.id, validation: 'unverified', reason }, attempt, digest(task));
     const issue = invalidDeclaration(task);
@@ -529,7 +553,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     enabled = true;
     save({ enabled, activation });
     activate();
-    changed();
+    changed(true);
     return true;
   }
   function restore(compacted = false) {
@@ -573,7 +597,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     hint(systemPrompt: string) {
       if (ready !== available()) activate();
       if (enabled && ready) return {
-        systemPrompt: systemPrompt + '\nTodo validation is on. Read ~/.pi/agent/skills/rpiv-todo/SKILL.md. Keep each Todo self-contained. Add new work separately. Add prerequisites with standalone addBlockedBy. Privately repair rejected evidence. Definitions are locked; pause only for requirement changes. Delete only completed tasks that passed or never needed validation. Run current checks. Submit completion alone and wait for acceptance before other work. Resolve reopened or unverified tasks first.',
+        systemPrompt: systemPrompt + '\nTodo validation is on. Read ~/.pi/agent/skills/rpiv-todo/SKILL.md. Keep each Todo self-contained. Add new work separately. Add prerequisites with standalone addBlockedBy. Privately repair rejected evidence. Definitions are locked; pause only for requirement changes. Delete only completed tasks that passed or never needed validation. Run current checks. Submit completion alone and wait for the verdict. Only necessary prerequisites may advance before acceptance. Resolve reopened or unverified tasks first.',
       };
     },
     control(args: string) {
