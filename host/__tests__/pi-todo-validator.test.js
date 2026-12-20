@@ -245,21 +245,24 @@ test('REQ-AGENT-344 AC1: after resume the agent can distinguish provisional work
   await h.prepare();
   await h.call(done);
   await tick();
-  await h.call({ ...create, subject: 'B' });
+  await h.call({ ...create, subject: 'B', metadata: { validation: { files: ['result.md'],
+    criteria: [{ ...criterion, id: 'M2', requirement: 'Keep Tab reachable', check: 'verify keyboard' }] } } });
   assert.match(await h.call({ action: 'list' }, { readText: true }), /#1.*checking/i);
   assert.doesNotMatch(await h.call({ action: 'list', status: 'pending' }, { readText: true }), /#1/);
   await h.settle(0, false);
   await h.emit('session_compact');
   const read = id => h.call({ action: 'get', id }, { readText: true });
   assert.match(await read(1), /#1.*pending.*M1.*Send clips at 360px/is);
-  assert.doesNotMatch(await read(2), /M1|Send clips|checking/i);
+  const sibling = await read(2);
+  assert.match(sibling, /M2/);
+  assert.doesNotMatch(sibling, /M1|Send clips|Validator:|checking/i);
   assert.equal(h.messages.length, 1);
   await h.emit('session_shutdown', { reason: 'resume' });
   await h.emit('session_start', { reason: 'resume' });
   assert.equal(h.states.at(-1).state, 'paused');
-  assert.doesNotMatch(await read(1), /M1|Send clips|checking/i);
+  assert.doesNotMatch(await read(1), /Validator:|Send clips|checking/i);
   await h.control('resume');
-  assert.match(await read(1), /M1.*Send clips at 360px/);
+  assert.match(await read(1), /Validator: reopened.*M1.*Send clips at 360px/);
   assert.equal(h.requests.length, 1);
   assert.equal(h.messages.length, 1);
 });

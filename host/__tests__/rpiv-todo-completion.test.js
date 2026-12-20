@@ -194,11 +194,13 @@ async function exerciseDispatch(t, order, { nested = false, accept = false, pend
     const request = 'Check my saved artifact.';
     const payload = { action: 'create', subject: 'A', metadata: { validation: { files: ['artifact.md'],
       criteria: [{ id: 'R', requirement: request, edges: ['empty file'], check: 'cat artifact.md' }] } } };
+    const sibling = { action: 'create', subject: 'B', metadata: { validation: { files: ['summary.md'],
+      criteria: [{ id: 'S', requirement: 'Summarize the artifact', edges: [], check: 'cat summary.md' }] } } };
     const setup = `await tools.todo(${JSON.stringify(payload)});
       await tools.todo({action:'update',id:1,status:'in_progress'});
       await tools.bash({command:'cat artifact.md'});
       ${pending ? "await tools.todo({action:'update',id:1,status:'pending'});" : ''}
-      await tools.todo({action:'create',subject:'B'});`;
+      await tools.todo(${JSON.stringify(sibling)});`;
     const updates = [complete, { ...complete, id: 2, status: 'in_progress' }];
     if (order === 'start first') updates.reverse();
     const calls = updates.map(update => `tools.todo(${JSON.stringify(update)})`);

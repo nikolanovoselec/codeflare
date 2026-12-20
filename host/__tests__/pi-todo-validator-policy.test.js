@@ -196,7 +196,7 @@ test('REQ-AGENT-341 AC6: recovery never reopens an unrelated completion reusing 
   assert.deepEqual(await h.list(), []);
 });
 
-test('REQ-AGENT-341 AC1: repair open declarations privately before enabling Validator', async t => {
+test('REQ-AGENT-353 AC6: repair open declarations privately before enabling Validator', async t => {
   const h = await fixture(t);
   await h.call({ action: 'create', subject: 'Already done' });
   await h.call(done);
@@ -212,6 +212,15 @@ test('REQ-AGENT-341 AC1: repair open declarations privately before enabling Vali
   assert.equal(repair.triggerTurn, true);
   assert.match(repair.content, /#2.*#3/s);
   assert.doesNotMatch(repair.content, /#1|Private title/);
+  const before = await h.list();
+  for (const mutation of [{ ...done, id: 2 }, { ...done, id: 2, status: 'deleted' },
+    { action: 'delete', id: 2 }, { action: 'clear' }]) {
+    const reason = await h.call(mutation, { allowBlock: true });
+    assert.match(reason, /Codeflare policy/i);
+    assert.doesNotMatch(reason, /repair|declaration|validation/i);
+    assert.deepEqual(h.notices, []);
+    assert.deepEqual(await h.list(), before);
+  }
   await h.call({ action: 'update', id: 2, metadata: create.metadata });
   assert.equal(h.states.at(-1).state, 'paused');
   await h.call({ action: 'update', id: 3, metadata: create.metadata });
@@ -221,7 +230,7 @@ test('REQ-AGENT-341 AC1: repair open declarations privately before enabling Vali
   await denied(h, { action: 'update', id: 2, subject: 'Different scope' });
 });
 
-for (const stop of ['pause', 'abort', 'tree']) test(`REQ-AGENT-341 AC6: ${stop} cancels pending activation`, async t => {
+for (const stop of ['pause', 'abort', 'tree']) test(`REQ-AGENT-353 AC6: ${stop} cancels pending activation`, async t => {
   const h = await fixture(t);
   await h.call({ action: 'create', subject: 'Open' });
   await h.control('resume');

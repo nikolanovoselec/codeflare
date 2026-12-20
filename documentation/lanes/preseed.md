@@ -124,7 +124,9 @@ The Pi extension does not infer completion or failure from turn settlement. Clas
 Check [activation](../../sdd/spec/agents.md#req-agent-341-optional-todo-validation) and [feedback](../../sdd/spec/agents.md#req-agent-344-validator-session-feedback-and-delivery) in disposable Default and Advanced conversations. Leave Loop and Goal off for the activation checks.
 
 1. Run `/validator`. Expect paused. Complete a task without validation metadata. It should stay completed without a background check. On an incompatible image expect unavailable, not a successful enable.
-   Leave two open tasks without validation declarations. Resume twice. Check for one hidden repair request, no repair prompt or warning, and automatic activation after both updates. Pause during a separate repair and confirm late updates cannot enable Validator. While active, try a malformed batch: no item should persist before the agent retries the corrected batch. Existing definitions stay locked. Pause before the next scenario.
+   - Leave two open tasks without declarations. Resume twice. Expect one hidden repair request, no visible prompt or warning, and automatic activation only after both updates.
+   - Pause, create another incomplete task and resume. Pause before the repair finishes. Confirm the late correction leaves Validator paused.
+   - Resume with valid tasks. Submit a malformed batch. Expect no saved items until the corrected retry. Check that existing definitions remain locked, then pause.
 2. Check `/validator` after each action in the same Chat. Tap to resume. Tap again to draft the graph request without pausing. On touch, keep holding past the preview and release when prompted to pause. Loop and Goal should stay off.
 3. Enable Validator again. Follow the [Todo skill](../../preseed/agents/pi/skills/rpiv-todo/SKILL.md) to declare a deliverable and check for A. Leave one required item missing. Create B without dependencies.
 4. Run the check while A is in progress. Complete A. Confirm Vibe counts one Validator and B stays pending.
@@ -162,7 +164,7 @@ Check the [execution graph](../../sdd/spec/agents.md#req-agent-350-read-only-pi-
 
 1. Ask “Show execution graph.” and try “task graph”, “Tasks & Graphs”, “task dependencies”, “visualize progress” and “what is blocking execution” separately. Expect `capability` to recommend [execution-graph](../../preseed/agents/pi/skills/execution-graph/SKILL.md) and Pi to read it unless already loaded.
 2. Match the [mobile tree](../../preseed/agents/pi/skills/execution-graph/SKILL.md#mobile-tree) examples. With 18 of 22 completed and 14 accepted, expect just the four open nodes below the totals. Confirm the release lists all three prerequisite IDs beneath it, without arrows or horizontal scrolling.
-3. For seven live IDs, two completed, one accepted and a deleted eighth task, expect `2/7 done | 1 accepted`. Ask for the full graph to check single completion and double acceptance checkmarks.
+3. For seven live IDs, two completed, one accepted and a deleted eighth task, expect `2/7 done · 1 accepted`. Ask for the full graph to check single completion and double acceptance checkmarks.
 4. At phone width check both dependents name their shared prerequisite ID. Each task appears once in its status group. Verify distinct checking, reopened and unverified marks and safe reasons.
 5. Repeat with Validator confirmed paused, then with no activation information. Missing feedback alone establishes neither acceptance nor a pause. Try an empty list and a denied read. Expect “no tasks” and “unavailable” respectively.
 6. Check the trace. After discovery and activation, expect only Todo list and necessary get reads. Fail on task edits, workflow changes, started work or Graphify calls.

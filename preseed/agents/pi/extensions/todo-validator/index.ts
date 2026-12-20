@@ -560,7 +560,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     guard(name: string, callId: string, nested: boolean, input: Record<string, unknown>) {
       if (repairing && name === 'todo' && (input.status === 'completed' || input.status === 'deleted' ||
         input.action === 'delete' || input.action === 'clear')) {
-        return blockTool(ctx, 'Codeflare policy requires task repair before completion or deletion.');
+        return { block: true as const, reason: 'Codeflare policy blocked this task change.' };
       }
       if ((enabled || repairing) && name === 'todo' && input.action === 'create') {
         const items = Array.isArray(input.tasks) ? input.tasks : [input];
