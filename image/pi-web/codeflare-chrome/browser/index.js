@@ -596,18 +596,28 @@ export function historyBackfill(root) {
       requested = undefined;
     }
     if (!session || !host.historyReady || !host.hasMore || host.loadingMore || host.loadMoreRequested
-      || !(host.messageStart > 0) || host.messageStart === requested
-      || !doc.documentElement.hasAttribute('data-codeflare-events-hidden')) return;
+      || !(host.messageStart > 0) || !doc.documentElement.hasAttribute('data-codeflare-events-hidden')) return;
     const chat = root.querySelector('.chat');
-    const earlier = chat && root.querySelector('.history-load-button:enabled');
+    const earlier = chat && root.querySelector('.history-load-button');
     if (!earlier || !chat.clientHeight) return;
+    // Pi Web clears loadMoreRequested in updated(), after rendering the button
+    // disabled. A hidden-only page may never cause another render. Let Lit
+    // reconcile the button even at the target or after a failed manual request.
+    if (earlier.disabled) {
+      host.requestUpdate();
+      return;
+    }
+    if (host.messageStart === requested) return;
     if (chat.scrollHeight > chat.clientHeight) {
       let lines = 0;
-      for (const row of chat.children) {
-        if (!row.matches('article') || !row.offsetHeight) continue;
-        const style = doc.defaultView.getComputedStyle(row);
-        lines += row.offsetHeight / (parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.4);
-        if (lines >= 100) return;
+      const parts = chat.querySelectorAll('article :is(formatted-text.part, .generated-text, .shell-output, .codeflare-result-renderer)');
+      for (const part of parts) {
+        const text = part.shadowRoot ? part.shadowRoot.querySelector('.formatted, .codeflare-workflow-result') : part;
+        if (!text?.offsetHeight) continue;
+        const style = doc.defaultView.getComputedStyle(text);
+        const height = text.offsetHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+        lines += height / (parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.4);
+        if (lines >= 2_000) return;
       }
     }
     requested = host.messageStart;
@@ -650,8 +660,11 @@ export function observeUserRowSpacing(root, afterRefresh) {
   };
   root.addEventListener('content-layout-changed', onLayout, true);
   for (const host of root.querySelectorAll(standalone)) markResult(host);
-  const observer = new MutationObserver(refresh);
-  observer.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+  const observer = new MutationObserver(records => {
+    if (records.some(record => record.attributeName !== 'disabled')) refresh();
+    else if (records.some(record => record.target.matches('.history-load-button'))) afterRefresh?.();
+  });
+  observer.observe(root, { subtree: true, childList: true, attributeFilter: ['class', 'disabled'] });
   refresh();
   return () => {
     observer.disconnect();

@@ -345,7 +345,58 @@ try {
   }
   chat.setAttribute('data-codeflare-embedded-vibe', '');
   document.documentElement.setAttribute('data-codeflare-vibe-events', '');
-  const { observeUserRowSpacing } = await import('/pi-web-plugins/codeflare-chrome/index.js');
+  const { historyBackfill, observeUserRowSpacing } = await import('/pi-web-plugins/codeflare-chrome/index.js');
+  await verifySparseHistoryPaging();
+  async function verifySparseHistoryPaging() {
+    const view = document.createElement('chat-view');
+    view.style.cssText = 'width:390px;height:720px';
+    view.behaviors = { ...chat.behaviors, automaticHistory: false, rememberPosition: false };
+    view.sessionId = 'sparse-history';
+    view.historyReady = true;
+    view.hasMore = true;
+    view.messageTotal = view.messageEnd = 401;
+    view.messageStart = 201;
+    const hidden = () => line('assistant', 'thinking', 'Hidden event');
+    view.messages = [...Array.from({ length: 197 }, hidden), ...['First', 'Second', 'Third'].map(text => line('assistant', 'text', text))];
+    const cursors = [];
+    view.onLoadMore = () => { cursors.push(view.messageStart); view.loadingMore = true; };
+    document.documentElement.setAttribute('data-codeflare-events-hidden', '');
+    document.body.append(view);
+    let stop, frame;
+    try {
+      await view.updateComplete;
+      const transcript = view.shadowRoot;
+      transcript.adoptedStyleSheets = [...transcript.adoptedStyleSheets, sheet];
+      const scroller = transcript.querySelector('.chat');
+      const fill = historyBackfill(transcript);
+      stop = observeUserRowSpacing(transcript, () => {
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(fill);
+      });
+      for (const cursor of [201, 101, 1]) {
+        for (let i = 0; i < 20 && !view.loadingMore; i++) await new Promise(requestAnimationFrame);
+        if (!view.loadingMore || cursors.at(-1) !== cursor) throw Error('History stalled at ' + cursor + ': ' + cursors);
+        if ((scroller.scrollHeight > scroller.clientHeight) !== (cursor === 1)) throw Error('Unexpected sparse history scroll range at ' + cursor);
+        const page = cursor === 201 ? Array.from({ length: 100 }, hidden)
+          : cursor === 101 ? Array.from({ length: 100 }, (_, i) => line('user', 'text', 'Older reply ' + i))
+          : [line('user', 'text', 'Beginning')];
+        view.messages = [...page, ...view.messages];
+        view.messageStart -= page.length;
+        view.hasMore = view.messageStart > 0;
+        view.loadingMore = false;
+        await view.updateComplete;
+      }
+      await new Promise(requestAnimationFrame);
+      if (cursors.join() !== '201,101,1' || !scroller.querySelector('article.msg.user formatted-text')?.text?.includes('Beginning')) {
+        throw Error('History must reach the first visible reply without a swipe or duplicate request');
+      }
+    } finally {
+      stop?.();
+      cancelAnimationFrame(frame);
+      view.remove();
+      document.documentElement.removeAttribute('data-codeflare-events-hidden');
+    }
+  }
   const stopSpacing = observeUserRowSpacing(root);
   try { await verifyVibePresentation(); } finally { stopSpacing(); }
   async function verifyVibePresentation() {

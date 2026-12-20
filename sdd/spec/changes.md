@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-20
 
+- REQ-AGENT-323: With Events hidden, Vibe continues past pages with no visible replies until roughly 2,000 rendered text lines are scrollable or history ends. A stalled request leaves manual retry available.
+
 - REQ-AGENT-343: Keep Loop and Goal Events aligned with ordinary Events outside the reply’s gray edge, whether collapsed or expanded.
 
 - REQ-AGENT-222, REQ-AGENT-336, REQ-OPS-025 and REQ-OPS-178: Smart Memory owns local SQLite access and pauses on invalid settings. Shadow Pins qualifies it alongside Smart Compact and Smart Session.

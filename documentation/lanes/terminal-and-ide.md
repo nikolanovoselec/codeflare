@@ -496,7 +496,7 @@ The manual procedure checks exact file contents and absence from the visible con
 
 For bounded history, open DevTools Network in a conversation with a turn longer than one page. Check that the message count in `transcript-snapshot` (`page.messages`) and earlier `messages` responses is at most the requested `limit`. Across a split turn, verify that `earlier.start + earlier.messages.length` equals `later.start`, with no duplicate entries. Reload the same idle conversation and verify it restores the bounded tail. Confirm each older entry appears once, before the tail. This does not check Events disclosure persistence.
 
-With Events hidden, open a long conversation whose last 100 messages show only a handful of replies. Without swiping, expect earlier pages until roughly 100 lines are available and Chat scrolls, or history ends. Confirm the latest reply stays in view, then scroll up and load more. Try a short conversation too: reaching the beginning must stop requests.
+With Events hidden, open and reload a conversation where the last 200 records show only three replies and the preceding page contains only Events. The range counts records, not readable lines. Without a swipe, Chat should keep loading earlier pages until it can scroll and contains roughly 2,000 rendered lines of text, or reaches the beginning. Check that the latest reply stays in view. Scroll up during a load and verify that the reply you’re reading stays in place. **Load earlier messages** should still work after automatic loading stops. If an earlier page fails, check that it does not retry in a loop and that you can retry it manually.
 
 #### Check Code startup questions
 
