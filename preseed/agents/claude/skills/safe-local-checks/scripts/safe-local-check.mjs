@@ -40,6 +40,8 @@ function usage() {
     '  safe-local-check.mjs json <file...>',
     '  safe-local-check.mjs yaml <file...>',
     '  safe-local-check.mjs shell-syntax <file...>',
+    '  safe-local-check.mjs shellcheck <file...>',
+    '  safe-local-check.mjs actionlint <workflow...>',
     '  safe-local-check.mjs node-test [--tail=N] <file...>',
     '  safe-local-check.mjs vitest [--tail=N] [--node-suite] <file>',
     '  safe-local-check.mjs lock-consistency [package-lock.json...]',
@@ -162,9 +164,9 @@ function validateReadOnly(mode, args) {
   }
 }
 
-function runBounded(executablePath, args, timeoutMs, tail) {
+function runBounded(executablePath, args, timeoutMs, tail, environment = process.env) {
   return new Promise((resolveExit, reject) => {
-    const env = { ...process.env, CI: '1', NO_COLOR: '1' };
+    const env = { ...environment, CI: '1', NO_COLOR: '1' };
     // Each temporary fixture path otherwise leaves bytecode in the image's shared cache.
     // A test can still opt into its own isolated cache for an explicit warmup check.
     if (executablePath === process.execPath) delete env.NODE_COMPILE_CACHE;
@@ -256,6 +258,28 @@ async function checkTsSyntax(args) {
     } catch (error) {
       throw new Error(`${file}: ${error instanceof Error ? error.message : String(error)}`);
     }
+  }
+  return 0;
+}
+
+async function lintNamedFiles(mode, args) {
+  if (args.some(arg => arg.startsWith('-'))) throw new Error(`${mode} only accepts file paths`);
+  const { files } = await repositoryFiles(args, mode);
+  const binary = `/opt/codeflare/oxlint/bin/${mode}`;
+  const workflow = mode === 'actionlint';
+  const bridge = '/opt/codeflare/oxlint/scripts/ci/actionlint-input.mjs';
+  if (!await executable(binary) || (workflow && !await readable(bridge))) {
+    throw new Error(`${mode} unavailable in this image; use CI`);
+  }
+  // No user flags, shell rc files, or optional linters discovered through PATH.
+  const env = { PATH: '/dev/null', GOMAXPROCS: '1' };
+  const deadline = Date.now() + Math.min(managedTimeout(), 15_000);
+  for (const file of files) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) return 124;
+    const code = await runBounded(workflow ? process.execPath : binary,
+      workflow ? [bridge, binary, file] : ['--norc', file], remaining, undefined, env);
+    if (code !== 0) return code;
   }
   return 0;
 }
@@ -489,6 +513,7 @@ async function main() {
   if (mode === 'yaml') return checkYaml(args);
   if (mode === 'ts-syntax') return checkTsSyntax(args);
   if (mode === 'shell-syntax') return checkShellSyntax(args);
+  if (mode === 'shellcheck' || mode === 'actionlint') return lintNamedFiles(mode, args);
   if (mode === 'node-test' || mode === 'vitest') {
     let tail;
     if (args[0]?.startsWith('--tail=')) {

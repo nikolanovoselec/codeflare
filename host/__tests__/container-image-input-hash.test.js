@@ -107,6 +107,7 @@ describe('deployment container image input hash', () => {
       '.github/workflows/container-image.yml',
       '.github/workflow-tool-pins.json',
       'scripts/ci/workflow-tool-pins.mjs',
+      'scripts/ci/actionlint-input.mjs',
       '.dockerignore',
       '.trivyignore',
       'entrypoint.sh',
@@ -317,7 +318,7 @@ describe('deployment container image input hash', () => {
     commit('deployment workflow change');
     assert.notEqual(imageHashResult().tag, sharingTag);
 
-    for (const path of ['scripts/patch-impeccable-engine.py', 'scripts/ci/impeccable-engine.py', 'scripts/prepare-rclone-s3-fixture.py']) {
+    for (const path of ['scripts/ci/actionlint-input.mjs', 'scripts/patch-impeccable-engine.py', 'scripts/ci/impeccable-engine.py', 'scripts/prepare-rclone-s3-fixture.py']) {
       const before = imageHashResult().tag;
       write(path, 'native engine input change\n');
       commit(`change ${path}`);

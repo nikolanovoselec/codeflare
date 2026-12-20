@@ -211,3 +211,31 @@ it('runs an exact file with image-bundled Vitest and no repo installation', {
     assert.equal(readFileSync(receipt, 'utf8'), 'selected');
   }
 });
+
+it('REQ-AGENT-192: image linters catch shell and workflow mistakes without rewriting files', {
+  skip: process.env.CODEFLARE_IMAGE_TEST !== '1',
+}, t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'image-linters-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  mkdirSync(join(cwd, '.git'));
+  mkdirSync(join(cwd, '.github/workflows'), { recursive: true });
+  const workflow = 'on: push\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n';
+  for (const [mode, file, valid, invalid, diagnostic] of [
+    ['shellcheck', 'check.sh', '#!/bin/sh\necho "$1"\n', '#!/bin/sh\necho $1\n', /SC2086/],
+    ['actionlint', '.github/workflows/check.yml', workflow, workflow.replace('echo ok', 'echo ${{ bogus.value }}'), /bogus/],
+  ]) {
+    const run = (...files) => spawnSync(process.execPath, [WRAPPER, mode, ...files], { cwd, encoding: 'utf8',
+      env: { ...process.env, SHELLCHECK_OPTS: '--exclude=SC2086' } });
+    writeFileSync(join(cwd, file), valid);
+    const clean = run(file);
+    assert.equal(clean.status, 0, clean.stdout + clean.stderr);
+    const other = file.replace('check.', 'bad.');
+    writeFileSync(join(cwd, other), invalid);
+    const bad = run(file, other);
+    assert.notEqual(bad.status, 0);
+    assert.match(bad.stdout + bad.stderr, diagnostic);
+    assert.equal(readFileSync(join(cwd, other), 'utf8'), invalid);
+    assert.equal(run('--fix', other).status, 2);
+    assert.equal(run(file).status, 0, 'unlisted invalid files are not checked');
+  }
+});

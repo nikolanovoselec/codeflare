@@ -768,7 +768,9 @@ and both parser dependencies; repository versions take precedence over the fixed
 copies, without downloads or arbitrary `PATH` lookup. ESLint remains a repository-only
 mode: it requires an existing local installation and never substitutes another analyzer.
 
-Full-project read-only checks have no file-count limit and run at low priority for
+Use `shell-syntax` for Bash parsing and `shellcheck` for shell diagnostics. Use `yaml` for parsing and `actionlint` for GitHub workflows. The [image-only linters](../../sdd/spec/agents.md#req-agent-192-image-baked-managed-check-dependencies) take explicit repository files, no flags, and run serially at low priority for up to 15 seconds per invocation. The workflow check uses the [CI syntax bridge](../../scripts/ci/actionlint-input.mjs) without optional external analyzers.
+
+Full-project JavaScript analyzer checks have no file-count limit and run at low priority for
 at most three minutes. Node syntax checks and explicitly named Node test files use
 the same deadline. The [managed skill](../../preseed/agents/claude/skills/safe-local-checks/SKILL.md) also supports one exact file with one worker, serial tests, and no watch or coverage. It rejects invalid package manifests and prefers the config-owning package’s contained Vitest, including a contained hoist for a declared dependency. The pinned image runner is used only if no eligible local API is found; a selected runner’s failure is reported without retry. Bundled Vitest resolves missing `typebox` and `typebox/value` imports in config and tests from the image. Project copies take precedence. Workers and Solid checks still require project-installed tooling.
 

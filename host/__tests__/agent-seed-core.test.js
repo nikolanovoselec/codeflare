@@ -118,6 +118,11 @@ describe('shared agent seed compiler', () => {
           ...(mode === 'advanced' ? hermesTools : []),
         ];
         const recommend = query => searchCapabilities({ query, tools, skills })[0];
+        for (const query of ['shellcheck', 'ShellCheck', 'actionlint', 'lint GitHub Actions workflows', 'local lint', 'Vitest', 'Node tests', 'syntax check']) {
+          assert.deepEqual(recommend(query)?.nextAction, {
+            action: 'read-skill', path: join(root, 'skills/safe-local-checks/SKILL.md'),
+          }, `${mode}: ${query}`);
+        }
         for (const query of ['Show execution graph.', 'task dependencies', 'visualize progress',
           'what is blocking execution', 'skill:execution-graph', 'Can you show my task dependencies?']) {
           assert.deepEqual(recommend(query)?.nextAction, {

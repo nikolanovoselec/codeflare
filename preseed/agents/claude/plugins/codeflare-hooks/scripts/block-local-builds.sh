@@ -102,7 +102,7 @@ if (started) words.push(word);
 const node = words[0] === 'cd' ? 3 : 0;
 if (words[node] !== 'node') process.exit(1);
 const mode = words[node + 2];
-if (!['oxlint', 'eslint', 'biome', 'prettier'].includes(mode)) process.exit(0);
+if (!['oxlint', 'eslint', 'biome', 'prettier', 'shellcheck', 'actionlint'].includes(mode)) process.exit(0);
 function canonical(value, cwd) {
   if (/[\$`*?\[\]{}]/u.test(value)) throw new Error('unresolved analyzer path');
   if (value.startsWith('~')) {
@@ -201,7 +201,7 @@ PATTERNS=(
   # the letter `n` (e.g. `--no-install`, `--include-node`). `grep -E`
   # matches per-line, so newlines never appear in the haystack
   # mid-match, making `.*` the correct primitive here.
-  "${CMDPOS}npx[[:space:]]+(.*[[:space:]])?(vitest|jest|mocha|tsc|oxlint|eslint|biome|@biomejs/biome|prettier|playwright)([[:space:]@]|$)"
+  "${CMDPOS}npx[[:space:]]+(.*[[:space:]])?(vitest|jest|mocha|tsc|oxlint|eslint|shellcheck|actionlint|biome|@biomejs/biome|prettier|playwright)([[:space:]@]|$)"
   "${CMDPOS}npx[[:space:]]+(((-p|--package)[[:space:]]+[^[:space:]]+|-[^[:space:]]+)[[:space:]]+)*(-c|--call)(=|[[:space:]])[\"']?(biome|@biomejs/biome)([[:space:]\"']|$)"
   "${CMDPOS}npx[[:space:]]+(.*[[:space:]])?wrangler[[:space:]]+(dev|build|deploy)"
   "${CMDPOS}npm[[:space:]]+test([[:space:]]|$)"
@@ -216,6 +216,7 @@ PATTERNS=(
   # Direct compiler / linter / formatter binaries
   "${CMDPOS}tsc([[:space:]]|$)"
   "${CMDPOS}oxlint([[:space:]]|$)"
+  "(^|[;&|()][[:space:]]*)[[:space:]]*([^[:space:];&|()]*/)?(shellcheck|actionlint)([[:space:];&|)]|$)"
   "${CMDPOS}eslint([[:space:]]|$)"
   "${CMDPOS}biome([[:space:]]|$)"
   "${CMDPOS}prettier([[:space:]]|$)"

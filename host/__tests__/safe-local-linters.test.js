@@ -1,0 +1,54 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { localBuildBlockReason } from '../../preseed/agents/pi/extensions/guard-helpers.ts';
+
+const claude = new URL('../../preseed/agents/claude/', import.meta.url);
+const wrapper = fileURLToPath(new URL('skills/safe-local-checks/scripts/safe-local-check.mjs', claude));
+const hook = fileURLToPath(new URL('plugins/codeflare-hooks/scripts/block-local-builds.sh', claude));
+for (const [mode, file] of [['shellcheck', 'check.sh'], ['actionlint', '.github/workflows/check.yml']]) {
+  test(`REQ-AGENT-052: both guards route ${mode} through the standalone wrapper`, t => {
+    const cwd = mkdtempSync(join(tmpdir(), 'lint-guard-'));
+    t.after(() => rmSync(cwd, { recursive: true, force: true }));
+    assert.equal(spawnSync('git', ['init', '-q'], { cwd }).status, 0);
+    const fs = { existsSync: () => false, repositoryRoot: () => cwd, realpathSync: path => path };
+    const managed = `node ~/.pi/agent/skills/safe-local-checks/scripts/safe-local-check.mjs ${mode}`;
+    for (const [command, allowed] of [[`${mode} ${file}`, false], [`/opt/codeflare/oxlint/bin/${mode} ${file}`, false],
+      [`${managed} ${file}`, true], [`${managed} ../outside`, false], [`${managed} ${file} | cat`, false]]) {
+      assert.equal(!localBuildBlockReason(command, fs, cwd), allowed, command);
+      const result = spawnSync('bash', [hook], { cwd, encoding: 'utf8', env: { ...process.env, LOCAL_BUILD_BYPASS_FILE: join(cwd, 'absent') },
+        input: JSON.stringify({ tool_name: 'Bash', cwd, tool_input: { command } }) });
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(!result.stdout.trim(), allowed, command);
+    }
+  });
+
+  test(`REQ-AGENT-192: ${mode} rejects unsafe inputs and never substitutes PATH tools`, t => {
+    const parent = mkdtempSync(join(tmpdir(), 'lint-input-'));
+    t.after(() => rmSync(parent, { recursive: true, force: true }));
+    const cwd = join(parent, 'repo');
+    mkdirSync(join(cwd, '.git'), { recursive: true });
+    mkdirSync(join(cwd, '.github/workflows'), { recursive: true });
+    writeFileSync(join(parent, mode), '#!/bin/sh\ntouch unexpected\n', { mode: 0o755 });
+    writeFileSync(join(parent, 'outside'), 'outside');
+    symlinkSync(join(parent, 'outside'), join(cwd, 'escape'));
+    writeFileSync(join(cwd, file), 'not valid');
+    const run = (...args) => spawnSync(process.execPath, [wrapper, mode, ...args], { cwd, encoding: 'utf8',
+      env: { ...process.env, PATH: `${parent}:${process.env.PATH}` } });
+    for (const args of [[], ['--fix', file], ['.'], [file, 'escape']]) {
+      const result = run(...args);
+      assert.equal(result.status, 2, result.stderr);
+      assert.match(result.stderr, /requires at least one file|not a regular file|outside repository|only accepts file paths/);
+    }
+    if (!existsSync(`/opt/codeflare/oxlint/bin/${mode}`)) {
+      const result = run(file);
+      assert.equal(result.status, 2);
+      assert.match(result.stderr, /unavailable.*CI/);
+    }
+    assert.equal(existsSync(join(cwd, 'unexpected')), false);
+  });
+}

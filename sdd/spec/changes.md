@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-20
 
+- REQ-AGENT-052, REQ-AGENT-157, REQ-AGENT-192: Discover and run ShellCheck and actionlint on named files through the managed wrapper.
+
 - REQ-VAULT-027, REQ-MEM-015: Recover invalid Vault snapshots automatically after failed delivery and keep recoverable attempts quiet.
 
 ## 2026-12-19

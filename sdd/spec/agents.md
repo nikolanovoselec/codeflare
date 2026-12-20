@@ -4940,6 +4940,7 @@ None.
 
 **Constraints:**
 
+- ShellCheck and actionlint require the standalone wrapper. <!-- @impl: preseed/agents/pi/extensions/guard-helpers.ts::managedAnalyzerContained --> <!-- @impl: preseed/agents/claude/plugins/codeflare-hooks/scripts/block-local-builds.sh::SAFE_WRAPPER --> <!-- @test: host/__tests__/safe-local-linters.test.js (REQ-AGENT-052: both guards route) -->
 - The attribution and local-build detection sets are kept aligned with the canonical Claude hook scripts (`block-attributed-commits.sh`, the no-local-builds rule); divergence is a regression, except the documented Pi superset (brain emoji + `ChatGPT`) in [REQ-AGENT-231](#req-agent-231-pi-commit-attribution-guard) AC2.
 - AC2 governs the user-only, consume-on-use bypass sentinel.
 - The tuned managed wrapper is the only permitted local-test route; its modes and bounds do not vary with deployment resources.
@@ -4999,17 +5000,19 @@ None.
 3. A TypeScript syntax check leaves the checked repository unchanged. <!-- @impl: preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs::checkTsSyntax --> <!-- @test: host/__tests__/safe-local-check-image.test.js (REQ-AGENT-192 AC2-AC3: parses TypeScript without project dependencies or repository writes) -->
 
 4. Oxlint, Biome and Prettier are preinstalled and usable without project dependencies. <!-- @impl: image/oxlint/package.json::dependencies --> <!-- @impl: Dockerfile::oxlint --> <!-- @test: host/__tests__/safe-local-check-image.test.js (REQ-AGENT-192 AC4: supported image analyzers work without project dependencies) -->
-5. For image-supported analyzers, repository-installed copies take precedence. <!-- @impl: preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs::repositoryBinary --> <!-- @impl: preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs::main --> <!-- @test: host/__tests__/safe-local-check.test.js (prefers the nearest repository-local copy for every supported analyzer) -->
+5. For image-supported JavaScript analyzers, repository-installed copies take precedence. <!-- @impl: preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs::repositoryBinary --> <!-- @impl: preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs::main --> <!-- @test: host/__tests__/safe-local-check.test.js (prefers the nearest repository-local copy for every supported analyzer) -->
 6. Managed sessions can parse YAML without installing project dependencies. <!-- @impl: preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs::checkYaml --> <!-- @impl: preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs::syntaxParserRequire --> <!-- @test: host/__tests__/safe-local-check-image.test.js (parses YAML using the image library without dependencies or repository mutation) -->
 
 7. ESLint runs only from an existing repository installation; without one, the wrapper refuses rather than using an image copy or another analyzer. <!-- @impl: preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs::main --> <!-- @test: host/__tests__/safe-local-check-image.test.js (requires repository-installed ESLint without substituting an image analyzer) -->
+8. The wrapper runs ShellCheck and actionlint from the image on named repository files only, without user flags or downloads. <!-- @impl: preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs::lintNamedFiles --> <!-- @impl: Dockerfile::local-linters --> <!-- @test: host/__tests__/safe-local-linters.test.js (rejects unsafe inputs and never substitutes PATH tools) --> <!-- @test: host/__tests__/safe-local-check-image.test.js (REQ-AGENT-192: image linters catch shell and workflow mistakes without rewriting files) -->
 
 **Notes:** Built-image tests cover the unchanged managed wrapper, analyzer image and parser dependencies; skipped host-run image tests are not that evidence. Whole-image qualification and deployment remain separate under [CI/CD](../../documentation/lanes/ci-cd.md).
 
 **Constraints:**
 
 - Image fallbacks use exact manifests/locks: `/opt/codeflare/npm-tools` for esbuild and `/opt/codeflare/oxlint` for analyzers/YAML.
-- Installed project versions take precedence.
+- Installed project versions take precedence for JavaScript analyzers and parsers.
+- ShellCheck and actionlint run serially at low priority with a shared 15-second deadline per invocation. <!-- @impl: preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs::lintNamedFiles --> <!-- @manual: Run the wrapper with several scripts, observe process priority and verify termination at the shared deadline. -->
 - Explicit-file modes enforce repository containment in the wrapper. Analyzer invocation relies on the session's outer-guard containment under [REQ-AGENT-052](#req-agent-052-pi-local-execution-guards-and-managed-checks) AC4; the wrapper itself does not revalidate analyzer target paths.
 - Syntax parsing never builds, typechecks, installs, or writes output.
 
@@ -8712,6 +8715,7 @@ None.
 2. Claude's permanently loaded safe-check rule remains below 400 characters. <!-- @impl: scripts/agent-seed-core.mjs::MAX_CLAUDE_SAFE_CHECK_POLICY_CHARS=400 --> <!-- @manual -->
 3. Canonical operational guidance reaches each lazy skill projection. <!-- @impl: scripts/agent-seed-core.mjs::adaptSkillContent --> <!-- @manual -->
 4. Pi keeps the safe-check skill explicitly invocable without duplicating it in the native catalog. <!-- @impl: scripts/agent-seed-core.mjs::finalizePiSkillDiscovery --> <!-- @manual -->
+5. ShellCheck and actionlint queries recommend the safe-check skill in both modes. <!-- @test: host/__tests__/agent-seed-core.test.js (REQ-AGENT-095: routes the selected Pi inventory without exposing explicit-only workflows) --> <!-- @impl: preseed/agents/claude/skills/safe-local-checks/SKILL.md::Safe local checks -->
 
 **Constraints:**
 

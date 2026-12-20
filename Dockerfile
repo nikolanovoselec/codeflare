@@ -92,6 +92,20 @@ RUN LAZYGIT_VERSION="0.68.0" && \
     go version -m /out/lazygit | grep -E '^/out/lazygit: go1\.27\.5$' && \
     /out/lazygit --version
 
+# ---- Offline local lint tools: use the CI actionlint version with our patched Go ----
+FROM rclone-builder AS local-linters
+WORKDIR /src/local-linters
+COPY .github/workflow-tool-pins.json .github/workflow-tool-pins.json
+COPY scripts/ci/workflow-tool-pins.mjs scripts/ci/workflow-tool-pins.mjs
+RUN version=$(node scripts/ci/workflow-tool-pins.mjs get actionlint version) && \
+    GOBIN=/out go install -trimpath -ldflags='-s -w' "github.com/rhysd/actionlint/cmd/actionlint@v${version}" && \
+    /out/actionlint -version 2>&1 | grep -F "$version"
+RUN curl -fsSL --retry 3 https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.xz -o /tmp/shellcheck.tar.xz && \
+    echo "28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754  /tmp/shellcheck.tar.xz" | sha256sum -c - && \
+    python3 -m tarfile -e /tmp/shellcheck.tar.xz /tmp && \
+    install -m 0755 /tmp/shellcheck-v0.12.0/shellcheck /out/shellcheck && \
+    /out/shellcheck --version | grep -F 'version: 0.12.0'
+
 # ---- Image-owned Impeccable engine with configured question idle grace ----
 FROM mirror.gcr.io/library/node:26-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS impeccable-builder
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl xz-utils build-essential pkg-config libssl-dev python3 && rm -rf /var/lib/apt/lists/*
@@ -595,6 +609,9 @@ RUN cd /opt/codeflare/oxlint && \
       "$tool" --version || exit 1; \
     done && \
     node -e "require('yaml').parse('ready: true')"
+COPY --from=local-linters /out/shellcheck /out/actionlint /opt/codeflare/oxlint/bin/
+COPY --from=local-linters /src/local-linters/.github/workflow-tool-pins.json /opt/codeflare/oxlint/.github/workflow-tool-pins.json
+COPY scripts/ci/actionlint-input.mjs scripts/ci/workflow-tool-pins.mjs /opt/codeflare/oxlint/scripts/ci/
 # npm ci already installs the locked production tree for the full agent selection.
 # For reduced selections, remove omitted agent roots without re-resolving the
 # already integrity-checked tree; npm prune fails on the Pi-only image.
