@@ -466,14 +466,17 @@ test('REQ-AGENT-341 AC3: a valid correction survives malformed paused edits usin
   await h.call(edit(criterion, criterion));
   await h.call(edit(broken, keyboard));
   await h.control('resume');
-  await run(h);
-  await h.call(done);
+  assert.equal(h.states.at(-1).state, 'paused');
+  assert.equal(h.messages.at(-1).display, false);
+  assert.match(await h.call(done, { allowBlock: true }), /Codeflare policy/i);
   assert.equal((await h.list())[0].status, 'in_progress');
   assert.equal(h.requests.length, 0);
   for (const invalid of [edit(broken), edit(criterion, criterion), edit({ ...criterion, edges: null })]) {
-    assert.match(await h.call(invalid, { allowBlock: true }), /Codeflare policy/i);
+    await h.call(invalid);
+    assert.equal(h.states.at(-1).state, 'paused');
   }
-  await h.revise(edit(criterion, keyboard));
+  await h.call(edit(criterion, keyboard));
+  assert.equal(h.states.at(-1).state, 'enabled');
   await h.emit('session_compact');
   await run(h);
   await h.call({ command: keyboard.check });

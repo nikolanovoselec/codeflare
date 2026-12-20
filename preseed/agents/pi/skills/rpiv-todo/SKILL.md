@@ -75,6 +75,8 @@ Completion automatically launches `Validator · Todo #<id>` in the background. I
 
 Select exact plan or spec passages with `sections: [{path, heading}]`. Match READ FIRST’s absolute Vault plan path and named headings. Include applicable ACs and actual proof. Describe image requirements in safe text. Never include secrets, transcripts or unrelated files.
 
+When Validator requests private repair, do not narrate it. Before activation, read the named open tasks and update only their invalid validation declarations. Preserve requirements, dependencies and status. Activation follows the last valid update. For a rejected create, correct the indicated items and retry the whole original request, not just the bad items. Never invent proof or weaken requirements.
+
 While active, Codeflare policy locks task definitions. Create new work with complete criteria. Read tasks freely. Update only status and progress labels. If requirements change, ask the user to pause Validator before editing. Never pause it yourself to bypass a rejection. On authorized cleanup, delete only completed tasks that passed Validator or never required validation. Clear only when every remaining task qualifies.
 
 While paused, replace the affected fields together. Carry forward every still-required constraint, check and file. Drop only what the user replaced or withdrew. Never weaken a task to pass. Example: “also include a bibliography” keeps the outline, adds the bibliography file and checks both. “Replace the outline with a bibliography” requires only the bibliography. Do not append a change log.

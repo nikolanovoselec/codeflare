@@ -15,31 +15,44 @@ For “Show execution graph.” or a request to visualize live task progress, de
 
 ## Mobile tree
 
-Return one fenced text diagram, about 36 columns wide. Lead with `done/total done | N accepted`. Count each nondeleted ID once. Done means `completed` (even if checking); accepted requires an explicit current verdict. Omit the acceptance count when none is reported.
+Use ordinary Markdown, not a code block, table or ASCII drawing. Lead with **D/T done · N accepted**. Count each nondeleted ID once. D counts completed tasks, including provisional ones. Count only explicit current acceptances; omit that part if none are reported.
 
-Show work that needs attention first, then active and pending work. Use short titles and one mark per node: `!` reopened, `?` unverified, `~` checking, `>` doing, `[ ]` pending. Add a short reason for a block or finding. Use `✓` for completed and `✓✓` for explicitly accepted. Keep unfinished reviews visible with their actual status. Summarize settled history in the totals unless needed to explain a dependency or explicitly requested. Never print rows of old completions by default.
+Group open work in this order: **Needs attention**, **In progress**, **Ready**, **Waiting**. Omit empty groups. One bullet per task: ID, short title, then any reason. Aim for 30 characters per line. Shorten titles without changing meaning. Never add a legend, connector art, padding, a checklist of steps inside a task or a second row for a shared task.
 
-Draw arrows from each prerequisite to the task it unlocks, using only live `blockedBy` edges. Join shared nodes once. Use a simple checklist for independent tasks. Name a confirmed Validator gate separately; do not invent dependency edges for it.
+On each waiting task, put `Needs #…` on its own indented line. List only its direct, unresolved `blockedBy` IDs. Wrap long lists between IDs. Repeat a shared prerequisite ID under each dependent, not its title. Do not guess an edge from order. State a confirmed Validator gate separately. On request for the full graph include settled nodes and dependencies too.
 
-```text
-18/22 done | 14 accepted
+Label checking, reopened and unverified explicitly beside the actual task status. Give short reasons for findings. Summarize settled work in the totals unless asked for details (✓ done, ✓✓ accepted).
 
-  > #19 Gate   -+
-[ ] #20 Policy -+-> [ ] #22 Ship
-[ ] #21 Labels -+       blocked
-```
+Example with three prerequisites:
 
-Shared prerequisite and independent work, including a confirmed pause:
+**18/22 done · 14 accepted**
 
-```text
-2/7 done | 1 accepted
-Validator paused
+**In progress**
+- #19 Validator gates
 
-! #2 Spec --+-> [ ] #3 API
-            +-> [ ] #4 UI
+**Ready**
+- #20 Task protection
+- #21 Mobile labels
+
+**Waiting**
+- #22 Release\
+  Needs #19, #20, #21
+
+Example with a shared blocker:
+
+**2/7 done · 1 accepted**
+
+**Needs attention**
+- #2 Spec · pending, reopened\
   Missing retry rules
+- #7 Lint · pending, unverified\
+  No proof
 
-? #7 Lint    no proof
-> #5 CLI
-~ #6 Docs    done, checking
-```
+**In progress**
+- #5 CLI
+
+**Waiting**
+- #3 API\
+  Needs #2
+- #4 UI\
+  Needs #2

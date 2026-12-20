@@ -60,7 +60,7 @@ test('REQ-AGENT-346: two-line Tasks & Graphs fits above or below single-line nei
 });
 
 test('REQ-AGENT-346: wide branded labels stay clear at 120% on a narrow phone', () => {
-  const labels = [76, 91, 52, 52].map((width, i) => ({ width, height: i ? 25 : 45, x: 65 + i * 36, y: 200 }));
+  const labels = [90, 111, 60, 60].map((width, i) => ({ width, height: i ? 30 : 55, x: 65 + i * 36, y: 200 }));
   const positions = placeVibeLabels({ left: 6, right: 314, top: 20, bottom: 140 }, labels);
   assert.equal(positions.length, 4);
   for (const [i, a] of positions.entries()) for (const [j, b] of positions.entries()) {

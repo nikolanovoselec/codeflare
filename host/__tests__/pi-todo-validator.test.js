@@ -110,7 +110,7 @@ test('REQ-AGENT-341 AC2/3/4: delayed isolated rejection reopens A without losing
   await h.call({ command: check }, { nested: true });
   await h.input('SYNTHETIC_MAINTENANCE', 'extension');
   await h.call(done, { nested: true });
-  await h.call({ action: 'create', subject: 'B', blockedBy: [1] });
+  await h.call({ ...create, subject: 'B', blockedBy: [1] });
   const next = { action: 'update', id: 2, status: 'in_progress' };
   assert.match(await h.call(next, { allowBlock: true }), /Codeflare policy.*#1/);
   await tick();
@@ -217,7 +217,7 @@ test('REQ-AGENT-341 AC3: batch-created tasks carry their own evidence across com
   writeFileSync(plan, '# Plan\n## Fit\nNo clipping.\n## Other\nSibling instructions only.');
   const description = `READ FIRST at task start/resume: ${plan}\nOwn section: Fit\nThen: Verify Send.`;
   const validation = { ...a.metadata.validation, sections: [{ path: 'plan.md', heading: 'Fit' }] };
-  await h.call({ action, tasks: [{ ...a, description, metadata: { validation } }, { subject: 'Sibling task only' }] });
+  await h.call({ action, tasks: [{ ...a, description, metadata: { validation } }, { ...a, subject: 'Sibling task only' }] });
   await h.call({ action: 'update', id: 1, status: 'in_progress' });
   await h.input('Todo #1: Also check portrait mode.');
   await h.revise({ action: 'update', id: 1, description: `${description}\nCheck portrait too.` });
@@ -245,7 +245,7 @@ test('REQ-AGENT-344 AC1: after resume the agent can distinguish provisional work
   await h.prepare();
   await h.call(done);
   await tick();
-  await h.call({ action: 'create', subject: 'B' });
+  await h.call({ ...create, subject: 'B' });
   assert.match(await h.call({ action: 'list' }, { readText: true }), /#1.*checking/i);
   assert.doesNotMatch(await h.call({ action: 'list', status: 'pending' }, { readText: true }), /#1/);
   await h.settle(0, false);
@@ -299,7 +299,7 @@ test('REQ-AGENT-341 AC4: queued checks allow task intake and cannot run after ca
   const h = await fixture(t, { queued: true });
   await h.prepare();
   await h.call(done);
-  await h.call({ action: 'create', subject: 'Next' });
+  await h.call({ ...create, subject: 'Next' });
   await tick();
   assert.equal(h.states.at(-1).queued, 1);
   assert.equal(h.states.at(-1).running, 0);
@@ -380,15 +380,12 @@ test('REQ-AGENT-341 AC3: a missing contract requires evidence rather than a gues
   const h = await fixture(t);
   await h.control('resume');
   await h.input(request);
-  await h.call({ action: 'create', subject: 'Unspecified' });
-  for (let i = 0; i < 2; i++) {
-    await h.call(done);
-    await tick();
-    assert.equal((await h.list())[0].status, 'pending');
-  }
+  await h.call({ action: 'create', subject: 'Unspecified' }, { allowBlock: true });
+  assert.deepEqual(await h.list(), []);
   assert.equal(h.requests.length, 0);
-  assert.ok(h.messages.length <= 1);
-  assert.match(h.states.at(-1).tasks[0].reason, /criteria|contract|evidence|proof/i);
+  assert.equal(h.messages.length, 1);
+  assert.match(h.messages[0].content, /criteria/i);
+  assert.equal(h.messages[0].display, false);
 });
 
 test('REQ-AGENT-341 AC4: a timed-out provider releases the slot without approving or retrying', async t => {
@@ -590,7 +587,7 @@ for (const early of [false, true]) test(`REQ-AGENT-341 AC3: only the current con
   const h = await fixture(t);
   if (!early) await h.control('resume');
   await h.input(request);
-  await h.call({ action: 'create', subject: 'Phone layout', description: 'Preserve Send and keyboard.' });
+  await h.call({ ...create, description: 'Preserve Send and keyboard.' });
   if (!early) await h.control('pause');
   await h.call({ action: 'update', id: 1, description: 'Preserve portrait too.' });
   if (early) await h.control('resume');
@@ -613,8 +610,9 @@ test('REQ-AGENT-341 AC3: missing current plan evidence blocks submission', async
   const h = await fixture(t);
   await h.control('resume');
   await h.input(request);
-  await h.call({ action: 'create', subject: 'Phone layout', description: 'READ FIRST: plan.md\nOwn section: Portrait' });
-  await h.revise({ action: 'update', id: 1, status: 'in_progress', metadata: create.metadata });
+  await h.call({ ...create, description: 'READ FIRST: plan.md\nOwn section: Portrait',
+    metadata: { validation: { ...create.metadata.validation, sections: [{ path: 'plan.md', heading: 'Portrait' }] } } });
+  await h.call({ action: 'update', id: 1, status: 'in_progress' });
   await h.call({ command: check });
   await h.call(done);
   await tick();
@@ -699,7 +697,6 @@ test('REQ-AGENT-341 AC3/5: obsolete commands do not enter review after repair', 
   const h = await fixture(t);
   const intermediate = { ...criterion, id: 'M2', requirement: 'Keep Tab reachable', check: 'verify keyboard' };
   const newest = { ...criterion, id: 'M3', requirement: 'Preserve drafts', check: 'verify drafts' };
-  await h.control('resume');
   await h.input(request);
   await h.call({ ...create, metadata: { validation: { criteria: [criterion] } } });
   await h.revise({ action: 'update', id: 1, metadata: { validation: { criteria: [intermediate] } } });
@@ -718,7 +715,6 @@ test('REQ-AGENT-341 AC3: a newly declared deliverable needs a fresh check', asyn
   const h = await fixture(t);
   const files = ['result.md', 'keys.md'];
   writeFileSync(join(h.cwd, 'keys.md'), 'Tab verified');
-  await h.control('resume');
   await h.input(request);
   await h.call({ ...create, metadata: { validation: { files, criteria: [] } } });
   await h.revise({ action: 'update', id: 1, status: 'in_progress', metadata: create.metadata });
