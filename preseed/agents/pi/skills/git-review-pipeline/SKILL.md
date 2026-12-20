@@ -27,6 +27,8 @@ Give all lanes the same short brief for this range: changed behavior, affected o
 
 When the plan includes CI, submit its unchanged `ci-monitoring` request immediately after reviewer calls. Do not wait for reviewers first. End the turn after the final launch. Do not poll, resume an in-flight agent, or duplicate any call.
 
+Immediately implement and test ready, authorized tasks in isolation while review or CI runs. Keep the reviewed checkout clean through triage and acknowledgement. Use a detached worktree for the reviewed repository, not a new delivery branch. Never wait for a clean round to start user work.
+
 ## Triage and Remediation
 
 Wait for every required reviewer and required exact-head CI result. CI success, failure, and timeout are terminal.
@@ -37,7 +39,7 @@ Reviewer feedback is evidence to check, not authority to expand scope. Verify th
 
 Make no file or Git change in the triage turn. End the turn. Agent-end handling revalidates the identity, writes completion, and emits a separate Remediation reminder.
 
-In Remediation, stop if the checkout no longer matches the reviewed PR head branch and commit. Root alone applies, commits and pushes only accepted fixes directly on that branch without renewed consent. For `feature` → `develop`, push to `feature`; for `develop` → `main`, push to `develop`. Never create a separate branch or PR, merge or make an empty commit.
+In Remediation, stop if the checkout no longer matches the reviewed PR head branch and commit. Check the live task list and user instructions. Root alone integrates authorized additions and accepted review fixes, verifies the complete batch, commits and pushes once on that branch without renewed consent. Never push fixes first. With no fixes, ship authorized additions alone. With neither, do nothing. Respect user holds or separation. For `feature` → `develop`, push to `feature`; for `develop` → `main`, push to `develop`. Never create a separate branch or PR, merge or make an empty commit.
 
 Stopped or interrupted work stores no progress and emits no missing-work demand. After live siblings settle, the next delivery creates a fresh plan and the next non-delivery exposure asks again. Never read, write, migrate, or delete legacy `.git/sdd-review-*` state.
 

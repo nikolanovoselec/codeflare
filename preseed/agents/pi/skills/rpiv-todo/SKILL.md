@@ -70,7 +70,9 @@ While tasks are active, create a Todo immediately for each new requested outcome
 
 For “execute all open tasks”, use `todo list` at handoffs and before finishing. Include additions and reopened work. Respect scope, dependencies and stops. After acceptance, use a follow-up task for changes.
 
-For authorized delivery, immediately include new work in the next push and review. Keep a delivery Todo open; create one if missing or already closed. Before pushing, reconcile the live list with the outgoing commits. If implementation or local verification is incomplete, finish it first unless the user explicitly separates it. Close delivery only after verifying the remote head and required review and CI results.
+Immediately implement and test ready, authorized tasks in isolation while review or CI runs. Keep the reviewed checkout clean through triage and acknowledgement. A detached worktree lets you work on the same revision without changing the reviewed files. Block only when nothing can proceed.
+
+Include additions in the very next authorized push and review, together with any accepted fixes. Never send fixes first. Keep a delivery Todo open; create one if missing or already closed. Before pushing, reconcile the live list with the outgoing commits. If implementation or local verification is incomplete, finish it first unless the user explicitly separates it. Close delivery only after verifying the remote head and required review and CI results.
 
 ## Validator in Default and Advanced
 

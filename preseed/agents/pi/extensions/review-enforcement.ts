@@ -608,6 +608,8 @@ function sendLaunchMessage(pi: ReviewPi, ctx: ReviewContext, input: LaunchMessag
   sections[sections.length - 1] = [
     sections.at(-1), "", "**After the final launch:** End this turn immediately.", "",
     "Do not poll or retrieve in-flight results. Let native task notifications drive subsequent turns.",
+    "On subsequent turns, do not defer open work. Immediately implement and test ready, authorized tasks in isolation while review or CI runs.",
+    ...(input.reviewers.length ? ["Keep the reviewed checkout clean through triage and acknowledgement. Use a detached worktree for concurrent edits."] : []),
   ].join("\n");
   if (input.reviewers.length > 0) {
     order.push("JOINT TRIAGE", "REMEDIATION");
@@ -716,11 +718,12 @@ function fixFollowUp(round: ActiveRound, submission: TriageSubmission) {
       `- Head: \`${round.identity.head}\``,
       `- Scope: ${scopeSummary(round.pr, round.range)}`,
       "- Review completion: saved", "",
-      "Apply only accepted minimal decisions from the preceding triage.",
-      ...(accepted.length > 0 ? [
-        `Accepted decision text (JSON): ${JSON.stringify(accepted.map(({ decision }) => decision.text))}`,
-        "Once complete, push the fixes automatically.",
-      ] : ["No fixes were accepted. Do not edit, commit, or push."]),
+      "Apply only accepted minimal decisions from the preceding triage as review fixes. Check the live task list and user instructions separately.",
+      accepted.length > 0
+        ? `Accepted decision text (JSON): ${JSON.stringify(accepted.map(({ decision }) => decision.text))}`
+        : "No fixes were accepted. Still include authorized additions.",
+      "Respect explicit holds and separation. Combine authorized additions and accepted fixes in the very next push. Do not push fixes first.",
+      "If neither exists, do not edit, commit or push. Otherwise verify the complete batch on the reviewed branch and push it automatically once ready.",
     ].join("\n"),
     display: false,
     details: { head: round.identity.head, reviewRange: round.range, boundaryToolUseId: round.boundaryToolUseId },

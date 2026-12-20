@@ -254,6 +254,7 @@ describe('Claude marker-or-dialog ingress', () => {
       assert.doesNotMatch(delivery, /Use AskUserQuestion once/);
       assert.match(delivery, /Execute this fresh contextual round now/);
       assert.match(delivery, /launch public ci-monitor/);
+      assert.match(delivery, /Immediately implement and test ready, authorized tasks in isolation while review or CI runs/);
       assert.match(delivery, /output_file|codeflare-pr-42/);
       assert.match(delivery, /\| FINDING \| VALIDITY \| PROPOSED FIX \| PROPORTIONALITY \| MINIMAL DECISION \|\n\|---\|---\|---\|---\|---\|/);
       assert.match(delivery, /Include one row per finding across all required lanes; omit filler rows for clean lanes\./);

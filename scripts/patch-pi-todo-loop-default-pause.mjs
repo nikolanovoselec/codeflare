@@ -11,7 +11,7 @@ const PRISTINE_SHA256 = '26609326798012983ee5f7d17ebcc9d754402d1fb951413805e927e
 const PRISTINE = '\n\t\t...initialState(),\n\t\tpaused: false,\n';
 const PAUSED = '\n\t\t...initialState(),\n\t\tpaused: true,\n';
 const CONTINUE = 'content: decision.hint ? MARKER_BODY_HINT : MARKER_BODY,';
-const REVIEW_WAIT = 'If you are waiting on PR reviewers or exact-head CI already started, call todo_loop_block once with the pending work and end the turn. Wait for the next completion notification or human reply. Do not poll, relaunch, or post an unchanged status.';
+const REVIEW_WAIT = 'Immediately implement and test ready, authorized tasks in isolation while review or CI runs. Keep the reviewed checkout clean through triage and acknowledgement. Only if no work can proceed and you are waiting on PR reviewers or exact-head CI already started, call todo_loop_block once with the pending work and end the turn. Wait for the next completion notification or human reply. Do not poll, relaunch, or post an unchanged status.';
 const CONTINUE_WITH_REVIEW_WAIT = `content: (decision.hint ? MARKER_BODY_HINT : MARKER_BODY) + ${JSON.stringify(' ' + REVIEW_WAIT)},`;
 
 const LOOP_HOOK = `

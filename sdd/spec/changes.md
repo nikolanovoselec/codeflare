@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-20
 
+- REQ-AGENT-348, REQ-AGENT-302 and REQ-AGENT-104: Continue ready work in isolation during review and CI. Combine authorized additions with accepted fixes in the next push.
+
 - REQ-AGENT-080: Focus reviewer briefs on affected outcomes and distinguish missing proof from redundant coverage or editorial preferences.
 
 - REQ-AGENT-348: Check local proof availability at task creation and amendment. Verify external delivery gates outside Validator.
