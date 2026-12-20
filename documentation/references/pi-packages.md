@@ -20,7 +20,8 @@ The authoritative inventory is [`preseed/agents/pi/package.json`](../../preseed/
 | `@narumitw/pi-plan-mode` | Native Plan and registered-tool policy transform |
 | `@calesennett/pi-codex-fast` | Native Fast/Ultrafast controls for supported OpenAI models |
 | `pi-open-tui` | Native terminal header, footer, prompt editor and `/open-tui` settings |
-| `pi-smart-compact` | Provider-neutral Block compaction and the [local SQLite adapter](#smart-compact) |
+| `pi-smart-compact` | Provider-neutral Block compaction and the shared Smart tool loader |
+| `pi-smart-memory` | Project recall, save and resolution through the [local SQLite adapter](#smart-compact) |
 | `pi-smart-session` | Session anchors, navigation and handoff through the [shared tool loader](#smart-compact) |
 | `pi-hermes-memory` | [Image-locked package](../../preseed/agents/pi/package-lock.json) loaded by the [managed foreground adapter](../../preseed/agents/pi/extensions/hermes-memory-runtime.ts); [Vault & Memory](../lanes/vault.md#durable-pi-facts) owns its lifecycle |
 | `context-mode` | Disabled at container start; foreground-owned after explicit `/ctx on` |
@@ -30,7 +31,7 @@ The authoritative inventory is [`preseed/agents/pi/package.json`](../../preseed/
 
 ## Loading and warm compatibility
 
-Image construction warms RPIV, Subagents, MCP Extension, web-access, Evaluate, Open TUI, Codex Fast, Smart Compact, Smart Session, Todo Loop, Plan Mode, and every local TypeScript extension through the exact installed path. Required JITI artifacts must exist. A second fresh Pi process must report cache hits without misses, including imported dependencies. JavaScript entrypoints use native import checks rather than nonexistent JITI artifacts. This is a transpilation-cache gate, not V8-cache evidence or a startup-latency guarantee for restored user content. Runtime updates invalidate only runtime-owned caches.
+Image construction warms RPIV, Subagents, MCP Extension, web-access, Evaluate, Open TUI, Codex Fast, Smart Compact, Smart Memory, Smart Session, Todo Loop, Plan Mode, and every local TypeScript extension through the exact installed path. Required JITI artifacts must exist. A second fresh Pi process must report cache hits without misses, including imported dependencies. JavaScript entrypoints use native import checks rather than nonexistent JITI artifacts. This is a transpilation-cache gate, not V8-cache evidence or a startup-latency guarantee for restored user content. Runtime updates invalidate only runtime-owned caches.
 
 The build compares only the managed package portion of its explicit replay inputs with the pinned SDK’s discovered package entrypoints. A separate fresh Hermes worker replay checks the baked cache; the Pi replay alone does not start that worker. See [Container warm-up](../lanes/container.md#pi-extension-jiti-transpile-cache-warm-up-ad79).
 
@@ -127,7 +128,9 @@ Summary and segmentation use low thinking. Secret scrubbing, context hygiene and
 
 Codeflare tests its registration, startup defaults, and settings preservation. These tests do not qualify upstream replacement decisions or live summary quality. See [REQ-AGENT-222](../../sdd/spec/agents.md#req-agent-222-pi-smart-compact-defaults) and [REQ-AGENT-223](../../sdd/spec/agents.md#req-agent-223-pi-smart-compact-settings-preservation).
 
-[Smart Compact 11.1.0 and Smart Session 0.1.0](../../preseed/agents/pi/package.json) share one tool loader. Use `/smart-compact extensions` to check Session and Memory, and `/smart-session` for anchors. Unlike [stock v11](https://github.com/alpertarhan/pi-smart-compact/blob/v11.0.0/docs/MIGRATING_TO_V11.md), the image keeps `local` on the [existing project-scoped SQLite graph](../../sdd/spec/agents.md#req-agent-336-smart-compact-memory-and-session-compatibility). The locked `codeflare-smart-memory` alias supplies 10.9.0 recall and save code, not another registered compactor. No database conversion or Mnemopi installation is needed. <!-- @impl: scripts/patch-pi-smart-compact-repair.mjs::prepareMemoryTools -->
+[Smart Compact 11.1.0, Smart Memory 0.1.1 and Smart Session 0.1.1](../../preseed/agents/pi/package.json) share one tool loader. Check `/smart-compact extensions` for status and `/smart-session` for anchors. Smart Memory owns recall and save. The image uses the locked `codeflare-smart-memory` 10.9.0 library for the [existing project SQLite graph](../../sdd/spec/agents.md#req-agent-336-smart-compact-memory-and-session-compatibility), without registering the old compactor or migrating facts. <!-- @impl: scripts/patch-pi-smart-compact-repair.mjs::localGraphLibrary -->
+
+Only `memoryBackend: "local"` is supported. If an in-session edit selects Mnemopi, Hindsight or an unknown store, or makes settings unreadable, Memory pauses. Fix the setting to resume recall, handoff and writes. No fallback store is used. <!-- @impl: scripts/patch-pi-smart-compact-repair.mjs::prepareMemoryTools -->
 
 For reductions and map calls, a [per-call timeout](https://github.com/alpertarhan/pi-smart-compact/blob/v11.1.0/packages/compact/src/utils/llm-call.ts#L17-L29) takes precedence over the stored `codexMaxCallMs` (5,000–3,600,000 ms). Without either override, manual reductions and maps use [provider defaults](https://github.com/alpertarhan/pi-smart-compact/blob/v11.1.0/packages/compact/src/infra/llm-client.ts#L128-L166). Only automatic Block reductions, including single-pass summaries and repairs, default to 150 seconds per call. <!-- @impl: scripts/patch-pi-smart-compact-repair.mjs::patchSmartCompact -->
 

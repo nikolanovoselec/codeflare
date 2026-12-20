@@ -306,13 +306,16 @@ describe('REQ-MEM-035 AC1: stock Hermes package delivery', () => {
 // Its provider-neutral configuration is exercised against real settings files in
 // src/__tests__/lib/pi-smart-compact-config.test.ts.
 describe('REQ-AGENT-222 AC1: managed Smart Compact package assembly', () => {
-  it('REQ-AGENT-222 AC1: activate Smart Compact and Session exactly once', () => {
+  it('REQ-AGENT-222 AC1: activate Smart Compact, Session and Memory exactly once', () => {
     const settings = runAssembly('{}');
     assert.deepEqual(settings.packages.filter(entry => /^npm:pi-smart-compact(?:@|$)/.test(sourceOf(entry))),
       ['npm:pi-smart-compact@11.1.0']);
     assert.deepEqual(settings.packages.filter(entry => /^npm:pi-smart-session(?:@|$)/.test(sourceOf(entry))),
-      ['npm:pi-smart-session@0.1.0']);
-    assert.equal(piPackage.dependencies['pi-smart-session'], '0.1.0');
+      ['npm:pi-smart-session@0.1.1']);
+    assert.equal(piPackage.dependencies['pi-smart-session'], '0.1.1');
+    assert.deepEqual(settings.packages.filter(entry => /^npm:pi-smart-memory(?:@|$)/.test(sourceOf(entry))),
+      ['npm:pi-smart-memory@0.1.1']);
+    assert.equal(piPackage.dependencies['pi-smart-memory'], '0.1.1');
     assert.equal(piPackage.dependencies['pi-smart-compact'], '11.1.0', 'the baked package matches the startup pin');
   });
 

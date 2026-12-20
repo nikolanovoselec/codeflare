@@ -5,7 +5,8 @@ import { lstatSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const compactDigest = '64c375e09d740327d6471ea18fe47446393ae88841f74aa381625250b6257307';
-const sessionDigest = '3f6543cf3bebd30f219c12f8fb4f2203d2b1ff0db9d9654d4c0ee50dd5362783';
+const memoryDigest = '58611e0f9011db86d4fd37f8193f8e4b8000ac41765b43ea3f53a0125b275674';
+const sessionDigest = 'cc9505775cccf64cf22012fbb5d0b6ad6150a0fac900bcc3966860fab2a5917a';
 
 function readBundle(directory, name, version, entrypoint, digest) {
   const manifest = JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8'));
@@ -30,16 +31,26 @@ function substitute(source, from, to) {
   return source.replace(from, () => to);
 }
 
-// Both packages bundle a settings reader. Preserve local SQLite, still
-// validate remote settings and accept the old managed defaults without rewriting
-// settings.json or reporting the retired v10 switches on every session start.
+// Replace one delimited region of a digest-verified bundle, retaining the end marker.
+function replaceRegion(source, from, until, replacement) {
+  const start = source.indexOf(from);
+  const end = source.indexOf(until, start);
+  if (start < 0 || end <= start) throw new Error(`Smart Compact region changed: ${from}`);
+  return substitute(source, source.slice(start, end), replacement);
+}
+
+// All three packages read settings independently. Keep the existing SQLite
+// switch and route every explicit non-local selection through the upstream
+// pause-on-invalid-setting path. Inactive Mnemopi settings do not select a store.
 function managedSettings(source) {
-  const start = source.indexOf('if(e.memoryBackend==="local")');
-  const end = source.indexOf('"memoryBackend"in e', start);
-  if (start < 0 || end < 0) throw new Error('Smart Compact memory validation changed');
-  source = substitute(source, source.slice(start, end), 'if(e.memoryBackend!=="local"&&');
-  source = substitute(source, 'memoryBackend:"mnemopi",hindsightBaseUrl:', 'memoryBackend:"local",hindsightBaseUrl:');
-  source = substitute(source, 'must be mnemopi|hindsight;', 'must be local|mnemopi|hindsight;');
+  source = replaceRegion(source, 'if(e.memoryBackend==="local")', 'if("memoryBackend"in e', '');
+  source = substitute(source, 'e.memoryBackend!=="hindsight"&&e.memoryBackend!=="mnemopi"', 'e.memoryBackend!=="local"');
+  source = substitute(source, 'memoryBackend:"mnemopi",hindsightBaseUrl:', 'contextGraphEnabled:!0,memoryBackend:"local",hindsightBaseUrl:');
+  source = substitute(source, 'must be mnemopi|hindsight;', 'must be local;');
+  source = substitute(source, '(e.memoryBackend==="hindsight"?void 0:', '(e.memoryBackend!=="mnemopi"?void 0:');
+  source = substitute(source, '["contextGraphEnabled",!0],', '');
+  source = substitute(source, 'if("memoryBackend"in e',
+    'if("contextGraphEnabled"in e&&typeof e.contextGraphEnabled!=="boolean")return "contextGraphEnabled";if("memoryBackend"in e');
   source = substitute(source, '["codexMaxCallMs",0],', '');
   source = substitute(source, '["contextAnchorStatusEnabled",!0]', '["contextAnchorStatusEnabled",!1]');
   source = substitute(source, '["adaptiveDamageFeedback",!1]', '["adaptiveDamageFeedback",!0]');
@@ -49,10 +60,9 @@ function managedSettings(source) {
 function patchSmartCompact(expected, directory) {
   if (expected !== '11.1.0' || !directory) throw new Error(`Unsupported Smart Compact candidate ${expected ?? '(missing version)'}; review the repair-budget transform before bumping`);
   const compact = readBundle(directory, 'pi-smart-compact', expected, './dist/index.js', compactDigest);
-  const session = readBundle(join(directory, '../pi-smart-session'), 'pi-smart-session', '0.1.0', './dist/extension.js', sessionDigest);
-  // Session 0.1.0 falls back on invalid settings; Compact 11.1 pauses Memory.
-  const navigation = substitute(managedSettings(session.source),
-    "local|mnemopi|hindsight; using 'mnemopi'", "local|mnemopi|hindsight; using 'local'");
+  const session = readBundle(join(directory, '../pi-smart-session'), 'pi-smart-session', '0.1.1', './dist/extension.js', sessionDigest);
+  const memory = readBundle(join(directory, '../pi-smart-memory'), 'pi-smart-memory', '0.1.1', './dist/extension.js', memoryDigest);
+  const navigation = managedSettings(session.source);
   let source = managedSettings(compact.source);
   function replace(from, to) { source = substitute(source, from, to); }
 
@@ -104,22 +114,44 @@ async function Ba(e,t,n,o,r){`);
       }
     }`);
 
-  // v11 moved navigation into Session and removed SQLite. Use only the locked
-  // memory API, never the older extension factory or a second compaction hook.
-  const tools = prepareMemoryTools(directory);
-  replace('values:["mnemopi","hindsight"],labels:{hindsight:',
-    'values:["local","mnemopi","hindsight"],labels:{local:"Local project graph",hindsight:');
-  replace('function $h(e){let t=mg(e);', `import { registerMemory } from './codeflare-memory.mjs';
-function $h(e){let t=mg(e);
-  if (Yh(e, "memory")) t.memory = registerMemory(e);
-`);
-  writeFileSync(join(directory, 'dist/codeflare-memory.mjs'), tools, { flag: 'wx' });
+  // Expose only the managed store. Smart Memory owns tool registration,
+  // cancellation, project checks, settings errors and the Session handoff.
+  replace('saved notes in Hindsight or Mnemopi', 'saved notes in the local SQLite graph');
+  source = replaceRegion(source, 'id:"memoryBackend",label:"Memory store"', ']},{name:"Privacy"',
+    'id:"memoryBackend",label:"Memory store",description:"Project-scoped SQLite only.",values:["local"],labels:{local:"Local project graph"}})');
+  const tools = prepareMemoryTools(memory.source);
+  const library = localGraphLibrary(directory);
+  writeFileSync(join(directory, '../pi-smart-memory/dist/codeflare-memory.mjs'), library, { flag: 'wx' });
+  writeFileSync(memory.path, tools);
   writeFileSync(session.path, navigation);
   writeFileSync(compact.path, source);
   console.log(`Smart Compact ${expected}: verified and applied Block recovery and local memory compatibility`);
 }
 
-function prepareMemoryTools(directory) {
+function prepareMemoryTools(bundle) {
+  let source = managedSettings(bundle);
+  source = substitute(source, 'using the configured backend (Hindsight or Mnemopi)', 'in the local SQLite graph');
+  source = replaceRegion(source, ' Report remote state literally', ' Resolve only via the ref', '');
+  source = substitute(source, 'function gr(e,t){let n=rr(e);', 'function gr(e,t){'); // No remote receipt tracking.
+  source = substitute(source, 'xi(r,o,a,n.observe)', 'xi(r,o,a)');
+  source = substitute(source, 'description:"What to recall."}),kinds:',
+    'description:"What to recall."}),scope:O.Optional(Ge(["project","session"])),kinds:');
+
+  // Keep the new per-operation memoryConfigError and project boundary checks.
+  // Pass that exact configuration to SQLite; never reload with v10 defaults.
+  source = replaceRegion(source, 'let r=ke(n.cwd),o=new X(i.scrubSecrets', 'async function nt(',
+    'const project=ke(n.cwd);if(!project)return R("Smart Recall must run from a project directory.");return localRecall(e,t,n,i,project)}');
+  source = substitute(source, 'return Ei(e,t,n,r,o);', 'return localSave(e,t,n,r,o);');
+  source = replaceRegion(source, 'let s=new X(r.scrubSecrets,r.scrubPii),a=s.scrubText(e.title', 'function hr(e){',
+    'return localSave(e,t,n,r,o)}');
+  source = replaceRegion(source, 'switch(e.memoryBackend){case"hindsight":', 'function dr(e,t)',
+    'return localReadiness(e)}');
+  source = replaceRegion(source, 'destination(i,r){if(i.memoryBackend===', 'export{Si as default}',
+    'destination(i){return i.memoryConfigError ? {} : {dbPath:contextGraphFile()}; } }; }');
+  return `import { localRecall, localSave, localReadiness, contextGraphFile } from './codeflare-memory.mjs';\n${source}`;
+}
+
+function localGraphLibrary(directory) {
   const path = join(directory, '../codeflare-smart-memory/dist/index.js');
   if (!lstatSync(path).isFile()) throw new Error('Smart Compact memory library must be a regular file');
   const bytes = readFileSync(path);
@@ -129,26 +161,21 @@ function prepareMemoryTools(directory) {
   const source = bytes.toString('utf8');
   // The memory library uses the original project IDs, database and reference
   // checks. Respect isolated Pi homes just as the v11 settings reader does.
-  const boundary = source.indexOf('function smartCompactExtension(pi) {');
+  const boundary = source.indexOf('function findModelById(ctx, modelId) {');
   if (boundary < 0) throw new Error('Smart Compact memory library boundary changed');
-  const library = substitute(source.slice(0, boundary), 'return path2.join(home(), ".pi", "agent");', `
+  let library = substitute(source.slice(0, boundary), 'return path2.join(home(), ".pi", "agent");', `
     const configured = process.env.PI_CODING_AGENT_DIR?.trim();
     if (!configured) return path2.join(home(), ".pi", "agent");
     return configured === "~" ? home() : configured.startsWith("~/") ? path2.join(home(), configured.slice(2)) : configured;`);
-  return library + `
-export function registerMemory(pi) {
-  registerContextTools(pi);
-  return {
-    recall: recallForHandoff,
-    readiness: () => describeMemoryBackendReadiness(loadConfig()),
-    destination(config, projectId) {
-      if (config.memoryBackend === "local") return { dbPath: contextGraphFile() };
-      if (config.memoryBackend === "mnemopi" && projectId) return mnemopiTarget(config, projectId);
-      return { baseUrl: config.hindsightBaseUrl, bankId: config.hindsightBankId };
-    },
-  };
-}
-`;
+  // Use 0.1.1's physical project boundary even for a symlinked workspace.
+  library = replaceRegion(library, 'function resolveGraphScope(ctx) {', '  const sessionId = resolveSessionId(ctx);',
+    'function resolveGraphScope(ctx, projectId) {\n');
+  library = replaceRegion(library, 'async function executeRecall(params, signal, ctx) {', '  if (config.memoryBackend === "local") {',
+    'export async function localRecall(params, signal, ctx, config, projectId) {\n');
+  library = replaceRegion(library, 'async function executeSaveMemory(params, signal, ctx, observe) {', '  if (!projectId) {',
+    'export async function localSave(params, signal, ctx, config, projectId) {\n  const scope = resolveGraphScope(ctx, projectId);\n');
+  library = substitute(library, 'const scope = resolveGraphScope(ctx);', 'const scope = resolveGraphScope(ctx, projectId);');
+  return library + '\nexport { describeMemoryBackendReadiness as localReadiness, contextGraphFile };\n';
 }
 
 try {

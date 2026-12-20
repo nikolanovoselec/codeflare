@@ -1004,12 +1004,13 @@ RUN --network=none mkdir -p /opt/codeflare/jiti-warm-tmp /home/user/.pi/agent &&
     todo_completion_source="${todo_source%/*}/completion.ts" && \
     validator_dir=/home/user/.pi/agent/extensions/todo-validator && \
     web_source="/opt/codeflare/pi-agent/npm/node_modules/pi-web-access/dist/index.js" && \
+    smart_memory_source="/opt/codeflare/pi-agent/npm/node_modules/pi-smart-memory/dist/extension.js" && \
     smart_session_source="/opt/codeflare/pi-agent/npm/node_modules/pi-smart-session/dist/extension.js" && \
     smart_compact_source="/opt/codeflare/pi-agent/npm/node_modules/pi-smart-compact/dist/index.js" && \
     context_source="/opt/codeflare/pi-agent/npm/node_modules/context-mode/pi/index.js" && \
     hermes_source="/opt/codeflare/pi-agent/npm/node_modules/pi-hermes-memory/src/index.ts" && \
     set -- "$todo_loop_source" "$goal_source" "$plan_source" "$open_tui_source" "$evaluate_source" "$codex_fast_source" "$subagents_source" "$mcp_source" \
-      "$advisor_source" "$ask_user_source" "$todo_source" "$web_source" "$smart_compact_source" "$smart_session_source" "$context_source" && \
+      "$advisor_source" "$ask_user_source" "$todo_source" "$web_source" "$smart_compact_source" "$smart_session_source" "$smart_memory_source" "$context_source" && \
     HOME=/home/user PI_OFFLINE=1 node /opt/codeflare/scripts/verify-pi-lockstep.mjs --verify-jiti-inventory \
       /opt/codeflare/pi-agent/npm/node_modules/@earendil-works/pi-coding-agent/dist/index.js /home/user/.pi/agent "$@" "$hermes_source" && \
     pi_warm=/opt/codeflare/pi-agent/npm/node_modules/.bin/pi && \

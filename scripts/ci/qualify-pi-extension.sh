@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ "$PKG" == pi-smart-compact || "$PKG" == pi-smart-session ]]; then
+if [[ "$PKG" == pi-smart-compact || "$PKG" == pi-smart-session || "$PKG" == pi-smart-memory ]]; then
   (cd preseed/agents/pi && npm ci --ignore-scripts --no-audit --no-fund)
   # The suite applies the same image transform to a copy of the exact candidate.
   [[ "$(node -p 'require("./preseed/agents/pi/package.json").dependencies[process.env.PKG]')" == "$LAT" ]]
