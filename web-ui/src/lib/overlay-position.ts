@@ -32,7 +32,7 @@ export function createOverlayPosition(open: () => Overlay | undefined) {
     const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => update());
     function update() {
       const sheet = window.innerWidth <= 640;
-      // Empty Vibe centers a short iframe. Its Storage sheet owns the space below the header.
+      // Empty Vibe centers a short iframe. Bound Storage by the workspace, but let the listing determine its height.
       const storageHeader = sheet && placement === 'storage' && workspace?.hasAttribute('data-chat-compact')
         ? anchor.closest('header') : null;
       const pane = storageHeader ? workspace : bounds && (placement === 'launcher' ? bounds : visiblePane(bounds));
@@ -71,7 +71,6 @@ export function createOverlayPosition(open: () => Overlay | undefined) {
         'max-width': `${width}px`,
         'max-height': maxHeight,
         ...(placement === 'storage' ? { '--storage-available': maxHeight } : {}),
-        ...(storageHeader ? { height: maxHeight } : {}),
         ...(sheet || flip ? { bottom: `${window.innerHeight - (sheet ? floor : above)}px` } : { top: `${below}px` }),
       });
     }

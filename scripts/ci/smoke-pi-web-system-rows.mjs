@@ -1919,9 +1919,9 @@ try {
     const cells = [...zone.querySelectorAll('.storage-item-name, .storage-item-size, .storage-item-modified')];
     const sizes = cells.map(cell => doc.defaultView.getComputedStyle(cell).fontSize);
     const [name, size, date] = cells.map(box);
-    if (new Set(sizes).size !== 1 || !cells.every(cell => inside(cell, zone)) || name.bottom > size.top + 1
+    if (new Set(sizes).size !== 1 || !cells.every(cell => inside(cell, zone)) || name.right > size.left || Math.abs(name.top + name.bottom - size.top - size.bottom) > 2
         || size.right > date.left || Math.abs(size.top - date.top) > 1) {
-      throw Error(width + ': Storage needs a matching size and date beneath the filename: ' + sizes);
+      throw Error(width + ': Storage needs size and date to the right of the filename: ' + sizes);
     }
     const small = storage.offsetHeight;
     zone.innerHTML = file.repeat(30);
@@ -1934,16 +1934,13 @@ try {
     zone.innerHTML = file;
     if (storage.offsetHeight !== small) throw Error(width + ': Storage did not shrink after navigating back');
     if (width <= 640) {
-      // Compact Vibe gives the sheet a definite height even for a single file.
-      const available = fullFrame.height;
-      storage.style.height = storage.style.maxHeight = available + 'px';
-      storage.style.setProperty('--storage-available', available + 'px');
-      const sheet = storage.getBoundingClientRect();
-      if (Math.abs(sheet.bottom - doc.defaultView.innerHeight) > 1 || Math.abs(sheet.height - available) > 1
-          || sheet.bottom - zone.getBoundingClientRect().bottom > 20) {
-        throw Error(width + ': expanded phone Storage must fill the sheet down to its footer');
+      storage.style.maxHeight = fullFrame.height + 'px';
+      storage.style.setProperty('--storage-available', storage.style.maxHeight);
+      const sheet = box(storage);
+      if (Math.abs(sheet.bottom - doc.defaultView.innerHeight) > 1 || Math.abs(sheet.height - small) > 1
+          || sheet.bottom - box(zone.lastElementChild).bottom > 20) {
+        throw Error(width + ': short phone Storage must hug the list at the visible bottom');
       }
-      storage.style.removeProperty('height');
     }
     const resizeStorage = height => {
       storage.style.maxHeight = height + 'px';
@@ -1980,6 +1977,12 @@ try {
     const totals = zone.querySelector('.storage-folder-totals');
     if (box(zone.querySelector('.storage-item-folder-meta')).right > box(totals).left || totals.scrollWidth > totals.clientWidth + 1) {
       throw Error(width + ': folder path must leave count and size visible');
+    }
+    const longFileName = zone.querySelector('.storage-item-name');
+    const details = zone.querySelector('.storage-item-details');
+    if (longFileName.scrollWidth <= longFileName.clientWidth || box(longFileName).right > box(details).left
+        || Math.abs(box(longFileName).top + box(longFileName).bottom - box(details).top - box(details).bottom) > 2) {
+      throw Error(width + ': long names must scroll independently beside file metadata');
     }
     const firstBoxes = [...zone.querySelectorAll('input')].slice(0, 2);
     for (const check of firstBoxes) {
