@@ -367,13 +367,13 @@ RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.l
 # follow-redirects 1.16.2 fixes CVE-2026-111755/111756/116689 in its upstream 1.x API.
 # Drop each overlay after its upstream artifact contains at least the pinned
 # fixed version.
-RUN CODE_SERVER_VERSION="4.150.0" && \
-    CODE_SERVER_SHA256="d3f85e164e984c41c763fe15583a3c12644849fa353f10a04c48e96a5a4ff210" && \
-    CODE_SERVER_COMMIT="1728082c60d40a36e4ded3a6f8e36432f4af3453" && \
-    CODE_SERVER_CODE_VERSION="1.150.0" && \
-    CODE_SERVER_VSCODE_COMMIT="c1c08d4bc39acf595a956a93846b9cd257d466af" && \
+RUN CODE_SERVER_VERSION="4.151.0" && \
+    CODE_SERVER_SHA256="NEEDS_UPDATE_SEE_PR_BODY" && \
+    CODE_SERVER_COMMIT="65ea9ef6762a592e3cf1bf0d5ca810d8d86b86f4" && \
+    CODE_SERVER_CODE_VERSION="1.151.0" && \
+    CODE_SERVER_VSCODE_COMMIT="b0a88f1ae0e77a6c2f8c67a67ff4f514ab307a97" && \
     CODE_SERVER_JS_YAML_VERSION="5.5.0" && \
-    CODE_SERVER_IDE_TAR_VERSION="7.5.22" && \
+    CODE_SERVER_IDE_TAR_VERSION="7.5.24" && \
     NODE_TAR_VERSION="7.5.24" && \
     NODE_TAR_SHA512="b68fcec6e0a4e4379538d7238ce0d3eda7a846ae4d20f3e57cf734b4d30bfb02e59dfeaee41709cfded4ba4bf7a53de3ce8ae416151ebf296402206bf99995db" && \
     IDE_TAR_OVERLAY_VERSION="8.0.5" && \
