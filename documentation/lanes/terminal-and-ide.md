@@ -264,7 +264,9 @@ Check centering without an active [repository restore notice](#repository-restor
 - Switch from a populated Vibe conversation to [Code](../../sdd/spec/terminal.md#req-term-016-terminal-pane-reconnect-and-resize-authority). Compare header edges and the area below, including terminal tabs. Expect the same dimensions, never the compact Chat height. Phones stay edge to edge.
 - Return to the same running Chat from Dashboard without reloading it.
 - In Classic Pi Code, check that the workspace gradient shows through uncolored cells. Text, selection and cursor stay solid. A manual Bash tab keeps its normal background.
-- With no saved theme, open `/settings` and check that **Theme** is **Codeflare**. Submit a message and run successful and failing tools. Look for the active accent behind your message and neutral, green and red behind pending, successful and failed tools. Each tint is 80% transparent. Choose another theme and restart Pi. Your choice should persist. Select **Codeflare** to restore the tints.
+- Check the [Classic Pi theme](../../sdd/spec/terminal.md#req-term-054-classic-pi-theme) in the primary pane. With no saved choice, `/settings` should show **Codeflare** under **Theme**.
+- Submit a message and run successful and failing tools. Expect the active accent behind your message and neutral, green and red behind pending, successful and failed tools. All four fills should be 80% transparent.
+- Choose another theme and restart Pi. Confirm your choice persists, then select **Codeflare** to restore the tints.
 - Open the tablet keyboard in populated Vibe and single Code. Compare reduced top gutters and usable height above the keyboard, allowing for safe areas and the frame cap. Close the keyboard and verify centering returns.
 - On tablet and desktop add a Classic tab and open the layout picker. Neither should expand Code.
 - Activate tiling, return to tabs, open MultiView and return to a single untiled session. Only active grids fill the workspace.

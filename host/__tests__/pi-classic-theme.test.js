@@ -60,7 +60,7 @@ async function mountClassic(t, dir, pane, theme) {
     return next(specifier, context);
   } });
   const { default: start } = await import('../../preseed/agents/pi/extensions/startup-header.ts').finally(() => hooks.deregister());
-  let open, header;
+  let open, header, observer;
   start({ on(_, handle) { open = handle; } });
   const write = process.stdout.write.bind(process.stdout);
   t.mock.method(process.stdout, 'write', (chunk, ...args) => {
@@ -68,8 +68,19 @@ async function mountClassic(t, dir, pane, theme) {
     if (signal) return handlers.get(Number(signal[1]))(signal[2]);
     return write(chunk, ...args);
   });
-  await open({}, { mode: 'tui', hasUI: true, ui: { theme, setHeader(factory) { header = factory(); } } });
-  return () => header.render(80);
+  async function mount() {
+    header = observer = undefined;
+    await open({}, { mode: 'tui', hasUI: true, ui: {
+      theme, notify() {}, setHeader(factory) { header = factory(); },
+      setWidget(_, factory) { observer = factory?.({}, theme); },
+    } });
+    return header;
+  }
+  assert.ok(await mount());
+  return { mount, redraw() {
+    header?.render(80);
+    if (observer) assert.deepEqual(observer.render(80), []);
+  } };
 }
 
 test('REQ-TERM-054: Pi loads four distinct Classic fills and keeps the remaining system colors', async t => {
@@ -103,7 +114,7 @@ test('REQ-TERM-054: Pi loads four distinct Classic fills and keeps the remaining
     <div class="terminal-container--pi"><div class="xterm-rows"><span>row</span></div></div></body></html>`);
   const pane = document.querySelector('div');
   const cell = document.querySelector('span');
-  const redraw = await mountClassic(t, dir, pane, activeTheme);
+  const { mount, redraw } = await mountClassic(t, dir, pane, activeTheme);
   const { applyAccentColor } = await import('../../web-ui/src/lib/settings.ts');
   globalThis.document = document;
   t.after(() => { delete globalThis.document; });
@@ -140,6 +151,16 @@ test('REQ-TERM-054: Pi loads four distinct Classic fills and keeps the remaining
   const custom = new UserMessageComponent('Custom prompt').render(60).find(line => line.includes('Custom prompt'));
   assert.ok(custom.includes(theme.getBgAnsi('userMessageBg')));
   for (const role of roles) assert.equal(fill(role), config.colors[role]);
+  const rejected = join(dir, 'open-tui.json');
+  writeFileSync(rejected, '{broken');
+  assert.equal(await mount(), undefined, 'keep the built-in header');
+  setThemeInstance(theme);
+  redraw();
+  assert.equal(fill('userMessageBg'), 'hsla(190, 100%, 50%, 0.2)');
+  setThemeInstance(loadThemeFromPath(personal, 'truecolor'));
+  redraw();
+  for (const role of roles) assert.equal(fill(role), config.colors[role]);
+  assert.equal(readFileSync(rejected, 'utf8'), '{broken');
   pane.className = 'pi-web-chat';
   setThemeInstance(theme);
   redraw();
