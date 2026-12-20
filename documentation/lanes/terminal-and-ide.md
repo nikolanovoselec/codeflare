@@ -498,6 +498,8 @@ For bounded history, open DevTools Network in a conversation with a turn longer 
 
 With Events hidden, open and reload a conversation where the last 200 records show only three replies and the preceding page contains only Events. The range counts records, not readable lines. Without a swipe, Chat should keep loading earlier pages until it can scroll and contains roughly 2,000 rendered lines of text, or reaches the beginning. Check that the latest reply stays in view. Scroll up during a load and verify that the reply you’re reading stays in place.
 
+While an older page is in flight, send a prompt. Check that the prompt stays above the streaming reply when the earlier messages arrive, and that both appear exactly once after refresh.
+
 If older records remain after Chat reaches the target, verify that **Load earlier messages** still works. At the beginning of history, verify that requests stop. If an earlier page fails, check that it does not retry in a loop and that you can retry it manually.
 
 #### Check Code startup questions

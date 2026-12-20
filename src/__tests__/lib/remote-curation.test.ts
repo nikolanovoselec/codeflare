@@ -738,6 +738,62 @@ describe('managed release resolver', () => {
     expect(historyUrls.at(-1)).toContain('page=10');
   });
 
+  it.each(['resume', 'changed asset', 'changed tag', 'new runtime', 'fresh validation'] as const)(
+    'REQ-STOR-040 AC6: dashboard limits expensive history checks and rechecks eligibility (%s)', async scenario => {
+      const keyPair = await crypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']) as CryptoKeyPair;
+      const candidates = await Promise.all([10, 9, 8, 7].map(async sequence => {
+        const releaseTag = `release-${sequence}`;
+        const signed = await signedFixture(release({ sequence,
+          source: { ...release().source, releaseTag },
+          runtimeDependencyHash: (sequence === 7 ? 'c' : sequence === 9 ? 'b' : 'd').repeat(64),
+        }), keyPair);
+        const metadata = releaseMetadata({ releaseId: sequence, releaseTag,
+          bundleDigest: await sha256(signed.compressed), signatureDigest: await sha256(signed.signature) });
+        return { signed, metadata };
+      }));
+      const downloads: number[] = [];
+      const fetcher: typeof fetch = async input => {
+        const request = new Request(input);
+        const path = new URL(request.url).pathname;
+        if (path.endsWith('/latest')) return Response.json(candidates[0].metadata);
+        if (path.endsWith('/releases')) return releaseListResponse(candidates.map(c => c.metadata));
+        for (const { metadata, signed } of candidates) {
+          if (request.url === metadata.assets[0].url) {
+            downloads.push(metadata.id);
+            return new Response(signed.compressed);
+          }
+          if (request.url === metadata.assets[1].url) return new Response(signed.signature);
+        }
+        throw new Error('Unexpected release asset');
+      };
+      const state = resolverCache();
+      const input = { kv: createMockKV() as unknown as KVNamespace, stateKey: 'state', cache: state.cache,
+        repository: 'acme/curation', repositoryId: 123456, token: 'fixture', publicKeyHex: candidates[0].signed.publicKeyHex,
+        expectedRuntimeHash: 'c'.repeat(64), fetcher };
+      const first = await resolveManagedEnvironmentRelease(input);
+      expect(first.active).toBeUndefined();
+      expect(state.active()).toBeUndefined();
+      expect(downloads).toEqual([10, 9, 8]);
+      downloads.length = 0;
+      if (scenario === 'changed asset') {
+        candidates[1].metadata.assets[1].digest = `sha256:${'0'.repeat(64)}`;
+        expect((await resolveManagedEnvironmentRelease(input)).lastError).toMatch(/signature immutable asset digest/i);
+        expect(state.active()).toBeUndefined();
+      } else if (scenario === 'changed tag') {
+        candidates[1].metadata.tag_name = 'wrong-tag';
+        expect((await resolveManagedEnvironmentRelease(input)).lastError).toMatch(/tag does not match/i);
+        expect(state.active()).toBeUndefined();
+      } else if (scenario === 'new runtime') {
+        expect((await resolveManagedEnvironmentRelease({ ...input, expectedRuntimeHash: 'b'.repeat(64) })).active?.sequence).toBe(9);
+      } else {
+        const requireFresh = scenario === 'fresh validation';
+        const next = await resolveManagedEnvironmentRelease({ ...input, requireFresh });
+        expect(next.active?.sequence).toBe(7);
+        expect(state.active()?.digest).toBe(await sha256(candidates[3].signed.compressed));
+        expect(downloads).toEqual(requireFresh ? [10, 9, 8, 7] : [10, 7]);
+      }
+    });
+
   it('REQ-STOR-040 AC5: status refresh caches failed compatible discovery for five minutes', async () => {
     const fixture = await signedFixture(release({ runtimeDependencyHash: 'd'.repeat(64) }));
     const kv = createMockKV();

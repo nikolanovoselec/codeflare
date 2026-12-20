@@ -6285,6 +6285,11 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         };
       })()`);
       const wheel = ({ x, y }, deltaY) => send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY });
+      const prompt = { role: 'user', content: [{ type: 'text', text: 'Prompt during history load' }] };
+      const answer = { role: 'assistant', streamId: 'live-history-answer', content: [{ type: 'text', text: 'Reply during history load' }] };
+      const live = (type, seq, message) => {
+        for (const socket of triageSockets.clients) socket.send(JSON.stringify({ type, seq, message }));
+      };
       const checkEarlier = async ({ retryWithEvents = false } = {}) => {
         await until('sparse history requests the earlier page without a swipe or click', () => earlierPage.requests, Boolean);
         assert.equal(earlierPage.requests, 1);
@@ -6318,6 +6323,11 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           previous = reading ? pos.offset : undefined;
           return settled;
         });
+        if (retryWithEvents) {
+          live('message.append', 1, prompt);
+          live('message.end', 2, prompt);
+          await until('live prompt renders before the earlier page', messages, texts => texts.includes(prompt.content[0].text));
+        }
         earlierPage.resolve();
         await until('earlier page precedes the bounded tail', messages, texts => {
           const first = texts.indexOf('Earlier bounded page');
@@ -6326,6 +6336,13 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
             && texts.lastIndexOf('Latest bounded page') === tail;
         });
         await afterRender();
+        if (retryWithEvents) {
+          // Neither row exists in the fixture snapshot: a refresh cannot rescue a dropped echo.
+          live('message.end', 3, answer);
+          const texts = await until('reply renders after the prepend', messages, rows => rows.includes(answer.content[0].text));
+          assert.deepEqual(texts.filter(text => text === prompt.content[0].text || text === answer.content[0].text),
+            [prompt.content[0].text, answer.content[0].text], 'live prompt stays above its reply exactly once');
+        }
         const after = await readingPosition();
         assert.ok(after.visible && Math.abs(after.offset - before.offset) <= 1,
           `Prepending moved the visible reply: ${JSON.stringify({ before, after })}`);

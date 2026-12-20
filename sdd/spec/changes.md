@@ -6,6 +6,10 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-20
 
+- REQ-STOR-040, REQ-AGENT-154: Dashboard refresh resumes compatible history across requests so one check cannot expand hundreds of signed bundles. Explicit validation still searches the full bounded history.
+
+- REQ-AGENT-323: Loading earlier messages keeps live prompts above their replies without waiting for a transcript refresh.
+
 - REQ-AGENT-323: With Events hidden, Vibe continues past pages with no visible replies until roughly 2,000 rendered text lines are scrollable or history ends. A stalled request leaves manual retry available.
 
 - REQ-AGENT-343: Keep Loop and Goal Events aligned with ordinary Events outside the reply’s gray edge, whether collapsed or expanded.

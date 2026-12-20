@@ -510,6 +510,24 @@ function patchPiWebStartupReads(source) {
   ]);
 }
 
+function patchPiWebLiveHistory(source) {
+  // The raw page cache intentionally omits live events. After the native
+  // selection/revision guards, prepend only the new prefix to the current
+  // projection. Let stock projection pair tools split at the page boundary.
+  requireReviewedBinding(source, 'function Uf(e){let t=[];for(let n of e){let e=Jf(n);');
+  const merge = 'let i=this.transcripts.mergeHistory(a,r);';
+  const commit = 'this.setState(i)}catch(e){this.reportSessionError(t,n,e,r)}';
+  return replaceReviewed(source, [[merge + commit, `${merge}
+    if(location.pathname.startsWith(\`/api/pi-web/\`)){
+      const current=this.getState();
+      const added=current.messagePageStart-i.messagePageStart;
+      if(i.messagePageEnd===current.messagePageEnd && added>=0 && added<=r.messages.length){
+        i.messages=added ? Uf([...r.messages.slice(0,added),...current.messages]) : current.messages;
+      }
+    }
+    ${commit}`]]);
+}
+
 function patchPiWebSnapshotRecovery(source) {
   // Reuse the stock bounded backoff and selection guard. Only the embedded
   // transcript GET gains HTTP retries; writes and standalone recovery do not.
@@ -651,7 +669,7 @@ const updateHistory = 'updated(e){const handoff=this.codeflarePendingHandoff;';
 const notifyHistory = updateHistory + 'if(e.has(`historyReady`)||e.has(`sessionId`))this.dispatchEvent(new Event(`codeflare-transcript-readiness`,{bubbles:!0,composed:!0}));';
 const chromePatched = [patchPiWebModelPicker, patchPiWebUserText, patchPiWebDialogDismissal,
   patchPiWebManualAnswerHandoff, patchPiWebFilesChevron, patchPiWebStartupDiscovery, patchPiWebStartupReads,
-  patchPiWebSnapshotRecovery, patchPiWebReviewTriage, patchPiWebQuestionnaire, patchPiWebActivityPresentation, patchPiWebNavigationDiagnostics, patchPiWebMessageActions, patchPiWebTodoPopup, patchPiWebPrivateInputRenderer].reduce((asset, patch) => patch(asset), source);
+  patchPiWebLiveHistory, patchPiWebSnapshotRecovery, patchPiWebReviewTriage, patchPiWebQuestionnaire, patchPiWebActivityPresentation, patchPiWebNavigationDiagnostics, patchPiWebMessageActions, patchPiWebTodoPopup, patchPiWebPrivateInputRenderer].reduce((asset, patch) => patch(asset), source);
 const patched = replaceReviewed(chromePatched, [[readiness, reflectedReadiness], [updateHistory, notifyHistory]]);
 function patchPiWebStartupDocument(documentSource) {
   const entrypoints = assetNames.filter(name => /^index-[\w-]+\.js$/.test(name));

@@ -196,6 +196,23 @@ test('REQ-AGENT-341 AC6: recovery never reopens an unrelated completion reusing 
   assert.deepEqual(await h.list(), []);
 });
 
+test('REQ-AGENT-353 AC6: paused edits with string criteria require repair before reactivation', async t => {
+  const h = await fixture(t);
+  await h.control('resume');
+  await h.call(create);
+  await h.control('pause');
+  const legacy = { files: ['result.md'], criteria: ['Fits on phones'], check };
+  await h.call({ action: 'update', id: 1, metadata: { validation: legacy } });
+  assert.deepEqual((await h.list())[0].metadata.validation, legacy);
+  await h.control('resume');
+  assert.equal(h.states.at(-1).state, 'paused');
+  assert.equal(h.messages.at(-1).display, false);
+  assert.match(h.messages.at(-1).content, /#1/);
+  await h.call({ action: 'update', id: 1, metadata: create.metadata });
+  assert.equal(h.states.at(-1).state, 'enabled');
+  assert.deepEqual((await h.list())[0].metadata.validation, create.metadata.validation);
+});
+
 test('REQ-AGENT-353 AC6: repair open declarations privately before enabling Validator', async t => {
   const h = await fixture(t);
   await h.call({ action: 'create', subject: 'Already done' });
