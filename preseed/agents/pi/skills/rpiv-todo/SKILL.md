@@ -60,7 +60,7 @@ A batch item's `blockedBy` may name only already-existing tasks, not siblings in
 
 1. Read `todo list` before creating work. Set `blockedBy` to the new task’s actual prerequisites. Use returned IDs, including for every item in a batch.
 2. Immediately update existing tasks that must now wait. On each dependent use `addBlockedBy: [newId]`, not the reverse. Include affected push, review, deployment, merge and publication tasks across repositories. Return affected in-progress delivery to pending. Preserve existing edges and avoid cycles.
-3. Read `todo list` again before continuing. Verify prerequisites and dependents for each new ID. Leave truly independent tasks unconnected. If Validator locks a required edit, hold the dependent work and ask the user to pause Validator; never bypass the lock.
+3. Read `todo list` again before continuing. Verify prerequisites and dependents for each new ID. Leave truly independent tasks unconnected. With Validator active, use a standalone `addBlockedBy` update on an open dependent. Do not bundle status changes or remove edges. A missing, deleted, self or cyclic prerequisite is invalid; correct the graph, not the lock.
 
 Example: if fix #34 must ship with release #32, update #32 with `addBlockedBy: [34]`. A higher ID does not mean later execution.
 
@@ -88,9 +88,9 @@ Completion automatically launches `Validator · Todo #<id>` in the background. I
 
 Select exact plan or spec passages with `sections: [{path, heading}]`. Match READ FIRST’s absolute Vault plan path and named headings. Include applicable ACs and actual proof. Describe image requirements in safe text. Never include secrets, transcripts or unrelated files.
 
-When Validator requests private repair, do not narrate it. Before activation, read the named open tasks and update only their invalid validation declarations. Preserve requirements, dependencies and status. Activation follows the last valid update. For a rejected create, correct the indicated items and retry the whole original request, not just the bad items. Never invent proof or weaken requirements.
+When Validator requests private repair, do not narrate it. Read the named open tasks. Supply missing declarations before activation. For rejected evidence, restore access and reread the task or send a standalone `metadata.validation` update replacing only unusable files with meaningful local proof. Preserve every valid file, criterion, edge case, check, section, dependency and status. Never edit a deliverable to evade screening. Activation follows the last valid repair. For a rejected create, correct the indicated items and retry the whole original request, not just the bad items. Never invent proof or weaken requirements.
 
-While active, Codeflare policy locks task definitions. Create new work with complete criteria. Read tasks freely. Update only status and progress labels. If requirements change, ask the user to pause Validator before editing. Never pause it yourself to bypass a rejection. On authorized cleanup, delete only completed tasks that passed Validator or never required validation. Clear only when every remaining task qualifies.
+While active, Codeflare policy locks task definitions. Create new work with complete criteria. Read tasks freely. Keep status and progress updates separate from prerequisite additions and evidence repairs. Rerun checks after either change. If requirements change, ask the user to pause Validator before editing. Never pause it yourself to bypass a rejection. On authorized cleanup, delete only completed tasks that passed Validator or never required validation. Clear only when every remaining task qualifies.
 
 While paused, replace the affected fields together. Carry forward every still-required constraint, check and file. Drop only what the user replaced or withdrew. Never weaken a task to pass. Example: “also include a bibliography” keeps the outline, adds the bibliography file and checks both. “Replace the outline with a bibliography” requires only the bibliography. Do not append a change log.
 

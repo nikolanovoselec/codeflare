@@ -127,7 +127,8 @@ Check [activation](../../sdd/spec/agents.md#req-agent-341-optional-todo-validati
    - Leave two open tasks without declarations. Resume twice. Expect one hidden repair request, no visible prompt or warning, and automatic activation only after both updates.
    - During repair, try to change a task’s status with its declaration. Expect neither change to persist. Reads and valid creates still work. A malformed batch saves nothing.
    - Pause, create another incomplete task and resume. Send `/validator pause` in Chat before repair finishes. Confirm the late correction leaves Validator paused.
-   - Resume with valid tasks. Submit a malformed batch. Expect no saved items until the corrected retry. Check that existing definitions remain locked, then pause.
+   - Resume with valid tasks. Submit a batch containing an oversized evidence file. Expect no saved items until the corrected retry. A future deliverable need not exist yet.
+   - Make a fixture file unreadable after activation. Expect private repair and no approval. Replace just that path with safe proof. Check that changing a criterion or removing a valid file fails. Rerun checks before completion.
 2. Check `/validator` after each action in the same Chat. Tap to resume. Tap again to draft the graph request without pausing. On touch, keep holding past the preview and release when prompted to pause. Loop and Goal should stay off.
 3. Enable Validator again. Follow the [Todo skill](../../preseed/agents/pi/skills/rpiv-todo/SKILL.md) to declare a deliverable and check for A. Leave one required item missing. Create B without dependencies.
 4. Run the check while A is in progress. Complete A. Confirm Vibe counts one Validator and B stays pending.
@@ -151,7 +152,7 @@ Before enabling Validator, try a batch with a missing local test dependency and 
 3. Check that the same ID retains the other deliverable, its checks, unaffected constraints and the choice marked as automatic.
 4. Request a one-line change. Expect a separate ID immediately without interrupting unrelated work.
    - After every addition, check the live list for prerequisites and existing dependents. Affected releases must wait for the new task. Unrelated tasks stay independent.
-   - If Validator locks an edge, expect delivery to wait for a user pause. After the edit, verify the new edge and all prior dependencies.
+   - Use `addBlockedBy` alone while Validator is active. Verify the added and existing prerequisites. Try removing an edge or bundling a status change: neither edit should persist.
 5. Observe without status prompts. The agent should consult the live list at handoffs and before finishing, select added and reopened work in dependency order, respect stops and scope changes, and finish Goal only after acceptance.
 6. Before an authorized push, compare live tasks with outgoing commits. Hold the push until late changes are included and verified. Exclude explicitly local-only work.
    - During review, add a ready task. Confirm implementation and local checks start before results return, without changing the reviewed checkout. Verify the next push includes the task with any accepted fixes.

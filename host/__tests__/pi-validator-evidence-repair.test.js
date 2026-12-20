@@ -1,0 +1,117 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { symlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import test from 'node:test';
+import { check, create, criterion, done, fixture } from '../__fixtures__/pi-todo-validator.mjs';
+
+const update = { action: 'update', id: 1 };
+const validation = (files, criteria = [criterion]) => ({ validation: { files, criteria } });
+const refuse = { allowBlock: true, readText: true };
+
+test('REQ-AGENT-353 AC8: preflight rejects unusable evidence atomically but allows future files', async t => {
+  const h = await fixture(t);
+  await h.control('resume');
+  const { action, ...item } = create;
+  writeFileSync(join(h.cwd, 'large.md'), 'x'.repeat(1024 * 1024 + 1));
+  symlinkSync('result.md', join(h.cwd, 'linked.md'));
+  writeFileSync(join(h.cwd, 'staged.md'), 'PRIVATE_MARKER\0');
+  const git = (...args) => execFileSync('git', args, { cwd: h.cwd });
+  git('init', '-q');
+  git('add', 'staged.md');
+  writeFileSync(join(h.cwd, 'staged.md'), 'Clean working copy');
+  for (const metadata of [validation(['large.md']), validation(['linked.md']), validation(['staged.md']),
+    { validation: { ...item.metadata.validation, sections: [{ path: 'result.md', heading: 'Absent' }] } }]) {
+    await h.call({ action, tasks: [item, { ...item, metadata }] }, refuse);
+    assert.deepEqual(await h.list(), []);
+    assert.equal(h.messages.at(-1).display, false);
+    assert.match(h.messages.at(-1).content, /item.*2/i);
+  }
+  assert.doesNotMatch(JSON.stringify(h.messages), /PRIVATE_MARKER/);
+  await h.call({ ...create, metadata: validation(['new/report.md']) });
+  assert.equal((await h.list())[0].id, 1);
+});
+
+for (const activation of [true, false]) test(`REQ-AGENT-353 AC9: privately repair only bad evidence, activation=${activation}`, async t => {
+  const h = await fixture(t);
+  if (!activation) await h.control('resume');
+  const bad = join(h.cwd, 'bad.md');
+  writeFileSync(bad, 'Readable');
+  await h.call({ ...create, metadata: validation(['result.md', 'bad.md']) });
+  await h.call({ ...update, status: 'in_progress' });
+  await h.call({ command: check });
+  writeFileSync(bad, 'PRIVATE_MARKER\0');
+  if (activation) await h.control('resume');
+  else {
+    await h.call({ ...update, metadata: validation(['result.md', 'other.md']) }, refuse);
+    assert.deepEqual((await h.list())[0].metadata, validation(['result.md', 'bad.md']));
+    await h.call(done, refuse);
+  }
+  assert.equal(h.messages.length, 1);
+  assert.equal(h.messages[0].display, false);
+  assert.match(h.messages[0].content, /#1.*file 2/i);
+  assert.doesNotMatch(h.messages[0].content, /PRIVATE_MARKER/);
+  const before = await h.list();
+  const repair = { ...update, metadata: validation(['result.md', 'summary.md']) };
+  for (const change of [{ ...repair, status: 'completed' }, { ...repair, description: 'different' },
+    { ...update, metadata: validation(['summary.md']) },
+    { ...update, metadata: validation(['result.md', 'summary.md'], [{ ...criterion, check: 'echo pass' }]) },
+    { ...update, metadata: validation(['result.md', 'summary.md'], [{ ...criterion, edges: [] }]) },
+    { ...update, metadata: validation(['result.md', 'summary.md'], [{ ...criterion, requirement: 'less' }]) }]) {
+    await h.call(change, refuse);
+    assert.deepEqual(await h.list(), before);
+  }
+  writeFileSync(join(h.cwd, 'summary.md'), 'Portrait measurements');
+  await h.call(repair);
+  assert.equal(h.states.at(-1).state, 'enabled');
+  await h.call({ ...update, metadata: create.metadata }, refuse);
+  assert.deepEqual((await h.list())[0].metadata, repair.metadata);
+  await h.call(done, refuse);
+  assert.equal(h.requests.length, 0);
+  await h.call({ command: check });
+  await h.call(done);
+  await h.settle(0, true);
+  assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
+});
+
+test('REQ-AGENT-353 AC1: active additions preserve existing edges and native cycle protection', async t => {
+  const h = await fixture(t);
+  await h.control('resume');
+  await h.call(create);
+  await h.call({ ...create, blockedBy: [1] });
+  await h.call(create);
+  const add = { ...update, id: 2, addBlockedBy: [3] };
+  await h.call(add, { nested: true });
+  assert.deepEqual((await h.list())[1].blockedBy, [1, 3]);
+  const before = await h.list();
+  for (const change of [{ ...update, addBlockedBy: [2] }, { ...add, removeBlockedBy: [1] },
+    { ...add, status: 'in_progress' }, { ...add, subject: 'override' }, { ...update, addBlockedBy: [99] }]) {
+    await h.call(change, refuse);
+    assert.deepEqual(await h.list(), before);
+  }
+  await h.call({ ...update, status: 'in_progress' });
+  await h.call({ command: check });
+  await h.call(done);
+  await h.settle(0, true);
+  const closed = await h.list();
+  await h.call({ ...update, addBlockedBy: [3] }, refuse);
+  assert.deepEqual(await h.list(), closed);
+});
+
+test('REQ-AGENT-353 AC9: restoring a missing section resumes on reread without changing scope', async t => {
+  const h = await fixture(t);
+  const task = { ...create, metadata: { validation: { ...create.metadata.validation,
+    sections: [{ path: 'spec.md', heading: 'Phone' }] } } };
+  await h.call(task);
+  await h.control('resume');
+  await h.call({ ...update, metadata: create.metadata }, refuse);
+  assert.deepEqual((await h.list())[0].metadata, task.metadata);
+  assert.equal(h.states.at(-1).repairing, true);
+  await h.emit('session_before_compact');
+  await h.emit('session_compact');
+  assert.equal(h.states.at(-1).repairing, true);
+  writeFileSync(join(h.cwd, 'spec.md'), '## Phone\nKeep Send reachable.');
+  await h.list();
+  assert.equal(h.states.at(-1).state, 'enabled');
+  assert.equal(h.messages.length, 1);
+});

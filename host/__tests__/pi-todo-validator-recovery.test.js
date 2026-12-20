@@ -70,9 +70,9 @@ test('REQ-AGENT-347 AC3: unsafe evidence prevents review without leaking or losi
   const h = await fixture(t);
   await h.control('resume');
   await h.input(request);
-  writeFileSync(join(h.cwd, 'result.md'), 'Authorization: Bearer PRIVATE_SENTINEL');
   await h.call(create);
   await h.call(start);
+  writeFileSync(join(h.cwd, 'result.md'), 'Authorization: Bearer PRIVATE_SENTINEL');
   await run(h);
   const refusal = await h.call(done, { readText: true });
   assert.match(refusal, /unsafe/i);

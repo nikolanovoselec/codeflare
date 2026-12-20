@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-20
 
+- REQ-AGENT-353: Check existing evidence before locking tasks. Allow private evidence repair and standalone prerequisite additions without unlocking requirements.
+
 - REQ-STOR-016, REQ-STOR-265 and REQ-STOR-266: Fit phone Storage to short listings even in empty Vibe, keep size and date beside the filename, and dismiss the session overlay on return to Dashboard.
 
 - REQ-STOR-040, REQ-AGENT-154: Dashboard refresh resumes compatible history across requests so one check cannot expand hundreds of signed bundles. Explicit validation still searches the full bounded history.
