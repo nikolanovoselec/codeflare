@@ -1,6 +1,6 @@
 ---
 name: safe-local-checks
-description: "Run lint: shellcheck, GitHub workflow actionlint, syntax, Node tests, Vitest."
+description: "Lint: shellcheck, GitHub workflow actionlint; parse syntax, Node tests, Vitest."
 ---
 
 # Safe local checks

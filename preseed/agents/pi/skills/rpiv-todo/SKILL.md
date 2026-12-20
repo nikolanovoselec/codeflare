@@ -1,6 +1,6 @@
 ---
 name: rpiv-todo
-description: Track a multi-step task as a live to-do overlay (tool todo) that survives /reload and conversation compaction. Create/update/list/get/delete/clear tasks with a 4-state machine and blockedBy dependencies.
+description: "Track live Todo tasks, dependencies and validation across turns and reloads."
 disable-model-invocation: true
 ---
 

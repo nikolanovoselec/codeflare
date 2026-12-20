@@ -1,6 +1,6 @@
 ---
 name: git-review-pipeline
-description: Execute an automatic-delivery or user-selected SDD exact-head review round with headless parallel reviewers, exact-head CI when planned, canonical triage, and separate Remediation.
+description: "Run an authorized SDD review round with exact-head CI when required."
 version: 2.0.0
 ---
 

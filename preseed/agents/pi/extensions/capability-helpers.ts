@@ -279,7 +279,13 @@ export function searchCapabilities(input: {
   if (terms.length === 0) return [];
   // Exact names won above. A shared word alone should not route deployment
   // to credentials or repository graph queries to the Todo execution graph.
-  const skillTerms = new Map([["deploy-credentials", "credentials"], ["execution-graph", "execution"]]);
+  const taskGraph = terms.some(term => term === "task" || term === "tasks");
+  const skillTerms = new Map([
+    ["deploy-credentials", "credentials"],
+    ["execution-graph", taskGraph ? "execution graph" : "execution"],
+    // Distinctive mode terms that do not fit in the compact skill description.
+    ["safe-local-checks", "safe-local-checks oxlint eslint biome prettier yaml json typebox consistency preseed"],
+  ]);
   const prepared = candidates.map((candidate) => ({
     candidate,
     name: tokens(candidate.kind === "skill" ? skillTerms.get(candidate.name) ?? candidate.name : candidate.name),

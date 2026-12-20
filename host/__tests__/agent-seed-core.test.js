@@ -118,12 +118,13 @@ describe('shared agent seed compiler', () => {
           ...(mode === 'advanced' ? hermesTools : []),
         ];
         const recommend = query => searchCapabilities({ query, tools, skills })[0];
-        for (const query of ['shellcheck', 'ShellCheck', 'actionlint', 'lint GitHub Actions workflows', 'local lint', 'Vitest', 'Node tests', 'syntax check']) {
+        for (const query of ['shellcheck', 'ShellCheck', 'actionlint', 'lint GitHub Actions workflows', 'local lint', 'Vitest', 'Node tests', 'syntax check',
+          'parse YAML', 'parse JSON', 'shell-syntax', 'ts-syntax', 'oxlint', 'eslint', 'prettier', 'biome check', 'lock-consistency', 'pi-preseed', 'node-test']) {
           assert.deepEqual(recommend(query)?.nextAction, {
             action: 'read-skill', path: join(root, 'skills/safe-local-checks/SKILL.md'),
           }, `${mode}: ${query}`);
         }
-        for (const query of ['Show execution graph.', 'task dependencies', 'visualize progress',
+        for (const query of ['Show execution graph.', 'task graph', 'Tasks & Graphs', 'task dependencies', 'visualize progress',
           'what is blocking execution', 'skill:execution-graph', 'Can you show my task dependencies?']) {
           assert.deepEqual(recommend(query)?.nextAction, {
             action: 'read-skill', path: join(root, 'skills/execution-graph/SKILL.md'),
@@ -134,6 +135,9 @@ describe('shared agent seed compiler', () => {
           assert.ok(!search(query).some(match => match.name === 'execution-graph'), `${mode}: ${query}`);
         }
         assert.equal(recommend('manage my task list')?.name, 'todo');
+        assert.equal(recommend('watch CI checks')?.name, 'ci-monitoring');
+        assert.equal(recommend('open pull request')?.name, 'pr-workflow');
+        assert.equal(recommend('tool:actionlint'), undefined);
       }
     } finally {
       await rm(dir, { recursive: true, force: true });

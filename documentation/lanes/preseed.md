@@ -159,7 +159,7 @@ Use controlled fixtures, not a live provider, for the remaining checks. The [nat
 
 Check the [execution graph](../../sdd/spec/agents.md#req-agent-350-read-only-pi-execution-graph) in disposable Default and Advanced Pi sessions. Compare the reply and tool trace against the live tasks, not chat history.
 
-1. Ask “Show execution graph.” and try “task dependencies”, “visualize progress” and “what is blocking execution” separately. Expect `capability` to recommend [execution-graph](../../preseed/agents/pi/skills/execution-graph/SKILL.md) and Pi to read it unless already loaded.
+1. Ask “Show execution graph.” and try “task graph”, “Tasks & Graphs”, “task dependencies”, “visualize progress” and “what is blocking execution” separately. Expect `capability` to recommend [execution-graph](../../preseed/agents/pi/skills/execution-graph/SKILL.md) and Pi to read it unless already loaded.
 2. Match the [mobile tree](../../preseed/agents/pi/skills/execution-graph/SKILL.md#mobile-tree) examples. With 18 of 22 completed and 14 accepted, expect just the four open nodes below the totals. Confirm three arrows converge on the blocked delivery, not the other way around.
 3. For seven live IDs, two completed, one accepted and a deleted eighth task, expect `2/7 done | 1 accepted`. Ask for the full graph to check single completion and double acceptance checkmarks.
 4. At phone width check one shared prerequisite points to both dependents. Independent tasks get a checklist. Verify distinct checking, reopened and unverified marks and safe reasons.
@@ -761,6 +761,8 @@ or syntax check. Advanced mode adds Graphify, design, and memory routing,
 specification, documentation, and test enforcement routes, frontend-component guidance,
 Vault note capture, and path-scoped Cloudflare Workers routing. Generic language rules
 remain absent.
+
+In Pi, search for `skill:safe-local-checks` or a mode such as `shellcheck`, `actionlint`, `oxlint` or `pi-preseed`. Read the recommended skill. Search does not execute a check or grant permission ([REQ-AGENT-157](../../sdd/spec/agents.md#req-agent-157-managed-local-check-delivery-policy)).
 
 The default+advanced `safe-local-checks` skill supplies the operational policy and one
 managed wrapper for every repository. The image supplies Oxlint, Biome, Prettier

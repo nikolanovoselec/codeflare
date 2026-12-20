@@ -1,6 +1,6 @@
 ---
 name: pr-workflow
-description: Manage pull requests, review and CI, and Advanced Pi session handover or delegation before Git pushes.
+description: "Manage pull requests, review, CI and Advanced Pi handover before Git pushes."
 version: 3.1.2
 ---
 
