@@ -2467,7 +2467,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 - Admit only Private input operations from the same origin for the ready attachment and its exact project, workspace and transcript. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy -->
 - An unusable acknowledgement after dispatch preserves handoff uncertainty. Check status after an uncertain Save; never retry the submission. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyPrivateInputReceipts) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyPrivateInputSaveAndHistoryReload) -->
-- The Host owns admission; pinned Pi Web owns the [exclusive file write](https://github.com/jmfederico/pi-web/blob/v1.202612.1/pi-packages/private-input/destination.ts), [field visibility](https://github.com/jmfederico/pi-web/blob/v1.202612.1/pi-packages/private-input/browser/form.ts), [history restoration](https://github.com/jmfederico/pi-web/blob/v1.202612.1/src/client/src/controllers/sessionController.ts), and [page slicing](https://github.com/jmfederico/pi-web/blob/v1.202612.1/src/server/sessions/messagePaging.ts).
+- The Host owns admission; pinned Pi Web owns the [exclusive file write](https://github.com/jmfederico/pi-web/blob/v1.202612.4/pi-packages/private-input/destination.ts), [field visibility](https://github.com/jmfederico/pi-web/blob/v1.202612.4/pi-packages/private-input/browser/form.ts), [history restoration](https://github.com/jmfederico/pi-web/blob/v1.202612.4/src/client/src/controllers/sessionController.ts), and [page slicing](https://github.com/jmfederico/pi-web/blob/v1.202612.4/src/server/sessions/messagePaging.ts).
 
 **Priority:** P1
 

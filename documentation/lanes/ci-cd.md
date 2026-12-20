@@ -96,7 +96,7 @@ Impeccable's one-minute no-container PR probe verifies pinned source, compiles t
 
 Pi Web’s npm pin is owned by [Dependabot](../../.github/dependabot.yml), which checks `/image/pi-web` weekly against `develop`. The packaged Pi Web lanes verify the locked package with Codeflare’s pinned Pi, including startup, handoff, and composer behavior. <!-- @impl: .github/workflows/test.yml::pi-web -->
 
-Pi Web’s read-only shadow-pin job installs the newer cooldown-eligible candidate and runs the production client preparer, changing only its expected version in the disposable checkout. Patch incompatibility fails the job. The production version guard is unchanged, and PR qualification still checks browser behavior. <!-- @impl: .github/workflows/bump-shadow-pins.yml::pi-web --> <!-- @impl: image/pi-web/prepare-client.mjs::replaceReviewed -->
+Pi Web’s read-only shadow-pin job installs the newer cooldown-eligible candidate and runs the production client preparer, changing only its expected version in the disposable checkout. An incompatible replacement site or a renamed stock helper used by the adapter fails the job before the client is written. The production version guard is unchanged, and PR qualification still checks browser behavior. <!-- @impl: .github/workflows/bump-shadow-pins.yml::pi-web --> <!-- @impl: image/pi-web/prepare-client.mjs::replaceReviewed --> <!-- @impl: image/pi-web/prepare-client.mjs::requireReviewedBinding -->
 
 ### Shadow-pin acceptance record inspection
 

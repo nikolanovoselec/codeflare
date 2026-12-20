@@ -27,8 +27,13 @@ function verifyStartupModulePreloads(html) {
 }
 
 const pristine = readFileSync(new URL(`${assets}/${main}`, stock), 'utf8');
-const drifted = pristine.replace('function WC(e){', 'function WC(e, candidate){');
-assert.notEqual(drifted, pristine, 'the fixture must introduce actual source drift');
+// Include stock bindings referenced from injected code, not just replacement sites.
+const drifted = [
+  pristine.replace('return`${e.provider}/${e.id}`}', 'return e.id}'),
+  pristine.replace('={workspaceResolution:', '={resolveWorkspace:'),
+  pristine.replace('this.host=e,this.getPopup=t,', 'this.host=e,this.getPanel=t,'),
+];
+for (const source of drifted) assert.ok(source !== pristine, 'the fixture must introduce actual source drift');
 const fixture = mkdtempSync(join(tmpdir(), 'pi-web-candidate-'));
 try {
   const installed = join(fixture, packagePath);
@@ -43,13 +48,13 @@ try {
     mkdirSync(dirname(join(installed, file)), { recursive: true });
     copyFileSync(new URL(file, stock), join(installed, file));
   }
-  for (const [compatible, source] of [[true, pristine], [false, drifted]]) {
+  for (const source of [...drifted, pristine]) {
     copyFileSync(new URL('prepare-client.mjs', image), join(fixture, 'prepare-client.mjs'));
     writeFileSync(bundle, source);
     const result = spawnSync(process.execPath, [fileURLToPath(new URL('./prepare-pi-web-candidate.mjs', import.meta.url)),
       manifest.version, candidate], { cwd: fixture, encoding: 'utf8' });
     if (result.error) throw result.error;
-    if (compatible) {
+    if (source === pristine) {
       assert.equal(result.status, 0, result.stderr);
       assert.notEqual(readFileSync(bundle, 'utf8'), source, 'the compatible client was actually patched');
       const html = readFileSync(join(installed, 'dist/client/index.html'), 'utf8');
@@ -58,6 +63,7 @@ try {
       assert.equal(result.status, 1, result.stderr);
       assert.match(result.stderr, /Pinned Pi Web client source drift/);
       assert.equal(readFileSync(bundle, 'utf8'), source, 'reject drift without partially patching the client');
+      assert.deepEqual(readFileSync(join(installed, 'dist/client/index.html')), readFileSync(new URL('dist/client/index.html', stock)));
     }
   }
   console.log('Pi Web candidate preflight accepted compatible source and refused patch drift');
