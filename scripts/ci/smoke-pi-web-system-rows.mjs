@@ -6381,8 +6381,9 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
 
       // The next fixture reuses this session ID with a different transcript.
       milestone = 'restoring live follow before questionnaire replay';
-      const reader = await readingPosition();
-      await wheel(reader, reader.bottomGap + 1);
+      // After a height change, a wheel event can reach the bottom without resuming follow.
+      await page(`(${transcript}).querySelector('.chat-jumps button:last-of-type').click()`);
+      await afterRender();
       await until(milestone, readingPosition, pos => pos.bottomGap <= 1 && pos.following === true);
     } catch (cause) {
       const view = await formState().catch(() => undefined);
