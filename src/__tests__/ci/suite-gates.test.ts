@@ -1499,7 +1499,7 @@ esac`);
         }
       }
       expect(readFileSync(evidence, 'utf8').trim().split('\n').filter(Boolean)).toEqual(goalSkip ? [] : failure === 'policy'
-        ? ['policy'] : failure === 'none' ? ['push', 'pr']
+        ? ['policy'] : failure === 'none' ? ['load', 'push', 'pr']
           : failure === 'plan success' ? ['policy', 'load', 'push', 'pr'] : ['policy', 'load']);
     }
   });

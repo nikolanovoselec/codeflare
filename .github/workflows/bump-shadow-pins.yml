@@ -326,8 +326,7 @@ jobs:
             --title "chore(deps): bump context-mode $CUR -> $LAT" \
             --body "$BODY"
 
-      - &report-pin-failure
-        name: Report failed shadow pin
+      - name: Report failed shadow pin
         if: failure()
         env:
           VERSION: ${{ steps.ver.outputs.latest }}
@@ -457,7 +456,11 @@ jobs:
             --title "chore(deps): bump graphify $CUR -> $LAT" \
             --body "$BODY"
 
-      - *report-pin-failure
+      - name: Report failed shadow pin
+        if: failure()
+        env:
+          VERSION: ${{ steps.ver.outputs.latest }}
+        run: *report-failure
 
   herdr:
     runs-on: ubuntu-24.04
@@ -546,7 +549,11 @@ jobs:
             --title "chore(deps): bump Herdr $CUR to $LAT" \
             --body "Bumps Herdr from $CUR to $LAT, including its commit, checksum, provenance, launcher pin, and packaged API contract check."
 
-      - *report-pin-failure
+      - name: Report failed shadow pin
+        if: failure()
+        env:
+          VERSION: ${{ steps.ver.outputs.latest }}
+        run: *report-failure
 
   zoxide:
     runs-on: ubuntu-24.04
@@ -656,7 +663,11 @@ jobs:
           EOF
           )"
 
-      - *report-pin-failure
+      - name: Report failed shadow pin
+        if: failure()
+        env:
+          VERSION: ${{ steps.ver.outputs.latest }}
+        run: *report-failure
 
   yazi:
     runs-on: ubuntu-24.04
@@ -766,7 +777,11 @@ jobs:
           EOF
           )"
 
-      - *report-pin-failure
+      - name: Report failed shadow pin
+        if: failure()
+        env:
+          VERSION: ${{ steps.ver.outputs.latest }}
+        run: *report-failure
 
   lazygit:
     runs-on: ubuntu-24.04
@@ -877,7 +892,11 @@ jobs:
           EOF
           )"
 
-      - *report-pin-failure
+      - name: Report failed shadow pin
+        if: failure()
+        env:
+          VERSION: ${{ steps.ver.outputs.latest }}
+        run: *report-failure
 
   silverbullet:
     runs-on: ubuntu-24.04
@@ -1027,7 +1046,11 @@ jobs:
           EOF
           )"
 
-      - *report-pin-failure
+      - name: Report failed shadow pin
+        if: failure()
+        env:
+          VERSION: ${{ steps.ver.outputs.latest }}
+        run: *report-failure
 
   code-server:
     runs-on: ubuntu-24.04
@@ -1197,7 +1220,11 @@ jobs:
           EOF
           )"
 
-      - *report-pin-failure
+      - name: Report failed shadow pin
+        if: failure()
+        env:
+          VERSION: ${{ steps.ver.outputs.latest }}
+        run: *report-failure
 
   uv:
     # uv is downloaded as an immutable GitHub release archive and verified
@@ -1266,7 +1293,11 @@ jobs:
           git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$BRANCH"
           gh pr create --base develop --head "$BRANCH" --title "chore(deps): bump uv $CUR -> $LAT" --body "Updates the immutable uv release archive and its authoritative SHA-256 digest together. CI verifies the digest before extraction."
 
-      - *report-pin-failure
+      - name: Report failed shadow pin
+        if: failure()
+        env:
+          VERSION: ${{ steps.ver.outputs.latest }}
+        run: *report-failure
 
   bun:
     # Shared tools require atomic manifest, lock and generated-seed updates.
@@ -1559,16 +1590,11 @@ jobs:
           LAT: ${{ (steps.ver.outputs.skip == 'true' || steps.branch.outputs.skip == 'true') && steps.ver.outputs.current || steps.ver.outputs.latest }}
         run: |
           set -euo pipefail
-          image=$(awk '$1 == "FROM" && NF == 2 && $2 ~ /^mirror[.]gcr[.]io\/library\/node:/ { print $2 }' Dockerfile)
-          [[ "$image" =~ ^mirror\.gcr\.io/library/node:[^@[:space:]]+@sha256:[0-9a-f]{64}$ ]]
-          # Only the selected inputs are exposed; no runner credentials, writable
-          # host paths, or Docker socket are passed to candidate execution.
-          marker=$(cat /proc/sys/kernel/random/uuid)
-          echo "::stop-commands::$marker"
+          suspended=false
           finish_qualification() {
             local status=$?
             # Keep candidate output inert, even if it ended without a newline.
-            printf '\n::%s::\n' "$marker"
+            if [[ "$suspended" == true ]]; then printf '\n::%s::\n' "$marker"; fi
             if [[ "$status" != 0 && ( "$PKG" == pi-smart-compact || "$PKG" == pi-smart-session ) ]]; then
               printf '::error title=Smart Compact qualification failed::%s@%s blocked. Check the isolated log, scripts/patch-pi-smart-compact-repair.mjs and its recovery tests before updating the pin.\n' "$PKG" "$LAT"
             elif [[ "$status" != 0 ]]; then
@@ -1577,6 +1603,13 @@ jobs:
             exit "$status"
           }
           trap finish_qualification EXIT
+          image=$(awk '$1 == "FROM" && NF == 2 && $2 ~ /^mirror[.]gcr[.]io\/library\/node:/ { print $2 }' Dockerfile)
+          [[ "$image" =~ ^mirror\.gcr\.io/library/node:[^@[:space:]]+@sha256:[0-9a-f]{64}$ ]]
+          # Only the selected inputs are exposed; no runner credentials, writable
+          # host paths, or Docker socket are passed to candidate execution.
+          marker=$(cat /proc/sys/kernel/random/uuid)
+          echo "::stop-commands::$marker"
+          suspended=true
           docker run --rm --init --cap-drop=ALL --security-opt=no-new-privileges \
             --user 1000:1000 --env HOME=/tmp --env PKG --env LAT \
             --mount "type=bind,src=$GITHUB_WORKSPACE,dst=/source,readonly" \
@@ -1799,7 +1832,11 @@ jobs:
             --title "chore(deps): bump impeccable $CUR -> $LAT" \
             --body "$BODY"
 
-      - *report-pin-failure
+      - name: Report failed shadow pin
+        if: failure()
+        env:
+          VERSION: ${{ steps.ver.outputs.latest }}
+        run: *report-failure
 
   consult-llm-mcp:
     # consult-llm-mcp is the MCP server Claude Code + Pi use for consultation.
@@ -1920,7 +1957,11 @@ jobs:
             --title "chore(deps): bump consult-llm-mcp $CUR -> $LAT" \
             --body "$BODY"
 
-      - *report-pin-failure
+      - name: Report failed shadow pin
+        if: failure()
+        env:
+          VERSION: ${{ steps.ver.outputs.latest }}
+        run: *report-failure
 
   chrome-devtools-mcp:
     # chrome-devtools-mcp is the interactive Browser Run MCP server Claude Code
@@ -2057,7 +2098,11 @@ jobs:
             --title "chore(deps): bump chrome-devtools-mcp $CUR -> $LAT" \
             --body "$BODY"
 
-      - *report-pin-failure
+      - name: Report failed shadow pin
+        if: failure()
+        env:
+          VERSION: ${{ steps.ver.outputs.latest }}
+        run: *report-failure
 
   browser-run-mcp:
     # The Claude-side browser-run MCP server pins @modelcontextprotocol/sdk exact
@@ -2181,7 +2226,11 @@ jobs:
             --title "chore(deps): bump @modelcontextprotocol/sdk (browser-run-mcp) $CUR -> $LAT" \
             --body "$BODY"
 
-      - *report-pin-failure
+      - name: Report failed shadow pin
+        if: failure()
+        env:
+          VERSION: ${{ steps.ver.outputs.latest }}
+        run: *report-failure
 
   claude-vscode-extension:
     # The official extension is a privileged proprietary package bundled into
@@ -2642,7 +2691,11 @@ jobs:
           gh pr create --base develop --head "$BRANCH" \
             --title "chore(deps): bump root agents $CUR -> $LAT" --body "$BODY"
 
-      - *report-pin-failure
+      - name: Report failed shadow pin
+        if: failure()
+        env:
+          VERSION: ${{ steps.ver.outputs.latest }}
+        run: *report-failure
 
   antigravity-cli:
     # Review the native version/URL/SHA512 together; builds never query latest.
@@ -2733,7 +2786,11 @@ jobs:
             --title "chore(deps): bump antigravity $CUR -> $LAT" \
             --body "$BODY"
 
-      - *report-pin-failure
+      - name: Report failed shadow pin
+        if: failure()
+        env:
+          VERSION: ${{ steps.ver.outputs.latest }}
+        run: *report-failure
 
   zizmor:
     runs-on: ubuntu-24.04
@@ -2876,7 +2933,11 @@ jobs:
             --title "chore(deps): bump zizmor $CUR -> $LAT" \
             --body "$BODY"
 
-      - *report-pin-failure
+      - name: Report failed shadow pin
+        if: failure()
+        env:
+          VERSION: ${{ steps.ver.outputs.latest }}
+        run: *report-failure
 
   actionlint:
     runs-on: ubuntu-24.04
@@ -3009,7 +3070,11 @@ jobs:
             --title "chore(deps): bump actionlint $CUR -> $LAT" \
             --body "$BODY"
 
-      - *report-pin-failure
+      - name: Report failed shadow pin
+        if: failure()
+        env:
+          VERSION: ${{ steps.ver.outputs.latest }}
+        run: *report-failure
 
   npm-security-pins:
     # Dependabot owns direct dependencies; only otherwise invisible image

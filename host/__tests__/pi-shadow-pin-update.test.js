@@ -69,6 +69,13 @@ test('REQ-OPS-178: Shadow Pins reports Smart Compact qualification failure after
   t.after(() => rmSync(bin, { recursive: true, force: true }));
   // Model the isolation boundary: candidate output is untrusted, exit status is authoritative.
   writeFileSync(join(bin, 'docker'), '#!/bin/sh\nprintf candidate-log\nprintf candidate-stderr >&2\nexit "$RESULT"\n', { mode: 0o755 });
+  writeFileSync(join(bin, 'Dockerfile'), 'FROM node:latest\n');
+  const setup = spawnSync('bash', ['-e', '-c', script], { cwd: bin, encoding: 'utf8', env: {
+    PATH: `${bin}:/usr/bin:/bin`, GITHUB_WORKSPACE: bin, PKG: 'pi-smart-session', LAT: '999.0.0', RESULT: '0',
+  } });
+  assert.equal(setup.status, 1, setup.stderr);
+  assert.match(setup.stdout, /^::error .*pi-smart-session@999\.0\.0.*patch-pi-smart-compact-repair\.mjs/);
+  assert.doesNotMatch(setup.stdout, /stop-commands|candidate-log|^::[a-f0-9-]+::$/m);
   for (const [pkg, status] of [['pi-smart-compact', 1], ['pi-smart-session', 1], ['pi-smart-compact', 0], ['pi-web-access', 17], ['@narumitw/pi-goal', 2], ['@gotgenes/pi-subagents', 0]]) {
     const result = spawnSync('bash', ['-e', '-c', script], { cwd, encoding: 'utf8', env: {
       PATH: `${bin}:/usr/bin:/bin`, GITHUB_WORKSPACE: cwd, PKG: pkg, LAT: '999.0.0', RESULT: String(status),

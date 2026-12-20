@@ -105,7 +105,7 @@ Managed Pi extension packages, including [Goal](../references/pi-packages.md#goa
 
 Outside an exclusive workflow, Goal adds `goal_progress`, `goal_complete`, and `goal_blocked` after the first Goal by default, or from the start with `always`. Even with `always`, an active Plan keeps its frozen allowlist plus `plan_mode_question` and `plan_mode_complete`. If the restored Plan policy is missing or malformed, only bootstrap tools are exposed. `goal_wait` is excluded from search, activation, and direct calls. `todo` and `todo_loop_block` still use ordinary optional-tool activation. <!-- @impl: preseed/agents/pi/extensions/capability-helpers.ts::registerInitialToolFilter --> <!-- @impl: preseed/agents/pi/extensions/zz-tool-exposure-finalizer.ts::finalizeToolExposure -->
 
-When Codeflare policy blocks a tool, Pi Web shows the reason as a warning in Notifications, even with Events hidden. The agent still receives the original denial. The warning does not send a chat message or start another turn. <!-- @impl: preseed/agents/pi/extensions/guard-helpers.ts::warnPolicy -->
+When Codeflare policy blocks a tool, Pi Web shows the reason as a warning in Notifications, even with Events hidden. The agent still receives the original denial. The warning does not send a chat message or start another turn ([REQ-AGENT-325](../../sdd/spec/agents.md#req-agent-325-vibe-activity-visibility)). <!-- @impl: preseed/agents/pi/extensions/guard-helpers.ts::warnPolicy -->
 
 Activating `subagent` exposes its result and steering controls. The schema-free `subagent-resume-guard.ts` blocks resume attempts for queued or running records through pi-subagents' public service without patching the package.
 
@@ -128,7 +128,8 @@ Check [activation](../../sdd/spec/agents.md#req-agent-341-optional-todo-validati
 3. Enable Validator again. Follow the [Todo skill](../../preseed/agents/pi/skills/rpiv-todo/SKILL.md) to declare a deliverable and check for A. Leave one required item missing. Create B without dependencies.
 4. Run the check while A is in progress. Complete A. Confirm Vibe counts one Validator and B stays pending.
 5. Open `Validator · Todo #<id>` in `/subagents:sessions`. Match the assignment and verdict to A. Check that the transcript contains no parent conversation and that only A reopens.
-6. Try starting B. With Events hidden, check for one warning naming the blocking task in Notifications. Expand Events to confirm the same policy denial. B must still be pending. Correct A, rerun its check and resubmit it. Once a fresh child accepts A, start B and confirm it enters progress.
+6. With Events hidden, try starting B. Expect one warning in Notifications naming A. Expand Events to confirm the same denial. B must remain pending.
+   - Correct A, rerun its check and resubmit. Once a fresh Validator accepts A, start B and confirm it enters progress.
    - For **Unverified**, submit a separate task with a fresh check that cannot establish its criterion.
 7. In Pi Web, check for exactly one [verdict notification](../../sdd/spec/agents.md#req-agent-352-native-validator-subagent) per review. Each shows the task number, title and **Accepted**, **Reopened** or **Unverified**. The last two include a short reason.
 8. For feedback preservation, identify a reopened task and its reason before each reentry. Without a known reason, record preservation as **not exercised**, not passed. Still check activation.
@@ -144,7 +145,8 @@ Check [live task intake](../../sdd/spec/agents.md#req-agent-348-live-todo-intake
 3. Check that the same ID retains the other deliverable, its checks, unaffected constraints and the choice marked as automatic.
 4. Request a one-line change. Expect a separate ID immediately without interrupting the current work.
 5. Observe without status prompts. The agent should consult the live list at handoffs and before finishing, select added and reopened work in dependency order, respect stops and scope changes, and finish Goal only after acceptance.
-6. For an authorized push, compare the live list with outgoing commits. A late change still in the working tree must hold the push until included and verified. Confirm delivery stays open through review and CI on the new head. An explicit local-only request must stay out of the push.
+6. Before an authorized push, compare live tasks with outgoing commits. Hold the push until late changes are included and verified. Exclude explicitly local-only work.
+   - Confirm delivery stays open through review and CI on the pushed head.
 7. Record any interventions. Mark an unobserved reopening or delivery **not exercised**.
 
 The automated [final wait test](../../host/__tests__/pi-todo-validator-decisions.test.js) starts the added tasks itself. It proves cancellation of the obsolete wait, not autonomous task selection. Allow the scheduled continuation interval before diagnosing a stall.

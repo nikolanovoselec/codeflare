@@ -1446,13 +1446,20 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
       await s.start();
       const goal = structuredClone(s.state());
       const writes = s.harness.entries.length;
-      const result = await s.tool('goal_progress').execute('foreign-session',
-        { goal_id: goal.id, state: 'advanced', evidence: 'Valid evidence' }, undefined, undefined,
-        { ...s.harness.ctx, sessionManager: createExtensionHarness().ctx.sessionManager });
+      const foreign = createExtensionHarness();
+      const notices = s.harness.notifications.length;
+      const report = () => s.tool('goal_progress').execute('foreign-session',
+        { goal_id: goal.id, state: 'advanced', evidence: 'Valid evidence' }, undefined, undefined, foreign.ctx);
+      const result = await report();
       assert.match(result.content[0].text, /^goal_progress rejected: current run does not own/);
       assert.doesNotMatch(result.content[0].text, /next Goal turn/);
+      assert.deepEqual(foreign.notifications, [{ message: result.content[0].text, level: 'warning' }]);
+      foreign.ctx.ui.notify = () => { throw new Error('disconnected'); };
+      assert.deepEqual(await report(), result);
       const own = await s.report('advanced');
       assert.match(own.content[0].text, /The next Goal turn will run under it\./);
+      assert.match((await s.report('advanced', 'Valid evidence', 'wrong-id')).content[0].text, /goal_id does not match/);
+      assert.equal(s.harness.notifications.length, notices);
       assert.equal(s.harness.entries.length, writes);
       assert.deepEqual(s.state(), goal);
     });
