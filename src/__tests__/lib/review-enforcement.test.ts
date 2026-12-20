@@ -765,6 +765,9 @@ describe('Pi marker-or-dialog review ingress', () => {
     expect(content).not.toMatch(/output_file=\S+\.md[.,]/);
     expect(content).toContain('put the same short **Approved requirements and non-goals** block in every reviewer prompt for this head');
     expect(content).toContain('Keep reviewer feedback and suggested fixes out of the requirements block');
+    expect(content).toContain('Identify what changed in this range and which supported outcomes it can affect');
+    expect(content).toContain('Check related coverage before calling proof missing');
+    expect(content).toContain('Do not treat editorial preferences or duplicate coverage as blockers');
     expect(content).toContain('identify the supported action, expected result and concrete impact');
     expect(content).toContain('Flag contradictory older specs or docs as stale');
     expect(content).toContain('Still report real security, data-loss, and regression risks');

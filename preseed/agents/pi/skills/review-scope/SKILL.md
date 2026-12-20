@@ -9,8 +9,6 @@ disable-model-invocation: true
 
 Resolve one scope before any reviewer or enforcement pass starts. Start the report body with scope, work set and exact Git range, after the `REVIEW_RESULT` header when required.
 
-Reviewer feedback is not a requirement. For each finding, cite an approved requirement or existing invariant. Show the supported action, expected result and concrete impact of the violation. Keep suggested fixes separate. Do not invent edge cases or new limits. Report credible security, data-loss and regression risks even when the brief omits them; state any uncertainty.
-
 <!-- review-scope-contract -->
 | Input | Resolved scope | Work set |
 |---|---|---|
@@ -22,6 +20,18 @@ Reviewer feedback is not a requirement. For each finding, cite an approved requi
 | `/sdd clean --all` or `--scope=all` | `all` | Whole SDD and documentation corpus |
 
 The extension-level contract is `{ mode, workSet }`, where `workSet` is `changed-hunks-and-direct-invalidations` for `diff` and `whole-requested-tree` for `all`.
+
+## Finding threshold for reviewers
+
+Reviewer feedback is not a requirement. Cite the approved behavior or existing invariant, supported action, expected result and concrete consequence. Separate the defect from the smallest fix. Flag superseded guidance as stale, not as a reason to restore old behavior. Always report credible security, data-loss and regression risks; state uncertainty.
+
+For a diff, identify what the changed hunk breaks or leaves unverified. Nearby unchanged text is context, not a fresh review target.
+
+- **Code:** Check related tests before claiming a gap. Name the wrong result that would still pass. Do not require every scenario to repeat the same assertion.
+- **Specs:** Identify the lost obligation, ambiguity or broken verification link. Different phrasing or grouping alone is not a defect. Cite any binding rule that actually fails.
+- **Docs:** Show which step misleads the reader or cannot be verified. An example with no way to identify the expected result is actionable; an equivalent rewrite is not.
+
+Keep mandatory checks and severity rules. Do not invent edge cases or limits, or treat preferences as release gates.
 
 ## Build the lane packet once
 

@@ -23,6 +23,8 @@ Each automatic or accepted launch starts from current facts. The newest retained
 
 Call every listed reviewer together through public `subagent` with `run_in_background: true` and `inherit_context: false`. Preserve `scope=diff`, the exact `review_range` or protected-base scope, and each lane's exact `output_file=/tmp/...` value.
 
+Give all lanes the same short brief for this range: changed behavior, affected outcomes, what must stay unchanged, superseded decisions and unknowns. Use approved requirements and explicit user corrections, not the last review as a checklist.
+
 When the plan includes CI, submit its unchanged `ci-monitoring` request immediately after reviewer calls. Do not wait for reviewers first. End the turn after the final launch. Do not poll, resume an in-flight agent, or duplicate any call.
 
 ## Triage and Remediation
@@ -31,7 +33,7 @@ Wait for every required reviewer and required exact-head CI result. CI success, 
 
 For **local Pi review**, call `submit_review_triage` with rows containing `finding`, `validity`, `proposedFix`, `proportionality`, and `decision: { action, text }` (`fix`, `defer`, or `reject`). For a clean round, pass an empty `rows` array. The tool posts the visible table and adds the actual CI verdict; do not write another table. For protected Operator Review, follow its own decision contract.
 
-Reviewer feedback is evidence to check, not authority to expand scope. Verify the violation independently against the approved brief, later user corrections or an existing invariant. Severity alone proves nothing. Accept only the smallest necessary correction; reject speculative additions and defer low-impact issues when another round costs more than the fix delivers. Report material evidence gaps without submitting triage. Never carry a proposed fix into the next round as a requirement without user approval.
+Reviewer feedback is evidence to check, not authority to expand scope. Verify the violation independently against the approved brief, later user corrections or an existing invariant. Check whether the diff invalidated existing evidence. Distinguish a binding rule or missing proof from a preferred rewrite or another test of an already covered outcome. Severity alone proves nothing. Accept only the smallest necessary correction; reject speculative additions and defer low-impact issues when another round costs more than the fix delivers. Report material evidence gaps without submitting triage. Never carry a proposed fix into the next round as a requirement without user approval.
 
 Make no file or Git change in the triage turn. End the turn. Agent-end handling revalidates the identity, writes completion, and emits a separate Remediation reminder.
 

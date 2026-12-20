@@ -19,6 +19,18 @@ Resolve one scope before any reviewer or enforcement pass starts. Return the sco
 | `/sdd clean --diff` or `--scope=diff` | `diff` | Changed hunks plus direct invalidations in the command's diff |
 | `/sdd clean --all` or `--scope=all` | `all` | Whole SDD and documentation corpus |
 
+## Finding threshold for reviewers
+
+Reviewer feedback is not a requirement. Cite the approved behavior or existing invariant, supported action, expected result and concrete consequence. Separate the defect from the smallest fix. Flag superseded guidance as stale, not as a reason to restore old behavior. Always report credible security, data-loss and regression risks; state uncertainty.
+
+For a diff, identify what the changed hunk breaks or leaves unverified. Nearby unchanged text is context, not a fresh review target.
+
+- **Code:** Check related tests before claiming a gap. Name the wrong result that would still pass. Do not require every scenario to repeat the same assertion.
+- **Specs:** Identify the lost obligation, ambiguity or broken verification link. Different phrasing or grouping alone is not a defect. Cite any binding rule that actually fails.
+- **Docs:** Show which step misleads the reader or cannot be verified. An example with no way to identify the expected result is actionable; an equivalent rewrite is not.
+
+Keep mandatory checks and severity rules. Do not invent edge cases or limits, or treat preferences as release gates.
+
 ## Build the lane packet once
 
 **When your prompt already carries a `<packet>` block, it is built — reason from it and do not run the CLI.** You already have what it would return. Everything below applies when no such block is present (a very large diff, or a direct invocation).
