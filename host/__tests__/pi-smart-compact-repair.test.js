@@ -95,8 +95,8 @@ async function fixture(t, settings = {}) {
   const prepared = prepare(pkg);
   assert.equal(prepared.status, 0, prepared.stderr);
   const path = join(pkg, 'dist/probe.mjs');
-  writeFileSync(path, `${readFileSync(entry, 'utf8')}\nexport { K as loadConfig, Lu as createServices, Hm as prepareRun,
-    lf as runBlockEngine, ka as trackedComplete, Xd as notifySummaryFallback };\n`);
+  writeFileSync(path, `${readFileSync(entry, 'utf8')}\nexport { z as loadConfig, Gu as createServices, mp as prepareRun,
+    Pf as runBlockEngine, Ba as trackedComplete, bm as notifySummaryFallback };\n`);
   const compact = await import(pathToFileURL(path).href);
   return { compact, temp, legacy };
 }
@@ -338,9 +338,9 @@ test('REQ-AGENT-222 AC7: notifier warns with simulated consecutive applied fallb
 });
 
 test('REQ-AGENT-336: retain local project memory and session navigation without a second compactor', async t => {
-  const { compact, temp, legacy } = await fixture(t, {
-    zeroCallEnabled: false, contextAnchorStatusEnabled: false, adaptiveDamageFeedback: true,
-  });
+  const { compact, temp, legacy } = await fixture(t);
+  const { configureSmartCompact } = await import('../../preseed/agents/pi/extensions/00-smart-compact-config.ts');
+  assert.ok(configureSmartCompact(join(temp, '.pi/agent'), true));
   const prior = join(temp, 'prior-tools.mjs');
   writeFileSync(prior, `${readFileSync(join(legacy, 'dist/index.js'), 'utf8')}\nexport { registerContextTools };`);
   const tools = new Map(), commands = new Set(), listeners = new Map();
@@ -373,7 +373,9 @@ test('REQ-AGENT-336: retain local project memory and session navigation without 
   assert.ok(commands.has('smart-compact'));
   for (const name of ['smart_navigation', 'smart_context', 'smart_tools', 'smart_save_memory', 'smart_recall']) assert.ok(tools.has(name), name);
   assert.ok(commands.has('smart-session'));
-  assert.equal(compact.loadConfig().memoryBackend, 'local');
+  const config = compact.loadConfig();
+  assert.equal(config.memoryBackend, 'local');
+  assert.equal(config.memoryConfigError, undefined);
   await invoke('smart_tools', { action: 'unload', group: 'memory' });
   assert.ok(!active.includes('smart_recall'));
   await invoke('smart_tools', { action: 'load', group: 'memory' });

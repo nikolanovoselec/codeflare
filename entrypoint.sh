@@ -4110,7 +4110,7 @@ const required = [
   'npm:pi-web-access@0.48.0',
   'npm:pi-mcp-adapter@7.0.1',
   'npm:pi-evaluate@0.1.5',
-  'npm:pi-smart-compact@11.0.0',
+  'npm:pi-smart-compact@11.1.0',
   'npm:pi-smart-session@0.1.0',
   // The Advanced-only Codeflare adapter owns foreground initialization.
   { source: 'npm:pi-hermes-memory@0.14.1', extensions: [] },
