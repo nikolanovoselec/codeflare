@@ -771,7 +771,8 @@ test('REQ-VAULT-042: extracted matches take precedence over matching or unusable
   }
 });
 
-for (const damage of ['duplicate path', 'malformed JSON', 'transient failure', 'stopped', 'stale owner', 'verified blocker']) {
+for (const damage of ['duplicate path', 'malformed JSON', 'transient failure', 'stopped', 'stale owner',
+  'verified blocker', 'final verified blocker', 'final failure']) {
   test(`REQ-VAULT-044: protect Vault ownership and recover retryable failures: ${damage}`, async t => {
     const { importPiExtension } = await import('./fixtures/pi-extension-module.mjs');
     const { registerMemoryVault } = await importPiExtension('memory-vault');
@@ -815,29 +816,39 @@ for (const damage of ['duplicate path', 'malformed JSON', 'transient failure', '
     writeFileSync(note, 'Frozen decision');
     settle();
     const first = launches[0];
-    call('first', first);
-    if (damage === 'verified blocker') {
+    const deliveries = damage.startsWith('final ') ? 6 : 1;
+    for (let n = 1; n < deliveries; n++) {
+      call(`prior-${n}`, launches[n - 1]);
+      finish(`prior-${n}`, 'Failed');
+      settle();
+    }
+    const current = launches[deliveries - 1];
+    assert.equal(current.requestId, first.requestId);
+    assert.equal(current.reminder, deliveries - 1);
+    call('current', current);
+    const currentAttempt = /^VAULT_ATTEMPT_ID=(.+)$/m.exec(current.request.prompt)[1];
+    if (damage.endsWith('verified blocker')) {
       const previous = process.env.TMPDIR;
       process.env.TMPDIR = root;
       t.after(() => { if (previous === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = previous; });
       writeFileSync(graph, JSON.stringify({ nodes: [{ id: 'ref', file_type: null, source_file: 42 }], links: [] }));
-      assert.throws(() => h.run(['start', prompt, vars(first), first.requestId]), /Missing Vault evidence source/);
+      assert.throws(() => h.run(['start', prompt, vars(first), currentAttempt]), /Missing Vault evidence source/);
     }
     if (damage !== 'transient failure') {
       const snapshot = JSON.parse(readFileSync(vars(first)));
       writeFileSync(vars(first), damage === 'malformed JSON' ? '{' : JSON.stringify({ ...snapshot, changedFiles: [note, note] }));
-      assert.throws(() => h.run(['start', prompt, vars(first), first.requestId]), /snapshot|JSON/i);
+      assert.throws(() => h.run(['start', prompt, vars(first), currentAttempt]), /snapshot|JSON/i);
     }
     const stage = join(out, `vault-extract-manifest.${first.requestId}.pending.json`);
     const frozenFiles = [join(paths.cacheDir, 'vault-extract.pi.vars'), vars(first), stage, `${vars(first)}.attempt`];
     const before = frozenFiles.map(path => readFileSync(path));
-    if (damage === 'stopped') finish('first', 'Stopped (user request)');
+    if (damage === 'stopped') finish('current', 'Stopped (user request)');
     // Another root's first cadence sees the same pointer but no owner transcript.
     startRoot('peer').settle();
-    assert.equal(launches.length, 1, 'peer cadence must not replace running or stopped work');
+    assert.equal(launches.length, deliveries, 'peer cadence must not replace running or stopped work');
     assert.deepEqual(frozenFiles.map(path => readFileSync(path)), before);
     settle();
-    assert.equal(launches.length, 1, 'never replace a running or stopped attempt');
+    assert.equal(launches.length, deliveries, 'never replace a running or stopped attempt');
     if (damage === 'stopped') return;
     if (damage === 'stale owner') {
       const { createdAt } = JSON.parse(readFileSync(vars(first)));
@@ -848,7 +859,7 @@ for (const damage of ['duplicate path', 'malformed JSON', 'transient failure', '
       assert.deepEqual(readFileSync(paths.vaultManifestFile), original);
       return;
     }
-    finish('first', 'Failed');
+    finish('current', 'Failed');
     if (damage === 'duplicate path') {
       const pending = `${vars(first)}.attempt.pending`;
       writeFileSync(pending, '1');
@@ -859,11 +870,18 @@ for (const damage of ['duplicate path', 'malformed JSON', 'transient failure', '
     }
     settle();
     settle();
-    if (damage === 'verified blocker') {
+    if (damage === 'final failure') {
+      assert.equal(launches.length, 6, 'damage cannot extend the attempt limit');
+      assert.equal(notices.length, 0);
+      assert.deepEqual(readFileSync(paths.vaultManifestFile), original);
+      return;
+    }
+    if (damage.endsWith('verified blocker')) {
+      assert.equal(notices.length, 1, 'the owner must report the blocker at settlement');
       startRoot('later').settle();
       assert.equal(notices.length, 1);
       assert.match(notices[0], /node=1.*--audit/s);
-      assert.equal(launches.length, 1, 'a verified blocker suppresses retries on the unchanged graph');
+      assert.equal(launches.length, deliveries, 'a verified blocker suppresses retries on the unchanged graph');
       assert.deepEqual(readFileSync(paths.vaultManifestFile), original);
       return;
     }

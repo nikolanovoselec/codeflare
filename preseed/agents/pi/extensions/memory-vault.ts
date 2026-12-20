@@ -766,7 +766,8 @@ function finalizeVaultSuccess(
   if (!active) {
     // Payload damage is not a release of ownership. Only the exact failed
     // delivery in this root's history can authorize early replacement.
-    if (facts.state !== "failed" || extractionDue(facts).kind !== "launch") return true;
+    const due = extractionDue(facts);
+    if (facts.state !== "failed" || due.kind === "none") return true;
     const executionPath = vaultExecutionVarsPath(paths, pointer.requestId);
     withVaultClaim(spawnSync, executionPath, () => {
       if (readActivePointer(vaultActiveVarsPath(paths))?.requestId !== pointer.requestId) return false;
@@ -780,10 +781,10 @@ function finalizeVaultSuccess(
         || (snapshot?.ownerSessionId !== undefined && snapshot.ownerSessionId !== session)) return false;
       const owner = damagedVaultOwner(paths, pointer, executionPath, snapshot);
       if (owner && retireBlockedVault(pi, paths, owner, dispatch.reminder)) return true;
-      return retireVaultFiles(paths, pointer.requestId) && removeVaultPointer(paths, pointer.requestId);
+      // A final attempt can report a blocker, but cannot authorize a replacement.
+      return due.kind === "launch" && retireVaultFiles(paths, pointer.requestId) && removeVaultPointer(paths, pointer.requestId);
     });
-    // Reconcile on this boundary, or retry if the claim was busy.
-    return false;
+    return due.kind !== "launch";
   }
   if (facts.giveup || facts.stopped || facts.state !== "succeeded") return true;
 

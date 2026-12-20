@@ -184,6 +184,7 @@ LINT_DOUBLE='([^"\\]|\\.)*'
 LINT_BOUNDARY="^(([^\"'\\\\]|\\\\.|'[^']*'|\"${LINT_DOUBLE}\")*([;&|()]|\"${LINT_DOUBLE}[$][(]([^)]+[;&|])?))?"
 LINT_OPTION='(-n[[:space:]]+[-+]?[0-9]+|(-u|--unset)[[:space:]]+[A-Za-z_][A-Za-z0-9_]*|-[^[:space:];&|()]*)'
 LINT_PREFIX="([A-Za-z_][A-Za-z0-9_]*=[^[:space:];&|()]*|command([[:space:]]+(-p|--))*|([^[:space:];&|()]*/)?(exec|env|time|sudo|builtin|nice)([[:space:]]+${LINT_OPTION})*)"
+LINT_PATTERN="${LINT_BOUNDARY}[[:space:]]*(${LINT_PREFIX}[[:space:]]+)*[\"']?([^[:space:];&|()]*/)?(shellcheck|actionlint)[\"']?([[:space:];&|)]|$)"
 
 PATTERNS=(
   # Test runners (binaries that are the first word of a command).
@@ -222,7 +223,7 @@ PATTERNS=(
   # Direct compiler / linter / formatter binaries
   "${CMDPOS}tsc([[:space:]]|$)"
   "${CMDPOS}oxlint([[:space:]]|$)"
-  "${LINT_BOUNDARY}[[:space:]]*(${LINT_PREFIX}[[:space:]]+)*[\"']?([^[:space:];&|()]*/)?(shellcheck|actionlint)[\"']?([[:space:];&|)]|$)"
+  "$LINT_PATTERN"
   "${CMDPOS}eslint([[:space:]]|$)"
   "${CMDPOS}biome([[:space:]]|$)"
   "${CMDPOS}prettier([[:space:]]|$)"
@@ -234,7 +235,14 @@ PATTERNS=(
 )
 
 for pat in "${PATTERNS[@]}"; do
-  if echo "$CMD" | grep -qE "$pat"; then
+  input=$CMD
+  if [[ $pat == "$LINT_PATTERN" ]]; then
+    # Keep one grep record: join continuations, then let the existing quote
+    # rules distinguish literal newlines from real command separators.
+    input=${CMD//$'\\\n'/}
+    input=${input//$'\n'/;}
+  fi
+  if echo "$input" | grep -qE "$pat"; then
     REASON="BLOCKED. Direct local builds, tests, type-checks, lints, and dev servers are prohibited. For bounded read-only lint or syntax checks, load the safe-local-checks skill and use its managed wrapper. Push and verify everything else with CI. USER bypass: touch /tmp/local-build-bypass (one-shot, USER-only; the assistant must never create this)."
     jq -n --arg r "$REASON" '{decision:"block", reason:$r}' 2>/dev/null
     exit 0
