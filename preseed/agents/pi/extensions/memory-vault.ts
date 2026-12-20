@@ -128,6 +128,7 @@ interface ActiveMemoryRequest {
 }
 
 interface ActiveVaultRequest {
+  damagedSnapshot?: string;
   pointer: ActiveExtractionRequest;
   request: VaultExtractRequest;
   executionPath: string;
@@ -306,15 +307,21 @@ function readActiveMemoryRequest(paths: MemoryVaultPaths, session: string): Acti
   return { pointer, request, executionPath };
 }
 
-function readActiveVaultRequest(paths: MemoryVaultPaths): ActiveVaultRequest | undefined {
+function readActiveVaultRequest(paths: MemoryVaultPaths, forTakeover = false): ActiveVaultRequest | undefined {
   // A missing snapshot can mean another root is retiring the predecessor.
   // Observers must never unlink the pointer, even on a failed read.
   const pointer = readActivePointer(vaultActiveVarsPath(paths));
   if (!pointer) return undefined;
   const executionPath = vaultExecutionVarsPath(paths, pointer.requestId);
-  const request = parseVaultExtractRequest(readJson(executionPath), paths.vaultRoot);
-  if (!request || request.requestId !== pointer.requestId) return undefined;
-  return { pointer, request, executionPath };
+  const snapshot = readJson(executionPath);
+  const request = parseVaultExtractRequest(snapshot, paths.vaultRoot);
+  if (request?.requestId === pointer.requestId) return { pointer, request, executionPath };
+  // Only stale takeover can use ownership metadata without valid input paths.
+  // The replacement always rescans the Vault; never dispatch this projection.
+  if (!forTakeover || !snapshot || typeof snapshot !== "object") return undefined;
+  const owner = parseVaultExtractRequest({ ...snapshot, changedFiles: [] }, paths.vaultRoot);
+  if (owner?.requestId !== pointer.requestId || !owner.ownerSessionId || owner.createdAt === undefined) return undefined;
+  return { pointer, request: owner, executionPath, damagedSnapshot: JSON.stringify(snapshot) };
 }
 
 function readSessionEntries(ctx: any): any[] {
@@ -638,8 +645,9 @@ function announceVaultBlock(pi: MemoryVaultPi, paths: MemoryVaultPaths): void {
 // snapshot inode. Revalidate after any scan, before consuming evidence.
 function withCurrentVault(paths: MemoryVaultPaths, active: ActiveVaultRequest, decide: () => boolean): boolean {
   return withVaultClaim(spawnSync, active.executionPath, () => {
-    const current = readActiveVaultRequest(paths);
-    if (!current || JSON.stringify(current.request) !== JSON.stringify(active.request)) return false;
+    const current = readActiveVaultRequest(paths, active.damagedSnapshot !== undefined);
+    if (!current || current.damagedSnapshot !== active.damagedSnapshot
+      || JSON.stringify(current.request) !== JSON.stringify(active.request)) return false;
     return decide();
   });
 }
@@ -750,9 +758,26 @@ function finalizeVaultSuccess(
     now: dependencies.now(),
     successQualifies: reminder => !!active && vaultSuccessQualifies(paths, active.request, reminder),
   });
-  // Only an exact, settled, retryable call can trigger an early rescan. The
-  // normal recovery path rechecks the pointer and snapshot under its claim.
-  if (!active) return facts.state !== "failed" || extractionDue(facts).kind !== "launch";
+  if (!active) {
+    // Payload damage is not a release of ownership. Only the exact failed
+    // delivery in this root's history can authorize early replacement.
+    if (facts.state !== "failed" || extractionDue(facts).kind !== "launch") return true;
+    const executionPath = vaultExecutionVarsPath(paths, pointer.requestId);
+    withVaultClaim(spawnSync, executionPath, () => {
+      if (readActivePointer(vaultActiveVarsPath(paths))?.requestId !== pointer.requestId) return false;
+      const dispatch = vaultDispatch({ executionPath });
+      if (!dispatch || dispatch.reminder !== facts.attemptCount - 1 || dispatch.reminder !== facts.lastVaultReminder) return false;
+      const raw = readFileSync(executionPath, "utf8");
+      let snapshot;
+      try { snapshot = JSON.parse(raw); } catch { /* malformed JSON: rely on exact delivery evidence */ }
+      if (parseVaultExtractRequest(snapshot, paths.vaultRoot)
+        || (snapshot?.requestId !== undefined && snapshot.requestId !== pointer.requestId)
+        || (snapshot?.ownerSessionId !== undefined && snapshot.ownerSessionId !== session)) return false;
+      return retireVaultFiles(paths, pointer.requestId) && removeVaultPointer(paths, pointer.requestId);
+    });
+    // Reconcile on this boundary, or retry if the claim was busy.
+    return false;
+  }
   if (facts.giveup || facts.stopped || facts.state !== "succeeded") return true;
 
   const promotion = promoteVaultManifest(
@@ -772,7 +797,7 @@ function finalizeVaultSuccess(
 
 // A pending send fences the previous reminder until the owner can reconcile
 // its transcript or the exact worker supplies a verified provenance failure.
-function vaultDispatch(active: ActiveVaultRequest) {
+function vaultDispatch(active: Pick<ActiveVaultRequest, "executionPath">) {
   const path = `${active.executionPath}.attempt`;
   const pending = existsSync(`${path}.pending`);
   const file = pending ? `${path}.pending` : path;
@@ -851,8 +876,9 @@ function removeVaultPointer(paths: MemoryVaultPaths, retiringId?: string): boole
       if (retiringId !== undefined) {
         if (pointer?.requestId !== retiringId) return false;
       } else if (pointer) {
-        const snapshot = readFileSync(vaultExecutionVarsPath(paths, pointer.requestId), "utf8");
-        if (parseVaultExtractRequest(JSON.parse(snapshot), paths.vaultRoot)?.requestId === pointer.requestId) return false;
+        // Cadence may reclaim a dangling pointer, never a damaged snapshot.
+        lstatSync(vaultExecutionVarsPath(paths, pointer.requestId));
+        return false;
       }
     } catch (error) {
       // Only a recovery scan may reclaim malformed or dangling state.
@@ -874,7 +900,7 @@ function detectNewVaultRequestWhenNoneExists(
 ): boolean {
   const blocker = blockedRevision(paths);
   if (blocker && blocker === vaultGraphRevision(paths.vaultRoot)) return true;
-  const active = readActiveVaultRequest(paths);
+  const active = readActiveVaultRequest(paths, true);
   if (active) {
     const foreign = active.request.ownerSessionId && active.request.ownerSessionId !== session;
     const stale = typeof active.request.createdAt === "number"

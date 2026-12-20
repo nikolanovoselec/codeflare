@@ -771,8 +771,8 @@ test('REQ-VAULT-042: extracted matches take precedence over matching or unusable
   }
 });
 
-for (const damage of ['duplicate path', 'malformed JSON', 'transient failure']) {
-  test(`REQ-VAULT-027: recover a failed Vault attempt without user intervention: ${damage}`, async t => {
+for (const damage of ['duplicate path', 'malformed JSON', 'transient failure', 'stopped', 'stale owner']) {
+  test(`REQ-VAULT-044: protect Vault ownership and recover retryable failures: ${damage}`, async t => {
     const { importPiExtension } = await import('./fixtures/pi-extension-module.mjs');
     const { registerMemoryVault } = await importPiExtension('memory-vault');
     const h = await fixture(t);
@@ -780,20 +780,29 @@ for (const damage of ['duplicate path', 'malformed JSON', 'transient failure']) 
     const paths = { vaultRoot: h.vaultRoot, cacheDir: join(root, 'cache'), memoryCounterDir: join(root, 'counts'),
       memoryPromptFile: join(root, 'capture.md'), vaultPromptFile: prompt, vaultManifestFile: join(out, 'manifest.json'),
       vaultInitializationFile: join(out, 'initialized'), vaultMarkerFile: join(root, 'marker') };
-    const file = join(root, 'session.jsonl'), handlers = new Map(), launches = [];
-    const append = entry => fs.appendFileSync(file, JSON.stringify(entry) + '\n');
-    const header = { type: 'session', id: 'fixture', version: 3 };
-    append(header);
-    const ctx = { sessionManager: { getSessionId: () => header.id, getSessionFile: () => file, getHeader: () => header } };
-    registerMemoryVault({ on: (name, fn) => handlers.set(name, fn), getActiveTools: () => [], getAllTools: () => [],
-      setActiveTools() {}, events: { emit() {} }, sendMessage(message) {
-        append({ type: 'custom_message', ...message });
-        for (const item of message.details.items) if (item.jobType === 'vault-extract') {
-          assert.equal(message.display, false);
-          launches.push(item);
-        }
-      } }, { paths, now: Date.now, randomUUID: () => crypto.randomUUID() });
-    const settle = () => handlers.get('agent_settled')({}, ctx);
+    const launches = [];
+    function startRoot(id, now = Date.now) {
+      const file = join(root, `${id}.jsonl`), handlers = new Map();
+      const append = entry => fs.appendFileSync(file, JSON.stringify(entry) + '\n');
+      const header = { type: 'session', id, version: 3 };
+      append(header);
+      const ctx = { sessionManager: { getSessionId: () => id, getSessionFile: () => file, getHeader: () => header } };
+      registerMemoryVault({ on: (name, fn) => handlers.set(name, fn), getActiveTools: () => [], getAllTools: () => [],
+        setActiveTools() {}, events: { emit() {} }, sendMessage(message) {
+          append({ type: 'custom_message', ...message });
+          for (const item of message.details.items) if (item.jobType === 'vault-extract') {
+            assert.equal(message.display, false);
+            launches.push(item);
+          }
+        } }, { paths, now, randomUUID: () => crypto.randomUUID() });
+      handlers.get('session_start')({}, ctx);
+      for (const content of ['one', 'two']) append({ type: 'message', message: { role: 'user', content } });
+      return { append, settle: () => handlers.get('agent_settled')({}, ctx) };
+    }
+    writeFileSync(paths.vaultInitializationFile, '1');
+    writeFileSync(paths.vaultManifestFile, JSON.stringify({ version: 1, files: {} }));
+    const original = readFileSync(paths.vaultManifestFile);
+    const { append, settle } = startRoot('fixture');
     const call = (id, item) => append({ type: 'message', message: { role: 'assistant', content: [
       { type: 'toolCall', id, name: 'subagent', arguments: item.request },
     ] } });
@@ -802,12 +811,7 @@ for (const damage of ['duplicate path', 'malformed JSON', 'transient failure']) 
     const vars = item => /^VARS_FILE=(.+)$/m.exec(item.request.prompt)[1];
     const graph = join(out, 'vault-graph.json');
     const note = join(h.vaultRoot, 'Notes', 'new.md');
-    writeFileSync(paths.vaultInitializationFile, '1');
-    writeFileSync(paths.vaultManifestFile, JSON.stringify({ version: 1, files: {} }));
-    const original = readFileSync(paths.vaultManifestFile);
-    handlers.get('session_start')({}, ctx);
     writeFileSync(note, 'Frozen decision');
-    for (let n = 0; n < 2; n++) append({ type: 'message', message: { role: 'user', content: `prompt ${n}` } });
     settle();
     const first = launches[0];
     call('first', first);
@@ -816,9 +820,35 @@ for (const damage of ['duplicate path', 'malformed JSON', 'transient failure']) 
       writeFileSync(vars(first), damage === 'malformed JSON' ? '{' : JSON.stringify({ ...snapshot, changedFiles: [note, note] }));
       assert.throws(() => h.run(['start', prompt, vars(first), first.requestId]), /snapshot|JSON/i);
     }
+    const stage = join(out, `vault-extract-manifest.${first.requestId}.pending.json`);
+    const frozenFiles = [join(paths.cacheDir, 'vault-extract.pi.vars'), vars(first), stage, `${vars(first)}.attempt`];
+    const before = frozenFiles.map(path => readFileSync(path));
+    if (damage === 'stopped') finish('first', 'Stopped (user request)');
+    // Another root's first cadence sees the same pointer but no owner transcript.
+    startRoot('peer').settle();
+    assert.equal(launches.length, 1, 'peer cadence must not replace running or stopped work');
+    assert.deepEqual(frozenFiles.map(path => readFileSync(path)), before);
     settle();
-    assert.equal(launches.length, 1, 'never replace a running attempt');
+    assert.equal(launches.length, 1, 'never replace a running or stopped attempt');
+    if (damage === 'stopped') return;
+    if (damage === 'stale owner') {
+      const { createdAt } = JSON.parse(readFileSync(vars(first)));
+      startRoot('successor', () => createdAt + 30 * 60 * 1000).settle();
+      assert.equal(launches.length, 2, 'a stale owner with unambiguous delivery remains recoverable');
+      assert.notEqual(launches[1].requestId, first.requestId);
+      assert.deepEqual(JSON.parse(readFileSync(vars(launches[1]))).changedFiles, [note]);
+      assert.deepEqual(readFileSync(paths.vaultManifestFile), original);
+      return;
+    }
     finish('first', 'Failed');
+    if (damage === 'duplicate path') {
+      const pending = `${vars(first)}.attempt.pending`;
+      writeFileSync(pending, '1');
+      settle();
+      assert.equal(launches.length, 1, 'an earlier failure cannot replace an unresolved send');
+      assert.deepEqual(frozenFiles.map(path => readFileSync(path)), before);
+      fs.unlinkSync(pending);
+    }
     settle();
     settle();
     assert.equal(launches.length, 2, 'one automatic recovery');

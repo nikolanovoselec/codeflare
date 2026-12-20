@@ -1060,7 +1060,6 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 5. A crash after manifest promotion but before cleanup is recovered idempotently. <!-- @impl: preseed/agents/pi/extensions/vault-manifest-fs.ts::promoteVaultManifest --> <!-- @test: src/__tests__/lib/vault-manifest-detection.test.ts (REQ-VAULT-027: recovers rename-before-cleanup only when committed bytes match) -->
 6. If the stage is missing or corrupt and promotion cannot be confirmed, Pi rescans the full delta and requests the next [bounded batch](#req-vault-039-bounded-vault-batches) if changes remain. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::finalizeVaultSuccess --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (recovers a missing or corrupt successful stage with a new full-delta request) --> <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::replaceVaultRequest --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-027 AC6: a second root reading during retirement cannot cancel recovery) --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-027 AC6: protects recovery when the pointer is %s during the sweep) --> <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::removeVaultPointer --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-027 AC6: %s retains the successor through competing pointer removal) -->
 7. An older completion notification cannot suppress the bounded follow-up from AC6. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::finalizeVaultSuccess --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (recovers a missing or corrupt successful stage with a new full-delta request) -->
-8. After a retryable failed call, automatically replace an invalid snapshot from a fresh scan. A valid snapshot stays frozen for the next attempt. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::finalizeVaultSuccess --> <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::parseVaultExtractRequest --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-027: recover a failed Vault attempt without user intervention) -->
 
 **Notes:** Delivery ownership and transaction rationale are documented in [AD102](../../documentation/decisions/README.md#ad102-pi-extraction-delivery-is-root-owned-visible-and-transactional). Bounded agent execution is documented in [AD103](../../documentation/decisions/README.md#ad103-pi-extraction-agents-use-bounded-medium-reasoning-and-one-pass-inputs).
 
@@ -1220,6 +1219,31 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 **Dependencies:** [REQ-VAULT-027](#req-vault-027-pi-vault-extraction-delivery-is-visible-and-transactional)
 
 **Verification:** Automated: [pi-memory-vault-delivery.test.ts](../../src/__tests__/lib/pi-memory-vault-delivery.test.ts)
+
+**Status:** Implemented
+
+---
+
+### REQ-VAULT-044: Owner-verified Vault recovery
+
+**Intent:** A failed extraction recovers automatically without disturbing another root's work or advancing unverified progress.
+
+**Applies To:** System
+
+**Acceptance Criteria:**
+
+1. After an exact retryable failure, the owner rescans an invalid snapshot automatically but keeps valid inputs frozen for the retry. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::finalizeVaultSuccess --> <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::parseVaultExtractRequest --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-044: protect Vault ownership and recover retryable failures) -->
+2. A routine scan cannot retire a damaged snapshot while its owner is active, stopped or awaiting delivery confirmation. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::removeVaultPointer --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-044: protect Vault ownership and recover retryable failures) -->
+
+**Constraints:**
+
+- Recovery stays quiet and respects stop, retry and receipt boundaries. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::sendDueExtractionMessages --> <!-- @manual: Observe a recoverable failure and confirm that the root retries without a routine reply or a restart request. -->
+
+**Priority:** P0
+
+**Dependencies:** [REQ-VAULT-027](#req-vault-027-pi-vault-extraction-delivery-is-visible-and-transactional), [REQ-VAULT-030](#req-vault-030-pi-vault-request-delivery-has-one-root-owner)
+
+**Verification:** Automated: [vault-extraction-evidence.test.js](../../host/__tests__/vault-extraction-evidence.test.js)
 
 **Status:** Implemented
 

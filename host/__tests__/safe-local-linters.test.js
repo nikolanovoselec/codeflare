@@ -18,6 +18,9 @@ for (const [mode, file] of [['shellcheck', 'check.sh'], ['actionlint', '.github/
     const fs = { existsSync: () => false, repositoryRoot: () => cwd, realpathSync: path => path };
     const managed = `node ~/.pi/agent/skills/safe-local-checks/scripts/safe-local-check.mjs ${mode}`;
     for (const [command, allowed] of [[`${mode} ${file}`, false], [`/opt/codeflare/oxlint/bin/${mode} ${file}`, false],
+      [`nice -n 10 /opt/codeflare/oxlint/bin/${mode}`, false], [`env CI=1 ${mode}`, false],
+      [`CHECK=1 /usr/bin/nice -n 5 "/opt/codeflare/oxlint/bin/${mode}"`, false], [`command ${mode}`, false],
+      [`echo nice -n 10 ${mode}`, true], [`git log -- ${mode}`, true],
       [`${managed} ${file}`, true], [`${managed} ../outside`, false], [`${managed} ${file} | cat`, false]]) {
       assert.equal(!localBuildBlockReason(command, fs, cwd), allowed, command);
       const result = spawnSync('bash', [hook], { cwd, encoding: 'utf8', env: { ...process.env, LOCAL_BUILD_BYPASS_FILE: join(cwd, 'absent') },
@@ -27,7 +30,7 @@ for (const [mode, file] of [['shellcheck', 'check.sh'], ['actionlint', '.github/
     }
   });
 
-  test(`REQ-AGENT-192: ${mode} rejects unsafe inputs and never substitutes PATH tools`, t => {
+  test(`REQ-AGENT-354: ${mode} rejects unsafe inputs and never substitutes PATH tools`, t => {
     const parent = mkdtempSync(join(tmpdir(), 'lint-input-'));
     t.after(() => rmSync(parent, { recursive: true, force: true }));
     const cwd = join(parent, 'repo');

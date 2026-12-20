@@ -770,7 +770,7 @@ and both parser dependencies; repository versions take precedence over the fixed
 copies, without downloads or arbitrary `PATH` lookup. ESLint remains a repository-only
 mode: it requires an existing local installation and never substitutes another analyzer.
 
-Use `shell-syntax` for Bash parsing and `shellcheck` for shell diagnostics. Use `yaml` for parsing and `actionlint` for GitHub workflows. The [image-only linters](../../sdd/spec/agents.md#req-agent-192-image-baked-managed-check-dependencies) take explicit repository files, no flags, and run serially at low priority for up to 15 seconds per invocation. The workflow check uses the [CI syntax bridge](../../scripts/ci/actionlint-input.mjs) without optional external analyzers.
+Use `shell-syntax` for Bash parsing and `shellcheck` for shell diagnostics. Use `yaml` for parsing and `actionlint` for GitHub workflows. The [image-only linters](../../sdd/spec/agents.md#req-agent-354-named-shell-and-workflow-checks) take explicit repository files, no flags, and run serially at low priority for up to 15 seconds per invocation. The workflow check uses the [CI syntax bridge](../../scripts/ci/actionlint-input.mjs) without optional external analyzers.
 
 Full-project JavaScript analyzer checks have no file-count limit and run at low priority for
 at most three minutes. Node syntax checks and explicitly named Node test files use

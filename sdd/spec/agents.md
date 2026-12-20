@@ -5004,7 +5004,6 @@ None.
 6. Managed sessions can parse YAML without installing project dependencies. <!-- @impl: preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs::checkYaml --> <!-- @impl: preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs::syntaxParserRequire --> <!-- @test: host/__tests__/safe-local-check-image.test.js (parses YAML using the image library without dependencies or repository mutation) -->
 
 7. ESLint runs only from an existing repository installation; without one, the wrapper refuses rather than using an image copy or another analyzer. <!-- @impl: preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs::main --> <!-- @test: host/__tests__/safe-local-check-image.test.js (requires repository-installed ESLint without substituting an image analyzer) -->
-8. The wrapper runs ShellCheck and actionlint from the image on named repository files only, without user flags or downloads. <!-- @impl: preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs::lintNamedFiles --> <!-- @impl: Dockerfile::local-linters --> <!-- @test: host/__tests__/safe-local-linters.test.js (rejects unsafe inputs and never substitutes PATH tools) --> <!-- @test: host/__tests__/safe-local-check-image.test.js (REQ-AGENT-192: image linters catch shell and workflow mistakes without rewriting files) -->
 
 **Notes:** Built-image tests cover the unchanged managed wrapper, analyzer image and parser dependencies; skipped host-run image tests are not that evidence. Whole-image qualification and deployment remain separate under [CI/CD](../../documentation/lanes/ci-cd.md).
 
@@ -5012,7 +5011,6 @@ None.
 
 - Image fallbacks use exact manifests/locks: `/opt/codeflare/npm-tools` for esbuild and `/opt/codeflare/oxlint` for analyzers/YAML.
 - Installed project versions take precedence for JavaScript analyzers and parsers.
-- ShellCheck and actionlint run serially at low priority with a shared 15-second deadline per invocation. <!-- @impl: preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs::lintNamedFiles --> <!-- @manual: Run the wrapper with several scripts, observe process priority and verify termination at the shared deadline. -->
 - Explicit-file modes enforce repository containment in the wrapper. Analyzer invocation relies on the session's outer-guard containment under [REQ-AGENT-052](#req-agent-052-pi-local-execution-guards-and-managed-checks) AC4; the wrapper itself does not revalidate analyzer target paths.
 - Syntax parsing never builds, typechecks, installs, or writes output.
 
@@ -5021,6 +5019,30 @@ None.
 **Dependencies:** [REQ-AGENT-052](#req-agent-052-pi-commit-attribution-and-local-build-hook-hardening), [REQ-OPS-033](operations.md#req-ops-033-build-dependencies-have-committed-integrity)
 
 **Verification:** Automated: [safe-local-check.test.js](../../host/__tests__/safe-local-check.test.js), [safe-local-check-image.test.js](../../host/__tests__/safe-local-check-image.test.js)
+
+**Status:** Implemented
+
+---
+
+### REQ-AGENT-354: Named shell and workflow checks
+
+**Intent:** Users can lint selected scripts and workflows without installing project tools or starting a full scan.
+
+**Applies To:** Agent
+
+**Acceptance Criteria:**
+
+1. The wrapper runs ShellCheck and actionlint from the image on named repository files only, without user flags or downloads. <!-- @impl: preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs::lintNamedFiles --> <!-- @impl: Dockerfile::local-linters --> <!-- @test: host/__tests__/safe-local-linters.test.js (rejects unsafe inputs and never substitutes PATH tools) --> <!-- @test: host/__tests__/safe-local-check-image.test.js (REQ-AGENT-354: image linters catch shell and workflow mistakes without rewriting files) -->
+
+**Constraints:**
+
+- ShellCheck and actionlint run serially at low priority with a shared 15-second deadline per invocation. <!-- @impl: preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs::lintNamedFiles --> <!-- @manual: Run the wrapper with several scripts, observe process priority and verify termination at the shared deadline. -->
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AGENT-052](#req-agent-052-pi-local-execution-guards-and-managed-checks), [REQ-AGENT-192](#req-agent-192-image-baked-managed-check-dependencies)
+
+**Verification:** Automated: [safe-local-linters.test.js](../../host/__tests__/safe-local-linters.test.js), [safe-local-check-image.test.js](../../host/__tests__/safe-local-check-image.test.js)
 
 **Status:** Implemented
 
@@ -8726,7 +8748,7 @@ None.
 
 **Dependencies:** [REQ-AGENT-052](#req-agent-052-pi-commit-attribution-and-local-build-hook-hardening)
 
-**Verification:** Manual: [Managed workflow and policy inspection](../../documentation/lanes/preseed.md#managed-workflow-and-policy-inspection)
+**Verification:** Automated: [agent-seed-core.test.js](../../host/__tests__/agent-seed-core.test.js); Manual: [Managed workflow and policy inspection](../../documentation/lanes/preseed.md#managed-workflow-and-policy-inspection)
 
 **Status:** Implemented
 

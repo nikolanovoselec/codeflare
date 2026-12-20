@@ -8,9 +8,9 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 - REQ-AGENT-095, REQ-AGENT-157, REQ-AGENT-350: Keep local check modes discoverable and distinguish Todo graphs from repository graphs.
 
-- REQ-AGENT-052, REQ-AGENT-157, REQ-AGENT-192: Discover and run ShellCheck and actionlint on named files through the managed wrapper.
+- REQ-AGENT-052, REQ-AGENT-157, REQ-AGENT-354: Discover and run ShellCheck and actionlint on named files through the managed wrapper.
 
-- REQ-VAULT-027, REQ-MEM-015: Recover invalid Vault snapshots automatically after failed delivery and keep recoverable attempts quiet.
+- REQ-VAULT-044, REQ-MEM-015: Recover invalid Vault snapshots quietly after a confirmed retryable failure without interrupting an active extraction.
 
 ## 2026-12-19
 
@@ -160,7 +160,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 - REQ-VAULT-027 AC3: defer pre-call edits while delivery is unresolved or owner history lacks the recorded launch.
 - REQ-VAULT-030 AC2–4: the 30-minute takeover window does not override an unresolved delivery. Rejection preserves the prior attempt; failed rollback blocks delivery, warns and is retried by the running owner.
-- REQ-MEM-015 AC4: memory capture and transcript maintenance can proceed when Vault delivery fails or is deferred.
+- REQ-MEM-049 AC1: memory capture and transcript maintenance can proceed when Vault delivery fails or is deferred.
 - REQ-VAULT-016 AC3 and REQ-VAULT-040 AC1–4: restore untyped node attribution only with direct evidence, and pause unchanged graph failures independently of memory capture.
 
 ## 2026-12-15: Recover saved evidence and drain Vault deltas

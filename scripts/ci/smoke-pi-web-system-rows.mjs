@@ -5876,7 +5876,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         const initial = toggle.getAttribute('aria-expanded');
         const collapsedStyle = compareChevron();
         const message = 'goal_wait is disabled by Codeflare policy.';
-        area.groups = [{ items: [{ id: 'notice-policy', severity: 'warning', source: 'Pi', message }] }];
+        area.groups = [{ items: [{ id: 'notice-policy', severity: 'warning', source: 'session', message }] }];
         await area.updateComplete;
         if ((${eventsToggle}).getAttribute('aria-pressed') !== 'false' || !area.shadowRoot.querySelector('.notification-count.warning')?.checkVisibility()) {
           throw Error('A warning must be visible in Notifications with Events hidden');

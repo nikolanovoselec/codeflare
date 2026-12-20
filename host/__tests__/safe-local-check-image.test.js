@@ -212,7 +212,7 @@ it('runs an exact file with image-bundled Vitest and no repo installation', {
   }
 });
 
-it('REQ-AGENT-192: image linters catch shell and workflow mistakes without rewriting files', {
+it('REQ-AGENT-354: image linters catch shell and workflow mistakes without rewriting files', {
   skip: process.env.CODEFLARE_IMAGE_TEST !== '1',
 }, t => {
   const cwd = mkdtempSync(join(tmpdir(), 'image-linters-'));

@@ -882,7 +882,7 @@ describe('REQ-MEM-001/REQ-MEM-002: root-owned memory delivery lifecycle', () => 
     expect(existsSync(legacyPath)).toBe(false);
   });
 
-  it('REQ-MEM-015 AC4: memory and trim proceed independently when joint Vault delivery fails', async () => {
+  it('REQ-MEM-049 AC1: memory and trim proceed independently when joint Vault delivery fails', async () => {
     const h = makeHarness();
     await h.emit('session_start');
     writeFileSync(join(h.paths.vaultRoot, 'Notes/first.md'), 'pending');

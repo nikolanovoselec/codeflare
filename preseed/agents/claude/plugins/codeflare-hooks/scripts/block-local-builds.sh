@@ -178,6 +178,8 @@ fi
 #
 # CMDPOS = start-of-line plus optional leading whitespace.
 CMDPOS='(^|\n)[[:space:]]*'
+# Match launch prefixes only in command position, not mentions in arguments.
+LINT_PREFIX='([A-Za-z_][A-Za-z0-9_]*=[^[:space:];&|()]*|([^[:space:];&|()]*/)?(command|exec|env|time|sudo|builtin|nice)([[:space:]]+(-n[[:space:]]+[-+]?[0-9]+|-[^[:space:];&|()]*))*)'
 
 PATTERNS=(
   # Test runners (binaries that are the first word of a command).
@@ -216,7 +218,7 @@ PATTERNS=(
   # Direct compiler / linter / formatter binaries
   "${CMDPOS}tsc([[:space:]]|$)"
   "${CMDPOS}oxlint([[:space:]]|$)"
-  "(^|[;&|()][[:space:]]*)[[:space:]]*([^[:space:];&|()]*/)?(shellcheck|actionlint)([[:space:];&|)]|$)"
+  "(^|[;&|()])[[:space:]]*(${LINT_PREFIX}[[:space:]]+)*[\"']?([^[:space:];&|()]*/)?(shellcheck|actionlint)[\"']?([[:space:];&|)]|$)"
   "${CMDPOS}eslint([[:space:]]|$)"
   "${CMDPOS}biome([[:space:]]|$)"
   "${CMDPOS}prettier([[:space:]]|$)"
