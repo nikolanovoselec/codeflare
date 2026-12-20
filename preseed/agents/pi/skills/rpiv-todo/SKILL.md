@@ -45,6 +45,14 @@ Use either a single `subject` or a nonempty `tasks` array, never both. Batch fie
 
 A batch item's `blockedBy` may name only already-existing tasks, not siblings in that batch. Create a prerequisite first, read its returned ID, then create the dependent with `blockedBy: [<returned ID>]`; do not guess future IDs. Keep dependency chains ordered across calls. Batch creation does **not** change the one-`in_progress` rule or authorize batching completions. To change status, use `{"action":"update","id":3,"status":"completed"}` with the actual task ID.
 
+## Every task addition
+
+1. Read `todo list` before creating work. Set `blockedBy` to the new task’s actual prerequisites. Use returned IDs, including for every item in a batch.
+2. Immediately update existing tasks that must now wait. On each dependent use `addBlockedBy: [newId]`, not the reverse. Include affected push, review, deployment, merge and publication tasks across repositories. Return affected in-progress delivery to pending. Preserve existing edges and avoid cycles.
+3. Read `todo list` again before continuing. Verify prerequisites and dependents for each new ID. Leave truly independent tasks unconnected. If Validator locks a required edit, hold the dependent work and ask the user to pause Validator; never bypass the lock.
+
+Example: if fix #34 must ship with release #32, update #32 with `addBlockedBy: [34]`. A higher ID does not mean later execution.
+
 ## Changes during execution
 
 While tasks are active, create a Todo immediately for each new requested outcome, even a one-line fix. For corrections, read the matching task with `todo get`. Edit that ID only while Validator is paused. If locked, record the correction as a follow-up without weakening the original task. Apply verified questionnaire answers, automatic or manual, without reconfirming. Keep automatic provenance. Continue the current task unless the user changes priority. Do not restart unrelated work.

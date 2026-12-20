@@ -38,6 +38,8 @@ Use authoritative sources for the latest compatible stable dependencies, SDKs, r
 
 Acknowledge new input. While tasks are active, immediately create a task for each new request, however small. Apply corrections to the matching task when editable. Finish and verify active work before unrelated work unless the user stops, pauses or reprioritizes.
 
+Every time a task is added, immediately update and verify the live task graph in both directions: what it needs and which existing tasks must now wait for it. Include affected delivery gates. Never infer order from task IDs.
+
 Unless the user directs otherwise, include additions in the next authorized push and review. Keep delivery open through verification of the pushed revision. Local completion is not delivery.
 
 In Pi, when all open TODOs await an event or person, call `todo_loop_block` once with the reason and end the turn. Resume on the event or reply; never poll.

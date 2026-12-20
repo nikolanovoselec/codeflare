@@ -440,6 +440,7 @@ These compatibility anchors resolve dated changelog references to retired review
 4. Include additions in the next authorized push and review unless the user explicitly separates them. <!-- @impl: preseed/agents/pi/skills/rpiv-todo/SKILL.md::Changes during execution --> <!-- @manual: Trace a late request to the next pushed revision and review. -->
 5. Before pushing, compare live tasks with outgoing commits and outstanding changes. <!-- @impl: preseed/agents/pi/skills/pr-workflow/SKILL.md::Session handover before a push (Advanced Pi only) --> <!-- @manual: Leave a requested file untracked and confirm the push waits for its inclusion. -->
 6. Keep delivery open until the remote head and its required review and CI results are verified. <!-- @impl: preseed/agents/pi/skills/rpiv-todo/SKILL.md::Changes during execution --> <!-- @manual: Check delivery status before and after the remote verdicts. -->
+7. On every task addition, immediately reconcile the live graph with the new task’s prerequisites and affected dependents, including existing delivery gates. <!-- @impl: preseed/agents/pi/skills/rpiv-todo/SKILL.md::Every task addition --> <!-- @impl: preseed/agents/claude/rules/engineering-constitution.md::Continuity --> <!-- @manual: Compare both directions in the live list after adding dependent and independent work. -->
 
 **Constraints:**
 

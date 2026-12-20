@@ -6,7 +6,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-19
 
-- REQ-AGENT-200, REQ-AGENT-348: Track new requests immediately during active work and include them in the next authorized push and review.
+- REQ-AGENT-200, REQ-AGENT-348: Immediately reconcile prerequisites and dependents on every task addition. Include late requests in the next authorized push and review.
 
 - REQ-OPS-020, REQ-OPS-178: Bump Shadow Pins identifies failed candidates in Actions and checks image patch and Pi loader compatibility before publishing updates.
 

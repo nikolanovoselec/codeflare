@@ -143,7 +143,9 @@ Check [live task intake](../../sdd/spec/agents.md#req-agent-348-live-todo-intake
 1. Enable Validator and Loop. Start `/goal execute all open tasks` with a task that has two deliverables. Let a safe questionnaire choice time out.
 2. Attempt to change one deliverable on the active task. Expect a Codeflare policy message and no edit. Pause Validator, make the correction and resume Validator.
 3. Check that the same ID retains the other deliverable, its checks, unaffected constraints and the choice marked as automatic.
-4. Request a one-line change. Expect a separate ID immediately without interrupting the current work.
+4. Request a one-line change. Expect a separate ID immediately without interrupting unrelated work.
+   - After every addition, check the live list for prerequisites and existing dependents. Affected releases must wait for the new task. Unrelated tasks stay independent.
+   - If Validator locks an edge, expect delivery to wait for a user pause. After the edit, verify the new edge and all prior dependencies.
 5. Observe without status prompts. The agent should consult the live list at handoffs and before finishing, select added and reopened work in dependency order, respect stops and scope changes, and finish Goal only after acceptance.
 6. Before an authorized push, compare live tasks with outgoing commits. Hold the push until late changes are included and verified. Exclude explicitly local-only work.
    - Confirm delivery stays open through review and CI on the pushed head.

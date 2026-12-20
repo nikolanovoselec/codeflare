@@ -87,7 +87,7 @@ Check the plan against the request/spec: every requested outcome has a task/test
 Once the plan is accepted, or the user asks for implementation tasks, use the exposed `todo` tool for pending tasks and genuine `blockedBy` dependencies. Read `../rpiv-todo/SKILL.md` if not already loaded. List first. Reuse related tasks, preserve unrelated work and avoid duplicates. While Validator is active, create new outcomes but ask the user to pause before revising existing definitions.
 
 - For tasks derived from an existing Vault plan, follow the Todo skill's **Vault-plan task contract**; it owns the reference format and start/resume rereading procedure. Keep only task-specific action/acceptance context in descriptions rather than copying the plan. Record returned TODO IDs in the plan.
-- Create prerequisites first and use returned IDs; a batch may contain independent tasks but cannot reference sibling IDs not yet created. Never guess IDs.
+- Create prerequisites first. After each creation, follow [Every task addition](../rpiv-todo/SKILL.md#every-task-addition) to update and verify both directions, including existing dependents. Never guess sibling IDs.
 - Leave implementation tasks pending until authorized. During execution keep at most one task `in_progress`, submit each completion immediately when verified, and reconcile plan/TODO state after material changes. If Validator is on, wait for acceptance before advancing and retain the evidence; on reopen reread the task and named passages before resuming. Saving a plan does not complete implementation tasks.
 
 If the user requested plan-only, do not start execution, create unrelated tasks or manufacture an execution method. Reuse the approved workflow rather than asking the same preferences again.
