@@ -31,7 +31,7 @@
     "protobufjs": "7.6.6",
     "semver@7.8.5": "7.8.6",
     "undici": "8.14.1",
-    "ws": "8.23.0"
+    "ws": "8.23.2"
   },
   "private": true
 }
