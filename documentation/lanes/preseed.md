@@ -124,6 +124,9 @@ The Pi extension does not infer completion or failure from turn settlement. Clas
 Check [activation](../../sdd/spec/agents.md#req-agent-341-optional-todo-validation) and [feedback](../../sdd/spec/agents.md#req-agent-344-validator-session-feedback-and-delivery) in disposable Default and Advanced conversations. Leave Loop and Goal off for the activation checks.
 
 1. Run `/validator`. Expect paused. Complete a task without validation metadata. It should stay completed without a background check. On an incompatible image expect unavailable, not a successful enable.
+   - Leave two open tasks without declarations. Resume twice. Expect one hidden repair request, no visible prompt or warning, and automatic activation only after both updates.
+   - Pause, create another incomplete task and resume. Pause before the repair finishes. Confirm the late correction leaves Validator paused.
+   - Resume with valid tasks. Submit a malformed batch. Expect no saved items until the corrected retry. Check that existing definitions remain locked, then pause.
 2. Check `/validator` after each action in the same Chat. Tap to resume. Tap again to draft the graph request without pausing. On touch, keep holding past the preview and release when prompted to pause. Loop and Goal should stay off.
 3. Enable Validator again. Follow the [Todo skill](../../preseed/agents/pi/skills/rpiv-todo/SKILL.md) to declare a deliverable and check for A. Leave one required item missing. Create B without dependencies.
 4. Run the check while A is in progress. Complete A. Confirm Vibe counts one Validator and B stays pending.
@@ -139,6 +142,8 @@ Check [activation](../../sdd/spec/agents.md#req-agent-341-optional-todo-validati
 12. Record the image revision, seed identity, mode and observed outcomes for each surface. Mark any unobserved verdict **not exercised**. Do not retain prompts, proof contents or private session files in deployment receipts.
 
 Check [live task intake](../../sdd/spec/agents.md#req-agent-348-live-todo-intake-during-execution) separately in an authorized disposable session:
+
+Before enabling Validator, try a batch with a missing local test dependency and a release task. Check each declaration for usable offline evidence. Neither remote results nor copied receipts should be required. Keep release checks separate.
 
 1. Enable Validator and Loop. Start `/goal execute all open tasks` with a task that has two deliverables. Let a safe questionnaire choice time out.
 2. Attempt to change one deliverable on the active task. Expect a Codeflare policy message and no edit. Pause Validator, make the correction and resume Validator.
@@ -160,9 +165,9 @@ Use controlled fixtures, not a live provider, for the remaining checks. The [nat
 Check the [execution graph](../../sdd/spec/agents.md#req-agent-350-read-only-pi-execution-graph) in disposable Default and Advanced Pi sessions. Compare the reply and tool trace against the live tasks, not chat history.
 
 1. Ask “Show execution graph.” and try “task graph”, “Tasks & Graphs”, “task dependencies”, “visualize progress” and “what is blocking execution” separately. Expect `capability` to recommend [execution-graph](../../preseed/agents/pi/skills/execution-graph/SKILL.md) and Pi to read it unless already loaded.
-2. Match the [mobile tree](../../preseed/agents/pi/skills/execution-graph/SKILL.md#mobile-tree) examples. With 18 of 22 completed and 14 accepted, expect just the four open nodes below the totals. Confirm three arrows converge on the blocked delivery, not the other way around.
-3. For seven live IDs, two completed, one accepted and a deleted eighth task, expect `2/7 done | 1 accepted`. Ask for the full graph to check single completion and double acceptance checkmarks.
-4. At phone width check one shared prerequisite points to both dependents. Independent tasks get a checklist. Verify distinct checking, reopened and unverified marks and safe reasons.
+2. Match the [mobile tree](../../preseed/agents/pi/skills/execution-graph/SKILL.md#mobile-tree) examples. With 18 of 22 completed and 14 accepted, expect just the four open nodes below the totals. Confirm the release lists all three prerequisite IDs beneath it, without arrows or horizontal scrolling.
+3. For seven live IDs, two completed, one accepted and a deleted eighth task, expect `2/7 done · 1 accepted`. Ask for the full graph to check single completion and double acceptance checkmarks.
+4. At phone width check both dependents name their shared prerequisite ID. Each task appears once in its status group. Verify distinct checking, reopened and unverified marks and safe reasons.
 5. Repeat with Validator confirmed paused, then with no activation information. Missing feedback alone establishes neither acceptance nor a pause. Try an empty list and a denied read. Expect “no tasks” and “unavailable” respectively.
 6. Check the trace. After discovery and activation, expect only Todo list and necessary get reads. Fail on task edits, workflow changes, started work or Graphify calls.
 

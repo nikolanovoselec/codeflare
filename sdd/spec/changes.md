@@ -6,6 +6,16 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-20
 
+- REQ-AGENT-348: Check local proof availability at task creation and amendment. Verify external delivery gates outside Validator.
+
+- REQ-AGENT-350: Replace fragile ASCII connectors with short Markdown status groups and explicit prerequisite IDs.
+
+- REQ-AGENT-341 and REQ-AGENT-353: Privately repair incomplete task declarations before activation and reject malformed creates atomically for private retry while active.
+
+- REQ-STOR-264 and REQ-STOR-266: Show Dashboard folder counts and sizes beside one path and use the same Storage Browser title in sessions.
+
+- REQ-AGENT-346, REQ-SETUP-034 and REQ-SETUP-037: Match uppercase Terminal and Vibe button labels to the branded workspace body text size and weight at every UI scale.
+
 - REQ-AGENT-095, REQ-AGENT-157, REQ-AGENT-350: Keep local check modes discoverable and distinguish Todo graphs from repository graphs.
 
 - REQ-AGENT-052, REQ-AGENT-157, REQ-AGENT-354: Discover and run ShellCheck and actionlint on named files through the managed wrapper.

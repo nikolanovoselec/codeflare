@@ -381,7 +381,8 @@ The [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks the
 - Hover over Tasks & Graphs, Validator, Loop, Goal and Events with and without hints. Each [tooltip](../../sdd/spec/agents.md#req-agent-320-vibe-todo-access-and-composer-fit) should explain its action.
 - Hold each icon for 700 ms on mobile. Check both Show events and Hide events. Help should stay within the viewport. Release without activating the control.
 - Turn the switch off. Expect no hints on Vibe entry, return or composer focus, or when opening the touch keyboard in Terminal. Re-enable it and verify both surfaces show their hints again without a reload.
-- Compare both surfaces with the default font and a different **Administration → Branding** font, then reset it. Both use the configured interface family at 0.6875rem, weight 500 and 1.5 line height.
+- Compare Terminal and Vibe captions with workspace text at each UI scale from 80% to 120%. Repeat with a different **Administration → Branding** font.
+- Expect the configured family, body size (14 CSS px at 100% with browser defaults), normal weight and 1.5 line height. Reset Branding after both comparisons.
 - Check both surfaces for uppercase white text on 80% black, 0.125rem × 0.5rem padding and 4 px corners. See [Terminal and editor fonts](#check-terminal-and-editor-fonts) for the separate fixed-width check.
 
 <a id="vibe-todo-popup-acceptance"></a>

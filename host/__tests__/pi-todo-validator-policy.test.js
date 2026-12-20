@@ -44,7 +44,7 @@ test('REQ-AGENT-325: Validator warns once per refusal without adding a chat turn
 test('REQ-AGENT-353 AC1: lock definitions without blocking intake or remediation', async t => {
   const h = await fixture(t);
   await h.prepare();
-  await h.call({ action: 'create', tasks: [{ subject: 'Independent' }, { subject: 'Follow-up', blockedBy: [1] }] });
+  await h.call({ action: 'create', tasks: [{ subject: 'Independent', metadata: create.metadata }, { subject: 'Follow-up', blockedBy: [1], metadata: create.metadata }] });
   await h.call({ action: 'update', id: 1, activeForm: 'Verifying' });
   const read = () => h.call({ action: 'get', id: 1 }, { readText: true });
   const original = await read();
@@ -194,4 +194,79 @@ test('REQ-AGENT-341 AC6: recovery never reopens an unrelated completion reusing 
   assert.equal((await h.list())[0].status, 'completed');
   await h.call({ action: 'clear' });
   assert.deepEqual(await h.list(), []);
+});
+
+test('REQ-AGENT-353 AC6: repair open declarations privately before enabling Validator', async t => {
+  const h = await fixture(t);
+  await h.call({ action: 'create', subject: 'Already done' });
+  await h.call(done);
+  await h.call({ action: 'create', subject: 'Private title' });
+  await h.call({ ...create, metadata: { validation: { files: [], criteria: [] } } });
+  await h.control('resume');
+  await h.control('resume');
+  assert.equal(h.states.at(-1).state, 'paused');
+  assert.deepEqual(h.notices, []);
+  assert.equal(h.messages.length, 1);
+  const [repair] = h.messages;
+  assert.equal(repair.display, false);
+  assert.equal(repair.triggerTurn, true);
+  assert.match(repair.content, /#2.*#3/s);
+  assert.doesNotMatch(repair.content, /#1|Private title/);
+  const before = await h.list();
+  for (const mutation of [{ ...done, id: 2 }, { ...done, id: 2, status: 'deleted' },
+    { action: 'delete', id: 2 }, { action: 'clear' }]) {
+    const reason = await h.call(mutation, { allowBlock: true });
+    assert.match(reason, /Codeflare policy/i);
+    assert.doesNotMatch(reason, /repair|declaration|validation/i);
+    assert.deepEqual(h.notices, []);
+    assert.deepEqual(await h.list(), before);
+  }
+  await h.call({ action: 'update', id: 2, metadata: create.metadata });
+  assert.equal(h.states.at(-1).state, 'paused');
+  await h.call({ action: 'update', id: 3, metadata: create.metadata });
+  assert.equal(h.states.at(-1).state, 'enabled');
+  assert.deepEqual(h.notices, []);
+  assert.deepEqual((await h.list()).map(task => task.status), ['completed', 'pending', 'pending']);
+  await denied(h, { action: 'update', id: 2, subject: 'Different scope' });
+});
+
+for (const stop of ['pause', 'abort', 'tree']) test(`REQ-AGENT-353 AC6: ${stop} cancels pending activation`, async t => {
+  const h = await fixture(t);
+  await h.call({ action: 'create', subject: 'Open' });
+  await h.control('resume');
+  assert.equal(h.states.at(-1).state, 'paused');
+  if (stop === 'pause') await h.control('pause');
+  else if (stop === 'abort') await h.emit('agent_settled', { aborted: true });
+  else await h.emit('session_tree');
+  await h.call({ action: 'update', id: 1, metadata: create.metadata });
+  assert.equal(h.states.at(-1).state, 'paused');
+  await h.control('resume');
+  assert.equal(h.states.at(-1).state, 'enabled');
+  assert.equal(h.messages.length, 1);
+});
+
+for (const nested of [false, true]) test(`REQ-AGENT-353 AC1: malformed creates get a private retry without partial intake (nested=${nested})`, async t => {
+  const h = await fixture(t);
+  await h.control('resume');
+  await h.call(create);
+  const before = await h.list();
+  const notices = [...h.notices];
+  const { action, ...item } = create;
+  for (const input of [{ action, subject: 'Private title' },
+    { action, tasks: [item, { ...item, metadata: { validation: { criteria: [], files: ['result.md'] } } }] }]) {
+    const reason = await h.call(input, { nested, allowBlock: true });
+    assert.deepEqual(await h.list(), before);
+    assert.deepEqual(h.notices, notices);
+    const instruction = h.messages.at(-1);
+    assert.equal(instruction.display, false);
+    assert.equal(instruction.triggerTurn, true);
+    assert.match(instruction.content, /retry.*metadata.validation/is);
+    assert.doesNotMatch(instruction.content, /Private title/);
+    assert.doesNotMatch(reason, /metadata|validation|repair/i);
+    assert.equal(h.states.at(-1).state, 'enabled');
+  }
+  assert.equal(h.messages.length, 2);
+  await h.call({ action, tasks: [item, { ...item, subject: 'Corrected' }] }, { nested });
+  assert.deepEqual((await h.list()).map(task => task.id), [1, 2, 3]);
+  await denied(h, { action: 'update', id: 1, subject: 'Altered' });
 });

@@ -22,7 +22,7 @@ async function submit(h) {
   writeFileSync(join(h.cwd, 'result.md'), 'Send clipped');
   await h.session.prompt('/validator resume');
   assert.equal(h.workflow().state, 'enabled');
-  h.turn = h.run({ ...create, description: 'Portrait layout' }, start, { action: 'create', subject: 'SIBLING_WORK' }, check, done);
+  h.turn = h.run({ ...create, description: 'Portrait layout' }, start, { ...create, subject: 'SIBLING_WORK' }, check, done);
   await h.request(0);
   await tick();
   assert.notEqual(h.session.getLastAssistantText(), 'PARENT_REPLY');

@@ -235,7 +235,7 @@ describe('Storage Store', () => {
         render(() => [createComponent(StorageBrowser, { standalone: true }), createComponent(DownloadsDisabledPopup, {})]);
         const select = action(/^Select$/i);
         fireEvent.click(select);
-        fireEvent.click(screen.getByText('Old'));
+        fireEvent.click(screen.getByText('~/Uploads/Old'));
         fireEvent.click(screen.getByText('current.txt'));
         const download = action(/^Download$/i);
         expect(download).not.toHaveAttribute('aria-disabled');
@@ -283,7 +283,7 @@ describe('Storage Store', () => {
         storageStore.setDownloadsDisabled(true);
         render(() => [createComponent(StorageBrowser, { standalone: true }), createComponent(DownloadsDisabledPopup, {})]);
         fireEvent.click(action(/select/i));
-        fireEvent.click(screen.getByText('Old'));
+        fireEvent.click(screen.getByText('~/Uploads/Old'));
         fireEvent.click(screen.getByText('drop.txt'));
         expect(screen.getByText('2 selected')).toBeVisible();
         const download = action(/^Download\b/i);
@@ -302,7 +302,7 @@ describe('Storage Store', () => {
         await waitFor(() => expect(screen.queryByText('drop.txt')).not.toBeInTheDocument());
         expect(await screen.findByText('keep.txt')).toBeVisible();
         expect(requests).toEqual([{ url: '/api/storage/delete', body: { keys: ['Uploads/drop.txt'], prefixes: ['Uploads/Old/'] } }]);
-        expect(screen.queryByText('Old')).not.toBeInTheDocument();
+        expect(screen.queryByText('~/Uploads/Old')).not.toBeInTheDocument();
         await waitFor(() => expect(action(/^Select$/i)).toHaveAttribute('aria-pressed', 'false'));
         expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
         expect(screen.queryByText(/\d+ selected/i)).not.toBeInTheDocument();
@@ -331,13 +331,13 @@ describe('Storage Store', () => {
         fireEvent.click(screen.getByText('drop.txt'));
         if (outcome !== 'newer') {
           if (!newerAfterFailure) fireEvent.click(screen.getByText('keep.txt'));
-          fireEvent.click(screen.getByText('Old'));
+          fireEvent.click(screen.getByText('~/Uploads/Old'));
         }
         fireEvent.click(action(/^Delete$/i));
         expect(select).toHaveAttribute('aria-pressed', 'true');
         if (outcome === 'newer' || newerAfterFailure) {
           fireEvent.click(screen.getByText('drop.txt'));
-          if (newerAfterFailure) fireEvent.click(screen.getByText('Old'));
+          if (newerAfterFailure) fireEvent.click(screen.getByText('~/Uploads/Old'));
           fireEvent.click(screen.getByText('keep.txt'));
         }
         if (outcome === 'failed') {
@@ -354,7 +354,7 @@ describe('Storage Store', () => {
           request.resolve({ deleted: ['Uploads/drop.txt'], errors });
           await waitFor(() => expect(screen.queryByText('drop.txt')).not.toBeInTheDocument());
           expect(await screen.findByRole('checkbox', { name: /keep\.txt/ })).toBeChecked();
-          if (newerAfterFailure) expect(screen.getByText('Old')).toBeVisible();
+          if (newerAfterFailure) expect(screen.getByText('~/Uploads/Old')).toBeVisible();
           expect(screen.getByRole('checkbox', { name: /Old/ })).toHaveProperty('checked', outcome === 'partial');
           expect(screen.getByText(outcome === 'partial' ? '2 selected' : '1 selected')).toBeVisible();
         }

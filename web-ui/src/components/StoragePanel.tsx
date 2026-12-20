@@ -48,7 +48,7 @@ const StoragePanel: Component<StoragePanelProps> = (props) => {
         data-testid="storage-panel"
         style={position()}
         role="dialog"
-        aria-label="Storage"
+        aria-label="Storage Browser"
         tabIndex={-1}
         aria-hidden={!props.isOpen}
         // Remove the closed dialog from the focus order before effects run.

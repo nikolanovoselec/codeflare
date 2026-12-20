@@ -42,7 +42,7 @@ describe('StoragePanel Component', () => {
     const { anchor, panel } = renderStorage();
     anchor.focus();
     fireEvent.click(anchor);
-    expect(screen.getByRole('dialog', { name: 'Storage' })).toBe(panel);
+    expect(screen.getByRole('dialog', { name: 'Storage Browser' })).toBe(panel);
     expect(within(panel).queryByRole('button', { name: /close|dismiss|^[×x]$/i })).not.toBeInTheDocument();
     expect(panel.contains(document.activeElement)).toBe(true);
     expect(document.activeElement).toBeVisible();
@@ -54,7 +54,7 @@ describe('StoragePanel Component', () => {
       const { anchor, backdrop, panel } = renderStorage();
       anchor.focus();
       fireEvent.click(anchor);
-      expect(screen.getByRole('dialog', { name: 'Storage' })).toBe(panel);
+      expect(screen.getByRole('dialog', { name: 'Storage Browser' })).toBe(panel);
       expect(panel).toHaveAttribute('aria-hidden', 'false');
       expect(panel).not.toHaveAttribute('inert');
       expect(backdrop).toHaveClass('open');
@@ -81,7 +81,7 @@ describe('StoragePanel Component', () => {
       await waitFor(() => expect(anchor).toHaveFocus());
 
       fireEvent.click(anchor);
-      expect(screen.getByRole('dialog', { name: 'Storage' })).not.toHaveAttribute('inert');
+      expect(screen.getByRole('dialog', { name: 'Storage Browser' })).not.toHaveAttribute('inert');
       expect(panel.contains(document.activeElement)).toBe(true);
     },
   );

@@ -76,6 +76,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
   // The feedback object identifies this particular verdict, even across identical retries.
   const notices = new Map<number, { content: string; verdict?: Feedback }>();
   let enabled = false, ready = false;
+  let repairing = false;
   let dispose: (() => void) | undefined;
   let held: string | undefined;
   let loop = false, goal = false;
@@ -152,6 +153,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     return reopen && job.reopen();
   }
   function stop(reopen: boolean) {
+    repairing = false;
     notices.clear();
     mutations.clear();
     held = undefined;
@@ -461,6 +463,35 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     }, unresolved) : undefined;
     publish();
   }
+  // Check declarations, not evidence: a deliverable may not exist yet.
+  function invalidDeclaration(task: Task) {
+    try { contractFor(cwd, task); return false; }
+    catch { return true; }
+  }
+  function requestRepair(instruction: string) {
+    pi.sendMessage({ customType: 'codeflare:todo-repair', display: false,
+      content: `${instruction} Read ~/.pi/agent/skills/rpiv-todo/SKILL.md. Supply metadata.validation with criteria ` +
+        '(id, requirement, edges, exact permitted check), files and any required plan sections. Preserve scope, ' +
+        'dependencies and status. Do not execute checks, claim completion, narrate this repair or ask for a pause.',
+    }, { deliverAs: 'steer', triggerTurn: true });
+  }
+  function resume() {
+    const invalid = current(manager).tasks.filter(task => open(task) && invalidDeclaration(task));
+    if (invalid.length) {
+      if (!repairing) {
+        repairing = true;
+        requestRepair(`Before Validator activation, repair only the declarations of ${invalid.map(t => `#${t.id}`).join(', ')} ` +
+          'using todo get and update. Activation follows automatically.');
+      }
+      return false;
+    }
+    stop(true);
+    enabled = true;
+    save({ enabled, activation });
+    activate();
+    changed();
+    return true;
+  }
   function restore() {
     stop(false);
     checkpoints.clear(); results.clear(); versions.clear();
@@ -502,12 +533,13 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     },
     control(args: string) {
       const command = args.trim();
-      if (available() && (command === 'resume' || command === 'pause') && enabled !== (command === 'resume')) {
+      if (command === 'pause') repairing = false;
+      if (available() && command === 'resume' && !enabled && !resume()) return;
+      if (available() && command === 'pause' && enabled) {
         stop(true);
-        enabled = !enabled;
+        enabled = false;
         save({ enabled, activation });
         activate();
-        if (enabled) changed();
       }
       const state = !available() ? 'unavailable' : enabled ? 'enabled' : 'paused';
       const findings = command ? [] : [...results.values()].filter(r => r.reason).map(r => `#${r.id}: ${r.reason!.slice(0, 240)}`);
@@ -526,6 +558,18 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       finally { signal?.removeEventListener('abort', abort); }
     },
     guard(name: string, callId: string, nested: boolean, input: Record<string, unknown>) {
+      if (repairing && name === 'todo' && (input.status === 'completed' || input.status === 'deleted' ||
+        input.action === 'delete' || input.action === 'clear')) {
+        return { block: true as const, reason: 'Codeflare policy blocked this task change.' };
+      }
+      if ((enabled || repairing) && name === 'todo' && input.action === 'create') {
+        const items = Array.isArray(input.tasks) ? input.tasks : [input];
+        const invalid = items.flatMap((item, i) => invalidDeclaration(item) ? [i + 1] : []);
+        if (invalid.length) {
+          requestRepair(`No tasks from this create were saved. Correct item(s) ${invalid.join(', ')} and retry the entire create once.`);
+          return { block: true as const, reason: 'Todo creation not committed.' };
+        }
+      }
       if (enabled && name === 'todo' && typeof input.action === 'string' && !['list', 'get'].includes(input.action)) {
         if (input.action === 'clear' ? mutations.size : [...mutations.values()].some(m => m.action === 'clear')) {
           return blockTool(ctx, 'Codeflare policy requires clearing tasks separately from other changes.');
@@ -544,7 +588,9 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
         const task = details.tasks.find(t => t.id === details.params?.id);
         if (task && open(task)) prunePaused(task);
       }
-      if (enabled || results.size) changed();
+      if (repairing && available() && details?.action === 'update' && !details.error && Array.isArray(details.tasks)) {
+        resume();
+      } else if (enabled || results.size) changed();
       if (!enabled || !details || details.error || !Array.isArray(details.tasks)) return;
       const { action, params } = details;
       // Keep proof in activation order, including resumes without a new check.
