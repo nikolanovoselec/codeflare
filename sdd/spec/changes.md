@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-20
 
+- REQ-AGENT-348: Check local proof availability at task creation and amendment. Verify external delivery gates outside Validator.
+
 - REQ-AGENT-350: Replace fragile ASCII connectors with short Markdown status groups and explicit prerequisite IDs.
 
 - REQ-AGENT-341 and REQ-AGENT-353: Privately repair incomplete task declarations before activation and reject malformed creates atomically for private retry while active.

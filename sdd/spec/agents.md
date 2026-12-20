@@ -444,6 +444,7 @@ These compatibility anchors resolve dated changelog references to retired review
 
 **Constraints:**
 
+- Before creating or amending each Todo, choose locally available, meaningful evidence. Validator never depends on external results, even for delivery. The agent verifies remote gates separately. <!-- @impl: preseed/agents/pi/skills/rpiv-todo/SKILL.md::Before creating or changing a task --> <!-- @manual: Check an offline batch and a delivery task with no external evidence. -->
 - Respect explicit scope, dependencies and stops.
 - Validator does not select the next task.
 

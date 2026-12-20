@@ -143,6 +143,8 @@ Check [activation](../../sdd/spec/agents.md#req-agent-341-optional-todo-validati
 
 Check [live task intake](../../sdd/spec/agents.md#req-agent-348-live-todo-intake-during-execution) separately in an authorized disposable session:
 
+Before enabling Validator, try a batch with a missing local test dependency and a release task. Check each declaration for usable offline evidence. Neither remote results nor copied receipts should be required. Keep release checks separate.
+
 1. Enable Validator and Loop. Start `/goal execute all open tasks` with a task that has two deliverables. Let a safe questionnaire choice time out.
 2. Attempt to change one deliverable on the active task. Expect a Codeflare policy message and no edit. Pause Validator, make the correction and resume Validator.
 3. Check that the same ID retains the other deliverable, its checks, unaffected constraints and the choice marked as automatic.
