@@ -238,7 +238,7 @@ test('REQ-AGENT-353 AC6: repair open declarations privately before enabling Vali
   await denied(h, { action: 'update', id: 2, subject: 'Different scope' });
 });
 
-test('REQ-AGENT-353 AC6: pending repair only corrects invalid declarations without advancing past a finding', async t => {
+test('REQ-AGENT-353 AC5: pending repair only corrects invalid declarations without advancing past a finding', async t => {
   const h = await fixture(t);
   await h.prepare();
   await h.call(done);
