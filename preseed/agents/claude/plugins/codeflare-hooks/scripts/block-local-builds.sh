@@ -247,8 +247,12 @@ for pat in "${PATTERNS[@]}"; do
       {
         for (i = 1; i <= length($0); i++) {
           c = substr($0, i, 1)
-          if (c == "\\" && quote != "\047") {
-            if (i == length($0)) next
+          # A continuation contributes no character between $ and (.
+          escaped = c == "\\" && quote != "\047"
+          if (escaped && i == length($0)) next
+          opens = pendingDollar && c == "("
+          pendingDollar = quote == "\"" && c == "$"
+          if (escaped) {
             printf "%s", substr($0, i, 2)
             i++; boundary = 0
             continue
@@ -256,10 +260,10 @@ for pat in "${PATTERNS[@]}"; do
           if (!quote && boundary && c == "#") break
           # Give the inner command its own grep record. Only the matching
           # unquoted close ends it and resumes the outer quoted argument.
-          if (quote == "\"" && substr($0, i, 2) == "$(") {
+          if (opens) {
             outer[++depth] = quote
             quote = ""; boundary = 1
-            printf "$(\n"; i++
+            printf "(\n"
             continue
           }
           if (!quote && depth && c == "(") outer[++depth] = ""
@@ -272,7 +276,7 @@ for pat in "${PATTERNS[@]}"; do
           printf "%s", c
         }
         printf ";"
-        boundary = 1
+        pendingDollar = 0; boundary = 1
       }')
   fi
   if echo "$input" | grep -qE "$pat"; then

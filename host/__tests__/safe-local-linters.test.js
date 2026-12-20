@@ -40,6 +40,11 @@ for (const [mode, file] of [['shellcheck', 'check.sh'], ['actionlint', '.github/
     }
     assert.equal(claudeAllows(`echo ok # example; nice -n 10 ${mode} ${file}`), true);
     assert.deepEqual({
+      continued: claudeAllows(`echo "$\\\n(${mode} ${file})"`),
+      escapedDollar: claudeAllows(`echo "\\$\\\n(${mode} ${file})"`),
+      literalNewline: claudeAllows(`echo "$\n(${mode} ${file})"`),
+    }, { continued: false, escapedDollar: true, literalNewline: true });
+    assert.deepEqual({
       comment: claudeAllows(`echo "$(true # example; nice -n 10 ${mode} ${file}\n)"`),
       nextLine: claudeAllows(`echo "$(true # example \\\nnice -n 10 ${mode} ${file}\n)"`),
       literalClose: claudeAllows(`echo "$(printf ')' # example \\\n${mode} ${file}\n)"`),
