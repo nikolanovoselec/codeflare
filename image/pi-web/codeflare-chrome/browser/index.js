@@ -596,7 +596,7 @@ export function historyBackfill(root) {
       requested = undefined;
     }
     if (!session || !host.historyReady || !host.hasMore || host.loadingMore || host.loadMoreRequested
-      || !(host.messageStart > 0) || !doc.documentElement.hasAttribute('data-codeflare-events-hidden')) return;
+      || !(host.messageStart > 0)) return;
     const chat = root.querySelector('.chat');
     const earlier = chat && root.querySelector('.history-load-button');
     if (!earlier || !chat.clientHeight) return;
@@ -607,7 +607,7 @@ export function historyBackfill(root) {
       host.requestUpdate();
       return;
     }
-    if (host.messageStart === requested) return;
+    if (host.messageStart === requested || !doc.documentElement.hasAttribute('data-codeflare-events-hidden')) return;
     if (chat.scrollHeight > chat.clientHeight) {
       let lines = 0;
       const parts = chat.querySelectorAll('article :is(formatted-text.part, .generated-text, .shell-output, .codeflare-result-renderer)');
@@ -698,7 +698,7 @@ function activateEventsToggle({ lifetimeSignal }) {
   button.append(svg);
   let shown = false, fill, frame;
   const scheduleFill = () => {
-    if (!shown && fill && frame === undefined) frame = requestAnimationFrame(() => {
+    if (fill && frame === undefined) frame = requestAnimationFrame(() => {
       frame = undefined;
       fill?.();
     });

@@ -81,6 +81,22 @@ test('REQ-AGENT-323 AC5: stop at the beginning, on no progress, or with a full t
   assert.deepEqual(full.requests, [1966]);
 });
 
+test('REQ-AGENT-323 AC5: showing Events during backfill keeps manual retry available', () => {
+  const h = fixture();
+  h.render(1966, 150);
+  h.showEvents(true);
+  h.render(1966, 150, { stale: true }); // request failed after the toggle
+  assert.deepEqual(h.requests, [1966]);
+  h.button.click();
+  assert.deepEqual(h.requests, [1966, 1966]);
+  h.render(1866, 180, { stale: true });
+  assert.equal(h.button.disabled, false);
+  assert.deepEqual(h.requests, [1966, 1966], 'no automatic prepend while Events are shown');
+  h.showEvents(false);
+  h.fill();
+  assert.deepEqual(h.requests, [1966, 1966, 1866]);
+});
+
 test('REQ-AGENT-323 AC5: only page a ready visible conversation with Events hidden', () => {
   const h = fixture();
   h.showEvents(true); h.render(1966, 5);
