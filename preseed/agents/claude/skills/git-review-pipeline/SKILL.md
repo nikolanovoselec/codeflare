@@ -45,4 +45,4 @@ Stopped or failed work advances the ephemeral offset and emits no missing-work d
 
 ## Branch protection
 
-The expected route is `feature -> develop -> main`. Protect `main` with PR and required-CI checks. Ask before changing repository protection.
+After a feature lands, continue release fixes on the active promotion head, not a new feature branch. Protect `main` with PR and required-CI checks. Ask before changing repository protection.

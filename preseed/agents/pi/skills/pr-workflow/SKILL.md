@@ -6,6 +6,8 @@ version: 3.1.2
 
 # Pull Request Workflow in Pi
 
+Before creating a branch or PR, check the current delivery and its open PR. Keep related changes on that head, including `develop` during promotion. During review, isolate work in a detached worktree and integrate it on the reviewed branch in Remediation. Do not start another branch or PR unless the user requests it or repository protection requires it.
+
 For an Advanced Pi managed push without a PR, including a new repository in Ship, skip PR drafting and follow [session handover preparation](#session-handover-before-a-push-advanced-pi-only) before the push. Do not create a PR just to run the preflight.
 
 Run each managed push as a dedicated foreground shell call, for example `cd /path/to/checkout && git push origin HEAD:refs/heads/<branch>` with the literal checkout and branch. No pipes, redirects, variables, or additional commands. Check for a qualifying open PR before pushing; after a qualifying push, report the result and end the turn before any tool call, including remote verification.

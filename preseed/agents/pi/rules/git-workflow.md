@@ -1,5 +1,7 @@
 # Git Workflow
 
+Reuse the current delivery branch and PR for follow-ups, including bugs found during acceptance. For `develop` → `main`, work on `develop`. A new task is not a new branch, PR or merge. Honor explicit branch choices and protection.
+
 Commit `<type>: <description>` using `feat|fix|refactor|docs|test|chore|perf|ci`. No AI attribution, emoji, or co-author line.
 
 For every PR creation or material title/body rewrite, regardless of either branch, read `~/.pi/agent/skills/pr-workflow/references/pull-request-authoring.md`, then use `pr-workflow`.
