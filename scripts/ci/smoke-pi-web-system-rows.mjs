@@ -255,13 +255,13 @@ try {
   const chat = shell.appendChild(document.createElement('chat-view'));
   chat.historyReady = false;
   await chat.updateComplete;
-  if (chat.hasAttribute('data-codeflare-history-ready')) throw Error('Unloaded history must not signal readiness');
+  if (chat.historyReady) throw Error('Unloaded history must not signal readiness');
   let notified = false;
   document.addEventListener('codeflare-transcript-readiness', () => { notified = true; }, { once: true });
   chat.historyReady = true;
   await chat.updateComplete;
   if (!notified) throw Error('The document must hear when the stock transcript becomes ready');
-  if (!chat.hasAttribute('data-codeflare-history-ready')) throw Error('Ready empty history must notify the embedding layout');
+  if (!chat.historyReady) throw Error('Ready empty history must notify the embedding layout');
   notified = false;
   document.addEventListener('codeflare-transcript-readiness', () => { notified = true; }, { once: true });
   chat.sessionId = 'ready-empty-reopen';
@@ -7044,8 +7044,8 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     const writeOffset = sessionWrites.length;
     const statuses = () => snapshotReads.map(read => read.status);
     const ready = (id, previousLoad) => until('selected transcript is ready', () => page(`(() => {
-      const chat = document.querySelector('pi-web-app')?.shadowRoot?.querySelector('chat-view[data-codeflare-history-ready]');
-      return performance.timeOrigin !== ${JSON.stringify(previousLoad ?? null)} && chat?.sessionId === ${JSON.stringify(id)};
+      const chat = document.querySelector('pi-web-app')?.shadowRoot?.querySelector('chat-view');
+      return performance.timeOrigin !== ${JSON.stringify(previousLoad ?? null)} && chat?.historyReady === true && chat.sessionId === ${JSON.stringify(id)};
     })()`), Boolean);
     const priorLoad = (await state()).loadedAt;
     snapshotFailures = [503];
@@ -7144,8 +7144,8 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       await waitCurrent('embedded discovery selects the bound conversation', bound);
       await until('bound transcript is ready', () => page(`(() => {
         const chat = document.querySelector('pi-web-app')?.shadowRoot
-          ?.querySelector('main.chat-view > conversation-layout > chat-view[data-codeflare-history-ready]');
-        return chat?.sessionId === ${JSON.stringify(bound)};
+          ?.querySelector('main.chat-view > conversation-layout > chat-view');
+        return chat?.historyReady === true && chat.sessionId === ${JSON.stringify(bound)};
       })()`), Boolean);
       const events = reads();
       const snapshotStart = events.findIndex(event => snapshot(event) && event.requested);

@@ -1027,7 +1027,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
         expect(frame).not.toBeVisible(); // The stock loader can clear before the selected history arrives.
         expect(open).toBe(false);
         chat.historyReady = true;
-        chat.setAttribute('data-codeflare-history-ready', '');
+        chat.dispatchEvent(new Event('codeflare-transcript-readiness', { bubbles: true, composed: true }));
         await vi.advanceTimersByTimeAsync(0);
       }
       expect(open).toBe(false);
@@ -1055,7 +1055,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
         expect(frame).toBeVisible();
         expect(open).toBe(false);
         chat.historyReady = true;
-        chat.setAttribute('data-codeflare-history-ready', '');
+        chat.dispatchEvent(new Event('codeflare-transcript-readiness', { bubbles: true, composed: true }));
         await vi.advanceTimersByTimeAsync(100);
       } else if (outcome === 'missing CSS') {
         setQuestion(true);
@@ -1118,7 +1118,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       await vi.advanceTimersByTimeAsync(5000);
       expect(ready).not.toHaveBeenCalledWith(true, expect.any(Function));
       chat.historyReady = true;
-      chat.setAttribute('data-codeflare-history-ready', '');
+      chat.dispatchEvent(new Event('codeflare-transcript-readiness', { bubbles: true, composed: true }));
       await vi.advanceTimersByTimeAsync(100);
       expect(ready).not.toHaveBeenCalledWith(true, expect.any(Function));
       chat.sessionId = new URL(frame.src).searchParams.get('session')!;
@@ -1154,8 +1154,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       expect(ready).not.toHaveBeenCalledWith(true, expect.any(Function));
       const chat = existing ?? mount();
       chat.historyReady = true;
-      chat.setAttribute('data-codeflare-history-ready', '');
-      if (lateRoot) chat.dispatchEvent(new Event('codeflare-transcript-readiness', { bubbles: true, composed: true }));
+      chat.dispatchEvent(new Event('codeflare-transcript-readiness', { bubbles: true, composed: true }));
       await Promise.resolve();
       expect(ready).toHaveBeenLastCalledWith(true, expect.any(Function));
       expect(chatFrame()).toBe(frame);
@@ -1470,9 +1469,9 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       fireEvent.load(frame);
       await vi.advanceTimersByTimeAsync(30_000);
       expect(panel.style.maxHeight).toBe('');
-      // The pinned embedded client reflects this late Lit property update.
+      // No child mutation or load event accompanies this late, empty result.
       chat.historyReady = true;
-      chat.setAttribute('data-codeflare-history-ready', '');
+      chat.dispatchEvent(new Event('codeflare-transcript-readiness', { bubbles: true, composed: true }));
       await Promise.resolve();
       expect(panel.style.maxHeight).toBe('160px');
       expect(chatFrame()).toBe(frame);

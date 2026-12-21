@@ -504,16 +504,10 @@ export function patchPiWebFilesImageOpen(source) {
     + '            <button type="button" class="viewer-action" title=${this.text.messages.t(`openTitle`)}\n'
     + '              @click=${()=>this.codeflareOpenImage(imageUrl,r,this.text.messages.t(`previewFailed`,{path:e.path}))}>${this.text.messages.t(`open`)}</button>\n'
     + '          `):n?S`\n            <a\n              class="viewer-action"';
-  const actionStyle = '      .viewer-action { padding: 3px 8px; font-size: 12px; }';
-  return replaceReviewed(source, [[header, method + header], [viewer, scopedViewer], [open, imageOpen],
-    [actionStyle, actionStyle + '\n      button.viewer-action { cursor: pointer; font-family: inherit; }']]);
+  return replaceReviewed(source, [[header, method + header], [viewer, scopedViewer], [open, imageOpen]]);
 }
 
 const source = readFileSync(path, 'utf8');
-// Empty history can become ready without changing any rendered rows. Let the
-// embedding layout observe the stock Lit property without polling indefinitely.
-const readiness = 'w({type:Boolean})],G.prototype,`historyReady`,void 0)';
-const reflectedReadiness = 'w({type:Boolean,reflect:!0,attribute:`data-codeflare-history-ready`})],G.prototype,`historyReady`,void 0)';
 // Use the original Lit hook. A matching result may precede the dialog
 // closure or arrive later. Hide it on that render, then release the stock
 // outcome through the same callback as an ordinary dismissal.
@@ -528,7 +522,7 @@ const notifyHistory = `super.update(e)}updated(e){
   e.has(\`loadingMore\`)`;
 const chromePatched = [patchPiWebModelPicker, patchPiWebUserText, patchPiWebFilesChevron, patchPiWebStartupDiscovery, patchPiWebStartupReads,
   patchPiWebLiveHistory, patchPiWebSnapshotRecovery, patchPiWebReviewTriage, patchPiWebQuestionnaire, patchPiWebActivityPresentation, patchPiWebNavigationDiagnostics, patchPiWebMessageActions, patchPiWebTodoPopup, patchPiWebPrivateInputRenderer].reduce((asset, patch) => patch(asset), source);
-const patched = replaceReviewed(chromePatched, [[readiness, reflectedReadiness], [updateHistory, notifyHistory]]);
+const patched = replaceReviewed(chromePatched, [[updateHistory, notifyHistory]]);
 function patchPiWebStartupDocument(documentSource) {
   const entrypoints = assetNames.filter(name => /^index-[\w-]+\.js$/.test(name));
   if (entrypoints.length !== 1) throw new Error('Expected one pinned Pi Web document entry');

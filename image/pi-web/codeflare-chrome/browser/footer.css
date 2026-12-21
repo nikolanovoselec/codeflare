@@ -457,6 +457,12 @@
   background-color: rgb(from var(--pi-bg) r g b / 1);
 }
 
+/* Files registers this shadow root with the v5 stylesheet service. */
+:host(pi-web-files-viewer) button.viewer-action {
+  cursor: pointer;
+  font-family: inherit;
+}
+
 /* Vibe has fixed Chat and Files tabs and an independent Sessions picker. */
 :host(app-context-bar) .context-actions,
 :host(app-mobile-main-tabs) [data-navigation-trigger],

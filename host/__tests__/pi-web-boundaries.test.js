@@ -1,0 +1,153 @@
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import test from 'node:test';
+import { clientFragment } from '../__fixtures__/pi-web-patches.mjs';
+
+const local = new URL('../../preseed/agents/pi/node_modules/linkedom/esm/index.js', import.meta.url);
+const { parseHTML } = await import(existsSync(local) ? local.href : '/opt/codeflare/pi-agent/npm/node_modules/linkedom/esm/index.js');
+const location = new URL('https://example.test/api/pi-web/chat/g/7/a/00000000-0000-4000-8000-000000000001/');
+const preview = new URL('api/machines/local/projects/one/workspaces/two/file/preview?path=image.png', location).href;
+
+test('REQ-AGENT-305 AC6: Files Open is scoped, opens only an image and keeps the preview when a tab is blocked', () => {
+  const { document } = parseHTML('<html><head></head><body></body></html>');
+  const popup = { opener: {}, document };
+  let blocked = false, gallery;
+  const context = {
+    location, URL, window: { open: () => blocked ? null : popup },
+    document: { createElement: () => ({ show(items) { gallery = items; } }) },
+    // Collect the rendered button's click handler, not the markup.
+    S: (_, ...values) => values.flat(Infinity).find(value => typeof value === 'function'),
+  };
+  const viewer = clientFragment([
+    'new class { text={messages:{t:key=>key}}; renderRoot={prepend(){}};',
+    'renderViewerHeader(e,t,n){let r=e.path,a=t;Object.assign({},{download:!0});return S`',
+    '      <div class="viewer-header">${n?S`',
+    '            <a',
+    '              class="viewer-action">Open</a>`:null}</div>`}}',
+  ].join('\n'), context, true);
+  const action = url => viewer.renderViewerHeader({ path: '<test>.png', mediaType: 'image' }, url, true);
+  for (const unsafe of [preview.replace('example.test', 'other.test'), preview.replace('/g/7/', '/g/8/'), preview + '&download=1']) {
+    assert.equal(action(unsafe), undefined);
+  }
+  action(preview)();
+  assert.equal(popup.opener, null);
+  assert.equal(document.body.children.length, 1);
+  assert.equal(document.body.querySelector('img').src, preview);
+  assert.equal(document.body.querySelector('img').referrerPolicy, 'no-referrer');
+  blocked = true;
+  action(preview)();
+  assert.equal(gallery[0].src, preview);
+});
+
+test('Navigation diagnostics preserve the original failure, omit private data and throttle duplicate reports', async () => {
+  const reports = [];
+  const error = new Error('private value', { cause: new TypeError('Failed to fetch') });
+  let recovering = false;
+  const port = clientFragment('var _f={load:e=>v(mf(e),hf,{cache:`no-store`})};_f', {
+    location, TypeError, AbortSignal, crypto, mf: path => path, hf: {},
+    v: async () => { if (!recovering) throw error; return 'ready'; },
+    fetch: async (url, init) => { reports.push([url, JSON.parse(init.body)]); throw Error('diagnostic offline'); },
+  });
+  for (let i = 0; i < 2; i++) await assert.rejects(port.load('/private'), actual => actual === error);
+  assert.equal(reports.length, 1);
+  assert.equal(reports[0][0], location.pathname + '_diagnostic');
+  assert.deepEqual(Object.keys(reports[0][1]).sort(), ['operation', 'requestId']);
+  assert.equal(reports[0][1].operation, 'navigation-load');
+  assert.match(reports[0][1].requestId, /^[0-9a-f-]{36}$/);
+  recovering = true;
+  assert.equal(await port.load('/private'), 'ready');
+});
+
+test('First interrupted snapshot signals readiness on recovery, not failure, stale selection or later refresh', () => {
+  let current = false, state = { conversationSync: 'interrupted' };
+  const ready = [];
+  const commit = clientFragment([
+    '(function(e){let t=1,o=7,i,s;',
+    'this.transcripts.historyRevision(t)===o&&this.isCurrentRefreshTarget(e)&&(this.setState({conversationSync:this.sessionConnectionOpen?`checked`:`stale`,conversationRefreshedAt:Date.now()}),i?.(s),this.initialSnapshotReady?.selectionSeq===e.selectionSeq&&this.initialSnapshotReady.complete())',
+    '})',
+  ].join('\n'), { location });
+  const view = { getState: () => state, setState: next => { state = next; }, transcripts: { historyRevision: () => 7 },
+    isCurrentRefreshTarget: () => current, sessionConnectionOpen: true, refreshAvailableThinkingLevels() {},
+    onSelectedSessionReady: result => ready.push(result.session) };
+  const refresh = () => commit.call(view, { machineId: 'local', session: 'selected', selectionSeq: 2 });
+  refresh();
+  assert.deepEqual(ready, []);
+  assert.equal(state.conversationSync, 'interrupted');
+  current = true;
+  refresh(); refresh();
+  assert.deepEqual(ready, ['selected']);
+  assert.equal(state.conversationSync, 'checked');
+});
+
+test('REQ-AGENT-287 AC1: retained empty history compacts from the readiness signal alone after polling ends', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const { fixtureEsbuild } = await import('../__fixtures__/pi-esbuild.mjs');
+  const source = readFileSync(new URL('../../web-ui/src/components/PiWebChat.tsx', import.meta.url), 'utf8');
+  const start = source.indexOf('const watchCompactHistory =');
+  const end = source.indexOf('onCleanup(() => { cancel();', start);
+  const { code } = fixtureEsbuild().esbuild.transformSync(source.slice(start, end), { loader: 'tsx' });
+  const { document, Event, MutationObserver } = parseHTML('<html><body><pi-web-app></pi-web-app></body></html>');
+  const app = document.querySelector('pi-web-app');
+  const shell = app.attachShadow({ mode: 'open' });
+  shell.innerHTML = '<main class="chat-view"><conversation-layout><chat-view></chat-view><div slot="composer"></div><div slot="status"></div></conversation-layout></main>';
+  const frame = { contentDocument: document, isConnected: true, getBoundingClientRect: () => ({ height: 560, width: 360 }) };
+  const chat = Object.assign(shell.querySelector('chat-view'), { historyReady: false, messages: [], messageTotal: 0,
+    getBoundingClientRect: () => ({ height: 400 }) });
+  for (const [slot, size] of [['composer', 100], ['status', 20]]) {
+    Object.defineProperty(shell.querySelector(`[slot="${slot}"]`), 'offsetHeight', { value: size });
+  }
+  let tick, height;
+  const watch = runInNewContext(`let stopCompactWatch,sampleCompactHistory;${code}\n({ watchCompactHistory, dispose:()=>stopCompactWatch() })`, {
+    document, MutationObserver, queueMicrotask, props: { keyboardInset: 0 }, todoNeedsSpace: false,
+    setInterval(fn) { tick = fn; }, clearInterval() { tick = undefined; }, getComputedStyle: () => ({}), compact(size) { height = size; },
+  });
+  watch.watchCompactHistory(frame, document, app);
+  for (let i = 0; i < 50 && tick; i++) tick();
+  assert.equal(tick, undefined);
+  assert.equal(height, undefined);
+  const notify = () => document.dispatchEvent(new Event('codeflare-transcript-readiness'));
+  notify();
+  assert.equal(height, undefined, 'the signal alone cannot assert readiness');
+  chat.historyReady = true;
+  notify();
+  assert.equal(height, 160);
+  watch.dispose();
+  chat.historyReady = false;
+  notify();
+  assert.equal(height, 160, 'retired listeners do not change layout');
+});
+
+test('REQ-AGENT-305 AC6: registered Files styling keeps Open actionable and readable', () => {
+  const { document } = parseHTML('<html><body><pi-web-files-viewer><button class="viewer-action">Open</button></pi-web-files-viewer></body></html>');
+  const style = document.createElement('style');
+  style.textContent = readFileSync(new URL('../../image/pi-web/codeflare-chrome/browser/footer.css', import.meta.url), 'utf8');
+  const open = document.querySelector('button');
+  const applied = {};
+  for (const rule of style.sheet.cssRules) {
+    if (!rule.selectorText?.startsWith(':host(pi-web-files-viewer) ')) continue;
+    if (open.matches(rule.selectorText.replace(':host(pi-web-files-viewer)', 'pi-web-files-viewer'))) Object.assign(applied, rule.style);
+  }
+  assert.equal(applied.cursor, 'pointer');
+  assert.equal(applied['font-family'], 'inherit');
+});
+
+test('REQ-AGENT-315: transient snapshot reconnect stays bounded and cannot follow an obsolete selection', async () => {
+  const delays = [];
+  let selected = true, switchDuringDelay = false;
+  const retry = clientFragment([
+    'var $h=[500,1500,3e3];async function eg(e,t){if(!t())return;let n=0;for(;;){let r;try{r=await e()}catch(e){if(!t())return;let r=$h[n];if(!(e instanceof ie)||r===void 0)throw e;if(await new Promise(e=>{setTimeout(e,r)}),!t())return;n+=1;continue}return t()?r:void 0}}',
+    'eg',
+  ].join('\n'), { ie: class extends Error {}, setTimeout(fn, ms) { delays.push(ms); if (switchDuringDelay) selected = false; fn(); } });
+  const transient = Object.assign(new Error('unavailable'), { name: 'HttpRequestError', status: 503 });
+  const current = () => selected;
+  const fail = async () => { throw transient; };
+  await assert.rejects(retry(fail, current, false), transient);
+  assert.deepEqual(delays, [], 'no standalone HTTP retries');
+  assert.equal(await retry(() => delays.length ? 'ready' : fail(), current, true), 'ready');
+  assert.deepEqual(delays.splice(0), [500]);
+  await assert.rejects(retry(fail, current, true), transient);
+  assert.deepEqual(delays.splice(0), [500, 1500, 3000]);
+  switchDuringDelay = true;
+  assert.equal(await retry(fail, current, true), undefined);
+  assert.deepEqual(delays, [500]);
+});

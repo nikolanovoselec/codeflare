@@ -261,7 +261,7 @@ function StockChatFrame(props: ConversationFeedback & { onConnectionChange?: PiW
   };
 
   const watchCompactHistory = (frame: HTMLIFrameElement, doc: Document, app: StockApp) => {
-    // The embedded client reflects history readiness even when the empty
+    // The embedded client signals history readiness even when the empty
     // transcript has no DOM changes. Brief sampling also covers older frames.
     let checkedChat: StockHistory | null | undefined;
     let observedRoots: ShadowRoot[] = [];
@@ -292,7 +292,6 @@ function StockChatFrame(props: ConversationFeedback & { onConnectionChange?: PiW
         dom.disconnect();
         dom.observe(doc.documentElement, { attributes: true, attributeFilter: ['data-pi-web-loading'] });
         if (app.shadowRoot) dom.observe(app.shadowRoot, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
-        if (chat) dom.observe(chat, { attributes: true, attributeFilter: ['data-codeflare-history-ready'] });
         for (const root of roots) {
           dom.observe(root, { subtree: true, childList: true, ...(root === notifications && { attributeFilter: ['class'] }) });
         }
@@ -363,6 +362,7 @@ function StockChatFrame(props: ConversationFeedback & { onConnectionChange?: PiW
     layout?.observe(frame);
     // Native modal focus changes can happen entirely inside stock shadow roots.
     const modalFocusChanged = () => queueMicrotask(sample);
+    doc.addEventListener('codeflare-transcript-readiness', sample);
     doc.addEventListener('focusin', modalFocusChanged);
     doc.addEventListener('focusout', modalFocusChanged);
     const resampleVisible = () => { if (!document.hidden) sample(); };
@@ -375,6 +375,7 @@ function StockChatFrame(props: ConversationFeedback & { onConnectionChange?: PiW
       stopSampling();
       dom.disconnect();
       layout?.disconnect();
+      doc.removeEventListener('codeflare-transcript-readiness', sample);
       doc.removeEventListener('focusin', modalFocusChanged);
       doc.removeEventListener('focusout', modalFocusChanged);
     };
@@ -579,20 +580,16 @@ function StockChatFrame(props: ConversationFeedback & { onConnectionChange?: PiW
     let styled = !reportsTranscriptReadiness || !doc.fonts || !doc.defaultView;
     let transcriptReady = false;
     let observedShell: ShadowRoot | null = null;
-    let observedChat: StockHistory | null = null;
     const check = () => {
       clearTimeout(timer);
       if (!frame.isConnected || frame.contentDocument !== doc) return;
       if (reportsTranscriptReadiness) {
         const shell = app.shadowRoot;
-        const chat = shell?.querySelector<StockHistory>('main.chat-view > conversation-layout > chat-view') ?? null;
-        if (shell !== observedShell || chat !== observedChat) {
+        if (shell !== observedShell) {
           observer?.disconnect();
           observer?.observe(root, { attributes: true, attributeFilter: ['data-pi-web-loading'] });
           if (shell) observer?.observe(shell, { subtree: true, childList: true });
-          if (chat) observer?.observe(chat, { attributes: true, attributeFilter: ['data-codeflare-history-ready'] });
           observedShell = shell;
-          observedChat = chat;
         }
       }
       // The app may upgrade after load. Subscribe once per stock document.

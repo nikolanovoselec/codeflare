@@ -8,7 +8,7 @@ import { runInNewContext } from 'node:vm';
 const source = readFileSync(new URL('../../image/pi-web/prepare-client.mjs', import.meta.url), 'utf8');
 const declarations = source.slice(source.indexOf('const label ='), source.indexOf('const source = readFileSync(path,'))
   .replaceAll('export function ', 'function ');
-const pipeline = source.slice(source.indexOf('const readiness ='), source.indexOf('function patchPiWebStartupDocument'));
+const pipeline = source.slice(source.indexOf('const updateHistory ='), source.indexOf('function patchPiWebStartupDocument'));
 export function clientFragment(fragment, context, files = false) {
   const emitted = runInNewContext(`${declarations}
     requireReviewedBinding = () => {};
