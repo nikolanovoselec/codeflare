@@ -11,8 +11,10 @@ const PRISTINE_SHA256 = '26609326798012983ee5f7d17ebcc9d754402d1fb951413805e927e
 const PRISTINE = '\n\t\t...initialState(),\n\t\tpaused: false,\n';
 const PAUSED = '\n\t\t...initialState(),\n\t\tpaused: true,\n';
 const CONTINUE = 'content: decision.hint ? MARKER_BODY_HINT : MARKER_BODY,';
-const REVIEW_WAIT = 'Immediately implement and test ready, authorized tasks in isolation while review or CI runs. Keep the reviewed checkout clean through triage and acknowledgement. Only if no work can proceed and you are waiting on PR reviewers or exact-head CI already started, call todo_loop_block once with the pending work and end the turn. Wait for the next completion notification or human reply. Do not poll, relaunch, or post an unchanged status.';
-const CONTINUE_WITH_REVIEW_WAIT = `content: (decision.hint ? MARKER_BODY_HINT : MARKER_BODY) + ${JSON.stringify(' ' + REVIEW_WAIT)},`;
+// Give the same wait instruction on every continuation, including the stock hint round.
+const GUIDANCE = 'During review or CI, implement and test in isolation immediately. Keep the reviewed checkout clean through triage and acknowledgement. Do not poll or relaunch.'
+  + ' Continue ready, authorized work. If nothing can proceed without human input, approval, or an external event, call todo_loop_block once and end the turn. Never repeat a request, reminder, or unchanged status. Resume only on a reply or completion notification.';
+const CONTINUE_WITH_GUIDANCE = `content: MARKER_BODY + ${JSON.stringify(' ' + GUIDANCE)},`;
 
 const LOOP_HOOK = `
 	let reportedState: string | undefined;
@@ -53,7 +55,7 @@ const REPLACEMENTS = [
   ['\n\t\t\tif (command === "reset")', '\n\t\t\treportWorkflowState(ctx);\n\t\t\tif (command === "reset")'],
   ['pi.on("turn_end", async (event: any, ctx: SessionContext) => {\n\t\tif (isDisabled(ctx) || state.paused)',
     'pi.on("turn_end", async (event: any, ctx: SessionContext) => {\n\t\tconst disabled = isDisabled(ctx);\n\t\treportWorkflowState(ctx, disabled);\n\t\tif (disabled || state.paused)'],
-  [CONTINUE, CONTINUE_WITH_REVIEW_WAIT],
+  [CONTINUE, CONTINUE_WITH_GUIDANCE],
   ['Say what you are waiting for: the human sees it, and the loop resumes when they reply or when that work wakes you.',
     'Call alone as your final action, after all progress reports. The user sees the reason; do not repeat it in chat. Resume on reply or completion.'],
   [WAIT_SNAPSHOT, STANDALONE_WAIT],

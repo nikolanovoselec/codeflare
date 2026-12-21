@@ -4174,6 +4174,15 @@ catch (error) {
   settingsMissing = true;
 }
 if (!settings || typeof settings !== 'object' || Array.isArray(settings)) process.exit(1);
+// Register the image-owned palette without replacing a user's theme or theme pair.
+if (process.env.CODEFLARE_TERMINAL_MODE !== 'herdr') {
+  const palette = '/opt/codeflare/pi-agent/Codeflare.json';
+  const themes = settings.themes ?? [];
+  if (Array.isArray(themes)) {
+    if (!themes.includes(palette)) settings.themes = [...themes, palette];
+    settings.theme ??= 'Codeflare';
+  }
+}
 const existing = Array.isArray(settings.packages) ? settings.packages : [];
 const byName = new Map();
 for (const spec of existing) {

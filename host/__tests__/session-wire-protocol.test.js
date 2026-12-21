@@ -152,7 +152,7 @@ async function listenOnLoopback(t, server) {
     'X-Forwarded-Proto': 'http', 'X-Codeflare-Pi-Generation': '7' } };
 }
 
-it('REQ-AGENT-317/334: only the requesting v2 socket sees corrections; changed reasons invalidate and replacement revokes', { timeout: 5000 }, async t => {
+it('REQ-AGENT-317/334: only the requesting v2 socket sees live corrections and replacement revokes', { timeout: 5000 }, async t => {
   const session = new Session('workspace-1');
   const flags = { loop: 'enabled', goal: 'none', todo: 'active', running: 1, queued: 0 };
   const task = { id: 1, subject: 'Publish', status: 'pending', blockedBy: [] };
@@ -188,21 +188,42 @@ it('REQ-AGENT-317/334: only the requesting v2 socket sees corrections; changed r
   const open = async (client, requestId, tasks) => {
     const reply = read(client);
     client.send(JSON.stringify({ type: 'todo-open', requestId }));
-    assert.deepEqual(await reply, { type: 'todo-list', requestId, revision: 'r1', tasks });
+    assert.deepEqual(await reply, { type: 'todo-list', requestId, revision: report.todoView.revision, tasks });
   };
   await open(legacy, 'old', [task]);
   await open(current, 'new', report.todoView.tasks);
   report.todoView.revision = 'r2';
   report.todoView.tasks[0].reason = 'New evidence needed';
   report.flags.queued = 1;
-  const frames = Promise.all([read(current), read(legacy), read(peer)]);
+  const updates = [], otherLists = [];
+  current.on('message', data => updates.push(JSON.parse(data)));
+  for (const client of [legacy, peer]) client.on('message', data => {
+    const message = JSON.parse(data);
+    if (message.type === 'todo-list') otherLists.push(message);
+  });
+  const frames = Promise.all([read(legacy), read(peer)]);
   changed();
-  assert.deepEqual(await frames, [{ type: 'todo-invalidated', requestId: 'new' },
-    { type: 'workflow-state', ...flags, queued: 1 }, { type: 'workflow-state', ...report.flags }]);
+  const barrier = once(current, 'pong', { signal: AbortSignal.timeout(2000) });
+  current.ping();
+  await barrier;
+  assert.deepEqual(await frames, [{ type: 'workflow-state', ...flags, queued: 1 }, { type: 'workflow-state', ...report.flags }]);
+  assert.deepEqual(updates, [{ type: 'workflow-state', ...report.flags },
+    { type: 'todo-list', requestId: 'new', revision: 'r2', tasks: report.todoView.tasks }]);
+  report.todoView = { ...report.todoView, revision: 'r3', tasks: [task] };
+  const correctionRemoved = read(current);
+  changed();
+  assert.deepEqual(await correctionRemoved, { type: 'todo-list', requestId: 'new', revision: 'r3', tasks: [task] });
+  report.todoView = { revision: 'r4', branchEpoch: 'branch', tasks: null };
+  const invalidated = Promise.all([read(current), read(legacy)]);
+  changed();
+  assert.deepEqual(await invalidated, ['new', 'old'].map(requestId => ({ type: 'todo-invalidated', requestId })));
+  report.todoView = { revision: 'r5', branchEpoch: 'branch', tasks: [task] };
+  await open(current, 'restored', [task]);
   const closed = Promise.all([legacy, current, peer].map(socket => once(socket, 'close')));
   runtime.attachment = 'replacement';
   changed();
   await closed;
+  assert.deepEqual(otherLists, [], 'validation-only changes never send tasks to legacy or unopened sockets');
 });
 
 async function pendingTodoRefresh(t) {
@@ -568,15 +589,14 @@ it('recovers passive reads and sends writer requests once on a fresh socket', { 
     operation: 'POST', kind: 'stop', stage: 'stock-response', cause: 'http-status', status: 409, rootCause: 'unknown' });
 });
 
-it('REQ-AGENT-353 AC6: Chat pause cancels pending activation before a late repair', async t => {
-  const { fixture, create } = await import('../__fixtures__/pi-todo-validator.mjs');
+it('REQ-AGENT-353 AC6: Chat enables plain tasks immediately and pause survives later edits', async t => {
+  const { fixture } = await import('../__fixtures__/pi-todo-validator.mjs');
   const h = await fixture(t);
-  await h.call({ action: 'create', subject: 'Missing declaration' });
+  await h.call({ action: 'create', subject: 'Check the mobile layout' });
   const session = new Session('workspace-1');
   const { runtime, proxy, app } = attentionProxy(session, {
     workflowState() {
-      const { state, repairing } = h.states.at(-1);
-      return { flags: { validator: state, validatorRepairPending: repairing } };
+      return { flags: { validator: h.states.at(-1).state } };
     },
   });
   t.after(async () => { session.kill(); await proxy.close(); });
@@ -604,10 +624,12 @@ it('REQ-AGENT-353 AC6: Chat pause cancels pending activation before a late repai
   };
   assert.equal(await send('pause'), 409);
   assert.equal(await send('resume'), 200);
-  assert.equal(h.states.at(-1).state, 'paused');
+  assert.equal(h.states.at(-1).state, 'enabled');
+  assert.deepEqual(h.messages, []);
+  assert.equal(await send('resume'), 409);
   assert.equal(await send('pause'), 200);
   assert.equal(await send('pause'), 409);
-  await h.call({ action: 'update', id: 1, metadata: create.metadata });
+  await h.call({ action: 'update', id: 1, description: 'Check narrow widths' });
   assert.equal(h.states.at(-1).state, 'paused');
 });
 
@@ -1139,4 +1161,19 @@ describe('REQ-TERM-019 AC1: host-originated control frames are typed JSON', () =
 
     session.kill();
   });
+});
+
+it('REQ-TERM-054: restore the latest Classic theme choice on attachment', async t => {
+  const session = new Session('1', 'Pi');
+  session.start();
+  t.after(() => session.kill());
+  for (const choice of ['1', '0']) {
+    const signal = `\x1b]6973;${choice}\x07`;
+    await new Promise(resolve => session.headlessTerminal.write(signal + 'prompt', resolve));
+    const ws = createWs();
+    session.attach(ws);
+    const restored = ws.sent.map(frame => JSON.parse(frame)).find(message => message.type === 'restore');
+    assert.ok(restored.state.includes(signal));
+    assert.ok(!restored.state.includes(`\x1b]6973;${choice === '1' ? '0' : '1'}\x07`));
+  }
 });

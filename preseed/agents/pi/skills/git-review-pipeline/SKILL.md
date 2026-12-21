@@ -49,4 +49,4 @@ CI remains independent. Push or PR-create context may add one exact-head monitor
 
 ## Branch protection
 
-The expected route is `feature -> develop -> main`. Protect `main` with PR and required-CI rules. Changing branch protection requires user approval.
+After a feature lands, continue release fixes on the active promotion head, not a new feature branch. Protect `main` with PR and required-CI rules. Changing branch protection requires user approval.

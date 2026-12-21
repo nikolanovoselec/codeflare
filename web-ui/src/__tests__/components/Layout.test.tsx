@@ -85,6 +85,7 @@ vi.mock('../../components/Header', async importOriginal => {
     return (
       <header data-testid="header">
         <button onClick={props.onLogoClick}>Dashboard</button>
+        <button onClick={event => props.onStoragePanelToggle(event.currentTarget)}>Storage</button>
         <Show when={props.workspaceMode}>{mode => <PiWorkspaceMode {...mode()} presentation="text" />}</Show>
       </header>
     );
@@ -122,7 +123,7 @@ vi.mock('../../components/SettingsPanel', async importOriginal => {
 vi.mock('../../components/StoragePanel', () => ({
   default: (props: any) => {
     (window as any).__storagePanelProps = props;
-    return <div data-testid="storage-panel" />;
+    return <div data-testid="storage-panel" role="dialog" aria-label="Storage Browser" hidden={!props.isOpen} />;
   }
 }));
 
@@ -2621,6 +2622,19 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       await waitFor(() => expect(window.location.pathname).toBe('/app/'));
       expect(mockActiveSessionId).toBeNull();
       expect((await import('../../stores/session')).sessionStore.startSession).not.toHaveBeenCalled();
+    });
+
+    it('REQ-STOR-266: returning to Dashboard via history dismisses session Storage', async () => {
+      const id = 'abcdef0123456789';
+      mockSessions = [createMockSession({ id, status: 'running' })];
+      window.history.replaceState(null, '', `/app/session/${id}`);
+      render(() => <Layout />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Storage' }));
+      expect(screen.getByRole('dialog', { name: 'Storage Browser' })).toBeVisible();
+      window.history.replaceState(null, '', '/app/');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Storage' })).not.toBeInTheDocument());
+      expect(screen.queryByRole('dialog', { name: 'Storage Browser' })).not.toBeInTheDocument();
     });
 
     it('updates the canonical pathname when dashboard selection opens a session and when logo returns', async () => {

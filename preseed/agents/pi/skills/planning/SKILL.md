@@ -76,21 +76,19 @@ Size tasks by meaningful deliverables, not arbitrary time estimates, every file,
 
 ### Plan for task validation (Default and Advanced)
 
-Make each Todo readable without the conversation. State the current outcome, decisions, exclusions, relevant plan sections and ACs, edge cases, artifacts and permitted checks. Fold corrections into that task; give independent additions their own IDs. Choose proof of the outcome: review an outline against its sources, not its formatting. Preserve mandated checks. Never invent proof or copy chat history.
+Plan one independent outcome per Todo. Include the requested behavior, applicable constraints and exclusions, approved decisions and relevant plan headings. Keep necessary tests and documentation with their owner. Separate unrelated behaviors and make release gates depend on them instead of rechecking the entire release.
 
-Plan implementation so it can pass validation before the first push. For each task, identify a meaningful local check and readable artifacts. Verify the runner and dependencies are available here. Keep remote review, CI and rollout checks in the delivery workflow, never in Validator criteria, including for delivery itself. Local acceptance does not prove shipment.
-
-Use the [Todo contract](../rpiv-todo/SKILL.md#validator-in-default-and-advanced) for authorized tasks, including batches. Standalone work needs no plan. Planning never enables Validator, Loop or Goal. Provisional completion is not approval.
+[Validator](../rpiv-todo/SKILL.md#validator-in-default-and-advanced) checks for drift, scope expansion and overengineering. It takes no evidence declaration. Plan appropriate verification separately: identify feasible checks, respect local runner limits, and keep CI, PR review and rollout decisions in the delivery workflow. Neither planning nor validation grants permission or proves shipment.
 
 ## 4. Self-review, then stage TODOs
 
 Check the plan against the request/spec: every requested outcome has a task/test; every planned behavior is requested or necessary; no weak security workaround, invented fact, duplicate subsystem, signature mismatch or unowned verification gap. Check the important failure cases implied by the feature rather than manufacturing a fixed quota of risks. Cut prose that decides nothing. Use `advisor` only when the user explicitly requests advisor in the current message; do not create a mandatory review ceremony or suggest it as an automatic planning step.
 
-Once the plan is accepted, or the user asks for implementation tasks, use the exposed `todo` tool for pending tasks and genuine `blockedBy` dependencies. Read `../rpiv-todo/SKILL.md` if not already loaded. List first. Reuse related tasks, preserve unrelated work and avoid duplicates. While Validator is active, create new outcomes but ask the user to pause before revising existing definitions.
+Once the plan is accepted, or the user asks for implementation tasks, use the exposed `todo` tool for pending tasks and genuine `blockedBy` dependencies. Read `../rpiv-todo/SKILL.md` if not already loaded. List first. Reuse related tasks, preserve unrelated work and avoid duplicates. With Validator active, keep definitions locked. Use standalone `addBlockedBy` for new prerequisites. Record changes in scope as separate work.
 
 - For tasks derived from an existing Vault plan, follow the Todo skill's **Vault-plan task contract**; it owns the reference format and start/resume rereading procedure. Keep only task-specific action/acceptance context in descriptions rather than copying the plan. Record returned TODO IDs in the plan.
 - Create prerequisites first. After each creation, follow [Every task addition](../rpiv-todo/SKILL.md#every-task-addition) to update and verify both directions, including existing dependents. Never guess sibling IDs.
-- Leave implementation tasks pending until authorized. During execution keep at most one task `in_progress`, submit each completion immediately when verified, and reconcile plan/TODO state after material changes. If Validator is on, wait for acceptance before advancing and retain the evidence; on reopen reread the task and named passages before resuming. Saving a plan does not complete implementation tasks.
+- Leave implementation tasks pending until authorized. During execution keep at most one task `in_progress`, submit each completion immediately when verified, and reconcile plan/TODO state after material changes. If Validator is on, wait for the intent verdict before advancing; on reopen reread the task and named passages before resuming. Saving a plan does not complete implementation tasks.
 
 If the user requested plan-only, do not start execution, create unrelated tasks or manufacture an execution method. Reuse the approved workflow rather than asking the same preferences again.
 

@@ -53,7 +53,7 @@ try {
     copyFileSync(new URL('prepare-client.mjs', image), join(fixture, 'prepare-client.mjs'));
     writeFileSync(bundle, source);
     const result = spawnSync(process.execPath, [fileURLToPath(new URL('./prepare-pi-web-candidate.mjs', import.meta.url)),
-      manifest.version, candidate], { cwd: fixture, encoding: 'utf8' });
+      manifest.version, candidate, '--prepare-only'], { cwd: fixture, encoding: 'utf8' });
     if (result.error) throw result.error;
     if (source === pristine) {
       assert.equal(result.status, 0, result.stderr);

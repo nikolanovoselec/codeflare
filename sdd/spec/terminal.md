@@ -961,6 +961,33 @@ None.
 
 ---
 
+### REQ-TERM-054: Classic Pi theme
+
+**Intent:** Distinguish submitted messages and tool results without hiding the workspace gradient.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Classic Pi defaults to Codeflare when no theme is set. Restarts preserve saved choices, including automatic light/dark pairs. <!-- @impl: entrypoint.sh::configure_pi_packages_and_review_inventory --> <!-- @test: host/__tests__/pi-classic-theme.test.js (REQ-TERM-054: Classic defaults to Codeflare without resetting a saved Pi selection) -->
+2. Reconnecting restores the active theme. <!-- @impl: host/src/session.ts::attach --> <!-- @test: host/__tests__/session-wire-protocol.test.js (REQ-TERM-054: restore the latest Classic theme choice on attachment) -->
+3. In Codeflare, submitted user prompts use the active accent as a 30% transparent background. <!-- @impl: web-ui/src/lib/terminal-theme.ts::attachClassicTheme --> <!-- @impl: preseed/agents/pi/extensions/startup-header.ts::reportClassicTheme --> <!-- @impl: web-ui/src/hooks/useTerminal.ts::useTerminal --> <!-- @impl: image/pi-classic-theme.mjs::classicTheme --> <!-- @impl: web-ui/src/styles/terminal.css::.terminal-container--pi --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyClassicTheme) --> <!-- @test: host/__tests__/pi-classic-theme.test.js (REQ-TERM-054: Pi loads four distinct Classic fills and keeps the remaining system colors) -->
+4. In Codeflare, pending, successful and failed tool backgrounds retain their neutral, green and red hues at 30% transparency. <!-- @impl: web-ui/src/lib/terminal-theme.ts::attachClassicTheme --> <!-- @impl: preseed/agents/pi/extensions/startup-header.ts::reportClassicTheme --> <!-- @impl: web-ui/src/hooks/useTerminal.ts::useTerminal --> <!-- @impl: image/pi-classic-theme.mjs::classicTheme --> <!-- @impl: web-ui/src/styles/terminal.css::.terminal-container--pi --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyClassicTheme) -->
+5. Other Pi colors stay unchanged. <!-- @impl: image/pi-classic-theme.mjs::classicTheme --> <!-- @test: host/__tests__/pi-classic-theme.test.js (REQ-TERM-054: Pi loads four distinct Classic fills and keeps the remaining system colors) -->
+6. In Open TUI and Pi’s built-in fallback, switching to or from Codeflare immediately applies the selected theme’s backgrounds without restarting Pi. <!-- @impl: preseed/agents/pi/extensions/startup-header.ts::reportClassicTheme --> <!-- @impl: web-ui/src/lib/terminal-theme.ts::attachClassicTheme --> <!-- @test: host/__tests__/pi-classic-theme.test.js (REQ-TERM-054: Pi loads four distinct Classic fills and keeps the remaining system colors) -->
+
+**Constraints:** Only the primary Classic Pi pane applies the tints, leaving Vibe unchanged.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-TERM-016](#req-term-016-terminal-pane-reconnect-and-resize-authority)
+
+**Verification:** Automated: [Pi settings and colors](../../host/__tests__/pi-classic-theme.test.js), [Session restore](../../host/__tests__/session-wire-protocol.test.js), [Chromium rendering](../../scripts/ci/smoke-pi-web-system-rows.mjs).
+
+**Status:** Implemented
+
+---
+
 ### REQ-TERM-016: Terminal Pane Reconnect and Resize Authority
 
 **Intent:** Visible panes reconnect within the current workspace without disrupting another browser’s resize ownership or allowing stale cleanup to close the newer connection. Connection ownership by visibility is defined in [REQ-TERM-011](#req-term-011-visible-terminal-panes-own-websocket-connections).
@@ -981,7 +1008,8 @@ None.
 
 - Above 640 CSS px, single Code (header, tabs and terminal) matches [populated Vibe](agents.md#req-agent-287-empty-and-restored-vibe-layout). <!-- @impl: web-ui/src/styles/pi-web-chat.css::.layout-workspace--framed --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyCodeFrame) -->
 - Match [tablet Chat](agents.md#req-agent-292-tablet-chat-keyboard-fit): halve the top gutter respecting safe areas, fit above the keyboard up to the frame cap without double clearance, and recenter on close. <!-- @impl: web-ui/src/styles/pi-web-chat.css::.layout-workspace--framed[data-workspace-keyboard='open'] --> <!-- @impl: web-ui/src/components/Layout.tsx::workspaceKeyboardInset --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyCodeFrame) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (REQ-TERM-016: fits tablet Code to the keyboard and recenters on close) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
-- Only the primary Classic Pi terminal’s default background reveals the gradient; text, cursor, selection and explicit backgrounds stay opaque. <!-- @impl: web-ui/src/hooks/useTerminal.ts::useTerminal --> <!-- @test: web-ui/src/__tests__/components/Terminal.test.tsx (REQ-TERM-016: only the primary Classic Pi terminal has a transparent base) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+- Only the primary Classic Pi terminal base is fully transparent. <!-- @impl: web-ui/src/hooks/useTerminal.ts::useTerminal --> <!-- @test: web-ui/src/__tests__/components/Terminal.test.tsx (REQ-TERM-016: only the primary Classic Pi terminal has a transparent base) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+- Text, cursor, selection and explicit backgrounds stay opaque except [Codeflare fills](#req-term-054-classic-pi-theme). <!-- @impl: web-ui/src/styles/terminal.css::.terminal-container--pi --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyClassicTheme) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 - Fit the grid without shrinking [branded type](setup.md#req-setup-037-workspace-ui-scale). <!-- @impl: web-ui/src/hooks/useTerminal.ts::useTerminal --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 - Above phone width, restore the frame on returning to untiled Code; pickers and extra tabs never expand it. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (REQ-TERM-016: restores the single Code frame after tiling and MultiView) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 - Phones, active MultiView and active Classic tiling fill the workspace. <!-- @impl: web-ui/src/lib/session-presentation.ts::usesCodeFrame --> <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @impl: web-ui/src/styles/pi-web-chat.css::.layout-workspace--framed --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyCodeFrame) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->

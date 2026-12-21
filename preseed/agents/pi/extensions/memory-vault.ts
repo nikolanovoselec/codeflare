@@ -142,18 +142,12 @@ function ensureDirs(paths: MemoryVaultPaths): void {
   mkdirSync(join(paths.vaultRoot, "graphify-out"), { recursive: true });
 }
 
-function isChildSession(ctx: any): boolean {
+function isChildSession(ctx: any, history = () => readSessionHistory(ctx)): boolean {
   try {
     const header = ctx?.sessionManager?.getHeader?.();
     if (header) return isChildSessionHeader(header);
   } catch { /* fall through to persisted header */ }
-  try {
-    const sessionFile = ctx?.sessionManager?.getSessionFile?.();
-    if (!sessionFile || !existsSync(sessionFile)) return false;
-    return isChildSessionFirstLine(readFileSync(sessionFile, "utf8").split("\n", 1)[0]);
-  } catch {
-    return false;
-  }
+  return isChildSessionFirstLine(history().split("\n", 1)[0]);
 }
 
 function counterPath(paths: MemoryVaultPaths, session: string): string {
@@ -328,13 +322,17 @@ function damagedVaultOwner(paths: MemoryVaultPaths, pointer: ActiveExtractionReq
   return { pointer, request: owner, executionPath, damagedSnapshot: JSON.stringify(snapshot) };
 }
 
-function readSessionEntries(ctx: any): any[] {
+function readSessionHistory(ctx: any): string {
   try {
     const sessionFile = ctx?.sessionManager?.getSessionFile?.();
-    return sessionFile && existsSync(sessionFile) ? parseSessionEntries(readFileSync(sessionFile, "utf8")) : [];
+    return sessionFile ? readFileSync(sessionFile, "utf8") : "";
   } catch {
-    return [];
+    return "";
   }
+}
+
+function readSessionEntries(ctx: any): any[] {
+  return parseSessionEntries(readSessionHistory(ctx));
 }
 
 function sessionMessages(entries: any[]): any[] {
@@ -1194,9 +1192,9 @@ export function registerMemoryVault(pi: MemoryVaultPi, dependencies: MemoryVault
       aliasServicedWindow(session, before, retainedCount + before.promptCount - after.promptCount, after, retainedCount);
     } };
   });
-  const cancelTrimming = () => {
+  const cancelTrimming = (abortedTurn?: Parameters<typeof trimming.cancel>[0]) => {
     trimCheckpoint = undefined;
-    trimming.cancel();
+    trimming.cancel(abortedTurn);
   };
   const resetSessionTrimming = () => {
     translatedCapture = undefined;
@@ -1224,14 +1222,14 @@ export function registerMemoryVault(pi: MemoryVaultPi, dependencies: MemoryVault
     }
   });
 
-  const reconcileEligibility = (ctx: any, prompt?: string) => {
-    if (isChildSession(ctx)) return;
+  const reconcileEligibility = (ctx: any, prompt?: string, snapshot?: any[]) => {
+    if (!snapshot && isChildSession(ctx)) return;
     // A rename may precede asynchronous readback. Do not stage a recovery capture
     // in that short window; the existing next owner boundary reconciles it.
     if (trimCheckpoint?.owner.sessionId === sessionId(ctx)
       && trimCheckpoint.owner.file === ctx.sessionManager.getSessionFile()) return;
     ensureDirs(paths);
-    const entries = readSessionEntries(ctx);
+    const entries = snapshot ?? readSessionEntries(ctx);
     const session = sessionId(ctx);
     if (rejected.retry?.()) delete rejected.retry;
     refreshPendingVaultRequest(paths, dependencies, entries, session, ctx);
@@ -1333,9 +1331,11 @@ export function registerMemoryVault(pi: MemoryVaultPi, dependencies: MemoryVault
   pi.on("before_agent_start", (event, ctx) => reconcileEligibility(ctx, String(event?.prompt ?? "")));
 
   const advanceExtraction = (ctx: any) => {
-    if (isChildSession(ctx)) return;
+    // Only the persisted-header fallback needs the history before the child guard.
+    let persisted: string | undefined;
+    if (isChildSession(ctx, () => (persisted = readSessionHistory(ctx)))) return;
     ensureDirs(paths);
-    const entries = readSessionEntries(ctx);
+    const entries = parseSessionEntries(persisted ?? readSessionHistory(ctx));
     const session = sessionId(ctx);
     const beforeTranslation = translatedCapture ? committedMemoryProgress(paths, session) : undefined;
     const translatedSuccess = finalizeMemorySuccess(paths, dependencies, entries, session, translatedCapture);
@@ -1349,7 +1349,8 @@ export function registerMemoryVault(pi: MemoryVaultPi, dependencies: MemoryVault
     }
     // Queued real prompts may cross a boundary inside the current agent run.
     // Reconcile at the existing completed-turn/settlement owner, without a new wakeup.
-    reconcileEligibility(ctx);
+    // Finalization and eligibility share this boundary only. The next event reads fresh history.
+    reconcileEligibility(ctx, undefined, entries);
     const memory = readActiveMemoryRequest(paths, session)?.request;
     const activeVault = readActiveVaultRequest(paths);
     const vault = !activeVault?.request.ownerSessionId || activeVault.request.ownerSessionId === session
@@ -1359,12 +1360,12 @@ export function registerMemoryVault(pi: MemoryVaultPi, dependencies: MemoryVault
   };
   pi.on("turn_end", (event, ctx) => {
     const message = event.message;
-    if (event.outcome === "aborted" || ctx.signal?.aborted) { cancelTrimming(); return; }
+    if (event.outcome === "aborted" || ctx.signal?.aborted) { cancelTrimming(ctx); return; }
     if (message?.role !== "assistant" || message.stopReason !== "stop"
       || !Array.isArray(message.content) || message.content.some((block: any) => block.type === "toolCall")) return;
     advanceExtraction(ctx);
   });
-  pi.on("agent_settled", (event, ctx) => { if (event?.aborted || ctx.signal?.aborted) cancelTrimming(); else advanceExtraction(ctx); });
+  pi.on("agent_settled", (event, ctx) => { if (event?.aborted || ctx.signal?.aborted) cancelTrimming(ctx); else advanceExtraction(ctx); });
 }
 
 export default function memoryVault(pi: ExtensionAPI): void {

@@ -124,6 +124,8 @@ export class Session {
   private readonly attentionClients = new Set<WebSocket>();
   private readonly agentEventQueue: AgentEventQueue;
 
+  private classicTheme: boolean | undefined;
+
   // Injected dependencies
   private readonly _tabConfigMap: TabConfigMap;
   private readonly _terminalCommand: string;
@@ -142,6 +144,11 @@ export class Session {
     this.ptyProcess = null;
     this.clients = new Set();
     this.headlessTerminal = new HeadlessTerminal({ cols: 80, rows: 24, scrollback: 1000, allowProposedApi: true });
+    // SerializeAddon preserves SGR cells, but not the Classic theme opt-in.
+    this.headlessTerminal.parser.registerOscHandler(6973, data => {
+      if (data === '1' || data === '0') this.classicTheme = data === '1';
+      return true;
+    });
     this.serializeAddon = new SerializeAddon();
     this.headlessTerminal.loadAddon(this.serializeAddon);
     this.createdAt = new Date().toISOString();
@@ -335,6 +342,7 @@ export class Session {
     }
 
     let state = this.serializeAddon.serialize();
+    if (this.classicTheme !== undefined) state = `\x1b]6973;${Number(this.classicTheme)}\x07` + state;
     // SerializeAddon 0.14 omits mouse encoding. A browser reset otherwise turns
     // restored fullscreen wheels into onBinary reports instead of forwarded
     // onData input. Read the authoritative xterm/headless 6.0 mouse state; do

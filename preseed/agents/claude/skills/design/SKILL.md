@@ -5,6 +5,8 @@ description: "Route visual work by work mode, purpose, platform, and available d
 
 # Design router
 
+For a new website or app, return to `ship` if the brief and delivery choices are unresolved. Do not start design during a discovery-only interview.
+
 Classify, dispatch, and stop. Do not perform owner methodology here.
 
 ## Classify the request

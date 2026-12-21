@@ -90,16 +90,16 @@
   background-color: rgb(from color-mix(in srgb, var(--pi-bg), var(--pi-text) 8%) r g b / .9);
 }
 
-/* The status and Events are siblings. Never frame their shared tool shell as a reply. */
+/* Only confirmed workflow outcomes are visible as replies. */
 :host(chat-view) article[data-speaker="assistant"]:not(:has(formatted-text.codeflare-questionnaire)),
 :host(pi-web-transcript-renderer) .codeflare-workflow-result {
   --ui-transcript-bg: transparent;
   border-left: var(--codeflare-speaker-edge, 4px) solid #818181;
 }
 
-:host(pi-web-transcript-renderer) .controls:has(~ .codeflare-workflow-event),
-:host-context(html[data-codeflare-events-hidden]) .codeflare-event-only,
-:host-context(html[data-codeflare-events-hidden]) article.tool-execution-shell:not(:has(> :not(.codeflare-event-only))) {
+:host(pi-web-transcript-renderer) .controls:has(~ :is(.codeflare-workflow-result, .codeflare-workflow-silent)),
+:host(chat-view) .codeflare-silent-renderer,
+:host(chat-view) article.tool-execution-shell:not(:has(> :not(.codeflare-silent-renderer))) {
   display: none;
 }
 
@@ -139,6 +139,8 @@
   margin-block-start: 0;
 }
 
+/* Adjacent prompts must not compress when unrelated Events become visible. */
+:host-context(html[data-codeflare-vibe-events]) .chat > article[data-speaker] + article[data-codeflare-after-user-row],
 :host-context(html[data-codeflare-vibe-events][data-codeflare-events-hidden]) .chat > article[data-codeflare-after-user-row] {
   margin-block-start: 3px;
 }
@@ -160,8 +162,7 @@
   font-style: normal;
 }
 
-:host(chat-view) details.event-group,
-:host(pi-web-transcript-renderer) details.codeflare-workflow-event {
+:host(chat-view) details.event-group {
   --ui-activity-edge-width: 0px;
   --ui-transcript-bg: var(--pi-bg-overlay);
   --ui-transcript-heading-bg: var(--pi-bg-overlay);
@@ -330,10 +331,21 @@
   display: none;
 }
 
+/* Keep only the question visible while the next response is in transit. */
+:host(chat-view) .codeflare-question-handoff {
+  box-sizing: border-box;
+  overflow: hidden;
+  padding: 12px 16px;
+  font: 400 14px/1.4 var(--pi-font);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+:host(chat-view) .codeflare-question-handoff,
 :host(extension-dialog-card) .open-card[data-codeflare-questionnaire] {
   background: var(--pi-chat-user-bg, color-mix(in srgb, var(--pi-accent) 6%, var(--pi-bg)));
   border: 0;
-  border-right: 4px solid var(--codeflare-prompt-focus, var(--pi-accent));
+  border-right: var(--codeflare-speaker-edge, 4px) solid var(--codeflare-prompt-focus, var(--pi-accent));
   border-radius: 0;
   color: var(--pi-text);
   text-align: right;
@@ -432,9 +444,20 @@
   border-color: var(--codeflare-prompt-focus, var(--pi-accent));
 }
 
-/* Size long input questions against the actual Chat viewport, including keyboard resize. */
-:host(chat-view) .chat:has(> .codeflare-dialog-region > [data-codeflare-questionnaire-input]) {
+/* Bound both steps to Chat so a tall choice list cannot steal live follow. */
+:host(chat-view) .chat:has(> [data-codeflare-questionnaire-input], > [data-codeflare-questionnaire-choices]) {
   container-type: size;
+}
+
+:host(extension-dialog-card[data-codeflare-questionnaire-choices]) .open-card {
+  box-sizing: border-box;
+  max-block-size: calc(100cqb - 14px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+:host(extension-dialog-card[data-codeflare-questionnaire-choices]) .open-card .card-header {
+  position: static;
 }
 
 :host(extension-dialog-card[data-codeflare-questionnaire-input]) .open-card {
@@ -455,17 +478,10 @@
   background-color: rgb(from var(--pi-bg) r g b / 1);
 }
 
-/* Fade the question, but keep the active answer field legible from first paint. */
-@media (prefers-reduced-motion: no-preference) {
-  :host(extension-dialog-card) .open-card:not(:has(.dialog-input-form)),
-  :host(extension-dialog-card) .open-card:has(.dialog-input-form) .card-header {
-    animation: codeflare-question-in 1s ease-in both;
-  }
-}
-
-@keyframes codeflare-question-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
+/* Files registers this shadow root with the v5 stylesheet service. */
+:host(pi-web-files-viewer) button.viewer-action {
+  cursor: pointer;
+  font-family: inherit;
 }
 
 /* Vibe has fixed Chat and Files tabs and an independent Sessions picker. */
@@ -623,6 +639,8 @@
   min-block-size: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* Task IDs, not browser-selected descendants, anchor live edits. */
+  overflow-anchor: none;
 }
 :host(prompt-editor) .codeflare-todo-row {
   display: flex;

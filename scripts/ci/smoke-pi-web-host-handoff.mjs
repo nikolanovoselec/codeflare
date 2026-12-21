@@ -960,17 +960,15 @@ export default function (pi) {
         const branchReply = workflowFrame(client);
         client.send(JSON.stringify({ type: 'todo-open', requestId: 'fixture-new-branch' }));
         assert.deepEqual(await branchReply, { ...view, requestId: 'fixture-new-branch', revision: branchView.revision });
-        const invalidated = workflowFrame(client);
+        const updated = workflowFrame(client);
         const nextTasks = [{ id: 2, subject: 'Updated branch task', status: 'pending', blockedBy: [] }];
         const changedView = { ...branchView, revision: randomUUID(), tasks: nextTasks };
         writeFileSync(`${file}.tmp`, JSON.stringify({ ...before, goal: 'resumable', todoView: changedView }), { mode: 0o600 });
         renameSync(`${file}.tmp`, file);
-        assert.deepEqual(await invalidated, { type: 'todo-invalidated', requestId: 'fixture-new-branch' });
-        const next = workflowFrame(client);
-        client.send(JSON.stringify({ type: 'todo-open', requestId: 'fixture-task-change' }));
-        assert.deepEqual(await next, { ...view, requestId: 'fixture-task-change', revision: changedView.revision, tasks: nextTasks });
+        assert.deepEqual(await updated, { ...view, requestId: 'fixture-new-branch', revision: changedView.revision, tasks: nextTasks },
+          'a changed list on the same branch arrives directly without a loading or renewal round trip');
         const reconfirmed = workflowFrame(client);
-        client.send(JSON.stringify({ type: 'todo-close', requestId: 'fixture-task-change', refreshWorkflow: true }));
+        client.send(JSON.stringify({ type: 'todo-close', requestId: 'fixture-new-branch', refreshWorkflow: true }));
         assert.deepEqual(await reconfirmed, refreshedFlags, 'closing an exhausted read reconfirms unchanged flags on the same socket');
         const changed = workflowFrame(client);
         const inactiveChanged = workflowFrame(inactive);

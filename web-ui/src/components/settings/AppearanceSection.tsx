@@ -169,7 +169,7 @@ const AppearanceSection: Component<AppearanceSectionProps> = (props) => {
         </div>
         <div class="setting-row setting-row--column-gap">
           <span class="settings-hint type-hint" id="settings-button-labels-hint">
-            Show labels briefly when you open or return to Vibe, focus its composer, or open the on-screen keyboard in Terminal.
+            Show labels briefly when you open or return to Vibe, or open the on-screen keyboard in Terminal or Vibe.
           </span>
         </div>
       </section>

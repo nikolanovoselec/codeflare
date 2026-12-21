@@ -96,7 +96,9 @@ Impeccable's one-minute no-container PR probe verifies pinned source, compiles t
 
 Pi Web’s npm pin is owned by [Dependabot](../../.github/dependabot.yml), which checks `/image/pi-web` weekly against `develop`. The packaged Pi Web lanes verify the locked package with Codeflare’s pinned Pi, including startup, handoff, and composer behavior. <!-- @impl: .github/workflows/test.yml::pi-web -->
 
-Pi Web’s read-only shadow-pin job installs the newer cooldown-eligible candidate and runs the production client preparer, changing only its expected version in the disposable checkout. An incompatible replacement site or a renamed stock helper used by the adapter fails the job before the client is written. The production version guard is unchanged, and PR qualification still checks browser behavior. <!-- @impl: .github/workflows/bump-shadow-pins.yml::pi-web --> <!-- @impl: image/pi-web/prepare-client.mjs::replaceReviewed --> <!-- @impl: image/pi-web/prepare-client.mjs::requireReviewedBinding -->
+Pi Web’s read-only shadow-pin job skips an absent or non-forward candidate without reporting qualification. For an eligible release it installs the candidate with lifecycle scripts disabled and runs the production preparer with only the expected version changed in memory. Drift in replacement sites or required stock helpers fails before client writes. <!-- @impl: image/pi-web/prepare-client.mjs::replaceReviewed --> <!-- @impl: image/pi-web/prepare-client.mjs::requireReviewedBinding -->
+
+The job then mounts that prepared installation and the checkout’s Codeflare plugin in Chromium. It checks a paused reader from before loading through 13 hidden or mixed pages, a streaming reply, gestures, Events, keyboard cycles, questionnaire swaps and live task edits. Missing Chromium, failed assertions and absent, partial or wrong-version results fail the job. No pin is published. PR Checks retain the separate offline drift smoke and full browser suite. <!-- @impl: .github/workflows/bump-shadow-pins.yml::pi-web -->
 
 ### Shadow-pin acceptance record inspection
 
@@ -105,7 +107,7 @@ For [OPS-020/055/025](../../sdd/spec/operations.md), inspect existing shadow-pin
 | Scope | Required existing observation |
 |---|---|
 | OPS-020 owners | Enumerate every required dedicated tool/job and applicable matrix leg at that revision. Newer releases produce separate compatibility PRs and owned checks; equal/older versions explicitly no-op. Parallelism needs timestamps, not graph shape. |
-| [OPS-020 Pi Web](../../sdd/spec/operations.md#req-ops-020-shadow-pin-version-bump-automation) | Verify that the candidate reaches the patch check and incompatible boundaries fail without publishing a bump. Version rejection alone is insufficient. Mark missing patch-rejection evidence unavailable. |
+| [OPS-020 Pi Web](../../sdd/spec/operations.md#req-ops-020-shadow-pin-version-bump-automation) | Distinguish a no-candidate skip from a versioned mounted pass. Verify that patch drift or a mounted regression identifies the candidate and failure without publishing a bump. Version rejection alone is insufficient. Mark missing rejection evidence unavailable. |
 | OPS-020 integrity | Inspect authoritative checksum verification. Where unavailable, invalidate the old checksum for review rather than trust it. Actionlint resolves and verifies `checksums.txt`. Existing same-tool/version branches skip without another branch, PR or mutation. |
 | OPS-055 | Herdr PR couples version, commit, checksum, provenance and launcher without workflow edits. Inspect duplicate-release skip. |
 | OPS-174 | Inspect exact-version complete-image API checks, including scroll/status schemas. Incompatible-candidate refusal needs an actual retained rejection. |

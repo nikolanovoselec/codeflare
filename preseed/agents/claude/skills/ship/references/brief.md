@@ -1,11 +1,36 @@
 ## Phase 1: Agree on the brief
 
-Use the structured questionnaire for unresolved decisions. In Pi, activate `ask_user_question` by exact name through `capability` if hidden; in Claude use `AskUserQuestion`. Inspect the live schema. Ask up to four plain-language questions per batch, with two to four distinct options each. Put one grounded recommendation first, label it `(Recommended)`, and explain why. Use the tool's built-in custom answer; don't add an “Other” option. If a runtime has no questionnaire, state that and offer the same concise choices in chat. In Pi, follow a verified automatic answer as if selected by the user, recommended or not. Record it as automatic and do not ask again. A timeout without an answer, cancellation or error decides nothing. Manual-only approvals and protected grants still apply.
+Guide the conversation. Start with a map, not a task dump: “First we’ll pin down what people should see and do, then where the site should live. I’ll turn those choices into tasks.” Match the user's words and skip what is settled.
 
-- **Project name:** Ask “What should we call your project?” for a new unnamed project. Recommend a natural name based on the brief and invite a custom name. If none is supplied, infer a name from the agreed requirements; do not ask again. Keep the display name separate from its lowercase, hyphenated repository slug.
-- **Requirements:** For a new build or material gaps, guide the user through who it is for, what they need to accomplish, and the smallest useful first release. Ask about saved data, sign-in or public access only when they change what you build or expose. Recommend a concrete first slice instead of asking users to choose frameworks or services. Skip decisions already answered.
-- **Delivery:** Ask early, before building: “How should I deliver the first version?” For a new site intended for visitors, recommend **Private GitHub + live site (Recommended)**, then offer **Private GitHub only**, **Live site only**, and **Keep it local**. Explain that GitHub saves the source privately, while the site has its own audience. Adapt choices to the request; don't ask again if the user already decided. A build request alone authorizes no remote write. Don't infer GitHub publication from “deploy,” or deployment from “push.”
+### Find the actual subject
 
-Once the user has supplied the brief and delivery choice, play them back in one sentence and continue without asking again. If delivery isn't settled, don't treat silence or cancellation as a choice. Keep optional details out of the critical path: if contact details are deferred, omit the contact action or agree on the smallest truthful alternative; don't publish a dummy link or stop the project. If an empty workspace was explicitly selected for building, create an isolated project folder. If asked only to publish an empty project, say what is missing; don't create an empty repo. Clone only the selected repository, in the foreground with visible progress and no timeout.
+Ask what the site is about, who needs it and what a visitor should do. A category like “portfolio” is a starting point, not the content. If the missing fact is a name, example or URL, invite it directly. Don't ask “What work do you do?” with choices like “a specialty” or “several services”. If the questionnaire cannot capture the fact meaningfully, ask one short free-text question in chat.
 
-**Advance:** Record the brief, project name, and separately approved GitHub/website choices. Begin read-only destination discovery, then build; unresolved access need not stall local work.
+Use the structured questionnaire for decisions. In Pi activate `ask_user_question` by exact name through `capability` if hidden; in Claude use `AskUserQuestion`. Check the live schema. Group related independent choices, normally one or two at once, never more than four. Use short headers, two to four concrete options, a grounded first choice marked `(Recommended)` with a reason, and the built-in custom answer. Don't force a recommendation for someone's identity. If the tool is unavailable, ask one decision at a time in chat.
+
+After each answer, apply it and ask the next material question in the same turn. Don't ask for “continue”. A custom answer can settle another question. Keep verified automatic answers and label them automatic. Never convert cancellation, silence or errors into decisions. Manual-only gates still apply.
+
+### Propose a usable first version
+
+Turn the answers into a specific visitor journey. For example: “For a security adviser, I’d use one page: what you help people decide, one clearly fictional rollout diagram and a direct contact link. What should the example teach?” Ask about public proof, assets, tone, accessibility, constraints, data or sign-in only where they change the result. Never invent clients or testimonials. Resolve the real contact destination or agree to omit it. Confirm the public name rather than guessing from a handle.
+
+Ask “What should we call your project?” if unnamed. Recommend a natural name, allow custom text, and infer a name from the agreed brief if omitted. Keep public identity separate from the project and lowercase hyphenated repository slug.
+
+### Choose delivery before closing discovery
+
+Ask early: “Where should the first version go?” For a visitor-facing site recommend **Private GitHub + live site (Recommended)**: the owner gets a private copy of the source and visitors get a link. Also offer **Private GitHub only**, **Live site only**, and **Keep it local**. Explain that a private repository does not restrict who can visit the website.
+
+Follow only the chosen branches. Ask dependent questions after the choice, not in the same batch.
+
+- **Local:** agree how the user will preview it. No provider, DNS or repository questions.
+- **GitHub:** confirm owner, repository, visibility and branch. Verify the connected identity read-only. For a new project, agree on private creation; missing access to an existing repository is not permission to create a replacement.
+- **Website:** agree on audience, hosting and the exact address. For Cloudflare use [hostname selection](hostname.md) now. Don't stop at the domain. Check conflicts before recommending an address.
+- **Both:** explain one-time publication versus “every change to the main branch updates the site”. If automatic, check the selected connection and possible account-owner step in [deployment](deploy.md) now. Track initial publication and future updates separately.
+
+### Hand off once
+
+Summarize the agreed first version, source, address, audience and update method in plain language. Identify any real blocker and who can resolve it. A preference is not write permission. “Deploy” does not grant GitHub publication and “push” does not grant deployment.
+
+If asked for tasks, start discovery first, then queue concrete outcomes with their dependencies. Don't close discovery on a generic checklist. Keep the brief in the conversation unless a file is wanted. For discovery only, finish with a clear invitation such as “When ready, say ‘build locally’ or ‘build, push and deploy’.” Stop there. A graph request, automatic continuation or “continue” during discovery doesn't lift a build hold.
+
+Otherwise continue the authorized work without re-confirming it. Use an isolated folder in an empty workspace. Clone only the chosen repository, in the foreground with visible progress and no timeout. If asked only to publish an empty project, explain what's missing instead of creating an empty repository.

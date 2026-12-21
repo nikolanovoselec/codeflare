@@ -73,10 +73,8 @@ function controlledValidators(t, events, manager, { queued = false, missing = fa
     assert.ok(requests[i], `Expected a started Validator assignment at index ${i}`);
     return JSON.parse(requests[i].prompt);
   }
-  const verdict = async (i, outcome, reason, id) => {
-    const data = packet(i);
-    requests[i].finish(JSON.stringify({ attempt: data.attempt, findings: [{ id: id ?? data.criteria[0].id,
-      reason, verdict: outcome, evidence: data.evidence.map(e => e.id) }] }));
+  const verdict = async (i, verdict, reason) => {
+    requests[i].finish(JSON.stringify({ attempt: packet(i).attempt, verdict, reason }));
     await tick();
   };
   return { service, launches, requests, jobs, register, packet, verdict };
@@ -200,9 +198,13 @@ async function fixture(t, { queued = false, missing = '', child = false, persist
     writeFileSync(join(cwd, 'result.md'), 'Phone layout after correction');
     await call({ command: check }, { nested: true });
   };
-  const settle = (i, pass, reason = 'Send clips at 360px', id = 'M1') =>
-    agents.verdict(i, pass ? 'SATISFIED' : 'UNSATISFIED', reason, id);
-  return { ...agents, manager, ctx, bus, states, messages, notices, cwd, control, emit, input, call, revise, prepare, settle,
+  const settle = (i, pass, reason = 'Send clips at 360px') => agents.verdict(i, pass ? 'ALIGNED' : 'DRIFT', reason);
+  async function file(path, text, toolName = 'write', line = 1, isError = false) {
+    if (!isError && text !== undefined) writeFileSync(join(cwd, path), text);
+    await emit('tool_result', { toolName, toolCallId: `file-${++sequence}`, input: { path, offset: line },
+      details: { firstChangedLine: line }, content: [], isError });
+  }
+  return { ...agents, file, manager, ctx, bus, states, messages, notices, cwd, control, emit, input, call, revise, prepare, settle,
     workflow, gate: () => globalThis[gateKey]?.get(manager), list: async () => (await call({ action: 'list' })).tasks };
 }
 

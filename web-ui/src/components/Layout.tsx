@@ -173,6 +173,11 @@ const Layout: Component<LayoutProps> = (props) => {
   const showTerminal = createMemo(() => viewState() === 'terminal' || viewState() === 'expanding');
   const showDashboard = createMemo(() => viewState() === 'dashboard' || viewState() === 'collapsing');
 
+  // Storage belongs to the session header, including when Back opens Dashboard.
+  createEffect(() => {
+    if (showDashboard()) setStorageAnchor(undefined);
+  });
+
   // A Ready receipt keeps the local row running through Open, even when
   // the ordered catalog has already retired that launch. Never attach its
   // startup screen to a replacement generation or restart it on a 409.

@@ -175,7 +175,7 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
     const state = runtime.workflowState(attachment);
     const flags = state?.flags;
     const next = state?.todoView;
-    const digests: Partial<Record<WorkflowVersion, string>> = {};
+    const projections: Partial<Record<WorkflowVersion, { tasks: NonNullable<TodoView['tasks']>; digest: string }>> = {};
     const deliver = (client: WebSocket, view: AttentionView) => {
       if (client.readyState !== WebSocket.OPEN) return;
       if (view.attachment !== attachment || client.bufferedAmount > maxBody) {
@@ -191,11 +191,23 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
         if (refresh) { view.refreshPending = true; return; }
         if (view.sent) { client.terminate(); return; }
       }
+      let update: string | undefined;
       if (view.todo && (view.todo.revision !== (next?.revision ?? null) || view.todo.branchEpoch !== next?.branchEpoch
         || !!view.todo.digest !== !!next?.tasks)) {
-        if (next?.tasks && next.branchEpoch && view.todo.branchEpoch === next.branchEpoch
-          && view.todo.digest === (digests[view.version] ??= todoDigest(projectTasks(next.tasks, view.version)))) {
+        // Only a continuous, confirmed branch can update an existing observation.
+        // Invalidate before any new flags when that authority is lost.
+        if (view.todo.digest && next?.tasks && next.branchEpoch && view.todo.branchEpoch === next.branchEpoch
+          && flags && flags.todo !== 'unavailable') {
+          let projection = projections[view.version];
+          if (!projection) {
+            const tasks = projectTasks(next.tasks, view.version);
+            projection = projections[view.version] = { tasks, digest: todoDigest(tasks) };
+          }
           view.todo.revision = next.revision;
+          if (view.todo.digest !== projection.digest) {
+            view.todo.digest = projection.digest;
+            update = JSON.stringify({ type: 'todo-list', requestId: view.todo.requestId, revision: next.revision, tasks: projection.tasks });
+          }
         } else {
           client.send(JSON.stringify({ type: 'todo-invalidated', requestId: view.todo.requestId }));
           view.todo = undefined;
@@ -206,6 +218,8 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
         view.refreshPending = false;
         client.send(snapshot);
       }
+      // The wrapper checks validation fields against the current workflow flags.
+      if (update) client.send(update);
     };
     if (only) {
       const view = attentionClients.get(only);

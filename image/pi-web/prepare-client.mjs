@@ -60,15 +60,17 @@ export function patchPiWebReviewTriage(source) {
     'role:a===`pr-boundary-triage-report`||a===`pr-boundary-triage-correction`?`assistant`:`system`')]]);
 }
 
-const isEmbeddedDialog = 'location.pathname.startsWith(`/api/pi-web/`)';
 const isQuestionnaire = dialog => `(${dialog}.codeflareQuestionId&&(${dialog}.kind==='select'||${dialog}.kind==='input')||${dialog}.kind==='select'&&${dialog}.options?.at(-1)?.endsWith('. Type something.')||${dialog}.kind==='input'&&(${dialog}.title.endsWith('\\n\\nType your answer:')||${dialog}.placeholder==='1,3; custom answer'))`;
 
 function patchPiWebQuestionnaire(source) {
-  // Project the already-persisted result in Vibe; don't create another transcript entry.
+  // v5 renderers receive tool bodies and displayed custom messages, not
+  // nested appendEntry records or the host's speaker frame. Project both
+  // result sources once, without submitting or writing a transcript entry.
   const embedded = 'location.pathname.startsWith(`/api/pi-web/`)';
   requireReviewedBinding(source, 'aria-label=${U9.t(`yourAnswer`)}');
   const projector = 'function Jf(e){if(L(e,`role`)===`custom`&&bp(e,`display`)===!1)return[];';
-  const projection = 'let t=L(e,`role`),n=ip(t),r=yp(e,`content`),i=ap(r,e),a=L(e,`customType`);';
+  requireReviewedBinding(source, 'let t=L(e,`role`),n=ip(t),r=yp(e,`content`),i=ap(r,e),a=L(e,`customType`);');
+  const history = 'return pp(t).filter(e=>e.parts.length>0)';
   const summary = String.raw`
     function codeflareReviewConsentParts(dialog) {
       if (dialog.kind !== 'select' || dialog.codeflareQuestionId) return null;
@@ -77,6 +79,14 @@ function patchPiWebQuestionnaire(source) {
             options.length === 2 && options[0] === 'Mark review complete' && options[1] === 'Launch review')) return null;
       const match = /^Review completion is missing for ([^\n]+)\.\n(Reason: [^\n]+)$/.exec(dialog.title);
       return match ? { question: 'How should Pi handle the missing review?', support: '\n' + match[1] + '\n' + match[2] } : null;
+    }
+    function codeflareQuestionScroll(event) {
+      if (event.type === 'keydown' && !['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(event.key)) return;
+      // Let the browser scroll the question. Chat treats a bubbling upward
+      // gesture as a request to pause the live transcript, even if it never moves.
+      if (event.composedPath().some(node => node.matches?.('.open-card, .card-header') && node.scrollHeight > node.clientHeight)) {
+        event.stopPropagation();
+      }
     }
     function codeflareQuestionnaireText(dialog, text, firstChoice = false) {
       if (!dialog.codeflareQuestionDisplay) return text;
@@ -108,35 +118,47 @@ function patchPiWebQuestionnaire(source) {
       }
       return { question, references };
     }
-    function codeflareRetireCancelledQuestionnaire(outcome) {
-      return ${embedded} && outcome.reason === 'cancelled' && outcome.codeflareBrowserCancelled === true
-        && Boolean(outcome.dialog.codeflareQuestionId) && ['select', 'input'].includes(outcome.dialog.kind);
+    function codeflareHasAnswer(messages, id) {
+      return messages.some(row => row.parts?.some(part => part.codeflareQuestionnaire === true && part.codeflareDialogIds?.includes(id)));
     }
-    function codeflareRetireAnsweredChoice(outcome) {
-      return ${embedded} && outcome.reason === 'answered' && outcome.dialog.kind === 'select' && Boolean(outcome.dialog.codeflareQuestionId);
+    function codeflareHistoryAnswers(rows) {
+      if (!${embedded}) return rows;
+      // A prepend mixes raw records with already projected live answers.
+      // Match the live identities, never the displayed question or answer.
+      const entries = new Set(), dialogs = new Set();
+      return rows.filter(row => {
+        const part = row.parts[0];
+        if (row.role !== 'assistant' || row.parts.length !== 1 || part.codeflareQuestionnaire !== true) return true;
+        const ids = Array.isArray(part.codeflareDialogIds) ? part.codeflareDialogIds : [];
+        if (entries.has(row.entryId) || ids.some(id => dialogs.has(id))) return false;
+        if (row.entryId) entries.add(row.entryId);
+        for (const id of ids) if (typeof id === 'string' && id) dialogs.add(id);
+        return true;
+      });
     }
-    function codeflareAcknowledgedOutcome(outcome, messages) {
-      const token = ${embedded} && outcome.dialog.codeflareQuestionId;
-      return token && outcome.reason === 'answered' && messages.some(row => row.codeflareDialogIds?.includes(token))
-        ? {...outcome, codeflareAcknowledged:true} : outcome;
+    function codeflareRetired(outcome) {
+      const {kind, codeflareQuestionId:id} = outcome.dialog;
+      if (!${embedded} || !id || (kind !== 'select' && kind !== 'input')) return false;
+      if (outcome.reason === 'cancelled') return outcome.codeflareBrowserCancelled === true;
+      return outcome.reason === 'answered';
     }
     function codeflareQuestionnaireSummary(e) {
     const t=L(e,\`role\`),a=L(e,\`customType\`);
-    if(${embedded}&&(t===\`toolResult\`&&L(e,\`toolName\`)===\`ask_user_question\`&&bp(e,\`isError\`)!==!0||t===\`custom\`&&a===\`codeflare-questionnaire-result\`)){
+    if(${embedded}&&bp(e,\`display\`)!==!1&&(t===\`toolResult\`&&L(e,\`toolName\`)===\`ask_user_question\`&&bp(e,\`isError\`)!==!0||t===\`custom\`&&a===\`codeflare-questionnaire-result\`)){
       const details=yp(e,\`details\`);
       if(details?.cancelled===false&&Array.isArray(details.answers)){
         const escape=text=>text.replace(/[\x00-\x1f]+/g,' ').replace(/[\\\x60*_{}\[\]()<>#+.!|~&$-]/g,char=>'\\'+char);
         const answers=details.answers.flatMap(row=>{
           if(typeof row?.question!=='string')return [];
-          const selected=row.kind==='multi'&&Array.isArray(row.selected)?row.selected.filter(label=>typeof label==='string'):[];
+          const selected=row.kind==='multi'&&Array.isArray(row.selected)?row.selected.filter(label=>typeof label==='string'&&label.trim()):[];
           if(['option','custom','multi'].includes(row.kind)&&typeof row.answer==='string'&&row.answer.trim())selected.push(row.answer);
           const empty=row.kind==='multi'&&row.answer===null&&Array.isArray(row.selected)&&row.selected.length===0;
           if(!selected.length&&!empty)return [];
           return [escape(row.question).trimStart()+'  \n'+(row.automatic===true?'*Automatic answer:* ':'*Answer:* ')+(empty?'No options selected':selected.map(escape).join(', '))];
         });
         if(answers.length){
-          const ids=Array.isArray(details.codeflareDialogIds)?details.codeflareDialogIds:[];
-          const row=Gf({role:'assistant',codeflareDialogIds:ids,parts:[{type:'text',codeflareQuestionnaire:true,text:'### Questionnaire\n\n'+answers.join('\n\n')}]},e);
+          const ids=Array.isArray(details.codeflareDialogIds)?details.codeflareDialogIds.filter(id=>typeof id==='string'&&id):[];
+          const row=Gf({role:'assistant',parts:[{type:'text',codeflareQuestionnaire:true,codeflareDialogIds:ids,text:'### Questionnaire\n\n'+answers.join('\n\n')}]},e);
           const call=L(e,\`toolCallId\`);
           return t===\`toolResult\`&&call?{...row,entryId:'codeflare-questionnaire:'+call}:row;
         }
@@ -159,7 +181,12 @@ function patchPiWebQuestionnaire(source) {
   const openDialog = 'class="open-dialog-card"';
   const live = ['gm', 'Hm'].map(name => {
     const start = `function ${name}(e,t){let n=km(t);if(n!==void 0)return Cm(e,n,!0);let r=Jf(t)`;
-    const summaryCheck = 'const summary=codeflareQuestionnaireSummary(t);if(summary)return summary.entryId&&e.some(row=>row.entryId===summary.entryId)?e:[...e,summary];';
+    const summaryCheck = `const summary=codeflareQuestionnaireSummary(t);
+      if(summary){
+        const duplicate=summary.entryId&&e.some(row=>row.entryId===summary.entryId)
+          ||summary.parts[0].codeflareDialogIds.some(id=>codeflareHasAnswer(e,id));
+        return duplicate?e:[...e,summary];
+      }`;
     return [start, start.replace('{', '{' + summaryCheck)];
   });
   // Stock also renders ask-user context with this helper. Only the transcript
@@ -172,7 +199,26 @@ function patchPiWebQuestionnaire(source) {
     'type:`dialog.closed`,dialogId:na(t,`dialogId`,128),reason:n,',
     'dialogId:na(t,`dialogId`,128),reason:n,...r===void 0?{}:{answer:r},askedAt:',
   ];
-  return replaceReviewed(source, [[projector, summary + projector],
+  // A queued status or the previous answer's HTTP receipt can arrive after
+  // dialog.opened. An omitted list in those updates is not a dialog.closed.
+  // Leave snapshots, explicit lists and turn completion authoritative.
+  const flush = 'this.pendingStatusBySession.clear();for(let t of e)this.applyStatus(t)';
+  const status = 'applyStatus(e){let t=this.getState(),n=t.selectedSession?.id===e.sessionId';
+  requireReviewedBinding(source, 'let n=e.outcome;if(n!==void 0){let e=this.getState().pendingDialogs.find(');
+  return replaceReviewed(source, [
+    [flush, flush.replace('applyStatus(t)', 'applyStatus(t,true)')],
+    ['this.applyStatus(e.sessionStatus)', 'this.applyStatus(e.sessionStatus,n!==void 0)'],
+    [status, `applyStatus(e,transient=false){
+      const current=this.getState();
+      if(transient && ${embedded} && e.isStreaming && e.pendingDialogs===undefined
+          && current.selectedSession?.id===e.sessionId && current.pendingDialogs.length===1){
+        const dialog=current.pendingDialogs[0];
+        if(dialog.codeflareQuestionId && (dialog.kind==='input'||dialog.kind==='select'))
+          e={...e,pendingDialogs:current.pendingDialogs};
+      }
+      let t=current,n=t.selectedSession?.id===e.sessionId`],
+    [projector, summary + projector + 'const questionnaire=codeflareQuestionnaireSummary(e);if(questionnaire)return [questionnaire];'],
+    [history, 'return codeflareHistoryAnswers(pp(t).filter(e=>e.parts.length>0))'],
     ...cancelDecoders.map(anchor => [anchor, anchor.replace('reason:n,', 'reason:n,' + cancelProof('t'))]),
     ...['r', 'n', 'a'].map(record => {
       const reason = `reason:${record}.reason,`;
@@ -186,7 +232,6 @@ function patchPiWebQuestionnaire(source) {
     ['applyClosedDialog(e,t,n){let r=', 'applyClosedDialog(e,t,n,codeflareBrowserCancelled){let r='],
     ['{dialog:r,reason:t,...n===void 0?{}:{answer:n}}',
       '{dialog:r,reason:t,...codeflareBrowserCancelled===!0?{codeflareBrowserCancelled:!0}:{},...n===void 0?{}:{answer:n}}'],
-    [projection, projection + 'const questionnaire=codeflareQuestionnaireSummary(e);if(questionnaire)return [questionnaire];'],
     ...live, ['renderOpen(e){let t=', 'renderOpen(e){const codeflareQuestion=' + managed + '?codeflareQuestionParts(e):' + embedded + '?codeflareReviewConsentParts(e):null;let t='],
     [heading, namedHeading + references],
     [card, card + ' ?data-codeflare-questionnaire=${' + styled + '} ?data-codeflare-review-consent=${' + styled + '&&!(' + managed + ')}'],
@@ -198,12 +243,13 @@ function patchPiWebQuestionnaire(source) {
     [body, body.replace('renderOpenBody(e)', 'renderOpenBody(e,t)').replace('renderSelectBody(e)', 'renderSelectBody(e,t)').replace('renderInputBody(e)', 'renderInputBody(e,t)')],
     ['renderSelectBody(e){', 'renderSelectBody(e,t){'], ['renderInputBody(e){', 'renderInputBody(e,t){'],
     [selectFooter, selectFooter + footerCountdown], [inputFooter, inputFooter + footerCountdown],
-    ['c2(this.closedDialogs,e=>e.dialog.dialogId,e=>l`', 'c2(this.closedDialogs.filter(outcome=>!codeflareRetireAnsweredChoice(outcome)&&!codeflareRetireCancelledQuestionnaire(outcome)),e=>e.dialog.dialogId,e=>l`'],
+    ['c2(this.closedDialogs,e=>e.dialog.dialogId,e=>l`', 'c2(this.closedDialogs.filter(outcome=>!codeflareRetired(outcome)),e=>e.dialog.dialogId,e=>l`'],
     ['kind:n,title:na(t,`title`,On),...A(`message`,ra(t,`message`,On)),',
       'kind:n,title:na(t,`title`,On),...(typeof t.codeflareQuestionId===`string`&&/^[a-f0-9-]{36}$/.test(t.codeflareQuestionId)?{codeflareQuestionId:t.codeflareQuestionId,...(typeof t.codeflareQuestionDisplay===`string`&&/^(?:[0-9]{1,4},){4,9}[0-9]{1,4}$/.test(t.codeflareQuestionDisplay)?{codeflareQuestionDisplay:t.codeflareQuestionDisplay}:{})}:{}),...A(`message`,ra(t,`message`,On)),'],
-    ['.outcome=${e}\n            .onDismiss=${this.onDismissClosedDialog}',
-      '.outcome=${codeflareAcknowledgedOutcome(e,this.messages)}\n            .onDismiss=${this.onDismissClosedDialog}'],
-    [openDialog, openDialog + '\n          ?data-codeflare-questionnaire-input=${' + embedded + '&&e.kind==="input"&&' + questionnaire + '}'],
+    [openDialog, openDialog + ['wheel', 'touchmove', 'keydown'].map(type =>
+      ' @' + type + '=${' + managed + '?codeflareQuestionScroll:null}').join('')
+      + '\n          ?data-codeflare-questionnaire-choices=${' + embedded + '&&e.kind==="select"&&e.codeflareQuestionId}'
+      + '\n          ?data-codeflare-questionnaire-input=${' + embedded + '&&e.kind==="input"&&' + questionnaire + '}'],
     [part, 'function q7(e,t,n,codeflareQuestionnaire){return l`<formatted-text class=${codeflareQuestionnaire?`part codeflare-questionnaire`:`part`}'],
     [':q7(e,r,a)}if(t.type===`skillInvocation`)', ':q7(e,r,a,t.codeflareQuestionnaire)}if(t.type===`skillInvocation`)']]);
 }
@@ -307,158 +353,6 @@ function patchPiWebFilesChevron(source) {
   const boundary = 'this.panelCollapse.workspacePanelCollapsed],()=>this.renderMobileMainTabs()';
   const next = 'this.panelCollapse.workspacePanelCollapsed,this.appShell.isDesktopSideBySideLayout],()=>this.renderMobileMainTabs()';
   return replaceReviewed(source, [[boundary, next]]);
-}
-
-export function patchPiWebDialogDismissal(source) {
-  // Final, acknowledged questionnaire answers already have transcript history.
-  // Ordinary dialogs and the intermediate Type something step keep stock controls.
-  const acknowledged = 'codeflareQuestionnaireAnswered(e)';
-  const start = 'syncDismissTimer(){let e=this.outcome;';
-  const immediate = `
-    ${acknowledged} {
-      return ${isEmbeddedDialog} && e?.reason === 'answered' && e.codeflareAcknowledged === true;
-    }
-    ${start}
-      if (this.${acknowledged}) {
-        this.stopDismissTimer();
-        if (this.isConnected && this.onDismiss && !this.autoDismissCancelled && !this.codeflareDialogCollapse) {
-          queueMicrotask(() => {
-            if (this.isConnected && this.outcome === e && this.onDismiss && !this.autoDismissCancelled && !this.codeflareDialogCollapse) {
-              void this.codeflareCollapseAnsweredDialog(e);
-            }
-          });
-        }
-        return;
-      }
-  `;
-  const countdown = '!this.autoDismissCancelled&&this.onDismiss!==void 0?l`';
-  const boundary = 'dismissClosed(e){this.keepVisible(),this.onDismiss?.(e.dialog.dialogId)}';
-  const keepVisible = 'this.autoDismissCancelled=!0,this.stopDismissTimer()}syncDismissTimer()';
-  const cancelCollapse = 'this.autoDismissCancelled=!0,this.stopDismissTimer(),this.codeflareDialogCollapse?.cancel()}syncDismissTimer()';
-  const closedActions = '.closed-actions { display: flex; flex: 0 1 auto; min-width: 0; }';
-  const collapseStyles = `${closedActions}
-    :host([data-codeflare-collapsing]) {
-      position: relative; z-index: 1; overflow: clip; pointer-events: none;
-    }
-    :host([data-codeflare-collapsing]) .closed-card {
-      position: absolute; inset-inline: 0; inset-block-end: 0;
-    }
-    :host([data-codeflare-collapsing]) :is(.closed-actions, .auto-dismiss) button {
-      pointer-events: auto;
-    }`;
-  const withCollapse = `${boundary}
-    async codeflareCollapseAnsweredDialog(outcome) {
-      this.stopDismissTimer();
-      if (outcome.reason !== 'answered' || document.hidden
-          || matchMedia('(prefers-reduced-motion: reduce)').matches || !this.animate) {
-        this.dismissClosed(outcome);
-        return;
-      }
-      const height = this.getBoundingClientRect().height + 'px';
-      const marginBottom = getComputedStyle(this).marginBottom;
-      // Move the fading content with the receding bottom edge of the scrollable box.
-      const animation = this.animate([
-        { height, marginBottom, overflowClipMargin: height, opacity: 1 },
-        { height: '0px', marginBottom: '0px', overflowClipMargin: height, opacity: 0 },
-      ], { duration: 1000, easing: 'ease-out', fill: 'forwards' });
-      this.setAttribute('data-codeflare-collapsing', '');
-      this.codeflareDialogCollapse = animation;
-      try {
-        await animation.finished.catch(() => {});
-        if (this.isConnected && this.outcome?.dialog.dialogId === outcome.dialog.dialogId
-            && !this.autoDismissCancelled) this.dismissClosed(outcome);
-      } finally {
-        if (this.codeflareDialogCollapse === animation) {
-          this.codeflareDialogCollapse = undefined;
-          this.removeAttribute('data-codeflare-collapsing');
-        }
-        animation.cancel();
-      }
-    }`;
-  return replaceReviewed(source, [[boundary, withCollapse], [keepVisible, cancelCollapse],
-    [start, immediate], [countdown, `!this.${acknowledged}&&${countdown}`], [closedActions, collapseStyles]]);
-}
-
-export function patchPiWebManualAnswerHandoff(source) {
-  const render = '${this.renderExtensionDialogs()}';
-  const selector = 'getOpenForm:e=>{let t=`.chat .ask-user-request:has(> ask-user-card.open-question-card)`,n=`.chat > extension-dialog-card.open-dialog-card`;';
-  const before = 'update(e){let t=e.get(`messageStart`),n=e.has(`sessionId`)';
-  const after = 'super.update(e)}updated(e){e.has(`loadingMore`)';
-  const follow = 'openedForm:e.has(`pendingDialogs`)&&this.isNewOpenDialog(e.get(`pendingDialogs`))';
-  // Stock records the select outcome and the follow-up input in separate updates.
-  // Animate their shared transcript space, not the transcript or its scroll policy.
-  const methods = `codeflareMeasureDialogHandoff(changed) {
-      if (changed.has('sessionId') || changed.has('machineId')
-          || matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        this.codeflareManualAnswer = undefined;
-        this.codeflareDialogHandoff?.cancel();
-        return;
-      }
-      if (!changed.has('pendingDialogs') && !changed.has('closedDialogs')) return;
-      const prior = changed.get('pendingDialogs')?.[0];
-      const next = this.pendingDialogs[0];
-      const last = this.closedDialogs.at(-1);
-      const options = prior?.options;
-      const managed = last && codeflareRetireAnsweredChoice(last);
-      const closing = last?.reason === 'answered' && prior?.kind === 'select' && options?.length > 1
-        && prior.dialogId === last.dialog.dialogId && prior.dialogId !== next?.dialogId
-        && (managed || options.at(-1) === options.length + '. Type something.') && last.answer === options.at(-1);
-      if (closing) {
-        // Keep the handoff even after the answered choice is removed from dialog state.
-        this.codeflareManualAnswer = { id: prior.dialogId, managed, selectTitle: (managed && codeflareQuestionParts(prior).question) || prior.title,
-          suffix: '\\n\\n' + options.slice(0, -1).join('\\n') + '\\n\\nType your answer:' };
-      }
-      let opening = false;
-      const manual = this.codeflareManualAnswer;
-      if (manual && next && changed.has('pendingDialogs') && next.dialogId !== prior?.dialogId) {
-        const managedQuestion = manual.managed && next.codeflareQuestionId && codeflareQuestionParts(next);
-        if (next.kind === 'input' && (managedQuestion?.references || next.title.endsWith(manual.suffix))) {
-          const question = managedQuestion?.references ? managedQuestion.question : next.title.slice(0, -manual.suffix.length);
-          opening = manual.selectTitle === question || (manual.selectTitle.startsWith(question)
-            && /^\\n\\n--- \\d+\\. .+? preview ---\\n/s.test(manual.selectTitle.slice(question.length)));
-        }
-        this.codeflareManualAnswer = undefined;
-      } else if (manual && !manual.managed && !this.closedDialogs.some(outcome => outcome.dialog.dialogId === manual.id)) {
-        this.codeflareManualAnswer = undefined;
-      }
-      const removed = changed.get('closedDialogs')?.some(outcome =>
-        !codeflareRetireAnsweredChoice(outcome) && !this.closedDialogs.some(current => current.dialog.dialogId === outcome.dialog.dialogId));
-      const retarget = removed && this.codeflareDialogHandoff;
-      const region = this.renderRoot.querySelector('.codeflare-dialog-region');
-      if ((!closing && !opening && !retarget) || !region?.animate) return;
-      return { region, height: region.getBoundingClientRect().height, opening };
-    }
-    async codeflareAnimateDialogHandoff(handoff) {
-      const { region, height } = handoff;
-      const children = [...region.querySelectorAll('extension-dialog-card')];
-      const previous = this.codeflareDialogHandoff;
-      await Promise.all(children.map(child => child.updateComplete));
-      if (!region.isConnected || this.codeflarePendingHandoff !== handoff) return;
-      previous?.cancel();
-      const target = region.getBoundingClientRect().height;
-      if (Math.abs(target - height) < 1) return;
-      const animation = region.animate([
-        { height: height + 'px', overflow: 'clip' },
-        { height: target + 'px', overflow: 'clip' },
-      ], { duration: 360, easing: 'ease-out', fill: 'backwards' });
-      this.codeflareDialogHandoff = animation;
-      // Follow only when the stock controller is still following the live tail.
-      const resize = new ResizeObserver(() => this.scrollFlows.onContentLayoutChanged());
-      resize.observe(region);
-      try { await animation.finished; } catch { /* A newer handoff superseded this one. */ }
-      finally {
-        resize.disconnect();
-        if (this.codeflareDialogHandoff === animation) this.codeflareDialogHandoff = undefined;
-      }
-    }
-    `;
-  return replaceReviewed(source, [
-    [render, '<div class="codeflare-dialog-region" style="display: flow-root">${this.renderExtensionDialogs()}</div>'],
-    [selector, selector.replace('.chat > extension-dialog-card', '.chat extension-dialog-card')],
-    [before, `${methods}update(e){this.codeflarePendingHandoff=this.codeflareMeasureDialogHandoff(e);let t=e.get(\`messageStart\`),n=e.has(\`sessionId\`)`],
-    [after, 'super.update(e)}updated(e){const handoff=this.codeflarePendingHandoff;if(handoff)void this.codeflareAnimateDialogHandoff(handoff);if(e.has(`closedDialogs`))for(const outcome of this.closedDialogs)if(codeflareRetireAnsweredChoice(outcome)||codeflareRetireCancelledQuestionnaire(outcome))this.onDismissClosedDialog?.(outcome.dialog.dialogId);e.has(`loadingMore`)'],
-    [follow, follow.replace('openedForm:', 'openedForm:!handoff?.opening&&')],
-  ]);
 }
 
 function patchPiWebStartupDiscovery(source) {
@@ -655,22 +549,24 @@ export function patchPiWebFilesImageOpen(source) {
     + '            <button type="button" class="viewer-action" title=${this.text.messages.t(`openTitle`)}\n'
     + '              @click=${()=>this.codeflareOpenImage(imageUrl,r,this.text.messages.t(`previewFailed`,{path:e.path}))}>${this.text.messages.t(`open`)}</button>\n'
     + '          `):n?S`\n            <a\n              class="viewer-action"';
-  const actionStyle = '      .viewer-action { padding: 3px 8px; font-size: 12px; }';
-  return replaceReviewed(source, [[header, method + header], [viewer, scopedViewer], [open, imageOpen],
-    [actionStyle, actionStyle + '\n      button.viewer-action { cursor: pointer; font-family: inherit; }']]);
+  return replaceReviewed(source, [[header, method + header], [viewer, scopedViewer], [open, imageOpen]]);
 }
 
 const source = readFileSync(path, 'utf8');
-// Empty history can become ready without changing any rendered rows. Let the
-// embedding layout observe the stock Lit property without polling indefinitely.
-const readiness = 'w({type:Boolean})],G.prototype,`historyReady`,void 0)';
-const reflectedReadiness = 'w({type:Boolean,reflect:!0,attribute:`data-codeflare-history-ready`})],G.prototype,`historyReady`,void 0)';
-const updateHistory = 'updated(e){const handoff=this.codeflarePendingHandoff;';
-const notifyHistory = updateHistory + 'if(e.has(`historyReady`)||e.has(`sessionId`))this.dispatchEvent(new Event(`codeflare-transcript-readiness`,{bubbles:!0,composed:!0}));';
-const chromePatched = [patchPiWebModelPicker, patchPiWebUserText, patchPiWebDialogDismissal,
-  patchPiWebManualAnswerHandoff, patchPiWebFilesChevron, patchPiWebStartupDiscovery, patchPiWebStartupReads,
+// A managed answer closes on dialog confirmation, not on transcript delivery.
+// Release filtered outcomes through the same callback as ordinary dismissal.
+const updateHistory = 'super.update(e)}updated(e){e.has(`loadingMore`)';
+const notifyHistory = `super.update(e)}updated(e){
+  if(location.pathname.startsWith(\`/api/pi-web/\`)){
+    if(e.has('historyReady')||e.has('sessionId'))this.dispatchEvent(new Event('codeflare-transcript-readiness',{bubbles:true,composed:true}));
+    if(e.has('closedDialogs'))for(const outcome of this.closedDialogs){
+      if(codeflareRetired(outcome))this.onDismissClosedDialog?.(outcome.dialog.dialogId);
+    }
+  }
+  e.has(\`loadingMore\`)`;
+const chromePatched = [patchPiWebModelPicker, patchPiWebUserText, patchPiWebFilesChevron, patchPiWebStartupDiscovery, patchPiWebStartupReads,
   patchPiWebLiveHistory, patchPiWebSnapshotRecovery, patchPiWebReviewTriage, patchPiWebQuestionnaire, patchPiWebActivityPresentation, patchPiWebNavigationDiagnostics, patchPiWebMessageActions, patchPiWebTodoPopup, patchPiWebPrivateInputRenderer].reduce((asset, patch) => patch(asset), source);
-const patched = replaceReviewed(chromePatched, [[readiness, reflectedReadiness], [updateHistory, notifyHistory]]);
+const patched = replaceReviewed(chromePatched, [[updateHistory, notifyHistory]]);
 function patchPiWebStartupDocument(documentSource) {
   const entrypoints = assetNames.filter(name => /^index-[\w-]+\.js$/.test(name));
   if (entrypoints.length !== 1) throw new Error('Expected one pinned Pi Web document entry');

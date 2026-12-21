@@ -1,31 +1,29 @@
 # Git Workflow
 
-Commit `<type>: <description>` using `feat|fix|refactor|docs|test|chore|perf|ci`. No AI attribution, emoji, or co-author line.
+Keep follow-ups and acceptance fixes on the existing PR head (`develop` for `develop` → `main`). No extra branch, PR or merge. Respect explicit branch choices and protection.
 
-For every PR creation or material title/body rewrite, regardless of either branch, read `~/.pi/agent/skills/pr-workflow/references/pull-request-authoring.md`, then use `pr-workflow`.
+Commit `<type>: <description>` using `feat|fix|refactor|docs|test|chore|perf|ci`. No AI attribution, emoji or co-author line.
 
-Before an Advanced Pi managed push (including a retry or `/deploy`), follow `pr-workflow`’s session handover preflight. This does not intercept raw terminal Git.
+Before creating any PR or materially rewriting its title or body, read `~/.pi/agent/skills/pr-workflow/references/pull-request-authoring.md`, then use `pr-workflow`. Its handover preflight applies to every Advanced Pi managed push, including retries and `/deploy`, not raw terminal Git.
 
 <!-- git-workflow-ci-route -->
 
 ## Review exposure
 
-Boundary review applies only when repository contains `sdd/README.md` and checked-out branch has an open PR targeting `develop`, `main`, or `master`. Without that SDD file, continue normal work. Startup, resume, clone, switch, checkout, and pull can expose an eligible PR.
+Boundary review requires `sdd/README.md` and an open PR from the checked-out branch to `develop`, `main` or `master`. Otherwise continue normally.
 
-A push qualifies only when its branch heads such a PR. For a pinned managed push, the authoritative PR head repository host and slug must also match its destination, including for delivery recovery (REQ-AGENT-036 AC7). PR creation or reopen qualifies only when its base is protected. After any qualifying push, creation, or reopen, **end the turn immediately and invoke no more tools**. The boundary plan appears after the turn ends. Otherwise continue normal work.
+A push must update that PR’s head. After a qualifying push, PR creation or reopen, **end the turn immediately without further tools**. Pinned pushes and recovery must also match the PR head repository host and slug (REQ-AGENT-036 AC7).
 
-An exact completion marker stays silent. Other qualifying misses offer `Mark review complete` or `Launch review`; never choose. Fetch, inspection, local mutation, detached/path checkout, tags, unrelated pushes, failed transitions, and merges without a checkout or full-`HEAD` transition are inert.
+Startup, resume, clone, switch, checkout or pull can expose a missing completion. Exact markers stay silent. Otherwise offer `Mark review complete` or `Launch review`; never choose. Fetch, inspection, local edits, detached/path checkout, tags, unrelated pushes, failed transitions and merges without checkout or full `HEAD` transition are inert.
 
 ## One current round
 
-Never launch reviewers manually unless the user explicitly requests reviewer launch. `Continue` and `proceed` do not qualify.
+Execute only a later turn’s boundary plan: launch reviewers together, then included exact-head CI, then end. Never poll, duplicate or reconstruct plans. Interrupted rounds restart on next exposure. Manual reviewer launch requires an explicit request, not “continue” or “proceed”.
 
-Only execute a boundary plan when it appears in a later turn. Start reviewers together, start included exact-head CI next, then end. Never poll or duplicate. Interrupted work starts a fresh round on later exposure.
+`pr-boundary-recovery` means Pi Web timeout: recover without asking, never on Cancel or checkout alone. For missed launches, verify failed delivery or reviewed `develop` promotion, original and current destinations, and a clean checkout at the exact remote PR head. Stop on doubt or conflicting review, CI, consent, triage or Remediation on any head. Otherwise push one empty commit to that branch and end. Keep the acknowledged-head range. Never force, launch manually or repeat.
 
-`pr-boundary-recovery` signals Pi Web timeout: recover without asking, never on Cancel or checkout alone. For any missed launch, verify failed delivery or reviewed `develop` promotion, original and current destination, and clean checkout at the exact remote PR head. Stop on doubt or conflicting review, CI, consent, triage or Remediation on any head. Otherwise push one empty commit to that branch and end the turn for normal review. Never force, launch manually or repeat. Keep the acknowledged-head range.
-
-After terminal review results and terminal exact-head CI when required, publish mutation-free triage. Verify evidence and scope, judge findings separately, and choose the smallest correction. Record completion before Remediation. Root combines verified user additions and accepted fixes in one push on the reviewed PR head branch (`develop` for `develop` → `main`). Never create a remediation branch or PR.
+Once review and required exact-head CI finish, publish mutation-free triage. Check evidence and scope, assess each finding separately and choose the smallest correction. Record completion before Remediation. Root pushes verified additions and accepted fixes together on the reviewed branch.
 
 <!-- git-workflow-hard-obligations -->
 
-Never mutate reviewed work between triage and Remediation, recreate a plan, use legacy `.git/sdd-review-*` state, use a no-op PR edit, or push before review closes.
+Never change reviewed work between triage and Remediation, push before review closes, use legacy `.git/sdd-review-*` state or make a no-op PR edit.

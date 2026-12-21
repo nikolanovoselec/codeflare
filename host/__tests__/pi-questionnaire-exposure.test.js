@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -91,4 +92,31 @@ test('REQ-AGENT-158 AC1–4: a UI does not expose the questionnaire until explic
     await session.extensionRunner.emit({ type: 'session_shutdown', reason: 'quit' });
     session.dispose();
   }
+});
+
+test('REQ-AGENT-220 AC2: a descriptive header preserves the whole interview and option validation', async t => {
+  const { home, pkg } = fixture(t);
+  patchQuestionnaireTimeout(pkg);
+  patchQuestionnaireTimeout(pkg);
+  symlinkSync(modules, join(home, 'node_modules'), 'dir');
+  const sdk = join(modules, '@earendil-works');
+  const jiti = createRequire(join(sdk, 'pi-coding-agent/package.json'))('jiti').createJiti(import.meta.url, { fsCache: false });
+  const { validateToolArguments } = await import(pathToFileURL(join(sdk, 'pi-ai/dist/utils/validation.js')).href);
+  const { QuestionParamsSchema } = await jiti.import(join(pkg, 'tool/types.ts'));
+  const { runRpcQuestionnaire } = await jiti.import(join(pkg, 'rpc-fallback.ts'));
+  const validate = questions => validateToolArguments({ name: 'ask_user_question', parameters: QuestionParamsSchema },
+    { name: 'ask_user_question', arguments: { questions } });
+  const questions = ['Zero trust example', 'Site identity', 'First release'].map((header, i) => ({
+    header, question: `Which approach for ${header}?`,
+    options: ['A', 'B'].map(label => ({ label: `${label}${i}`, description: `Approach ${label}` })),
+  }));
+  const titles = [];
+  const result = await runRpcQuestionnaire({ select: async (title, options) => {
+    titles.push(title);
+    return options[1];
+  } }, validate(questions));
+  assert.deepEqual(titles, questions.map(q => `[${q.header}] ${q.question}`));
+  assert.deepEqual(result.answers.map(a => [a.question, a.answer]), questions.map(q => [q.question, q.options[1].label]));
+  assert.throws(() => validate([{ ...questions[0], options: questions[0].options.slice(1) }]));
+  assert.throws(() => validate([{ ...questions[0], header: { invalid: true } }]));
 });

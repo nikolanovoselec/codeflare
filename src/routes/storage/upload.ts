@@ -12,6 +12,7 @@ import { getR2Config } from '../../lib/r2-config';
 import { ValidationError, ContainerError, BucketMigratingError } from '../../lib/error-types';
 import { decodeXmlEntities, escapeXml } from '../../lib/xml-utils';
 import { validateKey, MAX_KEY_LENGTH } from './validation';
+import { invalidateUploadStats } from './upload-stats';
 import { parseJsonBody } from '../../lib/request-helpers';
 import { getSseHeaders } from '../../lib/r2-sse';
 import { getRegimeState, getBucketStorageOwner, isR2SseDisabledForBucket, isBucketMigrating } from '../../lib/r2-migration';
@@ -98,8 +99,7 @@ app.post('/', async (c) => {
     throw new ContainerError('upload', `R2 PutObject failed: ${response.status}`);
   }
 
-  // Invalidate storage-stats cache so next poll/fetch gets fresh data
-  await c.env.KV.delete(`storage-stats:${bucketName}`);
+  await invalidateUploadStats(c.env.KV, bucketName);
 
   // REQ-STOR-015 keeps three triggers only: 15-min cadence, manual
   // Sync-now button, container shutdown. R2 uploads do not auto-fan-
@@ -277,7 +277,7 @@ export async function performBucketMultipart(
   }
   await storage.delete(receiptKey!);
   await storage.delete(MULTIPART_PENDING_COMPLETION);
-  await env.KV.delete(`storage-stats:${input.bucketName}`);
+  await invalidateUploadStats(env.KV, input.bucketName);
   return Response.json({ key: input.key });
 }
 

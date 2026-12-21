@@ -10,11 +10,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Script } from 'node:vm';
 import { build, transform } from 'esbuild';
-import { FixtureTimeout, startStockFixture } from './smoke-pi-web-startup.mjs';
+import { client, chromePlugin, FixtureTimeout, reportQualification, startStockFixture } from './smoke-pi-web-startup.mjs';
 import { patchQuestionnaireTimeout } from '../patch-rpiv-question-timeout.mjs';
 
-const client = new URL('../../image/pi-web/node_modules/@jmfederico/pi-web/dist/client/', import.meta.url);
-const chromePlugin = new URL('../../image/pi-web/codeflare-chrome/browser/', import.meta.url);
+const qualifying = process.argv[2] === '--qualify';
+const completed = [];
 const appHtml = await readFile(new URL('index.html', client), 'utf8');
 const importMap = appHtml.match(/<script type="importmap">[\s\S]*?<\/script>/)?.[0];
 assert.ok(importMap, 'the pinned stock client declares its ICU import map');
@@ -246,20 +246,34 @@ function checkShortCloneClearance(doc, width, height, keyboardInset = 0) {
 
 const fixture = `<!doctype html><title>Pi Web SYSTEM rows</title>${importMap}<body>
 <script type="module">
-let result;
-try {
+let result, scenario = 'stock client startup';
+const checks = [];
+async function exercise(name, run) {
+  scenario = name;
+  await run();
+  checks.push(name);
+}
+async function verifyRows() {
   await import('/assets/${mains[0]}');
+  const originalPath = location.href;
+  history.replaceState(null, '', '/api/pi-web/readiness-fixture/');
   const shell = document.body.appendChild(document.createElement('div')).attachShadow({ mode: 'open' });
   const chat = shell.appendChild(document.createElement('chat-view'));
   chat.historyReady = false;
   await chat.updateComplete;
-  if (chat.hasAttribute('data-codeflare-history-ready')) throw Error('Unloaded history must not signal readiness');
+  if (chat.historyReady) throw Error('Unloaded history must not signal readiness');
   let notified = false;
   document.addEventListener('codeflare-transcript-readiness', () => { notified = true; }, { once: true });
   chat.historyReady = true;
   await chat.updateComplete;
   if (!notified) throw Error('The document must hear when the stock transcript becomes ready');
-  if (!chat.hasAttribute('data-codeflare-history-ready')) throw Error('Ready empty history must notify the embedding layout');
+  if (!chat.historyReady) throw Error('Ready empty history must notify the embedding layout');
+  notified = false;
+  document.addEventListener('codeflare-transcript-readiness', () => { notified = true; }, { once: true });
+  chat.sessionId = 'ready-empty-reopen';
+  await chat.updateComplete;
+  if (!notified) throw Error('A retained empty Chat must signal readiness on session change');
+  history.replaceState(null, '', originalPath);
   const line = (role, type, text) => ({ role, parts: [{ type, text }] });
   const messages = [line('user', 'text', 'fixture user'), line('assistant', 'text', 'fixture reply'),
     line('system', 'text', 'fixture saved SYSTEM'), line('system', 'thinking', 'fixture grouped SYSTEM')];
@@ -345,8 +359,289 @@ try {
   }
   chat.setAttribute('data-codeflare-embedded-vibe', '');
   document.documentElement.setAttribute('data-codeflare-vibe-events', '');
-  const { historyBackfill, observeUserRowSpacing } = await import('/pi-web-plugins/codeflare-chrome/index.js');
+  const { historyBackfill, observeUserRowSpacing, observeHistoryPosition, changeEventsVisibility } = await import('/pi-web-plugins/codeflare-chrome/index.js');
+  for (const width of [390, 800]) await exercise('reader-' + width, () => verifyReadingPosition(width));
+  async function verifyReadingPosition(width) {
+    const view = document.createElement('chat-view');
+    view.style.cssText = 'width:' + width + 'px;height:420px;--codeflare-ui-scale:' + (width === 390 ? 1.25 : 1);
+    view.behaviors = { ...chat.behaviors, rememberPosition: false };
+    view.sessionId = 'reading-position';
+    view.historyReady = view.hasMore = true;
+    // A raw page may project to fewer rows when records fold together.
+    view.messageStart = width === 390 ? 4 : 300;
+    // Live and imported transcripts can contain rows without persisted IDs.
+    const identity = id => width === 390 ? { entryId: 'message-' + id } : {};
+    const text = id => ({ ...line('user', 'text', 'Reading landmark ' + id), ...identity(id) });
+    const event = id => ({ ...line('assistant', 'thinking', 'Earlier activity'), ...identity('event-' + id) });
+    view.messages = [...Array.from({ length: 10 }, (_, i) => text(i)), event(0), ...Array.from({ length: 24 }, (_, i) => text(i + 10))];
+    view.messageTotal = view.messageEnd = view.messageStart + view.messages.length;
+    const frame = () => new Promise(requestAnimationFrame);
+    document.documentElement.setAttribute('data-codeflare-events-hidden', '');
+    document.body.append(view);
+    let stop, stopSpacing;
+    try {
+      await view.updateComplete;
+      const transcript = view.shadowRoot;
+      transcript.adoptedStyleSheets = [...transcript.adoptedStyleSheets, theme, sheet];
+      stop = observeHistoryPosition(transcript);
+      stopSpacing = observeUserRowSpacing(transcript);
+      const scroller = transcript.querySelector('.chat');
+      const gap = () => scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
+      const events = show => changeEventsVisibility(transcript, () => document.documentElement.toggleAttribute('data-codeflare-events-hidden', !show));
+      const offset = () => {
+        const part = [...scroller.querySelectorAll('article formatted-text')].find(el => el.text === 'Reading landmark 15');
+        return part.shadowRoot.querySelector('.formatted').getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+      };
+      await frame(); await frame();
+      view.handleJumpEnd();
+      events(true);
+      if (!scroller.querySelector('details.event-group')?.offsetHeight || Math.abs(gap()) > 1) throw Error('Showing Events lost the live tail');
+      events(false);
+      scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: -120 }));
+      scroller.scrollTop += offset() - 70;
+      await frame(); await frame();
+      const initial = offset(); // Before loading starts, not just before the response.
+      if (initial < 0 || initial > 150 || view.followingLive) throw Error('Expected to be reading above the tail');
+      const stable = async (phase, expected = initial) => {
+        for (let i = 0; i < 2; i++) {
+          await frame();
+          const actual = offset();
+          if (Math.abs(actual - expected) > 1) throw Error(width + ': ' + phase + ' moved the reader ' + (actual - expected) + 'px');
+        }
+      };
+      events(true); await stable('show Events');
+      events(false); await stable('hide Events');
+      for (const page of [[], [event(1)], [text(99)], [text(100), text(101)]]) {
+        view.loadingMore = true;
+        await view.updateComplete;
+        await stable('loading');
+        view.loadingMore = false;
+        if (page.length) {
+          view.messageStart -= width === 390 ? page.length : 100;
+          view.hasMore = view.messageStart > 0;
+          if (page[0].role === 'assistant') {
+            // Live projection rebuilds wrappers but retains text parts. A
+            // simultaneous reply must not count as another prepended row.
+            const retained = view.messages.map(message => ({ ...message, parts: [...message.parts] }));
+            view.messages = [...page, ...retained, line('assistant', 'text', 'Current reply')];
+          } else {
+            // New wrappers and new parts need not share identity, even when
+            // another live row arrives with the earlier page.
+            const late = width === 800 && page.length === 1 ? [line('assistant', 'text', 'Late reply')] : [];
+            view.messages = [...page, ...structuredClone(view.messages), ...late];
+          }
+        }
+        await view.updateComplete;
+        if (!view.hasMore) {
+          scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: -30 }));
+          scroller.scrollTop -= 30;
+        }
+        await stable('stalled, hidden-only or final page', initial + (view.hasMore ? 0 : 30));
+      }
+      // Closing the keyboard can shorten the scroll range past a paused
+      // reader. Reopening must recover just that lost distance, not follow.
+      const resize = async height => { view.style.height = height + 'px'; await frame(); await frame(); };
+      // Notify the native flow of the gesture so its pending layout correction
+      // cannot replace our reading position with the preceding page anchor.
+      scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: 400 }));
+      scroller.scrollTop = scroller.scrollHeight - scroller.clientHeight - 136;
+      await frame(); await frame();
+      if (Math.abs(gap() - 136) > 1 || view.followingLive) throw Error('Expected to be reading 136px above the live edge');
+      const reading = scroller.scrollTop;
+      await resize(730);
+      if (Math.abs(gap()) > 1 || view.followingLive) throw Error('Expected a clamped, paused reader');
+      await resize(420);
+      if (Math.abs(scroller.scrollTop - reading) > 1 || view.followingLive) throw Error('Keyboard reopen lost the reader');
+      await resize(730);
+      scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: -40 }));
+      scroller.scrollTop -= 40;
+      await frame(); await frame();
+      const moved = scroller.scrollTop;
+      await resize(420);
+      if (Math.abs(scroller.scrollTop - moved) > 1) throw Error('Keyboard reopen undid scrolling');
+      view.handleJumpEnd();
+      for (let i = 0; i < 4; i++) {
+        await resize(730); await resize(420);
+        if (Math.abs(gap()) > 1 || !view.followingLive) throw Error('Keyboard resize lost deliberate live follow: ' + gap());
+      }
+    } finally {
+      stop?.(); stopSpacing?.(); view.remove();
+      document.documentElement.removeAttribute('data-codeflare-events-hidden');
+    }
+  }
+  await exercise('interrupted', verifyInterruptedHistory);
+  async function verifyInterruptedHistory() {
+    const view = document.createElement('chat-view');
+    const text = i => line('user', 'text', 'Paused row ' + i);
+    view.style.cssText = 'height:500px;min-height:0;width:390px';
+    view.behaviors = { ...view.behaviors, rememberPosition: false, automaticHistory: true };
+    view.sessionId = 'interrupted-history';
+    view.historyReady = view.hasMore = true;
+    view.messageStart = 400;
+    view.messageEnd = view.messageTotal = 450;
+    view.messages = Array.from({ length: 50 }, (_, i) => text(i));
+    const settle = async () => { for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame); };
+    document.documentElement.setAttribute('data-codeflare-events-hidden', '');
+    document.body.append(view);
+    let stop, fill;
+    try {
+      await view.updateComplete;
+      const root = view.shadowRoot;
+      root.adoptedStyleSheets = [...root.adoptedStyleSheets, theme, sheet];
+      const chat = root.querySelector('.chat');
+      stop = observeHistoryPosition(root);
+      await settle();
+      view.handleJumpEnd();
+      await settle();
+      chat.dispatchEvent(new WheelEvent('wheel', { deltaY: -130 }));
+      chat.scrollTop -= 130;
+      await settle();
+      const offset = () => {
+        const row = [...chat.querySelectorAll('formatted-text')].find(el => el.text === 'Paused row 46');
+        return row.getBoundingClientRect().top - chat.getBoundingClientRect().top;
+      };
+      const initial = offset();
+      view.loadingMore = true;
+      await settle();
+      view.style.height = '820px';
+      await settle();
+      view.style.display = 'none';
+      await settle();
+      view.messageStart -= 100;
+      view.messages = [...Array.from({ length: 5 }, (_, i) => text(200 + i)), ...view.messages, text(500)];
+      view.loadingMore = false;
+      await settle();
+      view.style.display = '';
+      view.style.height = '500px';
+      await settle();
+      if (view.followingLive || Math.abs(offset() - initial) > 1) throw Error('A hidden prepend lost the paused reader');
+
+      // Native paging can finish without progress before the next fill frame.
+      document.documentElement.removeAttribute('data-codeflare-events-hidden');
+      let requests = 0;
+      view.onLoadMore = async () => {
+        requests++;
+        view.loadingMore = true;
+        await view.updateComplete;
+        view.loadingMore = false;
+      };
+      fill = historyBackfill(root);
+      chat.dispatchEvent(new WheelEvent('wheel', { deltaY: -3000 }));
+      chat.scrollTop = 5;
+      await settle();
+      if (requests !== 1) throw Error('Expected one native request');
+      changeEventsVisibility(root, () => document.documentElement.setAttribute('data-codeflare-events-hidden', ''));
+      fill(); await view.updateComplete; fill(); await settle();
+      if (requests !== 1) throw Error('Hiding Events retried the stalled native request');
+      root.querySelector('.history-load-button').click();
+      await settle();
+      if (requests !== 2) throw Error('Manual retry must remain available');
+    } finally {
+      fill?.dispose(); stop?.(); view.remove();
+      document.documentElement.removeAttribute('data-codeflare-events-hidden');
+    }
+  }
+  for (const width of [390, 480]) {
+    await exercise('hidden-' + width, () => verifyHandsOffHistory(width, true));
+    await exercise('mixed-' + width, () => verifyHandsOffHistory(width, false));
+  }
+  async function verifyHandsOffHistory(width, hiddenOnly) {
+    const view = document.createElement('chat-view');
+    view.style.cssText = 'height:730px;width:' + width + 'px;--codeflare-ui-scale:1';
+    view.behaviors = { ...view.behaviors, rememberPosition: false, automaticHistory: false };
+    view.sessionId = 'hands-off';
+    view.historyReady = view.hasMore = true;
+    const text = i => ({ ...line(i % 2 ? 'user' : 'assistant', 'text', 'Stationary marker ' + i), entryId: 'text-' + i });
+    view.messages = Array.from({ length: 80 }, (_, i) => text(i));
+    view.messageStart = 1400;
+    view.messageEnd = view.messageTotal = 1480;
+    const cursors = [];
+    view.onLoadMore = () => { cursors.push(view.messageStart); view.loadingMore = true; };
+    document.documentElement.setAttribute('data-codeflare-events-hidden', '');
+    document.body.append(view);
+    let stop, spacing, frame, fill, enabled = false;
+    try {
+      await view.updateComplete;
+      const root = view.shadowRoot;
+      root.adoptedStyleSheets = [...root.adoptedStyleSheets, theme, sheet];
+      const scroller = root.querySelector('.chat');
+      const offset = () => {
+        const part = [...root.querySelectorAll('formatted-text')].find(el => el.text === 'Stationary marker 31');
+        return part.shadowRoot.querySelector('.formatted').getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+      };
+      stop = observeHistoryPosition(root);
+      fill = historyBackfill(root);
+      const schedule = () => {
+        if (!enabled || frame !== undefined || cursors.length >= 13) return;
+        frame = requestAnimationFrame(() => { frame = undefined; fill(); });
+      };
+      spacing = observeUserRowSpacing(root, schedule);
+      const tick = () => new Promise(requestAnimationFrame);
+      for (let i = 0; i < 5; i++) await tick();
+      view.handleJumpEnd();
+      scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: -25 }));
+      scroller.scrollTop += offset() - 385;
+      for (let i = 0; i < 4; i++) await tick();
+      const before = offset();
+      if (before < 300 || before > 430 || view.followingLive) throw Error('Expected a visible paused landmark');
+      // From here until cleanup, only the real backfill helper can request a page.
+      const sample = async () => {
+        await tick();
+        const drift = offset() - before;
+        if (view.followingLive || Math.abs(drift) > 1) {
+          throw Error('Hands-off ' + width + 'px, hidden=' + hiddenOnly + ', page ' + cursors.length + ': drift ' + drift);
+        }
+      };
+      enabled = true;
+      schedule();
+      for (let i = 1; i <= 13; i++) {
+        for (let n = 0; n < 20 && !view.loadingMore; n++) await sample();
+        if (!view.loadingMore || cursors.length !== i || cursors.at(-1) !== view.messageStart) throw Error('Expected automatic page ' + i);
+        await sample(); await sample();
+        if (i === 10) {
+          // Start a reply during the pending request, then grow that same row
+          // as earlier items land. Neither update should move the reader.
+          view.messages = [...view.messages, text(1999), { ...line('assistant', 'text', 'Stationary'), entryId: 'text-2000' }];
+          view.messageEnd += 2;
+          view.messageTotal = view.messageEnd;
+          await view.updateComplete;
+          await sample();
+        }
+        const page = [{ ...line('assistant', 'thinking', 'Hidden event'), entryId: 'event-' + i }];
+        if (!hiddenOnly && i % 3) page.push(text(1000 + i));
+        view.messages = [...page, ...view.messages];
+        view.messageStart -= 100;
+        view.loadingMore = false;
+        await view.updateComplete;
+        await sample();
+        if (i === 10) {
+          view.messages = [...view.messages.slice(0, -1), text(2000)];
+          await view.updateComplete;
+          await sample();
+        }
+      }
+      for (let i = 0; i < 4; i++) await sample();
+      const visibleText = [...scroller.querySelectorAll('article.msg formatted-text')].map(el => el.text);
+      if (visibleText.at(-2) !== 'Stationary marker 1999' || visibleText.at(-1) !== 'Stationary marker 2000') {
+        throw Error('Earlier history dropped or reordered the late prompt and reply');
+      }
+    } finally {
+      enabled = false;
+      cancelAnimationFrame(frame);
+      fill?.dispose(); spacing?.(); stop?.(); view.remove();
+      document.documentElement.removeAttribute('data-codeflare-events-hidden');
+    }
+  }
+  scenario = 'sparse history';
   await verifySparseHistoryPaging();
+  if (${qualifying}) {
+    // Reuse the packaged scenarios without testing unrelated dashboard layouts.
+    await exercise('questionnaire-entrance', verifyQuestionnaireEntrance);
+    await exercise('questionnaire-handoff', verifyManualAnswerHandoff);
+    await exercise('questionnaire-dismissal', verifyQuestionnaireDismissal);
+    return;
+  }
+  scenario = 'packaged presentation';
   async function verifySparseHistoryPaging() {
     const view = document.createElement('chat-view');
     view.style.cssText = 'width:390px;height:720px';
@@ -362,13 +657,13 @@ try {
     view.onLoadMore = () => { cursors.push(view.messageStart); view.loadingMore = true; };
     document.documentElement.setAttribute('data-codeflare-events-hidden', '');
     document.body.append(view);
-    let stop, frame;
+    let stop, frame, fill;
     try {
       await view.updateComplete;
       const transcript = view.shadowRoot;
       transcript.adoptedStyleSheets = [...transcript.adoptedStyleSheets, sheet];
       const scroller = transcript.querySelector('.chat');
-      const fill = historyBackfill(transcript);
+      fill = historyBackfill(transcript);
       stop = observeUserRowSpacing(transcript, () => {
         cancelAnimationFrame(frame);
         frame = requestAnimationFrame(fill);
@@ -391,7 +686,7 @@ try {
         throw Error('History must reach the first visible reply without a swipe or duplicate request');
       }
     } finally {
-      stop?.();
+      fill?.dispose(); stop?.();
       cancelAnimationFrame(frame);
       view.remove();
       document.documentElement.removeAttribute('data-codeflare-events-hidden');
@@ -859,6 +1154,7 @@ try {
     const url = location.href;
     history.replaceState(null, '', '/api/pi-web/questionnaire-fixture/');
     const view = document.body.appendChild(document.createElement('chat-view'));
+    view.setAttribute('data-codeflare-embedded-vibe', '');
     const frame = () => new Promise(requestAnimationFrame);
     try {
       view.style.cssText = 'width:390px; height:500px';
@@ -867,7 +1163,7 @@ try {
       view.historyReady = true;
       const dialog = { dialogId: 'long-questionnaire', kind: 'input', placeholder: '1,3; custom answer',
         timeoutAt: new Date(Date.now() + 300_000).toISOString(), title: 'What would you like to include? ' + 'Choose an option with a long explanation. '.repeat(60) };
-      view.pendingDialogs = [dialog];
+      view.pendingDialogs = [{ ...dialog, codeflareQuestionId: '10000000-0000-4000-8000-000000000002' }];
       await view.updateComplete;
       const viewport = view.shadowRoot.querySelector('.chat');
       const answer = viewport.querySelector('extension-dialog-card.open-dialog-card');
@@ -876,6 +1172,13 @@ try {
       view.shadowRoot.adoptedStyleSheets = [...view.shadowRoot.adoptedStyleSheets, sheet];
       answer.shadowRoot.adoptedStyleSheets = [...answer.shadowRoot.adoptedStyleSheets, sheet];
       const root = answer.shadowRoot;
+      const checkQuestionEdge = surface => {
+        const user = getComputedStyle(view.shadowRoot.querySelector('article[data-speaker="user"]'));
+        const card = getComputedStyle(surface);
+        if (user.borderRightWidth !== '2px' || card.borderRightWidth !== user.borderRightWidth || card.borderLeftWidth !== '0px') {
+          throw Error('Expected only the user message edge on the questionnaire: ' + [card.borderLeftWidth, card.borderRightWidth]);
+        }
+      };
       const question = root.querySelector('.card-header');
       const input = root.querySelector('input[name="dialog-answer"]');
       const actions = [...root.querySelectorAll('.dialog-footer button')];
@@ -934,6 +1237,7 @@ try {
         if (question.scrollTop <= 0) throw Error('Question did not scroll at ' + width + 'px; extent=' + question.scrollHeight + ', height=' + question.clientHeight);
         if (viewport.scrollTop !== transcriptTop) throw Error('Transcript moved at ' + width + 'px: ' + transcriptTop + ' -> ' + viewport.scrollTop);
         if (!formIsReachable()) throw Error('Answer controls obstructed after question scroll at ' + width + 'px');
+        checkQuestionEdge(root.querySelector('.open-card'));
         const paint = getComputedStyle(input).backgroundColor;
         if (rgba(paint) !== rgba(solid)) throw Error('Unexpected answer field paint at ' + width + 'px: ' + paint);
       }
@@ -1012,6 +1316,7 @@ try {
           for (const color of colors) { canvas.fillStyle = color; canvas.fillRect(0, 0, 1, 1); }
           return [...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3);
         };
+        checkQuestionEdge(card);
         const cardPaint = paint('#181818', fill);
         const choicePaint = paint('#181818', fill, shade);
         if (rgba(fill) !== rgba('#00baff30') || choicePaint.some((value, i) => value >= cardPaint[i])
@@ -1030,6 +1335,7 @@ try {
         const customTitle = custom.shadowRoot.querySelector('#extension-dialog-heading');
         const customField = custom.shadowRoot.querySelector('.dialog-input');
         customField.focus();
+        checkQuestionEdge(custom.shadowRoot.querySelector('.open-card'));
         if (kind === 'custom') {
           const questionText = customTitle.querySelector('.codeflare-question-text');
           const choices = custom.shadowRoot.querySelector('.codeflare-question-references');
@@ -1084,9 +1390,10 @@ try {
         const prompt = shadow.querySelector('.codeflare-question-text');
         const context = shadow.querySelector('.codeflare-question-support');
         const style = getComputedStyle(surface);
+        checkQuestionEdge(surface);
         if (prompt?.textContent !== 'How should Pi handle the missing review?' || !context?.textContent.includes(target)
             || !context.textContent.includes('Reason: no saved completion.') || Number(getComputedStyle(prompt).fontWeight) < 700
-            || getComputedStyle(context).fontWeight !== '400' || style.textAlign !== 'right' || style.borderRightWidth !== '4px'
+            || getComputedStyle(context).fontWeight !== '400' || style.textAlign !== 'right'
             || choices.some(button => getComputedStyle(button).textAlign !== 'left') || surface.scrollWidth > surface.clientWidth) {
           throw Error(id + ' must use the shared questionnaire styling and keep the exact review context readable');
         }
@@ -1107,35 +1414,27 @@ try {
   }
   await verifyQuestionnaireInputLayout();
   async function verifyQuestionnaireEntrance() {
+    const url = location.href;
+    history.replaceState(null, '', '/api/pi-web/questionnaire-fixture/');
     const question = document.body.appendChild(document.createElement('extension-dialog-card'));
-    question.dialog = { dialogId: 'questionnaire-entrance', kind: 'select', title: 'Choose', options: ['Type something'] };
-    await question.updateComplete;
-    const shadow = question.shadowRoot;
-    shadow.adoptedStyleSheets = [...shadow.adoptedStyleSheets, sheet];
-    const verifyFade = element => {
-      const [animation] = element.getAnimations();
-      if (!animation) throw Error('Questionnaire entrance must fade in');
-      animation.pause();
-      animation.currentTime = 0;
-      if (getComputedStyle(element).opacity !== '0') throw Error('Entrance must start transparent');
-      animation.currentTime = 500;
-      const midpoint = Number(getComputedStyle(element).opacity);
-      if (midpoint < 0.30 || midpoint > 0.33) throw Error('Entrance must mirror the dismissal fade at half a second');
-      animation.finish();
-      if (animation.currentTime !== 1000) throw Error('Entrance must match the one-second dismissal duration');
-      if (getComputedStyle(element).opacity !== '1') throw Error('Entrance must end fully visible');
-    };
-    verifyFade(shadow.querySelector('.open-card'));
-    question.dialog = { dialogId: 'questionnaire-free-text', kind: 'input', title: 'Type your answer:' };
-    await question.updateComplete;
-    const form = shadow.querySelector('.dialog-input-form');
-    const field = form.querySelector('input[name="dialog-answer"]');
-    for (let element = field; element; element = element.parentElement) {
-      if (getComputedStyle(element).opacity !== '1' || element.getAnimations().length) {
-        throw Error('The custom answer must be fully legible as soon as it opens');
+    try {
+      const managed = ${JSON.stringify(questionnaireDialogs).replaceAll('<', '\\u003c')};
+      for (const dialog of [managed.select, managed.custom]) {
+        question.dialog = dialog;
+        await question.updateComplete;
+        const shadow = question.shadowRoot;
+        shadow.adoptedStyleSheets = [...shadow.adoptedStyleSheets, sheet];
+        const card = shadow.querySelector('.open-card');
+        if (!card || card.getAnimations({ subtree: true }).some(a => a.effect.getKeyframes().some(k => k.opacity || k.height))) {
+          throw Error('A managed questionnaire must be immediately visible, without a fade or size animation');
+        }
+        const control = shadow.querySelector(dialog.kind === 'input' ? 'input[name="dialog-answer"]' : '.option-button');
+        if (!control) throw Error('Missing questionnaire control');
+        for (let element = control; element; element = element.parentElement) {
+          if (getComputedStyle(element).opacity !== '1') throw Error('The active control must be legible from first paint');
+        }
       }
-    }
-    question.remove();
+    } finally { question.remove(); history.replaceState(null, '', url); }
   }
   await verifyQuestionnaireEntrance();
   async function verifyManualAnswerHandoff() {
@@ -1162,28 +1461,13 @@ try {
       const expanded = scroller.scrollHeight;
       const sizeAnimation = () => scroller.getAnimations({ subtree: true }).find(animation =>
         animation.effect?.getKeyframes().some(frame => frame.height));
-      const sample = async (from, direction, label, previous) => {
+      const sample = async (from, direction, label) => {
         await view.updateComplete;
         await Promise.all([...scroller.querySelectorAll('extension-dialog-card')].map(card => card.updateComplete));
-        // Sample the real browser layout, but seek the animation rather than
-        // depending on Chromium scheduling a frame inside a 360ms window.
-        const animation = sizeAnimation();
-        const duration = animation?.effect?.getComputedTiming().duration;
-        if (!animation || animation === previous || typeof duration !== 'number' || duration <= 0) {
-          throw Error(label + ' must start a transcript height animation: before=' + from
-            + ', actual=' + scroller.scrollHeight + ', reducedMotion=' + matchMedia('(prefers-reduced-motion: reduce)').matches);
-        }
-        animation.pause();
-        animation.currentTime = 0;
-        const start = scroller.scrollHeight;
-        animation.currentTime = duration / 2;
-        const midpoint = scroller.scrollHeight;
-        animation.finish();
         const to = scroller.scrollHeight;
-        if (Math.abs(start - from) > 2 || direction * (to - from) < 8
-            || midpoint <= Math.min(start, to) + 2 || midpoint >= Math.max(start, to) - 2) {
-          throw Error(label + ' must animate actual transcript height: ' + [from, start, midpoint, to].join(','));
-        }
+        if (sizeAnimation() || direction * (to - from) < 8) throw Error(label + ' must replace the card immediately: ' + [from, to]);
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        if (sizeAnimation() || Math.abs(scroller.scrollHeight - to) > 1) throw Error(label + ' must settle without another resize');
         return to;
       };
       const summary = { dialog: choices, reason: 'answered', answer: other };
@@ -1225,38 +1509,93 @@ try {
       view.pendingDialogs = [];
       await view.updateComplete;
       await Promise.all([...scroller.querySelectorAll('extension-dialog-card')].map(card => card.updateComplete));
-      const active = sizeAnimation();
-      if (!active) throw Error('Expected a choice handoff before dismissing a summary');
-      active.pause();
-      active.currentTime = 150;
       const beforeDismiss = scroller.scrollHeight;
       view.closedDialogs = [summary];
-      const settled = await sample(beforeDismiss, -1, 'Dismissing a summary during handoff', active);
-      if (active.playState !== 'idle' || settled >= summarized - 8) throw Error('Handoff must settle without the dismissed summary');
+      const settled = await sample(beforeDismiss, -1, 'Dismissing an earlier summary');
+      if (settled >= summarized - 8) throw Error('Handoff must settle without the dismissed summary');
 
       window.history.replaceState(null, '', '/api/pi-web/questionnaire-fixture/');
       const managed = ${JSON.stringify(questionnaireDialogs).replaceAll('<', '\\u003c')};
       view.onDismissClosedDialog = id => { view.closedDialogs = view.closedDialogs.filter(row => row.dialog.dialogId !== id); };
       view.closedDialogs = [];
-      view.pendingDialogs = [managed.select];
-      await view.updateComplete;
-      await open().updateComplete;
-      const managedExpanded = scroller.scrollHeight;
-      view.closedDialogs = [{ dialog: managed.select, reason: 'answered', answer: managed.select.options.at(-1) }];
-      view.pendingDialogs = [];
-      await view.updateComplete;
-      if (scroller.querySelector('.closed-dialog-card') || view.closedDialogs.length) {
-        throw Error('The localized choice must retire before the follow-up input arrives');
-      }
-      const managedCollapsed = await sample(managedExpanded, -1, 'Closing localized managed choices');
-      view.pendingDialogs = [managed.custom];
-      await view.updateComplete;
-      const managedInputCard = open();
-      await managedInputCard.updateComplete;
-      const managedInput = managedInputCard.shadowRoot.querySelector('input[name="dialog-answer"]');
-      managedInput.focus({ preventScroll: true });
-      if (managedInputCard.shadowRoot.activeElement !== managedInput) throw Error('Localized custom answer must accept focus during the handoff');
-      await sample(managedCollapsed, 1, 'Opening localized managed answer');
+      view.status = { isStreaming: true };
+      view.setAttribute('data-codeflare-embedded-vibe', '');
+      view.style.setProperty('--codeflare-prompt-focus', '#00baff');
+      view.shadowRoot.adoptedStyleSheets = [...view.shadowRoot.adoptedStyleSheets, theme, sheet];
+      const stop = observeHistoryPosition(view.shadowRoot);
+      const frame = () => new Promise(requestAnimationFrame);
+      const present = async dialog => {
+        view.pendingDialogs = [dialog];
+        await view.updateComplete;
+        const card = open();
+        await card.updateComplete;
+        if (!card.shadowRoot.adoptedStyleSheets.includes(sheet)) card.shadowRoot.adoptedStyleSheets = [...card.shadowRoot.adoptedStyleSheets, sheet];
+        return card;
+      };
+      try {
+        const long = { ...managed.select, dialogId: 'long-select', options: Array.from({ length: 14 }, (_, i) =>
+          String(i + 1) + '. A long choice that wraps at phone width ' + i) };
+        view.handleJumpEnd();
+        const tall = await present(long);
+        await frame(); await frame();
+        const choicesPanel = tall.shadowRoot.querySelector('.open-card');
+        const buttons = choicesPanel.querySelectorAll('.option-button');
+        const heading = choicesPanel.querySelector('h2');
+        const visible = element => {
+          const box = element.getBoundingClientRect();
+          const bounds = scroller.getBoundingClientRect();
+          return box.height > 0 && box.top >= bounds.top - 1 && box.bottom <= bounds.bottom + 1;
+        };
+        if (!view.followingLive || !visible(heading) || choicesPanel.scrollHeight <= choicesPanel.clientHeight) {
+          throw Error('A tall managed select must open at its heading without taking over transcript scrolling');
+        }
+        const stationary = scroller.scrollTop;
+        choicesPanel.scrollTop = choicesPanel.scrollHeight;
+        await frame();
+        buttons[buttons.length - 1].dispatchEvent(new WheelEvent('wheel', { deltaY: -10, bubbles: true, composed: true }));
+        await frame();
+        if (!visible(buttons[buttons.length - 1]) || !visible(choicesPanel.querySelector('.dialog-footer'))
+            || scroller.scrollTop !== stationary || !view.followingLive) throw Error('Scrolling choices lost the live edge or hid the final action');
+        const next = await present({ ...long, dialogId: 'next-select' });
+        await frame();
+        if (!visible(next.shadowRoot.querySelector('h2'))) throw Error('The next question inherited the last scroll offset');
+        for (const following of [true, false]) {
+          view.handleJumpEnd();
+          const select = await present(managed.select);
+          await frame(); await frame();
+          if (!following) {
+            scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: -120 }));
+            scroller.scrollTop -= 80;
+            await frame();
+          }
+          const edge = () => history.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top;
+          const before = edge();
+          const border = getComputedStyle(select.shadowRoot.querySelector('.open-card')).borderRight;
+          if (view.followingLive !== following || before >= scroller.clientHeight) throw Error('Expected to be near the live question');
+          view.closedDialogs = [{ dialog: managed.select, reason: 'answered', answer: managed.select.options.at(-1) }];
+          view.pendingDialogs = [];
+          await view.updateComplete;
+          for (let i = 0; i < 4; i++) {
+            await frame();
+            const pending = scroller.querySelector('.codeflare-question-handoff');
+            if (!pending || getComputedStyle(pending).borderRight !== border) throw Error('Question accent changed during handoff');
+            if (select.isConnected || scroller.querySelector('.closed-dialog-card') || view.closedDialogs.length
+                || Math.abs(edge() - before) > 1 || view.followingLive !== following) {
+              throw Error('Question handoff moved the transcript before the next response: ' + [following, i, before, edge()]);
+            }
+          }
+          const custom = await present(managed.custom);
+          const input = custom.shadowRoot.querySelector('input[name="dialog-answer"]');
+          input.focus({ preventScroll: true });
+          for (let i = 0; i < 3; i++) {
+            await frame();
+            const gap = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+            const expected = Math.max(before, scroller.clientHeight - custom.offsetHeight - 14);
+            if (Math.abs(following ? gap : edge() - expected) > 1 || custom.shadowRoot.activeElement !== input
+                || view.followingLive !== following || sizeAnimation()) throw Error('Custom answer displaced the reader or lost focus');
+          }
+        }
+      } finally { stop(); }
     } finally {
       view.remove();
       history.replaceState(null, '', url);
@@ -1919,9 +2258,9 @@ try {
     const cells = [...zone.querySelectorAll('.storage-item-name, .storage-item-size, .storage-item-modified')];
     const sizes = cells.map(cell => doc.defaultView.getComputedStyle(cell).fontSize);
     const [name, size, date] = cells.map(box);
-    if (new Set(sizes).size !== 1 || !cells.every(cell => inside(cell, zone)) || name.bottom > size.top + 1
+    if (new Set(sizes).size !== 1 || !cells.every(cell => inside(cell, zone)) || name.right > size.left || Math.abs(name.top + name.bottom - size.top - size.bottom) > 2
         || size.right > date.left || Math.abs(size.top - date.top) > 1) {
-      throw Error(width + ': Storage needs a matching size and date beneath the filename: ' + sizes);
+      throw Error(width + ': Storage needs size and date to the right of the filename: ' + sizes);
     }
     const small = storage.offsetHeight;
     zone.innerHTML = file.repeat(30);
@@ -1934,16 +2273,13 @@ try {
     zone.innerHTML = file;
     if (storage.offsetHeight !== small) throw Error(width + ': Storage did not shrink after navigating back');
     if (width <= 640) {
-      // Compact Vibe gives the sheet a definite height even for a single file.
-      const available = fullFrame.height;
-      storage.style.height = storage.style.maxHeight = available + 'px';
-      storage.style.setProperty('--storage-available', available + 'px');
-      const sheet = storage.getBoundingClientRect();
-      if (Math.abs(sheet.bottom - doc.defaultView.innerHeight) > 1 || Math.abs(sheet.height - available) > 1
-          || sheet.bottom - zone.getBoundingClientRect().bottom > 20) {
-        throw Error(width + ': expanded phone Storage must fill the sheet down to its footer');
+      storage.style.maxHeight = fullFrame.height + 'px';
+      storage.style.setProperty('--storage-available', storage.style.maxHeight);
+      const sheet = box(storage);
+      if (Math.abs(sheet.bottom - doc.defaultView.innerHeight) > 1 || Math.abs(sheet.height - small) > 1
+          || sheet.bottom - box(zone.lastElementChild).bottom > 20) {
+        throw Error(width + ': short phone Storage must hug the list at the visible bottom');
       }
-      storage.style.removeProperty('height');
     }
     const resizeStorage = height => {
       storage.style.maxHeight = height + 'px';
@@ -1971,7 +2307,7 @@ try {
     }
     const checkbox = '<input type="checkbox" class="storage-item-checkbox">';
     const selectable = file.replace('</div>', checkbox + '</div>');
-    const photo = selectable.replace('Getting Started.md', 'Screenshot_20261218_112743_Samsung Browser.jpg');
+    const photo = selectable.replace('Getting Started.md', 'Screenshot_20261218_112743_Samsung Browser_Storage Browser selection with a long filename.jpg');
     const folder = '<div class="storage-item storage-item--folder"><svg class="storage-item-icon" width="19" height="19"></svg>'
       + '<button class="storage-item-folder-meta">~/Uploads/Reports</button>'
       + '<span class="storage-folder-totals"><span>555</span><span aria-hidden="true">|</span><span class="storage-item-size">72.25 MB</span></span>' + checkbox + '</div>';
@@ -1980,6 +2316,16 @@ try {
     const totals = zone.querySelector('.storage-folder-totals');
     if (box(zone.querySelector('.storage-item-folder-meta')).right > box(totals).left || totals.scrollWidth > totals.clientWidth + 1) {
       throw Error(width + ': folder path must leave count and size visible');
+    }
+    const longFileName = zone.querySelector('.storage-item-name');
+    const details = zone.querySelector('.storage-item-details');
+    const longCheck = longFileName.parentElement.querySelector('input');
+    const detailsLeft = box(details).left, checkLeft = box(longCheck).left;
+    longFileName.scrollLeft = longFileName.scrollWidth;
+    if (!longFileName.scrollLeft || box(details).left !== detailsLeft || box(longCheck).left !== checkLeft
+        || box(longFileName).right > box(details).left
+        || Math.abs(box(longFileName).top + box(longFileName).bottom - box(details).top - box(details).bottom) > 2) {
+      throw Error(width + ': long names must scroll independently beside file metadata');
     }
     const firstBoxes = [...zone.querySelectorAll('input')].slice(0, 2);
     for (const check of firstBoxes) {
@@ -3113,7 +3459,7 @@ try {
       }
     }
   }
-  async function verifyQuestionnaireCollapse() {
+  async function verifyQuestionnaireDismissal() {
     const url = location.href;
     history.replaceState(null, '', '/api/pi-web/questionnaire-fixture/');
     const view = document.body.appendChild(document.createElement('chat-view'));
@@ -3136,57 +3482,45 @@ try {
       history.style.height = '320px';
       transcript.prepend(history);
       const cards = () => [...transcript.querySelectorAll('extension-dialog-card')];
-      const [ordinaryCard, card] = cards();
+      const [ordinaryCard] = cards();
       await Promise.all(cards().map(element => element.updateComplete));
       const countdown = element => element.shadowRoot.querySelector('.auto-dismiss');
-      if (!countdown(ordinaryCard) || !countdown(card)) throw Error('Unconfirmed and ordinary outcomes keep stock controls');
-      // A different acknowledged token must not dismiss either outcome.
-      const summary = ids => ({ role: 'assistant', codeflareDialogIds: ids,
-        parts: [{ type: 'text', codeflareQuestionnaire: true, text: 'Questionnaire answer fixture' }] });
+      const onlyOrdinary = () => cards().length === 1 && cards()[0] === ordinaryCard && countdown(ordinaryCard);
+      if (!onlyOrdinary()) throw Error('A submitted input must never mount a dismissal card, even before its result');
+      const summary = ids => ({ role: 'assistant',
+        parts: [{ type: 'text', codeflareQuestionnaire: true, codeflareDialogIds: ids, text: 'Questionnaire answer fixture' }] });
       view.messages = [summary(['different-token'])];
       await view.updateComplete;
-      await card.updateComplete;
-      if (!countdown(card) || card.getAnimations().length) throw Error('Unmatched result must not start dismissal');
+      if (!onlyOrdinary()) throw Error('Unrelated activity must not revive the submitted input or retire an ordinary card');
       view.messages = [summary([token])];
       await view.updateComplete;
-      await card.updateComplete;
-      const [fade] = card.getAnimations();
-      if (!fade || countdown(card) || !countdown(ordinaryCard)) throw Error('Only the matched outcome fades immediately without a countdown');
-      fade.pause();
-      fade.currentTime = 0;
-      const expanded = transcript.scrollHeight;
-      fade.currentTime = 500;
-      const intermediate = transcript.scrollHeight;
-      fade.finish();
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      await view.updateComplete;
-      if (card.isConnected || intermediate >= expanded - 2 || intermediate <= transcript.scrollHeight + 2) {
-        throw Error('Questionnaire collapse: ' + JSON.stringify({ expanded, intermediate, collapsed: transcript.scrollHeight, removed: !card.isConnected }));
-      }
+      if (!onlyOrdinary()) throw Error('A delayed result must leave only the ordinary dismissal control');
       window.matchMedia = query => query === '(prefers-reduced-motion: reduce)' ? { matches: true } : originalMatchMedia.call(window, query);
       view.closedDialogs = [ordinary, answered('reduced', token)];
       await view.updateComplete;
       await Promise.all(cards().map(element => element.updateComplete));
       await view.updateComplete;
-      if (cards().length !== 1 || cards()[0] !== ordinaryCard) throw Error('Reduced motion must remove the matched outcome immediately');
+      if (!onlyOrdinary()) throw Error('Reduced motion must also skip the submitted input card');
       window.matchMedia = originalMatchMedia;
       const unmatched = answered('unmatched-expiry', 'different-token');
       view.closedDialogs = [ordinary, unmatched, answered('keep-visible')];
       await view.updateComplete;
       const closed = cards();
       await Promise.all(closed.map(element => element.updateComplete));
-      if (closed.length !== 3 || !closed.every(countdown)) throw Error('Stock countdowns must be visible');
-      const [ordinaryExpiry, unmatchedExpiry, retained] = closed;
-      const expiring = [ordinaryExpiry, unmatchedExpiry];
+      if (closed.length !== 2 || closed[0] !== ordinaryCard || closed[1].outcome.dialog.dialogId !== 'keep-visible' || !closed.every(countdown)) {
+        throw Error('Only ordinary dialogs may start the dismissal countdown, including when a result never arrives');
+      }
+      const [, retained] = closed;
       countdown(retained).querySelector('button').click();
       await retained.updateComplete;
       if (countdown(retained)) throw Error('Keep visible must cancel the stock countdown');
       const deadline = performance.now() + 13_000;
-      while (expiring.some(element => element.isConnected) && performance.now() < deadline) {
-        if (expiring.some(element => element.getAnimations().length)) throw Error('Stock expiry must not start a collapse animation');
+      while (ordinaryCard.isConnected && performance.now() < deadline) {
+        if (ordinaryCard.getAnimations().length) throw Error('Stock expiry must not start a collapse animation');
         await new Promise(requestAnimationFrame);
       }
-      if (expiring.some(element => element.isConnected)) throw Error('Stock expiry must remove ordinary and unmatched answers');
+      if (ordinaryCard.isConnected) throw Error('Stock expiry must remove the ordinary answer');
       if (!retained.isConnected) throw Error('Keep visible must retain the answer after stock expiry');
       const choices = ['1. A name', '2. Type something.'];
       for (const [index, answer] of choices.entries()) {
@@ -3206,10 +3540,13 @@ try {
       history.replaceState(null, '', url);
     }
   }
-  await verifyQuestionnaireCollapse();
-  result = 'pass';
+  await verifyQuestionnaireDismissal();
+}
+try {
+  await verifyRows();
+  result = ${qualifying} ? JSON.stringify(checks) : 'pass';
 } catch (error) {
-  result = 'fail: ' + String(error).slice(0, 500);
+  result = 'fail: ' + scenario + ': ' + String(error).slice(0, 500);
 }
 await fetch('/fixture-result', { method: 'POST', body: result });
 </script></body>`;
@@ -3402,7 +3739,7 @@ async function analyticsAssets() {
     <script type="module" src="${base}${entry.fileName}"></script></html>`);
   return files;
 }
-const analyticsFiles = await analyticsAssets();
+const analyticsFiles = qualifying ? new Map() : await analyticsAssets();
 
 let reportResult;
 const browserResult = new Promise(resolve => { reportResult = resolve; });
@@ -3831,6 +4168,62 @@ async function verifyAnalyticsLayout(page, send) {
   }
 }
 
+// Exercise Pi's actual SGR backgrounds through the pinned xterm DOM renderer.
+async function verifyClassicTheme(page) {
+  const { classicTheme } = await import('../../image/pi-classic-theme.mjs');
+  const modules = fileURLToPath(new URL('../../preseed/agents/pi/node_modules/', import.meta.url));
+  const config = await classicTheme(modules);
+  const { loadThemeFromPath, setThemeInstance } = await import(join(modules, '@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js'));
+  const dir = await mkdtemp(join(tmpdir(), 'classic-theme-'));
+  try {
+    const path = join(dir, 'Codeflare.json');
+    await writeFile(path, JSON.stringify(config));
+    const theme = loadThemeFromPath(path, 'truecolor');
+    setThemeInstance(theme);
+    const { UserMessageComponent } = await import(join(modules, '@earendil-works/pi-coding-agent/dist/modes/interactive/components/user-message.js'));
+    const text = new UserMessageComponent('U', undefined, 0).render(10).find(line => line.includes('U'))
+      + ['toolPendingBg', 'toolSuccessBg', 'toolErrorBg'].map((role, i) => theme.bg(role, String(i + 1))).join('')
+      + '\x1b[48;2;12;34;56m4\x1b[49m';
+    const web = createRequire(new URL('../../web-ui/package.json', import.meta.url));
+    const bundle = await build({ entryPoints: [web.resolve('@xterm/xterm')], bundle: true, format: 'iife', globalName: 'xt', write: false });
+    const styles = await readFile(new URL('../../web-ui/src/styles/terminal.css', import.meta.url), 'utf8');
+    const binding = await transform(await readFile(new URL('../../web-ui/src/lib/terminal-theme.ts', import.meta.url), 'utf8'),
+      { loader: 'ts', format: 'iife', globalName: 'classic' });
+    await page(`(async () => {
+      ${bundle.outputFiles[0].text}
+      ${binding.code}
+      const host = document.createElement('div');
+      const style = document.createElement('style');
+      style.textContent = ${JSON.stringify(styles)};
+      host.className = 'terminal-container--pi';
+      host.style.cssText = 'position:fixed;left:0;top:0;width:500px;height:80px;--accent-hsl:120,100%,50%';
+      document.body.append(host, style);
+      const term = new xt.Terminal({cols: 20, rows: 2, allowProposedApi: true, allowTransparency: true, theme: {background:'#00000000'}});
+      try {
+        term.open(host);
+        classic.attachClassicTheme(term.parser, host);
+        const select = flag => new Promise(resolve => term.write('\\x1b]6973;' + flag + '\\x07', resolve));
+        await select(1);
+        await new Promise(resolve => term.write(${JSON.stringify(text)}, resolve));
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const cells = [...host.querySelectorAll('.xterm-rows span')];
+        const fill = i => getComputedStyle(cells.find(cell => cell.textContent.trim() === (i === 0 ? 'U' : String(i)))).backgroundColor;
+        if (fill(0) !== 'rgba(0, 255, 0, 0.7)' || fill(4) !== 'rgb(12, 34, 56)') throw Error('Wrong Classic user or unrelated background');
+        if (fill(1) !== 'rgba(40, 44, 50, 0.7)' || fill(2) !== 'rgba(25, 50, 31, 0.7)' || fill(3) !== 'rgba(65, 34, 31, 0.7)') {
+          throw Error('Wrong Classic tool backgrounds: ' + [1,2,3].map(fill));
+        }
+        host.style.setProperty('--accent-hsl', '0,100%,50%');
+        if (fill(0) !== 'rgba(255, 0, 0, 0.7)') throw Error('Classic did not follow accent');
+        await select(0);
+        if (fill(0) !== 'rgb(1, 74, 101)') throw Error('Overrode personal theme with identical RGB');
+        host.className = '';
+        await select(1);
+        if (!fill(0).startsWith('rgb(')) throw Error('Classic style leaked into another terminal');
+      } finally { term.dispose(); host.remove(); style.remove(); }
+    })()`);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+}
+
 async function verifyStockTranscriptControls(child, origin, progress, runSeparately) {
   const requests = [];
   const sessionWrites = [];
@@ -3917,7 +4310,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     await send('Emulation.setTouchEmulationEnabled', { enabled: false });
     await send('Emulation.clearDeviceMetricsOverride');
   }
-  await runSeparately('Analytics report layout', () => verifyAnalyticsLayout(page, send), 25_000);
+  if (!qualifying) await runSeparately('Analytics report layout', () => verifyAnalyticsLayout(page, send), 25_000);
   const until = async (label, read, accepts, timeoutMs = 6000) => {
     const expires = Date.now() + timeoutMs;
     let last;
@@ -4109,7 +4502,10 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       }
     } finally { await page(`document.getElementById('hover-check').remove()`); }
   }
-  await verifyDashboardHover();
+  if (!qualifying) {
+    await verifyClassicTheme(page);
+    await verifyDashboardHover();
+  }
   const activityRoot = "document.querySelector('pi-web-app').shadowRoot.querySelector('conversation-layout').shadowRoot";
   const agentBadge = () => page(`(() => {
     const badge = ${activityRoot}.querySelector('.codeflare-agents');
@@ -4520,6 +4916,8 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   await page(`document.documentElement.dataset.codeflareTodoState = 'active';`);
   await afterRender();
   assert.equal(await page('window.fixtureTodoRequest'), liveTodoRequest, 'Confirmed flags alone do not request tasks');
+  assert.equal(await page(`!!window.fixtureOpenTodo.querySelector('button')`), false,
+    'Returning active flags cannot offer actions until a confirmed active list arrives');
   const renewedTodoRequest = await page(`(() => {
     document.dispatchEvent(new CustomEvent('codeflare-todo-invalidated', { detail: { requestId: window.fixtureTodoRequest } }));
     const requestId = window.fixtureTodoRequest;
@@ -4529,7 +4927,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   assert.notEqual(renewedTodoRequest, liveTodoRequest, 'Matching invalidation renews the request');
   await afterRender();
   assert.equal(await page('window.fixtureTodoRequest'), renewedTodoRequest, 'Changed flags do not replace the renewed request');
-  await until('Last-task completion keeps the popup open while clearing the old view', () => page(`(() => {
+  await until('Branch invalidation keeps the popup open while clearing the old view', () => page(`(() => {
     const popup = ${todoPanel};
     return popup === window.fixtureOpenTodo && popup?.matches(':popover-open') && popup.textContent.includes('Loading tasks…')
       && !popup.querySelector('button') && !popup.textContent.includes('Review <scope>');
@@ -4702,6 +5100,43 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           return box.height >= 44 && box.top >= bounds.top && box.bottom <= bounds.bottom && action.contains(hit);
         });
       })()`), Boolean);
+      if (width === 1198 || height === 330) {
+        progress.step = `Tasks & Graphs edits at ${width}×${height}`;
+        assert.equal(await page(`(async () => {
+          const popup = ${todoPanel}, list = popup.lastElementChild, header = popup.firstElementChild;
+          const action = header.querySelector('[aria-label="+ New Task"]');
+          const { requestId, tasks } = window.fixtureTodoReply;
+          const subject = title => [...list.querySelectorAll('span > span:first-child')].find(el => el.textContent === title);
+          const reader = subject('Task 9'), neighbour = subject('Task 10');
+          const offset = el => el.closest('.codeflare-todo-row').getBoundingClientRect().top - list.getBoundingClientRect().top;
+          const draft = (${workflowEditor}).view.state.doc.toString();
+          action.focus({ preventScroll: true });
+          list.scrollTop += offset(reader) + 7;
+          const initial = offset(reader);
+          if (Math.abs(initial + 7) > 1) return 'could not position the reader';
+          const update = async (revision, tasks) => {
+            document.dispatchEvent(new CustomEvent('codeflare-todo-list', { detail: { requestId, revision, tasks } }));
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            if (popup !== ${todoPanel} || !popup.matches(':popover-open') || popup.lastElementChild !== list
+              || popup.firstElementChild !== header || popup.getRootNode().activeElement !== action
+              || window.fixtureTodoRequest !== requestId || (${workflowEditor}).view.state.doc.toString() !== draft
+              || popup.textContent.includes('Loading tasks') || popup.scrollTop !== 0) throw Error('Todo lost its open surface or focus on ' + revision);
+          };
+          const changed = tasks.map(task => task.id === 12 ? { ...task, subject: 'A much longer title '.repeat(8) } : task);
+          await update('edit', changed);
+          if (subject('Task 8') || subject('Task 9') !== reader || Math.abs(offset(reader) - initial) > 1) return 'edit';
+          changed.splice(11, 0, { id: 26, subject: 'Added', status: 'pending', blockedBy: [] });
+          await update('insert', changed);
+          if (!subject('Added') || Math.abs(offset(reader) - initial) > 1) return 'insert';
+          await update('delete', tasks.filter(task => task.id !== 13));
+          if (subject('Task 9') || subject('Added') || subject('Task 10') !== neighbour || Math.abs(offset(neighbour) - initial) > 1) return 'delete';
+          await update('shrink', tasks.filter(task => task.id <= 14 && task.id !== 13 && task.id !== 1));
+          if (list.scrollTop <= 0 || Math.abs(list.scrollTop + list.clientHeight - list.scrollHeight) > 1) return 'clamp';
+          await update('restore', tasks);
+          return true;
+        })()`), true, 'Live Todo edits, insertions, deletion and shrink preserve the mounted list, reader and focused action');
+        completed.push(`tasks-${width}`);
+      }
       if (width === 1198) {
         assert.equal(await page(`(() => {
           const popup = ${todoPanel};
@@ -4727,6 +5162,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     await send('Emulation.clearDeviceMetricsOverride');
     await afterRender();
   }
+  if (qualifying) return;
   // Combine the stock popup and the deployed parent CSS with a visible restore notice.
   try {
     for (const [width, height, touch] of [[760, 400, true], [390, 400, true], [620, 500, false], [760, 400, false]]) {
@@ -5586,41 +6022,19 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           && !/Do not look|the human sees|Routine work finished/.test(visible[0].innerText)
           && !root.querySelector('details.event-group')?.checkVisibility();
       })()`), Boolean);
-      // The maintenance tool supplies an ordinary Events row for comparison.
-      const verifyFlatEvents = async label => {
+      const verifyOutcomeOnly = async label => {
         await press(eventsToggle);
-        await afterRender();
-        await page(`(() => {
+        await until(label + ' has no extra disclosure alongside ordinary Events', () => page(`(() => {
           const root = ${appRoot}.querySelector('chat-view').shadowRoot;
-          const ordinary = root.querySelector('details.event-group > summary');
-          const status = [...root.querySelectorAll('pi-web-transcript-renderer')]
-            .map(host => host.shadowRoot?.querySelector('[role="status"]')).find(Boolean);
-          const events = status.nextElementSibling;
-          const summary = events.querySelector('summary');
-          const host = status.getRootNode().host;
-          const shell = host.closest('article');
-          const bounds = node => node.getBoundingClientRect();
-          if (!ordinary?.checkVisibility() || !summary?.checkVisibility() || getComputedStyle(shell).borderLeftWidth !== '0px') {
-            throw Error('Workflow Events must be visible outside the speaker edge');
-          }
-          for (const open of [false, true]) {
-            events.open = open;
-            if (Math.abs(bounds(summary).left - bounds(ordinary).left) > 1
-              || bounds(summary).top < bounds(status).bottom
-              || Math.abs(bounds(events).width - bounds(ordinary.parentElement).width) > 1
-              || host.querySelector('tool-execution-view').checkVisibility() !== open) {
-              throw Error('Workflow Events must align with ordinary Events and disclose only their own tool: open=' + open);
-            }
-          }
-        })()`);
-        await press(eventsToggle);
-        await until(label + ' stays visible when its expanded Events are hidden', () => page(`(() => {
-          const root = ${appRoot}.querySelector('chat-view').shadowRoot;
-          const status = root.querySelector('.codeflare-result-renderer').shadowRoot.querySelector('[role="status"]');
-          return status.checkVisibility() && !status.nextElementSibling.querySelector('summary').checkVisibility();
+          const groups = [...root.querySelectorAll('details.event-group')].filter(group => group.checkVisibility());
+          const result = root.querySelector('.codeflare-result-renderer');
+          return groups.length === 1 && groups[0].querySelector('summary')?.checkVisibility()
+            && result?.shadowRoot.querySelector('[role="status"]')?.checkVisibility()
+            && !result.shadowRoot.querySelector('summary') && !result.querySelector('tool-execution-view')?.checkVisibility();
         })()`), Boolean);
+        await press(eventsToggle);
       };
-      await verifyFlatEvents('Loop wait');
+      await verifyOutcomeOnly('Loop wait');
       // A paused Loop returns a successful tool result, but no confirmed wait.
       await page(`(async () => {
         const view = ${appRoot}.querySelector('chat-view');
@@ -5632,16 +6046,13 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       const paused = `${appRoot}.querySelector('chat-view').shadowRoot.querySelector('pi-web-transcript-renderer')`;
       await until('paused Loop leaves no standalone tool card in Chat', () => page(`!!(${paused}) && !(${paused}).checkVisibility()`), Boolean);
       await press(eventsToggle);
-      await until('Events reveals the paused Loop tool on demand', () => page(`(() => {
+      await afterRender();
+      assert.equal(await page(`(() => {
         const host = ${paused};
-        const summary = host.shadowRoot.querySelector('summary');
-        if (!summary?.checkVisibility()) return false;
-        if (!summary.parentElement.open) summary.click();
-        const tool = host.querySelector('tool-execution-view');
-        return tool?.checkVisibility() && tool.shadowRoot.textContent.includes('todo_loop_block');
-      })()`), Boolean);
+        return !host.checkVisibility() && !host.closest('article').getBoundingClientRect().height
+          && !host.shadowRoot.querySelector('summary') && !host.querySelector('tool-execution-view')?.checkVisibility();
+      })()`), true, 'A refused Loop wait must not create even a bare Events row or leave a gap');
       await press(eventsToggle);
-      await until('hiding Events hides even the expanded tool', () => page(`!(${paused}).checkVisibility()`), Boolean);
       for (const [toolName, label] of [['goal_complete', 'Goal complete'], ['goal_blocked', 'Goal blocked']]) {
         // A saved Goal can end with only a tool result. Neither an earlier
         // assistant row nor a later message may be needed to reveal it.
@@ -5670,7 +6081,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
             status: 'success', resultText: 'Routine maintenance finished' }] }]`);
         await afterRender();
         await until(label + ' survives restored history and maintenance', visibleOutcome, Boolean);
-        await verifyFlatEvents(label);
+        await verifyOutcomeOnly(label);
       }
     } finally {
       await page(`(async () => {
@@ -6512,46 +6923,11 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           placeholder: '1,3; custom answer', askedAt: created, runScoped: true, codeflareQuestionId } });
         await until('Chat opens ' + id, () => page(`Boolean((${dialogs}).querySelector('.open-dialog-card'))`), Boolean);
         sendFrame('dialog.closed', seq + 1, { dialogId: id, reason: 'answered', answer: 'Blue' });
-        await until('Unconfirmed answer keeps its countdown: ' + id,
-          () => page(`Boolean((${closed(id)})?.shadowRoot.querySelector('.auto-dismiss'))`), Boolean);
+        await until('Submitted input closes without a dismissal card: ' + id,
+          () => page(`!(${dialogs}).querySelector('.open-dialog-card') && !(${closed(id)})`), Boolean);
       };
       await openAndAnswer('direct', 2, directDialogId);
-      await page(`void (() => {
-        const transcript = (${dialogs}).querySelector('.chat');
-        transcript.style.maxHeight = '100px';
-        const card = ${closed('direct')};
-        const observer = new MutationObserver(() => {
-          const fade = card.getAnimations().find(animation => animation.effect.getKeyframes().some(frame => frame.height));
-          if (!fade) return;
-          observer.disconnect();
-          fade.pause();
-          window.fixtureQuestionFade = fade;
-        });
-        observer.observe(card, { attributes: true });
-      })()`);
       sendFrame('message.end', 4, { message: directQuestionnaire });
-      await until('Decoded and recorded result starts its fade', () => page(`Boolean(window.fixtureQuestionFade)
-        && !(${closed('direct')})?.shadowRoot.querySelector('.auto-dismiss')`), Boolean);
-      const collapse = await page(`(async () => {
-        const transcript = (${dialogs}).querySelector('.chat');
-        const fade = window.fixtureQuestionFade;
-        const card = ${closed('direct')};
-        fade.currentTime = 0;
-        const expanded = transcript.scrollHeight;
-        const startOpacity = Number(getComputedStyle(card).opacity);
-        fade.currentTime = fade.effect.getComputedTiming().duration / 2;
-        const intermediate = transcript.scrollHeight;
-        const intermediateOpacity = Number(getComputedStyle(card).opacity);
-        fade.finish();
-        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        const collapsed = transcript.scrollHeight;
-        transcript.style.removeProperty('max-height');
-        delete window.fixtureQuestionFade;
-        return { expanded, intermediate, collapsed, startOpacity, intermediateOpacity, removed: !(${closed('direct')}) };
-      })()`);
-      assert.ok(collapse.startOpacity === 1 && collapse.intermediateOpacity > 0
-        && collapse.intermediateOpacity < collapse.startOpacity && collapse.removed && collapse.intermediate < collapse.expanded - 2 && collapse.intermediate > collapse.collapsed + 2,
-        'A recorded questionnaire shrinks real Chat scroll extent before removal: ' + JSON.stringify(collapse));
       await until('direct questionnaire uses the user theme from message.end before replay', () => verifyQuestionnaireUserTheme(false), Boolean);
       const replay = messages.find(message => message.toolCallId === directQuestionnaire.toolCallId);
       assert.ok(replay, 'reopened transcript keeps the direct result');
@@ -6559,22 +6935,14 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       assert.ok(cancelled, 'the wire fixture includes a cancelled result');
       sendFrame('message.end', 5, { message: cancelled });
       sendFrame('message.append', 6, { message: replay });
-      await openAndAnswer('nested', 7, nestedDialogId);
       await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
       try {
-        await page(`void (() => {
-          const card = ${closed('nested')};
-          window.fixtureReducedDialog = card;
-          window.fixtureReducedFadeStarted = false;
-          const animate = card.animate.bind(card);
-          card.animate = (...args) => { window.fixtureReducedFadeStarted = true; return animate(...args); };
-        })()`);
+        await openAndAnswer('nested', 7, nestedDialogId);
         sendFrame('message.append', 9, { message: nested });
-        await until('Decoded reduced-motion answer is removed without a fade', () => page(`!window.fixtureReducedDialog.isConnected
-          && !window.fixtureReducedFadeStarted`), Boolean);
+        await until('Reduced-motion nested answer appears without a dismissal card', async () =>
+          await verifyQuestionnaireUserTheme() && await page(`!(${closed('nested')})`), Boolean);
       } finally {
         await send('Emulation.setEmulatedMedia', { features: [] });
-        await page('void (delete window.fixtureReducedDialog, delete window.fixtureReducedFadeStarted)');
       }
       await until('direct replay stays singular and the nested summary uses the user theme live', verifyQuestionnaireUserTheme, Boolean);
       assert.equal(reportSnapshots, 0, 'the live result was not supplied by a snapshot');
@@ -6623,6 +6991,20 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
             && heading.includes(${JSON.stringify(multiInstruction)}) === ${kind === 'multi'}
             && !heading.includes(${JSON.stringify(localizedSuffix)}) && Boolean((${openCard})?.querySelector('.dialog-footer .countdown'));
         })()`), Boolean);
+        if (kind === 'custom') {
+          const field = `(${openCard})?.querySelector('input[name="dialog-answer"]')`;
+          await page(`(() => {
+            const input = ${field};
+            input.focus();
+            input.value = 'Amber';
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+          })()`);
+          const status = { ...questionnaireFixtureStatus(), isStreaming: true, pendingDialogs: undefined };
+          sendFrame('status.update', seq++, { status });
+          await until('the streaming update reaches the open question', () => page(`(${dialogs}).host.status?.isStreaming`), Boolean);
+          assert.equal(await page(`(${field})?.value === 'Amber' && (${openCard}).activeElement === (${field})`), true,
+            'A transient status without dialogs must not discard the focused draft');
+        }
         sendFrame('dialog.closed', seq++, { dialogId: dialog.dialogId, reason: 'cancelled', codeflareBrowserCancelled: true });
         await until('the managed ' + kind + ' dialog closes', () => page(`!(${openCard}) && !(${dialogs}).querySelector('.closed-dialog-card')`), Boolean);
       }
@@ -6722,8 +7104,8 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     const writeOffset = sessionWrites.length;
     const statuses = () => snapshotReads.map(read => read.status);
     const ready = (id, previousLoad) => until('selected transcript is ready', () => page(`(() => {
-      const chat = document.querySelector('pi-web-app')?.shadowRoot?.querySelector('chat-view[data-codeflare-history-ready]');
-      return performance.timeOrigin !== ${JSON.stringify(previousLoad ?? null)} && chat?.sessionId === ${JSON.stringify(id)};
+      const chat = document.querySelector('pi-web-app')?.shadowRoot?.querySelector('chat-view');
+      return performance.timeOrigin !== ${JSON.stringify(previousLoad ?? null)} && chat?.historyReady === true && chat.sessionId === ${JSON.stringify(id)};
     })()`), Boolean);
     const priorLoad = (await state()).loadedAt;
     snapshotFailures = [503];
@@ -6822,8 +7204,8 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       await waitCurrent('embedded discovery selects the bound conversation', bound);
       await until('bound transcript is ready', () => page(`(() => {
         const chat = document.querySelector('pi-web-app')?.shadowRoot
-          ?.querySelector('main.chat-view > conversation-layout > chat-view[data-codeflare-history-ready]');
-        return chat?.sessionId === ${JSON.stringify(bound)};
+          ?.querySelector('main.chat-view > conversation-layout > chat-view');
+        return chat?.historyReady === true && chat.sessionId === ${JSON.stringify(bound)};
       })()`), Boolean);
       const events = reads();
       const snapshotStart = events.findIndex(event => snapshot(event) && event.requested);
@@ -7171,12 +7553,19 @@ try {
         }
       }),
     ]);
-    assert.equal(await runPhase('stock SYSTEM row fixture', () => browserResult), 'pass', 'stock SYSTEM row fixture');
+    const result = await runPhase('stock SYSTEM row fixture', () => browserResult);
+    if (result.startsWith('fail:')) throw new Error(result);
+    if (qualifying) completed.push(...JSON.parse(result));
+    else assert.equal(result, 'pass', 'stock SYSTEM row fixture');
   }, closeBrowser, fixtureStartup);
-  console.log('Stock Chat hides selected transcript, navigation and composer controls and keeps the remaining controls usable');
+  if (!qualifying) console.log('Stock Chat hides selected transcript, navigation and composer controls and keeps the remaining controls usable');
   await runPhase('stock browser interaction checks', runSeparately =>
     verifyStockTranscriptControls(browser, origin, progress, runSeparately));
-  console.log('Stock Chat sends scoped transcript intents for trusted + and history activation, never for passive navigation');
+  if (qualifying) await reportQualification(completed);
+  else console.log('Stock Chat sends scoped transcript intents for trusted + and history activation, never for passive navigation');
+} catch (error) {
+  console.error(`Browser phase: ${progress.step}`);
+  throw error;
 } finally {
   await closeBrowser();
   for (const socket of triageSockets.clients) socket.terminate();

@@ -375,9 +375,9 @@ async function validationScenario(t) {
   assert.equal((await standaloneCompletion(s)).terminate, true);
   assert.equal(s.state()?.status, 'active');
   return { ...s, control, async settle(outcome) {
-    if (outcome === 'reject') await agents.verdict(0, 'UNSATISFIED', 'Outcome is missing.');
-    else if (outcome === 'unverified') await agents.verdict(0, 'UNCLEAR', 'Missing proof.');
-    else await agents.verdict(0, 'SATISFIED', 'Outcome visible.');
+    if (outcome === 'reject') await agents.verdict(0, 'DRIFT', 'Outcome is missing.');
+    else if (outcome === 'unverified') agents.requests[0].finish('invalid response');
+    else await agents.verdict(0, 'ALIGNED');
     await harness.dispatch('agent_settled');
     t.mock.timers.tick(3_600_000);
   } };
@@ -528,7 +528,7 @@ it('REQ-AGENT-299/341: pausing during a final wait survives validation release a
   assert.deepEqual(s.harness.messages, []);
 });
 
-it('REQ-AGENT-343: only confirmed terminal Goal results show the outcome outside Events', async t => {
+it('REQ-AGENT-343: only confirmed terminal Goal results show the outcome without a disclosure', async t => {
   const { workflowResultRenderer } = await import('../../image/pi-web/codeflare-chrome/browser/status-bars.js');
   const contribution = workflowResultRenderer(String.raw);
   const fallback = { placement: 'activity' };
@@ -545,13 +545,13 @@ it('REQ-AGENT-343: only confirmed terminal Goal results show the outcome outside
   const render = (result, status = 'success') => renderer.render({ entry: {
     status, args: { summary: 'Unconfirmed' }, resultText: result.content[0].text,
   } });
-  const eventsOnly = render(rejected);
-  assert.match(eventsOnly, /Events/);
-  assert.doesNotMatch(eventsOnly, /Unconfirmed|Goal complete|Goal blocked/);
-  for (const status of ['pending', 'running', 'error']) assert.equal(render(accepted, status), eventsOnly);
+  const silent = render(rejected);
+  assert.doesNotMatch(silent, /Events|<summary|<slot/);
+  assert.doesNotMatch(silent, /Unconfirmed|Goal complete|Goal blocked/);
+  for (const status of ['pending', 'running', 'error']) assert.equal(render(accepted, status), silent);
   assert.ok(render(accepted).includes(summary));
   assert.doesNotMatch(render(accepted), /Unconfirmed/);
-  assert.equal(renderer.render({ entry: { status: 'success', resultText: 'Goal blocked: not a completion' } }), eventsOnly);
+  assert.equal(renderer.render({ entry: { status: 'success', resultText: 'Goal blocked: not a completion' } }), silent);
 });
 
 it('REQ-AGENT-293/294: reports only canonical Goal workflow state', async t => {

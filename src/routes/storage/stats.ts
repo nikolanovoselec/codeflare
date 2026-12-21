@@ -140,7 +140,13 @@ app.get('/', async (c) => {
 
   const totals = { totalFiles, totalFolders: folderSet.size, totalSizeBytes, maxStorageBytes };
   const stats = { ...totals, folderTotals: validFolderTotals(details, totals) };
-  await c.env.KV.put(cacheKey, JSON.stringify({ ...stats, cachedAt: Date.now() }));
+  try {
+    await c.env.KV.put(cacheKey, JSON.stringify({ ...stats, cachedAt: Date.now() }));
+  } catch (error) {
+    if (!(error instanceof Error && /^KV PUT failed: 429\b/.test(error.message))) throw error;
+    // A delayed put could republish this scan after a newer upload invalidates it.
+    logger.warn('Storage stats cache fill throttled; returning the completed scan uncached');
+  }
   return c.json({ ...stats, bucketName });
 });
 
