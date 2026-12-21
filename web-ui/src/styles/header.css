@@ -175,15 +175,19 @@
           position: relative;
         }
 
-        /* Inline menus already handle outside clicks at document level. */
-        .header-user-wrapper:has(> .header-user-dropdown--profile)::before,
-        .header-timer-wrapper:has(> .header-timer-dropdown)::before {
+        /* Keyboard activation can leave several menus open without an outside mousedown.
+           Share one shade and let a higher layer take it over without changing dismissal. */
+        body:has(.operator-activity-backdrop, .header-profile-dismiss-surface, .header-user-dropdown-overlay,
+                 .storage-panel-backdrop.open, .settings-backdrop.open) .header {
+          --header-menu-shade: transparent;
+        }
+        .header:not(:has(.session-dropdown__backdrop)) .header-actions:has(.header-user-dropdown--profile, .header-timer-dropdown)::before {
           content: '';
           position: fixed;
           inset: 0;
           z-index: 79;
           pointer-events: none;
-          background: var(--color-overlay-backdrop);
+          background: var(--header-menu-shade, var(--color-overlay-backdrop));
         }
 
         .header-profile-dismiss-surface {

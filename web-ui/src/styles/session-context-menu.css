@@ -61,7 +61,7 @@
   position: fixed;
   inset: 0;
   z-index: 99;
-  background: var(--color-overlay-backdrop);
+  background: var(--header-menu-shade, var(--color-overlay-backdrop));
 }
 
 /* Mobile: bottom-sheet override */

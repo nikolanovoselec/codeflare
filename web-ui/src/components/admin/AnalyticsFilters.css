@@ -11,7 +11,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-.analytics-filters:has(.analytics-month-dialog) { z-index: 1; }
+/* The open grid item must paint its shade above the sidebar (20) and sticky header (15). */
+.analytics-filters:has(.analytics-month-dialog) { z-index: 21; }
 
 .analytics-filters :is(button, input) {
   min-width: 44px;

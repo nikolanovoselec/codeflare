@@ -151,6 +151,23 @@ describe('Storage placement', () => {
     expect(panel.style.height).toBe('');
   });
 
+  it('REQ-STOR-016: follows the desktop media query when a fractional width rounds to 640', () => {
+    vi.stubGlobal('innerWidth', 640);
+    const media = Object.assign(new EventTarget(), { matches: false });
+    vi.stubGlobal('matchMedia', () => media);
+    const { anchor, workspace, panel } = renderStorage();
+    anchor.getBoundingClientRect = () => new DOMRect(521, 4, 40, 40);
+    workspace.getBoundingClientRect = () => new DOMRect(20, 200, 320, 400);
+    fireEvent.click(anchor);
+    expect(panel.style.top).toBe('52px');
+    expect(panel.style.right).toBe('79px');
+    expect(panel.style.bottom).toBe('');
+    media.matches = true;
+    media.dispatchEvent(new Event('change'));
+    expect(panel.style.top).toBe('');
+    expect(panel.style.bottom).toBe(`${window.innerHeight - 600}px`);
+  });
+
   it('keeps a lower Classic split above an overlay keyboard without resizing the viewport', async () => {
     vi.stubGlobal('innerWidth', 1200);
     vi.stubGlobal('innerHeight', 900);

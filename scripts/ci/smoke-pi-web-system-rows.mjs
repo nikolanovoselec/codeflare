@@ -2294,8 +2294,38 @@ async function verifyRows() {
         }
         root.replaceChildren();
       }
-      for (const [wrapper, panel] of [['header-user-wrapper', 'header-user-dropdown header-user-dropdown--profile'],
-        ['header-timer-wrapper', 'header-timer-dropdown'], ['terminal-tabs', 'terminal-tab-close-popup'],
+      // Enter activates buttons without the outside mousedown that normally closes the first menu.
+      const header = add('header');
+      const actions = add('header-actions', header);
+      const timerHost = add('header-timer-wrapper', actions);
+      const userHost = add('header-user-wrapper', actions);
+      const timer = add('header-timer-dropdown', timerHost);
+      shade(actions, timer, '::before');
+      const profile = add('header-user-dropdown header-user-dropdown--profile', userHost);
+      shade(actions, profile, '::before');
+      if ([timerHost, userHost].some(host => style(host, '::before').content !== 'none')) throw Error(width + ': stacked inline menu shades');
+      timer.remove();
+      shade(actions, profile, '::before');
+      for (const name of ['operator-activity-backdrop', 'header-profile-dismiss-surface', 'header-user-dropdown-overlay', 'storage-panel-backdrop open', 'settings-backdrop open']) {
+        const portal = add(name);
+        const behind = style(actions, '::before');
+        if (behind.content !== 'none' && behind.backgroundColor !== 'rgba(0, 0, 0, 0)') throw Error(width + ': doubled shade under ' + name);
+        portal.remove();
+        shade(actions, profile, '::before');
+      }
+      const sessions = add('session-dropdown__backdrop', header);
+      if (style(actions, '::before').content !== 'none' || style(sessions).backgroundColor !== 'rgba(0, 0, 0, 0.5)') {
+        throw Error(width + ': switcher must take over the inline shade');
+      }
+      const higher = add('operator-activity-backdrop');
+      if (style(sessions).backgroundColor !== 'rgba(0, 0, 0, 0)') throw Error(width + ': doubled switcher and Operators shade');
+      higher.remove();
+      sessions.remove();
+      shade(actions, profile, '::before');
+      profile.remove();
+      if (style(actions, '::before').content !== 'none') throw Error(width + ': shade left after last menu closed');
+      header.remove();
+      for (const [wrapper, panel] of [['terminal-tabs', 'terminal-tab-close-popup'],
         ['analytics-date-stepper', 'analytics-month-dialog']]) {
         const host = add(wrapper);
         const popup = add(panel, host);
@@ -2321,6 +2351,10 @@ async function verifyRows() {
       const operators = add('operator-activity-panel operator-activity-panel--portal operator-dropdown');
       shade(operatorLayer, operators);
       if (style(operatorLayer).pointerEvents !== 'none') throw Error(width + ': Operators shade must not capture clicks');
+      const sheet = add('header-profile-dismiss-surface');
+      if (style(operatorLayer).backgroundColor !== 'rgba(0, 0, 0, 0)') throw Error(width + ': double shade under Profile sheet');
+      sheet.remove();
+      shade(operatorLayer, operators);
       const view = add('operator-dropdown-view', operators);
       const role = add('operator-role', view);
       const help = add('operator-role-help', role);

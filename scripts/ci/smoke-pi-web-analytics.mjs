@@ -167,6 +167,19 @@ async function checkMonth() {
   trigger.click();
   const dialog = await within(document.body).findByRole('dialog');
   checkFit(dialog);
+  const stepper = dialog.closest('.analytics-date-stepper');
+  const shade = getComputedStyle(stepper, '::before');
+  check(shade.backgroundColor === 'rgba(0, 0, 0, 0.5)' && shade.pointerEvents === 'none', 'Month shade must be visual only');
+  // Make the pseudo-element hittable just for the paint-order probe over the real navigation.
+  const probe = document.head.appendChild(document.createElement('style'));
+  probe.textContent = '.analytics-date-stepper::before { pointer-events: auto !important; }';
+  try {
+    const navigation = document.querySelector(matchMedia('(max-width: 899px)').matches ? '.admin-mobile-header' : '.admin-sidebar');
+    const bounds = rect(navigation);
+    check(document.elementFromPoint(bounds.left + 8, bounds.top + 8) === stepper, 'Month shade must cover Administration navigation');
+    const box = rect(dialog);
+    check(dialog.contains(document.elementFromPoint(box.left + 8, box.top + 8)), 'Month picker must stay above its shade');
+  } finally { probe.remove(); }
   const months = Array.from({ length: 12 }, (_, index) => {
     const name = new Date(Date.UTC(2026, index, 1)).toLocaleDateString('en', { month: 'long', year: 'numeric', timeZone: 'UTC' });
     return within(dialog).getByRole('button', { name });

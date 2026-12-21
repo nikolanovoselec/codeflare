@@ -6,13 +6,13 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-21
 
-- REQ-TERM-052 AC3: Match Storage’s 50% black backdrop on open Codeflare overlays and transfer the shade to nested menus without stacking it.
+- REQ-TERM-052 AC3–4: Match Storage’s 50% black backdrop, including over Administration navigation. Share one shade across overlapping header menus and nested overlays.
 
 - REQ-STOR-266 AC1 and REQ-TERM-052 AC1: Use a single 90%-opaque background for the in-session Storage Browser.
 
-- REQ-STOR-016 AC1 and REQ-STOR-265 AC1: Anchor desktop Storage to the header button rather than a split pane. Keep phone sheets bottom-aligned.
+- REQ-STOR-016 AC1 and REQ-STOR-265 AC1, AC7: Anchor desktop Storage to the header button rather than a split pane. Follow the CSS breakpoint even at fractional widths and keep phone sheets bottom-aligned.
 
-- REQ-AGENT-321 AC8: Give tool image outputs the same left edge and spacing from user messages as ordinary Vibe replies.
+- REQ-AGENT-360: Match Vibe tool images to ordinary reply edges, insets and spacing while retaining thumbnails and grouped Sources.
 
 - REQ-SETUP-038, REQ-SETUP-039 and REQ-AGENT-019: Administrators can enable personal accent, font and UI scale overrides together. Choices now follow the account across devices instead of a browser-local accent, and Reset restores current administrator defaults.
 

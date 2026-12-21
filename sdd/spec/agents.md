@@ -2661,7 +2661,6 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 5. History triggers overlay full-width text and scrollable tables at the existing speaker corners. Their background is 10% transparent and half as tall as it is wide; the glyph, focus indicator, and hit target are unchanged. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.message-frame--corner --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeHistoryMenus) -->
 6. The transcript scrolls without displaying a scrollbar. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::scrollbar-width --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
 7. Expanded Events and Live events show tool and Thinking rows on the conversation background with subtle separators and no left accent. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::details.event-group --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeEventBars) -->
-8. Single and grouped tool image outputs use the ordinary reply’s neutral gray left edge, insets and 8 px gap to adjacent user-side rows. Hidden activity does not break spacing or introduce gaps between outputs. Preserve thumbnails and the grouped Sources disclosure. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::article.tool-image-output --> <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::observeUserRowSpacing --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
 
 **Constraints:** Embedded Vibe only; preserve standalone Pi Web. [Saved questionnaire summaries](#req-agent-324-vibe-saved-questionnaire-presentation) use the user theme rather than the ordinary agent reply theme.
 
@@ -2670,6 +2669,30 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 **Dependencies:** [REQ-AGENT-288](#req-agent-288-codeflare-chat-theme)
 
 **Verification:** Automated: [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout), [Accent preferences](../../documentation/lanes/terminal-and-ide.md#check-accent-preferences)
+
+**Status:** Implemented
+
+---
+
+### REQ-AGENT-360: Vibe tool image presentation
+
+**Intent:** Make tool images read as replies in embedded Vibe.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Single and grouped tool image outputs match an ordinary reply’s neutral gray 2 px left edge and insets. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::article.tool-image-output --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
+2. Each output sits 8 px from adjacent user-side rows, even across hidden activity. Hidden activity adds no gap between outputs. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::observeUserRowSpacing --> <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::article.tool-image-output --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
+3. Thumbnails and the grouped Sources disclosure remain usable. <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+
+**Constraints:** Standalone Pi Web is unchanged.
+
+**Priority:** P2
+
+**Dependencies:** [REQ-AGENT-321](#req-agent-321-vibe-transcript-speaker-presentation)
+
+**Verification:** Automated: [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
 
 **Status:** Implemented
 

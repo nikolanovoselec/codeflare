@@ -10,6 +10,8 @@
   pointer-events: none;
   background: var(--color-overlay-backdrop);
 }
+body:has(.header-profile-dismiss-surface, .header-user-dropdown-overlay) .operator-activity-backdrop,
+body:has(.header-profile-dismiss-surface, .header-user-dropdown-overlay) .operator-role::before,
 .operator-activity-backdrop:has(+ .operator-activity-panel .operator-dropdown-view:not([hidden]) .operator-role-help) {
   background: transparent;
 }
