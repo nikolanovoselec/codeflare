@@ -56,14 +56,15 @@ const details = { cancelled: false, codeflareDialogIds: ['q'], answers: [
 const direct = { role: 'toolResult', toolName: 'ask_user_question', toolCallId: 'call', details };
 const nested = { role: 'custom', entryId: 'nested', customType: 'codeflare-questionnaire-result', details };
 
-for (const reduced of [false, true]) test(`REQ-AGENT-297 AC4: typed answer replaces choices and retires once on confirmation, reduced=${reduced}`, () => {
+for (const reduced of [false, true]) test(`REQ-AGENT-297 AC4: typed answer replaces choices and retires before transcript confirmation, reduced=${reduced}`, () => {
   const h = fixture({ reduced });
   const unrelated = closed({ dialogId: 'ordinary', kind: 'input' });
   h.change({ pendingDialogs: [choice] });
   assert.deepEqual(h.change({ pendingDialogs: [input], closedDialogs: [unrelated, { ...closed(choice), answer: choice.options[1] }] }), ['ordinary']);
   assert.equal(h.view.renderOpen(input).question, question);
-  assert.deepEqual(h.change({ pendingDialogs: [], closedDialogs: [unrelated, closed(input)] }), ['ordinary', 'type']);
-  assert.deepEqual(h.change({ messages: [{ codeflareDialogIds: ['unrelated'] }] }), ['ordinary', 'type']);
+  assert.deepEqual(h.change({ pendingDialogs: [], closedDialogs: [unrelated, closed(input)] }), ['ordinary']);
+  assert.deepEqual(h.dismissed, ['pick', 'type']);
+  assert.deepEqual(h.change({ messages: [{ codeflareDialogIds: ['unrelated'] }] }), ['ordinary']);
   const messages = h.end([], direct);
   assert.deepEqual(h.change({ messages }), ['ordinary'], 'no stale answer card on the first confirmed render');
   assert.deepEqual(h.change({ messages: h.append(messages, direct), pendingDialogs: [{ ...choice, dialogId: 'next' }] }), ['ordinary']);
@@ -114,12 +115,12 @@ test('REQ-AGENT-297 AC4: late acknowledgements cannot retire the next question o
   const h = fixture();
   const next = { ...input, dialogId: 'other', codeflareQuestionId: 'q2' };
   const ordinary = { ...input, kind: 'confirm', dialogId: 'ordinary' };
-  h.change({ closedDialogs: [closed(input)], pendingDialogs: [next] });
-  assert.deepEqual(h.change({ messages: [{ codeflareDialogIds: ['q'], parts: [{ type: 'text', text: 'Not an answer' }] }] }), ['type']);
-  assert.deepEqual(h.change({ messages: h.end([], direct), closedDialogs: [closed(input), closed(ordinary)] }), ['ordinary']);
+  assert.deepEqual(h.change({ closedDialogs: [closed(input)], pendingDialogs: [next] }), []);
+  assert.deepEqual(h.change({ messages: [{ codeflareDialogIds: ['q'], parts: [{ type: 'text', text: 'Not an answer' }] }] }), []);
+  assert.deepEqual(h.change({ messages: h.end([], direct), closedDialogs: [closed(ordinary)] }), ['ordinary']);
   assert.equal(h.view.pendingDialogs[0], next);
-  assert.deepEqual(h.change({ closedDialogs: [closed(ordinary), closed(next)] }), ['ordinary', 'other']);
-  assert.deepEqual(h.dismissed, ['type']);
+  assert.deepEqual(h.change({ pendingDialogs: [], closedDialogs: [closed(ordinary), closed(next)] }), ['ordinary']);
+  assert.deepEqual(h.dismissed, ['type', 'other']);
 });
 
 test('REQ-AGENT-324 AC1: direct and nested duplicates use correlation, not answer text', () => {
@@ -153,6 +154,28 @@ test('REQ-AGENT-297 AC6: full replay and prepend show one answer per correlation
   assert.equal(h.history([plain, plain]).length, 2);
   const projected = h.history([direct]);
   assert.equal(fixture({ embedded: false }).history([...projected, ...projected]).length, 2);
+});
+
+test('REQ-AGENT-327: scrolling inside a long managed question keeps chat following; ordinary dialogs and short questions scroll normally', () => {
+  const render = clientFragment([
+    'function Jf(e){if(L(e,`role`)===`custom`&&bp(e,`display`)===!1)return[];}',
+    'e => l`<extension-dialog-card class="open-dialog-card"></extension-dialog-card>`',
+  ].join('\n'), {
+    location: { pathname: '/api/pi-web/fixture/' },
+    l: (strings, ...values) => (type, target) => {
+      const listener = values[strings.findIndex(text => text.endsWith('@' + type + '='))];
+      let forwarded = true;
+      listener?.({ type, key: 'PageUp', composedPath: () => [target], stopPropagation() { forwarded = false; } });
+      return forwarded;
+    },
+  });
+  for (const type of ['wheel', 'touchmove', 'keydown']) {
+    const area = { matches: () => true, clientHeight: 230, scrollHeight: 600 };
+    assert.equal(render(choice)(type, area), false);
+    assert.equal(render(input)(type, area), false);
+    assert.equal(render({ ...choice, codeflareQuestionId: undefined })(type, area), true);
+    assert.equal(render(choice)(type, { ...area, scrollHeight: 230 }), true);
+  }
 });
 
 test('REQ-AGENT-327 AC4: custom input preserves the original question and authored multiline references', () => {
@@ -330,7 +353,8 @@ test('REQ-AGENT-327 AC4: paused choice → input → pending → confirmed; reta
   assert.equal(view.draft, 'Custom draft');
   paused({ pendingDialogs: [], closedDialogs: [closed(input)] });
   assert.equal(field.isConnected, false);
-  assert.equal(viewport.querySelectorAll('.auto-dismiss').length, 1);
+  assert.equal(viewport.querySelectorAll('.auto-dismiss').length, 0);
+  assert.equal(view.closedDialogs.length, 0);
   paused({ messages: fixture().end([], direct) });
   assert.equal(viewport.children.length, 0);
   assert.equal(view.closedDialogs.length, 0);
@@ -342,7 +366,7 @@ test('REQ-AGENT-327 AC4: paused choice → input → pending → confirmed; reta
   const spec = readFileSync(new URL('../../sdd/spec/agents.md', import.meta.url), 'utf8').split('### REQ-AGENT-297:')[1]?.split('**Priority:**')[0];
   for (const line of spec?.split('\n') ?? []) if (/^[45]\. |^- Swap choices/.test(line)) t.diagnostic(line.split('<!--')[0].trim());
   const guide = readFileSync(new URL('../../documentation/lanes/terminal-and-ide.md', import.meta.url), 'utf8');
-  for (const line of guide.split('\n')) if (line.startsWith('- When Chat records a matching final text answer')) t.diagnostic(line.split('([')[0].trim());
+  for (const line of guide.split('\n')) if (line.startsWith('- Submit a typed answer.')) t.diagnostic(line.split('([')[0].trim());
 });
 
 if (bundle) test('REQ-AGENT-297 AC6: compare stock renderer inputs with grouped live, reopened and prepended answers', t => {

@@ -917,12 +917,61 @@ function retainedSlot(before, after, slot, rawCount) {
   return best;
 }
 
+// A dialog closure and its successor arrive in separate events. Removing
+// the old controls must not shrink the scroll range between those paints:
+// the browser would clamp scrollTop before the native follower could run.
+function questionHandoff(root) {
+  const { host } = root;
+  let slot, id, active;
+  const clear = () => {
+    slot?.remove();
+    slot = id = undefined;
+  };
+  const capture = () => {
+    if (slot || !host.closedDialogs?.length) return;
+    const chat = root.querySelector('.chat');
+    const card = chat?.querySelector('extension-dialog-card.open-dialog-card');
+    const dialog = card?.dialog;
+    if (!dialog?.codeflareQuestionId || !['select', 'input'].includes(dialog.kind)
+        || !host.closedDialogs.some(item => item.reason === 'answered' && item.dialog.dialogId === dialog.dialogId)) return;
+    const height = card.getBoundingClientRect().height;
+    if (!height) return;
+    id = dialog.codeflareQuestionId;
+    slot = chat.ownerDocument.createElement('div');
+    slot.className = 'codeflare-question-handoff';
+    slot.inert = true;
+    slot.textContent = card.shadowRoot?.querySelector('.codeflare-question-text')?.textContent ?? '';
+    slot.style.height = height + 'px';
+    slot.style.marginBottom = chat.ownerDocument.defaultView.getComputedStyle(card).marginBottom;
+    chat.append(slot);
+  };
+  const settle = () => {
+    // Lit can reuse a scrolled dialog for a new question. Reset only on a
+    // new identity, never on a countdown tick or a draft update.
+    const next = host.pendingDialogs?.[0];
+    if (next?.codeflareQuestionId && next.dialogId !== active) {
+      const card = root.querySelector('extension-dialog-card.open-dialog-card');
+      for (const pane of card?.shadowRoot?.querySelectorAll('.open-card, .card-header') ?? []) pane.scrollTop = 0;
+    }
+    active = next?.dialogId;
+    if (!slot) return;
+    // Stop/abort can end the turn with no successor and no saved answer.
+    if (!host.status?.isStreaming || host.pendingDialogs.length || host.messages.some(row => row?.parts?.some(part =>
+      part.codeflareQuestionnaire && part.codeflareDialogIds?.includes(id)))) {
+      // Let the new Lit children occupy their space before releasing the old one.
+      queueMicrotask(clear);
+    }
+  };
+  return { capture, settle, clear };
+}
+
 // Keep the loader's outer height (including wrapped hints and Graphite padding).
 // Use the pinned chat-view's own scroll flows for prepend, follow and restoration.
 export function observeHistoryPosition(root) {
   const { host } = root;
   let loading = host.loadingMore, session = host.sessionId, machine = host.machineId;
   const stopRange = observeReadingRange(root);
+  const handoff = questionHandoff(root);
   const range = readingRanges.get(root);
   let start = host.messageStart, messages = host.messages, height, reader, attached = true;
   const controller = {
@@ -930,6 +979,8 @@ export function observeHistoryPosition(root) {
       const same = session === host.sessionId && machine === host.machineId;
       const flow = host.scrollFlows;
       const measured = range.sample();
+      if (!same) handoff.clear();
+      else handoff.capture();
       reader = undefined;
       // Capture even at the live edge. An upward gesture can pause follow
       // between insertion and the native prepend correction.
@@ -952,6 +1003,7 @@ export function observeHistoryPosition(root) {
       machine = host.machineId;
     },
     hostUpdated() {
+      handoff.settle();
       if (height) {
         const boundary = root.querySelector('.history-boundary');
         if (boundary) {
@@ -1006,6 +1058,7 @@ export function observeHistoryPosition(root) {
   return () => {
     attached = false;
     host.removeController(controller);
+    handoff.clear();
     stopRange();
   };
 }
@@ -1119,7 +1172,7 @@ export function observeUserRowSpacing(root, afterRefresh) {
   const markResult = host => {
     const confirmed = !!host.shadowRoot?.querySelector('.codeflare-workflow-result');
     host.classList.toggle('codeflare-result-renderer', confirmed);
-    host.classList.toggle('codeflare-event-only', !confirmed && !!host.shadowRoot?.querySelector('.codeflare-workflow-event'));
+    host.classList.toggle('codeflare-silent-renderer', !!host.shadowRoot?.querySelector('.codeflare-workflow-silent'));
   };
   const onLayout = ({ target }) => {
     if (target.matches(standalone)) markResult(target);
@@ -1130,7 +1183,7 @@ export function observeUserRowSpacing(root, afterRefresh) {
     let previous;
     for (const row of transcript.children) {
       // Hidden events do not break adjacency. A mixed row can still contain a reply.
-      if (row.matches('article.msg.system, details.event-group, article.tool-execution-shell:not(:has(> :not(.codeflare-event-only)))')) continue;
+      if (row.matches('article.msg.system, details.event-group, article.tool-execution-shell:not(:has(> :not(.codeflare-silent-renderer)))')) continue;
       let speaker;
       if (row.matches('article:has(formatted-text.codeflare-questionnaire)')) speaker = 'questionnaire';
       else if (row.matches('article[data-speaker="user"]')) speaker = 'user';
@@ -1154,8 +1207,8 @@ export function observeUserRowSpacing(root, afterRefresh) {
   return () => {
     observer.disconnect();
     root.removeEventListener('content-layout-changed', onLayout, true);
-    for (const host of root.querySelectorAll('.codeflare-result-renderer, .codeflare-event-only')) {
-      host.classList.remove('codeflare-result-renderer', 'codeflare-event-only');
+    for (const host of root.querySelectorAll('.codeflare-result-renderer, .codeflare-silent-renderer')) {
+      host.classList.remove('codeflare-result-renderer', 'codeflare-silent-renderer');
     }
     for (const row of root.querySelectorAll(`[${marker}], [${transition}]`)) {
       row.removeAttribute(marker);

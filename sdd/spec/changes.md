@@ -6,6 +6,32 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-21
 
+- REQ-AGENT-271 AC6: Favor the interactive Pi input thread over workspace processes without passing that priority to children.
+
+- REQ-AGENT-104 AC3: Keep related acceptance fixes on the current delivery head and PR, including `develop` during promotion.
+
+- REQ-MEM-002 AC7: Avoid parsing history twice in one Vault completion callback. Read fresh history on the next event.
+
+- REQ-TERM-054 AC3–4: Set the Classic Codeflare prompt and tool fills to 30% transparency (70% opacity). Preserve foreground colors, accent updates and theme selection.
+
+- REQ-AGENT-356 AC2: Preserve observed activity when the checkout prevents excerpt collection, including across compaction.
+
+- REQ-AGENT-220 AC2: Treat header length as presentation guidance rather than rejecting a complete questionnaire.
+
+- REQ-AGENT-295 AC1/5 and REQ-AGENT-358 AC1: Guide discovery through delivery choices before design. Keep holds in force across continuation and verify the first release separately from automatic updates.
+
+- REQ-AGENT-347 AC2 and REQ-AGENT-343 AC6: Count answered interviews without replaying private decisions. Keep authority with the parent and leave validation refusals to their existing notification owner.
+
+- REQ-AGENT-349 AC1 and REQ-AGENT-356 AC1: Accept successful shell and non-excerptable file operations as activity without reading or sharing private artifacts.
+
+- REQ-AGENT-343 AC5–6: Send Loop and Goal notices to Notifications instead of a separate workflow Events disclosure. Keep confirmed outcomes as plain chat replies and leave ordinary Events available.
+
+- REQ-AGENT-327 AC2: Keep long choices within Chat, preserve live follow when scrolling a question and start the next question at its heading.
+
+- REQ-AGENT-297 AC4: Skip the ten-second dismissal card for submitted Vibe questionnaire inputs, even before the saved answer arrives. Keep history steady between the answer and its replacement.
+
+- REQ-AGENT-346 AC3: Replay Vibe labels on return from another app, not when moving focus back to the prompt within the page. Keep the on-screen keyboard trigger.
+
 - REQ-AGENT-325 AC3: Evaluate shell policy at the blocking hook only. A single denied call must not emit a second warning at execution start.
 
 - REQ-AGENT-056 AC6: Use stock Open TUI context refresh so typing and cosmetic repaints can reuse unchanged physical-model usage.

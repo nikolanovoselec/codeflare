@@ -80,6 +80,14 @@ function patchPiWebQuestionnaire(source) {
       const match = /^Review completion is missing for ([^\n]+)\.\n(Reason: [^\n]+)$/.exec(dialog.title);
       return match ? { question: 'How should Pi handle the missing review?', support: '\n' + match[1] + '\n' + match[2] } : null;
     }
+    function codeflareQuestionScroll(event) {
+      if (event.type === 'keydown' && !['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(event.key)) return;
+      // Let the browser scroll the question. Chat treats a bubbling upward
+      // gesture as a request to pause the live transcript, even if it never moves.
+      if (event.composedPath().some(node => node.matches?.('.open-card, .card-header') && node.scrollHeight > node.clientHeight)) {
+        event.stopPropagation();
+      }
+    }
     function codeflareQuestionnaireText(dialog, text, firstChoice = false) {
       if (!dialog.codeflareQuestionDisplay) return text;
       const [header, offset, length, suffix, previewOffset] = dialog.codeflareQuestionDisplay.split(',').map(Number);
@@ -128,11 +136,11 @@ function patchPiWebQuestionnaire(source) {
         return true;
       });
     }
-    function codeflareRetired(outcome, messages) {
+    function codeflareRetired(outcome) {
       const {kind, codeflareQuestionId:id} = outcome.dialog;
       if (!${embedded} || !id || (kind !== 'select' && kind !== 'input')) return false;
       if (outcome.reason === 'cancelled') return outcome.codeflareBrowserCancelled === true;
-      return outcome.reason === 'answered' && (kind === 'select' || codeflareHasAnswer(messages, id));
+      return outcome.reason === 'answered';
     }
     function codeflareQuestionnaireSummary(e) {
     const t=L(e,\`role\`),a=L(e,\`customType\`);
@@ -218,10 +226,13 @@ function patchPiWebQuestionnaire(source) {
     [body, body.replace('renderOpenBody(e)', 'renderOpenBody(e,t)').replace('renderSelectBody(e)', 'renderSelectBody(e,t)').replace('renderInputBody(e)', 'renderInputBody(e,t)')],
     ['renderSelectBody(e){', 'renderSelectBody(e,t){'], ['renderInputBody(e){', 'renderInputBody(e,t){'],
     [selectFooter, selectFooter + footerCountdown], [inputFooter, inputFooter + footerCountdown],
-    ['c2(this.closedDialogs,e=>e.dialog.dialogId,e=>l`', 'c2(this.closedDialogs.filter(outcome=>!codeflareRetired(outcome,this.messages)),e=>e.dialog.dialogId,e=>l`'],
+    ['c2(this.closedDialogs,e=>e.dialog.dialogId,e=>l`', 'c2(this.closedDialogs.filter(outcome=>!codeflareRetired(outcome)),e=>e.dialog.dialogId,e=>l`'],
     ['kind:n,title:na(t,`title`,On),...A(`message`,ra(t,`message`,On)),',
       'kind:n,title:na(t,`title`,On),...(typeof t.codeflareQuestionId===`string`&&/^[a-f0-9-]{36}$/.test(t.codeflareQuestionId)?{codeflareQuestionId:t.codeflareQuestionId,...(typeof t.codeflareQuestionDisplay===`string`&&/^(?:[0-9]{1,4},){4,9}[0-9]{1,4}$/.test(t.codeflareQuestionDisplay)?{codeflareQuestionDisplay:t.codeflareQuestionDisplay}:{})}:{}),...A(`message`,ra(t,`message`,On)),'],
-    [openDialog, openDialog + '\n          ?data-codeflare-questionnaire-input=${' + embedded + '&&e.kind==="input"&&' + questionnaire + '}'],
+    [openDialog, openDialog + ['wheel', 'touchmove', 'keydown'].map(type =>
+      ' @' + type + '=${' + managed + '?codeflareQuestionScroll:null}').join('')
+      + '\n          ?data-codeflare-questionnaire-choices=${' + embedded + '&&e.kind==="select"&&e.codeflareQuestionId}'
+      + '\n          ?data-codeflare-questionnaire-input=${' + embedded + '&&e.kind==="input"&&' + questionnaire + '}'],
     [part, 'function q7(e,t,n,codeflareQuestionnaire){return l`<formatted-text class=${codeflareQuestionnaire?`part codeflare-questionnaire`:`part`}'],
     [':q7(e,r,a)}if(t.type===`skillInvocation`)', ':q7(e,r,a,t.codeflareQuestionnaire)}if(t.type===`skillInvocation`)']]);
 }
@@ -525,15 +536,14 @@ export function patchPiWebFilesImageOpen(source) {
 }
 
 const source = readFileSync(path, 'utf8');
-// Use the original Lit hook. A matching result may precede the dialog
-// closure or arrive later. Hide it on that render, then release the stock
-// outcome through the same callback as an ordinary dismissal.
+// A managed answer closes on dialog confirmation, not on transcript delivery.
+// Release filtered outcomes through the same callback as ordinary dismissal.
 const updateHistory = 'super.update(e)}updated(e){e.has(`loadingMore`)';
 const notifyHistory = `super.update(e)}updated(e){
   if(location.pathname.startsWith(\`/api/pi-web/\`)){
     if(e.has('historyReady')||e.has('sessionId'))this.dispatchEvent(new Event('codeflare-transcript-readiness',{bubbles:true,composed:true}));
-    if(e.has('closedDialogs')||e.has('messages'))for(const outcome of this.closedDialogs){
-      if(codeflareRetired(outcome,this.messages))this.onDismissClosedDialog?.(outcome.dialog.dialogId);
+    if(e.has('closedDialogs'))for(const outcome of this.closedDialogs){
+      if(codeflareRetired(outcome))this.onDismissClosedDialog?.(outcome.dialog.dialogId);
     }
   }
   e.has(\`loadingMore\`)`;

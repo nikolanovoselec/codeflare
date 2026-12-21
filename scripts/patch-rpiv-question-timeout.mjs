@@ -119,6 +119,16 @@ reviewedLayouts.set('2.16.0', [
   ...reviewedLayouts.get('2.15.0').map(layout => layout.path === 'ask-user-question.ts'
     ? { ...layout, sha256: '0e36031c28193d6e137ddce1177af5356e81a4f76faf0232efabb4646d423f3b' }
     : layout),
+  // The header is presentation only. Its length must not reject a valid batch.
+  {
+    path: 'tool/types.ts',
+    sha256: '8fb488b02c914383bb2b47aff338c1b309f8bf14af5e4f450bbbfbe09530a6e1',
+    replacements: [
+      ['export const MAX_HEADER_LENGTH = 16;', 'export const SUGGESTED_HEADER_LENGTH = 16;'],
+      ['\t\tmaxLength: MAX_HEADER_LENGTH,\n\t\tdescription: `MAX ${MAX_HEADER_LENGTH} CHARACTERS — hard limit, requests over the limit are rejected. Very short chip/tag',
+        '\t\tdescription: `Aim for ${SUGGESTED_HEADER_LENGTH} characters or fewer. Short chip/tag'],
+    ],
+  },
   // REQ-AGENT-158: package hooks run after the managed tool filter. Keep
   // headless removal, but let capability own activation in interactive runs.
   {

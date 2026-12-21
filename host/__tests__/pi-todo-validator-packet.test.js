@@ -213,3 +213,60 @@ test('REQ-AGENT-347 AC2: overlapping tasks keep work on the latest selection acr
   assert.doesNotMatch(h.requests[1].prompt, /readOnly|secondOnly|git commit/);
   await h.settle(1, true);
 });
+
+test('REQ-AGENT-356 AC1: a shell-only transcript export can finish without a second read or exposing the session', async t => {
+  const h = await plain(t, 'Save the current session to Uploads without changing the original.');
+  await h.call({ command: 'cp PRIVATE_SOURCE PRIVATE_TARGET' }, { error: true });
+  await h.call(done);
+  assert.equal((await h.list())[0].status, 'in_progress');
+  await h.call({ command: `python3 - <<'PY'\nfrom pathlib import Path\n(Path.home() / 'Uploads/PRIVATE.jsonl').write_bytes(data)\nPY` },
+    { output: 'PRIVATE_TARGET (3250456 bytes)' });
+  await h.emit('session_compact');
+  await h.call(done);
+  assert.deepEqual(h.packet(0).operations, ['shell']);
+  assert.doesNotMatch(h.requests[0].prompt, /PRIVATE|python3|write_bytes|3250456/);
+  await h.settle(0, true);
+  assert.equal((await h.list())[0].status, 'completed');
+});
+
+test('REQ-AGENT-349 AC1: file operations outside excerpt scope count without forwarding paths or contents', async t => {
+  for (const [tool, path] of [['read', '../PRIVATE.jsonl'], ['write', 'PRIVATE.jsonl'], ['edit', '/tmp/PRIVATE.md']]) {
+    const h = await plain(t);
+    await h.emit('tool_result', { toolName: tool, input: { path, content: 'PRIVATE_INPUT' },
+      content: [{ type: 'text', text: 'PRIVATE_RESULT' }], isError: false });
+    await h.emit('session_compact');
+    await h.call(done);
+    assert.deepEqual(h.packet(0).operations, [tool]);
+    assert.deepEqual(h.packet(0).work, []);
+    assert.doesNotMatch(h.requests[0].prompt, /PRIVATE/);
+    await h.settle(0, true);
+  }
+});
+
+test('REQ-AGENT-347 AC2: a completed interview is work, not permission or raw answers', async t => {
+  const h = await plain(t, 'Gather requirements only. Do not start implementation.');
+  const question = 'PRIVATE_QUESTION';
+  const input = { questions: [{ question, options: [{ label: 'PRIVATE_CHOICE' }, { label: 'Other choice' }] }] };
+  const answer = { kind: 'option', questionIndex: 0, question, answer: 'PRIVATE_CHOICE' };
+  const event = { toolName: 'ask_user_question', input, isError: false, details: { cancelled: false, answers: [answer] } };
+  await h.emit('tool_result', { ...event, details: { ...event.details, cancelled: true } });
+  await h.emit('tool_result', { ...event, isError: true });
+  await h.emit('tool_result', { ...event, details: { cancelled: false, answers: [] } });
+  await h.call(done);
+  assert.equal((await h.list())[0].status, 'in_progress');
+  await h.emit('tool_result', event);
+  await h.emit('session_compact');
+  await h.call(done);
+  assert.deepEqual(h.packet(0).operations, ['questionnaire answered']);
+  assert.doesNotMatch(h.requests[0].prompt, /PRIVATE_|authorized|permission granted/);
+  await h.settle(0, true);
+  await h.call({ action: 'create', subject: 'Confirm delivery preferences' });
+  await h.call({ ...done, id: 2, status: 'in_progress' });
+  await h.call({ ...done, id: 2 });
+  assert.equal((await h.list())[1].status, 'in_progress');
+  await h.emit('tool_result', { ...event, details: { cancelled: false, automatic: true, answers: [{ ...answer, automatic: true }] } });
+  await h.call({ ...done, id: 2 });
+  assert.deepEqual(h.packet(1).operations, ['questionnaire answered automatically']);
+  assert.doesNotMatch(h.requests[1].prompt, /PRIVATE_/);
+  await h.settle(1, true);
+});

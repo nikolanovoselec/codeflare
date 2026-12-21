@@ -160,6 +160,12 @@
       "advanced"
     ]
   },
+  "extensions/input-priority.ts": {
+    "modes": [
+      "default",
+      "advanced"
+    ]
+  },
   "extensions/local-statusline.ts": {
     "modes": [
       "default",

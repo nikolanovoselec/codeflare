@@ -46,7 +46,7 @@ Herdr image settings manage mobile layout, mouse capture, browser-owned clipboar
 
 Embedded Vibe gets a read-only `workflow-state` snapshot on its existing `_attention` connection. The Host checks the report against the confirmed native instance, transcript, generation, and current Chat attachment; reconnecting does not open a writer. The Todo, Validator, Loop and Goal values contain no workflow text or process details. Older writers without validation support leave Validator disabled. Only an authorized open Todo view may receive a task’s validation state and short correction reason, never its evidence packet. The Vibe parent reflects them only on the current same-origin Chat document and removes them on disconnect or attachment replacement. See [REQ-AGENT-317](../../sdd/spec/agents.md#req-agent-317-native-workflow-state-for-vibe-chat) and [REQ-AGENT-316](../../sdd/spec/agents.md#req-agent-316-vibe-loop-and-goal-composer-controls).
 
-With Events hidden, a [confirmed Loop wait](../../sdd/spec/agents.md#req-agent-343-confirmed-workflow-outcomes-in-vibe-chat), Goal completion or Goal blocker appears once in Chat with the same gray left edge as an agent reply. Loop shows the reason alone. Turn on Events, then expand the separate Events row below the message to inspect the tool and its Details. A pending, refused or failed call stays in Events only. The agent should give the result in its reply before closing a Goal.
+With Events hidden, a [confirmed Loop wait](../../sdd/spec/agents.md#req-agent-343-confirmed-workflow-outcomes-in-vibe-chat), Goal completion or Goal blocker appears once in Chat with the same gray left edge as an agent reply. Loop shows the reason alone. Open **Notifications** for Loop and Goal notices, including why a wait did not start. Reopening Chat should not repeat them. Turn on Events. Ordinary tools remain available, but Loop waits and terminal Goal calls add no disclosure or empty row. The agent should give the result in its reply before closing a Goal.
 
 Vibe shows [background agent activity](../../sdd/spec/agents.md#req-agent-334-vibe-background-agent-activity) above the composer, for example **2 agents running · 1 queued**. The count includes CI monitors and Validator checks. During a turn, the same badge shows foreground activity alongside the count, even with Events hidden. When background work finishes, the count disappears without interrupting the foreground status or changing when you can send messages.
 
@@ -265,7 +265,7 @@ Check centering without an active [repository restore notice](#repository-restor
 - Return to the same running Chat from Dashboard without reloading it.
 - In Classic Pi Code, check that the workspace gradient shows through uncolored cells. Text, selection and cursor stay solid. A manual Bash tab keeps its normal background.
 - Check the [Classic Pi theme](../../sdd/spec/terminal.md#req-term-054-classic-pi-theme) in the primary pane. With no saved choice, `/settings` should show **Codeflare** under **Theme**.
-- Submit a prompt and run successful and failing tools. Expect the active accent behind the prompt and neutral, green and red backgrounds for pending, successful and failed tools. All four fills are 50% transparent with opaque text.
+- Submit a prompt and run successful and failing tools. Expect the active accent behind the prompt and neutral, green and red backgrounds for pending, successful and failed tools. All four fills are 30% transparent (70% opacity) with opaque text.
 - Choose another theme and restart Pi. Confirm your choice persists, then select **Codeflare** to restore the tints.
 - Open the tablet keyboard in populated Vibe and single Code. Compare reduced top gutters and usable height above the keyboard, allowing for safe areas and the frame cap. Close the keyboard and verify centering returns.
 - On tablet and desktop add a Classic tab and open the layout picker. Neither should expand Code.
@@ -293,11 +293,13 @@ Check centering without an active [repository restore notice](#repository-restor
 - Open a long multi-select questionnaire at phone, tablet, and desktop sizes. The focused answer field should match the Chat theme’s base RGB with alpha `1` ([REQ-AGENT-327 AC1](../../sdd/spec/agents.md#req-agent-327-vibe-active-questionnaire-input)).
 - <a id="questionnaire-focused-resize"></a> Open a long questionnaire after scrollable chat history. Focus the answer before the phone keyboard opens or before shortening the tablet or desktop viewport ([REQ-AGENT-327 AC2](../../sdd/spec/agents.md#req-agent-327-vibe-active-questionnaire-input)).
 - With the phone keyboard open or the wider viewport shortened, verify you can focus the field, see typed text, and reach Cancel and Send without activating them. Note the transcript position.
+- In a short viewport, scroll a long choice list to its final option and back. Chat should keep following live output. The next question should start at its heading.
 - Scroll only the question. Verify it moved, the transcript stayed put, and the field and both buttons remain reachable.
 - In separate disposable runs, verify Cancel closes without submitting the draft and Send closes with the entered answer shown once.
 - Open a file in **Files** and enlarge an image over a busy conversation. Verify each preview frame has background alpha `0.9` without fading its image, text, or controls ([REQ-AGENT-297 AC2](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays)).
 - Open the upload confirmation without submitting, then cancel it. Its background should have alpha `0.9`, with fully opaque text and controls ([REQ-AGENT-297 AC3](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays)).
 - At the end of a long Vibe chat on mobile, choose **Type something**. Check that the choice card disappears without a countdown and the input opens without abrupt scroll jumps ([REQ-AGENT-297](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays)).
+- At the live edge and again just above it, watch the last message while switching from choices to text. It must not jump down and back up between responses.
 - Keep a message in view above the choices. Check that the input opens fully legible, with no fade or height animation. Focusing it must not move the message while the viewport size stays fixed.
 - Check the user-message tint, selected accent edge, regular question and supporting text, and distinct choice backgrounds. Generated headers and recommendation markers are hidden; authored text such as `[Draft]` and ordinary punctuation stays visible.
 - In the custom-answer view, verify one read-only reference per choice, including multiline choices, and the selected accent on the focused field.
@@ -313,8 +315,8 @@ The [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks the
 - Enable reduced motion, then repeat with a fresh questionnaire. Verify that neither opacity nor height animates and that the input still accepts focus.
 - Select a choice at the tail of a scrollable Vibe conversation. The answered card disappears immediately, before Chat records it.
 - In both open views, check the active timer on the left and Cancel and Send (where present) on the right.
-- When Chat records a matching final text answer, the summary replaces the card immediately without a second countdown or scroll jump. Repeat with reduced motion ([REQ-AGENT-297 AC4](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays)).
-- Let an ordinary answered dialog and an answered text-input questionnaire without a matching record reach countdown expiry. Both keep their normal controls until expiry, as in [verifyQuestionnaireDismissal](../../scripts/ci/smoke-pi-web-system-rows.mjs).
+- Submit a typed answer. Before the result arrives, verify no dismissal card, countdown or scroll jump. Repeat between questions and with reduced motion ([REQ-AGENT-297 AC4](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays)).
+- Leave a submitted questionnaire without a saved result. Only an ordinary answered dialog should offer **Keep visible** or count down to dismissal, as in [verifyQuestionnaireDismissal](../../scripts/ci/smoke-pi-web-system-rows.mjs).
 - After closing the overlays, recheck the iframe’s `pi-web-app` computed `background-color`. It should still be `rgba(24, 24, 24, 0.2)` or equivalent.
 - On Samsung Browser, send a two-paragraph message with a workspace file reference and ask the agent to read the file. As tool activity appears beneath it, the bubble should keep its formatted paragraph spacing without flashing raw text ([REQ-AGENT-298](../../sdd/spec/agents.md#req-agent-298-stable-user-messages-during-tool-updates)). <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebUserText -->
 - Verify Vibe hides the navigation hamburger at every width. In Sessions, confirm the title and + remain, with no per-row overflow button, selector, count, or Clean up. Session rows still open conversations ([REQ-AGENT-289 AC8](../../sdd/spec/agents.md#req-agent-289-embedded-chat-chrome)).
@@ -379,7 +381,9 @@ The [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks the
 - Check staggered captions above the composer, outside the frame in compact Chat. Lines should meet each icon’s centerline without crossing another caption.
 - Confirm both lines of the first caption, **Tasks & Graphs**, clear the other labels.
 - Check alignment with Files beside populated Chat, during rotation and with reduced motion. On short screens, expect hints to disappear rather than cover controls.
-- Focus the composer, then dismiss and reopen the keyboard without blurring the editor. Both focus and reopening should show the hints again.
+- On desktop, wait for the labels to fade. Move focus between the prompt and header several times using clicks and Tab. The labels should stay hidden. Repeat after returning from Dashboard and letting the labels fade.
+- Switch to another app and return with the browser still visible. All four labels should appear once, then fade.
+- On a phone, dismiss and reopen the on-screen keyboard without blurring the editor. Reopening the keyboard should show the hints again.
 - Type or tap a workflow button immediately. The first input should work and dismiss the hints. Check Send and Stop with and without hints.
 - Hover over Tasks & Graphs, Validator, Loop, Goal and Events with and without hints. Each [tooltip](../../sdd/spec/agents.md#req-agent-320-vibe-todo-access-and-composer-fit) should explain its action.
 - Hold each icon for 700 ms on mobile. Check both Show events and Hide events. Help should stay within the viewport. Release without activating the control.

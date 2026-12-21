@@ -1506,33 +1506,79 @@ async function verifyRows() {
       const managed = ${JSON.stringify(questionnaireDialogs).replaceAll('<', '\\u003c')};
       view.onDismissClosedDialog = id => { view.closedDialogs = view.closedDialogs.filter(row => row.dialog.dialogId !== id); };
       view.closedDialogs = [];
-      view.pendingDialogs = [managed.select];
-      await view.updateComplete;
-      await open().updateComplete;
-      scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: -120 }));
-      scroller.scrollTop = 90;
-      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      const reading = scroller.scrollTop;
-      if (!reading || view.followingLive) throw Error('Expected to be reading above the questionnaire');
-      const managedExpanded = scroller.scrollHeight;
-      view.closedDialogs = [{ dialog: managed.select, reason: 'answered', answer: managed.select.options.at(-1) }];
-      view.pendingDialogs = [];
-      await view.updateComplete;
-      if (scroller.querySelector('.closed-dialog-card') || view.closedDialogs.length) {
-        throw Error('The localized choice must retire before the follow-up input arrives');
-      }
-      const managedCollapsed = await sample(managedExpanded, -1, 'Closing localized managed choices');
-      view.pendingDialogs = [managed.custom];
-      await view.updateComplete;
-      const managedInputCard = open();
-      await managedInputCard.updateComplete;
-      const managedInput = managedInputCard.shadowRoot.querySelector('input[name="dialog-answer"]');
-      managedInput.focus({ preventScroll: true });
-      if (managedInputCard.shadowRoot.activeElement !== managedInput) throw Error('Localized custom answer must accept focus during the handoff');
-      await sample(managedCollapsed, 1, 'Opening localized managed answer');
-      if (Math.abs(scroller.scrollTop - reading) > 1 || managedInputCard.shadowRoot.activeElement !== managedInput) {
-        throw Error('A typed answer must retain focus and the paused reading position');
-      }
+      view.status = { isStreaming: true };
+      view.shadowRoot.adoptedStyleSheets = [...view.shadowRoot.adoptedStyleSheets, theme, sheet];
+      const stop = observeHistoryPosition(view.shadowRoot);
+      const frame = () => new Promise(requestAnimationFrame);
+      const present = async dialog => {
+        view.pendingDialogs = [dialog];
+        await view.updateComplete;
+        const card = open();
+        await card.updateComplete;
+        if (!card.shadowRoot.adoptedStyleSheets.includes(sheet)) card.shadowRoot.adoptedStyleSheets = [...card.shadowRoot.adoptedStyleSheets, sheet];
+        return card;
+      };
+      try {
+        const long = { ...managed.select, dialogId: 'long-select', options: Array.from({ length: 14 }, (_, i) =>
+          String(i + 1) + '. A long choice that wraps at phone width ' + i) };
+        view.handleJumpEnd();
+        const tall = await present(long);
+        await frame(); await frame();
+        const choicesPanel = tall.shadowRoot.querySelector('.open-card');
+        const buttons = choicesPanel.querySelectorAll('.option-button');
+        const heading = choicesPanel.querySelector('h2');
+        const visible = element => {
+          const box = element.getBoundingClientRect();
+          const bounds = scroller.getBoundingClientRect();
+          return box.height > 0 && box.top >= bounds.top - 1 && box.bottom <= bounds.bottom + 1;
+        };
+        if (!view.followingLive || !visible(heading) || choicesPanel.scrollHeight <= choicesPanel.clientHeight) {
+          throw Error('A tall managed select must open at its heading without taking over transcript scrolling');
+        }
+        const stationary = scroller.scrollTop;
+        choicesPanel.scrollTop = choicesPanel.scrollHeight;
+        await frame();
+        buttons[buttons.length - 1].dispatchEvent(new WheelEvent('wheel', { deltaY: -10, bubbles: true, composed: true }));
+        await frame();
+        if (!visible(buttons[buttons.length - 1]) || !visible(choicesPanel.querySelector('.dialog-footer'))
+            || scroller.scrollTop !== stationary || !view.followingLive) throw Error('Scrolling choices lost the live edge or hid the final action');
+        const next = await present({ ...long, dialogId: 'next-select' });
+        await frame();
+        if (!visible(next.shadowRoot.querySelector('h2'))) throw Error('The next question inherited the last scroll offset');
+        for (const following of [true, false]) {
+          view.handleJumpEnd();
+          const select = await present(managed.select);
+          await frame(); await frame();
+          if (!following) {
+            scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: -120 }));
+            scroller.scrollTop -= 80;
+            await frame();
+          }
+          const edge = () => history.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top;
+          const before = edge();
+          if (view.followingLive !== following || before >= scroller.clientHeight) throw Error('Expected to be near the live question');
+          view.closedDialogs = [{ dialog: managed.select, reason: 'answered', answer: managed.select.options.at(-1) }];
+          view.pendingDialogs = [];
+          await view.updateComplete;
+          for (let i = 0; i < 4; i++) {
+            await frame();
+            if (select.isConnected || scroller.querySelector('.closed-dialog-card') || view.closedDialogs.length
+                || Math.abs(edge() - before) > 1 || view.followingLive !== following) {
+              throw Error('Question handoff moved the transcript before the next response: ' + [following, i, before, edge()]);
+            }
+          }
+          const custom = await present(managed.custom);
+          const input = custom.shadowRoot.querySelector('input[name="dialog-answer"]');
+          input.focus({ preventScroll: true });
+          for (let i = 0; i < 3; i++) {
+            await frame();
+            const gap = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+            const expected = Math.max(before, scroller.clientHeight - custom.offsetHeight - 14);
+            if (Math.abs(following ? gap : edge() - expected) > 1 || custom.shadowRoot.activeElement !== input
+                || view.followingLive !== following || sizeAnimation()) throw Error('Custom answer displaced the reader or lost focus');
+          }
+        }
+      } finally { stop(); }
     } finally {
       view.remove();
       history.replaceState(null, '', url);
@@ -3419,52 +3465,45 @@ async function verifyRows() {
       history.style.height = '320px';
       transcript.prepend(history);
       const cards = () => [...transcript.querySelectorAll('extension-dialog-card')];
-      const [ordinaryCard, card] = cards();
+      const [ordinaryCard] = cards();
       await Promise.all(cards().map(element => element.updateComplete));
       const countdown = element => element.shadowRoot.querySelector('.auto-dismiss');
-      if (!countdown(ordinaryCard) || !countdown(card)) throw Error('Unconfirmed and ordinary outcomes keep stock controls');
-      // A different acknowledged token must not dismiss either outcome.
+      const onlyOrdinary = () => cards().length === 1 && cards()[0] === ordinaryCard && countdown(ordinaryCard);
+      if (!onlyOrdinary()) throw Error('A submitted input must never mount a dismissal card, even before its result');
       const summary = ids => ({ role: 'assistant',
         parts: [{ type: 'text', codeflareQuestionnaire: true, codeflareDialogIds: ids, text: 'Questionnaire answer fixture' }] });
       view.messages = [summary(['different-token'])];
       await view.updateComplete;
-      await card.updateComplete;
-      if (!countdown(card) || card.getAnimations().length) throw Error('Unmatched result must not start dismissal');
+      if (!onlyOrdinary()) throw Error('Unrelated activity must not revive the submitted input or retire an ordinary card');
       view.messages = [summary([token])];
       await view.updateComplete;
-      await card.updateComplete;
-      if (card.isConnected || card.getAnimations().length || !countdown(ordinaryCard)) {
-        throw Error('Only the matched outcome must disappear on the confirmed render');
-      }
-      const settled = transcript.scrollHeight;
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      if (cards().length !== 1 || cards()[0] !== ordinaryCard || transcript.scrollHeight !== settled) {
-        throw Error('Confirmation must not leave a second countdown or a delayed resize');
-      }
+      if (!onlyOrdinary()) throw Error('A delayed result must leave only the ordinary dismissal control');
       window.matchMedia = query => query === '(prefers-reduced-motion: reduce)' ? { matches: true } : originalMatchMedia.call(window, query);
       view.closedDialogs = [ordinary, answered('reduced', token)];
       await view.updateComplete;
       await Promise.all(cards().map(element => element.updateComplete));
       await view.updateComplete;
-      if (cards().length !== 1 || cards()[0] !== ordinaryCard) throw Error('Reduced motion must remove the matched outcome immediately');
+      if (!onlyOrdinary()) throw Error('Reduced motion must also skip the submitted input card');
       window.matchMedia = originalMatchMedia;
       const unmatched = answered('unmatched-expiry', 'different-token');
       view.closedDialogs = [ordinary, unmatched, answered('keep-visible')];
       await view.updateComplete;
       const closed = cards();
       await Promise.all(closed.map(element => element.updateComplete));
-      if (closed.length !== 3 || !closed.every(countdown)) throw Error('Stock countdowns must be visible');
-      const [ordinaryExpiry, unmatchedExpiry, retained] = closed;
-      const expiring = [ordinaryExpiry, unmatchedExpiry];
+      if (closed.length !== 2 || closed[0] !== ordinaryCard || closed[1].outcome.dialog.dialogId !== 'keep-visible' || !closed.every(countdown)) {
+        throw Error('Only ordinary dialogs may start the dismissal countdown, including when a result never arrives');
+      }
+      const [, retained] = closed;
       countdown(retained).querySelector('button').click();
       await retained.updateComplete;
       if (countdown(retained)) throw Error('Keep visible must cancel the stock countdown');
       const deadline = performance.now() + 13_000;
-      while (expiring.some(element => element.isConnected) && performance.now() < deadline) {
-        if (expiring.some(element => element.getAnimations().length)) throw Error('Stock expiry must not start a collapse animation');
+      while (ordinaryCard.isConnected && performance.now() < deadline) {
+        if (ordinaryCard.getAnimations().length) throw Error('Stock expiry must not start a collapse animation');
         await new Promise(requestAnimationFrame);
       }
-      if (expiring.some(element => element.isConnected)) throw Error('Stock expiry must remove ordinary and unmatched answers');
+      if (ordinaryCard.isConnected) throw Error('Stock expiry must remove the ordinary answer');
       if (!retained.isConnected) throw Error('Keep visible must retain the answer after stock expiry');
       const choices = ['1. A name', '2. Type something.'];
       for (const [index, answer] of choices.entries()) {
@@ -4152,12 +4191,12 @@ async function verifyClassicTheme(page) {
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         const cells = [...host.querySelectorAll('.xterm-rows span')];
         const fill = i => getComputedStyle(cells.find(cell => cell.textContent.trim() === (i === 0 ? 'U' : String(i)))).backgroundColor;
-        if (fill(0) !== 'rgba(0, 255, 0, 0.5)' || fill(4) !== 'rgb(12, 34, 56)') throw Error('Wrong Classic user or unrelated background');
-        if (fill(1) !== 'rgba(40, 44, 50, 0.5)' || fill(2) !== 'rgba(25, 50, 31, 0.5)' || fill(3) !== 'rgba(65, 34, 31, 0.5)') {
+        if (fill(0) !== 'rgba(0, 255, 0, 0.7)' || fill(4) !== 'rgb(12, 34, 56)') throw Error('Wrong Classic user or unrelated background');
+        if (fill(1) !== 'rgba(40, 44, 50, 0.7)' || fill(2) !== 'rgba(25, 50, 31, 0.7)' || fill(3) !== 'rgba(65, 34, 31, 0.7)') {
           throw Error('Wrong Classic tool backgrounds: ' + [1,2,3].map(fill));
         }
         host.style.setProperty('--accent-hsl', '0,100%,50%');
-        if (fill(0) !== 'rgba(255, 0, 0, 0.5)') throw Error('Classic did not follow accent');
+        if (fill(0) !== 'rgba(255, 0, 0, 0.7)') throw Error('Classic did not follow accent');
         await select(0);
         if (fill(0) !== 'rgb(1, 74, 101)') throw Error('Overrode personal theme with identical RGB');
         host.className = '';
@@ -5966,41 +6005,19 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           && !/Do not look|the human sees|Routine work finished/.test(visible[0].innerText)
           && !root.querySelector('details.event-group')?.checkVisibility();
       })()`), Boolean);
-      // The maintenance tool supplies an ordinary Events row for comparison.
-      const verifyFlatEvents = async label => {
+      const verifyOutcomeOnly = async label => {
         await press(eventsToggle);
-        await afterRender();
-        await page(`(() => {
+        await until(label + ' has no extra disclosure alongside ordinary Events', () => page(`(() => {
           const root = ${appRoot}.querySelector('chat-view').shadowRoot;
-          const ordinary = root.querySelector('details.event-group > summary');
-          const status = [...root.querySelectorAll('pi-web-transcript-renderer')]
-            .map(host => host.shadowRoot?.querySelector('[role="status"]')).find(Boolean);
-          const events = status.nextElementSibling;
-          const summary = events.querySelector('summary');
-          const host = status.getRootNode().host;
-          const shell = host.closest('article');
-          const bounds = node => node.getBoundingClientRect();
-          if (!ordinary?.checkVisibility() || !summary?.checkVisibility() || getComputedStyle(shell).borderLeftWidth !== '0px') {
-            throw Error('Workflow Events must be visible outside the speaker edge');
-          }
-          for (const open of [false, true]) {
-            events.open = open;
-            if (Math.abs(bounds(summary).left - bounds(ordinary).left) > 1
-              || bounds(summary).top < bounds(status).bottom
-              || Math.abs(bounds(events).width - bounds(ordinary.parentElement).width) > 1
-              || host.querySelector('tool-execution-view').checkVisibility() !== open) {
-              throw Error('Workflow Events must align with ordinary Events and disclose only their own tool: open=' + open);
-            }
-          }
-        })()`);
-        await press(eventsToggle);
-        await until(label + ' stays visible when its expanded Events are hidden', () => page(`(() => {
-          const root = ${appRoot}.querySelector('chat-view').shadowRoot;
-          const status = root.querySelector('.codeflare-result-renderer').shadowRoot.querySelector('[role="status"]');
-          return status.checkVisibility() && !status.nextElementSibling.querySelector('summary').checkVisibility();
+          const groups = [...root.querySelectorAll('details.event-group')].filter(group => group.checkVisibility());
+          const result = root.querySelector('.codeflare-result-renderer');
+          return groups.length === 1 && groups[0].querySelector('summary')?.checkVisibility()
+            && result?.shadowRoot.querySelector('[role="status"]')?.checkVisibility()
+            && !result.shadowRoot.querySelector('summary') && !result.querySelector('tool-execution-view')?.checkVisibility();
         })()`), Boolean);
+        await press(eventsToggle);
       };
-      await verifyFlatEvents('Loop wait');
+      await verifyOutcomeOnly('Loop wait');
       // A paused Loop returns a successful tool result, but no confirmed wait.
       await page(`(async () => {
         const view = ${appRoot}.querySelector('chat-view');
@@ -6012,16 +6029,13 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       const paused = `${appRoot}.querySelector('chat-view').shadowRoot.querySelector('pi-web-transcript-renderer')`;
       await until('paused Loop leaves no standalone tool card in Chat', () => page(`!!(${paused}) && !(${paused}).checkVisibility()`), Boolean);
       await press(eventsToggle);
-      await until('Events reveals the paused Loop tool on demand', () => page(`(() => {
+      await afterRender();
+      assert.equal(await page(`(() => {
         const host = ${paused};
-        const summary = host.shadowRoot.querySelector('summary');
-        if (!summary?.checkVisibility()) return false;
-        if (!summary.parentElement.open) summary.click();
-        const tool = host.querySelector('tool-execution-view');
-        return tool?.checkVisibility() && tool.shadowRoot.textContent.includes('todo_loop_block');
-      })()`), Boolean);
+        return !host.checkVisibility() && !host.closest('article').getBoundingClientRect().height
+          && !host.shadowRoot.querySelector('summary') && !host.querySelector('tool-execution-view')?.checkVisibility();
+      })()`), true, 'A refused Loop wait must not create even a bare Events row or leave a gap');
       await press(eventsToggle);
-      await until('hiding Events hides even the expanded tool', () => page(`!(${paused}).checkVisibility()`), Boolean);
       for (const [toolName, label] of [['goal_complete', 'Goal complete'], ['goal_blocked', 'Goal blocked']]) {
         // A saved Goal can end with only a tool result. Neither an earlier
         // assistant row nor a later message may be needed to reveal it.
@@ -6050,7 +6064,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
             status: 'success', resultText: 'Routine maintenance finished' }] }]`);
         await afterRender();
         await until(label + ' survives restored history and maintenance', visibleOutcome, Boolean);
-        await verifyFlatEvents(label);
+        await verifyOutcomeOnly(label);
       }
     } finally {
       await page(`(async () => {
@@ -6892,20 +6906,11 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           placeholder: '1,3; custom answer', askedAt: created, runScoped: true, codeflareQuestionId } });
         await until('Chat opens ' + id, () => page(`Boolean((${dialogs}).querySelector('.open-dialog-card'))`), Boolean);
         sendFrame('dialog.closed', seq + 1, { dialogId: id, reason: 'answered', answer: 'Blue' });
-        await until('Unconfirmed answer keeps its countdown: ' + id,
-          () => page(`Boolean((${closed(id)})?.shadowRoot.querySelector('.auto-dismiss'))`), Boolean);
+        await until('Submitted input closes without a dismissal card: ' + id,
+          () => page(`!(${dialogs}).querySelector('.open-dialog-card') && !(${closed(id)})`), Boolean);
       };
       await openAndAnswer('direct', 2, directDialogId);
-      await page(`void (() => {
-        const card = ${closed('direct')};
-        window.fixtureAnswer = { card, animated: false };
-        const animate = card.animate.bind(card);
-        card.animate = (...args) => { window.fixtureAnswer.animated = true; return animate(...args); };
-      })()`);
       sendFrame('message.end', 4, { message: directQuestionnaire });
-      await until('Recorded answer retires its live card', () => page(`!window.fixtureAnswer.card.isConnected`), Boolean);
-      assert.equal(await page(`window.fixtureAnswer.animated || Boolean(${closed('direct')})`), false);
-      await page('void delete window.fixtureAnswer');
       await until('direct questionnaire uses the user theme from message.end before replay', () => verifyQuestionnaireUserTheme(false), Boolean);
       const replay = messages.find(message => message.toolCallId === directQuestionnaire.toolCallId);
       assert.ok(replay, 'reopened transcript keeps the direct result');
@@ -6913,22 +6918,14 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       assert.ok(cancelled, 'the wire fixture includes a cancelled result');
       sendFrame('message.end', 5, { message: cancelled });
       sendFrame('message.append', 6, { message: replay });
-      await openAndAnswer('nested', 7, nestedDialogId);
       await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
       try {
-        await page(`void (() => {
-          const card = ${closed('nested')};
-          window.fixtureReducedDialog = card;
-          window.fixtureReducedFadeStarted = false;
-          const animate = card.animate.bind(card);
-          card.animate = (...args) => { window.fixtureReducedFadeStarted = true; return animate(...args); };
-        })()`);
+        await openAndAnswer('nested', 7, nestedDialogId);
         sendFrame('message.append', 9, { message: nested });
-        await until('Decoded reduced-motion answer is removed without a fade', () => page(`!window.fixtureReducedDialog.isConnected
-          && !window.fixtureReducedFadeStarted`), Boolean);
+        await until('Reduced-motion nested answer appears without a dismissal card', async () =>
+          await verifyQuestionnaireUserTheme() && await page(`!(${closed('nested')})`), Boolean);
       } finally {
         await send('Emulation.setEmulatedMedia', { features: [] });
-        await page('void (delete window.fixtureReducedDialog, delete window.fixtureReducedFadeStarted)');
       }
       await until('direct replay stays singular and the nested summary uses the user theme live', verifyQuestionnaireUserTheme, Boolean);
       assert.equal(reportSnapshots, 0, 'the live result was not supplied by a snapshot');

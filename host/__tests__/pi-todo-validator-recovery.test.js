@@ -97,3 +97,43 @@ for (const id of [1, 2]) test(`REQ-AGENT-341 AC4: nested work follows latest act
   await h.settle(0, true);
   await h.call(sibling, { nested: true });
 });
+
+test('REQ-AGENT-356 AC2: Classic accepts isolated checkout work after compaction without a second warning or reread', async t => {
+  const h = await fixture(t);
+  h.ctx.mode = 'tui';
+  await h.control('resume');
+  await h.call({ action: 'create', subject: 'Update the website guide in isolation' });
+  await h.call(start);
+  mkdirSync(join(h.cwd, 'isolated'));
+  writeFileSync(join(h.cwd, 'isolated/.git'), 'gitdir: /outside/PRIVATE_CHECKOUT');
+  await h.file('isolated/brief.md', 'PRIVATE_COPY', 'edit');
+  await h.emit('session_before_compact');
+  await h.emit('session_compact');
+  h.notices.length = 0;
+  await h.call(done);
+  assert.deepEqual(h.notices, []);
+  assert.deepEqual(h.packet(0).operations, ['edit']);
+  assert.doesNotMatch(h.requests[0].prompt, /PRIVATE_|isolated\/brief/);
+  await h.settle(0, true);
+  assert.equal((await h.list())[0].status, 'completed');
+});
+
+for (const companion of ['shell', 'read']) {
+  test(`REQ-AGENT-356 AC2: isolated edits remain private and visible alongside a ${companion}`, async t => {
+    const h = await fixture(t);
+    await h.control('resume');
+    await h.call({ action: 'create', subject: 'Update the website guide in isolation' });
+    await h.call(start);
+    mkdirSync(join(h.cwd, 'isolated'));
+    writeFileSync(join(h.cwd, 'isolated/.git'), 'gitdir: /outside/PRIVATE_CHECKOUT');
+    if (companion === 'shell') await h.call({ command: 'mkdir PRIVATE_TARGET' });
+    else await h.file('guide.md', 'Public context', 'read');
+    await h.file('isolated/brief.md', 'PRIVATE_COPY', 'edit');
+    await h.call(done);
+    const { operations, work } = h.packet(0);
+    assert.deepEqual(operations, companion === 'shell' ? ['shell', 'edit'] : ['edit']);
+    assert.deepEqual(work.map(item => item.text), companion === 'read' ? ['Public context'] : []);
+    assert.doesNotMatch(h.requests[0].prompt, /PRIVATE_|isolated\/brief/);
+    await h.settle(0, true);
+  });
+}

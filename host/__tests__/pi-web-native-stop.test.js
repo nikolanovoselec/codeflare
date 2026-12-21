@@ -505,6 +505,54 @@ test('Vibe Todo private receipt projects only committed current-branch task fiel
   assert.equal(f.workflow().todoView.tasks, null, 'oversized list is unavailable, not truncated or empty');
 });
 
+test('REQ-AGENT-343: a refused Loop wait reaches only the current Vibe Notifications, not replayed Chat', async t => {
+  const f = await fixture(t, { surface: 'chat' });
+  const result = 'The todo loop is not running in this session, so there is nothing to block.';
+  const event = { toolName: 'todo_loop_block', input: { reason: 'Unconfirmed question' }, isError: false,
+    content: [{ type: 'text', text: result }] };
+  f.emit('tool_result', event, f.foreign);
+  f.emit('tool_result', { ...event, toolName: 'read' });
+  f.emit('tool_result', { ...event, content: [{ type: 'text', text: 'The loop is stopped until a person replies or the work you named wakes you; the human sees: Approval. Do not look for other work in the meantime.' }] });
+  f.emit('tool_result', { ...event, toolName: 'goal_complete', content: [{ type: 'text', text: 'Goal complete: Finished.' }] });
+  f.emit('tool_result', { ...event, toolName: 'goal_blocked', content: [{ type: 'text', text: 'goal_blocked rejected: stale.' }] });
+  f.emit('tool_result', { ...event, toolName: 'goal_complete', content: [{ type: 'text', text: 'Goal completion rejected: Todo validation is outstanding. Check reopened tasks and continue available work.' }] });
+  assert.deepEqual(f.notices, [], 'do not duplicate notifications issued by the workflow itself');
+  f.emit('tool_result', event);
+  assert.deepEqual(f.notices, [{ message: 'Todo Loop: ' + result, level: 'info' }]);
+  await f.resume();
+  assert.equal(f.notices.length, 1);
+  assert.deepEqual(f.appendedEntries, []);
+  f.emit('tool_result', { ...event, toolName: 'goal_complete', content: [{ type: 'text', text: 'Waiting for final Todo validation. The Goal stays active; do not poll.' }] });
+  assert.deepEqual(f.notices.at(-1), { message: 'Goal: Waiting for final Todo validation.', level: 'info' });
+});
+
+test('REQ-AGENT-343: Classic keeps its own Loop notification policy', async t => {
+  const f = await fixture(t);
+  f.emit('tool_result', { toolName: 'todo_loop_block', isError: false,
+    content: [{ type: 'text', text: 'The todo loop is not running in this session, so there is nothing to block.' }] });
+  assert.deepEqual(f.notices, []);
+});
+
+test('REQ-AGENT-343: workflow outcomes never add a second Events disclosure or a raw tool in history', async () => {
+  const { workflowResultRenderer } = await import('../../image/pi-web/codeflare-chrome/browser/status-bars.js');
+  const workflows = workflowResultRenderer(String.raw);
+  for (const [tool, result] of [
+    ['todo_loop_block', 'The todo loop is not running in this session, so there is nothing to block.'],
+    ['todo_loop_block', 'The loop is stopped until a person replies or the work you named wakes you; the human sees: Approval. Do not look for other work in the meantime.'],
+    ['goal_complete', 'Goal complete: All checks passed.'],
+    ['goal_blocked', 'Goal blocked: Need access.'],
+  ]) {
+    const render = workflows.resolve(tool).render;
+    for (const status of ['pending', 'error', 'success']) {
+      const output = render({ entry: { status, resultText: result } });
+      assert.doesNotMatch(output, /<details|<summary|<slot|nothing to block|Do not look/);
+      if (status === 'success' && !result.includes('nothing to block')) assert.match(output, /Approval|All checks passed|Need access/);
+      else assert.doesNotMatch(output, /role="status"|Approval|All checks passed|Need access/);
+    }
+  }
+  assert.equal(workflows.resolve('read', () => 'ordinary'), 'ordinary');
+});
+
 test('REQ-AGENT-297: nested questionnaire records only the final submitted answers in the current Chat', async t => {
   const f = await fixture(t, { surface: 'chat' });
   const ids = [];

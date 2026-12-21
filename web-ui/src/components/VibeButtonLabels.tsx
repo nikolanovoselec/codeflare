@@ -24,12 +24,12 @@ export default function VibeButtonLabels(props: Props) {
     if (!current || frame.hasAttribute('data-codeflare-todo-open') || loadSettings().showButtonLabels === false) return dismiss();
     setHint(current);
   };
-  const focused = () => {
-    if (current?.editor.activeElement?.matches('.cm-content[contenteditable="true"]')) reveal();
-  };
   // A phone can dismiss and reopen the keyboard without blurring CodeMirror.
   const keyboardOpen = createMemo(() => props.keyboardOpen);
-  createEffect(on(keyboardOpen, open => open ? focused() : dismiss(), { defer: true }));
+  createEffect(on(keyboardOpen, open => {
+    if (!open) dismiss();
+    else if (current?.editor.activeElement?.matches('.cm-content[contenteditable="true"]')) reveal();
+  }, { defer: true }));
 
   onMount(() => {
     const sync = () => {
@@ -63,16 +63,35 @@ export default function VibeButtonLabels(props: Props) {
     const restore = (event: PageTransitionEvent) => {
       if (event.persisted) { sync(); reveal(); }
     };
+    // A desktop app switch can leave the tab visible. Moving focus between
+    // the page and its iframe keeps the top-level document focused.
+    let away = false;
+    const leave = () => {
+      if (!document.hasFocus()) { away = true; dismiss(); }
+    };
+    const resume = () => {
+      if (!away || !document.hasFocus()) return;
+      away = false;
+      sync();
+      reveal();
+    };
+    const windows = [window, doc.defaultView];
+    for (const target of windows) {
+      target?.addEventListener('blur', leave);
+      target?.addEventListener('focus', resume);
+    }
     document.addEventListener('visibilitychange', sync);
     window.addEventListener('pageshow', restore);
-    doc.addEventListener('focusin', focused, true);
     sync();
     onCleanup(() => {
       pending.disconnect();
       changes.disconnect();
       document.removeEventListener('visibilitychange', sync);
       window.removeEventListener('pageshow', restore);
-      doc.removeEventListener('focusin', focused, true);
+      for (const target of windows) {
+        target?.removeEventListener('blur', leave);
+        target?.removeEventListener('focus', resume);
+      }
     });
   });
   createEffect(() => {

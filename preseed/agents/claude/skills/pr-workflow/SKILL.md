@@ -6,6 +6,8 @@ version: 2.0.0
 
 # Pull Request Workflow
 
+Before creating a branch or PR, check the current delivery and its open PR. Keep related changes on that head, including `develop` during promotion. During review, isolate work in a detached worktree and integrate it on the reviewed branch in Remediation. Do not start another branch or PR unless the user requests it or repository protection requires it.
+
 Before creating or materially rewriting every pull request, on any source or base branch, read [`references/pull-request-authoring.md`](references/pull-request-authoring.md) and follow its canonical shape.
 
 When creating PRs:

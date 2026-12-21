@@ -316,11 +316,11 @@ test('REQ-AGENT-302: blocking displays a short Loop notice with the reason', asy
   assert.match(render('success'), /Waiting for exact-head CI\./);
   assert.doesNotMatch(render('success'), /Waiting<|Waiting ·/);
   assert.doesNotMatch(render('success'), /Unconfirmed/);
-  const eventsOnly = render('success', 'The todo loop is not running in this session, so there is nothing to block.');
-  assert.match(eventsOnly, /Events/);
-  assert.doesNotMatch(eventsOnly, /Unconfirmed|Waiting for exact-head CI|nothing to block/);
-  for (const status of ['pending', 'running', 'error']) assert.equal(render(status), eventsOnly);
-  assert.equal(render('success', 'Not waiting. Call alone.'), eventsOnly);
+  const silent = render('success', 'The todo loop is not running in this session, so there is nothing to block.');
+  assert.doesNotMatch(silent, /Events|<summary|<slot/);
+  assert.doesNotMatch(silent, /Unconfirmed|Waiting for exact-head CI|nothing to block/);
+  for (const status of ['pending', 'running', 'error']) assert.equal(render(status), silent);
+  assert.equal(render('success', 'Not waiting. Call alone.'), silent);
   assert.deepEqual(notices, waitNotice);
   assert.equal((await settle([{ toolName: 'todo_loop_block' }]))?.continue, undefined, 'blocking must not wake the loop');
   entries.push(nativeTodo('completed'), nativeTodo('pending'), legacyTodo('completed'));
