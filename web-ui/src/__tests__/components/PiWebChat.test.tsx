@@ -177,7 +177,7 @@ describe('REQ-AGENT-346: Vibe workflow labels', () => {
   });
 
   it('shows compact labels above the returning Dashboard header throughout its entrance without a resize', async () => {
-    const { frame, load, view, editor } = prepareComposer(800);
+    const { frame, load, view, editor, focus } = prepareComposer(800);
     const workspace = frame.closest('.layout-workspace')!;
     const pane = frame.closest('.pi-web-chat--active')!.parentElement!;
     const header = workspace.querySelector('header')!;
@@ -205,6 +205,9 @@ describe('REQ-AGENT-346: Vibe workflow labels', () => {
     expect(chatFrame()).toBe(frame);
     expect(editor.activeElement).toBeNull();
     await vi.advanceTimersByTimeAsync(1);
+    expect(screen.queryByText('Tasks & Graphs')).toBeNull();
+    focus();
+    await vi.advanceTimersByTimeAsync(32);
     expect(screen.queryByText('Tasks & Graphs')).toBeNull();
     view.unmount();
   });
@@ -237,11 +240,50 @@ describe('REQ-AGENT-346: Vibe workflow labels', () => {
     view.unmount();
   });
 
-  it('shows Task through Goal above compact Chat on focus and follows keyboard changes without extending the hint on resize', async () => {
+  it('keeps expired labels hidden across repeated desktop prompt focus and frame switches', async () => {
+    const { frame, editor, input, focus, load, view } = prepareComposer(1024);
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    load();
+    await vi.advanceTimersByTimeAsync(32);
+    const labels = ['Tasks & Graphs', 'Validator', 'Loop', 'Goal'];
+    for (const name of labels) expect(screen.getByText(name)).toBeVisible();
+    await vi.advanceTimersByTimeAsync(3000);
+    for (const name of labels) expect(screen.queryByText(name)).toBeNull();
+    for (let i = 0; i < 2; i++) {
+      window.dispatchEvent(new Event('blur'));
+      frame.contentWindow!.dispatchEvent(new Event('focus'));
+      focus();
+      await vi.advanceTimersByTimeAsync(32);
+      expect(editor.activeElement).toBe(input);
+      for (const name of labels) expect(screen.queryByText(name)).toBeNull();
+      input.blur();
+      frame.contentWindow!.dispatchEvent(new Event('blur'));
+      window.dispatchEvent(new Event('focus'));
+      for (const name of labels) expect(screen.queryByText(name)).toBeNull();
+    }
+    view.unmount();
+  });
+
+  it('replays the four labels after returning from another desktop app without hiding the tab', async () => {
+    const { frame, load, view } = prepareComposer(1024);
+    const foreground = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    load();
+    for (const target of [window, frame.contentWindow!]) {
+      await vi.advanceTimersByTimeAsync(3100);
+      expect(screen.queryByText('Goal')).toBeNull();
+      foreground.mockReturnValue(false);
+      target.dispatchEvent(new Event('blur'));
+      foreground.mockReturnValue(true);
+      target.dispatchEvent(new Event('focus'));
+      await vi.advanceTimersByTimeAsync(32);
+      for (const name of ['Tasks & Graphs', 'Validator', 'Loop', 'Goal']) expect(screen.getByText(name)).toBeVisible();
+    }
+    view.unmount();
+  });
+
+  it('shows Task through Goal above compact Chat and follows keyboard changes without extending the hint on resize', async () => {
     const { input, buttons, focus, resize, load, view } = prepareComposer();
     load();
-    await vi.advanceTimersByTimeAsync(3000);
-    expect(screen.queryByText('Tasks & Graphs')).toBeNull();
     focus();
     await vi.advanceTimersByTimeAsync(32);
     const captions = ['Tasks & Graphs', 'Validator', 'Loop', 'Goal'].map(name => screen.getByText(name));
@@ -314,6 +356,10 @@ describe('REQ-AGENT-346: Vibe workflow labels', () => {
     await vi.advanceTimersByTimeAsync(32);
     expect(screen.queryByText('Tasks & Graphs')).toBeNull();
     focus();
+    await vi.advanceTimersByTimeAsync(32);
+    expect(screen.queryByText('Tasks & Graphs')).toBeNull();
+    resize(0);
+    resize(300);
     await vi.advanceTimersByTimeAsync(32);
     expect(screen.getByText('Tasks & Graphs')).toBeInTheDocument();
     const main = shell.querySelector('main')!;

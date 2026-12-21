@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-21
 
+- REQ-AGENT-346 AC3: Replay Vibe labels on return from another app, not when moving focus back to the prompt within the page. Keep the on-screen keyboard trigger.
+
 - REQ-AGENT-325 AC3: Evaluate shell policy at the blocking hook only. A single denied call must not emit a second warning at execution start.
 
 - REQ-AGENT-056 AC6: Use stock Open TUI context refresh so typing and cosmetic repaints can reuse unchanged physical-model usage.
