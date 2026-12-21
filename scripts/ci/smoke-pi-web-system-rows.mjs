@@ -1506,33 +1506,53 @@ async function verifyRows() {
       const managed = ${JSON.stringify(questionnaireDialogs).replaceAll('<', '\\u003c')};
       view.onDismissClosedDialog = id => { view.closedDialogs = view.closedDialogs.filter(row => row.dialog.dialogId !== id); };
       view.closedDialogs = [];
-      view.pendingDialogs = [managed.select];
-      await view.updateComplete;
-      await open().updateComplete;
-      scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: -120 }));
-      scroller.scrollTop = 90;
-      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      const reading = scroller.scrollTop;
-      if (!reading || view.followingLive) throw Error('Expected to be reading above the questionnaire');
-      const managedExpanded = scroller.scrollHeight;
-      view.closedDialogs = [{ dialog: managed.select, reason: 'answered', answer: managed.select.options.at(-1) }];
-      view.pendingDialogs = [];
-      await view.updateComplete;
-      if (scroller.querySelector('.closed-dialog-card') || view.closedDialogs.length) {
-        throw Error('The localized choice must retire before the follow-up input arrives');
-      }
-      const managedCollapsed = await sample(managedExpanded, -1, 'Closing localized managed choices');
-      view.pendingDialogs = [managed.custom];
-      await view.updateComplete;
-      const managedInputCard = open();
-      await managedInputCard.updateComplete;
-      const managedInput = managedInputCard.shadowRoot.querySelector('input[name="dialog-answer"]');
-      managedInput.focus({ preventScroll: true });
-      if (managedInputCard.shadowRoot.activeElement !== managedInput) throw Error('Localized custom answer must accept focus during the handoff');
-      await sample(managedCollapsed, 1, 'Opening localized managed answer');
-      if (Math.abs(scroller.scrollTop - reading) > 1 || managedInputCard.shadowRoot.activeElement !== managedInput) {
-        throw Error('A typed answer must retain focus and the paused reading position');
-      }
+      view.status = { isStreaming: true };
+      view.shadowRoot.adoptedStyleSheets = [...view.shadowRoot.adoptedStyleSheets, theme, sheet];
+      const stop = observeHistoryPosition(view.shadowRoot);
+      const frame = () => new Promise(requestAnimationFrame);
+      const present = async dialog => {
+        view.pendingDialogs = [dialog];
+        await view.updateComplete;
+        const card = open();
+        await card.updateComplete;
+        card.shadowRoot.adoptedStyleSheets = [...card.shadowRoot.adoptedStyleSheets, sheet];
+        return card;
+      };
+      try {
+        for (const following of [true, false]) {
+          view.handleJumpEnd();
+          const select = await present(managed.select);
+          await frame(); await frame();
+          if (!following) {
+            scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: -120 }));
+            scroller.scrollTop -= 80;
+            await frame();
+          }
+          const edge = () => history.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top;
+          const before = edge();
+          if (view.followingLive !== following || before >= scroller.clientHeight) throw Error('Expected to be near the live question');
+          view.closedDialogs = [{ dialog: managed.select, reason: 'answered', answer: managed.select.options.at(-1) }];
+          view.pendingDialogs = [];
+          await view.updateComplete;
+          for (let i = 0; i < 4; i++) {
+            await frame();
+            if (select.isConnected || scroller.querySelector('.closed-dialog-card') || view.closedDialogs.length
+                || Math.abs(edge() - before) > 1 || view.followingLive !== following) {
+              throw Error('Question handoff moved the transcript before the next response: ' + [following, i, before, edge()]);
+            }
+          }
+          const custom = await present(managed.custom);
+          const input = custom.shadowRoot.querySelector('input[name="dialog-answer"]');
+          input.focus({ preventScroll: true });
+          for (let i = 0; i < 3; i++) {
+            await frame();
+            const gap = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+            const expected = Math.max(before, scroller.clientHeight - custom.offsetHeight - 14);
+            if (Math.abs(following ? gap : edge() - expected) > 1 || custom.shadowRoot.activeElement !== input
+                || view.followingLive !== following || sizeAnimation()) throw Error('Custom answer displaced the reader or lost focus');
+          }
+        }
+      } finally { stop(); }
     } finally {
       view.remove();
       history.replaceState(null, '', url);

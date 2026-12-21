@@ -97,6 +97,65 @@ function conversation({ following = false, headerHeight = 70, saved = true, Nati
   return { chat, flow, render, reveal, offset, gap, host, stop, flush, scroll: () => root.dispatchEvent(new Event('scroll')) };
 }
 
+test('REQ-AGENT-297 AC4: a delayed next question never clamps the reader or bounces the live tail', async () => {
+  for (const following of [false, true]) for (const end of ['next', 'result', 'session', 'interrupted', 'cancel']) {
+    const h = conversation({ following, Native: existsSync(assets) ? pinnedScrollOwner() : undefined });
+    const { host, chat, flow } = h;
+    const dialog = { dialogId: 'native', codeflareQuestionId: 'managed', kind: 'select' };
+    const card = { dialog, getBoundingClientRect: () => ({ height: 236 }),
+      shadowRoot: { querySelector: () => ({ textContent: 'Pick a color' }) } };
+    let open = card, slot;
+    const find = chat.querySelector;
+    chat.querySelector = selector => selector.includes('open-dialog-card') ? open : find(selector);
+    chat.ownerDocument = { defaultView: { getComputedStyle: () => ({ marginBottom: '14px' }) },
+      createElement: () => ({ style: {}, remove() { slot = undefined; } }) };
+    chat.append = element => { slot = element; };
+    const height = Object.getOwnPropertyDescriptor(chat, 'scrollHeight').get.bind(chat);
+    Object.defineProperty(chat, 'scrollHeight', { get: () => height() + (open ? 250 : 0)
+      + (slot ? parseFloat(slot.style.height) + parseFloat(slot.style.marginBottom) : 0) });
+    host.status = { isStreaming: true };
+    host.pendingDialogs = [dialog];
+    host.closedDialogs = [];
+    await h.render(false);
+    chat.scrollTop = following ? 1750 : 1680;
+    flow.onScroll?.();
+    const before = chat.scrollTop;
+    host.pendingDialogs = [];
+    host.closedDialogs = [{ dialog, reason: end === 'cancel' ? 'cancelled' : 'answered' }];
+    // The browser clamps immediately on the render without the old card.
+    await h.render(false, 0, 0, () => { open = undefined; chat.scrollTop = Math.min(before, chat.scrollHeight - chat.clientHeight); });
+    h.flush();
+    if (end === 'cancel') assert.equal(chat.scrollHeight, 2000);
+    else {
+      assert.equal(chat.scrollTop, before, end + ': first paint without the old controls');
+      host.closedDialogs = [];
+      await h.render(false);
+      h.flush();
+      assert.equal(chat.scrollTop, before, end + ': dismissal callback before the next response');
+      if (end === 'next') {
+        host.pendingDialogs = [{ ...dialog, dialogId: 'next', kind: 'input' }];
+        await h.render(false, 0, 0, () => { open = card; });
+      } else if (end === 'result') {
+        host.messages = [{ parts: [{ codeflareQuestionnaire: true, codeflareDialogIds: ['managed'] }] }];
+        await h.render(false, 0, 250);
+      } else if (end === 'session') {
+        host.sessionId = 'new';
+        await h.render(false);
+      } else {
+        host.status = { isStreaming: false };
+        await h.render(false);
+      }
+      h.flush();
+      if (end === 'next' || end === 'result') {
+        assert.equal(chat.scrollTop, before);
+        assert.equal(flow.followingLive, following);
+        assert.equal(chat.scrollHeight, 2250, 'replacement occupies the slot once');
+      } else assert.equal(chat.scrollHeight, 2000, 'no stale space after ' + end);
+    }
+    h.stop();
+  }
+});
+
 // The image has the real Pi Web 1.202612.4 client. Its controller is not an
 // exported module. Load just that isolated class group, never the app entry or
 // a user session. On bare Host runners the mounted client lives in Chromium CI.

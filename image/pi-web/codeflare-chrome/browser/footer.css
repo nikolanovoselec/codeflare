@@ -332,6 +332,17 @@
   display: none;
 }
 
+/* Keep only the question visible while the next response is in transit. */
+:host(chat-view) .codeflare-question-handoff {
+  box-sizing: border-box;
+  overflow: hidden;
+  padding: 12px 16px;
+  font: 400 14px/1.4 var(--pi-font);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+:host(chat-view) .codeflare-question-handoff,
 :host(extension-dialog-card) .open-card[data-codeflare-questionnaire] {
   background: var(--pi-chat-user-bg, color-mix(in srgb, var(--pi-accent) 6%, var(--pi-bg)));
   border: 0;
