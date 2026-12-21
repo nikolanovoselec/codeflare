@@ -4,6 +4,12 @@
   position: fixed;
   inset: 0;
   z-index: 49;
+  background: var(--header-menu-shade, var(--color-overlay-backdrop));
+}
+
+/* Session actions supply their own shade above the switcher. */
+.session-dropdown__backdrop:has(~ .session-context-menu__backdrop) {
+  background: transparent;
 }
 
 /* One backing across the cards and gaps. Keep the content fully opaque. */

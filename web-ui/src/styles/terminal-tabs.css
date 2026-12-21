@@ -215,6 +215,15 @@
         /* ======================================
            Mobile: close popup for tabs
            ====================================== */
+        .terminal-tabs:has(.terminal-tab-close-popup)::before {
+          content: '';
+          position: fixed;
+          inset: 0;
+          z-index: 59;
+          pointer-events: none;
+          background: var(--color-overlay-backdrop);
+        }
+
         .terminal-tab-close-popup {
           position: absolute;
           top: 100%;

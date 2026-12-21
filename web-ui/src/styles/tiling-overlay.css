@@ -2,6 +2,7 @@
             position: fixed;
             inset: 0;
             z-index: 98;
+            background: var(--color-overlay-backdrop);
           }
 
           .tiling-overlay {

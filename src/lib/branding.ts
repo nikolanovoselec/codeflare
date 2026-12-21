@@ -3,12 +3,16 @@ import { brandFonts, defaultUiScale, uiScales } from './brand-fonts';
 import { readBranding } from './branding-storage';
 
 const fields = z.object({
-  fontFamily: z.enum(brandFonts),
+  fontFamily: z.enum(brandFonts.ids),
   uiScale: z.literal(uiScales),
   tipsDefault: z.boolean(),
+  allowPersonalOverrides: z.boolean(),
   title: z.string().trim().regex(/^[ -~]{0,32}$/),
   accentColor: z.string().regex(/^#[0-9a-f]{6}$/i).or(z.literal('')),
 });
+export const appearancePatch = fields.pick({ fontFamily: true, uiScale: true }).extend({
+  accentColor: z.string().regex(/^#[0-9a-f]{6}$/i),
+}).partial().strict().refine(value => Object.keys(value).length > 0, 'Choose an appearance setting');
 const maxDataUrl = 'data:image/png;base64,'.length + 4 * Math.ceil(65536 / 3);
 export const brandingPatch = fields.extend({ icon: z.string().max(maxDataUrl) }).partial().strict();
 export const tipsReset = z.object({ confirm: z.literal(true) }).strict();
@@ -23,12 +27,13 @@ async function shellBranding(response: Response, db: D1Database) {
 
 export async function brandedDocument(response: Response, db: D1Database): Promise<Response> {
   const brand = await shellBranding(response, db);
-  if (brand.uiScale === defaultUiScale && !brand.title && !brand.accentColor && !brand.fontFamily && !brand.iconVersion && !brand.tipsDefault && !brand.tipsRevision) return response;
+  if (brand.uiScale === defaultUiScale && !brand.title && !brand.accentColor && !brand.fontFamily && !brand.iconVersion && !brand.allowPersonalOverrides && !brand.tipsDefault && !brand.tipsRevision) return response;
   const html = new HTMLRewriter().on('html[data-wordmark]', {
     element(root) {
       if (brand.title) root.setAttribute('data-brand-title', encodeURIComponent(brand.title));
       if (brand.uiScale !== defaultUiScale) root.setAttribute('data-brand-scale', String(brand.uiScale));
       if (brand.fontFamily) root.setAttribute('data-brand-font', brand.fontFamily);
+      if (brand.allowPersonalOverrides) root.setAttribute('data-brand-overrides', 'true');
       if (brand.tipsDefault) root.setAttribute('data-brand-tips', 'true');
       if (brand.tipsRevision) root.setAttribute('data-brand-tips-revision', String(brand.tipsRevision));
       if (brand.accentColor) root.setAttribute('data-brand-accent', brand.accentColor);

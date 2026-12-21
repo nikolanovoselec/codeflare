@@ -11,7 +11,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-.analytics-filters:has(.analytics-month-dialog) { z-index: 1; }
+/* The open grid item must paint its shade above the sidebar (20) and sticky header (15). */
+.analytics-filters:has(.analytics-month-dialog) { z-index: 21; }
 
 .analytics-filters :is(button, input) {
   min-width: 44px;
@@ -122,6 +123,15 @@
 .analytics-month-trigger svg {
   flex: none;
   color: var(--color-text-secondary);
+}
+
+.analytics-date-stepper:has(> .analytics-month-dialog)::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  background: var(--color-overlay-backdrop);
 }
 
 .analytics-month-dialog {

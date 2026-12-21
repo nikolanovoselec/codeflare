@@ -36,8 +36,9 @@ const bootStyle = (await readFile(new URL('../../web-ui/index.html', import.meta
   .match(/<style id="boot-style">([\s\S]*?)<\/style>/)?.[1];
 assert.ok(bootStyle, 'first-paint loader styles');
 const dashboardCss = await Promise.all(['design-tokens', 'typography', 'icon-button', 'stat-cards', 'session-switcher', 'session-stat-card', 'session-dropdown', 'create-session-dialog', 'github-panel',
-  'operator-dropdown', 'session-limit-popup', 'session-context-menu', 'downloads-disabled-popup', 'terminal-tabs'].map(file =>
+  'operator-dropdown', 'session-limit-popup', 'session-context-menu', 'downloads-disabled-popup', 'terminal-tabs', 'tiling-overlay', 'settings-panel'].map(file =>
   readFile(new URL(`../../web-ui/src/styles/${file}.css`, import.meta.url), 'utf8')));
+dashboardCss.push(await readFile(new URL('../../web-ui/src/components/admin/AnalyticsFilters.css', import.meta.url), 'utf8'));
 // Exercise the real fitter in Chromium without depending on Node's TS loader.
 const { code: tipLayoutScript } = await transform(await readFile(new URL('../../web-ui/src/lib/tip-layout.ts', import.meta.url), 'utf8'), {
   loader: 'ts', format: 'iife', globalName: 'tipLayout',
@@ -61,7 +62,8 @@ const dashboardRows = {
     + '<span class="storage-item-folder-meta">~/Projects</span>'
     + '<span class="storage-folder-totals"><span>3</span><span aria-hidden="true">|</span><span class="storage-item-size">1 MB</span></span></div>',
   file: '<div class="storage-item storage-item--file"><svg class="storage-item-icon" width="16" height="16"></svg>'
-    + '<span class="storage-item-name">example.txt</span><span class="storage-item-size">2 KB</span></div>',
+    + '<span class="storage-item-name">example.txt</span><span class="storage-item-details"><span class="storage-item-modified">4w ago</span>'
+    + '<span aria-hidden="true">|</span><span class="storage-item-size">2 KB</span></span></div>',
 };
 const assets = await readdir(new URL('assets/', client));
 const mains = assets.filter(name => /^main-[\w-]+\.js$/.test(name));
@@ -1028,13 +1030,33 @@ async function verifyRows() {
           throw Error('Collapsed Events need equal visible left, top and bottom gaps: ' + [left, top, bottom].join(', '));
         }
       }
-      document.documentElement.setAttribute('data-codeflare-events-hidden', '');
       const prompt = text => line('user', 'text', text);
       const system = line('system', 'text', 'Hidden system row');
       const replyTo = text => line('assistant', 'text', text);
+      const image = () => ({ role: 'tool', parts: [{ type: 'image', mimeType: 'image/gif',
+        data: 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' }] });
+      for (const width of [390, 1000]) {
+        chat.style.inlineSize = width + 'px';
+        chat.messages = [replyTo('Reply'), prompt('Show images'), image(), image(), prompt('Next')];
+        await chat.updateComplete;
+        const [reference, before, output, after] = root.querySelectorAll('.chat > article.msg');
+        const style = getComputedStyle(output), ordinary = getComputedStyle(reference);
+        if (output.querySelectorAll('pi-web-transcript-image').length !== 2
+            || !output.querySelector('summary')?.checkVisibility()
+            || style.borderLeft !== ordinary.borderLeft || style.borderRightWidth !== '0px'
+            || style.backgroundColor !== ordinary.backgroundColor
+            || bounds(output.querySelector('.label')).left !== bounds(reference.querySelector('formatted-text')).left
+            || Math.abs(bounds(output).top - bounds(before).bottom - 8) > 0.1
+            || Math.abs(bounds(after).top - bounds(output).bottom - 8) > 0.1) {
+          throw Error('Grouped tool images must match reply edges, insets and both user gaps at ' + width + 'px');
+        }
+      }
+      document.documentElement.setAttribute('data-codeflare-events-hidden', '');
       chat.style.inlineSize = '390px';
       for (const [label, rows, expected] of [
         ['direct prompts', [prompt('First'), prompt('Second')], [3]],
+        ['single tool image', [prompt('Show'), image(), prompt('Next')], [8, 8]],
+        ['tool images across hidden activity', [prompt('Show'), tool, image(), tool, image(), system, prompt('Next')], [8, 0, 8]],
         ['prompts around system and Events', [prompt('First'), tool, system, tool, prompt('Second')], [3]],
         ['prompt to questionnaire around hidden rows', [prompt('First'), system, tool, system, questionnaire], [3]],
         ['questionnaire to prompt', [questionnaire, prompt('Next')], [3]],
@@ -2115,15 +2137,26 @@ async function verifyRows() {
   }
   // FontFaceSet.load returns no faces for a system fallback or missing declaration.
   async function verifyBrandFonts(doc, word, defaultSize) {
-    const families = ['Inter', 'Source Sans 3', 'IBM Plex Sans', 'Atkinson Hyperlegible', 'Manrope',
-      'Nunito Sans', 'Source Serif 4', 'Lora', 'IBM Plex Mono', 'Fira Code'];
-    for (const family of families) {
+    const proportional = ['Inter', 'Source Sans 3', 'IBM Plex Sans', 'Atkinson Hyperlegible', 'Manrope',
+      'Nunito Sans', 'Source Serif 4', 'Lora', 'DM Sans', 'Space Grotesk', 'Fraunces', 'Libre Baskerville'];
+    const monospace = ['IBM Plex Mono', 'Fira Code',
+      'Atkinson Hyperlegible Mono', 'Cascadia Code', 'Cascadia Mono', 'Geist Mono',
+      'Google Sans Code', 'Inconsolata', 'Intel One Mono', 'Kode Mono',
+      'Martian Mono', 'Noto Sans Mono', 'Red Hat Mono', 'Roboto Mono',
+      'Source Code Pro', 'Spline Sans Mono', 'SUSE Mono', 'Victor Mono',
+    ];
+    const context = doc.createElement('canvas').getContext('2d');
+    for (const family of [...proportional, ...monospace]) {
       doc.documentElement.dataset.brandFont = family.toLowerCase().replaceAll(' ', '-');
       const style = doc.defaultView.getComputedStyle(word);
       if (!style.fontFamily.includes(family) || style.fontSize !== defaultSize) throw Error('Wrong loader font: ' + family);
       await Promise.all([400, 600, 700].map(async weight => {
         const faces = await doc.fonts.load(weight + ' ' + defaultSize + ' ' + style.fontFamily, word.textContent);
         if (!faces.some(face => face.family.includes(family) && face.status === 'loaded')) throw Error('Missing font: ' + family);
+        if (monospace.includes(family)) {
+          context.font = weight + ' 16px ' + style.fontFamily;
+          if (context.measureText('iiii').width !== context.measureText('WWWW').width) throw Error('Uneven grid: ' + family);
+        }
       }));
       if (word.scrollWidth > word.clientWidth + 1) throw Error('Clipped loader title: ' + family);
     }
@@ -2169,6 +2202,23 @@ async function verifyRows() {
     base.remove();
     terminal.remove();
     vibe.remove();
+  }
+  function checkCompactMetadata(group, width) {
+    const [label, separator, size] = group.children;
+    const range = group.ownerDocument.createRange();
+    const text = cell => { range.selectNodeContents(cell); return range.getBoundingClientRect(); };
+    const right = group.getBoundingClientRect().right;
+    const initial = size.textContent;
+    for (const sample of ['0 B', '206.13 MB', '1023.99 GB']) {
+      size.textContent = sample;
+      const first = text(label), pipe = text(separator), last = text(size);
+      if (Math.abs(pipe.left - first.right - 4) > 1 || Math.abs(last.left - pipe.right - 4) > 1
+          || Math.abs(last.right - right) > 1 || Math.abs(first.top - last.top) > 1
+          || Math.abs(group.getBoundingClientRect().left - first.left) > 1) {
+        throw Error(width + ': expected compact metadata with 4px gaps and right-aligned size: ' + group.textContent);
+      }
+    }
+    size.textContent = initial;
   }
   async function verifyResponsiveDashboard(doc, width, fullFrame) {
     // Compare the Dashboard to the populated Chat frame at the same viewport.
@@ -2228,6 +2278,129 @@ async function verifyRows() {
       }
     }
     checkFloatingPanels();
+    function checkOverlayBackdrops() {
+      const root = doc.body.appendChild(doc.createElement('div'));
+      const add = (classes, parent = root) => {
+        const node = parent.appendChild(doc.createElement('div'));
+        node.className = classes;
+        node.style.animation = 'none';
+        return node;
+      };
+      const style = (node, pseudo) => doc.defaultView.getComputedStyle(node, pseudo);
+      const shade = (node, panel, pseudo) => {
+        const layer = style(node, pseudo);
+        const foreground = style(panel);
+        if (layer.position !== 'fixed' || layer.display === 'none' || layer.backgroundColor !== 'rgba(0, 0, 0, 0.5)'
+            || ['top', 'left', 'bottom', 'right'].some(side => layer[side] !== '0px')
+            || ((pseudo || !node.contains(panel)) && !(Number(layer.zIndex) < Number(foreground.zIndex))) || foreground.opacity !== '1'
+            || (pseudo && (layer.content === 'none' || layer.pointerEvents !== 'none'))) {
+          throw Error(width + ': expected one full-screen shade behind ' + panel.className);
+        }
+      };
+      for (const [backdrop, panel] of [
+        ['header-profile-dismiss-surface', 'header-user-dropdown header-user-dropdown--profile header-user-dropdown--sheet'],
+        ['header-user-dropdown-overlay', 'header-user-dropdown header-user-dropdown--portal'],
+        ['csd-backdrop', 'create-session-dialog'], ['csd-backdrop csd-backdrop--agent', 'create-session-dialog create-session-dialog--agent'],
+        ['slp-backdrop', 'session-limit-popup'], ['clone-picker-backdrop', 'clone-picker'],
+        ['ddp-backdrop', 'downloads-disabled-popup'], ['tiling-overlay-backdrop', 'tiling-overlay'],
+      ]) {
+        const layer = add(backdrop);
+        const popup = add(panel, backdrop === 'header-user-dropdown-overlay' ? layer : root);
+        shade(layer, popup);
+        if (['csd-backdrop', 'slp-backdrop'].includes(backdrop) && (style(layer).pointerEvents === 'none') !== (width > 640)) {
+          throw Error(width + ': changed outside-click handling for ' + backdrop);
+        }
+        root.replaceChildren();
+      }
+      // Enter activates buttons without the outside mousedown that normally closes the first menu.
+      const header = add('header');
+      const actions = add('header-actions', header);
+      const timerHost = add('header-timer-wrapper', actions);
+      const userHost = add('header-user-wrapper', actions);
+      const timer = add('header-timer-dropdown', timerHost);
+      shade(actions, timer, '::before');
+      const profile = add('header-user-dropdown header-user-dropdown--profile', userHost);
+      shade(actions, profile, '::before');
+      if ([timerHost, userHost].some(host => style(host, '::before').content !== 'none')) throw Error(width + ': stacked inline menu shades');
+      timer.remove();
+      shade(actions, profile, '::before');
+      for (const name of ['operator-activity-backdrop', 'header-profile-dismiss-surface', 'header-user-dropdown-overlay', 'storage-panel-backdrop open', 'settings-backdrop open']) {
+        const portal = add(name);
+        const behind = style(actions, '::before');
+        if (behind.content !== 'none' && behind.backgroundColor !== 'rgba(0, 0, 0, 0)') throw Error(width + ': doubled shade under ' + name);
+        portal.remove();
+        shade(actions, profile, '::before');
+      }
+      const sessions = add('session-dropdown__backdrop', header);
+      if (style(actions, '::before').content !== 'none' || style(sessions).backgroundColor !== 'rgba(0, 0, 0, 0.5)') {
+        throw Error(width + ': switcher must take over the inline shade');
+      }
+      const higher = add('operator-activity-backdrop');
+      if (style(sessions).backgroundColor !== 'rgba(0, 0, 0, 0)') throw Error(width + ': doubled switcher and Operators shade');
+      higher.remove();
+      sessions.remove();
+      shade(actions, profile, '::before');
+      profile.remove();
+      if (style(actions, '::before').content !== 'none') throw Error(width + ': shade left after last menu closed');
+      header.remove();
+      for (const [wrapper, panel] of [['terminal-tabs', 'terminal-tab-close-popup'],
+        ['analytics-date-stepper', 'analytics-month-dialog']]) {
+        const host = add(wrapper);
+        const popup = add(panel, host);
+        shade(host, popup, '::before');
+        popup.remove();
+        if (style(host, '::before').content !== 'none') throw Error(width + ': shade left after closing ' + panel);
+        host.remove();
+      }
+      const outer = add('session-dropdown__backdrop');
+      const switcher = add('session-dropdown ' + (width <= 640 ? 'session-dropdown--bottom-sheet' : 'session-dropdown--popover'));
+      shade(outer, switcher);
+      const inner = add('session-context-menu__backdrop');
+      const menu = add('session-context-menu');
+      shade(inner, menu);
+      if (style(outer).backgroundColor !== 'rgba(0, 0, 0, 0)' || Number(style(inner).zIndex) <= Number(style(switcher).zIndex)) {
+        throw Error(width + ': Session actions must replace the switcher shade');
+      }
+      menu.remove();
+      inner.remove();
+      shade(outer, switcher);
+      root.replaceChildren();
+      for (const name of ['storage-panel-backdrop open', 'settings-backdrop open']) {
+        const portal = add('operator-activity-backdrop');
+        const panel = add('operator-activity-panel operator-activity-panel--portal operator-dropdown');
+        const lower = add(name);
+        lower.style.transition = 'none';
+        shade(portal, panel);
+        if (style(lower).backgroundColor !== 'rgba(0, 0, 0, 0)' || style(lower).pointerEvents !== 'auto') {
+          throw Error(width + ': Operators must replace only the paint of ' + name);
+        }
+        panel.remove();
+        portal.remove();
+        if (style(lower).backgroundColor !== 'rgba(0, 0, 0, 0.5)' || style(lower).opacity !== '1') {
+          throw Error(width + ': missing shade after closing Operators over ' + name);
+        }
+        lower.remove();
+      }
+      const operatorLayer = add('operator-activity-backdrop');
+      const operators = add('operator-activity-panel operator-activity-panel--portal operator-dropdown');
+      shade(operatorLayer, operators);
+      if (style(operatorLayer).pointerEvents !== 'none') throw Error(width + ': Operators shade must not capture clicks');
+      const sheet = add('header-profile-dismiss-surface');
+      if (style(operatorLayer).backgroundColor !== 'rgba(0, 0, 0, 0)') throw Error(width + ': double shade under Profile sheet');
+      sheet.remove();
+      shade(operatorLayer, operators);
+      const view = add('operator-dropdown-view', operators);
+      const role = add('operator-role', view);
+      const help = add('operator-role-help', role);
+      shade(role, help, '::before');
+      if (style(operatorLayer).backgroundColor !== 'rgba(0, 0, 0, 0)') throw Error(width + ': doubled Operator shade');
+      view.hidden = true;
+      shade(operatorLayer, operators);
+      view.remove();
+      shade(operatorLayer, operators);
+      root.remove();
+    }
+    checkOverlayBackdrops();
     const storage = doc.body.appendChild(doc.createElement('aside'));
     storage.className = 'storage-panel open';
     storage.style.cssText = 'max-height:300px;transition:none;animation:none';
@@ -2253,21 +2426,26 @@ async function verifyRows() {
     };
     const file = '<div class="storage-item storage-item--file"><svg class="storage-item-icon" width="19" height="19"></svg>'
       + '<button class="storage-item-name">Getting Started.md</button>'
-      + '<span class="storage-item-details"><span class="storage-item-size">4.8 KB</span><span class="storage-item-modified">Nov 6</span></span></div>';
+      + '<span class="storage-item-details"><span class="storage-item-modified">Nov 6</span><span aria-hidden="true">|</span><span class="storage-item-size">4.8 KB</span></span></div>';
     zone.innerHTML = file;
     const cells = [...zone.querySelectorAll('.storage-item-name, .storage-item-size, .storage-item-modified')];
     const sizes = cells.map(cell => doc.defaultView.getComputedStyle(cell).fontSize);
-    const [name, size, date] = cells.map(box);
-    if (new Set(sizes).size !== 1 || !cells.every(cell => inside(cell, zone)) || name.right > size.left || Math.abs(name.top + name.bottom - size.top - size.bottom) > 2
-        || size.right > date.left || Math.abs(size.top - date.top) > 1) {
-      throw Error(width + ': Storage needs size and date to the right of the filename: ' + sizes);
+    checkCompactMetadata(zone.querySelector('.storage-item-details'), width);
+    const [name, date, size] = cells.map(box);
+    if (new Set(sizes).size !== 1 || !cells.every(cell => inside(cell, zone)) || name.right > date.left || Math.abs(name.top + name.bottom - size.top - size.bottom) > 2
+        || date.right > size.left || Math.abs(size.top - date.top) > 1) {
+      throw Error(width + ': Storage needs date then size to the right of the filename: ' + sizes);
     }
     const small = storage.offsetHeight;
     zone.innerHTML = file.repeat(30);
     const top = toolbar.getBoundingClientRect().top;
     zone.scrollTop = zone.scrollHeight;
-    if (!doc.defaultView.getComputedStyle(storage).backgroundColor.startsWith('rgb(')
-        || storage.offsetHeight <= small || storage.offsetHeight > 301 || !zone.scrollTop
+    const storageStyle = doc.defaultView.getComputedStyle(storage);
+    if (storageStyle.backgroundColor !== 'rgba(25, 31, 35, 0.9)' || storageStyle.opacity !== '1'
+        || doc.defaultView.getComputedStyle(zone).backgroundColor !== 'rgba(0, 0, 0, 0)') {
+      throw Error(width + ': Storage needs a single 90% backing without fading the contents');
+    }
+    if (storage.offsetHeight <= small || storage.offsetHeight > 301 || !zone.scrollTop
         || zone.lastElementChild.getBoundingClientRect().bottom > storage.getBoundingClientRect().bottom + 1
         || toolbar.getBoundingClientRect().top !== top) throw Error(width + ': Storage must grow, then scroll files only');
     zone.innerHTML = file;
@@ -2288,6 +2466,7 @@ async function verifyRows() {
     resizeStorage(480);
     const surface = doc.defaultView.getComputedStyle(storage.querySelector('.storage-browser'));
     if (parseFloat(surface.borderLeftWidth) || parseFloat(surface.borderRightWidth) || surface.boxShadow !== 'none'
+        || surface.backgroundColor !== 'rgba(0, 0, 0, 0)'
         || Math.abs(box(storage).width - (width <= 640 ? width : 468)) > 1) {
       throw Error(width + ': expected one flat Storage surface at the panel or sheet width');
     }
@@ -2314,6 +2493,7 @@ async function verifyRows() {
     zone.innerHTML = folder + photo + selectable.repeat(30);
     zone.scrollTop = 0;
     const totals = zone.querySelector('.storage-folder-totals');
+    checkCompactMetadata(totals, width);
     if (box(zone.querySelector('.storage-item-folder-meta')).right > box(totals).left || totals.scrollWidth > totals.clientWidth + 1) {
       throw Error(width + ': folder path must leave count and size visible');
     }
@@ -3334,29 +3514,10 @@ async function verifyRows() {
       if (original === themed || !themed.includes('rgb(204, 102, 51)') || !themed.includes('53.2%')) throw Error(width + ': guide border does not follow accent');
     }
     for (const owner of [frame, latest.querySelector('.stat-card'), usage.querySelector('.stat-card'), find('.storage-browser')]) checkGuide(owner);
-    function checkMetadata(group, storageCount) {
-      const [label, separator, size] = group.children;
+    function checkMetadata(group) {
       for (const cell of group.children) { checkBodyType(cell); checkInk(cell, secondary); }
-      const unit = doc.createElement('span');
-      unit.style.cssText = 'position:absolute; width:1ch';
-      group.append(unit);
-      const ch = box(unit).width;
-      unit.remove();
-      near(box(separator).width, ch, 'metadata separator');
-      near(box(separator).left - box(label).right, 4, 'metadata left gap');
-      near(box(size).left - box(separator).right, 4, 'metadata right gap');
-      near(box(group.parentElement).right - box(size).right, 16, 'metadata right inset');
-      const right = box(size).right, offset = right - box(separator).left;
-      const initial = size.textContent;
-      for (const sample of ['0 B', '206.13 MB', '1023.99 GB']) {
-        size.textContent = sample;
-        const range = doc.createRange();
-        range.selectNodeContents(size);
-        near(range.getBoundingClientRect().right, right, 'flush size units');
-        near(right - box(separator).left, offset, 'stable separator across digit counts');
-      }
-      size.textContent = initial;
-      if (box(size).width < 10 * ch - 1 || (storageCount && box(label).width < 3 * ch - 1)) throw Error(width + ': narrow metadata columns');
+      near(box(group.parentElement).right - box(group).right, 16, 'metadata right inset');
+      checkCompactMetadata(group, width);
     }
     const files = find('.storage-drop-zone'), repos = find('.github-repo-rows');
     near(box(files.firstElementChild).height, 44, 'Storage folder height');
@@ -3366,8 +3527,8 @@ async function verifyRows() {
     checkInk(find('.storage-item-name'), primary);
     checkInk(find('.storage-item-folder-meta'), primary);
     checkInk(find('.storage-item--file .storage-item-size'), secondary);
-    checkMetadata(find('.storage-folder-totals'), true);
-    near(box(files.lastElementChild).right - box(files.lastElementChild.lastElementChild).right, 16, 'file size inset');
+    checkMetadata(find('.storage-folder-totals'));
+    checkMetadata(find('.storage-item-details'));
     if (phone) {
       if (box(github).height || box(storage).height > doc.defaultView.innerHeight * 0.75 + 1) {
         throw Error(width + ': only the active browser should fit within 75% of the phone viewport');
@@ -3400,7 +3561,7 @@ async function verifyRows() {
     near(box(repos.firstElementChild).height, 44, 'GitHub row height');
     near(box(clone).height, 44, 'metadata hit target');
     checkBodyType(link);
-    checkMetadata(clone, false);
+    checkMetadata(clone);
     clone.style.setProperty('--color-accent', accent);
     for (const visibility of ['private', 'internal', 'public']) {
       clone.firstElementChild.textContent = visibility;
@@ -4395,7 +4556,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   await verifyPassive('reload');
 
   async function verifyDashboardHover() {
-    const controlCss = await Promise.all(['button', 'onboarding-page', 'configure-step', 'settings-panel'].map(file =>
+    const controlCss = await Promise.all(['button', 'onboarding-page', 'configure-step'].map(file =>
       readFile(new URL(`../../web-ui/src/styles/${file}.css`, import.meta.url), 'utf8')));
     const html = '<!doctype html><style>' + [dashboardReset, ...dashboardCss, ...workspaceCss, ...controlCss].join('\n') + '</style>'
       + '<div class="dashboard dashboard-container" style="display:block">'
@@ -4438,9 +4599,9 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         }
         controls.insertAdjacentHTML('beforeend',
           '<div class="configure-step"><div class="email-input-row"><button class="button" data-size="sm" data-variant="secondary"><span class="button-content">Add</span></button></div></div>'
-          + '<div class="settings-panel open"><div class="accent-color-row"><button class="button" data-size="sm" data-variant="ghost"><span class="button-content">Reset</span></button></div></div>');
+          + '<div class="settings-panel open"><div class="settings-appearance"><button class="button" data-size="sm" data-variant="ghost"><span class="button-content">Reset to admin defaults</span></button></div></div>');
         const add = controls.querySelector('.email-input-row button');
-        const reset = controls.querySelector('.accent-color-row button');
+        const reset = controls.querySelector('.settings-appearance button');
         for (const control of controls.querySelectorAll('button, a')) control.style.transition = 'none';
         for (const scale of [90, 80, 100, 110, 120]) {
           if (scale !== 90) doc.documentElement.dataset.brandScale = String(scale);

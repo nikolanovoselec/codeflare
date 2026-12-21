@@ -500,6 +500,10 @@ describe('Edge-level setup redirect', () => {
       }));
       return (await worker.fetch(new Request('https://example.com/app/'), env, createMockCtx())).text();
     };
+    await patchBranding(brandingDb, { allowPersonalOverrides: true });
+    expect(await launch()).toContain('data-brand-overrides="true"');
+    await patchBranding(brandingDb, { allowPersonalOverrides: false });
+    expect(await launch()).not.toContain('data-brand-overrides');
     await patchBranding(brandingDb, { fontFamily: 'system' });
     expect(await launch()).toContain('data-brand-font="system"');
     await patchBranding(brandingDb, { fontFamily: 'source-serif-4' });

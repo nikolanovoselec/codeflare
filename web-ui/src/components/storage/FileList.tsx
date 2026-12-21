@@ -193,21 +193,23 @@ const FileList: Component<FileListProps> = (props) => {
               <Icon path={mdiFileDocumentOutline} size={props.standalone ? 19 : 16} class="storage-item-icon"
                 aria-label={props.standalone ? getFileIcon(name).label : undefined} />
               <Show when={props.standalone} fallback={
-                <>
-                  <span ref={revealOverflow} class="storage-item-name" onClick={openFile}>{name}</span>
-                  <span class="storage-item-size">{formatSize(obj.size)}</span>
-                </>
+                <span ref={revealOverflow} class="storage-item-name" onClick={openFile}>{name}</span>
               }>
                 <button type="button" ref={revealOverflow} class="storage-item-name" title={name}
                   tabIndex={props.selectionModeEnabled() ? -1 : 0}
                   onClick={(event) => { if (!props.selectionModeEnabled()) openFile(event); }}
                 >{name}</button>
-                <span class="storage-item-details">
-                  <span class="storage-item-size">{formatSize(obj.size, 1)}</span>
-                  <span class="storage-item-modified">{formatLastModified(obj.lastModified)}</span>
-                </span>
-                {checkbox}
               </Show>
+              <span class="storage-item-details">
+                <Show when={formatLastModified(obj.lastModified)}>{modified => (
+                  <>
+                    <span class="storage-item-modified">{modified()}</span>
+                    <span aria-hidden="true">|</span>
+                  </>
+                )}</Show>
+                <span class="storage-item-size">{formatSize(obj.size, props.standalone ? 1 : 2)}</span>
+              </span>
+              {props.standalone && checkbox}
             </div>
           );
         }}

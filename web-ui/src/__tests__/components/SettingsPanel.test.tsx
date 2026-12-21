@@ -1,4 +1,4 @@
-import { applyBranding } from '../../lib/brand';
+import { applyBranding, applyPersonalAppearance, branding } from '../../lib/brand';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor } from '@solidjs/testing-library';
 import { within } from '@testing-library/dom';
@@ -748,59 +748,52 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
     });
   });
 
-  describe('LocalStorage Persistence', () => {
-    it('REQ-SETUP-034: hides the managed accent and restores the saved personal choice after clearing', () => {
+  describe('Account appearance', () => {
+    const defaults = { ...branding(), allowPersonalOverrides: true, accentColor: '#112233', fontFamily: 'inter', uiScale: 110 } as const;
+    const original = branding();
+    afterEach(() => { applyPersonalAppearance(); applyBranding(original); });
+
+    it('hides all personal fields and Reset when disabled, keeping unrelated settings available', () => {
       localStorageMock.getItem.mockReturnValue(JSON.stringify({ accentColor: '#ff0000' }));
-      const blank = { tipsDefault: false, tipsRevision: 0, uiScale: 90, title: '', accentColor: '', iconVersion: '', fontFamily: '' } as const;
-      try {
-        applyBranding({ ...blank, accentColor: '#00ff00' });
-        render(() => <SettingsPanel isOpen={true} onClose={() => {}} />);
-        expect(screen.queryByTestId('accent-color-input')).toBeNull();
-        expect(screen.queryByText(/^accent color$/i)).toBeNull();
-        expect(screen.getByText('Show tips on dashboard')).toBeInTheDocument();
-        expect(document.documentElement.style.getPropertyValue('--accent-hue')).toBe('120');
-        applyBranding(blank);
-        expect(screen.getByTestId('accent-color-input')).toHaveValue('#ff0000');
-        expect(document.documentElement.style.getPropertyValue('--accent-hue')).toBe('0');
-      } finally {
-        localStorageMock.getItem.mockReturnValue(null);
-        applyBranding(blank);
-      }
+      applyBranding({ ...defaults, allowPersonalOverrides: false });
+      render(() => <SettingsPanel isOpen onClose={() => {}} />);
+      expect(screen.queryByLabelText('Accent color')).toBeNull();
+      expect(screen.queryByLabelText('Choose accent color')).toBeNull();
+      expect(screen.queryByLabelText('Font')).toBeNull();
+      expect(screen.queryByLabelText('UI scale')).toBeNull();
+      expect(screen.queryByText('Reset to admin defaults')).toBeNull();
+      expect(screen.getByRole('switch', { name: 'Show tips on dashboard' })).toBeVisible();
+      expect(screen.getByRole('switch', { name: 'Show button labels' })).toBeVisible();
+      applyBranding(defaults);
+      expect(screen.getByLabelText('Accent color')).toHaveValue('#112233');
+      expect(screen.getByRole('button', { name: 'Reset to admin defaults' })).toBeDisabled();
     });
 
-    it('shows the cyan default accent swatch when no accent is saved or after reset', () => {
-      localStorageMock.getItem.mockReturnValue(null);
-      render(() => <SettingsPanel isOpen={true} onClose={() => {}} />);
-      const swatch = screen.getByTestId('accent-color-swatch');
-      expect(getComputedStyle(swatch).backgroundColor).toBe('rgb(0, 186, 255)');
-      fireEvent.input(screen.getByTestId('accent-color-input'), { target: { value: '#ff0000' } });
-      expect(getComputedStyle(swatch).backgroundColor).toBe('rgb(255, 0, 0)');
-      fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
-      expect(getComputedStyle(swatch).backgroundColor).toBe('rgb(0, 186, 255)');
+    it('offers the complete grouped catalog and all scales, showing only current account choices', () => {
+      applyBranding(defaults);
+      applyPersonalAppearance({ fontFamily: '', accentColor: '#ff0000' });
+      render(() => <SettingsPanel isOpen onClose={() => {}} />);
+      expect(screen.getByLabelText('Choose accent color')).toHaveValue('#ff0000');
+      const font = screen.getByRole('combobox', { name: 'Font' });
+      expect(font).toHaveValue('');
+      expect(within(font).getAllByRole('option')).toHaveLength(35);
+      expect(within(font).getByRole('group', { name: 'Monospace' }).children).toHaveLength(20);
+      expect(within(font).getByRole('group', { name: 'Proportional' }).children).toHaveLength(15);
+      const scale = screen.getByRole('combobox', { name: 'UI scale' });
+      expect(scale).toHaveValue('110');
+      expect(within(scale).getAllByRole('option').map(option => option.textContent)).toEqual(['80%', '90%', '100%', '110%', '120%']);
+      expect(screen.getByRole('button', { name: 'Reset to admin defaults' })).toBeEnabled();
     });
 
-    it('should save settings to localStorage when accent color changes', () => {
-      render(() => <SettingsPanel isOpen={true} onClose={() => {}} />);
-
-      const input = screen.getByTestId('accent-color-input');
-      fireEvent.input(input, { target: { value: '#ff0000' } });
-
-      expect(localStorageMock.setItem).toHaveBeenCalled();
-      const lastCall = localStorageMock.setItem.mock.calls.slice(-1)[0];
-      expect(lastCall[0]).toBe('codeflare-settings');
-
-      const savedSettings = JSON.parse(lastCall[1]);
-      expect(savedSettings.accentColor).toBe('#ff0000');
-    });
-
-    it('should load accent color from localStorage on mount', () => {
-      const customSettings: Settings = { accentColor: '#ff0000' };
-      localStorageMock.getItem.mockReturnValue(JSON.stringify(customSettings));
-
-      render(() => <SettingsPanel isOpen={true} onClose={() => {}} />);
-
-      const input = screen.getByTestId('accent-color-input');
-      expect(input).toHaveValue('#ff0000');
+    it('restores saved values and reports a failed appearance save', async () => {
+      applyBranding(defaults);
+      sessionStoreState.updatePreferences.mockRejectedValueOnce(new Error('unavailable'));
+      render(() => <SettingsPanel isOpen onClose={() => {}} />);
+      const font = screen.getByRole('combobox', { name: 'Font' });
+      fireEvent.change(font, { target: { value: 'georgia' } });
+      expect(await screen.findByText(/Could not save appearance/)).toBeVisible();
+      expect(font).toHaveValue('inter');
+      expect(screen.getByLabelText('Accent color')).toHaveValue('#112233');
     });
   });
 
@@ -1137,6 +1130,8 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
     });
 
     it('returns focus to the opener when Escape dismisses Settings from the accent field', () => {
+      const original = branding();
+      applyBranding({ ...original, allowPersonalOverrides: true });
       const [open, setOpen] = createSignal(false);
       render(() => <><button onClick={() => setOpen(true)}>Preferences</button>
         <SettingsPanel isOpen={open()} onClose={() => setOpen(false)} /></>);
@@ -1148,6 +1143,7 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
       fireEvent.keyDown(field, { key: 'Escape' });
       expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull();
       expect(opener).toHaveFocus();
+      applyBranding(original);
     });
 
     it('should have accessible close button', () => {
@@ -1490,18 +1486,19 @@ describe('Settings Helper Functions', () => {
     });
 
     it('should return saved settings when available', () => {
-      const customSettings: Settings = { accentColor: '#ff0000' };
+      const customSettings: Settings = { clipboardAccess: true };
       localStorageMock.getItem.mockReturnValue(JSON.stringify(customSettings));
 
       const settings = loadSettings();
-      expect(settings.accentColor).toBe('#ff0000');
+      expect(settings.clipboardAccess).toBe(true);
     });
 
     it('should merge partial settings with defaults', () => {
-      localStorageMock.getItem.mockReturnValue(JSON.stringify({ accentColor: '#00ff00' }));
+      localStorageMock.getItem.mockReturnValue(JSON.stringify({ clipboardAccess: true }));
 
       const settings = loadSettings();
-      expect(settings.accentColor).toBe('#00ff00');
+      expect(settings.clipboardAccess).toBe(true);
+      expect(settings.showButtonLabels).toBe(true);
     });
 
     it('should default showButtonLabels to true', () => {
@@ -1528,7 +1525,7 @@ describe('Settings Helper Functions', () => {
 
   describe('saveSettings', () => {
     it('should save settings to localStorage', () => {
-      const customSettings: Settings = { accentColor: '#ff0000' };
+      const customSettings: Settings = { clipboardAccess: true };
 
       saveSettings(customSettings);
 

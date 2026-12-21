@@ -4,6 +4,7 @@
  * Owned by explicit user-removal paths. Deployment configuration must not
  * invoke this destructive workflow or infer offboarding from a settings payload.
  */
+import { deleteAppearance } from './branding-storage';
 import type { Env } from '../types';
 import { getBucketOwnerStub, resolveBucketName } from './access';
 import { getPushSubPrefix, listAllKvKeys, getDashboardTipsKey, getPreferencesKey, getLlmKeysKey, getTimekeeperKey, getRegimeStateKey, SETUP_KEYS } from './kv-keys';
@@ -67,6 +68,7 @@ async function deleteUserKvEntries(normalizedEmail: string, bucketName: string, 
     env.KV.delete(`presets:${bucketName}`),
     env.KV.delete(getPreferencesKey(bucketName)),
     env.KV.delete(getDashboardTipsKey(bucketName)),
+    deleteAppearance(env.USAGE_DB, bucketName),
     env.KV.delete(getLlmKeysKey(bucketName)),
     deleteOwnerDeployCredentials(env, bucketName),
     env.KV.delete(getTimekeeperKey(bucketName)),

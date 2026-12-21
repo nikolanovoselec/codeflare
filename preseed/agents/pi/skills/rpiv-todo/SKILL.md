@@ -10,13 +10,9 @@ Provides the **`todo`** tool: create / update / list / get / delete / clear task
 
 ## Cleanup
 
-Cleanup is list maintenance, not a new task. Use native `todo list` first. Check current Validator state, not past verdicts. Only **active** Validator restricts deletion to completed tasks that passed or never required validation. Never pause it yourself or mark unfinished work complete for cleanup.
+For bulk deletions, use native `delete` calls grouped together. Reserve standalone `clear` for an explicit full reset, which includes open tasks when Validator is paused or disabled.
 
-- **Delete all tasks:** call `clear` once, alone. It resets the entire list, IDs and tombstones. With Validator paused or disabled, pending and in-progress tasks are included. With Validator active, every live task must qualify. If blocked, leave the list intact and ask once for `/validator pause`.
-- **Delete completed tasks:** preserve open tasks. Never use `clear` for a subset. For a bulk request, use one native operation only if it covers exactly the requested set. `tasks[]` creates tasks; it cannot delete them.
-- **One task:** use `delete` by ID, subject to the active restrictions above.
-
-If no exact bulk action exists, leave the list unchanged and explain once. Never substitute scripts, Code Mode, parallel calls or repeated deletes. After any change, run `todo list` again to verify the result and remaining dependencies.
+Active Validator permits deleting only completed tasks that passed or never required validation. A reset requires every task to qualify. For a subset, remove only eligible matches, recheck the list and explain blocked IDs. Never mark unfinished work complete or pause Validator yourself. If needed, ask once for `/validator pause`.
 
 ## When to use
 

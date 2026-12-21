@@ -4,7 +4,29 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-22
+
+- REQ-GITHUB-323: Keep GitHub Browser sizes right-aligned without a fixed column, leaving more room for repository names.
+
+- REQ-STOR-264 AC2: Give folder paths more room by fitting counts and sizes to their text with 4 px gaps around `|` in both Storage views.
+
+- REQ-STOR-264 AC3 and REQ-STOR-265 AC4: Show modification time before file size in Dashboard and in-session Storage. Show size alone when the time is unavailable.
+
 ## 2026-12-21
+
+- REQ-TERM-052 AC3–4: Match Storage’s 50% black backdrop, including over Administration navigation. Share one shade across overlapping header menus and nested overlays.
+
+- REQ-STOR-266 AC1 and REQ-TERM-052 AC1: Use a single 90%-opaque background for the in-session Storage Browser.
+
+- REQ-STOR-016 AC1 and REQ-STOR-265 AC1, AC7: Anchor desktop Storage to the header button rather than a split pane. Follow the CSS breakpoint even at fractional widths and keep phone sheets bottom-aligned.
+
+- REQ-AGENT-360: Match Vibe tool images to ordinary reply edges, insets and spacing while retaining thumbnails and grouped Sources.
+
+- REQ-SETUP-038, REQ-SETUP-039 and REQ-AGENT-019: Administrators can enable personal accent, font and UI scale overrides together. Choices now follow the account across devices instead of a browser-local accent, and Reset restores current administrator defaults.
+
+- REQ-SETUP-032 AC7 and REQ-SETUP-034 AC5–6: Branding adds 16 terminal fonts and four proportional families. Group the 35 choices by whether Terminal uses the selected family.
+
+- REQ-AGENT-353 AC2: Preserve unselected tasks and explain any Validator blocks during selective cleanup.
 
 - REQ-AGENT-347 AC3: Screen files before sampling focused lines. When a verdict arrives, recheck sampled work without reopening or comparing rejected files.
 

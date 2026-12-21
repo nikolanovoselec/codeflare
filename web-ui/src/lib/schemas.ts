@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { brandFonts, uiScales } from '../../../src/lib/brand-fonts';
 import { validFolderTotals } from '../../../src/lib/storage-folder-totals';
 import { parseCapabilitySummary } from '../../../src/lib/ai-capability-discovery/contract';
 
@@ -210,6 +211,11 @@ export const AuthProvidersResponseSchema = z.object({
 
 // User preferences schema
 export const UserPreferencesSchema = z.object({
+  appearance: z.object({
+    accentColor: z.string().regex(/^#[0-9a-f]{6}$/i).optional(),
+    fontFamily: z.enum(brandFonts.ids).optional(),
+    uiScale: z.literal(uiScales).optional(),
+  }).optional(),
   lastAgentType: AgentTypeSchema.optional(),
   herdrEnabled: z.boolean().optional(),
   workspaceSyncEnabled: z.boolean().optional(),

@@ -8,8 +8,8 @@ import { applyBranding, branding } from '../../../lib/brand';
 const brand = vi.hoisted(() => ({ normalize: vi.fn() }));
 vi.mock('../../../lib/brand-icon', () => ({ normalizeBrandIcon: brand.normalize }));
 
-const empty = { tipsDefault: false, tipsRevision: 0, uiScale: 90, fontFamily: '', title: '', accentColor: '', iconVersion: '' } as const;
-const initial = { tipsDefault: false, tipsRevision: 0, uiScale: 90, fontFamily: '', title: 'Dev Hub', accentColor: '#112233', iconVersion: 'a'.repeat(64) };
+const empty = { allowPersonalOverrides: false, tipsDefault: false, tipsRevision: 0, uiScale: 90, fontFamily: '', title: '', accentColor: '', iconVersion: '' } as const;
+const initial = { allowPersonalOverrides: false, tipsDefault: false, tipsRevision: 0, uiScale: 90, fontFamily: '', title: 'Dev Hub', accentColor: '#112233', iconVersion: 'a'.repeat(64) };
 const png = 'data:image/png;base64,dGVzdA==';
 const endpoint = '/api/admin/configuration/branding';
 const request = vi.fn<(url: string, init: RequestInit) => Promise<Response>>();
@@ -36,6 +36,31 @@ beforeEach(() => {
 afterEach(() => { cleanup(); applyBranding(empty); vi.unstubAllGlobals(); });
 
 describe('REQ-SETUP-032: Branding and Domain', () => {
+  it('saves the personal override switch independently and restores it on reopen', async () => {
+    const enabled = { ...initial, allowPersonalOverrides: true };
+    request.mockResolvedValueOnce(json(enabled)).mockResolvedValueOnce(json(enabled));
+    const view = mount();
+    const policy = () => screen.findByRole('switch', { name: 'Allow personal overrides' });
+    const toggle = await policy();
+    expect(toggle).not.toBeChecked();
+    toggle.focus();
+    expect(toggle).toHaveFocus();
+    expect(toggle).toHaveAccessibleDescription(/controls are hidden/);
+    toggle.click();
+    expect(toggle).toBeChecked();
+    expect(toggle).toHaveAccessibleDescription(/Settings → Appearance/);
+    expect(branding().allowPersonalOverrides).toBe(false);
+    fireEvent.click(save());
+    await screen.findByText('Branding saved.');
+    expect(request).toHaveBeenCalledWith(endpoint, expect.objectContaining({ body: JSON.stringify({ allowPersonalOverrides: true }) }));
+    expect(branding().allowPersonalOverrides).toBe(true);
+    view.unmount();
+    mount();
+    expect(await policy()).toBeChecked();
+    expect(screen.getByRole('textbox', { name: 'Accent color' })).toHaveValue(initial.accentColor);
+    expect(save()).toBeDisabled();
+  });
+
   it('saves the dashboard tips default independently and restores it on reopen', async () => {
     const enabled = { ...initial, tipsDefault: true };
     request.mockResolvedValueOnce(json(enabled)).mockResolvedValueOnce(json(enabled));
@@ -115,24 +140,37 @@ describe('REQ-SETUP-032: Branding and Domain', () => {
     expect(document.documentElement.dataset.brandScale).toBeUndefined();
   });
 
-  it('previews all ten additional families without changing the saved font', async () => {
+  it('previews all bundled families without changing the saved font', async () => {
     mount();
     const picker = await screen.findByRole('combobox', { name: 'Font' });
     const sample = screen.getByLabelText('Font preview');
-    expect(within(picker).getAllByRole('option')).toHaveLength(15);
-    for (const name of [
+    const terminal = screen.getByLabelText('Terminal preview');
+    const options = within(picker).getAllByRole('option') as HTMLOptionElement[];
+    expect(options).toHaveLength(35);
+    const proportional = [
       'Inter', 'Source Sans 3', 'IBM Plex Sans', 'Atkinson Hyperlegible', 'Manrope',
-      'Nunito Sans', 'Source Serif 4', 'Lora', 'IBM Plex Mono', 'Fira Code',
-    ]) {
-      const option = within(picker).getByRole('option', { name }) as HTMLOptionElement;
-      fireEvent.change(picker, { target: { value: option.value } });
+      'Nunito Sans', 'Source Serif 4', 'Lora',
+      'DM Sans', 'Space Grotesk', 'Fraunces', 'Libre Baskerville',
+    ];
+    const monospace = [
+      'IBM Plex Mono', 'Fira Code',
+      'Atkinson Hyperlegible Mono', 'Cascadia Code', 'Cascadia Mono', 'Geist Mono',
+      'Google Sans Code', 'Inconsolata', 'Intel One Mono', 'Kode Mono',
+      'Martian Mono', 'Noto Sans Mono', 'Red Hat Mono', 'Roboto Mono',
+      'Source Code Pro', 'Spline Sans Mono', 'SUSE Mono', 'Victor Mono',
+    ];
+    for (const name of [...proportional, ...monospace]) {
+      const option = options.find(item => item.label === name);
+      expect(option?.parentElement).toHaveAttribute('label', monospace.includes(name) ? 'Monospace' : 'Proportional');
+      fireEvent.change(picker, { target: { value: option?.value } });
       expect(sample.dataset.brandFont).toBe(name.toLowerCase().replace(/ /g, '-'));
+      expect(terminal.style.fontFamily).toContain(monospace.includes(name) ? 'Brand ' + name : 'JetBrains Mono');
       expect(document.documentElement.dataset.brandFont).toBeUndefined();
     }
-    request.mockResolvedValueOnce(json({ ...initial, fontFamily: 'fira-code' }));
+    request.mockResolvedValueOnce(json({ ...initial, fontFamily: 'victor-mono' }));
     fireEvent.click(save());
     expect(await screen.findByText('Branding saved.')).toBeVisible();
-    expect(document.documentElement.dataset.brandFont).toBe('fira-code');
+    expect(document.documentElement.dataset.brandFont).toBe('victor-mono');
   });
 
   it('previews the font locally and saves or resets it independently', async () => {
@@ -183,7 +221,7 @@ describe('REQ-SETUP-032: Branding and Domain', () => {
     expect(await screen.findByText('Branding saved.')).toBeVisible();
     expect(request).toHaveBeenCalledWith(endpoint, expect.objectContaining({ method: 'PUT', body: JSON.stringify({ title: 'New Hub' }) }));
     expect(branding()).toEqual(result);
-    expect(screen.getByRole('textbox', { name: 'Background color' })).toHaveValue(result.accentColor);
+    expect(screen.getByRole('textbox', { name: 'Accent color' })).toHaveValue(result.accentColor);
     expect(screen.getByRole('textbox', { name: 'Custom domain' })).toHaveValue('new.example.com');
     input('Title', 'Still editing');
     fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
@@ -200,12 +238,12 @@ describe('REQ-SETUP-032: Branding and Domain', () => {
     request.mockResolvedValueOnce(json(empty));
     mount();
     const title = await screen.findByDisplayValue(initial.title);
-    const color = screen.getByRole('textbox', { name: 'Background color' });
+    const color = screen.getByRole('textbox', { name: 'Accent color' });
     expect(title).toHaveAccessibleDescription(/32 printable ASCII characters.*CODEFLARE/);
-    expect(color).toHaveAccessibleDescription(/#RRGGBB.*#00BAFF.*preference/);
+    expect(color).toHaveAccessibleDescription(/#RRGGBB.*#00BAFF.*tint/);
     expect(screen.getByLabelText('Icon')).toHaveAccessibleDescription(/static PNG, JPEG or WebP.*2 MiB.*2048 × 2048.*square.*transparent 96 × 96 PNG.*64 KiB/i);
     input('Title', '   ');
-    input('Background color', '');
+    input('Accent color', '');
     fireEvent.click(screen.getByRole('button', { name: 'Remove icon' }));
     fireEvent.click(save());
     expect(await screen.findByText('Branding saved.')).toBeVisible();
@@ -228,11 +266,11 @@ describe('REQ-SETUP-032: Branding and Domain', () => {
     }
     input('Title', `  ${title}  `);
     for (const invalid of ['#abc', '113355', '#12345Z']) {
-      input('Background color', invalid);
-      expect(screen.getByRole('textbox', { name: 'Background color' })).toHaveAttribute('aria-invalid', 'true');
+      input('Accent color', invalid);
+      expect(screen.getByRole('textbox', { name: 'Accent color' })).toHaveAttribute('aria-invalid', 'true');
       expect(save()).toBeDisabled();
     }
-    input('Background color', '#ABCDEF');
+    input('Accent color', '#ABCDEF');
     fireEvent.click(save());
     expect(await screen.findByText('Branding saved.')).toBeVisible();
     expect(request).toHaveBeenCalledWith(endpoint, expect.objectContaining({ method: 'PUT', body: JSON.stringify({ title, accentColor: '#ABCDEF' }) }));

@@ -134,12 +134,38 @@ describe('Storage placement', () => {
     await waitFor(() => expect(panel.style.bottom).toBe('0px'));
     expect(panel.style.height).toBe('');
     expect(panel.style.maxHeight).toBe('796px');
+    anchor.getBoundingClientRect = () => new DOMRect(521, 4, 40, 40);
     vi.stubGlobal('innerWidth', 641);
+    viewport.width = 641;
     fireEvent.resize(window);
     expect(panel.style.height).toBe('');
     expect(panel.style.bottom).toBe('');
-    expect(panel.style.top).toBe('354px');
-    expect(panel.style.maxHeight).toBe('184px');
+    expect(panel.style.top).toBe('52px');
+    expect(panel.style.right).toBe('80px');
+    expect(panel.style.maxHeight).toBe('784px');
+    vi.stubGlobal('innerWidth', 640);
+    viewport.width = 640;
+    fireEvent.resize(window);
+    expect(panel.style.top).toBe('');
+    expect(panel.style.bottom).toBe('0px');
+    expect(panel.style.height).toBe('');
+  });
+
+  it('REQ-STOR-016: follows the desktop media query when a fractional width rounds to 640', () => {
+    vi.stubGlobal('innerWidth', 640);
+    const media = Object.assign(new EventTarget(), { matches: false });
+    vi.stubGlobal('matchMedia', () => media);
+    const { anchor, workspace, panel } = renderStorage();
+    anchor.getBoundingClientRect = () => new DOMRect(521, 4, 40, 40);
+    workspace.getBoundingClientRect = () => new DOMRect(20, 200, 320, 400);
+    fireEvent.click(anchor);
+    expect(panel.style.top).toBe('52px');
+    expect(panel.style.right).toBe('79px');
+    expect(panel.style.bottom).toBe('');
+    media.matches = true;
+    media.dispatchEvent(new Event('change'));
+    expect(panel.style.top).toBe('');
+    expect(panel.style.bottom).toBe(`${window.innerHeight - 600}px`);
   });
 
   it('keeps a lower Classic split above an overlay keyboard without resizing the viewport', async () => {
@@ -152,26 +178,27 @@ describe('Storage placement', () => {
     tile.getBoundingClientRect = () => new DOMRect(200, 400, 360, 400);
     workspace.append(tile);
     fireEvent.click(anchor);
-    expect(panel.style.maxHeight).toBe('384px');
+    const available = () => parseFloat(panel.style.top) + parseFloat(panel.style.maxHeight);
+    expect(available()).toBe(892);
     const layout = workspace.parentElement!;
     layout.style.setProperty('--workspace-keyboard-inset', '300px');
-    await waitFor(() => expect(panel.style.maxHeight).toBe('184px'));
+    await waitFor(() => expect(available()).toBe(592));
     layout.style.setProperty('--workspace-keyboard-inset', '380px');
-    await waitFor(() => expect(panel.style.maxHeight).toBe('104px'));
+    await waitFor(() => expect(available()).toBe(512));
     layout.style.removeProperty('--workspace-keyboard-inset');
-    await waitFor(() => expect(panel.style.maxHeight).toBe('384px'));
+    await waitFor(() => expect(available()).toBe(892));
   });
 
-  it('REQ-STOR-016: bounds the popover by the visible pane as focus and viewport change', () => {
+  it('REQ-STOR-016: keeps Storage aligned to its trigger across splits and viewport changes', () => {
     vi.stubGlobal('innerWidth', 1200);
     vi.stubGlobal('innerHeight', 900);
     const { anchor, workspace, panel } = renderStorage();
     anchor.getBoundingClientRect = () => new DOMRect(904, 40, 44, 44);
     workspace.getBoundingClientRect = () => new DOMRect(200, 88, 800, 600);
     fireEvent.click(anchor);
-    expect(panel.style.top).toBe('96px');
+    expect(panel.style.top).toBe('92px');
     expect(panel.style.right).toBe('252px');
-    expect(panel.style.maxHeight).toBe('584px');
+    expect(panel.style.maxHeight).toBe('800px');
 
     const tile = document.createElement('div');
     tile.className = 'tiled-terminal-slot';
@@ -179,9 +206,9 @@ describe('Storage placement', () => {
     tile.getBoundingClientRect = () => new DOMRect(200, 388, 360, 300);
     workspace.append(tile);
     fireEvent.resize(window);
-    expect(panel.style.maxWidth).toBe('344px');
-    expect(panel.style.right).toBe('648px');
-    expect(panel.style.maxHeight).toBe('284px');
+    expect(panel.style.top).toBe('92px');
+    expect(panel.style.right).toBe('252px');
+    expect(panel.style.maxHeight).toBe('800px');
     tile.dataset.active = 'false';
     const frame = document.createElement('section');
     frame.className = 'pi-web-chat--active';
@@ -191,7 +218,8 @@ describe('Storage placement', () => {
     frame.append(chat);
     workspace.append(frame);
     fireEvent.resize(window);
-    expect(panel.style.maxHeight).toBe('344px');
+    expect(panel.style.top).toBe('92px');
+    expect(panel.style.right).toBe('252px');
     frame.setAttribute('inert', '');
     const classic = document.createElement('div');
     classic.className = 'layout-terminal-container';
@@ -199,6 +227,9 @@ describe('Storage placement', () => {
     workspace.append(classic);
     vi.stubGlobal('innerHeight', 408);
     fireEvent.resize(window);
-    expect(panel.style.maxHeight).toBe('272px');
+    expect(panel.style.maxHeight).toBe('308px');
+    anchor.getBoundingClientRect = () => new DOMRect(1156, 40, 44, 44);
+    fireEvent.resize(window);
+    expect(panel.style.right).toBe('8px');
   });
 });

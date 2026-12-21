@@ -249,7 +249,9 @@ Check centering without an active [repository restore notice](#repository-restor
 - At 641 CSS px, verify the centered header and frame return.
 - For [Vibe speaker presentation](../../sdd/spec/agents.md#req-agent-321-vibe-transcript-speaker-presentation), check a long prompt and an ordinary agent reply at phone and desktop widths. Both stay full-width. The prompt has the Codeflare `#00baff30` tint and aligns right; the untinted reply aligns left.
 - The [packaged browser fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks visible pending source and rendered prose separately, without requiring a source flash. It samples typography; the manual check covers all listed surfaces.
-- Check equal-width, square, full-height accent edges: right for prompts, left for ordinary agent replies.
+- Check equal-width, square, full-height edges: right for prompts, left for ordinary agent replies and [tool image outputs](../../sdd/spec/agents.md#req-agent-360-vibe-tool-image-presentation).
+- At phone and desktop widths, check a single image and grouped images between prompts. Expect the same gray 2 px edge and 8 px gap to each prompt as a reply.
+- Hide Events and check that no extra gap appears between image outputs. Open a thumbnail and expand **Sources** on a group.
 - With Events hidden at phone width, check for an 8 px gap between prompts or saved questionnaires and adjacent agent replies, including across hidden rows ([REQ-AGENT-321 AC4](../../sdd/spec/agents.md#req-agent-321-vibe-transcript-speaker-presentation)).
 - With Events hidden, check for 3 px of empty space and no divider between a saved questionnaire and the next prompt, including when hidden system and Events rows fall between them ([REQ-AGENT-326 AC1](../../sdd/spec/agents.md#req-agent-326-vibe-history-and-events-spacing)).
 - For [Vibe text size](../../sdd/spec/agents.md#req-agent-322-vibe-text-size), at 100% UI scale check 14 CSS px (12.6 at 90%) in the header, tabs, notices, transcript, expanded events and Message Info, composer and footer. Include shell and compaction hints and notice sources and paths.
@@ -471,7 +473,7 @@ Switch to Code and back, then lock and unlock the screen. Verify that the existi
 
 1. For [REQ-SETUP-034 AC5](../../sdd/spec/setup.md#req-setup-034-workspace-branding-presentation), record the test deployment’s [branding font](configuration.md#branding-and-domain). With default branding, display `iiii` and `WWWW` on separate lines in a terminal and a VS Code editor. Record each surface’s font family, size and column alignment.
 2. Save Georgia and reload at unchanged zoom. Verify the Dashboard changes family. In both terminal and editor, confirm the family and size match their respective baselines and both lines end at the same column.
-3. Save IBM Plex Mono, Fira Code and System monospace in turn. Reload each time and confirm the selected family in Terminal, fixed columns and an unchanged IDE editor.
+3. Save Cascadia Code, Source Code Pro, IBM Plex Mono, Fira Code and System monospace in turn. Reload each time and confirm the selected family in Terminal, fixed columns and an unchanged IDE editor.
 4. Compare [UI scales](../../sdd/spec/setup.md#req-setup-037-workspace-ui-scale) of 80%, 90%, 100%, 110% and 120% at the same browser zoom. Terminal and Vibe body text should measure 11.2, 12.6, 14, 15.4 and 16.8 CSS px respectively.
 5. At each scale, check typing, wrapping and the last visible row after resizing. Confirm Terminal and Vibe captions match in size and mobile controls remain usable.
 6. Restore the original branding font and scale. Mark any unavailable surface unverified.
@@ -480,9 +482,9 @@ Switch to Code and back, then lock and unlock the screen. Verify that the existi
 
 For [REQ-AGENT-288 AC6](../../sdd/spec/agents.md#req-agent-288-codeflare-chat-theme), check that the Vibe prompt outline matches the active Codeflare accent before focusing the prompt, while focused, and after blurring it. Change the accent without reopening Chat and repeat. In chat and shell modes, the outline stays 2 CSS px in all three states; the editor surface indicates focus without resizing it. Confirm that the surface retains its shell tint before, during, and after focus. Compare the attachment button bounds with the baseline at the same viewport and composer state. The bounds stay unchanged, and the accent stays continuous along the shared bottom and right edges. Open the attachment menu to confirm the button still works.
 
-Open Settings from the workspace. In Appearance, focus **Accent color** and press Escape. Settings should close and return focus to the opener. In an expanded API key field, Escape closes the inline editor first ([REQ-AGENT-019 AC6](../../sdd/spec/agents.md#req-agent-019-branded-settings-ui)).
+With personal overrides enabled, open Settings from the workspace. In Appearance, focus **Accent color** and press Escape. Settings should close and return focus to the opener. In an expanded API key field, Escape closes the inline editor first ([REQ-AGENT-019 AC6](../../sdd/spec/agents.md#req-agent-019-branded-settings-ui)).
 
-For [REQ-AGENT-019 AC3](../../sdd/spec/agents.md#req-agent-019-branded-settings-ui), confirm the fresh-browser accent is `#00BAFF`. Save a custom accent and reload to verify it persists. Choose **Reset** in Appearance and confirm the accent returns to `#00BAFF`.
+For [REQ-AGENT-019 AC3](../../sdd/spec/agents.md#req-agent-019-branded-settings-ui), change color, font and UI scale. Compare the same account on another device and a different account in the same browser. Disable overrides and reload: all three controls and Reset disappear, but tips and button labels remain. Re-enable, reload and choose **Reset to admin defaults**. Verify that subsequent changes to admin defaults apply.
 
 In a clean browser profile, check that **Show pointer splash animation** starts on below **Show tips on dashboard**. Compare their switch and help text styling ([REQ-AGENT-019 AC5](../../sdd/spec/agents.md#req-agent-019-branded-settings-ui)).
 
@@ -726,7 +728,7 @@ At 375px, verify Settings is reachable and the groups retain the one-slot gap. C
 
 ### Application startup acceptance
 
-Check [application startup](../../sdd/spec/authentication.md#req-auth-029-application-startup-wordmark) on a narrow phone and desktop. Reload with a managed accent, a saved personal accent and default settings. The dark canvas should reflect that color before the account loads.
+Check [application startup](../../sdd/spec/authentication.md#req-auth-029-application-startup-wordmark) on a narrow phone and desktop. Reload with a managed accent, a saved personal accent and default settings. Before the account loads, expect the deployment color or default blue. Only enabled account choices should apply after authentication.
 
 With [Branding and Domain](configuration.md#branding-and-domain) set, compare an installed launch with a normal tab. On slow standalone startup look for the uploaded icon above the configured title. A normal tab shows just the title. Check that long titles fit. Native splash layout and refresh are OS-controlled.
 
@@ -1226,7 +1228,7 @@ Activate login and repository-name links by pointer and keyboard. Pass only if e
 
 For [REQ-GITHUB-012](../../sdd/spec/github.md#req-github-012-responsive-github-and-storage-panel-allocation), check Code at desktop and tablet sizes with tips on and off. Both browsers align at the top. Each list ends after its last row and normal padding or scrolls internally after 264 CSS px.
 
-Compare both browsers, including on mobile. Check single-line 44 px rows and 44 px targets. Measure right-aligned metadata 1rem from the edge: 4 px gaps either side of the 1ch separator, 10ch for size and at least 3ch for [Storage counts](storage-and-sync.md#dashboard-storage-row-acceptance). Compare `0 B`, `206.13 MB` and `1023.99 GB` in successive rows: both the separators and the right edges of units must line up. Hover across the entire row, including links, values and separators. Expect a single uniform highlight without underlines. Tab through actions to confirm visible focus; Storage totals have no independent action.
+Compare both browsers on desktop, side by side on a narrow tablet, and on a phone. Check single-line 44 px rows and 44 px targets. Compare `0 B`, `206.13 MB` and `1023.99 GB`. Sizes end 1rem from the right edge. The `|` moves with the size, leaving 4 px on each side. Short values leave more room for names. Check [Storage rows](storage-and-sync.md#dashboard-storage-row-acceptance) the same way. Hover across the entire row, including links, values and separators. Expect a single uniform highlight without underlines. Tab through actions to confirm visible focus; Storage totals have no independent action.
 
 For [GitHub Browser rows](../../sdd/spec/github.md#req-github-329-repository-browser-row-metadata), compare short and long repository names. Keep the branch icon, name and metadata in one 44 px row without subtitle, timestamp or clone icon. Narrow the browser until a name no longer fits. Check for `...` at the beginning, the distinctive suffix still visible and the full `owner/repo` in both tooltip and accessible link name. Widen it again; fitting names must display in full. GitHub Latest still has timestamps.
 
@@ -1313,7 +1315,11 @@ On desktop and tablet check that a mixed-case running session name appears in ca
 
 After opening motion settles, inspect the painted layers from workspace to picker. Check exposed padding and inactive cards for a single picker background at full opacity in Code and 90% opacity in Vibe. Exclude the opaque 3 px strips between accented rows. Reject a second backing, blur or reduced group opacity.
 
-Open Operators, Profile, workspace mode, clone and other header popups. After motion settles, check each [floating panel](../../sdd/spec/terminal.md#req-term-052-floating-panel-presentation), including phone sheets, has a 90%-opaque background without blur or faded controls. In Profile inspect the action panel, not its wrapper. Clone and restore notices use that same backing. Standalone Storage, Code’s session switcher and its agent picker use fully opaque backgrounds. Check the panel itself, not the outside dimmer.
+Open Operators, Profile, workspace mode, clone and other header popups. After motion settles, check each [floating panel](../../sdd/spec/terminal.md#req-term-052-floating-panel-presentation), including phone sheets, has a 90%-opaque background without blur or faded controls. In Profile inspect the action panel, not its wrapper. Clone and restore notices use that same backing. Standalone Storage uses a 90%-opaque background. Code’s session switcher and its agent picker stay fully opaque. Check the panel itself, not the outside dimmer.
+
+On desktop and phone, compare the area outside each open overlay with Storage’s 50% black backdrop. Check the header and Dashboard menus, session launch and limit dialogs, clone and sign-in, downloads notice, tiling and tab actions, and the Administration drawer and month picker. Open **Session actions** over the switcher and role help inside **Operators**. Only the top panel stays undimmed. Closing it restores the parent without darkening the page twice. Close the parent and check that shading disappears. Confirm the same outside-click, Escape, scrolling and bottom-sheet behavior as before.
+
+Use Enter to open the sleep timer. Tab to Profile or Operators and press Enter. Check the page stays at 50% black until the last menu closes. In Analytics, check that the month picker shades the desktop sidebar or phone header.
 
 Ordinary text and icons stay opaque. Running cards retain the Dashboard accent. Current, hover, selected and disabled states remain distinguishable.
 

@@ -33,6 +33,70 @@ Copyright 2017 IBM Corp. All rights reserved. IBMPlexMono-ThinItalic.ttf: Copyri
 Fira Code (@fontsource-variable/fira-code@5.3.1)
 Copyright 2014-2020 The Fira Code Project Authors (https://github.com/tonsky/FiraCode)
 
+Atkinson Hyperlegible Mono (@fontsource-variable/atkinson-hyperlegible-mono@5.3.1)
+Copyright 2020-2024 The Atkinson Hyperlegible Mono Project Authors (https://github.com/googlefonts/atkinson-hyperlegible-next-mono) AtkinsonHyperlegibleMono-Italic[wght].ttf: Copyright 2020-2024 The Atkinson Hyperlegible Mono Project Authors (https://github.com/googlefonts/atkinson-hyperlegible-next-mono)
+
+Cascadia Code (@fontsource-variable/cascadia-code@5.3.1)
+Google Inc.
+© 2021 Microsoft Corporation. All Rights Reserved.
+
+Cascadia Mono (@fontsource-variable/cascadia-mono@5.3.1)
+Google Inc.
+© 2021 Microsoft Corporation. All Rights Reserved.
+
+Geist Mono (@fontsource-variable/geist-mono@5.3.1)
+Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font.git) GeistMono-Italic[wght].ttf: Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font.git)
+
+Google Sans Code (@fontsource-variable/google-sans-code@5.3.3)
+Copyright 2025 The Google Sans Code Project Authors (github.com/googlefonts/googlesans-code) GoogleSansCode-Italic[MONO,wght].ttf: Copyright 2025 The Google Sans Code Project Authors (github.com/googlefonts/googlesans-code)
+Copyright 2026 The Google Sans Code Project Authors (github.com/googlefonts/googlesans-code)
+
+Inconsolata (@fontsource-variable/inconsolata@5.3.1)
+Copyright 2006 The Inconsolata Project Authors (https://github.com/cyrealtype/Inconsolata)
+
+Intel One Mono (@fontsource-variable/intel-one-mono@5.3.1)
+Copyright 2023-2024 The Intel One Mono Project Authors (https://github.com/intel/intel-one-mono) IntelOneMono-Italic[wght].ttf: Copyright 2023-2024 The Intel One Mono Project Authors (https://github.com/intel/intel-one-mono) IntelOneMono-Light.ttf: Copyright 2023-2024 The Intel One Mono Project Authors (https://github.com/intel/intel-one-mono) IntelOneMono-LightItalic.ttf: Copyright 2023-2024 The Intel One Mono Project Authors (https://github.com/intel/intel-one-mono) IntelOneMono-Regular.ttf: Copyright 2023-2024 The Intel One Mono Project Authors (https://github.com/intel/intel-one-mono) IntelOneMono-Italic.ttf: Copyright 2023-2024 The Intel One Mono Project Authors (https://github.com/intel/intel-one-mono) IntelOneMono-Medium.ttf: Copyright 2023-2024 The Intel One Mono Project Authors (https://github.com/intel/intel-one-mono) IntelOneMono-MediumItalic.ttf: Copyright 2023-2024 The Intel One Mono Project Authors (https://github.com/intel/intel-one-mono) IntelOneMono-SemiBold.ttf: Copyright 2023-2024 The Intel One Mono Project Authors (https://github.com/intel/intel-one-mono) IntelOneMono-SemiBoldItalic.ttf: Copyright 2023-2024 The Intel One Mono Project Authors (https://github.com/intel/intel-one-mono) IntelOneMono-Bold.ttf: Copyright 2023-2024 The Intel One Mono Project Authors (https://github.com/intel/intel-one-mono) IntelOneMono-BoldItalic.ttf: Copyright 2023-2024 The Intel One Mono Project Authors (https://github.com/intel/intel-one-mono)
+
+Kode Mono (@fontsource-variable/kode-mono@5.3.2)
+Copyright 2023 The Kode Mono Project Authors (https://github.com/isaozler/kode-mono)
+
+Martian Mono (@fontsource-variable/martian-mono@5.3.1)
+Copyright 2020 The Martian Mono Project Authors (https://github.com/evilmartians/mono)
+
+Noto Sans Mono (@fontsource-variable/noto-sans-mono@5.3.1)
+Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic)
+
+Red Hat Mono (@fontsource-variable/red-hat-mono@5.3.1)
+Copyright 2024 The Red Hat Project Authors (https://github.com/RedHatOfficial/RedHatFont) RedHatMono-Italic[wght].ttf: Copyright 2024 The Red Hat Project Authors (https://github.com/RedHatOfficial/RedHatFont)
+
+Roboto Mono (@fontsource-variable/roboto-mono@5.3.1)
+Copyright 2015 The Roboto Mono Project Authors (https://github.com/googlefonts/robotomono) RobotoMono-Italic[wght].ttf: Copyright 2015 The Roboto Mono Project Authors (https://github.com/googlefonts/robotomono)
+
+Source Code Pro (@fontsource-variable/source-code-pro@5.3.2)
+Google Inc.
+© 2023 Adobe (http://www.adobe.com/), with Reserved Font Name ‘Source’
+
+Spline Sans Mono (@fontsource-variable/spline-sans-mono@5.3.1)
+Copyright 2022 The Spline Sans Mono Project Authors (https://github.com/SorkinType/SplineSansMono) SplineSansMono-Italic[wght].ttf: Copyright 2022 The Spline Sans Mono Project Authors (https://github.com/SorkinType/SplineSansMono)
+
+SUSE Mono (@fontsource-variable/suse-mono@5.3.1)
+Copyright 2025 The SUSE Project Authors (https://github.com/SUSE/suse-font) SUSEMono-Italic[wght].ttf: Copyright 2025 The SUSE Project Authors (https://github.com/SUSE/suse-font)
+
+Victor Mono (@fontsource-variable/victor-mono@5.3.1)
+Copyright 2023 The Victor Mono Project Authors (https://github.com/rubjo/victor-mono-font) VictorMono-Italic[wght].ttf: Copyright 2023 The Victor Mono Project Authors (https://github.com/rubjo/victor-mono-font)
+
+DM Sans (@fontsource-variable/dm-sans@5.3.1)
+Copyright 2014 The DM Sans Project Authors (https://github.com/googlefonts/dm-fonts) DMSans-Italic[opsz,wght].ttf: Copyright 2014 The DM Sans Project Authors (https://github.com/googlefonts/dm-fonts)
+
+Space Grotesk (@fontsource-variable/space-grotesk@5.3.1)
+Copyright 2020 The Space Grotesk Project Authors (https://github.com/floriankarsten/space-grotesk)
+
+Fraunces (@fontsource-variable/fraunces@5.3.2)
+Copyright 2020 The Fraunces Project Authors (github.com/undercasetype/Fraunces) Fraunces-Italic[SOFT,WONK,opsz,wght].ttf: Copyright 2020 The Fraunces Project Authors (github.com/undercasetype/Fraunces)
+
+Libre Baskerville (@fontsource-variable/libre-baskerville@5.3.1)
+Copyright 2012 The Libre Baskerville Project Authors (https://github.com/impallari/Libre-Baskerville) LibreBaskerville-Italic[wght].ttf: Copyright 2012 The Libre Baskerville Project Authors (https://github.com/impallari/Libre-Baskerville)
+
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
 http://scripts.sil.org/OFL

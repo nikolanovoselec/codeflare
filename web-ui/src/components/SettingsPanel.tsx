@@ -112,7 +112,7 @@ const AccordionSection: Component<AccordionSectionProps> = (props) => {
 };
 
 const ACCORDION_SUBTITLES: Record<AccordionGroup, string> = {
-  appearance: 'Colors, tips & display preferences',
+  appearance: 'Tips & display preferences',
   session: 'Startup behavior & workspace sync',
   deploy: 'Connect Cloudflare for resource management & deploys',
   mcp: 'Connect portals & manage tool access',
@@ -122,7 +122,6 @@ const ACCORDION_SUBTITLES: Record<AccordionGroup, string> = {
 
 const SettingsPanel: Component<SettingsPanelProps> = (props) => {
   const [settings, setSettings] = createSignal<Settings>(defaultSettings);
-  const [accentHexInput, setAccentHexInput] = createSignal('');
   const [recreateDocsLoading, setRecreateDocsLoading] = createSignal(false);
   const [recreateDocsMessage, setRecreateDocsMessage] = createSignal<string | null>(null);
   const [recreateDocsError, setRecreateDocsError] = createSignal<string | null>(null);
@@ -203,7 +202,6 @@ const SettingsPanel: Component<SettingsPanelProps> = (props) => {
   onMount(() => {
     const loaded = loadSettings();
     setSettings(loaded);
-    setAccentHexInput(loaded.accentColor || '');
     setNotificationPermission(agentNotificationPermission());
     const revision = notificationRevision;
     void agentNotificationsAvailable().then(async (available) => {
@@ -401,8 +399,7 @@ const SettingsPanel: Component<SettingsPanelProps> = (props) => {
             onToggle={() => handleAccordionClick('appearance')}
           >
             <AppearanceSection
-              accentHexInput={accentHexInput}
-              setAccentHexInput={setAccentHexInput}
+              saveAppearance={appearance => sessionStore.updatePreferences({ appearance })}
               showTips={showTips}
               toggleTips={() => void toggleTips()}
               tipsBusy={tipsBusy}

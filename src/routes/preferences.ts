@@ -6,9 +6,10 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { AgentTypeSchema, PiSurfaceSchema, SessionModeSchema, SessionWorkspaceSchema, SleepAfterOptions, type Env, type UserPreferences } from '../types';
 import { getDashboardTipsKey, getPreferencesKey } from '../lib/kv-keys';
-import { readTipsPolicy } from '../lib/branding-storage';
+import { appearancePatch } from '../lib/branding';
+import { patchAppearance, readAppearance, readTipsPolicy } from '../lib/branding-storage';
 import { authMiddleware, AuthVariables } from '../middleware/auth';
-import { ValidationError, BucketMigratingError, ManagedEnvironmentUpdatePendingError } from '../lib/error-types';
+import { ForbiddenError, ValidationError, BucketMigratingError, ManagedEnvironmentUpdatePendingError } from '../lib/error-types';
 import { parseJsonBody } from '../lib/request-helpers';
 import { createRateLimiter } from '../middleware/rate-limit';
 import { isSaasModeActive } from '../lib/onboarding';
@@ -57,7 +58,7 @@ function isValidIanaTz(tz: string): boolean {
   }
 }
 
-const UpdatePreferencesBody = z.object({
+const GeneralPreferencesBody = z.object({
   lastAgentType: AgentTypeSchema.optional(),
   herdrEnabled: z.boolean().optional(),
   workspaceSyncEnabled: z.boolean().optional(),
@@ -71,6 +72,11 @@ const UpdatePreferencesBody = z.object({
     message: 'Invalid IANA timezone',
   }).optional(),
 }).strict();
+
+const UpdatePreferencesBody = z.union([
+  GeneralPreferencesBody,
+  z.object({ appearance: appearancePatch.nullable() }).strict(),
+]);
 
 function withoutLegacyPresetId(preferences: UserPreferences & { lastPresetId?: unknown }): UserPreferences {
   return Object.fromEntries(
@@ -121,12 +127,13 @@ app.use('*', authMiddleware);
  */
 app.get('/', async (c) => {
   const bucketName = c.get('bucketName');
-  const [stored, choice, policy] = await Promise.all([
+  const [stored, choice, policy, appearance] = await Promise.all([
     c.env.KV.get<UserPreferences>(getPreferencesKey(bucketName), 'json'),
     c.env.KV.get<TipsChoice>(getDashboardTipsKey(bucketName), 'json'),
     readTipsPolicy(c.env.USAGE_DB),
+    readAppearance(c.env.USAGE_DB, bucketName),
   ]);
-  return c.json(visiblePreferences(stored ?? {}, c.env, choice, policy));
+  return c.json({ ...visiblePreferences(stored ?? {}, c.env, choice, policy), appearance });
 });
 
 /**
@@ -136,7 +143,13 @@ app.get('/', async (c) => {
 app.patch('/', preferencesPatchRateLimiter, async (c) => {
   const bucketName = c.get('bucketName');
 
-  const { showTips, ...parsedBody } = await parseJsonBody(c, UpdatePreferencesBody);
+  const input = await parseJsonBody(c, UpdatePreferencesBody);
+  if ('appearance' in input) {
+    const appearance = await patchAppearance(c.env.USAGE_DB, bucketName, input.appearance);
+    if (!appearance) throw new ForbiddenError('Personal appearance overrides are disabled.');
+    return c.json({ appearance });
+  }
+  const { showTips, ...parsedBody } = input;
 
   // REQ-ENTERPRISE-001 AC2: enterprise never honors a client-supplied session-mode
   // downgrade — the write path is coerced to Pro so a stale client cannot regress

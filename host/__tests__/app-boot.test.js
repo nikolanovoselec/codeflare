@@ -23,13 +23,18 @@ function boot(t, accent, reduced = false, branding = {}, standalone = false) {
 }
 
 test('REQ-AUTH-029: fast startup skips shuffle and fade with the saved accent', t => {
-  const { word, loader, style, ready } = boot(t, '#c0ffee');
+  const { word, loader, style, ready } = boot(t, '#ff0000', false, { brandAccent: '#c0ffee' });
   assert.equal(style.get('--boot-accent'), '#c0ffee');
   t.mock.timers.tick(149);
   ready();
   assert.equal(loader.removed, true);
   t.mock.timers.tick(500);
   assert.equal(word.textContent, '');
+});
+
+test('REQ-SETUP-034: a shared browser never supplies a previous account accent before authentication', t => {
+  const { style } = boot(t, '#ff0000', true, { brandOverrides: 'true' });
+  assert.equal(style.has('--boot-accent'), false);
 });
 
 test('REQ-AUTH-029: slow startup resolves the shared name and stops shuffling on readiness', t => {

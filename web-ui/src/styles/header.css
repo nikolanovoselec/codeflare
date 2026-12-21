@@ -175,9 +175,25 @@
           position: relative;
         }
 
+        /* Keyboard activation can leave several menus open without an outside mousedown.
+           Share one shade and let a higher layer take it over without changing dismissal. */
+        body:has(.operator-activity-backdrop, .header-profile-dismiss-surface, .header-user-dropdown-overlay,
+                 .storage-panel-backdrop.open, .settings-backdrop.open) .header {
+          --header-menu-shade: transparent;
+        }
+        .header:not(:has(.session-dropdown__backdrop)) .header-actions:has(.header-user-dropdown--profile, .header-timer-dropdown)::before {
+          content: '';
+          position: fixed;
+          inset: 0;
+          z-index: 79;
+          pointer-events: none;
+          background: var(--header-menu-shade, var(--color-overlay-backdrop));
+        }
+
         .header-profile-dismiss-surface {
           position: fixed;
           inset: 0;
+          background: var(--color-overlay-backdrop);
           z-index: 299;
         }
 
@@ -248,13 +264,11 @@
           color: var(--color-error);
         }
 
-        /* Portal variant: overlay wraps the dropdown (parent, not sibling).
-           Desktop: transparent overlay, dropdown positioned top-right like Header.
-           Mobile: dark overlay, bottom-sheet style. */
+        /* Portal variant: the overlay wraps the dropdown or bottom sheet. */
         .header-user-dropdown-overlay {
           position: fixed;
           inset: 0;
-          background: transparent;
+          background: var(--color-overlay-backdrop);
           z-index: 299;
         }
 
@@ -554,7 +568,6 @@
           }
 
           .header-user-dropdown-overlay {
-            background: rgba(0, 0, 0, 0.4);
             display: flex;
             align-items: flex-end;
             justify-content: center;

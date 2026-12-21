@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@solidjs/testing-library';
+import { applyBranding, branding } from '../../lib/brand';
 import Layout from '../../components/Layout';
 import { sessionStore } from '../../stores/session';
 import type { UserPreferences } from '../../types';
@@ -33,6 +34,10 @@ async function http(input: RequestInfo | URL, init?: RequestInit): Promise<Respo
     if (init?.method === 'PATCH') {
       const patch = JSON.parse(String(init.body)) as Partial<UserPreferences>;
       writes.push(patch);
+      if (patch.appearance !== undefined) {
+        saved.appearance = patch.appearance === null ? {} : { ...saved.appearance, ...patch.appearance };
+        return Response.json({ appearance: saved.appearance });
+      }
       saved = { ...saved, ...patch };
       if (patch.showTips !== undefined) saved.tipsRevision = 0;
     }
@@ -92,6 +97,72 @@ afterEach(() => {
 });
 
 describe('REQ-SESSION-014 / REQ-VAULT-033 / REQ-IDE-003: HTTP preference hydration', () => {
+  it('REQ-SETUP-034: applies only the active account’s choices and follows new defaults after reset', async () => {
+    const original = branding();
+    const defaults = { ...original, allowPersonalOverrides: true, fontFamily: 'georgia', uiScale: 110, accentColor: '#00ff00' } as const;
+    const root = document.documentElement;
+    try {
+      applyBranding(defaults);
+      saved = { appearance: { fontFamily: '', accentColor: '#ff0000' } };
+      await sessionStore.loadPreferences('alice');
+      expect(root.dataset.brandFont).toBeUndefined();
+      expect(root.dataset.brandScale).toBe('110');
+      expect(root.style.getPropertyValue('--accent-hue')).toBe('0');
+      applyBranding({ ...defaults, allowPersonalOverrides: false });
+      expect(root.dataset.brandFont).toBe('georgia');
+      expect(root.style.getPropertyValue('--accent-hue')).toBe('120');
+      applyBranding(defaults);
+      expect(root.dataset.brandFont).toBeUndefined();
+      await sessionStore.updatePreferences({ appearance: { uiScale: 80 } });
+      expect(root.dataset.brandScale).toBe('80');
+      expect(root.style.getPropertyValue('--accent-hue')).toBe('0');
+      await sessionStore.updatePreferences({ appearance: null });
+      applyBranding({ ...defaults, fontFamily: 'inter', uiScale: 100 });
+      expect(root.dataset.brandFont).toBe('inter');
+      expect(root.dataset.brandScale).toBe('100');
+      expect(root.style.getPropertyValue('--accent-hue')).toBe('120');
+      saved = { appearance: { uiScale: 120 } };
+      await sessionStore.loadPreferences('alice');
+      expect(root.dataset.brandScale).toBe('120');
+      saved = {};
+      await sessionStore.loadPreferences('bob');
+      expect(root.dataset.brandScale).toBe('100');
+    } finally { applyBranding(original); }
+  });
+
+  it('saves individual appearance edits and resets all three to current admin defaults', async () => {
+    const original = branding();
+    try {
+      applyBranding({ ...original, allowPersonalOverrides: true, fontFamily: 'inter', uiScale: 110, accentColor: '#112233' });
+      saved = { appearance: {}, showTips: true, tipsRevision: 0 };
+      mount();
+      fireEvent.click(await screen.findByTestId('header-settings-button'));
+      const color = screen.getByLabelText('Accent color');
+      const reset = screen.getByRole('button', { name: 'Reset to admin defaults' });
+      expect(reset).toBeDisabled();
+      fireEvent.input(color, { target: { value: '#12' } });
+      expect(color).toHaveAttribute('aria-invalid', 'true');
+      expect(writes).toEqual([]);
+      fireEvent.input(color, { target: { value: '#33CCFF' } });
+      await waitFor(() => expect(reset).toBeEnabled());
+      const font = screen.getByRole('combobox', { name: 'Font' });
+      fireEvent.change(font, { target: { value: 'geist-mono' } });
+      await waitFor(() => expect(document.documentElement.dataset.brandFont).toBe('geist-mono'));
+      const scale = screen.getByRole('combobox', { name: 'UI scale' });
+      fireEvent.change(scale, { target: { value: '120' } });
+      await waitFor(() => expect(document.documentElement.dataset.brandScale).toBe('120'));
+      fireEvent.click(reset);
+      await waitFor(() => expect(color).toHaveValue('#112233'));
+      expect(font).toHaveValue('inter');
+      expect(scale).toHaveValue('110');
+      expect(reset).toBeDisabled();
+      expect(saved.showTips).toBe(true);
+      expect(writes).toEqual([{ appearance: { accentColor: '#33CCFF' } }, { appearance: { fontFamily: 'geist-mono' } },
+        { appearance: { uiScale: 120 } }, { appearance: null }]);
+      expect(localStorage.getItem('codeflare-settings') ?? '').not.toContain('#33CCFF');
+    } finally { applyBranding(original); }
+  });
+
   it('REQ-AGENT-338: saves only the manual toggle and forgets it on a fresh read without an override', async () => {
     localStorage.setItem('codeflare-settings', JSON.stringify({ showTips: true }));
     mount();

@@ -690,6 +690,7 @@
 .dashboard-browsers .storage-item--file .storage-item-name:hover { text-decoration: none; }
 
 .dashboard-browsers .storage-folder-totals,
+.dashboard-browsers .storage-item-details,
 .dashboard-browsers .storage-item-size {
   font: inherit;
   font-variant-numeric: tabular-nums;
@@ -698,15 +699,11 @@
   color: var(--color-text-secondary);
 }
 
-.dashboard-browsers .storage-item-size { width: auto; min-width: 10ch; }
+.dashboard-browsers .storage-item-size { width: auto; }
+.dashboard-browsers .storage-item-details,
 .dashboard-browsers .storage-folder-totals {
   display: flex;
   flex: none;
   gap: 4px;
   margin-inline-start: auto;
-}
-.dashboard-browsers .storage-folder-totals > :first-child { min-width: 3ch; }
-.dashboard-browsers .storage-folder-totals > [aria-hidden] {
-  width: 1ch;
-  text-align: center;
 }

@@ -581,7 +581,7 @@ These compatibility anchors resolve dated changelog references to retired review
 **Acceptance Criteria:**
 
 1. Block task definition edits, including metadata changes and bundled updates. Allow standalone prerequisite additions to open tasks, not removals, missing IDs or cycles. <!-- @impl: preseed/agents/pi/extensions/todo-validator/index.ts::taskPolicy --> <!-- @test: host/__tests__/pi-todo-validator-policy.test.js (REQ-AGENT-353 AC1: lock definitions without blocking intake or remediation) --> <!-- @test: host/__tests__/pi-validator-evidence-repair.test.js (REQ-AGENT-353 AC1: active additions preserve existing edges and native cycle protection) -->
-2. Active Validator permits deleting only completed tasks with current acceptance or no validation obligation. Denials identify Validator. Clear runs separately; all tasks must qualify. With Validator off, explicit full resets use native clear, including mixed lists. Completed-only cleanup preserves open tasks. <!-- @impl: preseed/agents/pi/skills/rpiv-todo/SKILL.md::Cleanup --> <!-- @test: host/__tests__/pi-todo-validator-policy.test.js (REQ-AGENT-353 AC2: a mixed list can be cleared after Validator pauses without completing pending tasks) --> <!-- @test: host/__tests__/pi-todo-validator-policy.test.js (REQ-AGENT-353 AC2: concurrent cleanup cannot remove newly created work) --> <!-- @impl: preseed/agents/pi/extensions/todo-validator/index.ts::canDelete --> <!-- @test: host/__tests__/pi-todo-validator-policy.test.js (REQ-AGENT-353 AC2: cleanup permits accepted and unrelated completions, not unresolved work) --> <!-- @test: host/__tests__/pi-todo-validator-policy.test.js (REQ-AGENT-353 AC2: a paused full reset discards activity before identical ID reuse) -->
+2. Active Validator permits deleting only accepted or exempt completions. Denials identify Validator. Standalone clear requires all tasks eligible; with Validator off, explicit resets include open tasks. For subsets, remove only eligible matches, verify the list and explain blocked IDs. <!-- @impl: preseed/agents/pi/skills/rpiv-todo/SKILL.md::Cleanup --> <!-- @manual: Check mixed selections and resets in an authorized disposable session. --> <!-- @test: host/__tests__/pi-todo-validator-policy.test.js (REQ-AGENT-353 AC2: a mixed list can be cleared after Validator pauses without completing pending tasks) --> <!-- @test: host/__tests__/pi-todo-validator-policy.test.js (REQ-AGENT-353 AC2: concurrent cleanup cannot remove newly created work) --> <!-- @impl: preseed/agents/pi/extensions/todo-validator/index.ts::canDelete --> <!-- @test: host/__tests__/pi-todo-validator-policy.test.js (REQ-AGENT-353 AC2: cleanup permits accepted and unrelated completions, not unresolved work) --> <!-- @test: host/__tests__/pi-todo-validator-policy.test.js (REQ-AGENT-353 AC2: a paused full reset discards activity before identical ID reuse) -->
 3. On activation or replay, return a current unresolved completion to pending. Do not reopen an unrelated completion reusing an ID. <!-- @impl: preseed/agents/pi/extensions/todo-validator/index.ts::activate --> <!-- @test: host/__tests__/pi-todo-validator-policy.test.js (REQ-AGENT-341 AC6: recovery never reopens an unrelated completion reusing an ID) -->
 4. On activation or replay, discard findings superseded by a definition change or ID reuse without granting acceptance or blocking progression or cleanup. <!-- @impl: preseed/agents/pi/extensions/todo-validator/index.ts::activate --> <!-- @impl: preseed/agents/pi/extensions/todo-validator/index.ts::superseded --> <!-- @impl: preseed/agents/pi/extensions/todo-validator/index.ts::restore --> <!-- @test: host/__tests__/pi-todo-validator-policy.test.js (REQ-AGENT-353 AC4: a paused ${field} change supersedes ${prior} on ${entry}) --> <!-- @test: host/__tests__/pi-todo-validator-policy.test.js (REQ-AGENT-341 AC6: recovery never reopens an unrelated completion reusing an ID) -->
 5. Keep normal reads, creation, progress and prerequisite additions. Never unlock metadata for repair or allow progress changes on a checking completion. <!-- @impl: preseed/agents/pi/extensions/todo-validator/index.ts::taskPolicy --> <!-- @test: host/__tests__/pi-todo-validator-policy.test.js (REQ-AGENT-353 AC1: lock definitions without blocking intake or remediation) -->
@@ -598,7 +598,7 @@ These compatibility anchors resolve dated changelog references to retired review
 
 **Dependencies:** [REQ-AGENT-341](#req-agent-341-optional-todo-validation)
 
-**Verification:** Automated: [Task policy](../../host/__tests__/pi-todo-validator-policy.test.js), [Chat activation and pause](../../host/__tests__/session-wire-protocol.test.js), [Native completion](../../host/__tests__/rpiv-todo-completion.test.js)
+**Verification:** Automated: [Task policy](../../host/__tests__/pi-todo-validator-policy.test.js), [Chat activation and pause](../../host/__tests__/session-wire-protocol.test.js), [Native completion](../../host/__tests__/rpiv-todo-completion.test.js); Manual: [Task validation acceptance](../../documentation/lanes/preseed.md#task-validation-acceptance)
 
 **Status:** Implemented
 
@@ -2674,6 +2674,30 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 ---
 
+### REQ-AGENT-360: Vibe tool image presentation
+
+**Intent:** Make tool images read as replies in embedded Vibe.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Single and grouped tool image outputs match an ordinary reply’s neutral gray 2 px left edge and insets. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::article.tool-image-output --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
+2. Each output sits 8 px from adjacent user-side rows, even across hidden activity. Hidden activity adds no gap between outputs. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::observeUserRowSpacing --> <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::article.tool-image-output --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
+3. Thumbnails and the grouped Sources disclosure remain usable. <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+
+**Constraints:** Standalone Pi Web is unchanged.
+
+**Priority:** P2
+
+**Dependencies:** [REQ-AGENT-321](#req-agent-321-vibe-transcript-speaker-presentation)
+
+**Verification:** Automated: [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
+
+**Status:** Implemented
+
+---
+
 ### REQ-AGENT-329: Vibe history menu usability
 
 **Intent:** Keep history menu contents and actions usable at phone and desktop widths without covering the composer.
@@ -3682,16 +3706,17 @@ None.
 
 1. Settings panel uses accordion groups (appearance, session, deploy, LLM, admin). <!-- @impl: web-ui/src/components/SettingsPanel.tsx::ACCORDION_SUBTITLES --> <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (SettingsPanel Component / REQ-AGENT-019 (branded settings UI)) -->
 2. Provider rows with SVG brand icons and inline expansion. <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (renders OpenAI and Gemini provider rows after saved-key loading succeeds) --> <!-- @manual -->
-3. Appearance offers an accent picker that defaults to cyan and preserves a saved custom color. <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (shows the cyan default accent swatch when no accent is saved or after reset) --> <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (should load accent color from localStorage on mount) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-accent-preferences -->
+3. Show accent color, grouped fonts, UI scale and one **Reset to admin defaults** action in Appearance only when overrides are enabled. Keep unrelated preferences visible. <!-- @impl: web-ui/src/components/settings/AppearanceSection.tsx::AppearanceSection --> <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (hides all personal fields and Reset when disabled, keeping unrelated settings available) --> <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (offers the complete grouped catalog and all scales, showing only current account choices) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-accent-preferences -->
 4. Session section with a session-mode toggle and a sleep-timeout select; agent type is chosen at session creation, not here. <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (SettingsPanel Component / REQ-AGENT-019 (branded settings UI)) --> <!-- @manual -->
 5. The pointer splash switch sits immediately below dashboard tips in Appearance and uses the same switch and help style. It defaults on, applies immediately, and remembers an off choice in a cookie. <!-- @impl: web-ui/src/components/settings/AppearanceSection.tsx::AppearanceSection --> <!-- @impl: web-ui/src/lib/settings.ts::saveSplashCursorEnabled --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (REQ-AGENT-019: Appearance controls pointer splash and remembers the choice after remount) -->
 6. Escape in Settings closes the panel and returns focus to its opener unless an inline editor handles Escape first. <!-- @impl: web-ui/src/components/SettingsPanel.tsx::SettingsPanel --> <!-- @impl: web-ui/src/components/settings/ProviderRow.tsx::ProviderRow --> <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (returns focus to the opener when Escape dismisses Settings from the accent field) --> <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (handles Escape in key entry before dismissing Settings and restoring focus) -->
+7. If an appearance save fails, restore the saved choice and show the error. <!-- @impl: web-ui/src/components/settings/AppearanceSection.tsx::PersonalAppearance --> <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (restores saved values and reports a failed appearance save) -->
 
 **Constraints:** None.
 
 **Priority:** P2
 
-**Dependencies:** None.
+**Dependencies:** [REQ-SETUP-039](setup.md#req-setup-039-account-appearance)
 
 **Verification:** Automated: [Key entry](../../web-ui/src/__tests__/components/settings/LlmKeysSection.test.tsx), [Settings panel](../../web-ui/src/__tests__/components/SettingsPanel.test.tsx), [Splash switch and persistence](../../web-ui/src/__tests__/components/Layout.test.tsx); Manual: [Agent settings and seed acceptance](../../documentation/lanes/preseed.md#agent-settings-and-seed-acceptance), [Accent and splash preferences](../../documentation/lanes/terminal-and-ide.md#check-accent-preferences)
 

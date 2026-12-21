@@ -1,5 +1,4 @@
 export interface Settings {
-  accentColor?: string;
   showButtonLabels?: boolean;
   samsungAddressBarTop?: boolean;
   clipboardAccess?: boolean;
@@ -132,9 +131,10 @@ export const loadSettings = (): Settings => {
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
     if (!saved) return defaultSettings;
-    // Legacy tips were browser-wide and could be saved by unrelated edits.
+    // Browser-wide preferences must not follow another account or be re-saved.
     const settings = { ...defaultSettings, ...JSON.parse(saved) };
     delete settings.showTips;
+    delete settings.accentColor;
     return settings;
   } catch {
     return defaultSettings;

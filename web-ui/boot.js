@@ -4,12 +4,9 @@
   const name = root.dataset.brandTitle ? decodeURIComponent(root.dataset.brandTitle) : root.dataset.wordmark;
   root.style.setProperty('--boot-length', String(name.length));
   function applyBootAccent() {
-    try {
-      const color = root.dataset.brandAccent || JSON.parse(localStorage.getItem('codeflare-settings'))?.accentColor;
-      if (typeof color === 'string' && /^#?(?:[a-f\d]{3}|[a-f\d]{6})$/i.test(color)) {
-        root.style.setProperty('--boot-accent', '#' + color.replace(/^#/, ''));
-      }
-    } catch { /* Storage is optional. */ }
+    // Before authentication only the deployment default belongs to this page.
+    const color = root.dataset.brandAccent;
+    if (color && /^#[a-f\d]{6}$/i.test(color)) root.style.setProperty('--boot-accent', color);
   }
   applyBootAccent();
 

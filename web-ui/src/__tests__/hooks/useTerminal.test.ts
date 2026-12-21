@@ -69,7 +69,7 @@ const mockTerminalInstance = {
     onBufferChange: vi.fn(() => ({ dispose: vi.fn() })),
   },
   parser: {
-    registerCsiHandler: vi.fn(() => ({ dispose: vi.fn() })),
+    registerCsiHandler: vi.fn((_id: { final: string }, _handler: (params: number[]) => boolean) => ({ dispose: vi.fn() })),
     registerOscHandler: mockRegisterOscHandler,
   },
   registerLinkProvider: vi.fn(() => ({ dispose: vi.fn() })),
@@ -82,7 +82,7 @@ const mockTerminalInstance = {
 // that useTerminal calls during lifecycle.
 vi.mock('@xterm/xterm', () => {
   const TerminalClass = vi.fn(function (this: any) {
-    Object.assign(this, mockTerminalInstance);
+    Object.assign(this, mockTerminalInstance, { options: { ...mockTerminalInstance.options } });
   }) as any;
   return { Terminal: TerminalClass };
 });
@@ -1998,6 +1998,8 @@ describe('useTerminal hook', () => {
   describe('extracted functions', () => {
     it.each([
       ['mono', 'monospace'], ['ibm-plex-mono', "'Brand IBM Plex Mono'"], ['fira-code', "'Brand Fira Code'"],
+      ['cascadia-code', "'Brand Cascadia Code'"], ['source-code-pro', "'Brand Source Code Pro'"],
+      ['geist-mono', "'Brand Geist Mono'"], ['dm-sans', "'JetBrains Mono'"], ['fraunces', "'JetBrains Mono'"],
       ['inter', "'JetBrains Mono'"], ['georgia', "'JetBrains Mono'"], ['', "'JetBrains Mono'"],
     ])('uses grid-safe Branding fonts for %s', (font, expected) => {
       document.documentElement.dataset.brandFont = font;
@@ -2024,6 +2026,85 @@ describe('useTerminal hook', () => {
       } finally {
         delete document.documentElement.dataset.brandScale;
         dispose();
+      }
+    });
+
+    it.each([false, true])('updates retained Terminal colors on accent edits and reset (transparent=%s)', async transparent => {
+      const style = document.documentElement.style;
+      const previous = style.getPropertyValue('--accent-hue');
+      const palette = document.createElement('div').style;
+      vi.mocked(window.getComputedStyle).mockReturnValue(palette);
+      const defaults = { background: '#1a2332', black: '#1a2332', brightBlack: '#627088' };
+      const custom = { background: '#321a1a', black: '#321a1a', brightBlack: '#886262' };
+      const pane = createRoot(dispose => {
+        const terminal = useTerminal(defaultProps, transparent);
+        terminal.containerRef(containerEl);
+        return { terminal, dispose };
+      });
+      try {
+        const original = pane.terminal.terminal()!;
+        const cursor = (final: string) => {
+          const [, handle] = mockTerminalInstance.parser.registerCsiHandler.mock.calls.find(([id]) => id.final === final)!;
+          handle([25]);
+        };
+        cursor('l');
+        palette.setProperty('--color-terminal-theme-bg', custom.background);
+        palette.setProperty('--color-terminal-theme-black', custom.black);
+        palette.setProperty('--color-terminal-theme-bright-black', custom.brightBlack);
+        style.setProperty('--accent-hue', '0');
+        await vi.waitFor(() => expect(original.options.theme).toMatchObject({
+          ...custom, background: transparent ? '#00000000' : custom.background, cursor: 'transparent', cursorAccent: 'transparent',
+        }));
+        cursor('h');
+        const shownCursor = original.options.theme?.cursor;
+        expect(shownCursor).toMatch(/^#[\da-f]{6}$/i);
+        expect(original.options.theme?.cursorAccent).toBe(custom.background);
+        palette.cssText = '';
+        style.removeProperty('--accent-hue');
+        await vi.waitFor(() => expect(original.options.theme).toMatchObject({
+          ...defaults, background: transparent ? '#00000000' : defaults.background,
+          cursor: shownCursor, cursorAccent: defaults.background,
+        }));
+        expect(pane.terminal.terminal()).toBe(original);
+      } finally {
+        pane.dispose();
+        style.setProperty('--accent-hue', previous);
+      }
+    });
+
+    it('refits a retained terminal after font and scale changes without re-opening it', async () => {
+      const root = document.documentElement;
+      let finishLoading!: () => void;
+      const loading = new Promise<void>(resolve => { finishLoading = resolve; });
+      Object.defineProperty(document, 'fonts', {
+        value: { ready: Promise.resolve(), load: () => loading }, configurable: true,
+      });
+      const pane = createRoot(dispose => {
+        const terminal = useTerminal(defaultProps);
+        terminal.containerRef(containerEl);
+        return { terminal, dispose };
+      });
+      try {
+        const original = pane.terminal.terminal()!;
+        await document.fonts.ready;
+        mockFit.mockImplementation(() => { Object.assign(original, { cols: 68, rows: 20 }); });
+        root.dataset.brandFont = 'geist-mono';
+        root.dataset.brandScale = '110';
+        await vi.waitFor(() => expect(original.options.fontFamily).toContain('Brand Geist Mono'));
+        expect(original.options.fontSize).toBe(15.4);
+        expect(pane.terminal.dimensions()).toEqual({ cols: 80, rows: 24 });
+        finishLoading();
+        await vi.waitFor(() => expect(pane.terminal.dimensions()).toEqual({ cols: 68, rows: 20 }));
+        expect(terminalStore.resize).toHaveBeenCalledWith(defaultProps.sessionId, defaultProps.terminalId, 68, 20);
+        root.dataset.brandFont = 'georgia';
+        delete root.dataset.brandScale;
+        await vi.waitFor(() => expect(original.options.fontFamily).toContain('JetBrains Mono'));
+        expect(original.options.fontSize).toBe(12.6);
+        expect(pane.terminal.terminal()).toBe(original);
+      } finally {
+        pane.dispose();
+        delete root.dataset.brandFont;
+        delete root.dataset.brandScale;
       }
     });
 

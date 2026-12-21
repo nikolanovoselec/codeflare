@@ -156,16 +156,22 @@ The `workers.dev` URL is only the initial setup surface. After setup configures 
 In **Administration → Environment → Branding and Domain**, save [Branding](../../sdd/spec/setup.md#req-setup-032-deployment-branding) independently of **Custom domain**. The domain editor still requires review and apply. A branding save does not change DNS, restart a session or require a deployment. Reload other tabs after the deployment settings propagate.
 
 - **Title** sets the Dashboard and startup wordmark. Use up to 32 printable ASCII characters. Clear it to restore `CODEFLARE`.
-- **Font** previews your title and sample text. Select JetBrains Mono (default) to reset. Terminal follows System monospace, IBM Plex Mono and Fira Code. For proportional fonts, Terminal uses JetBrains Mono to keep columns aligned.
-- [**UI scale**](../../sdd/spec/setup.md#req-setup-036-deployment-ui-scale) applies to everyone, including Terminal and Vibe. Preview interface and terminal text at 80%, 90% (default), 100%, 110% or 120%. Saving updates this page immediately. Reload other workspaces after saving.
-- **Background color** sets the accent and background tint, not the dark base. Use `#RRGGBB`. While set, **Settings → Appearance** hides **Accent Color**. Clearing it restores each user's saved choice or `#00BAFF`.
+- **Font** previews your title, sample text and a terminal command. Choose **Monospace** for a font that also applies to Terminal. **Proportional** fonts leave Terminal on JetBrains Mono to keep columns aligned. Select **JetBrains Mono** to reset the font.
+- [**UI scale**](../../sdd/spec/setup.md#req-setup-036-deployment-ui-scale) sets the workspace default, including Terminal and Vibe. Preview interface and terminal text at 80%, 90% (default), 100%, 110% or 120%. Saving updates this page immediately. Reload other workspaces after saving.
+- **Accent color** sets the accent and background tint, not the dark base. Use `#RRGGBB` or clear it for `#00BAFF`.
+- [**Allow personal overrides**](../../sdd/spec/setup.md#req-setup-038-personal-appearance-policy) starts off. Enable it so people can change color, font and UI scale in **Settings → Appearance**. Turning it off hides the controls and applies defaults; turning it back on restores saved choices.
+- [**Reset to admin defaults**](../../sdd/spec/setup.md#req-setup-039-account-appearance) in Appearance clears all three choices for your account across devices. You then follow future changes to the defaults.
 - **Icon** accepts a static PNG, JPEG or WebP up to 2 MiB and 2048 × 2048 px. A square image works best.
 - [**Show dashboard tips by default**](../../sdd/spec/setup.md#req-setup-035-dashboard-tips-default-and-reset) starts off. Saving a new default affects only people who haven’t made a [personal choice](terminal-and-ide.md#dashboard-tips-acceptance).
 - **Reset dashboard tips for all users** asks for confirmation. Everyone then inherits the saved default until they choose again. This does not save pending changes or reset other preferences.
 
-Alongside System UI, Arial, Georgia and System monospace, Codeflare offers ten bundled fonts: Inter, Source Sans 3, IBM Plex Sans, Atkinson Hyperlegible, Manrope, Nunito Sans, Source Serif 4, Lora, IBM Plex Mono and Fira Code. These fonts cover Latin text. Browsers use fallback fonts for other characters.
+The picker offers 20 monospace and 15 proportional choices. System UI, Arial, Georgia and System monospace use device fonts. Alongside the default, Codeflare serves these 30 Latin families directly, with browser fallback for other characters:
 
-The loader, Dashboard, Chat, Settings and Administration use the [selected family](../../sdd/spec/setup.md#req-setup-034-workspace-branding-presentation) without changing text sizes. Code and the IDE editor retain their own fixed-width fonts.
+- **Monospace (A–I):** Atkinson Hyperlegible Mono, Cascadia Code, Cascadia Mono, Fira Code, Geist Mono, Google Sans Code, IBM Plex Mono, Inconsolata and Intel One Mono.
+- **Monospace (J–Z):** Kode Mono, Martian Mono, Noto Sans Mono, Red Hat Mono, Roboto Mono, Source Code Pro, Spline Sans Mono, SUSE Mono and Victor Mono.
+- **Proportional:** Atkinson Hyperlegible, DM Sans, Fraunces, IBM Plex Sans, Inter, Libre Baskerville, Lora, Manrope, Nunito Sans, Source Sans 3, Source Serif 4 and Space Grotesk.
+
+The loader uses the deployment default until authentication. Dashboard, Chat, Settings and Administration use the [effective family](../../sdd/spec/setup.md#req-setup-034-workspace-branding-presentation) without changing text sizes. Code and the IDE editor retain their own fixed-width fonts.
 
 The browser fits the image onto a transparent 96 × 96 canvas without cropping. Only the [normalized PNG](../../sdd/spec/setup.md#req-setup-032-deployment-branding) (64 KiB maximum) leaves the browser. Remove it to show the Dashboard title alone.
 

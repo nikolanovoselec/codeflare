@@ -151,6 +151,7 @@ const OperatorActivityButton: Component<Props> = props => {
         <Show when={mount()()} keyed>{target => <Portal mount={target}>{renderTrigger()}</Portal>}</Show>}
       </Show>
       <Portal><Show when={open()}>
+        <div class="operator-activity-backdrop" aria-hidden="true" />
         <section ref={panel} class="operator-activity-panel operator-activity-panel--portal operator-dropdown" classList={{
           'operator-activity-panel--active': segment() === 'Installed' || working() > 0 || (activities()?.items.length ?? 0) > 1 || !!selected(),
           'operator-activity-panel--compact': segment() === 'Runs' && working() === 0 && (activities()?.items.length ?? 0) <= 1 && !selected(),

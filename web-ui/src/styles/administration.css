@@ -530,7 +530,7 @@ a.admin-primary-button {
     margin-left: 0;
   }
 
-  .admin-drawer::backdrop { background: rgb(0 0 0 / 65%); }
+  .admin-drawer::backdrop { background: var(--color-overlay-backdrop); }
 
   .admin-drawer[open] {
     position: fixed;

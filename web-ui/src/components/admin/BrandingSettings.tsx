@@ -1,28 +1,13 @@
 import { type Component, Show, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
 import { brandColorPattern, brandTitlePattern, getBranding, resetDashboardTips, saveBranding, type Branding, type BrandingPatch } from '../../api/branding';
 import { apiErrorMessage } from '../../api/fetch-helper';
-import { defaultUiScale, uiScales } from '../../../../src/lib/brand-fonts';
-import { applyBranding, branding, terminalFontFamily } from '../../lib/brand';
+import { mdiAccountCogOutline, mdiImageOutline } from '@mdi/js';
+import AppearanceFields from '../AppearanceFields';
+import Icon from '../Icon';
+import { defaultUiScale } from '../../../../src/lib/brand-fonts';
+import { applyBranding, effectiveAppearance, terminalFontFamily } from '../../lib/brand';
 import { normalizeBrandIcon } from '../../lib/brand-icon';
 import './BrandingSettings.css';
-
-const fontLabels: Record<Branding['fontFamily'], string> = {
-  '': 'JetBrains Mono (default)',
-  system: 'System UI',
-  arial: 'Arial',
-  georgia: 'Georgia',
-  mono: 'System monospace',
-  inter: 'Inter',
-  'source-sans-3': 'Source Sans 3',
-  'ibm-plex-sans': 'IBM Plex Sans',
-  'atkinson-hyperlegible': 'Atkinson Hyperlegible',
-  manrope: 'Manrope',
-  'nunito-sans': 'Nunito Sans',
-  'source-serif-4': 'Source Serif 4',
-  lora: 'Lora',
-  'ibm-plex-mono': 'IBM Plex Mono',
-  'fira-code': 'Fira Code',
-};
 
 const BrandingSettings: Component = () => {
   const [current, setCurrent] = createSignal<Branding>();
@@ -30,6 +15,7 @@ const BrandingSettings: Component = () => {
   const [font, setFont] = createSignal<Branding['fontFamily']>('');
   const [scale, setScale] = createSignal<Branding['uiScale']>(defaultUiScale);
   const [color, setColor] = createSignal('');
+  const [allowOverrides, setAllowOverrides] = createSignal(false);
   const [tipsDefault, setTipsDefault] = createSignal(false);
   const [resettingTips, setResettingTips] = createSignal(false);
   // Undefined keeps the stored icon, an empty string explicitly removes it.
@@ -55,6 +41,7 @@ const BrandingSettings: Component = () => {
     if (color().toUpperCase() !== saved.accentColor.toUpperCase()) changes.accentColor = color();
     if (scale() !== saved.uiScale) changes.uiScale = scale();
     if (font() !== saved.fontFamily) changes.fontFamily = font();
+    if (allowOverrides() !== saved.allowPersonalOverrides) changes.allowPersonalOverrides = allowOverrides();
     if (tipsDefault() !== saved.tipsDefault) changes.tipsDefault = tipsDefault();
     const upload = icon();
     if (upload !== undefined && (upload || saved.iconVersion)) changes.icon = upload;
@@ -76,6 +63,7 @@ const BrandingSettings: Component = () => {
     setColor(settings.accentColor);
     setFont(settings.fontFamily);
     setScale(settings.uiScale);
+    setAllowOverrides(settings.allowPersonalOverrides);
     setTipsDefault(settings.tipsDefault);
     setIcon(undefined);
     setCurrent(settings);
@@ -142,7 +130,7 @@ const BrandingSettings: Component = () => {
   return <form class="admin-panel admin-branding" aria-labelledby="branding-heading" onSubmit={event => void save(event)}>
     <div class="admin-panel-heading"><div>
       <h2 id="branding-heading">Branding</h2>
-      <p>Set the workspace appearance and installed app identity for all users.</p>
+      <p>Set the defaults for everyone in this workspace.</p>
     </div></div>
     <Show when={error()}><div role="alert" class="admin-inline-error">{error()}</div></Show>
     <Show when={current()} fallback={<div class="admin-branding-fields">
@@ -155,50 +143,34 @@ const BrandingSettings: Component = () => {
           <label for="branding-title">Title</label>
           <input id="branding-title" placeholder="CODEFLARE" value={title()} aria-describedby="branding-title-help"
             aria-invalid={invalidTitle()} onInput={event => { edited(); setTitle(event.currentTarget.value); }} />
-          <span id="branding-title-help" class="admin-help-text">Up to 32 printable ASCII characters. Leave blank for CODEFLARE.</span>
+          <span id="branding-title-help" class="admin-visually-hidden">Up to 32 printable ASCII characters. Leave blank for CODEFLARE.</span>
         </div>
-        <div class="admin-form-field">
-          <label for="branding-font">Font</label>
-          <select id="branding-font" value={font()} aria-describedby="branding-font-help"
-            onChange={event => { edited(); setFont(event.currentTarget.value as Branding['fontFamily']); }}>
-            {Object.entries(fontLabels).map(([id, label]) => <option value={id}>{label}</option>)}
-          </select>
-          <span id="branding-font-help" class="admin-help-text">Terminal uses your chosen monospace font or JetBrains Mono for proportional fonts.</span>
+        <div class="admin-branding-policy">
+          <label class="admin-branding-switch">
+            <Icon path={mdiAccountCogOutline} size={18} aria-hidden="true" />Allow personal overrides
+            <input type="checkbox" role="switch" checked={allowOverrides()} aria-describedby="branding-policy-help"
+              onChange={event => { edited(); setAllowOverrides(event.currentTarget.checked); }} />
+          </label>
+          <span id="branding-policy-help" class="admin-help-text">{allowOverrides()
+            ? 'Users can change color, font and UI scale in Settings → Appearance.'
+            : 'Everyone uses these defaults. Personal appearance controls are hidden.'}</span>
         </div>
-        <div class="admin-form-field">
-          <label for="branding-scale">UI scale</label>
-          <select id="branding-scale" value={String(scale())} aria-describedby="branding-scale-help"
-            onChange={event => {
-              const value = uiScales.find(item => String(item) === event.currentTarget.value);
-              if (value) { edited(); setScale(value); }
-            }}>
-            {uiScales.map(value => <option value={String(value)}>{value}%{value === defaultUiScale ? ' (default)' : ''}</option>)}
-          </select>
-          <span id="branding-scale-help" class="admin-help-text">Sizes the interface, Vibe and Terminal for everyone. Reload other tabs after saving.</span>
-          <div class="admin-branding-sample" role="group" aria-label="Font preview" data-brand-font={font()}
-            style={{ 'font-size': `${0.875 * scale() / branding().uiScale}rem` }}>
-            <strong>{title().trim() || 'CODEFLARE'}</strong>
-            <span>Aa Bb Cc · 0123456789</span>
-            <span class="admin-branding-terminal" role="group" aria-label="Terminal preview"
-              style={{ 'font-family': terminalFontFamily(font()) }}>$ git status</span>
-          </div>
-        </div>
-        <div class="admin-form-field">
-          <label for="branding-color">Background color</label>
-          <div class="admin-branding-row">
-            <input id="branding-color" type="text" placeholder="#00BAFF" value={color()} aria-describedby="branding-color-help"
-              aria-invalid={invalidColor()} spellcheck={false} onInput={event => { edited(); setColor(event.currentTarget.value); }} />
-            <input type="color" aria-label="Choose background color" value={invalidColor() || !color() ? '#00BAFF' : color()}
-              onInput={event => { edited(); setColor(event.currentTarget.value.toUpperCase()); }} />
-          </div>
-          <span id="branding-color-help" class="admin-help-text">Use #RRGGBB (default #00BAFF) for the accent and background tint. Clear to restore each user’s color preference.</span>
+        <AppearanceFields id="branding" color={color()} font={font()} scale={scale()}
+          onColor={value => { edited(); setColor(value); }} onFont={value => { edited(); setFont(value); }}
+          onScale={value => { edited(); setScale(value); }} />
+        <div class="admin-branding-sample" role="group" aria-label="Font preview" data-brand-font={font()}
+          style={{ 'font-size': `${0.875 * scale() / effectiveAppearance().uiScale}rem`, '--sample-accent': invalidColor() || !color() ? '#00BAFF' : color() }}>
+          <strong>{title().trim() || 'CODEFLARE'}</strong>
+          <span>Aa Bb Cc · 0123456789</span>
+          <span class="admin-branding-terminal" role="group" aria-label="Terminal preview"
+            style={{ 'font-family': terminalFontFamily(font()) }}><b>$</b> git status</span>
         </div>
         <div class="admin-form-field">
           <label for="branding-icon">Icon</label>
           <span id="branding-icon-help" class="admin-help-text">Static PNG, JPEG or WebP up to 2 MiB and 2048 × 2048 pixels. A square image works best. Converted to a transparent 96 × 96 PNG up to 64 KiB.</span>
           <div class="admin-branding-row">
             <Show when={preview()} keyed>{src => <img src={src} width="48" height="48" alt="Icon preview" />}</Show>
-            <span class="admin-secondary-button admin-branding-upload">Choose icon
+            <span class="admin-secondary-button admin-branding-upload"><Icon path={mdiImageOutline} size={18} aria-hidden="true" />Choose icon
               <input id="branding-icon" type="file" accept="image/png,image/jpeg,image/webp" aria-describedby="branding-icon-help"
                 onChange={event => void chooseIcon(event.currentTarget)} />
             </span>
@@ -208,10 +180,10 @@ const BrandingSettings: Component = () => {
           </div>
         </div>
         <div class="admin-form-field">
-          <label class="admin-toggle-field">
+          <label class="admin-branding-switch">
+            <span>Show dashboard tips by default</span>
             <input type="checkbox" role="switch" checked={tipsDefault()} aria-describedby="branding-tips-help"
               onChange={event => { edited(); setTipsDefault(event.currentTarget.checked); }} />
-            <span>Show dashboard tips by default</span>
           </label>
           <span id="branding-tips-help" class="admin-help-text">Saving keeps personal choices. Resetting replaces them with the saved default.</span>
           <div class="admin-branding-row">

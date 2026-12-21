@@ -30,7 +30,8 @@
 
 /* Keep the stock full-width tint and mirror the two speaker edges. */
 :host(chat-view) article[data-speaker="user"],
-:host(chat-view) article[data-speaker="assistant"] {
+:host(chat-view) article[data-speaker="assistant"],
+:host(chat-view[data-codeflare-embedded-vibe]) article.tool-image-output {
   border: 0;
   border-radius: 0;
   color: var(--pi-text);
@@ -90,8 +91,9 @@
   background-color: rgb(from color-mix(in srgb, var(--pi-bg), var(--pi-text) 8%) r g b / .9);
 }
 
-/* Only confirmed workflow outcomes are visible as replies. */
+/* Tool images are conversation rows without a stock data-speaker. */
 :host(chat-view) article[data-speaker="assistant"]:not(:has(formatted-text.codeflare-questionnaire)),
+:host(chat-view[data-codeflare-embedded-vibe]) article.tool-image-output,
 :host(pi-web-transcript-renderer) .codeflare-workflow-result {
   --ui-transcript-bg: transparent;
   border-left: var(--codeflare-speaker-edge, 4px) solid #818181;
@@ -145,6 +147,8 @@
   margin-block-start: 3px;
 }
 
+:host(chat-view[data-codeflare-embedded-vibe]) article[data-speaker] + article.tool-image-output[data-codeflare-speaker-transition],
+:host(chat-view[data-codeflare-embedded-vibe]) article.tool-image-output + article[data-codeflare-speaker-transition],
 :host-context(html[data-codeflare-vibe-events][data-codeflare-events-hidden]) .chat > article[data-codeflare-speaker-transition] {
   margin-block-start: 8px;
 }

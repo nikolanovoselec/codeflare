@@ -1,9 +1,10 @@
-import { Component, Accessor, Show } from 'solid-js';
-import { branding } from '../../lib/brand';
-import { mdiPaletteOutline } from '@mdi/js';
-import Icon from '../Icon';
+import { type Accessor, type Component, createSignal, Show } from 'solid-js';
+import { mdiRestore } from '@mdi/js';
+import type { Appearance } from '../../../../src/lib/brand-fonts';
+import { branding, effectiveAppearance, personalAppearance } from '../../lib/brand';
+import { brandColorPattern } from '../../api/branding';
+import AppearanceFields from '../AppearanceFields';
 import Button from '../ui/Button';
-import { applyAccentColor, isValidHex } from '../../lib/settings';
 import type { Settings } from '../../lib/settings';
 import { isSamsungBrowser } from '../../lib/mobile';
 
@@ -16,8 +17,7 @@ export interface SplashCursorPreference {
 
 interface AppearanceSectionProps {
   splashCursorPreference?: SplashCursorPreference;
-  accentHexInput: Accessor<string>;
-  setAccentHexInput: (value: string) => void;
+  saveAppearance: (value: Appearance | null) => Promise<void>;
   showTips: Accessor<boolean>;
   toggleTips: () => void;
   tipsBusy: Accessor<boolean>;
@@ -27,72 +27,48 @@ interface AppearanceSectionProps {
   updateSetting: <K extends keyof Settings>(key: K, value: Settings[K]) => void;
 }
 
+const PersonalAppearance: Component<Pick<AppearanceSectionProps, 'saveAppearance'>> = props => {
+  const [colorDraft, setColorDraft] = createSignal<string>();
+  const [pending, setPending] = createSignal<Appearance | null>();
+  const [failed, setFailed] = createSignal(false);
+  const customized = () => Object.keys(personalAppearance() ?? {}).length > 0;
+  const invalid = () => colorDraft() !== undefined && !brandColorPattern.test(colorDraft()!);
+  const save = async (choice: Appearance | null) => {
+    if (pending() !== undefined) return;
+    setFailed(false);
+    setPending(choice);
+    try { await props.saveAppearance(choice); }
+    catch { setFailed(true); }
+    finally {
+      setColorDraft(undefined);
+      setPending(undefined);
+    }
+  };
+  return <section class="settings-section settings-appearance">
+    <fieldset disabled={pending() !== undefined} aria-label="Personal appearance">
+      <AppearanceFields id="settings" color={colorDraft() ?? (effectiveAppearance().accentColor || DEFAULT_ACCENT_HEX)}
+        font={pending()?.fontFamily ?? effectiveAppearance().fontFamily}
+        scale={pending()?.uiScale ?? effectiveAppearance().uiScale}
+        onColor={value => { setColorDraft(value); setFailed(false); }}
+        onCommitColor={value => void save({ accentColor: value })}
+        onFont={value => void save({ fontFamily: value })} onScale={value => void save({ uiScale: value })} />
+      <Button variant="ghost" size="sm" icon={mdiRestore} disabled={!customized() || pending() !== undefined}
+        onClick={() => void save(null)}>Reset to admin defaults</Button>
+    </fieldset>
+    <Show when={!failed() && !invalid()} fallback={<span class="settings-error" role="alert">
+      {invalid() ? 'Enter a six-digit hex color, e.g. #00BAFF.' : 'Could not save appearance. Try again.'}
+    </span>}>
+      <span class="type-hint" role="status">{pending() !== undefined ? 'Saving appearance…'
+        : customized() ? 'Changes apply only to your account.' : 'Using admin defaults.'}</span>
+    </Show>
+  </section>;
+};
+
 const AppearanceSection: Component<AppearanceSectionProps> = (props) => {
   return (
     <>
-      <Show when={!branding().accentColor}>
-        <section class="settings-section">
-          <div class="settings-section-header">
-            <Icon path={mdiPaletteOutline} size={16} />
-            <h3 class="settings-section-title type-section-header"><label for="settings-accent">Accent color</label></h3>
-          </div>
-          <div class="accent-color-row">
-            <span
-              class="accent-color-swatch"
-              style={{
-                background: props.accentHexInput() && isValidHex(props.accentHexInput())
-                  ? (props.accentHexInput().startsWith('#') ? props.accentHexInput() : `#${props.accentHexInput()}`)
-                  : DEFAULT_ACCENT_HEX,
-              }}
-              data-testid="accent-color-swatch"
-            />
-            <input
-              type="text"
-              class="accent-color-input"
-              id="settings-accent"
-              value={props.accentHexInput()}
-              placeholder={DEFAULT_ACCENT_HEX}
-              maxLength={7}
-              autocomplete="off"
-              autocorrect="off"
-              autocapitalize="off"
-              spellcheck={false}
-              onInput={(e) => {
-                const val = e.currentTarget.value;
-                props.setAccentHexInput(val);
-                if (isValidHex(val)) {
-                  const normalized = val.startsWith('#') ? val : `#${val}`;
-                  applyAccentColor(normalized);
-                  props.updateSetting('accentColor', normalized);
-                }
-              }}
-              data-testid="accent-color-input"
-            />
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                props.setAccentHexInput('');
-                applyAccentColor('');
-                // Empty string is an explicit reset value: applyAccentColor treats
-                // it as invalid-hex and clears the CSS vars, and unlike `undefined`
-                // it survives JSON.stringify so the reset persists to localStorage.
-                props.updateSetting('accentColor', '');
-              }}
-              data-testid="accent-color-reset"
-            >
-              Reset
-            </Button>
-          </div>
-          <a
-            class="accent-color-link"
-            href="https://htmlcolorcodes.com/color-picker/"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Find colors at htmlcolorcodes.com
-          </a>
-        </section>
+      <Show when={branding().allowPersonalOverrides}>
+        <PersonalAppearance saveAppearance={props.saveAppearance} />
       </Show>
 
       {/* Dashboard tips */}

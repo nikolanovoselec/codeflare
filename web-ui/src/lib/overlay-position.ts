@@ -27,11 +27,13 @@ export function createOverlayPosition(open: () => Overlay | undefined) {
     }
     const { anchor, panel, bounds, placement } = overlay;
     const viewport = window.visualViewport;
+    // CSS can cross the breakpoint while innerWidth still rounds to 640.
+    const storageSheet = placement === 'storage' ? window.matchMedia?.('(max-width: 640px)') : undefined;
     const workspace = placement !== 'launcher' ? bounds?.closest<HTMLElement>('.layout-workspace') : null;
     let observed: HTMLElement | undefined;
     const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => update());
     function update() {
-      const sheet = window.innerWidth <= 640;
+      const sheet = storageSheet?.matches ?? (window.innerWidth <= 640);
       // Empty Vibe centers a short iframe. Bound Storage by the workspace, but let the listing determine its height.
       const storageHeader = sheet && placement === 'storage' && workspace?.hasAttribute('data-chat-compact')
         ? anchor.closest('header') : null;
@@ -41,7 +43,8 @@ export function createOverlayPosition(open: () => Overlay | undefined) {
         resize?.observe(pane);
         observed = pane;
       }
-      const area = pane?.getBoundingClientRect();
+      // Desktop Storage follows the header button, not a split or centered Chat frame.
+      const area = placement === 'storage' && !sheet ? undefined : pane?.getBoundingClientRect();
       const rect = anchor.getBoundingClientRect();
       const left = viewport?.offsetLeft ?? 0;
       const top = viewport?.offsetTop ?? 0;
@@ -84,6 +87,7 @@ export function createOverlayPosition(open: () => Overlay | undefined) {
     const panes = bounds && placement !== 'launcher' ? new MutationObserver(update) : undefined;
     if (bounds) panes?.observe(bounds, { subtree: true, attributes: true, attributeFilter: ['data-active', 'inert'] });
     if (workspace) panes?.observe(workspace, { attributes: true, attributeFilter: ['style', 'class', 'data-chat-compact'] });
+    storageSheet?.addEventListener('change', update);
     window.addEventListener('resize', update);
     document.addEventListener('scroll', onScroll, true);
     viewport?.addEventListener('resize', update);
@@ -91,6 +95,7 @@ export function createOverlayPosition(open: () => Overlay | undefined) {
     onCleanup(() => {
       resize?.disconnect();
       panes?.disconnect();
+      storageSheet?.removeEventListener('change', update);
       window.removeEventListener('resize', update);
       document.removeEventListener('scroll', onScroll, true);
       viewport?.removeEventListener('resize', update);
