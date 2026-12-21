@@ -226,7 +226,12 @@ export function buildPacket(cwd: string, task: Task, attempt: string, locations:
       }
     } catch { /* Missing, linked or unsafe hints never grant file access. */ }
   }
-  ensure(packet.work.length || operations.length,
+  // A successful file tool can have a valid location but no shareable excerpt
+  // (for example a linked worktree). Never count legacy hints or plan reads.
+  if (!packet.work.length && !operations.length) {
+    packet.operations = [...new Set(locations.filter(item => files.has(item.path)).map(item => item.kind))];
+  }
+  ensure(packet.work.length || packet.operations.length,
     'No usable local work was attached. Select this task, perform the work or read the relevant result, then retry completion.');
   const prompt = JSON.stringify(packet);
   ensure(Buffer.byteLength(prompt) <= LIMIT);

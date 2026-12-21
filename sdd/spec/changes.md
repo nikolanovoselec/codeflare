@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-21
 
+- REQ-AGENT-356 AC2: Preserve observed activity when the checkout prevents excerpt collection, including across compaction.
+
 - REQ-AGENT-220 AC2: Treat header length as presentation guidance rather than rejecting a complete questionnaire.
 
 - REQ-AGENT-295 AC1 and AC5: Guide discovery through delivery choices before design. Keep holds in force across continuation and verify the first release separately from automatic updates.
