@@ -2893,7 +2893,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 **Dependencies:** [REQ-AGENT-323](#req-agent-323-vibe-private-input-and-bounded-history), [REQ-AGENT-326](#req-agent-326-vibe-history-and-events-spacing)
 
-**Verification:** Automated: [Reading position](../../host/__tests__/vibe-chat-scroll.test.js), [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout), [Bounded history](../../documentation/lanes/terminal-and-ide.md#check-private-input-and-bounded-history)
+**Verification:** Manual: [Bounded history](../../documentation/lanes/terminal-and-ide.md#check-private-input-and-bounded-history)
 
 **Status:** Implemented
 
