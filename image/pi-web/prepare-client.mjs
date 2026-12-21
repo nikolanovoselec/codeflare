@@ -80,6 +80,14 @@ function patchPiWebQuestionnaire(source) {
       const match = /^Review completion is missing for ([^\n]+)\.\n(Reason: [^\n]+)$/.exec(dialog.title);
       return match ? { question: 'How should Pi handle the missing review?', support: '\n' + match[1] + '\n' + match[2] } : null;
     }
+    function codeflareQuestionScroll(event) {
+      if (event.type === 'keydown' && !['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(event.key)) return;
+      // Let the browser scroll the question. Chat treats a bubbling upward
+      // gesture as a request to pause the live transcript, even if it never moves.
+      if (event.composedPath().some(node => node.matches?.('.open-card, .card-header') && node.scrollHeight > node.clientHeight)) {
+        event.stopPropagation();
+      }
+    }
     function codeflareQuestionnaireText(dialog, text, firstChoice = false) {
       if (!dialog.codeflareQuestionDisplay) return text;
       const [header, offset, length, suffix, previewOffset] = dialog.codeflareQuestionDisplay.split(',').map(Number);
@@ -221,7 +229,10 @@ function patchPiWebQuestionnaire(source) {
     ['c2(this.closedDialogs,e=>e.dialog.dialogId,e=>l`', 'c2(this.closedDialogs.filter(outcome=>!codeflareRetired(outcome)),e=>e.dialog.dialogId,e=>l`'],
     ['kind:n,title:na(t,`title`,On),...A(`message`,ra(t,`message`,On)),',
       'kind:n,title:na(t,`title`,On),...(typeof t.codeflareQuestionId===`string`&&/^[a-f0-9-]{36}$/.test(t.codeflareQuestionId)?{codeflareQuestionId:t.codeflareQuestionId,...(typeof t.codeflareQuestionDisplay===`string`&&/^(?:[0-9]{1,4},){4,9}[0-9]{1,4}$/.test(t.codeflareQuestionDisplay)?{codeflareQuestionDisplay:t.codeflareQuestionDisplay}:{})}:{}),...A(`message`,ra(t,`message`,On)),'],
-    [openDialog, openDialog + '\n          ?data-codeflare-questionnaire-input=${' + embedded + '&&e.kind==="input"&&' + questionnaire + '}'],
+    [openDialog, openDialog + ['wheel', 'touchmove', 'keydown'].map(type =>
+      ' @' + type + '=${' + managed + '?codeflareQuestionScroll:null}').join('')
+      + '\n          ?data-codeflare-questionnaire-choices=${' + embedded + '&&e.kind==="select"&&e.codeflareQuestionId}'
+      + '\n          ?data-codeflare-questionnaire-input=${' + embedded + '&&e.kind==="input"&&' + questionnaire + '}'],
     [part, 'function q7(e,t,n,codeflareQuestionnaire){return l`<formatted-text class=${codeflareQuestionnaire?`part codeflare-questionnaire`:`part`}'],
     [':q7(e,r,a)}if(t.type===`skillInvocation`)', ':q7(e,r,a,t.codeflareQuestionnaire)}if(t.type===`skillInvocation`)']]);
 }

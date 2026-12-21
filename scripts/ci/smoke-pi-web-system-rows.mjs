@@ -1515,10 +1515,36 @@ async function verifyRows() {
         await view.updateComplete;
         const card = open();
         await card.updateComplete;
-        card.shadowRoot.adoptedStyleSheets = [...card.shadowRoot.adoptedStyleSheets, sheet];
+        if (!card.shadowRoot.adoptedStyleSheets.includes(sheet)) card.shadowRoot.adoptedStyleSheets = [...card.shadowRoot.adoptedStyleSheets, sheet];
         return card;
       };
       try {
+        const long = { ...managed.select, dialogId: 'long-select', options: Array.from({ length: 14 }, (_, i) =>
+          String(i + 1) + '. A long choice that wraps at phone width ' + i) };
+        view.handleJumpEnd();
+        const tall = await present(long);
+        await frame(); await frame();
+        const choicesPanel = tall.shadowRoot.querySelector('.open-card');
+        const buttons = choicesPanel.querySelectorAll('.option-button');
+        const heading = choicesPanel.querySelector('h2');
+        const visible = element => {
+          const box = element.getBoundingClientRect();
+          const bounds = scroller.getBoundingClientRect();
+          return box.height > 0 && box.top >= bounds.top - 1 && box.bottom <= bounds.bottom + 1;
+        };
+        if (!view.followingLive || !visible(heading) || choicesPanel.scrollHeight <= choicesPanel.clientHeight) {
+          throw Error('A tall managed select must open at its heading without taking over transcript scrolling');
+        }
+        const stationary = scroller.scrollTop;
+        choicesPanel.scrollTop = choicesPanel.scrollHeight;
+        await frame();
+        buttons[buttons.length - 1].dispatchEvent(new WheelEvent('wheel', { deltaY: -10, bubbles: true, composed: true }));
+        await frame();
+        if (!visible(buttons[buttons.length - 1]) || !visible(choicesPanel.querySelector('.dialog-footer'))
+            || scroller.scrollTop !== stationary || !view.followingLive) throw Error('Scrolling choices lost the live edge or hid the final action');
+        const next = await present({ ...long, dialogId: 'next-select' });
+        await frame();
+        if (!visible(next.shadowRoot.querySelector('h2'))) throw Error('The next question inherited the last scroll offset');
         for (const following of [true, false]) {
           view.handleJumpEnd();
           const select = await present(managed.select);

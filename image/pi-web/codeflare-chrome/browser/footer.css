@@ -445,9 +445,20 @@
   border-color: var(--codeflare-prompt-focus, var(--pi-accent));
 }
 
-/* Size long input questions against the actual Chat viewport, including keyboard resize. */
-:host(chat-view) .chat:has(> [data-codeflare-questionnaire-input]) {
+/* Bound both steps to Chat so a tall choice list cannot steal live follow. */
+:host(chat-view) .chat:has(> [data-codeflare-questionnaire-input], > [data-codeflare-questionnaire-choices]) {
   container-type: size;
+}
+
+:host(extension-dialog-card[data-codeflare-questionnaire-choices]) .open-card {
+  box-sizing: border-box;
+  max-block-size: calc(100cqb - 14px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+:host(extension-dialog-card[data-codeflare-questionnaire-choices]) .open-card .card-header {
+  position: static;
 }
 
 :host(extension-dialog-card[data-codeflare-questionnaire-input]) .open-card {

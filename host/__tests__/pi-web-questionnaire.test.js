@@ -156,6 +156,28 @@ test('REQ-AGENT-297 AC6: full replay and prepend show one answer per correlation
   assert.equal(fixture({ embedded: false }).history([...projected, ...projected]).length, 2);
 });
 
+test('REQ-AGENT-327: scrolling inside a long managed question keeps chat following; ordinary dialogs and short questions scroll normally', () => {
+  const render = clientFragment([
+    'function Jf(e){if(L(e,`role`)===`custom`&&bp(e,`display`)===!1)return[];}',
+    'e => l`<extension-dialog-card class="open-dialog-card"></extension-dialog-card>`',
+  ].join('\n'), {
+    location: { pathname: '/api/pi-web/fixture/' },
+    l: (strings, ...values) => (type, target) => {
+      const listener = values[strings.findIndex(text => text.endsWith('@' + type + '='))];
+      let forwarded = true;
+      listener?.({ type, key: 'PageUp', composedPath: () => [target], stopPropagation() { forwarded = false; } });
+      return forwarded;
+    },
+  });
+  for (const type of ['wheel', 'touchmove', 'keydown']) {
+    const area = { matches: () => true, clientHeight: 230, scrollHeight: 600 };
+    assert.equal(render(choice)(type, area), false);
+    assert.equal(render(input)(type, area), false);
+    assert.equal(render({ ...choice, codeflareQuestionId: undefined })(type, area), true);
+    assert.equal(render(choice)(type, { ...area, scrollHeight: 230 }), true);
+  }
+});
+
 test('REQ-AGENT-327 AC4: custom input preserves the original question and authored multiline references', () => {
   const h = fixture();
   const references = ['1. A \nwith details', '2. B'];

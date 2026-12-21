@@ -293,6 +293,7 @@ Check centering without an active [repository restore notice](#repository-restor
 - Open a long multi-select questionnaire at phone, tablet, and desktop sizes. The focused answer field should match the Chat theme’s base RGB with alpha `1` ([REQ-AGENT-327 AC1](../../sdd/spec/agents.md#req-agent-327-vibe-active-questionnaire-input)).
 - <a id="questionnaire-focused-resize"></a> Open a long questionnaire after scrollable chat history. Focus the answer before the phone keyboard opens or before shortening the tablet or desktop viewport ([REQ-AGENT-327 AC2](../../sdd/spec/agents.md#req-agent-327-vibe-active-questionnaire-input)).
 - With the phone keyboard open or the wider viewport shortened, verify you can focus the field, see typed text, and reach Cancel and Send without activating them. Note the transcript position.
+- In a short viewport, scroll a long choice list to its final option and back. Chat should keep following live output. The next question should start at its heading.
 - Scroll only the question. Verify it moved, the transcript stayed put, and the field and both buttons remain reachable.
 - In separate disposable runs, verify Cancel closes without submitting the draft and Send closes with the entered answer shown once.
 - Open a file in **Files** and enlarge an image over a busy conversation. Verify each preview frame has background alpha `0.9` without fading its image, text, or controls ([REQ-AGENT-297 AC2](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays)).

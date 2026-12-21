@@ -922,7 +922,7 @@ function retainedSlot(before, after, slot, rawCount) {
 // the browser would clamp scrollTop before the native follower could run.
 function questionHandoff(root) {
   const { host } = root;
-  let slot, id;
+  let slot, id, active;
   const clear = () => {
     slot?.remove();
     slot = id = undefined;
@@ -946,6 +946,14 @@ function questionHandoff(root) {
     chat.append(slot);
   };
   const settle = () => {
+    // Lit can reuse a scrolled dialog for a new question. Reset only on a
+    // new identity, never on a countdown tick or a draft update.
+    const next = host.pendingDialogs?.[0];
+    if (next?.codeflareQuestionId && next.dialogId !== active) {
+      const card = root.querySelector('extension-dialog-card.open-dialog-card');
+      for (const pane of card?.shadowRoot?.querySelectorAll('.open-card, .card-header') ?? []) pane.scrollTop = 0;
+    }
+    active = next?.dialogId;
     if (!slot) return;
     // Stop/abort can end the turn with no successor and no saved answer.
     if (!host.status?.isStreaming || host.pendingDialogs.length || host.messages.some(row => row?.parts?.some(part =>

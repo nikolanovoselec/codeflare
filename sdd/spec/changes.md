@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-21
 
+- REQ-AGENT-327 AC2: Keep long choices within Chat, preserve live follow when scrolling a question and start the next question at its heading.
+
 - REQ-AGENT-297 AC4: Skip the ten-second dismissal card for submitted Vibe questionnaire inputs, even before the saved answer arrives. Keep history steady between the answer and its replacement.
 
 - REQ-AGENT-346 AC3: Replay Vibe labels on return from another app, not when moving focus back to the prompt within the page. Keep the on-screen keyboard trigger.
