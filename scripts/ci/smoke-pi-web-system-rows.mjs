@@ -10,11 +10,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Script } from 'node:vm';
 import { build, transform } from 'esbuild';
-import { FixtureTimeout, startStockFixture } from './smoke-pi-web-startup.mjs';
+import { client, chromePlugin, FixtureTimeout, reportQualification, startStockFixture } from './smoke-pi-web-startup.mjs';
 import { patchQuestionnaireTimeout } from '../patch-rpiv-question-timeout.mjs';
 
-const client = new URL('../../image/pi-web/node_modules/@jmfederico/pi-web/dist/client/', import.meta.url);
-const chromePlugin = new URL('../../image/pi-web/codeflare-chrome/browser/', import.meta.url);
+const qualifying = process.argv[2] === '--qualify';
+const completed = [];
 const appHtml = await readFile(new URL('index.html', client), 'utf8');
 const importMap = appHtml.match(/<script type="importmap">[\s\S]*?<\/script>/)?.[0];
 assert.ok(importMap, 'the pinned stock client declares its ICU import map');
@@ -246,8 +246,14 @@ function checkShortCloneClearance(doc, width, height, keyboardInset = 0) {
 
 const fixture = `<!doctype html><title>Pi Web SYSTEM rows</title>${importMap}<body>
 <script type="module">
-let result;
-try {
+let result, scenario = 'stock client startup';
+const checks = [];
+async function exercise(name, run) {
+  scenario = name;
+  await run();
+  checks.push(name);
+}
+async function verifyRows() {
   await import('/assets/${mains[0]}');
   const originalPath = location.href;
   history.replaceState(null, '', '/api/pi-web/readiness-fixture/');
@@ -354,7 +360,7 @@ try {
   chat.setAttribute('data-codeflare-embedded-vibe', '');
   document.documentElement.setAttribute('data-codeflare-vibe-events', '');
   const { historyBackfill, observeUserRowSpacing, observeHistoryPosition, changeEventsVisibility } = await import('/pi-web-plugins/codeflare-chrome/index.js');
-  for (const width of [390, 800]) await verifyReadingPosition(width);
+  for (const width of [390, 800]) await exercise('reader-' + width, () => verifyReadingPosition(width));
   async function verifyReadingPosition(width) {
     const view = document.createElement('chat-view');
     view.style.cssText = 'width:' + width + 'px;height:420px;--codeflare-ui-scale:' + (width === 390 ? 1.25 : 1);
@@ -463,7 +469,7 @@ try {
       document.documentElement.removeAttribute('data-codeflare-events-hidden');
     }
   }
-  await verifyInterruptedHistory();
+  await exercise('interrupted', verifyInterruptedHistory);
   async function verifyInterruptedHistory() {
     const view = document.createElement('chat-view');
     const text = i => line('user', 'text', 'Paused row ' + i);
@@ -536,8 +542,8 @@ try {
     }
   }
   for (const width of [390, 480]) {
-    await verifyHandsOffHistory(width, true);
-    await verifyHandsOffHistory(width, false);
+    await exercise('hidden-' + width, () => verifyHandsOffHistory(width, true));
+    await exercise('mixed-' + width, () => verifyHandsOffHistory(width, false));
   }
   async function verifyHandsOffHistory(width, hiddenOnly) {
     const view = document.createElement('chat-view');
@@ -592,6 +598,15 @@ try {
         for (let n = 0; n < 20 && !view.loadingMore; n++) await sample();
         if (!view.loadingMore || cursors.length !== i || cursors.at(-1) !== view.messageStart) throw Error('Expected automatic page ' + i);
         await sample(); await sample();
+        if (i === 10) {
+          // Start a reply during the pending request, then grow that same row
+          // as earlier items land. Neither update should move the reader.
+          view.messages = [...view.messages, text(1999), { ...line('assistant', 'text', 'Stationary'), entryId: 'text-2000' }];
+          view.messageEnd += 2;
+          view.messageTotal = view.messageEnd;
+          await view.updateComplete;
+          await sample();
+        }
         const page = [{ ...line('assistant', 'thinking', 'Hidden event'), entryId: 'event-' + i }];
         if (!hiddenOnly && i % 3) page.push(text(1000 + i));
         view.messages = [...page, ...view.messages];
@@ -600,15 +615,15 @@ try {
         await view.updateComplete;
         await sample();
         if (i === 10) {
-          view.messages = [...view.messages, text(2000)];
-          view.messageTotal = ++view.messageEnd;
+          view.messages = [...view.messages.slice(0, -1), text(2000)];
           await view.updateComplete;
           await sample();
         }
       }
       for (let i = 0; i < 4; i++) await sample();
-      if (!scroller.querySelector('article.msg.assistant') || ![...root.querySelectorAll('formatted-text')].some(el => el.text === 'Stationary marker 2000')) {
-        throw Error('Earlier history dropped the late reply');
+      const visibleText = [...scroller.querySelectorAll('article.msg formatted-text')].map(el => el.text);
+      if (visibleText.at(-2) !== 'Stationary marker 1999' || visibleText.at(-1) !== 'Stationary marker 2000') {
+        throw Error('Earlier history dropped or reordered the late prompt and reply');
       }
     } finally {
       enabled = false;
@@ -617,7 +632,16 @@ try {
       document.documentElement.removeAttribute('data-codeflare-events-hidden');
     }
   }
+  scenario = 'sparse history';
   await verifySparseHistoryPaging();
+  if (${qualifying}) {
+    // Reuse the packaged scenarios without testing unrelated dashboard layouts.
+    await exercise('questionnaire-entrance', verifyQuestionnaireEntrance);
+    await exercise('questionnaire-handoff', verifyManualAnswerHandoff);
+    await exercise('questionnaire-dismissal', verifyQuestionnaireDismissal);
+    return;
+  }
+  scenario = 'packaged presentation';
   async function verifySparseHistoryPaging() {
     const view = document.createElement('chat-view');
     view.style.cssText = 'width:390px;height:720px';
@@ -3461,9 +3485,12 @@ try {
     }
   }
   await verifyQuestionnaireDismissal();
-  result = 'pass';
+}
+try {
+  await verifyRows();
+  result = ${qualifying} ? JSON.stringify(checks) : 'pass';
 } catch (error) {
-  result = 'fail: ' + String(error).slice(0, 500);
+  result = 'fail: ' + scenario + ': ' + String(error).slice(0, 500);
 }
 await fetch('/fixture-result', { method: 'POST', body: result });
 </script></body>`;
@@ -3656,7 +3683,7 @@ async function analyticsAssets() {
     <script type="module" src="${base}${entry.fileName}"></script></html>`);
   return files;
 }
-const analyticsFiles = await analyticsAssets();
+const analyticsFiles = qualifying ? new Map() : await analyticsAssets();
 
 let reportResult;
 const browserResult = new Promise(resolve => { reportResult = resolve; });
@@ -4227,7 +4254,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     await send('Emulation.setTouchEmulationEnabled', { enabled: false });
     await send('Emulation.clearDeviceMetricsOverride');
   }
-  await runSeparately('Analytics report layout', () => verifyAnalyticsLayout(page, send), 25_000);
+  if (!qualifying) await runSeparately('Analytics report layout', () => verifyAnalyticsLayout(page, send), 25_000);
   const until = async (label, read, accepts, timeoutMs = 6000) => {
     const expires = Date.now() + timeoutMs;
     let last;
@@ -4419,8 +4446,10 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       }
     } finally { await page(`document.getElementById('hover-check').remove()`); }
   }
-  await verifyClassicTheme(page);
-  await verifyDashboardHover();
+  if (!qualifying) {
+    await verifyClassicTheme(page);
+    await verifyDashboardHover();
+  }
   const activityRoot = "document.querySelector('pi-web-app').shadowRoot.querySelector('conversation-layout').shadowRoot";
   const agentBadge = () => page(`(() => {
     const badge = ${activityRoot}.querySelector('.codeflare-agents');
@@ -5016,6 +5045,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         });
       })()`), Boolean);
       if (width === 1198 || height === 330) {
+        progress.step = `Tasks & Graphs edits at ${width}×${height}`;
         assert.equal(await page(`(async () => {
           const popup = ${todoPanel}, list = popup.lastElementChild, header = popup.firstElementChild;
           const action = header.querySelector('[aria-label="+ New Task"]');
@@ -5049,6 +5079,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           await update('restore', tasks);
           return true;
         })()`), true, 'Live Todo edits, insertions, deletion and shrink preserve the mounted list, reader and focused action');
+        completed.push(`tasks-${width}`);
       }
       if (width === 1198) {
         assert.equal(await page(`(() => {
@@ -5075,6 +5106,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     await send('Emulation.clearDeviceMetricsOverride');
     await afterRender();
   }
+  if (qualifying) return;
   // Combine the stock popup and the deployed parent CSS with a visible restore notice.
   try {
     for (const [width, height, touch] of [[760, 400, true], [390, 400, true], [620, 500, false], [760, 400, false]]) {
@@ -7493,12 +7525,19 @@ try {
         }
       }),
     ]);
-    assert.equal(await runPhase('stock SYSTEM row fixture', () => browserResult), 'pass', 'stock SYSTEM row fixture');
+    const result = await runPhase('stock SYSTEM row fixture', () => browserResult);
+    if (result.startsWith('fail:')) throw new Error(result);
+    if (qualifying) completed.push(...JSON.parse(result));
+    else assert.equal(result, 'pass', 'stock SYSTEM row fixture');
   }, closeBrowser, fixtureStartup);
-  console.log('Stock Chat hides selected transcript, navigation and composer controls and keeps the remaining controls usable');
+  if (!qualifying) console.log('Stock Chat hides selected transcript, navigation and composer controls and keeps the remaining controls usable');
   await runPhase('stock browser interaction checks', runSeparately =>
     verifyStockTranscriptControls(browser, origin, progress, runSeparately));
-  console.log('Stock Chat sends scoped transcript intents for trusted + and history activation, never for passive navigation');
+  if (qualifying) await reportQualification(completed);
+  else console.log('Stock Chat sends scoped transcript intents for trusted + and history activation, never for passive navigation');
+} catch (error) {
+  console.error(`Browser phase: ${progress.step}`);
+  throw error;
 } finally {
   await closeBrowser();
   for (const socket of triageSockets.clients) socket.terminate();
