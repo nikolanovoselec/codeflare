@@ -36,7 +36,7 @@ const bootStyle = (await readFile(new URL('../../web-ui/index.html', import.meta
   .match(/<style id="boot-style">([\s\S]*?)<\/style>/)?.[1];
 assert.ok(bootStyle, 'first-paint loader styles');
 const dashboardCss = await Promise.all(['design-tokens', 'typography', 'icon-button', 'stat-cards', 'session-switcher', 'session-stat-card', 'session-dropdown', 'create-session-dialog', 'github-panel',
-  'operator-dropdown', 'session-limit-popup', 'session-context-menu', 'downloads-disabled-popup', 'terminal-tabs', 'tiling-overlay'].map(file =>
+  'operator-dropdown', 'session-limit-popup', 'session-context-menu', 'downloads-disabled-popup', 'terminal-tabs', 'tiling-overlay', 'settings-panel'].map(file =>
   readFile(new URL(`../../web-ui/src/styles/${file}.css`, import.meta.url), 'utf8')));
 dashboardCss.push(await readFile(new URL('../../web-ui/src/components/admin/AnalyticsFilters.css', import.meta.url), 'utf8'));
 // Exercise the real fitter in Chromium without depending on Node's TS loader.
@@ -2347,6 +2347,22 @@ async function verifyRows() {
       inner.remove();
       shade(outer, switcher);
       root.replaceChildren();
+      for (const name of ['storage-panel-backdrop open', 'settings-backdrop open']) {
+        const portal = add('operator-activity-backdrop');
+        const panel = add('operator-activity-panel operator-activity-panel--portal operator-dropdown');
+        const lower = add(name);
+        lower.style.transition = 'none';
+        shade(portal, panel);
+        if (style(lower).backgroundColor !== 'rgba(0, 0, 0, 0)' || style(lower).pointerEvents !== 'auto') {
+          throw Error(width + ': Operators must replace only the paint of ' + name);
+        }
+        panel.remove();
+        portal.remove();
+        if (style(lower).backgroundColor !== 'rgba(0, 0, 0, 0.5)' || style(lower).opacity !== '1') {
+          throw Error(width + ': missing shade after closing Operators over ' + name);
+        }
+        lower.remove();
+      }
       const operatorLayer = add('operator-activity-backdrop');
       const operators = add('operator-activity-panel operator-activity-panel--portal operator-dropdown');
       shade(operatorLayer, operators);
@@ -4539,7 +4555,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   await verifyPassive('reload');
 
   async function verifyDashboardHover() {
-    const controlCss = await Promise.all(['button', 'onboarding-page', 'configure-step', 'settings-panel'].map(file =>
+    const controlCss = await Promise.all(['button', 'onboarding-page', 'configure-step'].map(file =>
       readFile(new URL(`../../web-ui/src/styles/${file}.css`, import.meta.url), 'utf8')));
     const html = '<!doctype html><style>' + [dashboardReset, ...dashboardCss, ...workspaceCss, ...controlCss].join('\n') + '</style>'
       + '<div class="dashboard dashboard-container" style="display:block">'
