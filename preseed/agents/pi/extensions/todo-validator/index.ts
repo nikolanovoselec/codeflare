@@ -462,7 +462,9 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
         const locations = Array.isArray(data.checkpoint.locations) ? data.checkpoint.locations.slice(0, 24).flatMap(loc => {
           if (!['edit', 'write', 'read'].includes(loc?.kind) || typeof loc.path !== 'string' || !Number.isSafeInteger(loc.line) || loc.line < 1) return [];
           if (loc.limit !== undefined && (!Number.isSafeInteger(loc.limit) || loc.limit < 1)) return [];
-          return [{ kind: loc.kind, path: loc.path, line: loc.line, limit: loc.limit }];
+          // Older read checkpoints recorded only the first requested line.
+          const limit = loc.kind === 'read' && loc.limit === undefined ? 1 : loc.limit;
+          return [{ kind: loc.kind, path: loc.path, line: loc.line, limit }];
         }) : [];
         const operations = Array.isArray(data.checkpoint.operations)
           ? data.checkpoint.operations.filter(op => typeof op === 'string' && delivery.test(op)).slice(0, 10) : [];

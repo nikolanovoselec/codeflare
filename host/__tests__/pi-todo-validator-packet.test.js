@@ -150,6 +150,32 @@ test('REQ-AGENT-347 AC3: a one-line read never sends neighbouring prose after re
   await h.settle(0, true);
 });
 
+test('REQ-AGENT-347 AC3: legacy reads stay on one line after replay and another edit', async t => {
+  const h = await plain(t);
+  writeFileSync(join(h.cwd, 'mixed.md'), 'Private before\nRelevant line\nPrivate after');
+  const journal = 'codeflare:todo-validation';
+  const { checkpoint } = h.manager.getBranch().findLast(e => e.customType === journal && e.data?.checkpoint).data;
+  h.manager.appendCustomEntry(journal, { checkpoint: {
+    ...checkpoint, locations: [{ kind: 'read', path: 'mixed.md', line: 2 }],
+  } });
+  await h.emit('session_compact');
+  await h.file('button.css', 'display: flex', 'edit');
+  await h.call(done);
+  assert.match(h.requests[0].prompt, /Relevant line/);
+  assert.match(h.requests[0].prompt, /display: flex/);
+  assert.doesNotMatch(h.requests[0].prompt, /Private before|Private after/);
+  await h.settle(0, true);
+});
+
+test('REQ-AGENT-347 AC5: a related list cannot replace a missing exact owner', async t => {
+  const h = await plain(t, 'READ FIRST: plan.md\nOwn section: Scope, Constraints\nRelated sections: Scope, Constraints');
+  writeFileSync(join(h.cwd, 'plan.md'), '## Scope\nFirst\n## Constraints\nSecond');
+  await h.file('button.css', 'display: flex');
+  const result = await h.call(done);
+  assert.equal((await h.list())[0].status, 'in_progress');
+  assert.match(result.error, /Validator.*#1.*named plan sections.*retry/i);
+});
+
 test('REQ-AGENT-347 AC5: exact related headings take priority over legacy lists', async t => {
   for (const exact of [true, false]) {
     const h = await plain(t, 'READ FIRST: plan.md\nOwn section: Layout\nRelated sections: Scope, Constraints; Limits');

@@ -149,7 +149,8 @@ function planFor(cwd: string, description: string, sections: unknown, hash: Retu
     const file = readRegular(path, remaining);
     ensure(file, 'Referenced plan is unavailable.');
     remaining -= Buffer.byteLength(file.text);
-    const selected = extract(file.text, [...names], related);
+    // A required owner must match exactly, even when repeated as a related heading.
+    const selected = extract(file.text, [...names], related === owner ? undefined : related);
     for (const [heading, text] of selected) {
       hash.update(JSON.stringify([path, heading, text]));
       plan.push(text.slice(0, 1500));
