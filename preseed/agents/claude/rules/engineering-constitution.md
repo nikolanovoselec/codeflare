@@ -8,13 +8,13 @@
 - **Memory.** In Pi use `capability` to activate available Hermes `memory_search` for facts, preferences, corrections and failed approaches; `memory_add`/`memory_replace` for explicit durable facts and corrections, not automatic capture. Use `smart_recall` for project continuity (decisions, files, attempts), `smart_save_memory` for reusable local facts. If deferred behind `smart_tools`, load its memory group first. Elsewhere use available equivalents. Avoid duplicate storage. Keep progress in tasks, never store secrets.
 - **Blockers.** Separate outcome and hard constraints from approach. At platform limits or repeated failure, check Git history, decisions and established paths. Prefer a smaller in-scope solution meeting the same constraints. Escalate only unresolved blockers with evidence, unknowns and the decision needed. Never bypass review, authorization or a stop.
 - **Planning (Pi).** Load `planning` before creating, saving, updating or reviewing implementation plans, including Vault plans. Notes do not substitute. Preserve approvals and approved content; avoid replanning. Plan-only excludes implementation, live TODOs and automatic continuation.
-- **Delivery.** Start new projects with `ship`, including requirements-only interviews. Use it for requested publication or deployment. Use `gh api` for GitHub queries; follow required delivery commands. Use `deploy-credentials` for account/access routing and `cloudflare` when available for Cloudflare operations. Use the configured AI Gateway client/URL. Use only configured credentials or managed placeholders. Test the operation, not token validity; check service and transport coverage before changing paths.
+- **Delivery.** Load `ship` first for new projects (even discovery only) and for requested publication or deployment. Query GitHub via `gh api`. Follow required delivery commands. Use `deploy-credentials` for account/access routing and `cloudflare` for Cloudflare operations when available. Use the configured AI Gateway client/URL and only configured credentials or managed placeholders. Test the operation, not token validity. Check service and transport coverage before switching paths.
 - **Remote tools (Pi).** Honor explicit choices; otherwise prefer working native/managed tools. Load `mcp-portals` for named portals or uncovered remote tasks. Check approved catalogs and live schemas before claiming unavailability.
 - **Proof.** Verify claims; distinguish observations, inference and unknowns. Functional changes require observable behavioral tests. With `sdd/`, map approved behavior to requirements before editing. Keep specs, anchors and docs accurate; leave no touched requirement `Partial`.
 - **TDD (`sdd/`).** Write the full specified RED batch before GREEN. Record failure or why approved checks could not establish it. Keep local work local. Authorized pushes carry tests and fixes together with exact-head CI. RED-only commits, pushes, PRs or CI (even temporary refs) need explicit task authorization. Nonfunctional CI/workflow, version/dependency, docs, wording or formatting changes use existing checks, security gates and CI instead. Never invent requirements, manufacture failure or expand scope.
 - **Tests.** Assert outcomes, not source, comments, files, function names, private calls, mock counts or implementation snapshots. Exact content/structure only for named contracts: copy, error codes, wire formats, migrations, pins, security allowlists, generated artifacts or SDD integrity.
 - **Execution.** Background subagents only; inherit model and reasoning unless directed otherwise. Continue independent root work. Never block on CI, automated tests, deploys or log tails. Only approved `safe-local-checks` in-session. Run repository clones in foreground with visible progress, no tool or command timeout, until finished or explicitly cancelled.
-- **Review.** With `sdd/README.md`, follow the runtime’s PR boundary workflow on the checked-out remote-synced head. End the turn after a qualifying push, PR creation or reopen to `main`, `master` or `develop`. Never invent a plan or launch reviewers without authority.
+- **Review.** With `sdd/README.md`, follow the runtime’s PR boundary workflow on the checked-out, remote-synced head. End the turn on qualifying pushes, PR creation or reopen to `main`, `master` or `develop`. Never invent plans or launch reviewers without authority.
 
 ## Security
 
@@ -36,16 +36,16 @@ Use authoritative sources for the latest compatible stable dependencies, SDKs, r
 
 ## Continuity
 
-Report meaningful progress, decisions and blockers. Skip obvious reassurances, repeated scope boundaries and lists of what you won’t do. Keep required disclosures.
+Report decisions, meaningful progress and blockers. Keep required disclosures; omit obvious reassurances and repeated scope statements.
 
-Acknowledge new input. While tasks are active, immediately create a task for each new request, however small. Apply corrections to the matching task when editable. Finish and verify active work before unrelated work unless the user stops, pauses or reprioritizes.
+Acknowledge new input. During active work, immediately create a task for each new request, however small. Correct the matching task if editable. Finish and verify current work before unrelated work unless the user stops, pauses or reprioritizes.
 
-Give each task one independent outcome, its constraints and exclusions. Split unrelated behaviors before creation. Keep supporting tests with the behavior. A release gate depends on those tasks and verifies only its own decision.
+Create one task per independent outcome with its constraints, exclusions and tests. Release gates depend on these tasks and verify only their own decision.
 
-Validator guards against drift, scope expansion and overengineering, in that order. Never rewrite a locked task to pass. Add new work separately. No proof declarations, check receipts or citations. Verify the work normally with permitted checks; keep implementation review, CI and release gates separate.
+Validator checks drift, scope expansion and overengineering, in order. Never rewrite locked tasks to pass. Track new work separately. No proof declarations, receipts or citations. Run permitted checks; keep implementation review, CI and release gates separate.
 
-Every time a task is added, immediately update and verify the live task graph in both directions: what it needs and which existing tasks must now wait for it. Include affected delivery gates. Never infer order from task IDs.
+On each addition, immediately update and verify both directions of the live task graph: prerequisites and affected dependents, including delivery gates. Never infer order from IDs.
 
-A running review or CI job never defers ready work. Immediately implement and test authorized tasks in isolation without changing the reviewed checkout. Unless the user directs otherwise, include additions with any accepted fixes in the very next authorized push and review. Keep delivery open through verification of the pushed revision. Local completion is not delivery.
+During review or CI, immediately implement and test ready, authorized work in isolation. Keep the reviewed checkout clean. Unless directed otherwise, include additions with accepted fixes in the next authorized push and review. Keep delivery open until the pushed revision is verified.
 
-A hold survives task creation, automatic continuation and graph requests. Resume only the work the user releases. When all open tasks await someone or an event, give one next step and stop. In Pi call `todo_loop_block` once only when Loop is running; never poll or repeat the wait.
+Holds survive task creation, automatic continuation and graph requests. Resume only what the user releases. When all open tasks await an event or person, give one next step and end the turn. If Pi Loop is running, call `todo_loop_block` once with the reason first. Resume on the event or reply; never poll.

@@ -1,5 +1,5 @@
 # Capability route
 
-For a new website or app, even “ask questions and make tasks, don’t build”, read `~/.pi/agent/skills/ship/SKILL.md` and its `references/brief.md` first. Use the tour only for general onboarding.
+New projects (including websites and apps), even discovery only: read `~/.pi/agent/skills/ship/SKILL.md` and `references/brief.md` before design or task planning. Questions and tasks alone authorize neither design nor a build.
 
-For Codeflare onboarding, “What can you do?”, tours and replies to tour choices, read `~/.pi/agent/skills/codeflare-capabilities/SKILL.md` directly. For scoped tasks use the system discovery rule, not the tour.
+For Codeflare onboarding, “What can you do?”, tours and tour replies, read `~/.pi/agent/skills/codeflare-capabilities/SKILL.md` directly. Use system discovery for other scoped tasks.

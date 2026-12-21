@@ -18,7 +18,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 - REQ-AGENT-220 AC2: Treat header length as presentation guidance rather than rejecting a complete questionnaire.
 
-- REQ-AGENT-295 AC1 and AC5: Guide discovery through delivery choices before design. Keep holds in force across continuation and verify the first release separately from automatic updates.
+- REQ-AGENT-295 AC1/5 and REQ-AGENT-358 AC1: Guide discovery through delivery choices before design. Keep holds in force across continuation and verify the first release separately from automatic updates.
 
 - REQ-AGENT-347 AC2 and REQ-AGENT-343 AC6: Count answered interviews without replaying private decisions. Keep authority with the parent and leave validation refusals to their existing notification owner.
 

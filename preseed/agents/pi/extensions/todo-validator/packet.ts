@@ -210,6 +210,11 @@ export function buildPacket(cwd: string, task: Task, attempt: string, locations:
   if (Array.isArray(old?.files)) for (const path of old.files) {
     if (localPath(path) && !files.has(path) && !refs.has(join(cwd, path))) files.set(path, [{ path, kind: 'file', line: 1 }]);
   }
+  // Reserve room for operation-only activity before excerpts consume the budget.
+  // Only successful observations qualify, never plan references or legacy file hints.
+  const unsampled = new Set(locations.filter(item => item.kind !== 'file' && files.has(item.path)));
+  const activity = () => [...new Set([...operations, ...Array.from(unsampled, item => item.kind)])];
+  packet.operations = activity();
   let remaining = 8 * 1024 * 1024;
   for (const [path, items] of [...files].slice(0, 24)) {
     try {
@@ -222,15 +227,14 @@ export function buildPacket(cwd: string, task: Task, attempt: string, locations:
         const text = excerpt(file.text, item);
         if (!text.trim() || !safeText(text)) continue;
         const sample = { ...item, text };
-        if (size(packet) + size(sample) + 1 <= LIMIT) packet.work.push(sample);
+        if (size(packet) + size(sample) + 1 <= LIMIT) {
+          packet.work.push(sample);
+          unsampled.delete(item);
+        }
       }
     } catch { /* Missing, linked or unsafe hints never grant file access. */ }
   }
-  // A successful file tool can have a valid location but no shareable excerpt
-  // (for example a linked worktree). Never count legacy hints or plan reads.
-  if (!packet.work.length && !operations.length) {
-    packet.operations = [...new Set(locations.filter(item => files.has(item.path)).map(item => item.kind))];
-  }
+  packet.operations = activity();
   ensure(packet.work.length || packet.operations.length,
     'No usable local work was attached. Select this task, perform the work or read the relevant result, then retry completion.');
   const prompt = JSON.stringify(packet);

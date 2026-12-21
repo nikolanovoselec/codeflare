@@ -2,7 +2,7 @@
 
 Require the authorized target, audience, build evidence and `deploy-credentials` Cloudflare prerequisites before any release trigger. Recheck bindings and identity on resume.
 
-**If updates should go live automatically:** Check the existing connection before the first release. For [Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/api-reference/), verify the intended Worker, repository, production branch, Git provider grant and build authorization through supported reads. Git push access alone proves none of these. Don't probe app-only endpoints with personal credentials. Don't expose tokens, enable previews or create credentials without approval.
+**Automation** (only when requested): Check the existing connection before the first release. For [Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/api-reference/), verify the intended Worker, repository, production branch, Git provider grant and build authorization through supported reads. Git push access alone proves none of these. Don't probe app-only endpoints with personal credentials. Don't expose tokens, enable previews or create credentials without approval.
 
 If the GitHub App needs access, surface it early: “To update the site on every push, Cloudflare needs access to this repository. Open Workers & Pages → your Worker → Settings → Builds → Connect and select only this repository.” Use the real names and point to the exact missing step. Don't ask for a secret or repeat the checklist on resume. Continue independent work. Publish once without the connection only when separately authorized.
 

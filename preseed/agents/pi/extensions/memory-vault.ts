@@ -142,18 +142,12 @@ function ensureDirs(paths: MemoryVaultPaths): void {
   mkdirSync(join(paths.vaultRoot, "graphify-out"), { recursive: true });
 }
 
-function isChildSession(ctx: any): boolean {
+function isChildSession(ctx: any, history = () => readSessionHistory(ctx)): boolean {
   try {
     const header = ctx?.sessionManager?.getHeader?.();
     if (header) return isChildSessionHeader(header);
   } catch { /* fall through to persisted header */ }
-  try {
-    const sessionFile = ctx?.sessionManager?.getSessionFile?.();
-    if (!sessionFile || !existsSync(sessionFile)) return false;
-    return isChildSessionFirstLine(readFileSync(sessionFile, "utf8").split("\n", 1)[0]);
-  } catch {
-    return false;
-  }
+  return isChildSessionFirstLine(history().split("\n", 1)[0]);
 }
 
 function counterPath(paths: MemoryVaultPaths, session: string): string {
@@ -328,13 +322,17 @@ function damagedVaultOwner(paths: MemoryVaultPaths, pointer: ActiveExtractionReq
   return { pointer, request: owner, executionPath, damagedSnapshot: JSON.stringify(snapshot) };
 }
 
-function readSessionEntries(ctx: any): any[] {
+function readSessionHistory(ctx: any): string {
   try {
     const sessionFile = ctx?.sessionManager?.getSessionFile?.();
-    return sessionFile && existsSync(sessionFile) ? parseSessionEntries(readFileSync(sessionFile, "utf8")) : [];
+    return sessionFile ? readFileSync(sessionFile, "utf8") : "";
   } catch {
-    return [];
+    return "";
   }
+}
+
+function readSessionEntries(ctx: any): any[] {
+  return parseSessionEntries(readSessionHistory(ctx));
 }
 
 function sessionMessages(entries: any[]): any[] {
@@ -1333,9 +1331,11 @@ export function registerMemoryVault(pi: MemoryVaultPi, dependencies: MemoryVault
   pi.on("before_agent_start", (event, ctx) => reconcileEligibility(ctx, String(event?.prompt ?? "")));
 
   const advanceExtraction = (ctx: any) => {
-    if (isChildSession(ctx)) return;
+    // Only the persisted-header fallback needs the history before the child guard.
+    let persisted: string | undefined;
+    if (isChildSession(ctx, () => (persisted = readSessionHistory(ctx)))) return;
     ensureDirs(paths);
-    const entries = readSessionEntries(ctx);
+    const entries = parseSessionEntries(persisted ?? readSessionHistory(ctx));
     const session = sessionId(ctx);
     const beforeTranslation = translatedCapture ? committedMemoryProgress(paths, session) : undefined;
     const translatedSuccess = finalizeMemorySuccess(paths, dependencies, entries, session, translatedCapture);

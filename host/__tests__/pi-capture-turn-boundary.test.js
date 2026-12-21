@@ -116,7 +116,8 @@ for (const [label, timezone, expected] of [
   });
 }
 
-test('REQ-MEM-002 AC7: a completion boundary reads long history once and the next boundary sees new prompts',
+for (const source of ['native', 'absent', 'empty', 'throwing', 'child']) {
+  test(`REQ-MEM-002 AC7: a completion boundary reads long history once and the next boundary sees new prompts (${source})`,
   { skip: !fs.existsSync('/proc/self/io') }, async t => {
     const { registerMemoryVault } = await importPiExtension('memory-vault');
     const root = fs.mkdtempSync(join(tmpdir(), 'capture-io-'));
@@ -130,11 +131,16 @@ test('REQ-MEM-002 AC7: a completion boundary reads long history once and the nex
     fs.writeFileSync(paths.memoryPromptFile, 'Capture');
     fs.writeFileSync(paths.vaultPromptFile, 'Extract');
     const header = { type: 'session', version: 3, id: 'snapshot' };
+    if (source === 'child') header.parentSession = '/tmp/parent.jsonl';
     const file = join(root, 'session.jsonl');
     const prompt = n => ({ type: 'message', id: `u${n}`, message: { role: 'user', content: `Prompt ${n}` } });
     fs.writeFileSync(file, jsonl([header, prompt(1), { type: 'message', message: { role: 'toolResult', content: 'a'.repeat(1024 * 1024) } }]));
     const handlers = new Map();
-    const ctx = { sessionManager: { getSessionId: () => header.id, getSessionFile: () => file, getHeader: () => header } };
+    const sessionManager = { getSessionId: () => header.id, getSessionFile: () => file };
+    if (source === 'native') sessionManager.getHeader = () => header;
+    if (source === 'empty') sessionManager.getHeader = () => undefined;
+    if (source === 'throwing') sessionManager.getHeader = () => { throw new Error('unavailable'); };
+    const ctx = { sessionManager };
     registerMemoryVault({ on(name, fn) { handlers.set(name, fn); }, events: { emit() {} }, sendMessage() {},
       getActiveTools: () => [], getAllTools: () => [], setActiveTools() {} }, { paths, now: Date.now, randomUUID: () => '00000000-0000-4000-8000-000000000001' });
     const emit = (name, event = {}) => handlers.get(name)?.(event, ctx);
@@ -151,8 +157,13 @@ test('REQ-MEM-002 AC7: a completion boundary reads long history once and the nex
     assert.equal(fs.existsSync(pointer), false);
     fs.appendFileSync(file, jsonl(Array.from({ length: 20 }, (_, i) => prompt(i + 2))));
     emit('agent_settled');
+    if (source === 'child') {
+      assert.equal(fs.existsSync(paths.memoryCounterDir), false);
+      return;
+    }
     const { requestId } = JSON.parse(fs.readFileSync(pointer, 'utf8'));
     const capture = JSON.parse(fs.readFileSync(join(paths.cacheDir, `memory-capture.snapshot.${requestId}.vars`), 'utf8'));
     assert.equal(capture.promptCount, 21);
     assert.match(capture.transcript, /Prompt 21/);
   });
+}
