@@ -837,6 +837,33 @@ describe('Storage Upload Routes / REQ-STOR-008 (file upload via direct-to-R2 PUT
   // ── Storage-stats cache invalidation ────────────────────────────
 
   describe('storage-stats cache invalidation', () => {
+    it('REQ-STOR-014 AC3: transient cache throttling preserves the committed upload', async () => {
+      const app = createApp();
+      const key = 'workspace/file.ts';
+      const stats = 'storage-stats:test-bucket';
+      mockKV._set(stats, { totalFiles: 0, folderTotals: {} });
+      // A repeated PUT would overwrite a newer version saved during the throttle.
+      let stored = '';
+      mockFetch.mockImplementation(async (_url: string, init: RequestInit) => {
+        stored = await new Response(init.body).text();
+        return new Response(null, { status: 200 });
+      });
+      mockKV.delete.mockImplementationOnce(async () => {
+        if (stored === 'hello') stored = 'newer version';
+        throw new Error('KV DELETE failed: 429 Too Many Requests');
+      });
+
+      const res = await app.request('/upload', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key, content: btoa('hello') }),
+      });
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ key, size: 5 });
+      expect(stored).toBe('newer version');
+      expect(mockKV._store.has(stats)).toBe(false);
+    });
+
     it('invalidates KV cache after successful simple upload', async () => {
       const app = createApp();
       mockFetch.mockResolvedValueOnce(new Response('', { status: 200 }));
@@ -852,22 +879,39 @@ describe('Storage Upload Routes / REQ-STOR-008 (file upload via direct-to-R2 PUT
     });
 
     it('invalidates KV cache after successful multipart complete', async () => {
-      seedManagedUpload('workspace/large.zip', 'uid');
+      const key = 'workspace/large.zip';
+      const stats = 'storage-stats:test-bucket';
+      seedManagedUpload(key, 'uid');
       const app = createApp();
-      mockFetch.mockResolvedValueOnce(new Response('<CompleteMultipartUploadResult><ETag>"abc"</ETag></CompleteMultipartUploadResult>', { status: 200 }));
+      mockKV._set(stats, { totalFiles: 0, folderTotals: { 'workspace/': { count: 0, sizeBytes: 0 } } });
+      // Completion consumes the upload ID. Only the stats delete can be retried.
+      const uploads = new Map([['uid', 'archive data']]);
+      const objects = new Map<string, string>();
+      mockFetch.mockImplementation(async (url: string) => {
+        const { pathname, searchParams } = new URL(url);
+        const id = searchParams.get('uploadId') ?? '';
+        const data = uploads.get(id);
+        if (!data) return new Response('<Error><Code>NoSuchUpload</Code></Error>', { status: 404 });
+        uploads.delete(id);
+        objects.set(pathname, data);
+        return new Response('<CompleteMultipartUploadResult><ETag>"abc"</ETag></CompleteMultipartUploadResult>');
+      });
+      mockKV.delete.mockRejectedValueOnce(new Error('KV DELETE failed: 429 Too Many Requests'));
 
       const res = await app.request('/upload/complete', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          key: 'workspace/large.zip',
+          key,
           uploadId: 'uid',
           parts: [{ partNumber: 1, etag: 'a' }],
         }),
       });
 
       expect(res.status).toBe(200);
-      expect(mockKV.delete).toHaveBeenCalledWith('storage-stats:test-bucket');
+      expect(await res.json()).toEqual({ key });
+      expect(objects.get(`/test-bucket/${key}`)).toBe('archive data');
+      expect(mockKV._store.has(stats)).toBe(false);
     });
 
     it('does not invalidate cache when simple upload fails', async () => {

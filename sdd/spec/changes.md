@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-21
 
+- REQ-STOR-014 AC3: Recover from a transient stats-cache throttle after an upload without writing the file again.
+
 - REQ-OPS-020: Require completed mounted Chromium checks against the prepared Pi Web candidate, not just compatible patch sites. Dependabot still owns the pin.
 
 - REQ-AGENT-275 AC1, 287 AC1 and 305 AC6: Share the existing transcript readiness event between startup and compact sizing. Style Files Open through the registered viewer stylesheet.
