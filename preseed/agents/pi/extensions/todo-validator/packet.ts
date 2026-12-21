@@ -185,7 +185,13 @@ function excerpt(text: string, { line, limit }: Focus) {
   return limit === undefined ? sample : sample.split('\n').slice(0, limit).join('\n');
 }
 
-export function buildPacket(cwd: string, task: Task, attempt: string, locations: Focus[], dependencies: Task[], acceptedDependencyIds: number[], operations: string[]) {
+type Activity = { locations?: Focus[]; operations?: string[] } | Packet;
+
+export function buildPacket(cwd: string, task: Task, attempt: string, source: Activity, dependencies: Task[], acceptedDependencyIds: number[]) {
+  // At settlement, only the original samples can authorize a file recheck.
+  const rechecking = 'work' in source;
+  const locations: Focus[] = rechecking ? source.work : source.locations ?? [];
+  const operations = source.operations ?? [];
   const { id, subject, description = '' } = task;
   // Retain already-authored intent, never legacy check commands, results or arbitrary metadata.
   const old = task.metadata?.validation as { criteria?: unknown; files?: unknown; sections?: unknown } | undefined;
@@ -207,7 +213,7 @@ export function buildPacket(cwd: string, task: Task, attempt: string, locations:
     samples.push(item);
     files.set(item.path, samples);
   }
-  if (Array.isArray(old?.files)) for (const path of old.files) {
+  if (!rechecking && Array.isArray(old?.files)) for (const path of old.files) {
     if (localPath(path) && !files.has(path) && !refs.has(join(cwd, path))) files.set(path, [{ path, kind: 'file', line: 1 }]);
   }
   // Reserve room for operation-only activity before excerpts consume the budget.
@@ -222,9 +228,9 @@ export function buildPacket(cwd: string, task: Task, attempt: string, locations:
       const file = readRegular(join(cwd, path), Math.min(remaining, 4 * 1024 * 1024));
       if (!file) continue;
       remaining -= Buffer.byteLength(file.text);
-      hash.update(JSON.stringify([path, identity, file.mode])).update(file.text);
       // A focused excerpt can start below a sensitive assignment's label.
       if (!safeText(file.text)) continue;
+      const before = packet.work.length;
       for (const item of items) {
         const text = excerpt(file.text, item);
         if (!text.trim() || !safeText(text)) continue;
@@ -234,6 +240,7 @@ export function buildPacket(cwd: string, task: Task, attempt: string, locations:
           unsampled.delete(item);
         }
       }
+      if (packet.work.length > before) hash.update(JSON.stringify([path, identity, file.mode])).update(file.text);
     } catch { /* Missing, linked or unsafe hints never grant file access. */ }
   }
   packet.operations = activity();

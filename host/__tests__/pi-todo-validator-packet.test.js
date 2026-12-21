@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { linkSync, symlinkSync, writeFileSync } from 'node:fs';
+import { linkSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { done, fixture } from '../__fixtures__/pi-todo-validator.mjs';
@@ -82,10 +82,28 @@ for (const kind of ['read', 'edit']) {
     await h.call(done);
     assert.doesNotMatch(h.requests[0].prompt, /settings\.ts|SYNTHETIC_VALUE/);
     assert.deepEqual(h.packet(0).operations, [kind]);
+    const path = join(h.cwd, 'settings.ts');
+    writeFileSync(path, 'const password =\n  "ROTATED_VALUE";');
+    utimesSync(path, 1, 2);
     await h.settle(0, true);
+    assert.equal(statSync(path).atimeMs, 1000, 'settlement must not reread excluded content');
     assert.equal((await h.list())[0].status, 'completed');
   });
 }
+
+test('REQ-AGENT-347 AC3: legacy hints cannot reintroduce a rejected file at settlement', async t => {
+  const h = await fixture(t);
+  await h.control('resume');
+  await h.call({ action: 'create', subject: 'Layout', metadata: { validation: { files: ['settings.ts', 'result.md'] } } });
+  await h.call({ ...done, status: 'in_progress' });
+  await h.file('settings.ts', 'const password =\n  "SYNTHETIC_VALUE";', 'edit', 2);
+  await h.call(done);
+  assert.deepEqual(h.packet(0).operations, ['edit']);
+  assert.deepEqual(h.packet(0).work.map(item => item.path), ['result.md']);
+  writeFileSync(join(h.cwd, 'settings.ts'), 'Now public');
+  await h.settle(0, true);
+  assert.equal((await h.list())[0].status, 'completed');
+});
 
 test('REQ-AGENT-341 AC3: a focused read shows current shell-written work, never tool claims', async t => {
   const h = await plain(t);

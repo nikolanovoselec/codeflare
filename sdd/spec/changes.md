@@ -6,7 +6,9 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-21
 
-- REQ-AGENT-347 AC3 and REQ-AGENT-353 AC2: Screen files before sampling focused lines and discard prior activity on full reset, even when the new task reuses the same ID and definition.
+- REQ-AGENT-347 AC3: Screen files before sampling focused lines. When a verdict arrives, recheck sampled work without reopening or comparing rejected files.
+
+- REQ-AGENT-353 AC2: Discard prior activity on full reset, even when the new task reuses the same ID and definition.
 
 - REQ-AGENT-339 AC3: Install Classic’s prompt counter on the CLI main thread only. Code Mode workers inherit the preload but have no CLI script path.
 

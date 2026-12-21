@@ -196,7 +196,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     if (accepted || gap) {
       let unchanged = false;
       try {
-        unchanged = submission(task, tasks, packet.attempt).version === job.workVersion
+        unchanged = submission(task, tasks, packet.attempt, packet).version === job.workVersion
           && job.dependencies.every(t => digest(tasks.find(d => d.id === t.id) ?? null) === digest(t));
       } catch { /* The current assignment is no longer available. */ }
       if (!unchanged) {
@@ -323,12 +323,12 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     }
   }
 
-  function submission(task: Task, tasks: Task[], attempt: string) {
+  function submission(task: Task, tasks: Task[], attempt: string, previous?: Packet) {
     const dependencies = tasks.filter(t => task.blockedBy?.includes(t.id));
     const accepted = dependencies.filter(t => t.status === 'completed'
       && results.get(t.id)?.validation === 'accepted' && versions.get(t.id) === digest(t)).map(t => t.id);
-    const { locations = [], operations = [] } = checkpoints.get(task.id) ?? {};
-    return { dependencies, ...buildPacket(cwd, task, attempt, locations, dependencies, accepted, operations) };
+    const activity = previous ?? checkpoints.get(task.id) ?? {};
+    return { dependencies, ...buildPacket(cwd, task, attempt, activity, dependencies, accepted) };
   }
 
   function taskPolicy(input: Record<string, unknown>, callId: string, nested: boolean) {
