@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-21
 
+- REQ-AGENT-200 AC1: Keep progress updates focused on what changed or needs a decision. Omit routine reassurances while retaining required disclosures.
+
 - REQ-AGENT-341, 344, 347–349, 351–353 and 356: Replace the evidence review with a bounded intent check for drift, scope expansion and overengineering. Keep task locks and native session safeguards. Leave correctness and delivery to their existing gates.
 
 - REQ-AGENT-348: Separate independently reviewable outcomes before creating tasks. A release gate checks its own decision after its prerequisites pass.

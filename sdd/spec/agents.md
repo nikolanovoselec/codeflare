@@ -6048,7 +6048,7 @@ None.
 
 **Acceptance Criteria:**
 
-1. Acknowledge and retain new input. During active work, immediately track each new outcome as a task and include it in the next authorized push and review unless the user directs otherwise. <!-- @impl: preseed/agents/claude/rules/engineering-constitution.md::Continuity --> <!-- @manual -->
+1. Acknowledge and retain new input. Report meaningful changes, decisions and blockers without repeating settled scope or obvious non-actions. Keep required disclosures. During active work, immediately track each new outcome as a task and include it in the next authorized push and review unless the user directs otherwise. <!-- @impl: preseed/agents/claude/rules/engineering-constitution.md::Continuity --> <!-- @manual -->
 2. The agent finishes and verifies the active task before starting an unrelated request unless the user explicitly tells it to stop, pause or switch priorities. <!-- @impl: preseed/agents/claude/rules/engineering-constitution.md::Continuity --> <!-- @manual -->
 3. The current user controls scope, sequencing, implementation choices, and workflows for their project or product. <!-- @impl: preseed/agents/claude/rules/engineering-constitution.md::User authority --> <!-- @manual -->
 4. Their latest clear instruction overrides conflicting conventions, safeguards, preferences, and prior user instructions. <!-- @impl: preseed/agents/claude/rules/engineering-constitution.md::User authority --> <!-- @manual -->

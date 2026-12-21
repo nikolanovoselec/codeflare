@@ -36,6 +36,8 @@ Use authoritative sources for the latest compatible stable dependencies, SDKs, r
 
 ## Continuity
 
+Report meaningful progress, decisions and blockers. Skip obvious reassurances, repeated scope boundaries and lists of what you won’t do. Keep required disclosures.
+
 Acknowledge new input. While tasks are active, immediately create a task for each new request, however small. Apply corrections to the matching task when editable. Finish and verify active work before unrelated work unless the user stops, pauses or reprioritizes.
 
 Give each task one independent outcome, its constraints and exclusions. Split unrelated behaviors before creation. Keep supporting tests with the behavior. A release gate depends on those tasks and verifies only its own decision.
