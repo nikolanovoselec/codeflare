@@ -35,3 +35,9 @@ Existing flat semantic cache entries remain readable; new entries are sharded by
 ## Graphify 0.9.131 compatibility
 
 [Graphify 0.9.131](https://github.com/Graphify-Labs/graphify/releases/tag/v0.9.131) advances the AST cache schema from 67 to 68. The next explicitly authorized refresh may change Objective-C, Kotlin, Java and C++ edges. Do not clear caches or rebuild graphs just to adopt the pin.
+
+## Graphify 0.9.132 compatibility
+
+[Graphify 0.9.132](https://github.com/Graphify-Labs/graphify/releases/tag/v0.9.132) advances the AST cache schema from 68 to 70. The next authorized refresh may re-extract Go, Kotlin, PHP, Python and Markdown. Do not clear caches or rebuild just for the upgrade.
+
+Compound names can rank differently in queries. `god_nodes` excludes documents, papers and images. If `def` or `outline` warns of partial extraction, check the source before concluding a symbol is absent.
