@@ -343,11 +343,11 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     }
     if (action === 'update' && (Object.keys(input).some(k => !['action', 'id', 'status', 'activeForm'].includes(k))
       || (task?.status === 'completed' && input.activeForm !== undefined))) {
-      return 'Task modification is disabled by Codeflare policy while Validator is active. Keep the original intent. Add new work separately.';
+      return 'Codeflare policy: Validator locked this task. For a requested change, stop. Do not queue a replacement. Ask the user to run /validator pause.';
     }
     if (action === 'delete' || action === 'clear' || status === 'deleted') {
       const allowed = action === 'clear' ? tasks.every(t => t.status === 'deleted' || canDelete(t)) : task && canDelete(task);
-      if (!allowed) return 'Deletion blocked by Codeflare policy. Only completed tasks that passed Validator or never required validation can be deleted.';
+      if (!allowed) return 'Deletion blocked by Codeflare policy while Validator is active. Only completed tasks that passed or never required validation qualify. For a requested reset, ask the user to run /validator pause.';
       return;
     }
     if (typeof id === 'number' && (status === 'in_progress' || status === 'completed' || input.activeForm !== undefined)) {
@@ -494,7 +494,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     hint(systemPrompt: string) {
       if (ready !== available()) activate();
       if (enabled && ready) return {
-        systemPrompt: systemPrompt + '\nValidator checks task intent, scope expansion and overengineering, not implementation quality. Keep one outcome per task. No evidence declarations. Definitions are locked; add work separately and prerequisites via standalone addBlockedBy. Verify the outcome normally. Do not reread private files for Validator. Complete one task at a time. Fix concrete deviations on that task before advancing.',
+        systemPrompt: systemPrompt + '\nValidator checks task intent, scope expansion and overengineering, not implementation quality. Keep one outcome per task. No evidence declarations. Definitions are locked. Add only independent work separately. For a requested replacement, stop and ask for /validator pause first. Add prerequisites via standalone addBlockedBy. Verify the outcome normally. Do not reread private files for Validator. Complete one task at a time. Fix concrete deviations on that task before advancing.',
       };
     },
     control(args: string) {

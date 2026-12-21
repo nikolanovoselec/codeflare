@@ -6,6 +6,10 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-21
 
+- REQ-AGENT-353 AC2: Distinguish an explicit all-task reset with Validator off from completed-only cleanup and active Validator restrictions.
+
+- REQ-AGENT-348 AC1: Stop at a locked correction instead of adding a replacement while the original is still pending.
+
 - REQ-AGENT-302 AC1: Todo Loop reminders tell the agent to wait once for human input, approval or an external event, not just for reviews and CI.
 
 - REQ-AGENT-297 AC4: Keep a newly opened Vibe question visible and its draft intact when an older answer receipt or a streaming status omits the dialog list.

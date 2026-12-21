@@ -10,13 +10,13 @@ Provides the **`todo`** tool: create / update / list / get / delete / clear task
 
 ## Cleanup
 
-Treat cleanup as list maintenance, not a new task. Use native `todo` only. List all current tasks first. Delete only requested completions that passed Validator or never required it. Leave uncertain or pending verdicts alone.
+Cleanup is list maintenance, not a new task. Use native `todo list` first. Check current Validator state, not past verdicts. Only **active** Validator restricts deletion to completed tasks that passed or never required validation. Never pause it yourself or mark unfinished work complete for cleanup.
 
-- One named task: `delete` by ID.
-- Bulk request: use one native operation only if its live schema covers exactly the requested set. `tasks[]` is for creation. `clear` resets the whole list, including IDs and tombstones; use it alone only for an authorized reset when every remaining task qualifies.
-- If no safe bulk action exists, leave the list unchanged and say why once. Never substitute Code Mode, scripts, parallel calls or repeated deletes.
+- **Delete all tasks:** call `clear` once, alone. It resets the entire list, IDs and tombstones. With Validator paused or disabled, pending and in-progress tasks are included. With Validator active, every live task must qualify. If blocked, leave the list intact and ask once for `/validator pause`.
+- **Delete completed tasks:** preserve open tasks. Never use `clear` for a subset. For a bulk request, use one native operation only if it covers exactly the requested set. `tasks[]` creates tasks; it cannot delete them.
+- **One task:** use `delete` by ID, subject to the active restrictions above.
 
-After a change, list again and verify the remaining tasks and dependencies.
+If no exact bulk action exists, leave the list unchanged and explain once. Never substitute scripts, Code Mode, parallel calls or repeated deletes. After any change, run `todo list` again to verify the result and remaining dependencies.
 
 ## When to use
 
@@ -78,9 +78,13 @@ Example: if fix #34 must ship with release #32, update #32 with `addBlockedBy: [
 
 Track the requested work, not the message. “Why did CI fail?” needs an answer, not a Todo. “Explain the failure and fix it” adds only the fix. “Investigate the intermittent failure” is a task. During active work, record each new deliverable immediately, even a one-line fix.
 
-For corrections, read the matching task with `todo get`. Edit that ID only while Validator is paused. If locked, add a follow-up only for changed work, not a clarification of the existing scope. Apply verified questionnaire answers, automatic or manual, without reconfirming. Keep automatic provenance. Continue the current task unless the user changes priority. Do not restart unrelated work.
+For a correction or replacement, read the original with `todo get`. Correct the same ID when editable. If the user requests removal, verify it in `todo list` before creating a replacement. Recheck affected dependencies. Only independent additions or changes after acceptance need a follow-up.
 
-For “execute all open tasks”, use `todo list` at handoffs and before finishing. Include additions and reopened work. Respect scope, dependencies and stops. After acceptance, use a follow-up task for changes.
+If the original is locked or the change fails, stop. Report the ID and actual status. For a Validator lock, ask the user to run `/validator pause` and wait for confirmation. Never queue a substitute, mark undone work complete, or treat a chat promise as cancellation. After unlock, apply and verify the requested change before resuming work.
+
+Apply verified questionnaire answers, automatic or manual, without reconfirming. Keep automatic provenance. Continue the current task unless the user changes priority. Do not restart unrelated work.
+
+For “execute all open tasks”, use `todo list` at handoffs and before finishing. Include additions and reopened work. Respect scope, dependencies and stops.
 
 Immediately implement and test ready, authorized tasks in isolation while review or CI runs. Keep the reviewed checkout clean through triage and acknowledgement. A detached worktree lets you work on the same revision without changing the reviewed files. Block only when nothing can proceed.
 

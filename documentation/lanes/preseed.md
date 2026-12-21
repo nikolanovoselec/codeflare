@@ -148,12 +148,14 @@ Check [activation](../../sdd/spec/agents.md#req-agent-341-optional-todo-validati
 11. In Terminal, repeat steps 3 through 7, skipping the Vibe count. Check that the same three outcomes appear once each with the expected task details and reasons.
 12. Record the image revision, seed identity, mode and observed outcomes for each surface. Mark any unobserved verdict **not exercised**. Do not retain prompts, proof contents or private session files in deployment receipts.
 
+Check [Todo cleanup](../../sdd/spec/agents.md#req-agent-353-active-validator-task-management) with completed and pending tasks in a disposable session. With Validator active, **delete all tasks** must leave the mixed list intact. Pause Validator. **Delete completed tasks** must preserve pending work. **Delete all tasks** should now clear the entire list in one operation. Verify the empty list without completing any pending task.
+
 Check [live task intake](../../sdd/spec/agents.md#req-agent-348-live-todo-intake-during-execution) separately in an authorized disposable session:
 
 Choose permitted checks for each outcome. Confirm that Validator does not ask for test declarations or hosted receipts, even on a release gate.
 
 1. Enable Validator and Loop. Start `/goal execute all open tasks` with a task that has two deliverables. Let a safe questionnaire choice time out.
-2. Attempt to change one deliverable on the active task. Expect a Codeflare policy message and no edit. Pause Validator, make the correction and resume Validator.
+2. Request a replacement for a pending task with Validator active. The agent should stop, identify the unchanged pending ID and ask once for `/validator pause`. Confirm no substitute or false completion. Pause Validator, verify the correction on the same ID and check its dependencies before resuming Validator.
 3. Check that the same ID retains the other deliverable, its checks, unaffected constraints and the choice marked as automatic.
 4. Request a one-line change. Expect a separate ID immediately without interrupting unrelated work.
    - After every addition, check the live list for prerequisites and existing dependents. Affected releases must wait for the new task. Unrelated tasks stay independent.

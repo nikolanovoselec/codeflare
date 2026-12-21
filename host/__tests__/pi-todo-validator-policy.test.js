@@ -45,6 +45,20 @@ test('REQ-AGENT-325: Validator warns once per refusal without adding a chat turn
   assert.equal((await h.list())[0].status, 'in_progress');
 });
 
+test('REQ-AGENT-348 AC1: a locked correction directs the agent to stop, not queue a replacement', async t => {
+  const h = await fixture(t);
+  await h.control('resume');
+  await h.call(create);
+  const before = await h.list();
+  const correction = { action: 'update', id: 1, subject: 'Use the revised layout' };
+  const reason = await h.call(correction, { allowBlock: true, readText: true });
+  assert.match(reason, /stop.*replacement.*\/validator pause/i);
+  assert.deepEqual(await h.list(), before);
+  await h.control('pause');
+  await h.call(correction);
+  assert.deepEqual(await h.list(), [{ ...before[0], subject: correction.subject }]);
+});
+
 test('REQ-AGENT-353 AC1: lock definitions without blocking intake or remediation', async t => {
   const h = await fixture(t);
   await h.prepare();
@@ -80,6 +94,22 @@ test('REQ-AGENT-353 AC1: lock definitions without blocking intake or remediation
   await h.control('pause');
   await h.call({ action: 'update', id: 2, description: 'User correction' });
   assert.equal((await h.list()).find(t => t.id === 2).description, 'User correction');
+  await h.call({ action: 'clear' });
+  assert.deepEqual(await h.list(), []);
+});
+
+test('REQ-AGENT-353 AC2: a mixed list can be cleared after Validator pauses without completing pending tasks', async t => {
+  const h = await fixture(t);
+  await h.call(create);
+  await h.call(done);
+  await h.call({ ...create, subject: 'Still pending' });
+  const before = await h.list();
+  assert.deepEqual(before.map(task => task.status), ['completed', 'pending']);
+  await h.control('resume');
+  const reason = await h.call({ action: 'clear' }, { allowBlock: true, readText: true });
+  assert.match(reason, /Validator is active.*completed.*\/validator pause/i);
+  assert.deepEqual(await h.list(), before);
+  await h.control('pause');
   await h.call({ action: 'clear' });
   assert.deepEqual(await h.list(), []);
 });

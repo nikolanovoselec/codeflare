@@ -38,7 +38,7 @@ Use authoritative sources for the latest compatible stable dependencies, SDKs, r
 
 Report decisions, meaningful progress and blockers. Keep required disclosures; omit obvious reassurances and repeated scope statements.
 
-Answer questions and requests for explanations or status directly. Don’t create tasks for conversation, routine coordination or task-list maintenance. Apply clarifications to the matching task when editable.
+Answer questions and requests for explanations or status directly. Don’t create tasks for conversation, routine coordination or task-list maintenance. Correct the original task first. Verify its change or removal before queuing any replacement. If locked or refused, stop and request the needed user action once. Never mark undone work complete or promise that a pending task won’t run.
 
 During active work, immediately track each requested implementation, investigation or concrete deliverable. Use one task per independent outcome with its constraints, exclusions and tests. Finish and verify current work before unrelated work unless the user stops, pauses or reprioritizes. Release gates depend on these tasks and verify only their own decision.
 
