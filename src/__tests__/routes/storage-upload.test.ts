@@ -879,22 +879,39 @@ describe('Storage Upload Routes / REQ-STOR-008 (file upload via direct-to-R2 PUT
     });
 
     it('invalidates KV cache after successful multipart complete', async () => {
-      seedManagedUpload('workspace/large.zip', 'uid');
+      const key = 'workspace/large.zip';
+      const stats = 'storage-stats:test-bucket';
+      seedManagedUpload(key, 'uid');
       const app = createApp();
-      mockFetch.mockResolvedValueOnce(new Response('<CompleteMultipartUploadResult><ETag>"abc"</ETag></CompleteMultipartUploadResult>', { status: 200 }));
+      mockKV._set(stats, { totalFiles: 0, folderTotals: { 'workspace/': { count: 0, sizeBytes: 0 } } });
+      // Completion consumes the upload ID. Only the stats delete can be retried.
+      const uploads = new Map([['uid', 'archive data']]);
+      const objects = new Map<string, string>();
+      mockFetch.mockImplementation(async (url: string) => {
+        const { pathname, searchParams } = new URL(url);
+        const id = searchParams.get('uploadId') ?? '';
+        const data = uploads.get(id);
+        if (!data) return new Response('<Error><Code>NoSuchUpload</Code></Error>', { status: 404 });
+        uploads.delete(id);
+        objects.set(pathname, data);
+        return new Response('<CompleteMultipartUploadResult><ETag>"abc"</ETag></CompleteMultipartUploadResult>');
+      });
+      mockKV.delete.mockRejectedValueOnce(new Error('KV DELETE failed: 429 Too Many Requests'));
 
       const res = await app.request('/upload/complete', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          key: 'workspace/large.zip',
+          key,
           uploadId: 'uid',
           parts: [{ partNumber: 1, etag: 'a' }],
         }),
       });
 
       expect(res.status).toBe(200);
-      expect(mockKV.delete).toHaveBeenCalledWith('storage-stats:test-bucket');
+      expect(await res.json()).toEqual({ key });
+      expect(objects.get(`/test-bucket/${key}`)).toBe('archive data');
+      expect(mockKV._store.has(stats)).toBe(false);
     });
 
     it('does not invalidate cache when simple upload fails', async () => {
