@@ -109,20 +109,20 @@ function pinnedScrollOwner() {
   return runInNewContext(bundle.slice(start, end) + ';R9', {}, { timeout: 500 });
 }
 if (existsSync(assets)) {
-  test('REQ-AGENT-326 AC5: embedded plugin and installed Pi Web scroll owner honor input, live turns, navigation and disposal', async t => {
+  test('REQ-AGENT-357 AC1: embedded plugin and installed Pi Web scroll owner honor input, live turns, navigation and disposal', async t => {
     const Native = pinnedScrollOwner();
     // Label the comparison with the current reading contracts; the assertions
     // below measure browser behavior and are independent of their wording.
     const spec = new URL('../../sdd/spec/agents.md', import.meta.url);
     if (existsSync(spec)) {
       const sections = readFileSync(spec, 'utf8').split('### REQ-AGENT-');
-      for (const [id, ac] of [[292, 6], [326, 5], [326, 6], [325, 1]]) {
+      for (const [id, ac] of [[292, 6], [357, 1], [357, 2], [325, 1]]) {
         const section = sections.find(text => text.startsWith(`${id}:`));
         const clause = section?.split('\n').find(line => line.startsWith(`${ac}. `));
         if (clause) t.diagnostic(`REQ-AGENT-${id} AC${clause.split('<!--')[0].trim()}`);
       }
     }
-    // REQ-AGENT-326 AC5. Removing just the microtask (synchronous commit)
+    // REQ-AGENT-357 AC1. Removing just the microtask (synchronous commit)
     // moved the 390px mounted landmark 24.375px before Lit children settled.
     // Individual removals on 1.202612.4: no native flush or no fractional
     // carry each drifted 1.3125px by page 3; no follow left an 80px gap;
@@ -964,7 +964,7 @@ async function checkReprojection(original, next, slot, added, rawCount = 100) {
 const textRow = (text, role = 'user') => ({ role, parts: [{ type: 'text', text }] });
 const turn = answer => [textRow('prompt'), textRow(answer, 'assistant')];
 
-test('REQ-AGENT-326 AC5: an earlier page keeps the later text segment of a split assistant stream in view', async () => {
+test('REQ-AGENT-357 AC1: an earlier page keeps the later text segment of a split assistant stream in view', async () => {
   const segment = text => ({ ...textRow(text, 'assistant'), streamId: 'live' });
   const tool = { role: 'tool', streamId: 'live', parts: [{ type: 'toolExecution', toolCallId: 'read' }] };
   const split = [segment('repeat'), tool, segment('repeat')];
@@ -974,9 +974,16 @@ test('REQ-AGENT-326 AC5: an earlier page keeps the later text segment of a split
   clone[2].parts[0].text += ' continued';
   await checkReprojection(split, [earlier, ...clone, ...turn('new reply')], 2, 1, 1);
   await checkReprojection(split, [earlier, ...clone], 0, 1, 1);
+  // The notice is already visible when the reader pauses, not appended
+  // during the prepend. Only the last assistant segment of 'live' grows.
+  const notice = textRow('notice', 'system');
+  const withNotice = [...split, notice];
+  const updated = [earlier, ...clone, structuredClone(notice)];
+  await checkReprojection(withNotice, updated, 2, 1, 1);
+  await checkReprojection(withNotice, updated, 0, 1, 1);
 });
 
-test('REQ-AGENT-326 AC5: cloned unsaved rows survive a folded page, repeated text and concurrent output', async () => {
+test('REQ-AGENT-357 AC1: cloned unsaved rows survive a folded page, repeated text and concurrent output', async () => {
   const rows = (...texts) => texts.map(text => textRow(text));
   const repeated = rows('first', 'repeat', 'next', 'repeat', 'last');
   await checkReprojection(repeated, [...rows('repeat', 'earlier'), ...structuredClone(repeated), ...rows('new live prompt', 'reply')], 1, 2);
@@ -1016,14 +1023,17 @@ test('REQ-AGENT-326 AC5: cloned unsaved rows survive a folded page, repeated tex
 });
 
 if (existsSync(assets)) {
-  test('REQ-AGENT-326 AC5: pinned page merge keeps the growing live turn distinct from identical history', async () => {
+  test('REQ-AGENT-357 AC1: pinned page merge keeps the growing live turn distinct from identical history', async () => {
     const { clientFragment } = await import('../__fixtures__/pi-web-patches.mjs');
     const bundle = readFileSync(assets + readdirSync(assets).find(name => /^main-.*\.js$/.test(name)), 'utf8');
     const from = bundle.indexOf('function Uf(e){let t=[];');
     const to = bundle.indexOf('var Cp={forkCancelled:', from);
-    if (from < 0 || to < 0) throw Error('Review the pinned Pi Web projection fixture');
+    const events = bundle.indexOf('function mm(e,t){', to);
+    const end = bundle.indexOf('function gm(e,t){', events);
+    if (from < 0 || to < 0 || events < 0 || end < 0) throw Error('Review the pinned Pi Web projection fixture');
     const location = { pathname: '/api/pi-web/fixture/' };
-    const { Uf, Kf } = runInNewContext(bundle.slice(from, to) + ';({ Uf, Kf })', { location }, { timeout: 500 });
+    const { Uf, Kf, mm } = runInNewContext(bundle.slice(from, to) + bundle.slice(events, end) + ';({ Uf, Kf, mm })',
+      { location }, { timeout: 500 });
     const merge = clientFragment('(function(a,r){try{let i=this.transcripts.mergeHistory(a,r);this.setState(i)}catch(e){this.reportSessionError(t,n,e,r)}})',
       { location, Uf, t: 0, n: 0 });
     // Identical plain text alone cannot tell an older duplicate from a new
@@ -1039,6 +1049,11 @@ if (existsSync(assets)) {
     ] }]);
     const expanded = Kf(structuredClone(split), 'assistant', ' segment');
     await checkReprojection(split, Uf([textRow('earlier'), ...expanded]), 2, 1, 1);
+    const interrupted = mm(split, { type: 'command.output', level: 'error', message: 'notice' });
+    const continued = mm(interrupted, { type: 'assistant.delta', streamId: 'live', text: ' segment' });
+    assert.equal(continued[2].parts[0].text, 'last segment');
+    assert.equal(continued[3].role, 'system');
+    await checkReprojection(interrupted, Uf([textRow('earlier'), ...continued]), 2, 1, 1);
     for (const parts of [[call], [call, { ...call, toolCallId: 'two' }], [call, ...textRow('done').parts]]) {
       const page = [textRow('earlier'), { role: 'assistant', parts }];
       const projection = Uf([...page, ...structuredClone(live), ...turn('partial')]);
@@ -1057,7 +1072,7 @@ if (existsSync(assets)) {
   });
 }
 
-test('REQ-AGENT-326 AC5: thirteen hands-off pages keep the original text at every loading and settled frame', async () => {
+test('REQ-AGENT-357 AC1: thirteen hands-off pages keep the original text at every loading and settled frame', async () => {
   for (const headerHeight of [70, 114.5]) for (const hiddenOnly of [true, false]) {
     const h = conversation({ headerHeight });
     h.host.messageStart = 1400;
@@ -1079,7 +1094,7 @@ test('REQ-AGENT-326 AC5: thirteen hands-off pages keep the original text at ever
   }
 });
 
-test('REQ-AGENT-326 AC5: repeated loading and stalled retries preserve the same text before a page arrives', async () => {
+test('REQ-AGENT-357 AC1: repeated loading and stalled retries preserve the same text before a page arrives', async () => {
   for (const headerHeight of [70, 114.5]) {
     const h = conversation({ headerHeight });
     const initial = h.offset();
@@ -1093,7 +1108,7 @@ test('REQ-AGENT-326 AC5: repeated loading and stalled retries preserve the same 
   }
 });
 
-test('REQ-AGENT-326 AC5: fractional page heights do not accumulate drift with or without a saved anchor ID', async () => {
+test('REQ-AGENT-357 AC1: fractional page heights do not accumulate drift with or without a saved anchor ID', async () => {
   for (const saved of [true, false]) {
     const h = conversation({ saved });
     const initial = h.offset();
@@ -1106,7 +1121,7 @@ test('REQ-AGENT-326 AC5: fractional page heights do not accumulate drift with or
   }
 });
 
-test('REQ-AGENT-326 AC5: scrolling after insertion but before the next animation frame keeps only the gesture', async () => {
+test('REQ-AGENT-357 AC1: scrolling after insertion but before the next animation frame keeps only the gesture', async () => {
   const h = conversation();
   const initial = h.offset();
   await h.render(false, 300);
@@ -1116,7 +1131,7 @@ test('REQ-AGENT-326 AC5: scrolling after insertion but before the next animation
   assert.equal(h.offset(), initial + 36);
 });
 
-test('REQ-AGENT-326 AC5: before the prepend settles, a gesture moves an unsaved reader by only the requested distance', async () => {
+test('REQ-AGENT-357 AC1: before the prepend settles, a gesture moves an unsaved reader by only the requested distance', async () => {
   const h = conversation({ saved: false });
   const initial = h.offset();
   await h.render(false, 175, 0, () => {
@@ -1127,7 +1142,7 @@ test('REQ-AGENT-326 AC5: before the prepend settles, a gesture moves an unsaved 
   assert.equal(h.offset(), initial + 25);
 });
 
-test('REQ-AGENT-326 AC5: consecutive gestures travel the requested distance through fractional prepends', async () => {
+test('REQ-AGENT-357 AC1: consecutive gestures travel the requested distance through fractional prepends', async () => {
   const h = conversation();
   const initial = h.offset();
   for (let i = 1; i <= 4; i++) {
@@ -1137,7 +1152,7 @@ test('REQ-AGENT-326 AC5: consecutive gestures travel the requested distance thro
   }
 });
 
-test('REQ-AGENT-326 AC5: an upward gesture reaching zero is not a jump to the beginning', async () => {
+test('REQ-AGENT-357 AC1: an upward gesture reaching zero is not a jump to the beginning', async () => {
   for (const saved of [true, false]) {
     const h = conversation({ saved });
     h.chat.scrollTop = 25;
@@ -1152,7 +1167,7 @@ test('REQ-AGENT-326 AC5: an upward gesture reaching zero is not a jump to the be
   }
 });
 
-test('REQ-AGENT-326 AC6: leaving live follow during insertion keeps only the upward gesture', async () => {
+test('REQ-AGENT-357 AC2: leaving live follow during insertion keeps only the upward gesture', async () => {
   for (const saved of [true, false]) for (const beforeCommit of [true, false]) {
     const h = conversation({ following: true, saved });
     const scrollUp = () => {
@@ -1169,7 +1184,7 @@ test('REQ-AGENT-326 AC6: leaving live follow during insertion keeps only the upw
   }
 });
 
-test('REQ-AGENT-326 AC6: earlier history and a simultaneous streamed reply keep the live tail aligned', async () => {
+test('REQ-AGENT-357 AC2: earlier history and a simultaneous streamed reply keep the live tail aligned', async () => {
   const h = conversation({ following: true });
   await h.render(true);
   await h.render(false, 300, 80);
@@ -1220,7 +1235,7 @@ test('REQ-AGENT-325 AC1: Events keep a following reader at the end but never ove
   assert.equal(h.gap(), 300);
 });
 
-test('REQ-AGENT-326 AC5: session restore owns its viewport and a detached controller cannot reposition a new view', async () => {
+test('REQ-AGENT-357 AC1: session restore owns its viewport and a detached controller cannot reposition a new view', async () => {
   const h = conversation();
   h.flow.restoration = { scopeKey: 'session' };
   h.reveal(116);

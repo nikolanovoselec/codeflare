@@ -12,7 +12,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 - REQ-AGENT-297 AC4–5, 324 AC1 and 327 AC4: Swap questionnaire cards without a fade or measured height animation. Keep focus, the active timer and a single confirmed answer through live updates and replay.
 
-- REQ-AGENT-326 AC5–6: Measure visible text before the first loading transition, including repeated hidden pages, cloned rows and concurrent output. Keep native scroll ownership and the existing Events and keyboard guarantees.
+- REQ-AGENT-357 AC1–2: Measure visible text before the first loading transition, including repeated hidden pages, cloned rows and concurrent output. Keep native scroll ownership and the existing Events and keyboard guarantees.
 
 - REQ-AGENT-287 and REQ-AGENT-292: Refit the retained Vibe composer on return. Restore only reading distance lost to a temporary keyboard resize without overwriting later scrolling or live follow.
 

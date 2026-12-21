@@ -855,13 +855,20 @@ function retainedSlot(before, after, slot, rawCount) {
     (a.entryId && a.entryId === b.entryId);
   const same = after.findIndex(row => identical(message, row));
   if (same >= 0) return same;
+  // Tagged deltas extend the last assistant segment of their stream even
+  // when a notice follows it. Untagged deltas only extend the final row.
+  const streamTails = new Map();
+  for (const row of before) {
+    if (row.role === 'assistant' && row.streamId !== undefined) streamTails.set(row.streamId, row);
+  }
   const matches = (a, b, growing = false) => {
     if (a.entryId || b.entryId) return a.entryId === b.entryId;
     if (a.streamId !== b.streamId) return false;
     // Snapshot times can rule out an older duplicate; equal times alone
     // do not identify a row (several messages can share one timestamp).
     if (a.meta?.timestamp && b.meta?.timestamp && a.meta.timestamp !== b.meta.timestamp) return false;
-    const streaming = growing && a === before.at(-1) && a.role === 'assistant';
+    const streaming = growing && a.role === 'assistant' &&
+      a === (a.streamId === undefined ? before.at(-1) : streamTails.get(a.streamId));
     if (a.role !== b.role || (streaming ? a.parts.length > b.parts.length : a.parts.length !== b.parts.length)) return false;
     return a.parts.every((part, i) => {
       const next = b.parts[i];

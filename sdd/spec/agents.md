@@ -2853,7 +2853,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 ### REQ-AGENT-326: Vibe history and Events spacing
 
-**Intent:** Keep visible history rows evenly spaced and the reader’s place stable as the layout changes.
+**Intent:** Separate visible history rows consistently without adding visual clutter.
 
 **Applies To:** User
 
@@ -2863,14 +2863,35 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 2. Visible Events groups have equal outer spacing next to prompts, replies, and saved questionnaires. The visible left gap matches its top and bottom gaps and stays fixed when Events or Live Events expands. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::--codeflare-events-gap --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
 3. Single-line prompts and replies are vertically centered without reserving space for the history trigger. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::align-content = center --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
 4. Saved questionnaire text is vertically centered as a block in its content area. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::align-content = center --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
-5. At fixed geometry, keep the same text within one CSS pixel of its pre-load position through successive prepends, including reprojected messages without saved IDs and concurrent replies, adjusting only for intervening scrolling and scroll limits. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::observeHistoryPosition --> <!-- @test: host/__tests__/vibe-chat-scroll.test.js (REQ-AGENT-326 AC5: cloned unsaved rows survive a folded page, repeated text and concurrent output) --> <!-- @test: host/__tests__/vibe-chat-scroll.test.js (REQ-AGENT-326 AC5: consecutive gestures travel the requested distance through fractional prepends) --> <!-- @test: host/__tests__/vibe-chat-scroll.test.js (REQ-AGENT-326 AC5: thirteen hands-off pages keep the original text at every loading and settled frame) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyHandsOffHistory) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyReadingPosition) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-private-input-and-bounded-history --> <!-- @test: host/__tests__/vibe-chat-scroll.test.js (REQ-AGENT-326 AC5: an earlier page keeps the later text segment of a split assistant stream in view) -->
-6. While following live output, loading earlier pages keeps the latest reply at the bottom until the reader scrolls away. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::observeHistoryPosition --> <!-- @test: host/__tests__/vibe-chat-scroll.test.js (REQ-AGENT-326 AC6: earlier history and a simultaneous streamed reply keep the live tail aligned) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyReadingPosition) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-private-input-and-bounded-history -->
 
 **Constraints:** Embedded Vibe only; preserve expanded Events content, order and disclosure behavior.
 
 **Priority:** P2
 
 **Dependencies:** [REQ-AGENT-321](#req-agent-321-vibe-transcript-speaker-presentation), [REQ-AGENT-325](#req-agent-325-vibe-activity-visibility)
+
+**Verification:** Automated: [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
+
+**Status:** Implemented
+
+---
+
+### REQ-AGENT-357: Vibe reading position during history loading
+
+**Intent:** Keep readers on the text they chose or at the live edge while earlier messages load.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. At fixed geometry, keep the same text within one CSS pixel of its pre-load position through successive prepends, including reprojected messages without saved IDs and concurrent replies, adjusting only for intervening scrolling and scroll limits. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::observeHistoryPosition --> <!-- @test: host/__tests__/vibe-chat-scroll.test.js (REQ-AGENT-357 AC1: cloned unsaved rows survive a folded page, repeated text and concurrent output) --> <!-- @test: host/__tests__/vibe-chat-scroll.test.js (REQ-AGENT-357 AC1: consecutive gestures travel the requested distance through fractional prepends) --> <!-- @test: host/__tests__/vibe-chat-scroll.test.js (REQ-AGENT-357 AC1: thirteen hands-off pages keep the original text at every loading and settled frame) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyHandsOffHistory) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyReadingPosition) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-private-input-and-bounded-history --> <!-- @test: host/__tests__/vibe-chat-scroll.test.js (REQ-AGENT-357 AC1: an earlier page keeps the later text segment of a split assistant stream in view) -->
+2. While following live output, loading earlier pages keeps the latest reply at the bottom until the reader scrolls away. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::observeHistoryPosition --> <!-- @test: host/__tests__/vibe-chat-scroll.test.js (REQ-AGENT-357 AC2: earlier history and a simultaneous streamed reply keep the live tail aligned) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyReadingPosition) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-private-input-and-bounded-history -->
+
+**Constraints:** Embedded Vibe only; preserve expanded Events content, order and disclosure behavior.
+
+**Priority:** P2
+
+**Dependencies:** [REQ-AGENT-323](#req-agent-323-vibe-private-input-and-bounded-history), [REQ-AGENT-326](#req-agent-326-vibe-history-and-events-spacing)
 
 **Verification:** Automated: [Reading position](../../host/__tests__/vibe-chat-scroll.test.js), [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout), [Bounded history](../../documentation/lanes/terminal-and-ide.md#check-private-input-and-bounded-history)
 
