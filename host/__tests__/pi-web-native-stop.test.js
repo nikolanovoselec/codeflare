@@ -505,6 +505,33 @@ test('Vibe Todo private receipt projects only committed current-branch task fiel
   assert.equal(f.workflow().todoView.tasks, null, 'oversized list is unavailable, not truncated or empty');
 });
 
+test('REQ-AGENT-343: a refused Loop wait reaches only the current Vibe Notifications, not replayed Chat', async t => {
+  const f = await fixture(t, { surface: 'chat' });
+  const result = 'The todo loop is not running in this session, so there is nothing to block.';
+  const event = { toolName: 'todo_loop_block', input: { reason: 'Unconfirmed question' }, isError: false,
+    content: [{ type: 'text', text: result }] };
+  f.emit('tool_result', event, f.foreign);
+  f.emit('tool_result', { ...event, toolName: 'read' });
+  f.emit('tool_result', { ...event, content: [{ type: 'text', text: 'The loop is stopped until a person replies or the work you named wakes you; the human sees: Approval. Do not look for other work in the meantime.' }] });
+  f.emit('tool_result', { ...event, toolName: 'goal_complete', content: [{ type: 'text', text: 'Goal complete: Finished.' }] });
+  f.emit('tool_result', { ...event, toolName: 'goal_blocked', content: [{ type: 'text', text: 'goal_blocked rejected: stale.' }] });
+  assert.deepEqual(f.notices, [], 'do not duplicate notifications issued by the workflow itself');
+  f.emit('tool_result', event);
+  assert.deepEqual(f.notices, [{ message: 'Todo Loop: ' + result, level: 'info' }]);
+  await f.resume();
+  assert.equal(f.notices.length, 1);
+  assert.deepEqual(f.appendedEntries, []);
+  f.emit('tool_result', { ...event, toolName: 'goal_complete', content: [{ type: 'text', text: 'Waiting for final Todo validation. The Goal stays active; do not poll.' }] });
+  assert.deepEqual(f.notices.at(-1), { message: 'Goal: Waiting for final Todo validation.', level: 'info' });
+});
+
+test('REQ-AGENT-343: Classic keeps its own Loop notification policy', async t => {
+  const f = await fixture(t);
+  f.emit('tool_result', { toolName: 'todo_loop_block', isError: false,
+    content: [{ type: 'text', text: 'The todo loop is not running in this session, so there is nothing to block.' }] });
+  assert.deepEqual(f.notices, []);
+});
+
 test('REQ-AGENT-343: workflow outcomes never add a second Events disclosure or a raw tool in history', async () => {
   const { workflowResultRenderer } = await import('../../image/pi-web/codeflare-chrome/browser/status-bars.js');
   const workflows = workflowResultRenderer(String.raw);

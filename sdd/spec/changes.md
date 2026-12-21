@@ -6,7 +6,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-21
 
-- REQ-AGENT-343 AC5–6: Remove the separate workflow Events disclosure. Keep confirmed outcomes as plain chat replies and leave ordinary Events available.
+- REQ-AGENT-343 AC5–6: Send Loop and Goal notices to Notifications instead of a separate workflow Events disclosure. Keep confirmed outcomes as plain chat replies and leave ordinary Events available.
 
 - REQ-AGENT-327 AC2: Keep long choices within Chat, preserve live follow when scrolling a question and start the next question at its heading.
 

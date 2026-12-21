@@ -563,10 +563,31 @@ export default function (pi: ExtensionAPI) {
 			publishWorkflow();
 		} catch { /* Stale context cannot publish or interrupt native task changes. */ }
 	}
+	// Successful waits and terminal Goal outcomes already notify through their
+	// owners. Fill only the silent decisions, never echo arguments or tool errors.
+	function workflowNotice(tool: string, text: string) {
+		if (tool === "todo_loop_block") {
+			if (text === "The todo loop is not running in this session, so there is nothing to block.") return "Todo Loop: " + text;
+			if (text.startsWith("todo_loop_block needs a reason:")) return "Todo Loop: No wait started. A reason is required.";
+			if (text.startsWith("Not waiting. Finish other work first,")) return "Todo Loop: No wait started while other work was running.";
+		}
+		if (tool === "goal_complete") {
+			if (text.startsWith("Waiting for final Todo validation.")) return "Goal: Waiting for final Todo validation.";
+			if (text.startsWith("Goal completion rejected: Todo validation is outstanding.")) return "Goal: Todo validation is outstanding.";
+		}
+	}
 	pi.on("tool_result", (event, context) => {
 		if (event.toolName === "todo") updateTodo(context);
 		// A queued resume has no created event and only emits resuming on admission.
 		if (event.toolName === "subagent" && context.sessionManager === ctx?.sessionManager) refreshAgents?.();
+		if (!terminal && context.sessionManager === ctx?.sessionManager && !event.parentToolCallId && event.isError === false
+			&& (event.toolName === "todo_loop_block" || event.toolName === "goal_complete")) {
+			const part = event.content[0];
+			const notice = part?.type === "text" && workflowNotice(event.toolName, part.text);
+			if (notice) {
+				try { context.ui.notify(notice, "info"); } catch { /* Notification delivery must not change the result. */ }
+			}
+		}
 		// Direct tool results already persist. Nested calls have no transcript result.
 		if (terminal || context.sessionManager !== ctx?.sessionManager || event.toolName !== "ask_user_question"
 			|| !event.parentToolCallId || event.isError !== false) return;
