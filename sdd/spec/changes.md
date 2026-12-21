@@ -4,6 +4,14 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-22
+
+- REQ-GITHUB-323: Keep GitHub Browser sizes right-aligned without a fixed column, leaving more room for repository names.
+
+- REQ-STOR-264 AC2: Give folder paths more room by fitting counts and sizes to their text with 4 px gaps around `|` in both Storage views.
+
+- REQ-STOR-264 AC3 and REQ-STOR-265 AC4: Show modification time before file size in Dashboard and in-session Storage. Show size alone when the time is unavailable.
+
 ## 2026-12-21
 
 - REQ-TERM-052 AC3–4: Match Storage’s 50% black backdrop, including over Administration navigation. Share one shade across overlapping header menus and nested overlays.

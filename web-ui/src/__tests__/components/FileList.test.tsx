@@ -95,12 +95,21 @@ describe('Storage Browser row content', () => {
     ['backup.tar.gz', 1024 ** 2, '1 MB'], ['backup.zip', 1.25 * 1024 ** 2, '1.25 MB'],
     ['paper.pdf', 1024 ** 3, '1 GB'], ['hello.txt', 1024 ** 4, '1 TB'],
     ['unknown.zzz', 12, '12 B'], ['LICENSE', 17, '17 B'],
-  ] as const)('REQ-STOR-264 AC3: %s shows only the file name and size on Dashboard', (name, size, label) => {
+  ] as const)('REQ-STOR-264 AC3: %s shows modification time before size on Dashboard', (name, size, label) => {
+    const lastModified = new Date(Date.now() - 28 * 86_400_000).toISOString();
     const { getByTestId } = render(() => <FileList {...makeProps({
-      objects: [{ key: `folder/${name}`, size, lastModified: '2024-05-01T10:00:00Z' }], prefixes: [],
+      objects: [{ key: `folder/${name}`, size, lastModified }], prefixes: [],
     })} />);
-    // The row copy, not its markup or spacing, is the contract.
-    expect(getByTestId(`file-${name}`).textContent?.replace(/\s/g, '')).toBe(`${name}${label}`.replace(/\s/g, ''));
+    expect(getByTestId(`file-${name}`).textContent?.replace(/\s/g, '')).toBe(`${name}4w ago | ${label}`.replace(/\s/g, ''));
+  });
+
+  it.each([false, true])('omits the separator for unavailable modification times (standalone=%s)', standalone => {
+    const { getByTestId } = render(() => <FileList standalone={standalone} {...makeProps({
+      objects: [{ key: 'empty.txt', size: 0, lastModified: '' }, { key: 'bad.txt', size: 12, lastModified: 'invalid' }],
+      prefixes: [],
+    })} />);
+    expect(getByTestId('file-empty.txt')).toHaveTextContent(/^empty\.txt\s*0 B$/);
+    expect(getByTestId('file-bad.txt')).toHaveTextContent(/^bad\.txt\s*12 B$/);
   });
 
   it('keeps standalone paths, one-decimal file sizes and modification times', () => {
@@ -109,7 +118,7 @@ describe('Storage Browser row content', () => {
       prefixes: ['Documentation/'],
     })} />);
     expect(getByTestId('folder-Documentation')).toHaveTextContent(/^~\/Documentation$/);
-    expect(getByTestId('file-photo.jpeg')).toHaveTextContent(/^photo\.jpeg\s*1\.5 KB\s*just now$/);
+    expect(getByTestId('file-photo.jpeg')).toHaveTextContent(/^photo\.jpeg\s*just now\s*\|\s*1\.5 KB$/);
   });
 
   it('REQ-STOR-267: standalone file and folder checkboxes follow their labels and metadata in reading order', () => {

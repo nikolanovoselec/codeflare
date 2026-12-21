@@ -259,13 +259,6 @@
   color: var(--color-accent);
 }
 
-.dashboard-browsers .github-repo-clone-btn > [aria-hidden] {
-  width: 1ch;
-  text-align: center;
-}
-
-.dashboard-browsers .github-repo-size { min-width: 10ch; }
-
 .dashboard-browsers :is(.github-repo-rows, .github-repo-name, .github-repo-clone-btn, .github-connected-actions .icon-button):focus-visible {
   outline: 2px solid var(--color-text-secondary);
   outline-offset: -2px;

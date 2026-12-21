@@ -62,7 +62,8 @@ const dashboardRows = {
     + '<span class="storage-item-folder-meta">~/Projects</span>'
     + '<span class="storage-folder-totals"><span>3</span><span aria-hidden="true">|</span><span class="storage-item-size">1 MB</span></span></div>',
   file: '<div class="storage-item storage-item--file"><svg class="storage-item-icon" width="16" height="16"></svg>'
-    + '<span class="storage-item-name">example.txt</span><span class="storage-item-size">2 KB</span></div>',
+    + '<span class="storage-item-name">example.txt</span><span class="storage-item-details"><span class="storage-item-modified">4w ago</span>'
+    + '<span aria-hidden="true">|</span><span class="storage-item-size">2 KB</span></span></div>',
 };
 const assets = await readdir(new URL('assets/', client));
 const mains = assets.filter(name => /^main-[\w-]+\.js$/.test(name));
@@ -2202,6 +2203,23 @@ async function verifyRows() {
     terminal.remove();
     vibe.remove();
   }
+  function checkCompactMetadata(group, width) {
+    const [label, separator, size] = group.children;
+    const range = group.ownerDocument.createRange();
+    const text = cell => { range.selectNodeContents(cell); return range.getBoundingClientRect(); };
+    const right = group.getBoundingClientRect().right;
+    const initial = size.textContent;
+    for (const sample of ['0 B', '206.13 MB', '1023.99 GB']) {
+      size.textContent = sample;
+      const first = text(label), pipe = text(separator), last = text(size);
+      if (Math.abs(pipe.left - first.right - 4) > 1 || Math.abs(last.left - pipe.right - 4) > 1
+          || Math.abs(last.right - right) > 1 || Math.abs(first.top - last.top) > 1
+          || Math.abs(group.getBoundingClientRect().left - first.left) > 1) {
+        throw Error(width + ': expected compact metadata with 4px gaps and right-aligned size: ' + group.textContent);
+      }
+    }
+    size.textContent = initial;
+  }
   async function verifyResponsiveDashboard(doc, width, fullFrame) {
     // Compare the Dashboard to the populated Chat frame at the same viewport.
     const styles = doc.createElement('style');
@@ -2408,14 +2426,15 @@ async function verifyRows() {
     };
     const file = '<div class="storage-item storage-item--file"><svg class="storage-item-icon" width="19" height="19"></svg>'
       + '<button class="storage-item-name">Getting Started.md</button>'
-      + '<span class="storage-item-details"><span class="storage-item-size">4.8 KB</span><span class="storage-item-modified">Nov 6</span></span></div>';
+      + '<span class="storage-item-details"><span class="storage-item-modified">Nov 6</span><span aria-hidden="true">|</span><span class="storage-item-size">4.8 KB</span></span></div>';
     zone.innerHTML = file;
     const cells = [...zone.querySelectorAll('.storage-item-name, .storage-item-size, .storage-item-modified')];
     const sizes = cells.map(cell => doc.defaultView.getComputedStyle(cell).fontSize);
-    const [name, size, date] = cells.map(box);
-    if (new Set(sizes).size !== 1 || !cells.every(cell => inside(cell, zone)) || name.right > size.left || Math.abs(name.top + name.bottom - size.top - size.bottom) > 2
-        || size.right > date.left || Math.abs(size.top - date.top) > 1) {
-      throw Error(width + ': Storage needs size and date to the right of the filename: ' + sizes);
+    checkCompactMetadata(zone.querySelector('.storage-item-details'), width);
+    const [name, date, size] = cells.map(box);
+    if (new Set(sizes).size !== 1 || !cells.every(cell => inside(cell, zone)) || name.right > date.left || Math.abs(name.top + name.bottom - size.top - size.bottom) > 2
+        || date.right > size.left || Math.abs(size.top - date.top) > 1) {
+      throw Error(width + ': Storage needs date then size to the right of the filename: ' + sizes);
     }
     const small = storage.offsetHeight;
     zone.innerHTML = file.repeat(30);
@@ -2474,6 +2493,7 @@ async function verifyRows() {
     zone.innerHTML = folder + photo + selectable.repeat(30);
     zone.scrollTop = 0;
     const totals = zone.querySelector('.storage-folder-totals');
+    checkCompactMetadata(totals, width);
     if (box(zone.querySelector('.storage-item-folder-meta')).right > box(totals).left || totals.scrollWidth > totals.clientWidth + 1) {
       throw Error(width + ': folder path must leave count and size visible');
     }
@@ -3494,29 +3514,10 @@ async function verifyRows() {
       if (original === themed || !themed.includes('rgb(204, 102, 51)') || !themed.includes('53.2%')) throw Error(width + ': guide border does not follow accent');
     }
     for (const owner of [frame, latest.querySelector('.stat-card'), usage.querySelector('.stat-card'), find('.storage-browser')]) checkGuide(owner);
-    function checkMetadata(group, storageCount) {
-      const [label, separator, size] = group.children;
+    function checkMetadata(group) {
       for (const cell of group.children) { checkBodyType(cell); checkInk(cell, secondary); }
-      const unit = doc.createElement('span');
-      unit.style.cssText = 'position:absolute; width:1ch';
-      group.append(unit);
-      const ch = box(unit).width;
-      unit.remove();
-      near(box(separator).width, ch, 'metadata separator');
-      near(box(separator).left - box(label).right, 4, 'metadata left gap');
-      near(box(size).left - box(separator).right, 4, 'metadata right gap');
-      near(box(group.parentElement).right - box(size).right, 16, 'metadata right inset');
-      const right = box(size).right, offset = right - box(separator).left;
-      const initial = size.textContent;
-      for (const sample of ['0 B', '206.13 MB', '1023.99 GB']) {
-        size.textContent = sample;
-        const range = doc.createRange();
-        range.selectNodeContents(size);
-        near(range.getBoundingClientRect().right, right, 'flush size units');
-        near(right - box(separator).left, offset, 'stable separator across digit counts');
-      }
-      size.textContent = initial;
-      if (box(size).width < 10 * ch - 1 || (storageCount && box(label).width < 3 * ch - 1)) throw Error(width + ': narrow metadata columns');
+      near(box(group.parentElement).right - box(group).right, 16, 'metadata right inset');
+      checkCompactMetadata(group, width);
     }
     const files = find('.storage-drop-zone'), repos = find('.github-repo-rows');
     near(box(files.firstElementChild).height, 44, 'Storage folder height');
@@ -3526,8 +3527,8 @@ async function verifyRows() {
     checkInk(find('.storage-item-name'), primary);
     checkInk(find('.storage-item-folder-meta'), primary);
     checkInk(find('.storage-item--file .storage-item-size'), secondary);
-    checkMetadata(find('.storage-folder-totals'), true);
-    near(box(files.lastElementChild).right - box(files.lastElementChild.lastElementChild).right, 16, 'file size inset');
+    checkMetadata(find('.storage-folder-totals'));
+    checkMetadata(find('.storage-item-details'));
     if (phone) {
       if (box(github).height || box(storage).height > doc.defaultView.innerHeight * 0.75 + 1) {
         throw Error(width + ': only the active browser should fit within 75% of the phone viewport');
@@ -3560,7 +3561,7 @@ async function verifyRows() {
     near(box(repos.firstElementChild).height, 44, 'GitHub row height');
     near(box(clone).height, 44, 'metadata hit target');
     checkBodyType(link);
-    checkMetadata(clone, false);
+    checkMetadata(clone);
     clone.style.setProperty('--color-accent', accent);
     for (const visibility of ['private', 'internal', 'public']) {
       clone.firstElementChild.textContent = visibility;
