@@ -61,6 +61,7 @@
   position: fixed;
   inset: 0;
   z-index: 99;
+  background: var(--color-overlay-backdrop);
 }
 
 /* Mobile: bottom-sheet override */
@@ -78,7 +79,6 @@
   }
   .session-context-menu__backdrop {
     z-index: 209;
-    background: rgba(0, 0, 0, 0.4);
   }
   .session-context-menu__item {
     padding: 14px 16px;

@@ -293,17 +293,17 @@ describe('StorageBrowser / REQ-STOR-016 (standalone and Dashboard R2 browsing)',
       return { download, remove };
     }
 
-    it('REQ-STOR-266/REQ-TERM-052: the listing shares the opaque dialog surface without an inset frame', () => {
+    it.each([390, 1280])('REQ-STOR-266/REQ-TERM-052: the listing shares one 90% opaque surface at %s px', width => {
       // Vitest strips CSS imports. Apply both real sheets; the browser smoke
       // measures responsive geometry, which jsdom cannot compute.
       const styles = document.createElement('style');
       styles.textContent = ['storage-browser', 'storage-panel'].map(name => readFileSync(`src/styles/${name}.css`, 'utf8')).join('\n');
       document.head.append(styles);
       try {
-        const panel = openUploads(1280);
+        const panel = openUploads(width);
         const dialog = screen.getByRole('dialog', { name: 'Storage Browser' });
         const surface = getComputedStyle(dialog);
-        expect(surface.backgroundColor).toMatch(/^rgb\(/);
+        expect(surface.backgroundColor).toBe('rgba(25, 31, 35, 0.9)');
         expect(Number(surface.opacity || 1)).toBe(1);
         expect(surface.getPropertyValue('backdrop-filter') || 'none').toBe('none');
         for (let region: HTMLElement | null = panel.getByTestId('storage-drop-zone'); region && region !== dialog; region = region.parentElement) {
@@ -312,7 +312,7 @@ describe('StorageBrowser / REQ-STOR-016 (standalone and Dashboard R2 browsing)',
           expect(parseFloat(paint.borderRightWidth) || 0).toBe(0);
           // jsdom can serialize a missing shadow with its default color.
           expect(['none', 'currentcolor none']).toContain(paint.boxShadow || 'none');
-          expect(['transparent', 'rgba(0, 0, 0, 0)', surface.backgroundColor]).toContain(paint.backgroundColor);
+          expect(['transparent', 'rgba(0, 0, 0, 0)']).toContain(paint.backgroundColor);
         }
       } finally { styles.remove(); }
     });

@@ -124,6 +124,15 @@
   color: var(--color-text-secondary);
 }
 
+.analytics-date-stepper:has(> .analytics-month-dialog)::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  background: var(--color-overlay-backdrop);
+}
+
 .analytics-month-dialog {
   position: absolute;
   z-index: 5;

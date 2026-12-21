@@ -74,7 +74,7 @@
   color: var(--color-text-primary);
 }
 
-.github-sign-in-dialog::backdrop { background: rgb(0 0 0 / 55%); }
+.github-sign-in-dialog::backdrop { background: var(--color-overlay-backdrop); }
 .github-sign-in-dialog h2 { margin-block-start: 0; }
 .github-sign-in-dialog p { color: var(--color-text-secondary); }
 .github-sign-in-actions { display: grid; gap: var(--space-2); }
@@ -337,7 +337,7 @@
   position: fixed;
   inset: 0;
   z-index: 209;
-  background: transparent;
+  background: var(--color-overlay-backdrop);
 }
 
 .clone-picker {
@@ -517,10 +517,6 @@
 
 @media (max-width: 599px) {
   /* Clone picker becomes a full-width bottom sheet */
-  .clone-picker-backdrop {
-    background: rgba(0, 0, 0, 0.4);
-  }
-
   .clone-picker {
     top: auto !important;
     bottom: 0 !important;

@@ -113,9 +113,15 @@
   color: var(--color-text-muted);
 }
 
-/* Backdrop — click-outside dismiss overlay */
+/* Desktop tier choice already handles outside clicks on the document. */
 .csd-backdrop {
-  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 99;
+  background: var(--color-overlay-backdrop);
+}
+@media (width > 640px) {
+  .csd-backdrop:not(.csd-backdrop--agent) { pointer-events: none; }
 }
 
 /* ======================================
@@ -148,23 +154,10 @@
     }
   }
 
-  .csd-backdrop {
-    display: block;
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.4);
-    z-index: 209;
-  }
+  .csd-backdrop { z-index: 209; }
 }
 
 /* Code launcher and inline switcher share rows, not the access-tier chooser. */
-.csd-backdrop--agent {
-  display: block;
-  position: fixed;
-  inset: 0;
-  z-index: 99;
-  background: rgb(0 0 0 / 28%);
-}
 .create-session-dialog--agent {
   display: flex;
   width: 390px;
@@ -214,7 +207,6 @@
 .session-agent-choices .csd-agent-btn:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
 
 @media (max-width: 640px) {
-  .csd-backdrop--agent { background: rgb(0 0 0 / 50%); z-index: 209; }
   .create-session-dialog--agent {
     width: 100%;
     max-width: 100%;

@@ -41,7 +41,8 @@ export function createOverlayPosition(open: () => Overlay | undefined) {
         resize?.observe(pane);
         observed = pane;
       }
-      const area = pane?.getBoundingClientRect();
+      // Desktop Storage follows the header button, not a split or centered Chat frame.
+      const area = placement === 'storage' && !sheet ? undefined : pane?.getBoundingClientRect();
       const rect = anchor.getBoundingClientRect();
       const left = viewport?.offsetLeft ?? 0;
       const top = viewport?.offsetTop ?? 0;

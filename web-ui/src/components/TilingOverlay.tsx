@@ -98,7 +98,7 @@ const TilingOverlay: Component<TilingOverlayProps> = (props) => {
 
   return (
     <>
-      {/* Invisible backdrop for outside click detection */}
+      {/* Backdrop for outside click detection */}
       <div
         class="tiling-overlay-backdrop"
         onClick={handleBackdropClick}

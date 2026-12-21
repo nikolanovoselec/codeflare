@@ -91,9 +91,13 @@
   background: var(--color-bg-muted);
 }
 
-/* Backdrop — click-outside dismiss overlay */
+/* Desktop outside clicks still go to the existing document listener. */
 .slp-backdrop {
-  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 99;
+  background: var(--color-overlay-backdrop);
+  pointer-events: none;
 }
 
 /* Limited state for dashboard new-session button */
@@ -138,10 +142,7 @@
   }
 
   .slp-backdrop {
-    display: block;
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.4);
+    pointer-events: auto;
     z-index: 209;
   }
 }

@@ -31,7 +31,7 @@
   border: 1px solid #53656d;
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
-  background: #191f23;
+  background: rgb(25 31 35 / 90%);
   color: var(--color-text-primary);
   font: var(--text-base)/var(--leading-normal) var(--font-mono);
 }

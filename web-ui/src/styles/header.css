@@ -175,9 +175,21 @@
           position: relative;
         }
 
+        /* Inline menus already handle outside clicks at document level. */
+        .header-user-wrapper:has(> .header-user-dropdown--profile)::before,
+        .header-timer-wrapper:has(> .header-timer-dropdown)::before {
+          content: '';
+          position: fixed;
+          inset: 0;
+          z-index: 79;
+          pointer-events: none;
+          background: var(--color-overlay-backdrop);
+        }
+
         .header-profile-dismiss-surface {
           position: fixed;
           inset: 0;
+          background: var(--color-overlay-backdrop);
           z-index: 299;
         }
 
@@ -248,13 +260,11 @@
           color: var(--color-error);
         }
 
-        /* Portal variant: overlay wraps the dropdown (parent, not sibling).
-           Desktop: transparent overlay, dropdown positioned top-right like Header.
-           Mobile: dark overlay, bottom-sheet style. */
+        /* Portal variant: the overlay wraps the dropdown or bottom sheet. */
         .header-user-dropdown-overlay {
           position: fixed;
           inset: 0;
-          background: transparent;
+          background: var(--color-overlay-backdrop);
           z-index: 299;
         }
 
@@ -554,7 +564,6 @@
           }
 
           .header-user-dropdown-overlay {
-            background: rgba(0, 0, 0, 0.4);
             display: flex;
             align-items: flex-end;
             justify-content: center;

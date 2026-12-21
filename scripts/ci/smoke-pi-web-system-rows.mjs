@@ -36,8 +36,9 @@ const bootStyle = (await readFile(new URL('../../web-ui/index.html', import.meta
   .match(/<style id="boot-style">([\s\S]*?)<\/style>/)?.[1];
 assert.ok(bootStyle, 'first-paint loader styles');
 const dashboardCss = await Promise.all(['design-tokens', 'typography', 'icon-button', 'stat-cards', 'session-switcher', 'session-stat-card', 'session-dropdown', 'create-session-dialog', 'github-panel',
-  'operator-dropdown', 'session-limit-popup', 'session-context-menu', 'downloads-disabled-popup', 'terminal-tabs'].map(file =>
+  'operator-dropdown', 'session-limit-popup', 'session-context-menu', 'downloads-disabled-popup', 'terminal-tabs', 'tiling-overlay'].map(file =>
   readFile(new URL(`../../web-ui/src/styles/${file}.css`, import.meta.url), 'utf8')));
+dashboardCss.push(await readFile(new URL('../../web-ui/src/components/admin/AnalyticsFilters.css', import.meta.url), 'utf8'));
 // Exercise the real fitter in Chromium without depending on Node's TS loader.
 const { code: tipLayoutScript } = await transform(await readFile(new URL('../../web-ui/src/lib/tip-layout.ts', import.meta.url), 'utf8'), {
   loader: 'ts', format: 'iife', globalName: 'tipLayout',
@@ -1028,13 +1029,33 @@ async function verifyRows() {
           throw Error('Collapsed Events need equal visible left, top and bottom gaps: ' + [left, top, bottom].join(', '));
         }
       }
-      document.documentElement.setAttribute('data-codeflare-events-hidden', '');
       const prompt = text => line('user', 'text', text);
       const system = line('system', 'text', 'Hidden system row');
       const replyTo = text => line('assistant', 'text', text);
+      const image = () => ({ role: 'tool', parts: [{ type: 'image', mimeType: 'image/gif',
+        data: 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' }] });
+      for (const width of [390, 1000]) {
+        chat.style.inlineSize = width + 'px';
+        chat.messages = [replyTo('Reply'), prompt('Show images'), image(), image(), prompt('Next')];
+        await chat.updateComplete;
+        const [reference, before, output, after] = root.querySelectorAll('.chat > article.msg');
+        const style = getComputedStyle(output), ordinary = getComputedStyle(reference);
+        if (output.querySelectorAll('pi-web-transcript-image').length !== 2
+            || !output.querySelector('summary')?.checkVisibility()
+            || style.borderLeft !== ordinary.borderLeft || style.borderRightWidth !== '0px'
+            || style.backgroundColor !== ordinary.backgroundColor
+            || bounds(output.querySelector('.label')).left !== bounds(reference.querySelector('formatted-text')).left
+            || Math.abs(bounds(output).top - bounds(before).bottom - 8) > 0.1
+            || Math.abs(bounds(after).top - bounds(output).bottom - 8) > 0.1) {
+          throw Error('Grouped tool images must match reply edges, insets and both user gaps at ' + width + 'px');
+        }
+      }
+      document.documentElement.setAttribute('data-codeflare-events-hidden', '');
       chat.style.inlineSize = '390px';
       for (const [label, rows, expected] of [
         ['direct prompts', [prompt('First'), prompt('Second')], [3]],
+        ['single tool image', [prompt('Show'), image(), prompt('Next')], [8, 8]],
+        ['tool images across hidden activity', [prompt('Show'), tool, image(), tool, image(), system, prompt('Next')], [8, 0, 8]],
         ['prompts around system and Events', [prompt('First'), tool, system, tool, prompt('Second')], [3]],
         ['prompt to questionnaire around hidden rows', [prompt('First'), system, tool, system, questionnaire], [3]],
         ['questionnaire to prompt', [questionnaire, prompt('Next')], [3]],
@@ -2239,6 +2260,79 @@ async function verifyRows() {
       }
     }
     checkFloatingPanels();
+    function checkOverlayBackdrops() {
+      const root = doc.body.appendChild(doc.createElement('div'));
+      const add = (classes, parent = root) => {
+        const node = parent.appendChild(doc.createElement('div'));
+        node.className = classes;
+        node.style.animation = 'none';
+        return node;
+      };
+      const style = (node, pseudo) => doc.defaultView.getComputedStyle(node, pseudo);
+      const shade = (node, panel, pseudo) => {
+        const layer = style(node, pseudo);
+        const foreground = style(panel);
+        if (layer.position !== 'fixed' || layer.display === 'none' || layer.backgroundColor !== 'rgba(0, 0, 0, 0.5)'
+            || ['top', 'left', 'bottom', 'right'].some(side => layer[side] !== '0px')
+            || ((pseudo || !node.contains(panel)) && !(Number(layer.zIndex) < Number(foreground.zIndex))) || foreground.opacity !== '1'
+            || (pseudo && (layer.content === 'none' || layer.pointerEvents !== 'none'))) {
+          throw Error(width + ': expected one full-screen shade behind ' + panel.className);
+        }
+      };
+      for (const [backdrop, panel] of [
+        ['header-profile-dismiss-surface', 'header-user-dropdown header-user-dropdown--profile header-user-dropdown--sheet'],
+        ['header-user-dropdown-overlay', 'header-user-dropdown header-user-dropdown--portal'],
+        ['csd-backdrop', 'create-session-dialog'], ['csd-backdrop csd-backdrop--agent', 'create-session-dialog create-session-dialog--agent'],
+        ['slp-backdrop', 'session-limit-popup'], ['clone-picker-backdrop', 'clone-picker'],
+        ['ddp-backdrop', 'downloads-disabled-popup'], ['tiling-overlay-backdrop', 'tiling-overlay'],
+      ]) {
+        const layer = add(backdrop);
+        const popup = add(panel, backdrop === 'header-user-dropdown-overlay' ? layer : root);
+        shade(layer, popup);
+        if (['csd-backdrop', 'slp-backdrop'].includes(backdrop) && (style(layer).pointerEvents === 'none') !== (width > 640)) {
+          throw Error(width + ': changed outside-click handling for ' + backdrop);
+        }
+        root.replaceChildren();
+      }
+      for (const [wrapper, panel] of [['header-user-wrapper', 'header-user-dropdown header-user-dropdown--profile'],
+        ['header-timer-wrapper', 'header-timer-dropdown'], ['terminal-tabs', 'terminal-tab-close-popup'],
+        ['analytics-date-stepper', 'analytics-month-dialog']]) {
+        const host = add(wrapper);
+        const popup = add(panel, host);
+        shade(host, popup, '::before');
+        popup.remove();
+        if (style(host, '::before').content !== 'none') throw Error(width + ': shade left after closing ' + panel);
+        host.remove();
+      }
+      const outer = add('session-dropdown__backdrop');
+      const switcher = add('session-dropdown ' + (width <= 640 ? 'session-dropdown--bottom-sheet' : 'session-dropdown--popover'));
+      shade(outer, switcher);
+      const inner = add('session-context-menu__backdrop');
+      const menu = add('session-context-menu');
+      shade(inner, menu);
+      if (style(outer).backgroundColor !== 'rgba(0, 0, 0, 0)' || Number(style(inner).zIndex) <= Number(style(switcher).zIndex)) {
+        throw Error(width + ': Session actions must replace the switcher shade');
+      }
+      menu.remove();
+      inner.remove();
+      shade(outer, switcher);
+      root.replaceChildren();
+      const operatorLayer = add('operator-activity-backdrop');
+      const operators = add('operator-activity-panel operator-activity-panel--portal operator-dropdown');
+      shade(operatorLayer, operators);
+      if (style(operatorLayer).pointerEvents !== 'none') throw Error(width + ': Operators shade must not capture clicks');
+      const view = add('operator-dropdown-view', operators);
+      const role = add('operator-role', view);
+      const help = add('operator-role-help', role);
+      shade(role, help, '::before');
+      if (style(operatorLayer).backgroundColor !== 'rgba(0, 0, 0, 0)') throw Error(width + ': doubled Operator shade');
+      view.hidden = true;
+      shade(operatorLayer, operators);
+      view.remove();
+      shade(operatorLayer, operators);
+      root.remove();
+    }
+    checkOverlayBackdrops();
     const storage = doc.body.appendChild(doc.createElement('aside'));
     storage.className = 'storage-panel open';
     storage.style.cssText = 'max-height:300px;transition:none;animation:none';
@@ -2277,8 +2371,12 @@ async function verifyRows() {
     zone.innerHTML = file.repeat(30);
     const top = toolbar.getBoundingClientRect().top;
     zone.scrollTop = zone.scrollHeight;
-    if (!doc.defaultView.getComputedStyle(storage).backgroundColor.startsWith('rgb(')
-        || storage.offsetHeight <= small || storage.offsetHeight > 301 || !zone.scrollTop
+    const storageStyle = doc.defaultView.getComputedStyle(storage);
+    if (storageStyle.backgroundColor !== 'rgba(25, 31, 35, 0.9)' || storageStyle.opacity !== '1'
+        || doc.defaultView.getComputedStyle(zone).backgroundColor !== 'rgba(0, 0, 0, 0)') {
+      throw Error(width + ': Storage needs a single 90% backing without fading the contents');
+    }
+    if (storage.offsetHeight <= small || storage.offsetHeight > 301 || !zone.scrollTop
         || zone.lastElementChild.getBoundingClientRect().bottom > storage.getBoundingClientRect().bottom + 1
         || toolbar.getBoundingClientRect().top !== top) throw Error(width + ': Storage must grow, then scroll files only');
     zone.innerHTML = file;
@@ -2299,6 +2397,7 @@ async function verifyRows() {
     resizeStorage(480);
     const surface = doc.defaultView.getComputedStyle(storage.querySelector('.storage-browser'));
     if (parseFloat(surface.borderLeftWidth) || parseFloat(surface.borderRightWidth) || surface.boxShadow !== 'none'
+        || surface.backgroundColor !== 'rgba(0, 0, 0, 0)'
         || Math.abs(box(storage).width - (width <= 640 ? width : 468)) > 1) {
       throw Error(width + ': expected one flat Storage surface at the panel or sheet width');
     }

@@ -1187,7 +1187,7 @@ export function observeUserRowSpacing(root, afterRefresh) {
       let speaker;
       if (row.matches('article:has(formatted-text.codeflare-questionnaire)')) speaker = 'questionnaire';
       else if (row.matches('article[data-speaker="user"]')) speaker = 'user';
-      else if (row.matches('article[data-speaker="assistant"], article:has(> .codeflare-result-renderer)')) speaker = 'assistant';
+      else if (row.matches('article[data-speaker="assistant"], article.tool-image-output, article:has(> .codeflare-result-renderer)')) speaker = 'assistant';
       const userSide = role => role === 'user' || role === 'questionnaire';
       row.toggleAttribute(marker, userSide(speaker) && userSide(previous));
       row.toggleAttribute(transition, (userSide(speaker) && previous === 'assistant')
