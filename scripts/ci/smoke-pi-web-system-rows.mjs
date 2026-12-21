@@ -1163,7 +1163,7 @@ async function verifyRows() {
       view.historyReady = true;
       const dialog = { dialogId: 'long-questionnaire', kind: 'input', placeholder: '1,3; custom answer',
         timeoutAt: new Date(Date.now() + 300_000).toISOString(), title: 'What would you like to include? ' + 'Choose an option with a long explanation. '.repeat(60) };
-      view.pendingDialogs = [dialog];
+      view.pendingDialogs = [{ ...dialog, codeflareQuestionId: '10000000-0000-4000-8000-000000000002' }];
       await view.updateComplete;
       const viewport = view.shadowRoot.querySelector('.chat');
       const answer = viewport.querySelector('extension-dialog-card.open-dialog-card');
@@ -1335,6 +1335,7 @@ async function verifyRows() {
         const customTitle = custom.shadowRoot.querySelector('#extension-dialog-heading');
         const customField = custom.shadowRoot.querySelector('.dialog-input');
         customField.focus();
+        checkQuestionEdge(custom.shadowRoot.querySelector('.open-card'));
         if (kind === 'custom') {
           const questionText = customTitle.querySelector('.codeflare-question-text');
           const choices = custom.shadowRoot.querySelector('.codeflare-question-references');
