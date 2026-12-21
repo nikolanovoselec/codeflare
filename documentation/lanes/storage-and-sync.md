@@ -581,7 +581,7 @@ Use an authorized isolated bucket with a prepared inventory exceeding one listin
 1. Request `GET /api/storage/stats` with an absent or aged-out stats entry so the endpoint has to list the prepared inventory. PASS requires complete inventory counts and bytes across pages; a fresh cache hit does not exercise listing.
 2. Make an authorized external fixture-object change without using an invalidating application endpoint. Before cache expiry, the stats read retains cached totals; after expiry, it reflects the change. Wrong totals or indefinite stale results fail.
 3. Separately warm the cache before successful upload, delete, and authorized tutorial recreation. The next stats read within the cache window must reflect each change.
-   - Send a rapid sequence of small uploads. Require a success response for each, exactly one listing entry per file with the expected size, and correct counts and bytes on the first stats read. A stored object with a failed response is a failure.
+   - Upload small files rapidly. Require success for each upload, exactly one correctly sized listing entry per file, and correct counts and bytes on the first stats read. A failed response fails acceptance even if R2 stored the file.
    - Automated cases also check that a failure after dispatching prefix deletes clears the aggregate while a listing failure before any delete leaves it alone.
 4. On a cache hit, compare the returned quota with the cached fixture and use existing authorized observations to confirm no tier-configuration resolution. If those observations are unavailable, record BLOCKED for that internal predicate rather than inferring it from latency.
 

@@ -113,19 +113,29 @@ describe('Storage Stats Routes / REQ-STOR-006 (storage stats endpoint reports by
         mockKV.put.mockImplementation(put);
         throw new Error('KV PUT failed: 429 Too Many Requests');
       });
-      const response = await app.request('/stats');
-      expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({
-        bucketName: 'test-bucket', totalFiles: 1, totalFolders: 1, totalSizeBytes: 100,
-        folderTotals: { 'folder/': { count: 1, sizeBytes: 100 } }, maxStorageBytes: null,
-      });
-      expect(await mockKV.get(cacheKey, 'json')).toBeNull();
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        const response = await app.request('/stats');
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({
+          bucketName: 'test-bucket', totalFiles: 1, totalFolders: 1, totalSizeBytes: 100,
+          folderTotals: { 'folder/': { count: 1, sizeBytes: 100 } }, maxStorageBytes: null,
+        });
+        expect(await mockKV.get(cacheKey, 'json')).toBeNull();
 
-      mockFetch.mockResolvedValue(new Response('<ListBucketResult></ListBucketResult>'));
-      mockParseListObjectsXml.mockReturnValue({ objects: [], prefixes: [], isTruncated: false });
-      const fresh = { totalFiles: 0, totalFolders: 0, totalSizeBytes: 0, folderTotals: {}, maxStorageBytes: null };
-      expect(await (await app.request('/stats')).json()).toEqual({ ...fresh, bucketName: 'test-bucket' });
-      expect(await mockKV.get(cacheKey, 'json')).toEqual({ ...fresh, cachedAt: expect.any(Number) });
+        mockFetch.mockResolvedValue(new Response('<ListBucketResult></ListBucketResult>'));
+        mockParseListObjectsXml.mockReturnValue({ objects: [], prefixes: [], isTruncated: false });
+        const fresh = { totalFiles: 0, totalFolders: 0, totalSizeBytes: 0, folderTotals: {}, maxStorageBytes: null };
+        expect(await (await app.request('/stats')).json()).toEqual({ ...fresh, bucketName: 'test-bucket' });
+        const cached = await mockKV.get(cacheKey, 'json');
+        expect(cached).toEqual({ ...fresh, cachedAt: expect.any(Number) });
+
+        // The throttled scan must not overwrite the new totals during upload backoff.
+        await vi.advanceTimersByTimeAsync(15_000);
+        expect(await mockKV.get(cacheKey, 'json')).toEqual(cached);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('REQ-STOR-014 AC5: a non-throttle cache write error still fails the request', async () => {
