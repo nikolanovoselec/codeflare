@@ -265,7 +265,7 @@ Check centering without an active [repository restore notice](#repository-restor
 - Return to the same running Chat from Dashboard without reloading it.
 - In Classic Pi Code, check that the workspace gradient shows through uncolored cells. Text, selection and cursor stay solid. A manual Bash tab keeps its normal background.
 - Check the [Classic Pi theme](../../sdd/spec/terminal.md#req-term-054-classic-pi-theme) in the primary pane. With no saved choice, `/settings` should show **Codeflare** under **Theme**.
-- Submit a message and run successful and failing tools. Expect the active accent behind your message and neutral, green and red behind pending, successful and failed tools. All four fills should be 80% transparent.
+- Submit a prompt and run successful and failing tools. Check that the prompt background follows the active accent and that pending, successful and failed tools keep their neutral, green and red backgrounds. All four fills should be 50% transparent, with fully opaque text.
 - Choose another theme and restart Pi. Confirm your choice persists, then select **Codeflare** to restore the tints.
 - Open the tablet keyboard in populated Vibe and single Code. Compare reduced top gutters and usable height above the keyboard, allowing for safe areas and the frame cap. Close the keyboard and verify centering returns.
 - On tablet and desktop add a Classic tab and open the layout picker. Neither should expand Code.

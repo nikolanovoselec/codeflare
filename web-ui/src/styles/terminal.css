@@ -120,16 +120,16 @@
            hex inline and the browser serializes it as rgb() after spacing edits.
            Tint only the fill, never text, the clear base or selection. */
         .terminal-container--pi[data-codeflare-theme] .xterm-rows span:is([style*="background-color:#014a65;"], [style*="background-color: rgb(1, 74, 101);"]) {
-          background-color: hsla(var(--accent-hsl), 0.2) !important;
+          background-color: hsla(var(--accent-hsl), 0.5) !important;
         }
         .terminal-container--pi[data-codeflare-theme] .xterm-rows span:is([style*="background-color:#34353b;"], [style*="background-color: rgb(52, 53, 59);"]) {
-          background-color: #282c3233 !important;
+          background-color: #282c3280 !important;
         }
         .terminal-container--pi[data-codeflare-theme] .xterm-rows span:is([style*="background-color:#154d32;"], [style*="background-color: rgb(21, 77, 50);"]) {
-          background-color: #19321f33 !important;
+          background-color: #19321f80 !important;
         }
         .terminal-container--pi[data-codeflare-theme] .xterm-rows span:is([style*="background-color:#602927;"], [style*="background-color: rgb(96, 41, 39);"]) {
-          background-color: #41221f33 !important;
+          background-color: #41221f80 !important;
         }
 
         /* Contain overflow from xterm helper elements */
