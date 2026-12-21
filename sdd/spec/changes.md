@@ -6,7 +6,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-21
 
-- REQ-AGENT-353 AC2: Honor explicit task deletions by ID when no exact bulk action exists. Preserve unrequested work and identify actual blocks.
+- REQ-AGENT-353 AC2: Preserve unselected tasks and explain any Validator blocks during selective cleanup.
 
 - REQ-AGENT-347 AC3: Screen files before sampling focused lines. When a verdict arrives, recheck sampled work without reopening or comparing rejected files.
 

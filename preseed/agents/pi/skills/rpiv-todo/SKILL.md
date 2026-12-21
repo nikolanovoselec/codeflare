@@ -10,12 +10,9 @@ Provides the **`todo`** tool: create / update / list / get / delete / clear task
 
 ## Cleanup
 
-Explicit deletion is authorization, not a new task. Run `todo list` and act before unrelated work. Use native Todo only.
+For bulk deletions, use native `delete` calls grouped together. Reserve standalone `clear` for an explicit full reset, which includes open tasks when Validator is paused or disabled.
 
-- **All tasks:** run `clear` once, alone. This resets IDs and tombstones and includes open work when Validator is paused or disabled. If active Validator blocks a reset, leave the list intact and ask once for `/validator pause`.
-- **Completed tasks or selected IDs:** preserve everything else. Use an exact bulk action if available; otherwise call `delete` for each matching ID. Missing bulk support is never a reason to refuse. `tasks[]` creates tasks. Never use `clear` for a subset.
-
-Only active Validator restricts deletion to completed tasks that passed or never required validation. For a subset, finish all eligible deletions and report any blocked IDs with the reason. Ask once for `/validator pause` only if needed. Never pause it yourself or mark unfinished work complete. Run `todo list` again to verify the result and remaining dependencies.
+Active Validator permits deleting only completed tasks that passed or never required validation. A reset requires every task to qualify. For a subset, remove only eligible matches, recheck the list and explain blocked IDs. Never mark unfinished work complete or pause Validator yourself. If needed, ask once for `/validator pause`.
 
 ## When to use
 
