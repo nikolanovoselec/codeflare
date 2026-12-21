@@ -150,7 +150,7 @@ Check [activation](../../sdd/spec/agents.md#req-agent-341-optional-todo-validati
 
 Check [Todo cleanup](../../sdd/spec/agents.md#req-agent-353-active-validator-task-management) only in an authorized disposable session. With Validator active, prepare a pending task and two eligible completions. **Delete all tasks** must leave the list intact. Request deletion of the pending ID and one completion. Verify the agent rechecks the list, removes only the selected completion and reports the pending ID with Validator’s reason.
 
-In a fresh disposable session with Validator paused, prepare two completions and a pending task. **Delete completed tasks** must leave only the pending ID. Then **delete all tasks** must empty the list in one reset without completing that task.
+In a fresh disposable session with Validator paused, prepare two completions and a pending task. For **delete completed tasks**, verify that the two native `delete` calls appear in one group and only the pending ID remains. Then **delete all tasks** must empty the list in one reset without completing that task.
 
 Check [live task intake](../../sdd/spec/agents.md#req-agent-348-live-todo-intake-during-execution) separately in an authorized disposable session:
 
