@@ -1022,7 +1022,6 @@ First-time setup wizard, deployment modes, custom domain configuration, bootstra
 5. Store only a validated static 96 × 96 PNG up to 64 KiB. <!-- @impl: src/routes/admin/configuration.ts::default --> <!-- @impl: src/lib/brand-icon.ts::validateBrandIcon --> <!-- @test: src/__tests__/lib/brand-icon.test.ts (rejects noncanonical PNG data URLs, malformed base64 and oversized binaries) --> <!-- @test: src/__tests__/lib/brand-icon.test.ts (rejects bad signatures, checksums, dimensions and non-canvas PNG structure) -->
 6. Cache by digest and stop referencing old versions on replacement or removal. <!-- @impl: src/routes/branding.ts::brandingIcons --> <!-- @test: src/__tests__/routes/admin-configuration.test.ts (caches only the current normalized icon under its digest) -->
 7. Administrators can preview, save and reset the deployment font from 35 choices grouped into 20 monospace and 15 proportional options. Reject unsupported choices without changing other branding. <!-- @impl: src/lib/brand-fonts.ts::brandFonts --> <!-- @impl: src/lib/brand-fonts.ts::monospaceFonts --> <!-- @impl: src/lib/brand-fonts.ts::proportionalFonts --> <!-- @test: host/__tests__/branding-storage.test.js (REQ-SETUP-032: all 35 Branding choices survive a save and reload at the selected scale) --> <!-- @test: web-ui/src/__tests__/components/admin/BrandingSettings.test.tsx (previews all bundled families without changing the saved font) --> <!-- @impl: web-ui/src/components/admin/BrandingSettings.tsx::BrandingSettings --> <!-- @impl: src/lib/branding.ts::brandingPatch --> <!-- @impl: src/lib/branding-storage.ts::patchBranding --> <!-- @test: web-ui/src/__tests__/components/admin/BrandingSettings.test.tsx (previews the font locally and saves or resets it independently) --> <!-- @test: src/__tests__/routes/admin-configuration.test.ts (persists only supported font choices and preserves independent branding edits) -->
-8. Only administrators can enable personal overrides for accent color, font and UI scale together. The switch starts off for new and existing deployments and is independent of other Branding fields and tips resets. <!-- @test: web-ui/src/__tests__/components/admin/BrandingSettings.test.tsx (saves the personal override switch independently and restores it on reopen) --> <!-- @impl: src/lib/branding-storage.ts::patchBranding --> <!-- @test: host/__tests__/branding-storage.test.js (REQ-SETUP-032: personal overrides require opt-in and survive unrelated saves and tips resets) --> <!-- @test: src/__tests__/routes/admin-configuration.test.ts (only accepts an explicit boolean override policy from an administrator) -->
 
 **Constraints:**
 
@@ -1035,6 +1034,57 @@ First-time setup wizard, deployment modes, custom domain configuration, bootstra
 **Dependencies:** [REQ-SETUP-019](#req-setup-019-administration-and-analytics-shell)
 
 **Verification:** Automated: [editor](../../web-ui/src/__tests__/components/admin/BrandingSettings.test.tsx), [administration](../../src/__tests__/routes/admin-configuration.test.ts), [conversion](../../web-ui/src/__tests__/lib/brand-icon.test.ts), [validation](../../src/__tests__/lib/brand-icon.test.ts), [storage](../../host/__tests__/branding-storage.test.js)
+
+**Status:** Implemented
+
+---
+
+### REQ-SETUP-038: Personal appearance policy
+
+**Intent:** Let administrators decide whether users can personalize the deployment defaults.
+
+**Applies To:** Admin
+
+**Acceptance Criteria:**
+
+1. Only administrators can change **Allow personal overrides**, one Branding switch for accent color, font and UI scale together. <!-- @impl: web-ui/src/components/admin/BrandingSettings.tsx::BrandingSettings --> <!-- @impl: src/lib/branding.ts::brandingPatch --> <!-- @test: web-ui/src/__tests__/components/admin/BrandingSettings.test.tsx (saves the personal override switch independently and restores it on reopen) --> <!-- @test: src/__tests__/routes/admin-configuration.test.ts (only accepts an explicit boolean override policy from an administrator) -->
+2. Personal overrides start off on new and upgraded deployments. <!-- @impl: src/lib/branding-storage.ts::readBranding --> <!-- @test: host/__tests__/branding-storage.test.js (REQ-SETUP-032: personal overrides require opt-in and survive unrelated saves and tips resets) --> <!-- @test: src/__tests__/routes/preferences.test.ts (rejects disabled appearance writes and invalid or mixed personal edits before saving) -->
+3. Unrelated Branding edits and dashboard tips resets preserve the switch. <!-- @impl: src/lib/branding-storage.ts::patchBranding --> <!-- @impl: src/lib/branding-storage.ts::resetDashboardTips --> <!-- @test: host/__tests__/branding-storage.test.js (REQ-SETUP-032: personal overrides require opt-in and survive unrelated saves and tips resets) -->
+
+**Constraints:** None.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-SETUP-032](#req-setup-032-deployment-branding)
+
+**Verification:** Automated: [Branding editor](../../web-ui/src/__tests__/components/admin/BrandingSettings.test.tsx), [administration](../../src/__tests__/routes/admin-configuration.test.ts), [storage](../../host/__tests__/branding-storage.test.js), [preferences](../../src/__tests__/routes/preferences.test.ts)
+
+**Status:** Implemented
+
+---
+
+### REQ-SETUP-039: Account appearance
+
+**Intent:** Keep personal choices with the signed-in user and inherit current administrator defaults for everything else.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. When enabled, save each explicit appearance choice only for the authenticated account across devices. <!-- @impl: src/routes/preferences.ts::app --> <!-- @impl: src/lib/branding-storage.ts::patchAppearance --> <!-- @test: src/__tests__/routes/preferences.test.ts (REQ-SETUP-034: saves only the current account’s overrides and resets them without changing other preferences) --> <!-- @test: web-ui/src/__tests__/components/preferences-hydration.test.tsx (saves individual appearance edits and resets all three to current admin defaults) -->
+2. Apply saved choices independently. Unset fields follow current Branding defaults. <!-- @impl: web-ui/src/lib/brand.ts::effectiveAppearance --> <!-- @test: web-ui/src/__tests__/components/preferences-hydration.test.tsx (REQ-SETUP-034: applies only the active account’s choices and follows new defaults after reset) -->
+3. Reject personal edits and resets while overrides are disabled. <!-- @impl: src/lib/branding-storage.ts::patchAppearance --> <!-- @test: src/__tests__/routes/preferences.test.ts (rejects disabled appearance writes and invalid or mixed personal edits before saving) --> <!-- @test: host/__tests__/branding-storage.test.js (REQ-SETUP-034: account appearance inherits omitted fields and respects policy and reset) -->
+4. Ignore saved choices while disabled and restore them when re-enabled. <!-- @impl: src/lib/branding-storage.ts::readAppearance --> <!-- @test: src/__tests__/routes/preferences.test.ts (REQ-SETUP-034: saves only the current account’s overrides and resets them without changing other preferences) -->
+5. **Reset to admin defaults** clears all three choices without changing other preferences or accounts. <!-- @impl: src/lib/branding-storage.ts::patchAppearance --> <!-- @test: host/__tests__/branding-storage.test.js (REQ-SETUP-034: account appearance inherits omitted fields and respects policy and reset) --> <!-- @test: web-ui/src/__tests__/components/preferences-hydration.test.tsx (saves individual appearance edits and resets all three to current admin defaults) -->
+6. Retained Terminal panes follow accent changes and resets without losing transparency or cursor visibility state. <!-- @impl: web-ui/src/hooks/useTerminal.ts::useTerminal --> <!-- @test: web-ui/src/__tests__/hooks/useTerminal.test.ts (updates retained Terminal colors on accent edits and reset (transparent=%s)) -->
+
+**Constraints:** None.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-SETUP-038](#req-setup-038-personal-appearance-policy)
+
+**Verification:** Automated: [preferences](../../src/__tests__/routes/preferences.test.ts), [storage](../../host/__tests__/branding-storage.test.js), [workspace](../../web-ui/src/__tests__/components/preferences-hydration.test.tsx), [Terminal](../../web-ui/src/__tests__/hooks/useTerminal.test.ts)
 
 **Status:** Implemented
 
@@ -1074,12 +1124,11 @@ First-time setup wizard, deployment modes, custom domain configuration, bootstra
 
 1. Show the saved title on the Dashboard and startup loader, defaulting to CODEFLARE. <!-- @impl: src/lib/branding.ts::brandedDocument --> <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: src/__tests__/index.test.ts (REQ-SETUP-034: deliver safe branding before the startup script without stale HTML validators) --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-SETUP-034: shows the configured title and only an uploaded Dashboard icon) --> <!-- @test: host/__tests__/app-boot.test.js (REQ-SETUP-034: branding wins over personal color and the default wordmark from first paint) -->
 2. Show an icon to the left of the Dashboard title only when uploaded. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-SETUP-034: shows the configured title and only an uploaded Dashboard icon) -->
-3. The deployment supplies the initial accent and background tint (default `#00BAFF`). Once authenticated, apply enabled personal choices independently, inheriting any omitted values from current Branding. Never read a previous browser user's accent. <!-- @impl: web-ui/src/lib/brand.ts::effectiveAppearance --> <!-- @test: web-ui/src/__tests__/components/preferences-hydration.test.tsx (REQ-SETUP-034: applies only the active account’s choices and follows new defaults after reset) --> <!-- @test: host/__tests__/app-boot.test.js (REQ-SETUP-034: a shared browser never supplies a previous account accent before authentication) -->
+3. Before authentication, use the [deployment accent](../../documentation/lanes/configuration.md#branding-and-domain) or default blue for the initial tint, never a browser-local personal color. <!-- @impl: web-ui/boot.js::applyBootAccent --> <!-- @test: host/__tests__/app-boot.test.js (REQ-SETUP-034: a shared browser never supplies a previous account accent before authentication) --> <!-- @test: host/__tests__/app-boot.test.js (REQ-SETUP-034: branding wins over personal color and the default wordmark from first paint) -->
 4. The loader uses the deployment font. The Codeflare interface, including retained Chat and both Vibe and Terminal button labels, uses the effective font or original families when cleared. <!-- @impl: web-ui/src/styles/floating-terminal-buttons.css::.floating-btn-label --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyButtonLabelTypography) --> <!-- @impl: src/lib/branding.ts::brandedDocument --> <!-- @impl: web-ui/src/lib/brand.ts::applyBranding --> <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeComposerHint) --> <!-- @test: src/__tests__/index.test.ts (REQ-SETUP-034: a font alone reaches the launch document and clears on reset) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (propagates the deployment font and its reset to retained Chat) -->
 5. Changing family alone preserves text sizes and the fixed-width fonts of code and IDE editor content. Terminal uses the selected monospace family. Proportional selections keep the JetBrains Mono terminal grid. <!-- @impl: web-ui/src/lib/brand.ts::terminalFontFamily --> <!-- @test: web-ui/src/__tests__/hooks/useTerminal.test.ts (uses grid-safe Branding fonts for %s) --> <!-- @impl: web-ui/src/index.css::html[data-brand-font] :is(pre, code, kbd, samp) --> <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::--pi-mono --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyFixedWidthCode) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyResponsiveDashboard) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeComposerHint) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-terminal-and-editor-fonts -->
 6. The 30 [bundled Branding alternatives](../../documentation/lanes/configuration.md#branding-and-domain) load their Latin fonts from Codeflare without local installation. <!-- @impl: web-ui/public/fonts/mono.css::@font-face = src: url('./inter.woff2') --> <!-- @impl: web-ui/public/fonts/mono.css::@font-face = src: url('./fira-code.woff2') --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyBrandFonts) -->
 7. On reload, Dashboard receives the saved tips default and recognizes a reset even when all other branding is unchanged. <!-- @impl: src/lib/branding.ts::brandedDocument = data-brand-tips --> <!-- @impl: src/lib/branding.ts::brandedDocument = data-brand-tips-revision --> <!-- @test: src/__tests__/index.test.ts (REQ-SETUP-034: the launch document carries the saved tips default and reset revision) -->
-8. Persist only explicit appearance choices for the authenticated account across devices. Reject writes and ignore saved choices while disabled. Re-enabling restores them. Reset clears all three, leaving unrelated preferences and other accounts alone. <!-- @impl: src/lib/branding-storage.ts::patchAppearance --> <!-- @impl: src/routes/preferences.ts::app --> <!-- @test: host/__tests__/branding-storage.test.js (REQ-SETUP-034: account appearance inherits omitted fields and respects policy and reset) --> <!-- @test: src/__tests__/routes/preferences.test.ts (REQ-SETUP-034: saves only the current account’s overrides and resets them without changing other preferences) -->
 
 **Constraints:** None.
 

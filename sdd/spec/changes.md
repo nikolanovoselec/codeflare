@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-21
 
+- REQ-SETUP-038, REQ-SETUP-039 and REQ-AGENT-019: Administrators can enable personal accent, font and UI scale overrides together. Choices now follow the account across devices instead of a browser-local accent, and Reset restores current administrator defaults.
+
 - REQ-SETUP-032 AC7 and REQ-SETUP-034 AC5–6: Branding adds 16 terminal fonts and four proportional families. Group the 35 choices by whether Terminal uses the selected family.
 
 - REQ-AGENT-353 AC2: Preserve unselected tasks and explain any Validator blocks during selective cleanup.

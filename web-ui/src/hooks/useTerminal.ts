@@ -135,12 +135,17 @@ export function useTerminal(props: UseTerminalOptions, transparentBase = false):
     containerEl = el;
   }
 
-  function initializeTerminal(container: HTMLDivElement): { termBg: string } {
-    const rootStyle = getComputedStyle(document.documentElement);
-    const termBg = rootStyle.getPropertyValue('--color-terminal-theme-bg').trim() || '#1a2332';
-    const termBlack = rootStyle.getPropertyValue('--color-terminal-theme-black').trim() || '#1a2332';
-    const termBrightBlack = rootStyle.getPropertyValue('--color-terminal-theme-bright-black').trim() || '#627088';
+  function readTerminalPalette() {
+    const style = getComputedStyle(document.documentElement);
+    return {
+      background: style.getPropertyValue('--color-terminal-theme-bg').trim() || '#1a2332',
+      black: style.getPropertyValue('--color-terminal-theme-black').trim() || '#1a2332',
+      brightBlack: style.getPropertyValue('--color-terminal-theme-bright-black').trim() || '#627088',
+    };
+  }
 
+  function initializeTerminal(container: HTMLDivElement) {
+    const palette = readTerminalPalette();
     term = new Terminal({
       cursorBlink: true,
       cursorStyle: 'bar',
@@ -149,13 +154,13 @@ export function useTerminal(props: UseTerminalOptions, transparentBase = false):
       lineHeight: 1.2,
       allowTransparency: transparentBase,
       theme: {
-        background: transparentBase ? '#00000000' : termBg,
+        ...palette,
+        background: transparentBase ? '#00000000' : palette.background,
         foreground: '#e4e4f0',
         cursor: '#e4e4f0',
         cursorAccent: '#1a2332',
         selectionBackground: transparentBase ? '#704219' : '#d9770644',
         selectionForeground: '#e4e4f0',
-        black: termBlack,
         red: '#ef4444',
         green: '#22c55e',
         yellow: '#eab308',
@@ -163,7 +168,6 @@ export function useTerminal(props: UseTerminalOptions, transparentBase = false):
         magenta: '#a855f7',
         cyan: '#06b6d4',
         white: '#e4e4f0',
-        brightBlack: termBrightBlack,
         brightRed: '#f87171',
         brightGreen: '#4ade80',
         brightYellow: '#facc15',
@@ -293,7 +297,7 @@ export function useTerminal(props: UseTerminalOptions, transparentBase = false):
       container.addEventListener('contextmenu', handleContextMenu);
     }
 
-    return { termBg };
+    return palette;
   }
 
   function setupMobileTerminal() {
@@ -313,7 +317,7 @@ export function useTerminal(props: UseTerminalOptions, transparentBase = false):
   onMount(() => {
     if (!containerEl || disposed) return;
 
-    const { termBg } = initializeTerminal(containerEl);
+    let palette = initializeTerminal(containerEl);
     // initializeTerminal guarantees term and fitAddon are set
     const t = term!;
     const fa = fitAddon!;
@@ -515,7 +519,7 @@ export function useTerminal(props: UseTerminalOptions, transparentBase = false):
       if (isCursorHidden) {
         term.options.theme = { ...term.options.theme, cursor: 'transparent', cursorAccent: 'transparent' };
       } else {
-        term.options.theme = { ...term.options.theme, cursor: origCursorColor, cursorAccent: termBg };
+        term.options.theme = { ...term.options.theme, cursor: origCursorColor, cursorAccent: palette.background };
       }
     };
 
@@ -669,8 +673,22 @@ export function useTerminal(props: UseTerminalOptions, transparentBase = false):
     if (fonts && initialFamily && initialSize) {
       void fonts.ready.then(() => refitFont(initialFamily, initialSize, false));
     }
-    const observer = new MutationObserver(() => {
-      const family = terminalFontFamily(document.documentElement.dataset.brandFont);
+    const root = document.documentElement;
+    // Only the hue affects the terminal palette. Ignore unrelated inline style changes.
+    let hue = root.style.getPropertyValue('--accent-hue');
+    const observer = new MutationObserver(records => {
+      const nextHue = root.style.getPropertyValue('--accent-hue');
+      if (nextHue !== hue) {
+        hue = nextHue;
+        palette = readTerminalPalette();
+        t.options.theme = {
+          ...t.options.theme, ...palette,
+          background: transparentBase ? '#00000000' : palette.background,
+          cursorAccent: isCursorHidden ? 'transparent' : palette.background,
+        };
+      }
+      if (records.every(record => record.attributeName === 'style')) return;
+      const family = terminalFontFamily(root.dataset.brandFont);
       const size = 14 * readUiScale() / 100;
       if (family === t.options.fontFamily && size === t.options.fontSize) return;
       t.options.fontFamily = family;
@@ -679,7 +697,7 @@ export function useTerminal(props: UseTerminalOptions, transparentBase = false):
       if (fonts?.load) void fonts.load(`${size}px ${family}`).then(refit, refit);
       else refit();
     });
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-brand-font', 'data-brand-scale'] });
+    observer.observe(root, { attributes: true, attributeFilter: ['style', 'data-brand-font', 'data-brand-scale'] });
     onCleanup(() => observer.disconnect());
   });
 
