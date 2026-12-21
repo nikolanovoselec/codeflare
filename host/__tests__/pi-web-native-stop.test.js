@@ -515,6 +515,7 @@ test('REQ-AGENT-343: a refused Loop wait reaches only the current Vibe Notificat
   f.emit('tool_result', { ...event, content: [{ type: 'text', text: 'The loop is stopped until a person replies or the work you named wakes you; the human sees: Approval. Do not look for other work in the meantime.' }] });
   f.emit('tool_result', { ...event, toolName: 'goal_complete', content: [{ type: 'text', text: 'Goal complete: Finished.' }] });
   f.emit('tool_result', { ...event, toolName: 'goal_blocked', content: [{ type: 'text', text: 'goal_blocked rejected: stale.' }] });
+  f.emit('tool_result', { ...event, toolName: 'goal_complete', content: [{ type: 'text', text: 'Goal completion rejected: Todo validation is outstanding. Check reopened tasks and continue available work.' }] });
   assert.deepEqual(f.notices, [], 'do not duplicate notifications issued by the workflow itself');
   f.emit('tool_result', event);
   assert.deepEqual(f.notices, [{ message: 'Todo Loop: ' + result, level: 'info' }]);

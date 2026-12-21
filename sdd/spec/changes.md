@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-21
 
+- REQ-AGENT-347 AC2 and REQ-AGENT-343 AC6: Count answered interviews without replaying private decisions. Keep authority with the parent and leave validation refusals to their existing notification owner.
+
 - REQ-AGENT-349 AC1 and REQ-AGENT-356 AC1: Accept successful shell and non-excerptable file operations as activity without reading or sharing private artifacts.
 
 - REQ-AGENT-343 AC5–6: Send Loop and Goal notices to Notifications instead of a separate workflow Events disclosure. Keep confirmed outcomes as plain chat replies and leave ordinary Events available.

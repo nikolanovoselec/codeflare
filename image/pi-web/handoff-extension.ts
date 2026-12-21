@@ -573,7 +573,6 @@ export default function (pi: ExtensionAPI) {
 		}
 		if (tool === "goal_complete") {
 			if (text.startsWith("Waiting for final Todo validation.")) return "Goal: Waiting for final Todo validation.";
-			if (text.startsWith("Goal completion rejected: Todo validation is outstanding.")) return "Goal: Todo validation is outstanding.";
 		}
 	}
 	pi.on("tool_result", (event, context) => {

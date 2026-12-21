@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { blockTool, executableShellCommands, shellCommandArguments, shellCommandExecutable, warnPolicy } from '../guard-helpers.ts';
 import type { ExtensionAPI, ExtensionContext, SessionEntry } from '@earendil-works/pi-coding-agent';
+import { questionnaireDecisions } from '../questionnaire-timeout-authorization.ts';
 import { assess, buildPacket, focus, safeText, type Focus, type Candidate, type Packet, type Task } from './packet.ts';
 
 const journal = 'codeflare:todo-validation';
@@ -32,8 +33,13 @@ const interrupted = 'Validation interrupted. Resume the task and retry.';
 
 // A successful operation can be the whole task. Keep its kind even when
 // there is no shareable file, never the command, external path or output.
-const operationName = /^(?:read|write|edit|shell|git (?:commit|merge|push|rebase|revert|tag)|gh (?:pr|release|workflow))$/;
-function operation(name: string, input: Record<string, unknown>) {
+const operationName = /^(?:read|write|edit|shell|questionnaire answered(?: automatically)?|git (?:commit|merge|push|rebase|revert|tag)|gh (?:pr|release|workflow))$/;
+function operation(name: string, input: Record<string, unknown>, details: unknown) {
+  if (name === 'ask_user_question') {
+    const decisions = questionnaireDecisions(input, details);
+    if (!decisions.length) return;
+    return decisions.every(d => d.automatic) ? 'questionnaire answered automatically' : 'questionnaire answered';
+  }
   if (name === 'read' || name === 'write' || name === 'edit') return typeof input.path === 'string' && input.path ? name : undefined;
   if (name !== 'bash' || typeof input.command !== 'string' || !input.command.trim()) return;
   const commands = input.command.length <= 4096 ? executableShellCommands(input.command) : [];
@@ -555,7 +561,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     observe(name: string, input: Record<string, unknown>, details: unknown) {
       if (!enabled) return;
       const item = focus(cwd, name, input, details);
-      const action = item ? undefined : operation(name, input);
+      const action = item ? undefined : operation(name, input, details);
       if (!item && !action) return;
       const active = current(manager).tasks.filter(t => t.status === 'in_progress');
       // Compaction clears transient focus. Use native starts on this branch, not

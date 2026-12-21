@@ -242,3 +242,31 @@ test('REQ-AGENT-349 AC1: file operations outside excerpt scope count without for
     await h.settle(0, true);
   }
 });
+
+test('REQ-AGENT-347 AC2: a completed interview is work, not permission or raw answers', async t => {
+  const h = await plain(t, 'Gather requirements only. Do not start implementation.');
+  const question = 'PRIVATE_QUESTION';
+  const input = { questions: [{ question, options: [{ label: 'PRIVATE_CHOICE' }, { label: 'Other choice' }] }] };
+  const answer = { kind: 'option', questionIndex: 0, question, answer: 'PRIVATE_CHOICE' };
+  const event = { toolName: 'ask_user_question', input, isError: false, details: { cancelled: false, answers: [answer] } };
+  await h.emit('tool_result', { ...event, details: { ...event.details, cancelled: true } });
+  await h.emit('tool_result', { ...event, isError: true });
+  await h.emit('tool_result', { ...event, details: { cancelled: false, answers: [] } });
+  await h.call(done);
+  assert.equal((await h.list())[0].status, 'in_progress');
+  await h.emit('tool_result', event);
+  await h.emit('session_compact');
+  await h.call(done);
+  assert.deepEqual(h.packet(0).operations, ['questionnaire answered']);
+  assert.doesNotMatch(h.requests[0].prompt, /PRIVATE_|authorized|permission granted/);
+  await h.settle(0, true);
+  await h.call({ action: 'create', subject: 'Confirm delivery preferences' });
+  await h.call({ ...done, id: 2, status: 'in_progress' });
+  await h.call({ ...done, id: 2 });
+  assert.equal((await h.list())[1].status, 'in_progress');
+  await h.emit('tool_result', { ...event, details: { cancelled: false, automatic: true, answers: [{ ...answer, automatic: true }] } });
+  await h.call({ ...done, id: 2 });
+  assert.deepEqual(h.packet(1).operations, ['questionnaire answered automatically']);
+  assert.doesNotMatch(h.requests[1].prompt, /PRIVATE_/);
+  await h.settle(1, true);
+});
