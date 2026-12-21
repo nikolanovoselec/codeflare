@@ -138,7 +138,7 @@ export async function nativeValidator(t, mode = 'rpc') {
   }
   faux.setResponses([respond]);
   async function run(...steps) {
-    actions = steps.map(args => fauxToolCall(args.subagent_type ? 'subagent' : args.command ? 'bash' : 'todo', args));
+    actions = steps.map(args => fauxToolCall(args.subagent_type ? 'subagent' : args.path ? 'write' : args.command ? 'bash' : 'todo', args));
     await session.prompt('PARENT_CHAT');
     assert.deepEqual(errors, []);
     assert.equal(session.getLastAssistantText(), 'PARENT_REPLY');

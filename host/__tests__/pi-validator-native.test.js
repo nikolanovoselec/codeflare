@@ -6,23 +6,19 @@ import { setImmediate as tick } from 'node:timers/promises';
 import { nativeValidator } from '../__fixtures__/pi-validator-native.mjs';
 
 const label = 'Validator · Todo #1';
-const criterion = { id: 'Fit', requirement: 'Keep Send reachable', edges: ['360px'], check: 'cat result.md' };
-const create = { action: 'create', subject: 'Phone layout', description: 'OBSOLETE_SCOPE',
-  metadata: { validation: { files: ['result.md'], criteria: [criterion] } } };
+const create = { action: 'create', subject: 'Phone layout', description: 'OBSOLETE_SCOPE' };
 const start = { action: 'update', id: 1, status: 'in_progress' };
-const check = { command: criterion.check };
+const check = { path: 'result.md', content: 'Send fits' };
 const done = { action: 'update', id: 1, status: 'completed' };
 const feedback = h => h.workflow().tasks.find(row => row.id === 1);
 const statuses = h => h.tasks().map(row => [row.id, row.status]);
 const assignment = request => JSON.parse(request.messages.find(m => m.role === 'user').content[0].text);
-const verdict = (packet, result, reason) => JSON.stringify({ attempt: packet.attempt,
-  findings: [{ id: criterion.id, verdict: result, reason, evidence: packet.evidence.map(e => e.id) }] });
+const verdict = (packet, verdict, reason) => JSON.stringify({ attempt: packet.attempt, verdict, reason });
 
 async function submit(h) {
-  writeFileSync(join(h.cwd, 'result.md'), 'Send clipped');
   await h.session.prompt('/validator resume');
   assert.equal(h.workflow().state, 'enabled');
-  h.turn = h.run({ ...create, description: 'Portrait layout' }, start, { ...create, subject: 'SIBLING_WORK' }, check, done);
+  h.turn = h.run({ ...create, description: 'Portrait layout' }, start, { ...create, subject: 'SIBLING_WORK' }, { ...check, content: 'Send clipped' }, done);
   await h.request(0);
   await tick();
   assert.notEqual(h.session.getLastAssistantText(), 'PARENT_REPLY');
@@ -48,12 +44,11 @@ async function inspect(h, index, proof) {
   const packet = assignment(request);
   assert.equal(packet.task.id, 1);
   assert.equal(packet.task.description, 'Portrait layout');
-  assert.deepEqual(packet.criteria, [criterion]);
-  assert.ok(packet.evidence.some(e => e.kind === 'file' && JSON.stringify(e).includes(proof)));
-  assert.ok(packet.evidence.some(e => e.kind === 'receipt' && e.ok && e.output.trim() === proof));
+  assert.ok(packet.work.some(e => e.path === 'result.md' && e.text.includes(proof)));
+  assert.ok(Buffer.byteLength(JSON.stringify(request.messages)) < 8192);
   const visible = await h.view(label, 'running');
   assert.ok(visible.includes(packet.attempt), 'the visible assignment belongs to the provider request');
-  assert.match(visible, /Keep Send reachable/);
+  assert.match(visible, /Portrait layout/);
   assert.ok(visible.includes(proof));
   assert.doesNotMatch(visible, /PARENT_|OBSOLETE_SCOPE|SIBLING_WORK/);
   return { agent, request, packet };
@@ -117,12 +112,12 @@ for (const mode of ['tui', 'rpc']) test(`REQ-AGENT-341 AC2/3/4 and REQ-AGENT-352
     await submit(h);
     const first = await inspect(h, 0, 'Send clipped');
     const sibling = structuredClone(h.tasks()[1]);
-    const rejected = await deliver(h, first, 'UNSATISFIED', 'Send clips at 360px');
+    const rejected = await deliver(h, first, 'DRIFT', 'Send clips at 360px');
     await h.turn;
     assert.deepEqual(statuses(h), [[1, 'pending'], [2, 'pending']]);
     assert.deepEqual(h.tasks()[1], sibling);
     assert.equal(feedback(h).validation, 'reopened');
-    assert.match(feedback(h).reason, /Fit.*Send clips at 360px/);
+    assert.match(feedback(h).reason, /DRIFT.*Send clips at 360px/);
 
     writeFileSync(join(h.cwd, 'result.md'), 'Send fits');
     h.session.setThinkingLevel('low');
@@ -136,10 +131,10 @@ for (const mode of ['tui', 'rpc']) test(`REQ-AGENT-341 AC2/3/4 and REQ-AGENT-352
     assert.doesNotMatch(JSON.stringify(second.request.messages), /Send clips at 360px|Send clipped/);
     // Same role, label and current attempt, but a stale native ID. A bus payload
     // must not acquire ownership by copying the current packet's attempt.
-    h.bus.emit('subagents:completed', { ...rejected, result: verdict(second.packet, 'UNSATISFIED', 'Wrong child') });
+    h.bus.emit('subagents:completed', { ...rejected, result: verdict(second.packet, 'DRIFT', 'Wrong child') });
     await tick();
     assert.equal(feedback(h).validation, 'checking');
-    await deliver(h, second, 'SATISFIED', 'Send is reachable');
+    await deliver(h, second, 'ALIGNED', 'Send is reachable');
     await h.turn;
     assert.equal(feedback(h).validation, 'accepted');
     assert.deepEqual(statuses(h), [[1, 'completed'], [2, 'pending']]);
@@ -168,9 +163,9 @@ test('REQ-AGENT-341 AC6: another native child returning a valid verdict for the 
     });
     const control = await h.request(1);
     assert.ok((await h.view(label, 'running')).includes(packet.attempt));
-    await deliver(h, { agent: h.service.getRecord(unrelated), request: control, packet }, 'SATISFIED', 'Unrelated approval');
+    await deliver(h, { agent: h.service.getRecord(unrelated), request: control, packet }, 'ALIGNED', 'Unrelated approval');
     assert.equal(feedback(h).validation, 'checking');
-    owned.answer(verdict(packet, 'UNSATISFIED', 'Still clipped'));
+    owned.answer(verdict(packet, 'DRIFT', 'Still clipped'));
     await h.service.waitForAll();
     await tick();
     assert.equal(feedback(h).validation, 'reopened');
@@ -195,7 +190,7 @@ for (const trusted of [false, true]) {
     const other = await h.request(1);
     assert.equal(JSON.stringify(other.messages).includes('PROJECT_EXTENSION'), trusted);
     await h.answer(other, 'Done');
-    await h.answer(owned, verdict(assignment(owned), 'UNSATISFIED', 'Send clips at 360px'));
+    await h.answer(owned, verdict(assignment(owned), 'DRIFT', 'Send clips at 360px'));
     await h.turn;
     assert.equal(feedback(h).validation, 'reopened');
   });

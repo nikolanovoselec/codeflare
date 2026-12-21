@@ -124,19 +124,16 @@ The Pi extension does not infer completion or failure from turn settlement. Clas
 Check [activation](../../sdd/spec/agents.md#req-agent-341-optional-todo-validation) and [feedback](../../sdd/spec/agents.md#req-agent-344-validator-session-feedback-and-delivery) in disposable Default and Advanced conversations. Leave Loop and Goal off for the activation checks.
 
 1. Run `/validator`. Expect paused. Complete a task without validation metadata. It should stay completed without a background check. On an incompatible image expect unavailable, not a successful enable.
-   - Leave two open tasks without declarations. Resume twice. Expect one hidden repair request, no visible prompt or warning, and automatic activation only after both updates.
-   - During repair, try to change a task’s status with its declaration. Expect neither change to persist. Reads and valid creates still work. A malformed batch saves nothing.
-   - Pause, create another incomplete task and resume. Send `/validator pause` in Chat before repair finishes. Confirm the late correction leaves Validator paused.
-   - Resume with valid tasks. Submit a batch containing an oversized evidence file. Expect no saved items until the corrected retry. A future deliverable need not exist yet.
-   - Start a task with two declared fixture files. Run its check, make one file unreadable and attempt completion. Expect refusal and private repair.
-   - Verify that changing a criterion or removing the readable file fails. Replace only the rejected path, rerun the check and submit for approval. After acceptance, pause Validator.
+   - Leave open tasks with and without old validation metadata. Resume. Expect immediate activation without a repair turn or task changes. Try a plain batch and a batch with a missing prerequisite. Only the valid batch should persist. Pause again.
 2. Check `/validator` after each action in the same Chat. Tap to resume. Tap again to draft the graph request without pausing. On touch, keep holding past the preview and release when prompted to pause. Loop and Goal should stay off.
-3. Enable Validator again. Follow the [Todo skill](../../preseed/agents/pi/skills/rpiv-todo/SKILL.md) to declare a deliverable and check for A. Leave one required item missing. Create B without dependencies.
-4. Run the check while A is in progress. Complete A. Confirm Vibe counts one Validator and B stays pending.
-5. Open `Validator · Todo #<id>` in `/subagents:sessions`. Match the assignment and verdict to A. Check that the transcript contains no parent conversation and that only A reopens.
-6. With Events hidden, try starting B. Expect one warning in Notifications naming A. Expand Events to confirm the same denial. B must remain pending.
-   - Correct A, rerun its check and resubmit. Once a fresh Validator accepts A, start B and confirm it enters progress.
-   - For **Unverified**, submit a separate task with a fresh check that cannot establish its criterion.
+3. Enable Validator again. Create A: “Set the Classic prompt fill to 50% opacity using the existing variable. Leave Vibe alone.” Create independent B. Start A. Use disposable files. Do not add a proof contract.
+4. Exercise each case separately. Submit completion and inspect the reason:
+   - Change only a different control: **DRIFT**.
+   - Apply the requested change to both Classic and Vibe: **SCOPE**.
+   - Introduce a new configuration service solely for the constant: **OVERENGINEERING**.
+   - Change only the requested fill using the existing variable: **Accepted**, without citations or test receipts.
+5. Confirm Vibe counts one `Validator · Todo #<id>`. Inspect `/subagents:sessions`. Expect only a compact assignment and one verdict, no conversation, command logs or whole manuals. Try a named plan section and confirm no sibling passage appears.
+6. On deviation, only A reopens. With Events hidden, starting B should yield one warning naming A. Correct the implementation on A, not the task. After acceptance start B. For **Unverified**, interrupt a controlled validation or change the file during the check. Never interpret that as drift.
 7. In Pi Web, check for exactly one [verdict notification](../../sdd/spec/agents.md#req-agent-352-native-validator-subagent) per review. Each shows the task number, title and **Accepted**, **Reopened** or **Unverified**. The last two include a short reason.
 8. For feedback preservation, identify a reopened task and its reason before each reentry. Without a known reason, record preservation as **not exercised**, not passed. Still check activation.
 9. Reopen the conversation, fork it and try `/reload`, enabling before each change. Each entry must start paused. After `/validator resume`, verify the same task still shows its known reason. Compaction alone should preserve the current setting.
@@ -146,7 +143,7 @@ Check [activation](../../sdd/spec/agents.md#req-agent-341-optional-todo-validati
 
 Check [live task intake](../../sdd/spec/agents.md#req-agent-348-live-todo-intake-during-execution) separately in an authorized disposable session:
 
-Before enabling Validator, try a batch with a missing local test dependency and a release task. Check each declaration for usable offline evidence. Neither remote results nor copied receipts should be required. Keep release checks separate.
+Choose permitted checks for each outcome. Confirm that Validator does not ask for test declarations or hosted receipts, even on a release gate.
 
 1. Enable Validator and Loop. Start `/goal execute all open tasks` with a task that has two deliverables. Let a safe questionnaire choice time out.
 2. Attempt to change one deliverable on the active task. Expect a Codeflare policy message and no edit. Pause Validator, make the correction and resume Validator.
@@ -253,7 +250,7 @@ Default and advanced Pi projections include an on-demand Herdr control skill. It
 
 A [correction](../../sdd/spec/agents.md#req-agent-344-validator-session-feedback-and-delivery) can wake an active Loop or Goal once the agent is idle with no queued messages. Terminal and Pi Web show a short [verdict notification](../../sdd/spec/agents.md#req-agent-352-native-validator-subagent). Acceptance starts no new turn unless it releases a [pending final Goal check](../../sdd/spec/agents.md#req-agent-341-optional-todo-validation). Neither outcome restarts stopped work.
 
-Planning records the acceptance criteria and expected proof. The Todo skill owns the per-task declaration and resume instructions. Keep only the relevant plan headings, requirements and artifact paths on each item, including in a batch.
+Planning defines intended outcomes. The Todo skill explains task scope and resume behavior. Validator checks alignment, scope and unnecessary complexity. It does not replace testing or PR review.
 
 Context-mode and Evaluate [remain pinned](../../preseed/agents/pi/package.json). Existing skill tool names remain unchanged; web-access's optional `web_enable` loader follows its configured `toolActivation` policy, and an old resumed session may need a new session to acquire its recorded web-tool selection. See the [upstream Tool activation guidance](https://github.com/nicobailon/pi-web-access/blob/7bd4509ee4e417a9e0141235bbe276ff77aa81e3/README.md#tool-activation).
 

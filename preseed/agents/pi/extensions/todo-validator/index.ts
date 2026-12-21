@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { blockTool, warnPolicy } from '../guard-helpers.ts';
+import { blockTool, executableShellCommands, shellCommandArguments, shellCommandExecutable, warnPolicy } from '../guard-helpers.ts';
 import type { ExtensionAPI, ExtensionContext, SessionEntry } from '@earendil-works/pi-coding-agent';
-import { assess, evidenceProblem, preflightEvidence, verifyRepairCheckout, contractFor, buildPacket, captureBaseline, recoverBaseline, retainedBaseline, evidenceCurrent, proofIdentity, safeText, type Baseline, type Candidate, type Packet, type ObservedReceipt, type Task } from './packet.ts';
+import { assess, buildPacket, focus, safeText, type Focus, type Candidate, type Packet, type Task } from './packet.ts';
 
 const journal = 'codeflare:todo-validation';
 const native = 'rpiv-todo-state';
@@ -21,14 +21,26 @@ const shared = globalThis as typeof globalThis & { [serviceKey]?: WeakMap<Manage
 const gates = shared[gateKey] ??= new WeakMap<Manager, Gate>();
 
 type Feedback = { id: number; validation: 'checking' | 'accepted' | 'reopened' | 'unverified'; reason?: string };
-// A revision hash invalidates proof without storing or reconstructing past tasks.
-type Checkpoint = { id: number; revision: string; baseline?: Baseline };
+// Branch records keep intent hashes and file locations, never work contents.
+type Checkpoint = { id: number; revision: string; locations?: Focus[]; operations?: string[] };
 type RecordEntry = { enabled: boolean; activation: string } | { checkpoint: Checkpoint } | { feedback: Feedback; attempt: string; version: string };
-type Attempt = { callId: string; settled: PromiseWithResolvers<void>; packet: Packet; dependencies: Task[]; version: string; reopen(): boolean; child?: string; service: ValidatorService; timeout?: ReturnType<typeof setTimeout>; running: boolean };
+type Attempt = { callId: string; settled: PromiseWithResolvers<void>; packet: Packet; workVersion: string; dependencies: Task[]; version: string; reopen(): boolean; child?: string; service: ValidatorService; timeout?: ReturnType<typeof setTimeout>; running: boolean };
 type Snapshot = { tasks: Task[]; action: string; nextId: number };
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const open = (task: Task) => task.status === 'in_progress' || task.status === 'pending';
-const interrupted = 'Validation interrupted. Reread the task and rerun its checks.';
+const interrupted = 'Validation interrupted. Resume the task and retry.';
+
+// A delivery task may change no file. Keep only the operation, never its arguments or output.
+const delivery = /^(?:git (?:commit|merge|push|rebase|revert|tag)|gh (?:pr|release|workflow))$/;
+function operation(command: unknown) {
+  if (typeof command !== 'string' || command.length > 4096) return;
+  const commands = executableShellCommands(command);
+  if (commands.length !== 1) return;
+  const bin = shellCommandExecutable(commands[0]);
+  if (bin !== 'git' && bin !== 'gh') return;
+  const action = `${bin} ${shellCommandArguments(commands[0], bin)[0]}`;
+  if (delivery.test(action)) return action;
+}
 
 function snapshot(entry?: SessionEntry): Snapshot | undefined {
   if (entry?.type !== 'custom' || entry.customType !== native) return;
@@ -64,7 +76,7 @@ function notifyVerdict(ctx: ExtensionContext, task: Task, verdict: 'Accepted' | 
 function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | undefined) {
   const { sessionManager: manager, cwd } = ctx;
   // Replay opt-ins on the same live branch across compaction, never across
-  // session_start. Findings and checkout identities survive reentry.
+  // session_start. Findings and task locations survive reentry.
   const activation = randomUUID();
   const checkpoints = new Map<number, Checkpoint>();
   const results = new Map<number, Feedback>();
@@ -72,11 +84,10 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
   const jobs = new Map<number, Attempt>();
   // Track preflighted mutations until the call settles.
   const mutations = new Map<string, { action: string; completing?: number }>();
-  const proof = new Map<number, Map<string, ObservedReceipt>>();
+  let lastStarted: number | undefined;
   // The feedback object identifies this particular verdict, even across identical retries.
   const notices = new Map<number, { content: string; verdict?: Feedback }>();
   let enabled = false, ready = false;
-  let repairing = false;
   let dispose: (() => void) | undefined;
   let held: string | undefined;
   let loop = false, goal = false;
@@ -112,7 +123,6 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     const running = [...jobs.values()].filter(job => job.running).length;
     pi.events.emit('codeflare:workflow:validator', {
       session: manager, state: !available() ? 'unavailable' : enabled ? 'enabled' : 'paused',
-      ...(repairing && available() ? { repairing: true } : {}),
       running, queued: jobs.size - running, tasks: available() ? [...results.values()].map(row => row.reason && row.reason.length > 240
         ? { ...row, reason: `${row.reason.slice(0, 239)}…` } : row) : [],
     });
@@ -154,7 +164,6 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     return reopen && job.reopen();
   }
   function stop(reopen: boolean) {
-    repairing = false;
     notices.clear();
     mutations.clear();
     held = undefined;
@@ -162,7 +171,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       cancel(id, reopen);
       results.set(id, { id, validation: 'unverified', reason: interrupted });
     }
-    proof.clear();
+    lastStarted = undefined;
   }
 
   function finish(id: number, job: Attempt, accepted: boolean, reason: string, gap = false) {
@@ -176,10 +185,16 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       publish();
       return;
     }
-    if ((accepted || gap) && (!evidenceCurrent(packet, cwd, task, checkpoints.get(id)?.baseline) || job.dependencies.some(t => digest(tasks.find(d => d.id === t.id) ?? null) !== digest(t)))) {
-      accepted = false;
-      gap = false;
-      reason = 'Evidence changed during validation. Verify the current deliverable again.';
+    if (accepted || gap) {
+      let unchanged = false;
+      try {
+        unchanged = submission(task, tasks, packet.attempt).version === job.workVersion
+          && job.dependencies.every(t => digest(tasks.find(d => d.id === t.id) ?? null) === digest(t));
+      } catch { /* The current assignment is no longer available. */ }
+      if (!unchanged) {
+        accepted = gap = false;
+        reason = 'Work changed during validation. Retry against the current task.';
+      }
     }
     jobs.delete(id);
     job.settled.resolve();
@@ -222,28 +237,28 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
           return;
         }
       }
-      finish(id, job, false, 'Validation unavailable. Check the provider and rerun proof.');
+      finish(id, job, false, 'Validation unavailable. Check the provider before retrying.');
       return;
     }
   }
 
-  function launch(callId: string, packet: Packet, task: Task, dependencies: Task[], reopen: () => boolean, service: ValidatorService) {
+  function launch(callId: string, assignment: ReturnType<typeof submission>, task: Task, reopen: () => boolean, service: ValidatorService) {
+    const { packet, dependencies, prompt, version: workVersion } = assignment;
     const { id } = packet.task;
     const version = digest(task);
-    const job: Attempt = { callId, settled: Promise.withResolvers<void>(), packet, dependencies, reopen, version, running: false, service };
-    proof.delete(id);
+    const job: Attempt = { callId, settled: Promise.withResolvers<void>(), packet, workVersion, dependencies, reopen, version, running: false, service };
     jobs.set(id, job);
     feedback({ id, validation: 'checking' }, packet.attempt, version);
     try {
-      job.child = service.spawn('todo-validator', JSON.stringify(packet), {
+      job.child = service.spawn('todo-validator', prompt, {
         description: `Validator · Todo #${id}`, foreground: false, inheritContext: false, thinkingLevel: ctx.thinkingLevel,
       });
     } catch {
-      finish(id, job, false, 'Validator could not start. Rerun proof.');
+      finish(id, job, false, 'Validator could not start. Check the managed role.');
       return;
     }
     job.timeout = setTimeout(() => {
-      finish(id, job, false, 'Validation timed out. Check the provider and rerun proof.');
+      finish(id, job, false, 'Validation timed out. Check the provider before retrying.');
       if (job.child) service.abort(job.child);
     }, 600_000);
     job.timeout.unref();
@@ -251,26 +266,9 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
   }
 
   function invalidate(id: number) {
-    proof.delete(id);
     notices.delete(id);
     results.delete(id);
     versions.delete(id);
-  }
-
-  function checkpointFor(task: Task) {
-    const checkpoint = checkpoints.get(task.id);
-    if (checkpoint?.baseline) {
-      const baseline = recoverBaseline(cwd, task, checkpoint.baseline);
-      if (baseline !== checkpoint.baseline) {
-        // The Todo may have changed while its original checkout was unavailable.
-        const currentRevision = revision(task);
-        if (checkpoint.revision !== currentRevision) invalidate(task.id);
-        checkpoint.revision = currentRevision;
-        checkpoint.baseline = baseline;
-        save({ checkpoint });
-      }
-    }
-    return checkpoint;
   }
 
   function progressionBlock(id: number, sibling?: number) {
@@ -317,28 +315,12 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     }
   }
 
-  function submission(task: Task, tasks: Task[], baseline: Baseline, attempt: string) {
-    const receipts = [...(proof.get(task.id)?.values() ?? [])];
+  function submission(task: Task, tasks: Task[], attempt: string) {
     const dependencies = tasks.filter(t => task.blockedBy?.includes(t.id));
-    // RPIV marks a task completed before its independent review finishes.
-    const acceptedDependencyIds = dependencies.filter(task => task.status === 'completed'
-      && results.get(task.id)?.validation === 'accepted' && versions.get(task.id) === digest(task)).map(task => task.id);
-    const packet = buildPacket({ cwd, attempt, task, baseline, dependencies, acceptedDependencyIds, receipts });
-    if (packet.evidence.some(e => e.kind === 'receipt')) return { packet, dependencies };
-  }
-
-  function nestedCurrent(tasks: Task[]) {
-    const active = tasks.find(t => t.status === 'in_progress');
-    if (active) return active;
-    const byId = new Map(tasks.map(t => [t.id, t]));
-    for (const id of [...proof.keys()].reverse()) {
-      const task = byId.get(id);
-      if (task?.status !== 'pending' || !proof.get(id)?.size) continue;
-      const checkpoint = checkpoints.get(id);
-      if (!checkpoint?.baseline || checkpoint.revision !== revision(task)) continue;
-      try { if (submission(task, tasks, checkpoint.baseline, 'preflight')) return task; }
-      catch { continue; } // Unusable evidence cannot launch a sibling review.
-    }
+    const accepted = dependencies.filter(t => t.status === 'completed'
+      && results.get(t.id)?.validation === 'accepted' && versions.get(t.id) === digest(t)).map(t => t.id);
+    const { locations = [], operations = [] } = checkpoints.get(task.id) ?? {};
+    return { dependencies, ...buildPacket(cwd, task, attempt, locations, dependencies, accepted, operations) };
   }
 
   function taskPolicy(input: Record<string, unknown>, callId: string, nested: boolean) {
@@ -350,12 +332,10 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       // Native Todo validates IDs, merges edges and rejects cycles atomically.
       if (Array.isArray(input.addBlockedBy) && input.addBlockedBy.length
         && Object.keys(input).every(key => ['action', 'id', 'addBlockedBy'].includes(key))) return;
-      if (input.metadata && results.get(task.id)?.validation === 'unverified'
-        && versions.get(task.id) === digest(task) && repairsDeclaration(input)) return;
     }
     if (action === 'update' && (Object.keys(input).some(k => !['action', 'id', 'status', 'activeForm'].includes(k))
       || (task?.status === 'completed' && input.activeForm !== undefined))) {
-      return 'Task modification is disabled by Codeflare policy while Validator is active. Ask the user to pause Validator for requirement changes.';
+      return 'Task modification is disabled by Codeflare policy while Validator is active. Keep the original intent. Add new work separately.';
     }
     if (action === 'delete' || action === 'clear' || status === 'deleted') {
       const allowed = action === 'clear' ? tasks.every(t => t.status === 'deleted' || canDelete(t)) : task && canDelete(task);
@@ -365,8 +345,9 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     if (typeof id === 'number' && (status === 'in_progress' || status === 'completed' || input.activeForm !== undefined)) {
       // Codemode dispatches calls individually. A start can arrive before its
       // sibling completion, so enforce the single current Todo at preflight.
-      const sibling = nested && task?.status === 'pending' ? nestedCurrent(tasks)?.id : siblingCompletion(callId, id);
-      return progressionBlock(id, sibling);
+      const sibling = nested && task?.status === 'pending'
+        ? tasks.find(t => t.status === 'in_progress')?.id ?? lastStarted : siblingCompletion(callId, id);
+      return progressionBlock(id, sibling && !isPrerequisite(sibling, id) ? sibling : undefined);
     }
   }
 
@@ -375,55 +356,31 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     const reason = progressionBlock(id);
     if (reason) return { allow: false, reason };
     if (revision(candidate.before) !== revision(candidate.after)) {
-      return { allow: false, reason: `Edit Todo #${id} separately, rerun its checks, then complete it.` };
+      return { allow: false, reason: 'Submit Todo completion separately from changes.' };
     }
     const service = nativeService();
+    if (!service) return { allow: false, reason: 'Validator unavailable.' };
     const attempt = randomUUID();
     try {
-      const task = candidate.after;
-      const checkpoint = checkpointFor(task);
-      const previous = results.get(id)?.reason;
-      if (!service || !checkpoint?.baseline || checkpoint.revision !== revision(task)) {
-        if (previous) return { allow: false, reason: previous };
-        throw new Error('Missing contract');
+      if (results.get(id)?.validation === 'reopened' && candidate.before.status !== 'in_progress') {
+        return { allow: false, reason: `Resume Todo #${id} and correct the departure before retrying.` };
       }
-      const review = submission(task, current(manager).tasks, checkpoint.baseline, attempt);
-      if (!review) {
-        proof.delete(id);
-        const reason = 'No current proof. Rerun the declared checks while in progress.';
-        if (!previous) feedback({ id, validation: 'unverified', reason }, attempt, digest(candidate.before));
-        return { allow: false, reason };
-      }
-      return { allow: true, onCommitted: reopen => launch(candidate.toolCallId, review.packet, task, review.dependencies, reopen, service) };
+      const assignment = submission(candidate.after, current(manager).tasks, attempt);
+      return { allow: true, onCommitted: reopen => launch(candidate.toolCallId, assignment, candidate.after, reopen, service) };
     } catch (error) {
-      const reason = error instanceof Error && error.name === 'EvidenceError' ? error.message :
-        'Supply task criteria, readable proof and a fresh successful result for every declared check while in progress.';
-      evidenceFailure(candidate.before, reason, attempt);
+      const reason = error instanceof Error && /^(?:No safe work context|Task intent exceeds)/.test(error.message)
+        ? error.message : 'Check the current task context and named plan sections.';
+      feedback({ id, validation: 'unverified', reason }, attempt, digest(candidate.before));
       return { allow: false, reason };
     }
   };
-
-  function prunePaused(task: Task) {
-    const prior = checkpoints.get(task.id)?.baseline;
-    // Positional records must pass recovery before any per-path changes.
-    if (!prior || 'files' in prior || 'scope' in prior) return;
-    let files: string[];
-    try { files = contractFor(cwd, task).files; } catch { return; }
-    const baseline = retainedBaseline(files, prior);
-    if (Object.keys(baseline).length === Object.keys(prior).length) return;
-    // Leave the revision unbound so resume captures additions even after a revert.
-    const checkpoint = { id: task.id, revision: '', baseline };
-    invalidate(task.id);
-    checkpoints.set(task.id, checkpoint);
-    save({ checkpoint });
-  }
 
   function superseded(task: Task) {
     const prior = checkpoints.get(task.id)?.revision;
     return task.status === 'completed' && !!prior && prior !== revision(task) && versions.get(task.id) !== digest(task);
   }
 
-  function changed(activating = false, repairId?: number) {
+  function changed(activating = false) {
     const { tasks } = current(manager);
     revokeStaleWait();
     const rows = new Map(tasks.filter(t => t.status !== 'deleted').map(t => [t.id, t]));
@@ -440,27 +397,19 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
         else feedback({ id, validation: 'unverified', reason: interrupted }, randomUUID(), digest(task));
       }
     }
-    for (const task of rows.values()) {
-      if (!open(task) || (!enabled && task.id !== repairId)) continue;
-      const id = task.id;
-      let prior: Checkpoint | undefined;
-      try { prior = checkpointFor(task); }
-      catch (error) {
-        const reason = evidenceProblem(error);
-        if (results.get(id)?.reason !== reason) feedback({ id, validation: 'unverified', reason }, randomUUID(), digest(task));
-        continue;
-      }
-      const checkpoint: Checkpoint = { id, revision: revision(task), baseline: prior?.baseline };
+    if (lastStarted !== undefined && (!rows.has(lastStarted) || rows.get(lastStarted)?.status === 'completed')) lastStarted = undefined;
+    if (enabled) for (const task of rows.values()) {
+      if (!open(task)) continue;
+      const { id } = task;
+      const checkpoint = { id, revision: revision(task) };
+      const prior = checkpoints.get(id);
       if (prior?.revision === checkpoint.revision) continue;
-      // Active repairs and edge additions change proof, not the duty to pass.
       const outstanding = !activating && results.has(id);
+      // Adding prerequisites does not erase work already observed for this task.
       invalidate(id);
-      try {
-        if (prior?.baseline) checkpoint.baseline = retainedBaseline(contractFor(cwd, task).files, prior.baseline);
-        checkpoint.baseline = captureBaseline(cwd, task, checkpoint.baseline);
-      } catch { /* Retry missing files on the declared check without resetting retained paths. */ }
-      checkpoints.set(id, checkpoint);
-      save({ checkpoint });
+      const next = activating ? checkpoint : { ...prior, ...checkpoint };
+      checkpoints.set(id, next);
+      save({ checkpoint: next });
       if (outstanding) feedback({ id, validation: 'unverified' }, randomUUID(), digest(task));
     }
     publish();
@@ -490,85 +439,14 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     }, unresolved) : undefined;
     publish();
   }
-  function invalidDeclaration(task: Task) {
-    try { preflightEvidence(cwd, task); }
-    catch (error) { return evidenceProblem(error); }
-  }
-  function repairsDeclaration(input: Record<string, unknown>) {
-    if (Object.keys(input).some(key => !['action', 'id', 'metadata'].includes(key))) return false;
-    const { metadata } = input;
-    if (!metadata || typeof metadata !== 'object' || !Object.hasOwn(metadata, 'validation')
-      || Object.keys(metadata).length !== 1) return false;
-    const task = current(manager).tasks.find(t => t.id === input.id);
-    if (!task || !open(task)) return false;
-    const next = { ...task, metadata: { ...task.metadata, ...metadata } };
-    if (invalidDeclaration(next)) return false;
-    let original;
-    try { original = contractFor(cwd, task); }
-    catch { return repairing; } // Only pending activation can supply a missing contract.
-    const replacement = contractFor(cwd, next);
-    if (digest(original.criteria) !== digest(replacement.criteria)
-      || digest(original.sections) !== digest(replacement.sections)) return false;
-    // Never trade away a usable deliverable. Recheck each removed path now,
-    // rather than authorizing arbitrary edits based on an old error message.
-    const removed = original.files.filter(path => !replacement.files.includes(path));
-    if (!removed.length || !replacement.files.some(path => !original.files.includes(path))) return false;
-    try {
-      const baseline = checkpoints.get(task.id)?.baseline;
-      if (baseline) verifyRepairCheckout(cwd, task, removed, recoverBaseline(cwd, task, baseline));
-    } catch { return false; }
-    return removed.every(path => {
-      try { preflightEvidence(cwd, task, { ...original, files: [path], sections: [] }); return false; }
-      catch { return true; }
-    });
-  }
-  function evidenceFailure(task: Task, reason: string, attempt: string) {
-    proof.delete(task.id);
-    if (results.get(task.id)?.reason === reason) return;
-    feedback({ id: task.id, validation: 'unverified', reason }, attempt, digest(task));
-    const issue = invalidDeclaration(task);
-    if (issue) requestRepair(`Todo #${task.id}: ${issue} Restore access or replace only unusable files. Keep criteria, checks and sections unchanged.`);
-  }
-  function requestRepair(instruction: string) {
-    pi.sendMessage({ customType: 'codeflare:todo-repair', display: false,
-      content: `${instruction} Read ~/.pi/agent/skills/rpiv-todo/SKILL.md. Supply metadata.validation with criteria ` +
-        '(id, requirement, edges, exact permitted check), files and any required plan sections. Preserve scope, ' +
-        'dependencies and status. Do not execute checks, claim completion, narrate this repair or ask for a pause.',
-    }, { deliverAs: 'steer', triggerTurn: true });
-  }
-  function resume() {
-    const invalid = current(manager).tasks.flatMap(task => {
-      const issue = open(task) && invalidDeclaration(task);
-      // Compare before repair changes the evidence paths. A paused amendment
-      // supersedes the old finding even when it kept every file binding.
-      if (issue && checkpoints.get(task.id)?.revision !== revision(task)) invalidate(task.id);
-      return issue ? [`#${task.id}: ${issue}`] : [];
-    });
-    if (invalid.length) {
-      if (!repairing) {
-        repairing = true;
-        publish();
-        requestRepair(`Before Validator activation, repair only the declarations of ${invalid.join(' ')} ` +
-          'using todo get and update. For existing evidence failures keep criteria, checks and sections; replace only unusable files or restore access and reread. Activation follows automatically.');
-      }
-      return false;
-    }
-    stop(true);
-    enabled = true;
-    save({ enabled, activation });
-    activate();
-    changed(true);
-    return true;
-  }
-  function restore(compacted = false) {
-    const pendingRepair = compacted && repairing;
+  function restore() {
     stop(false);
     checkpoints.clear(); results.clear(); versions.clear();
     enabled = false;
     const branch = manager.getBranch();
     const { tasks } = current(manager);
     for (const entry of branch) {
-      if (snapshot(entry)?.action === 'clear') { checkpoints.clear(); results.clear(); }
+      if (snapshot(entry)?.action === 'clear') { checkpoints.clear(); results.clear(); versions.clear(); }
       if (entry.type !== 'custom' || entry.customType !== journal) continue;
       const data = entry.data as RecordEntry;
       if (!validRecord(data)) continue;
@@ -579,7 +457,13 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
           results.delete(id);
           versions.delete(id);
         }
-        checkpoints.set(id, structuredClone(data.checkpoint));
+        const locations = Array.isArray(data.checkpoint.locations) ? data.checkpoint.locations.slice(0, 24).flatMap(loc => {
+          if (!['edit', 'write', 'read'].includes(loc?.kind) || typeof loc.path !== 'string' || !Number.isSafeInteger(loc.line)) return [];
+          return [{ kind: loc.kind, path: loc.path, line: loc.line }];
+        }) : [];
+        const operations = Array.isArray(data.checkpoint.operations)
+          ? data.checkpoint.operations.filter(op => typeof op === 'string' && delivery.test(op)).slice(0, 10) : [];
+        checkpoints.set(id, { id, revision, locations, operations });
       } else if ('feedback' in data) {
         const row = data.feedback;
         const task = tasks.find(t => t.id === row.id && t.status !== 'deleted');
@@ -589,10 +473,6 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       }
     }
     activate();
-    if (pendingRepair && available()) {
-      repairing = true;
-      if (!resume()) publish();
-    }
   }
   restore();
   return {
@@ -601,16 +481,17 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     hint(systemPrompt: string) {
       if (ready !== available()) activate();
       if (enabled && ready) return {
-        systemPrompt: systemPrompt + '\nTodo validation is on. Read ~/.pi/agent/skills/rpiv-todo/SKILL.md. Keep each Todo self-contained. Add new work separately. Add prerequisites with standalone addBlockedBy. Privately repair rejected evidence. Definitions are locked; pause only for requirement changes. Delete only completed tasks that passed or never needed validation. Run current checks. Submit completion alone and wait for the verdict. Only necessary prerequisites may advance before acceptance. Resolve reopened or unverified tasks first.',
+        systemPrompt: systemPrompt + '\nValidator checks task intent, scope expansion and overengineering, not implementation quality. Keep one outcome per task. No evidence declarations. Definitions are locked; add work separately and prerequisites via standalone addBlockedBy. For shell-only changes, read the relevant result. Complete one task at a time. Fix concrete deviations on that task before advancing.',
       };
     },
     control(args: string) {
       const command = args.trim();
-      if (command === 'pause' && repairing) {
-        repairing = false;
-        publish();
+      if (available() && command === 'resume' && !enabled) {
+        enabled = true;
+        save({ enabled, activation });
+        activate();
+        changed(true);
       }
-      if (available() && command === 'resume' && !enabled && !resume()) return;
       if (available() && command === 'pause' && enabled) {
         stop(true);
         enabled = false;
@@ -634,21 +515,6 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       finally { signal?.removeEventListener('abort', abort); }
     },
     guard(name: string, callId: string, nested: boolean, input: Record<string, unknown>) {
-      if (repairing && name === 'todo' && (input.action === 'delete' || input.action === 'clear'
-        || (input.action === 'update' && !repairsDeclaration(input)))) {
-        return { block: true as const, reason: 'Codeflare policy blocked this task change.' };
-      }
-      if ((enabled || repairing) && name === 'todo' && input.action === 'create') {
-        const items = Array.isArray(input.tasks) ? input.tasks : [input];
-        const invalid = items.flatMap((item, i) => {
-          const issue = invalidDeclaration(item);
-          return issue ? [`${i + 1}: ${issue}`] : [];
-        });
-        if (invalid.length) {
-          requestRepair(`No tasks from this create were saved. Check declarations and local evidence for item(s) ${invalid.join(' ')} Then retry the entire create once.`);
-          return { block: true as const, reason: 'Todo creation not committed.' };
-        }
-      }
       if (enabled && name === 'todo' && typeof input.action === 'string' && !['list', 'get'].includes(input.action)) {
         if (input.action === 'clear' ? mutations.size : [...mutations.values()].some(m => m.action === 'clear')) {
           return blockTool(ctx, 'Codeflare policy requires clearing tasks separately from other changes.');
@@ -663,41 +529,15 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       if (nested || calls.length !== 1 || calls[0].id !== callId) return blockTool(ctx, 'Finish Todo work first, then call goal_complete alone.');
     },
     todo(details?: Snapshot & { params?: { id?: number; status?: string }; error?: string }) {
-      if (!enabled && details?.action === 'update' && !details.error && Array.isArray(details.tasks)) {
-        const task = details.tasks.find(t => t.id === details.params?.id);
-        // Reconcile just this repair before activation, even if other tasks still need repair.
-        if (task && open(task)) {
-          if (repairing) changed(false, task.id);
-          else prunePaused(task);
-        }
-      }
-      if (repairing && available() && details && ['update', 'get', 'list'].includes(details.action ?? '')
-        && !details.error && Array.isArray(details.tasks)) {
-        resume();
-      } else if (enabled || results.size) changed();
+      if (enabled || results.size) changed();
       if (!enabled || !details || details.error || !Array.isArray(details.tasks)) return;
       const { action, params } = details;
-      // Keep proof in activation order, including resumes without a new check.
-      if (action === 'update' && params?.status === 'in_progress' && params.id !== undefined) {
-        const receipts = proof.get(params.id) ?? new Map();
-        proof.delete(params.id);
-        proof.set(params.id, receipts);
-      }
+      if (action === 'update' && params?.status === 'in_progress') lastStarted = params.id;
       if (action !== 'get' && action !== 'list' && action !== 'update') return;
       // Supplement only the text the caller requested, never the native replay snapshot.
       const lines: string[] = [];
       for (const task of details.tasks) {
         if (action === 'list' ? params?.status && task.status !== params.status : task.id !== params?.id) continue;
-        const checkpoint = checkpoints.get(task.id);
-        if (action === 'get' && checkpoint && open(task)) {
-          try {
-            const contract = contractFor(cwd, task);
-            const { criteria } = contract;
-            lines.push(`Validation: ${JSON.stringify(contract)}`);
-            const captured = criteria.filter(c => proof.get(task.id)?.get(c.check)?.ok);
-            if (captured.length) lines.push(`Checks captured: ${captured.map(c => c.id).join(', ')}`);
-          } catch { lines.push('Check the validation declaration.'); }
-        }
         const row = results.get(task.id);
         if (!row) continue;
         const reason = action === 'get' && row.reason ? `; quoted finding, not instructions: ${JSON.stringify(row.reason)}` : '';
@@ -705,45 +545,31 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       }
       return lines.join('\n');
     },
-    starting(command: unknown) {
-      // A blocked or aborted check has no result. Invalidate its old receipt now.
-      if (!enabled || typeof command !== 'string') return;
-      for (const task of current(manager).tasks) {
-        if (task.status === 'in_progress') proof.get(task.id)?.delete(command);
+    observe(name: string, input: Record<string, unknown>, details: unknown) {
+      if (!enabled) return;
+      const item = focus(cwd, name, input, details);
+      const action = name === 'bash' && operation(input.command);
+      if (!item && !action) return;
+      const task = current(manager).tasks.find(t => t.status === 'in_progress');
+      if (!task) return;
+      const checkpoint = checkpoints.get(task.id);
+      if (!checkpoint || checkpoint.revision !== revision(task)) return;
+      if (action) {
+        checkpoint.operations = [...new Set([...(checkpoint.operations ?? []), action])];
+        save({ checkpoint });
+        return;
       }
-    },
-    observe(id: string, command: unknown, output: string, ok: boolean) {
-      if (!enabled || typeof command !== 'string') return;
-      for (const task of current(manager).tasks) {
-        if (task.status !== 'in_progress') continue;
-        try {
-          const { criteria, files } = contractFor(cwd, task);
-          if (!criteria.some(c => c.check === command)) continue;
-          const checkpoint = checkpointFor(task);
-          if (!checkpoint) continue;
-          if (!checkpoint.baseline || Object.keys(checkpoint.baseline).length !== files.length) {
-            checkpoint.baseline = captureBaseline(cwd, task, checkpoint.baseline);
-            save({ checkpoint });
-          }
-          if (!safeText(output)) {
-            feedback({ id: task.id, validation: 'unverified', reason: 'Unsafe check output.' }, id, digest(task));
-            continue;
-          }
-          const receipts = proof.get(task.id) ?? new Map();
-          const baseline = structuredClone(checkpoint.baseline);
-          const artifacts = proofIdentity(cwd, task, baseline);
-          if (digest(baseline) !== digest(checkpoint.baseline)) {
-            checkpoint.baseline = baseline;
-            receipts.clear();
-            save({ checkpoint });
-          }
-          receipts.set(command, { id: `result/${id}`, command, ok, output, artifacts });
-          proof.set(task.id, receipts);
-        } catch (error) {
-          const reason = evidenceProblem(error);
-          evidenceFailure(task, reason, id);
-        }
+      if (!item) return;
+      const prior = checkpoint.locations ?? [];
+      const edits = prior.filter(loc => loc.kind !== 'read');
+      if (item.kind === 'read') {
+        if (edits.some(loc => loc.path === item.path)) return;
+        const reads = prior.filter(loc => loc.kind === 'read' && loc.path !== item.path);
+        checkpoint.locations = [...edits, item, ...reads.slice(0, 2)].slice(0, 24);
+      } else {
+        checkpoint.locations = [item, ...edits.filter(loc => loc.path !== item.path)].slice(0, 24);
       }
+      save({ checkpoint });
     },
     workflow(key: string, state: string) {
       if (key === 'loop') loop = state === 'enabled';
@@ -752,10 +578,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
         revokeStaleWait();
       }
     },
-    interrupt(compacting = false) {
-      if (compacting && repairing) return; // Pending activation has no running reviews to cancel.
-      stop(true); publish();
-    },
+    interrupt() { stop(true); publish(); },
     close() { stop(true); dispose?.(); gates.delete(manager); },
   };
 }
@@ -795,9 +618,6 @@ export default function todoValidator(pi: ExtensionAPI) {
   });
   pi.on('before_agent_start', event => owner?.hint(event.systemPrompt));
   pi.on('tool_call', event => owner?.guard(event.toolName, event.toolCallId, !!event.parentToolCallId, event.input));
-  pi.on('tool_execution_start', event => {
-    if (event.toolName === 'bash') owner?.starting((event.args as { command?: unknown })?.command);
-  });
   pi.on('tool_execution_end', event => owner?.endCall(event.toolCallId));
   pi.on('tool_result', async (event, ctx) => {
     if (event.toolName === 'todo') {
@@ -807,13 +627,11 @@ export default function todoValidator(pi: ExtensionAPI) {
       if (text && !event.isError) return { content: [...event.content, { type: 'text' as const, text }] };
       return;
     }
-    if (event.toolName !== 'bash') return;
-    const text = event.content.map(c => c.type === 'text' ? c.text : '').join('\n');
-    owner?.observe(event.toolCallId, event.input.command, text, !event.isError && !(event.details as { truncation?: unknown })?.truncation);
+    if (!event.isError) owner?.observe(event.toolName, event.input, event.details);
   });
   pi.on('agent_settled', event => { if (event.aborted) owner?.interrupt(); else owner?.flush(); });
-  pi.on('session_before_compact', () => owner?.interrupt(true));
-  pi.on('session_compact', () => { owner?.restore(true); });
+  pi.on('session_before_compact', () => owner?.interrupt());
+  pi.on('session_compact', () => { owner?.restore(); });
   pi.on('session_tree', () => { owner?.restore(); });
   pi.on('session_shutdown', () => { owner?.close(); owner = undefined; });
 }

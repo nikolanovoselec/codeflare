@@ -1,41 +1,9 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setImmediate as tick } from 'node:timers/promises';
 import test from 'node:test';
-import { check, create, criterion, done, fixture, proof, request } from '../__fixtures__/pi-todo-validator.mjs';
-
-test('REQ-AGENT-341 AC3/5: a check covers only the selected passages frozen at submission', async t => {
-  const h = await fixture(t);
-  await h.control('resume');
-  await h.input(request);
-  const plan = (fit, other) => writeFileSync(join(h.cwd, 'plan.md'), `## Fit\n${fit}\n## Other\n${other}`);
-  plan('Portrait', 'First');
-  const sections = [{ path: 'plan.md', heading: 'Fit' }];
-  await h.call({ ...create, metadata: { validation: { ...create.metadata.validation, sections } } });
-  await h.call({ action: 'update', id: 1, status: 'in_progress' });
-  await h.call({ command: check }, { output: 'Only portrait passed' });
-  plan('Portrait and landscape', 'First');
-  await h.call(done);
-  await tick();
-  if (h.requests.length) {
-    assert.ok(!h.packet(0).evidence.some(e => e.kind === 'receipt'));
-    await h.settle(0, true);
-  }
-  assert.notEqual((await h.list())[0].status, 'completed');
-  await h.call({ action: 'update', id: 1, status: 'in_progress' });
-  await h.call({ command: check }, { output: 'Both orientations passed' });
-  plan('Portrait and landscape', 'Unrelated change');
-  await h.call(done);
-  await tick();
-  const i = h.requests.length - 1;
-  assert.ok(h.packet(i).evidence.some(e => e.text?.includes('Portrait and landscape')));
-  assert.ok(h.packet(i).evidence.some(e => e.output === 'Both orientations passed'));
-  assert.doesNotMatch(JSON.stringify(h.packet(i)), /Unrelated change|Only portrait passed/);
-  await h.settle(i, true);
-  assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
-});
+import { check, create, criterion, done, fixture, request } from '../__fixtures__/pi-todo-validator.mjs';
 
 for (const mode of ['default', 'advanced']) test(`REQ-AGENT-341 AC1: ${mode} seed loads its own opt-in validator`, async t => {
   const h = await fixture(t, { mode });
@@ -131,19 +99,19 @@ test('REQ-AGENT-341 AC2/3/4: delayed isolated rejection reopens A without losing
   assert.doesNotMatch(JSON.stringify(h.launches), /UNRELATED_HISTORY|PARENT_SYSTEM_SENTINEL|PROJECT_RULE_SENTINEL|PROJECT_OVERRIDE|SYNTHETIC_MAINTENANCE/);
   const packet = h.packet(0);
   assert.doesNotMatch(JSON.stringify(packet), /Only hide next-turn submit|No desktop changes/);
-  assert.deepEqual(packet.criteria, [criterion]);
+  assert.match(JSON.stringify(packet), /Keep Send reachable/);
   assert.equal(packet.task.description, 'Updated layout');
   assert.equal(packet.task.id, 1);
-  assert.match(JSON.stringify(packet.evidence), /Phone layout after correction/);
-  assert.ok(packet.evidence.some(e => e.output === proof));
+  assert.match(JSON.stringify(packet.work), /Phone layout after correction/);
+  assert.doesNotMatch(JSON.stringify(packet), /verify 360px|12px to spare/);
   await h.settle(0, false);
   const rows = await h.list();
   assert.deepEqual(rows.map(r => [r.id, r.status]), [[1, 'pending'], [2, 'pending']]);
   assert.deepEqual(rows[1].blockedBy, [1]);
   assert.equal(h.states.at(-1).tasks[0].validation, 'reopened');
-  assert.match(h.states.at(-1).tasks[0].reason, /M1.*Send clips/);
+  assert.match(h.states.at(-1).tasks[0].reason, /DRIFT.*Send clips/);
   assert.deepEqual(h.messages.map(m => [m.display, m.triggerTurn]), [[false, true]]);
-  assert.match(h.messages[0].content, /#1.*M1.*Send clips/s);
+  assert.match(h.messages[0].content, /#1.*DRIFT.*Send clips/s);
   assert.equal(h.manager.getBranch().filter(e => e.type === 'custom' && e.customType !== 'rpiv-todo-state')
     .some(e => JSON.stringify(e.data).includes('Phone layout after correction')), false, 'no persisted packet');
   await h.call({ action: 'update', id: 1, status: 'in_progress' });
@@ -158,7 +126,7 @@ test('REQ-AGENT-341 AC2/3/4: delayed isolated rejection reopens A without losing
   assert.equal(retry.options.inheritContext, false);
   assert.equal(h.service.getRecord(retry.id).isBackground, true);
   assert.notEqual(h.packet(1).attempt, packet.attempt);
-  assert.ok(h.packet(1).evidence.some(e => e.output === 'Now fits'));
+  assert.match(JSON.stringify(h.packet(1).work), /Correction tested/);
   assert.doesNotMatch(retry.prompt, /Send clips|UNRELATED_HISTORY|SYNTHETIC_MAINTENANCE/);
   await h.settle(1, true, 'Now fits');
   assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
@@ -234,7 +202,7 @@ test('REQ-AGENT-341 AC3: batch-created tasks carry their own evidence across com
   await h.call(done);
   await tick();
   assert.match(h.packet(0).task.description, /Check portrait too/);
-  assert.match(JSON.stringify(h.packet(0).evidence), /No clipping/);
+  assert.match(JSON.stringify(h.packet(0).plan), /No clipping/);
   assert.doesNotMatch(JSON.stringify(h.packet(0)), /Sibling/);
   await h.settle(0, true);
   assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
@@ -252,9 +220,9 @@ test('REQ-AGENT-344 AC1: after resume the agent can distinguish provisional work
   await h.settle(0, false);
   await h.emit('session_compact');
   const read = id => h.call({ action: 'get', id }, { readText: true });
-  assert.match(await read(1), /#1.*pending.*M1.*Send clips at 360px/is);
+  assert.match(await read(1), /#1.*pending.*DRIFT.*Send clips at 360px/is);
   const sibling = await read(2);
-  assert.match(sibling, /M2/);
+  assert.doesNotMatch(sibling, /verify keyboard/);
   assert.doesNotMatch(sibling, /M1|Send clips|Validator:|checking/i);
   assert.equal(h.messages.length, 1);
   await h.emit('session_shutdown', { reason: 'resume' });
@@ -262,7 +230,7 @@ test('REQ-AGENT-344 AC1: after resume the agent can distinguish provisional work
   assert.equal(h.states.at(-1).state, 'paused');
   assert.doesNotMatch(await read(1), /Validator:|Send clips|checking/i);
   await h.control('resume');
-  assert.match(await read(1), /Validator: reopened.*M1.*Send clips at 360px/);
+  assert.match(await read(1), /Validator: reopened.*DRIFT.*Send clips at 360px/);
   assert.equal(h.requests.length, 1);
   assert.equal(h.messages.length, 1);
 });
@@ -351,26 +319,22 @@ for (const mode of ['edit', 'delete', 'reuse', 'switch', 'pause', 'abort', 'relo
   });
 }
 
-for (const failure of ['malformed', 'stale file', 'failed tool', 'invented criterion', 'provider error']) {
+for (const failure of ['malformed', 'stale file', 'wrong attempt', 'provider error']) {
   test(`REQ-AGENT-341 AC5: ${failure} never counts as verified`, async t => {
     const h = await fixture(t);
     await h.prepare();
-    if (failure === 'failed tool') await h.call({ command: check }, { output: 'Failed 1 test', error: true });
     await h.call(done);
     await tick();
     if (failure === 'malformed') h.requests[0].finish('PASSED');
     if (failure === 'provider error') {
       // A failed native run can carry partial text, even a plausible verdict.
-      const { attempt, evidence } = h.packet(0);
-      h.requests[0].finish(JSON.stringify({ attempt, findings: [{ id: 'M1', verdict: 'SATISFIED',
-        reason: 'provider-private-text', evidence: evidence.map(e => e.id) }] }), 'error');
+      h.requests[0].finish(JSON.stringify({ attempt: h.packet(0).attempt, verdict: 'ALIGNED', reason: 'provider-private-text' }), 'error');
     }
-    if (failure === 'invented criterion') await h.settle(0, true, 'Fine', 'X');
+    if (failure === 'wrong attempt') h.requests[0].finish('{"attempt":"foreign","verdict":"ALIGNED"}');
     if (failure === 'stale file') {
       writeFileSync(join(h.cwd, 'result.md'), 'Changed after evaluation started');
       await h.settle(0, true);
     }
-    if (failure === 'failed tool' && h.requests[0]) await h.settle(0, true);
     await tick();
     assert.equal((await h.list())[0].status, 'pending');
     assert.notEqual(h.states.at(-1).tasks[0]?.validation, 'accepted');
@@ -378,18 +342,6 @@ for (const failure of ['malformed', 'stale file', 'failed tool', 'invented crite
     assert.doesNotMatch(JSON.stringify(h.messages), /provider-private-text/);
   });
 }
-
-test('REQ-AGENT-341 AC3: a missing contract requires evidence rather than a guessed pass or repeated checks', async t => {
-  const h = await fixture(t);
-  await h.control('resume');
-  await h.input(request);
-  await h.call({ action: 'create', subject: 'Unspecified' }, { allowBlock: true });
-  assert.deepEqual(await h.list(), []);
-  assert.equal(h.requests.length, 0);
-  assert.equal(h.messages.length, 1);
-  assert.match(h.messages[0].content, /criteria/i);
-  assert.equal(h.messages[0].display, false);
-});
 
 test('REQ-AGENT-341 AC4: a timed-out provider releases the slot without approving or retrying', async t => {
   const h = await fixture(t);
@@ -492,15 +444,14 @@ test('REQ-AGENT-341 AC6: malformed persisted feedback cannot become an approval 
   assert.doesNotMatch(JSON.stringify(h.states.at(-1)), /SECRET_SENTINEL|accepted/);
 });
 
-test('REQ-AGENT-341 AC3: a changed artifact cannot reuse the previous successful proof', async t => {
+test('REQ-AGENT-341 AC3: completion sees current implementation, not stale output', async t => {
   const h = await fixture(t);
   await h.prepare();
-  writeFileSync(join(h.cwd, 'result.md'), 'Different layout, not checked');
+  writeFileSync(join(h.cwd, 'result.md'), 'Different layout');
   await h.call(done);
-  await tick();
-  if (h.requests.length) await h.settle(0, true);
-  assert.notEqual((await h.list())[0].status, 'completed');
-  assert.match(h.states.at(-1).tasks[0].reason, /rerun|changed|proof/i);
+  assert.match(JSON.stringify(h.packet(0).work), /Different layout/);
+  assert.doesNotMatch(h.requests[0].prompt, /12px to spare|Phone layout after correction/);
+  await h.settle(0, true);
 });
 
 test('REQ-AGENT-341 AC4: late service registration enables only the owning manager', async t => {
@@ -581,7 +532,7 @@ test('REQ-AGENT-341 AC1: a persisted SDK fork restores feedback but not activati
   await h.call({ command: check });
   await h.call(done);
   await tick();
-  assert.deepEqual(h.packet(1).criteria, [criterion]);
+  assert.match(JSON.stringify(h.packet(1)), /Keep Send reachable/);
   await h.settle(1, true);
   assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
 });
@@ -603,8 +554,8 @@ for (const early of [false, true]) test(`REQ-AGENT-341 AC3: only the current con
   assert.equal(packet.task.subject, 'Layout');
   assert.doesNotMatch(JSON.stringify(packet), /Preserve portrait|Preserve Send and keyboard/);
   assert.equal(packet.task.description, 'Check only desktop.');
-  assert.deepEqual(packet.criteria, [criterion]);
-  assert.ok(packet.evidence.some(e => e.output === proof));
+  assert.match(JSON.stringify(packet), /Keep Send reachable/);
+  assert.doesNotMatch(JSON.stringify(packet), /verify 360px|12px to spare/);
   await h.settle(0, false);
   assert.equal((await h.list())[0].status, 'pending');
 });
@@ -623,33 +574,6 @@ test('REQ-AGENT-341 AC3: missing current plan evidence blocks submission', async
   await tick();
   assert.equal(h.requests.length, 0);
   assert.equal((await h.list())[0].status, 'in_progress');
-});
-
-for (const mode of ['worktree', 'index']) test(`REQ-AGENT-341 AC5: a ${mode} executable-bit change invalidates proof`, async t => {
-  const h = await fixture(t);
-  const file = join(h.cwd, 'result.md');
-  const git = (...args) => execFileSync('git', args, { cwd: h.cwd });
-  chmodSync(file, 0o755);
-  git('init', '-q');
-  git('add', 'result.md');
-  git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'Fixture');
-  await h.prepare();
-  if (mode === 'index') {
-    // --chmod also stages worktree contents. Keep the old staged blob byte-identical.
-    const blob = git('rev-parse', ':result.md').toString().trim();
-    git('update-index', '--cacheinfo', `100644,${blob},result.md`);
-    assert.equal(git('rev-parse', ':result.md').toString().trim(), blob);
-  } else chmodSync(file, 0o644);
-  await h.call(done);
-  await tick();
-  if (h.requests.length) await h.settle(0, true);
-  assert.notEqual((await h.list())[0].status, 'completed');
-  await h.call({ action: 'update', id: 1, status: 'in_progress' });
-  await h.call({ command: check });
-  await h.call(done);
-  await tick();
-  await h.settle(h.requests.length - 1, true);
-  assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
 });
 
 for (const change of ['amended', 'checking', 'accepted']) test(`REQ-AGENT-344 AC4: a deferred rejection cannot wake ${change} work`, async t => {
@@ -710,30 +634,9 @@ test('REQ-AGENT-341 AC3/5: obsolete commands do not enter review after repair', 
   for (const command of [check, intermediate.check, newest.check]) await h.call({ command });
   await h.call(done);
   await tick();
-  assert.deepEqual(h.packet(0).criteria, [newest]);
-  assert.deepEqual(h.packet(0).evidence.filter(e => e.kind === 'receipt').map(e => e.command), [newest.check]);
-  await h.settle(0, true, 'Draft preserved', 'M3');
-  assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
-});
-
-test('REQ-AGENT-341 AC3: a newly declared deliverable needs a fresh check', async t => {
-  const h = await fixture(t);
-  const files = ['result.md', 'keys.md'];
-  writeFileSync(join(h.cwd, 'keys.md'), 'Tab verified');
-  await h.input(request);
-  await h.call({ ...create, metadata: { validation: { files, criteria: [] } } });
-  await h.revise({ action: 'update', id: 1, status: 'in_progress', metadata: create.metadata });
-  await h.call({ command: check });
-  await h.revise({ action: 'update', id: 1, metadata: { validation: { files, criteria: [criterion] } } });
-  await h.call(done);
-  assert.equal((await h.list())[0].status, 'in_progress');
-  assert.deepEqual(h.requests, []);
-  await h.call({ command: check });
-  await h.call(done);
-  await tick();
-  assert.deepEqual(h.packet(0).evidence.filter(e => e.kind === 'file').map(e => e.path), files);
+  assert.match(h.requests[0].prompt, /Preserve drafts/);
+  assert.doesNotMatch(h.requests[0].prompt, /Keep Tab reachable|verify drafts|verify keyboard|verify 360px|12px to spare/);
   await h.settle(0, true);
-  assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
 });
 
 for (const outcome of ['reopened', 'unverified']) test(`REQ-AGENT-341 AC4: independent work waits through ${outcome} until current acceptance`, async t => {
@@ -759,7 +662,7 @@ for (const outcome of ['reopened', 'unverified']) test(`REQ-AGENT-341 AC4: indep
   await h.emit('session_compact');
   await blocked();
   await h.call({ ...next, id: 1 });
-  await h.call({ command: check });
+  await h.file('result.md', 'Fixed send button');
   const retry = h.call(done, { nested: true, readText: true });
   await tick();
   await h.settle(0, true);

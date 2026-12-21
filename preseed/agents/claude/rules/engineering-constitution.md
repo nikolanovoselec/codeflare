@@ -38,7 +38,9 @@ Use authoritative sources for the latest compatible stable dependencies, SDKs, r
 
 Acknowledge new input. While tasks are active, immediately create a task for each new request, however small. Apply corrections to the matching task when editable. Finish and verify active work before unrelated work unless the user stops, pauses or reprioritizes.
 
-Before creating or amending any task, including each batch item, verify that its proof is obtainable locally. Choose permitted checks with installed dependencies and evidence Validator can read. Never require network access, CI, remote receipts or copies of them for validation, even for delivery tasks. Verify release gates separately.
+Give each task one independent outcome, its constraints and exclusions. Split unrelated behaviors before creation. Keep supporting tests with the behavior. A release gate depends on those tasks and verifies only its own decision.
+
+Validator guards against drift, scope expansion and overengineering, in that order. Never rewrite a locked task to pass. Add new work separately. No proof declarations, check receipts or citations. Verify the work normally with permitted checks; keep implementation review, CI and release gates separate.
 
 Every time a task is added, immediately update and verify the live task graph in both directions: what it needs and which existing tasks must now wait for it. Include affected delivery gates. Never infer order from task IDs.
 
