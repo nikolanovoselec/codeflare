@@ -14,6 +14,8 @@ Provides the **`todo`** tool: create / update / list / get / delete / clear task
 - Work likely to span a **compaction or `/reload`** — the list is the durable memory of what's done and what's left.
 - When the user hands you a multi-part request and you want to show, and keep, a plan.
 
+For a new site or app, follow `ship` from the interview onward. If asked to collect requirements and tasks only, keep building, pushing and releasing pending even if Goal or Loop resumes. A task graph is read-only.
+
 Mark exactly one task `in_progress` at a time; flip it to `completed` the moment it's done (don't batch completions). Use `blockedBy` when one step genuinely gates another.
 
 ## Vault-plan task contract
