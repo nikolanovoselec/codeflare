@@ -10,7 +10,7 @@
     "@juicesharp/rpiv-todo": "2.16.0",
     "@narumitw/pi-goal": "0.56.0",
     "@narumitw/pi-plan-mode": "0.62.0",
-    "context-mode": "2.2.17",
+    "context-mode": "2.2.20",
     "pi-evaluate": "0.1.5",
     "pi-hermes-memory": "0.14.1",
     "pi-mcp-adapter": "7.0.1",
