@@ -4,26 +4,38 @@ import { historyBackfill } from '../../image/pi-web/codeflare-chrome/browser/ind
 
 // Stock renders the button before updated() clears its non-reactive pending flag.
 // A page with no visible replies need not cause any more renders of its own.
-function fixture(start = 1966) {
+function fixture(start = 1966, pending = {}) {
   const requests = [];
   let hidden = true;
-  const host = { sessionId: 'A', historyReady: true, messageStart: start, hasMore: true,
+  const controllers = new Set();
+  const host = { sessionId: 'A', historyReady: true, messageStart: start, hasMore: true, ...pending,
+    addController(c) { controllers.add(c); }, removeController(c) { controllers.delete(c); },
     requestUpdate() { button.disabled = host.loadMoreRequested; } };
   const chat = { clientHeight: 640, scrollHeight: 640, children: [],
     querySelectorAll: () => chat.children.flatMap(row => row.parts) };
   const doc = { documentElement: { hasAttribute: () => hidden }, defaultView: { getComputedStyle: () => ({ lineHeight: '20px', paddingTop: '0px', paddingBottom: '0px' }) } };
   const button = { disabled: false, click() {
     if (this.disabled) return;
+    root.dispatchEvent(Object.assign(new Event('click'), { button: 0 }));
     requests.push(host.messageStart);
     host.loadMoreRequested = true;
     host.loadingMore = true;
   } };
-  const root = { host, ownerDocument: doc, querySelector: s => s === '.chat' ? chat : s.includes(':enabled') && button.disabled ? null : button };
+  const root = Object.assign(new EventTarget(), { host, ownerDocument: doc,
+    closest: selector => selector === '.history-load-button' ? button : null,
+    querySelector: s => s === '.chat' ? chat : s.includes(':enabled') && button.disabled ? null : button });
   const fill = historyBackfill(root);
+  const update = () => { for (const controller of controllers) controller.hostUpdate?.(); };
+  function nativeRequest(loading) {
+    host.loadMoreRequested = true;
+    host.loadingMore = loading;
+    update(); // Lit commits the loading boundary without any click or fill frame.
+  }
   function render(cursor, lines, { stale = false, records = 100, replies = 5, padding = 0 } = {}) {
     host.messageStart = cursor;
     host.hasMore = cursor > 0;
     host.loadingMore = false;
+    update();
     button.disabled = stale;
     host.loadMoreRequested = false;
     chat.children = Array.from({ length: records }, (_, i) => {
@@ -36,7 +48,7 @@ function fixture(start = 1966) {
     // The disabled attribute change wakes the next layout pass, without user input.
     if (stale && !button.disabled) fill();
   }
-  return { host, chat, button, requests, fill, render, showEvents(value) { hidden = !value; } };
+  return { host, chat, button, requests, fill, render, nativeRequest, showEvents(value) { hidden = !value; } };
 }
 
 test('REQ-AGENT-323 AC5: sparse history fills without scrolling', () => {
@@ -97,15 +109,81 @@ test('REQ-AGENT-323 AC5: showing Events during backfill keeps manual retry avail
   assert.deepEqual(h.requests, [1966, 1966, 1866]);
 });
 
+test('REQ-AGENT-323 AC5: hiding Events never retries a stalled manual page at a new cursor', () => {
+  const h = fixture();
+  h.render(1966, 8);
+  h.showEvents(true);
+  h.render(1866, 10);
+  h.button.click();
+  h.render(1866, 10, { stale: true });
+  h.showEvents(false);
+  h.fill();
+  assert.deepEqual(h.requests, [1966, 1866]);
+  h.button.click();
+  h.render(1766, 20);
+  assert.deepEqual(h.requests, [1966, 1866, 1866, 1766]);
+});
+
 test('REQ-AGENT-323 AC5: only page a ready visible conversation with Events hidden', () => {
   const h = fixture();
   h.showEvents(true); h.render(1966, 5);
   h.showEvents(false); h.host.historyReady = false; h.fill();
   h.host.historyReady = true; h.chat.clientHeight = 0; h.fill();
-  h.chat.clientHeight = 720; h.host.loadMoreRequested = true; h.fill();
-  h.host.loadMoreRequested = false; h.host.loadingMore = true; h.fill();
   assert.deepEqual(h.requests, []);
-  h.host.loadingMore = false; h.fill();
+  h.chat.clientHeight = 720; h.fill();
   h.host.sessionId = 'B'; h.render(1966, 10);
   assert.deepEqual(h.requests, [1966, 1966]);
+});
+
+test('REQ-AGENT-323 AC5: an in-flight native request that stalls needs manual retry even if its click was missed', () => {
+  for (const flag of ['loadMoreRequested', 'loadingMore']) for (const onAttach of [true, false]) {
+    const h = fixture(1966, { [flag]: onAttach });
+    if (!onAttach) {
+      h.showEvents(true);
+      h.host[flag] = true;
+      h.fill();
+      h.showEvents(false);
+    }
+    h.render(1966, 6, { stale: true });
+    h.fill();
+    assert.deepEqual(h.requests, [], `${flag}, onAttach=${onAttach}`);
+    h.button.click();
+    assert.deepEqual(h.requests, [1966]);
+    h.render(1866, 6, { stale: true });
+    assert.deepEqual(h.requests, [1966, 1866], 'progress unblocks automatic paging');
+  }
+});
+
+test('REQ-AGENT-323 AC5: native paging can start and settle between fill frames', () => {
+  for (const loading of [false, true]) for (const shown of [false, true]) for (const progressed of [false, true]) {
+    const h = fixture();
+    h.showEvents(shown);
+    h.nativeRequest(loading);
+    h.render(progressed ? 1866 : 1966, 8, { stale: true });
+    h.showEvents(false);
+    h.fill();
+    assert.deepEqual(h.requests, progressed ? [1866] : [], `loading=${loading}, Events=${shown}, progressed=${progressed}`);
+    if (!progressed) {
+      h.button.click();
+      assert.deepEqual(h.requests, [1966], 'manual retry remains available');
+    }
+    h.fill.dispose();
+  }
+});
+
+test('REQ-AGENT-323 AC5: prepend retains the current prompt and partial reply outside the raw history cache', async () => {
+  const { clientFragment } = await import('../__fixtures__/pi-web-patches.mjs');
+  const merge = clientFragment(`(function(a,r){try{let i=this.transcripts.mergeHistory(a,r);this.setState(i)}catch(e){this.reportSessionError(t,n,e,r)}})`,
+    { location: { pathname: '/api/pi-web/fixture/' }, Uf: messages => messages });
+  const messages = ['loaded reply', 'new prompt', 'streaming reply'];
+  const current = { messagePageStart: 10, messagePageEnd: 11, messages };
+  let result;
+  const view = { getState: () => current, setState: next => { result = next; },
+    transcripts: { mergeHistory: (_, page) => page } };
+  merge.call(view, null, { messagePageStart: 9, messagePageEnd: 11, messages: ['earlier', 'loaded reply'] });
+  assert.deepEqual(Array.from(result.messages), ['earlier', ...messages]);
+  merge.call(view, null, { messagePageStart: 10, messagePageEnd: 11, messages: ['loaded reply'] });
+  assert.deepEqual(Array.from(result.messages), messages);
+  merge.call(view, null, { messagePageStart: 9, messagePageEnd: 10, messages: ['different range'] });
+  assert.deepEqual(Array.from(result.messages), ['different range']);
 });

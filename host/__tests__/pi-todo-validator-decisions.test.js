@@ -167,14 +167,15 @@ for (const [field, edit] of [
   const correction = 'Apply this after checking #2.';
   await h.input(correction);
   await h.call({ command: check }, { output: 'Before amendment' });
-  assert.match(await h.call({ action: 'update', id: 1, ...edit }, { allowBlock: true }), /Codeflare policy/);
+  if (field === 'dependency') await h.call({ action: 'update', id: 1, ...edit });
+  else assert.match(await h.call({ action: 'update', id: 1, ...edit }, { allowBlock: true }), /Codeflare policy/);
   await h.call({ ...done, id: 2 });
   await tick();
   assert.doesNotMatch(JSON.stringify(h.packet(0)), /Apply this after/);
   assert.ok(h.packet(0).evidence.some(e => e.output === 'Before amendment'));
   await h.settle(0, true);
   assert.equal(h.states.at(-1).tasks.find(row => row.id === 2).validation, 'accepted');
-  await h.revise({ action: 'update', id: 1, ...edit });
+  if (field !== 'dependency') await h.revise({ action: 'update', id: 1, ...edit });
   await h.call(done);
   await tick();
   assert.equal(h.requests.length, 1);

@@ -9,6 +9,7 @@ import { isTouchDevice, isVirtualKeyboardOpen, getKeyboardHeight, enableVirtualK
 import { attachSwipeGestures, sendTerminalKey } from '../lib/touch-gestures';
 import { attachHerdrMouseInput, sendHerdrTap, terminalCell } from '../lib/herdr-mouse';
 import { registerMultiLineLinkProvider, type TerminalLinkController } from '../lib/terminal-link-provider';
+import { attachClassicTheme } from '../lib/terminal-theme';
 import { attachTerminalDragCopy } from '../lib/terminal-drag-copy';
 import { isSpeechSupported, isListening, startListening, stopListening } from '../lib/speech-input';
 import { focusMobileTerminal, FUNCTIONAL_KEY_MAP, setupMobileInput } from '../lib/terminal-mobile-input';
@@ -318,6 +319,10 @@ export function useTerminal(props: UseTerminalOptions, transparentBase = false):
     const fa = fitAddon!;
 
     const mountedContainer = containerEl;
+    if (transparentBase) {
+      const themeSignal = attachClassicTheme(t.parser, mountedContainer);
+      onCleanup(() => themeSignal.dispose());
+    }
     function claimIfEligible(returning: boolean) {
       if (!isMounted() || !isVisible() || !canConnect() || isInitializing()
         || document.visibilityState === 'hidden' || mountedContainer.clientHeight === 0) return;

@@ -52,7 +52,7 @@ test('REQ-AGENT-353 AC1: lock definitions without blocking intake or remediation
   const validation = create.metadata.validation;
   const replacement = { ...validation, criteria: [{ ...validation.criteria[0], check: 'echo pass' }] };
   for (const change of [{ metadata: { validation: replacement } }, { subject: 'Reduced' }, { description: 'Easy' }, { metadata: { validation: null } },
-    { owner: 'new' }, { addBlockedBy: [2] }, { removeBlockedBy: [1] }]) {
+    { owner: 'new' }, { addBlockedBy: [2], activeForm: 'Mixed' }, { removeBlockedBy: [1] }]) {
     await denied(h, { ...done, ...change }, true);
     await denied(h, { action: 'update', id: 1, ...change });
   }

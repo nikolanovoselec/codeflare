@@ -139,6 +139,8 @@
   margin-block-start: 0;
 }
 
+/* Adjacent prompts must not compress when unrelated Events become visible. */
+:host-context(html[data-codeflare-vibe-events]) .chat > article[data-speaker] + article[data-codeflare-after-user-row],
 :host-context(html[data-codeflare-vibe-events][data-codeflare-events-hidden]) .chat > article[data-codeflare-after-user-row] {
   margin-block-start: 3px;
 }
@@ -433,7 +435,7 @@
 }
 
 /* Size long input questions against the actual Chat viewport, including keyboard resize. */
-:host(chat-view) .chat:has(> .codeflare-dialog-region > [data-codeflare-questionnaire-input]) {
+:host(chat-view) .chat:has(> [data-codeflare-questionnaire-input]) {
   container-type: size;
 }
 
@@ -455,17 +457,10 @@
   background-color: rgb(from var(--pi-bg) r g b / 1);
 }
 
-/* Fade the question, but keep the active answer field legible from first paint. */
-@media (prefers-reduced-motion: no-preference) {
-  :host(extension-dialog-card) .open-card:not(:has(.dialog-input-form)),
-  :host(extension-dialog-card) .open-card:has(.dialog-input-form) .card-header {
-    animation: codeflare-question-in 1s ease-in both;
-  }
-}
-
-@keyframes codeflare-question-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
+/* Files registers this shadow root with the v5 stylesheet service. */
+:host(pi-web-files-viewer) button.viewer-action {
+  cursor: pointer;
+  font-family: inherit;
 }
 
 /* Vibe has fixed Chat and Files tabs and an independent Sessions picker. */
@@ -623,6 +618,8 @@
   min-block-size: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* Task IDs, not browser-selected descendants, anchor live edits. */
+  overflow-anchor: none;
 }
 :host(prompt-editor) .codeflare-todo-row {
   display: flex;

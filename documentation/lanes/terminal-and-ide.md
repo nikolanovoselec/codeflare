@@ -263,7 +263,10 @@ Check centering without an active [repository restore notice](#repository-restor
 - Confirm the composer and controls stay reachable without a second page scrollbar at rest, with the mobile keyboard open, and with browser zoom.
 - Switch from a populated Vibe conversation to [Code](../../sdd/spec/terminal.md#req-term-016-terminal-pane-reconnect-and-resize-authority). Compare header edges and the area below, including terminal tabs. Expect the same dimensions, never the compact Chat height. Phones stay edge to edge.
 - Return to the same running Chat from Dashboard without reloading it.
-- In Pi Code, look for the workspace gradient behind uncolored terminal cells. Check text, selection, cursor and message fills remain solid. A manual Bash tab keeps its normal background.
+- In Classic Pi Code, check that the workspace gradient shows through uncolored cells. Text, selection and cursor stay solid. A manual Bash tab keeps its normal background.
+- Check the [Classic Pi theme](../../sdd/spec/terminal.md#req-term-054-classic-pi-theme) in the primary pane. With no saved choice, `/settings` should show **Codeflare** under **Theme**.
+- Submit a message and run successful and failing tools. Expect the active accent behind your message and neutral, green and red behind pending, successful and failed tools. All four fills should be 80% transparent.
+- Choose another theme and restart Pi. Confirm your choice persists, then select **Codeflare** to restore the tints.
 - Open the tablet keyboard in populated Vibe and single Code. Compare reduced top gutters and usable height above the keyboard, allowing for safe areas and the frame cap. Close the keyboard and verify centering returns.
 - On tablet and desktop add a Classic tab and open the layout picker. Neither should expand Code.
 - Activate tiling, return to tabs, open MultiView and return to a single untiled session. Only active grids fill the workspace.
@@ -295,7 +298,7 @@ Check centering without an active [repository restore notice](#repository-restor
 - Open a file in **Files** and enlarge an image over a busy conversation. Verify each preview frame has background alpha `0.9` without fading its image, text, or controls ([REQ-AGENT-297 AC2](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays)).
 - Open the upload confirmation without submitting, then cancel it. Its background should have alpha `0.9`, with fully opaque text and controls ([REQ-AGENT-297 AC3](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays)).
 - At the end of a long Vibe chat on mobile, choose **Type something**. Check that the choice card disappears without a countdown and the input opens without abrupt scroll jumps ([REQ-AGENT-297](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays)).
-- Check that the question fades in over one second while the custom-answer field stays legible and usable from the moment it opens.
+- Keep a message in view above the choices. Check that the input opens fully legible, with no fade or height animation. Focusing it must not move the message while the viewport size stays fixed.
 - Check the user-message tint, selected accent edge, regular question and supporting text, and distinct choice backgrounds. Generated headers and recommendation markers are hidden; authored text such as `[Draft]` and ordinary punctuation stays visible.
 - In the custom-answer view, verify one read-only reference per choice, including multiline choices, and the selected accent on the focused field.
 - Repeat with separate tagged localized select and input cases, as in [verifyQuestionnaireInputLayout](../../scripts/ci/smoke-pi-web-system-rows.mjs). Question text, previews, and instructions stay regular.
@@ -310,8 +313,8 @@ The [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks the
 - Enable reduced motion, then repeat with a fresh questionnaire. Verify that neither opacity nor height animates and that the input still accepts focus.
 - Select a choice at the tail of a scrollable Vibe conversation. The answered card disappears immediately, before Chat records it.
 - In both open views, check the active timer on the left and Cancel and Send (where present) on the right.
-- When Chat records a matching final text answer, check for immediate fade, shrinking scroll extent, and removal without a final jump. With reduced motion, removal is immediate ([REQ-AGENT-297 AC4](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays)).
-- Let an ordinary answered dialog and an answered text-input questionnaire without a matching record reach countdown expiry. Both dismiss without the questionnaire collapse animation, as in [verifyQuestionnaireCollapse](../../scripts/ci/smoke-pi-web-system-rows.mjs).
+- When Chat records a matching final text answer, the summary replaces the card immediately without a second countdown or scroll jump. Repeat with reduced motion ([REQ-AGENT-297 AC4](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays)).
+- Let an ordinary answered dialog and an answered text-input questionnaire without a matching record reach countdown expiry. Both keep their normal controls until expiry, as in [verifyQuestionnaireDismissal](../../scripts/ci/smoke-pi-web-system-rows.mjs).
 - After closing the overlays, recheck the iframe’s `pi-web-app` computed `background-color`. It should still be `rgba(24, 24, 24, 0.2)` or equivalent.
 - On Samsung Browser, send a two-paragraph message with a workspace file reference and ask the agent to read the file. As tool activity appears beneath it, the bubble should keep its formatted paragraph spacing without flashing raw text ([REQ-AGENT-298](../../sdd/spec/agents.md#req-agent-298-stable-user-messages-during-tool-updates)). <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebUserText -->
 - Verify Vibe hides the navigation hamburger at every width. In Sessions, confirm the title and + remain, with no per-row overflow button, selector, count, or Clean up. Session rows still open conversations ([REQ-AGENT-289 AC8](../../sdd/spec/agents.md#req-agent-289-embedded-chat-chrome)).
@@ -404,8 +407,11 @@ The [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks the
 - On a physical phone, start with compact Chat and confirm the popup fits without moving the frame. Repeat with the keyboard already open.
 - With two tasks and enough room, verify the popup shows just two rows without scrolling. With seven or more, verify it shows six full rows plus half of the seventh, even when its title wraps.
 - On a short tablet or phone with a repository restore in progress, open a long task list. Check the popup stays below the header and visible notice. Swipe the list; the workspace stays still and both header actions remain usable.
-- The [controlled Chromium smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs) replays an identical confirmed reply with a long list scrolled down in the same popup and document. The rows and scroll offset stay steady without a loading flash.
-- Keep the popup open through task changes and last-task completion. Stale rows clear while loading a changed view; only confirmed rows return. Actions disappear when task data is unavailable or no task is open.
+- In a long list, partly scroll the first visible task offscreen and focus **+ New Task**. Edit a title above it so it wraps, add a task and delete one.
+- Check that the popup stays open without a loading flash. The same task should keep its offset and the available action should retain focus. The [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) repeats this on a short phone.
+- Delete the first visible task. Its next surviving neighbor takes its place, or the previous one if none follows. Scrolling stops at either boundary. The [popup tests](../../host/__tests__/vibe-todo-popup.test.js) also cover blockers, validation and counts.
+- Complete the last task. While authorized, **Checking** and **Unverified** still count as unfinished. The popup stays open and its actions disappear only when no unfinished tasks remain.
+- Switch branches or interrupt confirmation. Old rows and actions must clear before a fresh view appears.
 - In the [controlled Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs), make task state unavailable while the popup is open. The same popup shows **Tasks unavailable**, without old rows or actions.
 - Click outside or click **Tasks & Graphs** again to close without inserting text. While state is unconfirmed, click the button again after closing: it must neither reopen nor edit the draft.
 - If shortening the viewport causes the popup to expand compact Chat, dismiss it and confirm the same compact layout returns. Otherwise mark expansion unexercised.
@@ -451,7 +457,9 @@ For the empty-Chat comparison, keep the same ready, empty conversation with no d
 - **Trigger fallback:** Constrain the viewport, for example with split-screen. Look for a sample with two positive control heights whose sum exceeds `height`. Confirm the cap clears while tablet fit stays active and the controls remain reachable.
 - **Record the result:** If you cannot capture the shortfall and observe the resulting fallback, mark the case unexercised. An unset cap alone is not a pass.
 
-Dismiss the keyboard and compare the frame bounds to the starting size. Check that the same composer remains focused, then reopen the keyboard and verify the draft and transcript are unchanged. Check for jumps or reloads during both transitions. Repeat with reduced motion: Chat should follow the keyboard’s viewport changes without its own eased sizing transition or continued settling after the viewport stops changing. Mark unavailable device cases unexercised.
+On phones and tablets, type a draft and pause a few lines above the live edge. Dismiss the keyboard. Check that the frame returns to its starting size and the same composer retains focus. Reopen the keyboard and confirm the draft and transcript are intact. If the taller view forced you to the end, reopening must return to the same lines, not resume following. Repeat after scrolling up with the keyboard closed: keep that new position instead. Jump to the end and repeat to check live follow.
+
+Switch to Code and back, then lock and unlock the screen. Verify that the existing draft and typing area remain visible without manual scrolling. Check for jumps or reloads during both transitions. Repeat with reduced motion: Chat should follow the keyboard’s viewport changes without its own eased sizing transition or continued settling after the viewport stops changing. Mark unavailable device cases unexercised.
 
 #### Check terminal and editor fonts
 
@@ -496,7 +504,9 @@ The manual procedure checks exact file contents and absence from the visible con
 
 For bounded history, open DevTools Network in a conversation with a turn longer than one page. Check that the message count in `transcript-snapshot` (`page.messages`) and earlier `messages` responses is at most the requested `limit`. Across a split turn, verify that `earlier.start + earlier.messages.length` equals `later.start`, with no duplicate entries. Reload the same idle conversation and verify it restores the bounded tail. Confirm each older entry appears once, before the tail. This does not check Events disclosure persistence.
 
-With Events hidden, open and reload a conversation where the last 200 records show only three replies and the preceding page contains only Events. The range counts records, not readable lines. Without a swipe, Chat should keep loading earlier pages until it can scroll and contains roughly 2,000 rendered lines of text, or reaches the beginning. Check that the latest reply stays in view. Scroll up during a load and verify that the reply you’re reading stays in place.
+With Events hidden, open and reload a conversation where the last 200 records show only three replies and the preceding page contains only Events. The range counts records, not readable lines. Without a swipe, Chat should keep loading earlier pages until it can scroll and contains roughly 2,000 rendered lines of text, or reaches the beginning. Check that the latest reply stays at the bottom, including when you show or hide Events ([REQ-AGENT-357 AC2](../../sdd/spec/agents.md#req-agent-357-vibe-reading-position-during-history-loading)).
+
+Scroll up and pick a line of text **before** the next load starts. With the viewport fixed, it should stay within 1 px of its original position while the loading label appears, the page arrives and Events above it appear or disappear. Repeat while scrolling: only the gesture should move the text. Reaching the beginning or end can limit how far Chat can compensate ([REQ-AGENT-357 AC1](../../sdd/spec/agents.md#req-agent-357-vibe-reading-position-during-history-loading)).
 
 While an older page is in flight, send a prompt. Check that the prompt stays above the streaming reply when the earlier messages arrive, and that both appear exactly once after refresh.
 

@@ -4,7 +4,29 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-21
+
+- REQ-OPS-020: Require completed mounted Chromium checks against the prepared Pi Web candidate, not just compatible patch sites. Dependabot still owns the pin.
+
+- REQ-AGENT-275 AC1, 287 AC1 and 305 AC6: Share the existing transcript readiness event between startup and compact sizing. Style Files Open through the registered viewer stylesheet.
+
+- REQ-AGENT-297 AC4–5, 324 AC1 and 327 AC4: Swap questionnaire cards without a fade or measured height animation. Keep focus, the active timer and a single confirmed answer through live updates and replay.
+
+- REQ-AGENT-357 AC1–2: Measure visible text before the first loading transition, including repeated hidden pages, cloned rows and concurrent output. Keep native scroll ownership and the existing Events and keyboard guarantees.
+
+- REQ-AGENT-287 and REQ-AGENT-292: Refit the retained Vibe composer on return. Restore only reading distance lost to a temporary keyboard resize without overwriting later scrolling or live follow.
+
 ## 2026-12-20
+
+- REQ-AGENT-317 and REQ-AGENT-332: Send confirmed changes directly to an open Tasks & Graphs list on the same branch. Update rows in place without losing the reading position or focus. Revoke stale views on owner or branch changes.
+
+- REQ-AGENT-323, REQ-AGENT-325 and REQ-AGENT-326: Keep the reader’s place or the live edge while loading earlier pages and toggling Events. Preserve scroll input and spacing between adjacent prompts.
+
+- REQ-TERM-016 and REQ-TERM-054: Default Classic Pi to Codeflare without replacing saved themes. Keep the base clear and tint user messages and tool results at 20% opacity.
+
+- REQ-AGENT-341, REQ-AGENT-353 and REQ-AGENT-356: Check existing evidence before locking tasks. Allow private evidence repair and standalone prerequisite additions without unlocking requirements or releasing unrelated work.
+
+- REQ-STOR-016, REQ-STOR-265 and REQ-STOR-266: Fit phone Storage to short listings even in empty Vibe, keep size and date beside the filename, and dismiss the session overlay on return to Dashboard.
 
 - REQ-STOR-040, REQ-AGENT-154: Dashboard refresh resumes compatible history across requests so one check cannot expand hundreds of signed bundles. Explicit validation still searches the full bounded history.
 

@@ -61,7 +61,13 @@ async function terminal(t, { mode = 'tui' } = {}) {
     },
   };
   function emit(type, details = {}) { return handlers.get(type)({ type, ...details }, ctx); }
-  t.after(() => emit('session_shutdown'));
+  // This fixture does not own the invoking terminal or its Classic theme signal.
+  const terminalId = process.env.TERMINAL_ID;
+  delete process.env.TERMINAL_ID;
+  t.after(async () => {
+    try { await emit('session_shutdown'); }
+    finally { if (terminalId !== undefined) process.env.TERMINAL_ID = terminalId; }
+  });
   await emit('session_start');
   return { header, footer, indicator, emit, usageReads: () => usageReads,
     setUsage(value) { usage = value; } };

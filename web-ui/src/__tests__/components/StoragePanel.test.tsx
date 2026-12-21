@@ -90,7 +90,7 @@ describe('StoragePanel Component', () => {
 describe('Storage placement', () => {
   afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-  it('REQ-STOR-016/REQ-STOR-265: expands Storage to the visible phone bottom in empty Vibe', async () => {
+  it('REQ-STOR-016/REQ-STOR-265: anchors Storage at the visible phone bottom without stretching short lists in empty Vibe', async () => {
     vi.stubGlobal('innerWidth', 390);
     vi.stubGlobal('innerHeight', 844);
     const viewport = Object.assign(new EventTarget(), { width: 390, height: 844, offsetTop: 0, offsetLeft: 0 });
@@ -109,28 +109,31 @@ describe('Storage placement', () => {
     workspace.append(chat);
     fireEvent.click(anchor);
     expect(panel.style.bottom).toBe('0px');
-    expect(panel.style.height).toBe('796px');
+    expect(panel.style.height).toBe('');
     expect(panel.style.maxHeight).toBe('796px');
 
     viewport.height = 504;
     viewport.dispatchEvent(new Event('resize'));
     expect(panel.style.bottom).toBe('340px');
-    expect(panel.style.height).toBe('456px');
+    expect(panel.style.height).toBe('');
+    expect(panel.style.maxHeight).toBe('456px');
     fireEvent.click(backdrop);
     viewport.height = 844;
     fireEvent.click(anchor);
     expect(panel.style.bottom).toBe('0px');
-    expect(panel.style.height).toBe('796px');
+    expect(panel.style.height).toBe('');
 
-    frame.getBoundingClientRect = () => new DOMRect(0, 48, 390, 796);
+    frame.getBoundingClientRect = () => new DOMRect(0, 48, 390, 700);
     delete layout.dataset.chatCompact;
-    await waitFor(() => expect(panel.style.height).toBe(''));
-    expect(panel.style.maxHeight).toBe('796px');
-    expect(panel.style.bottom).toBe('0px');
+    await waitFor(() => expect(panel.style.bottom).toBe('96px'));
+    expect(panel.style.maxHeight).toBe('700px');
+    expect(panel.style.height).toBe('');
 
     layout.dataset.chatCompact = '';
     frame.getBoundingClientRect = () => new DOMRect(0, 346, 390, 200);
-    await waitFor(() => expect(panel.style.height).toBe('796px'));
+    await waitFor(() => expect(panel.style.bottom).toBe('0px'));
+    expect(panel.style.height).toBe('');
+    expect(panel.style.maxHeight).toBe('796px');
     vi.stubGlobal('innerWidth', 641);
     fireEvent.resize(window);
     expect(panel.style.height).toBe('');

@@ -68,6 +68,19 @@ function brandHeaderLine(line: string, index: number, width: number, accent: (te
 		+ sliceByColumn(line, paneEnd, width - paneEnd);
 }
 
+// Theme previews repaint the native UI without starting a new session. Report
+// transitions only; never send a theme name or user-controlled terminal bytes.
+function isClassicPrimary() {
+	return process.env.TERMINAL_ID === "1" && process.env.HERDR_ENV !== "1" && process.env.MANUAL_TAB !== "1";
+}
+let classicTheme: boolean | undefined;
+function reportClassicTheme(enabled: boolean) {
+	if (!isClassicPrimary()) return;
+	if (classicTheme === enabled) return;
+	classicTheme = enabled;
+	process.stdout.write(enabled ? "\x1b]6973;1\x07" : "\x1b]6973;0\x07");
+}
+
 function terminalContext<T extends ExtensionContext>(ctx: T): T {
 	// Older Open TUI versions ask separately for full and compact labels.
 	let footerDraw: { model: ExtensionContext["model"]; usage?: ReturnType<ExtensionContext["getContextUsage"]> } | undefined;
@@ -126,7 +139,22 @@ export default function (pi: ExtensionAPI): void {
 			if (key === "on") return (event: string, handler: (event: unknown, ctx: ExtensionContext) => unknown) =>
 				Reflect.apply(target.on, target, [event, async (data: unknown, ctx: ExtensionContext) => {
 					if (ctx.mode !== "tui" || !ctx.hasUI) return;
-					if (event === "session_start") prepared = validateConfig(ctx);
+					if (event === "session_start") {
+						// A zero-row widget follows Pi repaints even with the built-in header.
+						if (isClassicPrimary()) {
+							const update = () => reportClassicTheme(ctx.ui.theme.name === "Codeflare");
+							update();
+							ctx.ui.setWidget("codeflare-theme", () => ({
+								invalidate() {},
+								render() { update(); return []; },
+							}), { placement: "belowEditor" });
+						}
+						prepared = validateConfig(ctx);
+					}
+					if (event === "session_shutdown" && isClassicPrimary()) {
+						ctx.ui.setWidget("codeflare-theme", undefined);
+						reportClassicTheme(false);
+					}
 					if (!prepared) return;
 					try { return await handler(data, terminalContext(ctx)); }
 					finally { if (event === "session_shutdown") prepared = false; }

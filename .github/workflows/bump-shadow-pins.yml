@@ -13,7 +13,7 @@ name: Bump Shadow Pins
 #   consult-llm-mcp, and chrome-devtools-mcp
 # - uv versioned GitHub archive + authoritative SHA-256 digest
 # - browser-run-mcp: @modelcontextprotocol/sdk manifest + lock pin
-# - Pi Web: read-only candidate preflight for the reviewed client patch
+# - Pi Web: read-only candidate patch and mounted Chromium preflight
 # - pi-extensions: dependencies in preseed/agents/pi/package.json except context-mode
 #   and the Pi runtime agent (the @juicesharp rpiv family, @dumbmice/pi-todo-loop, @narumitw/pi-goal,
 #   @narumitw/pi-plan-mode, pi-open-tui, pi-web-access, pi-mcp-adapter, pi-hermes-memory,
@@ -84,7 +84,7 @@ jobs:
         uses: $/.github/actions/npm-cooldown-version
         with:
           package: '@jmfederico/pi-web'
-      - name: Check the candidate with the production client preparer
+      - name: Prepare and qualify the Pi Web candidate in Chromium
         env:
           COOLDOWN_VERSION: ${{ steps.cooldown.outputs.version }}
         run: |
@@ -100,11 +100,17 @@ jobs:
             upgrade) ;;
             *) exit 2 ;;
           esac
+          echo "Pi Web $COOLDOWN_VERSION: preparing the browser and locked fixture dependencies"
+          CI_CHROMIUM_EXECUTABLE=$(command -v google-chrome) || { echo 'Missing Chromium browser'; exit 1; }
+          export CI_CHROMIUM_EXECUTABLE
+          npm ci --ignore-scripts --no-audit --no-fund
+          (cd preseed/agents/pi && npm ci --ignore-scripts --no-audit --no-fund)
+          echo "Pi Web $COOLDOWN_VERSION: installing candidate"
           cd image/pi-web
           npm pkg set "dependencies.@jmfederico/pi-web=$COOLDOWN_VERSION"
           node ../../scripts/regenerate-npm-package-lock.mjs .
           npm ci --ignore-scripts --omit=dev --omit=peer --no-audit --no-fund
-          node ../../scripts/ci/prepare-pi-web-candidate.mjs "$current" "$COOLDOWN_VERSION"
+          node ../../scripts/ci/prepare-pi-web-candidate.mjs "$current" "$COOLDOWN_VERSION" --qualify
 
       - name: Report failed shadow pin
         if: failure()

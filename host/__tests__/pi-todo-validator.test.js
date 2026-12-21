@@ -613,8 +613,10 @@ test('REQ-AGENT-341 AC3: missing current plan evidence blocks submission', async
   const h = await fixture(t);
   await h.control('resume');
   await h.input(request);
+  writeFileSync(join(h.cwd, 'plan.md'), '## Portrait\nFit the phone.');
   await h.call({ ...create, description: 'READ FIRST: plan.md\nOwn section: Portrait',
     metadata: { validation: { ...create.metadata.validation, sections: [{ path: 'plan.md', heading: 'Portrait' }] } } });
+  writeFileSync(join(h.cwd, 'plan.md'), '## Landscape\nMissing portrait.');
   await h.call({ action: 'update', id: 1, status: 'in_progress' });
   await h.call({ command: check });
   await h.call(done);

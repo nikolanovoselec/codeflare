@@ -323,7 +323,7 @@ export function recoverBaseline(cwd: string, task: Task, saved: Baseline): Basel
   });
 }
 
-function snapshot(cwd: string, task: Task, paths: string[], mode: 'creation' | 'completion' | 'current', baseline?: Baseline,
+function snapshot(cwd: string, task: Task, paths: string[], mode: 'checkout' | 'preflight' | 'creation' | 'completion' | 'current', baseline?: Baseline,
   previous?: FileState[]) {
   const deadline = performance.now() + 2000;
   const roots = paths.map(path => repository(cwd, path));
@@ -360,9 +360,11 @@ function snapshot(cwd: string, task: Task, paths: string[], mode: 'creation' | '
         'Cannot verify Git checkout and HEAD.');
       const checkout = hash(JSON.stringify([root, ...identity(join(root, '.git')), branch]));
       const tree = (id: string) => entries(git('ls-tree', '-z', id, '--', ...names), names);
-      if (head) committed = tree(head);
-      index = entries(git('ls-files', '--stage', '-z', '--', ...names), names);
-      base = committed;
+      if (mode !== 'checkout') {
+        if (head) committed = tree(head);
+        index = entries(git('ls-files', '--stage', '-z', '--', ...names), names);
+        base = committed;
+      }
       if (baseline) {
         for (const i of indices) {
           const file = origins[i]!;
@@ -372,7 +374,7 @@ function snapshot(cwd: string, task: Task, paths: string[], mode: 'creation' | '
             file.scope = scopes[i];
           }
           requireProof(file.checkout === checkout, 'Repository changed. Use the original checkout.');
-          if (checking && head && !file.firstCommit) {
+          if ((checking || mode === 'checkout') && head && !file.firstCommit) {
             requireProof(i !== indices[0] || git('rev-list', '--parents', '-1', 'HEAD').trim() === head
               && git('rev-parse', '--is-shallow-repository').trim() === 'false', 'Expected the first commit.');
             file.firstCommit = head;
@@ -389,16 +391,17 @@ function snapshot(cwd: string, task: Task, paths: string[], mode: 'creation' | '
         }
       }
     }
+    if (mode === 'checkout') continue; // Verify bindings without reading rejected bytes.
     for (const [j, i] of indices.entries()) {
       const path = paths[i], name = names[j];
       const work = readRegular(join(cwd, path), FILE_BYTES);
-      requireProof(!work || safeText(work.text), 'Unsafe or oversized evidence file.');
+      requireProof(!work || safeText(work.text), `Unsafe or oversized evidence file ${i + 1}.`);
       const worktree = work && { mode: work.mode, oid: blobId(work.text, head?.length ?? 64) };
       const file = files[i] = { id: `file/${i}`, kind: 'file', path, root, head, branch,
         committed: committed.get(name) ?? null, index: index.get(name) ?? null, worktree,
         ...(baseline && { base: base.get(name) ?? null }), contents: {} };
-      if (mode !== 'completion') continue;
-      requireProof(work || file.committed || file.index || file.base, `Missing evidence file ${i + 1}. Check its contract path.`);
+      if (mode !== 'completion' && mode !== 'preflight') continue;
+      requireProof(mode === 'preflight' || work || file.committed || file.index || file.base, `Missing evidence file ${i + 1}. Check its contract path.`);
       // Resolve only exact, scoped regular blobs. Reuse equal worktree/HEAD/index/base bytes.
       const contents: Record<string, string> = file.contents;
       if (worktree && work) contents[worktree.oid] = work.text;
@@ -406,12 +409,26 @@ function snapshot(cwd: string, task: Task, paths: string[], mode: 'creation' | '
         if (!version || Object.hasOwn(contents, version.oid)) continue;
         requireProof(git);
         const text = git('cat-file', 'blob', version.oid);
-        requireProof(safeText(text) && blobId(text, version.oid.length) === version.oid, 'Unsafe or invalid Git evidence.');
+        requireProof(safeText(text) && blobId(text, version.oid.length) === version.oid, `Unsafe or invalid Git evidence file ${i + 1}.`);
         contents[version.oid] = text;
       }
     }
   }
   return { scopes, files };
+}
+
+export function verifyRepairCheckout(cwd: string, task: Task, paths: string[], baseline: Baseline) {
+  const bound = paths.filter(path => baseline[hash(path)]);
+  snapshot(cwd, task, bound, 'checkout', structuredClone(baseline));
+}
+
+// Before locking, inspect the same local versions and passages used at submission.
+// A new deliverable may be absent, but existing evidence must already be readable.
+export function preflightEvidence(cwd: string, task: Task, contract = contractFor(cwd, task)) {
+  guarded(() => {
+    snapshot(cwd, task, contract.files, 'preflight');
+    passages(cwd, contract.sections);
+  });
 }
 
 // Bind the selected passages, not entire documents. Blob IDs alone omit executable mode.

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { blockTool, warnPolicy } from '../guard-helpers.ts';
 import type { ExtensionAPI, ExtensionContext, SessionEntry } from '@earendil-works/pi-coding-agent';
-import { assess, evidenceProblem, contractFor, buildPacket, captureBaseline, recoverBaseline, retainedBaseline, evidenceCurrent, proofIdentity, safeText, type Baseline, type Candidate, type Packet, type ObservedReceipt, type Task } from './packet.ts';
+import { assess, evidenceProblem, preflightEvidence, verifyRepairCheckout, contractFor, buildPacket, captureBaseline, recoverBaseline, retainedBaseline, evidenceCurrent, proofIdentity, safeText, type Baseline, type Candidate, type Packet, type ObservedReceipt, type Task } from './packet.ts';
 
 const journal = 'codeflare:todo-validation';
 const native = 'rpiv-todo-state';
@@ -274,10 +274,25 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
   }
 
   function progressionBlock(id: number, sibling?: number) {
+    const outstanding = [...results.values()].find(row => row.validation !== 'accepted');
     const blocker = [...mutations.values()].find(m => m.completing)?.completing
-      ?? [...results.values()].find(row => row.validation !== 'accepted')?.id
-      ?? sibling;
+      ?? jobs.keys().next().value
+      ?? (outstanding && outstanding.id !== id && !isPrerequisite(outstanding.id, id) ? outstanding.id : sibling);
     if (blocker && blocker !== id) return `Task progression is blocked by Codeflare policy until Validator accepts Todo #${blocker}.`;
+  }
+
+  // An unresolved task may need its own prerequisites completed before retrying.
+  function isPrerequisite(dependent: number, id: number) {
+    const tasks = new Map(current(manager).tasks.filter(open).map(task => [task.id, task]));
+    const pending = new Set([dependent]);
+    for (const next of pending) {
+      for (const dep of tasks.get(next)?.blockedBy ?? []) {
+        if (!tasks.has(dep)) continue;
+        if (dep === id) return true;
+        pending.add(dep);
+      }
+    }
+    return false;
   }
 
   function canDelete(task: Task) {
@@ -331,6 +346,13 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     if (action !== 'update' && action !== 'delete' && action !== 'clear') return;
     const { tasks } = current(manager);
     const task = tasks.find(t => t.id === id);
+    if (action === 'update' && task && open(task)) {
+      // Native Todo validates IDs, merges edges and rejects cycles atomically.
+      if (Array.isArray(input.addBlockedBy) && input.addBlockedBy.length
+        && Object.keys(input).every(key => ['action', 'id', 'addBlockedBy'].includes(key))) return;
+      if (input.metadata && results.get(task.id)?.validation === 'unverified'
+        && versions.get(task.id) === digest(task) && repairsDeclaration(input)) return;
+    }
     if (action === 'update' && (Object.keys(input).some(k => !['action', 'id', 'status', 'activeForm'].includes(k))
       || (task?.status === 'completed' && input.activeForm !== undefined))) {
       return 'Task modification is disabled by Codeflare policy while Validator is active. Ask the user to pause Validator for requirement changes.';
@@ -367,6 +389,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       }
       const review = submission(task, current(manager).tasks, checkpoint.baseline, attempt);
       if (!review) {
+        proof.delete(id);
         const reason = 'No current proof. Rerun the declared checks while in progress.';
         if (!previous) feedback({ id, validation: 'unverified', reason }, attempt, digest(candidate.before));
         return { allow: false, reason };
@@ -375,7 +398,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     } catch (error) {
       const reason = error instanceof Error && error.name === 'EvidenceError' ? error.message :
         'Supply task criteria, readable proof and a fresh successful result for every declared check while in progress.';
-      if (results.get(id)?.reason !== reason) feedback({ id, validation: 'unverified', reason }, attempt, digest(candidate.before));
+      evidenceFailure(candidate.before, reason, attempt);
       return { allow: false, reason };
     }
   };
@@ -400,7 +423,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     return task.status === 'completed' && !!prior && prior !== revision(task) && versions.get(task.id) !== digest(task);
   }
 
-  function changed() {
+  function changed(activating = false, repairId?: number) {
     const { tasks } = current(manager);
     revokeStaleWait();
     const rows = new Map(tasks.filter(t => t.status !== 'deleted').map(t => [t.id, t]));
@@ -417,8 +440,8 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
         else feedback({ id, validation: 'unverified', reason: interrupted }, randomUUID(), digest(task));
       }
     }
-    if (enabled) for (const task of rows.values()) {
-      if (!open(task)) continue;
+    for (const task of rows.values()) {
+      if (!open(task) || (!enabled && task.id !== repairId)) continue;
       const id = task.id;
       let prior: Checkpoint | undefined;
       try { prior = checkpointFor(task); }
@@ -429,6 +452,8 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       }
       const checkpoint: Checkpoint = { id, revision: revision(task), baseline: prior?.baseline };
       if (prior?.revision === checkpoint.revision) continue;
+      // Active repairs and edge additions change proof, not the duty to pass.
+      const outstanding = !activating && results.has(id);
       invalidate(id);
       try {
         if (prior?.baseline) checkpoint.baseline = retainedBaseline(contractFor(cwd, task).files, prior.baseline);
@@ -436,6 +461,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       } catch { /* Retry missing files on the declared check without resetting retained paths. */ }
       checkpoints.set(id, checkpoint);
       save({ checkpoint });
+      if (outstanding) feedback({ id, validation: 'unverified' }, randomUUID(), digest(task));
     }
     publish();
   }
@@ -464,10 +490,9 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     }, unresolved) : undefined;
     publish();
   }
-  // Check declarations, not evidence: a deliverable may not exist yet.
   function invalidDeclaration(task: Task) {
-    try { contractFor(cwd, task); return false; }
-    catch { return true; }
+    try { preflightEvidence(cwd, task); }
+    catch (error) { return evidenceProblem(error); }
   }
   function repairsDeclaration(input: Record<string, unknown>) {
     if (Object.keys(input).some(key => !['action', 'id', 'metadata'].includes(key))) return false;
@@ -475,8 +500,34 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     if (!metadata || typeof metadata !== 'object' || !Object.hasOwn(metadata, 'validation')
       || Object.keys(metadata).length !== 1) return false;
     const task = current(manager).tasks.find(t => t.id === input.id);
-    return task && open(task) && invalidDeclaration(task)
-      && !invalidDeclaration({ ...task, metadata: { ...task.metadata, ...metadata } });
+    if (!task || !open(task)) return false;
+    const next = { ...task, metadata: { ...task.metadata, ...metadata } };
+    if (invalidDeclaration(next)) return false;
+    let original;
+    try { original = contractFor(cwd, task); }
+    catch { return repairing; } // Only pending activation can supply a missing contract.
+    const replacement = contractFor(cwd, next);
+    if (digest(original.criteria) !== digest(replacement.criteria)
+      || digest(original.sections) !== digest(replacement.sections)) return false;
+    // Never trade away a usable deliverable. Recheck each removed path now,
+    // rather than authorizing arbitrary edits based on an old error message.
+    const removed = original.files.filter(path => !replacement.files.includes(path));
+    if (!removed.length || !replacement.files.some(path => !original.files.includes(path))) return false;
+    try {
+      const baseline = checkpoints.get(task.id)?.baseline;
+      if (baseline) verifyRepairCheckout(cwd, task, removed, recoverBaseline(cwd, task, baseline));
+    } catch { return false; }
+    return removed.every(path => {
+      try { preflightEvidence(cwd, task, { ...original, files: [path], sections: [] }); return false; }
+      catch { return true; }
+    });
+  }
+  function evidenceFailure(task: Task, reason: string, attempt: string) {
+    proof.delete(task.id);
+    if (results.get(task.id)?.reason === reason) return;
+    feedback({ id: task.id, validation: 'unverified', reason }, attempt, digest(task));
+    const issue = invalidDeclaration(task);
+    if (issue) requestRepair(`Todo #${task.id}: ${issue} Restore access or replace only unusable files. Keep criteria, checks and sections unchanged.`);
   }
   function requestRepair(instruction: string) {
     pi.sendMessage({ customType: 'codeflare:todo-repair', display: false,
@@ -486,13 +537,19 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     }, { deliverAs: 'steer', triggerTurn: true });
   }
   function resume() {
-    const invalid = current(manager).tasks.filter(task => open(task) && invalidDeclaration(task));
+    const invalid = current(manager).tasks.flatMap(task => {
+      const issue = open(task) && invalidDeclaration(task);
+      // Compare before repair changes the evidence paths. A paused amendment
+      // supersedes the old finding even when it kept every file binding.
+      if (issue && checkpoints.get(task.id)?.revision !== revision(task)) invalidate(task.id);
+      return issue ? [`#${task.id}: ${issue}`] : [];
+    });
     if (invalid.length) {
       if (!repairing) {
         repairing = true;
         publish();
-        requestRepair(`Before Validator activation, repair only the declarations of ${invalid.map(t => `#${t.id}`).join(', ')} ` +
-          'using todo get and update. Activation follows automatically.');
+        requestRepair(`Before Validator activation, repair only the declarations of ${invalid.join(' ')} ` +
+          'using todo get and update. For existing evidence failures keep criteria, checks and sections; replace only unusable files or restore access and reread. Activation follows automatically.');
       }
       return false;
     }
@@ -500,10 +557,11 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     enabled = true;
     save({ enabled, activation });
     activate();
-    changed();
+    changed(true);
     return true;
   }
-  function restore() {
+  function restore(compacted = false) {
+    const pendingRepair = compacted && repairing;
     stop(false);
     checkpoints.clear(); results.clear(); versions.clear();
     enabled = false;
@@ -531,6 +589,10 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       }
     }
     activate();
+    if (pendingRepair && available()) {
+      repairing = true;
+      if (!resume()) publish();
+    }
   }
   restore();
   return {
@@ -539,7 +601,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     hint(systemPrompt: string) {
       if (ready !== available()) activate();
       if (enabled && ready) return {
-        systemPrompt: systemPrompt + '\nTodo validation is on. Read ~/.pi/agent/skills/rpiv-todo/SKILL.md. Keep each Todo self-contained. Add new work separately. Definitions are locked; ask the user to pause Validator for changes. Delete only completed tasks that passed or never needed validation. Run current checks. Submit completion alone and wait for acceptance before other work. Resolve reopened or unverified tasks first.',
+        systemPrompt: systemPrompt + '\nTodo validation is on. Read ~/.pi/agent/skills/rpiv-todo/SKILL.md. Keep each Todo self-contained. Add new work separately. Add prerequisites with standalone addBlockedBy. Privately repair rejected evidence. Definitions are locked; pause only for requirement changes. Delete only completed tasks that passed or never needed validation. Run current checks. Submit completion alone and wait for the verdict. Only necessary prerequisites may advance before acceptance. Resolve reopened or unverified tasks first.',
       };
     },
     control(args: string) {
@@ -578,9 +640,12 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       }
       if ((enabled || repairing) && name === 'todo' && input.action === 'create') {
         const items = Array.isArray(input.tasks) ? input.tasks : [input];
-        const invalid = items.flatMap((item, i) => invalidDeclaration(item) ? [i + 1] : []);
+        const invalid = items.flatMap((item, i) => {
+          const issue = invalidDeclaration(item);
+          return issue ? [`${i + 1}: ${issue}`] : [];
+        });
         if (invalid.length) {
-          requestRepair(`No tasks from this create were saved. Correct item(s) ${invalid.join(', ')} and retry the entire create once.`);
+          requestRepair(`No tasks from this create were saved. Check declarations and local evidence for item(s) ${invalid.join(' ')} Then retry the entire create once.`);
           return { block: true as const, reason: 'Todo creation not committed.' };
         }
       }
@@ -600,9 +665,14 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     todo(details?: Snapshot & { params?: { id?: number; status?: string }; error?: string }) {
       if (!enabled && details?.action === 'update' && !details.error && Array.isArray(details.tasks)) {
         const task = details.tasks.find(t => t.id === details.params?.id);
-        if (task && open(task)) prunePaused(task);
+        // Reconcile just this repair before activation, even if other tasks still need repair.
+        if (task && open(task)) {
+          if (repairing) changed(false, task.id);
+          else prunePaused(task);
+        }
       }
-      if (repairing && available() && details?.action === 'update' && !details.error && Array.isArray(details.tasks)) {
+      if (repairing && available() && details && ['update', 'get', 'list'].includes(details.action ?? '')
+        && !details.error && Array.isArray(details.tasks)) {
         resume();
       } else if (enabled || results.size) changed();
       if (!enabled || !details || details.error || !Array.isArray(details.tasks)) return;
@@ -671,7 +741,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
           proof.set(task.id, receipts);
         } catch (error) {
           const reason = evidenceProblem(error);
-          if (results.get(task.id)?.reason !== reason) feedback({ id: task.id, validation: 'unverified', reason }, id, digest(task));
+          evidenceFailure(task, reason, id);
         }
       }
     },
@@ -682,7 +752,10 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
         revokeStaleWait();
       }
     },
-    interrupt() { stop(true); publish(); },
+    interrupt(compacting = false) {
+      if (compacting && repairing) return; // Pending activation has no running reviews to cancel.
+      stop(true); publish();
+    },
     close() { stop(true); dispose?.(); gates.delete(manager); },
   };
 }
@@ -739,8 +812,8 @@ export default function todoValidator(pi: ExtensionAPI) {
     owner?.observe(event.toolCallId, event.input.command, text, !event.isError && !(event.details as { truncation?: unknown })?.truncation);
   });
   pi.on('agent_settled', event => { if (event.aborted) owner?.interrupt(); else owner?.flush(); });
-  pi.on('session_before_compact', () => owner?.interrupt());
-  pi.on('session_compact', () => { owner?.restore(); });
+  pi.on('session_before_compact', () => owner?.interrupt(true));
+  pi.on('session_compact', () => { owner?.restore(true); });
   pi.on('session_tree', () => { owner?.restore(); });
   pi.on('session_shutdown', () => { owner?.close(); owner = undefined; });
 }
