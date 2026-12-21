@@ -411,8 +411,10 @@ try {
             const retained = view.messages.map(message => ({ ...message, parts: [...message.parts] }));
             view.messages = [...page, ...retained, line('assistant', 'text', 'Current reply')];
           } else {
-            // Reloaded pages can also arrive as entirely new objects.
-            view.messages = [...page, ...structuredClone(view.messages)];
+            // New wrappers and new parts need not share identity, even when
+            // another live row arrives with the earlier page.
+            const late = width === 800 && page.length === 1 ? [line('assistant', 'text', 'Late reply')] : [];
+            view.messages = [...page, ...structuredClone(view.messages), ...late];
           }
         }
         await view.updateComplete;
@@ -444,10 +446,84 @@ try {
       await resize(420);
       if (Math.abs(scroller.scrollTop - moved) > 1) throw Error('Keyboard reopen undid scrolling');
       view.handleJumpEnd();
-      await resize(730); await resize(420);
-      if (Math.abs(gap()) > 1 || !view.followingLive) throw Error('Keyboard resize lost deliberate live follow');
+      for (let i = 0; i < 4; i++) {
+        await resize(730); await resize(420);
+        if (Math.abs(gap()) > 1 || !view.followingLive) throw Error('Keyboard resize lost deliberate live follow: ' + gap());
+      }
     } finally {
       stop?.(); stopSpacing?.(); view.remove();
+      document.documentElement.removeAttribute('data-codeflare-events-hidden');
+    }
+  }
+  await verifyInterruptedHistory();
+  async function verifyInterruptedHistory() {
+    const view = document.createElement('chat-view');
+    const text = i => line('user', 'text', 'Paused row ' + i);
+    view.style.cssText = 'height:500px;min-height:0;width:390px';
+    view.behaviors = { ...view.behaviors, rememberPosition: false, automaticHistory: true };
+    view.sessionId = 'interrupted-history';
+    view.historyReady = view.hasMore = true;
+    view.messageStart = 400;
+    view.messageEnd = view.messageTotal = 450;
+    view.messages = Array.from({ length: 50 }, (_, i) => text(i));
+    const settle = async () => { for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame); };
+    document.documentElement.setAttribute('data-codeflare-events-hidden', '');
+    document.body.append(view);
+    let stop, fill;
+    try {
+      await view.updateComplete;
+      const root = view.shadowRoot;
+      root.adoptedStyleSheets = [...root.adoptedStyleSheets, theme, sheet];
+      const chat = root.querySelector('.chat');
+      stop = observeHistoryPosition(root);
+      await settle();
+      view.handleJumpEnd();
+      await settle();
+      chat.dispatchEvent(new WheelEvent('wheel', { deltaY: -130 }));
+      chat.scrollTop -= 130;
+      await settle();
+      const offset = () => {
+        const row = [...chat.querySelectorAll('formatted-text')].find(el => el.text === 'Paused row 46');
+        return row.getBoundingClientRect().top - chat.getBoundingClientRect().top;
+      };
+      const initial = offset();
+      view.loadingMore = true;
+      await settle();
+      view.style.height = '820px';
+      await settle();
+      view.style.display = 'none';
+      await settle();
+      view.messageStart -= 100;
+      view.messages = [...Array.from({ length: 5 }, (_, i) => text(200 + i)), ...view.messages, text(500)];
+      view.loadingMore = false;
+      await settle();
+      view.style.display = '';
+      view.style.height = '500px';
+      await settle();
+      if (view.followingLive || Math.abs(offset() - initial) > 1) throw Error('A hidden prepend lost the paused reader');
+
+      // Native paging can finish without progress before the next fill frame.
+      document.documentElement.removeAttribute('data-codeflare-events-hidden');
+      let requests = 0;
+      view.onLoadMore = async () => {
+        requests++;
+        view.loadingMore = true;
+        await view.updateComplete;
+        view.loadingMore = false;
+      };
+      fill = historyBackfill(root);
+      chat.dispatchEvent(new WheelEvent('wheel', { deltaY: -3000 }));
+      chat.scrollTop = 5;
+      await settle();
+      if (requests !== 1) throw Error('Expected one native request');
+      changeEventsVisibility(root, () => document.documentElement.setAttribute('data-codeflare-events-hidden', ''));
+      fill(); await view.updateComplete; fill(); await settle();
+      if (requests !== 1) throw Error('Hiding Events retried the stalled native request');
+      root.querySelector('.history-load-button').click();
+      await settle();
+      if (requests !== 2) throw Error('Manual retry must remain available');
+    } finally {
+      fill?.dispose(); stop?.(); view.remove();
       document.documentElement.removeAttribute('data-codeflare-events-hidden');
     }
   }
@@ -469,7 +545,7 @@ try {
     view.onLoadMore = () => { cursors.push(view.messageStart); view.loadingMore = true; };
     document.documentElement.setAttribute('data-codeflare-events-hidden', '');
     document.body.append(view);
-    let stop, spacing, frame, enabled = false;
+    let stop, spacing, frame, fill, enabled = false;
     try {
       await view.updateComplete;
       const root = view.shadowRoot;
@@ -480,7 +556,7 @@ try {
         return part.shadowRoot.querySelector('.formatted').getBoundingClientRect().top - scroller.getBoundingClientRect().top;
       };
       stop = observeHistoryPosition(root);
-      const fill = historyBackfill(root);
+      fill = historyBackfill(root);
       const schedule = () => {
         if (!enabled || frame !== undefined || cursors.length >= 13) return;
         frame = requestAnimationFrame(() => { frame = undefined; fill(); });
@@ -529,7 +605,7 @@ try {
     } finally {
       enabled = false;
       cancelAnimationFrame(frame);
-      spacing?.(); stop?.(); view.remove();
+      fill?.dispose(); spacing?.(); stop?.(); view.remove();
       document.documentElement.removeAttribute('data-codeflare-events-hidden');
     }
   }
@@ -549,13 +625,13 @@ try {
     view.onLoadMore = () => { cursors.push(view.messageStart); view.loadingMore = true; };
     document.documentElement.setAttribute('data-codeflare-events-hidden', '');
     document.body.append(view);
-    let stop, frame;
+    let stop, frame, fill;
     try {
       await view.updateComplete;
       const transcript = view.shadowRoot;
       transcript.adoptedStyleSheets = [...transcript.adoptedStyleSheets, sheet];
       const scroller = transcript.querySelector('.chat');
-      const fill = historyBackfill(transcript);
+      fill = historyBackfill(transcript);
       stop = observeUserRowSpacing(transcript, () => {
         cancelAnimationFrame(frame);
         frame = requestAnimationFrame(fill);
@@ -578,7 +654,7 @@ try {
         throw Error('History must reach the first visible reply without a swipe or duplicate request');
       }
     } finally {
-      stop?.();
+      fill?.dispose(); stop?.();
       cancelAnimationFrame(frame);
       view.remove();
       document.documentElement.removeAttribute('data-codeflare-events-hidden');
@@ -1294,35 +1370,27 @@ try {
   }
   await verifyQuestionnaireInputLayout();
   async function verifyQuestionnaireEntrance() {
+    const url = location.href;
+    history.replaceState(null, '', '/api/pi-web/questionnaire-fixture/');
     const question = document.body.appendChild(document.createElement('extension-dialog-card'));
-    question.dialog = { dialogId: 'questionnaire-entrance', kind: 'select', title: 'Choose', options: ['Type something'] };
-    await question.updateComplete;
-    const shadow = question.shadowRoot;
-    shadow.adoptedStyleSheets = [...shadow.adoptedStyleSheets, sheet];
-    const verifyFade = element => {
-      const [animation] = element.getAnimations();
-      if (!animation) throw Error('Questionnaire entrance must fade in');
-      animation.pause();
-      animation.currentTime = 0;
-      if (getComputedStyle(element).opacity !== '0') throw Error('Entrance must start transparent');
-      animation.currentTime = 500;
-      const midpoint = Number(getComputedStyle(element).opacity);
-      if (midpoint < 0.30 || midpoint > 0.33) throw Error('Entrance must mirror the dismissal fade at half a second');
-      animation.finish();
-      if (animation.currentTime !== 1000) throw Error('Entrance must match the one-second dismissal duration');
-      if (getComputedStyle(element).opacity !== '1') throw Error('Entrance must end fully visible');
-    };
-    verifyFade(shadow.querySelector('.open-card'));
-    question.dialog = { dialogId: 'questionnaire-free-text', kind: 'input', title: 'Type your answer:' };
-    await question.updateComplete;
-    const form = shadow.querySelector('.dialog-input-form');
-    const field = form.querySelector('input[name="dialog-answer"]');
-    for (let element = field; element; element = element.parentElement) {
-      if (getComputedStyle(element).opacity !== '1' || element.getAnimations().length) {
-        throw Error('The custom answer must be fully legible as soon as it opens');
+    try {
+      const managed = ${JSON.stringify(questionnaireDialogs).replaceAll('<', '\\u003c')};
+      for (const dialog of [managed.select, managed.custom]) {
+        question.dialog = dialog;
+        await question.updateComplete;
+        const shadow = question.shadowRoot;
+        shadow.adoptedStyleSheets = [...shadow.adoptedStyleSheets, sheet];
+        const card = shadow.querySelector('.open-card');
+        if (!card || card.getAnimations({ subtree: true }).some(a => a.effect.getKeyframes().some(k => k.opacity || k.height))) {
+          throw Error('A managed questionnaire must be immediately visible, without a fade or size animation');
+        }
+        const control = shadow.querySelector(dialog.kind === 'input' ? 'input[name="dialog-answer"]' : '.option-button');
+        if (!control) throw Error('Missing questionnaire control');
+        for (let element = control; element; element = element.parentElement) {
+          if (getComputedStyle(element).opacity !== '1') throw Error('The active control must be legible from first paint');
+        }
       }
-    }
-    question.remove();
+    } finally { question.remove(); history.replaceState(null, '', url); }
   }
   await verifyQuestionnaireEntrance();
   async function verifyManualAnswerHandoff() {
@@ -1349,28 +1417,13 @@ try {
       const expanded = scroller.scrollHeight;
       const sizeAnimation = () => scroller.getAnimations({ subtree: true }).find(animation =>
         animation.effect?.getKeyframes().some(frame => frame.height));
-      const sample = async (from, direction, label, previous) => {
+      const sample = async (from, direction, label) => {
         await view.updateComplete;
         await Promise.all([...scroller.querySelectorAll('extension-dialog-card')].map(card => card.updateComplete));
-        // Sample the real browser layout, but seek the animation rather than
-        // depending on Chromium scheduling a frame inside a 360ms window.
-        const animation = sizeAnimation();
-        const duration = animation?.effect?.getComputedTiming().duration;
-        if (!animation || animation === previous || typeof duration !== 'number' || duration <= 0) {
-          throw Error(label + ' must start a transcript height animation: before=' + from
-            + ', actual=' + scroller.scrollHeight + ', reducedMotion=' + matchMedia('(prefers-reduced-motion: reduce)').matches);
-        }
-        animation.pause();
-        animation.currentTime = 0;
-        const start = scroller.scrollHeight;
-        animation.currentTime = duration / 2;
-        const midpoint = scroller.scrollHeight;
-        animation.finish();
         const to = scroller.scrollHeight;
-        if (Math.abs(start - from) > 2 || direction * (to - from) < 8
-            || midpoint <= Math.min(start, to) + 2 || midpoint >= Math.max(start, to) - 2) {
-          throw Error(label + ' must animate actual transcript height: ' + [from, start, midpoint, to].join(','));
-        }
+        if (sizeAnimation() || direction * (to - from) < 8) throw Error(label + ' must replace the card immediately: ' + [from, to]);
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        if (sizeAnimation() || Math.abs(scroller.scrollHeight - to) > 1) throw Error(label + ' must settle without another resize');
         return to;
       };
       const summary = { dialog: choices, reason: 'answered', answer: other };
@@ -1412,14 +1465,10 @@ try {
       view.pendingDialogs = [];
       await view.updateComplete;
       await Promise.all([...scroller.querySelectorAll('extension-dialog-card')].map(card => card.updateComplete));
-      const active = sizeAnimation();
-      if (!active) throw Error('Expected a choice handoff before dismissing a summary');
-      active.pause();
-      active.currentTime = 150;
       const beforeDismiss = scroller.scrollHeight;
       view.closedDialogs = [summary];
-      const settled = await sample(beforeDismiss, -1, 'Dismissing a summary during handoff', active);
-      if (active.playState !== 'idle' || settled >= summarized - 8) throw Error('Handoff must settle without the dismissed summary');
+      const settled = await sample(beforeDismiss, -1, 'Dismissing an earlier summary');
+      if (settled >= summarized - 8) throw Error('Handoff must settle without the dismissed summary');
 
       window.history.replaceState(null, '', '/api/pi-web/questionnaire-fixture/');
       const managed = ${JSON.stringify(questionnaireDialogs).replaceAll('<', '\\u003c')};
@@ -1428,6 +1477,11 @@ try {
       view.pendingDialogs = [managed.select];
       await view.updateComplete;
       await open().updateComplete;
+      scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: -120 }));
+      scroller.scrollTop = 90;
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const reading = scroller.scrollTop;
+      if (!reading || view.followingLive) throw Error('Expected to be reading above the questionnaire');
       const managedExpanded = scroller.scrollHeight;
       view.closedDialogs = [{ dialog: managed.select, reason: 'answered', answer: managed.select.options.at(-1) }];
       view.pendingDialogs = [];
@@ -1444,6 +1498,9 @@ try {
       managedInput.focus({ preventScroll: true });
       if (managedInputCard.shadowRoot.activeElement !== managedInput) throw Error('Localized custom answer must accept focus during the handoff');
       await sample(managedCollapsed, 1, 'Opening localized managed answer');
+      if (Math.abs(scroller.scrollTop - reading) > 1 || managedInputCard.shadowRoot.activeElement !== managedInput) {
+        throw Error('A typed answer must retain focus and the paused reading position');
+      }
     } finally {
       view.remove();
       history.replaceState(null, '', url);
@@ -3344,18 +3401,13 @@ try {
       view.messages = [summary([token])];
       await view.updateComplete;
       await card.updateComplete;
-      const [fade] = card.getAnimations();
-      if (!fade || countdown(card) || !countdown(ordinaryCard)) throw Error('Only the matched outcome fades immediately without a countdown');
-      fade.pause();
-      fade.currentTime = 0;
-      const expanded = transcript.scrollHeight;
-      fade.currentTime = 500;
-      const intermediate = transcript.scrollHeight;
-      fade.finish();
+      if (card.isConnected || card.getAnimations().length || !countdown(ordinaryCard)) {
+        throw Error('Only the matched outcome must disappear on the confirmed render');
+      }
+      const settled = transcript.scrollHeight;
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      await view.updateComplete;
-      if (card.isConnected || intermediate >= expanded - 2 || intermediate <= transcript.scrollHeight + 2) {
-        throw Error('Questionnaire collapse: ' + JSON.stringify({ expanded, intermediate, collapsed: transcript.scrollHeight, removed: !card.isConnected }));
+      if (cards().length !== 1 || cards()[0] !== ordinaryCard || transcript.scrollHeight !== settled) {
+        throw Error('Confirmation must not leave a second countdown or a delayed resize');
       }
       window.matchMedia = query => query === '(prefers-reduced-motion: reduce)' ? { matches: true } : originalMatchMedia.call(window, query);
       view.closedDialogs = [ordinary, answered('reduced', token)];
@@ -6805,41 +6857,15 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       };
       await openAndAnswer('direct', 2, directDialogId);
       await page(`void (() => {
-        const transcript = (${dialogs}).querySelector('.chat');
-        transcript.style.maxHeight = '100px';
         const card = ${closed('direct')};
-        const observer = new MutationObserver(() => {
-          const fade = card.getAnimations().find(animation => animation.effect.getKeyframes().some(frame => frame.height));
-          if (!fade) return;
-          observer.disconnect();
-          fade.pause();
-          window.fixtureQuestionFade = fade;
-        });
-        observer.observe(card, { attributes: true });
+        window.fixtureAnswer = { card, animated: false };
+        const animate = card.animate.bind(card);
+        card.animate = (...args) => { window.fixtureAnswer.animated = true; return animate(...args); };
       })()`);
       sendFrame('message.end', 4, { message: directQuestionnaire });
-      await until('Decoded and recorded result starts its fade', () => page(`Boolean(window.fixtureQuestionFade)
-        && !(${closed('direct')})?.shadowRoot.querySelector('.auto-dismiss')`), Boolean);
-      const collapse = await page(`(async () => {
-        const transcript = (${dialogs}).querySelector('.chat');
-        const fade = window.fixtureQuestionFade;
-        const card = ${closed('direct')};
-        fade.currentTime = 0;
-        const expanded = transcript.scrollHeight;
-        const startOpacity = Number(getComputedStyle(card).opacity);
-        fade.currentTime = fade.effect.getComputedTiming().duration / 2;
-        const intermediate = transcript.scrollHeight;
-        const intermediateOpacity = Number(getComputedStyle(card).opacity);
-        fade.finish();
-        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        const collapsed = transcript.scrollHeight;
-        transcript.style.removeProperty('max-height');
-        delete window.fixtureQuestionFade;
-        return { expanded, intermediate, collapsed, startOpacity, intermediateOpacity, removed: !(${closed('direct')}) };
-      })()`);
-      assert.ok(collapse.startOpacity === 1 && collapse.intermediateOpacity > 0
-        && collapse.intermediateOpacity < collapse.startOpacity && collapse.removed && collapse.intermediate < collapse.expanded - 2 && collapse.intermediate > collapse.collapsed + 2,
-        'A recorded questionnaire shrinks real Chat scroll extent before removal: ' + JSON.stringify(collapse));
+      await until('Recorded answer retires its live card', () => page(`!window.fixtureAnswer.card.isConnected`), Boolean);
+      assert.equal(await page(`window.fixtureAnswer.animated || Boolean(${closed('direct')})`), false);
+      await page('void delete window.fixtureAnswer');
       await until('direct questionnaire uses the user theme from message.end before replay', () => verifyQuestionnaireUserTheme(false), Boolean);
       const replay = messages.find(message => message.toolCallId === directQuestionnaire.toolCallId);
       assert.ok(replay, 'reopened transcript keeps the direct result');

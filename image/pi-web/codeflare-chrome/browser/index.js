@@ -659,8 +659,16 @@ function activateWorkflowButtons({ lifetimeSignal, selection }) {
 
 // Pick a conversation row, never an Event that may be about to disappear.
 function readingLandmark(chat, target = chat.scrollTop) {
-  const top = chat.getBoundingClientRect().top;
+  const { top, left, width } = chat.getBoundingClientRect();
   const edge = top + target - chat.scrollTop;
+  // The text under the reading edge is usually a direct hit. Avoid walking
+  // the preceding transcript on every scroll, but skip gaps and Event rows.
+  const hit = chat.getRootNode?.().elementFromPoint?.(left + width / 2, edge);
+  const article = hit?.closest('article[data-speaker], article:has(> .codeflare-result-renderer)');
+  if (article?.parentElement === chat) {
+    const rect = article.getBoundingClientRect();
+    if (rect.top <= edge && rect.bottom > edge) return { row: article, offset: rect.top - top, top: chat.scrollTop };
+  }
   let mark;
   for (const row of chat.querySelectorAll(':scope > article[data-speaker], :scope > article:has(> .codeflare-result-renderer)')) {
     const rect = row.getBoundingClientRect();
@@ -671,65 +679,233 @@ function readingLandmark(chat, target = chat.scrollTop) {
   return mark;
 }
 
-function restoreLandmark(flow, chat, mark) {
-  if (!mark?.row?.isConnected) return;
-  const delta = mark.row.getBoundingClientRect().top - chat.getBoundingClientRect().top - mark.offset;
-  if (delta) flow.commitViewport({ kind: 'layout', top: chat.scrollTop + delta });
+function resolveLandmark(chat, mark) {
+  if (mark?.index !== undefined) mark.row = chat.querySelector(`:scope > article[data-index="${mark.index}"]`);
+  return mark?.row?.isConnected;
+}
+
+// Measure in content coordinates even if the native owner already scrolled.
+function displacement(chat, mark) {
+  if (!resolveLandmark(chat, mark)) return 0;
+  const offset = mark.row.getBoundingClientRect().top - chat.getBoundingClientRect().top;
+  return (offset + chat.scrollTop) - (mark.offset + mark.top);
+}
+
+// Keep the original article and its offset, not a moving scrollTop. Events
+// can move that article past the exposed one and back while the keyboard is
+// closed. Only a smaller viewport or deliberate input ends that recovery.
+function projectReading(chat, range, before) {
+  const height = chat.clientHeight || before.clientHeight;
+  const reopening = height < before.clientHeight;
+  const origin = reopening && range?.recovery ? range.recovery : before;
+  const target = Math.max(0, origin.target + displacement(chat, origin.visible));
+  const limit = Math.max(0, chat.scrollHeight - height);
+  if (range) {
+    if (target > limit) range.recovery ??= { target: origin.target, visible: origin.visible };
+    else if (reopening) range.recovery = undefined;
+  }
+  return { top: Math.min(target, limit), limit };
+}
+
+function commitReading(flow, chat, range, before) {
+  const { top } = projectReading(chat, range, before);
+  if (top !== chat.scrollTop) flow.commitViewport({ kind: 'layout', top });
   flow.tail.recordScrollBaseline(true);
+  if (range) range.rounding = top - chat.scrollTop;
+}
+
+// A smaller scroll range can move scrollTop without input. Expanding it
+// later does not reverse that clamp. display:none has no usable geometry.
+function trackLimit(chat, state) {
+  if (!state || (!chat.clientHeight && !chat.scrollHeight)) return;
+  const limit = Math.max(0, chat.scrollHeight - chat.clientHeight);
+  if (state.expected > limit) state.expected = Math.abs(chat.scrollTop - limit) < 1 ? chat.scrollTop : limit;
+}
+
+// A request left until the next frame can expose a full keyboard-height
+// gap for a paint. Finish it with the native form and follow policy.
+function finishFollow(flow) {
+  flow.scheduleFollow();
+  flow.flushViewport();
 }
 
 // Both prepend and Events can move the same text without user input.
 const readingRanges = new WeakMap();
 
-// Growing the viewport can clamp a paused reader to the end. Remember only
-// that lost distance, not a second saved position for the conversation.
+// A temporarily taller viewport can clamp the reader to the end. Keep the
+// unclamped target in content coordinates, separate from the visible top.
 function observeReadingRange(root) {
   const { host } = root;
-  let previous;
-  const range = {};
+  const range = { rounding: 0 };
   readingRanges.set(root, range);
+  let previous;
+  const sameView = chat => previous?.chat === chat && previous.session === host.sessionId && previous.machine === host.machineId;
+  const remember = (chat, target = chat.scrollTop + range.rounding, edge = chat.scrollTop) => {
+    // Carry fractional displacement in the target only. The painted edge
+    // determines which article is visible, including at a row boundary.
+    const visible = readingLandmark(chat, edge);
+    previous = { chat, session: host.sessionId, machine: host.machineId,
+      clientHeight: chat.clientHeight || previous?.clientHeight, expected: chat.scrollTop, target, visible };
+    return previous;
+  };
+  range.reset = () => {
+    previous = range.recovery = undefined;
+    range.rounding = 0;
+  };
+  // The DOM still has the old scrollTop until Lit settles. Apply each
+  // observed gesture or resize to the projected text, without scrolling.
+  // A gesture can move the reading edge into a different article.
+  range.advance = (chat, layout, contentChanged = false) => {
+    if (!sameView(chat) || layout.expected === undefined || (!chat.clientHeight && !chat.scrollHeight)) return;
+    trackLimit(chat, layout);
+    const delta = chat.scrollTop - layout.expected;
+    layout.expected = chat.scrollTop;
+    if (!chat.clientHeight) {
+      if (!delta) return;
+      if (!resolveLandmark(chat, previous.visible) || !previous.visible.row.getBoundingClientRect().height) {
+        previous.target += delta;
+        range.recovery = undefined;
+        return;
+      }
+    } else if (!delta && !contentChanged && chat.clientHeight === previous.clientHeight) return;
+    // A gesture belongs to the exposed text even when the keyboard opens
+    // before scroll delivery. Never project the old recovery through it.
+    const { top, limit } = projectReading(chat, delta ? undefined : range, previous);
+    if (delta) range.recovery = undefined;
+    const target = Math.min(limit, Math.max(0, top + delta));
+    remember(chat, target, Math.round(target));
+  };
   const sample = () => {
     const chat = root.querySelector('.chat');
+    // A synchronous resize or toggle can run while Lit children are still
+    // settling. Keep the pre-render landmarks until the single commit.
+    if (chat && range.pending) {
+      range.advance(chat, range.pending);
+      return previous;
+    }
     const flow = host.scrollFlows;
-    if (!chat || flow.followingLive || flow.restoration || flow.disposed) {
-      previous = range.clippedTop = undefined;
+    const paused = chat && !flow.followingLive && !flow.restoration && !flow.disposed;
+    if (!paused || !sameView(chat)) range.reset();
+    if (!paused) return;
+    if (!chat.clientHeight) {
+      if (previous) range.advance(chat, previous);
       return;
     }
-    // Hidden frames can briefly have no measurable viewport on return.
-    if (!chat.clientHeight) return;
-    const { scrollTop, scrollHeight, clientHeight } = chat;
-    const limit = Math.max(0, scrollHeight - clientHeight);
-    // Appends below the reader and a temporary loss of overflow both change
-    // scrollHeight without changing which text the user was reading.
-    if (previous?.chat !== chat || previous.session !== host.sessionId || previous.machine !== host.machineId) {
-      range.clippedTop = undefined;
-    } else if (clientHeight > previous.clientHeight && previous.top > limit && Math.abs(scrollTop - limit) < 1) {
-      range.clippedTop ??= previous.top;
-    } else if (scrollTop !== previous.top) {
-      range.clippedTop = undefined; // A gesture or navigation supersedes the clamp.
-    } else if (range.clippedTop !== undefined && clientHeight < previous.clientHeight) {
-      flow.commitViewport({ kind: 'layout', top: Math.min(range.clippedTop, limit) });
-      flow.tail.recordScrollBaseline(true);
-      if (limit >= range.clippedTop) range.clippedTop = undefined;
+    if (previous?.deferred) trackLimit(chat, previous);
+    if (!previous) return remember(chat);
+    const { scrollTop, clientHeight } = chat;
+    const expected = previous.expected;
+    if (clientHeight > previous.clientHeight) trackLimit(chat, previous);
+    if (scrollTop !== previous.expected) {
+      range.recovery = undefined; // A gesture or navigation supersedes the clamp.
+    } else if (previous.deferred || (range.recovery !== undefined && clientHeight < previous.clientHeight)) {
+      commitReading(flow, chat, range, previous);
+    } else if (previous.expected < expected) {
+      range.recovery ??= { target: previous.target, visible: previous.visible };
+      range.rounding = 0;
     }
-    previous = { chat, session: host.sessionId, machine: host.machineId, clientHeight, top: chat.scrollTop };
+    return remember(chat);
   };
-  range.rebase = (mark, chat) => {
-    if (range.clippedTop === undefined || previous?.chat !== chat || previous.top !== mark?.top || !mark.row.isConnected) return;
-    // Use the row's content coordinate. Hiding activity *below* it may
-    // clamp scrollTop a second time without moving the text at all.
-    const offset = mark.row.getBoundingClientRect().top - chat.getBoundingClientRect().top;
-    range.clippedTop = Math.max(0, range.clippedTop + (offset + chat.scrollTop) - (mark.offset + mark.top));
-    previous.top = chat.scrollTop;
+  // Sample the old limit before a stream, prepend or Events toggle hides it.
+  range.sample = sample;
+  range.capture = remember;
+  range.defer = (chat, input) => {
+    if (!sameView(chat)) return;
+    previous.deferred = true;
+    // Keep the entire visible transaction, not just its gestures. A clamp
+    // is still observable after a collapse, even if the user did not move.
+    if (input?.expected !== undefined) previous.expected = input.expected;
+    trackLimit(chat, previous);
+    previous.visible ??= readingLandmark(chat);
+    return previous;
   };
-  const resize = new ResizeObserver(sample);
-  resize.observe(host);
+  range.commit = (chat, mark) => {
+    const before = sameView(chat) ? previous : { target: mark.top, visible: mark };
+    commitReading(host.scrollFlows, chat, range, before);
+    remember(chat);
+  };
+  const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => {
+    sample();
+    // Stock listens to window and visualViewport resize. An embedded chat
+    // can shrink independently. Follow only if the owner still requests it.
+    const flow = host.scrollFlows;
+    if (!range.pending && !flow.disposed && !flow.restoration && !flow.prepend && flow.followingLive) {
+      const chat = root.querySelector('.chat');
+      if (chat?.clientHeight && chat.scrollHeight - chat.clientHeight - chat.scrollTop > 1) finishFollow(flow);
+    }
+  });
+  resize?.observe(host);
   root.addEventListener('scroll', sample, true);
   return () => {
     readingRanges.delete(root);
-    resize.disconnect();
+    resize?.disconnect();
     root.removeEventListener('scroll', sample, true);
   };
+}
+
+// A page can fold raw records and append a live turn in the same render.
+// Find the retained projection, not the change in total list length. Prefer
+// identity, then compare nearby rows when a snapshot cloned all the parts.
+function retainedSlot(before, after, slot, rawCount) {
+  const message = before[slot];
+  if (!message) return;
+  const identical = (a, b) => a === b || (a.entryId && a.entryId === b.entryId) ||
+    (a.streamId && a.streamId === b.streamId) || (a.parts[0] && a.parts[0] === b.parts[0]);
+  const same = after.findIndex(row => identical(message, row));
+  if (same >= 0) return same;
+  const matches = (a, b, growing = false) => {
+    if (a.entryId || b.entryId) return a.entryId === b.entryId;
+    if (a.streamId || b.streamId) return a.streamId === b.streamId;
+    // Snapshot times can rule out an older duplicate; equal times alone
+    // do not identify a row (several messages can share one timestamp).
+    if (a.meta?.timestamp && b.meta?.timestamp && a.meta.timestamp !== b.meta.timestamp) return false;
+    const streaming = growing && a === before.at(-1) && a.role === 'assistant';
+    if (a.role !== b.role || (streaming ? a.parts.length > b.parts.length : a.parts.length !== b.parts.length)) return false;
+    return a.parts.every((part, i) => {
+      const next = b.parts[i];
+      if (part.type !== next.type || part.toolCallId !== next.toolCallId) return false;
+      return part.text === next.text || (streaming && i === a.parts.length - 1 &&
+        typeof part.text === 'string' && typeof next.text === 'string' && next.text.startsWith(part.text));
+    });
+  };
+  // A retained neighbour is stronger evidence than any text match. Only
+  // compare the projected sequences when the visible row lacks identity.
+  // For a full clone prefer exact text over a growing assistant tail, and
+  // both over a repeated prompt whose reply is unrelated.
+  // Bound the prefix by records, not projected rows. One assistant record
+  // may split around tool calls or questions. It cannot also contain the
+  // next user turn. Two adjacent plain replies likewise need two records.
+  const extra = after.length - before.length;
+  let maxAdded = 0, records = 0, speaker, split = false;
+  for (; maxAdded < extra; maxAdded++) {
+    const { role, parts } = after[maxAdded];
+    // Pi Web projects assistant calls as tool rows even when the record
+    // contains no text. Multiple calls can belong to that same record.
+    const part = parts[0];
+    const call = role === 'tool' && part?.type === 'toolExecution';
+    const owner = call ? 'assistant' : role;
+    const separator = call || part?.type === 'askUserQuestion' || part?.type === 'askUserRecord';
+    const error = speaker === 'assistant' && part?.presentation?.kind === 'modelError';
+    if (!error && (owner !== speaker || (!split && !separator))) records++;
+    if (records > rawCount) break;
+    speaker = owner;
+    split = separator || part?.type === 'skillInvocation';
+  }
+  let best, strongest = -1;
+  for (let added = maxAdded; added >= 0; added--) {
+    if (!matches(message, after[slot + added], true)) continue;
+    let score = 0;
+    for (let i = 0; i < before.length; i++) {
+      const a = before[i], b = after[added + i];
+      if (identical(a, b)) score += 4 * before.length;
+      if (matches(a, b, true)) {
+        if (a.meta?.timestamp && a.meta.timestamp === b.meta?.timestamp) score += 2;
+        score += matches(a, b) ? 2 : 1;
+      }
+    }
+    if (score > strongest) { best = slot + added; strongest = score; }
+  }
+  return best;
 }
 
 // Keep the loader's outer height (including wrapped hints and Graphite padding).
@@ -737,29 +913,25 @@ function observeReadingRange(root) {
 export function observeHistoryPosition(root) {
   const { host } = root;
   let loading = host.loadingMore, session = host.sessionId, machine = host.machineId;
-  let start = host.messageStart, messages = host.messages, height, reader, rounding = 0, attached = true;
+  const stopRange = observeReadingRange(root);
+  const range = readingRanges.get(root);
+  let start = host.messageStart, messages = host.messages, height, reader, attached = true;
   const controller = {
     hostUpdate() {
       const same = session === host.sessionId && machine === host.machineId;
       const flow = host.scrollFlows;
-      if (!same || flow.followingLive || flow.restoration) rounding = 0;
+      const measured = range.sample();
       reader = undefined;
-      if (same && host.messageStart < start && host.behaviors.anchorPrepends && !flow.followingLive && !flow.restoration) {
+      // Capture even at the live edge. An upward gesture can pause follow
+      // between insertion and the native prepend correction.
+      if (same && host.messageStart < start && host.behaviors.anchorPrepends && !flow.restoration) {
         const chat = root.querySelector('.chat');
-        if (chat?.clientHeight) reader = readingLandmark(chat);
-        if (reader && !reader.row.dataset.scrollAnchorId) {
-          // Raw cursors include folded records; length changes also include
-          // live replies. Pi Web rewraps retained parts during projection.
-          const slot = Number(reader.row.dataset.index) - start;
-          const message = messages[slot];
-          if (message) {
-            const part = message.parts[0];
-            const next = host.messages.findIndex(row => row === message || (part && row.parts[0] === part));
-            // A freshly read page shares no objects. Preserve its suffix by
-            // position rather than comparing text that may occur many times.
-            const retained = next >= 0 ? next : slot + host.messages.length - messages.length;
-            if (retained >= 0) reader.index = host.messageStart + retained;
-          }
+        const marks = measured ?? (chat && (chat.clientHeight ? range.capture(chat) : range.defer(chat)));
+        reader = marks?.visible;
+        for (const mark of new Set([reader, range.recovery?.visible])) {
+          if (!mark || mark.row.dataset.scrollAnchorId) continue;
+          const retained = retainedSlot(messages, host.messages, Number(mark.index ?? mark.row.dataset.index) - start, start - host.messageStart);
+          if (retained !== undefined) mark.index = host.messageStart + retained;
         }
       }
       start = host.messageStart;
@@ -782,54 +954,50 @@ export function observeHistoryPosition(root) {
       const pending = flow.prepend;
       const mark = reader;
       if (!pending && !mark) return;
-      // Carry only the previous fractional scrollTop error, never a user's
-      // intervening movement. Stock owns the persistent anchor.
-      if (pending) pending.offset -= rounding;
-      if (mark) mark.offset -= rounding;
-      rounding = 0;
-      // A prepend normally takes precedence over the live edge. Do not lose
-      // simultaneous output or an opening form when already following.
-      if (flow.followingLive) {
-        flow.prepend = undefined;
-        flow.scheduleFollow();
-      }
-      // Complete Pi Web's own correction after Lit children render and before
-      // another input task can cancel it. Never replay a superseded position.
       const { sessionId, machineId } = host;
       // A full Lit list replacement may already have clamped scrollTop. Only
       // movement after that render can be input during the pending correction.
-      const renderedTop = mark && root.querySelector('.chat').scrollTop;
+      // A stock jump records a new baseline synchronously. An upward gesture
+      // can also reach zero but does not commit navigation before paint.
+      const baseline = flow.tail.lastPosition;
+      const scroller = root.querySelector('.chat');
+      const renderedTop = scroller?.scrollHeight ? scroller.scrollTop : undefined;
+      const layout = { expected: renderedTop, ...range.pending };
+      range.pending = layout;
       queueMicrotask(() => {
+        if (range.pending !== layout) return;
+        range.pending = undefined;
         if (!attached || flow.disposed || flow.restoration || host.scrollFlows !== flow
             || sessionId !== host.sessionId || machineId !== host.machineId) return;
         const chat = root.querySelector('.chat');
-        if (!chat?.clientHeight) return;
-        const moved = mark && chat.scrollTop !== renderedTop;
-        if (mark?.index !== undefined) mark.row = chat.querySelector(`:scope > article[data-index="${mark.index}"]`);
-        if (pending && (flow.prepend === pending || (flow.followingLive && flow.follow && !flow.prepend))) {
-          flow.cancelFrame();
+        if (!chat) return;
+        if (!flow.prepend && chat.scrollTop === 0 && (pending || renderedTop > 0) &&
+            flow.tail.lastPosition !== baseline && flow.tail.lastPosition?.top === 0) return range.reset();
+        range.advance(chat, layout);
+        if (!chat.clientHeight) return range.defer(chat, layout);
+        if (pending && flow.prepend === pending) {
+          // Finish the native prepend before a wheel event can cancel it. Leave
+          // the scheduled frame alone: it may be needed for later layout work.
           flow.flushViewport();
-        } else if (mark && !flow.prepend && !flow.followingLive) {
-          // Input can retire a native prepend before this microtask. Apply only
-          // the inserted distance, not a return to the pre-gesture position.
-          if (chat.scrollTop === 0 && (pending || renderedTop > 0)) return;
-          mark.offset -= chat.scrollTop - renderedTop;
-          restoreLandmark(flow, chat, mark);
+        } else if (flow.prepend) return;
+        if (flow.followingLive) {
+          // Finish follow before input can interrupt it, including when
+          // the unsaved tail had no native prepend anchor.
+          finishFollow(flow);
+          return;
         }
-        if (mark?.row?.isConnected) {
-          if (!moved && !flow.followingLive) readingRanges.get(root)?.rebase(mark, chat);
-          const error = mark.row.getBoundingClientRect().top - chat.getBoundingClientRect().top - mark.offset;
-          if (Math.abs(error) < 1) rounding = error;
-        }
+        if (!resolveLandmark(chat, mark)) return;
+        // Stock rounds each page separately and cannot anchor unsaved text.
+        // Correct only the residual, preserving any intervening gesture.
+        range.commit(chat, mark);
       });
     },
   };
   host.addController(controller);
-  const stopRange = typeof ResizeObserver !== 'undefined' && observeReadingRange(root);
   return () => {
     attached = false;
     host.removeController(controller);
-    if (stopRange) stopRange();
+    stopRange();
   };
 }
 
@@ -838,34 +1006,68 @@ export function observeHistoryPosition(root) {
 export function changeEventsVisibility(root, apply) {
   const flow = root?.host.scrollFlows;
   const chat = root?.querySelector('.chat');
-  if (!flow || flow.restoration || !chat?.clientHeight) return apply();
-  const mark = flow.followingLive ? undefined : readingLandmark(chat);
+  if (!flow || flow.restoration || !chat) return apply();
   const range = readingRanges.get(root);
-  // The keyboard may have exposed a different first row. Keep that row
-  // stable now and independently track the original row for reopening.
-  const original = range?.clippedTop === undefined ? mark : readingLandmark(chat, range.clippedTop);
-  apply();
-  if (!flow.followingLive) {
-    restoreLandmark(flow, chat, mark);
-    range?.rebase(original, chat);
+  const measured = range?.sample();
+  if (range?.pending || !chat.clientHeight) {
+    const layout = range?.pending ?? range?.defer(chat);
+    apply();
+    if (range?.pending) range.advance(chat, layout, true);
+    else trackLimit(chat, layout);
     return;
   }
+  const mark = flow.followingLive ? undefined : measured?.visible ?? readingLandmark(chat);
+  apply();
+  if (!flow.followingLive) {
+    if (range && mark) range.commit(chat, mark);
+    else if (mark) commitReading(flow, chat, undefined, { target: mark.top, visible: mark });
+    return;
+  }
+  if (range) range.rounding = 0;
   flow.commitViewport({ kind: 'tail', form: false });
-  flow.tail.recordScrollBaseline(true);
 }
 
 // A stock page counts raw records, most of which can be hidden Events.
 // Let the native pager own the cursor, scroll anchor and manual retries.
 export function historyBackfill(root) {
   const { host, ownerDocument: doc } = root;
-  let session, requested;
-  return () => {
-    if (session !== host.sessionId) {
+  let session, machine, requested;
+  const recordRequest = () => {
+    session = host.sessionId;
+    machine = host.machineId;
+    requested = host.messageStart;
+  };
+  // The manual control can be used while automatic fill is disabled. A
+  // later Events toggle must not silently retry that stalled request.
+  const clicked = event => {
+    const button = event.target.closest?.('.history-load-button');
+    if (button && !button.disabled) recordRequest();
+  };
+  root.addEventListener('click', clicked, true);
+  // Native restoration or top-of-list paging can already be in progress
+  // before the plugin attaches, without a click on the manual control.
+  const pending = () => host.loadingMore || host.loadMoreRequested;
+  if (pending()) recordRequest();
+  // Native top-of-list and restoration requests can settle between two
+  // fill frames. Observe the loading render itself, not the disabled button
+  // rendered on completion (it may already belong to the next cursor).
+  let cursor = host.messageStart, view = host.sessionId, device = host.machineId;
+  const controller = { hostUpdate() {
+    const unchanged = cursor === host.messageStart && view === host.sessionId && device === host.machineId;
+    if (host.loadingMore || (unchanged && host.loadMoreRequested)) recordRequest();
+    cursor = host.messageStart;
+    view = host.sessionId;
+    device = host.machineId;
+  } };
+  host.addController(controller);
+  const fill = () => {
+    if (session !== host.sessionId || machine !== host.machineId) {
+      machine = host.machineId;
       session = host.sessionId;
       requested = undefined;
     }
-    if (!session || !host.historyReady || !host.hasMore || host.loadingMore || host.loadMoreRequested
-      || !(host.messageStart > 0)) return;
+    if (pending()) return recordRequest();
+    if (!session || !host.historyReady || !host.hasMore || !(host.messageStart > 0)) return;
     const chat = root.querySelector('.chat');
     const earlier = chat && root.querySelector('.history-load-button');
     if (!earlier || !chat.clientHeight) return;
@@ -889,9 +1091,14 @@ export function historyBackfill(root) {
         if (lines >= 2_000) return;
       }
     }
-    requested = host.messageStart;
+    recordRequest();
     earlier.click();
   };
+  fill.dispose = () => {
+    host.removeController(controller);
+    root.removeEventListener('click', clicked, true);
+  };
+  return fill;
 }
 
 export function observeUserRowSpacing(root, afterRefresh) {
@@ -1008,6 +1215,7 @@ function activateEventsToggle({ lifetimeSignal }) {
       markEmbedded(chatRoot?.host, nextChat?.host);
       chatRoot = nextChat;
       resize.disconnect();
+      fill?.dispose();
       fill = chatRoot ? historyBackfill(chatRoot) : undefined;
       if (chatRoot) resize.observe(chatRoot.host);
       stopSpacing = chatRoot ? observeUserRowSpacing(chatRoot, scheduleFill) : undefined;
@@ -1035,6 +1243,7 @@ function activateEventsToggle({ lifetimeSignal }) {
     cancelAnimationFrame(frame);
     stopSpacing?.();
     stopHistory?.();
+    fill?.dispose();
     markEmbedded(chatRoot?.host);
     markEmbedded(composer);
     tabs?.host.removeAttribute('data-codeflare-events-header');
