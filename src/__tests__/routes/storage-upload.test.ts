@@ -837,6 +837,33 @@ describe('Storage Upload Routes / REQ-STOR-008 (file upload via direct-to-R2 PUT
   // ── Storage-stats cache invalidation ────────────────────────────
 
   describe('storage-stats cache invalidation', () => {
+    it('REQ-STOR-014 AC3: transient cache throttling preserves the committed upload', async () => {
+      const app = createApp();
+      const key = 'workspace/file.ts';
+      const stats = 'storage-stats:test-bucket';
+      mockKV._set(stats, { totalFiles: 0, folderTotals: {} });
+      // A repeated PUT would overwrite a newer version saved during the throttle.
+      let stored = '';
+      mockFetch.mockImplementation(async (_url: string, init: RequestInit) => {
+        stored = await new Response(init.body).text();
+        return new Response(null, { status: 200 });
+      });
+      mockKV.delete.mockImplementationOnce(async () => {
+        if (stored === 'hello') stored = 'newer version';
+        throw new Error('KV DELETE failed: 429 Too Many Requests');
+      });
+
+      const res = await app.request('/upload', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key, content: btoa('hello') }),
+      });
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ key, size: 5 });
+      expect(stored).toBe('newer version');
+      expect(mockKV._store.has(stats)).toBe(false);
+    });
+
     it('invalidates KV cache after successful simple upload', async () => {
       const app = createApp();
       mockFetch.mockResolvedValueOnce(new Response('', { status: 200 }));
