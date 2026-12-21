@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-21
 
+- REQ-MEM-002 AC7: Avoid parsing history twice in one Vault completion callback. Read fresh history on the next event.
+
 - REQ-TERM-054 AC3–4: Set the Classic Codeflare prompt and tool fills to 30% transparency (70% opacity). Preserve foreground colors, accent updates and theme selection.
 
 - REQ-AGENT-356 AC2: Preserve observed activity when the checkout prevents excerpt collection, including across compaction.

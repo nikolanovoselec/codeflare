@@ -115,3 +115,44 @@ for (const [label, timezone, expected] of [
     assert.match(request.transcript, /Real prompt 20/);
   });
 }
+
+test('REQ-MEM-002 AC7: a completion boundary reads long history once and the next boundary sees new prompts',
+  { skip: !fs.existsSync('/proc/self/io') }, async t => {
+    const { registerMemoryVault } = await importPiExtension('memory-vault');
+    const root = fs.mkdtempSync(join(tmpdir(), 'capture-io-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const paths = {
+      vaultRoot: join(root, 'Vault'), cacheDir: join(root, 'cache'), memoryCounterDir: join(root, 'counters'),
+      memoryPromptFile: join(root, 'memory.md'), vaultPromptFile: join(root, 'vault.md'),
+      vaultManifestFile: join(root, 'Vault/graphify-out/manifest.json'),
+      vaultInitializationFile: join(root, 'Vault/graphify-out/initialized'), vaultMarkerFile: join(root, 'marker'),
+    };
+    fs.writeFileSync(paths.memoryPromptFile, 'Capture');
+    fs.writeFileSync(paths.vaultPromptFile, 'Extract');
+    const header = { type: 'session', version: 3, id: 'snapshot' };
+    const file = join(root, 'session.jsonl');
+    const prompt = n => ({ type: 'message', id: `u${n}`, message: { role: 'user', content: `Prompt ${n}` } });
+    fs.writeFileSync(file, jsonl([header, prompt(1), { type: 'message', message: { role: 'toolResult', content: 'a'.repeat(1024 * 1024) } }]));
+    const handlers = new Map();
+    const ctx = { sessionManager: { getSessionId: () => header.id, getSessionFile: () => file, getHeader: () => header } };
+    registerMemoryVault({ on(name, fn) { handlers.set(name, fn); }, events: { emit() {} }, sendMessage() {},
+      getActiveTools: () => [], getAllTools: () => [], setActiveTools() {} }, { paths, now: Date.now, randomUUID: () => '00000000-0000-4000-8000-000000000001' });
+    const emit = (name, event = {}) => handlers.get(name)?.(event, ctx);
+    t.after(() => emit('session_shutdown'));
+    emit('session_start');
+    emit('before_agent_start', { prompt: 'Prompt 1' });
+    // Linux rchar includes page-cache hits. Allow small metadata reads, not a second full pass.
+    const bytesRead = () => Number(/^rchar: (\d+)/m.exec(fs.readFileSync('/proc/self/io', 'utf8'))[1]);
+    const before = bytesRead();
+    emit('turn_end', { message: { role: 'assistant', stopReason: 'stop', content: [] } });
+    const bytes = bytesRead() - before;
+    assert.ok(bytes < fs.statSync(file).size * 1.5, `read ${bytes} bytes for a single completion`);
+    const pointer = join(paths.memoryCounterDir, 'snapshot.vars');
+    assert.equal(fs.existsSync(pointer), false);
+    fs.appendFileSync(file, jsonl(Array.from({ length: 20 }, (_, i) => prompt(i + 2))));
+    emit('agent_settled');
+    const { requestId } = JSON.parse(fs.readFileSync(pointer, 'utf8'));
+    const capture = JSON.parse(fs.readFileSync(join(paths.cacheDir, `memory-capture.snapshot.${requestId}.vars`), 'utf8'));
+    assert.equal(capture.promptCount, 21);
+    assert.match(capture.transcript, /Prompt 21/);
+  });

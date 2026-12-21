@@ -1224,14 +1224,14 @@ export function registerMemoryVault(pi: MemoryVaultPi, dependencies: MemoryVault
     }
   });
 
-  const reconcileEligibility = (ctx: any, prompt?: string) => {
-    if (isChildSession(ctx)) return;
+  const reconcileEligibility = (ctx: any, prompt?: string, snapshot?: any[]) => {
+    if (!snapshot && isChildSession(ctx)) return;
     // A rename may precede asynchronous readback. Do not stage a recovery capture
     // in that short window; the existing next owner boundary reconciles it.
     if (trimCheckpoint?.owner.sessionId === sessionId(ctx)
       && trimCheckpoint.owner.file === ctx.sessionManager.getSessionFile()) return;
     ensureDirs(paths);
-    const entries = readSessionEntries(ctx);
+    const entries = snapshot ?? readSessionEntries(ctx);
     const session = sessionId(ctx);
     if (rejected.retry?.()) delete rejected.retry;
     refreshPendingVaultRequest(paths, dependencies, entries, session, ctx);
@@ -1349,7 +1349,8 @@ export function registerMemoryVault(pi: MemoryVaultPi, dependencies: MemoryVault
     }
     // Queued real prompts may cross a boundary inside the current agent run.
     // Reconcile at the existing completed-turn/settlement owner, without a new wakeup.
-    reconcileEligibility(ctx);
+    // Finalization and eligibility share this boundary only. The next event reads fresh history.
+    reconcileEligibility(ctx, undefined, entries);
     const memory = readActiveMemoryRequest(paths, session)?.request;
     const activeVault = readActiveVaultRequest(paths);
     const vault = !activeVault?.request.ownerSessionId || activeVault.request.ownerSessionId === session
