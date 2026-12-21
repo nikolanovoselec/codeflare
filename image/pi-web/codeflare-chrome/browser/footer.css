@@ -345,7 +345,7 @@
 :host(extension-dialog-card) .open-card[data-codeflare-questionnaire] {
   background: var(--pi-chat-user-bg, color-mix(in srgb, var(--pi-accent) 6%, var(--pi-bg)));
   border: 0;
-  border-right: 4px solid var(--codeflare-prompt-focus, var(--pi-accent));
+  border-right: var(--codeflare-speaker-edge, 4px) solid var(--codeflare-prompt-focus, var(--pi-accent));
   border-radius: 0;
   color: var(--pi-text);
   text-align: right;

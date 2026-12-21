@@ -1154,6 +1154,7 @@ async function verifyRows() {
     const url = location.href;
     history.replaceState(null, '', '/api/pi-web/questionnaire-fixture/');
     const view = document.body.appendChild(document.createElement('chat-view'));
+    view.setAttribute('data-codeflare-embedded-vibe', '');
     const frame = () => new Promise(requestAnimationFrame);
     try {
       view.style.cssText = 'width:390px; height:500px';
@@ -1171,6 +1172,13 @@ async function verifyRows() {
       view.shadowRoot.adoptedStyleSheets = [...view.shadowRoot.adoptedStyleSheets, sheet];
       answer.shadowRoot.adoptedStyleSheets = [...answer.shadowRoot.adoptedStyleSheets, sheet];
       const root = answer.shadowRoot;
+      const checkQuestionEdge = surface => {
+        const user = getComputedStyle(view.shadowRoot.querySelector('article[data-speaker="user"]'));
+        const card = getComputedStyle(surface);
+        if (user.borderRightWidth !== '2px' || card.borderRightWidth !== user.borderRightWidth || card.borderLeftWidth !== '0px') {
+          throw Error('Expected only the user message edge on the questionnaire: ' + [card.borderLeftWidth, card.borderRightWidth]);
+        }
+      };
       const question = root.querySelector('.card-header');
       const input = root.querySelector('input[name="dialog-answer"]');
       const actions = [...root.querySelectorAll('.dialog-footer button')];
@@ -1229,6 +1237,7 @@ async function verifyRows() {
         if (question.scrollTop <= 0) throw Error('Question did not scroll at ' + width + 'px; extent=' + question.scrollHeight + ', height=' + question.clientHeight);
         if (viewport.scrollTop !== transcriptTop) throw Error('Transcript moved at ' + width + 'px: ' + transcriptTop + ' -> ' + viewport.scrollTop);
         if (!formIsReachable()) throw Error('Answer controls obstructed after question scroll at ' + width + 'px');
+        checkQuestionEdge(root.querySelector('.open-card'));
         const paint = getComputedStyle(input).backgroundColor;
         if (rgba(paint) !== rgba(solid)) throw Error('Unexpected answer field paint at ' + width + 'px: ' + paint);
       }
@@ -1307,6 +1316,7 @@ async function verifyRows() {
           for (const color of colors) { canvas.fillStyle = color; canvas.fillRect(0, 0, 1, 1); }
           return [...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3);
         };
+        checkQuestionEdge(card);
         const cardPaint = paint('#181818', fill);
         const choicePaint = paint('#181818', fill, shade);
         if (rgba(fill) !== rgba('#00baff30') || choicePaint.some((value, i) => value >= cardPaint[i])
@@ -1379,9 +1389,10 @@ async function verifyRows() {
         const prompt = shadow.querySelector('.codeflare-question-text');
         const context = shadow.querySelector('.codeflare-question-support');
         const style = getComputedStyle(surface);
+        checkQuestionEdge(surface);
         if (prompt?.textContent !== 'How should Pi handle the missing review?' || !context?.textContent.includes(target)
             || !context.textContent.includes('Reason: no saved completion.') || Number(getComputedStyle(prompt).fontWeight) < 700
-            || getComputedStyle(context).fontWeight !== '400' || style.textAlign !== 'right' || style.borderRightWidth !== '4px'
+            || getComputedStyle(context).fontWeight !== '400' || style.textAlign !== 'right'
             || choices.some(button => getComputedStyle(button).textAlign !== 'left') || surface.scrollWidth > surface.clientWidth) {
           throw Error(id + ' must use the shared questionnaire styling and keep the exact review context readable');
         }
@@ -1507,6 +1518,8 @@ async function verifyRows() {
       view.onDismissClosedDialog = id => { view.closedDialogs = view.closedDialogs.filter(row => row.dialog.dialogId !== id); };
       view.closedDialogs = [];
       view.status = { isStreaming: true };
+      view.setAttribute('data-codeflare-embedded-vibe', '');
+      view.style.setProperty('--codeflare-prompt-focus', '#00baff');
       view.shadowRoot.adoptedStyleSheets = [...view.shadowRoot.adoptedStyleSheets, theme, sheet];
       const stop = observeHistoryPosition(view.shadowRoot);
       const frame = () => new Promise(requestAnimationFrame);
@@ -1556,12 +1569,15 @@ async function verifyRows() {
           }
           const edge = () => history.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top;
           const before = edge();
+          const border = getComputedStyle(select.shadowRoot.querySelector('.open-card')).borderRight;
           if (view.followingLive !== following || before >= scroller.clientHeight) throw Error('Expected to be near the live question');
           view.closedDialogs = [{ dialog: managed.select, reason: 'answered', answer: managed.select.options.at(-1) }];
           view.pendingDialogs = [];
           await view.updateComplete;
           for (let i = 0; i < 4; i++) {
             await frame();
+            const pending = scroller.querySelector('.codeflare-question-handoff');
+            if (!pending || getComputedStyle(pending).borderRight !== border) throw Error('Question accent changed during handoff');
             if (select.isConnected || scroller.querySelector('.closed-dialog-card') || view.closedDialogs.length
                 || Math.abs(edge() - before) > 1 || view.followingLive !== following) {
               throw Error('Question handoff moved the transcript before the next response: ' + [following, i, before, edge()]);
