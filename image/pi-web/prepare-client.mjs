@@ -69,7 +69,8 @@ function patchPiWebQuestionnaire(source) {
   const embedded = 'location.pathname.startsWith(`/api/pi-web/`)';
   requireReviewedBinding(source, 'aria-label=${U9.t(`yourAnswer`)}');
   const projector = 'function Jf(e){if(L(e,`role`)===`custom`&&bp(e,`display`)===!1)return[];';
-  const projection = 'let t=L(e,`role`),n=ip(t),r=yp(e,`content`),i=ap(r,e),a=L(e,`customType`);';
+  requireReviewedBinding(source, 'let t=L(e,`role`),n=ip(t),r=yp(e,`content`),i=ap(r,e),a=L(e,`customType`);');
+  const history = 'return pp(t).filter(e=>e.parts.length>0)';
   const summary = String.raw`
     function codeflareReviewConsentParts(dialog) {
       if (dialog.kind !== 'select' || dialog.codeflareQuestionId) return null;
@@ -111,6 +112,21 @@ function patchPiWebQuestionnaire(source) {
     }
     function codeflareHasAnswer(messages, id) {
       return messages.some(row => row.parts?.some(part => part.codeflareQuestionnaire === true && part.codeflareDialogIds?.includes(id)));
+    }
+    function codeflareHistoryAnswers(rows) {
+      if (!${embedded}) return rows;
+      // A prepend mixes raw records with already projected live answers.
+      // Match the live identities, never the displayed question or answer.
+      const entries = new Set(), dialogs = new Set();
+      return rows.filter(row => {
+        const part = row.parts[0];
+        if (row.role !== 'assistant' || row.parts.length !== 1 || part.codeflareQuestionnaire !== true) return true;
+        const ids = Array.isArray(part.codeflareDialogIds) ? part.codeflareDialogIds : [];
+        if (entries.has(row.entryId) || ids.some(id => dialogs.has(id))) return false;
+        if (row.entryId) entries.add(row.entryId);
+        for (const id of ids) if (typeof id === 'string' && id) dialogs.add(id);
+        return true;
+      });
     }
     function codeflareRetired(outcome, messages) {
       const {kind, codeflareQuestionId:id} = outcome.dialog;
@@ -175,7 +191,9 @@ function patchPiWebQuestionnaire(source) {
     'type:`dialog.closed`,dialogId:na(t,`dialogId`,128),reason:n,',
     'dialogId:na(t,`dialogId`,128),reason:n,...r===void 0?{}:{answer:r},askedAt:',
   ];
-  return replaceReviewed(source, [[projector, summary + projector],
+  return replaceReviewed(source, [
+    [projector, summary + projector + 'const questionnaire=codeflareQuestionnaireSummary(e);if(questionnaire)return [questionnaire];'],
+    [history, 'return codeflareHistoryAnswers(pp(t).filter(e=>e.parts.length>0))'],
     ...cancelDecoders.map(anchor => [anchor, anchor.replace('reason:n,', 'reason:n,' + cancelProof('t'))]),
     ...['r', 'n', 'a'].map(record => {
       const reason = `reason:${record}.reason,`;
@@ -189,7 +207,6 @@ function patchPiWebQuestionnaire(source) {
     ['applyClosedDialog(e,t,n){let r=', 'applyClosedDialog(e,t,n,codeflareBrowserCancelled){let r='],
     ['{dialog:r,reason:t,...n===void 0?{}:{answer:n}}',
       '{dialog:r,reason:t,...codeflareBrowserCancelled===!0?{codeflareBrowserCancelled:!0}:{},...n===void 0?{}:{answer:n}}'],
-    [projection, projection + 'const questionnaire=codeflareQuestionnaireSummary(e);if(questionnaire)return [questionnaire];'],
     ...live, ['renderOpen(e){let t=', 'renderOpen(e){const codeflareQuestion=' + managed + '?codeflareQuestionParts(e):' + embedded + '?codeflareReviewConsentParts(e):null;let t='],
     [heading, namedHeading + references],
     [card, card + ' ?data-codeflare-questionnaire=${' + styled + '} ?data-codeflare-review-consent=${' + styled + '&&!(' + managed + ')}'],

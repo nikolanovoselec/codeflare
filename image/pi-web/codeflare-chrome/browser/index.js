@@ -849,13 +849,15 @@ function observeReadingRange(root) {
 function retainedSlot(before, after, slot, rawCount) {
   const message = before[slot];
   if (!message) return;
-  const identical = (a, b) => a === b || (a.entryId && a.entryId === b.entryId) ||
-    (a.streamId && a.streamId === b.streamId) || (a.parts[0] && a.parts[0] === b.parts[0]);
+  // A single stream can project as text, tool, text. Its ID rules out
+  // other streams but cannot identify which segment the reader is on.
+  const identical = (a, b) => a === b || (a.parts[0] && a.parts[0] === b.parts[0]) ||
+    (a.entryId && a.entryId === b.entryId);
   const same = after.findIndex(row => identical(message, row));
   if (same >= 0) return same;
   const matches = (a, b, growing = false) => {
     if (a.entryId || b.entryId) return a.entryId === b.entryId;
-    if (a.streamId || b.streamId) return a.streamId === b.streamId;
+    if (a.streamId !== b.streamId) return false;
     // Snapshot times can rule out an older duplicate; equal times alone
     // do not identify a row (several messages can share one timestamp).
     if (a.meta?.timestamp && b.meta?.timestamp && a.meta.timestamp !== b.meta.timestamp) return false;

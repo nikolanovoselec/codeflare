@@ -12,7 +12,8 @@ function fixture({ embedded = true, reduced = false } = {}) {
   const field = (row, key) => row[key];
   const dismissed = [], signals = [];
   const client = clientFragment([
-    'function Jf(e){if(L(e,`role`)===`custom`&&bp(e,`display`)===!1)return[];',
+    'function Uf(e){let t=[];for(let n of e){let e=Jf(n);t.push(...e)}return pp(t).filter(e=>e.parts.length>0)}',
+    'function Jf(e){if(L(e,`role`)===`custom`&&bp(e,`display`)===!1)return[];if(Array.isArray(e.parts))return [e];',
     'let t=L(e,`role`),n=ip(t),r=yp(e,`content`),i=ap(r,e),a=L(e,`customType`);return []}',
     ...['gm', 'Hm'].map(name => 'function ' + name + '(e,t){let n=km(t);if(n!==void 0)return Cm(e,n,!0);let r=Jf(t);return [...e,...r]}'),
     'class View extends Base {',
@@ -20,10 +21,10 @@ function fixture({ embedded = true, reduced = false } = {}) {
     '  renderOpen(e){let t=0;return codeflareQuestion}',
     '  render(){return c2(this.closedDialogs,e=>e.dialog.dialogId,e=>l`${e.dialog.dialogId}`)}',
     '}',
-    '({ replay:Jf, end:gm, append:Hm, view:new View() })',
+    '({ replay:Jf, history:Uf, end:gm, append:Hm, view:new View() })',
   ].join('\n'), {
     location: { pathname: embedded ? '/api/pi-web/fixture/' : '/' }, matchMedia: () => ({ matches: reduced }),
-    L: field, bp: field, yp: field, ip: x => x, ap: () => [], km: () => undefined,
+    L: field, bp: field, yp: field, ip: x => x, ap: () => [], pp: rows => rows, km: () => undefined,
     Gf: (row, entry) => ({ ...row, entryId: entry.entryId }), c2: (rows, key, render) => rows.map(render), l: (_, id) => id,
     Event, Base: class {
       pendingDialogs = []; closedDialogs = []; messages = [];
@@ -131,6 +132,27 @@ test('REQ-AGENT-324 AC1: direct and nested duplicates use correlation, not answe
     assert.equal(distinct.length, 2);
     assert.equal(distinct[0].parts[0].text, distinct[1].parts[0].text);
   }
+});
+
+test('REQ-AGENT-297 AC6: full replay and prepend show one answer per correlation, never per text', () => {
+  const h = fixture();
+  const independent = { ...nested, entryId: 'other', details: { ...details, codeflareDialogIds: ['other'] } };
+  const prompt = { role: 'user', parts: [{ type: 'text', text: question }] };
+  for (const [first, repeated] of [[direct, nested], [nested, { ...nested, entryId: 'copy' }],
+    [direct, { ...direct, details: { ...details, codeflareDialogIds: [] } }]]) {
+    const live = h.append(h.append(h.end([], first), repeated), independent);
+    assert.equal(live.length, 2);
+    const saved = h.history([first, prompt, repeated, independent]);
+    assert.deepEqual(Array.from(saved), [live[0], prompt, live[1]]);
+    const retained = h.history([repeated, independent]);
+    const prepended = h.history([first, ...retained]);
+    assert.equal(prepended.length, 2);
+    assert.deepEqual(prepended[1], live[1]);
+  }
+  const plain = { ...nested, entryId: undefined, details: { ...details, codeflareDialogIds: [] } };
+  assert.equal(h.history([plain, plain]).length, 2);
+  const projected = h.history([direct]);
+  assert.equal(fixture({ embedded: false }).history([...projected, ...projected]).length, 2);
 });
 
 test('REQ-AGENT-327 AC4: custom input preserves the original question and authored multiline references', () => {
@@ -327,6 +349,7 @@ if (bundle) test('REQ-AGENT-297 AC6: compare stock renderer inputs with grouped 
   // Reapply the working tree's projection rather than testing the image's
   // previous release. Keep stock matching, grouping, and part rendering.
   const stock = segment('function Hf(', 'var Cp={forkCancelled:')
+    .replace('codeflareHistoryAnswers(pp(t).filter(e=>e.parts.length>0))', 'pp(t).filter(e=>e.parts.length>0)')
     .replace(/function codeflareReviewConsentParts[\s\S]*?(?=function Jf\()/, '')
     .replace('const questionnaire=codeflareQuestionnaireSummary(e);if(questionnaire)return [questionnaire];', '')
     + segment('function gm(', 'var Zm=')
@@ -381,6 +404,9 @@ if (bundle) test('REQ-AGENT-297 AC6: compare stock renderer inputs with grouped 
   const replay = patched.replay([call, saved, recorded]);
   const before = inspect(live);
   assert.deepEqual(inspect(replay), before);
+  const duplicate = { ...recorded, entryId: 'correlated', details: saved.details };
+  assert.deepEqual(inspect(patched.replay([call, saved, duplicate, recorded])), before);
+  assert.deepEqual(inspect(patched.replay([call, saved, ...patched.replay([duplicate, recorded])])), before);
   assert.deepEqual(inspect(patched.replay([{ role: 'user', parts: [{ type: 'text', text: 'earlier' }] }, ...live])), before);
   const h = fixture();
   h.change({ messages: replay });
