@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-21
 
+- REQ-AGENT-271 AC6: Favor the interactive Pi input thread over workspace processes without passing that priority to children.
+
 - REQ-AGENT-104 AC3: Keep related acceptance fixes on the current delivery head and PR, including `develop` during promotion.
 
 - REQ-MEM-002 AC7: Avoid parsing history twice in one Vault completion callback. Read fresh history on the next event.
