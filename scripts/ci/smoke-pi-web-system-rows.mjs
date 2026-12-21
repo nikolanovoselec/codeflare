@@ -3419,52 +3419,45 @@ async function verifyRows() {
       history.style.height = '320px';
       transcript.prepend(history);
       const cards = () => [...transcript.querySelectorAll('extension-dialog-card')];
-      const [ordinaryCard, card] = cards();
+      const [ordinaryCard] = cards();
       await Promise.all(cards().map(element => element.updateComplete));
       const countdown = element => element.shadowRoot.querySelector('.auto-dismiss');
-      if (!countdown(ordinaryCard) || !countdown(card)) throw Error('Unconfirmed and ordinary outcomes keep stock controls');
-      // A different acknowledged token must not dismiss either outcome.
+      const onlyOrdinary = () => cards().length === 1 && cards()[0] === ordinaryCard && countdown(ordinaryCard);
+      if (!onlyOrdinary()) throw Error('A submitted input must never mount a dismissal card, even before its result');
       const summary = ids => ({ role: 'assistant',
         parts: [{ type: 'text', codeflareQuestionnaire: true, codeflareDialogIds: ids, text: 'Questionnaire answer fixture' }] });
       view.messages = [summary(['different-token'])];
       await view.updateComplete;
-      await card.updateComplete;
-      if (!countdown(card) || card.getAnimations().length) throw Error('Unmatched result must not start dismissal');
+      if (!onlyOrdinary()) throw Error('Unrelated activity must not revive the submitted input or retire an ordinary card');
       view.messages = [summary([token])];
       await view.updateComplete;
-      await card.updateComplete;
-      if (card.isConnected || card.getAnimations().length || !countdown(ordinaryCard)) {
-        throw Error('Only the matched outcome must disappear on the confirmed render');
-      }
-      const settled = transcript.scrollHeight;
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      if (cards().length !== 1 || cards()[0] !== ordinaryCard || transcript.scrollHeight !== settled) {
-        throw Error('Confirmation must not leave a second countdown or a delayed resize');
-      }
+      if (!onlyOrdinary()) throw Error('A delayed result must leave only the ordinary dismissal control');
       window.matchMedia = query => query === '(prefers-reduced-motion: reduce)' ? { matches: true } : originalMatchMedia.call(window, query);
       view.closedDialogs = [ordinary, answered('reduced', token)];
       await view.updateComplete;
       await Promise.all(cards().map(element => element.updateComplete));
       await view.updateComplete;
-      if (cards().length !== 1 || cards()[0] !== ordinaryCard) throw Error('Reduced motion must remove the matched outcome immediately');
+      if (!onlyOrdinary()) throw Error('Reduced motion must also skip the submitted input card');
       window.matchMedia = originalMatchMedia;
       const unmatched = answered('unmatched-expiry', 'different-token');
       view.closedDialogs = [ordinary, unmatched, answered('keep-visible')];
       await view.updateComplete;
       const closed = cards();
       await Promise.all(closed.map(element => element.updateComplete));
-      if (closed.length !== 3 || !closed.every(countdown)) throw Error('Stock countdowns must be visible');
-      const [ordinaryExpiry, unmatchedExpiry, retained] = closed;
-      const expiring = [ordinaryExpiry, unmatchedExpiry];
+      if (closed.length !== 2 || closed[0] !== ordinaryCard || closed[1].outcome.dialog.dialogId !== 'keep-visible' || !closed.every(countdown)) {
+        throw Error('Only ordinary dialogs may start the dismissal countdown, including when a result never arrives');
+      }
+      const [, retained] = closed;
       countdown(retained).querySelector('button').click();
       await retained.updateComplete;
       if (countdown(retained)) throw Error('Keep visible must cancel the stock countdown');
       const deadline = performance.now() + 13_000;
-      while (expiring.some(element => element.isConnected) && performance.now() < deadline) {
-        if (expiring.some(element => element.getAnimations().length)) throw Error('Stock expiry must not start a collapse animation');
+      while (ordinaryCard.isConnected && performance.now() < deadline) {
+        if (ordinaryCard.getAnimations().length) throw Error('Stock expiry must not start a collapse animation');
         await new Promise(requestAnimationFrame);
       }
-      if (expiring.some(element => element.isConnected)) throw Error('Stock expiry must remove ordinary and unmatched answers');
+      if (ordinaryCard.isConnected) throw Error('Stock expiry must remove the ordinary answer');
       if (!retained.isConnected) throw Error('Keep visible must retain the answer after stock expiry');
       const choices = ['1. A name', '2. Type something.'];
       for (const [index, answer] of choices.entries()) {
@@ -6892,20 +6885,11 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           placeholder: '1,3; custom answer', askedAt: created, runScoped: true, codeflareQuestionId } });
         await until('Chat opens ' + id, () => page(`Boolean((${dialogs}).querySelector('.open-dialog-card'))`), Boolean);
         sendFrame('dialog.closed', seq + 1, { dialogId: id, reason: 'answered', answer: 'Blue' });
-        await until('Unconfirmed answer keeps its countdown: ' + id,
-          () => page(`Boolean((${closed(id)})?.shadowRoot.querySelector('.auto-dismiss'))`), Boolean);
+        await until('Submitted input closes without a dismissal card: ' + id,
+          () => page(`!(${dialogs}).querySelector('.open-dialog-card') && !(${closed(id)})`), Boolean);
       };
       await openAndAnswer('direct', 2, directDialogId);
-      await page(`void (() => {
-        const card = ${closed('direct')};
-        window.fixtureAnswer = { card, animated: false };
-        const animate = card.animate.bind(card);
-        card.animate = (...args) => { window.fixtureAnswer.animated = true; return animate(...args); };
-      })()`);
       sendFrame('message.end', 4, { message: directQuestionnaire });
-      await until('Recorded answer retires its live card', () => page(`!window.fixtureAnswer.card.isConnected`), Boolean);
-      assert.equal(await page(`window.fixtureAnswer.animated || Boolean(${closed('direct')})`), false);
-      await page('void delete window.fixtureAnswer');
       await until('direct questionnaire uses the user theme from message.end before replay', () => verifyQuestionnaireUserTheme(false), Boolean);
       const replay = messages.find(message => message.toolCallId === directQuestionnaire.toolCallId);
       assert.ok(replay, 'reopened transcript keeps the direct result');
@@ -6913,22 +6897,14 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       assert.ok(cancelled, 'the wire fixture includes a cancelled result');
       sendFrame('message.end', 5, { message: cancelled });
       sendFrame('message.append', 6, { message: replay });
-      await openAndAnswer('nested', 7, nestedDialogId);
       await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
       try {
-        await page(`void (() => {
-          const card = ${closed('nested')};
-          window.fixtureReducedDialog = card;
-          window.fixtureReducedFadeStarted = false;
-          const animate = card.animate.bind(card);
-          card.animate = (...args) => { window.fixtureReducedFadeStarted = true; return animate(...args); };
-        })()`);
+        await openAndAnswer('nested', 7, nestedDialogId);
         sendFrame('message.append', 9, { message: nested });
-        await until('Decoded reduced-motion answer is removed without a fade', () => page(`!window.fixtureReducedDialog.isConnected
-          && !window.fixtureReducedFadeStarted`), Boolean);
+        await until('Reduced-motion nested answer appears without a dismissal card', async () =>
+          await verifyQuestionnaireUserTheme() && await page(`!(${closed('nested')})`), Boolean);
       } finally {
         await send('Emulation.setEmulatedMedia', { features: [] });
-        await page('void (delete window.fixtureReducedDialog, delete window.fixtureReducedFadeStarted)');
       }
       await until('direct replay stays singular and the nested summary uses the user theme live', verifyQuestionnaireUserTheme, Boolean);
       assert.equal(reportSnapshots, 0, 'the live result was not supplied by a snapshot');

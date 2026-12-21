@@ -2911,7 +2911,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 3. In the Codeflare theme, the file upload confirmation uses a 10%-transparent background without fading its contents. <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::dialog.upload-dialog --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
-4. An answered managed choice disappears immediately, including when opening a custom-answer field. When Chat records a matching final text answer, replace its card with the summary immediately, without a second countdown, animated collapse or scroll jump. <!-- @test: host/__tests__/pi-web-questionnaire.test.js (REQ-AGENT-297 AC4: typed answer replaces choices) --> <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebQuestionnaire --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyQuestionnaireDismissal) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVisibleReviewTriage) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+4. On confirmation, remove answered managed choices and text inputs immediately, without a dismissal card, countdown, animated collapse or scroll jump. Do not wait for a saved answer or the next question. <!-- @test: host/__tests__/pi-web-questionnaire.test.js (REQ-AGENT-297 AC4: typed answer replaces choices) --> <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebQuestionnaire --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyQuestionnaireDismissal) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVisibleReviewTriage) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
 5. Show the Vibe question and all active controls fully legible from first paint, without a fade or height animation, including with reduced motion. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebQuestionnaire --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyQuestionnaireEntrance) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
@@ -2923,7 +2923,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 - Swap choices immediately for a focusable custom-answer field across Vibe themes without moving a paused reader or losing the active countdown, original question or choice references. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebQuestionnaire --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyManualAnswerHandoff) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 - Other overlay background changes apply only to the Codeflare theme and leave the ordinary Chat base unchanged.
-- Unconfirmed answers, unanswered timeouts and unrelated dialogs retain stock controls and expiry.
+- Keep the active questionnaire deadline. Unanswered timeouts and unrelated dialogs retain stock controls and expiry.
 
 **Priority:** P1
 

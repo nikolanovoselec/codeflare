@@ -128,11 +128,11 @@ function patchPiWebQuestionnaire(source) {
         return true;
       });
     }
-    function codeflareRetired(outcome, messages) {
+    function codeflareRetired(outcome) {
       const {kind, codeflareQuestionId:id} = outcome.dialog;
       if (!${embedded} || !id || (kind !== 'select' && kind !== 'input')) return false;
       if (outcome.reason === 'cancelled') return outcome.codeflareBrowserCancelled === true;
-      return outcome.reason === 'answered' && (kind === 'select' || codeflareHasAnswer(messages, id));
+      return outcome.reason === 'answered';
     }
     function codeflareQuestionnaireSummary(e) {
     const t=L(e,\`role\`),a=L(e,\`customType\`);
@@ -218,7 +218,7 @@ function patchPiWebQuestionnaire(source) {
     [body, body.replace('renderOpenBody(e)', 'renderOpenBody(e,t)').replace('renderSelectBody(e)', 'renderSelectBody(e,t)').replace('renderInputBody(e)', 'renderInputBody(e,t)')],
     ['renderSelectBody(e){', 'renderSelectBody(e,t){'], ['renderInputBody(e){', 'renderInputBody(e,t){'],
     [selectFooter, selectFooter + footerCountdown], [inputFooter, inputFooter + footerCountdown],
-    ['c2(this.closedDialogs,e=>e.dialog.dialogId,e=>l`', 'c2(this.closedDialogs.filter(outcome=>!codeflareRetired(outcome,this.messages)),e=>e.dialog.dialogId,e=>l`'],
+    ['c2(this.closedDialogs,e=>e.dialog.dialogId,e=>l`', 'c2(this.closedDialogs.filter(outcome=>!codeflareRetired(outcome)),e=>e.dialog.dialogId,e=>l`'],
     ['kind:n,title:na(t,`title`,On),...A(`message`,ra(t,`message`,On)),',
       'kind:n,title:na(t,`title`,On),...(typeof t.codeflareQuestionId===`string`&&/^[a-f0-9-]{36}$/.test(t.codeflareQuestionId)?{codeflareQuestionId:t.codeflareQuestionId,...(typeof t.codeflareQuestionDisplay===`string`&&/^(?:[0-9]{1,4},){4,9}[0-9]{1,4}$/.test(t.codeflareQuestionDisplay)?{codeflareQuestionDisplay:t.codeflareQuestionDisplay}:{})}:{}),...A(`message`,ra(t,`message`,On)),'],
     [openDialog, openDialog + '\n          ?data-codeflare-questionnaire-input=${' + embedded + '&&e.kind==="input"&&' + questionnaire + '}'],
@@ -525,15 +525,14 @@ export function patchPiWebFilesImageOpen(source) {
 }
 
 const source = readFileSync(path, 'utf8');
-// Use the original Lit hook. A matching result may precede the dialog
-// closure or arrive later. Hide it on that render, then release the stock
-// outcome through the same callback as an ordinary dismissal.
+// A managed answer closes on dialog confirmation, not on transcript delivery.
+// Release filtered outcomes through the same callback as ordinary dismissal.
 const updateHistory = 'super.update(e)}updated(e){e.has(`loadingMore`)';
 const notifyHistory = `super.update(e)}updated(e){
   if(location.pathname.startsWith(\`/api/pi-web/\`)){
     if(e.has('historyReady')||e.has('sessionId'))this.dispatchEvent(new Event('codeflare-transcript-readiness',{bubbles:true,composed:true}));
-    if(e.has('closedDialogs')||e.has('messages'))for(const outcome of this.closedDialogs){
-      if(codeflareRetired(outcome,this.messages))this.onDismissClosedDialog?.(outcome.dialog.dialogId);
+    if(e.has('closedDialogs'))for(const outcome of this.closedDialogs){
+      if(codeflareRetired(outcome))this.onDismissClosedDialog?.(outcome.dialog.dialogId);
     }
   }
   e.has(\`loadingMore\`)`;
