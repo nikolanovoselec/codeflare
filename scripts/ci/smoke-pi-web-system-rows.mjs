@@ -249,6 +249,8 @@ const fixture = `<!doctype html><title>Pi Web SYSTEM rows</title>${importMap}<bo
 let result;
 try {
   await import('/assets/${mains[0]}');
+  const originalPath = location.href;
+  history.replaceState(null, '', '/api/pi-web/readiness-fixture/');
   const shell = document.body.appendChild(document.createElement('div')).attachShadow({ mode: 'open' });
   const chat = shell.appendChild(document.createElement('chat-view'));
   chat.historyReady = false;
@@ -260,6 +262,12 @@ try {
   await chat.updateComplete;
   if (!notified) throw Error('The document must hear when the stock transcript becomes ready');
   if (!chat.hasAttribute('data-codeflare-history-ready')) throw Error('Ready empty history must notify the embedding layout');
+  notified = false;
+  document.addEventListener('codeflare-transcript-readiness', () => { notified = true; }, { once: true });
+  chat.sessionId = 'ready-empty-reopen';
+  await chat.updateComplete;
+  if (!notified) throw Error('A retained empty Chat must signal readiness on session change');
+  history.replaceState(null, '', originalPath);
   const line = (role, type, text) => ({ role, parts: [{ type, text }] });
   const messages = [line('user', 'text', 'fixture user'), line('assistant', 'text', 'fixture reply'),
     line('system', 'text', 'fixture saved SYSTEM'), line('system', 'thinking', 'fixture grouped SYSTEM')];
@@ -3364,7 +3372,7 @@ try {
       }
     }
   }
-  async function verifyQuestionnaireCollapse() {
+  async function verifyQuestionnaireDismissal() {
     const url = location.href;
     history.replaceState(null, '', '/api/pi-web/questionnaire-fixture/');
     const view = document.body.appendChild(document.createElement('chat-view'));
@@ -3392,8 +3400,8 @@ try {
       const countdown = element => element.shadowRoot.querySelector('.auto-dismiss');
       if (!countdown(ordinaryCard) || !countdown(card)) throw Error('Unconfirmed and ordinary outcomes keep stock controls');
       // A different acknowledged token must not dismiss either outcome.
-      const summary = ids => ({ role: 'assistant', codeflareDialogIds: ids,
-        parts: [{ type: 'text', codeflareQuestionnaire: true, text: 'Questionnaire answer fixture' }] });
+      const summary = ids => ({ role: 'assistant',
+        parts: [{ type: 'text', codeflareQuestionnaire: true, codeflareDialogIds: ids, text: 'Questionnaire answer fixture' }] });
       view.messages = [summary(['different-token'])];
       await view.updateComplete;
       await card.updateComplete;
@@ -3452,7 +3460,7 @@ try {
       history.replaceState(null, '', url);
     }
   }
-  await verifyQuestionnaireCollapse();
+  await verifyQuestionnaireDismissal();
   result = 'pass';
 } catch (error) {
   result = 'fail: ' + String(error).slice(0, 500);
