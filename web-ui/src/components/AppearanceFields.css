@@ -1,0 +1,36 @@
+.appearance-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(100px, 1fr);
+  gap: var(--space-4);
+}
+.appearance-color { grid-column: 1 / -1; }
+.appearance-field { display: grid; min-width: 0; gap: var(--space-2); }
+.appearance-field label, .appearance-input {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: var(--space-2);
+}
+.appearance-field label { font-weight: var(--font-semibold); line-height: 20px; }
+.appearance-field label svg, .admin-branding-policy svg {
+  flex: none;
+  color: color-mix(in srgb, var(--color-accent) 48%, white);
+}
+.appearance-input { position: relative; }
+.appearance-input :is(select, input) {
+  font: inherit;
+  color: var(--color-text-primary);
+  background: var(--color-bg-tertiary);
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-md);
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 var(--space-3);
+}
+.appearance-input input[type="color"] { width: 50px; flex: none; padding: 4px; cursor: pointer; }
+.appearance-input input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+.appearance-input input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 3px; }
+.appearance-input select { appearance: none; cursor: pointer; padding-right: 32px; text-overflow: ellipsis; }
+.appearance-input svg { position: absolute; right: 10px; color: var(--color-text-secondary); pointer-events: none; }
+.appearance-help { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

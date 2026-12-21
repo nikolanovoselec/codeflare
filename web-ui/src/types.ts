@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { Appearance } from '../../src/lib/brand-fonts';
 import type { CapabilitySummary } from '../../src/lib/ai-capability-discovery/contract';
 import { AgentTypeSchema, SessionModeSchema, SessionWorkspaceSchema, TerminalModeSchema } from './lib/schemas';
 
@@ -271,6 +272,7 @@ export function resolveTerminalMode(value: unknown): TerminalMode {
 export type SleepAfterOption = '15m' | '30m' | '1h' | '2h' | '4h' | '8h' | '12h';
 
 export interface UserPreferences {
+  appearance?: Appearance | null;
   lastAgentType?: AgentType;
   herdrEnabled?: boolean;
   workspaceSyncEnabled?: boolean;

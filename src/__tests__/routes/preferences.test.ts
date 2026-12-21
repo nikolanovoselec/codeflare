@@ -115,6 +115,34 @@ describe('Preferences Routes', () => {
       return response.json();
     };
 
+    it('REQ-SETUP-034: saves only the current account’s overrides and resets them without changing other preferences', async () => {
+      await patchBranding(brandingDb, { allowPersonalOverrides: true });
+      await request('alice', { showTips: true, fastStartEnabled: true });
+      const color = { accentColor: '#123456' };
+      expect(await request('alice', { appearance: color })).toMatchObject({ appearance: color });
+      await request('alice', { appearance: { fontFamily: '', uiScale: 100 } });
+      expect(await request('bob')).toMatchObject({ appearance: {} });
+      await patchBranding(brandingDb, { allowPersonalOverrides: false });
+      expect(await request('alice')).not.toHaveProperty('appearance');
+      await patchBranding(brandingDb, { allowPersonalOverrides: true });
+      expect(await request('alice')).toMatchObject({ appearance: { ...color, fontFamily: '', uiScale: 100 } });
+      await request('alice', { appearance: null });
+      expect(await request('alice')).toEqual({ appearance: {}, showTips: true, fastStartEnabled: true, tipsDefault: false, tipsRevision: 0 });
+    });
+
+    it('rejects disabled appearance writes and invalid or mixed personal edits before saving', async () => {
+      const app = createTestApp({ USAGE_DB: brandingDb });
+      const patch = (body: object) => app.request('/preferences', { method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      expect((await patch({ appearance: { uiScale: 100 } })).status).toBe(403);
+      await patchBranding(brandingDb, { allowPersonalOverrides: true });
+      for (const appearance of [{}, { fontFamily: 'alien' }, { uiScale: 95 }, { accentColor: 'red' }, { title: 'No' }, { owner: 'bob' }]) {
+        expect((await patch({ appearance })).status).toBe(400);
+      }
+      expect((await patch({ appearance: null, showTips: true })).status).toBe(400);
+      expect(await (await app.request('/preferences')).json()).toEqual({ appearance: {}, tipsDefault: false, tipsRevision: 0 });
+    });
+
     it('keeps explicit choices across devices and default changes until a reset', async () => {
       expect(await request('alice', { fastStartEnabled: true })).not.toHaveProperty('showTips');
       await request('alice', { showTips: true });

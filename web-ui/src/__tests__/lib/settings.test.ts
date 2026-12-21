@@ -13,7 +13,8 @@ describe('settings', () => {
       expect(settings).not.toHaveProperty('showTips');
       saveSettings({ ...settings, clipboardAccess: true });
       const saved = JSON.parse(localStorage.getItem('codeflare-settings')!);
-      expect(saved).toMatchObject({ clipboardAccess: true, accentColor: '#ff0000' });
+      expect(saved).toMatchObject({ clipboardAccess: true });
+      expect(saved).not.toHaveProperty('accentColor');
       expect(saved).not.toHaveProperty('showTips');
     });
 
@@ -23,9 +24,9 @@ describe('settings', () => {
     });
 
     it('returns saved settings merged with defaults', () => {
-      localStorage.setItem('codeflare-settings', JSON.stringify({ accentColor: '#ff0000' }));
+      localStorage.setItem('codeflare-settings', JSON.stringify({ clipboardAccess: true }));
       const settings = loadSettings();
-      expect(settings.accentColor).toBe('#ff0000');
+      expect(settings.clipboardAccess).toBe(true);
     });
 
     it('returns defaults for invalid JSON', () => {
@@ -35,7 +36,7 @@ describe('settings', () => {
     });
 
     it('preserves all fields from saved settings', () => {
-      const custom = { accentColor: '#ff0000' };
+      const custom = { clipboardAccess: true };
       localStorage.setItem('codeflare-settings', JSON.stringify(custom));
       const settings = loadSettings();
       expect(settings).toEqual({ ...defaultSettings, ...custom });
@@ -49,17 +50,17 @@ describe('settings', () => {
 
   describe('saveSettings', () => {
     it('persists settings to localStorage', () => {
-      const settings = { accentColor: '#8b5cf6' };
+      const settings = { clipboardAccess: true };
       saveSettings(settings);
       const stored = JSON.parse(localStorage.getItem('codeflare-settings')!);
-      expect(stored.accentColor).toBe('#8b5cf6');
+      expect(stored.clipboardAccess).toBe(true);
     });
 
     it('can be loaded back after saving', () => {
-      const settings = { accentColor: '#3b82f6' };
+      const settings = { clipboardAccess: true };
       saveSettings(settings);
       const loaded = loadSettings();
-      expect(loaded.accentColor).toBe('#3b82f6');
+      expect(loaded.clipboardAccess).toBe(true);
     });
   });
 

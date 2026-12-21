@@ -50,3 +50,9 @@ export type BrandFont = typeof brandFonts.ids[number];
 export const uiScales = [80, 90, 100, 110, 120] as const;
 export type UiScale = typeof uiScales[number];
 export const defaultUiScale = 90;
+
+export interface Appearance {
+  accentColor?: string;
+  fontFamily?: BrandFont;
+  uiScale?: UiScale;
+}

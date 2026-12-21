@@ -466,69 +466,24 @@
   background: var(--color-border-default);
 }
 
-.accent-color-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin-bottom: var(--space-2);
-}
-
-.accent-color-row .button {
-  margin-left: auto;
-  flex-shrink: 0;
-}
-
-.accent-color-swatch {
-  display: inline-block;
-  width: 24px;
-  height: 24px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--color-border-default);
-  flex-shrink: 0;
-}
-
-.accent-color-input {
-  padding: var(--space-1) var(--space-2);
-  background: var(--color-bg-base);
-  border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-md);
-  color: var(--color-text-primary);
-  font-size: var(--text-sm);
-  flex: 1;
-  min-width: 0;
+.settings-appearance { container: appearance / inline-size; padding-bottom: var(--space-1); }
+.settings-appearance fieldset { border: 0; min-width: 0; }
+.settings-appearance .appearance-fields { grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+.settings-appearance .appearance-field { grid-template-columns: 9.75em minmax(0, 1fr); align-items: center; }
+.settings-appearance .appearance-field label { font-weight: var(--font-medium); }
+.settings-appearance .appearance-input :is(select, input) { background: var(--color-bg-base); }
+.settings-appearance .appearance-input input[type="color"] { width: 44px; }
+.settings-appearance input[aria-invalid="true"] { border-color: var(--color-error); }
+.settings-panel .settings-appearance button.button {
+  margin-top: var(--space-3);
   min-height: 44px;
-  transition: border-color var(--transition-fast);
+  width: 100%;
 }
-
-.accent-color-input:hover {
-  border-color: var(--color-border-default);
+.settings-appearance .button-icon { color: color-mix(in srgb, var(--color-accent) 50%, white); }
+.settings-appearance > span { display: block; margin-top: var(--space-2); }
+@container appearance (max-width: 24em) {
+  .settings-appearance .appearance-field { grid-template-columns: minmax(0, 1fr); }
 }
-
-.accent-color-input:focus {
-  outline: none;
-  border-color: var(--color-accent);
-  box-shadow: var(--glow-accent);
-}
-
-.accent-color-input::placeholder {
-  color: var(--color-text-secondary);
-}
-
-.accent-color-link {
-  display: inline-block;
-  font-size: var(--text-xs);
-  color: var(--color-text-muted);
-  text-decoration: underline;
-  text-decoration-color: var(--color-border-default);
-  text-underline-offset: 2px;
-  transition: color var(--transition-fast);
-}
-
-.accent-color-link:hover {
-  color: var(--color-accent);
-  text-decoration: underline;
-}
-
 
 /* Session Mode Segmented Control */
 .session-mode-control {

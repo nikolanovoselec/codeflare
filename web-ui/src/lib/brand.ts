@@ -1,7 +1,7 @@
 import { createSignal } from 'solid-js';
-import { brandFonts, defaultUiScale, uiScales } from '../../../src/lib/brand-fonts';
+import { type Appearance, brandFonts, defaultUiScale, uiScales } from '../../../src/lib/brand-fonts';
 import type { Branding } from '../api/branding';
-import { applyAccentColor, loadSettings } from './settings';
+import { applyAccentColor } from './settings';
 
 // Vite also imports the fallback when it builds the unbranded shell.
 export const WORDMARK = 'CODEFLARE';
@@ -24,16 +24,40 @@ const [branding, setBranding] = createSignal<Branding>({
   fontFamily: brandFonts.ids.find(font => font === data?.brandFont) ?? '',
   accentColor: data?.brandAccent || '',
   iconVersion: data?.brandIcon || '',
+  allowPersonalOverrides: data?.brandOverrides === 'true',
   tipsDefault: data?.brandTips === 'true',
   tipsRevision: Number(data?.brandTipsRevision ?? 0),
 });
 export { branding };
 
-export function applyBranding(next: Branding): void {
+const [personalAppearance, setPersonalAppearance] = createSignal<Appearance>();
+export { personalAppearance };
+
+export function effectiveAppearance(): Required<Appearance> {
+  const defaults = branding();
+  const personal = defaults.allowPersonalOverrides ? personalAppearance() : undefined;
+  return {
+    accentColor: personal?.accentColor ?? defaults.accentColor,
+    fontFamily: personal?.fontFamily ?? defaults.fontFamily,
+    uiScale: personal?.uiScale ?? defaults.uiScale,
+  };
+}
+
+export function applyAppearance(): void {
+  const next = effectiveAppearance();
   if (next.fontFamily) document.documentElement.dataset.brandFont = next.fontFamily;
   else delete document.documentElement.dataset.brandFont;
   if (next.uiScale === defaultUiScale) delete document.documentElement.dataset.brandScale;
   else document.documentElement.dataset.brandScale = String(next.uiScale);
+  applyAccentColor(next.accentColor);
+}
+
+export function applyPersonalAppearance(choice?: Appearance | null): void {
+  setPersonalAppearance(choice ?? undefined);
+  applyAppearance();
+}
+
+export function applyBranding(next: Branding): void {
   setBranding(next);
-  applyAccentColor(next.accentColor || loadSettings().accentColor);
+  applyAppearance();
 }

@@ -8,6 +8,7 @@ export const brandColorPattern = /^#[0-9a-f]{6}$/i;
 const BrandingSchema = z.object({
   fontFamily: z.enum(brandFonts.ids).default(''),
   uiScale: z.literal(uiScales).default(defaultUiScale),
+  allowPersonalOverrides: z.boolean().default(false),
   tipsDefault: z.boolean(),
   tipsRevision: z.number().int().nonnegative(),
   title: z.string().regex(brandTitlePattern),
@@ -15,7 +16,7 @@ const BrandingSchema = z.object({
   iconVersion: z.string().regex(/^[0-9a-f]{64}$/).or(z.literal('')),
 });
 export type Branding = z.infer<typeof BrandingSchema>;
-export interface BrandingPatch { tipsDefault?: boolean; fontFamily?: BrandFont; uiScale?: UiScale; title?: string; accentColor?: string; icon?: string }
+export interface BrandingPatch { allowPersonalOverrides?: boolean; tipsDefault?: boolean; fontFamily?: BrandFont; uiScale?: UiScale; title?: string; accentColor?: string; icon?: string }
 
 export function getBranding(): Promise<Branding> {
   return baseFetch<Branding>(endpoint, {}, { credentials: 'same-origin', schema: BrandingSchema });

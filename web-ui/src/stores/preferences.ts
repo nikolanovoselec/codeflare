@@ -1,5 +1,5 @@
 import { createSignal } from 'solid-js';
-import { branding } from '../lib/brand';
+import { applyPersonalAppearance, branding } from '../lib/brand';
 import type { UserPreferences } from '../types';
 
 /**
@@ -42,6 +42,7 @@ const [pendingTips, setPendingTips] = createSignal<boolean>();
 const [loadingTips, setLoadingTips] = createSignal(false);
 let owner: string | undefined;
 let generation = 0;
+let appearanceRevision = 0;
 
 export function dashboardTipsEnabled(prefs: UserPreferences): boolean {
   const { tipsDefault, tipsRevision } = branding();
@@ -59,14 +60,21 @@ export async function loadPreferences(user = owner): Promise<void> {
     owner = user;
     generation++;
     setPendingTips(undefined);
-    setPreferences({ showTips: undefined, tipsDefault: undefined, tipsRevision: undefined });
+    applyPersonalAppearance();
+    setPreferences({ appearance: undefined, showTips: undefined, tipsDefault: undefined, tipsRevision: undefined });
   }
   const current = generation;
+  const revision = ++appearanceRevision;
   setLoadingTips(true);
   try {
     const prefs = await api.getPreferences();
     // Solid merges objects, so explicitly remove overrides absent after a reset.
-    if (current === generation) setPreferences({ showTips: undefined, tipsDefault: undefined, tipsRevision: undefined, ...prefs });
+    if (current !== generation) return;
+    const { appearance, ...rest } = prefs;
+    const fresh = revision === appearanceRevision;
+    if (fresh) applyPersonalAppearance(appearance);
+    setPreferences({ showTips: undefined, tipsDefault: undefined, tipsRevision: undefined, ...rest,
+      ...(fresh ? { appearance } : {}) });
   } catch (err) {
     log?.warn('[Preferences] Failed to load preferences:', err);
   } finally {
@@ -77,11 +85,20 @@ export async function loadPreferences(user = owner): Promise<void> {
 export async function updateUserPreferences(prefs: Partial<UserPreferences>): Promise<void> {
   if (!api || !setPreferences) return;
   const current = generation;
+  const editingAppearance = prefs.appearance !== undefined;
   const editingTips = prefs.showTips !== undefined;
   if (editingTips) setPendingTips(prefs.showTips);
   try {
     const updated = { ...await api.updatePreferences(prefs) };
     if (current !== generation) return;
+    if (editingAppearance) {
+      if (!updated.appearance) throw new Error('Appearance not saved');
+      appearanceRevision++;
+      applyPersonalAppearance(updated.appearance);
+      setPreferences({ appearance: updated.appearance });
+      return;
+    }
+    delete updated.appearance;
     if (editingTips) {
       if (updated.showTips !== prefs.showTips || updated.tipsRevision === undefined) throw new Error('Tips choice not saved');
       // A late tips-only reply must not overwrite a newer general preference save.
@@ -98,7 +115,7 @@ export async function updateUserPreferences(prefs: Partial<UserPreferences>): Pr
     setPreferences(updated);
   } catch (err) {
     log?.warn('[Preferences] Failed to update preferences:', err);
-    if (editingTips && current === generation) throw err;
+    if ((editingTips || editingAppearance) && current === generation) throw err;
   } finally {
     if (editingTips && current === generation) setPendingTips(undefined);
   }

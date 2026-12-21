@@ -4449,9 +4449,9 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         }
         controls.insertAdjacentHTML('beforeend',
           '<div class="configure-step"><div class="email-input-row"><button class="button" data-size="sm" data-variant="secondary"><span class="button-content">Add</span></button></div></div>'
-          + '<div class="settings-panel open"><div class="accent-color-row"><button class="button" data-size="sm" data-variant="ghost"><span class="button-content">Reset</span></button></div></div>');
+          + '<div class="settings-panel open"><div class="settings-appearance"><button class="button" data-size="sm" data-variant="ghost"><span class="button-content">Reset to admin defaults</span></button></div></div>');
         const add = controls.querySelector('.email-input-row button');
-        const reset = controls.querySelector('.accent-color-row button');
+        const reset = controls.querySelector('.settings-appearance button');
         for (const control of controls.querySelectorAll('button, a')) control.style.transition = 'none';
         for (const scale of [90, 80, 100, 110, 120]) {
           if (scale !== 90) doc.documentElement.dataset.brandScale = String(scale);

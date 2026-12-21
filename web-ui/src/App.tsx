@@ -1,10 +1,11 @@
-import { Component, onMount, onCleanup, createSignal, Show, ErrorBoundary, lazy, type JSX } from 'solid-js';
+import { Component, createEffect, on, onMount, onCleanup, createSignal, Show, ErrorBoundary, lazy, type JSX } from 'solid-js';
 import type { SubscriptionTier } from './types';
 import { Router, Route, Navigate, useLocation, useNavigate } from '@solidjs/router';
 import Layout from './components/Layout';
 import SetupWizard from './components/setup/SetupWizard';
 import { getUser, getSetupStatus, getAuthProviders, getOnboardingConfig, getAuthStatus } from './api/client';
 import { ApiError, redirectExpiredSession } from './api/fetch-helper';
+import { branding } from './lib/brand';
 import { sessionStore } from './stores/session';
 import { storageStore } from './stores/storage';
 import { terminalStore } from './stores/terminal';
@@ -384,9 +385,13 @@ export const SubscribeGuard: Component = () => {
   );
 };
 
-const AdministrationShell: Component<{ children?: JSX.Element }> = (props) => (
-  <SetupGuard><AdministrationLayout>{props.children}</AdministrationLayout></SetupGuard>
-);
+const AdministrationShell: Component<{ children?: JSX.Element }> = (props) => {
+  // Administration does not mount Layout, including when a policy is re-enabled here.
+  createEffect(on(() => branding().allowPersonalOverrides, enabled => {
+    if (enabled) void sessionStore.loadPreferences();
+  }));
+  return <SetupGuard><AdministrationLayout>{props.children}</AdministrationLayout></SetupGuard>;
+};
 
 const AdministrationUsers: Component = () => (
   <UserManagement onBack={() => { window.location.href = '/admin'; }} />

@@ -480,9 +480,9 @@ Switch to Code and back, then lock and unlock the screen. Verify that the existi
 
 For [REQ-AGENT-288 AC6](../../sdd/spec/agents.md#req-agent-288-codeflare-chat-theme), check that the Vibe prompt outline matches the active Codeflare accent before focusing the prompt, while focused, and after blurring it. Change the accent without reopening Chat and repeat. In chat and shell modes, the outline stays 2 CSS px in all three states; the editor surface indicates focus without resizing it. Confirm that the surface retains its shell tint before, during, and after focus. Compare the attachment button bounds with the baseline at the same viewport and composer state. The bounds stay unchanged, and the accent stays continuous along the shared bottom and right edges. Open the attachment menu to confirm the button still works.
 
-Open Settings from the workspace. In Appearance, focus **Accent color** and press Escape. Settings should close and return focus to the opener. In an expanded API key field, Escape closes the inline editor first ([REQ-AGENT-019 AC6](../../sdd/spec/agents.md#req-agent-019-branded-settings-ui)).
+With personal overrides enabled, open Settings from the workspace. In Appearance, focus **Accent color** and press Escape. Settings should close and return focus to the opener. In an expanded API key field, Escape closes the inline editor first ([REQ-AGENT-019 AC6](../../sdd/spec/agents.md#req-agent-019-branded-settings-ui)).
 
-For [REQ-AGENT-019 AC3](../../sdd/spec/agents.md#req-agent-019-branded-settings-ui), confirm the fresh-browser accent is `#00BAFF`. Save a custom accent and reload to verify it persists. Choose **Reset** in Appearance and confirm the accent returns to `#00BAFF`.
+For [REQ-AGENT-019 AC3](../../sdd/spec/agents.md#req-agent-019-branded-settings-ui), change color, font and UI scale. Compare the same account on another device and a different account in the same browser. Disable overrides and reload: all three controls and Reset disappear, but tips and button labels remain. Re-enable, reload and choose **Reset to admin defaults**. Verify that subsequent changes to admin defaults apply.
 
 In a clean browser profile, check that **Show pointer splash animation** starts on below **Show tips on dashboard**. Compare their switch and help text styling ([REQ-AGENT-019 AC5](../../sdd/spec/agents.md#req-agent-019-branded-settings-ui)).
 
@@ -726,7 +726,7 @@ At 375px, verify Settings is reachable and the groups retain the one-slot gap. C
 
 ### Application startup acceptance
 
-Check [application startup](../../sdd/spec/authentication.md#req-auth-029-application-startup-wordmark) on a narrow phone and desktop. Reload with a managed accent, a saved personal accent and default settings. The dark canvas should reflect that color before the account loads.
+Check [application startup](../../sdd/spec/authentication.md#req-auth-029-application-startup-wordmark) on a narrow phone and desktop. Reload with a managed accent, a saved personal accent and default settings. Before the account loads, expect the deployment color or default blue. Only enabled account choices should apply after authentication.
 
 With [Branding and Domain](configuration.md#branding-and-domain) set, compare an installed launch with a normal tab. On slow standalone startup look for the uploaded icon above the configured title. A normal tab shows just the title. Check that long titles fit. Native splash layout and refresh are OS-controlled.
 

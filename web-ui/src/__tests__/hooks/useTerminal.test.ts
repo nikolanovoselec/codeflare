@@ -2029,6 +2029,31 @@ describe('useTerminal hook', () => {
       }
     });
 
+    it('refits a retained terminal after font and scale changes without re-opening it', async () => {
+      const root = document.documentElement;
+      const pane = createRoot(dispose => {
+        const terminal = useTerminal(defaultProps);
+        terminal.containerRef(containerEl);
+        return { terminal, dispose };
+      });
+      try {
+        const original = pane.terminal.terminal()!;
+        root.dataset.brandFont = 'geist-mono';
+        root.dataset.brandScale = '110';
+        await vi.waitFor(() => expect(original.options.fontFamily).toContain('Brand Geist Mono'));
+        expect(original.options.fontSize).toBe(15.4);
+        root.dataset.brandFont = 'georgia';
+        delete root.dataset.brandScale;
+        await vi.waitFor(() => expect(original.options.fontFamily).toContain('JetBrains Mono'));
+        expect(original.options.fontSize).toBe(12.6);
+        expect(pane.terminal.terminal()).toBe(original);
+      } finally {
+        pane.dispose();
+        delete root.dataset.brandFont;
+        delete root.dataset.brandScale;
+      }
+    });
+
     it('initializeTerminal creates Terminal with correct options', async () => {
       const { Terminal } = await import('@xterm/xterm');
 

@@ -649,19 +649,38 @@ export function useTerminal(props: UseTerminalOptions, transparentBase = false):
       sendHerdrTouchTap,
     );
 
-    // Font loading fix
-    if (document.fonts) {
-      const currentFont = t.options.fontFamily;
-      document.fonts.ready.then(() => {
-        if (canFitVisiblePane() && term?.element && currentFont) {
-          const wasBottom = isAtBottom(term);
-          term.options.fontFamily = currentFont;
-          fitAddon?.fit();
-          if (wasBottom) scrollBufferToBottom(term);
-          else resyncViewportScrollState(term);
-        }
-      });
+    // Re-measure retained panes after an account choice, including the case
+    // where a previous web font finishes loading after a newer selection.
+    const refitFont = (family: string, size: number, changed: boolean) => {
+      if (disposed || t.options.fontFamily !== family || t.options.fontSize !== size || !canFitVisiblePane()) return;
+      const wasBottom = isAtBottom(t);
+      t.options.fontFamily = family;
+      fa.fit();
+      if (wasBottom) scrollBufferToBottom(t);
+      else resyncViewportScrollState(t);
+      if (changed) {
+        setDimensions({ cols: t.cols, rows: t.rows });
+        if (canConnect()) terminalStore.resize(props.sessionId, props.terminalId, t.cols, t.rows);
+      }
+    };
+    const fonts = document.fonts;
+    const initialFamily = t.options.fontFamily;
+    const initialSize = t.options.fontSize;
+    if (fonts && initialFamily && initialSize) {
+      void fonts.ready.then(() => refitFont(initialFamily, initialSize, false));
     }
+    const observer = new MutationObserver(() => {
+      const family = terminalFontFamily(document.documentElement.dataset.brandFont);
+      const size = 14 * readUiScale() / 100;
+      if (family === t.options.fontFamily && size === t.options.fontSize) return;
+      t.options.fontFamily = family;
+      t.options.fontSize = size;
+      const refit = () => refitFont(family, size, true);
+      if (fonts?.load) void fonts.load(`${size}px ${family}`).then(refit, refit);
+      else refit();
+    });
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-brand-font', 'data-brand-scale'] });
+    onCleanup(() => observer.disconnect());
   });
 
   // xterm 6.0.0 moved scrolling from .xterm-viewport (native overflow) to
