@@ -76,7 +76,9 @@ Example: if fix #34 must ship with release #32, update #32 with `addBlockedBy: [
 
 ## Changes during execution
 
-While tasks are active, create a Todo immediately for each new requested outcome, even a one-line fix. For corrections, read the matching task with `todo get`. Edit that ID only while Validator is paused. If locked, record the correction as a follow-up without weakening the original task. Apply verified questionnaire answers, automatic or manual, without reconfirming. Keep automatic provenance. Continue the current task unless the user changes priority. Do not restart unrelated work.
+Track the requested work, not the message. “Why did CI fail?” needs an answer, not a Todo. “Explain the failure and fix it” adds only the fix. “Investigate the intermittent failure” is a task. During active work, record each new deliverable immediately, even a one-line fix.
+
+For corrections, read the matching task with `todo get`. Edit that ID only while Validator is paused. If locked, add a follow-up only for changed work, not a clarification of the existing scope. Apply verified questionnaire answers, automatic or manual, without reconfirming. Keep automatic provenance. Continue the current task unless the user changes priority. Do not restart unrelated work.
 
 For “execute all open tasks”, use `todo list` at handoffs and before finishing. Include additions and reopened work. Respect scope, dependencies and stops. After acceptance, use a follow-up task for changes.
 

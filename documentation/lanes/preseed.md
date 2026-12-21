@@ -633,8 +633,7 @@ authority, latest-stable dependency selection, and current-task continuity
 
 Before declaring implementation blocked, it separates the required outcome and hard constraints from the chosen mechanism. On a platform limit or recurring failure, it checks why the design exists and takes a smaller in-scope path only if it achieves the same outcome under the same hard constraints ([REQ-AGENT-065 AC6](../../sdd/spec/agents.md#req-agent-065-engineering-constitution-preseeded-to-all-agents)).
 
-During active work, it immediately records new requests as tasks for the next authorized push and review unless the user directs otherwise. It finishes and verifies the active task before acting
-on unrelated input unless the user stops, pauses, or reprioritizes it. The current user controls
+During active work, it tracks requested implementation, investigations and deliverables, not each message. Questions, status requests, coordination and list maintenance need no new task. For “explain and fix,” only the fix gets a task. It finishes and verifies the active task before unrelated work unless the user stops, pauses or reprioritizes it. The current user controls
 scope, sequencing, implementation choices, and workflows for their project or product.
 Their latest clear instruction overrides conflicting defaults; `override` for a named action
 executes immediately without confirmation or process delay. Security, privacy, authorization,
@@ -876,7 +875,7 @@ provides `/debug`, `/deploy`, and `/brainstorm`; `review-enforcement.ts` and
 `review-helpers.ts` implement session-scoped PR-boundary review reminders and
 transcript correlation; `startup-header.ts` delegates the installed Open TUI through
 terminal-only and width-safe public API boundaries. The `local-statusline.ts` extension
-publishes repository/branch only without replacing the native footer or duplicating native context/model/effort. Entrypoint enforces the [approved Open TUI preferences](../references/pi-packages.md#native-terminal-ui) on every startup after home restore; the adapter only validates configuration before activation.
+publishes the repository label and [workflow statuses](../references/pi-packages.md#native-terminal-ui) without replacing the footer or duplicating native context, model or effort. Entrypoint enforces the [approved Open TUI preferences](../references/pi-packages.md#native-terminal-ui) on every startup after home restore; the adapter only validates configuration before activation.
 Both UI sources remain in default and advanced modes. Compatible image/compiler,
 signed curation publication and runtime activation are verified separately.
 

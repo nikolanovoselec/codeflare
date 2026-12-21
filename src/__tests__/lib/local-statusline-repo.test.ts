@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -89,13 +90,17 @@ function producer({ cwd = root, sessionCwd = cwd, mode = 'tui', usage }: {
     },
       setFooter() { throw new Error('the status producer must not replace the native footer'); } },
   };
-  localStatuslineExtension({ getThinkingLevel: () => effort,
+  const events = new EventEmitter();
+  localStatuslineExtension({ events, getThinkingLevel: () => effort,
     on(event: string, handler: any) { handlers.set(event, [...(handlers.get(event) ?? []), handler]); return () => {}; },
   } as any);
   async function emit(type: string, extra = {}, context = ctx) {
     for (const handler of handlers.get(type) ?? []) await handler({ type, ...extra }, context);
   }
-  return { ctx, statuses, updates, emit, effort(value: string) { effort = value; },
+  function workflow(name: string, state: string, session = ctx.sessionManager) {
+    events.emit(`codeflare:workflow:${name}`, { session, state });
+  }
+  return { ctx, statuses, updates, emit, workflow, effort(value: string) { effort = value; },
     text: () => statuses.get('codeflare-session') ?? '' };
 }
 
@@ -222,9 +227,55 @@ describe('REQ-AGENT-056: compact public status producer', () => {
     expect(f.statuses.get('review')).toBe('Review retained');
   });
 
-  it('does not publish repository status in RPC sessions', async () => {
+  it('REQ-AGENT-056 AC8: shows active and paused workflows without timers alongside Goal', async () => {
+    const f = producer();
+    f.statuses.set('goal', 'goal - active 16h 31m');
+    // Workflow extensions can report before or after the footer starts.
+    f.workflow('loop', 'paused');
+    await f.emit('session_start');
+    f.workflow('validator', 'paused');
+    expect([...f.statuses.values()]).toEqual(['Review retained', 'goal - active 16h 31m', 'loop - paused', 'validator - paused']);
+    f.workflow('loop', 'enabled');
+    f.workflow('validator', 'enabled');
+    await vi.advanceTimersByTimeAsync(60000);
+    expect([...f.statuses.values()]).toEqual(['Review retained', 'goal - active 16h 31m', 'loop - active', 'validator - active']);
+    f.workflow('loop', 'paused');
+    expect([...f.statuses.values()]).toEqual(['Review retained', 'goal - active 16h 31m', 'loop - paused', 'validator - active']);
+    f.workflow('validator', 'paused');
+    expect([...f.statuses.values()]).toEqual(['Review retained', 'goal - active 16h 31m', 'loop - paused', 'validator - paused']);
+    await f.emit('session_shutdown');
+    expect([...f.statuses.values()]).toEqual(['Review retained', 'goal - active 16h 31m']);
+  });
+
+  it.each(['loop', 'validator'])('REQ-AGENT-056 AC8: %s belongs only to the current terminal session', async name => {
+    const f = producer();
+    await f.emit('session_start');
+    f.workflow(name, 'enabled');
+    expect([...f.statuses.values()]).toContain(`${name} - active`);
+    f.workflow(name, 'unavailable');
+    expect([...f.statuses.values()]).toEqual(['Review retained']);
+    f.workflow(name, 'enabled');
+    const replacement = { ...f.ctx, sessionManager: { getCwd: () => root } };
+    await f.emit('session_start', {}, replacement);
+    f.workflow(name, 'enabled');
+    expect([...f.statuses.values()]).toEqual(['Review retained']);
+    f.workflow(name, 'enabled', replacement.sessionManager);
+    expect([...f.statuses.values()]).toContain(`${name} - active`);
+    await f.emit('session_shutdown', { reason: 'reload' }, replacement);
+    f.workflow(name, 'paused', replacement.sessionManager);
+    await f.emit('session_start', { reason: 'reload' }, replacement);
+    expect([...f.statuses.values()]).toContain(`${name} - paused`);
+    await f.emit('session_shutdown', {}, replacement);
+    f.workflow(name, 'enabled', replacement.sessionManager);
+    expect([...f.statuses.values()]).toEqual(['Review retained']);
+  });
+
+  it('does not publish terminal statuses in RPC sessions', async () => {
     const f = producer({ cwd: repository('rpc'), mode: 'rpc' });
     await f.emit('session_start');
+    f.workflow('loop', 'enabled');
+    f.workflow('validator', 'enabled');
+    expect([...f.statuses.values()]).toEqual(['Review retained']);
     await f.emit('resources_discover');
     await f.emit('tool_execution_end');
     await vi.advanceTimersByTimeAsync(15000);

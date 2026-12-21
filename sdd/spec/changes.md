@@ -6,6 +6,10 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-21
 
+- REQ-AGENT-200 AC1 and REQ-AGENT-348 AC2: Track requested work, not conversation. In mixed requests, create tasks only for independent deliverables.
+
+- REQ-AGENT-056 AC8 and REQ-AGENT-267 AC1: Group Goal, Loop and Validator before MCP, separate from the repository label. Loop and Validator show active or paused without timers.
+
 - REQ-AGENT-271 AC6: Favor the interactive Pi input thread over workspace processes without passing that priority to children.
 
 - REQ-AGENT-104 AC3: Keep related acceptance fixes on the current delivery head and PR, including `develop` during promotion.

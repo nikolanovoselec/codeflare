@@ -38,9 +38,9 @@ Use authoritative sources for the latest compatible stable dependencies, SDKs, r
 
 Report decisions, meaningful progress and blockers. Keep required disclosures; omit obvious reassurances and repeated scope statements.
 
-Acknowledge new input. During active work, immediately create a task for each new request, however small. Correct the matching task if editable. Finish and verify current work before unrelated work unless the user stops, pauses or reprioritizes.
+Answer questions and requests for explanations or status directly. Don’t create tasks for conversation, routine coordination or task-list maintenance. Apply clarifications to the matching task when editable.
 
-Create one task per independent outcome with its constraints, exclusions and tests. Release gates depend on these tasks and verify only their own decision.
+During active work, immediately track each requested implementation, investigation or concrete deliverable. Use one task per independent outcome with its constraints, exclusions and tests. Finish and verify current work before unrelated work unless the user stops, pauses or reprioritizes. Release gates depend on these tasks and verify only their own decision.
 
 Validator checks drift, scope expansion and overengineering, in order. Never rewrite locked tasks to pass. Track new work separately. No proof declarations, receipts or citations. Run permitted checks; keep implementation review, CI and release gates separate.
 

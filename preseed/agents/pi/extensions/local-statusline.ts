@@ -14,6 +14,7 @@ type ExtensionContext = {
 };
 
 type ExtensionAPI = {
+  events: { on(channel: string, handler: (data: unknown) => void): void };
   on(event: string, handler: (event: unknown, ctx: ExtensionContext) => void): void;
 };
 
@@ -86,6 +87,24 @@ type StatusSession = {
 export default function (pi: ExtensionAPI) {
   let current: StatusSession | undefined;
 
+  // A workflow's session_start handler may run before the footer's.
+  const workflows = new WeakMap<object, Map<string, string>>();
+  for (const name of ["loop", "validator"]) {
+    // Open TUI sorts by status key. Group these after Goal without changing the labels.
+    const key = `goal-${name}`;
+    pi.events.on(`codeflare:workflow:${name}`, (data) => {
+      const { session, state } = (data ?? {}) as { session?: unknown; state?: string };
+      if (!session || typeof session !== "object") return;
+      const label = state === "enabled" ? `${name} - active` : state === "paused" ? `${name} - paused` : undefined;
+      const labels = workflows.get(session) ?? new Map<string, string>();
+      if (labels.get(key) === label) return;
+      if (label) labels.set(key, label);
+      else labels.delete(key);
+      workflows.set(session, labels);
+      if (current?.context.sessionManager === session) current.context.ui.setStatus(key, label);
+    });
+  }
+
   async function refreshStatus(session: StatusSession): Promise<void> {
     if (session.checking) {
       session.pending = true;
@@ -117,6 +136,9 @@ export default function (pi: ExtensionAPI) {
     clearInterval(session.interval);
     session.controller.abort();
     if (session.label !== undefined) session.context.ui.setStatus("codeflare-session", undefined);
+    const { sessionManager, ui } = session.context;
+    workflows.get(sessionManager)?.forEach((_, key) => ui.setStatus(key, undefined));
+    workflows.delete(sessionManager);
   }
 
   pi.on("session_start", (_event, ctx) => {
@@ -126,6 +148,7 @@ export default function (pi: ExtensionAPI) {
       context: ctx, controller: new AbortController(), checking: false, pending: false,
     };
     current = session;
+    workflows.get(ctx.sessionManager)?.forEach((label, key) => ctx.ui.setStatus(key, label));
     void refreshStatus(session);
     session.interval = setInterval(() => void refreshStatus(session), FALLBACK_INTERVAL_MS);
     session.interval.unref?.();
