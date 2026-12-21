@@ -2056,11 +2056,14 @@ describe('useTerminal hook', () => {
           ...custom, background: transparent ? '#00000000' : custom.background, cursor: 'transparent', cursorAccent: 'transparent',
         }));
         cursor('h');
+        const shownCursor = original.options.theme?.cursor;
+        expect(shownCursor).toMatch(/^#[\da-f]{6}$/i);
         expect(original.options.theme?.cursorAccent).toBe(custom.background);
         palette.cssText = '';
         style.removeProperty('--accent-hue');
         await vi.waitFor(() => expect(original.options.theme).toMatchObject({
-          ...defaults, background: transparent ? '#00000000' : defaults.background, cursorAccent: defaults.background,
+          ...defaults, background: transparent ? '#00000000' : defaults.background,
+          cursor: shownCursor, cursorAccent: defaults.background,
         }));
         expect(pane.terminal.terminal()).toBe(original);
       } finally {
