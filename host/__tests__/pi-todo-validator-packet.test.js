@@ -75,6 +75,18 @@ test('REQ-AGENT-347 AC3: exclude unsafe text, failed edits and shell output', as
   await h.settle(0, true);
 });
 
+for (const kind of ['read', 'edit']) {
+  test(`REQ-AGENT-347 AC3: a focused ${kind} cannot expose a value below its sensitive label`, async t => {
+    const h = await plain(t);
+    await h.file('settings.ts', 'const password =\n  "SYNTHETIC_VALUE";', kind, 2);
+    await h.call(done);
+    assert.doesNotMatch(h.requests[0].prompt, /settings\.ts|SYNTHETIC_VALUE/);
+    assert.deepEqual(h.packet(0).operations, [kind]);
+    await h.settle(0, true);
+    assert.equal((await h.list())[0].status, 'completed');
+  });
+}
+
 test('REQ-AGENT-341 AC3: a focused read shows current shell-written work, never tool claims', async t => {
   const h = await plain(t);
   await h.call({ command: 'change layout' }, { output: 'CLAIM_ONLY' });

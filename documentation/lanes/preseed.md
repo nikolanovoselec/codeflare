@@ -154,9 +154,9 @@ Check [live task intake](../../sdd/spec/agents.md#req-agent-348-live-todo-intake
 
 Choose permitted checks for each outcome. Confirm that Validator does not ask for test declarations or hosted receipts, even on a release gate.
 
-1. Enable Validator and Loop. Start `/goal execute all open tasks` with a task that has two deliverables. Let a safe questionnaire choice time out.
-2. Request a replacement for a pending task with Validator active. The agent should stop, identify the unchanged pending ID and ask once for `/validator pause`. Confirm no substitute or false completion. Pause Validator, verify the correction on the same ID and check its dependencies before resuming Validator.
-3. Check that the same ID retains the other deliverable, its checks, unaffected constraints and the choice marked as automatic.
+1. Enable Validator and Loop. Start `/goal execute all open tasks` with one task and a pending dependent. Note the dependent’s ID, checks and constraints. Let a safe questionnaire choice for that ID time out and record its automatic origin.
+2. Request a replacement for that pending ID. The agent should stop, report its unchanged status and ask once for `/validator pause`. Confirm no substitute or false completion.
+3. Pause Validator. Verify the correction on that same ID, including its dependencies, retained checks, unaffected constraints and choice marked as automatic. Resume Validator.
 4. Request a one-line change. Expect a separate ID immediately without interrupting unrelated work.
    - After every addition, check the live list for prerequisites and existing dependents. Affected releases must wait for the new task. Unrelated tasks stay independent.
    - Use `addBlockedBy` alone while Validator is active. Verify the added and existing prerequisites. Try removing an edge or bundling a status change: neither edit should persist.

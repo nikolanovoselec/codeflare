@@ -542,7 +542,8 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       if (nested || calls.length !== 1 || calls[0].id !== callId) return blockTool(ctx, 'Finish Todo work first, then call goal_complete alone.');
     },
     todo(details?: Snapshot & { error?: string }) {
-      if (enabled || results.size) changed();
+      // A paused reset can recycle IDs before any checkpoint has a verdict.
+      if (enabled || results.size || (details?.action === 'clear' && !details.error)) changed();
       if (!enabled || !details || details.error || !Array.isArray(details.tasks)) return;
       const { action, params } = details;
       if (action === 'update' && params?.status === 'in_progress') lastStarted = params.id;

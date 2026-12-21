@@ -223,6 +223,8 @@ export function buildPacket(cwd: string, task: Task, attempt: string, locations:
       if (!file) continue;
       remaining -= Buffer.byteLength(file.text);
       hash.update(JSON.stringify([path, identity, file.mode])).update(file.text);
+      // A focused excerpt can start below a sensitive assignment's label.
+      if (!safeText(file.text)) continue;
       for (const item of items) {
         const text = excerpt(file.text, item);
         if (!text.trim() || !safeText(text)) continue;

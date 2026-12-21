@@ -114,6 +114,30 @@ test('REQ-AGENT-353 AC2: a mixed list can be cleared after Validator pauses with
   assert.deepEqual(await h.list(), []);
 });
 
+test('REQ-AGENT-353 AC2: a paused full reset discards activity before identical ID reuse', async t => {
+  const h = await fixture(t);
+  const task = { action: 'create', subject: 'Check the layout' };
+  const start = { ...done, status: 'in_progress' };
+  await h.control('resume');
+  await h.call(task);
+  await h.call(start);
+  await h.call({ command: check });
+  await h.control('pause');
+  await h.call({ action: 'clear' });
+  await h.call(task);
+  await h.call(start);
+  await h.control('resume');
+  await h.call(done);
+  assert.equal((await h.list())[0].status, 'in_progress');
+  assert.match(h.notices.at(-1), /no usable local work/i);
+  await h.call({ command: check });
+  await denied(h, { action: 'clear' });
+  await h.call(done);
+  assert.deepEqual(h.packet(0).operations, ['shell']);
+  await h.settle(0, true);
+  assert.equal((await h.list())[0].status, 'completed');
+});
+
 test('REQ-AGENT-353 AC2: cleanup permits accepted and unrelated completions, not unresolved work', async t => {
   const h = await fixture(t);
   await h.call(create);

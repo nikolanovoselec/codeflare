@@ -6,7 +6,9 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-21
 
-- REQ-AGENT-272 AC3: Install Classic’s prompt counter on the CLI main thread only. Code Mode workers inherit the preload but have no CLI script path.
+- REQ-AGENT-347 AC3 and REQ-AGENT-353 AC2: Screen files before sampling focused lines and discard prior activity on full reset, even when the new task reuses the same ID and definition.
+
+- REQ-AGENT-339 AC3: Install Classic’s prompt counter on the CLI main thread only. Code Mode workers inherit the preload but have no CLI script path.
 
 - REQ-AGENT-353 AC2: Distinguish an explicit all-task reset with Validator off from completed-only cleanup and active Validator restrictions.
 
@@ -16,11 +18,11 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 - REQ-AGENT-297 AC4: Keep a newly opened Vibe question visible and its draft intact when an older answer receipt or a streaming status omits the dialog list.
 
-- REQ-AGENT-327 AC3: Keep the Vibe questionnaire’s accent as thin as the user message edge when choosing or typing an answer.
+- REQ-AGENT-327 AC3 and AC6: Match the user-message accent through the switch to text input. Keep question and choice styling distinct.
 
 - REQ-AGENT-200 AC1 and REQ-AGENT-348 AC2: Track requested work, not conversation. In mixed requests, create tasks only for independent deliverables.
 
-- REQ-AGENT-056 AC8 and REQ-AGENT-267 AC1: Group Goal, Loop and Validator before MCP, separate from the repository label. Loop and Validator show active or paused without timers.
+- REQ-AGENT-359 and REQ-AGENT-267 AC1: Group Goal, Loop and Validator before MCP, separate from the repository label. Loop and Validator show active or paused without timers.
 
 - REQ-AGENT-271 AC6: Favor the interactive Pi input thread over workspace processes without passing that priority to children.
 
@@ -28,7 +30,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 - REQ-MEM-002 AC7: Avoid parsing history twice in one Vault completion callback. Read fresh history on the next event.
 
-- REQ-TERM-054 AC3–4: Set the Classic Codeflare prompt and tool fills to 30% transparency (70% opacity). Preserve foreground colors, accent updates and theme selection.
+- REQ-TERM-054 AC3–4: Set the Classic Codeflare prompt and tool fills to 30% transparency (70% opacity). Keep foregrounds opaque and the base clear. Preserve accent updates and theme selection.
 
 - REQ-AGENT-356 AC2: Preserve observed activity when the checkout prevents excerpt collection, including across compaction.
 
@@ -61,8 +63,6 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 - REQ-AGENT-341, 344, 347–349, 351–353 and 356: Replace the evidence review with a bounded intent check for drift, scope expansion and overengineering. Keep task locks and native session safeguards. Leave correctness and delivery to their existing gates.
 
 - REQ-AGENT-348: Separate independently reviewable outcomes before creating tasks. A release gate checks its own decision after its prerequisites pass.
-
-- REQ-TERM-054 AC3–4: Make the Codeflare Classic prompt and tool backgrounds 50% transparent. Keep the text solid and the terminal base clear.
 
 - REQ-STOR-014 AC3 and AC5: Back off through repeated cache throttling without replaying uploads. Return complete storage totals when KV throttles the cache fill, without writing an outdated scan later.
 
