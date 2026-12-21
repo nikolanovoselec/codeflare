@@ -148,7 +148,9 @@ Check [activation](../../sdd/spec/agents.md#req-agent-341-optional-todo-validati
 11. In Terminal, repeat steps 3 through 7, skipping the Vibe count. Check that the same three outcomes appear once each with the expected task details and reasons.
 12. Record the image revision, seed identity, mode and observed outcomes for each surface. Mark any unobserved verdict **not exercised**. Do not retain prompts, proof contents or private session files in deployment receipts.
 
-Check [Todo cleanup](../../sdd/spec/agents.md#req-agent-353-active-validator-task-management) with completed and pending tasks in a disposable session. With Validator active, **delete all tasks** must leave the mixed list intact. Pause Validator. **Delete completed tasks** must preserve pending work. **Delete all tasks** should now clear the entire list in one operation. Verify the empty list without completing any pending task.
+Check [Todo cleanup](../../sdd/spec/agents.md#req-agent-353-active-validator-task-management) only in an authorized disposable session. With Validator active, prepare a pending task and two eligible completions. **Delete all tasks** must leave the list intact. Request deletion of the pending ID and one completion. Verify the agent rechecks the list, removes only the selected completion and reports the pending ID with Validator’s reason.
+
+In a fresh disposable session with Validator paused, prepare two completions and a pending task. For **delete completed tasks**, verify that the two native `delete` calls appear in one group and only the pending ID remains. Then **delete all tasks** must empty the list in one reset without completing that task.
 
 Check [live task intake](../../sdd/spec/agents.md#req-agent-348-live-todo-intake-during-execution) separately in an authorized disposable session:
 
@@ -1374,6 +1376,8 @@ Graphify extraction topology can change without changing the query wire format: 
 [Graphify 0.9.124](https://github.com/Graphify-Labs/graphify/releases/tag/v0.9.124) advances the AST cache schema from 59 to 60 and adds extraction for supported GitHub Actions `run:` steps. A separately authorized refresh may change edges or counts; the upgrade itself does not authorize cache clearing or graph rewriting. <!-- @impl: preseed/agents/pi/skills/graphify/references/compatibility.md::Graphify 0.9.124 compatibility -->
 
 [Graphify 0.9.131](https://github.com/Graphify-Labs/graphify/releases/tag/v0.9.131) advances the AST cache schema from 67 to 68. The next explicitly authorized refresh may change Objective-C, Kotlin, Java and C++ edges. Do not clear caches or rebuild graphs just to adopt the pin.
+
+[Graphify 0.9.132](https://github.com/Graphify-Labs/graphify/releases/tag/v0.9.132) advances the AST cache schema from 68 to 70. The next authorized refresh may re-extract Go, Kotlin, PHP, Python and Markdown. Do not clear caches or rebuild just for the upgrade. See the [compatibility notes](../../preseed/agents/pi/skills/graphify/references/compatibility.md#graphify-09132-compatibility) for query ranking, hub filtering and partial extraction.
 
 ### Search without graph probes ([REQ-AGENT-091](../../sdd/spec/agents.md#req-agent-091-advanced-session-graph-first-runtime-reminders))
 

@@ -7,7 +7,7 @@
     "bun": "1.4.5",
     "chrome-devtools-mcp": "1.16.0",
     "consult-llm-mcp": "2.13.4",
-    "context-mode": "2.2.17",
+    "context-mode": "2.2.20",
     "esbuild": "0.28.2",
     "opencode-ai": "1.19.6",
     "vitest": "5.1.2"
@@ -21,12 +21,12 @@
   "overrides": {
     "cross-spawn": "7.1.2",
     "minimatch": "11.0.10",
-    "@hono/node-server": "2.1.11",
+    "@hono/node-server": "2.1.12",
     "@modelcontextprotocol/sdk": "1.32.2",
     "body-parser": "2.4.0",
     "brace-expansion": "5.1.4",
     "fast-uri": "3.1.9",
-    "hono": "^4.13.26",
+    "hono": "^4.13.27",
     "ip-address": "10.7.7",
     "protobufjs": "7.6.6",
     "semver@7.8.5": "7.8.6",
