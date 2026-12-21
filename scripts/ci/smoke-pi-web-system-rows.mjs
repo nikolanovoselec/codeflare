@@ -6991,6 +6991,20 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
             && heading.includes(${JSON.stringify(multiInstruction)}) === ${kind === 'multi'}
             && !heading.includes(${JSON.stringify(localizedSuffix)}) && Boolean((${openCard})?.querySelector('.dialog-footer .countdown'));
         })()`), Boolean);
+        if (kind === 'custom') {
+          const field = `(${openCard})?.querySelector('input[name="dialog-answer"]')`;
+          await page(`(() => {
+            const input = ${field};
+            input.focus();
+            input.value = 'Amber';
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+          })()`);
+          const status = { ...questionnaireFixtureStatus(), isStreaming: true, pendingDialogs: undefined };
+          sendFrame('status.update', seq++, { status });
+          await until('the streaming update reaches the open question', () => page(`(${dialogs}).host.status?.isStreaming`), Boolean);
+          assert.equal(await page(`(${field})?.value === 'Amber' && (${openCard}).activeElement === (${field})`), true,
+            'A transient status without dialogs must not discard the focused draft');
+        }
         sendFrame('dialog.closed', seq++, { dialogId: dialog.dialogId, reason: 'cancelled', codeflareBrowserCancelled: true });
         await until('the managed ' + kind + ' dialog closes', () => page(`!(${openCard}) && !(${dialogs}).querySelector('.closed-dialog-card')`), Boolean);
       }

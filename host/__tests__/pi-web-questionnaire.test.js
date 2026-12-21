@@ -438,6 +438,44 @@ if (bundle) test('REQ-AGENT-297 AC6: compare stock renderer inputs with grouped 
   t.diagnostic(`v5 standalone tool frame: ${stockTool[0].role}; nested entries without/with daemon: 0/1; grouped summaries live/reopened: ${before.length}/${inspect(replay).length}`);
 });
 
+test('REQ-AGENT-297 AC4: late answer receipts and live status gaps keep the successor question open', () => {
+  const status = { sessionId: 'rain', isStreaming: true };
+  const mount = (dialog, embedded = true) => clientFragment([
+    'new class {',
+    'state={selectedSession:{id:"rain"},pendingDialogs:[dialog]};getState(){return this.state}',
+    'setState(patch){Object.assign(this.state,patch)}',
+    'receipt(e){let n=e.outcome;this.applyStatus(e.sessionStatus)}',
+    'live(status){this.pendingStatusBySession=new Map([[status.sessionId,status]]);let e=Array.from(this.pendingStatusBySession.values());this.pendingStatusBySession.clear();for(let t of e)this.applyStatus(t)}',
+    'applyStatus(e){let t=this.getState(),n=t.selectedSession?.id===e.sessionId;this.setState({status:n?e:t.status,...n?{pendingDialogs:e.pendingDialogs??[]}:{}})}',
+    '}',
+  ].join('\n'), { dialog, location: { pathname: embedded ? '/api/pi-web/fixture/' : '/' } });
+  for (const successor of [input, { ...choice, dialogId: 'next', codeflareQuestionId: 'second' }]) {
+    const view = mount(successor);
+    view.live(status);
+    assert.equal(view.state.pendingDialogs[0], successor, 'an in-flight status must not remove the new control');
+    view.receipt({ outcome: { dialogId: choice.dialogId }, sessionStatus: { ...status, messageCount: 9 } });
+    assert.equal(view.state.pendingDialogs[0], successor, 'the previous HTTP answer must not erase the next question');
+    assert.equal(view.state.status.messageCount, 9);
+    view.applyStatus(status);
+    assert.equal(view.state.pendingDialogs.length, 0, 'a full snapshot reconciles missing dialogs');
+  }
+  for (const view of [mount(input, false), mount({ ...input, codeflareQuestionId: undefined })]) {
+    view.live(status);
+    assert.equal(view.state.pendingDialogs.length, 0);
+  }
+  const view = mount(input);
+  view.live({ ...status, sessionId: 'other' });
+  assert.equal(view.state.pendingDialogs[0], input);
+  view.live({ ...status, pendingDialogs: [choice] });
+  assert.equal(view.state.pendingDialogs[0], choice);
+  view.live({ ...status, isStreaming: false });
+  assert.equal(view.state.pendingDialogs.length, 0, 'turn end clears the question');
+  const closedView = mount(input);
+  closedView.state.pendingDialogs = [];
+  closedView.receipt({ outcome: { dialogId: input.dialogId }, sessionStatus: status });
+  assert.equal(closedView.state.pendingDialogs.length, 0, 'a confirmed close stays closed');
+});
+
 test('REQ-AGENT-297 AC7: HTTP and live closure require boolean Cancel proof; expiry alone defaults', async t => {
   const decode = clientFragment([
     'new class {',

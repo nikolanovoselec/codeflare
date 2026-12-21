@@ -199,7 +199,24 @@ function patchPiWebQuestionnaire(source) {
     'type:`dialog.closed`,dialogId:na(t,`dialogId`,128),reason:n,',
     'dialogId:na(t,`dialogId`,128),reason:n,...r===void 0?{}:{answer:r},askedAt:',
   ];
+  // A queued status or the previous answer's HTTP receipt can arrive after
+  // dialog.opened. An omitted list in those updates is not a dialog.closed.
+  // Leave snapshots, explicit lists and turn completion authoritative.
+  const flush = 'this.pendingStatusBySession.clear();for(let t of e)this.applyStatus(t)';
+  const status = 'applyStatus(e){let t=this.getState(),n=t.selectedSession?.id===e.sessionId';
+  requireReviewedBinding(source, 'let n=e.outcome;if(n!==void 0){let e=this.getState().pendingDialogs.find(');
   return replaceReviewed(source, [
+    [flush, flush.replace('applyStatus(t)', 'applyStatus(t,true)')],
+    ['this.applyStatus(e.sessionStatus)', 'this.applyStatus(e.sessionStatus,n!==void 0)'],
+    [status, `applyStatus(e,transient=false){
+      const current=this.getState();
+      if(transient && ${embedded} && e.isStreaming && e.pendingDialogs===undefined
+          && current.selectedSession?.id===e.sessionId && current.pendingDialogs.length===1){
+        const dialog=current.pendingDialogs[0];
+        if(dialog.codeflareQuestionId && (dialog.kind==='input'||dialog.kind==='select'))
+          e={...e,pendingDialogs:current.pendingDialogs};
+      }
+      let t=current,n=t.selectedSession?.id===e.sessionId`],
     [projector, summary + projector + 'const questionnaire=codeflareQuestionnaireSummary(e);if(questionnaire)return [questionnaire];'],
     [history, 'return codeflareHistoryAnswers(pp(t).filter(e=>e.parts.length>0))'],
     ...cancelDecoders.map(anchor => [anchor, anchor.replace('reason:n,', 'reason:n,' + cancelProof('t'))]),
