@@ -417,6 +417,11 @@ describe('REQ-SETUP-032: independent deployment branding', () => {
     const { app } = createApp({ USAGE_DB: brandingDb });
     for (const fontFamily of [
       'system', 'mono', 'arial', 'georgia', 'inter', 'source-sans-3', 'ibm-plex-sans', 'atkinson-hyperlegible',
+      'atkinson-hyperlegible-mono', 'cascadia-code', 'cascadia-mono', 'geist-mono',
+      'google-sans-code', 'inconsolata', 'intel-one-mono', 'kode-mono',
+      'martian-mono', 'noto-sans-mono', 'red-hat-mono', 'roboto-mono',
+      'source-code-pro', 'spline-sans-mono', 'suse-mono', 'victor-mono',
+      'dm-sans', 'space-grotesk', 'fraunces', 'libre-baskerville',
       'manrope', 'nunito-sans', 'source-serif-4', 'lora', 'ibm-plex-mono', 'fira-code',
     ]) {
       expect(await (await save(app, { fontFamily })).json()).toMatchObject({ fontFamily });

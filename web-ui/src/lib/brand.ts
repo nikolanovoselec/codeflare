@@ -1,5 +1,5 @@
 import { createSignal } from 'solid-js';
-import { brandFonts, defaultUiScale, uiScales } from '../../../src/lib/brand-fonts';
+import { brandFonts, defaultUiScale, monospaceFonts, uiScales } from '../../../src/lib/brand-fonts';
 import type { Branding } from '../api/branding';
 import { applyAccentColor, loadSettings } from './settings';
 
@@ -12,9 +12,9 @@ export function readUiScale() {
 
 // Only fixed-pitch faces can render a terminal grid without clipping wide glyphs.
 export function terminalFontFamily(font: string | undefined): string {
+  const selected = monospaceFonts.find(([id]) => id === font);
   const face = font === 'mono' ? 'monospace'
-    : font === 'ibm-plex-mono' ? "'Brand IBM Plex Mono'"
-    : font === 'fira-code' ? "'Brand Fira Code'" : "'JetBrains Mono'";
+    : selected?.[0] ? `'Brand ${selected[1]}'` : "'JetBrains Mono'";
   return `${face}, 'Fira Code', 'SF Mono', Menlo, Monaco, 'Courier New', 'Noto Color Emoji', 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Sans Symbols 2', 'Segoe UI Symbol', 'Apple Symbols', monospace`;
 }
 

@@ -1998,6 +1998,8 @@ describe('useTerminal hook', () => {
   describe('extracted functions', () => {
     it.each([
       ['mono', 'monospace'], ['ibm-plex-mono', "'Brand IBM Plex Mono'"], ['fira-code', "'Brand Fira Code'"],
+      ['cascadia-code', "'Brand Cascadia Code'"], ['source-code-pro', "'Brand Source Code Pro'"],
+      ['geist-mono', "'Brand Geist Mono'"], ['dm-sans', "'JetBrains Mono'"], ['fraunces', "'JetBrains Mono'"],
       ['inter', "'JetBrains Mono'"], ['georgia', "'JetBrains Mono'"], ['', "'JetBrains Mono'"],
     ])('uses grid-safe Branding fonts for %s', (font, expected) => {
       document.documentElement.dataset.brandFont = font;

@@ -1,28 +1,10 @@
 import { type Component, Show, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
 import { brandColorPattern, brandTitlePattern, getBranding, resetDashboardTips, saveBranding, type Branding, type BrandingPatch } from '../../api/branding';
 import { apiErrorMessage } from '../../api/fetch-helper';
-import { defaultUiScale, uiScales } from '../../../../src/lib/brand-fonts';
+import { defaultUiScale, monospaceFonts, proportionalFonts, uiScales } from '../../../../src/lib/brand-fonts';
 import { applyBranding, branding, terminalFontFamily } from '../../lib/brand';
 import { normalizeBrandIcon } from '../../lib/brand-icon';
 import './BrandingSettings.css';
-
-const fontLabels: Record<Branding['fontFamily'], string> = {
-  '': 'JetBrains Mono (default)',
-  system: 'System UI',
-  arial: 'Arial',
-  georgia: 'Georgia',
-  mono: 'System monospace',
-  inter: 'Inter',
-  'source-sans-3': 'Source Sans 3',
-  'ibm-plex-sans': 'IBM Plex Sans',
-  'atkinson-hyperlegible': 'Atkinson Hyperlegible',
-  manrope: 'Manrope',
-  'nunito-sans': 'Nunito Sans',
-  'source-serif-4': 'Source Serif 4',
-  lora: 'Lora',
-  'ibm-plex-mono': 'IBM Plex Mono',
-  'fira-code': 'Fira Code',
-};
 
 const BrandingSettings: Component = () => {
   const [current, setCurrent] = createSignal<Branding>();
@@ -161,7 +143,12 @@ const BrandingSettings: Component = () => {
           <label for="branding-font">Font</label>
           <select id="branding-font" value={font()} aria-describedby="branding-font-help"
             onChange={event => { edited(); setFont(event.currentTarget.value as Branding['fontFamily']); }}>
-            {Object.entries(fontLabels).map(([id, label]) => <option value={id}>{label}</option>)}
+            <optgroup label="Monospace">
+              {monospaceFonts.map(([id, label]) => <option value={id}>{label}</option>)}
+            </optgroup>
+            <optgroup label="Proportional">
+              {proportionalFonts.map(([id, label]) => <option value={id}>{label}</option>)}
+            </optgroup>
           </select>
           <span id="branding-font-help" class="admin-help-text">Terminal uses your chosen monospace font or JetBrains Mono for proportional fonts.</span>
         </div>

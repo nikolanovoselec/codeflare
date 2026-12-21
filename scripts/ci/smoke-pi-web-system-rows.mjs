@@ -2115,15 +2115,26 @@ async function verifyRows() {
   }
   // FontFaceSet.load returns no faces for a system fallback or missing declaration.
   async function verifyBrandFonts(doc, word, defaultSize) {
-    const families = ['Inter', 'Source Sans 3', 'IBM Plex Sans', 'Atkinson Hyperlegible', 'Manrope',
-      'Nunito Sans', 'Source Serif 4', 'Lora', 'IBM Plex Mono', 'Fira Code'];
-    for (const family of families) {
+    const proportional = ['Inter', 'Source Sans 3', 'IBM Plex Sans', 'Atkinson Hyperlegible', 'Manrope',
+      'Nunito Sans', 'Source Serif 4', 'Lora', 'DM Sans', 'Space Grotesk', 'Fraunces', 'Libre Baskerville'];
+    const monospace = ['IBM Plex Mono', 'Fira Code',
+      'Atkinson Hyperlegible Mono', 'Cascadia Code', 'Cascadia Mono', 'Geist Mono',
+      'Google Sans Code', 'Inconsolata', 'Intel One Mono', 'Kode Mono',
+      'Martian Mono', 'Noto Sans Mono', 'Red Hat Mono', 'Roboto Mono',
+      'Source Code Pro', 'Spline Sans Mono', 'SUSE Mono', 'Victor Mono',
+    ];
+    const context = doc.createElement('canvas').getContext('2d');
+    for (const family of [...proportional, ...monospace]) {
       doc.documentElement.dataset.brandFont = family.toLowerCase().replaceAll(' ', '-');
       const style = doc.defaultView.getComputedStyle(word);
       if (!style.fontFamily.includes(family) || style.fontSize !== defaultSize) throw Error('Wrong loader font: ' + family);
       await Promise.all([400, 600, 700].map(async weight => {
         const faces = await doc.fonts.load(weight + ' ' + defaultSize + ' ' + style.fontFamily, word.textContent);
         if (!faces.some(face => face.family.includes(family) && face.status === 'loaded')) throw Error('Missing font: ' + family);
+        if (monospace.includes(family)) {
+          context.font = weight + ' 16px ' + style.fontFamily;
+          if (context.measureText('iiii').width !== context.measureText('WWWW').width) throw Error('Uneven grid: ' + family);
+        }
       }));
       if (word.scrollWidth > word.clientWidth + 1) throw Error('Clipped loader title: ' + family);
     }

@@ -471,7 +471,7 @@ Switch to Code and back, then lock and unlock the screen. Verify that the existi
 
 1. For [REQ-SETUP-034 AC5](../../sdd/spec/setup.md#req-setup-034-workspace-branding-presentation), record the test deployment’s [branding font](configuration.md#branding-and-domain). With default branding, display `iiii` and `WWWW` on separate lines in a terminal and a VS Code editor. Record each surface’s font family, size and column alignment.
 2. Save Georgia and reload at unchanged zoom. Verify the Dashboard changes family. In both terminal and editor, confirm the family and size match their respective baselines and both lines end at the same column.
-3. Save IBM Plex Mono, Fira Code and System monospace in turn. Reload each time and confirm the selected family in Terminal, fixed columns and an unchanged IDE editor.
+3. Save Cascadia Code, Source Code Pro, IBM Plex Mono, Fira Code and System monospace in turn. Reload each time and confirm the selected family in Terminal, fixed columns and an unchanged IDE editor.
 4. Compare [UI scales](../../sdd/spec/setup.md#req-setup-037-workspace-ui-scale) of 80%, 90%, 100%, 110% and 120% at the same browser zoom. Terminal and Vibe body text should measure 11.2, 12.6, 14, 15.4 and 16.8 CSS px respectively.
 5. At each scale, check typing, wrapping and the last visible row after resizing. Confirm Terminal and Vibe captions match in size and mobile controls remain usable.
 6. Restore the original branding font and scale. Mark any unavailable surface unverified.

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
+import { brandFonts } from '../../src/lib/brand-fonts.ts';
 import { test } from 'node:test';
 import { patchBranding, readBranding, readBrandIcon, readTipsPolicy, resetDashboardTips } from '../../src/lib/branding-storage.ts';
 
@@ -21,6 +22,19 @@ function migrateBranding(sql) {
   sql.exec(readFileSync(new URL('../../migrations/usage/0013_dashboard_tips.sql', import.meta.url), 'utf8'));
   sql.exec(readFileSync(new URL('../../migrations/usage/0014_brand_ui_scale.sql', import.meta.url), 'utf8'));
 }
+
+test('REQ-SETUP-032: all 35 Branding choices survive a save and reload at the selected scale', async t => {
+  const { db, sql } = brandingDatabase(t);
+  migrateBranding(sql);
+  await patchBranding(db, { uiScale: 110 });
+  assert.equal(new Set(brandFonts).size, 35);
+  for (const fontFamily of brandFonts) {
+    await patchBranding(db, { fontFamily });
+    const saved = await readBranding(db);
+    assert.equal(saved.fontFamily, fontFamily);
+    assert.equal(saved.uiScale, 110);
+  }
+});
 
 test('REQ-SETUP-036: scale defaults to 90 and survives unrelated saves and tip resets', async t => {
   const { db, sql } = brandingDatabase(t);

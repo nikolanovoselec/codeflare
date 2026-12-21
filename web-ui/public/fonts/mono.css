@@ -105,6 +105,126 @@
   font-weight: 300 700;
   font-display: swap;
 }
+@font-face {
+  font-family: 'Brand Atkinson Hyperlegible Mono';
+  src: url('./atkinson-hyperlegible-mono.woff2') format('woff2');
+  font-weight: 200 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Brand Cascadia Code';
+  src: url('./cascadia-code.woff2') format('woff2');
+  font-weight: 200 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Brand Cascadia Mono';
+  src: url('./cascadia-mono.woff2') format('woff2');
+  font-weight: 200 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Brand Geist Mono';
+  src: url('./geist-mono.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Brand Google Sans Code';
+  src: url('./google-sans-code.woff2') format('woff2');
+  font-weight: 300 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Brand Inconsolata';
+  src: url('./inconsolata.woff2') format('woff2');
+  font-weight: 200 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Brand Intel One Mono';
+  src: url('./intel-one-mono.woff2') format('woff2');
+  font-weight: 300 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Brand Kode Mono';
+  src: url('./kode-mono.woff2') format('woff2');
+  font-weight: 400 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Brand Martian Mono';
+  src: url('./martian-mono.woff2') format('woff2');
+  font-weight: 100 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Brand Noto Sans Mono';
+  src: url('./noto-sans-mono.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Brand Red Hat Mono';
+  src: url('./red-hat-mono.woff2') format('woff2');
+  font-weight: 300 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Brand Roboto Mono';
+  src: url('./roboto-mono.woff2') format('woff2');
+  font-weight: 100 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Brand Source Code Pro';
+  src: url('./source-code-pro.woff2') format('woff2');
+  font-weight: 200 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Brand Spline Sans Mono';
+  src: url('./spline-sans-mono.woff2') format('woff2');
+  font-weight: 300 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Brand SUSE Mono';
+  src: url('./suse-mono.woff2') format('woff2');
+  font-weight: 100 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Brand Victor Mono';
+  src: url('./victor-mono.woff2') format('woff2');
+  font-weight: 100 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Brand DM Sans';
+  src: url('./dm-sans.woff2') format('woff2');
+  font-weight: 100 1000;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Brand Space Grotesk';
+  src: url('./space-grotesk.woff2') format('woff2');
+  font-weight: 300 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Brand Fraunces';
+  src: url('./fraunces.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Brand Libre Baskerville';
+  src: url('./libre-baskerville.woff2') format('woff2');
+  font-weight: 400 700;
+  font-display: swap;
+}
 
 [data-brand-font="inter"] { --brand-font: 'Brand Inter', sans-serif; }
 [data-brand-font="source-sans-3"] { --brand-font: 'Brand Source Sans 3', sans-serif; }
@@ -116,3 +236,23 @@
 [data-brand-font="lora"] { --brand-font: 'Brand Lora', serif; }
 [data-brand-font="ibm-plex-mono"] { --brand-font: 'Brand IBM Plex Mono', monospace; }
 [data-brand-font="fira-code"] { --brand-font: 'Brand Fira Code', monospace; }
+[data-brand-font="atkinson-hyperlegible-mono"] { --brand-font: 'Brand Atkinson Hyperlegible Mono', monospace; }
+[data-brand-font="cascadia-code"] { --brand-font: 'Brand Cascadia Code', monospace; }
+[data-brand-font="cascadia-mono"] { --brand-font: 'Brand Cascadia Mono', monospace; }
+[data-brand-font="geist-mono"] { --brand-font: 'Brand Geist Mono', monospace; }
+[data-brand-font="google-sans-code"] { --brand-font: 'Brand Google Sans Code', monospace; }
+[data-brand-font="inconsolata"] { --brand-font: 'Brand Inconsolata', monospace; }
+[data-brand-font="intel-one-mono"] { --brand-font: 'Brand Intel One Mono', monospace; }
+[data-brand-font="kode-mono"] { --brand-font: 'Brand Kode Mono', monospace; }
+[data-brand-font="martian-mono"] { --brand-font: 'Brand Martian Mono', monospace; }
+[data-brand-font="noto-sans-mono"] { --brand-font: 'Brand Noto Sans Mono', monospace; }
+[data-brand-font="red-hat-mono"] { --brand-font: 'Brand Red Hat Mono', monospace; }
+[data-brand-font="roboto-mono"] { --brand-font: 'Brand Roboto Mono', monospace; }
+[data-brand-font="source-code-pro"] { --brand-font: 'Brand Source Code Pro', monospace; }
+[data-brand-font="spline-sans-mono"] { --brand-font: 'Brand Spline Sans Mono', monospace; }
+[data-brand-font="suse-mono"] { --brand-font: 'Brand SUSE Mono', monospace; }
+[data-brand-font="victor-mono"] { --brand-font: 'Brand Victor Mono', monospace; }
+[data-brand-font="dm-sans"] { --brand-font: 'Brand DM Sans', sans-serif; }
+[data-brand-font="space-grotesk"] { --brand-font: 'Brand Space Grotesk', sans-serif; }
+[data-brand-font="fraunces"] { --brand-font: 'Brand Fraunces', serif; }
+[data-brand-font="libre-baskerville"] { --brand-font: 'Brand Libre Baskerville', serif; }

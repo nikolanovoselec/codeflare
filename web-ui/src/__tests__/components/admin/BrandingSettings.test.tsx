@@ -115,24 +115,37 @@ describe('REQ-SETUP-032: Branding and Domain', () => {
     expect(document.documentElement.dataset.brandScale).toBeUndefined();
   });
 
-  it('previews all ten additional families without changing the saved font', async () => {
+  it('previews all bundled families without changing the saved font', async () => {
     mount();
     const picker = await screen.findByRole('combobox', { name: 'Font' });
     const sample = screen.getByLabelText('Font preview');
-    expect(within(picker).getAllByRole('option')).toHaveLength(15);
-    for (const name of [
+    const terminal = screen.getByLabelText('Terminal preview');
+    const options = within(picker).getAllByRole('option') as HTMLOptionElement[];
+    expect(options).toHaveLength(35);
+    const proportional = [
       'Inter', 'Source Sans 3', 'IBM Plex Sans', 'Atkinson Hyperlegible', 'Manrope',
-      'Nunito Sans', 'Source Serif 4', 'Lora', 'IBM Plex Mono', 'Fira Code',
-    ]) {
-      const option = within(picker).getByRole('option', { name }) as HTMLOptionElement;
-      fireEvent.change(picker, { target: { value: option.value } });
+      'Nunito Sans', 'Source Serif 4', 'Lora',
+      'DM Sans', 'Space Grotesk', 'Fraunces', 'Libre Baskerville',
+    ];
+    const monospace = [
+      'IBM Plex Mono', 'Fira Code',
+      'Atkinson Hyperlegible Mono', 'Cascadia Code', 'Cascadia Mono', 'Geist Mono',
+      'Google Sans Code', 'Inconsolata', 'Intel One Mono', 'Kode Mono',
+      'Martian Mono', 'Noto Sans Mono', 'Red Hat Mono', 'Roboto Mono',
+      'Source Code Pro', 'Spline Sans Mono', 'SUSE Mono', 'Victor Mono',
+    ];
+    for (const name of [...proportional, ...monospace]) {
+      const option = options.find(item => item.label === name);
+      expect(option?.parentElement).toHaveAttribute('label', monospace.includes(name) ? 'Monospace' : 'Proportional');
+      fireEvent.change(picker, { target: { value: option?.value } });
       expect(sample.dataset.brandFont).toBe(name.toLowerCase().replace(/ /g, '-'));
+      expect(terminal.style.fontFamily).toContain(monospace.includes(name) ? 'Brand ' + name : 'JetBrains Mono');
       expect(document.documentElement.dataset.brandFont).toBeUndefined();
     }
-    request.mockResolvedValueOnce(json({ ...initial, fontFamily: 'fira-code' }));
+    request.mockResolvedValueOnce(json({ ...initial, fontFamily: 'victor-mono' }));
     fireEvent.click(save());
     expect(await screen.findByText('Branding saved.')).toBeVisible();
-    expect(document.documentElement.dataset.brandFont).toBe('fira-code');
+    expect(document.documentElement.dataset.brandFont).toBe('victor-mono');
   });
 
   it('previews the font locally and saves or resets it independently', async () => {

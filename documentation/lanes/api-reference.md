@@ -745,7 +745,10 @@ For `GET /api/user`, current workers return `allowedAgents`. During a rolling up
 
 #### Branding font IDs
 
-Supported [`fontFamily` values](../../src/lib/brand-fonts.ts): `system`, `arial`, `georgia`, `mono`, `inter`, `source-sans-3`, `ibm-plex-sans`, `atkinson-hyperlegible`, `manrope`, `nunito-sans`, `source-serif-4`, `lora`, `ibm-plex-mono`, `fira-code`. An empty string restores the built-in fonts.
+Use a supported [`fontFamily` ID](../../src/lib/brand-fonts.ts). An empty string restores the built-in fonts.
+
+- **Monospace:** `mono`, `atkinson-hyperlegible-mono`, `cascadia-code`, `cascadia-mono`, `fira-code`, `geist-mono`, `google-sans-code`, `ibm-plex-mono`, `inconsolata`, `intel-one-mono`, `kode-mono`, `martian-mono`, `noto-sans-mono`, `red-hat-mono`, `roboto-mono`, `source-code-pro`, `spline-sans-mono`, `suse-mono`, `victor-mono`.
+- **Proportional:** `system`, `arial`, `atkinson-hyperlegible`, `dm-sans`, `fraunces`, `georgia`, `ibm-plex-sans`, `inter`, `libre-baskerville`, `lora`, `manrope`, `nunito-sans`, `source-sans-3`, `source-serif-4`, `space-grotesk`.
 
 #### Usage queries
 
