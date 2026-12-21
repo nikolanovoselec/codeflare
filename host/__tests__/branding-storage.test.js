@@ -27,8 +27,8 @@ test('REQ-SETUP-032: all 35 Branding choices survive a save and reload at the se
   const { db, sql } = brandingDatabase(t);
   migrateBranding(sql);
   await patchBranding(db, { uiScale: 110 });
-  assert.equal(new Set(brandFonts).size, 35);
-  for (const fontFamily of brandFonts) {
+  assert.equal(new Set(brandFonts.ids).size, 35);
+  for (const fontFamily of brandFonts.ids) {
     await patchBranding(db, { fontFamily });
     const saved = await readBranding(db);
     assert.equal(saved.fontFamily, fontFamily);

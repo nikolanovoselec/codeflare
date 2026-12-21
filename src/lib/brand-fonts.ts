@@ -1,5 +1,5 @@
 // Keep the picker, terminal grid and API allowlist on the same stable IDs.
-export const monospaceFonts = [
+const monospaceFonts = [
   ['', 'JetBrains Mono (default)'],
   ['mono', 'System monospace'],
   ['atkinson-hyperlegible-mono', 'Atkinson Hyperlegible Mono'],
@@ -22,7 +22,7 @@ export const monospaceFonts = [
   ['victor-mono', 'Victor Mono'],
 ] as const;
 
-export const proportionalFonts = [
+const proportionalFonts = [
   ['system', 'System UI'],
   ['arial', 'Arial'],
   ['atkinson-hyperlegible', 'Atkinson Hyperlegible'],
@@ -40,8 +40,12 @@ export const proportionalFonts = [
   ['space-grotesk', 'Space Grotesk'],
 ] as const;
 
-export const brandFonts = [...monospaceFonts, ...proportionalFonts].map(([id]) => id);
-export type BrandFont = typeof brandFonts[number];
+export const brandFonts = {
+  monospace: monospaceFonts,
+  proportional: proportionalFonts,
+  ids: [...monospaceFonts, ...proportionalFonts].map(([id]) => id),
+} as const;
+export type BrandFont = typeof brandFonts.ids[number];
 
 export const uiScales = [80, 90, 100, 110, 120] as const;
 export type UiScale = typeof uiScales[number];

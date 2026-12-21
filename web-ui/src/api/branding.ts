@@ -6,7 +6,7 @@ const endpoint = '/api/admin/configuration/branding';
 export const brandTitlePattern = /^[ -~]{0,32}$/;
 export const brandColorPattern = /^#[0-9a-f]{6}$/i;
 const BrandingSchema = z.object({
-  fontFamily: z.enum(brandFonts).default(''),
+  fontFamily: z.enum(brandFonts.ids).default(''),
   uiScale: z.literal(uiScales).default(defaultUiScale),
   tipsDefault: z.boolean(),
   tipsRevision: z.number().int().nonnegative(),

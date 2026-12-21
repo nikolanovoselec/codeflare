@@ -1,7 +1,7 @@
 import { type Component, Show, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
 import { brandColorPattern, brandTitlePattern, getBranding, resetDashboardTips, saveBranding, type Branding, type BrandingPatch } from '../../api/branding';
 import { apiErrorMessage } from '../../api/fetch-helper';
-import { defaultUiScale, monospaceFonts, proportionalFonts, uiScales } from '../../../../src/lib/brand-fonts';
+import { brandFonts, defaultUiScale, uiScales } from '../../../../src/lib/brand-fonts';
 import { applyBranding, branding, terminalFontFamily } from '../../lib/brand';
 import { normalizeBrandIcon } from '../../lib/brand-icon';
 import './BrandingSettings.css';
@@ -144,10 +144,10 @@ const BrandingSettings: Component = () => {
           <select id="branding-font" value={font()} aria-describedby="branding-font-help"
             onChange={event => { edited(); setFont(event.currentTarget.value as Branding['fontFamily']); }}>
             <optgroup label="Monospace">
-              {monospaceFonts.map(([id, label]) => <option value={id}>{label}</option>)}
+              {brandFonts.monospace.map(([id, label]) => <option value={id}>{label}</option>)}
             </optgroup>
             <optgroup label="Proportional">
-              {proportionalFonts.map(([id, label]) => <option value={id}>{label}</option>)}
+              {brandFonts.proportional.map(([id, label]) => <option value={id}>{label}</option>)}
             </optgroup>
           </select>
           <span id="branding-font-help" class="admin-help-text">Terminal uses your chosen monospace font or JetBrains Mono for proportional fonts.</span>

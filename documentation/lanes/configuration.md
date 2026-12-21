@@ -165,7 +165,8 @@ In **Administration → Environment → Branding and Domain**, save [Branding](.
 
 The picker offers 20 monospace and 15 proportional choices. System UI, Arial, Georgia and System monospace use device fonts. Alongside the default, Codeflare serves these 30 Latin families directly, with browser fallback for other characters:
 
-- **Monospace:** Atkinson Hyperlegible Mono, Cascadia Code, Cascadia Mono, Fira Code, Geist Mono, Google Sans Code, IBM Plex Mono, Inconsolata, Intel One Mono, Kode Mono, Martian Mono, Noto Sans Mono, Red Hat Mono, Roboto Mono, Source Code Pro, Spline Sans Mono, SUSE Mono and Victor Mono.
+- **Monospace (A–I):** Atkinson Hyperlegible Mono, Cascadia Code, Cascadia Mono, Fira Code, Geist Mono, Google Sans Code, IBM Plex Mono, Inconsolata and Intel One Mono.
+- **Monospace (J–Z):** Kode Mono, Martian Mono, Noto Sans Mono, Red Hat Mono, Roboto Mono, Source Code Pro, Spline Sans Mono, SUSE Mono and Victor Mono.
 - **Proportional:** Atkinson Hyperlegible, DM Sans, Fraunces, IBM Plex Sans, Inter, Libre Baskerville, Lora, Manrope, Nunito Sans, Source Sans 3, Source Serif 4 and Space Grotesk.
 
 The loader, Dashboard, Chat, Settings and Administration use the [selected family](../../sdd/spec/setup.md#req-setup-034-workspace-branding-presentation) without changing text sizes. Code and the IDE editor retain their own fixed-width fonts.

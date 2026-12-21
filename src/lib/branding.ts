@@ -3,7 +3,7 @@ import { brandFonts, defaultUiScale, uiScales } from './brand-fonts';
 import { readBranding } from './branding-storage';
 
 const fields = z.object({
-  fontFamily: z.enum(brandFonts),
+  fontFamily: z.enum(brandFonts.ids),
   uiScale: z.literal(uiScales),
   tipsDefault: z.boolean(),
   title: z.string().trim().regex(/^[ -~]{0,32}$/),
