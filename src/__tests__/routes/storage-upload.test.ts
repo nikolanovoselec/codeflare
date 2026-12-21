@@ -851,7 +851,7 @@ describe('Storage Upload Routes / REQ-STOR-008 (file upload via direct-to-R2 PUT
       mockKV.delete.mockImplementationOnce(async () => {
         if (stored === 'hello') stored = 'newer version';
         throw new Error('KV DELETE failed: 429 Too Many Requests');
-      });
+      }).mockRejectedValueOnce(new Error('KV DELETE failed: 429 Too Many Requests'));
 
       const res = await app.request('/upload', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
