@@ -144,9 +144,11 @@ test('REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed 
     await prompt(runtime.session, 2);
     assert.ok(deliveredContinuations.size > 0);
     for (const body of deliveredContinuations) {
-      assert.match(body, /Immediately implement and test ready, authorized tasks in isolation while review or CI runs/);
-      assert.match(body, /Only if no work can proceed and you are waiting on PR reviewers/);
-      assert.match(body, /waiting on PR reviewers or exact-head CI.*call todo_loop_block once.*Wait for the next completion notification or human reply.*Do not poll, relaunch, or post an unchanged status/);
+      assert.match(body, /If the human's latest instruction says to stop or limits what to do, do that instead/);
+      assert.match(body, /During review or CI, implement and test in isolation.*Keep the reviewed checkout clean through triage and acknowledgement/);
+      assert.match(body, /Do not poll or relaunch/);
+      assert.ok(body.includes('Continue ready, authorized work. If nothing can proceed without human input, approval, or an external event, call todo_loop_block once and end the turn. Never repeat a request, reminder, or unchanged status. Resume only on a reply or completion notification.'));
+      assert.equal(body.match(/todo_loop_block/g)?.length, 1, 'give one unambiguous wait instruction');
     }
     await runtime.session.prompt('/loop pause');
     await status(runtime.session, 'PAUSED');
@@ -182,10 +184,10 @@ test('REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed 
     expectState(embedded.session, 'enabled');
     await status(embedded.session, 'active');
     embedded.session.setActiveToolsByName([...new Set([...embedded.session.getActiveToolNames(), 'todo_loop_block'])]);
-    batches.push([wait('loop-wait-fixture', 'Waiting for an external check')]);
+    batches.push([wait('loop-wait-fixture', 'Waiting for your approval to build')]);
     notifications.length = 0;
     await prompt(embedded.session, 1);
-    assert.ok(notifications.includes('loop: waiting: Waiting for an external check'));
+    assert.deepEqual(notifications.filter(text => text.startsWith('loop: waiting:')), ['loop: waiting: Waiting for your approval to build']);
     expectState(embedded.session, 'enabled');
     await status(embedded.session, 'waiting');
     await prompt(embedded.session, 2);
