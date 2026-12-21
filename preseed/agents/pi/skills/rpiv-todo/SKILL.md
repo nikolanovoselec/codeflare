@@ -8,6 +8,16 @@ disable-model-invocation: true
 
 Provides the **`todo`** tool: create / update / list / get / delete / clear tasks. A 4-state machine (`pending` → `in_progress` → `completed`, plus a `deleted` tombstone), `blockedBy` dependency tracking with cycle detection, rendered as a live overlay. Tasks persist via branch replay, so they **survive session compaction and `/reload`**.
 
+## Cleanup
+
+Treat cleanup as list maintenance, not a new task. Use native `todo` only. List all current tasks first. Delete only requested completions that passed Validator or never required it. Leave uncertain or pending verdicts alone.
+
+- One named task: `delete` by ID.
+- Bulk request: use one native operation only if its live schema covers exactly the requested set. `tasks[]` is for creation. `clear` resets the whole list, including IDs and tombstones; use it alone only for an authorized reset when every remaining task qualifies.
+- If no safe bulk action exists, leave the list unchanged and say why once. Never substitute Code Mode, scripts, parallel calls or repeated deletes.
+
+After a change, list again and verify the remaining tasks and dependencies.
+
 ## When to use
 
 - A task with **3+ distinct steps** or multiple files/phases, where tracking progress across turns matters.
@@ -82,7 +92,7 @@ Validator asks whether the work matches the locked task and its named plan passa
 
 Work on one task at a time. Mark it `in_progress` before editing. Validator samples current local work at successful edit and write locations. Answered interviews, successful shell actions and file operations outside the excerpt scope count by operation alone. You own approval checks. Preserve holds through continuation; apply later explicit approvals to the matching work without rewriting locked tasks. Verify the result normally. Never move a file or reread a private transcript for Validator. Do not copy code into the task or manufacture a report. Verify the behavior normally. Submit completion alone and wait for `Validator · Todo #<id>`. Inspect the isolated run with `/subagents:sessions`; do not launch another agent.
 
-While active, task definitions are immutable. Never pause, rewrite intent or replace metadata to pass. Add new work separately and add prerequisites with standalone `addBlockedBy`. Update progress on open tasks only. On authorized cleanup delete only completed tasks that passed Validator or never required it. Clear only when every remaining task qualifies.
+While active, task definitions are immutable. Never pause, rewrite intent or replace metadata to pass. Add new work separately and add prerequisites with standalone `addBlockedBy`. Update progress on open tasks only.
 
 - **Accepted:** no concrete deviation was found. Other checks and approvals still apply.
 - **Reopened:** use `todo get`, reread the task and its named plan sections, and correct the specific departure on the same ID. Don't expand scope in response to a finding.
