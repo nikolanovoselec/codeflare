@@ -6,7 +6,15 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-21
 
-- REQ-AGENT-200 AC1: Keep progress updates focused on what changed or needs a decision. Omit routine reassurances while retaining required disclosures.
+- REQ-AGENT-325 AC3: Evaluate shell policy at the blocking hook only. A single denied call must not emit a second warning at execution start.
+
+- REQ-AGENT-056 AC6: Use stock Open TUI context refresh so typing and cosmetic repaints can reuse unchanged physical-model usage.
+
+- REQ-MEM-030 AC6: Recover a delayed automatic trim that ran after cancellation removed its staging. Resume on the same live branch with fresh authority and the remaining attempts, not another twenty-prompt wait.
+
+- REQ-AGENT-197 AC3 and REQ-AGENT-200 AC1: Separate concise reporting and required disclosures from immediate task intake and delivery.
+
+- REQ-AGENT-347, 349, 353 and 356: Attribute local work to the selected task across compaction, preserve focused read ranges, resolve exact plan headings and invalidate stale checks on full selected text. Report missing work once in Classic and retain Chat visibility.
 
 - REQ-AGENT-341, 344, 347–349, 351–353 and 356: Replace the evidence review with a bounded intent check for drift, scope expansion and overengineering. Keep task locks and native session safeguards. Leave correctness and delivery to their existing gates.
 

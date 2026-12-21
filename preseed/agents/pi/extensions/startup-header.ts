@@ -82,13 +82,6 @@ function reportClassicTheme(enabled: boolean) {
 }
 
 function terminalContext<T extends ExtensionContext>(ctx: T): T {
-	// Older Open TUI versions ask separately for full and compact labels.
-	let footerDraw: { model: ExtensionContext["model"]; usage?: ReturnType<ExtensionContext["getContextUsage"]> } | undefined;
-	const getContextUsage = () => {
-		if (!footerDraw) return ctx.getContextUsage();
-		if (!("usage" in footerDraw)) footerDraw.usage = ctx.getContextUsage();
-		return footerDraw.usage;
-	};
 	const ui = new Proxy(ctx.ui, {
 		get(target, key) {
 			if (key !== "setHeader" && key !== "setFooter") return boundProperty(target, key);
@@ -101,20 +94,9 @@ function terminalContext<T extends ExtensionContext>(ctx: T): T {
 							return (width: number) => {
 								if (width <= 0) return [];
 								const accent = (text: string) => ui.theme.fg("accent", text);
-								const previous = footerDraw;
-								if (key === "setFooter") {
-									// 0.4.10 keys context on model identity. A draw-local view keeps
-									// the same leaf fresh without evicting cached session totals.
-									const model = ctx.model;
-									footerDraw = { model: model && new Proxy(model, {}) };
-								}
-								try {
-									return target.render(width).map((line, index) => truncateToWidth(
-										key === "setHeader" ? brandHeaderLine(line, index, width, accent) : line, width, "",
-									));
-								} finally {
-									footerDraw = previous;
-								}
+								return target.render(width).map((line, index) => truncateToWidth(
+									key === "setHeader" ? brandHeaderLine(line, index, width, accent) : line, width, "",
+								));
 							};
 						},
 					});
@@ -125,8 +107,6 @@ function terminalContext<T extends ExtensionContext>(ctx: T): T {
 	return new Proxy(ctx, {
 		get(target, key) {
 			if (key === "ui") return ui;
-			if (key === "model" && footerDraw) return footerDraw.model;
-			if (key === "getContextUsage") return getContextUsage;
 			return boundProperty(target, key);
 		},
 	});

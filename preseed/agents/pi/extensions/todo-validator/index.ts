@@ -25,7 +25,7 @@ type Feedback = { id: number; validation: 'checking' | 'accepted' | 'reopened' |
 type Checkpoint = { id: number; revision: string; locations?: Focus[]; operations?: string[] };
 type RecordEntry = { enabled: boolean; activation: string } | { checkpoint: Checkpoint } | { feedback: Feedback; attempt: string; version: string };
 type Attempt = { callId: string; settled: PromiseWithResolvers<void>; packet: Packet; workVersion: string; dependencies: Task[]; version: string; reopen(): boolean; child?: string; service: ValidatorService; timeout?: ReturnType<typeof setTimeout>; running: boolean };
-type Snapshot = { tasks: Task[]; action: string; nextId: number };
+type Snapshot = { tasks: Task[]; action: string; nextId: number; params?: { id?: number; status?: string } };
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const open = (task: Task) => task.status === 'in_progress' || task.status === 'pending';
 const interrupted = 'Validation interrupted. Resume the task and retry.';
@@ -368,8 +368,9 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       const assignment = submission(candidate.after, current(manager).tasks, attempt);
       return { allow: true, onCommitted: reopen => launch(candidate.toolCallId, assignment, candidate.after, reopen, service) };
     } catch (error) {
-      const reason = error instanceof Error && /^(?:No safe work context|Task intent exceeds)/.test(error.message)
-        ? error.message : 'Check the current task context and named plan sections.';
+      const detail = error instanceof Error && /^(?:No usable local work|Task intent exceeds)/.test(error.message)
+        ? error.message : 'Check the task context and named plan sections, then retry completion.';
+      const reason = `Validator · Todo #${id}: ${detail}`;
       feedback({ id, validation: 'unverified', reason }, attempt, digest(candidate.before));
       return { allow: false, reason };
     }
@@ -434,7 +435,8 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     }
     dispose = enabled && available() ? register!(manager, candidate => {
       const decision = admit(candidate);
-      if (!decision.allow) warnPolicy(ctx, decision.reason);
+      // Classic already displays the native Todo error. Chat can hide tool events.
+      if (!decision.allow && ctx.mode !== 'tui') warnPolicy(ctx, decision.reason);
       return decision;
     }, unresolved) : undefined;
     publish();
@@ -458,8 +460,9 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
           versions.delete(id);
         }
         const locations = Array.isArray(data.checkpoint.locations) ? data.checkpoint.locations.slice(0, 24).flatMap(loc => {
-          if (!['edit', 'write', 'read'].includes(loc?.kind) || typeof loc.path !== 'string' || !Number.isSafeInteger(loc.line)) return [];
-          return [{ kind: loc.kind, path: loc.path, line: loc.line }];
+          if (!['edit', 'write', 'read'].includes(loc?.kind) || typeof loc.path !== 'string' || !Number.isSafeInteger(loc.line) || loc.line < 1) return [];
+          if (loc.limit !== undefined && (!Number.isSafeInteger(loc.limit) || loc.limit < 1)) return [];
+          return [{ kind: loc.kind, path: loc.path, line: loc.line, limit: loc.limit }];
         }) : [];
         const operations = Array.isArray(data.checkpoint.operations)
           ? data.checkpoint.operations.filter(op => typeof op === 'string' && delivery.test(op)).slice(0, 10) : [];
@@ -528,7 +531,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       const calls = assistantCalls();
       if (nested || calls.length !== 1 || calls[0].id !== callId) return blockTool(ctx, 'Finish Todo work first, then call goal_complete alone.');
     },
-    todo(details?: Snapshot & { params?: { id?: number; status?: string }; error?: string }) {
+    todo(details?: Snapshot & { error?: string }) {
       if (enabled || results.size) changed();
       if (!enabled || !details || details.error || !Array.isArray(details.tasks)) return;
       const { action, params } = details;
@@ -550,7 +553,18 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       const item = focus(cwd, name, input, details);
       const action = name === 'bash' && operation(input.command);
       if (!item && !action) return;
-      const task = current(manager).tasks.find(t => t.status === 'in_progress');
+      const active = current(manager).tasks.filter(t => t.status === 'in_progress');
+      // Compaction clears transient focus. Use native starts on this branch, not
+      // list order, when more than one task is still open for work.
+      if (active.length > 1 && !active.some(t => t.id === lastStarted)) {
+        const latest = manager.getBranch().findLast(entry => {
+          const state = snapshot(entry);
+          return state?.action === 'update' && state.params?.status === 'in_progress'
+            && active.some(t => t.id === state.params?.id);
+        });
+        if (latest) lastStarted = snapshot(latest)?.params?.id;
+      }
+      const task = active.length === 1 ? active[0] : active.find(t => t.id === lastStarted);
       if (!task) return;
       const checkpoint = checkpoints.get(task.id);
       if (!checkpoint || checkpoint.revision !== revision(task)) return;
@@ -561,14 +575,14 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       }
       if (!item) return;
       const prior = checkpoint.locations ?? [];
-      const edits = prior.filter(loc => loc.kind !== 'read');
-      if (item.kind === 'read') {
-        if (edits.some(loc => loc.path === item.path)) return;
-        const reads = prior.filter(loc => loc.kind === 'read' && loc.path !== item.path);
-        checkpoint.locations = [...edits, item, ...reads.slice(0, 2)].slice(0, 24);
-      } else {
-        checkpoint.locations = [item, ...edits.filter(loc => loc.path !== item.path)].slice(0, 24);
-      }
+      const sameLocation = (loc: Focus) => loc.path === item.path && loc.line === item.line;
+      if (item.kind === 'read' && prior.some(loc => loc.kind !== 'read' && sameLocation(loc))) return;
+      const distinct = prior.filter(loc => !sameLocation(loc));
+      const edits = distinct.filter(loc => loc.kind !== 'read');
+      const reads = distinct.filter(loc => loc.kind === 'read');
+      if (item.kind === 'read') reads.unshift(item);
+      else edits.unshift(item);
+      checkpoint.locations = [...edits, ...reads.slice(0, 3)].slice(0, 24);
       save({ checkpoint });
     },
     workflow(key: string, state: string) {

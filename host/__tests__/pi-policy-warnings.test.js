@@ -59,6 +59,22 @@ test('REQ-AGENT-325: shell, push and resume guards warn only when they refuse th
   assert.deepEqual(notices, [[denied.reason, 'warning']]);
 });
 
+test('REQ-AGENT-325 AC3: each shell refusal warns once in native Pi event order', async t => {
+  const { loaded, cwd } = await guards(t, ['codeflare-pi']);
+  const warnings = [];
+  const ctx = { sessionManager: { getCwd: () => cwd }, ui: { notify: (...args) => warnings.push(args) } };
+  const handlers = loaded.extensions[0].handlers;
+  for (const [id, mode] of ['tui', 'rpc'].entries()) {
+    const tool = { toolName: 'bash', toolCallId: `blocked-${id}` };
+    const input = { command: 'npm run build' };
+    await handlers.get('tool_execution_start')[0]({ ...tool, args: input }, { ...ctx, mode });
+    const result = await handlers.get('tool_call')[0]({ ...tool, input }, { ...ctx, mode });
+    assert.equal(result.block, true);
+    assert.match(result.reason, /safe-local-checks/);
+    assert.deepEqual(warnings.splice(0), [[result.reason, 'warning']]);
+  }
+});
+
 test('REQ-AGENT-325: only a disallowed tool warns during inline editing', async t => {
   const { loaded } = await guards(t, ['inline-edit']);
   const [inline] = loaded.extensions;

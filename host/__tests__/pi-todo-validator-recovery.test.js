@@ -33,11 +33,12 @@ test('REQ-AGENT-352 AC7: invalid evaluator output is not an implementation findi
 });
 
 test('REQ-AGENT-349 AC2: changed work or checkout invalidates the running assignment', async t => {
-  for (const change of ['file', 'checkout', 'plan']) {
+  for (const change of ['file', 'checkout', 'plan', 'plan suffix']) {
     const h = await fixture(t);
     await h.control('resume');
     mkdirSync(join(h.cwd, 'site/.git'), { recursive: true });
-    writeFileSync(join(h.cwd, 'plan.md'), '# Layout\nKeep Send reachable');
+    const heading = '# Layout\nKeep Send reachable' + (change === 'plan suffix' ? ' '.repeat(1600) + 'Original tail' : '');
+    writeFileSync(join(h.cwd, 'plan.md'), heading);
     await h.call({ action: 'create', subject: 'Mobile', description: 'READ FIRST: plan.md\nOwn section: Layout' });
     await h.call(start);
     await h.file('site/app.ts', 'renderSend()');
@@ -46,6 +47,10 @@ test('REQ-AGENT-349 AC2: changed work or checkout invalidates the running assign
     if (change === 'checkout') {
       renameSync(join(h.cwd, 'site/.git'), join(h.cwd, 'other'));
       mkdirSync(join(h.cwd, 'site/.git'));
+    }
+    if (change === 'plan suffix') {
+      assert.doesNotMatch(h.requests[0].prompt, /Original tail/);
+      writeFileSync(join(h.cwd, 'plan.md'), heading.replace('Original tail', 'Changed tail'));
     }
     if (change === 'plan') writeFileSync(join(h.cwd, 'plan.md'), '# Layout\nRemove Send');
     await h.settle(0, true);

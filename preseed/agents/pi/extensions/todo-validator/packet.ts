@@ -15,7 +15,7 @@ export interface Task {
 }
 export interface Candidate { toolCallId: string; before: Task; after: Task }
 
-export type Focus = { path: string; kind: 'edit' | 'write' | 'read' | 'file'; line: number };
+export type Focus = { path: string; kind: 'edit' | 'write' | 'read' | 'file'; line: number; limit?: number };
 export interface Packet {
   attempt: string;
   task: Pick<Task, 'id' | 'subject' | 'description'> & { requirements?: string[] };
@@ -54,6 +54,13 @@ export function focus(cwd: string, name: string, input: Record<string, unknown>,
   const path = relative(cwd, resolve(cwd, input.path));
   if (!localPath(path)) return;
   const line = name === 'edit' ? (details as { firstChangedLine?: number })?.firstChangedLine : input.offset;
+  if (name === 'read') {
+    const offset = line ?? 1;
+    const limit = input.limit ?? 2000;
+    if (typeof offset !== 'number' || !Number.isSafeInteger(offset) || offset < 1
+      || typeof limit !== 'number' || !Number.isSafeInteger(limit) || limit < 1) return;
+    return { path, kind: name, line: offset, limit };
+  }
   return { path, kind: name, line: typeof line === 'number' && Number.isSafeInteger(line) && line > 0 ? line : 1 };
 }
 
@@ -79,7 +86,7 @@ function readRegular(path: string, limit: number) {
 }
 
 // Match ATX headings outside fenced code, including their children but no sibling passages.
-function extract(document: string, headings: string[]) {
+function extract(document: string, headings: string[], related?: string): Map<string, string> {
   const ranges = new Map<string, { start: number; end: number; level: number }>();
   let fence = '';
   for (const line of document.matchAll(/^ {0,3}(?:(`{3,}|~{3,})[^\n]*|(#{1,6})[ \t]+([^\n]*))/gm)) {
@@ -99,6 +106,12 @@ function extract(document: string, headings: string[]) {
       ranges.set(heading, { start: line.index, end: document.length, level: hashes.length });
     }
   }
+  // A comma or semicolon can belong to a real heading. Only a missing
+  // exact heading permits interpreting the legacy list syntax.
+  if (related && !ranges.has(related) && /[,;]/.test(related)) {
+    const names = headings.filter(name => name !== related);
+    return extract(document, [...new Set([...names, ...related.split(/[,;]/).map(name => name.trim())])]);
+  }
   ensure(!fence && ranges.size === headings.length, 'Missing or ambiguous plan section.');
   return new Map<string, string>([...ranges].map(([heading, range]) => {
     const text = document.slice(range.start, range.end);
@@ -109,7 +122,7 @@ function extract(document: string, headings: string[]) {
 }
 
 // A READ FIRST reference is sufficient. Old tasks may also have explicit section hints.
-function planFor(cwd: string, description: string, sections: unknown) {
+function planFor(cwd: string, description: string, sections: unknown, hash: ReturnType<typeof createHash>) {
   const first = /^READ FIRST[^\r\n:]*:([^\r\n]*)$/im.exec(description)?.[1].trim();
   const owner = /^Own section:([^\r\n]*)$/im.exec(description)?.[1].trim();
   const related = /^Related sections?:([^\r\n]*)$/im.exec(description)?.[1].trim();
@@ -126,7 +139,7 @@ function planFor(cwd: string, description: string, sections: unknown) {
   if (first || owner || related) {
     ensure(first && owner, 'Check the referenced plan and owning heading.');
     add(first, owner);
-    for (const heading of related?.split(/[,;]/) ?? []) add(first, heading.trim());
+    if (related !== undefined) add(first, related);
   } else if (Array.isArray(sections)) {
     for (const item of sections) if (nonempty(item?.path) && nonempty(item?.heading)) add(item.path, item.heading);
   }
@@ -136,8 +149,11 @@ function planFor(cwd: string, description: string, sections: unknown) {
     const file = readRegular(path, remaining);
     ensure(file, 'Referenced plan is unavailable.');
     remaining -= Buffer.byteLength(file.text);
-    const selected = extract(file.text, [...names]);
-    for (const heading of names) plan.push(selected.get(heading)!.slice(0, 1500));
+    const selected = extract(file.text, [...names], related);
+    for (const [heading, text] of selected) {
+      hash.update(JSON.stringify([path, heading, text]));
+      plan.push(text.slice(0, 1500));
+    }
   }
   return { plan, refs };
 }
@@ -157,14 +173,15 @@ function checkout(cwd: string, path: string) {
   return ids;
 }
 
-function excerpt(text: string, line: number) {
+function excerpt(text: string, { line, limit }: Focus) {
   let start = 0;
   for (let n = 1; n < line; n++) {
     const next = text.indexOf('\n', start);
-    if (next < 0) break;
+    if (next < 0) return '';
     start = next + 1;
   }
-  return text.slice(start, start + 1800);
+  const sample = text.slice(start, start + 1800);
+  return limit === undefined ? sample : sample.split('\n').slice(0, limit).join('\n');
 }
 
 export function buildPacket(cwd: string, task: Task, attempt: string, locations: Focus[], dependencies: Task[], acceptedDependencyIds: number[], operations: string[]) {
@@ -178,32 +195,38 @@ export function buildPacket(cwd: string, task: Task, attempt: string, locations:
     dependencies: dependencies.map(({ id, subject, status }) => ({ id, subject, status })), acceptedDependencyIds,
   };
   ensure(realpathSync(cwd) === cwd && cwd !== '/' && [subject, description, ...requirements, ...dependencies.map(d => d.subject)].every(safeText));
-  const { plan, refs } = planFor(cwd, description, old?.sections);
+  const hash = createHash('sha256');
+  const { plan, refs } = planFor(cwd, description, old?.sections, hash);
   packet.plan = plan;
   ensure(size(packet) <= LIMIT, 'Task intent exceeds the 16 KiB context limit.');
-  const files = new Map<string, Focus>();
-  for (const item of locations) if (localPath(item.path)) files.set(item.path, item);
-  if (Array.isArray(old?.files)) for (const path of old.files) {
-    if (localPath(path) && !files.has(path)) files.set(path, { path, kind: 'file', line: 1 });
+  const files = new Map<string, Focus[]>();
+  for (const item of locations) {
+    if (!localPath(item.path) || refs.has(join(cwd, item.path))) continue;
+    const samples = files.get(item.path) ?? [];
+    samples.push(item);
+    files.set(item.path, samples);
   }
-  const hash = createHash('sha256');
+  if (Array.isArray(old?.files)) for (const path of old.files) {
+    if (localPath(path) && !files.has(path) && !refs.has(join(cwd, path))) files.set(path, [{ path, kind: 'file', line: 1 }]);
+  }
   let remaining = 8 * 1024 * 1024;
-  // Never send the rest of a referenced plan via a read or a legacy file hint.
-  const candidates = [...files.values()].filter(item => !refs.has(join(cwd, item.path)));
-  for (const item of candidates.slice(0, 24)) {
+  for (const [path, items] of [...files].slice(0, 24)) {
     try {
-      const identity = checkout(cwd, item.path);
-      const file = readRegular(join(cwd, item.path), Math.min(remaining, 4 * 1024 * 1024));
+      const identity = checkout(cwd, path);
+      const file = readRegular(join(cwd, path), Math.min(remaining, 4 * 1024 * 1024));
       if (!file) continue;
       remaining -= Buffer.byteLength(file.text);
-      const text = excerpt(file.text, item.line);
-      if (!text.trim() || !safeText(text)) continue;
-      hash.update(JSON.stringify([item.path, identity, file.mode])).update(file.text);
-      const sample = { ...item, text };
-      if (size(packet) + size(sample) + 1 <= LIMIT) packet.work.push(sample);
+      hash.update(JSON.stringify([path, identity, file.mode])).update(file.text);
+      for (const item of items) {
+        const text = excerpt(file.text, item);
+        if (!text.trim() || !safeText(text)) continue;
+        const sample = { ...item, text };
+        if (size(packet) + size(sample) + 1 <= LIMIT) packet.work.push(sample);
+      }
     } catch { /* Missing, linked or unsafe hints never grant file access. */ }
   }
-  ensure(packet.work.length || operations.length, 'No safe work context. Read the relevant local implementation and retry.');
+  ensure(packet.work.length || operations.length,
+    'No usable local work was attached. Set this task in progress, read the relevant file lines and retry completion.');
   const prompt = JSON.stringify(packet);
   ensure(Buffer.byteLength(prompt) <= LIMIT);
   return { packet, prompt, version: hash.update(prompt).digest('hex') };

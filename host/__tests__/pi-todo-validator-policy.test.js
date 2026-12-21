@@ -19,6 +19,7 @@ async function denied(h, args, nested = false) {
 test('REQ-AGENT-325: Validator warns once per refusal without adding a chat turn', async t => {
   const h = await fixture(t);
   await h.control('resume');
+  h.ctx.mode = 'rpc';
   const warnings = [];
   h.ctx.ui.notify = (message, level) => warnings.push({ message, level });
   await h.call(create);
@@ -28,8 +29,7 @@ test('REQ-AGENT-325: Validator warns once per refusal without adding a chat turn
   assert.deepEqual(warnings, []);
   writeFileSync(join(h.cwd, 'result.md'), 'bad\0');
   const refused = await h.call(done, { readText: true });
-  assert.match(refused, /context/i);
-  assert.match(warnings[0].message, /No safe work context/);
+  assert.match(refused, /Validator.*#1.*no .*work.*read.*retry/i);
   const [blocked] = await h.emit('tool_call', { toolName: 'goal_complete', toolCallId: 'goal', input: {} });
   assert.equal(blocked.block, true);
   h.manager.appendCustomEntry('goal-state', { goal: { id: 'g', status: 'active' } });
@@ -37,7 +37,7 @@ test('REQ-AGENT-325: Validator warns once per refusal without adding a chat turn
   assert.equal(h.gate().pending(), true);
   assert.equal(h.gate().hold('g'), false);
   assert.deepEqual(warnings, [
-    { message: 'No safe work context. Read the relevant local implementation and retry.', level: 'warning' },
+    { message: refused.replace(/^Error: /, ''), level: 'warning' },
     { message: blocked.reason, level: 'warning' },
     { message: 'Goal completion rejected: Todo validation is outstanding.', level: 'warning' },
   ]);
@@ -222,4 +222,22 @@ test('REQ-AGENT-353 AC7: ordinary batches use native atomic creation', async t =
   await h.call({ action: 'create', tasks }, { nested: true });
   assert.deepEqual((await h.list()).map(t => t.subject), ['One', 'Two']);
   assert.deepEqual(h.messages, []);
+});
+
+test('REQ-AGENT-356 AC2: terminal reports missing input once and accepts a focused retry', async t => {
+  const h = await fixture(t);
+  h.ctx.mode = 'tui';
+  await h.control('resume');
+  await h.call({ action: 'create', subject: 'Explain review reminders' });
+  await h.call({ ...done, status: 'in_progress' });
+  h.notices.length = 0;
+  const error = await h.call(done, { readText: true });
+  assert.match(error, /Validator.*#1.*no .*work.*read.*retry/i);
+  assert.deepEqual(h.notices, []);
+  assert.deepEqual(h.messages, []);
+  assert.equal((await h.list())[0].status, 'in_progress');
+  await h.file('review.ts', 'showReminder()', 'read');
+  await h.call(done);
+  await h.settle(0, true);
+  assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
 });

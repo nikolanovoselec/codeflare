@@ -1194,9 +1194,9 @@ export function registerMemoryVault(pi: MemoryVaultPi, dependencies: MemoryVault
       aliasServicedWindow(session, before, retainedCount + before.promptCount - after.promptCount, after, retainedCount);
     } };
   });
-  const cancelTrimming = () => {
+  const cancelTrimming = (abortedTurn?: Parameters<typeof trimming.cancel>[0]) => {
     trimCheckpoint = undefined;
-    trimming.cancel();
+    trimming.cancel(abortedTurn);
   };
   const resetSessionTrimming = () => {
     translatedCapture = undefined;
@@ -1359,12 +1359,12 @@ export function registerMemoryVault(pi: MemoryVaultPi, dependencies: MemoryVault
   };
   pi.on("turn_end", (event, ctx) => {
     const message = event.message;
-    if (event.outcome === "aborted" || ctx.signal?.aborted) { cancelTrimming(); return; }
+    if (event.outcome === "aborted" || ctx.signal?.aborted) { cancelTrimming(ctx); return; }
     if (message?.role !== "assistant" || message.stopReason !== "stop"
       || !Array.isArray(message.content) || message.content.some((block: any) => block.type === "toolCall")) return;
     advanceExtraction(ctx);
   });
-  pi.on("agent_settled", (event, ctx) => { if (event?.aborted || ctx.signal?.aborted) cancelTrimming(); else advanceExtraction(ctx); });
+  pi.on("agent_settled", (event, ctx) => { if (event?.aborted || ctx.signal?.aborted) cancelTrimming(ctx); else advanceExtraction(ctx); });
 }
 
 export default function memoryVault(pi: ExtensionAPI): void {

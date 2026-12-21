@@ -525,7 +525,6 @@ async function sendWorkflowMessage(pi: ExtensionAPI, ctx: ExtensionCommandContex
 
 export default function registerCodeflarePi(pi: ExtensionAPI) {
   const toolStartArgs = new Map<string, any>();
-  const gatedToolIds = new Set<string>();
   const completedClones = new Set<string>();
 
   function toolEventId(event: any): string | undefined {
@@ -612,6 +611,17 @@ export default function registerCodeflarePi(pi: ExtensionAPI) {
     return { systemPrompt: parts.filter(Boolean).join("\n\n") };
   });
 
+  function rememberCloneStart(event: any, ctx: ExtensionContext) {
+    const id = toolEventId(event);
+    const cloneCmd = shellCommandText(event);
+    if (id && isGitClone(cloneCmd)) {
+      const target = cloneTargetPath(cloneCmd, ctx.sessionManager.getCwd());
+      if (target && cloneTargetHadGit(id, target) === undefined) {
+        rememberCloneTargetHadGit(id, target, existsSync(join(target, ".git")));
+      }
+    }
+  }
+
   const onToolStart = (event: any, ctx: any) => {
     const toolName = String(event?.toolName ?? "").toLowerCase();
     const command = commandText(event);
@@ -638,41 +648,26 @@ export default function registerCodeflarePi(pi: ExtensionAPI) {
       }, ctx.sessionManager.getCwd());
       if (buildReason) return blockTool(ctx, buildReason);
       if (isGraphifyQuery(command)) return;
-      const id = toolEventId(event);
-      const cloneCmd = shellCommandText(event);
-      if (id && isGitClone(cloneCmd)) {
-        const target = cloneTargetPath(cloneCmd, ctx.sessionManager.getCwd());
-        if (target && cloneTargetHadGit(id, target) === undefined) {
-          rememberCloneTargetHadGit(id, target, existsSync(join(target, ".git")));
-        }
-      }
+      rememberCloneStart(event, ctx);
       try {
         updateActiveRepoFromPath(effectivePathForCommand(command, ctx.sessionManager.getCwd()));
       } catch { /* active-repo tracking must never block the tool */ }
     }
   };
 
-  // onToolStart is the pre-execution gate. Pi can surface one tool invocation as both
-  // `tool_call` and `tool_execution_start`; running the build-block and attribution-block
-  // checks on both passes would evaluate them twice for a single invocation. Gate exactly
-  // once per invocation, keyed by tool id, while still gating tools that surface only one of
-  // the two events. Monotonic: this only suppresses a redundant second pass, it never skips
-  // gating an invocation.
+  // Pi emits tool_execution_start before validating arguments. Only tool_call
+  // can refuse execution, so it alone runs policy and issues warnings.
   pi.on("tool_call", async (event: any, ctx: ExtensionContext) => {
     // This extension is installed only in Advanced Pi. `user_bash`/raw Git
     // is not intercepted; the skill still owns consent and the outgoing audit.
     const handoverReason = await managedPushHandoverBlock(event, ctx);
     if (handoverReason) return blockTool(ctx, handoverReason);
-    const id = toolEventId(event);
-    if (id) gatedToolIds.add(id);
     return onToolStart(event, ctx);
   });
   pi.on("tool_execution_start", (event: any, ctx: any) => {
     const id = toolEventId(event);
     if (id) toolStartArgs.set(id, event?.args ?? event?.input ?? event?.params ?? {});
-    if (id && gatedToolIds.has(id)) return;
-    if (id) gatedToolIds.add(id);
-    return onToolStart(event, ctx);
+    rememberCloneStart(event, ctx);
   });
 
   const onToolEnd = (event: any, ctx: any) => {
@@ -699,7 +694,6 @@ export default function registerCodeflarePi(pi: ExtensionAPI) {
   pi.on("tool_execution_end", (event: any, ctx: any) => onToolEnd(withStartArgs(event), ctx));
 
   pi.on("agent_end", (_event, _ctx) => {
-    gatedToolIds.clear();
     completedClones.clear();
     clearCloneTargetState();
   });

@@ -126,3 +126,64 @@ test('REQ-AGENT-356 AC1: non-file delivery uses observed operations, never comma
   await h.settle(0, true);
   assert.equal((await h.list())[0].status, 'completed');
 });
+
+
+test('REQ-AGENT-356 AC1: previous reads and distant work in one edited file remain visible', async t => {
+  const h = await plain(t);
+  await h.file('earlier.ts', 'earlierChange()', 'read');
+  await h.file('both.ts', 'editedHeader()\n' + 'x'.repeat(2000) + '\nshellChange()', 'edit');
+  await h.file('both.ts', undefined, 'read', 3);
+  await h.call(done);
+  const work = h.packet(0).work.map(item => item.text).join('\n');
+  for (const change of ['earlierChange()', 'editedHeader()', 'shellChange()']) assert.ok(work.includes(change), change);
+  await h.settle(0, true);
+});
+
+test('REQ-AGENT-347 AC3: a one-line read never sends neighbouring prose after replay', async t => {
+  const h = await plain(t);
+  writeFileSync(join(h.cwd, 'mixed.md'), 'Private before\nRelevant line\nPrivate after');
+  await h.emit('tool_result', { toolName: 'read', input: { path: 'mixed.md', offset: 2, limit: 1 } });
+  await h.emit('session_compact');
+  await h.call(done);
+  assert.match(h.requests[0].prompt, /Relevant line/);
+  assert.doesNotMatch(h.requests[0].prompt, /Private before|Private after/);
+  await h.settle(0, true);
+});
+
+test('REQ-AGENT-347 AC5: exact related headings take priority over legacy lists', async t => {
+  for (const exact of [true, false]) {
+    const h = await plain(t, 'READ FIRST: plan.md\nOwn section: Layout\nRelated sections: Scope, Constraints; Limits');
+    const single = exact ? '## Scope, Constraints; Limits\nSingle rule\n' : '';
+    writeFileSync(join(h.cwd, 'plan.md'), '## Layout\nSend\n' + single + '## Scope\nFirst\n## Constraints\nSecond\n## Limits\nThird');
+    await h.file('button.css', 'display: flex');
+    await h.call(done);
+    const plan = h.packet(0).plan.join(' ');
+    if (exact) { assert.match(plan, /Single rule/); assert.doesNotMatch(plan, /First|Second|Third/); }
+    else assert.match(plan, /First.*Second.*Third/s);
+    await h.settle(0, true);
+  }
+});
+
+test('REQ-AGENT-347 AC2: overlapping tasks keep work on the latest selection across compaction', async t => {
+  const h = await plain(t);
+  await h.file('first.ts', 'firstOnly()', 'edit');
+  await h.call({ action: 'create', subject: 'Independent question' });
+  await h.call({ ...done, id: 2, status: 'in_progress' });
+  await h.file('second.ts', 'readOnly()', 'read');
+  await h.emit('session_compact');
+  await h.file('after.ts', 'secondOnly()', 'edit');
+  await h.call({ command: 'git commit -m private' });
+  await h.call({ ...done, id: 2 });
+  assert.equal(h.requests.length, 1);
+  assert.match(h.requests[0].prompt, /readOnly/);
+  assert.match(h.requests[0].prompt, /secondOnly/);
+  assert.doesNotMatch(h.requests[0].prompt, /firstOnly/);
+  assert.deepEqual(h.packet(0).operations, ['git commit']);
+  await h.settle(0, true);
+  await h.file('more.ts', 'backOnFirst()', 'read');
+  await h.call(done);
+  assert.match(h.requests[1].prompt, /firstOnly/);
+  assert.match(h.requests[1].prompt, /backOnFirst/);
+  assert.doesNotMatch(h.requests[1].prompt, /readOnly|secondOnly|git commit/);
+  await h.settle(1, true);
+});

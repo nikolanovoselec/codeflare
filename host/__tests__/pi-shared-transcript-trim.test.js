@@ -24,7 +24,7 @@ function fixture(t,{protectedFloor=false,extra=0}={}){
  emit('before_agent_start',{prompt:'Current user 21'});const stop={message:{role:'assistant',stopReason:'stop',content:[]}};
  const shared=()=>sent.filter(m=>m.customType==='background-extraction-launch');
  const trimItem=()=>shared().flatMap(m=>m.details.items).find(i=>i.jobType==='transcript-trim');
- const child=()=>({sessionManager:{getHeader:()=>({id:'child',parentSession:file}),getBranch:()=>[{type:'message',message:{role:'user',content:trimItem().request.prompt}}]}});
+ const child=(item=trimItem())=>({sessionManager:{getHeader:()=>({id:'child',parentSession:file}),getBranch:()=>[{type:'message',message:{role:'user',content:item.request.prompt}}]}});
  return{root,file,rows,paths,ctx,append,emit,sent,tools,stop,shared,trimItem,child};
 }
 test('REQ-MEM-015 AC3: memory Vault and trim share one extraction launch and queued-boundary deduplication',t=>{
@@ -44,6 +44,55 @@ test('REQ-MEM-030 AC7: a whole-line cut below minimum refuses without replacing 
 test('REQ-MEM-030 AC1: abort cancels uncommitted trim without fresh launches or counter advancement',t=>{
  const f=fixture(t);f.emit('turn_end',f.stop);const launch=f.shared()[0],count=fs.readFileSync(join(f.paths.memoryCounterDir,'fixture.count'),'utf8');f.append({type:'custom_message',...launch});f.emit('agent_settled',{aborted:true});f.emit('turn_end',f.stop);f.emit('agent_settled');assert.deepEqual(f.shared(),[launch]);assert.equal(fs.readFileSync(join(f.paths.memoryCounterDir,'fixture.count'),'utf8'),count);
 });
+test('REQ-MEM-030 AC6: resumed work recovers an aborted delivery after the stale worker reports Done', async t => {
+  const f = fixture(t);
+  const trims = () => f.shared().flatMap(m => m.details.items).filter(i => i.jobType === 'transcript-trim');
+  const run = item => f.tools.get('transcript_trim').execute('trim', { operation: 'trim' }, undefined, undefined, f.child(item));
+  f.emit('turn_end', f.stop);
+  const original = f.trimItem();
+  f.append({ type: 'custom_message', ...f.shared()[0] });
+  f.append({ type: 'message', message: { role: 'assistant', stopReason: 'aborted', content: [] } });
+  f.emit('turn_end', { outcome: 'aborted' });
+  f.emit('agent_settled', { aborted: true });
+  f.append({ type: 'message', message: { role: 'user', content: '<task-notification>background only' } });
+  f.emit('agent_settled');
+  assert.deepEqual(trims(), [original]);
+
+  const prompt = 'Continue the interrupted work';
+  f.append({ type: 'message', message: { role: 'user', content: prompt } });
+  f.emit('before_agent_start', { prompt });
+  f.emit('agent_settled');
+  assert.deepEqual(trims(), [original], 'a pending launch alone is not a failed call');
+  f.append({ type: 'message', message: { role: 'assistant', content: [
+    { type: 'toolCall', id: 'late', name: 'subagent', arguments: original.request },
+  ] } });
+  f.append({ type: 'message', message: { role: 'toolResult', toolName: 'subagent', toolCallId: 'late',
+    details: { status: 'background', subagentType: 'transcript-trim', agentId: 'old-worker' } } });
+  await assert.rejects(run(original), { code: 'ENOENT' });
+  f.emit('turn_end', f.stop);
+  assert.deepEqual(trims(), [original], 'a running stale worker must settle first');
+  f.append({ type: 'custom', customType: 'subagents:record', data: {
+    type: 'transcript-trim', id: 'old-worker', status: 'completed', completedAt: Date.now(),
+  } });
+  f.emit('agent_settled');
+  const [, fresh] = trims();
+  assert.ok(fresh, 'the next owner boundary must recover without twenty more prompts');
+  assert.notEqual(fresh.requestId, original.requestId);
+  assert.equal(fresh.reminder, 1);
+  assert.ok(fs.statSync(f.file).size > 50_000_000);
+  f.append({ type: 'custom_message', ...f.shared().at(-1) });
+  f.emit('agent_settled');
+  assert.deepEqual(trims(), [original, fresh]);
+  await assert.rejects(run(original), { code: 'ENOENT' });
+  const result = await run(fresh);
+  assert.equal(result.details.status, 'trimmed');
+  assert.equal(result.details.committed, true);
+  assert.equal(fs.statSync(f.file).size, result.details.after);
+  assert.ok(result.details.after >= 15_000_000 && result.details.after <= 25_000_000);
+  f.emit('agent_settled');
+  assert.deepEqual(trims(), [original, fresh]);
+});
+
 test('REQ-MEM-030 AC2: model-facing contract omits large internal branch ownership arrays',async t=>{
  const f=fixture(t,{extra:20_001});f.emit('turn_end',f.stop);const item=f.trimItem(),path=item.request.prompt.match(/^VARS_FILE=(.+)$/m)[1],before=fs.readFileSync(path);
  const result=await f.tools.get('transcript_trim').execute('contract',{operation:'contract'},undefined,undefined,f.child());const text=result.content[0].text,v=JSON.parse(text);assert.ok(Buffer.byteLength(text)<12_000);assert.equal(v.request.branchIds,undefined);assert.ok(v.request.branchEntryCount>20_000);assert.ok(fs.readFileSync(path).equals(before));assert.ok(JSON.parse(before).branchIds.length>20_000);
