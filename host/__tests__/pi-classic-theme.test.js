@@ -140,8 +140,8 @@ test('REQ-TERM-054: Pi loads four distinct Classic fills and keeps the remaining
   }
   for (const [color, hue] of [['#ff8000', 30], ['#00d5ff', 190]]) {
     applyAccentColor(color);
-    assert.equal(fill('userMessageBg'), `hsla(${hue}, 100%, 50%, 0.2)`);
-    for (const role of roles.slice(1)) assert.equal(fill(role), colors[role] + Math.round(255 * 0.2).toString(16));
+    assert.equal(fill('userMessageBg'), `hsla(${hue}, 100%, 50%, 0.5)`);
+    for (const role of roles.slice(1)) assert.equal(fill(role), colors[role] + Math.round(255 * 0.5).toString(16));
     assert.equal(fill('selectedBg'), colors.selectedBg);
   }
   const personal = join(dir, 'personal.json');
@@ -156,7 +156,7 @@ test('REQ-TERM-054: Pi loads four distinct Classic fills and keeps the remaining
   assert.equal(await mount(), undefined, 'keep the built-in header');
   setThemeInstance(theme);
   redraw();
-  assert.equal(fill('userMessageBg'), 'hsla(190, 100%, 50%, 0.2)');
+  assert.equal(fill('userMessageBg'), 'hsla(190, 100%, 50%, 0.5)');
   setThemeInstance(loadThemeFromPath(personal, 'truecolor'));
   redraw();
   for (const role of roles) assert.equal(fill(role), config.colors[role]);

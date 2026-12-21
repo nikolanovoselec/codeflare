@@ -3,7 +3,7 @@ import { setImmediate as tick } from 'node:timers/promises';
 import test from 'node:test';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { check, create, criterion, done, fixture, proof, request } from '../__fixtures__/pi-todo-validator.mjs';
+import { check, create, criterion, done, fixture, request } from '../__fixtures__/pi-todo-validator.mjs';
 
 const domain = ['Which domain?', 'gallery.example'];
 async function decide(h, ...choices) {
@@ -64,8 +64,6 @@ test('REQ-AGENT-341 AC6/7: amending the checking Todo revokes delayed acceptance
   assert.deepEqual(h.messages, []);
   assert.equal((await h.list())[0].status, 'pending');
   await h.call({ action: 'update', id: 1, status: 'in_progress' });
-  await h.call(done);
-  assert.equal((await h.list())[0].status, 'in_progress');
   await h.call({ command: check });
   await h.call(done);
   await tick();
@@ -87,7 +85,7 @@ async function twoTasks(t, sibling = 'Keyboard access', subject = create.subject
   return h;
 }
 
-test('REQ-AGENT-341 AC3/5: chat, rejected updates and non-contract edits leave the current proof intact', async t => {
+test('REQ-AGENT-341 AC3/5: chat, rejected updates and non-contract edits leave the current intent intact', async t => {
   const h = await fixture(t);
   await h.prepare();
   await h.input('Todo #1: also support landscape.');
@@ -99,7 +97,7 @@ test('REQ-AGENT-341 AC3/5: chat, rejected updates and non-contract edits leave t
   await tick();
   const packet = h.packet(0);
   assert.doesNotMatch(JSON.stringify(packet), /also support landscape|Rejected change/);
-  assert.ok(packet.evidence.some(e => e.output === proof));
+  assert.match(JSON.stringify(packet.work), /result.md/);
   await h.settle(0, true);
   assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
 });
@@ -161,7 +159,7 @@ for (const [field, edit] of [
   ['description', { description: 'Verify portrait at 320px.' }],
   ['validation', { metadata: { validation: keyboardValidation } }],
   ['dependency', { addBlockedBy: [2] }],
-]) test(`REQ-AGENT-341 AC3/5: only the amended task needs proof newer than its ${field} edit`, async t => {
+]) test(`REQ-AGENT-341 AC3/5: only the amended task uses its new ${field} edit`, async t => {
   const h = await twoTasks(t);
   await h.call({ action: 'update', id: 2, status: 'in_progress' });
   const correction = 'Apply this after checking #2.';
@@ -172,27 +170,24 @@ for (const [field, edit] of [
   await h.call({ ...done, id: 2 });
   await tick();
   assert.doesNotMatch(JSON.stringify(h.packet(0)), /Apply this after/);
-  assert.ok(h.packet(0).evidence.some(e => e.output === 'Before amendment'));
+  assert.doesNotMatch(h.requests[0].prompt, /Before amendment/);
   await h.settle(0, true);
   assert.equal(h.states.at(-1).tasks.find(row => row.id === 2).validation, 'accepted');
   if (field !== 'dependency') await h.revise({ action: 'update', id: 1, ...edit });
-  await h.call(done);
-  await tick();
-  assert.equal(h.requests.length, 1);
-  assert.notEqual((await h.list())[0].status, 'completed', 'old proof cannot support the new obligation');
-  assert.match(h.states.at(-1).tasks.find(row => row.id === 1).reason, /rerun|proof|check/i);
   await h.call({ action: 'update', id: 1, status: 'in_progress' });
   await h.call({ command: check }, { output: 'After amendment' });
   await h.call(done);
   await tick();
   const retry = h.requests.length - 1;
   assert.equal(h.packet(retry).task.id, 1);
-  assert.ok(h.packet(retry).evidence.some(e => e.output === 'After amendment'));
+  assert.doesNotMatch(h.requests[retry].prompt, /Before amendment|After amendment/);
+  if (field === 'dependency') assert.deepEqual(h.packet(retry).acceptedDependencyIds, [2]);
+  else assert.match(h.requests[retry].prompt, /Narrow portrait layout|Verify portrait at 320px|Tab order/);
   await h.settle(retry, true);
   assert.equal(h.states.at(-1).tasks.find(row => row.id === 1).validation, 'accepted');
 });
 
-test('REQ-AGENT-341 AC3/6: a checking correction revokes only that attempt and requires fresh proof', async t => {
+test('REQ-AGENT-341 AC3/6: a checking correction revokes only that attempt and uses current intent', async t => {
   const h = await twoTasks(t);
   h.workflow('loop', 'enabled');
   await h.call({ command: check });
@@ -215,8 +210,6 @@ test('REQ-AGENT-341 AC3/6: a checking correction revokes only that attempt and r
   assert.doesNotMatch(JSON.stringify(h.packet(1)), /preserve portrait mode/i);
   await h.settle(1, true);
   await h.call({ action: 'update', id: 1, status: 'in_progress' });
-  await h.call(done);
-  assert.equal((await h.list())[0].status, 'in_progress');
   await h.call({ command: check });
   await h.call(done);
   await tick();
@@ -273,13 +266,11 @@ test('REQ-AGENT-347 AC4/5: an edit replaces paths, sections, checks and edges on
   const validation = { files: ['links.md'], sections: [{ path: 'spec.md', heading: 'Links' }], criteria: [updated] };
   await h.revise({ ...edit(1, 'Provide a bibliography.'), metadata: { validation } });
   await h.call({ command: check });
-  await h.call(done);
-  assert.equal((await h.list())[0].status, 'in_progress');
   writeFileSync(join(h.cwd, 'links.md'), 'Sources verified');
   await h.call({ command: updated.check }, { output: 'Two valid links' });
   const packet = await submit(h, 1);
-  assert.deepEqual(packet.criteria, [updated]);
-  assert.deepEqual(packet.evidence.filter(e => e.kind === 'file').map(e => e.path), ['links.md']);
+  assert.match(JSON.stringify(packet), /Show source links/);
+  assert.deepEqual(packet.work.map(e => e.path), ['links.md']);
   assert.match(JSON.stringify(packet), /Working links/);
   assert.doesNotMatch(JSON.stringify(packet), /result.md|360px|Unrelated|No desktop changes/);
   writeFileSync(join(h.cwd, 'result.md'), 'Unrelated change');

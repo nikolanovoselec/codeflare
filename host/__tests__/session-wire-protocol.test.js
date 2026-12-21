@@ -589,15 +589,14 @@ it('recovers passive reads and sends writer requests once on a fresh socket', { 
     operation: 'POST', kind: 'stop', stage: 'stock-response', cause: 'http-status', status: 409, rootCause: 'unknown' });
 });
 
-it('REQ-AGENT-353 AC6: Chat pause cancels pending activation before a late repair', async t => {
-  const { fixture, create } = await import('../__fixtures__/pi-todo-validator.mjs');
+it('REQ-AGENT-353 AC6: Chat enables plain tasks immediately and pause survives later edits', async t => {
+  const { fixture } = await import('../__fixtures__/pi-todo-validator.mjs');
   const h = await fixture(t);
-  await h.call({ action: 'create', subject: 'Missing declaration' });
+  await h.call({ action: 'create', subject: 'Check the mobile layout' });
   const session = new Session('workspace-1');
   const { runtime, proxy, app } = attentionProxy(session, {
     workflowState() {
-      const { state, repairing } = h.states.at(-1);
-      return { flags: { validator: state, validatorRepairPending: repairing } };
+      return { flags: { validator: h.states.at(-1).state } };
     },
   });
   t.after(async () => { session.kill(); await proxy.close(); });
@@ -625,10 +624,12 @@ it('REQ-AGENT-353 AC6: Chat pause cancels pending activation before a late repai
   };
   assert.equal(await send('pause'), 409);
   assert.equal(await send('resume'), 200);
-  assert.equal(h.states.at(-1).state, 'paused');
+  assert.equal(h.states.at(-1).state, 'enabled');
+  assert.deepEqual(h.messages, []);
+  assert.equal(await send('resume'), 409);
   assert.equal(await send('pause'), 200);
   assert.equal(await send('pause'), 409);
-  await h.call({ action: 'update', id: 1, metadata: create.metadata });
+  await h.call({ action: 'update', id: 1, description: 'Check narrow widths' });
   assert.equal(h.states.at(-1).state, 'paused');
 });
 

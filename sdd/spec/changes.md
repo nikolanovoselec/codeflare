@@ -6,6 +6,22 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-21
 
+- REQ-AGENT-325 AC3: Evaluate shell policy at the blocking hook only. A single denied call must not emit a second warning at execution start.
+
+- REQ-AGENT-056 AC6: Use stock Open TUI context refresh so typing and cosmetic repaints can reuse unchanged physical-model usage.
+
+- REQ-MEM-030 AC6: Recover a delayed automatic trim that ran after cancellation removed its staging. Resume on the same live branch with fresh authority and the remaining attempts, not another twenty-prompt wait.
+
+- REQ-AGENT-197 AC3 and REQ-AGENT-200 AC1: Separate concise reporting and required disclosures from immediate task intake and delivery.
+
+- REQ-AGENT-347, 349, 353 and 356: Attribute local work to the selected task across compaction, preserve focused read ranges, resolve exact plan headings and invalidate stale checks on full selected text. Report missing work once in Classic and retain Chat visibility.
+
+- REQ-AGENT-341, 344, 347–349, 351–353 and 356: Replace the evidence review with a bounded intent check for drift, scope expansion and overengineering. Keep task locks and native session safeguards. Leave correctness and delivery to their existing gates.
+
+- REQ-AGENT-348: Separate independently reviewable outcomes before creating tasks. A release gate checks its own decision after its prerequisites pass.
+
+- REQ-TERM-054 AC3–4: Make the Codeflare Classic prompt and tool backgrounds 50% transparent. Keep the text solid and the terminal base clear.
+
 - REQ-STOR-014 AC3 and AC5: Back off through repeated cache throttling without replaying uploads. Return complete storage totals when KV throttles the cache fill, without writing an outdated scan later.
 
 - REQ-OPS-020: Require completed mounted Chromium checks against the prepared Pi Web candidate, not just compatible patch sites. Dependabot still owns the pin.

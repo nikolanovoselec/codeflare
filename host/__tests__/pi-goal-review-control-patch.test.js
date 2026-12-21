@@ -375,9 +375,9 @@ async function validationScenario(t) {
   assert.equal((await standaloneCompletion(s)).terminate, true);
   assert.equal(s.state()?.status, 'active');
   return { ...s, control, async settle(outcome) {
-    if (outcome === 'reject') await agents.verdict(0, 'UNSATISFIED', 'Outcome is missing.');
-    else if (outcome === 'unverified') await agents.verdict(0, 'UNCLEAR', 'Missing proof.');
-    else await agents.verdict(0, 'SATISFIED', 'Outcome visible.');
+    if (outcome === 'reject') await agents.verdict(0, 'DRIFT', 'Outcome is missing.');
+    else if (outcome === 'unverified') agents.requests[0].finish('invalid response');
+    else await agents.verdict(0, 'ALIGNED');
     await harness.dispatch('agent_settled');
     t.mock.timers.tick(3_600_000);
   } };

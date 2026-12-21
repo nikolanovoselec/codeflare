@@ -4152,12 +4152,12 @@ async function verifyClassicTheme(page) {
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         const cells = [...host.querySelectorAll('.xterm-rows span')];
         const fill = i => getComputedStyle(cells.find(cell => cell.textContent.trim() === (i === 0 ? 'U' : String(i)))).backgroundColor;
-        if (fill(0) !== 'rgba(0, 255, 0, 0.2)' || fill(4) !== 'rgb(12, 34, 56)') throw Error('Wrong Classic user or unrelated background');
-        if (fill(1) !== 'rgba(40, 44, 50, 0.2)' || fill(2) !== 'rgba(25, 50, 31, 0.2)' || fill(3) !== 'rgba(65, 34, 31, 0.2)') {
+        if (fill(0) !== 'rgba(0, 255, 0, 0.5)' || fill(4) !== 'rgb(12, 34, 56)') throw Error('Wrong Classic user or unrelated background');
+        if (fill(1) !== 'rgba(40, 44, 50, 0.5)' || fill(2) !== 'rgba(25, 50, 31, 0.5)' || fill(3) !== 'rgba(65, 34, 31, 0.5)') {
           throw Error('Wrong Classic tool backgrounds: ' + [1,2,3].map(fill));
         }
         host.style.setProperty('--accent-hsl', '0,100%,50%');
-        if (fill(0) !== 'rgba(255, 0, 0, 0.2)') throw Error('Classic did not follow accent');
+        if (fill(0) !== 'rgba(255, 0, 0, 0.5)') throw Error('Classic did not follow accent');
         await select(0);
         if (fill(0) !== 'rgb(1, 74, 101)') throw Error('Overrode personal theme with identical RGB');
         host.className = '';

@@ -8,7 +8,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import {parseTranscript,prepareTranscript,activeHistory,validateTranscriptTrimCandidate,prepareLocalTranscriptTrim,runTrimWorker,trimSourceIdentity,hashTranscriptPrefix} from "./transcript-trim/engine.mjs";
 export {parseTranscript,prepareTranscript,validateTranscriptTrimCandidate,prepareLocalTranscriptTrim};
 
-import { buildPublicTranscriptTrimRequest, extractionTranscriptFacts, extractionDue } from "./memory-vault-helpers";
+import { buildPublicTranscriptTrimRequest, extractionTranscriptFacts, extractionDue, isRealUserPrompt } from "./memory-vault-helpers";
 
 const CAP = 50_000_000;
 const MINIMUM = 15_000_000;
@@ -187,7 +187,8 @@ function validateSessionHeader(file: string, sessionId: string): void {
   if(!header||header.type!=="session"||header.id!==sessionId||header.parentSession)throw new Error("foreign-or-child-session");
   if(header.version!==3)throw new Error("unsupported-session-version");
 }
-function createSimpleTrimRequest(ctx: TrimContext, threshold: number, feedback = ""): TranscriptTrimRequest | undefined {
+function createSimpleTrimRequest(ctx: TrimContext, threshold: number, feedback = "",
+  retry?: { attemptOffset: number; stallOffset: number }): TranscriptTrimRequest | undefined {
   const owner=identity(ctx);if(!owner)throw new Error("missing-owner");
   const stamp=pathIdentity(owner.file,fs),stat=fs.lstatSync(owner.file);
   if(stat.uid!==process.getuid?.()||stat.nlink!==1)throw new Error("foreign-ownership");
@@ -199,7 +200,7 @@ function createSimpleTrimRequest(ctx: TrimContext, threshold: number, feedback =
   const request: TranscriptTrimRequest={version:1,requestId:randomUUID(),...owner,policy:"oldest-prefix-percent",
     sourceBytes:stat.size,sourceSha256,sourcePathIdentity:stamp,branchIds:ctx.sessionManager.getBranch().map(e=>e.id),
     targetBytes:TARGET,candidateBudget:MAXIMUM,directory,directoryIdentity:`${fs.lstatSync(directory).dev}:${fs.lstatSync(directory).ino}`,
-    varsFile:join(directory,"request.json"),candidateFile:join(directory,"candidate.jsonl"),feedback:feedback.slice(0,2000)};
+    varsFile:join(directory,"request.json"),candidateFile:join(directory,"candidate.jsonl"),feedback:feedback.slice(0,2000), ...retry };
   try{fs.writeFileSync(request.varsFile,JSON.stringify(request),{flag:"wx",mode:0o600});}catch(error){cleanupRequest(request);throw error;}
   return request;
 }
@@ -367,6 +368,7 @@ function registerTranscriptTrimTool(pi: ExtensionAPI, requestMaintenance: (ctx: 
 export function registerActiveSessionTranscriptTrimming(pi: ExtensionAPI, io: typeof fs = fs,
   checkpoint?: (owner: TranscriptTrimIdentity, phase: "before" | "verified" | "refused", ctx?: TrimContext) => void) {
   let due: (Identity & { threshold: number }) | undefined, request: TranscriptTrimRequest | undefined;
+  let interrupted: (TranscriptTrimIdentity & { leaf: string; attemptOffset?: number; stallOffset?: number }) | undefined;
   const receipts = new Map<string, TranscriptTrimRequest>();
   const receiptWorkers = new Map<string, AbortController>();
   registerTranscriptTrimTool(pi, ctx => {
@@ -384,7 +386,7 @@ export function registerActiveSessionTranscriptTrimming(pi: ExtensionAPI, io: ty
     due = { ...owner, threshold: MAXIMUM };
     return { status: "scheduled", committed: false, ...owner };
   });
-  const cancel = () => {
+  const cancel = (abortedTurn?: TrimContext) => {
     for(const worker of receiptWorkers.values())worker.abort();
     // Release scheduling ownership, but retain committed work for read-only
     // verification when its own session is loaded again. Never replay a write.
@@ -394,7 +396,17 @@ export function registerActiveSessionTranscriptTrimming(pi: ExtensionAPI, io: ty
     }
     if (request?.committed) receipts.set(request.requestId, request);
     else if (request) cleanupRequest(request);
+    // The queued message survives abort. Retain only its identity and budget, not
+    // its staging or authority. Lifecycle resets and explicit stops forget it.
+    const automatic = due?.threshold === CAP && !request?.committed ? request : undefined;
     request = undefined; due = undefined;
+    const prior = automatic ?? interrupted;
+    interrupted = undefined;
+    if (abortedTurn && prior && same(identity(abortedTurn), prior)) {
+      const leaf = abortedTurn.sessionManager.getLeafId();
+      const { sessionId, file, requestId, attemptOffset, stallOffset } = prior;
+      if (leaf) interrupted = { sessionId, file, requestId, leaf, attemptOffset, stallOffset };
+    }
   };
   const outcome = (value: TrimResult) => {
     pi.sendMessage({ customType: "transcript-trim-outcome", display: true,
@@ -495,14 +507,39 @@ export function registerActiveSessionTranscriptTrimming(pi: ExtensionAPI, io: ty
       if (owner && !same(owner, due) && !request && ![...receipts.values()].some(receipt => same(owner, receipt))) due = { ...owner, threshold: CAP };
     },
     collect(ctx: TrimContext & { signal?: AbortSignal }): Record<string, unknown> | undefined {
-      if (ctx.signal?.aborted) { cancel(); return; }
+      if (ctx.signal?.aborted) { cancel(ctx); return; }
       for (const receipt of receipts.values()) {
         if (!same(identity(ctx), receipt)) continue;
         recoverReceipt(ctx,receipt);return;
       }
-      if (!due || !same(identity(ctx), due)) return;
+      if (due) interrupted = undefined;
+      if (!same(identity(ctx), due ?? interrupted)) return;
       try {
         if (request?.committed) { recoverReceipt(ctx,request);return; }
+        if (interrupted) {
+          const { leaf, sessionId, file, requestId, attemptOffset, stallOffset } = interrupted;
+          const branch = ctx.sessionManager.getBranch();
+          const index = branch.findIndex(entry => entry.id === leaf);
+          if (index < 0) { interrupted = undefined; return; }
+          if (!branch.slice(index + 1).some(isRealUserPrompt)) return;
+          // Native Done cannot certify a revoked trim. Only a settled, exact call
+          // without a commit can spend an attempt and earn a fresh owner scope.
+          const facts = extractionTranscriptFacts({ entries: branch as any[], requestId, job: "transcript-trim",
+            now: Date.now(), stallOffset, successQualifies: () => false });
+          if (facts.stopped || facts.giveup) { interrupted = undefined; return; }
+          if (facts.state !== "failed" || facts.pendingLaunch) return;
+          interrupted = undefined;
+          const attempts = (attemptOffset ?? 0) + facts.attemptCount;
+          if (extractionDue({ ...facts, attemptCount: attempts }).kind === "giveup") {
+            return { requestId, jobType: "transcript-trim", giveup: true, ...(facts.stalledOut && { stalledOut: true }) };
+          }
+          due = { sessionId, file, threshold: CAP };
+          request = createSimpleTrimRequest(ctx, CAP, "interrupted-delivery", {
+            attemptOffset: attempts, stallOffset: facts.consecutiveStalls ?? 0,
+          });
+          if (!request) { due = undefined; return; }
+        }
+        if (!due) return;
         if (!request) request = createSimpleTrimRequest(ctx, due.threshold);
         if (!request) { due = undefined; return; }
         if (trimActivations.get(request.requestId)?.busy) return;

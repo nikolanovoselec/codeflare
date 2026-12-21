@@ -225,15 +225,16 @@ async function exerciseDispatch(t, order, { nested = false, accept = false, pend
     await agents.jobs[0]();
     const packet = agents.packet(0);
     assert.equal(packet.task.id, 1);
-    assert.equal(packet.criteria[0].requirement, request);
-    assert.ok(packet.evidence.some(e => e.kind === 'receipt' && e.ok && e.output.trim() === 'Real persisted deliverable'));
+    assert.ok(JSON.stringify(packet.task).includes(request));
+    assert.ok(packet.work.some(e => e.text.trim() === 'Real persisted deliverable'));
+    assert.doesNotMatch(agent.prompt, /cat artifact|receipt/);
     if (accept) {
-      await agents.verdict(0, 'SATISFIED', 'Artifact check passed');
+      await agents.verdict(0, 'ALIGNED', 'Artifact check passed');
       await turn;
       assert.deepEqual(statuses(session.sessionManager), ['completed', 'in_progress']);
       return;
     }
-    await agents.verdict(0, 'PARTIAL', 'Missing empty file check');
+    await agents.verdict(0, 'DRIFT', 'Artifact concerns a different task');
     await turn;
     if (nested) {
       const denied = session.sessionManager.getBranch().filter(e => e.type === 'message' && e.message.role === 'toolResult')
@@ -245,7 +246,7 @@ async function exerciseDispatch(t, order, { nested = false, accept = false, pend
     }
     assert.deepEqual(statuses(session.sessionManager), ['pending', 'pending']);
     assert.deepEqual(statuses(sdk.SessionManager.open(session.sessionFile, directory)), ['pending', 'pending']);
-    assert.ok(session.sessionManager.getBranch().some(e => e.type === 'custom_message' && !e.display && /Missing empty file check/.test(e.content)));
+    assert.ok(session.sessionManager.getBranch().some(e => e.type === 'custom_message' && !e.display && /Artifact concerns a different task/.test(e.content)));
   } finally {
     await session.extensionRunner.emit({ type: 'session_shutdown', reason: 'quit' });
     session.dispose();

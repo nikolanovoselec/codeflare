@@ -69,7 +69,7 @@ async function terminal(t, { mode = 'tui' } = {}) {
     finally { if (terminalId !== undefined) process.env.TERMINAL_ID = terminalId; }
   });
   await emit('session_start');
-  return { header, footer, indicator, emit, usageReads: () => usageReads,
+  return { header, footer, indicator, emit, ctx, usageReads: () => usageReads,
     setUsage(value) { usage = value; } };
 }
 
@@ -118,23 +118,31 @@ test('REQ-AGENT-056 AC5: keeps Pi’s default working spinner in Code', async t 
   });
 });
 
-test('REQ-AGENT-056 AC6: shows fresh context and the bar with one usage read per footer draw', async t => {
-  const { footer, usageReads, setUsage } = await terminal(t);
+test('REQ-AGENT-056 AC6: stock footer reuses unchanged context and refreshes the bar on actual changes', async t => {
+  const { footer, usageReads, setUsage, emit, ctx } = await terminal(t);
   const draw = (width = 80) => footer.render(width).map(stripTerminalSequences).join('\n');
   const before = usageReads();
   const first = draw();
   assert.match(first, /\[.+\].*25\.0%/);
   assert.match(first, /codeflare:develop/);
-  assert.equal(usageReads() - before, 1, 'the full and compact layouts share a context sample');
+  for (let i = 0; i < 50; i++) assert.match(draw(i % 2 ? 80 : 20), /25\.0%/);
+  assert.equal(usageReads() - before, 1, 'repaints and width changes reuse one physical-model reading');
+  ctx.sessionManager.getLeafId = () => 'new-leaf';
   setUsage({ percent: 75, tokens: 75000, contextWindow: 100000 });
   const second = draw();
   assert.match(second, /\[.+\].*75\.0%/);
   assert.notEqual(first.match(/\[.+?\]/)?.[0], second.match(/\[.+?\]/)?.[0]);
-  assert.equal(usageReads() - before, 2, 'the next draw reads current usage even with the same leaf');
   setUsage(undefined);
+  await emit('session_compact');
   assert.doesNotMatch(draw(), /75\.0%/);
-  assert.equal(usageReads() - before, 3, 'an unavailable sample is also shared within the draw');
   setUsage({ percent: 50, tokens: 50000, contextWindow: 100000 });
+  await emit('session_tree');
   assert.match(draw(20), /50\.0%/);
-  assert.equal(usageReads() - before, 4, 'the compact footer refreshes after unavailable usage');
+  ctx.model.contextWindow = 200000;
+  setUsage({ percent: 25, tokens: 50000, contextWindow: 200000 });
+  assert.match(draw(), /25\.0%/);
+  ctx.model = { ...ctx.model, api: 'pi-virtual' };
+  assert.match(draw(), /25\.0%/);
+  setUsage({ percent: 10, tokens: 50000, contextWindow: 500000 });
+  assert.match(draw(), /10\.0%/, 'virtual routing can change without advancing the leaf');
 });
