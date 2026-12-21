@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { it } from 'node:test';
@@ -51,6 +51,51 @@ it('REQ-AGENT-271 AC3: rejects missing or divergent SDK library pins in either m
       assert.ok(result.stderr.includes(name), result.stderr);
     }
   }
+});
+
+it('REQ-AGENT-272 AC3: Classic Code Mode discovers and calls tools without inheriting the terminal probe', t => {
+  const local = fileURLToPath(new URL('../../preseed/agents/pi/node_modules/@earendil-works/pi-coding-agent', import.meta.url));
+  const sdk = existsSync(local) ? local : '/opt/codeflare/pi-agent/npm/node_modules/@earendil-works/pi-coding-agent';
+  const directory = mkdtempSync(join(tmpdir(), 'classic-codemode-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  // Use the installed bundle and its actual data-URL worker, with an offline entry instead of the TUI.
+  const bundle = join(directory, 'dist/bundle');
+  mkdirSync(bundle, { recursive: true });
+  symlinkSync(join(sdk, 'package.json'), join(directory, 'package.json'));
+  symlinkSync(join(sdk, 'dist/bundle/chunks'), join(bundle, 'chunks'), 'dir');
+  const cli = join(bundle, 'fixture.mjs');
+  writeFileSync(cli, `
+    import { readdirSync } from 'node:fs';
+    import assert from 'node:assert/strict';
+    const probe = globalThis[Symbol.for('codeflare.pi.nativePromptPending')];
+    assert.equal(probe(), false);
+    const entry = readdirSync(new URL('./chunks/', import.meta.url)).find(name => /^execute-.*[.]js$/.test(name));
+    const { executeCodemode } = await import('./chunks/' + entry);
+    const tools = ['chrome-devtools_evaluate_script', 'codeflare-portal-codeflare_enterprise_portal_codemode_execute'];
+    const ctx = {
+      sessionManager: { getBranch: () => [] },
+      tools: tools.map(name => ({ name, description: 'Offline ' + name, parameters: { type: 'object' } })),
+      executeTool: async name => ({ toolCall: { id: 'offline' }, result: { content: [{ type: 'text', text: 'Reached ' + name }] } }),
+    };
+    const code = [
+      'const info = await api("chrome_devtools_evaluate_script", "codeflare_portal_codeflare_enterprise_portal_codemode_execute");',
+      'const chrome = await tools.chrome_devtools_evaluate_script({});',
+      'const portal = await tools.codeflare_portal_codeflare_enterprise_portal_codemode_execute({});',
+      'return [info, chrome, portal];',
+    ].join(' ');
+    const result = await executeCodemode('test', { code }, undefined, undefined, ctx);
+    const output = result.content.map(part => part.text).join(' ');
+    assert.ok(!result.isError, output);
+    for (const name of tools) {
+      assert.ok(output.includes('Offline ' + name), output);
+      assert.ok(output.includes('Reached ' + name), output);
+    }
+    assert.equal(probe(), false);
+  `);
+  const hook = new URL('../../image/pi-web/native-preflight.mjs', import.meta.url);
+  const result = spawnSync(process.execPath, ['--import', hook.href, cli], { cwd: directory, encoding: 'utf8', timeout: 15000 });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
 });
 
 it('REQ-AGENT-272 AC3: the managed terminal rejects preflight drift before launching Pi', (t) => {

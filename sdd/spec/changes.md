@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-21
 
+- REQ-AGENT-272 AC3: Install Classic’s prompt counter on the CLI main thread only. Code Mode workers inherit the preload but have no CLI script path.
+
 - REQ-AGENT-353 AC2: Distinguish an explicit all-task reset with Validator off from completed-only cleanup and active Validator restrictions.
 
 - REQ-AGENT-348 AC1: Stop at a locked correction instead of adding a replacement while the original is still pending.
