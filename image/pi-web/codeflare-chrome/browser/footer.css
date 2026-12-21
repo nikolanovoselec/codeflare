@@ -90,16 +90,16 @@
   background-color: rgb(from color-mix(in srgb, var(--pi-bg), var(--pi-text) 8%) r g b / .9);
 }
 
-/* The status and Events are siblings. Never frame their shared tool shell as a reply. */
+/* Only confirmed workflow outcomes are visible as replies. */
 :host(chat-view) article[data-speaker="assistant"]:not(:has(formatted-text.codeflare-questionnaire)),
 :host(pi-web-transcript-renderer) .codeflare-workflow-result {
   --ui-transcript-bg: transparent;
   border-left: var(--codeflare-speaker-edge, 4px) solid #818181;
 }
 
-:host(pi-web-transcript-renderer) .controls:has(~ .codeflare-workflow-event),
-:host-context(html[data-codeflare-events-hidden]) .codeflare-event-only,
-:host-context(html[data-codeflare-events-hidden]) article.tool-execution-shell:not(:has(> :not(.codeflare-event-only))) {
+:host(pi-web-transcript-renderer) .controls:has(~ :is(.codeflare-workflow-result, .codeflare-workflow-silent)),
+:host(chat-view) .codeflare-silent-renderer,
+:host(chat-view) article.tool-execution-shell:not(:has(> :not(.codeflare-silent-renderer))) {
   display: none;
 }
 
@@ -162,8 +162,7 @@
   font-style: normal;
 }
 
-:host(chat-view) details.event-group,
-:host(pi-web-transcript-renderer) details.codeflare-workflow-event {
+:host(chat-view) details.event-group {
   --ui-activity-edge-width: 0px;
   --ui-transcript-bg: var(--pi-bg-overlay);
   --ui-transcript-heading-bg: var(--pi-bg-overlay);

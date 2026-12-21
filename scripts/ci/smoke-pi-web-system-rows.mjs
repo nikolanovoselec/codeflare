@@ -6005,41 +6005,19 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           && !/Do not look|the human sees|Routine work finished/.test(visible[0].innerText)
           && !root.querySelector('details.event-group')?.checkVisibility();
       })()`), Boolean);
-      // The maintenance tool supplies an ordinary Events row for comparison.
-      const verifyFlatEvents = async label => {
+      const verifyOutcomeOnly = async label => {
         await press(eventsToggle);
-        await afterRender();
-        await page(`(() => {
+        await until(label + ' has no extra disclosure alongside ordinary Events', () => page(`(() => {
           const root = ${appRoot}.querySelector('chat-view').shadowRoot;
-          const ordinary = root.querySelector('details.event-group > summary');
-          const status = [...root.querySelectorAll('pi-web-transcript-renderer')]
-            .map(host => host.shadowRoot?.querySelector('[role="status"]')).find(Boolean);
-          const events = status.nextElementSibling;
-          const summary = events.querySelector('summary');
-          const host = status.getRootNode().host;
-          const shell = host.closest('article');
-          const bounds = node => node.getBoundingClientRect();
-          if (!ordinary?.checkVisibility() || !summary?.checkVisibility() || getComputedStyle(shell).borderLeftWidth !== '0px') {
-            throw Error('Workflow Events must be visible outside the speaker edge');
-          }
-          for (const open of [false, true]) {
-            events.open = open;
-            if (Math.abs(bounds(summary).left - bounds(ordinary).left) > 1
-              || bounds(summary).top < bounds(status).bottom
-              || Math.abs(bounds(events).width - bounds(ordinary.parentElement).width) > 1
-              || host.querySelector('tool-execution-view').checkVisibility() !== open) {
-              throw Error('Workflow Events must align with ordinary Events and disclose only their own tool: open=' + open);
-            }
-          }
-        })()`);
-        await press(eventsToggle);
-        await until(label + ' stays visible when its expanded Events are hidden', () => page(`(() => {
-          const root = ${appRoot}.querySelector('chat-view').shadowRoot;
-          const status = root.querySelector('.codeflare-result-renderer').shadowRoot.querySelector('[role="status"]');
-          return status.checkVisibility() && !status.nextElementSibling.querySelector('summary').checkVisibility();
+          const groups = [...root.querySelectorAll('details.event-group')].filter(group => group.checkVisibility());
+          const result = root.querySelector('.codeflare-result-renderer');
+          return groups.length === 1 && groups[0].querySelector('summary')?.checkVisibility()
+            && result?.shadowRoot.querySelector('[role="status"]')?.checkVisibility()
+            && !result.shadowRoot.querySelector('summary') && !result.querySelector('tool-execution-view')?.checkVisibility();
         })()`), Boolean);
+        await press(eventsToggle);
       };
-      await verifyFlatEvents('Loop wait');
+      await verifyOutcomeOnly('Loop wait');
       // A paused Loop returns a successful tool result, but no confirmed wait.
       await page(`(async () => {
         const view = ${appRoot}.querySelector('chat-view');
@@ -6051,16 +6029,13 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       const paused = `${appRoot}.querySelector('chat-view').shadowRoot.querySelector('pi-web-transcript-renderer')`;
       await until('paused Loop leaves no standalone tool card in Chat', () => page(`!!(${paused}) && !(${paused}).checkVisibility()`), Boolean);
       await press(eventsToggle);
-      await until('Events reveals the paused Loop tool on demand', () => page(`(() => {
+      await afterRender();
+      assert.equal(await page(`(() => {
         const host = ${paused};
-        const summary = host.shadowRoot.querySelector('summary');
-        if (!summary?.checkVisibility()) return false;
-        if (!summary.parentElement.open) summary.click();
-        const tool = host.querySelector('tool-execution-view');
-        return tool?.checkVisibility() && tool.shadowRoot.textContent.includes('todo_loop_block');
-      })()`), Boolean);
+        return !host.checkVisibility() && !host.closest('article').getBoundingClientRect().height
+          && !host.shadowRoot.querySelector('summary') && !host.querySelector('tool-execution-view')?.checkVisibility();
+      })()`), true, 'A refused Loop wait must not create even a bare Events row or leave a gap');
       await press(eventsToggle);
-      await until('hiding Events hides even the expanded tool', () => page(`!(${paused}).checkVisibility()`), Boolean);
       for (const [toolName, label] of [['goal_complete', 'Goal complete'], ['goal_blocked', 'Goal blocked']]) {
         // A saved Goal can end with only a tool result. Neither an earlier
         // assistant row nor a later message may be needed to reveal it.
@@ -6089,7 +6064,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
             status: 'success', resultText: 'Routine maintenance finished' }] }]`);
         await afterRender();
         await until(label + ' survives restored history and maintenance', visibleOutcome, Boolean);
-        await verifyFlatEvents(label);
+        await verifyOutcomeOnly(label);
       }
     } finally {
       await page(`(async () => {

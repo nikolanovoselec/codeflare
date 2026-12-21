@@ -1172,7 +1172,7 @@ export function observeUserRowSpacing(root, afterRefresh) {
   const markResult = host => {
     const confirmed = !!host.shadowRoot?.querySelector('.codeflare-workflow-result');
     host.classList.toggle('codeflare-result-renderer', confirmed);
-    host.classList.toggle('codeflare-event-only', !confirmed && !!host.shadowRoot?.querySelector('.codeflare-workflow-event'));
+    host.classList.toggle('codeflare-silent-renderer', !!host.shadowRoot?.querySelector('.codeflare-workflow-silent'));
   };
   const onLayout = ({ target }) => {
     if (target.matches(standalone)) markResult(target);
@@ -1183,7 +1183,7 @@ export function observeUserRowSpacing(root, afterRefresh) {
     let previous;
     for (const row of transcript.children) {
       // Hidden events do not break adjacency. A mixed row can still contain a reply.
-      if (row.matches('article.msg.system, details.event-group, article.tool-execution-shell:not(:has(> :not(.codeflare-event-only)))')) continue;
+      if (row.matches('article.msg.system, details.event-group, article.tool-execution-shell:not(:has(> :not(.codeflare-silent-renderer)))')) continue;
       let speaker;
       if (row.matches('article:has(formatted-text.codeflare-questionnaire)')) speaker = 'questionnaire';
       else if (row.matches('article[data-speaker="user"]')) speaker = 'user';
@@ -1207,8 +1207,8 @@ export function observeUserRowSpacing(root, afterRefresh) {
   return () => {
     observer.disconnect();
     root.removeEventListener('content-layout-changed', onLayout, true);
-    for (const host of root.querySelectorAll('.codeflare-result-renderer, .codeflare-event-only')) {
-      host.classList.remove('codeflare-result-renderer', 'codeflare-event-only');
+    for (const host of root.querySelectorAll('.codeflare-result-renderer, .codeflare-silent-renderer')) {
+      host.classList.remove('codeflare-result-renderer', 'codeflare-silent-renderer');
     }
     for (const row of root.querySelectorAll(`[${marker}], [${transition}]`)) {
       row.removeAttribute(marker);

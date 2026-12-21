@@ -4,17 +4,13 @@ export function workflowResultRenderer(html) {
   const outcome = (label, pattern) => ({
     placement: 'standalone',
     render({ entry }) {
-      // An undefined standalone preview falls back to a raw tool card in Chat.
-      // Keep the original execution in its slot, behind the Events disclosure.
+      // Returning undefined would expose the underlying tool and its arguments.
+      // A silent result must also leave no disclosure or space in the transcript.
       const message = entry.status === 'success' && typeof entry.resultText === 'string'
         ? pattern.exec(entry.resultText)?.[1] : undefined;
-      const reply = message?.trim()
+      return message?.trim()
         ? html`<div class="codeflare-workflow-result" role="status">${label ? html`<strong>${label}</strong> · ` : ''}${message}</div>`
-        : '';
-      return html`${reply}<details class="event-group codeflare-workflow-event">
-        <summary><span class="label">Events</span></summary>
-        <slot></slot>
-      </details>`;
+        : html`<span class="codeflare-workflow-silent" hidden></span>`;
     },
   });
   const wait = outcome('', /^The loop is stopped until a person replies or the work you named wakes you; the human sees: (.{1,200})\. Do not look for other work in the meantime\.$/u);

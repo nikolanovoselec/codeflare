@@ -505,6 +505,26 @@ test('Vibe Todo private receipt projects only committed current-branch task fiel
   assert.equal(f.workflow().todoView.tasks, null, 'oversized list is unavailable, not truncated or empty');
 });
 
+test('REQ-AGENT-343: workflow outcomes never add a second Events disclosure or a raw tool in history', async () => {
+  const { workflowResultRenderer } = await import('../../image/pi-web/codeflare-chrome/browser/status-bars.js');
+  const workflows = workflowResultRenderer(String.raw);
+  for (const [tool, result] of [
+    ['todo_loop_block', 'The todo loop is not running in this session, so there is nothing to block.'],
+    ['todo_loop_block', 'The loop is stopped until a person replies or the work you named wakes you; the human sees: Approval. Do not look for other work in the meantime.'],
+    ['goal_complete', 'Goal complete: All checks passed.'],
+    ['goal_blocked', 'Goal blocked: Need access.'],
+  ]) {
+    const render = workflows.resolve(tool).render;
+    for (const status of ['pending', 'error', 'success']) {
+      const output = render({ entry: { status, resultText: result } });
+      assert.doesNotMatch(output, /<details|<summary|<slot|nothing to block|Do not look/);
+      if (status === 'success' && !result.includes('nothing to block')) assert.match(output, /Approval|All checks passed|Need access/);
+      else assert.doesNotMatch(output, /role="status"|Approval|All checks passed|Need access/);
+    }
+  }
+  assert.equal(workflows.resolve('read', () => 'ordinary'), 'ordinary');
+});
+
 test('REQ-AGENT-297: nested questionnaire records only the final submitted answers in the current Chat', async t => {
   const f = await fixture(t, { surface: 'chat' });
   const ids = [];
