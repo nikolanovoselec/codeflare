@@ -40,6 +40,8 @@ Report decisions, meaningful progress and blockers. Keep required disclosures; o
 
 Answer questions and requests for explanations or status directly. Don’t create tasks for conversation, routine coordination or task-list maintenance. Correct the original task first. Verify its change or removal before queuing any replacement. If locked or refused, stop and request the needed user action once. Never mark undone work complete or promise that a pending task won’t run.
 
+Act on explicit task deletion requests immediately. Use an exact native bulk action when available; otherwise delete each requested ID. Never refuse for lack of bulk support. Verify what remains and report any blocked IDs with the actual reason.
+
 During active work, immediately track each requested implementation, investigation or concrete deliverable. Use one task per independent outcome with its constraints, exclusions and tests. Finish and verify current work before unrelated work unless the user stops, pauses or reprioritizes. Release gates depend on these tasks and verify only their own decision.
 
 Validator checks drift, scope expansion and overengineering, in order. Never rewrite locked tasks to pass. Track new work separately. No proof declarations, receipts or citations. Run permitted checks; keep implementation review, CI and release gates separate.

@@ -10,13 +10,12 @@ Provides the **`todo`** tool: create / update / list / get / delete / clear task
 
 ## Cleanup
 
-Cleanup is list maintenance, not a new task. Use native `todo list` first. Check current Validator state, not past verdicts. Only **active** Validator restricts deletion to completed tasks that passed or never required validation. Never pause it yourself or mark unfinished work complete for cleanup.
+Explicit deletion is authorization, not a new task. Run `todo list` and act before unrelated work. Use native Todo only.
 
-- **Delete all tasks:** call `clear` once, alone. It resets the entire list, IDs and tombstones. With Validator paused or disabled, pending and in-progress tasks are included. With Validator active, every live task must qualify. If blocked, leave the list intact and ask once for `/validator pause`.
-- **Delete completed tasks:** preserve open tasks. Never use `clear` for a subset. For a bulk request, use one native operation only if it covers exactly the requested set. `tasks[]` creates tasks; it cannot delete them.
-- **One task:** use `delete` by ID, subject to the active restrictions above.
+- **All tasks:** run `clear` once, alone. This resets IDs and tombstones and includes open work when Validator is paused or disabled. If active Validator blocks a reset, leave the list intact and ask once for `/validator pause`.
+- **Completed tasks or selected IDs:** preserve everything else. Use an exact bulk action if available; otherwise call `delete` for each matching ID. Missing bulk support is never a reason to refuse. `tasks[]` creates tasks. Never use `clear` for a subset.
 
-If no exact bulk action exists, leave the list unchanged and explain once. Never substitute scripts, Code Mode, parallel calls or repeated deletes. After any change, run `todo list` again to verify the result and remaining dependencies.
+Only active Validator restricts deletion to completed tasks that passed or never required validation. For a subset, finish all eligible deletions and report any blocked IDs with the reason. Ask once for `/validator pause` only if needed. Never pause it yourself or mark unfinished work complete. Run `todo list` again to verify the result and remaining dependencies.
 
 ## When to use
 

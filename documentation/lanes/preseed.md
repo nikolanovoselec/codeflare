@@ -148,7 +148,7 @@ Check [activation](../../sdd/spec/agents.md#req-agent-341-optional-todo-validati
 11. In Terminal, repeat steps 3 through 7, skipping the Vibe count. Check that the same three outcomes appear once each with the expected task details and reasons.
 12. Record the image revision, seed identity, mode and observed outcomes for each surface. Mark any unobserved verdict **not exercised**. Do not retain prompts, proof contents or private session files in deployment receipts.
 
-Check [Todo cleanup](../../sdd/spec/agents.md#req-agent-353-active-validator-task-management) with completed and pending tasks in a disposable session. With Validator active, **delete all tasks** must leave the mixed list intact. Pause Validator. **Delete completed tasks** must preserve pending work. **Delete all tasks** should now clear the entire list in one operation. Verify the empty list without completing any pending task.
+Check [Todo cleanup](../../sdd/spec/agents.md#req-agent-353-active-validator-task-management) with two eligible completions and pending work. Active Validator must block **delete all tasks** without changing the list. Request **delete completed tasks** without a bulk action. Verify both completions disappear and pending IDs remain. Repeat with Validator paused, then request **delete all tasks**. Verify a single reset empties the list without completing pending work.
 
 Check [live task intake](../../sdd/spec/agents.md#req-agent-348-live-todo-intake-during-execution) separately in an authorized disposable session:
 
