@@ -6,7 +6,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-21
 
-- REQ-STOR-014 AC3: Recover from a transient stats-cache throttle after an upload without writing the file again.
+- REQ-STOR-014 AC3 and AC5: Back off through repeated cache throttling without replaying uploads. Return complete storage totals when KV throttles the cache fill, without writing an outdated scan later.
 
 - REQ-OPS-020: Require completed mounted Chromium checks against the prepared Pi Web candidate, not just compatible patch sites. Dependabot still owns the pin.
 
