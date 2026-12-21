@@ -30,16 +30,18 @@ const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(va
 const open = (task: Task) => task.status === 'in_progress' || task.status === 'pending';
 const interrupted = 'Validation interrupted. Resume the task and retry.';
 
-// A delivery task may change no file. Keep only the operation, never its arguments or output.
-const delivery = /^(?:git (?:commit|merge|push|rebase|revert|tag)|gh (?:pr|release|workflow))$/;
-function operation(command: unknown) {
-  if (typeof command !== 'string' || command.length > 4096) return;
-  const commands = executableShellCommands(command);
-  if (commands.length !== 1) return;
+// A successful operation can be the whole task. Keep its kind even when
+// there is no shareable file, never the command, external path or output.
+const operationName = /^(?:read|write|edit|shell|git (?:commit|merge|push|rebase|revert|tag)|gh (?:pr|release|workflow))$/;
+function operation(name: string, input: Record<string, unknown>) {
+  if (name === 'read' || name === 'write' || name === 'edit') return typeof input.path === 'string' && input.path ? name : undefined;
+  if (name !== 'bash' || typeof input.command !== 'string' || !input.command.trim()) return;
+  const commands = input.command.length <= 4096 ? executableShellCommands(input.command) : [];
+  if (commands.length !== 1) return 'shell';
   const bin = shellCommandExecutable(commands[0]);
-  if (bin !== 'git' && bin !== 'gh') return;
+  if (bin !== 'git' && bin !== 'gh') return 'shell';
   const action = `${bin} ${shellCommandArguments(commands[0], bin)[0]}`;
-  if (delivery.test(action)) return action;
+  return operationName.test(action) ? action : 'shell';
 }
 
 function snapshot(entry?: SessionEntry): Snapshot | undefined {
@@ -467,7 +469,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
           return [{ kind: loc.kind, path: loc.path, line: loc.line, limit }];
         }) : [];
         const operations = Array.isArray(data.checkpoint.operations)
-          ? data.checkpoint.operations.filter(op => typeof op === 'string' && delivery.test(op)).slice(0, 10) : [];
+          ? [...new Set(data.checkpoint.operations.filter(op => typeof op === 'string' && operationName.test(op)))] : [];
         checkpoints.set(id, { id, revision, locations, operations });
       } else if ('feedback' in data) {
         const row = data.feedback;
@@ -486,7 +488,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     hint(systemPrompt: string) {
       if (ready !== available()) activate();
       if (enabled && ready) return {
-        systemPrompt: systemPrompt + '\nValidator checks task intent, scope expansion and overengineering, not implementation quality. Keep one outcome per task. No evidence declarations. Definitions are locked; add work separately and prerequisites via standalone addBlockedBy. For shell-only changes, read the relevant result. Complete one task at a time. Fix concrete deviations on that task before advancing.',
+        systemPrompt: systemPrompt + '\nValidator checks task intent, scope expansion and overengineering, not implementation quality. Keep one outcome per task. No evidence declarations. Definitions are locked; add work separately and prerequisites via standalone addBlockedBy. Verify the outcome normally. Do not reread private files for Validator. Complete one task at a time. Fix concrete deviations on that task before advancing.',
       };
     },
     control(args: string) {
@@ -553,7 +555,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     observe(name: string, input: Record<string, unknown>, details: unknown) {
       if (!enabled) return;
       const item = focus(cwd, name, input, details);
-      const action = name === 'bash' && operation(input.command);
+      const action = item ? undefined : operation(name, input);
       if (!item && !action) return;
       const active = current(manager).tasks.filter(t => t.status === 'in_progress');
       // Compaction clears transient focus. Use native starts on this branch, not
@@ -571,7 +573,8 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       const checkpoint = checkpoints.get(task.id);
       if (!checkpoint || checkpoint.revision !== revision(task)) return;
       if (action) {
-        checkpoint.operations = [...new Set([...(checkpoint.operations ?? []), action])];
+        if (checkpoint.operations?.includes(action)) return;
+        checkpoint.operations = [...(checkpoint.operations ?? []), action];
         save({ checkpoint });
         return;
       }

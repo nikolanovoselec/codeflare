@@ -213,3 +213,32 @@ test('REQ-AGENT-347 AC2: overlapping tasks keep work on the latest selection acr
   assert.doesNotMatch(h.requests[1].prompt, /readOnly|secondOnly|git commit/);
   await h.settle(1, true);
 });
+
+test('REQ-AGENT-356 AC1: a shell-only transcript export can finish without a second read or exposing the session', async t => {
+  const h = await plain(t, 'Save the current session to Uploads without changing the original.');
+  await h.call({ command: 'cp PRIVATE_SOURCE PRIVATE_TARGET' }, { error: true });
+  await h.call(done);
+  assert.equal((await h.list())[0].status, 'in_progress');
+  await h.call({ command: `python3 - <<'PY'\nfrom pathlib import Path\n(Path.home() / 'Uploads/PRIVATE.jsonl').write_bytes(data)\nPY` },
+    { output: 'PRIVATE_TARGET (3250456 bytes)' });
+  await h.emit('session_compact');
+  await h.call(done);
+  assert.deepEqual(h.packet(0).operations, ['shell']);
+  assert.doesNotMatch(h.requests[0].prompt, /PRIVATE|python3|write_bytes|3250456/);
+  await h.settle(0, true);
+  assert.equal((await h.list())[0].status, 'completed');
+});
+
+test('REQ-AGENT-349 AC1: file operations outside excerpt scope count without forwarding paths or contents', async t => {
+  for (const [tool, path] of [['read', '../PRIVATE.jsonl'], ['write', 'PRIVATE.jsonl'], ['edit', '/tmp/PRIVATE.md']]) {
+    const h = await plain(t);
+    await h.emit('tool_result', { toolName: tool, input: { path, content: 'PRIVATE_INPUT' },
+      content: [{ type: 'text', text: 'PRIVATE_RESULT' }], isError: false });
+    await h.emit('session_compact');
+    await h.call(done);
+    assert.deepEqual(h.packet(0).operations, [tool]);
+    assert.deepEqual(h.packet(0).work, []);
+    assert.doesNotMatch(h.requests[0].prompt, /PRIVATE/);
+    await h.settle(0, true);
+  }
+});

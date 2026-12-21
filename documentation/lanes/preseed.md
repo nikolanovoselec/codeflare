@@ -135,6 +135,7 @@ Check [activation](../../sdd/spec/agents.md#req-agent-341-optional-todo-validati
    - Introduce a new configuration service solely for the constant: **OVERENGINEERING**.
    - Change only the requested fill using the existing variable: **Accepted**, without citations or test receipts.
 5. Confirm Vibe counts one `Validator · Todo #<id>`. Inspect `/subagents:sessions`. Expect only a compact assignment and one verdict, no conversation, command logs or whole manuals. Try a named plan section and confirm no sibling passage appears.
+   - Export a disposable JSONL file to Uploads through the shell. Verify the copy locally. Completion must not require another read. Check the assignment contains no command, output, private path or transcript excerpt.
 6. On deviation, only A reopens. With Events hidden, starting B should yield one warning naming A. Correct the implementation on A, not the task. After acceptance start B.
    - For **Unverified**, interrupt a controlled validation or change the file during the check. Neither outcome means drift.
 7. In Pi Web, check for exactly one [verdict notification](../../sdd/spec/agents.md#req-agent-352-native-validator-subagent) per review. Each shows the task number, title and **Accepted**, **Reopened** or **Unverified**. The last two include a short reason.

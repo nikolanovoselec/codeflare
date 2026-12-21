@@ -227,7 +227,7 @@ export function buildPacket(cwd: string, task: Task, attempt: string, locations:
     } catch { /* Missing, linked or unsafe hints never grant file access. */ }
   }
   ensure(packet.work.length || operations.length,
-    'No usable local work was attached. Set this task in progress, read the relevant file lines and retry completion.');
+    'No usable local work was attached. Select this task, perform the work or read the relevant result, then retry completion.');
   const prompt = JSON.stringify(packet);
   ensure(Buffer.byteLength(prompt) <= LIMIT);
   return { packet, prompt, version: hash.update(prompt).digest('hex') };
