@@ -381,7 +381,8 @@ The [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks the
 - Check staggered captions above the composer, outside the frame in compact Chat. Lines should meet each icon’s centerline without crossing another caption.
 - Confirm both lines of the first caption, **Tasks & Graphs**, clear the other labels.
 - Check alignment with Files beside populated Chat, during rotation and with reduced motion. On short screens, expect hints to disappear rather than cover controls.
-- On desktop, wait for the labels to fade. Click the prompt, move focus to the header, then click or Tab back into the prompt several times. No labels should reappear. Switch to another app and return with the browser still visible. All four labels should appear once, then fade. Repeat the focus check after returning from Dashboard.
+- On desktop, wait for the labels to fade. Move focus between the prompt and header several times using clicks and Tab. The labels should stay hidden. Repeat after returning from Dashboard and letting the labels fade.
+- Switch to another app and return with the browser still visible. All four labels should appear once, then fade.
 - On a phone, dismiss and reopen the on-screen keyboard without blurring the editor. Reopening the keyboard should show the hints again.
 - Type or tap a workflow button immediately. The first input should work and dismiss the hints. Check Send and Stop with and without hints.
 - Hover over Tasks & Graphs, Validator, Loop, Goal and Events with and without hints. Each [tooltip](../../sdd/spec/agents.md#req-agent-320-vibe-todo-access-and-composer-fit) should explain its action.

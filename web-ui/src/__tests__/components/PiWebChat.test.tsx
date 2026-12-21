@@ -1045,7 +1045,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       // rather than asking the parent window to compute another document's CSS.
       Object.defineProperties(doc, {
         URL: { value: frame.src }, fonts: { value: fonts },
-        defaultView: { value: { getComputedStyle: (element: HTMLElement) => element.style } },
+        defaultView: { value: Object.assign(new EventTarget(), { getComputedStyle: (element: HTMLElement) => element.style }) },
       });
       root.setAttribute('data-codeflare-transcript-readiness', '');
       const shell = doc.body.appendChild(doc.createElement('pi-web-app')).attachShadow({ mode: 'open' });
