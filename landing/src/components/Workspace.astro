@@ -1,7 +1,27 @@
 ---
+import { getImage } from 'astro:assets';
+import type { ImageMetadata } from 'astro';
 import Section from './Section.astro';
 import SectionHead from './SectionHead.astro';
 import { WORKSPACE } from '../content/workspace';
+
+// Match the padded container and the phone grid below. The largest candidate
+// is always the lossless original, also linked directly for full-size zoom.
+async function preview(src: ImageMetadata) {
+  const phone = src.height > src.width;
+  const sizes = phone
+    ? '(max-width: 750px) clamp(260px, 36svh, 345px), (min-width: 72rem) 346px, calc((100vw - 7.25rem) / 3)'
+    : 'min(67.5rem, calc(100vw - clamp(2.5rem, 10vw, 4.5rem)))';
+  const widths = phone ? [412, 720, 1040] : [480, 768, 1080, 1440, 2160];
+  const candidates = await Promise.all(widths.map(async width => {
+    const image = await getImage({ src, width, format: 'webp', quality: 92 });
+    return `${image.src} ${width}w`;
+  }));
+  return {
+    src: src.src, width: src.width, height: src.height, sizes,
+    srcset: [...candidates, `${src.src} ${src.width}w`].join(', '),
+  };
+}
 ---
 
 <Section id="workspace">
@@ -19,14 +39,17 @@ import { WORKSPACE } from '../content/workspace';
             </div>
           )}
           <div class:list={{ phones: shots.length > 1 }}>
-            {shots.map((shot) => (
-              <a href={shot.image.src} aria-label={`Enlarge ${name}${'label' in shot ? ` ${shot.label}` : ''} screenshot`}>
-                <img src={shot.image.src} width={shot.image.width} height={shot.image.height} alt={shot.alt} loading="lazy" decoding="async" />
-                <template>
-                  <img src={shot.blue.src} width={shot.blue.width} height={shot.blue.height} alt="" aria-hidden="true" decoding="async" />
-                </template>
-              </a>
-            ))}
+            {shots.map(async (shot) => {
+              const [base, blue] = await Promise.all([preview(shot.image), preview(shot.blue)]);
+              return (
+                <a href={base.src} aria-label={`Enlarge ${name}${'label' in shot ? ` ${shot.label}` : ''} screenshot`}>
+                  <img {...base} alt={shot.alt} loading="lazy" decoding="async" />
+                  <template>
+                    <img {...blue} alt="" aria-hidden="true" decoding="async" />
+                  </template>
+                </a>
+              );
+            })}
           </div>
           <figcaption>{caption}</figcaption>
         </figure>

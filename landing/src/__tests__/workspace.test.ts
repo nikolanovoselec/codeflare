@@ -108,6 +108,32 @@ describe('Workspace photography (REQ-LANDING-001)', () => {
     expect(root.querySelectorAll('figure img')).toHaveLength(8);
   });
 
+  it('offers matching smaller sources for each theme without replacing full-size links', () => {
+    const { visible, links, swipe } = gallery(true);
+    visible(true);
+    const candidates = (image: HTMLImageElement) => {
+      const sources = (image.getAttribute('srcset') ?? '').split(', ').map(candidate => {
+        const [url, width] = candidate.split(' ');
+        return { url, width: parseInt(width, 10) };
+      });
+      expect(image.getAttribute('sizes')).toBeTruthy();
+      expect(sources.at(-1)).toEqual({ url: image.getAttribute('src'), width: image.width });
+      expect(sources[0].width).toBeLessThanOrEqual(480);
+      expect(sources.some(source => source.width >= image.width / 2 && source.width < image.width)).toBe(true);
+      expect(new Set(sources.map(source => source.url)).size).toBe(sources.length);
+      return sources.map(source => source.width);
+    };
+    for (let i = 0; i < 8; i++) {
+      const [link] = links();
+      const [base, alternate] = link.querySelectorAll('img');
+      expect(base.getAttribute('loading')).toBe('lazy');
+      expect(candidates(base)).toEqual(candidates(alternate));
+      expect(base.getAttribute('sizes')).toBe(alternate.getAttribute('sizes'));
+      expect(link.href).toBe(base.src);
+      swipe(-150);
+    }
+  });
+
   it('moves between shots by button and keyboard, wrapping without losing focus', () => {
     const { buttons, links, key, doc } = gallery();
     expect(buttons.map((button) => button.textContent)).toEqual(views);
@@ -289,6 +315,7 @@ describe('Workspace photography (REQ-LANDING-001)', () => {
       expect(running.size).toBe(0);
       expect(dialog.querySelectorAll('img')).toHaveLength(1);
       expect(dialog.querySelector('img')!.src).toBe(expected.src);
+      expect(dialog.querySelector('img')!.hasAttribute('srcset')).toBe(false);
       expect(dialog.querySelector('img')!.alt).toBe(base.alt);
       expect(dialog.querySelector('a')!.href).toBe(expected.src);
       dialog.close();

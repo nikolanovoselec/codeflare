@@ -161,9 +161,10 @@ export function enhanceWorkspace(root: HTMLElement): void {
         event.preventDefault();
         shot = index;
         opener = link;
-        const photo = link.querySelector('img')!.cloneNode() as HTMLImageElement;
+        // Do not copy the thumbnail's responsive candidates into the zoom view.
+        const photo = link.ownerDocument.createElement('img');
+        photo.alt = link.querySelector('img')!.alt;
         photo.src = link.href;
-        photo.loading = 'eager';
         dialog.querySelector('img')?.remove();
         dialog.append(photo);
         dialog.querySelector('a')!.href = photo.src;
