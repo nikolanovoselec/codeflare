@@ -30,7 +30,7 @@ Workspace images are styled reconstructions using Enterprise Integration capture
 
 Astro generates smaller WebP variants at build time. Keep `sizes` aligned with the gallery widths so the browser can choose by display density. Full-resolution links and zoom use the original capture. The Worker caches fingerprinted `/landing/_astro/` files for one year; changed images get new URLs. Only the visible group loads its blue layer, and only with motion enabled.
 
-The gallery never advances on its own. Paired stills demonstrate coral and blue appearances with a diagonal wipe. Vibe and Dashboard text change from JetBrains Mono to Atkinson Hyperlegible. The terminal stays in JetBrains Mono. At capture size, use 16px JetBrains Mono and 17.5px Atkinson Hyperlegible for matching letter heights. Use regular white text on deep blue and black text on coral. Mobile groups Chat, Tasks and Storage Browser. On narrow screens, choose a screenshot by name or swipe between them. Without scripting each image links directly to the full capture.
+The gallery never advances on its own. Paired stills demonstrate coral and blue appearances with a diagonal wipe. Vibe and Dashboard text change from JetBrains Mono to Atkinson Hyperlegible. The terminal stays in JetBrains Mono. At capture size, use 14px JetBrains Mono and 15.5px Atkinson Hyperlegible for matching lowercase heights. Keep 23px line spacing in chat and terminal text, with identical line breaks across themes. Use regular white text on deep blue and black text on coral. Mobile groups Chat, Tasks and Storage Browser. On narrow screens, choose a screenshot by name or swipe between them. Without scripting each image links directly to the full capture.
 
 ### Execution proof composition
 
