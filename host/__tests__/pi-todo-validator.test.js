@@ -163,6 +163,7 @@ test('REQ-AGENT-352 AC5: report the assigned failure category without leaking ch
     ['error', 'ECONNRESET private-detail', /connection reset/i],
     ['error', 'ENOTFOUND private-detail', /host lookup/i],
     ['error', 'context_length_exceeded private-detail', /context limit/i],
+    ['error', '400 prompt is too long: private-detail', /context limit.*HTTP 400/i],
     ['error', '401 private-detail', /401/],
     ['error', 'request timed out: private-detail', /request timed out/i],
     ['error', 'private-detail', /failed.*before.*verdict/i],
@@ -383,6 +384,10 @@ test('REQ-AGENT-341 AC4: a timed-out provider releases the slot without approvin
   await tick();
   t.mock.timers.tick(600_001);
   await tick();
+  const row = h.states.at(-1).tasks[0];
+  assert.equal(row.validation, 'unverified');
+  assert.match(row.reason, /10-minute validation limit/i);
+  assert.match(h.notices.at(-1), /Unverified.*10-minute validation limit/i);
   assert.equal(h.service.getRecord(h.launches[0].id).status, 'stopped');
   assert.equal((await h.list())[0].status, 'pending');
   assert.equal(h.states.at(-1).running, 0);

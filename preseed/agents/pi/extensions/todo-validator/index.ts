@@ -80,12 +80,14 @@ function failureReason(status: string, error?: string): string {
   const detail = typeof error === 'string' ? error.slice(0, 512) : '';
   const http = /^(?:HTTP(?:\/\d(?:\.\d)?)?\s+|status(?: code)?[: ]+)?([45]\d\d)\b/i.exec(detail.trim())?.[1];
   if (http === '429') return 'Rate limit reached (HTTP 429).';
+  if (/\b(?:context_length_exceeded|context window exceeded|prompt is too long)\b/i.test(detail)) {
+    return `Validator input exceeded the context limit${http ? ` (HTTP ${http})` : ''}.`;
+  }
   if (http) return `Validator request failed (HTTP ${http}).`;
   if (/\b(?:ETIMEDOUT|timed out|timeout)\b/i.test(detail)) return 'Validator request timed out.';
   if (/\bECONNREFUSED\b/.test(detail)) return 'Connection refused during validation.';
   if (/\bECONNRESET\b/.test(detail)) return 'Connection reset during validation.';
   if (/\b(?:ENOTFOUND|EAI_AGAIN)\b/.test(detail)) return 'Host lookup failed during validation.';
-  if (/\b(?:context_length_exceeded|context window exceeded|prompt is too long)\b/i.test(detail)) return 'Validator input exceeded the context limit.';
   return 'Validator failed before returning a verdict.';
 }
 
