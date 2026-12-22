@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-22
 
+- REQ-AGENT-342 AC6: Keep the local disk warning in model context across compaction while pressure persists, without repeating it in the transcript.
+
 - REQ-LANDING-019 AC1 and REQ-LANDING-020 AC4: Keep the selected underline during keyboard focus and settle hero text on live reduced-motion changes.
 
 - REQ-AGENT-360 and REQ-AGENT-357: Inspect tool images in expanded Events with tool and Source menus aligned to replies. Preserve shared media, visible thumbnails and reading position as history loads.
