@@ -152,31 +152,32 @@ describe('PR lane selection', () => {
     assert.equal(selectsHost('landing/README.md'), false);
   });
 
-  it('routes one Chromium smoke to Node-rest on overlap and services on Pi-only runs', () => {
+  it('routes one Chromium smoke to the bundle job on overlap and services on Pi-only runs', () => {
     const browserSmoke = /\bnode\s+scripts\/ci\/smoke-pi-web-system-rows\.mjs\b/;
     const filterStep = prChecks.jobs.changes.steps.find(candidate => candidate.id === 'filter');
     const filters = parseYaml(filterStep.with.filters);
     const actionOnly = '.github/actions/prepare-pi-web/action.yml';
     const selects = lane => filters[lane].flat(Infinity).some(pattern => matchesGlob(actionOnly, pattern));
-    for (const [full, backend, pi, expected, label] of [
-      [true, false, false, ['backend-node-tests/rest']],
-      [false, true, true, ['backend-node-tests/rest']],
+    for (const [full, backend, pi, expected, label, webui = false] of [
+      [true, false, false, ['bundle-size']],
+      [false, true, true, ['bundle-size']],
       [false, false, true, ['pi-web/services']],
+      [false, false, true, ['pi-web/services'], 'frontend and Pi', true],
       [false, true, false, []],
       [false, false, false, []],
-      [false, selects('backend'), selects('pi'), ['backend-node-tests/rest'], actionOnly],
+      [false, selects('backend'), selects('pi'), ['bundle-size'], actionOnly],
     ]) {
-      const needs = { changes: { outputs: { full: String(full), backend: String(backend), pi: String(pi) } } };
+      const needs = { changes: { outputs: { full: String(full), backend: String(backend), pi: String(pi), webui: String(webui) } } };
       const selected = [];
       for (const [id, job] of Object.entries(prChecks.jobs)) {
         const commands = (job.steps ?? []).filter(candidate => browserSmoke.test(candidate.run ?? ''));
         if (!commands.length || !runInNewContext(job.if, { needs }, { timeout: 100 })) continue;
-        const matrix = job.strategy.matrix;
-        const legs = matrix.include ?? matrix.lane.map(lane => ({ lane }));
+        const matrix = job.strategy?.matrix;
+        const legs = matrix?.include ?? matrix?.lane.map(lane => ({ lane })) ?? [{}];
         for (const leg of legs) {
           for (const command of commands) {
             if (runInNewContext(command.if, { needs, matrix: leg }, { timeout: 100 })) {
-              selected.push(`${id}/${leg.slug ?? leg.lane}`);
+              selected.push(matrix ? `${id}/${leg.slug ?? leg.lane}` : id);
             }
           }
         }
@@ -253,6 +254,18 @@ describe('PR lane selection', () => {
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
+  });
+});
+
+describe('REQ-OPS-179: scheduled cache reclamation', () => {
+  it('restricts cache cleanup to the default-branch schedule', () => {
+    const cleanup = load('cleanup-pr-caches.yml');
+    assert.deepEqual(cleanup.on, { schedule: [{ cron: '17,47 * * * *' }] });
+    assert.deepEqual(cleanup.permissions, {});
+    const job = cleanup.jobs.cleanup;
+    assert.deepEqual(job.permissions, { actions: 'write', contents: 'read', 'pull-requests': 'read' });
+    assert.equal(job.steps[0].with['persist-credentials'], false);
+    assert.equal(job.steps[0].with.ref, undefined);
   });
 });
 
@@ -805,8 +818,8 @@ describe('shared CI components', () => {
     const steps = fuzz.jobs.fuzz.steps;
     const installs = steps.filter((candidate) => candidate.uses === '$/.github/actions/install-deps');
     assert.deepEqual(installs.map((candidate) => candidate.with), [
-      { directory: '.', 'key-prefix': 'fuzz-root' },
-      { directory: 'web-ui', 'key-prefix': 'fuzz-web-ui' },
+      { directory: '.', 'key-prefix': 'root', 'save-cache': 'false' },
+      { directory: 'web-ui', 'key-prefix': 'webui', 'save-cache': 'false' },
       { directory: 'host', 'key-prefix': 'fuzz-host' },
     ]);
     for (const [directory, suite] of [

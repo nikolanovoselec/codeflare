@@ -9,16 +9,18 @@
 // owns the required `test` context — against the test files actually in the
 // tree, for every suite listed in suites.mjs.
 //
-// Usage: node scripts/ci/check-suite-completeness.mjs <artifact-root> <lane-results-json>
+// Usage: node scripts/ci/check-suite-completeness.mjs <artifact-root> <lane-results-json> [--git-tree]
 // <lane-results-json> maps each suite's `lane` to its GitHub job result. Missing
 // reports are fine when that lane was skipped by the path filter, and a hard
 // failure when it reported success — otherwise a flaky artifact download would
 // silently disarm the gate.
+import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync, lstatSync } from 'node:fs';
 import { isAbsolute, join, relative } from 'node:path';
 import { SUITES, NODE_SUITE_FILES } from './suites.mjs';
 
-const [, , root, laneJson] = process.argv;
+const [, , root, laneJson, inventory] = process.argv;
+if (inventory !== undefined && inventory !== '--git-tree') throw new Error('Unknown inventory source');
 
 let failures = 0;
 function fail(msg) {
@@ -63,6 +65,19 @@ function collect(dir, keep, out = []) {
     else if (keep(e, p)) out.push(p);
   }
   return out;
+}
+
+// The summary checks out only gate scripts. Read the same HEAD tree as the
+// receipt, not the sparse index or worktree. A Git failure must stop the gate.
+const committed = inventory === '--git-tree'
+  ? execFileSync('git', ['ls-tree', '-rz', '--name-only', 'HEAD', '--', ...SUITES.map(s => s.dir)],
+    { encoding: 'utf8', maxBuffer: 10 * 1024 * 1024 }).split('\0')
+  : undefined;
+function inventoryFiles(dir, extensions) {
+  const matches = name => extensions.some(ext => name.endsWith(ext));
+  return committed
+    ? committed.filter(path => path.startsWith(`${dir}/`) && matches(path))
+    : collect(dir, matches).map(path => path.replaceAll('\\', '/'));
 }
 
 // Artifact directories are named after the artifact, so a suite claims its
@@ -121,9 +136,7 @@ for (const suite of SUITES) {
 
   const excluded = new Set([...(suite.exclude ?? [])]);
   const expected = new Set(
-    collect(suite.dir, (e) => suite.extensions.some((x) => e.endsWith(x)))
-      .map((p) => p.replaceAll('\\', '/'))
-      .filter((p) => !excluded.has(p)),
+    inventoryFiles(suite.dir, suite.extensions).filter((p) => !excluded.has(p)),
   );
   if (expected.size === 0) {
     fail(`${suite.name}: found no test files under ${suite.dir} — refusing to pass vacuously`);
@@ -198,9 +211,7 @@ for (const suite of SUITES) {
 
 // The backend tree is split across two runtimes; a file must be claimed by
 // exactly one, or it either runs twice or (worse) silently stops running.
-const backendFiles = new Set(
-  collect('src', (e) => e.endsWith('.test.ts')).map((p) => p.replaceAll('\\', '/')),
-);
+const backendFiles = new Set(inventoryFiles('src', ['.test.ts']));
 for (const f of NODE_SUITE_FILES) {
   if (!backendFiles.has(f)) fail(`vitest.node-suite.mjs lists ${f}, which does not exist`);
 }

@@ -2,7 +2,6 @@
 """Fast exact-source compatibility gate for Codeflare's pinned rclone patch."""
 from __future__ import annotations
 
-import hashlib
 import io
 from pathlib import Path, PurePosixPath
 import shutil
@@ -10,7 +9,8 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-import urllib.request
+
+from verified_archive import read_archive
 
 # GitHub-verified signed tag 3f37f040b8c8eb13ec633489cf3a44ab60dca308
 # resolves to commit 90b51bb9bccc1df9ab0edb9524b30345315ab00b.
@@ -29,17 +29,6 @@ SOURCE_PATHS = (
     "cmd/serve/s3/list.go",
 )
 PATCHED_PATHS = frozenset(SOURCE_PATHS[1:-1])
-
-
-def read_archive() -> bytes:
-    request = urllib.request.Request(ARCHIVE_URL, headers={"User-Agent": "codeflare-rclone-regression"})
-    with urllib.request.urlopen(request, timeout=20) as response:
-        archive = response.read(MAX_ARCHIVE_BYTES + 1)
-    if len(archive) > MAX_ARCHIVE_BYTES:
-        raise ValueError("rclone source archive exceeds the CI bound")
-    if hashlib.sha256(archive).hexdigest() != ARCHIVE_SHA256:
-        raise ValueError("rclone source archive digest does not match the reviewed pin")
-    return archive
 
 
 def extract_sources(archive: bytes, destination: Path) -> None:
@@ -163,7 +152,7 @@ def main() -> None:
     root = Path(__file__).resolve().parents[2]
     if shutil.which("go") is None:
         raise RuntimeError("The CI runner must provide Go")
-    archive = read_archive()
+    archive = read_archive(ARCHIVE_URL, ARCHIVE_SHA256, MAX_ARCHIVE_BYTES)
     with tempfile.TemporaryDirectory(prefix="rclone-source-") as directory:
         upstream = Path(directory) / "upstream"
         patched = Path(directory) / "patched"

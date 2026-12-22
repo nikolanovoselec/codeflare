@@ -35,7 +35,10 @@ inputs:
 runs:
   using: composite
   steps:
+    # Like the summary gate, the merge scripts use only built-in Node modules.
+    # Hosted Ubuntu already provides Node; custom runners still need setup.
     - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      if: runner.environment != 'github-hosted'
       with:
         node-version: '22'
 

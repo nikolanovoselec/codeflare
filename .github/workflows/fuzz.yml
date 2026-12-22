@@ -81,7 +81,8 @@ jobs:
       - uses: $/.github/actions/install-deps
         with:
           directory: .
-          key-prefix: fuzz-root
+          key-prefix: root
+          save-cache: 'false'
 
       - name: Create assets directory (wrangler.toml requires web-ui/dist)
         run: mkdir -p web-ui/dist
@@ -94,7 +95,8 @@ jobs:
       - uses: $/.github/actions/install-deps
         with:
           directory: web-ui
-          key-prefix: fuzz-web-ui
+          key-prefix: webui
+          save-cache: 'false'
 
       - name: Run frontend fuzz tests
         env:
@@ -104,6 +106,7 @@ jobs:
       - uses: $/.github/actions/install-deps
         with:
           directory: host
+          # Fuzz runs Node 22, unlike the Node 26 Host matrix.
           key-prefix: fuzz-host
 
       - name: Build host

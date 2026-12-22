@@ -25,9 +25,12 @@ export function selectHostGroup(group, directory = HOST_TESTS) {
     // Runs 50056163222 and 50057036245: separate Hermes storage and the
     // entrypoint helpers from long transcript cases on legs 4 and 3.
     const owner = name === 'entrypoint-rclone-filters.test.js' ? 6
-      : ['enforce-review-spawn.test.js', 'hermes-merge-storage.test.js'].includes(name) ? 2
-      : ['herdr-launcher.test.js', 'entrypoint-openvscode.test.js'].includes(name) ? 5
-      : ['pi-lockstep.test.js', 'entrypoint-runtime-behavior.test.js'].includes(name) ? 1 : index % 5 + 1;
+      // Run 50935094150: move the 18s image hash, 14s shutdown and 10s
+      // inference workloads off the long transcript lifecycle leg (2/6).
+      : ['enforce-review-spawn.test.js', 'container-image-input-hash.test.js'].includes(name) ? 4
+      : name === 'hermes-merge-storage.test.js' ? 2
+      : ['herdr-launcher.test.js', 'entrypoint-openvscode.test.js', 'operator-inference.test.js'].includes(name) ? 5
+      : ['pi-lockstep.test.js', 'entrypoint-runtime-behavior.test.js', 'entrypoint-shutdown.test.js'].includes(name) ? 1 : index % 5 + 1;
     groups[owner - 1].push(name);
   }
   if (groups.some(files => files.length === 0)) throw new Error('host group is empty');

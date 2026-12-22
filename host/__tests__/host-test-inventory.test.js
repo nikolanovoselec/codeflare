@@ -95,7 +95,11 @@ describe('host test inventory', () => {
     for (const [index, name] of expected.entries()) {
       if (name === PERSISTENCE) continue;
       // Node v26.8.2 runner.js: index % shard.total === shard.index - 1.
-      const owner = ['enforce-review-spawn.test.js', 'hermes-merge-storage.test.js'].includes(name) ? 2
+      const owner = name === 'container-image-input-hash.test.js' ? 4
+        : name === 'entrypoint-shutdown.test.js' ? 1
+        : name === 'operator-inference.test.js' ? 5
+        : name === 'enforce-review-spawn.test.js' ? 4
+        : name === 'hermes-merge-storage.test.js' ? 2
         : ['herdr-launcher.test.js', 'entrypoint-openvscode.test.js'].includes(name) ? 5
         : ['pi-lockstep.test.js', 'entrypoint-runtime-behavior.test.js'].includes(name) ? 1 : index % 5 + 1;
       assert.ok(groups[owner - 1].includes(name), `${name} belongs to group ${owner}`);

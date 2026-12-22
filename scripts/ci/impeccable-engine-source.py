@@ -2,7 +2,6 @@
 """Fast source-level regression for Codeflare's pinned Impeccable Rust patches."""
 from __future__ import annotations
 
-import hashlib
 import io
 import json
 from pathlib import Path, PurePosixPath
@@ -13,7 +12,8 @@ import sys
 import tarfile
 import tempfile
 import tomllib
-import urllib.request
+
+from verified_archive import read_archive
 
 MAX_ARCHIVE_BYTES = 32 * 1024 * 1024
 SOURCE_PATHS = (
@@ -21,17 +21,6 @@ SOURCE_PATHS = (
     "crates/context/src/serve_question.rs",
     "crates/context/src/embed_prompt.rs",
 )
-
-
-def read_archive(url: str, expected_sha256: str) -> bytes:
-    request = urllib.request.Request(url, headers={"User-Agent": "codeflare-impeccable-regression"})
-    with urllib.request.urlopen(request, timeout=20) as response:
-        archive = response.read(MAX_ARCHIVE_BYTES + 1)
-    if len(archive) > MAX_ARCHIVE_BYTES:
-        raise ValueError("Impeccable source archive exceeds the CI bound")
-    if hashlib.sha256(archive).hexdigest() != expected_sha256:
-        raise ValueError("Impeccable source archive digest does not match the reviewed pin")
-    return archive
 
 
 def extract_sources(archive: bytes, destination: Path) -> None:
@@ -233,7 +222,7 @@ def main() -> None:
         if pin != {"version": version, "commit": commit, "sha256": digest}:
             raise ValueError(f"Impeccable {name} differs from the reviewed source identity")
         archive = read_archive(
-            f"https://codeload.github.com/pbakaus/impeccable/tar.gz/{commit}", digest,
+            f"https://codeload.github.com/pbakaus/impeccable/tar.gz/{commit}", digest, MAX_ARCHIVE_BYTES,
         )
         with tempfile.TemporaryDirectory(prefix="impeccable-source-") as directory:
             source_root = Path(directory) / "source"

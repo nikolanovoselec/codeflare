@@ -71,7 +71,8 @@ def collect(repo, run_id, destination):
                 with zipped.open(matches[0]) as source, (folder / filename).open("xb") as output:
                     copyfileobj(source, output)
 
-        with ThreadPoolExecutor(max_workers=6) as pool:
+        # A full run produces 19 suite archives. Fetch in two bounded waves.
+        with ThreadPoolExecutor(max_workers=10) as pool:
             list(pool.map(download, artifacts.items()))
         reports.rename(destination)
     print(f"Collected {len(artifacts)} digest-verified suite reports")

@@ -12,6 +12,9 @@ inputs:
   key-prefix:
     description: 'Cache key prefix. Must be unique per directory — a shared prefix serves one directory the wrong node_modules.'
     required: true
+  save-cache:
+    description: 'Publish a cold install before tests can modify it. Matrix readers restore only.'
+    default: 'true'
   ignore-scripts:
     description: 'Pass --ignore-scripts to npm ci for package trees used only as inspected runtime input.'
     required: false
@@ -20,7 +23,7 @@ runs:
   using: composite
   steps:
     - name: Restore ${{ inputs.key-prefix }} node_modules
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       id: cache
       with:
         path: ${{ inputs.directory }}/node_modules
@@ -54,3 +57,10 @@ runs:
         done
         echo "::error::npm ci failed or hung three times in $DIR"
         exit 1
+
+    - name: Save pristine ${{ inputs.key-prefix }} dependencies
+      if: inputs.save-cache == 'true' && steps.cache.outputs.cache-hit != 'true' && steps.cache.outputs.cache-primary-key != ''
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ inputs.directory }}/node_modules
+        key: ${{ steps.cache.outputs.cache-primary-key }}
