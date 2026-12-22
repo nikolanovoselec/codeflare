@@ -83,8 +83,8 @@ function mount(reduced = false) {
   return { control, pause, line, code, mesh, links, doc, motion, Event, key, visible: visible!, hide, advance, expectSelected };
 }
 
-describe('Product hero switcher (REQ-LANDING-005)', () => {
-  it('REQ-LANDING-001: keeps both products, proofs and links readable without JavaScript', () => {
+describe('Product hero switcher (REQ-LANDING-020)', () => {
+  it('REQ-LANDING-005: keeps both products, proofs and links readable without JavaScript', () => {
     const root = dom(html);
     for (const button of root.querySelectorAll('button')) expect(button.closest('[hidden]')).not.toBeNull();
     const links = Array.from(root.querySelectorAll('a'));

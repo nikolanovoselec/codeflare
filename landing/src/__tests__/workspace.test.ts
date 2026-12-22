@@ -81,7 +81,7 @@ function gallery(narrow = false, reduced = false, portrait = false) {
   };
 }
 
-describe('Workspace photography (REQ-LANDING-001)', () => {
+describe('Workspace photography (REQ-LANDING-019)', () => {
   it('offers every captioned full-size view without scripting', () => {
     const root = dom(html);
     expect(root.querySelector('nav')!.hidden).toBe(true);

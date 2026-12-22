@@ -9,7 +9,7 @@ beforeAll(async () => {
   section = dom(await container.renderToString(Memory)).querySelector('#memory')!;
 });
 
-describe('Memory Engineering (REQ-LANDING-001)', () => {
+describe('Memory Engineering (REQ-LANDING-021)', () => {
   it('explains working, project and durable memory without promising perfect recall', () => {
     expect(section.querySelector('h2')?.textContent).toBe('Your agent remembers why.');
     expect(section.textContent).toMatch(/short-term.*medium-term.*long-term/is);

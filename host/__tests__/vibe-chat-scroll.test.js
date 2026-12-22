@@ -143,7 +143,7 @@ test('REQ-AGENT-357 AC3: live batches settle before paint without stealing a pau
   }
 });
 
-test('REQ-AGENT-357 AC3: late row sizes keep the current image or live edge through successive tool updates', async t => {
+test('REQ-AGENT-357 AC4: late row sizes keep the current image or live edge through successive tool updates', async t => {
   const original = globalThis.ResizeObserver;
   const observers = new Set();
   globalThis.ResizeObserver = class {
@@ -160,7 +160,7 @@ test('REQ-AGENT-357 AC3: late row sizes keep the current image or live edge thro
   const { parseHTML } = await import(existsSync(local) ? local.href : '/opt/codeflare/pi-agent/npm/node_modules/linkedom/esm/index.js');
   for (const following of [false, true]) for (const markdown of [false, true]) {
     const { document } = parseHTML('<html><body><div class="chat"><article data-speaker="assistant"></article>'
-      + '<article class="msg tool-image-output"></article><article data-speaker="user"></article>'
+      + '<article data-speaker="assistant"><pi-web-transcript-image></pi-web-transcript-image></article><article data-speaker="user"></article>'
       + '<article data-speaker="assistant"></article></div></body></html>');
     const list = document.querySelector('.chat');
     const [above, landmark, below, tail] = list.children;

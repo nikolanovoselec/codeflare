@@ -664,13 +664,13 @@ function readingLandmark(chat, target = chat.scrollTop) {
   // The text under the reading edge is usually a direct hit. Avoid walking
   // the preceding transcript on every scroll, but skip gaps and Event rows.
   const hit = chat.getRootNode?.().elementFromPoint?.(left + width / 2, edge);
-  const article = hit?.closest('article[data-speaker], article.tool-image-output, article:has(> .codeflare-result-renderer)');
+  const article = hit?.closest('article[data-speaker], article:has(> .codeflare-result-renderer)');
   if (article?.parentElement === chat) {
     const rect = article.getBoundingClientRect();
     if (rect.top <= edge && rect.bottom > edge) return { row: article, offset: rect.top - top, top: chat.scrollTop };
   }
   let mark;
-  for (const row of chat.querySelectorAll(':scope > article[data-speaker], :scope > article.tool-image-output, :scope > article:has(> .codeflare-result-renderer)')) {
+  for (const row of chat.querySelectorAll(':scope > article[data-speaker], :scope > article:has(> .codeflare-result-renderer)')) {
     const rect = row.getBoundingClientRect();
     if (!rect.height) continue;
     mark = { row, offset: rect.top - top, top: chat.scrollTop };
@@ -1126,6 +1126,9 @@ export function observeHistoryPosition(root) {
 // CSS hides the event rows themselves. Anchor a surviving conversation row
 // rather than an event that is about to disappear, even for an unsaved reply.
 export function changeEventsVisibility(root, apply) {
+  // Re-evaluate the lazy image branch even when an already open Live
+  // events group is revealed without a new message or disclosure toggle.
+  root?.host.requestUpdate?.();
   const flow = root?.host.scrollFlows;
   const chat = root?.querySelector('.chat');
   if (!flow || flow.restoration || !chat) return apply();
@@ -1247,7 +1250,7 @@ export function observeUserRowSpacing(root, afterRefresh) {
       let speaker;
       if (row.matches('article:has(formatted-text.codeflare-questionnaire)')) speaker = 'questionnaire';
       else if (row.matches('article[data-speaker="user"]')) speaker = 'user';
-      else if (row.matches('article[data-speaker="assistant"], article.tool-image-output, article:has(> .codeflare-result-renderer)')) speaker = 'assistant';
+      else if (row.matches('article[data-speaker="assistant"], article:has(> .codeflare-result-renderer)')) speaker = 'assistant';
       const userSide = role => role === 'user' || role === 'questionnaire';
       row.toggleAttribute(marker, userSide(speaker) && userSide(previous));
       row.toggleAttribute(transition, (userSide(speaker) && previous === 'assistant')

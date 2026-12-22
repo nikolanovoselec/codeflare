@@ -193,10 +193,10 @@ test('REQ-AGENT-298 AC2: saving a reply during tool activity never paints its Ma
   // Exercise the first paint, before the stock visibility queue can enhance it.
   const location = new URL('https://example.test/api/pi-web/chat/');
   const Text = clientFragment(`(class {
-    willUpdate(e){(this.replacing=e.has(\`intentKey\`),this.preserveDeferredLayout=this.content===void 0||this.replacing||!e.has(\`text\`))}connectedCallback(){}
+    willUpdate(e){(this.replacing=!this.text.startsWith(this.displayedText)||e.has(\`intentKey\`),this.preserveDeferredLayout=this.content===void 0||this.replacing||!e.has(\`text\`))}connectedCallback(){}
     closest(selector){return selector.includes(this.role)}
     formatMarkdown(){this.phase='preview';if(this.content===undefined)this.showMarkdown()}
-    showMarkdown(){this.content=this.text.replaceAll('**','');this.replacing=false}
+    showMarkdown(){this.displayedText=this.text;this.content=this.text.replaceAll('**','');this.replacing=false}
     paint(){return this.replacing ? this.text : this.content}
   })`, { location });
   for (const role of ['user', 'assistant']) {
@@ -212,6 +212,9 @@ test('REQ-AGENT-298 AC2: saving a reply during tool activity never paints its Ma
       part.willUpdate(new Set(['intentKey', 'text']));
       assert.equal(part.paint(), 'Saved reply ends here');
     }
+    part.text = '**Corrected** in place';
+    part.willUpdate(new Set(['text']));
+    assert.equal(part.paint(), 'Corrected in place', 'non-prefix change on the same part');
     part.text = 'Different reply';
     part.willUpdate(new Set(['intentKey', 'text']));
     assert.equal(part.paint(), 'Different reply');

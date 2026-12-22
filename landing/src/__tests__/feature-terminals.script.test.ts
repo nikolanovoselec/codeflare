@@ -58,6 +58,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   // The script schedules on window; route those timers through Vitest's clock.
   Object.defineProperty(browser, 'setTimeout', { value: globalThis.setTimeout });
+  Object.defineProperty(browser, 'clearTimeout', { value: globalThis.clearTimeout });
   vi.stubGlobal('window', browser);
   vi.stubGlobal('document', browser.document);
   vi.stubGlobal('Event', browser.Event);
@@ -71,7 +72,7 @@ afterEach(async () => {
 });
 
 describe('Mesh session footer (REQ-LANDING-005)', () => {
-  it('REQ-LANDING-005 AC5: updates both simulated metrics every half second while selected', async () => {
+  it('REQ-LANDING-005 AC6: updates both simulated metrics every half second while selected', async () => {
     document.body.innerHTML = meshHtml;
     mockMatchMedia(false);
     const panel = document.querySelector('#inference-mesh')!;
@@ -95,6 +96,29 @@ describe('Mesh session footer (REQ-LANDING-005)', () => {
     expect(readings()).toEqual(initial);
   });
 
+  it('settles the active Mesh terminal when motion is reduced and resumes once', async () => {
+    document.body.innerHTML = meshHtml;
+    const motion = Object.assign(new browser.EventTarget(), { matches: false });
+    Object.defineProperty(window, 'matchMedia', { value: () => motion });
+    const change = (matches: boolean) => {
+      motion.matches = matches;
+      motion.dispatchEvent(new browser.Event('change'));
+    };
+    const read = () => Array.from(document.querySelectorAll('[data-ft-typed], [data-mesh-latency], [data-mesh-rate]'), el => el.textContent);
+    const initial = read();
+    await import('../scripts/feature-terminals');
+    await import('../scripts/agentfoot');
+    vi.advanceTimersByTime(2900);
+    expect(read()).not.toEqual(initial);
+    change(true);
+    expect(read()).toEqual(initial);
+    vi.advanceTimersByTime(6000);
+    expect(read()).toEqual(initial);
+    change(false);
+    vi.advanceTimersByTime(500);
+    expect(document.querySelector('[data-mesh-rate]')?.textContent).toBe('60');
+  });
+
   it('keeps the initial metrics under reduced motion', async () => {
     document.body.innerHTML = meshHtml;
     mockMatchMedia(true);
@@ -107,7 +131,7 @@ describe('Mesh session footer (REQ-LANDING-005)', () => {
 });
 
 describe('feature-terminals.ts (REQ-LANDING-001)', () => {
-  it('REQ-LANDING-005 AC5: the rendered Mesh reel types every beat and loops back to its first command', async () => {
+  it('REQ-LANDING-005 AC7: the rendered Mesh reel types every beat and loops back to its first command', async () => {
     // Use the real owning component, its Terminal/Transcript and serialized loop,
     // not a hand-built terminal that could pass while Mesh wiring is broken.
     document.body.innerHTML = meshHtml;
@@ -282,7 +306,7 @@ describe('feature-terminals.ts (REQ-LANDING-001)', () => {
     rng.mockRestore();
   });
 
-  it('REQ-LANDING-014: reserves the Hero frame at its tallest command across typing', async () => {
+  it('REQ-LANDING-020: reserves the Hero frame at its tallest command across typing', async () => {
     const run = ['short', 'the tallest wrapped command', 'medium command'];
     const { term, typed } = buildFixture(run);
     const hero = document.createElement('div');
@@ -340,7 +364,7 @@ describe('feature-terminals.ts (REQ-LANDING-001)', () => {
     rng.mockRestore();
   });
 
-  it('REQ-LANDING-014: keeps shuffled non-Hero terminals intrinsically sized', async () => {
+  it('REQ-LANDING-001: keeps shuffled non-Hero terminals intrinsically sized', async () => {
     const run = ['one', 'two', 'three'];
     const { term } = buildFixture(run);
     term.setAttribute('data-ft-shuffle', '');

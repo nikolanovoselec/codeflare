@@ -1,3 +1,4 @@
+import { withMotion } from '../lib/motion';
 import { animateWord, randomChar, shuffleSuffix, TICK_MS } from '../lib/shuffle';
 
 /**
@@ -61,35 +62,27 @@ function buildWordBoxes(el: HTMLElement): { live: HTMLElement; text: string }[] 
 
 /** Split one [data-scramble] element into per-word ghost + churn-overlay boxes, then run. */
 function setupElement(el: HTMLElement): void {
-  const words = buildWordBoxes(el);
-
-  // Start only after the webfont has loaded, so the first churn frame is Inter, not the
-  // fallback font.
-  const start = () => {
-    for (const { live, text } of words) {
-      animateWord(live, text);
-    }
-  };
-
-  const fonts = (document as Document & { fonts?: { ready: Promise<unknown> } }).fonts;
-  if (fonts?.ready) {
-    fonts.ready.then(() => requestAnimationFrame(start));
-  } else {
-    requestAnimationFrame(start);
-  }
+  const resting = el.textContent;
+  withMotion(() => {
+    const words = buildWordBoxes(el);
+    const timers: (() => void)[] = [];
+    let cancelled = false;
+    const start = () => {
+      if (cancelled) return;
+      for (const { live, text } of words) timers.push(animateWord(live, text));
+    };
+    // Font readiness can outlive a change of motion preference.
+    if (document.fonts?.ready) void document.fonts.ready.then(() => requestAnimationFrame(start));
+    else requestAnimationFrame(start);
+    return () => {
+      cancelled = true;
+      for (const stop of timers) stop();
+      el.textContent = resting;
+    };
+  });
 }
 
-function initScramble(): void {
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  // The ghost/overlay structure (setupElement) makes the churn footprint-stable, so the
-  // headline never reflows at any width -- the churn therefore runs at every viewport
-  // size (mobile included), gated only on reduced-motion, never on width.
-  for (const el of document.querySelectorAll<HTMLElement>('[data-scramble]')) {
-    setupElement(el);
-  }
-}
-
-initScramble();
+document.querySelectorAll<HTMLElement>('[data-scramble]').forEach(setupElement);
 
 /**
  * Hover / focus decode: [data-scramble-hover] elements (the header "Enter The

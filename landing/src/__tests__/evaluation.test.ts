@@ -11,7 +11,7 @@ beforeAll(async () => {
   html = await container.renderToString(Evaluation);
 });
 
-describe('Evaluation (REQ-LANDING-001)', () => {
+describe('Evaluation (REQ-LANDING-021)', () => {
   it('presents Codeflare’s five questions in order without JavaScript', () => {
     const section = dom(html).querySelector('section#evaluation.section--alt')!;
     expect(section.querySelector('.kicker')?.textContent).toBe('Eval Engineering');
@@ -89,7 +89,7 @@ describe('Evaluation (REQ-LANDING-001)', () => {
   });
 });
 
-describe('Repeatable examples (REQ-LANDING-001)', () => {
+describe('Repeatable examples (REQ-LANDING-021)', () => {
   it.each(['evaluation', 'memory'])('replays %s at the shared pace, holds the result for four seconds and suspends offscreen', async (name) => {
     const { watchExample } = await import('../scripts/examples');
     const markup = name === 'evaluation' ? html : await (await AstroContainer.create()).renderToString(Memory);

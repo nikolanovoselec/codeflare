@@ -46,12 +46,55 @@ export function patchPiWebUserText(source) {
   // replacement, including a final delta saved with its new ID. Use the
   // stock sanitized first pass for conversation rows; keep previews lazy.
   const boundary = 'this.preserveDeferredLayout=this.content===void 0||this.replacing||!e.has(`text`))}connectedCallback()';
+  const embedded = 'location.pathname.startsWith(`/api/pi-web/`)&&this.closest(`article.msg.user, article.msg.assistant`)';
   const next = 'this.preserveDeferredLayout=this.content===void 0||this.replacing||!e.has(`text`),'
-    + 'e.has(`intentKey`)&&('
-    + 'this.content!==void 0&&this.text===this.displayedText&&this.closest(`article.msg.user`)||'
-    + 'location.pathname.startsWith(`/api/pi-web/`)&&this.closest(`article.msg.user, article.msg.assistant`))&&'
+    + '(e.has(`intentKey`)&&this.content!==void 0&&this.text===this.displayedText&&this.closest(`article.msg.user`)||'
+    + '(this.replacing||this.content===void 0)&&' + embedded + ')&&'
     + '(this.formatMarkdown(),this.phase===`preview`&&this.replacing&&this.showMarkdown()))}connectedCallback()';
-  return replaceReviewed(source, [[boundary, next]]);
+  // The pinned preview pass only enhances fenced code. Rebuilding an already
+  // formatted table without code would discard the reader's horizontal scroll.
+  const preview = 'this.codeBlocks.previews&&this.contentRendering!==void 0?(this.phase=`preview`';
+  // Mixed replies still need enhancement. Transfer each horizontal offset
+  // only across that same text's preview pass, never to a corrected reply.
+  const enhance = 'enhanceMarkdown(){this.notifyDeferredLayoutChanging()';
+  const updated = 'updated(){this.phase!==`done`';
+  return replaceReviewed(source, [
+    [boundary, next],
+    [preview, 'this.codeBlocks.previews&&this.contentRendering!==void 0&&!(this.parsed.codeBlocks?.length===0&&'
+      + embedded + ')?(this.phase=`preview`'],
+    [enhance, `enhanceMarkdown(){
+      if(this.displayedText===this.text&&${embedded}){
+        const offsets=Array.from(this.renderRoot.querySelectorAll('.table-scroll'),table=>table.scrollLeft);
+        if(offsets.some(Boolean))this.codeflareTables={text:this.text,offsets};
+      }
+      this.notifyDeferredLayoutChanging()`],
+    [updated, `updated(){
+      const saved=this.codeflareTables;
+      if(saved){
+        this.codeflareTables=void 0;
+        if(saved.text===this.text)this.renderRoot.querySelectorAll('.table-scroll').forEach((table,i)=>{
+          if(saved.offsets[i])table.scrollLeft=saved.offsets[i];
+        });
+      }
+      this.phase!==\`done\``],
+  ]);
+}
+
+// Keep the stock tool-image projection (names, indices, gallery and Sources),
+// but put it in the current activity group instead of closing that group.
+function patchPiWebToolImages(source) {
+  requireReviewedBinding(source, 'function A7(e){let t=[];for(let n of e){if(n.kind!==`tool-image`)');
+  requireReviewedBinding(source, 'function z7(e,t,n){let{outputs:r}=t');
+  const project = 'if(l.length){s();let t={role:e.role,parts:l,...f};if(F7(t))';
+  const render = 't.map(({message:t,index:i},a)=>l`';
+  return replaceReviewed(source, [
+    ['o=(e,t)=>{a.push({message:e,index:t})}', 'o=(e,t,n)=>{a.push({message:e,index:t,...n})}'],
+    [project, 'if(l.length){let t={role:e.role,parts:l,...f};'
+      + 'if(location.pathname.startsWith(`/api/pi-web/`)&&F7(t))return o(t,d,{kind:`tool-image`,toolName:I7(u)});'
+      + 's();if(F7(t))'],
+    [render, 'A7(t).map(({message:t,index:i,kind,outputs},a)=>kind===`tool-images`?'
+      + '(document.documentElement.matches(`html[data-codeflare-vibe-events]:not([data-codeflare-events-hidden])`)?z7(e,{outputs},r):c):l`'],
+  ]);
 }
 
 export function patchPiWebReviewTriage(source) {
@@ -571,7 +614,7 @@ const notifyHistory = `super.update(e)}updated(e){
   }
   e.has(\`loadingMore\`)`;
 const chromePatched = [patchPiWebModelPicker, patchPiWebUserText, patchPiWebFilesChevron, patchPiWebStartupDiscovery, patchPiWebStartupReads,
-  patchPiWebLiveHistory, patchPiWebSnapshotRecovery, patchPiWebReviewTriage, patchPiWebQuestionnaire, patchPiWebActivityPresentation, patchPiWebNavigationDiagnostics, patchPiWebMessageActions, patchPiWebTodoPopup, patchPiWebPrivateInputRenderer].reduce((asset, patch) => patch(asset), source);
+  patchPiWebLiveHistory, patchPiWebSnapshotRecovery, patchPiWebReviewTriage, patchPiWebQuestionnaire, patchPiWebToolImages, patchPiWebActivityPresentation, patchPiWebNavigationDiagnostics, patchPiWebMessageActions, patchPiWebTodoPopup, patchPiWebPrivateInputRenderer].reduce((asset, patch) => patch(asset), source);
 const patched = replaceReviewed(chromePatched, [[updateHistory, notifyHistory]]);
 function patchPiWebStartupDocument(documentSource) {
   const entrypoints = assetNames.filter(name => /^index-[\w-]+\.js$/.test(name));

@@ -19,7 +19,7 @@ beforeAll(async () => {
   stages = Array.from(flow.querySelectorAll<HTMLElement>('ol > li'));
 });
 
-describe('Agentic Delivery (REQ-LANDING-001)', () => {
+describe('Agentic Delivery (REQ-LANDING-018)', () => {
   it('explains both release paths in a single frameless graph without scripting', () => {
     expect(section.querySelector('.kicker')?.textContent).toBe('Agentic Delivery');
     expect(section.querySelector('h2')?.textContent).toBe('From intent to verified delivery.');

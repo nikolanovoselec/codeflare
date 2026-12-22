@@ -2,8 +2,7 @@
 /**
  * Behavioral DOM-integration tests for scramble.ts.
  *
- * The script's public entry point is initScramble(), which calls
- * setupElement() on every [data-scramble] element.  setupElement() splits the
+ * The script calls setupElement() on every [data-scramble] element.  setupElement() splits the
  * element's text into per-word <span> elements and calls animateWord() on each,
  * which runs a setInterval(TICK_MS)-based loop through: hold -> scramble ->
  * decrypt -> swap -> hold.
@@ -140,6 +139,24 @@ describe('scramble.ts (REQ-LANDING-001)', () => {
     // animation actually mutated it). A no-opped script fails both ways:
     // no span -> condition never true; static span -> always equals target.
     expect(sawScramble).toBe(true);
+  });
+
+  it('restores a readable headline when reduced motion interrupts the scramble', async () => {
+    const el = buildScrambleFixture('autonomous');
+    const motion = Object.assign(new EventTarget(), { matches: false });
+    Object.defineProperty(window, 'matchMedia', { writable: true, value: () => motion });
+    mockFontsReady();
+    await import('../scripts/scramble');
+    await Promise.resolve();
+    const live = () => el.querySelector('.scramble-word')?.textContent ?? el.textContent;
+    for (let i = 0; i < 160 && live() === 'autonomous'; i++) vi.advanceTimersByTime(50);
+    expect(live()).not.toBe('autonomous');
+    motion.matches = true;
+    motion.dispatchEvent(new Event('change'));
+    for (let i = 0; i < 160; i++) {
+      expect(live()).toBe('autonomous');
+      vi.advanceTimersByTime(50);
+    }
   });
 
   it('REQ-LANDING-001: under prefers-reduced-motion the element text is NOT mutated', async () => {

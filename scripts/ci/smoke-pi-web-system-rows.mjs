@@ -403,7 +403,8 @@ async function verifyRows() {
         const drift = paused === undefined ? chat.scrollHeight - chat.scrollTop - chat.clientHeight : offset() - paused;
         if (Math.abs(drift) > 1 || view.followingLive !== (paused === undefined)) throw Error(width + ': ' + label + ' drift ' + drift);
         if ([...chat.querySelectorAll('details.event-group, article.msg.system')].some(row => row.checkVisibility())) throw Error('Hidden activity escaped during ' + label);
-        if (thumb && (!thumb.isConnected || !thumb.checkVisibility())) throw Error('Existing tool thumbnail disappeared during ' + label);
+        if (chat.querySelector('article.tool-image-output')) throw Error('Hidden tool media mounted during ' + label);
+        if (thumb && (!thumb.isConnected || !thumb.checkVisibility())) throw Error('Shared thumbnail disappeared during ' + label);
         if ([...chat.querySelectorAll('article.msg.assistant formatted-text')].some(part =>
           part.shadowRoot?.querySelector('.pending-source:not([hidden])')?.textContent.includes('**'))) {
           throw Error('Markdown source appeared during ' + label);
@@ -423,8 +424,24 @@ async function verifyRows() {
       if (!formatted() || !root.querySelector('article.msg.assistant formatted-text').shadowRoot.querySelector('p + p')?.textContent.endsWith('Final words.')) {
         throw Error('Saving a reply flashed unformatted Markdown or lost the final words');
       }
+      const corrected = { ...line('assistant', 'text', 'Revised.\\n\\n**Same entry.**'), entryId: 'saved' };
+      await update('same-key correction', [...rows, corrected, tool]);
+      if (!formatted()) throw Error('Same-key correction must paint formatted text');
       await update('image', [...view.messages, image]);
-      thumb = root.querySelector('article.tool-image-output pi-web-transcript-image');
+      const events = show => changeEventsVisibility(root, () => document.documentElement.toggleAttribute('data-codeflare-events-hidden', !show));
+      events(true);
+      await view.updateComplete;
+      const live = chat.querySelector('details.event-group.live');
+      if (!live?.open || !live.querySelector('article.tool-image-output pi-web-transcript-image')?.checkVisibility()) {
+        throw Error('Opening Live events must reveal the inspection image with the tool');
+      }
+      events(false);
+      await view.updateComplete;
+      await frame();
+      stable('hiding Live events');
+      // A deliberately shared image is a conversation part, not a tool result.
+      await update('shared image', [...view.messages, { role: 'assistant', parts: image.parts }]);
+      thumb = root.querySelector('article.msg.assistant pi-web-transcript-image');
       if (!thumb?.checkVisibility()) throw Error('Missing first thumbnail');
       const thumbnail = thumb.shadowRoot.querySelector('pi-web-image-presentation').shadowRoot.querySelector('img');
       await thumbnail.decode();
@@ -453,7 +470,10 @@ async function verifyRows() {
         stable('image prepend paint');
         if (!thumbnail.isConnected || !thumbnail.naturalWidth) throw Error('Prepending restarted the live image');
       };
-      await update('live Markdown', [...view.messages, line('assistant', 'text', '**Live reply**')]);
+      await update('live Markdown', [...view.messages, line('assistant', 'text', '**Live reply** [Report](https://example.test/report.pdf)')]);
+      const report = () => [...chat.querySelectorAll('article.msg.assistant formatted-text')].some(part =>
+        part.shadowRoot?.querySelector('a[href="https://example.test/report.pdf"]')?.checkVisibility());
+      if (!report()) throw Error('Shared file link missing while Events are hidden');
       await earlier(1, 100);
       await earlier(4, 99, true);
       // No new host render or window resize when a nested image changes size.
@@ -486,6 +506,7 @@ async function verifyRows() {
       view.handleJumpEnd();
       paused = undefined;
       await update('resume', [...view.messages, line('assistant', 'text', 'Latest reply')]);
+      if (!report()) throw Error('Prepends removed the shared file link');
     } finally {
       stop?.(); spacing?.(); view.remove();
       document.documentElement.removeAttribute('data-codeflare-events-hidden');
@@ -1164,28 +1185,68 @@ async function verifyRows() {
       const replyTo = text => line('assistant', 'text', text);
       const image = () => ({ role: 'tool', parts: [{ type: 'image', mimeType: 'image/gif',
         data: 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' }] });
+      chat.messages = [image()];
+      await chat.updateComplete;
+      if (!root.querySelector('.chat > article.tool-image-output pi-web-transcript-image')) {
+        throw Error('Standalone Pi Web must retain inline tool images');
+      }
+      history.replaceState(null, '', '/api/pi-web/presentation/');
       for (const width of [390, 1000]) {
         chat.style.inlineSize = width + 'px';
-        chat.messages = [replyTo('Reply'), prompt('Show images'), image(), image(), prompt('Next')];
+        const inspection = { ...image(), entryId: 'inspection-' + width };
+        chat.messages = [replyTo('Reply'), tool, { ...image(), entryId: 'first-' + width }, inspection, prompt('Next'),
+          { role: 'user', parts: image().parts }, replyTo('[Report](https://example.test/report.pdf)')];
         await chat.updateComplete;
-        const [reference, before, output, after] = root.querySelectorAll('.chat > article.msg');
-        const style = getComputedStyle(output), ordinary = getComputedStyle(reference);
-        if (output.querySelectorAll('pi-web-transcript-image').length !== 2
-            || !output.querySelector('summary')?.checkVisibility()
-            || style.borderLeft !== ordinary.borderLeft || style.borderRightWidth !== '0px'
-            || style.backgroundColor !== ordinary.backgroundColor
-            || bounds(output.querySelector('.label')).left !== bounds(reference.querySelector('formatted-text')).left
-            || Math.abs(bounds(output).top - bounds(before).bottom - 8) > 0.1
-            || Math.abs(bounds(after).top - bounds(output).bottom - 8) > 0.1) {
-          throw Error('Grouped tool images must match reply edges, insets and both user gaps at ' + width + 'px');
+        const group = root.querySelector('details.event-group');
+        if (!group || group.open || root.querySelector('.tool-image-output')
+            || !root.querySelector('article.msg.user pi-web-transcript-image')?.checkVisibility()) {
+          throw Error('Closed Events should defer inspections but retain user images');
         }
+        const toggle = async node => {
+          node.open = !node.open;
+          node.dispatchEvent(new Event('toggle'));
+          await chat.updateComplete;
+        };
+        const menu = row => row.querySelector('pi-message-actions-menu').shadowRoot.querySelector('button[aria-controls="actions"]');
+        const aligned = button => {
+          const replyButton = menu(root.querySelector('article.msg.assistant'));
+          if (!button.checkVisibility() || Math.abs(bounds(button).right - bounds(replyButton).right) > 1
+              || bounds(button).width !== bounds(replyButton).width || bounds(button).height !== bounds(replyButton).height) {
+            throw Error('Right menu edges or hit areas differ at ' + width);
+          }
+        };
+        await toggle(group);
+        const output = group.querySelector('.tool-image-output');
+        if (output?.querySelectorAll('pi-web-transcript-image').length !== 2
+            || !output.querySelector('summary')?.checkVisibility() || !group.querySelector('.tool-line')) {
+          throw Error('Tool and grouped images must share one disclosure at ' + width + 'px');
+        }
+        await toggle(output.querySelector('.image-output-sources'));
+        const sources = output.querySelectorAll('.image-output-source');
+        if (sources.length !== 2) throw Error('Both sources must open');
+        for (const source of sources) aligned(menu(source));
+        await toggle(group);
+        if (root.querySelector('.tool-image-output')) throw Error('Collapsed output still mounted');
+        chat.messages = [replyTo('Reply'), { ...image(), entryId: 'single-' + width,
+          parts: [{ type: 'toolResult', toolName: 'read', resultText: 'Image' }, ...image().parts] }];
+        await chat.updateComplete;
+        const single = root.querySelector('details.event-group');
+        if (!single.open) await toggle(single);
+        aligned(menu(single.querySelector('.group-msg.tool')));
+        const toolButton = menu(single.querySelector('.tool-image-output'));
+        aligned(toolButton);
+        toolButton.focus();
+        toolButton.click();
+        await new Promise(requestAnimationFrame);
+        if (!toolButton.getRootNode().querySelector('#actions:popover-open')) throw Error('Tool menu did not open');
+        toolButton.click();
       }
       document.documentElement.setAttribute('data-codeflare-events-hidden', '');
       chat.style.inlineSize = '390px';
       for (const [label, rows, expected] of [
         ['direct prompts', [prompt('First'), prompt('Second')], [3]],
-        ['single tool image', [prompt('Show'), image(), prompt('Next')], [8, 8]],
-        ['tool images across hidden activity', [prompt('Show'), tool, image(), tool, image(), system, prompt('Next')], [8, 0, 8]],
+        ['single tool image', [prompt('Show'), image(), prompt('Next')], [3]],
+        ['tool images across hidden activity', [prompt('Show'), tool, image(), tool, image(), system, prompt('Next')], [3]],
         ['prompts around system and Events', [prompt('First'), tool, system, tool, prompt('Second')], [3]],
         ['prompt to questionnaire around hidden rows', [prompt('First'), system, tool, system, questionnaire], [3]],
         ['questionnaire to prompt', [questionnaire, prompt('Next')], [3]],
@@ -1209,6 +1270,7 @@ async function verifyRows() {
         });
       }
     } finally {
+      history.replaceState(null, '', originalPath);
       document.documentElement.removeAttribute('data-codeflare-events-hidden');
       chat.messages = beforeGap;
       await chat.updateComplete;
@@ -6614,10 +6676,24 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           await page(`(async () => {
             const mounted = ${mountedView};
             (${scrolledView})?.remove();
-            mounted.messages = [{ role: 'assistant', parts: [{ type: 'text', text: ${JSON.stringify(markdown)} }] }];
-            await mounted.updateComplete;
             const transcript = mounted.shadowRoot.querySelector('.chat');
-            transcript.scrollTop = transcript.scrollHeight;
+            // Exercise the first usable paint for both rich and plain replies.
+            for (const text of ${JSON.stringify([markdown + '\n\n```js\nconsole.log(1)\n```', markdown])}) {
+              mounted.messages = [{ role: 'assistant', parts: [{ type: 'text', text }] }];
+              await mounted.updateComplete;
+              const part = transcript.querySelector('article.msg.assistant formatted-text');
+              await part.updateComplete;
+              const table = () => part.shadowRoot.querySelector('.table-scroll');
+              transcript.scrollTop = transcript.scrollHeight;
+              const first = table();
+              if (!first || first.scrollWidth <= first.clientWidth) throw Error('Expected a wide table on first paint');
+              first.scrollLeft = first.scrollWidth;
+              const end = first.scrollLeft;
+              await new Promise(requestAnimationFrame);
+              await new Promise(requestAnimationFrame);
+              if (!end || Math.abs(table().scrollLeft - end) > 1) throw Error('Preview reset horizontal reading position');
+              table().scrollLeft = 0;
+            }
           })()`);
           const viewport = await until('wide table uses the reply width and has a reachable scroll surface', () => page(`(() => {
             const chat = ${mountedView};
