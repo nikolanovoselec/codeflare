@@ -140,17 +140,17 @@ function patchPiWebToolImages(source) {
     };
     for(const group of groups){
       if(group.kind!=='group')continue;
-      if(!group.messages.some(row=>row.kind==='tool-image')){
-        // History may arrive in the same update as the first inspection.
-        // Remember the saved tail origin without changing tool-only rendering.
-        if(group===groups.at(-1)){
-          const start=oC(group.messages[0].message);
-          if(start!==void 0)origins.add('group:'+start);
-        }
+      const hasImages=group.messages.some(row=>row.kind==='tool-image');
+      if(!hasImages&&group!==groups.at(-1))continue;
+      for(const row of group.messages)row.mediaKey??=aC(row.index+(view.codeflareSlotOffset??0),row.message);
+      const start=origin('group:',group.messages);
+      if(!hasImages){
+        // A prepend can extend the live group before its first inspection.
+        // Keep the surviving disclosure without changing tool-only rendering.
+        group.liveImage=start;
         continue;
       }
-      for(const row of group.messages)row.mediaKey??=aC(row.index+(view.codeflareSlotOffset??0),row.message);
-      group.renderOrigin=origin('group:',group.messages);
+      group.renderOrigin=start;
       group.activity=A7(group.messages);
       const last=group.messages.at(-1);
       if(last.kind==='tool-image')remember('end:'+last.mediaKey,view.groupDisclosureKey(group,false));
