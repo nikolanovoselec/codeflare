@@ -1,0 +1,95 @@
+/* Index only. Keep the product demonstrations on their own type scales. */
+:root {
+  --page-title: 680 2.625rem/2.875rem var(--font-sans);
+  --page-subtitle: 550 1.25rem/1.75rem var(--font-sans);
+  --page-body: 400 1rem/1.5rem var(--font-sans);
+  --page-band: 3rem;
+}
+
+@media (max-width: 640px) {
+  :root {
+    --page-title: 680 1.8125rem/2.0625rem var(--font-sans);
+    --page-subtitle: 550 1.125rem/1.625rem var(--font-sans);
+    --page-band: 2rem;
+  }
+}
+
+/* Each adjacent pair of bands contributes half the section spacing. */
+#top > .section { padding-block: var(--page-band); }
+#top > .section :is(p, a, button, label, input, select, option, textarea, figcaption, li, dd, dt span, .summary h3 span, .retry strong, .pass strong, .pass span):not(:where(.terminal, .terminal *, .shot, .shot *)),
+body .site-nav :is(.brand, .nav-links a, .nav-right a, .nav-signin .scramble-shell, button),
+body .site-footer .footer-copy {
+  font: var(--page-body);
+  letter-spacing: normal;
+}
+
+#top .section .section-head h2 {
+  font: var(--page-title);
+  letter-spacing: -0.025em;
+  margin: 0;
+}
+
+#top .section :is(.section-head .lead, .contact-aside p, .faq-item summary, h3, dt, .stages strong):not(:where(.terminal *)) {
+  font: var(--page-subtitle);
+  letter-spacing: -0.01em;
+}
+#top .section .lead strong { font: inherit; }
+#top .section .substation h3 { margin-bottom: 0; }
+#top .section .section-head { margin-bottom: 1.5rem; gap: 0; }
+#top .section .faq-item summary { padding-right: 0.5rem; }
+#top .section .kicker { margin-bottom: 0.5rem; }
+#top .section .lead { margin-top: 1rem; }
+#top .section .substation { margin-top: 2rem; }
+#top .section :is(.feature-col h3, dt, .define h3, .release h3) { margin-bottom: 0.5rem; }
+#top .section .summary p { margin-top: 0.5rem; }
+#top .section .cycles { --step-gap: 2rem; }
+#top .section .contact-grid { gap: 2rem; }
+#top .section .contact-form { gap: 1rem; }
+#top .section .phone-choices { flex-wrap: wrap; }
+#top .section .gallery nav:not([hidden]) { gap: 0 0.5rem; margin-bottom: 1.5rem; }
+#top .section .gallery nav button { padding-inline: 0.25rem; }
+#top .section .stages li { overflow-wrap: anywhere; }
+#top .section :is(.define, .release) li svg { flex: none; }
+#top .section .contact-form .field { min-width: 0; }
+/* Native select chrome forces line-height: normal in Chromium. Retain the
+   native picker and restore its indicator in forced-colors mode. */
+#top .section .field:has(select) { position: relative; }
+@media (forced-colors: none) {
+  #top .section .field select { appearance: none; padding-right: 2rem; }
+  #top .section .field:has(select)::after {
+    content: '';
+    position: absolute;
+    right: 0.875rem;
+    bottom: 1.375rem;
+    width: 0.5rem;
+    height: 0.5rem;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+    pointer-events: none;
+  }
+}
+#top .section .contact-form .form-row:has(select) { grid-template-columns: minmax(0, 1fr); }
+
+@media (min-width: 900px) and (max-width: 990px) {
+  body .site-nav :is(.nav-links, .nav-right) { gap: 1rem; }
+}
+
+@media (min-width: 820px) {
+  #top .section .split-band > .section-head { margin-bottom: 0; }
+}
+@media (min-width: 971px) {
+  #delivery .layout .release { margin-top: 2rem; }
+  #delivery .layout .lead { max-width: 36ch; }
+}
+@media (max-width: 767px) {
+  #evaluation .stages li { grid-template-columns: minmax(6rem, 30%) 1fr; gap: 1rem; }
+}
+@media (max-width: 379px) {
+  #delivery .layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'intro' 'define' 'graph' 'release';
+    row-gap: 1.5rem;
+  }
+  #delivery .diagram, #delivery .layout .section-head { margin-block: 0; }
+}

@@ -1,0 +1,333 @@
+---
+import Section from './Section.astro';
+import SectionHead from './SectionHead.astro';
+import DeliverySteps from './DeliverySteps.astro';
+import { DELIVERY } from '../content/delivery';
+
+const { execution, validator, review, triage } = DELIVERY;
+const cycles = [execution, validator, review, triage];
+---
+
+<Section id="delivery">
+  <div class="layout">
+    <SectionHead kicker={DELIVERY.kicker} title={DELIVERY.title} lead={DELIVERY.lead} />
+    <DeliverySteps phase="define" />
+    <div class="diagram" data-proof>
+      <ol class="cycles" role="list" aria-label={DELIVERY.graphLabel}>
+        {cycles.map((stage, index) => (
+          <li style={`--stage: ${index}`}>
+            <div class="summary">
+              <h3><span aria-hidden="true">0{index + 1}</span>{' '}{stage.title}</h3>
+              <p>{stage.detail}</p>
+              {'retry' in stage && (
+                <span class:list={['return', { short: stage === validator }]} role="img" aria-label={stage.path}></span>
+              )}
+            </div>
+            {stage === execution && (
+              <Fragment>
+                <span class="incoming short" aria-hidden="true"></span>
+                <span class="incoming" aria-hidden="true"></span>
+              </Fragment>
+            )}
+            {'retry' in stage && (
+              <Fragment>
+                <p class="retry">
+                  <strong>
+                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24">
+                      <path d="M9 4 3.5 9.5 9 15M4 9.5h10a6 6 0 0 1 6 6V20" />
+                    </svg>{stage.retry}
+                  </strong> {stage.reason}
+                </p>
+                <p class="pass">
+                  <strong>
+                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24">
+                      <path d="M4 12l5 5 11-11" />
+                    </svg>{stage.pass}
+                  </strong>
+                  {'next' in stage && <span>{stage.next}</span>}
+                </p>
+              </Fragment>
+            )}
+          </li>
+        ))}
+      </ol>
+    </div>
+    <DeliverySteps phase="release" />
+  </div>
+</Section>
+
+<style>
+  .layout {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas:
+      'intro intro'
+      'define release'
+      'graph graph';
+    column-gap: 18px;
+    overflow-wrap: anywhere;
+  }
+
+  .layout :global(.section-head) {
+    grid-area: intro;
+    display: grid;
+    max-width: none;
+  }
+
+  .layout :global(h2) {
+    letter-spacing: -0.046em;
+  }
+
+  .diagram {
+    grid-area: graph;
+    align-self: center;
+    container-type: inline-size;
+    margin-top: 26px;
+  }
+
+  .cycles {
+    --inset: 14px;
+    --pad: 11px;
+    /* Keep a straight run between the 10px arrowhead and the 9px bend. */
+    --short: 35px;
+    --long: 51px;
+    --wire: #f87356;
+    --bend: 9px;
+    --step-gap: 23px;
+    margin: 0 52px 0 0;
+    padding: 0;
+    list-style: none;
+    font: var(--fs-small) / 1.45 var(--font-sans);
+    color: #b5b5bf;
+    letter-spacing: -0.012em;
+  }
+
+  li {
+    position: relative;
+    background: #14141b;
+    border: 1px solid #34343f;
+    border-radius: 11px;
+    padding-bottom: var(--pad);
+  }
+
+  li:first-child {
+    border-color: rgb(255 105 73 / 0.67);
+    background: linear-gradient(115deg, #291714, #151316);
+  }
+
+  li + li {
+    margin-top: var(--step-gap);
+  }
+
+  li + li::before {
+    content: '';
+    position: absolute;
+    bottom: calc(100% + 4px);
+    left: calc(50% - 5px);
+    width: 9px;
+    height: 17px;
+    background: #666675;
+    clip-path: polygon(42% 0, 58% 0, 58% 69%, 100% 59%, 50% 100%, 0 59%, 42% 69%);
+  }
+
+  .summary {
+    position: relative;
+    padding: var(--pad) var(--inset) 0;
+  }
+
+  h3 {
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+    font: 625 var(--fs-body) / 1.25 var(--font-sans);
+    letter-spacing: -0.024em;
+  }
+
+  h3 span {
+    flex: none;
+    color: #90909d;
+    font: 500 var(--fs-kicker) / 1.5 var(--font-mono);
+  }
+
+  li:first-child h3 span, .retry strong {
+    color: var(--accent-hover);
+  }
+
+  .summary p { margin-top: 4px; }
+
+  .retry, .pass {
+    margin-inline: var(--inset);
+    font-size: var(--fs-small);
+    line-height: 1.4;
+  }
+
+  .retry {
+    margin-block: 8px 4px;
+    border-top: 1px solid rgb(var(--white-rgb) / 0.085);
+    padding-top: 7px;
+  }
+
+  strong { font: 550 0.77rem / 1.55 var(--font-mono); }
+  .retry strong { margin-right: 4px; }
+  .pass strong { color: var(--term-green); }
+  .pass span { margin-left: 7px; }
+
+  strong svg {
+    display: inline;
+    margin-right: 5px;
+    vertical-align: -3px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  /* Join the bends at the card edges. The outer rail spans each intervening
+     card and gap, so neither return depends on a measured text height. */
+  .incoming, .return, li:not(:first-child):not(:last-child)::after {
+    position: absolute;
+    left: calc(100% + 1px);
+    width: var(--long);
+    opacity: 0.85;
+    border-right: 1.6px solid var(--wire);
+    pointer-events: none;
+  }
+
+  .incoming.short, .return.short { width: var(--short); }
+
+  .incoming, li:not(:first-child):not(:last-child)::after {
+    bottom: calc(-1 * var(--step-gap) - 2px);
+  }
+
+  li:not(:first-child):not(:last-child)::after {
+    content: '';
+    top: 0;
+  }
+
+  .incoming {
+    top: 18px;
+    border-top: 1.6px solid var(--wire);
+    border-top-right-radius: var(--bend);
+  }
+
+  .incoming.short { top: 36px; }
+
+  .incoming::before {
+    content: '';
+    position: absolute;
+    top: -6px;
+    left: 0;
+    width: 10px;
+    height: 10px;
+    background: var(--wire);
+    clip-path: polygon(0 50%, 100% 0, 72% 50%, 100% 100%);
+  }
+
+  /* Start opposite the retry label, except on phones and tablets where
+     the short return starts higher, opposite the Validator heading. */
+  .return {
+    top: 0;
+    bottom: -27px;
+    border-bottom: 1.6px solid var(--wire);
+    border-bottom-right-radius: var(--bend);
+  }
+
+  /* Four 2.3s beats, then follow the outer remediation rail back up. Negative
+     delays place the first frame on execution, including the first cycle. */
+  @media (prefers-reduced-motion: no-preference) {
+    .diagram.is-live .cycles li {
+      --phase: calc(var(--stage) * 2.3s - 10s);
+      background: #14141b;
+      animation: stage-focus 10s ease-in-out var(--phase) infinite;
+    }
+
+    .diagram.is-live .cycles h3 span {
+      animation: stage-number 10s ease-in-out var(--phase) infinite;
+    }
+
+    .diagram.is-live .cycles li + li::before {
+      animation: stage-arrow 10s ease-in-out var(--phase) infinite;
+    }
+
+    .diagram.is-live .cycles .return:not(.short),
+    .diagram.is-live .cycles li:not(:first-child):not(:last-child)::after,
+    .diagram.is-live .cycles .incoming:not(.short) {
+      animation: return-pulse 10s ease-in-out calc(-9.4s - var(--stage) * 0.2s) infinite;
+    }
+  }
+
+  @keyframes stage-focus {
+    0%, 19%, 100% { border-color: var(--wire); background-color: #271817; }
+    23%, 96% { border-color: #34343f; background-color: #14141b; }
+  }
+
+  @keyframes stage-number {
+    0%, 19%, 100% { color: var(--accent-hover); }
+    23%, 96% { color: #90909d; }
+  }
+
+  @keyframes stage-arrow {
+    0%, 93%, 100% { background-color: #666675; }
+    97% { background-color: var(--wire); }
+  }
+
+  @keyframes return-pulse {
+    0%, 89%, 96%, 100% { border-color: var(--wire); }
+    92% { border-color: #ffddc9; }
+  }
+
+  @media (width < 971px) {
+    :global(#delivery .container) { max-width: 670px; }
+    .layout :global(h2) { max-width: 20ch; }
+    .layout :global(.lead) { font-size: 1rem; line-height: 1.5; }
+    .return.short { bottom: auto; height: 22px; }
+  }
+
+  @media (max-width: 430px) {
+    .layout { column-gap: 12px; }
+    .cycles { --inset: 12px; margin-right: 44px; }
+  }
+
+  @media (min-width: 971px) {
+    .layout {
+      grid-template-columns: 40% minmax(0, 1fr);
+      grid-template-rows: auto auto auto 1fr;
+      grid-template-areas:
+        'intro graph'
+        'define graph'
+        'release graph'
+        '. graph';
+      column-gap: 7%;
+    }
+
+    .layout :global(h2) {
+      font-size: clamp(40px, 3.8vw, 50px);
+      max-width: 16ch;
+      line-height: 1.07;
+      letter-spacing: -0.04em;
+    }
+
+    .layout :global(.lead) { font-size: 1.125rem; max-width: 39ch; line-height: 1.53; }
+    .diagram { margin-top: 0; }
+
+    .cycles {
+      --inset: 19px;
+      --pad: 13px;
+      --short: 6.25cqi;
+      --long: 11cqi;
+      --bend: 12px;
+      --step-gap: 24px;
+      margin-right: 12%;
+      font-size: 0.9375rem;
+      line-height: 1.5;
+    }
+
+    h3 { font-size: 1.125rem; gap: 10px; }
+    h3 span { font-size: var(--fs-mono); }
+    .retry, .pass { line-height: 1.45; }
+    strong { font-size: 0.84375rem; }
+    .incoming { top: calc(50% - 9px); }
+    .incoming.short { top: calc(50% + 9px); }
+  }
+</style>

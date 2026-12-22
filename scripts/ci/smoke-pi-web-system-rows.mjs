@@ -363,6 +363,345 @@ async function verifyRows() {
   document.documentElement.setAttribute('data-codeflare-vibe-events', '');
   const { historyBackfill, observeUserRowSpacing, observeHistoryPosition, changeEventsVisibility } = await import('/pi-web-plugins/codeflare-chrome/index.js');
   for (const width of [390, 800]) await exercise('reader-' + width, () => verifyReadingPosition(width));
+  for (const width of [390, 800]) await exercise('live-' + width, () => verifyLiveHistory(width));
+  async function verifyLiveHistory(width) {
+    const view = document.createElement('chat-view');
+    view.style.cssText = 'width:' + width + 'px;height:420px;min-height:0';
+    view.setAttribute('data-codeflare-embedded-vibe', '');
+    view.behaviors = { ...view.behaviors, rememberPosition: false, automaticHistory: false };
+    view.sessionId = 'live-history';
+    view.messageStart = 400;
+    view.hasMore = true;
+    view.historyReady = true;
+    view.status = { isStreaming: true };
+    const frame = () => new Promise(requestAnimationFrame);
+    const probe = ' [inert](javascript:void%200)';
+    const reply = line('assistant', 'text', 'First paragraph.' + probe + '\\n\\n**Still formatted.**');
+    const rows = Array.from({ length: 20 }, (_, i) => ({ ...line('user', 'text', 'Prompt ' + i), entryId: 'p' + i }));
+    const tool = { role: 'tool', parts: [{ type: 'toolExecution', toolName: 'read', toolCallId: 'live-read', status: 'running' }] };
+    const image = { role: 'tool', parts: [{ type: 'image', mimeType: 'image/gif', data: 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' }] };
+    history.replaceState(null, '', '/api/pi-web/live-history/');
+    document.documentElement.setAttribute('data-codeflare-events-hidden', '');
+    view.messages = [...rows, reply];
+    document.body.append(view);
+    let stop, spacing;
+    try {
+      await view.updateComplete;
+      const root = view.shadowRoot;
+      root.adoptedStyleSheets = [...root.adoptedStyleSheets, theme, sheet];
+      stop = observeHistoryPosition(root);
+      spacing = observeUserRowSpacing(root);
+      const chat = root.querySelector('.chat');
+      view.scrollIntoView();
+      view.handleJumpEnd();
+      const formatted = () => root.querySelector('article.msg.assistant formatted-text')?.shadowRoot?.querySelector('p + p strong')?.checkVisibility();
+      const safeReply = (label, expected) => {
+        const body = root.querySelector('article.msg.assistant formatted-text')?.shadowRoot;
+        if (!body?.querySelector('p')?.textContent.includes(expected) || [...body.querySelectorAll('a[href]')].some(a => a.protocol === 'javascript:')) {
+          throw Error('Unsafe or missing reply on ' + label);
+        }
+      };
+      await Promise.resolve();
+      safeReply('initial render', 'First paragraph.');
+      for (let i = 0; i < 60 && !formatted(); i++) await frame();
+      safeReply('initial formatting', 'First paragraph.');
+      if (!formatted()) throw Error('Expected formatted reply before tool activity');
+      let paused, thumb;
+      const prompt = i => [...chat.querySelectorAll('article.msg.user')].find(row => row.querySelector('formatted-text')?.text === 'Prompt ' + i);
+      const offset = () => prompt(10).getBoundingClientRect().top;
+      const stable = label => {
+        const drift = paused === undefined ? chat.scrollHeight - chat.scrollTop - chat.clientHeight : offset() - paused;
+        if (Math.abs(drift) > 1 || view.followingLive !== (paused === undefined)) throw Error(width + ': ' + label + ' drift ' + drift);
+        if ([...chat.querySelectorAll('details.event-group, article.msg.system')].some(row => row.checkVisibility())) throw Error('Hidden activity escaped during ' + label);
+        if (chat.querySelector('article.tool-image-output')) throw Error('Hidden tool media mounted during ' + label);
+        if (thumb && (!thumb.isConnected || !thumb.checkVisibility())) throw Error('Shared thumbnail disappeared during ' + label);
+        if ([...chat.querySelectorAll('article.msg.assistant formatted-text')].some(part =>
+          part.shadowRoot?.querySelector('.pending-source:not([hidden])')?.textContent.includes('**'))) {
+          throw Error('Markdown source appeared during ' + label);
+        }
+      };
+      const update = async (label, next, expected) => {
+        await frame(); // Live events are drained inside rAF, not before it.
+        view.messages = next;
+        await view.updateComplete;
+        await Promise.resolve();
+        if (expected) safeReply(label + ' first render', expected);
+        stable(label + ' first render');
+        await frame();
+        if (expected) safeReply(label + ' next frame', expected);
+        stable(label + ' next frame');
+      };
+      const saved = { ...line('assistant', 'text', reply.parts[0].text + ' Final words.'), entryId: 'saved' };
+      await update('save', [...rows, saved, tool], 'First paragraph.');
+      if (!formatted() || !root.querySelector('article.msg.assistant formatted-text').shadowRoot.querySelector('p + p')?.textContent.endsWith('Final words.')) {
+        throw Error('Saving a reply flashed unformatted Markdown or lost the final words');
+      }
+      const corrected = { ...line('assistant', 'text', 'Revised.' + probe + '\\n\\n**Same entry.**'), entryId: 'saved' };
+      await update('same-key correction', [...rows, corrected, tool], 'Revised.');
+      if (!formatted()) throw Error('Same-key correction must paint formatted text');
+      await update('image', [...view.messages, image]);
+      const events = show => changeEventsVisibility(root, () => document.documentElement.toggleAttribute('data-codeflare-events-hidden', !show));
+      events(true);
+      await view.updateComplete;
+      const live = chat.querySelector('details.event-group.live');
+      if (!live?.open || !live.querySelector('article.tool-image-output pi-web-transcript-image')?.checkVisibility()) {
+        throw Error('Opening Live events must reveal the inspection image with the tool');
+      }
+      const imageElement = thumb => thumb.shadowRoot.querySelector('pi-web-image-presentation').shadowRoot.querySelector('img');
+      await frame();
+      const liveImage = imageElement(live.querySelector('pi-web-transcript-image'));
+      await liveImage.decode();
+      view.messages = [...view.messages.slice(0, -1), { ...image, entryId: 'live-inspection' }];
+      await view.updateComplete;
+      await frame();
+      if (!live.open || !liveImage.isConnected || !liveImage.checkVisibility() || !liveImage.naturalWidth) {
+        throw Error('Saving a live inspection replaced its decoded image at ' + width);
+      }
+      events(false);
+      await view.updateComplete;
+      await frame();
+      stable('hiding Live events');
+      // A deliberately shared image is a conversation part, not a tool result.
+      await update('shared image', [...view.messages, { role: 'assistant', parts: image.parts }]);
+      thumb = root.querySelector('article.msg.assistant pi-web-transcript-image');
+      if (!thumb?.checkVisibility()) throw Error('Missing first thumbnail');
+      const thumbnail = thumb.shadowRoot.querySelector('pi-web-image-presentation').shadowRoot.querySelector('img');
+      await thumbnail.decode();
+      // The record cursor moves by 100. Folding calls into their results can
+      // yield fewer rows; splitting assistant parts can also yield more.
+      const earlier = async (count, projected, absorbFirst = false, simultaneous = []) => {
+        view.loadingMore = true;
+        await view.updateComplete;
+        await frame();
+        stable('loading');
+        const page = Array.from({ length: projected }, (_, i) => ({
+          ...(i > 0 && i <= count ? { role: 'tool', parts: [...tool.parts, ...image.parts] } : line('assistant', 'thinking', 'Earlier event')),
+          entryId: 'earlier-' + view.messageStart + '-' + i,
+        }));
+        // A text-only result at the page boundary may fold into an older
+        // call, so the first old record need not survive the projection.
+        if (!absorbFirst) page[0] = { ...tool, entryId: 'boundary-' + view.messageStart };
+        view.loadingMore = false;
+        view.messageStart -= 100;
+        view.hasMore = view.messageStart > 0;
+        view.messages = [...page, ...view.messages.slice(absorbFirst ? 1 : 0), ...simultaneous];
+        await view.updateComplete;
+        await Promise.resolve();
+        stable('image prepend');
+        await frame();
+        stable('image prepend paint');
+        if (!thumbnail.isConnected || !thumbnail.naturalWidth) throw Error('Prepending restarted the live image');
+      };
+      await update('live Markdown', [...view.messages, line('assistant', 'text', '**Live reply** [Report](https://example.test/report.pdf)')]);
+      const report = () => [...chat.querySelectorAll('article.msg.assistant formatted-text')].some(part =>
+        part.shadowRoot?.querySelector('a[href="https://example.test/report.pdf"]')?.checkVisibility());
+      if (!report()) throw Error('Shared file link missing while Events are hidden');
+      const arrivals = async (count, projected, absorbFirst = false) => {
+        await update('pending tool', [...view.messages, tool]);
+        await earlier(count, projected);
+        await update('history before result', [...view.messages, image]);
+        await update('next pending tool', [...view.messages, tool]);
+        await earlier(absorbFirst ? 4 : 1, 99, absorbFirst, [image]);
+      };
+      await arrivals(1, 100, true);
+      // No new host render or window resize when a nested image changes size.
+      for (const height of ['164px', '']) {
+        thumb.style.minHeight = height;
+        await frame(); await frame();
+        stable('late thumbnail layout');
+      }
+      for (const reading of [false, true]) {
+        if (reading) {
+          chat.dispatchEvent(new WheelEvent('wheel', { deltaY: -120 }));
+          chat.scrollTop += offset() - chat.getBoundingClientRect().top + 8;
+          await frame();
+          paused = offset();
+          if (paused > chat.getBoundingClientRect().top || chat.scrollHeight - chat.scrollTop <= chat.clientHeight) throw Error('Expected a paused reader inside the transcript');
+          await arrivals(3, 102);
+          for (const height of ['120px', '']) {
+            prompt(4).style.minHeight = height;
+            await frame(); await frame();
+            stable('late layout above the reader');
+          }
+        }
+        for (let i = 0; i < 3; i++) {
+          await update('tool', [...structuredClone(view.messages), tool, line('system', 'text', 'Hidden notice')]);
+          await update('text', [...view.messages, line('assistant', 'text', 'Streaming line ' + i)]);
+          await update('image group', [...view.messages, image, image]);
+        }
+      }
+      view.handleJumpEnd();
+      paused = undefined;
+      await update('resume', [...view.messages, line('assistant', 'text', 'Latest reply')]);
+      if (!report()) throw Error('Prepends removed the shared file link');
+
+      // Extend the first open gallery and then prepend another tool to its
+      // group. Both operations must retain the decoded inspection image.
+      events(true);
+      view.sessionId = 'inspections-' + width;
+      view.messageStart = 3;
+      view.hasMore = true;
+      view.messages = [image, reply];
+      await view.updateComplete;
+      const group = chat.querySelector('details.event-group');
+      const setOpen = async (details, open) => {
+        if (details.open === open) return;
+        details.open = open;
+        details.dispatchEvent(new Event('toggle'));
+        await view.updateComplete;
+      };
+      await setOpen(group, true);
+      await frame();
+      const decoded = imageElement(group.querySelector('pi-web-transcript-image'));
+      await decoded.decode();
+      view.messages = [{ ...image, entryId: 'boundary-' + width }, reply];
+      await view.updateComplete;
+      await frame();
+      if (!group.open || !decoded.isConnected || !decoded.checkVisibility()) {
+        throw Error('Saving the open inspection before paging lost its thumbnail at ' + width);
+      }
+      const olderRows = [{ ...image, entryId: 'older-image' }, { ...image, entryId: 'first-image' }, { ...tool, entryId: 'older-tool' }];
+      let imageCount = 1;
+      for (const older of olderRows) {
+        if (older.parts[0].type === 'image') imageCount++;
+        view.loadingMore = true;
+        await view.updateComplete;
+        view.messageStart--;
+        view.hasMore = view.messageStart > 0;
+        view.messages = [older, ...view.messages];
+        view.loadingMore = false;
+        await view.updateComplete;
+        await frame();
+        const images = group.querySelectorAll('pi-web-transcript-image');
+        if (!group.open || !decoded.isConnected || !decoded.checkVisibility() || !decoded.naturalWidth
+            || images.length !== imageCount
+            || imageElement(images[images.length - 1]) !== decoded) {
+          throw Error('A contiguous prepend remounted or displaced the open inspection image at ' + width);
+        }
+        const sources = group.querySelector('.image-output-sources');
+        if (older === olderRows[0]) await setOpen(sources, true);
+        if (!sources.open || sources.querySelectorAll('.image-output-source').length !== images.length) {
+          throw Error('Prepending to an open gallery lost its Sources');
+        }
+      }
+      // Remount from saved history, not the current view's temporary slots.
+      const reopen = async () => {
+        const { sessionId, messages } = view;
+        view.sessionId = 'other-' + width;
+        view.messages = [reply];
+        await view.updateComplete;
+        view.sessionId = sessionId;
+        view.messages = structuredClone(messages);
+        await view.updateComplete;
+        await frame();
+        return chat.querySelector('details.event-group');
+      };
+      const restored = await reopen();
+      if (!restored.open || !restored.querySelector('.image-output-sources')?.open
+          || restored.querySelectorAll('.image-output-source').length !== imageCount) {
+        throw Error('Returning to saved history lost expanded Events or Sources at ' + width);
+      }
+      await setOpen(restored.querySelector('.image-output-sources'), false);
+      await setOpen(restored, false);
+      const closed = await reopen();
+      if (closed.open) throw Error('Returning to saved history reopened collapsed Events');
+      await setOpen(closed, true);
+      if (closed.querySelector('.image-output-sources').open) throw Error('Returning to saved history reopened collapsed Sources');
+
+      // On return only the latest page is available. The same saved IDs
+      // in a different session must not inherit either disclosure choice.
+      const latest = [{ ...image, entryId: 'live-first' }, { ...image, entryId: 'live-second' }];
+      const full = [olderRows[0], ...latest];
+      const livePage = async (session, messages, start = Math.max(0, full.length - messages.length)) => {
+        view.sessionId = session;
+        view.messageStart = start;
+        view.hasMore = view.messageStart > 0;
+        view.messages = structuredClone(messages);
+        await view.updateComplete;
+        return chat.querySelector('details.event-group.live');
+      };
+      const checkLive = (liveGroup, open, sourcesOpen) => {
+        if (liveGroup.open !== open || (!open && liveGroup.querySelector('pi-web-transcript-image'))) {
+          throw Error('Wrong Live events visibility for ' + view.sessionId + ' at start ' + view.messageStart);
+        }
+        if (open && liveGroup.querySelector('.image-output-sources')?.open !== sourcesOpen) {
+          throw Error('Wrong Sources choice for ' + view.sessionId + ' at start ' + view.messageStart);
+        }
+      };
+      // The first pending inspection may disappear on session return.
+      // Its saved result can arrive directly, without replaying that slot.
+      const pendingSession = 'first-pending-' + width;
+      const savedTool = { ...tool, entryId: 'saved-read' };
+      await setOpen(await livePage(pendingSession, [savedTool], 1), false);
+      checkLive(await livePage(pendingSession, [savedTool, image], 1), false);
+      checkLive(await livePage(pendingSession, [olderRows[2], savedTool, image], 0), false);
+      await livePage('away-' + width, [savedTool], 0);
+      checkLive(await livePage(pendingSession, [savedTool], 1), false);
+      checkLive(await livePage(pendingSession, [savedTool, latest[0]], 1), false);
+      await livePage('away-' + width, [savedTool], 0);
+      checkLive(await livePage(pendingSession, [latest[0]], 2), false);
+
+      // Older activity may arrive before the first inspection or alongside it.
+      for (const order of ['history-first', 'combined-pending', 'combined-saved']) {
+        const session = order + '-' + width;
+        await setOpen(await livePage(session, [savedTool], 1), false);
+        const page = [olderRows[2], savedTool];
+        if (order === 'history-first') checkLive(await livePage(session, page, 0), false);
+        if (order !== 'combined-saved') checkLive(await livePage(session, [...page, image], 0), false);
+        checkLive(await livePage(session, [...page, latest[0]], 0), false);
+        await livePage('away-' + width, [savedTool], 0);
+        checkLive(await livePage(session, [latest[0]], 2), false);
+      }
+
+      for (const remember of [false, true]) {
+        const session = 'live-' + remember + '-' + width;
+        const other = 'other-' + session;
+        view.behaviors = { ...view.behaviors, rememberDisclosures: remember };
+        const pair = await livePage(session, [image, image]);
+        await setOpen(pair.querySelector('.image-output-sources'), true);
+        await setOpen(pair, false);
+        checkLive(await livePage(session, latest), false);
+        const paged = await livePage(session, full);
+        checkLive(paged, false);
+        await setOpen(paged, true);
+        checkLive(paged, true, true);
+        await setOpen(paged, false);
+
+        checkLive(await livePage(other, full), true, false);
+        const returned = await livePage(session, latest);
+        checkLive(returned, !remember, false);
+        if (!remember) {
+          checkLive(await livePage(session, full), true, false);
+          view.behaviors = { ...view.behaviors, rememberDisclosures: true };
+          checkLive(await livePage(other, full), true, false);
+          checkLive(await livePage(session, latest), true, false);
+          checkLive(await livePage(session, full), true, false);
+          continue;
+        }
+        await frame();
+        checkLive(returned, false);
+        await setOpen(returned, true);
+        checkLive(returned, true, true);
+        await setOpen(returned, false);
+        checkLive(await livePage(session, full), false);
+        // A pending output is not part of the saved page on return.
+        checkLive(await livePage(session, [...full, image]), false);
+        checkLive(await livePage(other, full), true, false);
+        const reloaded = await livePage(session, full);
+        checkLive(reloaded, false);
+        await setOpen(reloaded, true);
+        checkLive(reloaded, true, true);
+        await setOpen(reloaded.querySelector('.image-output-sources'), false);
+        checkLive(await livePage(other, latest), true, false);
+        checkLive(await livePage(session, latest), true, false);
+        checkLive(await livePage(session, full), true, false);
+      }
+    } finally {
+      stop?.(); spacing?.(); view.remove();
+      document.documentElement.removeAttribute('data-codeflare-events-hidden');
+      history.replaceState(null, '', originalPath);
+    }
+  }
   async function verifyReadingPosition(width) {
     const view = document.createElement('chat-view');
     view.style.cssText = 'width:' + width + 'px;height:420px;--codeflare-ui-scale:' + (width === 390 ? 1.25 : 1);
@@ -1035,28 +1374,68 @@ async function verifyRows() {
       const replyTo = text => line('assistant', 'text', text);
       const image = () => ({ role: 'tool', parts: [{ type: 'image', mimeType: 'image/gif',
         data: 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' }] });
+      chat.messages = [image()];
+      await chat.updateComplete;
+      if (!root.querySelector('.chat > article.tool-image-output pi-web-transcript-image')) {
+        throw Error('Standalone Pi Web must retain inline tool images');
+      }
+      history.replaceState(null, '', '/api/pi-web/presentation/');
       for (const width of [390, 1000]) {
         chat.style.inlineSize = width + 'px';
-        chat.messages = [replyTo('Reply'), prompt('Show images'), image(), image(), prompt('Next')];
+        const inspection = { ...image(), entryId: 'inspection-' + width };
+        chat.messages = [replyTo('Reply'), tool, { ...image(), entryId: 'first-' + width }, inspection, prompt('Next'),
+          { role: 'user', parts: image().parts }, replyTo('[Report](https://example.test/report.pdf)')];
         await chat.updateComplete;
-        const [reference, before, output, after] = root.querySelectorAll('.chat > article.msg');
-        const style = getComputedStyle(output), ordinary = getComputedStyle(reference);
-        if (output.querySelectorAll('pi-web-transcript-image').length !== 2
-            || !output.querySelector('summary')?.checkVisibility()
-            || style.borderLeft !== ordinary.borderLeft || style.borderRightWidth !== '0px'
-            || style.backgroundColor !== ordinary.backgroundColor
-            || bounds(output.querySelector('.label')).left !== bounds(reference.querySelector('formatted-text')).left
-            || Math.abs(bounds(output).top - bounds(before).bottom - 8) > 0.1
-            || Math.abs(bounds(after).top - bounds(output).bottom - 8) > 0.1) {
-          throw Error('Grouped tool images must match reply edges, insets and both user gaps at ' + width + 'px');
+        const group = root.querySelector('details.event-group');
+        if (!group || group.open || root.querySelector('.tool-image-output')
+            || !root.querySelector('article.msg.user pi-web-transcript-image')?.checkVisibility()) {
+          throw Error('Closed Events should defer inspections but retain user images');
         }
+        const toggle = async node => {
+          node.open = !node.open;
+          node.dispatchEvent(new Event('toggle'));
+          await chat.updateComplete;
+        };
+        const menu = row => row.querySelector('pi-message-actions-menu').shadowRoot.querySelector('button[aria-controls="actions"]');
+        const aligned = button => {
+          const replyButton = menu(root.querySelector('article.msg.assistant'));
+          if (!button.checkVisibility() || Math.abs(bounds(button).right - bounds(replyButton).right) > 1
+              || bounds(button).width !== bounds(replyButton).width || bounds(button).height !== bounds(replyButton).height) {
+            throw Error('Right menu edges or hit areas differ at ' + width);
+          }
+        };
+        await toggle(group);
+        const output = group.querySelector('.tool-image-output');
+        if (output?.querySelectorAll('pi-web-transcript-image').length !== 2
+            || !output.querySelector('summary')?.checkVisibility() || !group.querySelector('.tool-line')) {
+          throw Error('Tool and grouped images must share one disclosure at ' + width + 'px');
+        }
+        await toggle(output.querySelector('.image-output-sources'));
+        const sources = output.querySelectorAll('.image-output-source');
+        if (sources.length !== 2) throw Error('Both sources must open');
+        for (const source of sources) aligned(menu(source));
+        await toggle(group);
+        if (root.querySelector('.tool-image-output')) throw Error('Collapsed output still mounted');
+        chat.messages = [replyTo('Reply'), { ...image(), entryId: 'single-' + width,
+          parts: [{ type: 'toolResult', toolName: 'read', resultText: 'Image' }, ...image().parts] }];
+        await chat.updateComplete;
+        const single = root.querySelector('details.event-group');
+        if (!single.open) await toggle(single);
+        aligned(menu(single.querySelector('.group-msg.tool')));
+        const toolButton = menu(single.querySelector('.tool-image-output'));
+        aligned(toolButton);
+        toolButton.focus();
+        toolButton.click();
+        await new Promise(requestAnimationFrame);
+        if (!toolButton.getRootNode().querySelector('#actions:popover-open')) throw Error('Tool menu did not open');
+        toolButton.click();
       }
       document.documentElement.setAttribute('data-codeflare-events-hidden', '');
       chat.style.inlineSize = '390px';
       for (const [label, rows, expected] of [
         ['direct prompts', [prompt('First'), prompt('Second')], [3]],
-        ['single tool image', [prompt('Show'), image(), prompt('Next')], [8, 8]],
-        ['tool images across hidden activity', [prompt('Show'), tool, image(), tool, image(), system, prompt('Next')], [8, 0, 8]],
+        ['single tool image', [prompt('Show'), image(), prompt('Next')], [3]],
+        ['tool images across hidden activity', [prompt('Show'), tool, image(), tool, image(), system, prompt('Next')], [3]],
         ['prompts around system and Events', [prompt('First'), tool, system, tool, prompt('Second')], [3]],
         ['prompt to questionnaire around hidden rows', [prompt('First'), system, tool, system, questionnaire], [3]],
         ['questionnaire to prompt', [questionnaire, prompt('Next')], [3]],
@@ -1080,6 +1459,7 @@ async function verifyRows() {
         });
       }
     } finally {
+      history.replaceState(null, '', originalPath);
       document.documentElement.removeAttribute('data-codeflare-events-hidden');
       chat.messages = beforeGap;
       await chat.updateComplete;
@@ -2472,10 +2852,28 @@ async function verifyRows() {
     }
     const title = storage.querySelector('.storage-panel-title');
     const crumb = storage.querySelector('.breadcrumb-item');
-    if (!inside(crumb, storage) || box(crumb).left < box(title).right || box(crumb).top >= box(title).bottom
-        || box(crumb).bottom <= box(title).top || box(crumb).bottom > box(toolbar).top) {
-      throw Error(width + ': current folder must fit beside Storage above the actions');
+    const up = storage.querySelector('.storage-panel-header .storage-icon-btn');
+    const pathRail = crumb.parentElement;
+    if (!inside(crumb, storage) || box(up).top < box(title).bottom - 1 || box(up).left > box(title).left + 1
+        || box(crumb).left < box(up).right - 1 || box(storage).right - box(pathRail).right > 18
+        || Math.abs(box(crumb).top - box(up).top) > 1 || box(crumb).bottom > box(toolbar).top + 1) {
+      throw Error(width + ': Storage needs a left-aligned Up and full path row below its title');
     }
+    const upLeft = box(up).left;
+    const longCrumb = crumb.cloneNode(true);
+    longCrumb.textContent = 'nested-directory-'.repeat(8);
+    pathRail.append(longCrumb);
+    pathRail.scrollLeft = pathRail.scrollWidth;
+    if (!pathRail.scrollLeft || box(up).left !== upLeft || box(longCrumb).right > box(pathRail).right + 1
+        || (width <= 640 && Math.abs(box(storage).bottom - doc.defaultView.innerHeight) > 1)) {
+      throw Error(width + ': Storage path must scroll independently without moving Up or the phone sheet');
+    }
+    longCrumb.remove();
+    up.remove();
+    crumb.remove();
+    if (box(toolbar).top - box(title).bottom >= 44) throw Error(width + ': root Storage reserves an empty path row');
+    pathRail.append(crumb);
+    pathRail.before(up);
     for (const button of toolbar.children) {
       const label = button.querySelector('span');
       if (!inside(button, controls) || !inside(label, button) || label.scrollWidth > button.clientWidth + 1
@@ -6485,10 +6883,34 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           await page(`(async () => {
             const mounted = ${mountedView};
             (${scrolledView})?.remove();
-            mounted.messages = [{ role: 'assistant', parts: [{ type: 'text', text: ${JSON.stringify(markdown)} }] }];
-            await mounted.updateComplete;
             const transcript = mounted.shadowRoot.querySelector('.chat');
-            transcript.scrollTop = transcript.scrollHeight;
+            // Exercise the first usable paint for both rich and plain replies.
+            for (const text of ${JSON.stringify([markdown + '\n\n```js\nconsole.log(1)\n```', markdown])}) {
+              mounted.messages = [{ role: 'assistant', parts: [{ type: 'text', text }] }];
+              await mounted.updateComplete;
+              const part = transcript.querySelector('article.msg.assistant formatted-text');
+              await part.updateComplete;
+              const table = () => part.shadowRoot.querySelector('.table-scroll');
+              transcript.scrollTop = transcript.scrollHeight;
+              const first = table();
+              if (!first || first.scrollWidth <= first.clientWidth) throw Error('Expected a wide table on first paint');
+              first.scrollLeft = first.scrollWidth;
+              const end = first.scrollLeft;
+              if (text.includes('console.log(1)')) {
+                // The packaged highlighter mounts its own preview after the
+                // Markdown pass. Wait for visible output, not the source code.
+                const enhanced = () => {
+                  const renderer = part.shadowRoot.querySelector('pi-web-content-renderer');
+                  const preview = renderer?.shadowRoot?.querySelector('pi-web-highlighted-code');
+                  const code = preview?.shadowRoot?.querySelector('code');
+                  return code?.checkVisibility() && code.textContent.trim() === 'console.log(1)';
+                };
+                for (let frame = 0; !enhanced() && frame < 120; frame++) await new Promise(requestAnimationFrame);
+                if (!enhanced()) throw Error('Mixed reply never rendered the enhanced code block');
+              } else await new Promise(requestAnimationFrame);
+              if (!end || Math.abs(table().scrollLeft - end) > 1) throw Error('Preview reset horizontal reading position');
+              table().scrollLeft = 0;
+            }
           })()`);
           const viewport = await until('wide table uses the reply width and has a reachable scroll surface', () => page(`(() => {
             const chat = ${mountedView};
@@ -6923,7 +7345,18 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           assertPair(await messages(), partial);
           live('message.end', 5, { message: answer });
           const finalText = answer.content[0].text;
-          assertPair(await until('completed reply after prepend', messages, rows => rows.includes(finalText)), finalText);
+          // Offscreen Markdown can defer painting the final suffix. Verify
+          // the live projection before moving the reader or allowing a snapshot.
+          const projected = () => page(`(${transcript}).host.messages.flatMap(row =>
+            row.parts.filter(part => part.type === 'text').map(part => part.text))`);
+          assertPair(await until('completed reply after prepend', projected, rows => rows.includes(finalText)), finalText);
+          await afterRender();
+          const paused = await readingPosition();
+          assert.ok(!paused.following && paused.visible && Math.abs(paused.offset - before.offset) <= 1,
+            'Completing the offscreen reply must not move the paused reader');
+          await wheel(paused, paused.bottomGap + 1);
+          await until('completed reply in view', readingPosition, pos => pos.bottomGap <= 1);
+          assertPair(await until('rendered final pair before snapshot', messages, rows => rows.includes(finalText)), finalText);
           const marker = 'Saved live pair caught up';
           savedLiveRows = [{ ...prompt, entryId: 'live-user' }, { ...answer, entryId: 'live-assistant' },
             { role: 'user', entryId: 'live-snapshot', content: [{ type: 'text', text: marker }] }];

@@ -153,6 +153,39 @@ test('REQ-AGENT-352 AC5: display one compact unverified notice without provider 
   assert.ok(visible[0].length <= 180);
 });
 
+test('REQ-AGENT-352 AC5: report the assigned failure category without leaking child content', async t => {
+  const h = await fixture(t);
+  await h.prepare();
+  for (const [status, error, expected] of [
+    ['error', '429 Too Many Requests: private-detail', /rate limit.*429/i],
+    ['error', 'connect ECONNREFUSED private-detail', /connection refused/i],
+    ['error', 'HTTP 503 private-detail', /503/],
+    ['error', 'ECONNRESET private-detail', /connection reset/i],
+    ['error', 'ENOTFOUND private-detail', /host lookup/i],
+    ['error', 'context_length_exceeded private-detail', /context limit/i],
+    ['error', '400 prompt is too long: private-detail', /context limit.*HTTP 400/i],
+    ['error', '401 private-detail', /401/],
+    ['error', 'request timed out: private-detail', /request timed out/i],
+    ['error', 'private-detail', /failed.*before.*verdict/i],
+    ['stopped', undefined, /stopped/i],
+    ['aborted', undefined, /aborted/i],
+    ['completed', undefined, /empty/i],
+  ]) {
+    await h.call(done);
+    await tick();
+    h.requests.at(-1).finish(status === 'completed' ? '' : 'private-detail', status, error);
+    await tick();
+    const row = h.states.at(-1).tasks[0];
+    assert.equal(row.validation, 'unverified');
+    assert.match(row.reason, expected);
+    assert.match(h.notices.at(-1), expected);
+    assert.doesNotMatch(JSON.stringify([row, h.notices, h.messages]), /private-detail|check the provider/i);
+    assert.equal((await h.list())[0].status, 'pending');
+    await h.call({ action: 'update', id: 1, status: 'in_progress' });
+    await h.call({ command: check });
+  }
+});
+
 test('REQ-AGENT-341 AC6: only the assigned native agent can settle a completion, once', async t => {
   const h = await fixture(t);
   await h.prepare();
@@ -351,6 +384,10 @@ test('REQ-AGENT-341 AC4: a timed-out provider releases the slot without approvin
   await tick();
   t.mock.timers.tick(600_001);
   await tick();
+  const row = h.states.at(-1).tasks[0];
+  assert.equal(row.validation, 'unverified');
+  assert.match(row.reason, /10-minute validation limit/i);
+  assert.match(h.notices.at(-1), /Unverified.*10-minute validation limit/i);
   assert.equal(h.service.getRecord(h.launches[0].id).status, 'stopped');
   assert.equal((await h.list())[0].status, 'pending');
   assert.equal(h.states.at(-1).running, 0);

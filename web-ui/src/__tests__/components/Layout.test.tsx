@@ -18,7 +18,7 @@ vi.mock('../../api/client', async importOriginal => ({
 }));
 vi.mock('../../api/mcp-portals', () => ({ getMcpPortalStatuses: async () => [] }));
 
-const navigationRendering = vi.hoisted(() => ({ realTerminalArea: false, realTerminalTabs: false, realSettingsPanel: false, realDashboard: false, realHeader: false, terminalAutoFocus: false }));
+const navigationRendering = vi.hoisted(() => ({ realTerminalArea: false, realTerminalTabs: false, realSettingsPanel: false, realStoragePanel: false, realDashboard: false, realHeader: false, terminalAutoFocus: false }));
 const vaultRendering = vi.hoisted(() => ({ realLifecycle: false }));
 const cloudflare = vi.hoisted(() => ({ getStatus: vi.fn(), selectAccount: vi.fn() }));
 vi.mock('../../api/cloudflare', () => ({
@@ -120,12 +120,14 @@ vi.mock('../../components/SettingsPanel', async importOriginal => {
   } };
 });
 
-vi.mock('../../components/StoragePanel', () => ({
-  default: (props: any) => {
+vi.mock('../../components/StoragePanel', async importOriginal => {
+  const { default: ActualStoragePanel } = await importOriginal<typeof import('../../components/StoragePanel')>();
+  return { default: (props: any) => {
+    if (navigationRendering.realStoragePanel) return <ActualStoragePanel {...props} />;
     (window as any).__storagePanelProps = props;
     return <div data-testid="storage-panel" role="dialog" aria-label="Storage Browser" hidden={!props.isOpen} />;
-  }
-}));
+  } };
+});
 
 const vaultProbeMock = vi.hoisted(() => ({
   start: vi.fn(),
@@ -355,6 +357,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     navigationRendering.realTerminalTabs = false;
     navigationRendering.realHeader = false;
     navigationRendering.realSettingsPanel = false;
+    navigationRendering.realStoragePanel = false;
     navigationRendering.realDashboard = false;
     vaultRendering.realLifecycle = false;
     mockMigrationHalt = null;
@@ -2622,6 +2625,101 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       await waitFor(() => expect(window.location.pathname).toBe('/app/'));
       expect(mockActiveSessionId).toBeNull();
       expect((await import('../../stores/session')).sessionStore.startSession).not.toHaveBeenCalled();
+    });
+
+    it.each([false, true])('REQ-STOR-266: Storage survives visibility recovery (Samsung: %s)', async samsung => {
+      const id = 'abcdef0123456789';
+      mockIsSamsungBrowser = samsung;
+      mockSessions = [createMockSession({ id, status: 'running' })];
+      window.history.replaceState(null, '', `/app/session/${id}`);
+      render(() => <Layout />);
+      const trigger = await screen.findByRole('button', { name: 'Storage' });
+      fireEvent.click(trigger);
+      const dialog = screen.getByRole('dialog', { name: 'Storage Browser' });
+      const visibility = vi.spyOn(document, 'visibilityState', 'get');
+      try {
+        visibility.mockReturnValue('hidden');
+        document.dispatchEvent(new Event('visibilitychange'));
+        visibility.mockReturnValue('visible');
+        document.dispatchEvent(new Event('visibilitychange'));
+        expect(dialog).toBeVisible();
+        await waitFor(() => expect(reconnectOnVisibilityReturn).toHaveBeenCalled());
+        expect(mockActiveSessionId).toBe(id);
+        expect(screen.getByRole('button', { name: 'Storage' })).toBe(trigger);
+        expect(dialog).toBeVisible();
+        fireEvent.click(trigger);
+        expect(dialog).not.toBeVisible();
+      } finally { visibility.mockRestore(); }
+    });
+
+    it('REQ-STOR-266: Samsung recovery retains the scrolled folder and opens another file', async () => {
+      const { _resetForTests } = await import('../../stores/storage');
+      _resetForTests();
+      navigationRendering.realStoragePanel = true;
+      mockIsSamsungBrowser = true;
+      const id = 'abcdef0123456789';
+      mockSessions = [createMockSession({ id, status: 'running' })];
+      window.history.replaceState(null, '', `/app/session/${id}`);
+      const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+        const url = new URL(String(input), window.location.href);
+        if (url.pathname === '/api/storage/stats') return Response.json({ totalFiles: 30, totalFolders: 2, totalSizeBytes: 60 });
+        if (url.pathname !== '/api/storage/browse') return Response.json({});
+        const prefix = url.searchParams.get('prefix');
+        const listing = prefix === 'reports/shots/';
+        return Response.json({
+          prefixes: listing ? [] : [prefix ? 'reports/shots/' : 'reports/'],
+          objects: listing ? Array.from({ length: 30 }, (_, i) => ({
+            key: `reports/shots/image-${i}.png`, size: 2, lastModified: '2026-01-01T00:00:00Z',
+          })) : [],
+          isTruncated: false,
+        });
+      });
+      const open = vi.spyOn(window, 'open').mockReturnValue(null);
+      const visibility = vi.spyOn(document, 'visibilityState', 'get');
+      try {
+        render(() => <Layout />);
+        fireEvent.click(await screen.findByRole('button', { name: 'Storage' }));
+        fireEvent.click(await screen.findByTestId('folder-path-reports'));
+        fireEvent.click(await screen.findByTestId('folder-path-shots'));
+        const first = await screen.findByTitle('image-17.png');
+        screen.getByTestId('storage-drop-zone').scrollTop = 320;
+        fireEvent.click(first);
+        expect(open).toHaveBeenCalledWith('/api/storage/download?key=reports%2Fshots%2Fimage-17.png&disposition=inline', '_blank', 'noopener,noreferrer');
+        visibility.mockReturnValue('hidden');
+        document.dispatchEvent(new Event('visibilitychange'));
+        visibility.mockReturnValue('visible');
+        document.dispatchEvent(new Event('visibilitychange'));
+        await waitFor(() => expect(reconnectOnVisibilityReturn).toHaveBeenCalled());
+        const panel = within(screen.getByRole('dialog', { name: 'Storage Browser' }));
+        expect(panel.getByTitle('reports/shots/')).toBeVisible();
+        expect(panel.getByTestId('storage-drop-zone').scrollTop).toBe(320);
+        fireEvent.click(panel.getByTitle('image-18.png'));
+        expect(open).toHaveBeenCalledWith('/api/storage/download?key=reports%2Fshots%2Fimage-18.png&disposition=inline', '_blank', 'noopener,noreferrer');
+      } finally {
+        visibility.mockRestore();
+        open.mockRestore();
+        fetch.mockRestore();
+        _resetForTests();
+      }
+    });
+
+    it('REQ-STOR-266: deliberate Back supersedes Samsung recovery without reopening Storage', async () => {
+      const id = 'abcdef0123456789';
+      mockIsSamsungBrowser = true;
+      mockSessions = [createMockSession({ id, status: 'running' })];
+      window.history.replaceState(null, '', `/app/session/${id}`);
+      render(() => <Layout />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Storage' }));
+      const visible = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+      vi.useFakeTimers();
+      try {
+        document.dispatchEvent(new Event('visibilitychange'));
+        window.history.replaceState(null, '', '/app/');
+        window.dispatchEvent(new PopStateEvent('popstate'));
+        vi.advanceTimersByTime(150);
+        expect(mockActiveSessionId).toBeNull();
+        expect(screen.queryByRole('dialog', { name: 'Storage Browser' })).not.toBeInTheDocument();
+      } finally { vi.useRealTimers(); visible.mockRestore(); }
     });
 
     it('REQ-STOR-266: returning to Dashboard via history dismisses session Storage', async () => {

@@ -24,6 +24,7 @@ interface TerminalAreaProps {
   migrationRetry: MigrationRetry;
   repositoryRestoreNotices?: JSX.Element;
   showTerminal: boolean;
+  resettingBehindStorage?: boolean;
   showPiWebPanel?: boolean;
   preparePiWebPanel?: boolean;
   prepareNativeTerminal?: boolean;
@@ -360,7 +361,7 @@ const TerminalArea: Component<TerminalAreaProps> = (props) => {
       </div>
 
       {/* Dashboard: shown when no active terminal */}
-      <Show when={!props.showTerminal}>
+      <Show when={!props.showTerminal && !props.resettingBehindStorage}>
         <Dashboard
           onStorageEntry={props.onStorageEntry}
           workspaceMode={props.workspaceMode}

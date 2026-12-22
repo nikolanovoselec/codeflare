@@ -1,18 +1,18 @@
+import { withMotion } from '../lib/motion';
 import {
   getHeroKickerOpacity,
   getHeroKickerPosition,
   HERO_KICKER_INTERVAL_MS,
 } from '../lib/hero-kicker';
 
-const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
 function activateHeroKicker(root: HTMLElement): void {
   const reel = root.querySelector<HTMLElement>('.hero-kicker-reel');
   const words = Array.from(root.querySelectorAll<HTMLElement>('[data-hero-kicker-word]'));
   if (!reel || words.length === 0) return;
 
-  let activeIndex = Math.max(0, words.findIndex((word) => word.dataset.active === 'true'));
+  const initial = Math.max(0, words.findIndex((word) => word.dataset.active === 'true'));
 
+  let activeIndex = initial;
   const measureActiveWord = () => {
     const activeWord = words[activeIndex];
     const width = activeWord.getBoundingClientRect().width;
@@ -44,13 +44,19 @@ function activateHeroKicker(root: HTMLElement): void {
   document.fonts?.ready.then(measureActiveWord).catch(() => {});
   window.addEventListener('resize', measureActiveWord, { passive: true });
 
-  if (reduceMotion || words.length < 2) return;
-
-  window.setInterval(() => {
-    const previousIndex = activeIndex;
-    activeIndex = (activeIndex + 1) % words.length;
-    render(previousIndex);
-  }, HERO_KICKER_INTERVAL_MS);
+  if (words.length < 2) return;
+  withMotion(() => {
+    const timer = window.setInterval(() => {
+      const previousIndex = activeIndex;
+      activeIndex = (activeIndex + 1) % words.length;
+      render(previousIndex);
+    }, HERO_KICKER_INTERVAL_MS);
+    return () => {
+      window.clearInterval(timer);
+      activeIndex = initial;
+      render();
+    };
+  });
 }
 
 document.querySelectorAll<HTMLElement>('[data-hero-kicker]').forEach(activateHeroKicker);

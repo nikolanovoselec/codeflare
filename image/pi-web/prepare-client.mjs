@@ -42,14 +42,157 @@ export function patchPiWebModelPicker(source) {
 }
 
 export function patchPiWebUserText(source) {
-  // On snapshot reconciliation a new entry ID changes intentKey. For already
-  // rendered, unchanged user text, refresh sanitized Markdown before painting
-  // rather than flashing the whitespace-preserving source. Preview work stays deferred.
+  // The pending-source fallback is visible on first mount and on intent
+  // replacement, including a final delta saved with its new ID. Use the
+  // stock sanitized first pass for conversation rows; keep previews lazy.
   const boundary = 'this.preserveDeferredLayout=this.content===void 0||this.replacing||!e.has(`text`))}connectedCallback()';
+  const embedded = 'location.pathname.startsWith(`/api/pi-web/`)&&this.closest(`article.msg.user, article.msg.assistant`)';
   const next = 'this.preserveDeferredLayout=this.content===void 0||this.replacing||!e.has(`text`),'
-    + 'e.has(`intentKey`)&&this.content!==void 0&&this.text===this.displayedText&&this.closest(`article.msg.user`)&&'
-    + '(this.formatMarkdown(),this.phase===`preview`&&this.showMarkdown()))}connectedCallback()';
-  return replaceReviewed(source, [[boundary, next]]);
+    + '(e.has(`intentKey`)&&this.content!==void 0&&this.text===this.displayedText&&this.closest(`article.msg.user`)||'
+    + '(this.replacing||this.content===void 0)&&' + embedded + ')&&'
+    + '(this.formatMarkdown(),this.phase===`preview`&&this.replacing&&this.showMarkdown()))}connectedCallback()';
+  // The pinned preview pass only enhances fenced code. Rebuilding an already
+  // formatted table without code would discard the reader's horizontal scroll.
+  const preview = 'this.codeBlocks.previews&&this.contentRendering!==void 0?(this.phase=`preview`';
+  // Mixed replies still need enhancement. Transfer each horizontal offset
+  // only across that same text's preview pass, never to a corrected reply.
+  const enhance = 'enhanceMarkdown(){this.notifyDeferredLayoutChanging()';
+  const updated = 'updated(){this.phase!==`done`';
+  return replaceReviewed(source, [
+    [boundary, next],
+    [preview, 'this.codeBlocks.previews&&this.contentRendering!==void 0&&!(this.parsed.codeBlocks?.length===0&&'
+      + embedded + ')?(this.phase=`preview`'],
+    [enhance, `enhanceMarkdown(){
+      if(this.displayedText===this.text&&${embedded}){
+        const offsets=Array.from(this.renderRoot.querySelectorAll('.table-scroll'),table=>table.scrollLeft);
+        if(offsets.some(Boolean))this.codeflareTables={text:this.text,offsets};
+      }
+      this.notifyDeferredLayoutChanging()`],
+    [updated, `updated(){
+      const saved=this.codeflareTables;
+      if(saved){
+        this.codeflareTables=void 0;
+        if(saved.text===this.text)this.renderRoot.querySelectorAll('.table-scroll').forEach((table,i)=>{
+          if(saved.offsets[i])table.scrollLeft=saved.offsets[i];
+        });
+      }
+      this.phase!==\`done\``],
+  ]);
+}
+
+// Keep the stock tool-image projection (names, indices, gallery and Sources),
+// but put it in the current activity group instead of closing that group.
+function patchPiWebToolImages(source) {
+  requireReviewedBinding(source, 'function A7(e){let t=[];for(let n of e){if(n.kind!==`tool-image`)');
+  requireReviewedBinding(source, 'function z7(e,t,n){let{outputs:r}=t');
+  requireReviewedBinding(source, 'c2(n,(e,t)=>i[t],(e,r)=>e.kind===`group`');
+  requireReviewedBinding(source, 'function aC(e,t){return oC(t)??String(e)}');
+  requireReviewedBinding(source, 'this.renderKeys=new z9,');
+  requireReviewedBinding(source, 'r=Jl(this.machineId,this.sessionId),i=this.renderKeys.reconcile');
+  requireReviewedBinding(source, 'i=this.groupDisclosureKey(e,t),a=this.isDisclosureOpen(i,r)');
+  requireReviewedBinding(source, 'this.disclosures.applyToggle(e,r.open,n):this.transientDisclosures.set(e,r.open)');
+  const sourcesKey = '`image-sources:${JSON.stringify([e.machineId,e.sessionId,i.message.entryId??i.index])}`';
+  const project = 'if(l.length){s();let t={role:e.role,parts:l,...f};if(F7(t))';
+  const render = 't.map(({message:t,index:i},a)=>l`';
+  // The leading activity group and even its first gallery can grow in
+  // either direction. Reuse a surviving member as the render origin. Keep
+  // actual indices, gallery ordering and transcript anchors untouched.
+  // Ordinary event rows use projected indices because parallel calls can
+  // share an entry ID. Galleries use a separate key space and per-part keys.
+  const groups = `function codeflareSourcesKey(e,i){return ${sourcesKey}}
+  // The newest saved inspection survives both a prepend and a return to
+  // the latest page. A pending output must not take its remembered choice.
+  function codeflareInspectionBoundary(outputs,groupStart){
+    const saved=outputs.findLast(row=>row.message.entryId);
+    if(groupStart?.message.entryId&&(!saved||saved.index<groupStart.index))return groupStart;
+    return saved??outputs.at(-1);
+  }
+  function codeflareActivity(view,groups){
+    if(!location.pathname.startsWith('/api/pi-web/'))return groups;
+    const session=Jl(view.machineId,view.sessionId);
+    const previous=view.codeflareActivity?.session===session?view.codeflareActivity:void 0;
+    const imageKeys=previous?.imageKeys??new z9();
+    const images=groups.flatMap(group=>group.kind==='group'?group.messages.filter(row=>row.kind==='tool-image'):[]);
+    const keys=imageKeys.reconcile(session,images.map(row=>({
+      slot:row.index+(view.codeflareSlotOffset??0),identity:oC(row.message)
+    })));
+    images.forEach((row,i)=>{row.mediaKey=keys[i]});
+    const disclosures=new Map();
+    const remember=(id,key,defaultOpen=false,initial)=>{
+      disclosures.set(id,key);
+      const old=previous?.disclosures.get(id)??initial;
+      if(old===void 0||old===key)return;
+      if(view.behaviors.rememberDisclosures){
+        const open=view.isDisclosureOpen(old,defaultOpen);
+        if(open===defaultOpen)return;
+        view.disclosures.applyToggle(key,open,defaultOpen);
+        view.disclosures.applyToggle(old,defaultOpen,defaultOpen);
+      }else if(view.transientDisclosures.has(old)){
+        view.transientDisclosures.set(key,view.transientDisclosures.get(old));
+        view.transientDisclosures.delete(old);
+      }
+    };
+    const origins=new Set();
+    const origin=(type,rows)=>{
+      const row=rows.find(item=>previous?.origins.has(type+item.mediaKey))??rows[0];
+      origins.add(type+row.mediaKey);
+      return row;
+    };
+    for(const group of groups){
+      if(group.kind!=='group')continue;
+      const hasImages=group.messages.some(row=>row.kind==='tool-image');
+      if(!hasImages&&group!==groups.at(-1))continue;
+      for(const row of group.messages)row.mediaKey??=aC(row.index+(view.codeflareSlotOffset??0),row.message);
+      const start=origin('group:',group.messages);
+      if(!hasImages){
+        // A prepend can extend the live group before its first inspection.
+        // Keep the surviving disclosure without changing tool-only rendering.
+        group.liveImage=start;
+        continue;
+      }
+      group.renderOrigin=start;
+      group.activity=A7(group.messages);
+      const last=group.messages.at(-1);
+      if(last.kind==='tool-image')remember('end:'+last.mediaKey,view.groupDisclosureKey(group,false));
+      if(group===groups.at(-1)){
+        const outputs=group.messages.filter(row=>row.kind==='tool-image');
+        const live=origin('live:',outputs);
+        // Neither a pending inspection nor prepended history should take
+        // the saved tool's key before its first inspection is saved.
+        const initial=view.groupDisclosureKey({...group,liveImage:group.renderOrigin},true);
+        group.liveImage=codeflareInspectionBoundary(outputs,group.renderOrigin);
+        remember('live:'+live.mediaKey,view.groupDisclosureKey(group,true),!view.quietMode,initial);
+      }
+      for(const row of group.activity){
+        if(row.kind!=='tool-images')continue;
+        const first=origin('image:',row.outputs);
+        row.mediaKey='gallery:'+first.mediaKey;
+        remember(row.mediaKey,codeflareSourcesKey(view,codeflareInspectionBoundary(row.outputs)));
+      }
+    }
+    view.codeflareActivity={session,origins,imageKeys,disclosures};
+    return groups;
+  }`;
+  return replaceReviewed(source, [
+    ['o=(e,t)=>{a.push({message:e,index:t})}', 'o=(e,t,n)=>{a.push({message:e,index:t,...n})}'],
+    [project, 'if(l.length){let t={role:e.role,parts:l,...f};'
+      + 'if(location.pathname.startsWith(`/api/pi-web/`)&&F7(t))return o(t,d,{kind:`tool-image`,toolName:I7(u)});'
+      + 's();if(F7(t))'],
+    ['this.groupedMessagesCache=j7(this.messages,', 'this.groupedMessagesCache=codeflareActivity(this,j7(this.messages,'],
+    ['===`standalone`)),this.groupedMessagesCache}', '===`standalone`))),this.groupedMessagesCache}'],
+    ['t.kind===`group`?t.startIndex:t.index,r=t.kind===`group`?t.messages[0]?.message:t.message',
+      't.kind===`group`?t.renderOrigin?.index??t.startIndex:t.index,r=t.kind===`group`?(t.renderOrigin??t.messages[0])?.message:t.message'],
+    ['function H7(e,{messages:t,startIndex:n},r=new Set){', groups + `
+      function H7(e,{messages:t,startIndex:n,activity},r=new Set){
+        const renderRows=render=>activity?c2(activity,row=>row.kind==='tool-images'?row.mediaKey:row.index,render):t.map(render);`],
+    [render, 'renderRows(({message:t,index:i,kind,outputs},a)=>kind===`tool-images`?'
+      + '(document.documentElement.matches(`html[data-codeflare-vibe-events]:not([data-codeflare-events-hidden])`)?z7(e,{outputs},r):c):l`'],
+    ['aC(e.startIndex,e.messages[0]?.message)', 'aC(e.liveImage?.index??e.startIndex,(e.liveImage??e.messages[0])?.message)'],
+    ['a=' + sourcesKey, 'a=codeflareSourcesKey(e,i.mediaKey===void 0?i:codeflareInspectionBoundary(r))'],
+    ['[{part:r,output:t,anchor:n>0', '[{part:r,output:t,partIndex:i,anchor:n>0'],
+    ['d.map((t,n)=>l`\n            <pi-web-transcript-image',
+      '(i.mediaKey===void 0?d.map.bind(d):render=>c2(d,item=>JSON.stringify([item.output.mediaKey,item.partIndex]),render))((t,n)=>l`\n            <pi-web-transcript-image'],
+  ]);
 }
 
 export function patchPiWebReviewTriage(source) {
@@ -411,7 +554,11 @@ function patchPiWebLiveHistory(source) {
   requireReviewedBinding(source, 'function Uf(e){let t=[];for(let n of e){let e=Jf(n);');
   const merge = 'let i=this.transcripts.mergeHistory(a,r);';
   const commit = 'this.setState(i)}catch(e){this.reportSessionError(t,n,e,r)}';
-  return replaceReviewed(source, [[merge + commit, `${merge}
+  // Only the unsaved render fallback uses a projected slot. Keep stock
+  // entry identities, transcript indices, page cursors and anchors intact.
+  const slot = 'slot:JSON.stringify([e.kind,n,r?.role])';
+  return replaceReviewed(source, [[slot, 'slot:JSON.stringify([e.kind,n+(this.codeflareSlotOffset??0),r?.role])'],
+    [merge + commit, `${merge}
     if(location.pathname.startsWith(\`/api/pi-web/\`)){
       const current=this.getState();
       const added=current.messagePageStart-i.messagePageStart;
@@ -565,7 +712,7 @@ const notifyHistory = `super.update(e)}updated(e){
   }
   e.has(\`loadingMore\`)`;
 const chromePatched = [patchPiWebModelPicker, patchPiWebUserText, patchPiWebFilesChevron, patchPiWebStartupDiscovery, patchPiWebStartupReads,
-  patchPiWebLiveHistory, patchPiWebSnapshotRecovery, patchPiWebReviewTriage, patchPiWebQuestionnaire, patchPiWebActivityPresentation, patchPiWebNavigationDiagnostics, patchPiWebMessageActions, patchPiWebTodoPopup, patchPiWebPrivateInputRenderer].reduce((asset, patch) => patch(asset), source);
+  patchPiWebLiveHistory, patchPiWebSnapshotRecovery, patchPiWebReviewTriage, patchPiWebQuestionnaire, patchPiWebToolImages, patchPiWebActivityPresentation, patchPiWebNavigationDiagnostics, patchPiWebMessageActions, patchPiWebTodoPopup, patchPiWebPrivateInputRenderer].reduce((asset, patch) => patch(asset), source);
 const patched = replaceReviewed(chromePatched, [[updateHistory, notifyHistory]]);
 function patchPiWebStartupDocument(documentSource) {
   const entrypoints = assetNames.filter(name => /^index-[\w-]+\.js$/.test(name));

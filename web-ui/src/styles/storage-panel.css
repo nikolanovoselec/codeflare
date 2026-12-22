@@ -41,8 +41,15 @@
   overflow: visible;
   padding-bottom: var(--storage-safe-area);
 }
+.storage-panel:has(.storage-panel-header > .storage-icon-btn) {
+  /* Keep a touch target, one file and selection actions usable above a short keyboard. */
+  --storage-title-height: clamp(72px, var(--storage-available, 100dvh) - 176px, 96px);
+}
 .storage-panel-header {
-  display: flex;
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  grid-template-rows: 1fr;
+  grid-auto-rows: 44px;
   align-items: center;
   min-height: var(--storage-title-height);
   padding: 0 16px;
@@ -50,6 +57,7 @@
   flex: none;
 }
 .storage-panel-title {
+  grid-column: 1 / -1;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -58,10 +66,10 @@
   text-transform: uppercase;
 }
 .storage-panel-title svg, .storage-panel .storage-item--folder .storage-item-icon { color: var(--color-accent); }
-.storage-panel-title:has(+ .storage-icon-btn) {
-  padding-right: 16px;
-  margin-right: 4px;
-  border-right: 1px solid #526169;
+.storage-panel-header > .storage-icon-btn { margin-left: -12px; }
+.storage-panel-header > .storage-breadcrumbs {
+  border-left: 1px solid var(--storage-divider);
+  padding-left: 8px;
 }
 .storage-panel .storage-breadcrumbs:not(:has(button)) { display: none; }
 .storage-panel .breadcrumb-item { min-height: 44px; padding: 0 4px; font-size: inherit; }
@@ -230,7 +238,6 @@
   .storage-selection-footer .storage-action-btn { min-height: 44px; }
 }
 @container storage-panel (max-width: 400px) {
-  .storage-panel-title:has(+ .storage-icon-btn) { max-width: 10em; padding-right: 8px; }
   .storage-selection-footer { padding-inline: 12px; gap: 8px; }
   .storage-selection-footer .storage-action-btn { padding-inline: 8px; }
 }

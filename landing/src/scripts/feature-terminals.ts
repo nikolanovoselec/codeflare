@@ -1,3 +1,4 @@
+import { withMotion } from '../lib/motion';
 /**
  * Feature-terminal live prompt. Each feature terminal's bottom command line
  * types a short command, holds, deletes it, then moves to the next and loops,
@@ -19,17 +20,22 @@ const GAP_MS = 360;
  *  in one task, so visitors never see the temporary measurement strings. */
 function reserveHeroFrame(term: HTMLElement, typed: HTMLElement, commands: string[]): void {
   const currentText = typed.textContent ?? '';
-  term.style.height = '';
+  // Measure this transcript intrinsically, not the shared row stretched by
+  // the other panel's previous (possibly narrower) viewport reservation.
+  term.style.minHeight = '';
+  term.style.alignSelf = 'start';
   let reservedHeight = 0;
   for (const command of commands) {
     typed.textContent = command;
     reservedHeight = Math.max(reservedHeight, term.getBoundingClientRect().height);
   }
   typed.textContent = currentText;
-  if (reservedHeight > 0) term.style.height = `${reservedHeight}px`;
+  term.style.alignSelf = '';
+  if (reservedHeight > 0) term.style.minHeight = `${reservedHeight}px`;
 }
 
-if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+withMotion(() => {
+  const cleanups: (() => void)[] = [];
   document.querySelectorAll<HTMLElement>('[data-ft-loop]').forEach((term, idx) => {
     const typed = term.querySelector<HTMLElement>('[data-ft-typed]');
     // Play-once mode (the hero): type through the sequence and rest on the final
@@ -48,6 +54,8 @@ if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     }
     if (!typed || loop.length === 0) return;
 
+    const resting = typed.textContent;
+    let timer: number;
     if (shuffle && loop.length > 1) {
       // Fisher-Yates over a copy so the original attribute order is untouched.
       loop = loop.slice();
@@ -61,13 +69,20 @@ if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
 
       if (term.closest('.hero-terminal')) {
         let reservedWidth = window.innerWidth;
-        const reserve = () => reserveHeroFrame(term, typed, loop);
+        let active = true;
+        const reserve = () => { if (active) reserveHeroFrame(term, typed, loop); };
         reserve();
         void document.fonts?.ready.then(reserve);
-        window.addEventListener('resize', () => {
+        const resize = () => {
           if (window.innerWidth === reservedWidth) return;
           reservedWidth = window.innerWidth;
           reserve();
+        };
+        window.addEventListener('resize', resize);
+        cleanups.push(() => {
+          active = false;
+          window.removeEventListener('resize', resize);
+          term.style.minHeight = '';
         });
       }
     }
@@ -83,7 +98,7 @@ if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
         // Play-once: the final beat is the resting state; do not delete or cycle.
         if (once && wi === loop.length - 1) return;
         phase = 'delete';
-        window.setTimeout(step, HOLD_MS + idx * 120);
+        timer = window.setTimeout(step, HOLD_MS);
         return;
       }
       if (phase === 'delete') {
@@ -93,9 +108,9 @@ if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
           wi = (wi + 1) % loop.length;
           ci = 0;
           phase = 'type';
-          window.setTimeout(step, GAP_MS);
+          timer = window.setTimeout(step, GAP_MS);
         } else {
-          window.setTimeout(step, DELETE_MS);
+          timer = window.setTimeout(step, DELETE_MS);
         }
         return;
       }
@@ -103,10 +118,15 @@ if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       ci += 1;
       typed.textContent = loop[wi].slice(0, ci);
       if (ci >= loop[wi].length) phase = 'hold';
-      window.setTimeout(step, TYPE_MS);
+      timer = window.setTimeout(step, TYPE_MS);
     };
 
     // Stagger each terminal's start so they never type in sync.
-    window.setTimeout(step, 1100 + idx * 520);
+    timer = window.setTimeout(step, 1100 + idx * 520);
+    cleanups.push(() => {
+      window.clearTimeout(timer);
+      typed.textContent = resting;
+    });
   });
-}
+  return () => { for (const stop of cleanups) stop(); };
+});

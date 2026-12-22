@@ -249,6 +249,16 @@ export type LoadedSkill = SkillCandidate & {
   sourceInfo: { scope: string; origin: string };
 };
 
+// Hermes gives all three mutations the same generic first sentence. Describe
+// the operation for ranking and display, but only for tools Pi actually lists.
+const discoveryPurposes = new Map([
+  ["memory_search", "Recall saved preferences and durable facts from Hermes memory."],
+  ["memory_add", "Save or remember a new durable fact or preference in Hermes memory."],
+  ["memory_replace", "Correct or update a saved preference or fact in Hermes memory."],
+  ["memory_remove", "Forget a preference or delete a saved fact from Hermes memory."],
+  ["smart_recall", "Recall project continuity, prior decisions, files and attempts."],
+]);
+
 export function searchCapabilities(input: {
   query: string;
   tools: RegisteredTool[];
@@ -257,7 +267,10 @@ export function searchCapabilities(input: {
 }): CapabilityMatch[] {
   const { query, kind } = parseCapabilityQuery(input.query);
   const candidates: CapabilityCandidate[] = [
-    ...input.tools.map((tool) => ({ kind: "tool" as const, name: tool.name, description: tool.description ?? "" })),
+    ...input.tools.map((tool) => ({
+      kind: "tool" as const, name: tool.name,
+      description: discoveryPurposes.get(tool.name) ?? tool.description ?? "",
+    })),
     ...(input.skills ?? []).map((skill) => ({ kind: "skill" as const, ...skill })),
   ].filter((candidate) => (!kind || kind === candidate.kind) && !DISABLED_TOOL_NAMES.has(candidate.name));
   const order = (a: CapabilityCandidate, b: CapabilityCandidate) => {

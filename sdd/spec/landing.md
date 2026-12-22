@@ -30,29 +30,136 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 <a id="req-landing-001-mode-aware-public-landing-serving"></a>
 ### REQ-LANDING-001: Public landing content and interaction
 
-**Intent:** The public marketing page presents the enterprise narrative as complete, accessible content with or without enhancements.
+**Intent:** Present the complete enterprise narrative with or without enhancements.
 
 **Applies To:** User
 
 **Acceptance Criteria:**
 
-1. Without JavaScript, the page presents the ordered enterprise narrative, shared proof terminals, folded substations, orchestration, cost, platform, governance, dogfood, FAQ, and contact surfaces. <!-- @impl: landing/src/pages/index.astro::<main = <main id="top"> --> <!-- @test: landing/src/__tests__/index-page.test.ts (landing page composition (REQ-LANDING-001)) -->
-2. Client enhancements animate terminal proofs, capability text, orchestration, reveals, and the page flare while preserving the complete server-rendered resting state and honoring reduced-motion preferences. <!-- @test: landing/src/__tests__/scramble.script.test.ts (scramble.ts (REQ-LANDING-001)) --> <!-- @manual -->
-3. At mobile, tablet, and desktop widths, peer and subordinate sections remain visually distinct without overlap, clipping, or hidden content. <!-- @manual -->
-4. Every visible navigation, trust, disclosure, contact, sign-in, and footer control reaches its intended destination by keyboard. <!-- @test: landing/src/__tests__/index-page.test.ts (grids, chips, nav, social proof, faq) --> <!-- @manual -->
-5. The five header section shortcuts are visible at widths of 900px and above. Below 900px they are hidden; the linked sections and Sign in remain available. Controls shown at each width do not overlap or clip. <!-- @impl: landing/src/components/Header.astro::nav-links --> <!-- @impl: landing/src/styles/global.css::@media (min-width: 900px) --> <!-- @manual -->
+1. Without JavaScript, the page presents the ordered enterprise narrative, shared proof terminals, folded substations, orchestration, cost, platform, governance, dogfood, FAQ, and contact surfaces. Keep the Platform session example and browser features without listing agent names. <!-- @impl: landing/src/pages/index.astro::<main = <main id="top"> --> <!-- @test: landing/src/__tests__/index-page.test.ts (landing page composition (REQ-LANDING-001)) -->
+2. Client enhancements animate terminal proofs, capability text, orchestration, reveals, and the page flare while preserving the complete server-rendered resting state and honoring reduced-motion preferences. Keep the fading vertical capability reel visible on phones and desktop. Stagger terminal starts without lengthening the hold for later prompts. <!-- @impl: landing/src/styles/global.css::hero-kicker-word --> <!-- @test: landing/src/__tests__/feature-terminals.script.test.ts (feature-terminals.ts (REQ-LANDING-001)) --> <!-- @test: landing/src/__tests__/scramble.script.test.ts (scramble.ts (REQ-LANDING-001)) --> <!-- @manual -->
+3. At mobile, tablet, and desktop widths, peer and subordinate sections remain visually distinct without overlap, clipping, or hidden content. Outside heroes, terminal demonstrations and animated media, use three upright Inter roles: section title, subtitle and body/control. Preserve the excluded displays. <!-- @impl: landing/src/styles/onboarding.css::--page-title --> <!-- @manual -->
+4. Every visible navigation, trust, disclosure, contact, sign-in, and footer control reaches its intended destination by keyboard. In “In good company”, the transparent Vibeit mark links to `https://vibeit.now/` and shares the other marks’ size, grayscale treatment and full color on hover or keyboard focus. <!-- @impl: landing/src/content/site.ts::TRUSTED --> <!-- @impl: landing/src/styles/global.css::.trusted-logo --> <!-- @test: landing/src/__tests__/index-page.test.ts (links the Vibeit mark to its site from In good company) --> <!-- @test: landing/src/__tests__/index-page.test.ts (grids, platform, nav, social proof, faq) --> <!-- @manual -->
+5. Distinguish session isolation, gateway injection of managed credentials on supported routes, isolated evaluation and usage attribution. <!-- @impl: landing/src/content/site.ts::SECURITY --> <!-- @test: landing/src/__tests__/index-page.test.ts (distinguishes the managed credential boundary from execution and evaluation) -->
 
 **Constraints:**
 
-- Landing assets build after the web UI; request eligibility and fallback follow [REQ-LANDING-017](#req-landing-017-mode-aware-landing-dispatch).
-- User-facing marketing copy stays platform-neutral except for relationship-neutral trust marks and functional third-party resources.
-- The [Landing README](../../landing/README.md) owns composition and enhancement details. The [architecture lane](../../documentation/lanes/architecture.md#landing-composition-implementation) owns the system boundary.
+- Build landing assets after the web UI.
+- Follow [REQ-LANDING-017](#req-landing-017-mode-aware-landing-dispatch) for eligibility and fallback.
+- Keep copy platform-neutral except for relationship-neutral trust marks and functional third-party resources.
+- The [Landing README](../../landing/README.md) owns composition and enhancement details.
+- [Architecture](../../documentation/lanes/architecture.md#landing-composition-implementation) owns the system boundary.
 
 **Priority:** P1
 
 **Dependencies:** None.
 
-**Verification:** Automated: [index-page.test.ts](../../landing/src/__tests__/index-page.test.ts), [scramble.script.test.ts](../../landing/src/__tests__/scramble.script.test.ts); Manual: [Landing responsive navigation acceptance](../../landing/README.md#landing-responsive-navigation-acceptance)
+**Verification:** Automated: [index-page](../../landing/src/__tests__/index-page.test.ts), [hero-switcher](../../landing/src/__tests__/hero-switcher.test.ts), [feature-terminals.script](../../landing/src/__tests__/feature-terminals.script.test.ts), [scramble.script](../../landing/src/__tests__/scramble.script.test.ts); Manual: [Responsive presentation](../../landing/README.md#landing-responsive-navigation-acceptance)
+
+**Status:** Implemented
+
+---
+
+### REQ-LANDING-022: Landing header
+
+**Intent:** Keep navigation accessible and the brand recognizable as the viewport and motion preferences change.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Show Workspace, Delivery, Eval, Memory and Security shortcuts in page order at widths of 900px and above. Below 900px they are hidden; the linked sections and Sign in remain available. Controls shown at each width do not overlap or clip. <!-- @impl: landing/src/components/Header.astro::nav-links --> <!-- @impl: landing/src/styles/global.css::@media (min-width: 900px) --> <!-- @manual -->
+2. The header square wipes diagonally from coral to blue and back over ten seconds without moving the wordmark. With reduced motion it stays coral. <!-- @impl: landing/src/styles/global.css::brand-wipe --> <!-- @manual -->
+3. Keep the lowercase Inter wordmark still until hover or keyboard focus. Shuffle its letters once, restoring them from left to right. With reduced motion it stays still. <!-- @impl: landing/src/scripts/scramble.ts::data-wordmark --> <!-- @test: landing/src/__tests__/scramble.script.test.ts (shuffles the lowercase wordmark once on hover or keyboard focus) --> <!-- @test: landing/src/__tests__/scramble.script.test.ts (keeps the wordmark still under reduced motion) -->
+
+**Constraints:** The wordmark’s accessible name, link destination and layout remain unchanged.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-LANDING-001](#req-landing-001-public-landing-content-and-interaction)
+
+**Verification:** Automated: [Wordmark](../../landing/src/__tests__/scramble.script.test.ts); Manual: [Responsive presentation](../../landing/README.md#landing-responsive-navigation-acceptance)
+
+**Status:** Implemented
+
+---
+
+### REQ-LANDING-018: Delivery and Pipeline walkthrough
+
+**Intent:** Show how task drift and review findings return work to execution before release.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Route reopened tasks and accepted findings back to execution with two arrows and matching 16px Reopen and Remediation icons. Repeat independent review after remediation until triage has no accepted fixes. Require CI and human approval before delivery. <!-- @impl: landing/src/components/Delivery.astro::cycles --> <!-- @test: landing/src/__tests__/delivery.test.ts (Agentic Delivery (REQ-LANDING-018)) -->
+2. In the frameless graph, place Define and Release beside execution on desktop and above it on mobile. On phones start the short return at the Validator heading with 16px of straight line between arrowhead and bend. <!-- @manual -->
+3. Highlight execution, validation, review and triage in coral in order, then follow the outer remediation path back to execution. Keep the entire diagram readable without motion. <!-- @manual -->
+4. Omit the four-terminal recap. In Pipeline, show six review outcomes and live activity for three remaining agents as selectable views of one PR. Keep controls keyboard-accessible and expose both views without JavaScript. <!-- @impl: landing/src/components/ReviewBoard.astro::review-results --> <!-- @impl: landing/src/scripts/proof-views.ts::enhanceProofViews --> <!-- @test: landing/src/__tests__/index-page.test.ts (presents the review results and running agents in one pipeline frame) --> <!-- @test: landing/src/__tests__/index-page.test.ts (switches Pipeline in place by keyboard and pointer) -->
+
+**Constraints:** Keep the graph legible without scripting.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-LANDING-001](#req-landing-001-public-landing-content-and-interaction)
+
+**Verification:** Automated: [delivery](../../landing/src/__tests__/delivery.test.ts), [index-page](../../landing/src/__tests__/index-page.test.ts); Manual: [Responsive presentation](../../landing/README.md#landing-responsive-navigation-acceptance)
+
+**Status:** Implemented
+
+---
+
+### REQ-LANDING-019: Workspace gallery
+
+**Intent:** Let visitors inspect the workspace at their own pace on a phone or desktop.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Offer Vibe Mode, Code Mode, Anatomy, Tasks & Graphs, Dashboard, Mobile and VS Code in order via buttons, keyboard and horizontal swipe. Underline only selection in coral, even during keyboard focus. Narrow screens indicate selection among Chat, Tasks and Storage Browser controls. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (moves between shots by button and keyboard, wrapping without losing focus) --> <!-- @test: landing/src/__tests__/workspace.test.ts (keeps only the visible view selected after tapping Vibe and swiping across the wrap) --> <!-- @test: landing/src/__tests__/workspace.test.ts (reaches each phone without swiping and keeps the opener across a resize) --> <!-- @manual -->
+2. Enlarge each captioned photograph in its dominant theme. Without JavaScript retain direct full-size links. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (enlarges the dominant theme of each phone on the outward and return sweep) --> <!-- @test: landing/src/__tests__/workspace.test.ts (offers every captioned full-size view without scripting) -->
+3. On portrait phones briefly dim each landscape screenshot on first view. Center steady white ROTATE over PHONE in uppercase JetBrains Mono. Match the headline scramble exactly: coral to blue, hold three seconds, blue to coral, then immediately fade out. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (shuffles only PHONE twice on a visible portrait phone and clears the hint) --> <!-- @manual -->
+4. Split Anatomy labels over the same collapsed workspace without a notification tray. Match the displayed terminal text size. Allow holding and enlarging either set even with reduced motion. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (lets visitors hold and enlarge either Anatomy label set even with reduced motion) --> <!-- @manual -->
+5. Match outer padding, header controls and first prompt position in Vibe and Code Mode. Keep both themes sharp at 3× including zoom. Use JetBrains Mono on coral and Atkinson Hyperlegible on blue for Vibe, Anatomy and Dashboard. Keep Code Mode in JetBrains Mono. <!-- @manual -->
+6. Serve fingerprinted responsive previews matched to size and density. Auto-load alternate themes only for active, visible shots with motion enabled. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (offers matching smaller sources for each theme without replacing full-size links) --> <!-- @test: landing/src/__tests__/workspace.test.ts (loads one matching blue alternative per active shot, never for inactive phone siblings) -->
+7. Wipe each photograph diagonally from coral to blue. Sweep one continuous edge across all three phone shots together and back in ten seconds. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (sweeps the phones as one diagonal only when ready and never advances the product view) -->
+
+**Constraints:**
+
+- Never advance views automatically.
+- Keep the live editor separate from photo zoom and wipes.
+- Skip the rotation hint for portrait shots, VS Code, zoom and reduced motion.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-LANDING-001](#req-landing-001-public-landing-content-and-interaction)
+
+**Verification:** Automated: [workspace](../../landing/src/__tests__/workspace.test.ts); Manual: [Responsive presentation](../../landing/README.md#landing-responsive-navigation-acceptance)
+
+**Status:** Implemented
+
+---
+
+### REQ-LANDING-021: Evaluation and Memory examples
+
+**Intent:** Show how a task is corrected and how an earlier engineering decision informs later work.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Show Prompt, Context, Loop, Graph and Eval. Distinguish isolated, optional task validation against locked intent from implementation review. Show reopening, correction and acceptance in order, even without motion. <!-- @impl: landing/src/components/Evaluation.astro::EVALUATION --> <!-- @test: landing/src/__tests__/evaluation.test.ts (Evaluation (REQ-LANDING-021)) -->
+2. Show short-, medium- and long-term memory after evaluation. Show how automatic recall, consolidation and a knowledge graph help the agent apply an earlier engineering decision to new work. Explain why the prior approach failed without describing session modes. Keep the complete example available without motion. <!-- @impl: landing/src/components/Memory.astro::MEMORY --> <!-- @test: landing/src/__tests__/memory.test.ts (Memory Engineering (REQ-LANDING-021)) -->
+3. Replay visible Eval and Memory examples in order at 1.15 seconds per row with a four-second end hold, suspending when hidden or offscreen. <!-- @impl: landing/src/scripts/examples.ts::watchExample --> <!-- @test: landing/src/__tests__/evaluation.test.ts (Repeatable examples (REQ-LANDING-021)) -->
+
+**Constraints:** Keep both examples complete without scripting or motion.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-LANDING-001](#req-landing-001-public-landing-content-and-interaction)
+
+**Verification:** Automated: [evaluation](../../landing/src/__tests__/evaluation.test.ts), [memory](../../landing/src/__tests__/memory.test.ts)
 
 **Status:** Implemented
 
@@ -237,213 +344,106 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 
 ### REQ-LANDING-005: Inference Mesh family hero
 
-**Intent:** The public landing page presents Inference Mesh as the private inference layer of the Codeflare family directly under the primary hero, so a visitor sees, in one glance, that the agentic engine turns the idle machines a company already owns into private inference capacity for its agents, without leaving the page's existing proof-led narrative.
+**Intent:** Explain optional private inference from idle machines alongside Codeflare.
 
 **Applies To:** User
 
 **Acceptance Criteria:**
 
-1. Inference Mesh is a distinct family hero between the primary hero and Execution overview. It shares the alternate-band treatment, including the flare layout's transparent bands, while preserving one top-level page heading. <!-- @impl: landing/src/components/InferenceMeshHero.astro::INFERENCE_MESH --> <!-- @test: landing/src/__tests__/index-page.test.ts (inference mesh family hero (REQ-LANDING-005)) -->
-2. `Inference Mesh` is a plain white, unscrambled section heading with a shared `~/inference` kicker. Both align right on desktop without a repeated Codeflare display wordmark. <!-- @impl: landing/src/content/site.ts::INFERENCE_MESH --> <!-- @test: landing/src/__tests__/index-page.test.ts (inference mesh family hero (REQ-LANDING-005)) -->
+1. Codeflare and Inference Mesh share the opening hero before Workspace. Preserve one top-level page heading. Both introductions are readable without JavaScript. <!-- @test: landing/src/__tests__/hero-switcher.test.ts (REQ-LANDING-005: keeps both products, proofs and links readable without JavaScript) --> <!-- @impl: landing/src/components/InferenceMeshHero.astro::INFERENCE_MESH --> <!-- @test: landing/src/__tests__/index-page.test.ts (inference mesh family hero (REQ-LANDING-005)) -->
+2. Show “Your private Inference Mesh” at rest. Rotate nine single-word attributes between “Your” and “Inference Mesh” in the fading vertical reel. Match the Codeflare headline scale, gradient and scramble, with a readable static heading under reduced motion. <!-- @impl: landing/src/content/site.ts::INFERENCE_MESH --> <!-- @test: landing/src/__tests__/index-page.test.ts (inference mesh family hero (REQ-LANDING-005)) --> <!-- @manual -->
 3. Copy presents Inference Mesh as optional private, low-cost capacity from owned idle machines with warm sessions and boundary-local sensitive work; any hosted provider remains a first-class default or fallback. <!-- @test: landing/src/__tests__/index-page.test.ts (REQ-LANDING-005 AC3: renders the approved optional-capacity and provider-choice claims) --> <!-- @impl: landing/src/content/site.ts::INFERENCE_MESH --> <!-- @test: landing/src/__tests__/index-page.test.ts (inference mesh family hero (REQ-LANDING-005)) -->
 4. The band includes one external CTA labelled `See it on GitHub` linking to the public Inference Mesh repository, rendered with the shared compact text-link treatment (the same treatment as the dogfood CTA), with no secondary CTA and no dedicated detail route. <!-- @impl: landing/src/content/site.ts::INFERENCE_MESH --> <!-- @test: landing/src/__tests__/index-page.test.ts (renders the GitHub CTA as the shared micro-cta text link (matching the dogfood CTA), external) --> <!-- @test: landing/src/__tests__/index-page.test.ts (inference mesh family hero (REQ-LANDING-005)) -->
-5. The band shows a concrete inference-call terminal whose bottom command cycles through the configured inference beats under normal motion. <!-- @test: landing/src/__tests__/feature-terminals.script.test.ts (REQ-LANDING-005 AC5: the rendered Mesh reel types every beat and loops back to its first command) --> <!-- @impl: landing/src/content/site.ts::INFERENCE_MESH --> <!-- @test: landing/src/__tests__/index-page.test.ts (drives the shared typed reel on the terminal command line, looping over the beats) -->
-6. Desktop places the right-aligned kicker, heading, description, and sole micro-CTA opposite the proof terminal; mobile left-aligns them. No subtitle or repeated Codeflare wordmark appears. <!-- @impl: landing/src/content/site.ts::INFERENCE_MESH --> <!-- @test: landing/src/__tests__/index-page.test.ts (inference mesh family hero (REQ-LANDING-005)) -->
+5. “AI Gateway · Inference Mesh” resumes “Inference latency audit” with `pi --session 54d0b803`. Show provider Codeflare Inference Mesh, alias `codeflare-mesh`, single-node vLLM serving Qwen4-35B-A3B, Zero Trust connectivity, node agent reachability, session reuse, reasoning and cached prefix reuse in consecutive rows. <!-- @impl: landing/src/content/site.ts::INFERENCE_MESH --> <!-- @test: landing/src/__tests__/index-page.test.ts (drives the shared typed reel on the terminal command line, looping over the beats) -->
+6. Show only the illustrative first-token latency (initially `1.7 s`) and generation rate in the footer. Update both values every 500 ms over a repeating ten-second cycle in the selected hero and GIF. Keep the hero readings static without JavaScript or with reduced motion. <!-- @test: landing/src/__tests__/feature-terminals.script.test.ts (REQ-LANDING-005 AC6: updates both simulated metrics every half second while selected) --> <!-- @impl: landing/src/content/mesh-metrics.ts::MESH_METRICS --> <!-- @manual -->
+7. Under normal motion, brighten events in order and shuffle the looping command prompts. <!-- @impl: landing/src/styles/global.css::#inference-mesh:not([inert]) --> <!-- @impl: landing/src/scripts/feature-terminals.ts::data-ft-shuffle --> <!-- @test: landing/src/__tests__/feature-terminals.script.test.ts (REQ-LANDING-005 AC7: the rendered Mesh reel types every beat and loops back to its first command) --> <!-- @manual -->
 
 **Constraints:**
 
-- Product-led copy for this band may name the public model alias (`codeflare-mesh`), the served open model, throughput and economic figures, and capability outcomes such as cache-warm sessions, but never runtime, transport, provider-plumbing, or routing-internal components.
-- Positioning invariant: the band must present Inference Mesh as an optional additional inference source, never as Codeflare's only or default inference path; hosted providers stay first-class (default or fallback); `Codeflare` is not repeated as a display wordmark in this band.
-- The band has one CTA and no dedicated detail route.
-- Structurally a second hero mirroring the primary hero: on desktop the proof terminal sits left and the copy right; on mobile and for assistive technology the copy is read before the proof.
-- Client-side behavior is enhancement-only; the full band is readable without JavaScript.
+- The single-node example may name vLLM and the Zero Trust and node agents, but not routing internals or model sharding.
+- Omit all benchmark claims.
+- Omit a subtitle and repeated Codeflare wordmark.
 
 **Priority:** P2
 
-**Dependencies:** [REQ-LANDING-001](#req-landing-001-mode-aware-public-landing-serving)
+**Dependencies:** [REQ-LANDING-001](#req-landing-001-public-landing-content-and-interaction)
 
-**Verification:** Automated: [rendered landing band](../../landing/src/__tests__/index-page.test.ts), [Mesh reel animation](../../landing/src/__tests__/feature-terminals.script.test.ts)
+**Verification:** Automated: [index-page](../../landing/src/__tests__/index-page.test.ts), [hero-switcher](../../landing/src/__tests__/hero-switcher.test.ts), [feature-terminals.script](../../landing/src/__tests__/feature-terminals.script.test.ts); Manual: [Responsive presentation](../../landing/README.md#landing-responsive-navigation-acceptance)
 
 **Status:** Implemented
 
 ---
 
-### REQ-LANDING-010: Execution overview reel
+### REQ-LANDING-020: Product hero switching
 
-**Intent:** Immediately after the Hero family, the landing shows Codeflare as the place where software delivery and infrastructure operations play out in two truthful Hero-scale terminal simulations.
+**Intent:** Let visitors compare products without losing their place.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Crossfade after ten visible seconds per product. Track the interval with the thin coral line below navigation. <!-- @impl: landing/src/scripts/hero-switcher.ts::enhanceHeroSwitcher --> <!-- @test: landing/src/__tests__/hero-switcher.test.ts (gives each product ten seconds and exposes only its selected panel) --> <!-- @test: landing/src/__tests__/hero-switcher.test.ts (counts only visible time even when document and viewport suspensions overlap) -->
+2. Keep a single coral play/pause button above the terminal’s right edge in sync with the progress line. Preserve explicit pause across keyboard selections. <!-- @impl: landing/src/scripts/hero-switcher.ts::enhanceHeroSwitcher --> <!-- @test: landing/src/__tests__/hero-switcher.test.ts (keeps the single play/pause control in sync with the progress line) --> <!-- @test: landing/src/__tests__/hero-switcher.test.ts (selects immediately with a fresh interval and carries explicit pause across selections) -->
+3. With reduced motion, disable autoplay, hide the button and allow manual selection via the line. <!-- @impl: landing/src/scripts/hero-switcher.ts::enhanceHeroSwitcher --> <!-- @test: landing/src/__tests__/hero-switcher.test.ts (supports keyboard selection and stays manual under reduced motion, including live changes) -->
+4. When motion is reduced mid-animation, restore readable static headlines, attributes, commands and footer readings. Resume once when enabled. <!-- @impl: landing/src/lib/motion.ts::withMotion --> <!-- @test: landing/src/__tests__/feature-terminals.script.test.ts (settles the active Mesh terminal when motion is reduced and resumes once) --> <!-- @test: landing/src/__tests__/scramble.script.test.ts (restores a readable headline when reduced motion interrupts the scramble) --> <!-- @manual -->
+5. Start each tagline at the left edge of its headline. Keep scrolling words on the same baseline immediately after their prefix. Align headings, descriptions, calls to action, captions and all four terminal edges between products across wrapping and resizing. <!-- @test: landing/src/__tests__/feature-terminals.script.test.ts (REQ-LANDING-020: reserves the Hero frame at its tallest command across typing) --> <!-- @impl: landing/src/styles/global.css::hero-panels --> <!-- @manual -->
+6. Match the Codeflare workflow caption beneath the Mesh frame: `54d0b803 · ROUTE · REUSE · INFER · STREAM · gpu-01`. Use the session and node from the transcript. <!-- @impl: landing/src/components/HeroSpine.astro::hero-spine --> <!-- @test: landing/src/__tests__/index-page.test.ts (pairs each hero terminal with its workflow caption below the frame) -->
+7. On selecting Mesh, keep the full transcript visible with the session name in coral and the cached-prefix answer in orange. <!-- @impl: landing/src/styles/global.css::#inference-mesh .t-info --> <!-- @manual -->
+
+**Constraints:**
+
+- On desktop place left-aligned copy opposite the proof terminal.
+- On mobile and for assistive technology present the copy first.
+- Without JavaScript keep both heroes readable.
+
+**Priority:** P2
+
+**Dependencies:** [REQ-LANDING-005](#req-landing-005-inference-mesh-family-hero)
+
+**Verification:** Automated: [hero-switcher](../../landing/src/__tests__/hero-switcher.test.ts), [feature-terminals.script](../../landing/src/__tests__/feature-terminals.script.test.ts), [scramble.script](../../landing/src/__tests__/scramble.script.test.ts), [index-page](../../landing/src/__tests__/index-page.test.ts); Manual: [Responsive presentation](../../landing/README.md#landing-responsive-navigation-acceptance)
+
+**Status:** Implemented
+
+---
+
+### REQ-LANDING-010: Infrastructure Operations
+
+**Intent:** Show how a human-approved change reaches a fleet and how agents verify the result.
 
 **Applies To:** Visitor
 
 **Acceptance Criteria:**
 
-1. Visitors encounter the primary Hero, then Inference Mesh, then the Execution overview before the detailed sections. <!-- @impl: landing/src/pages/index.astro::EXECUTION --> <!-- @test: landing/src/__tests__/index-page.test.ts (orders Hero -> Inference Mesh -> Execution -> detailed sections) -->
-2. The dedicated Operations presentation remains present exactly once in its detailed role. <!-- @impl: landing/src/pages/index.astro::OPERATIONS --> <!-- @test: landing/src/__tests__/index-page.test.ts (retains the detailed Operations presentation exactly once) -->
-3. The overview presents one software terminal and one infrastructure terminal side by side at the Hero terminal's half-width scale on desktop and tablet, stacking them only on mobile. <!-- @impl: landing/src/components/ExecutionReel.astro::execution-reel --> <!-- @impl: landing/src/components/ExecutionRun.astro::execution-face --> <!-- @impl: landing/src/styles/global.css::execution-card --> <!-- @test: landing/src/__tests__/index-page.test.ts (composes two shared Transcript simulations with full eight-row viewports) --> <!-- @manual -->
-4. Each terminal preserves explicit engineer requests and approvals while agent progress continues autonomously only within approved gates. <!-- @impl: landing/src/content/site.ts::EXECUTION --> <!-- @test: landing/src/__tests__/index-page.test.ts (keeps every owner-approved row in both coherent execution timelines) -->
-5. Both server-rendered terminals expose the complete semantic session and a full eight-row resolved viewport without JavaScript. <!-- @impl: landing/src/content/site.ts::EXECUTION --> <!-- @impl: landing/src/components/Transcript.astro::transcript-feed --> <!-- @test: landing/src/__tests__/index-page.test.ts (composes two shared Transcript simulations with full eight-row viewports) -->
-6. The Execution and Operations presentations render without product-status preview badges. <!-- @impl: landing/src/components/ExecutionRun.astro::execution-face --> <!-- @impl: landing/src/pages/index.astro::OPERATIONS --> <!-- @test: landing/src/__tests__/index-page.test.ts (renders execution and operations without preview badges) -->
+1. Place Infrastructure Operations between Memory Engineering and Security instead of the paired Execution examples. Keep only the web-reading example in Context. <!-- @impl: landing/src/pages/index.astro::OPERATIONS --> <!-- @test: landing/src/__tests__/index-page.test.ts (shows one infrastructure example between Memory and Security and keeps web reading in Context) -->
+2. Explain plan approval, host scope and Zero Trust. The five-line OpenSSH example shows canaries, SSH health, the batch outcome and a final rescan. <!-- @impl: landing/src/content/site.ts::OPERATIONS --> <!-- @test: landing/src/__tests__/index-page.test.ts (shows the approved scope and verifies the fleet after canaries) -->
+3. Display copy beside the terminal on desktop and before it on phones. Use the shared proof entrance and last-line typing, with the full example readable without scripting or motion. <!-- @impl: landing/src/components/Transcript.astro::cursorLast --> <!-- @test: landing/src/__tests__/index-page.test.ts (every proof transcript ends with one caret and a [data-typeline] last line) --> <!-- @manual -->
 
-**Constraints:**
-
-- Reuse the shared terminal visual and motion system.
-- The software transcript shows `t.anderson@metacortex.ai` once in its opening request and follows production clone, planning, SDD/TDD execution, named review outcomes, real Inference Mesh PR #1, integration deployment and private-path verification, merge approval, squash merge, and `develop` realignment.
-- The infrastructure transcript shows `t.anderson@metacortex.ai` once in its opening request and follows CMDB and parallel-SSH discovery for CVE-2024-6387, canary-first Ansible planning, human approval, autonomous gated fleet remediation, full-fleet rescan, and published incident evidence.
-- Later engineer requests stay minimal; agent outcomes carry named evidence.
-- No actor-label narration or invented product commands; diagnostic evidence uses cyan.
-- Infrastructure copy exposes no private addresses, credentials, or roadmap details.
-- Execution remains an overview; detailed sections retain their existing ownership.
+**Constraints:** Show an illustrative transcript, not host addresses or credentials.
 
 **Priority:** P1
 
-**Dependencies:** [REQ-LANDING-001](#req-landing-001-mode-aware-public-landing-serving), [REQ-LANDING-005](#req-landing-005-inference-mesh-family-hero)
+**Dependencies:** [REQ-LANDING-001](#req-landing-001-public-landing-content-and-interaction)
 
-**Verification:** Automated: [index-page.test.ts](../../landing/src/__tests__/index-page.test.ts); Manual: [Execution reel layout acceptance](../../landing/README.md#execution-reel-layout-acceptance)
+**Verification:** Automated: [index-page.test.ts](../../landing/src/__tests__/index-page.test.ts); Manual: [Infrastructure Operations acceptance](../../landing/README.md#infrastructure-operations-acceptance)
 
 **Status:** Implemented
 
 ---
 
-### REQ-LANDING-011: Execution reel progressive motion
+### Retired Execution reel contracts
 
-**Intent:** Under normal motion, each Execution terminal first fills from top to bottom with complete initial rows, then types the rest of its real session through the full viewport and settles with a blinking cursor.
+The compact rollout in REQ-LANDING-010 replaces the paired feeds. Historical capture, link and layout contracts are preserved at the last revision that displayed the reel.
 
-**Applies To:** Visitor
-
-**Acceptance Criteria:**
-
-1. Each terminal starts independently once when that terminal enters the viewport and does not restart on later intersections. <!-- @impl: landing/src/scripts/proof.ts::startFeeds --> <!-- @impl: landing/src/scripts/proof.ts::startFeed --> <!-- @test: landing/src/__tests__/execution-reel.script.test.ts (completes both authored simulations independently and never restarts them) -->
-2. Before live activity starts, each terminal reveals its populated opening viewport from top to bottom: complete context on desktop and the largest fully fitting prefix in a synchronized mobile/tablet frame. <!-- @impl: landing/src/scripts/proof.ts::prepareFeed --> <!-- @impl: landing/src/styles/global.css::term-type --> <!-- @test: landing/src/__tests__/execution-reel.script.test.ts (prepares populated opening rows and retains complete context histories) --> <!-- @test: landing/src/__tests__/execution-reel.script.test.ts (matches the Hero frame and queues fractionally clipped context without visible resets) -->
-3. After the initial entrance finishes, the newest row remains bottom-aligned within the unchanged clipped frame as each remaining event stages or appends and types and as the viewport resizes. <!-- @impl: landing/src/scripts/proof.ts::startFeed --> <!-- @impl: landing/src/scripts/proof.ts::scrollFeedToEnd --> <!-- @test: landing/src/__tests__/execution-reel.script.test.ts (types the simulation to completion in a fixed scrolling log with final cursor) -->
-4. Throughout the hold before the first queued line types, one continuously blinking caret sits on that line's empty staged row at its exact text-start column—after the prompt for a command—and the same row becomes the first typing row. <!-- @impl: landing/src/scripts/proof.ts::pendingFeedRow --> <!-- @impl: landing/src/scripts/proof.ts::startFeed --> <!-- @impl: landing/src/styles/global.css::t-caret --> <!-- @test: landing/src/__tests__/execution-reel.script.test.ts (types the simulation to completion in a fixed scrolling log with final cursor) -->
-5. Both simulations settle after their authored final event with a continuously blinking cursor on the last row. <!-- @impl: landing/src/scripts/proof.ts::settleFeed --> <!-- @impl: landing/src/styles/global.css::t-caret --> <!-- @test: landing/src/__tests__/execution-reel.script.test.ts (types the simulation to completion in a fixed scrolling log with final cursor) --> <!-- @test: landing/src/__tests__/execution-reel.script.test.ts (completes both authored simulations independently and never restarts them) -->
-6. When intersection observation is unavailable, both full resolved event viewports remain static. <!-- @impl: landing/src/scripts/proof.ts::startWithoutIntersectionObserver --> <!-- @test: landing/src/__tests__/execution-reel.script.test.ts (leaves resolved feed viewports static when intersection observation is unavailable) -->
-7. While a command event types, the shared prompt remains directly beside the live text without occupying an extra row. <!-- @impl: landing/src/scripts/proof.ts::typeFeedRow --> <!-- @impl: landing/src/styles/global.css::is-feed-typing --> <!-- @test: landing/src/__tests__/execution-reel.script.test.ts (types the simulation to completion in a fixed scrolling log with final cursor) -->
-
-**Constraints:**
-
-- Reuse the landing's shared Transcript feed, proof observer, entrance animation, 420 ms scroll phase, 58 ms typing cadence, and permanent terminal chrome.
-- Initial rows complete their ordered entrance before appended live rows suppress entrance animation.
-- Completed rows remain in the log and overflow upward only when newer work needs the fixed viewport.
-
-**Priority:** P1
-
-**Dependencies:** [REQ-LANDING-010](#req-landing-010-execution-overview-reel)
-
-**Verification:** Automated: [execution-reel.script.test.ts](../../landing/src/__tests__/execution-reel.script.test.ts)
-
-**Status:** Implemented
-
----
-
-### REQ-LANDING-012: Execution reel reduced-motion accessibility
-
-**Intent:** Visitors who request reduced motion receive the complete Execution overview without animated presentation.
-
-**Applies To:** Visitor
-
-**Acceptance Criteria:**
-
-1. The reel presents no animation under reduced motion. <!-- @impl: landing/src/scripts/proof.ts::reduced --> <!-- @impl: landing/src/components/Transcript.astro::transcript-feed --> <!-- @test: landing/src/__tests__/execution-reel.script.test.ts (keeps intrinsic complete resolved event viewports under reduced motion) --> <!-- @manual -->
-2. Under reduced motion, both populated resolved event viewports remain visible and readable. <!-- @impl: landing/src/components/Transcript.astro::transcript-feed --> <!-- @test: landing/src/__tests__/execution-reel.script.test.ts (keeps intrinsic complete resolved event viewports under reduced motion) --> <!-- @manual -->
-
-**Constraints:**
-
-- Screen readers consume the complete semantic sessions.
-- Reduced-motion visitors retain both complete Hero-scale terminal viewports.
-
-**Priority:** P1
-
-**Dependencies:** [REQ-LANDING-010](#req-landing-010-execution-overview-reel), [REQ-LANDING-011](#req-landing-011-execution-reel-progressive-motion)
-
-**Verification:** Manual: [Execution reel reduced-motion acceptance](../../landing/README.md#execution-reel-reduced-motion-acceptance)
-
-**Status:** Implemented
-
----
-
-### REQ-LANDING-013: Execution reel capture readiness
-
-**Intent:** The deployed Execution reel can serve as the canonical source for deterministic GitHub README media without a capture-only duplicate.
-
-**Applies To:** Maintainer
-
-**Acceptance Criteria:**
-
-1. The resolved reel is self-contained at a wide aspect suitable for GitHub GIF capture. <!-- @impl: landing/src/components/ExecutionReel.astro::data-readme-reel --> <!-- @manual -->
-2. The reel provides meaningful first, transition, and final capture states. <!-- @impl: landing/src/components/ExecutionReel.astro::data-readme-reel --> <!-- @impl: landing/src/scripts/proof.ts::startFeed --> <!-- @manual -->
-3. Reel content, entrance order, and typed activity sequencing are deterministic. <!-- @impl: landing/src/content/site.ts::EXECUTION --> <!-- @impl: landing/src/scripts/proof.ts::startFeed --> <!-- @manual -->
-
-**Constraints:**
-
-- README GIF encoding and asset replacement begin only after the landing implementation is reviewed, CI-green, deployed to integration, and visually approved.
-
-**Priority:** P1
-
-**Dependencies:** [REQ-LANDING-010](#req-landing-010-execution-overview-reel), [REQ-LANDING-011](#req-landing-011-execution-reel-progressive-motion)
-
-**Verification:** Manual: [Execution reel capture acceptance](../../landing/README.md#execution-reel-capture-acceptance)
-
-**Status:** Implemented
-
----
-
-### REQ-LANDING-014: Execution reel responsive layout stability
-
-**Intent:** The Execution reel remains contained and does not disturb surrounding content across supported viewport sizes.
-
-**Applies To:** Visitor
-
-**Acceptance Criteria:**
-
-1. The side-by-side Hero-scale terminals remain readable and contained without horizontal page overflow at tablet and desktop widths, then stack cleanly on mobile. <!-- @impl: landing/src/styles/global.css::execution-reel --> <!-- @impl: landing/src/styles/global.css::execution-card --> <!-- @impl: landing/src/styles/global.css::execution-terminal --> <!-- @manual -->
-2. With normal-motion JavaScript enhancement at mobile and tablet widths, the rendered Hero and both Execution terminals retain equal outer heights through their typing animations and responsive viewport-width changes. <!-- @impl: landing/src/scripts/feature-terminals.ts::reserveHeroFrame --> <!-- @impl: landing/src/scripts/proof.ts::syncExecutionFrames --> <!-- @impl: landing/src/styles/global.css::execution-terminal --> <!-- @test: landing/src/__tests__/feature-terminals.script.test.ts (REQ-LANDING-014: reserves the Hero frame at its tallest command across typing) --> <!-- @test: landing/src/__tests__/feature-terminals.script.test.ts (REQ-LANDING-014: keeps shuffled non-Hero terminals intrinsically sized) --> <!-- @test: landing/src/__tests__/execution-reel.script.test.ts (matches the Hero frame and queues fractionally clipped context without visible resets) --> <!-- @manual -->
-3. Each independently progressing transcript retains prior rows in a clipped scrolling log with the same contiguous line rhythm as the other landing-page terminals, never distributing spare body height between rows. <!-- @impl: landing/src/scripts/proof.ts::scrollFeedToEnd --> <!-- @impl: landing/src/styles/global.css::execution-terminal .transcript-feed --> <!-- @test: landing/src/__tests__/execution-reel.script.test.ts (types the simulation to completion in a fixed scrolling log with final cursor) --> <!-- @manual -->
-4. The completed active row, including a command prompt when applicable, reserves its wrapped height throughout typing without shifting the terminal or page. <!-- @impl: landing/src/scripts/proof.ts::typeFeedRow --> <!-- @impl: landing/src/styles/global.css::is-feed-typing --> <!-- @test: landing/src/__tests__/execution-reel.script.test.ts (keeps wrapped row geometry reserved inside the fixed scrolling viewport) --> <!-- @manual -->
-5. At mobile and tablet widths, normal motion reveals the largest approved context prefix that fits fully inside the synchronized frame together with one empty staged row for the first queued line. <!-- @impl: landing/src/scripts/proof.ts::prepareFeed --> <!-- @impl: landing/src/scripts/proof.ts::pendingFeedRow --> <!-- @test: landing/src/__tests__/execution-reel.script.test.ts (matches the Hero frame and queues fractionally clipped context without visible resets) --> <!-- @manual -->
-6. Every context row outside that opening prefix types in original order before the authored events, so the first append never skips hidden pre-event history. <!-- @impl: landing/src/scripts/proof.ts::startFeed --> <!-- @test: landing/src/__tests__/execution-reel.script.test.ts (matches the Hero frame and queues fractionally clipped context without visible resets) --> <!-- @manual -->
-7. All 40 owner-approved reel rows remain exact, including continuation evidence. <!-- @impl: landing/src/content/site.ts::EXECUTION --> <!-- @test: landing/src/__tests__/index-page.test.ts (keeps every owner-approved row in both coherent execution timelines) --> <!-- @manual -->
-
-**Constraints:**
-
-- Responsive behavior reuses the landing's existing breakpoints and spacing tokens.
-- No-JavaScript and reduced-motion rendering keeps intrinsic frame sizing and the complete resolved viewport.
-- The terminal body clips overflow and is not user-scrollable; only the scripted feed progression changes the log position. <!-- @impl: landing/src/styles/global.css::execution-terminal .terminal-body --> <!-- @impl: landing/src/scripts/proof.ts::scrollFeedToEnd --> <!-- @test: landing/src/__tests__/index-page.test.ts (sizes fixed scrolling logs from resolved then initial states without row gaps) --> <!-- @test: landing/src/__tests__/execution-reel.script.test.ts (types the simulation to completion in a fixed scrolling log with final cursor) -->
-
-**Priority:** P1
-
-**Dependencies:** [REQ-LANDING-010](#req-landing-010-execution-overview-reel), [REQ-LANDING-011](#req-landing-011-execution-reel-progressive-motion)
-
-**Verification:** Manual: [Execution reel responsive acceptance](../../landing/README.md#execution-reel-responsive-acceptance)
-
-**Status:** Implemented
-
----
-
-### REQ-LANDING-015: Execution reel merged-PR link
-
-**Intent:** The software Execution transcript exposes its real merged Inference Mesh pull request as a safe, accessible terminal link.
-
-**Applies To:** Visitor
-
-**Acceptance Criteria:**
-
-1. Only the exact approved PR #1 URL, appearing once as the final standalone line of its row, becomes interactive. <!-- @impl: landing/src/lib/execution-link.ts::approvedExecutionLinkStart --> <!-- @impl: landing/src/components/Transcript.astro::transcript-feed --> <!-- @impl: landing/src/scripts/proof.ts::parseFeed --> <!-- @test: landing/src/__tests__/components.test.ts (accepts exactly one approved PR URL as the final standalone transcript line) --> <!-- @test: landing/src/__tests__/execution-reel.script.test.ts (rejects a feed link other than the exact approved pull request) -->
-2. The approved URL opens externally by pointer or keyboard. <!-- @impl: landing/src/components/Transcript.astro::transcript-feed --> <!-- @impl: landing/src/scripts/proof.ts::renderFeedRowText --> <!-- @test: landing/src/__tests__/components.test.ts (animate='feed' sizes from the first eight context rows while retaining complete semantic content) --> <!-- @test: landing/src/__tests__/index-page.test.ts (renders the real merged PR as a terminal-styled external link) -->
-3. The link inherits terminal color and removes conventional link decoration. <!-- @impl: landing/src/styles/global.css::terminal-inline-link --> <!-- @test: landing/src/__tests__/index-page.test.ts (renders the real merged PR as a terminal-styled external link) -->
-4. Keyboard focus on the approved link stays visible inside the terminal. <!-- @impl: landing/src/styles/global.css::transcript-feed-semantic --> <!-- @test: landing/src/__tests__/index-page.test.ts (renders the real merged PR as a terminal-styled external link) -->
-
-**Constraints:**
-
-- The visual animation copy stays out of the keyboard tab order; the complete semantic transcript owns keyboard activation.
-- Parsed transcript data never supplies a URL to an HTML or DOM link sink.
-
-**Priority:** P1
-
-**Dependencies:** [REQ-LANDING-010](#req-landing-010-execution-overview-reel)
-
-**Verification:** Automated: [components.test.ts](../../landing/src/__tests__/components.test.ts), [execution-reel.script.test.ts](../../landing/src/__tests__/execution-reel.script.test.ts), [index-page.test.ts](../../landing/src/__tests__/index-page.test.ts)
-
-**Status:** Implemented
+<a id="req-landing-011-execution-reel-progressive-motion"></a>
+- [Retired REQ-LANDING-011: Execution reel progressive motion](https://github.com/nikolanovoselec/codeflare/blob/ad32ad4ae8e800a87fcd4ba2c26f51fdd1e89b26/sdd/spec/landing.md#req-landing-011-execution-reel-progressive-motion).
+<a id="req-landing-012-execution-reel-reduced-motion-accessibility"></a>
+- [Retired REQ-LANDING-012: Execution reel reduced-motion accessibility](https://github.com/nikolanovoselec/codeflare/blob/ad32ad4ae8e800a87fcd4ba2c26f51fdd1e89b26/sdd/spec/landing.md#req-landing-012-execution-reel-reduced-motion-accessibility).
+<a id="req-landing-013-execution-reel-capture-readiness"></a>
+- [Retired REQ-LANDING-013: Execution reel capture readiness](https://github.com/nikolanovoselec/codeflare/blob/ad32ad4ae8e800a87fcd4ba2c26f51fdd1e89b26/sdd/spec/landing.md#req-landing-013-execution-reel-capture-readiness).
+<a id="req-landing-014-execution-reel-responsive-layout-stability"></a>
+- [Retired REQ-LANDING-014: Execution reel responsive layout stability](https://github.com/nikolanovoselec/codeflare/blob/ad32ad4ae8e800a87fcd4ba2c26f51fdd1e89b26/sdd/spec/landing.md#req-landing-014-execution-reel-responsive-layout-stability).
+<a id="req-landing-015-execution-reel-merged-pr-link"></a>
+- [Retired REQ-LANDING-015: Execution reel merged-PR link](https://github.com/nikolanovoselec/codeflare/blob/ad32ad4ae8e800a87fcd4ba2c26f51fdd1e89b26/sdd/spec/landing.md#req-landing-015-execution-reel-merged-pr-link).
 
 ---
 
@@ -483,13 +483,13 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 
 ### REQ-LANDING-007: Browser IDE continuity band
 
-**Intent:** The public landing page presents the per-session Browser IDE as the bridge between the traditional SDLC and agentic development: a familiar VS Code window in the post-governance payoff cluster where a developer watches the agent work at machine speed and can take the wheel to edit directly, so the capability reads as continuity a traditional developer already trusts rather than a leap they must relearn.
+**Intent:** Engineers can see the agent’s files, editor and integrated terminal together in the VS Code view of Workspace.
 
 **Applies To:** User
 
 **Acceptance Criteria:**
 
-1. The landing renders a dedicated `#ide` band directly after the `#platform` section, introducing no new frame. <!-- @impl: landing/src/pages/index.astro::agent-chips --> <!-- @test: landing/src/__tests__/index-page.test.ts (sits as a section directly after platform, built on the shared terminal frame) -->
+1. Offer VS Code last, after Mobile in Workspace. Support buttons, arrow keys and swipes across the editor without opening photo controls. <!-- @impl: landing/src/components/Workspace.astro::CodeEditor --> <!-- @test: landing/src/__tests__/index-page.test.ts (places the browser IDE in Workspace on the shared terminal frame) --> <!-- @test: landing/src/__tests__/workspace.test.ts (crosses the live editor by keyboard and swipe without opening zoom or activating phone controls) -->
 2. The band renders as the full VS Code workbench (an activity rail, an explorer file tree, and the editor) built on the shared `<Terminal>` chrome. <!-- @impl: landing/src/components/CodeEditor.astro::ce-tab --> <!-- @test: landing/src/__tests__/code-editor.test.ts (renders the full workbench: activity rail with an active item and the source-control change badge) -->
 3. The editor tab carries the file name and an unsaved-change dot. <!-- @test: landing/src/__tests__/code-editor.test.ts (renders the VS Code chrome on the shared terminal frame with the editor tab + modified dot) --> <!-- @manual -->
 4. The explorer renders the workspace file tree from the content model, one row per node, with the open file selected. <!-- @test: landing/src/__tests__/code-editor.test.ts (renders the explorer file tree with one row per model node and the open file selected) --> <!-- @manual -->

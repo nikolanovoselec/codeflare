@@ -73,7 +73,7 @@ if (!reduced) {
       agents.forEach((agent, i) => {
         // Stagger each agent so they never tick in lockstep.
         window.setInterval(() => {
-          if (document.hidden || !onScreen) return;
+          if (document.hidden || terminal.hidden || !onScreen) return;
           tickAgent(agent);
         }, TICK_MS + i * 230);
       });
