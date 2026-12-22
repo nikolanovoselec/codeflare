@@ -1,0 +1,89 @@
+---
+import { EVALUATION } from '../content/evaluation';
+import GateSteps from './GateSteps.astro';
+import Section from './Section.astro';
+import SectionHead from './SectionHead.astro';
+import Terminal from './Terminal.astro';
+
+const { kicker, title, lead, stages, validation, gate } = EVALUATION;
+---
+
+<Section id="evaluation" alt>
+  <SectionHead kicker={kicker} title={title} lead={lead} />
+  <ol class="stages" role="list" data-stagger>
+    {
+      stages.map(({ name, question }, index) => (
+        <li>
+          <span>
+            <strong>{name}</strong>
+            {index < stages.length - 1 && <span aria-hidden="true">→</span>}
+          </span>
+          <p>{question}</p>
+        </li>
+      ))
+    }
+  </ol>
+  <p class="validation reveal">{validation}</p>
+  <Terminal variant="gate evaluation-gate" foot={gate.caption}>
+    <Fragment slot="bar">
+      <span class="gate-req">{gate.req}</span>
+      <span class="gate-crit">{gate.criterion}</span>
+      <span class="gate-pr">{gate.mode}</span>
+    </Fragment>
+    <GateSteps rows={gate.rows} roll={false} />
+  </Terminal>
+</Section>
+
+<style>
+  .stages {
+    display: grid;
+    gap: calc(var(--gap) / 2);
+    margin-bottom: var(--gap-copy-terminal);
+    padding: 0;
+    list-style: none;
+  }
+
+  li {
+    display: grid;
+    grid-template-columns: 8ch 1fr;
+    align-items: baseline;
+    gap: var(--gap);
+  }
+
+  li p {
+    font-size: var(--fs-small);
+  }
+
+  li:last-child strong {
+    color: var(--accent);
+  }
+
+  [aria-hidden] {
+    display: none;
+  }
+
+  .validation {
+    max-width: var(--measure);
+  }
+
+  @media (min-width: 48rem) {
+    .stages {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: var(--gap);
+    }
+
+    li {
+      display: block;
+    }
+
+    li > span {
+      display: flex;
+      justify-content: space-between;
+    }
+
+    [aria-hidden] {
+      display: inline;
+      color: var(--text-muted);
+    }
+  }
+</style>

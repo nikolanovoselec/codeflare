@@ -824,21 +824,59 @@ function observeReadingRange(root) {
     commitReading(host.scrollFlows, chat, range, before);
     remember(chat);
   };
-  const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => {
-    sample();
-    // Stock listens to window and visualViewport resize. An embedded chat
-    // can shrink independently. Follow only if the owner still requests it.
+  // Pi Web drains live batches in rAF. Its ordinary follow frame is then one
+  // paint late. Settle only a real gap or a displaced landmark, never input,
+  // pending form navigation, restoration or an in-flight prepend.
+  range.settle = () => {
     const flow = host.scrollFlows;
-    if (!range.pending && !flow.disposed && !flow.restoration && !flow.prepend && flow.followingLive) {
-      const chat = root.querySelector('.chat');
-      if (chat?.clientHeight && chat.scrollHeight - chat.clientHeight - chat.scrollTop > 1) finishFollow(flow);
+    if (range.pending || flow.disposed || flow.restoration || flow.prepend || flow.follow?.form) return;
+    const chat = root.querySelector('.chat');
+    if (!chat?.clientHeight) return;
+    if (flow.followingLive) {
+      if (chat.scrollHeight - chat.clientHeight - chat.scrollTop > 1) finishFollow(flow);
+    } else if (sameView(chat) && chat.clientHeight === previous.clientHeight && chat.scrollTop === previous.expected
+        && !previous.deferred && (flow.layout ? resolveLandmark(chat, previous.visible) : displacement(chat, previous.visible))) {
+      // Stock counts all growth in a partially visible Markdown block as
+      // above the reader. Consume that adjustment, then use the actual row.
+      if (flow.layout) flow.flushViewport();
+      range.commit(chat, previous.visible);
+    }
+  };
+  const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(entries => {
+    if (entries?.some(entry => entry.target !== host)) range.settle();
+    if (!entries?.length || entries.some(entry => entry.target === host)) {
+      sample();
+      range.settle();
     }
   });
   resize?.observe(host);
+  // The host can stay exactly the same size while a child decodes an image,
+  // enhances Markdown or expands a tool result. Track only direct row boxes.
+  let rows;
+  range.watchRows = () => {
+    if (!resize || rows) return;
+    const chat = root.querySelector('.chat');
+    if (!chat) return;
+    for (const row of chat.children ?? []) resize.observe(row);
+    if (typeof MutationObserver === 'undefined') return;
+    rows = new MutationObserver(records => {
+      for (const record of records) {
+        for (const row of record.removedNodes) if (row.nodeType === 1) resize.unobserve(row);
+        for (const row of record.addedNodes) if (row.nodeType === 1) resize.observe(row);
+      }
+    });
+    rows.observe(chat, { childList: true });
+  };
+  range.watchRows();
+  // A deferred paragraph can finish after ResizeObserver delivery. Stock
+  // only creates flow.layout for a paused reader, not the live edge.
+  root.addEventListener('content-layout-changed', range.settle);
   root.addEventListener('scroll', sample, true);
   return () => {
     readingRanges.delete(root);
+    rows?.disconnect();
     resize?.disconnect();
+    root.removeEventListener('content-layout-changed', range.settle);
     root.removeEventListener('scroll', sample, true);
   };
 }
@@ -851,8 +889,9 @@ function retainedSlot(before, after, slot, rawCount) {
   if (!message) return;
   // A single stream can project as text, tool, text. Its ID rules out
   // other streams but cannot identify which segment the reader is on.
-  const identical = (a, b) => a === b || (a.parts[0] && a.parts[0] === b.parts[0]) ||
-    (a.entryId && a.entryId === b.entryId);
+  // Repeated tool rows can share a part but have distinct saved entries.
+  const identical = (a, b) => a === b || (a.role === b.role && (a.entryId && b.entryId
+    ? a.entryId === b.entryId : a.parts[0] && a.parts[0] === b.parts[0]));
   const same = after.findIndex(row => identical(message, row));
   if (same >= 0) return same;
   // Tagged deltas extend the last assistant segment of their stream even
@@ -973,7 +1012,7 @@ export function observeHistoryPosition(root) {
   const stopRange = observeReadingRange(root);
   const handoff = questionHandoff(root);
   const range = readingRanges.get(root);
-  let start = host.messageStart, messages = host.messages, height, reader, attached = true;
+  let start = host.messageStart, messages = host.messages, height, reader, live, attached = true;
   const controller = {
     hostUpdate() {
       const same = session === host.sessionId && machine === host.machineId;
@@ -982,6 +1021,20 @@ export function observeHistoryPosition(root) {
       if (!same) handoff.clear();
       else handoff.capture();
       reader = undefined;
+      live = same && start === host.messageStart && messages !== host.messages;
+      // Tool call/result folding moves unsaved rows by a different amount
+      // than the raw history cursor. Keep their Lit slots (and decoded
+      // images) across prepends, excluding any simultaneous live suffix.
+      if (!same || host.messageStart > start) host.codeflareSlotOffset = 0;
+      else if (host.messageStart < start && messages?.length) {
+        const records = start - host.messageStart;
+        // Leading results may fold into earlier calls. Prefer the first
+        // conversation row after them, before the growing live suffix.
+        const first = messages.findIndex(row => row?.role !== 'tool');
+        const slot = first < 0 ? messages.length - 1 : first;
+        const retained = retainedSlot(messages, host.messages, slot, records);
+        if (retained !== undefined) host.codeflareSlotOffset = (host.codeflareSlotOffset ?? 0) + records - (retained - slot);
+      }
       // Capture even at the live edge. An upward gesture can pause follow
       // between insertion and the native prepend correction.
       if (same && host.messageStart < start && host.behaviors.anchorPrepends && !flow.restoration) {
@@ -1003,6 +1056,7 @@ export function observeHistoryPosition(root) {
       machine = host.machineId;
     },
     hostUpdated() {
+      range.watchRows();
       handoff.settle();
       if (height) {
         const boundary = root.querySelector('.history-boundary');
@@ -1014,8 +1068,13 @@ export function observeHistoryPosition(root) {
       const flow = host.scrollFlows;
       const pending = flow.prepend;
       const mark = reader;
-      if (!pending && !mark) return;
       const { sessionId, machineId } = host;
+      if (!pending && !mark) {
+        if (live) queueMicrotask(() => {
+          if (attached && host.scrollFlows === flow && sessionId === host.sessionId && machineId === host.machineId) range.settle();
+        });
+        return;
+      }
       // A full Lit list replacement may already have clamped scrollTop. Only
       // movement after that render can be input during the pending correction.
       // A stock jump records a new baseline synchronously. An upward gesture
@@ -1058,6 +1117,7 @@ export function observeHistoryPosition(root) {
   return () => {
     attached = false;
     host.removeController(controller);
+    delete host.codeflareSlotOffset;
     handoff.clear();
     stopRange();
   };
@@ -1066,6 +1126,9 @@ export function observeHistoryPosition(root) {
 // CSS hides the event rows themselves. Anchor a surviving conversation row
 // rather than an event that is about to disappear, even for an unsaved reply.
 export function changeEventsVisibility(root, apply) {
+  // Re-evaluate the lazy image branch even when an already open Live
+  // events group is revealed without a new message or disclosure toggle.
+  root?.host.requestUpdate?.();
   const flow = root?.host.scrollFlows;
   const chat = root?.querySelector('.chat');
   if (!flow || flow.restoration || !chat) return apply();
@@ -1187,7 +1250,7 @@ export function observeUserRowSpacing(root, afterRefresh) {
       let speaker;
       if (row.matches('article:has(formatted-text.codeflare-questionnaire)')) speaker = 'questionnaire';
       else if (row.matches('article[data-speaker="user"]')) speaker = 'user';
-      else if (row.matches('article[data-speaker="assistant"], article.tool-image-output, article:has(> .codeflare-result-renderer)')) speaker = 'assistant';
+      else if (row.matches('article[data-speaker="assistant"], article:has(> .codeflare-result-renderer)')) speaker = 'assistant';
       const userSide = role => role === 'user' || role === 'questionnaire';
       row.toggleAttribute(marker, userSide(speaker) && userSide(previous));
       row.toggleAttribute(transition, (userSide(speaker) && previous === 'assistant')

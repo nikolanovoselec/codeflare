@@ -1,3 +1,6 @@
+import { withMotion } from '../lib/motion';
+import { animateWord, randomChar, shuffleSuffix, TICK_MS } from '../lib/shuffle';
+
 /**
  * Hero flare-word scramble: a vanilla DOM port of the web-ui ScrambleText
  * component (use-scramble-text.ts, fourPhase mode): a perpetual idle loop of
@@ -19,61 +22,6 @@
  * left untouched. Progressive enhancement: with no JS the server-rendered
  * phrase shows as-is.
  */
-
-const SCRAMBLE_CHARS =
-  'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*<>{}[]|/\\~';
-const TICK_MS = 50;
-
-type Phase = 'hold' | 'scramble' | 'decrypt' | 'swap';
-
-const randomChar = () => SCRAMBLE_CHARS[Math.floor(Math.random() * SCRAMBLE_CHARS.length)];
-
-/** Run the perpetual four-phase loop on a single content-sized word span. */
-function animateWord(span: HTMLElement, target: string): void {
-  const chars = target.split('');
-  let phase: Phase = 'hold';
-  // Negative start frame staggers each word's first scramble so they desync.
-  let frame = -Math.floor(Math.random() * 50);
-  let current = chars.slice();
-
-  setInterval(() => {
-    frame++;
-
-    if (phase === 'hold') {
-      if (frame > 60) {
-        phase = 'scramble';
-        frame = 0;
-      }
-      return;
-    }
-
-    if (phase === 'scramble') {
-      current = chars.map((_, i) => (Math.random() < 0.4 ? randomChar() : chars[i]));
-      if (frame > 26) {
-        phase = 'decrypt';
-        frame = 0;
-      }
-    } else if (phase === 'decrypt') {
-      current = chars.map((_, i) => (Math.random() < frame / 22 ? chars[i] : randomChar()));
-      if (frame > 22) {
-        phase = 'swap';
-        frame = 0;
-        current = chars.slice();
-      }
-    } else if (phase === 'swap') {
-      const a = Math.floor(Math.random() * current.length);
-      const b = Math.floor(Math.random() * current.length);
-      [current[a], current[b]] = [current[b], current[a]];
-      if (frame > 12) {
-        phase = 'hold';
-        frame = 0;
-        current = chars.slice();
-      }
-    }
-
-    span.textContent = current.join('');
-  }, TICK_MS);
-}
 
 /**
  * Split an element's text into per-word ghost + churn-overlay boxes.
@@ -114,35 +62,27 @@ function buildWordBoxes(el: HTMLElement): { live: HTMLElement; text: string }[] 
 
 /** Split one [data-scramble] element into per-word ghost + churn-overlay boxes, then run. */
 function setupElement(el: HTMLElement): void {
-  const words = buildWordBoxes(el);
-
-  // Start only after the webfont has loaded, so the first churn frame is Inter, not the
-  // fallback font.
-  const start = () => {
-    for (const { live, text } of words) {
-      animateWord(live, text);
-    }
-  };
-
-  const fonts = (document as Document & { fonts?: { ready: Promise<unknown> } }).fonts;
-  if (fonts?.ready) {
-    fonts.ready.then(() => requestAnimationFrame(start));
-  } else {
-    requestAnimationFrame(start);
-  }
+  const resting = el.textContent;
+  withMotion(() => {
+    const words = buildWordBoxes(el);
+    const timers: (() => void)[] = [];
+    let cancelled = false;
+    const start = () => {
+      if (cancelled) return;
+      for (const { live, text } of words) timers.push(animateWord(live, text));
+    };
+    // Font readiness can outlive a change of motion preference.
+    if (document.fonts?.ready) void document.fonts.ready.then(() => requestAnimationFrame(start));
+    else requestAnimationFrame(start);
+    return () => {
+      cancelled = true;
+      for (const stop of timers) stop();
+      el.textContent = resting;
+    };
+  });
 }
 
-function initScramble(): void {
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  // The ghost/overlay structure (setupElement) makes the churn footprint-stable, so the
-  // headline never reflows at any width -- the churn therefore runs at every viewport
-  // size (mobile included), gated only on reduced-motion, never on width.
-  for (const el of document.querySelectorAll<HTMLElement>('[data-scramble]')) {
-    setupElement(el);
-  }
-}
-
-initScramble();
+document.querySelectorAll<HTMLElement>('[data-scramble]').forEach(setupElement);
 
 /**
  * Hover / focus decode: [data-scramble-hover] elements (the header "Enter The
@@ -224,8 +164,37 @@ function setupHoverElement(el: HTMLElement): void {
   el.addEventListener('focus', run);
 }
 
+// Keep the mark and accessible link name outside the animated text. Only the
+// unsettled suffix changes, so each tick locks one more letter into place.
+function setupWordmark(label: HTMLElement): void {
+  const link = label.closest('a');
+  if (!link) return;
+  const [{ live, text }] = buildWordBoxes(label);
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let running = false;
+  const shuffle = () => {
+    if (running || reduced.matches) return;
+    running = true;
+    let fixed = 0;
+    const timer = window.setInterval(() => {
+      if (reduced.matches || fixed >= text.length - 1) {
+        window.clearInterval(timer);
+        live.textContent = text;
+        running = false;
+        return;
+      }
+      live.textContent = shuffleSuffix(text, fixed);
+      fixed++;
+    }, TICK_MS);
+  };
+  link.addEventListener('mouseenter', shuffle);
+  link.addEventListener('focus', shuffle);
+}
+
 function initScrambleHover(): void {
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const label = document.querySelector<HTMLElement>('[data-wordmark]');
+  if (label) setupWordmark(label);
   for (const el of document.querySelectorAll<HTMLElement>('[data-scramble-hover]')) {
     setupHoverElement(el);
   }

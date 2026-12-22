@@ -28,27 +28,22 @@ import MicroCta from '../components/MicroCta.astro';
 import TrustStrip from '../components/TrustStrip.astro';
 import LedgerTable from '../components/LedgerTable.astro';
 import ReviewBoard from '../components/ReviewBoard.astro';
-import OrchTree from '../components/OrchTree.astro';
-import Hero from '../components/Hero.astro';
-import InferenceMeshHero from '../components/InferenceMeshHero.astro';
-import ExecutionReel from '../components/ExecutionReel.astro';
-import FeatureTerminals from '../components/FeatureTerminals.astro';
-import CodeEditor from '../components/CodeEditor.astro';
+import HeroSwitcher from '../components/HeroSwitcher.astro';
+import Memory from '../components/Memory.astro';
+import Workspace from '../components/Workspace.astro';
+import Delivery from '../components/Delivery.astro';
+import Evaluation from '../components/Evaluation.astro';
 import ContactForm from '../components/ContactForm.astro';
 import Footer from '../components/Footer.astro';
 import {
   SECTION_KICKERS,
-  AGENTS,
-  SHIFT,
   METHOD,
   LEGACY,
   SECURITY,
   EGRESS,
-  EXECUTION,
   OPERATIONS,
   BROWSER,
   PLATFORM,
-  IDE,
   CONTEXT,
   PIPELINE,
   COST,
@@ -57,7 +52,6 @@ import {
   FAQ_ITEMS,
   CONTACT_FORM,
   DOGFOOD,
-  ORCHESTRATION,
   MCP,
 } from '../content/site';
 
@@ -80,12 +74,6 @@ const boundaryRows = SECURITY.boundary.rows.map((row) => ({
   state: `is-${row.state}`,
 }));
 const egressRows = EGRESS.rows.map((row) => ({
-  actor: row.actor,
-  label: row.label,
-  text: row.text,
-  state: `is-${row.state}`,
-}));
-const opsRows = OPERATIONS.run.rows.map((row) => ({
   actor: row.actor,
   label: row.label,
   text: row.text,
@@ -121,29 +109,37 @@ const mcpRows = MCP.portal.rows.map((row) => ({
   <Header variant="landing" />
 
   <main id="top">
-    <Hero />
-    <InferenceMeshHero />
+    <HeroSwitcher />
+    <Workspace />
+    <Delivery />
+    <Evaluation />
+    <Memory />
 
-    <!-- Execution overview: two Hero-scale shared terminal simulations of
-         software delivery and infrastructure work performed in Codeflare. The
-         existing detailed sections below remain the evidence for each part. -->
-    <Section id={EXECUTION.id}>
-      <SectionHead kicker={SECTION_KICKERS.execution} title={EXECUTION.title} lead={EXECUTION.lead} />
-      <ExecutionReel />
+    <Section id={OPERATIONS.id}>
+      <div class="split-band">
+        <SectionHead kicker={SECTION_KICKERS.operations} title={OPERATIONS.title} lead={OPERATIONS.lead} />
+        <Terminal variant="proof-terminal" title={OPERATIONS.terminal.title} foot={OPERATIONS.terminal.foot}>
+          <Transcript lines={OPERATIONS.terminal.lines} animate="cursor" />
+        </Terminal>
+      </div>
     </Section>
 
-    <!-- The shift: the assistant-to-engine leap shown the way the page trades,
-         as terminals. Four short feature terminals (gateway, session, review,
-         spec) replace the old stat band and the old checkmark comparison. -->
-    <Section id={SHIFT.id}>
-      <SectionHead kicker={SECTION_KICKERS.shift} title={SHIFT.title} leadHtml={SHIFT.lead} />
-      <FeatureTerminals />
+    <Section id={SECURITY.id} alt>
+      <SectionHead kicker={SECTION_KICKERS.security} title={SECURITY.title} lead={SECURITY.lead}>
+        <MicroCta href="#contact" label={SECURITY.microCta} dataTopic="security-compliance" />
+      </SectionHead>
+      <Terminal variant="gate boundary" foot={SECURITY.boundary.caption}>
+        <span class="gate-req" slot="bar">{SECURITY.boundary.title}</span>
+        <GateSteps rows={boundaryRows} />
+        <div class="gate-echo"><span class="gate-echo-prompt" aria-hidden="true">❯</span> {EGRESS.call}</div>
+        <GateSteps rows={egressRows} />
+      </Terminal>
     </Section>
 
     <!-- Method: spec-driven development, enforced. The gate (the receipt)
          precedes the prose, and the two pillars read as plain label-and-prose
          clauses, with no numbered counters of their own. -->
-    <Section id={METHOD.id} alt>
+    <Section id={METHOD.id}>
       <SectionHead kicker={SECTION_KICKERS.method} title={METHOD.title} lead={METHOD.lead} />
       <Terminal variant="gate" foot={METHOD.gate.caption}>
         <Fragment slot="bar">
@@ -170,7 +166,7 @@ const mcpRows = MCP.portal.rows.map((row) => ({
          drifted spec, in the page's existing terminal idiom. Copy + terminal as a
          split band so the narrow terminal fills its column instead of stretching
          full-width with a dead right gutter. -->
-    <Section id={LEGACY.id}>
+    <Section id={LEGACY.id} alt>
       <div class="split-band">
         <SectionHead kicker={SECTION_KICKERS.legacy} title={LEGACY.title} lead={LEGACY.lead} />
         <Terminal variant="proof-terminal" title={LEGACY.terminal.title} foot={LEGACY.terminal.foot}>
@@ -179,50 +175,11 @@ const mcpRows = MCP.portal.rows.map((row) => ({
       </div>
     </Section>
 
-    <!-- Operations: the co-equal "operate" surface of the directed execution model,
-         placed before security so build (method, legacy) and operate read as the two
-         halves of what agents do, before the boundary that governs both. The same
-         governed harness that builds also patches, migrates, provisions, and configures
-         infrastructure, shown as a governed run in the same gate grammar as the security
-         boundary that follows, so it reads as a peer to build, not a security footnote. -->
-    <Section id={OPERATIONS.id} alt>
-      <SectionHead kicker={SECTION_KICKERS.operations} title={OPERATIONS.title} lead={OPERATIONS.lead} />
-      <Terminal variant="gate" foot={OPERATIONS.run.caption}>
-        <span class="gate-req" slot="bar">{OPERATIONS.run.title}</span>
-        <GateSteps rows={opsRows} />
-      </Terminal>
-      <FeatureGrid cards={OPERATIONS.cards} cols={2} />
-    </Section>
-
-    <!-- Security: zero trust is the architecture. One merged receipt: the
-         boundary's approved and impossible paths, a thin in-terminal divider,
-         then one real call obeying the boundary, closing on a single in-chrome
-         foot. Operations is the peer section directly above. -->
-    <Section id={SECURITY.id}>
-      <SectionHead kicker={SECTION_KICKERS.security} title={SECURITY.title} lead={SECURITY.lead}>
-        <MicroCta href="#contact" label={SECURITY.microCta} dataTopic="security-compliance" />
-      </SectionHead>
-      <Terminal variant="gate boundary" foot={SECURITY.boundary.caption}>
-        <span class="gate-req" slot="bar">{SECURITY.boundary.title}</span>
-        <GateSteps rows={boundaryRows} />
-        <div class="gate-echo"><span class="gate-echo-prompt" aria-hidden="true">❯</span> {EGRESS.call}</div>
-        <GateSteps rows={egressRows} />
-      </Terminal>
-    </Section>
-
-    <!-- Context: the open web, rendered clean, never trusted. One real fetch from
-         the spine run, then the same throwaway browser DRIVES an e2e (substation). -->
     <Section id={CONTEXT.id}>
       <div class="split-band">
         <SectionHead kicker={SECTION_KICKERS.context} title={CONTEXT.title} lead={CONTEXT.lead} />
         <Terminal variant="proof-terminal" title={CONTEXT.terminal.title} foot={CONTEXT.terminal.foot}>
           <Transcript lines={CONTEXT.terminal.lines} animate="cursor" />
-        </Terminal>
-      </div>
-      <div class="split-band">
-        <SectionHead substation kicker={CONTEXT.e2e.tag} title={CONTEXT.e2e.heading} lead={CONTEXT.e2e.lead} />
-        <Terminal variant="proof-terminal" title={CONTEXT.e2e.terminal.title} foot={CONTEXT.e2e.terminal.foot}>
-          <Transcript lines={CONTEXT.e2e.terminal.lines} animate="cursor" />
         </Terminal>
       </div>
     </Section>
@@ -235,26 +192,20 @@ const mcpRows = MCP.portal.rows.map((row) => ({
       <ReviewBoard />
     </Section>
 
-    <!-- Orchestration: the operator's live view of the same review, ticking. -->
-    <Section id={ORCHESTRATION.id}>
-      <SectionHead kicker={SECTION_KICKERS.orchestration} title={ORCHESTRATION.title} lead={ORCHESTRATION.lead} />
-      <OrchTree />
-    </Section>
-
     <!-- Cost: no unattributed spend. The ledger is the literal bill for the spine
          run, closing on zero unattributed. Tenancy folds in below as a substation
          (the spend and the cloud it lands in are one story: your account). -->
-    <Section id={COST.id} alt>
+    <Section id={COST.id}>
       <SectionHead kicker={SECTION_KICKERS.cost} title={COST.title} lead={COST.lead} />
       <LedgerTable />
-      <FeatureGrid cards={COST.cards} cols={3} />
       <SectionHead substation kicker={TENANCY.tag} title={TENANCY.title} leadHtml={TENANCY.lead} />
+      <FeatureGrid cards={COST.cards} cols={3} />
     </Section>
 
     <!-- Platform: the payoff band, after the governance sections so capability
          reads as the payoff the boundary makes safe. Runs-everywhere folds in
          below as a substation. -->
-    <Section id={PLATFORM.id}>
+    <Section id={PLATFORM.id} alt>
       <SectionHead kicker={SECTION_KICKERS.platform} title={PLATFORM.title} lead={PLATFORM.lead} />
       <Terminal variant="gate" foot={PLATFORM.seed.caption}>
         <Fragment slot="bar">
@@ -263,26 +214,14 @@ const mcpRows = MCP.portal.rows.map((row) => ({
         </Fragment>
         <GateSteps rows={seedRows} />
       </Terminal>
-      <div class="agent-chips reveal" aria-label="Supported agents">
-        {AGENTS.map((agent) => <span>{agent}</span>)}
-      </div>
       <SectionHead substation kicker={BROWSER.tag} title={BROWSER.title} lead={BROWSER.lead} />
       <FeatureGrid cards={BROWSER.cards} cols={3} />
-    </Section>
-
-    <!-- Browser IDE: the bridge from the traditional SDLC to agentic work. The
-         familiar VS Code window where a developer watches the agent move at
-         machine speed and can take the wheel to edit directly. Sits in the payoff
-         cluster after PLATFORM (capability the governance made safe). -->
-    <Section id={IDE.id}>
-      <SectionHead kicker={SECTION_KICKERS.ide} title={IDE.title} lead={IDE.lead} />
-      <CodeEditor />
     </Section>
 
     <!-- MCP portals: the external tools an agent can reach, governed. Many MCP
          servers collapse to one endpoint; every call runs as the signed-in user;
          code mode collapses the tool surface into one typed `code` tool. -->
-    <Section id={MCP.id} alt>
+    <Section id={MCP.id}>
       <SectionHead kicker={SECTION_KICKERS.mcp} title={MCP.title} lead={MCP.lead} />
       <Terminal variant="gate" foot={MCP.portal.caption}>
         <span class="gate-req" slot="bar">{MCP.portal.title}</span>
@@ -292,7 +231,7 @@ const mcpRows = MCP.portal.rows.map((row) => ({
 
     <!-- Proof: this very page is a Codeflare-governed requirement. The trust-logo
          strip folds in as its social-proof tail, before the FAQ. -->
-    <Section id={DOGFOOD.id}>
+    <Section id={DOGFOOD.id} alt>
       <SectionHead kicker={SECTION_KICKERS.dogfood} title={DOGFOOD.title} lead={DOGFOOD.lead} />
       <Terminal variant="dogfood-terminal" title={DOGFOOD.terminalTitle} foot={DOGFOOD.foot}>
         <Transcript lines={DOGFOOD.lines} animate="roll-middle" />
@@ -301,7 +240,7 @@ const mcpRows = MCP.portal.rows.map((row) => ({
       <TrustStrip />
     </Section>
 
-    <Section id={FAQ_SECTION.id} alt>
+    <Section id={FAQ_SECTION.id}>
       <SectionHead kicker={SECTION_KICKERS.faq} title={FAQ_SECTION.title} />
       <div class="faq reveal">
         {

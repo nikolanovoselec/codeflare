@@ -1604,23 +1604,25 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 ### REQ-AGENT-298: Stable user messages during tool updates
 
-**Intent:** Keep displayed user text steady as new tool activity arrives.
+**Intent:** Keep formatted conversation text steady as new tool activity arrives.
 
 **Applies To:** User
 
 **Acceptance Criteria:**
 
 1. When a live update reconciles an already visible user message with its saved copy, unchanged text keeps its formatted layout as tool activity appears. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebUserText --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyUserMessageDoesNotFlashSource) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+2. Embedded Vibe shows formatted conversation text, not a frame of Markdown source, when a reply appears, changes in place, moves during paging or receives its saved identity. Text arriving with the saved copy still renders. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebUserText --> <!-- @test: host/__tests__/vibe-chat-history.test.js (REQ-AGENT-298 AC2: saving a reply during tool activity never paints its Markdown source) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyLiveHistory) -->
+3. In embedded Vibe, wide tables retain their horizontal reading position when deferred previews enhance the reply. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebUserText --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeHistoryMenus) -->
 
-**Constraints:** None.
+**Constraints:** Preserve deferred previews and standalone Pi Web behavior.
 
 **Priority:** P1
 
 **Dependencies:** None.
 
-**Verification:** Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
+**Verification:** Automated: [History](../../host/__tests__/vibe-chat-history.test.js), [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
 
-**Status:** Planned
+**Status:** Implemented
 
 ---
 
@@ -2676,15 +2678,17 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 ### REQ-AGENT-360: Vibe tool image presentation
 
-**Intent:** Make tool images read as replies in embedded Vibe.
+**Intent:** Keep inspection results out of the conversation without losing access to them.
 
 **Applies To:** User
 
 **Acceptance Criteria:**
 
-1. Single and grouped tool image outputs match an ordinary reply’s neutral gray 2 px left edge and insets. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::article.tool-image-output --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
-2. Each output sits 8 px from adjacent user-side rows, even across hidden activity. Hidden activity adds no gap between outputs. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::observeUserRowSpacing --> <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::article.tool-image-output --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
-3. Thumbnails and the grouped Sources disclosure remain usable. <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+1. In embedded Vibe, intermediate tool images appear in order alongside their tools in Events or Live events, never as separate Chat replies. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebToolImages --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
+2. Hidden or collapsed activity does not mount tool previews or add hidden-row spacing, including during streaming and history restoration. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebToolImages --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyLiveHistory) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
+3. Expanded activity retains thumbnail enlargement and grouped Sources. <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+4. User attachments and images or file links shared in assistant replies remain accessible with Events hidden. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebToolImages --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyLiveHistory) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+5. In phone and desktop layouts, tool output and grouped Source action buttons align with the ordinary reply menu at the trailing edge without reducing the hit target. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.image-output-source --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
 
 **Constraints:** Standalone Pi Web is unchanged.
 
@@ -2905,7 +2909,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 ### REQ-AGENT-357: Vibe reading position during history loading
 
-**Intent:** Keep readers on the text they chose or at the live edge while earlier messages load.
+**Intent:** Keep readers on the text they chose or at the live edge while earlier messages load and new output arrives.
 
 **Applies To:** User
 
@@ -2913,14 +2917,22 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 1. At fixed geometry, keep the same text within one CSS pixel of its pre-load position through successive prepends, including reprojected messages without saved IDs and concurrent replies, adjusting only for intervening scrolling and scroll limits. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::observeHistoryPosition --> <!-- @test: host/__tests__/vibe-chat-scroll.test.js (REQ-AGENT-357 AC1: cloned unsaved rows survive a folded page, repeated text and concurrent output) --> <!-- @test: host/__tests__/vibe-chat-scroll.test.js (REQ-AGENT-357 AC1: consecutive gestures travel the requested distance through fractional prepends) --> <!-- @test: host/__tests__/vibe-chat-scroll.test.js (REQ-AGENT-357 AC1: thirteen hands-off pages keep the original text at every loading and settled frame) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyHandsOffHistory) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyReadingPosition) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-private-input-and-bounded-history --> <!-- @test: host/__tests__/vibe-chat-scroll.test.js (REQ-AGENT-357 AC1: an earlier page keeps the later text segment of a split assistant stream in view) -->
 2. While following live output, loading earlier pages keeps the latest reply at the bottom until the reader scrolls away. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::observeHistoryPosition --> <!-- @test: host/__tests__/vibe-chat-scroll.test.js (REQ-AGENT-357 AC2: earlier history and a simultaneous streamed reply keep the live tail aligned) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyReadingPosition) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-private-input-and-bounded-history -->
+3. Repeated tool updates, streamed text and late image or Markdown layout keep the live edge aligned before paint. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::observeReadingRange --> <!-- @test: host/__tests__/vibe-chat-scroll.test.js (REQ-AGENT-357 AC3: live batches settle before paint without stealing a paused reader) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyLiveHistory) -->
+4. When paused, those updates keep the same surviving message or shared image within one CSS pixel. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::observeReadingRange --> <!-- @test: host/__tests__/vibe-chat-scroll.test.js (REQ-AGENT-357 AC4: late row sizes keep the current image or live edge through successive tool updates) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-private-input-and-bounded-history -->
+5. Prepends preserve mounted conversation images and visible inspection thumbnails without reloading, even when a page extends an open Events group or record and displayed row counts differ. Visible inspection thumbnails also stay mounted when their output receives its saved identity. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebToolImages --> <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::observeHistoryPosition --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyLiveHistory) -->
+6. Hidden activity never appears between updates. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::[data-codeflare-events-hidden] --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyLiveHistory) -->
 
-**Constraints:** Embedded Vibe only; preserve expanded Events content, order and disclosure behavior.
+**Constraints:**
+
+- Embedded Vibe at a fixed viewport, subject to gestures and scroll limits.
+- Preserve expanded Events content, order and disclosure behavior.
+- Keep Events and Sources choices within their session across saves and paging, restoring them on return only when disclosure memory is enabled.
 
 **Priority:** P2
 
 **Dependencies:** [REQ-AGENT-323](#req-agent-323-vibe-private-input-and-bounded-history), [REQ-AGENT-326](#req-agent-326-vibe-history-and-events-spacing)
 
-**Verification:** Manual: [Bounded history](../../documentation/lanes/terminal-and-ide.md#check-private-input-and-bounded-history)
+**Verification:** Automated: [Viewport](../../host/__tests__/vibe-chat-scroll.test.js), [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Bounded history](../../documentation/lanes/terminal-and-ide.md#check-private-input-and-bounded-history)
 
 **Status:** Implemented
 
@@ -5428,10 +5440,10 @@ None.
 
 1. Both Pi modes sample workspace, session directory and temporary filesystems at startup and every 30 seconds, even idle, including in user forks. <!-- @impl: preseed/agents/pi/extensions/disk-pressure.ts::sample --> <!-- @test: host/__tests__/pi-disk-pressure.test.js (REQ-AGENT-342: idle sampling reports available bytes and inodes without waking Pi) --> <!-- @impl: preseed/agents/pi/extensions/disk-pressure.ts::diskPressure --> <!-- @test: host/__tests__/pi-disk-pressure.test.js (REQ-AGENT-342: user forks receive startup and idle pressure alerts) -->
 2. Send one alert per episode. Rearm when all sampled locations confirm at least 10% free for bytes and reported inodes. A failed read cannot establish recovery or hide pressure on another filesystem. <!-- @impl: preseed/agents/pi/extensions/disk-pressure.ts::diskPressure --> <!-- @test: host/__tests__/pi-disk-pressure.test.js (REQ-AGENT-342: only confirmed recovery rearms a pressure episode) -->
-3. Sampling does not overlap or keep the process alive; replacement and shutdown retire the timer and fence outstanding results. <!-- @impl: preseed/agents/pi/extensions/disk-pressure.ts::diskPressure --> <!-- @test: host/__tests__/pi-disk-pressure.test.js (REQ-AGENT-342: child and retired sessions cannot emit stale alerts or overlap samples) -->
+3. Sampling does not overlap or keep the process alive; replacement and shutdown retire the timer and fence outstanding results. <!-- @impl: preseed/agents/pi/extensions/disk-pressure.ts::diskPressure --> <!-- @test: host/__tests__/pi-disk-pressure.test.js (REQ-AGENT-342: child and retired sessions cannot emit stale alerts or overlap samples) --> <!-- @test: host/__tests__/pi-disk-pressure.test.js (REQ-AGENT-342: context recovery never leaks a retired warning into a child or replacement) -->
 4. A rejected alert submission warns once without exposing raw paths or errors and can retry under continued pressure. Pi owns subsequent persistence errors. <!-- @impl: preseed/agents/pi/extensions/disk-pressure.ts::diskPressure --> <!-- @test: host/__tests__/pi-disk-pressure.test.js (REQ-AGENT-342: failed alert warns once and retries until accepted) --> <!-- @test: host/__tests__/pi-disk-pressure.test.js (REQ-AGENT-342: warning survives unavailable UI without leaking the failed path) -->
 5. Direct the agent to pause large writes, check space and inodes, bound temporary work and reclaim only verified inactive agent-owned scratch or disposable regenerable caches. Uncertain ownership requires escalation, not deletion. <!-- @impl: preseed/agents/pi/extensions/disk-pressure.ts::guidance --> <!-- @test: host/__tests__/pi-disk-pressure.test.js (REQ-AGENT-342: cleanup guidance limits writes and protects active or unverified data) -->
-6. At 95% or higher byte or inode use, send hidden context naming locations, resource and available capacity without requiring input, another turn or settlement. <!-- @impl: preseed/agents/pi/extensions/disk-pressure.ts::sample --> <!-- @impl: preseed/agents/pi/extensions/disk-pressure.ts::diskPressure --> <!-- @test: host/__tests__/pi-disk-pressure.test.js (REQ-AGENT-342: idle sampling reports available bytes and inodes without waking Pi) -->
+6. At 95% or higher byte or inode use, send hidden context naming locations, resource and available capacity without requiring input, another turn or settlement. Keep the warning available across compaction while pressure persists, without adding another transcript entry. <!-- @impl: preseed/agents/pi/extensions/disk-pressure.ts::sample --> <!-- @impl: preseed/agents/pi/extensions/disk-pressure.ts::diskPressure --> <!-- @test: host/__tests__/pi-disk-pressure.test.js (REQ-AGENT-342: idle sampling reports available bytes and inodes without waking Pi) --> <!-- @test: host/__tests__/pi-disk-pressure.test.js (REQ-AGENT-342: idle and active disk warnings reach Pi requests across compaction without extra turns or entries) -->
 7. Background agents start no monitor. <!-- @impl: preseed/agents/pi/extensions/disk-pressure.ts::diskPressure --> <!-- @test: host/__tests__/pi-disk-pressure.test.js (REQ-AGENT-342: child and retired sessions cannot emit stale alerts or overlap samples) -->
 
 **Constraints:**

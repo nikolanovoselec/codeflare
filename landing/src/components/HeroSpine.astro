@@ -1,0 +1,14 @@
+---
+interface Props {
+  start: string;
+  steps: string[];
+  end: string;
+}
+const { start, steps, end } = Astro.props;
+---
+
+<div class="hero-spine" aria-hidden="true">
+  <span class="hero-spine-id">{start}</span>
+  {steps.map(step => <span class="hero-spine-step">{step}</span>)}
+  <span class="hero-spine-id">{end}</span>
+</div>

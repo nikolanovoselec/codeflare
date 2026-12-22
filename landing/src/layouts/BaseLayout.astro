@@ -142,6 +142,12 @@ const structuredData = {
           import '../scripts/agentfoot';
         </script>
         <script>
+          import { enhanceProofViews } from '../scripts/proof-views';
+          import { enhanceWorkspace } from '../scripts/workspace';
+          document.querySelectorAll<HTMLElement>('[data-proof-views]').forEach(nav => enhanceProofViews(nav));
+          document.querySelectorAll<HTMLElement>('[data-workspace]').forEach(enhanceWorkspace);
+        </script>
+        <script>
           // Feature-terminal live prompts: each tile's command line types/deletes a
           // short command in a loop, staggered; one tile just blinks (reduced-motion
           // safe; the static first prompt otherwise).

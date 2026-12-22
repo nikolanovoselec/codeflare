@@ -22,7 +22,7 @@ import Terminal from './Terminal.astro';
 import { IDE } from '../content/site';
 ---
 
-<Terminal variant="code-editor" ftLoop={JSON.stringify(IDE.stream)} ftShuffle>
+<Terminal reveal={false} variant="code-editor" ftLoop={JSON.stringify(IDE.stream)} ftShuffle>
   <Fragment slot="bar">
     <span class="ce-tab is-active">{IDE.file}<span class="ce-dot" aria-hidden="true">●</span></span>
     <span class="ce-tab is-dim">{IDE.fileAlt}</span>
@@ -68,7 +68,12 @@ import { IDE } from '../content/site';
     <div class="ce-main">
       <ol class="ce-code" aria-label={`${IDE.file}, the agent's workspace`}>
         {IDE.code.map((line) => (
-          <li class="ce-codeline"><span class="ce-src">{line}</span></li>
+          <li class="ce-codeline"><span class="ce-src">{line.split(/\b(type|struct|func|ActiveCounter|int64|Inc|AddInt64)\b/).map(part => {
+            if (['type', 'struct', 'func'].includes(part)) return <span class="keyword">{part}</span>;
+            if (['ActiveCounter', 'int64'].includes(part)) return <span class="type">{part}</span>;
+            if (['Inc', 'AddInt64'].includes(part)) return <strong>{part}</strong>;
+            return part;
+          })}</span></li>
         ))}
       </ol>
       <div class="ce-term">

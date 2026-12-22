@@ -1,0 +1,33 @@
+---
+import { HERO, INFERENCE_MESH } from '../content/site';
+import Hero from './Hero.astro';
+import InferenceMeshHero from './InferenceMeshHero.astro';
+
+const panelIds = `codeflare ${INFERENCE_MESH.id}`;
+---
+
+<div class="hero-switcher" data-hero-switcher>
+  <button
+    class="hero-progress"
+    type="button"
+    aria-controls={panelIds}
+    aria-keyshortcuts="ArrowLeft ArrowRight Home End"
+    hidden
+  ><span aria-hidden="true"></span></button>
+  <div class="hero-panels" style={`--kicker-steps: ${Math.max(HERO.kicker.words.length, INFERENCE_MESH.kicker.words.length) - 1}`}>
+    <div class="container hero-controls" hidden>
+      <button type="button" data-hero-pause aria-controls={panelIds} aria-label="Pause automatic switching">
+        <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+          <path class="pause" d="M6 3.5v11m6-11v11" />
+          <path class="play" d="M5 3.5 14 9l-9 5.5Z" />
+        </svg>
+      </button>
+    </div>
+    <Hero />
+    <InferenceMeshHero />
+  </div>
+  <script>
+    import { enhanceHeroSwitcher } from '../scripts/hero-switcher';
+    document.querySelectorAll<HTMLElement>('[data-hero-switcher]').forEach(enhanceHeroSwitcher);
+  </script>
+</div>

@@ -26,8 +26,7 @@ const TYPE_MS = 58;
 const DELETE_MS = 32;
 const HOLD_MS = 1700;
 const GAP_MS = 360;
-// Stagger offset added per terminal index (idx * 120ms in the hold phase,
-// idx * 520ms on the initial start).
+// Only the initial start is staggered, by 520ms per terminal.
 const INITIAL_STAGGER_IDX0_MS = 1100;
 
 function buildFixture(loop: string[]): { term: HTMLElement; typed: HTMLElement } {
@@ -59,6 +58,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   // The script schedules on window; route those timers through Vitest's clock.
   Object.defineProperty(browser, 'setTimeout', { value: globalThis.setTimeout });
+  Object.defineProperty(browser, 'clearTimeout', { value: globalThis.clearTimeout });
   vi.stubGlobal('window', browser);
   vi.stubGlobal('document', browser.document);
   vi.stubGlobal('Event', browser.Event);
@@ -71,26 +71,86 @@ afterEach(async () => {
   await browser.happyDOM.close();
 });
 
+describe('Mesh session footer (REQ-LANDING-005)', () => {
+  it('REQ-LANDING-005 AC6: updates both simulated metrics every half second while selected', async () => {
+    document.body.innerHTML = meshHtml;
+    mockMatchMedia(false);
+    const panel = document.querySelector('#inference-mesh')!;
+    const readings = () => Array.from(panel.querySelectorAll('.tf-seg'), el => el.textContent?.trim());
+    const initial = readings();
+    expect(initial).toEqual(['First token: 1.7 s', '58 tokens/s']);
+    await import('../scripts/agentfoot');
+    panel.setAttribute('inert', '');
+    vi.advanceTimersByTime(1500);
+    expect(readings()).toEqual(initial);
+    panel.removeAttribute('inert');
+    for (let tick = 0; tick < 20; tick++) {
+      const previous = readings();
+      vi.advanceTimersByTime(500);
+      const [latency, rate] = readings();
+      expect(latency).toMatch(/^First token: 1\.\d s$/);
+      expect(rate).toMatch(/^\d{2} tokens\/s$/);
+      expect(latency).not.toBe(previous[0]);
+      expect(rate).not.toBe(previous[1]);
+    }
+    expect(readings()).toEqual(initial);
+  });
+
+  it('settles the active Mesh terminal when motion is reduced and resumes once', async () => {
+    document.body.innerHTML = meshHtml;
+    const motion = Object.assign(new browser.EventTarget(), { matches: false });
+    Object.defineProperty(window, 'matchMedia', { value: () => motion });
+    const change = (matches: boolean) => {
+      motion.matches = matches;
+      motion.dispatchEvent(new browser.Event('change'));
+    };
+    const read = () => Array.from(document.querySelectorAll('[data-ft-typed], [data-mesh-latency], [data-mesh-rate]'), el => el.textContent);
+    const initial = read();
+    await import('../scripts/feature-terminals');
+    await import('../scripts/agentfoot');
+    vi.advanceTimersByTime(2900);
+    expect(read()).not.toEqual(initial);
+    change(true);
+    expect(read()).toEqual(initial);
+    vi.advanceTimersByTime(6000);
+    expect(read()).toEqual(initial);
+    change(false);
+    vi.advanceTimersByTime(500);
+    expect(document.querySelector('[data-mesh-rate]')?.textContent).toBe('60');
+  });
+
+  it('keeps the initial metrics under reduced motion', async () => {
+    document.body.innerHTML = meshHtml;
+    mockMatchMedia(true);
+    const footer = document.querySelector('#inference-mesh .terminal-foot')!;
+    const initial = footer.textContent;
+    await import('../scripts/agentfoot');
+    vi.advanceTimersByTime(3500);
+    expect(footer.textContent).toBe(initial);
+  });
+});
+
 describe('feature-terminals.ts (REQ-LANDING-001)', () => {
-  it('REQ-LANDING-005 AC5: the rendered Mesh reel types every beat and loops back to its first command', async () => {
+  it('REQ-LANDING-005 AC7: the rendered Mesh reel types every beat and loops back to its first command', async () => {
     // Use the real owning component, its Terminal/Transcript and serialized loop,
     // not a hand-built terminal that could pass while Mesh wiring is broken.
     document.body.innerHTML = meshHtml;
     const typed = document.querySelector<HTMLElement>('#inference-mesh [data-ft-typed]')!;
     expect(typed).not.toBeNull();
-    const beats = [
-      'sharding a large model across the mesh',
-      'streaming tokens from idle nodes',
-      'reusing warm KV across sessions',
-      'scaling out as machines join',
-    ];
+    const beats = ['Show GPU usage', 'Show token rate', 'List active nodes'];
     expect(typed.textContent).toBe(beats[0]);
     mockMatchMedia(false);
-
-    await import('../scripts/feature-terminals');
+    // Force a non-identity shuffle. Each beat still plays once per cycle.
+    const rng = vi.spyOn(Math, 'random').mockReturnValue(0);
+    try {
+      await import('../scripts/feature-terminals');
+    } finally {
+      rng.mockRestore();
+    }
+    expect(typed.textContent).toBe(beats[1]);
 
     let steps = 0;
-    for (const next of [...beats.slice(1), beats[0]]) {
+    for (const next of [...beats.slice(2), beats[0], beats[1]]) {
       const frames: string[] = [];
       while (typed.textContent !== next && steps < 1000) {
         vi.advanceTimersToNextTimer();
@@ -102,6 +162,18 @@ describe('feature-terminals.ts (REQ-LANDING-001)', () => {
       expect(frames).toContain(next.slice(0, 1));
       expect(frames).toContain(next.slice(0, -1)); // actual typing, not whole-line swaps
     }
+  });
+
+  it('staggers terminal starts without lengthening the hold for later prompts', async () => {
+    const first = buildFixture(['abc', 'xyz']);
+    const second = buildFixture(['abc', 'xyz']);
+    mockMatchMedia(false);
+    await import('../scripts/feature-terminals');
+    vi.advanceTimersByTime(INITIAL_STAGGER_IDX0_MS + HOLD_MS);
+    expect(first.typed.textContent).toBe('ab');
+    expect(second.typed.textContent).toBe('abc');
+    vi.advanceTimersByTime(520);
+    expect(second.typed.textContent).toBe('ab');
   });
 
   it('REQ-LANDING-001: types through the hold->delete->type cycle and mutates textContent at each phase', async () => {
@@ -234,7 +306,7 @@ describe('feature-terminals.ts (REQ-LANDING-001)', () => {
     rng.mockRestore();
   });
 
-  it('REQ-LANDING-014: reserves the Hero frame at its tallest command across typing', async () => {
+  it('REQ-LANDING-020: reserves the Hero frame at its tallest command across typing', async () => {
     const run = ['short', 'the tallest wrapped command', 'medium command'];
     const { term, typed } = buildFixture(run);
     const hero = document.createElement('div');
@@ -268,24 +340,31 @@ describe('feature-terminals.ts (REQ-LANDING-001)', () => {
 
     await import('../scripts/feature-terminals');
 
-    expect(term.style.height).toBe('140px');
+    expect(term.style.minHeight).toBe('140px');
     expect(typed.textContent).toBe(run[0]);
     vi.advanceTimersByTime(8_000);
-    expect(term.style.height).toBe('140px');
+    expect(term.style.minHeight).toBe('140px');
 
     const partialText = typed.textContent;
     heightScale = 2;
     window.dispatchEvent(new Event('resize'));
-    expect(term.style.height).toBe('140px');
+    expect(term.style.minHeight).toBe('140px');
 
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 768 });
     window.dispatchEvent(new Event('resize'));
-    expect(term.style.height).toBe('280px');
+    expect(term.style.minHeight).toBe('280px');
+    expect(typed.textContent).toBe(partialText);
+    // Resizing back to desktop must release the taller phone reservation.
+    heightScale = 1;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 });
+    window.dispatchEvent(new Event('resize'));
+    expect(term.style.minHeight).toBe('140px');
+    expect(term.style.height).toBe('');
     expect(typed.textContent).toBe(partialText);
     rng.mockRestore();
   });
 
-  it('REQ-LANDING-014: keeps shuffled non-Hero terminals intrinsically sized', async () => {
+  it('REQ-LANDING-001: keeps shuffled non-Hero terminals intrinsically sized', async () => {
     const run = ['one', 'two', 'three'];
     const { term } = buildFixture(run);
     term.setAttribute('data-ft-shuffle', '');

@@ -37,7 +37,7 @@ function conversation({ following = false, headerHeight = 70, saved = true, Nati
   };
   const flow = Native ? new Native({
     getScroller: () => chat, getScopeKey: () => host.sessionId, getAnchors: () => rows,
-    getBehaviors: () => ({ anchorPrepends: true, followTail: true, rememberPosition: !!position }), getOpenForm: () => undefined,
+    getBehaviors: () => ({ anchorPrepends: true, anchorEnhancements: true, followTail: true, rememberPosition: !!position }), getOpenForm: () => undefined,
   }, { request(frame) { frames.add(frame); return frame; }, cancel(frame) { frames.delete(frame); } }, {
     storage: { getItem: () => JSON.stringify(position) },
     saveScheduler: { setTimeout() {}, clearTimeout() {} },
@@ -94,8 +94,139 @@ function conversation({ following = false, headerHeight = 70, saved = true, Nati
   function reveal(height) {
     changeEventsVisibility(root, () => { events = height; chat.scrollTop = chat.scrollTop; });
   }
-  return { chat, flow, render, reveal, offset, gap, host, stop, flush, scroll: () => root.dispatchEvent(new Event('scroll')) };
+  // The pinned client drains live updates inside an animation frame. A
+  // follow scheduled for the *next* frame leaves the current paint exposed.
+  async function live(parts, above, below, interrupt) {
+    host.messages = [...host.messages, ...parts];
+    controller.hostUpdate();
+    flow.beforeRender({ sessionChanged: false, prepend: false });
+    content += above;
+    tail += below;
+    chat.scrollTop = Math.min(top, chat.scrollHeight - chat.clientHeight); // Browser clamp.
+    controller.hostUpdated();
+    flow.afterRender({ sessionChanged: false, contentChanged: true, historyChanged: true, openedForm: false });
+    interrupt?.();
+    await Promise.resolve();
+  }
+  const settle = (above, below) => { events += above; tail += below; };
+  return { chat, flow, render, live, settle, reveal, offset, gap, host, stop, flush, scroll: () => root.dispatchEvent(new Event('scroll')) };
 }
+
+test('REQ-AGENT-357 AC3: live batches settle before paint without stealing a paused reader', async () => {
+  const tool = { role: 'tool', parts: [{ type: 'toolExecution', toolName: 'read', status: 'running' }] };
+  const image = { role: 'tool', parts: [{ type: 'image', mimeType: 'image/png', mediaId: 'a'.repeat(64) }] };
+  const reply = textRow('A new line', 'assistant');
+  for (const Native of existsSync(assets) ? [undefined, pinnedScrollOwner()] : [undefined]) {
+    for (const following of [true, false]) {
+      const h = conversation({ Native, following });
+      const initial = h.offset();
+      const stable = () => {
+        assert.equal(h.flow.followingLive, following);
+        assert.ok(Math.abs(following ? h.gap() : h.offset() - initial) <= 1,
+          `following=${following}: gap ${h.gap()}, drift ${h.offset() - initial}`);
+      };
+      for (let i = 0; i < 4; i++) {
+        for (const [part, above, below] of [[tool, 0, 0], [image, 0, 156], [reply, 20.375, 22], [tool, -12, 0]]) {
+          await h.live([part], above, below);
+          stable();
+          h.flush();
+          stable();
+        }
+      }
+      const before = h.chat.scrollTop;
+      await h.live([image], 0, 96, () => { h.flow.onUpIntent(); h.chat.scrollTop -= 35; });
+      h.flush();
+      assert.equal(h.flow.followingLive, false);
+      assert.equal(h.chat.scrollTop, before - 35);
+      h.stop();
+    }
+  }
+});
+
+test('REQ-AGENT-357 AC4: late row sizes keep the current image or live edge through successive tool updates', async t => {
+  const original = globalThis.ResizeObserver;
+  const observers = new Set();
+  globalThis.ResizeObserver = class {
+    targets = new Set();
+    constructor(notify) { this.notify = notify; observers.add(this); }
+    observe(target) { this.targets.add(target); }
+    disconnect() { observers.delete(this); }
+  };
+  t.after(() => {
+    if (original) globalThis.ResizeObserver = original;
+    else delete globalThis.ResizeObserver;
+  });
+  const local = new URL('../../preseed/agents/pi/node_modules/linkedom/esm/index.js', import.meta.url);
+  const { parseHTML } = await import(existsSync(local) ? local.href : '/opt/codeflare/pi-agent/npm/node_modules/linkedom/esm/index.js');
+  for (const following of [false, true]) for (const markdown of [false, true]) {
+    const { document } = parseHTML('<html><body><div class="chat"><article data-speaker="assistant"></article>'
+      + '<article data-speaker="assistant"><pi-web-transcript-image></pi-web-transcript-image></article><article data-speaker="user"></article>'
+      + '<article data-speaker="assistant"></article></div></body></html>');
+    const list = document.querySelector('.chat');
+    const [above, landmark, below, tail] = list.children;
+    if (markdown) {
+      landmark.className = 'msg assistant';
+      landmark.dataset.speaker = 'assistant';
+    }
+    let aboveHeight = 175, rowHeight = 175, transcript;
+    const h = conversation({ following, Native: existsSync(assets) ? pinnedScrollOwner() : undefined, mount(root) {
+      transcript = root;
+      const chat = root.querySelector('.chat');
+      const boxes = chat.querySelectorAll();
+      for (const [i, row] of [...list.children].entries()) {
+        row.dataset.scrollAnchorId = String(i);
+        row.getBoundingClientRect = () => {
+          const box = boxes[i].getBoundingClientRect();
+          const top = box.top + (i > 1 ? rowHeight - 175 : 0);
+          const height = i === 0 ? aboveHeight : i === 1 ? rowHeight : box.height;
+          return { top, bottom: top + height, height };
+        };
+      }
+      Object.assign(chat, { children: list.children, querySelectorAll: selector => list.querySelectorAll(selector) });
+      root.querySelector = s => s === '.chat' ? chat : null;
+      return observeHistoryPosition(root);
+    } });
+    h.scroll();
+    const start = landmark.getBoundingClientRect().top;
+    const notify = (...rows) => {
+      for (const observer of observers) {
+        const changed = rows.filter(row => observer.targets.has(row));
+        if (changed.length) observer.notify(changed.map(target => ({ target })));
+      }
+    };
+    for (const [before, inside, after] of [[24, 0, 22], [0, 96, 0], [-16, 0, 18], [36, -96, 120]]) {
+      if (before) h.flow.onContentLayoutChanging?.(above);
+      if (markdown && inside) h.flow.onContentLayoutChanging?.(landmark);
+      aboveHeight += before;
+      rowHeight += inside;
+      h.settle(before, inside + after);
+      if (before || inside) h.flow.onViewportResize?.();
+      // A Markdown update can schedule the native layout adjustment before
+      // the browser delivers the corresponding resize observations.
+      if (markdown) {
+        transcript.dispatchEvent(new Event('content-layout-changed'));
+        if (following) assert.equal(h.gap(), 0, 'a streaming paragraph settles before the native follow frame');
+        h.flush();
+      }
+      notify(above, landmark, below, tail);
+      assert.equal(following ? h.gap() : landmark.getBoundingClientRect().top - start, 0, `before paint: ${[following, before, inside, after]}`);
+      h.flush();
+      assert.equal(following ? h.gap() : landmark.getBoundingClientRect().top - start, 0);
+    }
+    h.flow.onUpIntent();
+    h.chat.scrollTop -= 35;
+    const moved = h.chat.scrollTop;
+    h.settle(0, 96);
+    notify(tail);
+    h.flush();
+    assert.equal(h.chat.scrollTop, moved, 'delayed sizing respects a gesture before scroll delivery');
+    h.stop();
+    const top = h.chat.scrollTop;
+    h.settle(40, 100);
+    notify(above, tail);
+    assert.equal(h.chat.scrollTop, top);
+  }
+});
 
 test('REQ-AGENT-297 AC4: a delayed next question never clamps the reader or bounces the live tail', async () => {
   for (const following of [false, true]) for (const end of ['next', 'result', 'session', 'interrupted', 'cancel']) {

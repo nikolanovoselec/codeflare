@@ -66,6 +66,16 @@
   padding-left: 32px;
 }
 
+/* Only the action extends through the stock 12px header inset. A grouped
+   source has a second inset inside the gallery. Leave its text in place. */
+:host(chat-view[data-codeflare-embedded-vibe]) .group-body :is(.group-msg.tool, .tool-image-output) pi-message-actions-menu {
+  margin-inline-end: -12px;
+}
+
+:host(chat-view[data-codeflare-embedded-vibe]) .group-body .tool-image-output .image-output-source pi-message-actions-menu {
+  margin-inline-end: -24px;
+}
+
 /* Paint the short surface inside the existing hit target, above the transcript. */
 :host-context(html[data-codeflare-vibe-events]) .ui-popup-trigger[aria-controls="actions"],
 :host-context(html[data-codeflare-vibe-events]) .ui-popup-trigger[aria-controls="actions"]:hover:not(:disabled) {
@@ -91,9 +101,24 @@
   background-color: rgb(from color-mix(in srgb, var(--pi-bg), var(--pi-text) 8%) r g b / .9);
 }
 
-/* Tool images are conversation rows without a stock data-speaker. */
+/* The shared image button has a 44px minimum even for tiny images. */
+:host(chat-view[data-codeflare-embedded-vibe]) article[data-speaker] > .message-frame-content .chat-image {
+  min-height: 44px;
+}
+
+/* Reserve the stock thumbnail frame even before its nested Lit view mounts. */
+:host(chat-view[data-codeflare-embedded-vibe]) .tool-image-thumbnails > pi-web-transcript-image {
+  width: 128px;
+  max-width: 100%;
+  min-height: 96px;
+}
+
+/* Inside Events the tool gallery uses activity styling, not a speaker edge. */
+:host(chat-view[data-codeflare-embedded-vibe]) .group-body article.tool-image-output {
+  --ui-transcript-bg: transparent;
+}
+
 :host(chat-view) article[data-speaker="assistant"]:not(:has(formatted-text.codeflare-questionnaire)),
-:host(chat-view[data-codeflare-embedded-vibe]) article.tool-image-output,
 :host(pi-web-transcript-renderer) .codeflare-workflow-result {
   --ui-transcript-bg: transparent;
   border-left: var(--codeflare-speaker-edge, 4px) solid #818181;
@@ -147,8 +172,6 @@
   margin-block-start: 3px;
 }
 
-:host(chat-view[data-codeflare-embedded-vibe]) article[data-speaker] + article.tool-image-output[data-codeflare-speaker-transition],
-:host(chat-view[data-codeflare-embedded-vibe]) article.tool-image-output + article[data-codeflare-speaker-transition],
 :host-context(html[data-codeflare-vibe-events][data-codeflare-events-hidden]) .chat > article[data-codeflare-speaker-transition] {
   margin-block-start: 8px;
 }

@@ -249,9 +249,12 @@ Check centering without an active [repository restore notice](#repository-restor
 - At 641 CSS px, verify the centered header and frame return.
 - For [Vibe speaker presentation](../../sdd/spec/agents.md#req-agent-321-vibe-transcript-speaker-presentation), check a long prompt and an ordinary agent reply at phone and desktop widths. Both stay full-width. The prompt has the Codeflare `#00baff30` tint and aligns right; the untinted reply aligns left.
 - The [packaged browser fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks visible pending source and rendered prose separately, without requiring a source flash. It samples typography; the manual check covers all listed surfaces.
-- Check equal-width, square, full-height edges: right for prompts, left for ordinary agent replies and [tool image outputs](../../sdd/spec/agents.md#req-agent-360-vibe-tool-image-presentation).
-- At phone and desktop widths, check a single image and grouped images between prompts. Expect the same gray 2 px edge and 8 px gap to each prompt as a reply.
-- Hide Events and check that no extra gap appears between image outputs. Open a thumbnail and expand **Sources** on a group.
+- Check equal-width, square, full-height edges: right for prompts, left for ordinary agent replies.
+- At phone and desktop widths, attach an image. Ask the agent to inspect several images, then share an image and a file link in a reply.
+- Hide Events. Confirm the attachment, shared image and file link remain accessible, with no gaps for [inspection outputs](../../sdd/spec/agents.md#req-agent-360-vibe-tool-image-presentation). Repeat after reopening the session.
+- Show Events. Confirm inspection thumbnails appear alongside their tools only in open groups, including Live events. Enlarge an image and expand grouped **Sources**.
+- Collapse and reopen the group. Verify the same outputs remain in order. Reopen **Sources** if needed.
+- Compare the right edges of the reply, tool and Source menu buttons. Tab to each and press Enter. Its menu should open without moving the trigger. Press Escape before continuing.
 - With Events hidden at phone width, check for an 8 px gap between prompts or saved questionnaires and adjacent agent replies, including across hidden rows ([REQ-AGENT-321 AC4](../../sdd/spec/agents.md#req-agent-321-vibe-transcript-speaker-presentation)).
 - With Events hidden, check for 3 px of empty space and no divider between a saved questionnaire and the next prompt, including when hidden system and Events rows fall between them ([REQ-AGENT-326 AC1](../../sdd/spec/agents.md#req-agent-326-vibe-history-and-events-spacing)).
 - For [Vibe text size](../../sdd/spec/agents.md#req-agent-322-vibe-text-size), at 100% UI scale check 14 CSS px (12.6 at 90%) in the header, tabs, notices, transcript, expanded events and Message Info, composer and footer. Include shell and compaction hints and notice sources and paths.
@@ -515,6 +518,10 @@ For bounded history, open DevTools Network in a conversation with a turn longer 
 With Events hidden, open and reload a conversation where the last 200 records show only three replies and the preceding page contains only Events. The range counts records, not readable lines. Without a swipe, Chat should keep loading earlier pages until it can scroll and contains roughly 2,000 rendered lines of text, or reaches the beginning. Check that the latest reply stays at the bottom, including when you show or hide Events ([REQ-AGENT-357 AC2](../../sdd/spec/agents.md#req-agent-357-vibe-reading-position-during-history-loading)).
 
 Scroll up and pick a line of text **before** the next load starts. With the viewport fixed, it should stay within 1 px of its original position while the loading label appears, the page arrives and Events above it appear or disappear. Repeat while scrolling: only the gesture should move the text. Reaching the beginning or end can limit how far Chat can compensate ([REQ-AGENT-357 AC1](../../sdd/spec/agents.md#req-agent-357-vibe-reading-position-during-history-loading)).
+
+For [live updates](../../sdd/spec/agents.md#req-agent-357-vibe-reading-position-during-history-loading), record a long Chat at phone and desktop widths with Events hidden. Have the agent stream a formatted reply, run several tools and return single and grouped images. Step through the recording: formatted paragraphs should never revert to Markdown source, even as the last words arrive. Look for hidden rows flashing, thumbnails disappearing or the latest reply jumping away from the bottom. Show Events, open an image and the grouped Sources disclosure, then hide Events. Only deliberately shared images should remain in Chat.
+
+Repeat with a message or image at the top of the viewport. The same row should stay within 1 px while content above it finishes loading and new outputs arrive below. Scroll during an update, then jump back to the end. Only the gesture should move the reader before the jump, and the next output should follow again.
 
 While an older page is in flight, send a prompt. Check that the prompt stays above the streaming reply when the earlier messages arrive, and that both appear exactly once after refresh.
 

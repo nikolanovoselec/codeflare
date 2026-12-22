@@ -26,5 +26,7 @@ describe('hero kicker rotation model', () => {
   it('builds one accessible sentence from the static parts and the rotating capability set', () => {
     expect(buildHeroKickerLabel('The agentic', ['coding', 'operations', 'knowledge'], 'engine'))
       .toBe('The agentic coding, operations, and knowledge engine');
+    expect(buildHeroKickerLabel('Your', ['private', 'sovereign', 'distributed'], 'Inference Mesh'))
+      .toBe('Your private, sovereign, and distributed Inference Mesh');
   });
 });

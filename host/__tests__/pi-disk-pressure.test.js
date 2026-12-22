@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setImmediate } from 'node:timers/promises';
 import test from 'node:test';
 import diskPressure from '../../preseed/agents/pi/extensions/disk-pressure.ts';
@@ -44,6 +47,7 @@ function fixture(t, send) {
   }
   return { readings, messages, warnings, start, ctx, timer: () => timer,
     cadence: () => cadence,
+    context(messages) { return handlers.get('context')?.({ messages })?.messages ?? messages; },
     async tick() { tick(); await setImmediate(); },
     stop: () => handlers.get('session_shutdown')({ type: 'session_shutdown' }, ctx) };
 }
@@ -162,6 +166,113 @@ test('REQ-AGENT-342: warning survives unavailable UI without leaking the failed 
   assert.equal(errors.length, 1);
   assert.match(errors[0], /disk/i);
   assert.doesNotMatch(errors[0], /private/);
+});
+
+test('REQ-AGENT-342: context recovery never leaks a retired warning into a child or replacement', async t => {
+  const f = fixture(t);
+  const summary = [{ role: 'compactionSummary', summary: 'Earlier turns' }];
+  f.readings.set(cwd, { ...healthy, bavail: 20n });
+  f.readings.set(sessions, { ...healthy, ffree: 42n });
+  await f.start();
+  const retained = [{ role: 'custom', ...f.messages[0] }, ...summary];
+  assert.deepEqual(f.context(retained), retained);
+  assert.match(f.context(summary).find(m => m.role === 'custom')?.content ?? '', /20 MiB available/);
+  f.readings.set(cwd, { ...healthy, bavail: 70n });
+  f.readings.set(sessions, new Error('private'));
+  await f.tick();
+  const remaining = f.context(summary).find(m => m.role === 'custom')?.content ?? '';
+  assert.match(remaining, /session.*42 inodes free/);
+  assert.doesNotMatch(remaining, /workspace|private/);
+  f.readings.delete(sessions);
+  await f.tick();
+  assert.deepEqual(f.context(summary), summary);
+  f.readings.set(cwd, { ...healthy, bavail: 8n });
+  await f.tick();
+  assert.match(f.context(summary).find(m => m.role === 'custom')?.content ?? '', /8 MiB available/);
+  assert.equal(f.messages.length, 1);
+  f.stop();
+  assert.deepEqual(f.context(summary), summary);
+  await f.start({ id: 'child' }, [{ name: 'ask_parent' }]);
+  assert.deepEqual(f.context(summary), summary);
+  f.readings.clear();
+  await f.start({ id: 'other' });
+  assert.deepEqual(f.context(summary), summary);
+});
+
+test('REQ-AGENT-342: idle and active disk warnings reach Pi requests across compaction without extra turns or entries', async t => {
+  const seed = fileURLToPath(new URL('../../preseed/agents/pi/node_modules', import.meta.url));
+  const modules = existsSync(seed) ? seed : '/opt/codeflare/pi-agent/npm/node_modules';
+  const load = name => import(pathToFileURL(join(modules, '@earendil-works', name, 'dist/index.js')).href);
+  const home = await fs.mkdtemp(join(tmpdir(), 'pi-pressure-'));
+  const agentDir = join(home, 'agent');
+  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  await fs.mkdir(agentDir);
+  await fs.writeFile(join(home, 'sample.txt'), 'Sample');
+  const sdk = await load('pi-coding-agent');
+  const { fauxProvider, fauxAssistantMessage, fauxToolCall } = await load('pi-ai');
+  const faux = fauxProvider({ provider: 'offline-pressure', models: [{ id: 'scripted' }] });
+  const modelRuntime = await sdk.ModelRuntime.create({ authPath: join(agentDir, 'auth.json'),
+    modelsPath: join(agentDir, 'models.json'), refreshOnCreate: false });
+  modelRuntime.registerNativeProvider(faux.provider);
+  const settingsManager = sdk.SettingsManager.inMemory({ compaction: { keepRecentTokens: 1 },
+    retry: { enabled: false }, cacheWarming: 'off' });
+  const manager = sdk.SessionManager.inMemory(home);
+  let tick, available = 20n;
+  const interval = globalThis.setInterval;
+  t.mock.method(globalThis, 'setInterval', (callback, ms, ...args) => {
+    if (ms === 30_000) tick = callback;
+    return interval(callback, ms, ...args);
+  });
+  t.mock.method(fs, 'statfs', async path => {
+    if (path !== home) return healthy;
+    if (available === undefined) throw new Error('workspace unavailable');
+    return { ...healthy, bavail: available };
+  });
+  const loader = new sdk.DefaultResourceLoader({ cwd: home, agentDir, settingsManager, noExtensions: true,
+    noSkills: true, noThemes: true, noPromptTemplates: true, noContextFiles: true,
+    extensionFactories: [diskPressure, pi => {
+      pi.on('session_before_compact', ({ branchEntries, preparation }) => ({ compaction: {
+        summary: 'Completed earlier work.', tokensBefore: preparation.tokensBefore,
+        firstKeptEntryId: branchEntries.findLast(e => e.message?.role === 'user').id,
+      } }));
+      pi.on('tool_result', async () => { available = 12n; await tick(); });
+    }],
+  });
+  await loader.reload();
+  const { session } = await sdk.createAgentSession({ cwd: home, agentDir, settingsManager, modelRuntime,
+    model: faux.getModel(), resourceLoader: loader, sessionManager: manager, tools: ['read'] });
+  t.after(async () => {
+    await session.extensionRunner.emit({ type: 'session_shutdown', reason: 'quit' });
+    session.dispose();
+  });
+  const errors = [], requests = [];
+  const reply = response => ({ messages }) => {
+    requests.push(messages.flatMap(m => m.role === 'user' && Array.isArray(m.content)
+      ? m.content.flatMap(p => p.type === 'text' && p.text.startsWith('Local disk pressure') ? [p.text.match(/(\d+) MiB/)[1]] : []) : []));
+    return fauxAssistantMessage(response);
+  };
+  faux.setResponses([reply('First'), reply('Second'), reply('Third'),
+    reply(fauxToolCall('read', { path: 'sample.txt' })), reply('Finished')]);
+  await session.bindExtensions({ mode: 'rpc', onError: e => errors.push(e.error) });
+  await setImmediate();
+  const alerts = () => manager.getBranch().filter(e => e.customType === 'codeflare:disk-pressure');
+  assert.equal(alerts().length, 1);
+  assert.deepEqual(requests, []);
+  await session.prompt('First request');
+  await session.compact();
+  await tick();
+  await session.prompt('After compaction');
+  await session.compact();
+  available = undefined;
+  await tick();
+  await session.prompt('After a second compaction and a failed workspace reading');
+  assert.equal(alerts().length, 1);
+  available = 100n;
+  await tick();
+  await session.prompt('Read the sample');
+  assert.deepEqual(errors, []);
+  assert.deepEqual(alerts().map(e => e.display), [false, false]);
+  assert.deepEqual(requests, [['20'], ['20'], ['20'], [], ['12']]);
 });
 
 test('REQ-AGENT-342: cleanup guidance limits writes and protects active or unverified data', async t => {

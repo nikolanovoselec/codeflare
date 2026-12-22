@@ -6,6 +6,50 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-22
 
+- REQ-AGENT-342 AC6: Keep the local disk warning in model context across compaction while pressure persists, without repeating it in the transcript.
+
+- REQ-LANDING-019 AC1 and REQ-LANDING-020 AC4: Keep the selected underline during keyboard focus and settle hero text on live reduced-motion changes.
+
+- REQ-AGENT-360 and REQ-AGENT-357: Inspect tool images in expanded Events with tool and Source menus aligned to replies. Preserve shared media, visible thumbnails and reading position as history loads.
+
+- REQ-AGENT-298 AC2–AC3: Keep corrected replies formatted on first paint and preserve horizontal access to wide tables during preview enhancement.
+
+- REQ-LANDING-020 AC1: Advance the hero and reset its progress line after ten visible seconds per product.
+
+- REQ-LANDING-001 AC4: Link the transparent Vibeit mark in “In good company” and center the five marks on phones.
+
+- REQ-LANDING-019 AC3: Use the hero headline scramble for both PHONE passes and hold the blue word for three seconds.
+
+- REQ-LANDING-019 AC3: Give each PHONE shuffle one second, with a five-second pause on the settled blue word. Fade the hint out as soon as the second shuffle ends.
+
+- REQ-LANDING-001 AC1, REQ-LANDING-019 AC1 and AC3 and REQ-LANDING-007 AC1: Remove the Platform agent list and rename the last Workspace tab to VS Code. Underline only the selected view after swipes. Briefly suggest rotating a portrait phone on landscape screenshots.
+
+- REQ-LANDING-019 AC1 and AC7 and REQ-LANDING-007 AC1: Show Code before Anatomy and Browser IDE last. Sweep one diagonal across the three phone screenshots while preserving individual zoom.
+
+- REQ-LANDING-001 AC3: Align section headings and introduce tenancy between the ledger and cost categories.
+
+- REQ-LANDING-018 AC4 and REQ-LANDING-010: Replace the two Execution demos with a compact Infrastructure Operations rollout after Memory. Keep web reading in Context and drop the second browser demo. Retire the paired reel contracts REQ-LANDING-011 through REQ-LANDING-015.
+
+- REQ-LANDING-020 AC5: Align both hero taglines by the first visible letter, not the start of the rotating word.
+
+- REQ-LANDING-022 AC2–AC3: Wipe the header square diagonally between coral and blue and shuffle the lowercase wordmark once on hover or focus. Keep both still under reduced motion.
+
+- REQ-LANDING-019 AC4: Replace the standalone Validator screenshot with Anatomy after Vibe Mode. Show complementary coral and blue labels with manual selection and enlargement.
+
+- REQ-LANDING-019 AC5: Match the Code Mode framing to Vibe Mode in both themes, including toolbar and prompt positions.
+
+- REQ-LANDING-020 AC5: Align scrolling words, headlines, descriptions and links when switching between Codeflare and Inference Mesh.
+
+- REQ-LANDING-020 AC6: Match the Codeflare caption beneath the Mesh terminal, pairing the session and warm node with the four inference steps.
+
+- REQ-LANDING-001, REQ-LANDING-007, REQ-LANDING-010, REQ-LANDING-012 and REQ-LANDING-014: Lead with Workspace, including the browser editor. Combine infrastructure with Execution and live agents with Pipeline. Remove the repeated four-terminal overview. Narrow screens select one run at a time.
+
+- REQ-LANDING-005 and REQ-LANDING-014: Align both hero terminals, switch every 20 visible seconds and add one coral play/pause button. Identify AI Gateway in the Mesh terminal and keep only the two readings in its footer, starting at 1.7 seconds to first token.
+
+- REQ-LANDING-001 and REQ-LANDING-005: Update header links, compact the delivery loop, match return icons and widen mobile arrow spacing. Show nine rotating Mesh attributes and a named vLLM session with changing sample timings.
+
+- REQ-LANDING-001, REQ-LANDING-005 and REQ-LANDING-010: Show the delivery and review loops, interactive workspace photos, optional Validator checks and managed credential boundary. Move optional inference after the product walkthrough.
+
 - REQ-OPS-179: Reclaim closed PR merge caches and superseded versions on `main` and `develop` every 30 minutes, preserving current and open PR caches.
 
 - REQ-GITHUB-323: Keep GitHub Browser sizes right-aligned without a fixed column, leaving more room for repository names.
@@ -13,6 +57,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 - REQ-STOR-264 AC2: Give folder paths more room by fitting counts and sizes to their text with 4 px gaps around `|` in both Storage views.
 
 - REQ-STOR-264 AC3 and REQ-STOR-265 AC4: Show modification time before file size in Dashboard and in-session Storage. Show size alone when the time is unavailable.
+
+- REQ-AGENT-298 AC2 and REQ-AGENT-357 AC3–AC6: Keep formatted Vibe replies, the live edge and paused reading positions stable through tool updates and late image layout.
 
 ## 2026-12-21
 

@@ -28,7 +28,18 @@ async function sample([label, path]: [string, string]) {
 }
 
 export default function diskPressure(pi: ExtensionAPI) {
+  const customType = 'codeflare:disk-pressure';
   let dispose: (() => void) | undefined;
+  let current: { content: string; timestamp: number } | undefined;
+  // Compaction can drop the one alert while the same pressure episode continues.
+  // Restore context beside the summary, never as a new turn or transcript entry.
+  pi.on('context', ({ messages }) => {
+    if (!current || messages.some(m => m.role === 'custom' && m.customType === customType)) return;
+    const summary = messages.findIndex(m => m.role === 'compactionSummary');
+    if (summary < 0) return;
+    return { messages: [...messages.slice(0, summary + 1),
+      { role: 'custom', customType, display: false, ...current }, ...messages.slice(summary + 1)] };
+  });
   pi.on('session_shutdown', () => dispose?.());
   pi.on('session_start', (_, ctx) => {
     dispose?.();
@@ -38,6 +49,7 @@ export default function diskPressure(pi: ExtensionAPI) {
     const sessions = file ? dirname(file) : ctx.sessionManager.getSessionDir();
     const paths: [string, string][] = [['workspace', ctx.cwd], ['temp', tmpdir()]];
     if (sessions) paths.push(['session', sessions]);
+    let lastPressure: (string | undefined)[] = [];
     let stopped = false, sampling = false, alerted = false, warned = false;
 
     async function check() {
@@ -47,13 +59,21 @@ export default function diskPressure(pi: ExtensionAPI) {
         const results = await Promise.all(paths.map(sample));
         if (stopped) return;
         if (results.every(result => result?.recovered)) alerted = warned = false;
-        const pressure = results.map(result => result?.pressure).filter(Boolean);
-        if (alerted || !pressure.length) return;
-        // Context only: no steer, follow-up or idle turn. Pi reports its own async persistence errors.
-        await pi.sendMessage({ customType: 'codeflare:disk-pressure', display: false,
-          content: `Local disk pressure (>=95% used). ${pressure.join('; ')}. ${guidance}`,
-        }, { triggerTurn: false });
-        alerted = true;
+        // A failed read can preserve that location's existing warning, not start one.
+        lastPressure = results.map((result, i) => alerted && !result ? lastPressure[i] : result?.pressure);
+        const pressure = lastPressure.filter(Boolean);
+        if (!pressure.length) {
+          current = undefined;
+          return;
+        }
+        const content = `Local disk pressure (>=95% used). ${pressure.join('; ')}. ${guidance}`;
+        if (!alerted) {
+          // Context only: no steer, follow-up or idle turn. Pi reports its own async persistence errors.
+          await pi.sendMessage({ customType, display: false, content }, { triggerTurn: false });
+          if (stopped) return;
+          alerted = true;
+        }
+        current = { content, timestamp: Date.now() };
       } catch {
         if (stopped || warned) return;
         warned = true;
@@ -69,7 +89,7 @@ export default function diskPressure(pi: ExtensionAPI) {
 
     const timer = setInterval(check, 30_000);
     timer.unref();
-    dispose = () => { stopped = true; clearInterval(timer); dispose = undefined; };
+    dispose = () => { stopped = true; clearInterval(timer); current = undefined; dispose = undefined; };
     void check();
   });
 }
