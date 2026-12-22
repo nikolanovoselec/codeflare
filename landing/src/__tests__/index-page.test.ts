@@ -18,7 +18,7 @@ import { enhanceProofViews } from '../scripts/proof-views';
 import { APP_LINKS } from '../config';
 import { DESIGN_READY_SCRIPT } from '../../../src/lib/design-ready';
 import {
-  AGENTS,
+  BROWSER,
   COST,
   DOGFOOD,
   EGRESS,
@@ -291,14 +291,21 @@ describe('dogfood terminal (roll-middle styler)', () => {
   });
 });
 
-describe('grids, chips, nav, social proof, faq', () => {
+describe('grids, platform, nav, social proof, faq', () => {
   it('keeps the cost and runs-everywhere grids without repeating operations', () => {
     expect(body.querySelectorAll('.feature-grid--2')).toHaveLength(0);
     expect(body.querySelectorAll('.feature-grid--3')).toHaveLength(2);
   });
 
-  it('renders one agent chip per supported agent', () => {
-    expect(body.querySelectorAll('.agent-chips span')).toHaveLength(AGENTS.length);
+  it('keeps the Platform session and browser content without listing agent names', () => {
+    const platform = body.querySelector('#platform')!;
+    expect(platform.querySelector('.terminal')).not.toBeNull();
+    expect(platform.querySelector('h3')?.textContent?.trim()).toBe(BROWSER.title);
+    expect(platform.querySelector('[aria-label="Supported agents"]')).toBeNull();
+    const labels = Array.from(platform.querySelectorAll('span'), span => span.textContent?.trim());
+    for (const name of ['claude-code', 'codex', 'copilot', 'pi', 'antigravity', 'opencode']) {
+      expect(labels).not.toContain(name);
+    }
   });
 
   it('renders the pillar nav and the Sign in entry point', () => {

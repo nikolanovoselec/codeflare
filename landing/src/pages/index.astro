@@ -37,7 +37,6 @@ import ContactForm from '../components/ContactForm.astro';
 import Footer from '../components/Footer.astro';
 import {
   SECTION_KICKERS,
-  AGENTS,
   METHOD,
   LEGACY,
   SECURITY,
@@ -215,9 +214,6 @@ const mcpRows = MCP.portal.rows.map((row) => ({
         </Fragment>
         <GateSteps rows={seedRows} />
       </Terminal>
-      <div class="agent-chips reveal" aria-label="Supported agents">
-        {AGENTS.map((agent) => <span>{agent}</span>)}
-      </div>
       <SectionHead substation kicker={BROWSER.tag} title={BROWSER.title} lead={BROWSER.lead} />
       <FeatureGrid cards={BROWSER.cards} cols={3} />
     </Section>

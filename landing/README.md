@@ -22,7 +22,7 @@ The landing package is a prerendered Astro application. The Worker serves its ou
 
 ### Delivery walkthrough
 
-Workspace follows the hero. Its tabs are Vibe Mode, Code Mode, Anatomy, Tasks & Graphs, Dashboard, Mobile and Browser IDE. The editor has no photo zoom or appearance wipes. The delivery graph, Eval, Memory, Infrastructure Operations and Security follow. The four-terminal recap is retired.
+Workspace follows the hero. Its tabs are Vibe Mode, Code Mode, Anatomy, Tasks & Graphs, Dashboard, Mobile and VS Code. The editor has no photo zoom or appearance wipes. The delivery graph, Eval, Memory, Infrastructure Operations and Security follow. The four-terminal recap is retired.
 
 Pipeline shows six review results and a second view of the same PR during review. Select Agent activity to follow the three remaining reviewers. The results and live counters share one terminal. Both views stay readable without scripting.
 
@@ -89,7 +89,11 @@ Compare each `~/` label with its section start and title. Check that the tenancy
 
 For REQ-LANDING-005 AC7, compare both heroes at phone, tablet and desktop widths, including 850px and 851px. Switch with Home and End on the progress line, then watch a timed change. Compare the first visible letters of “The agentic” and “Your” to the left edges of their headings. Both lines must start flush left and share a baseline. Each rotating word should immediately follow its own prefix. The headings, descriptions, links, terminal edges and captions must stay in place even when one product needs an extra line. Repeat manual selection with reduced motion.
 
-For AC8, select all seven workspace views by keyboard and swipe in both directions. In Anatomy, check Auto, Coral and Blue. Enlarge each set, including with reduced motion. Verify 13 coral and 12 blue labels on the same collapsed interface without notifications. Check “Chat & History” and “File Browser”, with the latter guide entering from the right.
+For AC8, select all seven workspace views by keyboard and swipe in both directions. Tap Vibe, then swipe right to VS Code. Only VS Code should have a coral underline. Swipe left and verify that only Vibe is underlined.
+
+On a portrait phone, scroll a landscape screenshot into view. White ROTATE stays still while PHONE shuffles from coral to blue and back. The hint fades away after 2.4 seconds and does not repeat on that shot. Check that tapping through the hint opens zoom and turning the phone sideways dismisses it. Verify no hint on Mobile, VS Code, desktop, zoom or with reduced motion.
+
+In Anatomy, check Auto, Coral and Blue. Enlarge each set, including with reduced motion. Verify 13 coral and 12 blue labels on the same collapsed interface without notifications. Check “Chat & History” and “File Browser”, with the latter guide entering from the right.
 
 Compare Vibe and Code Mode in both themes at 1280 × 800. The workspace spans x=40 to x=1240, the header controls center at y=44, the tabs begin at y=68 and the first prompt begins at y=150. Open an image by pointer and keyboard. On phone and desktop, ensure the full focus indicator fits around Close and Full resolution without touching the image. Press Escape to return focus. Without scripting, verify every caption and image link remains available.
 
@@ -111,7 +115,7 @@ For REQ-LANDING-006 AC2–AC4 and AC6–AC7, keyboard-focus the header CTA: its 
 
 ### Landing IDE band acceptance
 
-For REQ-LANDING-007 AC3–AC5, select Browser IDE in Workspace on desktop and mobile. Compare tab filename, unsaved dot, explorer/open-file selection and source lines with the content model. Pass only if every model node has one explorer row and the calm pane has sequential legible gutter numbers from the existing CSS counter, not hardcoded markup. Mobile's folded explorer is intentional; inspect its desktop state, not a fictional toggle. Repeat no-JavaScript/reduced-motion resting readability. This simulation is not live editor acceptance.
+For REQ-LANDING-007 AC3–AC5, select VS Code in Workspace on desktop and mobile. Compare tab filename, unsaved dot, explorer/open-file selection and source lines with the content model. Pass only if every model node has one explorer row and the calm pane has sequential legible gutter numbers from the existing CSS counter, not hardcoded markup. Mobile's folded explorer is intentional; inspect its desktop state, not a fictional toggle. Repeat no-JavaScript/reduced-motion resting readability. This simulation is not live editor acceptance.
 
 ## Canonical references
 

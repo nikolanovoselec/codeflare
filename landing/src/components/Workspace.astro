@@ -52,6 +52,9 @@ async function preview(src: ImageMetadata) {
                   <template>
                     <img {...blue} alt="" aria-hidden="true" decoding="async" />
                   </template>
+                  {base.width > base.height && (
+                    <span data-rotate hidden aria-hidden="true"><span>ROTATE</span><span>PHONE</span></span>
+                  )}
                 </a>
               );
             })}
@@ -103,7 +106,12 @@ async function preview(src: ImageMetadata) {
     font: inherit;
     font-weight: 550;
   }
-  button:hover, button[aria-pressed='true'] {
+  /* A tap can leave :hover on the previous tab after a swipe. */
+  @media (hover: hover) {
+    button:hover { color: var(--text-primary); }
+    button:not([aria-pressed]):hover { border-color: var(--accent); }
+  }
+  button[aria-pressed='true'] {
     color: var(--text-primary);
     border-color: var(--accent);
   }
@@ -163,6 +171,30 @@ async function preview(src: ImageMetadata) {
   figure img[aria-hidden] {
     clip-path: inset(100%);
     pointer-events: none;
+  }
+  [data-rotate]:not([hidden]) {
+    grid-area: 1 / 1;
+    z-index: 1;
+    width: 100%;
+    height: 100%;
+    display: grid;
+    place-content: center;
+    text-align: center;
+    font: 700 clamp(1.25rem, 6.15vw, 2rem)/1.08 var(--font-mono);
+    color: white;
+    background: rgb(8 8 11 / 64%);
+    backdrop-filter: blur(1.5px);
+    pointer-events: none;
+    animation: rotate-hint 2.4s ease both;
+  }
+  [data-rotate] span:last-child {
+    color: var(--accent);
+    transition: color 0.25s ease;
+  }
+  [data-rotate][data-blue] span:last-child { color: #00baff; }
+  @keyframes rotate-hint {
+    0%, 100% { opacity: 0; }
+    9%, 87% { opacity: 1; }
   }
   figcaption { margin-top: 0.75rem; }
   figure:not([hidden]) + figure:not([hidden]) { margin-top: var(--gap); }

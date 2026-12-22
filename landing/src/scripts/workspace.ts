@@ -1,3 +1,5 @@
+import { shuffleSuffix } from '../lib/shuffle';
+
 const duration = 10_000;
 const tilt = 0.55;
 
@@ -21,12 +23,52 @@ function wipe(index: number, count: number) {
   ];
 }
 
+/** Offer the cue at most once per landscape shot, never over the enlarged view. */
+function rotationHint(strip: HTMLElement, dialog: HTMLDialogElement, reduced: MediaQueryList, portrait: MediaQueryList) {
+  const doc = strip.ownerDocument;
+  const shown = new WeakSet<HTMLElement>();
+  let active: HTMLElement | null = null;
+  let timer: ReturnType<typeof setInterval>;
+
+  function dismiss() {
+    if (!active) return;
+    clearInterval(timer);
+    active.hidden = true;
+    active = null;
+  }
+
+  return (inView: boolean) => {
+    const hint = inView && portrait.matches && !reduced.matches && !doc.hidden && !dialog.open
+      ? strip.querySelector<HTMLElement>('figure:not([hidden]) [data-rotate]') : null;
+    if (hint === active) return;
+    dismiss();
+    if (!hint || shown.has(hint)) return;
+    shown.add(hint);
+    active = hint;
+    hint.hidden = false;
+    const phone = hint.lastElementChild!;
+    const word = phone.textContent!;
+    let tick = 0;
+    timer = setInterval(() => {
+      tick++;
+      // Each 250 ms color change coincides with a five-letter shuffle.
+      if (tick === 7 || tick === 25) hint.toggleAttribute('data-blue', tick === 7);
+      const fixed = tick - (tick < 25 ? 7 : 25);
+      if (fixed >= 0 && fixed < word.length) phone.textContent = shuffleSuffix(word, fixed);
+      if (tick === 48) dismiss();
+    }, 50);
+  };
+}
+
 /** Only the appearance changes. Load the active group together and start it on one frame. */
 function appearance(strip: HTMLElement, dialog: HTMLDialogElement) {
   const doc = strip.ownerDocument;
   const win = doc.defaultView!;
   const reduced = win.matchMedia('(prefers-reduced-motion: reduce)');
+  const portrait = win.matchMedia('(max-width: 750px) and (orientation: portrait) and (pointer: coarse)');
+  const updateHint = rotationHint(strip, dialog, reduced, portrait);
   const ready = new WeakSet<HTMLImageElement>();
+  let mostlyVisible = false;
   let visible = false;
   let animations: Animation[] = [];
 
@@ -55,6 +97,7 @@ function appearance(strip: HTMLElement, dialog: HTMLDialogElement) {
   }
 
   function refresh() {
+    updateHint(mostlyVisible);
     animations.forEach((animation) => animation.cancel());
     animations = [];
     start();
@@ -75,9 +118,16 @@ function appearance(strip: HTMLElement, dialog: HTMLDialogElement) {
 
   if (win.IntersectionObserver && typeof win.HTMLImageElement.prototype.animate === 'function') {
     new win.IntersectionObserver((entries) => {
-      visible = entries[entries.length - 1].isIntersecting;
+      const entry = entries[entries.length - 1];
+      mostlyVisible = entry.isIntersecting && entry.intersectionRatio >= 0.5;
+      if (visible === entry.isIntersecting) {
+        updateHint(mostlyVisible);
+        return;
+      }
+      visible = entry.isIntersecting;
       refresh();
-    }).observe(strip);
+    }, { threshold: [0, 0.5] }).observe(strip);
+    portrait.addEventListener('change', () => updateHint(mostlyVisible));
     reduced.addEventListener('change', refresh);
     doc.addEventListener('visibilitychange', refresh);
   }

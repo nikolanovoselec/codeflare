@@ -140,8 +140,6 @@ export const SECTION_KICKERS: Record<string, string> = {
   contact: 'get-started',
 };
 
-export const AGENTS = ['claude-code', 'codex', 'copilot', 'pi', 'antigravity', 'opencode'];
-
 export const HERO = {
   kicker: {
     prefix: 'The agentic',

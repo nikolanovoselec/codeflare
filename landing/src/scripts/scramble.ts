@@ -1,3 +1,5 @@
+import { shuffleSuffix } from '../lib/shuffle';
+
 /**
  * Hero flare-word scramble: a vanilla DOM port of the web-ui ScrambleText
  * component (use-scramble-text.ts, fourPhase mode): a perpetual idle loop of
@@ -243,12 +245,7 @@ function setupWordmark(label: HTMLElement): void {
         running = false;
         return;
       }
-      const letters = text.split('');
-      for (let i = fixed; i < letters.length - 1; i++) {
-        const j = i + 1 + Math.floor(Math.random() * (letters.length - i - 1));
-        [letters[i], letters[j]] = [letters[j], letters[i]];
-      }
-      live.textContent = letters.join('');
+      live.textContent = shuffleSuffix(text, fixed);
       fixed++;
     }, TICK_MS);
   };

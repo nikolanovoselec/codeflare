@@ -10,10 +10,10 @@ beforeAll(async () => {
   html = await container.renderToString(Workspace);
 });
 
-const views = ['Vibe Mode', 'Code Mode', 'Anatomy', 'Tasks & Graphs', 'Dashboard', 'Mobile', 'Browser IDE'];
+const views = ['Vibe Mode', 'Code Mode', 'Anatomy', 'Tasks & Graphs', 'Dashboard', 'Mobile', 'VS Code'];
 const phones = ['Chat', 'Tasks', 'Storage Browser'];
 
-function gallery(narrow = false, reduced = false) {
+function gallery(narrow = false, reduced = false, portrait = false) {
   const root = dom(html).querySelector<HTMLElement>('[data-workspace]')!;
   const doc = root.ownerDocument;
   const win = doc.defaultView!;
@@ -35,21 +35,22 @@ function gallery(narrow = false, reduced = false) {
   // happy-dom has no viewport, image decoder or animation timeline. Supply those
   // browser inputs and inspect the resulting links, live images and animations.
   const phone = Object.assign(new win.EventTarget(), { matches: narrow });
+  const upright = Object.assign(new win.EventTarget(), { matches: portrait });
   const motion = Object.assign(new win.EventTarget(), { matches: reduced });
   function change(media: typeof phone, matches: boolean) {
     media.matches = matches;
     media.dispatchEvent(new win.Event('change'));
   }
-  let intersect: (visible: boolean) => void;
+  let intersect: (visible: boolean, ratio: number) => void;
   let elapsed = 0;
   const running = new Map<HTMLImageElement, { frames: Keyframe[]; timing: KeyframeAnimationOptions }>();
   Object.assign(win, {
-    matchMedia: (query: string) => query.includes('reduced-motion') ? motion : phone,
+    matchMedia: (query: string) => query.includes('reduced-motion') ? motion : query.includes('orientation') ? upright : phone,
     IntersectionObserver: class {
       constructor(private callback: IntersectionObserverCallback) {}
       observe(target: Element) {
-        intersect = (isIntersecting) => this.callback(
-          [{ target, isIntersecting } as IntersectionObserverEntry], this as unknown as IntersectionObserver,
+        intersect = (isIntersecting, intersectionRatio) => this.callback(
+          [{ target, isIntersecting, intersectionRatio } as IntersectionObserverEntry], this as unknown as IntersectionObserver,
         );
       }
     },
@@ -71,7 +72,9 @@ function gallery(narrow = false, reduced = false) {
   return {
     doc, buttons, dialog, links, key, swipe, touch, blue, load, running, background,
     phoneViews: root.querySelector<HTMLElement>('[role="group"][aria-label="Mobile screenshots"]')!,
-    visible: (visible: boolean) => intersect(visible),
+    visible: (visible: boolean, ratio = 1) => intersect(visible, ratio),
+    portrait: (matches: boolean) => change(upright, matches),
+    hint: () => root.querySelector<HTMLElement>('figure:not([hidden]) [data-rotate]:not([hidden])'),
     resize: (narrow: boolean) => change(phone, narrow),
     reduce: (reduced: boolean) => change(motion, reduced),
     time: (ms: number) => { elapsed = ms; },
@@ -88,7 +91,7 @@ describe('Workspace photography (REQ-LANDING-001)', () => {
     for (const [i, photo] of photos.entries()) {
       expect(photo.hidden).toBe(false);
       expect(photo.querySelector('figcaption')?.textContent?.trim()).toBeTruthy();
-      if (views[i] === 'Browser IDE') {
+      if (views[i] === 'VS Code') {
         expect(photo.querySelector('.ce-workbench')).not.toBeNull();
         continue;
       }
@@ -136,6 +139,78 @@ describe('Workspace photography (REQ-LANDING-001)', () => {
       expect(link.href).toBe(base.src);
       swipe(-150);
     }
+  });
+
+  it('shuffles only PHONE twice on a visible portrait phone and clears the hint', ({ onTestFinished }) => {
+    vi.useFakeTimers();
+    onTestFinished(() => { vi.useRealTimers(); });
+    const { visible, hint, links } = gallery(true, false, true);
+    visible(true, 0.1);
+    expect(hint()).toBeNull();
+    visible(true);
+    const label = hint()!;
+    expect(label.getAttribute('aria-hidden')).toBe('true');
+    expect(links()[0].getAttribute('aria-label')).toContain('Enlarge Vibe Mode');
+    let shuffling = false;
+    let passes = 0;
+    for (let i = 0; i < 65 && hint(); i++) {
+      expect(label.firstElementChild?.textContent).toBe('ROTATE');
+      const word = label.lastElementChild!.textContent!;
+      expect([...word].sort()).toEqual([...'PHONE'].sort());
+      if (word === 'PHONE' && shuffling) passes++;
+      shuffling = word !== 'PHONE';
+      vi.advanceTimersByTime(50);
+    }
+    expect(passes).toBe(2);
+    expect(hint()).toBeNull();
+    visible(false);
+    visible(true);
+    expect(hint()).toBeNull();
+  });
+
+  it('dismisses the hint on rotation, reduced motion and zoom and skips portrait shots and the IDE', () => {
+    const { visible, hint, portrait, reduce, links, dialog, buttons, swipe } = gallery(true);
+    visible(true);
+    expect(hint()).toBeNull();
+    portrait(true);
+    expect(hint()).not.toBeNull();
+    portrait(false);
+    expect(hint()).toBeNull();
+    reduce(true);
+    portrait(true);
+    buttons[1].click();
+    expect(hint()).toBeNull();
+    reduce(false);
+    expect(hint()).not.toBeNull();
+    links()[0].click();
+    expect(dialog.open).toBe(true);
+    expect(hint()).toBeNull();
+    dialog.close();
+    expect(hint()).toBeNull();
+    buttons[5].click();
+    for (const name of phones) {
+      expect(links()[0].getAttribute('aria-label')).toContain(name);
+      expect(hint()).toBeNull();
+      swipe(-160);
+    }
+    expect(buttons[6].getAttribute('aria-pressed')).toBe('true');
+    expect(hint()).toBeNull();
+  });
+
+  it('keeps only the visible view selected after tapping Vibe and swiping across the wrap', () => {
+    const { buttons, swipe, links } = gallery(true);
+    const selected = () => buttons.filter(button => button.getAttribute('aria-pressed') === 'true');
+    buttons[0].click();
+    swipe(160);
+    expect(links()).toHaveLength(0);
+    expect(selected()).toEqual([buttons[6]]);
+    swipe(160);
+    expect(links()[0].getAttribute('aria-label')).toContain('Storage Browser');
+    expect(selected()).toEqual([buttons[5]]);
+    swipe(-160);
+    swipe(-160);
+    expect(links()[0].getAttribute('aria-label')).toContain('Vibe Mode');
+    expect(selected()).toEqual([buttons[0]]);
   });
 
   it('moves between shots by button and keyboard, wrapping without losing focus', () => {

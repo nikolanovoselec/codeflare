@@ -1434,26 +1434,6 @@ svg {
 }
 
 /* --------------------------------------------------------------------------
-   Agent chips
-   -------------------------------------------------------------------------- */
-.agent-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.6rem;
-  margin-top: 1.75rem;
-}
-
-.agent-chips span {
-  font-family: var(--font-mono);
-  font-size: var(--fs-mono-ui);
-  padding: 0.4rem 0.8rem;
-  border: 1px solid var(--border-default);
-  border-radius: 999px;
-  color: var(--text-secondary);
-  background: var(--bg-surface);
-}
-
-/* --------------------------------------------------------------------------
    FAQ accordion
    -------------------------------------------------------------------------- */
 .faq {
@@ -2349,7 +2329,6 @@ svg {
    panels stay near-opaque for prose AA; the showcase artifacts lean glassier and
    carry the backdrop blur. Stat tiles and form inputs keep solid
    fills — their muted small labels / input text need full opaque contrast. */
-.flare-on .agent-chips span,
 .flare-on .contact-form {
   background: var(--glass-panel);
 }
@@ -2418,7 +2397,7 @@ svg {
    Sub-section heads + folded substations (SectionHead substation). Moved here
    from the page-scoped <style> when the page was componentized: these selectors
    cross component boundaries (a SectionHead substation following a Terminal /
-   FeatureGrid / agent-chips), so they must be global, not scoped to a component.
+   FeatureGrid), so they must be global, not scoped to a component.
    -------------------------------------------------------------------------- */
 /* Sub-content folded into the section above it (tenancy under cost, runs-everywhere under platform, trusted under proof):
    separated by space alone, never a rule, so it reads as the same section

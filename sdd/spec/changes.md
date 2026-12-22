@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-22
 
+- REQ-LANDING-001 AC1 and AC8 and REQ-LANDING-007 AC1: Remove the Platform agent list and rename the last Workspace tab to VS Code. Underline only the selected view after swipes. Briefly suggest rotating a portrait phone on landscape screenshots.
+
 - REQ-LANDING-001 AC8 and REQ-LANDING-007 AC1: Show Code before Anatomy and Browser IDE last. Sweep one diagonal across the three phone screenshots while preserving individual zoom.
 
 - REQ-LANDING-001 AC3: Align section headings and introduce tenancy between the ledger and cost categories.

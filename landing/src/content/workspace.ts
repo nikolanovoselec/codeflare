@@ -79,7 +79,7 @@ export const WORKSPACE = {
       caption: 'Continue the conversation, check dependencies and browse your files from your phone.',
     },
     {
-      name: 'Browser IDE',
+      name: 'VS Code',
       shots: [],
       caption: 'Open VS Code in the same session.',
     },
