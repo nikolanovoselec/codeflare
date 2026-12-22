@@ -4,6 +4,8 @@ import { cloudflareTest } from '@cloudflare/vitest-plugin';
 import { NODE_SUITE_FILES } from './vitest.node-suite.mjs';
 import { loadWorkerSeed } from './scripts/ci/load-worker-seed.mjs';
 
+const workersShard = process.env.NAME?.startsWith('backend-shard-');
+
 export const CLOUDFLARE_TEST_OPTIONS = {
   /**
    * Workers pool mock hoisting (TQ-ST3):
@@ -17,6 +19,9 @@ export const CLOUDFLARE_TEST_OPTIONS = {
    */
   miniflare: {
     bindings: { LOG_LEVEL: 'silent' },
+    ...(workersShard && {
+      modulesRules: [{ type: 'ESModule' as const, include: ['**/src/lib/*.worker-seed.mjs'], fallthrough: true }],
+    }),
     compatibilityFlags: [
       'enable_nodejs_tty_module',
       'enable_nodejs_fs_module',
@@ -37,10 +42,10 @@ export const CLOUDFLARE_TEST_OPTIONS = {
 
 export default defineConfig({
   plugins: [
-    process.env.NAME?.startsWith('backend-shard-') && {
+    workersShard && {
       name: 'compact-worker-seed',
       enforce: 'pre',
-      load: loadWorkerSeed,
+      load: (id: string) => loadWorkerSeed(id),
     },
     cloudflareTest(CLOUDFLARE_TEST_OPTIONS),
   ],

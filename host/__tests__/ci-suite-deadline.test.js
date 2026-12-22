@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
@@ -20,12 +20,45 @@ describe('REQ-OPS-045: Workers module transport', () => {
     const { loadWorkerSeed } = await import('../../scripts/ci/load-worker-seed.mjs');
     const seed = join(ROOT, 'src/lib/agent-seed.generated.ts');
     assert.equal(loadWorkerSeed(join(dir, 'agent-seed.generated.ts')), undefined);
-    const code = loadWorkerSeed(seed);
-    assert.ok(Buffer.byteLength(code) < readFileSync(seed).length);
+    const code = loadWorkerSeed(seed, dir);
+    const payload = readdirSync(dir).find(name => name.endsWith('.mjs'));
+    assert.ok(payload, 'the compressed data must travel outside the repeated Vitest module');
+    assert.ok(Buffer.byteLength(code) + readFileSync(join(dir, payload)).length < readFileSync(seed).length);
     const copy = join(dir, 'transport.mts');
     writeFileSync(copy, code);
     const fingerprint = async path => createHash('sha256').update(JSON.stringify(await import(pathToFileURL(path).href))).digest('hex');
     assert.equal(await fingerprint(copy), await fingerprint(seed));
+  });
+});
+
+describe('REQ-OPS-023 AC3: sparse summary checkout', () => {
+  it('requires committed tests even when absent from disk and ignores untracked files', async t => {
+    const { NODE_SUITE_FILES } = await import('../../vitest.node-suite.mjs');
+    const cwd = mkdtempSync(join(tmpdir(), 'suite-tree-'));
+    t.after(() => rmSync(cwd, { recursive: true, force: true }));
+    const git = (...args) => execFileSync('git', args, { cwd, stdio: 'pipe' });
+    git('init', '-q');
+    const absent = 'src/nested/a test.test.ts';
+    for (const file of [...NODE_SUITE_FILES, absent]) {
+      mkdirSync(dirname(join(cwd, file)), { recursive: true });
+      writeFileSync(join(cwd, file), '');
+    }
+    git('add', 'src');
+    git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'fixture');
+    rmSync(join(cwd, absent));
+    writeFileSync(join(cwd, 'src/untracked.test.ts'), '');
+    const reports = join(cwd, 'reports');
+    mkdirSync(join(reports, 'backend-shard-1'), { recursive: true });
+    const check = files => {
+      writeFileSync(join(reports, 'backend-shard-1/report.json'), JSON.stringify({ testResults: files.map(name => ({ name })) }));
+      return spawnSync(process.execPath, [join(ROOT, 'scripts/ci/check-suite-completeness.mjs'), reports,
+        JSON.stringify({ backend: 'success', frontend: 'skipped', landing: 'skipped', 'browser-ide': 'skipped' }), '--git-tree'], { cwd, encoding: 'utf8' });
+    };
+    const missing = check(NODE_SUITE_FILES);
+    assert.equal(missing.status, 1);
+    assert.ok(missing.stderr.includes(absent), missing.stderr);
+    const complete = check([...NODE_SUITE_FILES, absent]);
+    assert.equal(complete.status, 0, complete.stderr);
   });
 });
 

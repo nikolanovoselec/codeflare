@@ -2053,14 +2053,9 @@ jobs:
         if: always()
         with:
           persist-credentials: false
-          # Keep every suite root from scripts/ci/suites.mjs intact. Cone mode
-          # also includes root files such as vitest.node-suite.mjs.
-          sparse-checkout: |
-            scripts/ci
-            src
-            web-ui/src/__tests__
-            landing/src
-            openvscode
+          # Reconcile paths from HEAD without downloading the test fixtures.
+          # Cone mode also includes the root vitest.node-suite.mjs inventory.
+          sparse-checkout: scripts/ci
 
       - name: Aggregate lane results
         env:
@@ -2122,7 +2117,7 @@ jobs:
              "frontend":"${{ needs.frontend-tests.result }}",
              "landing":"${{ needs.landing-tests.result }}",
              "browser-ide":"${{ needs.browser-ide.result }}"}
-        run: node scripts/ci/check-suite-completeness.mjs /tmp/test-artifacts "$LANES"
+        run: node scripts/ci/check-suite-completeness.mjs /tmp/test-artifacts "$LANES" --git-tree
 
       - name: Write exact tested-tree receipt
         env:
