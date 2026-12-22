@@ -50,7 +50,16 @@ function lifecycle(f, queueLaunch = false) {
   const emit = (n, e = {}) => {for(const handler of handlers.get(n)||[])handler(e,f.ctx);};
   const append = row => { const e = { id: `native-${f.rows.length}`, parentId: f.rows.at(-1).id, ...row }; f.rows.push(e); fs.appendFileSync(f.file, jsonl([e])); };
   emit('session_start');
-  const due = () => {for(let n=0;n<21;n++){const prompt='Cadence user '+f.rows.length;append({type:'message',message:{role:'user',content:prompt}});emit('before_agent_start',{prompt});}};
+  const due = () => {
+    // Keep the initial capture and the full 21-prompt history. Reconcile the
+    // intervening persisted prompts at the last start instead of rereading
+    // the 50 MB transcript for each setup row.
+    for (let n = 0; n < 21; n++) {
+      const prompt = 'Cadence user ' + f.rows.length;
+      append({ type: 'message', message: { role: 'user', content: prompt } });
+      if (n === 0 || n === 20) emit('before_agent_start', { prompt });
+    }
+  };
   const launch = () => sent.filter(m => m.customType === 'background-extraction-launch').flatMap(m=>m.details.items).filter(i=>i.jobType==='transcript-trim').at(-1);
   const call = item => {const id='call-'+f.rows.length;calls.set(item.requestId,id);append({ type: 'message', message: { role: 'assistant', content: [{ type: 'toolCall', id, name: 'subagent', arguments: item.request }] } });};
   const done = (item, status = 'Done') => append({ type: 'custom_message', customType: 'subagent-notification', content: `<tool-use-id>${calls.get(item.requestId)||item.requestId}</tool-use-id><status>${status}</status>` });
