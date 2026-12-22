@@ -591,33 +591,69 @@ async function verifyRows() {
       await setOpen(closed, true);
       if (closed.querySelector('.image-output-sources').open) throw Error('Returning to saved history reopened collapsed Sources');
 
-      // Live events default to open. A saved ID and an older output must
-      // not undo an explicit collapse or mount the hidden previews.
-      view.sessionId = 'collapsed-live-' + width;
-      view.messageStart = 1;
-      view.hasMore = true;
-      view.messages = [image, image];
-      await view.updateComplete;
-      const livePair = chat.querySelector('details.event-group.live');
-      await setOpen(livePair.querySelector('.image-output-sources'), true);
-      await setOpen(livePair, false);
-      view.messages = [{ ...image, entryId: 'live-first' }, { ...image, entryId: 'live-second' }];
-      await view.updateComplete;
-      view.messageStart = 0;
-      view.hasMore = false;
-      view.messages = [olderRows[0], ...view.messages];
-      await view.updateComplete;
-      const assertCollapsed = () => {
-        const liveGroup = chat.querySelector('details.event-group.live');
-        if (liveGroup.open || liveGroup.querySelector('pi-web-transcript-image')) {
-          throw Error('A saved Live events collapse was lost at ' + width);
+      // On return only the latest page is available. The same saved IDs
+      // in a different session must not inherit either disclosure choice.
+      const latest = [{ ...image, entryId: 'live-first' }, { ...image, entryId: 'live-second' }];
+      const full = [olderRows[0], ...latest];
+      const livePage = async (session, messages) => {
+        view.sessionId = session;
+        view.messageStart = Math.max(0, full.length - messages.length);
+        view.hasMore = view.messageStart > 0;
+        view.messages = structuredClone(messages);
+        await view.updateComplete;
+        return chat.querySelector('details.event-group.live');
+      };
+      const checkLive = (liveGroup, open, sourcesOpen) => {
+        if (liveGroup.open !== open || (!open && liveGroup.querySelector('pi-web-transcript-image'))) {
+          throw Error('Wrong Live events visibility for ' + view.sessionId + ' at start ' + view.messageStart);
+        }
+        if (open && liveGroup.querySelector('.image-output-sources')?.open !== sourcesOpen) {
+          throw Error('Wrong Sources choice for ' + view.sessionId + ' at start ' + view.messageStart);
         }
       };
-      assertCollapsed();
-      const returnedLive = await reopen();
-      assertCollapsed();
-      await setOpen(returnedLive, true);
-      if (!returnedLive.querySelector('.image-output-sources').open) throw Error('Saving live outputs lost the Sources choice');
+      for (const remember of [false, true]) {
+        const session = 'live-' + remember + '-' + width;
+        const other = 'other-' + session;
+        view.behaviors = { ...view.behaviors, rememberDisclosures: remember };
+        const pair = await livePage(session, [image, image]);
+        await setOpen(pair.querySelector('.image-output-sources'), true);
+        await setOpen(pair, false);
+        checkLive(await livePage(session, latest), false);
+        const paged = await livePage(session, full);
+        checkLive(paged, false);
+        await setOpen(paged, true);
+        checkLive(paged, true, true);
+        await setOpen(paged, false);
+
+        checkLive(await livePage(other, full), true, false);
+        const returned = await livePage(session, latest);
+        checkLive(returned, !remember, false);
+        if (!remember) {
+          checkLive(await livePage(session, full), true, false);
+          view.behaviors = { ...view.behaviors, rememberDisclosures: true };
+          checkLive(await livePage(other, full), true, false);
+          checkLive(await livePage(session, latest), true, false);
+          checkLive(await livePage(session, full), true, false);
+          continue;
+        }
+        await frame();
+        checkLive(returned, false);
+        await setOpen(returned, true);
+        checkLive(returned, true, true);
+        await setOpen(returned, false);
+        checkLive(await livePage(session, full), false);
+        // A pending output is not part of the saved page on return.
+        checkLive(await livePage(session, [...full, image]), false);
+        checkLive(await livePage(other, full), true, false);
+        const reloaded = await livePage(session, full);
+        checkLive(reloaded, false);
+        await setOpen(reloaded, true);
+        checkLive(reloaded, true, true);
+        await setOpen(reloaded.querySelector('.image-output-sources'), false);
+        checkLive(await livePage(other, latest), true, false);
+        checkLive(await livePage(session, latest), true, false);
+        checkLive(await livePage(session, full), true, false);
+      }
     } finally {
       stop?.(); spacing?.(); view.remove();
       document.documentElement.removeAttribute('data-codeflare-events-hidden');

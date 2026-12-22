@@ -2922,7 +2922,11 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 5. Prepends preserve mounted conversation images and visible inspection thumbnails without reloading, even when a page extends an open Events group or record and displayed row counts differ. Visible inspection thumbnails also stay mounted when their output receives its saved identity. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebToolImages --> <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::observeHistoryPosition --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyLiveHistory) -->
 6. Hidden activity never appears between updates. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::[data-codeflare-events-hidden] --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyLiveHistory) -->
 
-**Constraints:** Embedded Vibe at a fixed viewport, subject to gestures and scroll limits. Preserve expanded Events content, order and disclosure behavior.
+**Constraints:**
+
+- Embedded Vibe at a fixed viewport, subject to gestures and scroll limits.
+- Preserve expanded Events content, order and disclosure behavior.
+- Keep Events and Sources choices within their session across saves and paging, restoring them on return only when disclosure memory is enabled.
 
 **Priority:** P2
 

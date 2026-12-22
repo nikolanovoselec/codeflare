@@ -100,6 +100,11 @@ function patchPiWebToolImages(source) {
   // Ordinary event rows use projected indices because parallel calls can
   // share an entry ID. Galleries use a separate key space and per-part keys.
   const groups = `function codeflareSourcesKey(e,i){return ${sourcesKey}}
+  // The newest saved inspection survives both a prepend and a return to
+  // the latest page. A pending output must not take its remembered choice.
+  function codeflareInspectionBoundary(outputs){
+    return outputs.findLast(row=>row.message.entryId)??outputs.at(-1);
+  }
   function codeflareActivity(view,groups){
     if(!location.pathname.startsWith('/api/pi-web/'))return groups;
     const session=Jl(view.machineId,view.sessionId);
@@ -110,12 +115,10 @@ function patchPiWebToolImages(source) {
       slot:row.index+(view.codeflareSlotOffset??0),identity:oC(row.message)
     })));
     images.forEach((row,i)=>{row.mediaKey=keys[i]});
-    // Render keys survive a save or prepend, but a fresh session only
-    // knows the stock disclosure keys for the current, saved boundaries.
     const disclosures=new Map();
-    const remember=(id,key,defaultOpen=false)=>{
+    const remember=(id,key,defaultOpen=false,initial)=>{
       disclosures.set(id,key);
-      const old=previous?.disclosures.get(id);
+      const old=previous?.disclosures.get(id)??initial;
       if(old===void 0||old===key)return;
       if(view.behaviors.rememberDisclosures){
         const open=view.isDisclosureOpen(old,defaultOpen);
@@ -141,14 +144,18 @@ function patchPiWebToolImages(source) {
       const last=group.messages.at(-1);
       if(last.kind==='tool-image')remember('end:'+last.mediaKey,view.groupDisclosureKey(group,false));
       if(group===groups.at(-1)){
-        const live=origin('live:',group.messages.filter(row=>row.kind==='tool-image'));
-        remember('live:'+live.mediaKey,view.groupDisclosureKey(group,true),!view.quietMode);
+        const outputs=group.messages.filter(row=>row.kind==='tool-image');
+        const live=origin('live:',outputs);
+        // A running tool may already be collapsed before its first image.
+        const initial=view.groupDisclosureKey(group,true);
+        group.liveImage=codeflareInspectionBoundary(outputs);
+        remember('live:'+live.mediaKey,view.groupDisclosureKey(group,true),!view.quietMode,initial);
       }
       for(const row of group.activity){
         if(row.kind!=='tool-images')continue;
         const first=origin('image:',row.outputs);
         row.mediaKey='gallery:'+first.mediaKey;
-        remember(row.mediaKey,codeflareSourcesKey(view,row.outputs[0]));
+        remember(row.mediaKey,codeflareSourcesKey(view,codeflareInspectionBoundary(row.outputs)));
       }
     }
     view.codeflareActivity={session,origins,imageKeys,disclosures};
@@ -168,7 +175,8 @@ function patchPiWebToolImages(source) {
         const renderRows=render=>activity?c2(activity,row=>row.kind==='tool-images'?row.mediaKey:row.index,render):t.map(render);`],
     [render, 'renderRows(({message:t,index:i,kind,outputs},a)=>kind===`tool-images`?'
       + '(document.documentElement.matches(`html[data-codeflare-vibe-events]:not([data-codeflare-events-hidden])`)?z7(e,{outputs},r):c):l`'],
-    ['a=' + sourcesKey, 'a=codeflareSourcesKey(e,i)'],
+    ['aC(e.startIndex,e.messages[0]?.message)', 'aC(e.liveImage?.index??e.startIndex,(e.liveImage??e.messages[0])?.message)'],
+    ['a=' + sourcesKey, 'a=codeflareSourcesKey(e,i.mediaKey===void 0?i:codeflareInspectionBoundary(r))'],
     ['[{part:r,output:t,anchor:n>0', '[{part:r,output:t,partIndex:i,anchor:n>0'],
     ['d.map((t,n)=>l`\n            <pi-web-transcript-image',
       '(i.mediaKey===void 0?d.map.bind(d):render=>c2(d,item=>JSON.stringify([item.output.mediaKey,item.partIndex]),render))((t,n)=>l`\n            <pi-web-transcript-image'],
