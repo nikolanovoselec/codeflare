@@ -49,6 +49,7 @@ export default function diskPressure(pi: ExtensionAPI) {
     const sessions = file ? dirname(file) : ctx.sessionManager.getSessionDir();
     const paths: [string, string][] = [['workspace', ctx.cwd], ['temp', tmpdir()]];
     if (sessions) paths.push(['session', sessions]);
+    let lastPressure: (string | undefined)[] = [];
     let stopped = false, sampling = false, alerted = false, warned = false;
 
     async function check() {
@@ -58,7 +59,9 @@ export default function diskPressure(pi: ExtensionAPI) {
         const results = await Promise.all(paths.map(sample));
         if (stopped) return;
         if (results.every(result => result?.recovered)) alerted = warned = false;
-        const pressure = results.map(result => result?.pressure).filter(Boolean);
+        // A failed read can preserve that location's existing warning, not start one.
+        lastPressure = results.map((result, i) => alerted && !result ? lastPressure[i] : result?.pressure);
+        const pressure = lastPressure.filter(Boolean);
         if (!pressure.length) {
           current = undefined;
           return;

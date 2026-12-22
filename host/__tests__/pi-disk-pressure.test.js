@@ -172,11 +172,18 @@ test('REQ-AGENT-342: context recovery never leaks a retired warning into a child
   const f = fixture(t);
   const summary = [{ role: 'compactionSummary', summary: 'Earlier turns' }];
   f.readings.set(cwd, { ...healthy, bavail: 20n });
+  f.readings.set(sessions, { ...healthy, ffree: 42n });
   await f.start();
   const retained = [{ role: 'custom', ...f.messages[0] }, ...summary];
   assert.deepEqual(f.context(retained), retained);
   assert.match(f.context(summary).find(m => m.role === 'custom')?.content ?? '', /20 MiB available/);
   f.readings.set(cwd, { ...healthy, bavail: 70n });
+  f.readings.set(sessions, new Error('private'));
+  await f.tick();
+  const remaining = f.context(summary).find(m => m.role === 'custom')?.content ?? '';
+  assert.match(remaining, /session.*42 inodes free/);
+  assert.doesNotMatch(remaining, /workspace|private/);
+  f.readings.delete(sessions);
   await f.tick();
   assert.deepEqual(f.context(summary), summary);
   f.readings.set(cwd, { ...healthy, bavail: 8n });
@@ -216,7 +223,11 @@ test('REQ-AGENT-342: idle and active disk warnings reach Pi requests across comp
     if (ms === 30_000) tick = callback;
     return interval(callback, ms, ...args);
   });
-  t.mock.method(fs, 'statfs', async path => path === home ? { ...healthy, bavail: available } : healthy);
+  t.mock.method(fs, 'statfs', async path => {
+    if (path !== home) return healthy;
+    if (available === undefined) throw new Error('workspace unavailable');
+    return { ...healthy, bavail: available };
+  });
   const loader = new sdk.DefaultResourceLoader({ cwd: home, agentDir, settingsManager, noExtensions: true,
     noSkills: true, noThemes: true, noPromptTemplates: true, noContextFiles: true,
     extensionFactories: [diskPressure, pi => {
@@ -252,7 +263,9 @@ test('REQ-AGENT-342: idle and active disk warnings reach Pi requests across comp
   await tick();
   await session.prompt('After compaction');
   await session.compact();
-  await session.prompt('After a second compaction');
+  available = undefined;
+  await tick();
+  await session.prompt('After a second compaction and a failed workspace reading');
   assert.equal(alerts().length, 1);
   available = 100n;
   await tick();
