@@ -1563,14 +1563,35 @@ CI/CD pipeline, testing strategy, deployment workflow, container sizing, and cos
 
 1. An unchanged, valid external tool archive is reused without a network download. <!-- @impl: .github/workflows/test.yml::workflow-audit --> <!-- @impl: .github/workflows/test.yml::host-tests --> <!-- @test: host/__tests__/ci-workflow-hardening.test.js (REQ-OPS-045 AC5: downloads a missing archive once and reuses the valid archive) --> <!-- @impl: scripts/ci/verified_archive.py::read_archive --> <!-- @test: host/__tests__/ci-suite-deadline.test.js (reuses verified bytes offline and refuses damaged, oversized or mismatched archives) -->
 2. A corrupted or mismatched restored external tool archive is rejected before extraction or execution. <!-- @impl: .github/workflows/test.yml::workflow-audit --> <!-- @impl: .github/workflows/test.yml::host-tests --> <!-- @test: host/__tests__/ci-workflow-hardening.test.js (REQ-OPS-045 AC6: rejects a corrupted restored archive before extraction or execution) --> <!-- @impl: scripts/ci/verified_archive.py::locked_package --> <!-- @test: host/__tests__/ci-suite-deadline.test.js (checks npm archive integrity and exact manifest agreement even on cache hits) -->
-3. Schedule cache cleanup every 30 minutes. <!-- @impl: .github/workflows/cleanup-pr-caches.yml::cleanup --> <!-- @test: host/__tests__/ci-workflow-hardening.test.js (restricts cache cleanup to the default-branch schedule) -->
-4. Reclaim closed PR merge caches and superseded dependency, pinned tool, Trivy database and sandbox repository versions on `main` and `develop`. Preserve current versions, open PRs and unrecognized branch caches. <!-- @impl: scripts/ci/cleanup-pr-caches.py::obsolete_ids --> <!-- @test: host/__tests__/ci-suite-deadline.test.js (removes closed PR caches and superseded versions across pages without touching current caches) -->
 
 **Constraints:** None.
 
 **Priority:** P1
 
 **Dependencies:** [REQ-OPS-003](#req-ops-003-pr-checks-run-lint-test-typecheck-and-security-audit), [REQ-OPS-022](#req-ops-022-coverage-threshold-gate-fails-closed-on-missing-evidence)
+
+**Verification:** Automated: [ci-workflow-hardening.test.js](../../host/__tests__/ci-workflow-hardening.test.js), [ci-suite-deadline.test.js](../../host/__tests__/ci-suite-deadline.test.js)
+
+**Status:** Implemented
+
+---
+
+### REQ-OPS-179: Scheduled cache reclamation
+
+**Intent:** Maintainers reclaim obsolete Actions caches regularly without removing active or unrecognized branch caches.
+
+**Applies To:** Maintainer
+
+**Acceptance Criteria:**
+
+1. Schedule cache cleanup every 30 minutes. <!-- @impl: .github/workflows/cleanup-pr-caches.yml::schedule = cron: '17,47 * * * *' --> <!-- @test: host/__tests__/ci-workflow-hardening.test.js (restricts cache cleanup to the default-branch schedule) -->
+2. Reclaim closed PR merge caches and superseded dependency, pinned tool, Trivy database and sandbox repository versions on `main` and `develop`. Preserve current versions, open PRs and unrecognized branch caches. <!-- @impl: scripts/ci/cleanup-pr-caches.py::obsolete_ids --> <!-- @test: host/__tests__/ci-suite-deadline.test.js (removes closed PR caches and superseded versions across pages without touching current caches) -->
+
+**Constraints:** None.
+
+**Priority:** P1
+
+**Dependencies:** None.
 
 **Verification:** Automated: [ci-workflow-hardening.test.js](../../host/__tests__/ci-workflow-hardening.test.js), [ci-suite-deadline.test.js](../../host/__tests__/ci-suite-deadline.test.js)
 

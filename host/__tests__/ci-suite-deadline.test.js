@@ -60,7 +60,7 @@ print(read_archive('${pathToFileURL(source).href}', '${digest}', ${limit}).decod
   });
 });
 
-describe('REQ-OPS-165: scheduled cache reclamation', () => {
+describe('REQ-OPS-179: scheduled cache reclamation', () => {
   it('removes closed PR caches and superseded versions across pages without touching current caches', t => {
     const dir = mkdtempSync(join(tmpdir(), 'pr-cache-cleanup-'));
     t.after(() => rmSync(dir, { recursive: true, force: true }));

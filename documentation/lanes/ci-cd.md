@@ -259,7 +259,7 @@ Workflow audit and the Chrome SDK check verify individual npm archives against t
 
 Pi prompt and Pi Web cache npm downloads by lockfile, not patched installs. Graphify caches pip downloads by its compatibility fixture. Each job still installs and verifies its inputs. <!-- @impl: .github/actions/prepare-pi-web/action.yml::runs --> <!-- @impl: .github/workflows/test.yml::pi-prompt --> <!-- @impl: .github/workflows/test.yml::host-tests -->
 
-[Scheduled cleanup (REQ-OPS-165 AC4)](../../sdd/spec/operations.md#req-ops-165-cached-external-tool-integrity-and-reuse) preserves all dependency or tool versions for a branch and platform if none matches the branch inputs. A failed input lookup stops cleanup before deletion. <!-- @impl: scripts/ci/cleanup-pr-caches.py::obsolete_ids -->
+[Scheduled cleanup (REQ-OPS-179 AC2)](../../sdd/spec/operations.md#req-ops-179-scheduled-cache-reclamation) preserves all dependency or tool versions for a branch and platform if none matches the branch inputs. A failed input lookup stops cleanup before deletion. <!-- @impl: scripts/ci/cleanup-pr-caches.py::obsolete_ids -->
 
 Cleanup keeps the latest Trivy database day and sandbox week per branch and platform. It never targets open PRs or unknown branch keys. <!-- @impl: scripts/ci/cleanup-pr-caches.py::obsolete_ids -->
 

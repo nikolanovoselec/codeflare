@@ -235,6 +235,7 @@ describe('REQ-OPS-003 AC6: Browser IDE extension suite ownership', () => {
         },
       },
       {
+        name: expect.any(String),
         uses: expect.stringMatching(/^actions\/cache@[0-9a-f]{40}$/),
         with: { path: '${{ runner.temp }}/impeccable-source', key: expect.stringContaining('impeccable-source-') },
       },

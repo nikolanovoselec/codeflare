@@ -257,7 +257,7 @@ describe('PR lane selection', () => {
   });
 });
 
-describe('REQ-OPS-165: scheduled cache reclamation', () => {
+describe('REQ-OPS-179: scheduled cache reclamation', () => {
   it('restricts cache cleanup to the default-branch schedule', () => {
     const cleanup = load('cleanup-pr-caches.yml');
     assert.deepEqual(cleanup.on, { schedule: [{ cron: '17,47 * * * *' }] });

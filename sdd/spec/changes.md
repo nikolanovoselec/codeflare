@@ -6,7 +6,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-22
 
-- REQ-OPS-165 AC3–4: Reclaim closed PR merge caches and superseded versions on `main` and `develop` every 30 minutes, preserving current and open PR caches.
+- REQ-OPS-179: Reclaim closed PR merge caches and superseded versions on `main` and `develop` every 30 minutes, preserving current and open PR caches.
 
 - REQ-GITHUB-323: Keep GitHub Browser sizes right-aligned without a fixed column, leaving more room for repository names.
 
