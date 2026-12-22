@@ -595,9 +595,9 @@ async function verifyRows() {
       // in a different session must not inherit either disclosure choice.
       const latest = [{ ...image, entryId: 'live-first' }, { ...image, entryId: 'live-second' }];
       const full = [olderRows[0], ...latest];
-      const livePage = async (session, messages) => {
+      const livePage = async (session, messages, start = Math.max(0, full.length - messages.length)) => {
         view.sessionId = session;
-        view.messageStart = Math.max(0, full.length - messages.length);
+        view.messageStart = start;
         view.hasMore = view.messageStart > 0;
         view.messages = structuredClone(messages);
         await view.updateComplete;
@@ -611,6 +611,19 @@ async function verifyRows() {
           throw Error('Wrong Sources choice for ' + view.sessionId + ' at start ' + view.messageStart);
         }
       };
+      // The first pending inspection may disappear on session return.
+      // Its saved result can arrive directly, without replaying that slot.
+      const pendingSession = 'first-pending-' + width;
+      const savedTool = { ...tool, entryId: 'saved-read' };
+      await setOpen(await livePage(pendingSession, [savedTool], 1), false);
+      checkLive(await livePage(pendingSession, [savedTool, image], 1), false);
+      checkLive(await livePage(pendingSession, [olderRows[2], savedTool, image], 0), false);
+      await livePage('away-' + width, [savedTool], 0);
+      checkLive(await livePage(pendingSession, [savedTool], 1), false);
+      checkLive(await livePage(pendingSession, [savedTool, latest[0]], 1), false);
+      await livePage('away-' + width, [savedTool], 0);
+      checkLive(await livePage(pendingSession, [latest[0]], 2), false);
+
       for (const remember of [false, true]) {
         const session = 'live-' + remember + '-' + width;
         const other = 'other-' + session;

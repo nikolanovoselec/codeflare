@@ -102,8 +102,10 @@ function patchPiWebToolImages(source) {
   const groups = `function codeflareSourcesKey(e,i){return ${sourcesKey}}
   // The newest saved inspection survives both a prepend and a return to
   // the latest page. A pending output must not take its remembered choice.
-  function codeflareInspectionBoundary(outputs){
-    return outputs.findLast(row=>row.message.entryId)??outputs.at(-1);
+  function codeflareInspectionBoundary(outputs,groupStart){
+    const saved=outputs.findLast(row=>row.message.entryId);
+    if(groupStart?.message.entryId&&(!saved||saved.index<groupStart.index))return groupStart;
+    return saved??outputs.at(-1);
   }
   function codeflareActivity(view,groups){
     if(!location.pathname.startsWith('/api/pi-web/'))return groups;
@@ -146,9 +148,10 @@ function patchPiWebToolImages(source) {
       if(group===groups.at(-1)){
         const outputs=group.messages.filter(row=>row.kind==='tool-image');
         const live=origin('live:',outputs);
-        // A running tool may already be collapsed before its first image.
+        // Neither a pending inspection nor prepended history should take
+        // the saved tool's key before its first inspection is saved.
         const initial=view.groupDisclosureKey(group,true);
-        group.liveImage=codeflareInspectionBoundary(outputs);
+        group.liveImage=codeflareInspectionBoundary(outputs,group.renderOrigin);
         remember('live:'+live.mediaKey,view.groupDisclosureKey(group,true),!view.quietMode,initial);
       }
       for(const row of group.activity){
