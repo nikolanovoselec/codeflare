@@ -187,3 +187,40 @@ test('REQ-AGENT-323 AC5: prepend retains the current prompt and partial reply ou
   merge.call(view, null, { messagePageStart: 9, messagePageEnd: 10, messages: ['different range'] });
   assert.deepEqual(Array.from(result.messages), ['different range']);
 });
+
+test('REQ-AGENT-298 AC2: saving a reply during tool activity never paints its Markdown source', async () => {
+  const { clientFragment } = await import('../__fixtures__/pi-web-patches.mjs');
+  // Exercise the first paint, before the stock visibility queue can enhance it.
+  const location = new URL('https://example.test/api/pi-web/chat/');
+  const Text = clientFragment(`(class {
+    willUpdate(e){(this.replacing=e.has(\`intentKey\`),this.preserveDeferredLayout=this.content===void 0||this.replacing||!e.has(\`text\`))}connectedCallback(){}
+    closest(selector){return selector.includes(this.role)}
+    formatMarkdown(){this.phase='preview';if(this.content===undefined)this.showMarkdown()}
+    showMarkdown(){this.content=this.text.replaceAll('**','');this.replacing=false}
+    paint(){return this.replacing ? this.text : this.content}
+  })`, { location });
+  for (const role of ['user', 'assistant']) {
+    const initial = Object.assign(new Text(), { role, displayedText: '', text: '**First frame**' });
+    initial.willUpdate(new Set(['intentKey', 'text']));
+    assert.equal(initial.paint(), 'First frame', 'first visible ' + role + ' message');
+    const part = Object.assign(new Text(), { role, displayedText: '**Saved** reply', text: '**Saved** reply', content: 'Saved reply' });
+    part.willUpdate(new Set(['intentKey']));
+    assert.equal(part.paint(), 'Saved reply', role);
+    if (role === 'assistant') {
+      // A stream can still have unenhanced trailing text at the save boundary.
+      part.text += ' ends **here**';
+      part.willUpdate(new Set(['intentKey', 'text']));
+      assert.equal(part.paint(), 'Saved reply ends here');
+    }
+    part.text = 'Different reply';
+    part.willUpdate(new Set(['intentKey', 'text']));
+    assert.equal(part.paint(), 'Different reply');
+  }
+  const event = Object.assign(new Text(), { role: 'system', displayedText: '', text: '**Deferred**' });
+  event.willUpdate(new Set(['intentKey', 'text']));
+  assert.equal(event.paint(), '**Deferred**');
+  location.pathname = '/';
+  const standalone = Object.assign(new Text(), { role: 'assistant', displayedText: '**Stock**', text: '**Stock**', content: 'Stock' });
+  standalone.willUpdate(new Set(['intentKey']));
+  assert.equal(standalone.paint(), '**Stock**');
+});

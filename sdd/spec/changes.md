@@ -46,6 +46,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 - REQ-STOR-264 AC3 and REQ-STOR-265 AC4: Show modification time before file size in Dashboard and in-session Storage. Show size alone when the time is unavailable.
 
+- REQ-AGENT-298 AC2 and REQ-AGENT-357 AC3: Keep formatted Vibe replies, the live edge and paused reading positions stable through tool updates and late image layout.
+
 ## 2026-12-21
 
 - REQ-TERM-052 AC3–4: Match Storage’s 50% black backdrop, including over Administration navigation. Share one shade across overlapping header menus and nested overlays.

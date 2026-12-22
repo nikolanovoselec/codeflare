@@ -1604,23 +1604,24 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 ### REQ-AGENT-298: Stable user messages during tool updates
 
-**Intent:** Keep displayed user text steady as new tool activity arrives.
+**Intent:** Keep formatted conversation text steady as new tool activity arrives.
 
 **Applies To:** User
 
 **Acceptance Criteria:**
 
 1. When a live update reconciles an already visible user message with its saved copy, unchanged text keeps its formatted layout as tool activity appears. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebUserText --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyUserMessageDoesNotFlashSource) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+2. Embedded Vibe shows formatted conversation text, not a frame of Markdown source, when a reply first appears, an earlier page changes its position or a snapshot assigns its saved identity. Text arriving with the saved copy still renders. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebUserText --> <!-- @test: host/__tests__/vibe-chat-history.test.js (REQ-AGENT-298 AC2: saving a reply during tool activity never paints its Markdown source) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyLiveHistory) -->
 
-**Constraints:** None.
+**Constraints:** Preserve deferred previews and standalone Pi Web behavior.
 
 **Priority:** P1
 
 **Dependencies:** None.
 
-**Verification:** Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
+**Verification:** Automated: [History](../../host/__tests__/vibe-chat-history.test.js), [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
 
-**Status:** Planned
+**Status:** Implemented
 
 ---
 
@@ -2905,7 +2906,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 ### REQ-AGENT-357: Vibe reading position during history loading
 
-**Intent:** Keep readers on the text they chose or at the live edge while earlier messages load.
+**Intent:** Keep readers on the text they chose or at the live edge while earlier messages load and new output arrives.
 
 **Applies To:** User
 
@@ -2913,6 +2914,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 1. At fixed geometry, keep the same text within one CSS pixel of its pre-load position through successive prepends, including reprojected messages without saved IDs and concurrent replies, adjusting only for intervening scrolling and scroll limits. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::observeHistoryPosition --> <!-- @test: host/__tests__/vibe-chat-scroll.test.js (REQ-AGENT-357 AC1: cloned unsaved rows survive a folded page, repeated text and concurrent output) --> <!-- @test: host/__tests__/vibe-chat-scroll.test.js (REQ-AGENT-357 AC1: consecutive gestures travel the requested distance through fractional prepends) --> <!-- @test: host/__tests__/vibe-chat-scroll.test.js (REQ-AGENT-357 AC1: thirteen hands-off pages keep the original text at every loading and settled frame) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyHandsOffHistory) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyReadingPosition) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-private-input-and-bounded-history --> <!-- @test: host/__tests__/vibe-chat-scroll.test.js (REQ-AGENT-357 AC1: an earlier page keeps the later text segment of a split assistant stream in view) -->
 2. While following live output, loading earlier pages keeps the latest reply at the bottom until the reader scrolls away. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::observeHistoryPosition --> <!-- @test: host/__tests__/vibe-chat-scroll.test.js (REQ-AGENT-357 AC2: earlier history and a simultaneous streamed reply keep the live tail aligned) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyReadingPosition) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-private-input-and-bounded-history -->
+3. At a fixed viewport, repeated tool updates, streamed text and late image or Markdown layout keep the live edge aligned before paint. When paused, the same surviving message or image stays within one CSS pixel, subject to scrolling and scroll limits. Prepending images, even when the number of rendered rows differs from the number of records, preserves existing thumbnails without reloading. Hidden activity never appears between updates. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.tool-image-thumbnails --> <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::observeHistoryPosition --> <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::observeReadingRange --> <!-- @test: host/__tests__/vibe-chat-scroll.test.js (REQ-AGENT-357 AC3: live batches settle before paint without stealing a paused reader) --> <!-- @test: host/__tests__/vibe-chat-scroll.test.js (REQ-AGENT-357 AC3: late row sizes keep the current image or live edge through successive tool updates) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyLiveHistory) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-private-input-and-bounded-history -->
 
 **Constraints:** Embedded Vibe only; preserve expanded Events content, order and disclosure behavior.
 
@@ -2920,7 +2922,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 **Dependencies:** [REQ-AGENT-323](#req-agent-323-vibe-private-input-and-bounded-history), [REQ-AGENT-326](#req-agent-326-vibe-history-and-events-spacing)
 
-**Verification:** Manual: [Bounded history](../../documentation/lanes/terminal-and-ide.md#check-private-input-and-bounded-history)
+**Verification:** Automated: [Viewport](../../host/__tests__/vibe-chat-scroll.test.js), [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Bounded history](../../documentation/lanes/terminal-and-ide.md#check-private-input-and-bounded-history)
 
 **Status:** Implemented
 

@@ -363,6 +363,135 @@ async function verifyRows() {
   document.documentElement.setAttribute('data-codeflare-vibe-events', '');
   const { historyBackfill, observeUserRowSpacing, observeHistoryPosition, changeEventsVisibility } = await import('/pi-web-plugins/codeflare-chrome/index.js');
   for (const width of [390, 800]) await exercise('reader-' + width, () => verifyReadingPosition(width));
+  for (const width of [390, 800]) await exercise('live-' + width, () => verifyLiveHistory(width));
+  async function verifyLiveHistory(width) {
+    const view = document.createElement('chat-view');
+    view.style.cssText = 'width:' + width + 'px;height:420px;min-height:0';
+    view.setAttribute('data-codeflare-embedded-vibe', '');
+    view.behaviors = { ...view.behaviors, rememberPosition: false, automaticHistory: false };
+    view.sessionId = 'live-history';
+    view.messageStart = 400;
+    view.hasMore = true;
+    view.historyReady = true;
+    view.status = { isStreaming: true };
+    const frame = () => new Promise(requestAnimationFrame);
+    const reply = line('assistant', 'text', 'First paragraph.\\n\\n**Still formatted.**');
+    const rows = Array.from({ length: 20 }, (_, i) => ({ ...line('user', 'text', 'Prompt ' + i), entryId: 'p' + i }));
+    const tool = { role: 'tool', parts: [{ type: 'toolExecution', toolName: 'read', toolCallId: 'live-read', status: 'running' }] };
+    const image = { role: 'tool', parts: [{ type: 'image', mimeType: 'image/gif', data: 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' }] };
+    history.replaceState(null, '', '/api/pi-web/live-history/');
+    document.documentElement.setAttribute('data-codeflare-events-hidden', '');
+    view.messages = [...rows, reply];
+    document.body.append(view);
+    let stop, spacing;
+    try {
+      await view.updateComplete;
+      const root = view.shadowRoot;
+      root.adoptedStyleSheets = [...root.adoptedStyleSheets, theme, sheet];
+      stop = observeHistoryPosition(root);
+      spacing = observeUserRowSpacing(root);
+      const chat = root.querySelector('.chat');
+      view.scrollIntoView();
+      view.handleJumpEnd();
+      const formatted = () => root.querySelector('article.msg.assistant formatted-text')?.shadowRoot?.querySelector('p + p strong')?.checkVisibility();
+      for (let i = 0; i < 60 && !formatted(); i++) await frame();
+      if (!formatted()) throw Error('Expected formatted reply before tool activity');
+      let paused, thumb;
+      const prompt = i => [...chat.querySelectorAll('article.msg.user')].find(row => row.querySelector('formatted-text')?.text === 'Prompt ' + i);
+      const offset = () => prompt(10).getBoundingClientRect().top;
+      const stable = label => {
+        const drift = paused === undefined ? chat.scrollHeight - chat.scrollTop - chat.clientHeight : offset() - paused;
+        if (Math.abs(drift) > 1 || view.followingLive !== (paused === undefined)) throw Error(width + ': ' + label + ' drift ' + drift);
+        if ([...chat.querySelectorAll('details.event-group, article.msg.system')].some(row => row.checkVisibility())) throw Error('Hidden activity escaped during ' + label);
+        if (thumb && (!thumb.isConnected || !thumb.checkVisibility())) throw Error('Existing tool thumbnail disappeared during ' + label);
+        if ([...chat.querySelectorAll('article.msg.assistant formatted-text')].some(part =>
+          part.shadowRoot?.querySelector('.pending-source:not([hidden])')?.textContent.includes('**'))) {
+          throw Error('Markdown source appeared during ' + label);
+        }
+      };
+      const update = async (label, next) => {
+        await frame(); // Live events are drained inside rAF, not before it.
+        view.messages = next;
+        await view.updateComplete;
+        await Promise.resolve();
+        stable(label + ' first render');
+        await frame();
+        stable(label + ' next frame');
+      };
+      const saved = { ...line('assistant', 'text', reply.parts[0].text + ' Final words.'), entryId: 'saved' };
+      await update('save', [...rows, saved, tool]);
+      if (!formatted() || !root.querySelector('article.msg.assistant formatted-text').shadowRoot.querySelector('p + p')?.textContent.endsWith('Final words.')) {
+        throw Error('Saving a reply flashed unformatted Markdown or lost the final words');
+      }
+      await update('image', [...view.messages, image]);
+      thumb = root.querySelector('article.tool-image-output pi-web-transcript-image');
+      if (!thumb?.checkVisibility()) throw Error('Missing first thumbnail');
+      const thumbnail = thumb.shadowRoot.querySelector('pi-web-image-presentation').shadowRoot.querySelector('img');
+      await thumbnail.decode();
+      // The record cursor moves by 100. Folding calls into their results can
+      // yield fewer rows; splitting assistant parts can also yield more.
+      const earlier = async (count, projected, absorbFirst = false) => {
+        view.loadingMore = true;
+        await view.updateComplete;
+        await frame();
+        stable('loading');
+        const page = Array.from({ length: projected }, (_, i) => ({
+          ...(i > 0 && i <= count ? { role: 'tool', parts: [...tool.parts, ...image.parts] } : line('assistant', 'thinking', 'Earlier event')),
+          entryId: 'earlier-' + view.messageStart + '-' + i,
+        }));
+        // A text-only result at the page boundary may fold into an older
+        // call, so the first old record need not survive the projection.
+        if (!absorbFirst) page[0] = { ...tool, entryId: 'boundary-' + view.messageStart };
+        view.loadingMore = false;
+        view.messageStart -= 100;
+        view.hasMore = view.messageStart > 0;
+        view.messages = [...page, ...view.messages.slice(absorbFirst ? 1 : 0)];
+        await view.updateComplete;
+        await Promise.resolve();
+        stable('image prepend');
+        await frame();
+        stable('image prepend paint');
+        if (!thumbnail.isConnected || !thumbnail.naturalWidth) throw Error('Prepending restarted the live image');
+      };
+      await update('live Markdown', [...view.messages, line('assistant', 'text', '**Live reply**')]);
+      await earlier(1, 100);
+      await earlier(4, 99, true);
+      // No new host render or window resize when a nested image changes size.
+      for (const height of ['164px', '']) {
+        thumb.style.minHeight = height;
+        await frame(); await frame();
+        stable('late thumbnail layout');
+      }
+      for (const reading of [false, true]) {
+        if (reading) {
+          chat.dispatchEvent(new WheelEvent('wheel', { deltaY: -120 }));
+          chat.scrollTop += offset() - chat.getBoundingClientRect().top + 8;
+          await frame();
+          paused = offset();
+          if (paused > chat.getBoundingClientRect().top || chat.scrollHeight - chat.scrollTop <= chat.clientHeight) throw Error('Expected a paused reader inside the transcript');
+          await earlier(3, 102);
+          await earlier(1, 99);
+          for (const height of ['120px', '']) {
+            prompt(4).style.minHeight = height;
+            await frame(); await frame();
+            stable('late layout above the reader');
+          }
+        }
+        for (let i = 0; i < 3; i++) {
+          await update('tool', [...structuredClone(view.messages), tool, line('system', 'text', 'Hidden notice')]);
+          await update('text', [...view.messages, line('assistant', 'text', 'Streaming line ' + i)]);
+          await update('image group', [...view.messages, image, image]);
+        }
+      }
+      view.handleJumpEnd();
+      paused = undefined;
+      await update('resume', [...view.messages, line('assistant', 'text', 'Latest reply')]);
+    } finally {
+      stop?.(); spacing?.(); view.remove();
+      document.documentElement.removeAttribute('data-codeflare-events-hidden');
+      history.replaceState(null, '', originalPath);
+    }
+  }
   async function verifyReadingPosition(width) {
     const view = document.createElement('chat-view');
     view.style.cssText = 'width:' + width + 'px;height:420px;--codeflare-ui-scale:' + (width === 390 ? 1.25 : 1);

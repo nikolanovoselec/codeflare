@@ -516,6 +516,10 @@ With Events hidden, open and reload a conversation where the last 200 records sh
 
 Scroll up and pick a line of text **before** the next load starts. With the viewport fixed, it should stay within 1 px of its original position while the loading label appears, the page arrives and Events above it appear or disappear. Repeat while scrolling: only the gesture should move the text. Reaching the beginning or end can limit how far Chat can compensate ([REQ-AGENT-357 AC1](../../sdd/spec/agents.md#req-agent-357-vibe-reading-position-during-history-loading)).
 
+For [live updates](../../sdd/spec/agents.md#req-agent-357-vibe-reading-position-during-history-loading), record a long Chat at phone and desktop widths with Events hidden. Have the agent stream a formatted reply, run several tools and return single and grouped images. Step through the recording: formatted paragraphs should never revert to Markdown source, even as the last words arrive. Look for hidden rows flashing, thumbnails disappearing or the latest reply jumping away from the bottom. Open an image and the grouped Sources disclosure, then show and hide Events.
+
+Repeat with a message or image at the top of the viewport. The same row should stay within 1 px while content above it finishes loading and new outputs arrive below. Scroll during an update, then jump back to the end. Only the gesture should move the reader before the jump, and the next output should follow again.
+
 While an older page is in flight, send a prompt. Check that the prompt stays above the streaming reply when the earlier messages arrive, and that both appear exactly once after refresh.
 
 If older records remain after Chat reaches the target, verify that **Load earlier messages** still works. At the beginning of history, verify that requests stop. If an earlier page fails, check that it does not retry in a loop and that you can retry it manually.

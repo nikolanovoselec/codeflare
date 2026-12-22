@@ -42,13 +42,15 @@ export function patchPiWebModelPicker(source) {
 }
 
 export function patchPiWebUserText(source) {
-  // On snapshot reconciliation a new entry ID changes intentKey. For already
-  // rendered, unchanged user text, refresh sanitized Markdown before painting
-  // rather than flashing the whitespace-preserving source. Preview work stays deferred.
+  // The pending-source fallback is visible on first mount and on intent
+  // replacement, including a final delta saved with its new ID. Use the
+  // stock sanitized first pass for conversation rows; keep previews lazy.
   const boundary = 'this.preserveDeferredLayout=this.content===void 0||this.replacing||!e.has(`text`))}connectedCallback()';
   const next = 'this.preserveDeferredLayout=this.content===void 0||this.replacing||!e.has(`text`),'
-    + 'e.has(`intentKey`)&&this.content!==void 0&&this.text===this.displayedText&&this.closest(`article.msg.user`)&&'
-    + '(this.formatMarkdown(),this.phase===`preview`&&this.showMarkdown()))}connectedCallback()';
+    + 'e.has(`intentKey`)&&('
+    + 'this.content!==void 0&&this.text===this.displayedText&&this.closest(`article.msg.user`)||'
+    + 'location.pathname.startsWith(`/api/pi-web/`)&&this.closest(`article.msg.user, article.msg.assistant`))&&'
+    + '(this.formatMarkdown(),this.phase===`preview`&&this.replacing&&this.showMarkdown()))}connectedCallback()';
   return replaceReviewed(source, [[boundary, next]]);
 }
 
@@ -411,7 +413,11 @@ function patchPiWebLiveHistory(source) {
   requireReviewedBinding(source, 'function Uf(e){let t=[];for(let n of e){let e=Jf(n);');
   const merge = 'let i=this.transcripts.mergeHistory(a,r);';
   const commit = 'this.setState(i)}catch(e){this.reportSessionError(t,n,e,r)}';
-  return replaceReviewed(source, [[merge + commit, `${merge}
+  // Only the unsaved render fallback uses a projected slot. Keep stock
+  // entry identities, transcript indices, page cursors and anchors intact.
+  const slot = 'slot:JSON.stringify([e.kind,n,r?.role])';
+  return replaceReviewed(source, [[slot, 'slot:JSON.stringify([e.kind,n+(this.codeflareSlotOffset??0),r?.role])'],
+    [merge + commit, `${merge}
     if(location.pathname.startsWith(\`/api/pi-web/\`)){
       const current=this.getState();
       const added=current.messagePageStart-i.messagePageStart;

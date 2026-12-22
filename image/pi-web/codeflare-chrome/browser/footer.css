@@ -91,6 +91,13 @@
   background-color: rgb(from color-mix(in srgb, var(--pi-bg), var(--pi-text) 8%) r g b / .9);
 }
 
+/* Reserve the stock thumbnail frame even before its nested Lit view mounts. */
+:host(chat-view[data-codeflare-embedded-vibe]) .tool-image-thumbnails > pi-web-transcript-image {
+  width: 128px;
+  max-width: 100%;
+  min-height: 96px;
+}
+
 /* Tool images are conversation rows without a stock data-speaker. */
 :host(chat-view) article[data-speaker="assistant"]:not(:has(formatted-text.codeflare-questionnaire)),
 :host(chat-view[data-codeflare-embedded-vibe]) article.tool-image-output,
