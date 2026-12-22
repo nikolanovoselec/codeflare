@@ -13,7 +13,7 @@ const tools = [
 ];
 const skills = [{ name: 'cloudflare-stack', description: 'Default Cloudflare stack for a new project without stated preferences.', filePath: '/stack/SKILL.md' }];
 
-test('REQ-AGENT-096 AC2: distinguish durable memory actions from project continuity', () => {
+test('REQ-AGENT-096 AC6: distinguish durable memory actions from project continuity', () => {
   for (const [query, name] of [
     ['delete saved memory', 'memory_remove'], ['forget a preference', 'memory_remove'],
     ['recall saved preferences', 'memory_search'], ['remember a preference', 'memory_add'],
@@ -25,7 +25,7 @@ test('REQ-AGENT-096 AC2: distinguish durable memory actions from project continu
   }
 });
 
-test('REQ-AGENT-096 AC2: only registered Hermes actions have distinct discovery purposes', () => {
+test('REQ-AGENT-096 AC6: only registered Hermes actions have distinct discovery purposes', () => {
   for (const [name, verb] of [['memory_search', /recall/i], ['memory_add', /remember/i], ['memory_replace', /correct/i], ['memory_remove', /forget/i]]) {
     const [match] = searchCapabilities({ query: `tool:${name}`, tools });
     assert.equal(match.name, name);
