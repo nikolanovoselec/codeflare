@@ -40,12 +40,15 @@ import {
 } from '../content/site';
 
 const SECTION_ORDER = [
+  'delivery',
+  'workspace',
+  'evaluation',
   'execution',
+  'security',
   'shift',
   'method',
   'legacy',
   'operations',
-  'security',
   'context',
   'pipeline',
   'orchestration',
@@ -133,10 +136,10 @@ describe('landing page composition (REQ-LANDING-001)', () => {
   });
 
   it('renders the full set of terminals, each armed for the proof reveal', () => {
-    // hero + inference mesh + 2 execution faces + 4 feature + method gate + legacy
+    // hero + delivery + evaluation + inference mesh + 2 execution faces + 4 feature + method gate + legacy
     // + operations gate + boundary + 2 context + board + orch + ledger + platform seed
-    // + ide editor + mcp + dogfood = 21.
-    expect(body.querySelectorAll('.terminal[data-proof]')).toHaveLength(21);
+    // + ide editor + mcp + dogfood = 23.
+    expect(body.querySelectorAll('.terminal[data-proof]')).toHaveLength(23);
   });
 });
 
@@ -241,6 +244,15 @@ describe('rolling-row artifacts (styler 2)', () => {
     expect(boundary.querySelector('.gate-echo')).not.toBeNull();
     expect(boundary.querySelector('.gate-step.is-deny')).not.toBeNull();
     expect(boundary.querySelector('.gate-step.is-redact')).not.toBeNull();
+  });
+
+  it('distinguishes the managed credential boundary from execution and evaluation', () => {
+    const security = body.querySelector('#security')!.textContent;
+    expect(security).toMatch(/managed credentials.*outside the agent/i);
+    expect(security).toMatch(/placeholder/i);
+    expect(security).toMatch(/gateway.*inject/i);
+    expect(security).toMatch(/isolated context/i);
+    expect(security).toMatch(/attributed/i);
   });
 
   it('operations is a peer section (not a substation) with a governed-infra run in the gate grammar', () => {
@@ -384,14 +396,10 @@ describe('REQ-LANDING-004: dark first paint (anti-flash contract)', () => {
 });
 
 describe('inference mesh family hero (REQ-LANDING-005)', () => {
-  it('sits as a <header> directly after the primary hero and before the execution overview', () => {
-    const main = body.querySelector('main')!;
-    const children = Array.from(main.children);
-    expect(children[0].classList.contains('hero')).toBe(true);
-    expect(children[1].id).toBe(INFERENCE_MESH.id);
-    expect(children[1].tagName).toBe('HEADER');
-    expect(children[2].id).toBe(EXECUTION.id);
-    expect(children[3].id).toBe('shift');
+  it('places optional inference after the product proof, before FAQ', () => {
+    const band = body.querySelector(`main > header#${INFERENCE_MESH.id}`)!;
+    expect(band.previousElementSibling?.id).toBe('dogfood');
+    expect(band.nextElementSibling?.id).toBe('faq');
   });
 
   it('renders the ~/inference chiplet and the plain white Inference Mesh name (no scramble)', () => {
@@ -479,12 +487,12 @@ describe('inference mesh family hero (REQ-LANDING-005)', () => {
 });
 
 describe('execution overview reel (REQ-LANDING-010)', () => {
-  it('orders Hero -> Inference Mesh -> Execution -> detailed sections', () => {
+  it('orders Hero -> Delivery -> Workspace -> Evaluation -> Execution -> Security', () => {
     const children = Array.from(body.querySelector('main')!.children);
     expect(children[0].classList.contains('hero')).toBe(true);
-    expect(children[1].id).toBe(INFERENCE_MESH.id);
-    expect(children[2].id).toBe(EXECUTION.id);
-    expect(children[3].id).toBe('shift');
+    expect(children.slice(1, 6).map((child) => child.id)).toEqual([
+      'delivery', 'workspace', 'evaluation', EXECUTION.id, 'security',
+    ]);
   });
 
   it('retains the detailed Operations presentation exactly once', () => {

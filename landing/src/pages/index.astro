@@ -31,6 +31,9 @@ import ReviewBoard from '../components/ReviewBoard.astro';
 import OrchTree from '../components/OrchTree.astro';
 import Hero from '../components/Hero.astro';
 import InferenceMeshHero from '../components/InferenceMeshHero.astro';
+import Workspace from '../components/Workspace.astro';
+import Delivery from '../components/Delivery.astro';
+import Evaluation from '../components/Evaluation.astro';
 import ExecutionReel from '../components/ExecutionReel.astro';
 import FeatureTerminals from '../components/FeatureTerminals.astro';
 import CodeEditor from '../components/CodeEditor.astro';
@@ -122,7 +125,9 @@ const mcpRows = MCP.portal.rows.map((row) => ({
 
   <main id="top">
     <Hero />
-    <InferenceMeshHero />
+    <Delivery />
+    <Workspace />
+    <Evaluation />
 
     <!-- Execution overview: two Hero-scale shared terminal simulations of
          software delivery and infrastructure work performed in Codeflare. The
@@ -130,6 +135,18 @@ const mcpRows = MCP.portal.rows.map((row) => ({
     <Section id={EXECUTION.id}>
       <SectionHead kicker={SECTION_KICKERS.execution} title={EXECUTION.title} lead={EXECUTION.lead} />
       <ExecutionReel />
+    </Section>
+
+    <Section id={SECURITY.id} alt>
+      <SectionHead kicker={SECTION_KICKERS.security} title={SECURITY.title} lead={SECURITY.lead}>
+        <MicroCta href="#contact" label={SECURITY.microCta} dataTopic="security-compliance" />
+      </SectionHead>
+      <Terminal variant="gate boundary" foot={SECURITY.boundary.caption}>
+        <span class="gate-req" slot="bar">{SECURITY.boundary.title}</span>
+        <GateSteps rows={boundaryRows} />
+        <div class="gate-echo"><span class="gate-echo-prompt" aria-hidden="true">❯</span> {EGRESS.call}</div>
+        <GateSteps rows={egressRows} />
+      </Terminal>
     </Section>
 
     <!-- The shift: the assistant-to-engine leap shown the way the page trades,
@@ -179,12 +196,7 @@ const mcpRows = MCP.portal.rows.map((row) => ({
       </div>
     </Section>
 
-    <!-- Operations: the co-equal "operate" surface of the directed execution model,
-         placed before security so build (method, legacy) and operate read as the two
-         halves of what agents do, before the boundary that governs both. The same
-         governed harness that builds also patches, migrates, provisions, and configures
-         infrastructure, shown as a governed run in the same gate grammar as the security
-         boundary that follows, so it reads as a peer to build, not a security footnote. -->
+    <!-- Operations remains a peer of software delivery. -->
     <Section id={OPERATIONS.id} alt>
       <SectionHead kicker={SECTION_KICKERS.operations} title={OPERATIONS.title} lead={OPERATIONS.lead} />
       <Terminal variant="gate" foot={OPERATIONS.run.caption}>
@@ -192,22 +204,6 @@ const mcpRows = MCP.portal.rows.map((row) => ({
         <GateSteps rows={opsRows} />
       </Terminal>
       <FeatureGrid cards={OPERATIONS.cards} cols={2} />
-    </Section>
-
-    <!-- Security: zero trust is the architecture. One merged receipt: the
-         boundary's approved and impossible paths, a thin in-terminal divider,
-         then one real call obeying the boundary, closing on a single in-chrome
-         foot. Operations is the peer section directly above. -->
-    <Section id={SECURITY.id}>
-      <SectionHead kicker={SECTION_KICKERS.security} title={SECURITY.title} lead={SECURITY.lead}>
-        <MicroCta href="#contact" label={SECURITY.microCta} dataTopic="security-compliance" />
-      </SectionHead>
-      <Terminal variant="gate boundary" foot={SECURITY.boundary.caption}>
-        <span class="gate-req" slot="bar">{SECURITY.boundary.title}</span>
-        <GateSteps rows={boundaryRows} />
-        <div class="gate-echo"><span class="gate-echo-prompt" aria-hidden="true">❯</span> {EGRESS.call}</div>
-        <GateSteps rows={egressRows} />
-      </Terminal>
     </Section>
 
     <!-- Context: the open web, rendered clean, never trusted. One real fetch from
@@ -301,7 +297,9 @@ const mcpRows = MCP.portal.rows.map((row) => ({
       <TrustStrip />
     </Section>
 
-    <Section id={FAQ_SECTION.id} alt>
+    <InferenceMeshHero />
+
+    <Section id={FAQ_SECTION.id}>
       <SectionHead kicker={SECTION_KICKERS.faq} title={FAQ_SECTION.title} />
       <div class="faq reveal">
         {

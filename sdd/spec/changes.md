@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-22
 
+- REQ-LANDING-001, REQ-LANDING-005 and REQ-LANDING-010: Show the delivery and review loops, interactive workspace photos, optional Validator checks and managed credential boundary. Move optional inference after the product walkthrough.
+
 - REQ-OPS-179: Reclaim closed PR merge caches and superseded versions on `main` and `develop` every 30 minutes, preserving current and open PR caches.
 
 - REQ-GITHUB-323: Keep GitHub Browser sizes right-aligned without a fixed column, leaving more room for repository names.

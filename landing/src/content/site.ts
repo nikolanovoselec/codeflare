@@ -217,7 +217,7 @@ export const SPINE = {
 
 // The Inference Mesh band: an OPTIONAL additional inference source Codeflare can pull
 // from (idle machines you own -> private, low-cost inference), presented as a second
-// hero directly under the primary one. NOT Codeflare's only or default inference path
+// hero before the FAQ. NOT Codeflare's only or default inference path
 // -- every hosted provider stays first-class (see description). The proof terminal's
 // command line reuses SPINE.user (declared above) so the identity never drifts from
 // the hero terminal -- the two heroes read as one governed session.
@@ -622,9 +622,9 @@ export const SECURITY = {
   id: 'security',
   title: 'Built on a Zero Trust foundation.',
   lead:
-    'Every dangerous path is closed at the architecture level. A session authenticates through ' +
-    'your IdP, runs in an isolated container in your tenancy, and reaches models only through ' +
-    'your AI Gateway.',
+    'Your identity provider controls access. Each session runs in an isolated container. ' +
+    'On supported routes, Codeflare keeps managed credentials outside the agent’s environment. ' +
+    'The agent uses a placeholder. The gateway checks the session and destination before it injects the real credential.',
   microCta: 'Request the security architecture briefing',
   // The boundary as one proof artifact: the approved paths (pass) and the paths
   // the architecture makes impossible (deny), in the same gate grammar as the
@@ -636,15 +636,15 @@ export const SECURITY = {
       { actor: 'container', state: 'pass', label: 'isolated', text: 'your tenancy · destroyed on exit' },
       { actor: 'transport', state: 'pass', label: 'post-quantum', text: 'every session keyed post-quantum · X25519MLKEM768' },
       { actor: 'egress', state: 'pass', label: 'inspected', text: 'your AI Gateway · guardrails · DLP' },
-      { actor: 'direct call', state: 'deny', label: 'denied', text: 'no provider endpoint outside the gateway' },
-      { actor: 'lateral move', state: 'deny', label: 'impossible', text: 'nothing to escalate into, nowhere to go' },
-      { actor: 'exfiltration', state: 'deny', label: 'none', text: 'source never touches the endpoint device' },
+      { actor: 'credentials', state: 'pass', label: 'injected', text: 'managed token attached only for the approved account and host' },
+      { actor: 'wrong host', state: 'deny', label: 'denied', text: 'request blocked before the gateway attaches a credential' },
+      { actor: 'evaluation', state: 'pass', label: 'isolated', text: 'Validator checks task intent in an isolated context, without the working chat' },
     ] satisfies BoundaryRow[],
     // The boundary and one real call through it now read as one receipt: a
     // left-aligned command echo (EGRESS.call) above a thin divider issues the
     // call, the egress rows inspect it below, and the merged caption closes the
     // single terminal (see #7 in the round-2 owner feedback).
-    caption: 'The boundary is yours, sessions post-quantum secured, and nothing leaves it unseen.',
+    caption: 'Your policies govern access. Model usage is attributed to the person and team behind the session.',
   },
 };
 

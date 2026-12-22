@@ -2144,6 +2144,14 @@ svg {
     proof-pulse 0.7s var(--ease-out) calc(var(--i) * 0.18s + 0.3s);
 }
 
+/* The task verdicts form a timeline: allow time to read each step. */
+.evaluation-gate.is-live .gate-step {
+  animation-delay: calc(var(--i) * 1.15s);
+}
+.evaluation-gate.is-live .gate-step.is-fail {
+  animation-delay: calc(var(--i) * 1.15s), calc(var(--i) * 1.15s + 0.3s);
+}
+
 /* The one outbound call, rendered as a left-aligned command echo (not a centered
    footer) above a thin divider, introducing the egress rows that inspect it
    inside the same merged boundary terminal (#7): boundary rows above, one real

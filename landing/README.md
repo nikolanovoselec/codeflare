@@ -20,6 +20,12 @@ The landing package is a prerendered Astro application. The Worker serves its ou
 | Components | `src/components/*.astro` | Content-driven layout primitives, proof artifacts, forms, and login UI |
 | Pages | `src/pages/*.astro` | Marketing, login, and privacy composition |
 
+### Delivery walkthrough
+
+The delivery graph shows two routes back to execution: a reopened task and remediation after review. The [evaluation animation](../assets/documentation/eval-engineering.gif) illustrates scope drift. On the site, shared gate rows reveal once in order and remain readable without motion.
+
+Workspace photos show Enterprise Integration with demo conversations and staged repository activity. The gallery never autoplays. Without scripting each image links directly to the full capture. The optional Inference Mesh band follows the product walkthrough.
+
 ### Execution proof composition
 
 The typed `EXECUTION` model supplies software-delivery and infrastructure sequences; `Transcript.astro` renders shared terminal chrome and authored events, with proof links styled by the shared global stylesheet. Progressive motion restores a fitted prefix, stages one pending row, types that row, then appends events in order without changing frame geometry; reduced motion shows the resolved viewport. These source contracts do not complete the separate manual/deployed checks retained in REQ-LANDING-012/013/014. <!-- @impl: landing/src/content/site.ts::EXECUTION --> <!-- @impl: landing/src/components/Transcript.astro::transcript-feed --> <!-- @impl: landing/src/styles/global.css::terminal-inline-link -->
@@ -72,6 +78,8 @@ Use existing approved targets and content. Protected access, authentication, del
 ### Landing responsive navigation acceptance
 
 For [REQ-LANDING-001](../sdd/spec/landing.md#req-landing-001-public-landing-content-and-interaction) AC2–AC5, inspect mobile, tablet and desktop breakpoints with normal motion, reduced motion and JavaScript disabled. Trigger terminal proofs, capability text, orchestration, reveals and flare; complete resting content must remain present without JavaScript and readable under reduced motion. At 900px and above, confirm the Velocity, Quality, Security, Control, and Cost header links are visible and keyboard-operable. Below 900px, confirm those shortcuts are hidden, their sections are still present, and Sign in remains visible. Keyboard-traverse the controls shown at each width; check destinations and unintended clipping or overlap. Do not submit contact or authenticate without separate approval.
+
+For AC8, select all six workspace views by keyboard and swipe in both directions. Open an image, check its full-resolution link and press Escape to return focus. Without scripting, verify every caption and image link remains available.
 
 ### Landing mobile metadata acceptance
 

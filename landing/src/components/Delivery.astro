@@ -1,0 +1,199 @@
+---
+import Section from './Section.astro';
+import SectionHead from './SectionHead.astro';
+import Terminal from './Terminal.astro';
+import { DELIVERY } from '../content/delivery';
+
+const { execution, validator, review, triage } = DELIVERY;
+const cycles = [
+  { action: execution, decision: validator },
+  { action: review, decision: triage },
+];
+---
+
+<Section id="delivery">
+  <SectionHead kicker={DELIVERY.kicker} title={DELIVERY.title} lead={DELIVERY.lead} />
+  <Terminal variant="gate" title={DELIVERY.terminal} foot={DELIVERY.foot}>
+    <div class="flow">
+      <ol class="sequence" role="list">
+        {DELIVERY.intake.map((step) => <li>{step}</li>)}
+      </ol>
+      <span class="down" aria-hidden="true">↓</span>
+      <div class="cycles">
+        {
+          cycles.map(({ action, decision }) => (
+            <Fragment>
+              <div class="cycle">
+                <div class="stage">
+                  <strong>{action.title}</strong>
+                  <p>{action.detail}</p>
+                </div>
+                <span class="down" aria-hidden="true">↓</span>
+                <div class="stage">
+                  <strong>{decision.title}</strong>
+                  <p>{decision.detail}</p>
+                </div>
+                <span class="return" role="img" aria-label={decision.path}></span>
+                <p class="retry"><strong>{decision.retry}</strong> {decision.reason}</p>
+              </div>
+              {'next' in decision && (
+                <p class="advance">
+                  <span aria-hidden="true">↓</span> <strong>{decision.pass}</strong>
+                  <span>{decision.next}</span>
+                </p>
+              )}
+            </Fragment>
+          ))
+        }
+      </div>
+      <p class="advance"><span aria-hidden="true">↓</span> <strong>{triage.pass}</strong></p>
+      <ol class="sequence release" role="list">
+        {DELIVERY.release.map((step) => <li>{step}</li>)}
+      </ol>
+    </div>
+  </Terminal>
+</Section>
+
+<style>
+  .flow {
+    --rail: 1.25rem;
+    padding: var(--gap) clamp(0.75rem, 3vw, 2rem);
+    font: var(--fs-mono) / 1.55 var(--font-mono);
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+
+  .sequence {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    list-style: none;
+    padding: 0;
+    color: var(--text-primary);
+    font-weight: 600;
+  }
+
+  .sequence li + li::before {
+    content: '↓' / '';
+    display: block;
+    color: var(--text-muted);
+  }
+
+  .release {
+    border-top: 1px solid var(--accent-line);
+    padding-top: var(--gap);
+  }
+
+  .release li:last-child {
+    color: var(--term-green);
+  }
+
+  .down {
+    display: block;
+    color: var(--text-secondary);
+    font-size: var(--fs-body);
+    line-height: 2rem;
+  }
+
+  .stage {
+    margin-inline: var(--rail);
+    padding: 0.75rem;
+    background: rgb(var(--white-rgb) / 0.025);
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-sm);
+  }
+
+  .stage p {
+    margin-top: 0.2rem;
+  }
+
+  .advance {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: center;
+    gap: 0.2rem 0.6rem;
+    margin-inline: var(--rail);
+    padding-block: 0.9rem;
+  }
+
+  .advance strong,
+  .advance span:first-child {
+    color: var(--term-green);
+  }
+
+  /* The short return encloses just the task. The long return spans both
+     decisions, so both arrowheads meet the same execution node. */
+  .cycles,
+  .cycle:first-child {
+    position: relative;
+  }
+
+  .return {
+    position: absolute;
+    inset: 1.5rem auto 1.5rem 0;
+    width: var(--rail);
+    color: var(--accent);
+    border: 2px solid;
+    border-right: 0;
+    border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+  }
+
+  .return::after {
+    content: '';
+    position: absolute;
+    top: -1px;
+    right: 0;
+    transform: translateY(-50%);
+    border-block: 5px solid transparent;
+    border-left: 8px solid;
+  }
+
+  .cycle:last-child .return {
+    inset-inline: auto 0;
+    transform: scaleX(-1);
+  }
+
+  .retry {
+    margin: 0.75rem var(--rail) 0;
+  }
+
+  .retry strong {
+    display: block;
+    color: var(--accent-hover);
+  }
+
+  @media (min-width: 48rem) {
+    .flow {
+      --rail: 25%;
+    }
+
+    .sequence {
+      flex-direction: row;
+      justify-content: center;
+    }
+
+    .sequence li + li::before {
+      content: '→' / '';
+      display: inline;
+      margin-inline: clamp(0.75rem, 2vw, 2rem);
+    }
+
+    .retry {
+      line-height: 1.35;
+      position: absolute;
+      inset: 1.5rem auto 1.5rem 0;
+      width: var(--rail);
+      margin: 0;
+      padding-inline: clamp(0.65rem, 1.65vw, 1.5rem);
+      display: grid;
+      align-content: center;
+      gap: 0.25rem;
+      text-wrap: balance;
+    }
+
+    .cycle:last-child .retry {
+      inset-inline: auto 0;
+    }
+  }
+</style>

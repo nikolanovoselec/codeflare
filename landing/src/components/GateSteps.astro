@@ -23,11 +23,13 @@ export interface GateRow {
 }
 interface Props {
   rows: GateRow[];
+  /** Keep chronological demonstrations in order after the entrance. */
+  roll?: boolean;
 }
-const { rows } = Astro.props;
+const { rows, roll = true } = Astro.props;
 ---
 
-<div class="gate-steps" data-roll>
+<div class="gate-steps" data-roll={roll ? '' : undefined}>
   {
     rows.map((row, i) => (
       <div class:list={['gate-step', row.state]} style={`--i:${i}`}>

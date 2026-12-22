@@ -1,0 +1,105 @@
+---
+import Section from './Section.astro';
+import SectionHead from './SectionHead.astro';
+import { WORKSPACE } from '../content/workspace';
+---
+
+<Section id="workspace">
+  <SectionHead kicker={WORKSPACE.kicker} title={WORKSPACE.title} lead={WORKSPACE.lead} />
+  <div class="gallery" data-workspace>
+    <nav hidden aria-label="Workspace views">
+      {WORKSPACE.views.map(({ name }) => <button type="button">{name}</button>)}
+    </nav>
+    <div class="views" aria-live="polite">
+      {WORKSPACE.views.map(({ name, image, alt, caption }) => (
+        <figure class:list={{ portrait: image.height > image.width }}>
+          <a href={image.src} aria-label={`Enlarge ${name} screenshot`}>
+            <img src={image.src} width={image.width} height={image.height} alt={alt} loading="lazy" decoding="async" />
+          </a>
+          <figcaption>{caption}</figcaption>
+        </figure>
+      ))}
+    </div>
+    <dialog aria-label="Enlarged workspace screenshot">
+      <button type="button" autofocus>Close</button>
+      <a target="_blank" rel="noopener">Full resolution ↗</a>
+    </dialog>
+  </div>
+</Section>
+
+<script>
+  import { enhanceWorkspace } from '../scripts/workspace';
+  document.querySelectorAll<HTMLElement>('[data-workspace]').forEach(enhanceWorkspace);
+</script>
+
+<style>
+  .gallery {
+    margin-top: var(--gap-copy-terminal);
+    font-size: var(--fs-small);
+  }
+  nav:not([hidden]) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1.4rem;
+    margin-bottom: 1rem;
+  }
+  button {
+    background: none;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    color: var(--text-secondary);
+    cursor: pointer;
+    padding-block: 0.75rem;
+    font: inherit;
+    font-weight: 550;
+  }
+  button:hover, button[aria-pressed='true'] {
+    color: var(--text-primary);
+    border-color: var(--accent);
+  }
+  figure a {
+    cursor: zoom-in;
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    place-items: center;
+    aspect-ratio: 8 / 5;
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius);
+    background: var(--bg-terminal);
+    overflow: hidden;
+  }
+  figure img {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    object-fit: contain;
+  }
+  figcaption {
+    margin-block: 0.75rem var(--gap);
+  }
+  dialog {
+    margin: auto;
+    width: fit-content;
+    max-width: 98vw;
+    max-height: 98dvh;
+    background: var(--bg-elevated);
+    color: var(--text-primary);
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius);
+    padding-inline: 1rem;
+  }
+  dialog::backdrop { background: rgb(0 0 0 / 0.85); }
+  dialog button { float: right; }
+  dialog a { display: inline-block; padding-block: 0.75rem; }
+  dialog :global(img) {
+    clear: both;
+    max-height: calc(96dvh - 4.5rem);
+    height: auto;
+    width: auto;
+    margin: 0 auto 1rem;
+  }
+  @media (max-width: 42rem) {
+    nav:not([hidden]) { gap: 0 1rem; }
+    figure.portrait a { aspect-ratio: 412 / 892; max-height: 72dvh; }
+  }
+</style>
