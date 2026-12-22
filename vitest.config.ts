@@ -2,6 +2,7 @@ import { availableParallelism } from 'node:os';
 import { defineConfig } from 'vitest/config';
 import { cloudflareTest } from '@cloudflare/vitest-plugin';
 import { NODE_SUITE_FILES } from './vitest.node-suite.mjs';
+import { loadWorkerSeed } from './scripts/ci/load-worker-seed.mjs';
 
 export const CLOUDFLARE_TEST_OPTIONS = {
   /**
@@ -35,7 +36,14 @@ export const CLOUDFLARE_TEST_OPTIONS = {
 };
 
 export default defineConfig({
-  plugins: [cloudflareTest(CLOUDFLARE_TEST_OPTIONS)],
+  plugins: [
+    process.env.NAME?.startsWith('backend-shard-') && {
+      name: 'compact-worker-seed',
+      enforce: 'pre',
+      load: loadWorkerSeed,
+    },
+    cloudflareTest(CLOUDFLARE_TEST_OPTIONS),
+  ],
   test: {
     // Only run backend tests - web-ui tests are run separately with their own vitest config
     slowTestThreshold: 5000,

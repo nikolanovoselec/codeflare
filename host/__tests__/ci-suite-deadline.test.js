@@ -13,6 +13,22 @@ import { FixtureTimeout, startStockFixture } from '../../scripts/ci/smoke-pi-web
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const BOUNDED_SUITE = join(ROOT, 'scripts/ci/run-bounded-suite.sh');
 
+describe('REQ-OPS-045: Workers module transport', () => {
+  it('reduces the generated seed payload without changing any exported data', async t => {
+    const dir = mkdtempSync(join(tmpdir(), 'worker-seed-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const { loadWorkerSeed } = await import('../../scripts/ci/load-worker-seed.mjs');
+    const seed = join(ROOT, 'src/lib/agent-seed.generated.ts');
+    assert.equal(loadWorkerSeed(join(dir, 'agent-seed.generated.ts')), undefined);
+    const code = loadWorkerSeed(seed);
+    assert.ok(Buffer.byteLength(code) < readFileSync(seed).length);
+    const copy = join(dir, 'transport.mts');
+    writeFileSync(copy, code);
+    const fingerprint = async path => createHash('sha256').update(JSON.stringify(await import(pathToFileURL(path).href))).digest('hex');
+    assert.equal(await fingerprint(copy), await fingerprint(seed));
+  });
+});
+
 describe('REQ-OPS-165: pinned input archives', () => {
   it('reuses verified bytes offline and refuses damaged, oversized or mismatched archives', t => {
     const dir = mkdtempSync(join(tmpdir(), 'verified-archive-'));
