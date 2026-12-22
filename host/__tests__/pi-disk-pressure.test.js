@@ -197,16 +197,26 @@ test('REQ-AGENT-342: context recovery never leaks a retired warning into a child
   f.readings.delete(sessions);
   await f.tick();
   assert.deepEqual(f.context(summary), summary);
+  assert.deepEqual(f.context(retained), summary);
+  assert.match(retained[0].content, /workspace.*20 MiB/);
+  assert.deepEqual(f.context([retained[0]]), [retained[0]]);
+  f.readings.set(cwd, new Error('unavailable'));
+  await f.tick();
+  assert.deepEqual(f.context(retained), summary);
   f.readings.set(cwd, { ...healthy, bavail: 8n });
   await f.tick();
   assert.match(f.context(summary).find(m => m.role === 'custom')?.content ?? '', /8 MiB available/);
   assert.equal(f.messages.length, 1);
+  assert.match(f.messages[0].content, /workspace.*20 MiB/);
   f.stop();
+  assert.deepEqual(f.context(retained), retained);
   assert.deepEqual(f.context(summary), summary);
   await f.start({ id: 'child' }, [{ name: 'ask_parent' }]);
   assert.deepEqual(f.context(summary), summary);
   f.readings.clear();
+  f.readings.set(cwd, new Error('unavailable'));
   await f.start({ id: 'other' });
+  assert.deepEqual(f.context(retained), retained);
   assert.deepEqual(f.context(summary), summary);
 });
 

@@ -30,13 +30,19 @@ async function sample([label, path]: [string, string]) {
 export default function diskPressure(pi: ExtensionAPI) {
   const customType = 'codeflare:disk-pressure';
   let dispose: (() => void) | undefined;
-  let current: { content: string; timestamp: number } | undefined;
+  // undefined leaves context untouched; null means all locations confirmed clear.
+  let current: { content: string; timestamp: number } | null | undefined;
   // Compaction can drop the one alert while the same pressure episode continues.
   // Restore context beside the summary, never as a new turn or transcript entry.
   pi.on('context', ({ messages }) => {
-    if (!current) return;
+    if (current === undefined) return;
     const summary = messages.findIndex(m => m.role === 'compactionSummary');
     if (summary < 0) return;
+    if (current === null) {
+      const filtered = messages.filter(m => m.role !== 'custom' || m.customType !== customType);
+      if (filtered.length !== messages.length) return { messages: filtered };
+      return;
+    }
     const retained = messages.findLast(m => m.role === 'custom' && m.customType === customType);
     if (retained?.role === 'custom') {
       if (retained.content === current.content) return;
@@ -55,7 +61,7 @@ export default function diskPressure(pi: ExtensionAPI) {
     const sessions = file ? dirname(file) : ctx.sessionManager.getSessionDir();
     const paths: [string, string][] = [['workspace', ctx.cwd], ['temp', tmpdir()]];
     if (sessions) paths.push(['session', sessions]);
-    let lastPressure: (string | undefined)[] = [];
+    let lastPressure: (string | null | undefined)[] = [];
     let stopped = false, sampling = false, alerted = false, warned = false;
 
     async function check() {
@@ -66,10 +72,13 @@ export default function diskPressure(pi: ExtensionAPI) {
         if (stopped) return;
         if (results.every(result => result?.recovered)) alerted = warned = false;
         // A failed read can preserve that location's existing warning, not start one.
-        lastPressure = results.map((result, i) => alerted && !result ? lastPressure[i] : result?.pressure);
+        lastPressure = results.map((result, i) => {
+          if (result) return result.pressure ?? null;
+          return alerted || lastPressure[i] === null ? lastPressure[i] : undefined;
+        });
         const pressure = lastPressure.filter(Boolean);
         if (!pressure.length) {
-          current = undefined;
+          current = lastPressure.every(value => value === null) ? null : undefined;
           return;
         }
         const content = `Local disk pressure (>=95% used). ${pressure.join('; ')}. ${guidance}`;
