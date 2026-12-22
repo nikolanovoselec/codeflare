@@ -19,8 +19,8 @@ import { PI_WEB_PORT } from '../../host/dist/pi-web-services.js';
 
 const [, , mode, phase, ...extraArgs] = process.argv;
 assert.ok(extraArgs.length === 0 && (mode === undefined || mode === 'handoff' || mode === 'handoff-retry')
-  && (phase === undefined || (mode === 'handoff' && (phase === 'primary' || phase === 'secondary'))),
-  'Usage: node smoke-pi-web-host-handoff.mjs [handoff [primary|secondary] | handoff-retry]');
+  && (phase === undefined || (mode === 'handoff' && ['primary', 'secondary', 'startup'].includes(phase))),
+  'Usage: node smoke-pi-web-host-handoff.mjs [handoff [primary|secondary|startup] | handoff-retry]');
 const retryOnly = mode === 'handoff-retry';
 
 const WebSocket = createRequire(new URL('../../host/dist/pi-web-proxy.js', import.meta.url))('ws');
@@ -762,7 +762,7 @@ export default function (pi) {
       // HTML and assets may load before a hidden browser runs its Chat bootstrap.
       assert.equal((await api(`${ref}/abort`, 200, { cwd })).aborted, true);
       // A cold Abort is a no-op, not a writer-opening request.
-      await delay(26_000);
+      if (phase !== 'primary') await delay(26_000);
       const waitingForBrowser = await readSwitch();
       assert.equal(waitingForBrowser.phase, 'opening');
       assert.equal(waitingForBrowser.chatUrl, chatUrl);
@@ -807,7 +807,7 @@ export default function (pi) {
       });
       assert.equal(waiting.phase, 'opening', 'a live startup question is not composer readiness');
       // Exceed the ordinary attachment deadline. A human answer is not a stalled launch.
-      await delay(26_000);
+      if (phase !== 'primary') await delay(26_000);
       const stillWaiting = await readSwitch();
       assert.equal(stillWaiting.phase, 'opening');
       assert.equal(stillWaiting.requestId, waiting.requestId);
@@ -1059,6 +1059,12 @@ export default function (pi) {
     const source = chat();
     assert.deepEqual(identity(source), { id, cwd, path });
     assert.equal(owner().terminalTicket, undefined, 'Chat-first startup must not grant a native Terminal ticket');
+    // The full journey answers promptly. Its independent startup twin keeps
+    // both 26s holds on the same attachment through confirmed writer receipt.
+    if (phase === 'startup') {
+      console.log('PI_WEB_HOST_STARTUP_WAITS_OK');
+      return;
+    }
 
     let busyChecks = 0;
     let stop;
@@ -2229,12 +2235,12 @@ export default function (pi) {
   }
 }
 
-if (!retryOnly && phase !== 'primary') {
+if (!retryOnly && (!phase || phase === 'secondary')) {
   await verifyInitialCodePrompt(false);
   await verifyInitialCodePrompt(true);
 }
 if (phase !== 'secondary') await qualify(false);
-if (!retryOnly && phase !== 'primary') {
+if (!retryOnly && (!phase || phase === 'secondary')) {
   await qualify(true);
   await qualify(false, true);
 }

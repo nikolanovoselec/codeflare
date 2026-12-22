@@ -153,12 +153,11 @@ jobs:
           github.event.pull_request.head.repo.id == github.repository_id && github.event.pull_request.base.repo.id == github.repository_id
         run: 'true'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.docs_skip.outcome != 'success'
+        # Push filtering uses Git. PRs use the files API unless it fails.
+        if: github.event_name == 'push'
         with:
           persist-credentials: false
-          # PR filtering uses the files API; retain the merge and parents, not every ref/tag.
-          # Push filtering still requires its existing history; fallback fetches missing exact SHAs.
-          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
+          fetch-depth: 0
       - id: filter
         # Diff-based filtering needs a diff: when the nightly wrapper calls this
         # workflow, and on manual dispatch, every lane runs unconditionally, so
@@ -356,6 +355,11 @@ jobs:
       # the changed-file set for diagnostics, and selecting every lane. This
       # over-selects work but can never turn an unavailable API diff into green
       # skipped coverage.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request' && steps.filter.outcome == 'failure'
+        with:
+          persist-credentials: false
+          fetch-depth: 2
       - id: filter_fallback
         if: steps.filter.outcome == 'failure'
         env:
@@ -634,45 +638,6 @@ jobs:
           pre-run: npm run pretest
           human-reporter: ${{ matrix.group != 'rest' && 'verbose' || 'dot' }}
 
-      # Use the shortest Node leg's headroom when both matrices are selected.
-      - name: Prepare locked Pi Web artifacts for Chromium
-        if: matrix.group == 'rest' && (needs.changes.outputs.full == 'true' || needs.changes.outputs.pi == 'true')
-        uses: $/.github/actions/prepare-pi-web
-
-      - uses: $/.github/actions/install-deps
-        if: matrix.group == 'rest' && (needs.changes.outputs.full == 'true' || needs.changes.outputs.pi == 'true')
-        with:
-          directory: web-ui
-          key-prefix: webui
-
-      - name: Verify SYSTEM rows and Vibe composer controls in Chromium
-        if: matrix.group == 'rest' && (needs.changes.outputs.full == 'true' || needs.changes.outputs.pi == 'true')
-        env:
-          CI_ANALYTICS_SCREENSHOTS: ${{ runner.temp }}/analytics-screenshots
-          CI_PI_WEB_COMPOSER_SCREENSHOTS: ${{ runner.temp }}/composer-layouts
-        run: &pi-web-chromium |
-          set -euo pipefail
-          CI_CHROMIUM_EXECUTABLE="$(command -v google-chrome)" \
-            node scripts/ci/smoke-pi-web-system-rows.mjs
-
-      - name: Upload synthetic Vibe composer geometry and screenshots
-        if: ${{ !cancelled() && matrix.group == 'rest' && (needs.changes.outputs.full == 'true' || needs.changes.outputs.pi == 'true') }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: &composer-artifact
-          name: vibe-composer-layouts
-          path: ${{ runner.temp }}/composer-layouts/
-          retention-days: 7
-          if-no-files-found: error
-
-      - name: Upload synthetic Analytics layouts
-        if: ${{ !cancelled() && matrix.group == 'rest' && (needs.changes.outputs.full == 'true' || needs.changes.outputs.pi == 'true') }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: analytics-layouts
-          path: ${{ runner.temp }}/analytics-screenshots/*.png
-          retention-days: 7
-          if-no-files-found: error
-
   workflow-audit:
     name: Workflow audit
     needs: changes
@@ -860,6 +825,45 @@ jobs:
       - name: Check against the budget
         run: node scripts/ci/check-bundle-size.mjs /tmp/wrangler-dry-run.log
 
+      # Use the bundle job’s headroom instead of waiting for the Node suite.
+      - name: Prepare locked Pi Web artifacts for Chromium
+        if: (needs.changes.outputs.full == 'true' || (needs.changes.outputs.backend == 'true' && needs.changes.outputs.pi == 'true'))
+        uses: $/.github/actions/prepare-pi-web
+
+      - uses: $/.github/actions/install-deps
+        if: (needs.changes.outputs.full == 'true' || (needs.changes.outputs.backend == 'true' && needs.changes.outputs.pi == 'true'))
+        with:
+          directory: web-ui
+          key-prefix: webui
+
+      - name: Verify SYSTEM rows and Vibe composer controls in Chromium
+        if: (needs.changes.outputs.full == 'true' || (needs.changes.outputs.backend == 'true' && needs.changes.outputs.pi == 'true'))
+        env:
+          CI_ANALYTICS_SCREENSHOTS: ${{ runner.temp }}/analytics-screenshots
+          CI_PI_WEB_COMPOSER_SCREENSHOTS: ${{ runner.temp }}/composer-layouts
+        run: &pi-web-chromium |
+          set -euo pipefail
+          CI_CHROMIUM_EXECUTABLE="$(command -v google-chrome)" \
+            node scripts/ci/smoke-pi-web-system-rows.mjs
+
+      - name: Upload synthetic Vibe composer geometry and screenshots
+        if: ${{ !cancelled() && (needs.changes.outputs.full == 'true' || (needs.changes.outputs.backend == 'true' && needs.changes.outputs.pi == 'true')) }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: &composer-artifact
+          name: vibe-composer-layouts
+          path: ${{ runner.temp }}/composer-layouts/
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Upload synthetic Analytics layouts
+        if: ${{ !cancelled() && (needs.changes.outputs.full == 'true' || (needs.changes.outputs.backend == 'true' && needs.changes.outputs.pi == 'true')) }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: analytics-layouts
+          path: ${{ runner.temp }}/analytics-screenshots/*.png
+          retention-days: 7
+          if-no-files-found: error
+
   coverage-backend:
     name: Coverage merge (backend)
     needs: [changes, backend-tests]
@@ -872,6 +876,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # Include the PR base parent for changed-line coverage in one fetch.
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
 
       - name: Download backend coverage
         id: coverage_download
@@ -922,6 +928,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # Include the PR base parent for changed-line coverage in one fetch.
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
 
       - name: Download frontend coverage
         id: coverage_download
@@ -1107,9 +1115,17 @@ jobs:
         with:
           key-prefix: root
 
+      - name: Reuse locked Pi prompt downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/pi-prompt-npm/_cacache
+          key: ${{ runner.os }}-${{ runner.arch }}-pi-prompt-npm-${{ hashFiles('preseed/agents/pi/package-lock.json') }}
+
       # Test upstream Codex behavior on a fresh install of the exact lock.
       - name: Install pristine lock-matched Pi dependencies
         working-directory: preseed/agents/pi
+        env:
+          npm_config_cache: ${{ runner.temp }}/pi-prompt-npm
         run: npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
 
       - name: Type check Review against the lock-matched Pi SDK
@@ -1277,15 +1293,15 @@ jobs:
               '
           }
           if [[ "$PI_WEB_LANE" == handoff ]]; then
-            # These existing phases have independent homes and writers. Keep
-            # each in its own offline container and collect both exit statuses.
-            qualify primary &
-            primary=$!
-            qualify secondary &
-            secondary=$!
+            # The two real startup deadlines run alongside the handoff journey.
+            # Each phase owns an offline container, home and writer on this runner.
+            pids=()
+            for phase in primary secondary startup; do
+              qualify "$phase" &
+              pids+=("$!")
+            done
             status=0
-            wait "$primary" || status=$?
-            wait "$secondary" || status=$?
+            for pid in "${pids[@]}"; do wait "$pid" || status=$?; done
             exit "$status"
           else
             qualify ''
@@ -1407,8 +1423,6 @@ jobs:
       max-parallel: 6
       matrix:
         # Keep five native-baseline partitions and isolate the persistence file.
-        # Overlap independent host setup below to target roughly 200-second CI
-        # completion; runner and suite timings still determine actual completion.
         include:
           - { shards: '1/6', slug: shard-1 }
           - { shards: '2/6', slug: shard-2 }
@@ -1555,9 +1569,36 @@ jobs:
           path: ${{ runner.temp }}/codeflare-sandbox-apt
           key: ${{ steps.sandbox-apt-key.outputs.key }}
 
+      - name: Select host tests
+        id: host-selection
+        # Preserve the native baseline except for measured whole-file moves.
+        # The selector rejects empty groups; host-test-inventory.test.js checks
+        # exact coverage, exclusions and unique ownership across all six groups.
+        env:
+          HOST_GROUP: ${{ matrix.shards }}
+        run: |
+          set -euo pipefail
+          node scripts/ci/select-host-tests.mjs "$HOST_GROUP" > "$RUNNER_TEMP/host-tests.txt"
+          echo "Running $(wc -l < "$RUNNER_TEMP/host-tests.txt") host test files ($HOST_GROUP)."
+          # Derive setup from assigned files, not shard numbers that drift with the inventory.
+          if grep -Ex 'host/__tests__/(graphify-mcp-lazy|memory-capture-pipeline|query-graph)\.test\.js' "$RUNNER_TEMP/host-tests.txt"; then
+            echo 'graphify=true' >> "$GITHUB_OUTPUT"
+          elif [[ $? != 1 ]]; then
+            exit 1
+          fi
+
+      - name: Reuse Graphify package downloads
+        if: steps.host-selection.outputs.graphify == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/graphify-pip
+          key: ${{ runner.os }}-${{ runner.arch }}-graphify-pip-${{ hashFiles('host/__fixtures__/graphify-compatibility.json') }}
+
       - name: Install and verify Graphify runtime and approved-packet sandbox in parallel
         id: sandbox-setup
         env:
+          NEEDS_GRAPHIFY: ${{ steps.host-selection.outputs.graphify }}
+          PIP_CACHE_DIR: ${{ runner.temp }}/graphify-pip
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
           SANDBOX_APT_CACHE_DIR: ${{ steps.sandbox-apt-key.outputs.key != '' && format('{0}/codeflare-sandbox-apt', runner.temp) || '' }}
           SANDBOX_APT_CACHE_WRITE: ${{ steps.sandbox-apt-key.outputs.key != '' && matrix.slug == 'shard-1' && steps.sandbox-apt-cache.outputs.cache-hit != 'true' && '1' || '' }}
@@ -1566,6 +1607,10 @@ jobs:
           # Keep errexit active inside each child; only wait handles failures.
           (
           set -euo pipefail
+          if [[ "$NEEDS_GRAPHIFY" != true ]]; then
+            echo 'No Graphify compatibility tests selected on this shard.'
+            exit 0
+          fi
           python3 -m venv "$RUNNER_TEMP/graphify-compat"
           package=$(python3 -c 'import json; p=json.load(open("host/__fixtures__/graphify-compatibility.json")); print("graphifyy[mcp] @ " + p["wheel"] + "#sha256=" + p["sha256"])')
           "$RUNNER_TEMP/graphify-compat/bin/python" -m pip install --disable-pip-version-check "$package"
@@ -1681,17 +1726,6 @@ jobs:
             "$RUNNER_TEMP/rclone/rclone-v${RCLONE_RELEASE_VERSION}-linux-amd64/rclone" \
             /usr/local/bin/rclone
           rclone version
-
-      - name: Select host tests
-        # Preserve the native baseline except for measured whole-file moves.
-        # The selector rejects empty groups; host-test-inventory.test.js checks
-        # exact coverage, exclusions and unique ownership across all six groups.
-        env:
-          HOST_GROUP: ${{ matrix.shards }}
-        run: |
-          set -euo pipefail
-          node scripts/ci/select-host-tests.mjs "$HOST_GROUP" > "$RUNNER_TEMP/host-tests.txt"
-          echo "Running $(wc -l < "$RUNNER_TEMP/host-tests.txt") host test files ($HOST_GROUP)."
 
       - name: Run host hook tests (node:test)
         id: host-tests

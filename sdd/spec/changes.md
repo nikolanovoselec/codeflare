@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-22
 
+- REQ-OPS-165 AC3: Reclaim closed PR merge caches and superseded versions on `main` and `develop` every 30 minutes, preserving current and open PR caches.
+
 - REQ-GITHUB-323: Keep GitHub Browser sizes right-aligned without a fixed column, leaving more room for repository names.
 
 - REQ-STOR-264 AC2: Give folder paths more room by fitting counts and sizes to their text with 4 px gaps around `|` in both Storage views.

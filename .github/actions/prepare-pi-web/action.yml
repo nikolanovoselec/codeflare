@@ -11,9 +11,16 @@ outputs:
 runs:
   using: composite
   steps:
+    # Cache package bytes only. All four callers need fresh, unpatched trees.
+    - name: Reuse locked Pi and Pi Web downloads
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/pi-web-npm/_cacache
+        key: ${{ runner.os }}-${{ runner.arch }}-pi-web-npm-${{ hashFiles('preseed/agents/pi/package-lock.json', 'image/pi-web/package-lock.json') }}
     - name: Prepare locked dependencies, client and qualification image in parallel
       id: prepare
       shell: bash
       env:
         PI_WEB_LANE: ${{ inputs.lane }}
+        npm_config_cache: ${{ runner.temp }}/pi-web-npm
       run: bash "$GITHUB_ACTION_PATH/prepare.sh"

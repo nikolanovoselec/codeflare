@@ -25,7 +25,9 @@ export function selectHostGroup(group, directory = HOST_TESTS) {
     // Runs 50056163222 and 50057036245: separate Hermes storage and the
     // entrypoint helpers from long transcript cases on legs 4 and 3.
     const owner = name === 'entrypoint-rclone-filters.test.js' ? 6
-      : ['enforce-review-spawn.test.js', 'hermes-merge-storage.test.js'].includes(name) ? 2
+      // Run 50912543372: separate the 27s review suite from transcript lifecycle.
+      : name === 'enforce-review-spawn.test.js' ? 4
+      : name === 'hermes-merge-storage.test.js' ? 2
       : ['herdr-launcher.test.js', 'entrypoint-openvscode.test.js'].includes(name) ? 5
       : ['pi-lockstep.test.js', 'entrypoint-runtime-behavior.test.js'].includes(name) ? 1 : index % 5 + 1;
     groups[owner - 1].push(name);

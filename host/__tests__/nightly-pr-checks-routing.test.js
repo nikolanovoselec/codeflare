@@ -64,12 +64,22 @@ describe('nightly PR Checks routing', () => {
 
   it('falls back to a checked-out exact diff without weakening lane coverage when the PR files API fails', () => {
     const changes = prChecks.jobs.changes;
-    const checkout = changes.steps.find((step) => String(step.uses).startsWith('actions/checkout@') && !step.with.path);
-    const filter = changes.steps.find((step) => step.id === 'filter');
-    const fallback = changes.steps.find((step) => step.id === 'filter_fallback');
-
-    // Intentional checkout-cost contract: shallow PR history, unchanged push history.
-    assert.equal(checkout.with['fetch-depth'], "${{ github.event_name == 'pull_request' && 2 || 0 }}");
+    const checkouts = changes.steps.filter(step => step.uses?.startsWith('actions/checkout@') && !step.with.path);
+    const filter = changes.steps.find(step => step.id === 'filter');
+    const fallback = changes.steps.find(step => step.id === 'filter_fallback');
+    for (const [event_name, outcome, depths] of [
+      ['pull_request', 'success', []], ['pull_request', 'failure', [2]],
+      ['push', 'success', [0]], ['push', 'failure', [0]], ['workflow_dispatch', 'skipped', []],
+    ]) {
+      const steps = { docs_skip: { outcome: 'skipped' }, filter: { outcome } };
+      const selected = checkouts.filter(step => evaluate(step.if, { github: { event_name }, steps }));
+      assert.deepEqual(selected.map(step => step.with['fetch-depth']), depths, `${event_name} ${outcome}`);
+      if (selected.length) {
+        const index = changes.steps.indexOf(selected[0]);
+        assert.equal(index < changes.steps.indexOf(filter), event_name === 'push');
+        assert.ok(index < changes.steps.indexOf(fallback));
+      }
+    }
     assert.equal(filter['continue-on-error'], true);
     assert.equal(fallback.if, "steps.filter.outcome == 'failure'");
     assert.equal(fallback.run, 'scripts/ci/path-filter-fallback.sh');

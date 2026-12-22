@@ -715,6 +715,7 @@ async function verifyCodeServerRuntime() {
     await new Promise(resolve => redirectServer.close(resolve));
   }
   for (const [packageName, minimumVersion] of [
+    ['bubblewrap', '0.12.0-1~deb12u1'],
     ['login', '1:4.13.1+dfsg1-0+deb12u1'],
     ['passwd', '1:4.13.1+dfsg1-0+deb12u1'],
     ['libexpat1', '2.5.0-1+deb12u5'],

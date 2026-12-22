@@ -1541,7 +1541,7 @@ CI/CD pipeline, testing strategy, deployment workflow, container sizing, and cos
 
 5. Chromium smoke retries once in a fresh browser only after one fixture document request, with no module request or result through confirmed shutdown. Assertion failures, later timeouts, and a second failure fail CI. <!-- @impl: scripts/ci/smoke-pi-web-startup.mjs::startStockFixture --> <!-- @test: host/__tests__/ci-suite-deadline.test.js (REQ-OPS-045: bounded Chromium fixture startup recovery) -->
 
-**Constraints:** Path filtering may skip unaffected lanes; full-run coverage policy remains owned by [REQ-OPS-022](#req-ops-022-coverage-threshold-gate-fails-closed-on-missing-evidence). Changes to the Pi Web preparation action select Pi qualification. <!-- @impl: .github/workflows/test.yml::changes --> <!-- @test: host/__tests__/ci-workflow-hardening.test.js (routes one Chromium smoke to Node-rest on overlap and services on Pi-only runs) -->
+**Constraints:** Path filtering may skip unaffected lanes; full-run coverage policy remains owned by [REQ-OPS-022](#req-ops-022-coverage-threshold-gate-fails-closed-on-missing-evidence). Changes to the Pi Web preparation action select Pi qualification. <!-- @impl: .github/workflows/test.yml::changes --> <!-- @test: host/__tests__/ci-workflow-hardening.test.js (routes one Chromium smoke to the bundle job on overlap and services on Pi-only runs) -->
 
 **Priority:** P1
 
@@ -1563,6 +1563,7 @@ CI/CD pipeline, testing strategy, deployment workflow, container sizing, and cos
 
 1. An unchanged, valid external tool archive is reused without a network download. <!-- @impl: .github/workflows/test.yml::workflow-audit --> <!-- @impl: .github/workflows/test.yml::host-tests --> <!-- @test: host/__tests__/ci-workflow-hardening.test.js (REQ-OPS-045 AC5: downloads a missing archive once and reuses the valid archive) -->
 2. A corrupted or mismatched restored external tool archive is rejected before extraction or execution. <!-- @impl: .github/workflows/test.yml::workflow-audit --> <!-- @impl: .github/workflows/test.yml::host-tests --> <!-- @test: host/__tests__/ci-workflow-hardening.test.js (REQ-OPS-045 AC6: rejects a corrupted restored archive before extraction or execution) -->
+3. Schedule cache cleanup every 30 minutes. Reclaim closed PR merge caches and superseded dependency, Trivy database and sandbox repository versions on `main` and `develop`. Preserve current versions, open PRs and unrecognized caches. <!-- @impl: .github/workflows/cleanup-pr-caches.yml::cleanup --> <!-- @impl: scripts/ci/cleanup-pr-caches.py::obsolete_ids --> <!-- @test: host/__tests__/ci-suite-deadline.test.js (removes closed PR caches and superseded versions across pages without touching current caches) --> <!-- @test: host/__tests__/ci-workflow-hardening.test.js (restricts cache cleanup to the default-branch schedule) -->
 
 **Constraints:** None.
 

@@ -291,6 +291,8 @@ RUN apt-get -o Acquire::Retries=0 update && apt-get -o Acquire::Retries=0 upgrad
     slirp4netns \
     iptables \
     # REQ-SEC-011: require fixed Debian security builds and invalidate stale apt layers.
+    # CVE-2026-87766: require the Bookworm security backport for the sandbox.
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' bubblewrap)" ge '0.12.0-1~deb12u1' \
     # CVE-2026-150246: Debian Bookworm shadow utilities (DLA-4990-1).
     && for pkg in login passwd; do \
          dpkg --compare-versions "$(dpkg-query -W -f='${Version}' "$pkg")" ge '1:4.13.1+dfsg1-0+deb12u1' || exit 1; \

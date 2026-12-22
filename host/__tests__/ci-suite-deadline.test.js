@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -12,6 +13,47 @@ import { FixtureTimeout, startStockFixture } from '../../scripts/ci/smoke-pi-web
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const BOUNDED_SUITE = join(ROOT, 'scripts/ci/run-bounded-suite.sh');
 
+describe('REQ-OPS-165: scheduled cache reclamation', () => {
+  it('removes closed PR caches and superseded versions across pages without touching current caches', t => {
+    const dir = mkdtempSync(join(tmpdir(), 'pr-cache-cleanup-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    writeFileSync(join(dir, 'gh'), `#!/bin/sh
+      case "$*" in
+        'api --paginate --slurp repos/owner/repo/actions/caches?per_page=100') printf '%s' "$PAGES" ;;
+        'api repos/owner/repo/pulls/12') [ "$BROKEN" = 0 ] || exit 1; echo '{"state":"closed"}' ;;
+        'api repos/owner/repo/pulls/13') echo '{"state":"open"}' ;;
+        'api -H Accept: application/vnd.github.raw+json repos/owner/repo/contents/package-lock.json?ref=main') printf current ;;
+        'api --method DELETE repos/owner/repo/actions/caches/'*) echo "$4" >> removed ;;
+        *) exit 2 ;;
+      esac
+    `, { mode: 0o755 });
+    const main = 'refs/heads/main', develop = 'refs/heads/develop';
+    const sha = data => createHash('sha256').update(data).digest();
+    const current = `Linux-X64-root-${sha(sha('current')).toString('hex')}`;
+    const stale = `Linux-X64-root-${'a'.repeat(64)}`;
+    const pages = [
+      [{ id: 1, ref: main, key: current }, { id: 2, ref: 'refs/pull/12/merge' }, { id: 3, ref: 'refs/pull/13/merge' },
+        { id: 4, ref: 'refs/pull/12/head' }, { id: 5, ref: main, key: 'trivy-db-v2-2026-12-20' }],
+      [{ id: 6, ref: 'refs/pull/12/merge' }, { id: 7, ref: main, key: 'trivy-db-v2-2026-12-21' },
+        { id: 8, ref: develop, key: 'trivy-db-v2-2026-12-20' }, { id: 9, ref: main, key: stale },
+        { id: 10, ref: 'refs/heads/other', key: stale }, { id: 11, ref: main, key: 'unknown' },
+        { id: 12, ref: main, key: 'host-sandbox-apt-v2-noble-amd64-1.0-2026-W51' },
+        { id: 13, ref: main, key: 'host-sandbox-apt-v2-noble-amd64-1.0-2026-W52' }],
+    ].map(actions_caches => ({ actions_caches }));
+    const run = broken => spawnSync('python3', ['-I', join(ROOT, 'scripts/ci/cleanup-pr-caches.py')], {
+      cwd: dir, encoding: 'utf8', env: { PATH: `${dir}:/usr/bin:/bin`, GITHUB_REPOSITORY: 'owner/repo',
+        PAGES: JSON.stringify(pages), BROKEN: broken },
+    });
+    writeFileSync(join(dir, 'removed'), '');
+    assert.notEqual(run('1').status, 0);
+    assert.equal(readFileSync(join(dir, 'removed'), 'utf8'), '');
+    const result = run('0');
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(readFileSync(join(dir, 'removed'), 'utf8').trim().split('\n'),
+      [2, 5, 6, 9, 12].map(id => `repos/owner/repo/actions/caches/${id}`));
+  });
+});
+
 describe('REQ-OPS-045: independent Pi qualification inputs', () => {
   it('requires both locked trees and the handoff image before qualification', t => {
     const dir = mkdtempSync(join(tmpdir(), 'pi-prepare-'));
@@ -22,6 +64,7 @@ describe('REQ-OPS-045: independent Pi qualification inputs', () => {
     writeFileSync(join(dir, 'Dockerfile'), `FROM ${base}\n`);
     for (const command of ['npm', 'node', 'docker']) {
       writeFileSync(join(dir, command), `#!/bin/bash
+        [[ $1 != image ]] || exit 1 # simulate a cold Docker store
         [[ $1 != build ]] || cat >/dev/null
         [[ $FAIL != "$1" && $FAIL != "$PWD" ]] || exit 7
       `, { mode: 0o755 });
@@ -40,6 +83,10 @@ describe('REQ-OPS-045: independent Pi qualification inputs', () => {
     }
     assert.deepEqual(prepare('handoff', 'none'), { status: 0, image: 'image=pi-web-handoff:123-1' });
     assert.deepEqual(prepare('handoff-retry', 'build'), { status: 0, image: `image=${base}` });
+    for (const lane of ['services', 'handoff-retry']) {
+      assert.deepEqual(prepare(lane, 'pull'), { status: 7, image: '' });
+    }
+    assert.deepEqual(prepare('', 'pull'), { status: 0, image: '' });
     assert.deepEqual(prepare('services', '../../scripts/ci/smoke-pi-web-candidate.mjs'), { status: 7, image: '' });
     assert.deepEqual(prepare('', 'build'), { status: 0, image: '' });
   });

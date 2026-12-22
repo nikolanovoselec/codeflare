@@ -20,7 +20,7 @@ fi
 pids=("$!")
 (
   cd image/pi-web
-  npm ci --omit=dev --omit=peer --no-audit --no-fund
+  npm ci --omit=dev --omit=peer --prefer-offline --no-audit --no-fund
   if [[ "$PI_WEB_LANE" == services ]]; then node ../../scripts/ci/smoke-pi-web-candidate.mjs; fi
   node prepare-client.mjs
 ) &
@@ -32,6 +32,10 @@ if [[ "$PI_WEB_LANE" == handoff ]]; then
 FROM $base
 RUN apt-get update && apt-get install -y --no-install-recommends git python3 && rm -rf /var/lib/apt/lists/*
 DOCKERFILE
+  pids+=("$!")
+elif [[ -n "$image" ]]; then
+  # Resolve the same digest docker run would pull, alongside both npm trees.
+  (docker image inspect "$image" >/dev/null 2>&1 || docker pull "$image") &
   pids+=("$!")
 fi
 
