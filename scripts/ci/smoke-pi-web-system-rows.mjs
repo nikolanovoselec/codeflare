@@ -435,6 +435,16 @@ async function verifyRows() {
       if (!live?.open || !live.querySelector('article.tool-image-output pi-web-transcript-image')?.checkVisibility()) {
         throw Error('Opening Live events must reveal the inspection image with the tool');
       }
+      const imageElement = thumb => thumb.shadowRoot.querySelector('pi-web-image-presentation').shadowRoot.querySelector('img');
+      await frame();
+      const liveImage = imageElement(live.querySelector('pi-web-transcript-image'));
+      await liveImage.decode();
+      view.messages = [...view.messages.slice(0, -1), { ...image, entryId: 'live-inspection' }];
+      await view.updateComplete;
+      await frame();
+      if (!live.open || !liveImage.isConnected || !liveImage.checkVisibility() || !liveImage.naturalWidth) {
+        throw Error('Saving a live inspection replaced its decoded image at ' + width);
+      }
       events(false);
       await view.updateComplete;
       await frame();
@@ -510,11 +520,10 @@ async function verifyRows() {
 
       // Extend the first open gallery and then prepend another tool to its
       // group. Both operations must retain the decoded inspection image.
-      const inspection = { ...image, entryId: 'boundary-' + width };
       events(true);
       view.messageStart = 3;
       view.hasMore = true;
-      view.messages = [inspection, reply];
+      view.messages = [image, reply];
       await view.updateComplete;
       const group = chat.querySelector('details.event-group');
       if (!group.open) {
@@ -523,9 +532,14 @@ async function verifyRows() {
         await view.updateComplete;
       }
       await frame();
-      const decoded = group.querySelector('pi-web-transcript-image').shadowRoot
-        .querySelector('pi-web-image-presentation').shadowRoot.querySelector('img');
+      const decoded = imageElement(group.querySelector('pi-web-transcript-image'));
       await decoded.decode();
+      view.messages = [{ ...image, entryId: 'boundary-' + width }, reply];
+      await view.updateComplete;
+      await frame();
+      if (!group.open || !decoded.isConnected || !decoded.checkVisibility()) {
+        throw Error('Saving the open inspection before paging lost its thumbnail at ' + width);
+      }
       const olderRows = [{ ...image, entryId: 'older-image' }, { ...image, entryId: 'first-image' }, { ...tool, entryId: 'older-tool' }];
       let imageCount = 1;
       for (const older of olderRows) {
@@ -541,7 +555,7 @@ async function verifyRows() {
         const images = group.querySelectorAll('pi-web-transcript-image');
         if (!group.open || !decoded.isConnected || !decoded.checkVisibility() || !decoded.naturalWidth
             || images.length !== imageCount
-            || images[images.length - 1].shadowRoot.querySelector('pi-web-image-presentation').shadowRoot.querySelector('img') !== decoded) {
+            || imageElement(images[images.length - 1]) !== decoded) {
           throw Error('A contiguous prepend remounted or displaced the open inspection image at ' + width);
         }
         const sources = group.querySelector('.image-output-sources');
@@ -6737,12 +6751,16 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
               first.scrollLeft = first.scrollWidth;
               const end = first.scrollLeft;
               if (text.includes('console.log(1)')) {
-                // The queue may need several frames. Check the enhanced reply,
-                // not the unchanged first paint waiting for its turn.
-                for (let frame = 0; first.isConnected && frame < 120; frame++) await new Promise(requestAnimationFrame);
-                if (first.isConnected || !part.shadowRoot.querySelector('.enhanced-content code')?.textContent.includes('console.log(1)')) {
-                  throw Error('Mixed reply never rendered the enhanced code block');
-                }
+                // The packaged highlighter mounts its own preview after the
+                // Markdown pass. Wait for visible output, not the source code.
+                const enhanced = () => {
+                  const renderer = part.shadowRoot.querySelector('pi-web-content-renderer');
+                  const preview = renderer?.shadowRoot?.querySelector('pi-web-highlighted-code');
+                  const code = preview?.shadowRoot?.querySelector('code');
+                  return code?.checkVisibility() && code.textContent.trim() === 'console.log(1)';
+                };
+                for (let frame = 0; !enhanced() && frame < 120; frame++) await new Promise(requestAnimationFrame);
+                if (!enhanced()) throw Error('Mixed reply never rendered the enhanced code block');
               } else await new Promise(requestAnimationFrame);
               if (!end || Math.abs(table().scrollLeft - end) > 1) throw Error('Preview reset horizontal reading position');
               table().scrollLeft = 0;

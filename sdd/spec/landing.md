@@ -361,7 +361,7 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 **Constraints:**
 
 - The single-node example may name vLLM and the Zero Trust and node agents, but not routing internals or model sharding.
-- Do not present simulated timings as benchmarks.
+- Omit all benchmark claims.
 - Omit a subtitle and repeated Codeflare wordmark.
 
 **Priority:** P2

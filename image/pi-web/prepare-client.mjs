@@ -87,6 +87,7 @@ function patchPiWebToolImages(source) {
   requireReviewedBinding(source, 'function z7(e,t,n){let{outputs:r}=t');
   requireReviewedBinding(source, 'c2(n,(e,t)=>i[t],(e,r)=>e.kind===`group`');
   requireReviewedBinding(source, 'function aC(e,t){return oC(t)??String(e)}');
+  requireReviewedBinding(source, 'this.renderKeys=new z9,');
   requireReviewedBinding(source, 'r=Jl(this.machineId,this.sessionId),i=this.renderKeys.reconcile');
   const project = 'if(l.length){s();let t={role:e.role,parts:l,...f};if(F7(t))';
   const render = 't.map(({message:t,index:i},a)=>l`';
@@ -98,26 +99,39 @@ function patchPiWebToolImages(source) {
   const groups = `function codeflareActivity(view,groups){
     if(!location.pathname.startsWith('/api/pi-web/'))return groups;
     const session=Jl(view.machineId,view.sessionId);
-    const previous=view.codeflareActivity?.session===session?view.codeflareActivity.origins:void 0;
+    const previous=view.codeflareActivity?.session===session?view.codeflareActivity:void 0;
+    // Use the transcript's slot-to-saved handoff for image outputs only.
+    // Keep an existing disclosure's original slot while its image survives.
+    const imageKeys=previous?.imageKeys??new z9();
+    const images=groups.flatMap(group=>group.kind==='group'?group.messages.filter(row=>row.kind==='tool-image'):[]);
+    const keys=imageKeys.reconcile(session,images.map(row=>({
+      slot:row.index+(view.codeflareSlotOffset??0),identity:oC(row.message)
+    })));
+    const slots=new Map();
+    images.forEach((row,i)=>{
+      row.mediaKey=keys[i];
+      row.disclosureSlot=previous?.slots.get(row.mediaKey)??(row.message.entryId?void 0:row.index);
+      if(row.disclosureSlot!==void 0)slots.set(row.mediaKey,row.disclosureSlot);
+    });
     const origins=new Set();
     const origin=(type,rows)=>{
-      const row=rows.find(item=>previous?.has(type+item.mediaKey))??rows[0];
+      const row=rows.find(item=>previous?.origins.has(type+item.mediaKey))??rows[0];
       origins.add(type+row.mediaKey);
       return row;
     };
     for(const group of groups){
       if(group.kind!=='group'||!group.messages.some(row=>row.kind==='tool-image'))continue;
-      for(const row of group.messages)row.mediaKey=aC(row.index+(view.codeflareSlotOffset??0),row.message);
+      for(const row of group.messages)row.mediaKey??=aC(row.index+(view.codeflareSlotOffset??0),row.message);
       group.renderOrigin=origin('group:',group.messages);
       group.activity=A7(group.messages);
       for(const row of group.activity){
         if(row.kind!=='tool-images')continue;
         const first=origin('image:',row.outputs);
         row.mediaKey='gallery:'+first.mediaKey;
-        row.sourceId=first.message.entryId??first.index;
+        row.sourceId=first.disclosureSlot??first.message.entryId??first.index;
       }
     }
-    view.codeflareActivity={session,origins};
+    view.codeflareActivity={session,origins,imageKeys,slots};
     return groups;
   }`;
   return replaceReviewed(source, [
@@ -135,7 +149,8 @@ function patchPiWebToolImages(source) {
     [render, 'renderRows(({message:t,index:i,kind,outputs,sourceId},a)=>kind===`tool-images`?'
       + '(document.documentElement.matches(`html[data-codeflare-vibe-events]:not([data-codeflare-events-hidden])`)?z7(e,{outputs,sourceId},r):c):l`'],
     ['[e.machineId,e.sessionId,i.message.entryId??i.index]', '[e.machineId,e.sessionId,t.sourceId??i.message.entryId??i.index]'],
-    ['aC(e.startIndex,e.messages[0]?.message)', 'aC(e.renderOrigin?.index??e.startIndex,(e.renderOrigin??e.messages[0])?.message)'],
+    ['aC(e.startIndex,e.messages[0]?.message)', 'e.renderOrigin?.disclosureSlot??aC(e.renderOrigin?.index??e.startIndex,(e.renderOrigin??e.messages[0])?.message)'],
+    ['aC(e.endIndex,e.messages.at(-1)?.message)', 'e.messages.at(-1)?.disclosureSlot??aC(e.endIndex,e.messages.at(-1)?.message)'],
     ['[{part:r,output:t,anchor:n>0', '[{part:r,output:t,partIndex:i,anchor:n>0'],
     ['d.map((t,n)=>l`\n            <pi-web-transcript-image',
       '(i.mediaKey===void 0?d.map.bind(d):render=>c2(d,item=>JSON.stringify([item.output.mediaKey,item.partIndex]),render))((t,n)=>l`\n            <pi-web-transcript-image'],
