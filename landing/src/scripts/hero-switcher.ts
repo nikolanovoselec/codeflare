@@ -1,4 +1,4 @@
-const PRODUCT_MS = 20_000;
+const PRODUCT_MS = 10_000;
 const LINE_FADE_MS = 180;
 
 /** Enhance the two static, independently readable product headers in place. */

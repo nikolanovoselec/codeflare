@@ -138,19 +138,19 @@ describe('Product hero switcher (REQ-LANDING-005)', () => {
     }
   });
 
-  it('gives each product twenty seconds and exposes only its selected panel', () => {
+  it('gives each product ten seconds and exposes only its selected panel', () => {
     const { line, code, mesh, advance, expectSelected } = mount();
     expectSelected(code);
-    advance(9910);
+    advance(4910);
     expect(line.style.transform).toBe('scaleX(0.5)');
-    advance(10000);
+    advance(5000);
     expect(Number(line.style.opacity)).toBeCloseTo(0.5);
     advance(89);
     expectSelected(code);
     advance(1);
     expectSelected(mesh);
     expect(line.style.transform).toBe('scaleX(0)');
-    advance(19999);
+    advance(9999);
     expectSelected(mesh);
     advance(1);
     expectSelected(code);
@@ -170,7 +170,7 @@ describe('Product hero switcher (REQ-LANDING-005)', () => {
     expectSelected(code);
     control.click();
     expect(pause.getAttribute('aria-label')).toMatch(/pause/i);
-    advance(16499);
+    advance(6499);
     expectSelected(code);
     advance(1);
     expectSelected(mesh);
@@ -189,7 +189,7 @@ describe('Product hero switcher (REQ-LANDING-005)', () => {
     expect(line.style.transform).toBe(frozen);
     control.click();
     expect(control.getAttribute('aria-label')).toMatch(/pause/i);
-    advance(16892);
+    advance(6892);
     expectSelected(code);
     advance(1);
     expectSelected(mesh);
@@ -201,7 +201,7 @@ describe('Product hero switcher (REQ-LANDING-005)', () => {
     advance(9000);
     key('End');
     expectSelected(mesh);
-    advance(19999);
+    advance(9999);
     expectSelected(mesh);
     control.click();
     key('Home');
@@ -213,7 +213,7 @@ describe('Product hero switcher (REQ-LANDING-005)', () => {
     advance(25000);
     expectSelected(code);
     control.click();
-    advance(19999);
+    advance(9999);
     expectSelected(code);
     advance(1);
     expectSelected(mesh);
@@ -230,7 +230,7 @@ describe('Product hero switcher (REQ-LANDING-005)', () => {
     advance(11000);
     expectSelected(code);
     hide(false);
-    advance(17199);
+    advance(7199);
     expectSelected(code);
     advance(1);
     expectSelected(mesh);
@@ -238,7 +238,7 @@ describe('Product hero switcher (REQ-LANDING-005)', () => {
 
   it('keeps the active CTA in place under pointer and keyboard interaction', () => {
     const { code, mesh, links, doc, Event, advance, expectSelected } = mount();
-    advance(19900);
+    advance(9900);
     links[0].dispatchEvent(new Event('pointerenter'));
     advance(25000);
     expectSelected(code);
@@ -277,7 +277,7 @@ describe('Product hero switcher (REQ-LANDING-005)', () => {
     motion.dispatchEvent(new Event('change'));
     expect(pause.hidden).toBe(false);
     expect(control.getAttribute('aria-label')).toMatch(/pause/i);
-    advance(20000);
+    advance(10000);
     expectSelected(code);
     motion.matches = true;
     motion.dispatchEvent(new Event('change'));

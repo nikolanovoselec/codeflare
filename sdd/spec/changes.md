@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-22
 
+- REQ-LANDING-005 AC7: Advance the hero and reset its progress line after ten visible seconds per product.
+
 - REQ-LANDING-001 AC4: Link the transparent Vibeit mark in “In good company” and center the five marks on phones.
 
 - REQ-LANDING-001 AC8: Use the hero headline scramble for both PHONE passes and hold the blue word for three seconds.
