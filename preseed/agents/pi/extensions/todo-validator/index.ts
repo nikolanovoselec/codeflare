@@ -13,7 +13,7 @@ type Manager = ExtensionContext['sessionManager'];
 type Gate = { pending(): boolean; hold(goal: string): boolean; waiting(): boolean };
 type ValidatorService = {
   spawn(type: 'todo-validator', prompt: string, options: { description: string; foreground: false; inheritContext: false; thinkingLevel?: string }): string;
-  getRecord(id: string): { id: string; type: string; isBackground: boolean; status: string; result?: string } | undefined;
+  getRecord(id: string): { id: string; type: string; isBackground: boolean; status: string; result?: string; error?: string } | undefined;
   abort(id: string): boolean;
 };
 type Guard = (candidate: Candidate) => { allow: false; reason: string } | { allow: true; onCommitted(reopen: () => boolean): void };
@@ -69,6 +69,24 @@ function validRecord(data: RecordEntry) {
 function current(manager: Manager) {
   const entry = manager.getBranch().findLast(e => e.type === 'custom' && e.customType === native);
   return { entry, tasks: snapshot(entry)?.tasks ?? [] };
+}
+
+// The native error can include request bodies or credentials. Only carry
+// recognized diagnostics into the notification, Todo state and session journal.
+function failureReason(status: string, error?: string): string {
+  if (status === 'completed') return 'Validator returned an empty response.';
+  if (status === 'aborted') return 'Validator run aborted.';
+  if (status === 'stopped') return 'Validator run stopped.';
+  const detail = typeof error === 'string' ? error.slice(0, 512) : '';
+  const http = /^(?:HTTP(?:\/\d(?:\.\d)?)?\s+|status(?: code)?[: ]+)?([45]\d\d)\b/i.exec(detail.trim())?.[1];
+  if (http === '429') return 'Rate limit reached (HTTP 429).';
+  if (http) return `Validator request failed (HTTP ${http}).`;
+  if (/\b(?:ETIMEDOUT|timed out|timeout)\b/i.test(detail)) return 'Validator request timed out.';
+  if (/\bECONNREFUSED\b/.test(detail)) return 'Connection refused during validation.';
+  if (/\bECONNRESET\b/.test(detail)) return 'Connection reset during validation.';
+  if (/\b(?:ENOTFOUND|EAI_AGAIN)\b/.test(detail)) return 'Host lookup failed during validation.';
+  if (/\b(?:context_length_exceeded|context window exceeded|prompt is too long)\b/i.test(detail)) return 'Validator input exceeded the context limit.';
+  return 'Validator failed before returning a verdict.';
 }
 
 // Use the same user-only channel as Review launch, not a new conversation turn.
@@ -239,13 +257,15 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
           publish();
           return;
         }
-        if (record.status === 'completed' && record.result) {
+        if (record.status === 'completed' && record.result?.trim()) {
           const verdict = assess(job.packet, record.result);
           finish(id, job, verdict.accepted, verdict.reason, verdict.gap);
-          return;
+        } else {
+          finish(id, job, false, failureReason(record.status, record.error));
         }
+      } else {
+        finish(id, job, false, 'Could not verify the assigned Validator run.');
       }
-      finish(id, job, false, 'Validation unavailable. Check the provider before retrying.');
       return;
     }
   }
@@ -266,7 +286,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       return;
     }
     job.timeout = setTimeout(() => {
-      finish(id, job, false, 'Validation timed out. Check the provider before retrying.');
+      finish(id, job, false, 'No verdict within the 10-minute validation limit.');
       if (job.child) service.abort(job.child);
     }, 600_000);
     job.timeout.unref();

@@ -39,6 +39,9 @@
   },
   "overrides": {
     "yaml": "^2.8.3",
-    "seroval": "1.7.7"
+    "seroval": "1.7.7",
+    "babel-plugin-jsx-dom-expressions": {
+      "parse5": "8.1.1"
+    }
   }
 }

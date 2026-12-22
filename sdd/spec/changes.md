@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-22
 
+- REQ-AGENT-352 AC5: Distinguish Validator run failures from rejected work and show the known failure category without exposing raw diagnostics.
+
 - REQ-LANDING-001 AC3: Use three responsive Inter styles across Onboarding while preserving heroes, terminals and animated media.
 
 - REQ-STOR-266 AC2/AC5: Show the folder path below Storage Browser with Up pinned left. Keep the folder open when returning from another tab, including during Samsung keyboard recovery.

@@ -34,9 +34,9 @@ function controlledValidators(t, events, manager, { queued = false, missing = fa
       const controller = new AbortController();
       const record = { id, type, status: queued ? 'queued' : 'running', isBackground: !options.foreground };
       records.set(id, { record, controller });
-      function finish(result, status = 'completed') {
+      function finish(result, status = 'completed', error) {
         const event = { id, type, status, result };
-        if (record.status === 'running') Object.assign(record, event);
+        if (record.status === 'running') Object.assign(record, event, { error });
         events.emit(status === 'completed' ? 'subagents:completed' : 'subagents:failed', event);
       }
       function start() {
