@@ -507,6 +507,53 @@ async function verifyRows() {
       paused = undefined;
       await update('resume', [...view.messages, line('assistant', 'text', 'Latest reply')]);
       if (!report()) throw Error('Prepends removed the shared file link');
+
+      // Extend the first open gallery and then prepend another tool to its
+      // group. Both operations must retain the decoded inspection image.
+      const inspection = { ...image, entryId: 'boundary-' + width };
+      events(true);
+      view.messageStart = 3;
+      view.hasMore = true;
+      view.messages = [inspection, reply];
+      await view.updateComplete;
+      const group = chat.querySelector('details.event-group');
+      if (!group.open) {
+        group.open = true;
+        group.dispatchEvent(new Event('toggle'));
+        await view.updateComplete;
+      }
+      await frame();
+      const decoded = group.querySelector('pi-web-transcript-image').shadowRoot
+        .querySelector('pi-web-image-presentation').shadowRoot.querySelector('img');
+      await decoded.decode();
+      const olderRows = [{ ...image, entryId: 'older-image' }, { ...image, entryId: 'first-image' }, { ...tool, entryId: 'older-tool' }];
+      let imageCount = 1;
+      for (const older of olderRows) {
+        if (older.parts[0].type === 'image') imageCount++;
+        view.loadingMore = true;
+        await view.updateComplete;
+        view.messageStart--;
+        view.hasMore = view.messageStart > 0;
+        view.messages = [older, ...view.messages];
+        view.loadingMore = false;
+        await view.updateComplete;
+        await frame();
+        const images = group.querySelectorAll('pi-web-transcript-image');
+        if (!group.open || !decoded.isConnected || !decoded.checkVisibility() || !decoded.naturalWidth
+            || images.length !== imageCount
+            || images[images.length - 1].shadowRoot.querySelector('pi-web-image-presentation').shadowRoot.querySelector('img') !== decoded) {
+          throw Error('A contiguous prepend remounted or displaced the open inspection image at ' + width);
+        }
+        const sources = group.querySelector('.image-output-sources');
+        if (older === olderRows[0] && !sources.open) {
+          sources.open = true;
+          sources.dispatchEvent(new Event('toggle'));
+          await view.updateComplete;
+        }
+        if (!sources.open || sources.querySelectorAll('.image-output-source').length !== images.length) {
+          throw Error('Prepending to an open gallery lost its Sources');
+        }
+      }
     } finally {
       stop?.(); spacing?.(); view.remove();
       document.documentElement.removeAttribute('data-codeflare-events-hidden');
@@ -6689,8 +6736,14 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
               if (!first || first.scrollWidth <= first.clientWidth) throw Error('Expected a wide table on first paint');
               first.scrollLeft = first.scrollWidth;
               const end = first.scrollLeft;
-              await new Promise(requestAnimationFrame);
-              await new Promise(requestAnimationFrame);
+              if (text.includes('console.log(1)')) {
+                // The queue may need several frames. Check the enhanced reply,
+                // not the unchanged first paint waiting for its turn.
+                for (let frame = 0; first.isConnected && frame < 120; frame++) await new Promise(requestAnimationFrame);
+                if (first.isConnected || !part.shadowRoot.querySelector('.enhanced-content code')?.textContent.includes('console.log(1)')) {
+                  throw Error('Mixed reply never rendered the enhanced code block');
+                }
+              } else await new Promise(requestAnimationFrame);
               if (!end || Math.abs(table().scrollLeft - end) > 1) throw Error('Preview reset horizontal reading position');
               table().scrollLeft = 0;
             }
@@ -7128,7 +7181,18 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           assertPair(await messages(), partial);
           live('message.end', 5, { message: answer });
           const finalText = answer.content[0].text;
-          assertPair(await until('completed reply after prepend', messages, rows => rows.includes(finalText)), finalText);
+          // Offscreen Markdown can defer painting the final suffix. Verify
+          // the live projection before moving the reader or allowing a snapshot.
+          const projected = () => page(`(${transcript}).host.messages.flatMap(row =>
+            row.parts.filter(part => part.type === 'text').map(part => part.text))`);
+          assertPair(await until('completed reply after prepend', projected, rows => rows.includes(finalText)), finalText);
+          await afterRender();
+          const paused = await readingPosition();
+          assert.ok(!paused.following && paused.visible && Math.abs(paused.offset - before.offset) <= 1,
+            'Completing the offscreen reply must not move the paused reader');
+          await wheel(paused, paused.bottomGap + 1);
+          await until('completed reply in view', readingPosition, pos => pos.bottomGap <= 1);
+          assertPair(await until('rendered final pair before snapshot', messages, rows => rows.includes(finalText)), finalText);
           const marker = 'Saved live pair caught up';
           savedLiveRows = [{ ...prompt, entryId: 'live-user' }, { ...answer, entryId: 'live-assistant' },
             { role: 'user', entryId: 'live-snapshot', content: [{ type: 'text', text: marker }] }];

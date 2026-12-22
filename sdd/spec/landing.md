@@ -40,17 +40,45 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 2. Client enhancements animate terminal proofs, capability text, orchestration, reveals, and the page flare while preserving the complete server-rendered resting state and honoring reduced-motion preferences. Keep the fading vertical capability reel visible on phones and desktop. Stagger terminal starts without lengthening the hold for later prompts. <!-- @impl: landing/src/styles/global.css::hero-kicker-word --> <!-- @test: landing/src/__tests__/feature-terminals.script.test.ts (feature-terminals.ts (REQ-LANDING-001)) --> <!-- @test: landing/src/__tests__/scramble.script.test.ts (scramble.ts (REQ-LANDING-001)) --> <!-- @manual -->
 3. At mobile, tablet, and desktop widths, peer and subordinate sections remain visually distinct without overlap, clipping, or hidden content. <!-- @manual -->
 4. Every visible navigation, trust, disclosure, contact, sign-in, and footer control reaches its intended destination by keyboard. In “In good company”, the transparent Vibeit mark links to `https://vibeit.now/` and shares the other marks’ size, grayscale treatment and full color on hover or keyboard focus. <!-- @impl: landing/src/content/site.ts::TRUSTED --> <!-- @impl: landing/src/styles/global.css::.trusted-logo --> <!-- @test: landing/src/__tests__/index-page.test.ts (links the Vibeit mark to its site from In good company) --> <!-- @test: landing/src/__tests__/index-page.test.ts (grids, platform, nav, social proof, faq) --> <!-- @manual -->
-5. Show Workspace, Delivery, Eval, Memory and Security shortcuts in page order at widths of 900px and above. Below 900px they are hidden; the linked sections and Sign in remain available. Controls shown at each width do not overlap or clip. <!-- @impl: landing/src/components/Header.astro::nav-links --> <!-- @impl: landing/src/styles/global.css::@media (min-width: 900px) --> <!-- @manual -->
-6. The header square wipes diagonally from coral to blue and back over ten seconds without moving the wordmark. Keep the lowercase Inter wordmark still until hover or keyboard focus. Shuffle its letters once, then restore them from left to right without changing the accessible name, link destination or layout. With reduced motion the square stays coral and the wordmark stays still. <!-- @test: landing/src/__tests__/scramble.script.test.ts (shuffles the lowercase wordmark once on hover or keyboard focus) --> <!-- @impl: landing/src/styles/global.css::brand-wipe --> <!-- @manual -->
-7. Distinguish session isolation, gateway injection of managed credentials on supported routes, isolated evaluation and usage attribution. <!-- @impl: landing/src/content/site.ts::SECURITY --> <!-- @test: landing/src/__tests__/index-page.test.ts (distinguishes the managed credential boundary from execution and evaluation) -->
+5. Distinguish session isolation, gateway injection of managed credentials on supported routes, isolated evaluation and usage attribution. <!-- @impl: landing/src/content/site.ts::SECURITY --> <!-- @test: landing/src/__tests__/index-page.test.ts (distinguishes the managed credential boundary from execution and evaluation) -->
 
-**Constraints:** Build landing assets after the web UI. Follow [REQ-LANDING-017](#req-landing-017-mode-aware-landing-dispatch) for eligibility and fallback. Keep copy platform-neutral except for relationship-neutral trust marks and functional third-party resources. The [Landing README](../../landing/README.md) owns composition and enhancement details; [architecture](../../documentation/lanes/architecture.md#landing-composition-implementation) owns the system boundary.
+**Constraints:**
+
+- Build landing assets after the web UI.
+- Follow [REQ-LANDING-017](#req-landing-017-mode-aware-landing-dispatch) for eligibility and fallback.
+- Keep copy platform-neutral except for relationship-neutral trust marks and functional third-party resources.
+- The [Landing README](../../landing/README.md) owns composition and enhancement details.
+- [Architecture](../../documentation/lanes/architecture.md#landing-composition-implementation) owns the system boundary.
 
 **Priority:** P1
 
 **Dependencies:** None.
 
 **Verification:** Automated: [index-page](../../landing/src/__tests__/index-page.test.ts), [hero-switcher](../../landing/src/__tests__/hero-switcher.test.ts), [feature-terminals.script](../../landing/src/__tests__/feature-terminals.script.test.ts), [scramble.script](../../landing/src/__tests__/scramble.script.test.ts); Manual: [Responsive presentation](../../landing/README.md#landing-responsive-navigation-acceptance)
+
+**Status:** Implemented
+
+---
+
+### REQ-LANDING-022: Landing header
+
+**Intent:** Keep navigation accessible and the brand recognizable as the viewport and motion preferences change.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Show Workspace, Delivery, Eval, Memory and Security shortcuts in page order at widths of 900px and above. Below 900px they are hidden; the linked sections and Sign in remain available. Controls shown at each width do not overlap or clip. <!-- @impl: landing/src/components/Header.astro::nav-links --> <!-- @impl: landing/src/styles/global.css::@media (min-width: 900px) --> <!-- @manual -->
+2. The header square wipes diagonally from coral to blue and back over ten seconds without moving the wordmark. With reduced motion it stays coral. <!-- @impl: landing/src/styles/global.css::brand-wipe --> <!-- @manual -->
+3. Keep the lowercase Inter wordmark still until hover or keyboard focus. Shuffle its letters once, restoring them from left to right. With reduced motion it stays still. <!-- @impl: landing/src/scripts/scramble.ts::data-wordmark --> <!-- @test: landing/src/__tests__/scramble.script.test.ts (shuffles the lowercase wordmark once on hover or keyboard focus) --> <!-- @test: landing/src/__tests__/scramble.script.test.ts (keeps the wordmark still under reduced motion) -->
+
+**Constraints:** The wordmark’s accessible name, link destination and layout remain unchanged.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-LANDING-001](#req-landing-001-public-landing-content-and-interaction)
+
+**Verification:** Automated: [Wordmark](../../landing/src/__tests__/scramble.script.test.ts); Manual: [Responsive presentation](../../landing/README.md#landing-responsive-navigation-acceptance)
 
 **Status:** Implemented
 
@@ -91,13 +119,17 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 
 1. Offer Vibe Mode, Code Mode, Anatomy, Tasks & Graphs, Dashboard, Mobile and VS Code in order by button, keyboard and horizontal swipe. Only the selected tab has a coral underline, including on keyboard focus. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (moves between shots by button and keyboard, wrapping without losing focus) --> <!-- @test: landing/src/__tests__/workspace.test.ts (keeps only the visible view selected after tapping Vibe and swiping across the wrap) --> <!-- @manual -->
 2. Enlarge each captioned photograph in its dominant theme. Without JavaScript retain direct full-size links. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (enlarges the dominant theme of each phone on the outward and return sweep) --> <!-- @test: landing/src/__tests__/workspace.test.ts (offers every captioned full-size view without scripting) -->
-3. On portrait phones dim each landscape screenshot briefly on first view. Center steady white ROTATE over PHONE in uppercase JetBrains Mono. Use the headline scramble at its exact speed and duration from coral to blue, hold blue for three seconds, scramble back to coral and immediately fade out. Skip portrait shots, VS Code, zoom and reduced motion. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (shuffles only PHONE twice on a visible portrait phone and clears the hint) --> <!-- @manual -->
+3. On portrait phones briefly dim each landscape screenshot on first view. Center steady white ROTATE over PHONE in uppercase JetBrains Mono. Match the headline scramble exactly: coral to blue, hold three seconds, blue to coral, then immediately fade out. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (shuffles only PHONE twice on a visible portrait phone and clears the hint) --> <!-- @manual -->
 4. Split Anatomy labels over the same collapsed workspace without a notification tray. Match the displayed terminal text size. Allow holding and enlarging either set even with reduced motion. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (lets visitors hold and enlarge either Anatomy label set even with reduced motion) --> <!-- @manual -->
 5. Match outer padding, header controls and first prompt position in Vibe and Code Mode. Keep both themes sharp at 3× including zoom. Use JetBrains Mono on coral and Atkinson Hyperlegible on blue for Vibe, Anatomy and Dashboard. Keep Code Mode in JetBrains Mono. <!-- @manual -->
 6. Serve fingerprinted responsive previews matched to size and density. Auto-load alternate themes only for active, visible shots with motion enabled. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (offers matching smaller sources for each theme without replacing full-size links) --> <!-- @test: landing/src/__tests__/workspace.test.ts (loads one matching blue alternative per active shot, never for inactive phone siblings) -->
 7. Wipe each photograph diagonally from coral to blue. Sweep one continuous edge across all three phone shots together and back in ten seconds. On narrow screens show Chat, Tasks and Storage Browser controls and indicate the selected shot. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (sweeps the phones as one diagonal only when ready and never advances the product view) --> <!-- @test: landing/src/__tests__/workspace.test.ts (reaches each phone without swiping and keeps the opener across a resize) -->
 
-**Constraints:** Never advance views automatically. Keep the live editor separate from photo zoom and wipes.
+**Constraints:**
+
+- Never advance views automatically.
+- Keep the live editor separate from photo zoom and wipes.
+- Skip the rotation hint for portrait shots, VS Code, zoom and reduced motion.
 
 **Priority:** P1
 
@@ -322,11 +354,15 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 2. Show “Your private Inference Mesh” at rest. Rotate nine single-word attributes between “Your” and “Inference Mesh” in the fading vertical reel. Match the Codeflare headline scale, gradient and scramble, with a readable static heading under reduced motion. <!-- @impl: landing/src/content/site.ts::INFERENCE_MESH --> <!-- @test: landing/src/__tests__/index-page.test.ts (inference mesh family hero (REQ-LANDING-005)) --> <!-- @manual -->
 3. Copy presents Inference Mesh as optional private, low-cost capacity from owned idle machines with warm sessions and boundary-local sensitive work; any hosted provider remains a first-class default or fallback. <!-- @test: landing/src/__tests__/index-page.test.ts (REQ-LANDING-005 AC3: renders the approved optional-capacity and provider-choice claims) --> <!-- @impl: landing/src/content/site.ts::INFERENCE_MESH --> <!-- @test: landing/src/__tests__/index-page.test.ts (inference mesh family hero (REQ-LANDING-005)) -->
 4. The band includes one external CTA labelled `See it on GitHub` linking to the public Inference Mesh repository, rendered with the shared compact text-link treatment (the same treatment as the dogfood CTA), with no secondary CTA and no dedicated detail route. <!-- @impl: landing/src/content/site.ts::INFERENCE_MESH --> <!-- @test: landing/src/__tests__/index-page.test.ts (renders the GitHub CTA as the shared micro-cta text link (matching the dogfood CTA), external) --> <!-- @test: landing/src/__tests__/index-page.test.ts (inference mesh family hero (REQ-LANDING-005)) -->
-5. Title the terminal “AI Gateway · Inference Mesh”. Open the single-node vLLM example with `pi --session 54d0b803` and the saved name “Inference latency audit”. Highlight the name in coral and the cached-prefix answer in orange. Show Codeflare Inference Mesh as provider, `codeflare-mesh` as the model alias and Qwen4-35B-A3B as the served model. Use consecutive rows for Zero Trust connectivity, node agent reachability, session reuse, cached prefix reuse and reasoning. Keep the full transcript visible on selection. <!-- @impl: landing/src/content/site.ts::INFERENCE_MESH --> <!-- @test: landing/src/__tests__/index-page.test.ts (drives the shared typed reel on the terminal command line, looping over the beats) --> <!-- @manual -->
+5. “AI Gateway · Inference Mesh” resumes “Inference latency audit” with `pi --session 54d0b803`. Show provider Codeflare Inference Mesh, alias `codeflare-mesh`, single-node vLLM serving Qwen4-35B-A3B, Zero Trust connectivity, node agent reachability, session reuse, reasoning and cached prefix reuse in consecutive rows. <!-- @impl: landing/src/content/site.ts::INFERENCE_MESH --> <!-- @test: landing/src/__tests__/index-page.test.ts (drives the shared typed reel on the terminal command line, looping over the beats) -->
 6. Show only the illustrative first-token latency (initially `1.7 s`) and generation rate in the footer. Update both values every 500 ms over a repeating ten-second cycle in the selected hero and GIF. Keep the hero readings static without JavaScript or with reduced motion. <!-- @test: landing/src/__tests__/feature-terminals.script.test.ts (REQ-LANDING-005 AC6: updates both simulated metrics every half second while selected) --> <!-- @impl: landing/src/content/mesh-metrics.ts::MESH_METRICS --> <!-- @manual -->
 7. Under normal motion, brighten events in order and shuffle the looping command prompts. <!-- @impl: landing/src/styles/global.css::#inference-mesh:not([inert]) --> <!-- @impl: landing/src/scripts/feature-terminals.ts::data-ft-shuffle --> <!-- @test: landing/src/__tests__/feature-terminals.script.test.ts (REQ-LANDING-005 AC7: the rendered Mesh reel types every beat and loops back to its first command) --> <!-- @manual -->
 
-**Constraints:** The single-node terminal may name vLLM and the Zero Trust and node agents. Omit routing internals, model sharding, benchmark claims, a subtitle and a repeated Codeflare wordmark.
+**Constraints:**
+
+- The single-node example may name vLLM and the Zero Trust and node agents, but not routing internals or model sharding.
+- Do not present simulated timings as benchmarks.
+- Omit a subtitle and repeated Codeflare wordmark.
 
 **Priority:** P2
 
@@ -352,8 +388,13 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 4. When motion is reduced mid-animation, restore readable static headlines, attributes, commands and footer readings. Resume once when enabled. <!-- @impl: landing/src/lib/motion.ts::withMotion --> <!-- @test: landing/src/__tests__/feature-terminals.script.test.ts (settles the active Mesh terminal when motion is reduced and resumes once) --> <!-- @test: landing/src/__tests__/scramble.script.test.ts (restores a readable headline when reduced motion interrupts the scramble) --> <!-- @manual -->
 5. Start each tagline at the left edge of its headline. Keep scrolling words on the same baseline immediately after their prefix. Align headings, descriptions, calls to action, captions and all four terminal edges between products across wrapping and resizing. <!-- @test: landing/src/__tests__/feature-terminals.script.test.ts (REQ-LANDING-020: reserves the Hero frame at its tallest command across typing) --> <!-- @impl: landing/src/styles/global.css::hero-panels --> <!-- @manual -->
 6. Match the Codeflare workflow caption beneath the Mesh frame: `54d0b803 · ROUTE · REUSE · INFER · STREAM · gpu-01`. Use the session and node from the transcript. <!-- @impl: landing/src/components/HeroSpine.astro::hero-spine --> <!-- @test: landing/src/__tests__/index-page.test.ts (pairs each hero terminal with its workflow caption below the frame) -->
+7. On selecting Mesh, keep the full transcript visible with the session name in coral and the cached-prefix answer in orange. <!-- @impl: landing/src/styles/global.css::#inference-mesh .t-info --> <!-- @manual -->
 
-**Constraints:** On desktop place left-aligned copy opposite the proof terminal. On mobile and for assistive technology present the copy first. Without JavaScript keep both heroes readable.
+**Constraints:**
+
+- On desktop place left-aligned copy opposite the proof terminal.
+- On mobile and for assistive technology present the copy first.
+- Without JavaScript keep both heroes readable.
 
 **Priority:** P2
 

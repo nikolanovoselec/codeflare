@@ -6,10 +6,11 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-22
 
-- REQ-LANDING-001 and REQ-LANDING-005: Separate the delivery walkthrough (REQ-LANDING-018), gallery (REQ-LANDING-019), hero switching (REQ-LANDING-020) and examples (REQ-LANDING-021). Keep the selected underline during keyboard focus and settle hero text on live reduced-motion changes.
+- REQ-LANDING-019 AC1 and REQ-LANDING-020 AC4: Keep the selected underline during keyboard focus and settle hero text on live reduced-motion changes.
 
-- REQ-AGENT-360 and REQ-AGENT-357: Inspect tool images in expanded Events instead of Chat. Keep shared conversation media and its reading position stable across history updates. Align tool and Source menus with the reply menu.
-- REQ-AGENT-298 and REQ-AGENT-321: Keep corrected replies formatted on first paint and preserve horizontal access to wide tables during preview enhancement.
+- REQ-AGENT-360 and REQ-AGENT-357: Inspect tool images in expanded Events with tool and Source menus aligned to replies. Preserve shared media, visible thumbnails and reading position as history loads.
+
+- REQ-AGENT-298 AC2–AC3: Keep corrected replies formatted on first paint and preserve horizontal access to wide tables during preview enhancement.
 
 - REQ-LANDING-020 AC1: Advance the hero and reset its progress line after ten visible seconds per product.
 
@@ -29,7 +30,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 - REQ-LANDING-020 AC5: Align both hero taglines by the first visible letter, not the start of the rotating word.
 
-- REQ-LANDING-001 AC6: Give the header square a diagonal coral and blue wipe. Shuffle the lowercase wordmark once on hover or focus. Keep both still under reduced motion.
+- REQ-LANDING-022 AC2–AC3: Wipe the header square diagonally between coral and blue and shuffle the lowercase wordmark once on hover or focus. Keep both still under reduced motion.
 
 - REQ-LANDING-019 AC4: Replace the standalone Validator screenshot with Anatomy after Vibe Mode. Show complementary coral and blue labels with manual selection and enlargement.
 

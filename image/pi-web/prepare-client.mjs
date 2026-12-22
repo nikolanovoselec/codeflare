@@ -85,15 +85,60 @@ export function patchPiWebUserText(source) {
 function patchPiWebToolImages(source) {
   requireReviewedBinding(source, 'function A7(e){let t=[];for(let n of e){if(n.kind!==`tool-image`)');
   requireReviewedBinding(source, 'function z7(e,t,n){let{outputs:r}=t');
+  requireReviewedBinding(source, 'c2(n,(e,t)=>i[t],(e,r)=>e.kind===`group`');
+  requireReviewedBinding(source, 'function aC(e,t){return oC(t)??String(e)}');
+  requireReviewedBinding(source, 'r=Jl(this.machineId,this.sessionId),i=this.renderKeys.reconcile');
   const project = 'if(l.length){s();let t={role:e.role,parts:l,...f};if(F7(t))';
   const render = 't.map(({message:t,index:i},a)=>l`';
+  // The leading activity group and even its first gallery can grow in
+  // either direction. Reuse a surviving member as the render origin. Keep
+  // actual indices, gallery ordering and transcript anchors untouched.
+  // Ordinary event rows use projected indices because parallel calls can
+  // share an entry ID. Galleries use a separate key space and per-part keys.
+  const groups = `function codeflareActivity(view,groups){
+    if(!location.pathname.startsWith('/api/pi-web/'))return groups;
+    const session=Jl(view.machineId,view.sessionId);
+    const previous=view.codeflareActivity?.session===session?view.codeflareActivity.origins:void 0;
+    const origins=new Set();
+    const origin=(type,rows)=>{
+      const row=rows.find(item=>previous?.has(type+item.mediaKey))??rows[0];
+      origins.add(type+row.mediaKey);
+      return row;
+    };
+    for(const group of groups){
+      if(group.kind!=='group'||!group.messages.some(row=>row.kind==='tool-image'))continue;
+      for(const row of group.messages)row.mediaKey=aC(row.index+(view.codeflareSlotOffset??0),row.message);
+      group.renderOrigin=origin('group:',group.messages);
+      group.activity=A7(group.messages);
+      for(const row of group.activity){
+        if(row.kind!=='tool-images')continue;
+        const first=origin('image:',row.outputs);
+        row.mediaKey='gallery:'+first.mediaKey;
+        row.sourceId=first.message.entryId??first.index;
+      }
+    }
+    view.codeflareActivity={session,origins};
+    return groups;
+  }`;
   return replaceReviewed(source, [
     ['o=(e,t)=>{a.push({message:e,index:t})}', 'o=(e,t,n)=>{a.push({message:e,index:t,...n})}'],
     [project, 'if(l.length){let t={role:e.role,parts:l,...f};'
       + 'if(location.pathname.startsWith(`/api/pi-web/`)&&F7(t))return o(t,d,{kind:`tool-image`,toolName:I7(u)});'
       + 's();if(F7(t))'],
-    [render, 'A7(t).map(({message:t,index:i,kind,outputs},a)=>kind===`tool-images`?'
-      + '(document.documentElement.matches(`html[data-codeflare-vibe-events]:not([data-codeflare-events-hidden])`)?z7(e,{outputs},r):c):l`'],
+    ['this.groupedMessagesCache=j7(this.messages,', 'this.groupedMessagesCache=codeflareActivity(this,j7(this.messages,'],
+    ['===`standalone`)),this.groupedMessagesCache}', '===`standalone`))),this.groupedMessagesCache}'],
+    ['t.kind===`group`?t.startIndex:t.index,r=t.kind===`group`?t.messages[0]?.message:t.message',
+      't.kind===`group`?t.renderOrigin?.index??t.startIndex:t.index,r=t.kind===`group`?(t.renderOrigin??t.messages[0])?.message:t.message'],
+    ['function H7(e,{messages:t,startIndex:n},r=new Set){', groups + `
+      function H7(e,{messages:t,startIndex:n,activity},r=new Set){
+        const renderRows=render=>activity?c2(activity,row=>row.kind==='tool-images'?row.mediaKey:row.index,render):t.map(render);`],
+    [render, 'renderRows(({message:t,index:i,kind,outputs,sourceId},a)=>kind===`tool-images`?'
+      + '(document.documentElement.matches(`html[data-codeflare-vibe-events]:not([data-codeflare-events-hidden])`)?z7(e,{outputs,sourceId},r):c):l`'],
+    ['[e.machineId,e.sessionId,i.message.entryId??i.index]', '[e.machineId,e.sessionId,t.sourceId??i.message.entryId??i.index]'],
+    ['aC(e.startIndex,e.messages[0]?.message)', 'aC(e.renderOrigin?.index??e.startIndex,(e.renderOrigin??e.messages[0])?.message)'],
+    ['[{part:r,output:t,anchor:n>0', '[{part:r,output:t,partIndex:i,anchor:n>0'],
+    ['d.map((t,n)=>l`\n            <pi-web-transcript-image',
+      '(i.mediaKey===void 0?d.map.bind(d):render=>c2(d,item=>JSON.stringify([item.output.mediaKey,item.partIndex]),render))((t,n)=>l`\n            <pi-web-transcript-image'],
   ]);
 }
 
