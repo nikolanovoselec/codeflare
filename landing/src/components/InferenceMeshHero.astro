@@ -26,7 +26,7 @@ const { id, kicker, headline, description, primaryCta, terminal } = INFERENCE_ME
       <Terminal reveal={false} title={terminal.title} ftLoop={JSON.stringify(terminal.loop)} ftShuffle>
         <Transcript lines={terminal.lines} animate="typed" typed={terminal.loop[0]} />
         <div class="terminal-foot" slot="foot">
-          <span class="tf-seg tf-ctx"><span class="tf-dot" aria-hidden="true"></span>First token: <span data-mesh-latency>{firstToken}</span> ms</span>
+          <span class="tf-seg tf-ctx"><span class="tf-dot" aria-hidden="true"></span>First token: <span data-mesh-latency>{firstToken}</span> s</span>
           <span class="tf-seg"><span data-mesh-rate>{rate}</span> tokens/s</span>
         </div>
       </Terminal>

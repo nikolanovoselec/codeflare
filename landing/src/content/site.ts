@@ -104,18 +104,6 @@ export interface TerminalFoot {
   note?: string;
 }
 
-/** A compact feature terminal: one codeflare capability shown as a real
- *  command and its output, with a one-line caption foot. The grid of these
- *  replaces the old stat band and the old checkmark comparison. */
-export interface FeatureTerminal {
-  title: string;
-  lines: TranscriptLine[];
-  foot: string;
-  /** Short commands the live prompt line types then deletes in a loop
-   *  (feature-terminals.ts), staggered so the four are never in sync. */
-  loop?: string[];
-}
-
 export interface ExecutionLine extends TranscriptLine {
   /** Human direction preserved in the initial history and settled viewport. */
   intent?: 'request' | 'approval';
@@ -130,8 +118,8 @@ export interface ExecutionRun {
 
 // Follow the opening walkthrough, then jump to the enterprise trust boundary.
 export const NAV_LINKS: NavLink[] = [
-  { label: 'Delivery', href: '#delivery' },
   { label: 'Workspace', href: '#workspace' },
+  { label: 'Delivery', href: '#delivery' },
   { label: 'Eval', href: '#evaluation' },
   { label: 'Memory', href: '#memory' },
   { label: 'Security', href: '#security' },
@@ -153,18 +141,14 @@ export const HEADER_SIGN_IN = {
  * counter or a divider rule. Keyed by section id; rendered uppercase.
  */
 export const SECTION_KICKERS: Record<string, string> = {
-  shift: 'Velocity',
   method: 'Quality',
   legacy: 'Adoption',
   execution: 'Execution',
   security: 'Security',
-  operations: 'Operations',
   context: 'Context',
-  pipeline: 'Control',
-  orchestration: 'Observability',
+  pipeline: 'Pipeline',
   cost: 'Cost',
   platform: 'Platform',
-  ide: 'Continuity',
   mcp: 'Tooling',
   dogfood: 'Proof',
   faq: 'FAQ',
@@ -229,7 +213,7 @@ export const INFERENCE_MESH = {
     href: 'https://github.com/nikolanovoselec/codeflare-inference-mesh',
   } satisfies Cta,
   terminal: {
-    title: 'Mesh · simulated session',
+    title: 'AI Gateway · Inference Mesh',
     lines: [
       { tone: 'cmd', text: 'pi --session 54d0b803' },
       { tone: 'info', text: '  Session: Inference latency audit' },
@@ -290,13 +274,7 @@ export const TERMINAL = {
 export const EXECUTION = {
   id: 'execution',
   title: 'Where the work gets done.',
-  lead:
-    'Codeflare is a customer-operated execution platform where engineers and AI agents design ' +
-    'and architect systems, build and debug software, operate, patch, and migrate approved ' +
-    'infrastructure, automate end-to-end tests, deploy, verify, and recover live systems together. ' +
-    'Work happens inside authenticated, disposable browser sessions, with organizational rules, ' +
-    'evidence, and human approval built into the workflow instead of bolted onto laptops or ' +
-    'long-lived shared runners.',
+  lead: 'Agents ship code and patch infrastructure. You approve the plan and the hosts they can reach through Zero Trust.',
   software: {
     title: 'codeflare · software delivery',
     context: [
@@ -380,7 +358,7 @@ export const EXECUTION = {
     foot: ['PR #1 merged', 'CI green', 'develop synced'],
   } satisfies ExecutionRun,
   infrastructure: {
-    title: 'codeflare · infra operations',
+    title: 'codeflare · infrastructure',
     context: [
       {
         tone: 'cmd',
@@ -465,70 +443,6 @@ export const EXECUTION = {
     ],
     foot: ['SEC-4821 closed', '4m 18s', 'fleet verified'],
   } satisfies ExecutionRun,
-};
-
-/**
- * Feature terminals: four short, real moments from inside the boundary, each
- * one codeflare capability shown as a command and its output. They replace the
- * old big-number stat band and the old checkmark comparison with the proof
- * idiom the page already trades in. The spine IDs recur so they read as the
- * same governed run from four more angles. Lines are kept short so they wrap
- * cleanly on a phone instead of scrolling sideways.
- */
-export const FEATURE_TERMINALS: FeatureTerminal[] = [
-  {
-    title: 'codeflare · gateway',
-    lines: [
-      { tone: 'cmd', text: 'agent → api.openai.com' },
-      { tone: 'deny', text: '✕ direct egress denied' },
-      { tone: 'dim', text: '→ rerouted · your AI Gateway' },
-      { tone: 'ok', text: '✓ 41 calls · every token attributed' },
-    ],
-    foot: 'guardrails on · DLP on egress · your keys',
-    loop: ['tail egress.log', 'audit 41 calls', 'list approved models'],
-  },
-  {
-    title: 'codeflare · session',
-    lines: [
-      { tone: 'cmd', text: 'open session' },
-      { tone: 'agent', text: '✻ ephemeral container · your tenancy' },
-      { tone: 'ok', text: '✓ 0 lines on the endpoint device' },
-      { tone: 'ok', text: '✓ destroyed on exit · 0 standing infra' },
-    ],
-    foot: 'a browser · your IdP · zero footprint',
-    loop: ['open session', 'attach pty', 'exit'],
-  },
-  {
-    title: `codeflare · ${SPINE.pr}`,
-    lines: [
-      { tone: 'cmd', text: 'on pull_request → /review --deep' },
-      { tone: 'agent', text: '✻ 6 reviewer agents · in parallel' },
-      { tone: 'warn', text: '⚠ 2 findings · fixed in-session' },
-      { tone: 'ok', text: "✓ CI green · the merge is a human's" },
-    ],
-    foot: 'code · security · spec · tests · docs · e2e',
-    loop: ['/review --deep', 'gh pr view 207', 'merge'],
-  },
-  {
-    title: 'codeflare · spec',
-    lines: [
-      { tone: 'cmd', text: `/sdd implement ${SPINE.req}` },
-      { tone: 'warn', text: '⚠ AC3 not covered · blocking' },
-      { tone: 'agent', text: '✻ agent corrects to the plan' },
-      { tone: 'ok', text: '✓ 10 of 10 green · zero drift' },
-    ],
-    foot: 'spec · tests · docs, aligned and enforced',
-    loop: ['/sdd status', 'run AC tests', 'check drift'],
-  },
-];
-
-export const SHIFT = {
-  id: 'shift',
-  title: 'The bottleneck was never typing speed.',
-  lead:
-    'The execution above is the operating model: one engineer sets intent while agents move through ' +
-    'code, tests, deployment, and operations. The four proofs below show what keeps that speed ' +
-    'controlled: egress, isolation, review, and spec.',
 };
 
 export const METHOD = {
@@ -709,57 +623,13 @@ export const DOGFOOD = {
     { tone: 'ok', text: '✓ Status: Implemented' },
     { tone: 'dim', text: '@impl landing/src/pages/index.astro' },
     { tone: 'dim', text: '@impl landing/src/components/Hero.astro' },
-    { tone: 'dim', text: '@impl landing/src/components/FeatureTerminals.astro' },
+    { tone: 'dim', text: '@impl landing/src/components/Workspace.astro' },
     { tone: 'dim', text: '@impl landing/src/content/site.ts' },
     { tone: 'dim', text: '@test landing/src/__tests__/index-page.test.ts' },
     { tone: 'ok', text: '✓ shipped via PR #533 · reviewed at the boundary · CI green' },
   ] satisfies TranscriptLine[],
   foot: 'real anchors · enforced at every PR boundary',
   cta: { label: 'See it on GitHub', href: GITHUB_URL },
-};
-
-export const OPERATIONS = {
-  id: 'operations',
-  // Promoted from a security substation to a peer section: the "operate" surface of the
-  // directed execution model, co-equal with the coding surface. Top-level path tag now
-  // (was the nested "security/operations").
-  tag: 'operations',
-  title: 'The same agents operate your infrastructure.',
-  lead:
-    'The governed harness is not only for code. On the same session model, under your own ' +
-    'identity, agents patch servers, migrate workloads, provision clusters, and configure ' +
-    'firewalls, proxies, and other appliances. They reach approved targets through your Zero ' +
-    'Trust, never a broad VPN, and every action is proposed, approved, and evidenced.',
-  // A governed infrastructure run in the same gate grammar as the security boundary, so
-  // "operate" reads as a peer receipt: reach is scoped by Zero Trust, the plan runs only on
-  // operator approval, and nothing outside scope is possible.
-  run: {
-    title: 'operations · one plan',
-    rows: [
-      { actor: 'reach', state: 'pass', label: 'scoped', text: 'prod-k8s · db-primary · edge-fw, via your Zero Trust' },
-      { actor: 'plan', state: 'work', label: 'proposed', text: 'patch 42 nodes, rotate the expiring TLS cert, drain-migrate db-primary' },
-      { actor: 'approval', state: 'pass', label: 'yours', text: 'nothing touches a host until you approve the plan' },
-      { actor: 'rollout', state: 'pass', label: 'applied', text: 'cordon, patch, rejoin · rolling, zero downtime' },
-      { actor: 'verify', state: 'pass', label: 'green', text: 'health checks pass, cert valid, migration reconciled' },
-      { actor: 'blast radius', state: 'deny', label: 'contained', text: 'no host beyond the plan · no lateral move · no standing creds' },
-    ] satisfies BoundaryRow[],
-    caption: 'Authentication is not reachability: your scope admits the session, your fabric limits its reach.',
-  },
-  cards: [
-    {
-      title: 'Policy-scoped zero-trust tunnels',
-      body:
-        'Internal hosts, databases, and control planes sit behind zero-trust access policy. ' +
-        'A session gets only the routes its group is allowed, never the flat network. No broad ' +
-        'VPN grant, and no credential living in the container.',
-    },
-    {
-      title: 'Logged to your tenancy',
-      body:
-        'Every connection and command flows through the same attributed path as model traffic, ' +
-        'written to your logs in your tenancy: who reached what, when, and under which policy.',
-    },
-  ] satisfies Card[],
 };
 
 export const BROWSER = {
@@ -826,13 +696,6 @@ export const PLATFORM = {
 // page's one locked accent tints the bar instead.
 export const IDE = {
   id: 'ide',
-  title: 'The editor you already know',
-  lead:
-    'Visual Studio Code in your browser, running inside Codeflare: the editor you already ' +
-    "know, turned into a bird's-eye view across the agent's execution at machine speed. " +
-    'Files change, checks run, the integrated terminal streams, and you stay oriented in a ' +
-    'familiar workspace while the work moves faster than you could type it. Take the wheel ' +
-    'and edit directly whenever you want.',
   // Real files + snippet from the public codeflare-inference-mesh repo
   // (packages/node-agent/internal/agent/proxy.go), so the mock shows actual
   // codebase code rather than invented sample text.
@@ -934,34 +797,19 @@ export const CONTEXT = {
 export const PIPELINE = {
   id: 'pipeline',
   title: 'Agents work inside your pipeline, not around it.',
-  lead:
-    'There is no shadow toolchain. Every agent change moves through your git, your CI, and your ' +
-    'branch protections, then a panel of specialist reviewers, before a human approves the merge.',
-  // The PR-boundary review as a board: six specialist agents reviewing one diff
-  // in parallel, two of them catching and re-proving a finding, all converging
-  // on a single human triage gate. Makes "one engineer, many agents" literal.
-  trigger: 'on pull_request → /review --deep',
-  dispatch: `${SPINE.pr} · 6 lanes dispatched · 1 human gate`,
+  lead: 'Watch six reviewers check one pull request. Inspect their findings before you approve the merge.',
+  trigger: '/review --deep',
   lanes: [
-    { agent: 'code-reviewer', result: 'finding', note: '2 findings, both fixed in-session' },
-    { agent: 'security-reviewer', result: 'clean', note: 'no injection, no secret exposure' },
-    { agent: 'spec-reviewer', result: 'clean', note: 'REQ-PAY-014 acceptance criteria verified' },
-    { agent: 'tdd-enforce', result: 'finding', note: 'test theater rejected, then re-proven' },
-    { agent: 'doc-updater', result: 'clean', note: 'api-reference.md updated in the same commit' },
-    { agent: 'deep-reviewer', result: 'clean', note: 'behavior matches the spec, end to end' },
+    { agent: 'code-reviewer', result: 'finding', note: 'Both findings fixed and verified.' },
+    { agent: 'security-reviewer', result: 'clean', note: 'No secrets exposed.' },
+    { agent: 'spec-reviewer', result: 'clean', note: 'REQ-PAY-014 criteria met.' },
+    { agent: 'tdd-enforce', result: 'finding', note: 'Replaced an ineffective test.' },
+    { agent: 'doc-updater', result: 'clean', note: 'Updated api-reference.md.' },
+    { agent: 'deep-reviewer', result: 'clean', note: 'Behavior matches the spec.' },
   ] satisfies ReviewLane[],
-  verdict: {
-    title: 'PR #207 ready for human triage',
-    note: 'CI green · the full review trail attached.',
-  },
+  verdict: ['6 verified', 'CI green', 'Ready for approval'],
 };
 
-/** A live agent in the orchestration tree (its own section's proof artifact):
- *  the real "● Running N agents…" operator view of the PR-boundary review, with
- *  per-agent tool-use and token counters and a current-activity sub-line. The
- *  counters and activity tick live in the browser (orch.ts); the values here are
- *  the resolved no-JS state and the starting point for the animation. activities
- *  are ordinary agent commands, the way an operator would see them scroll. */
 export interface AgentRun {
   agent: string;
   task: string;
@@ -970,27 +818,13 @@ export interface AgentRun {
   activities: string[]; // activities[0] is the resolved/no-JS line; orch.ts cycles the rest
 }
 
-/**
- * The orchestration view: the same parallel review as the board, shown the way
- * the operator watches it run, three report-only reviewers on one diff at once,
- * each with its own tool-use / token counters and current activity, plus the
- * real keyboard affordances. Its own section now, and live: orch.ts ticks
- * the counters and advances each agent's activity so it reads as a running feed
- * instead of a frozen screenshot.
- */
+/** Round two of the same review, with three of the six agents still active. */
 export const ORCHESTRATION = {
   id: 'orchestration',
-  title: 'Watch every agent work in real time.',
-  lead:
-    "This is the operator's view of the same review: three reviewers on one diff at once, each " +
-    "showing what it's doing and spending as it goes. Follow any one closely, or send the run " +
-    'to the background and move on to the next task.',
-  header: 'Running 3 agents',
-  hint: 'ctrl+o to expand',
   agents: [
     {
       agent: 'code-reviewer',
-      task: 'Code review · round 2 + tests',
+      task: 'Code and tests',
       toolUses: 13,
       tokens: 45.0,
       activities: [
@@ -1002,7 +836,7 @@ export const ORCHESTRATION = {
     },
     {
       agent: 'spec-reviewer',
-      task: 'Spec review · round-2 delta',
+      task: 'Acceptance criteria',
       toolUses: 2,
       tokens: 36.6,
       activities: [
@@ -1013,18 +847,17 @@ export const ORCHESTRATION = {
     },
     {
       agent: 'doc-updater',
-      task: 'Doc review · round-2 delta',
+      task: 'API documentation',
       toolUses: 4,
       tokens: 34.2,
       activities: [
-        'Reading documentation/api-reference.md',
+        'Reading api-reference.md',
         'Editing api-reference.md',
         'Checking REQ backlinks',
       ],
     },
   ] satisfies AgentRun[],
-  footHint: 'ctrl+b to run in background',
-  foot: 'three reviewers · one diff · in parallel',
+  foot: ['3 running', '3 complete', 'Round 2'],
 };
 
 export const COST = {

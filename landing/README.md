@@ -22,7 +22,11 @@ The landing package is a prerendered Astro application. The Worker serves its ou
 
 ### Delivery walkthrough
 
-A thin line beneath the site navigation tracks the ten visible seconds before the next product. Tap the line or press Space on it to pause or resume. Arrow keys select a product. With reduced motion, activate the line to switch manually. Both introductions remain readable without JavaScript. Both heroes scroll a vertical reel and scramble the gradient headline. The [Inference Mesh demo](../assets/documentation/inference-mesh.gif) resumes “Inference latency audit” with `pi --session 54d0b803`. This isolated demo ID belongs to the example, not a visitor session. The follow-up uses one vLLM node serving [Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B). The client uses the `codeflare-mesh` alias. First-token latency and tokens per second are illustrative, not benchmarks. Both change every half second in the GIF and active hero. The page keeps the initial readings under reduced motion. The page keeps the whole transcript visible and brightens each event in turn instead of downloading a GIF. Prompts shuffle on page load.
+Workspace follows the hero. Browser IDE sits between Code Mode and Tasks & Graphs. It shows the editor directly, without photo zoom or appearance wipes. The delivery graph, Eval, Memory, Execution and Security follow. The four-terminal recap is retired.
+
+Pipeline shows six review results and a second view of the same PR during review. Select Agent activity to follow the three remaining reviewers. The results and live counters share one terminal. Both views stay readable without scripting.
+
+A thin line beneath the site navigation tracks the 20 visible seconds before the next product. The coral icon above the terminal pauses or resumes automatic switching. Tapping the line or pressing Space on it also pauses or resumes. Arrow keys select a product. With reduced motion, activate the line to switch manually. The terminal edges stay aligned across product changes. Both introductions remain readable without JavaScript. Both heroes scroll a vertical reel and scramble the gradient headline. The [Inference Mesh demo](../assets/documentation/inference-mesh.gif) resumes “Inference latency audit” with `pi --session 54d0b803`. This isolated demo ID belongs to the example, not a visitor session. The follow-up uses one vLLM node serving [Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B). The client uses the `codeflare-mesh` alias. First-token latency and tokens per second are illustrative, not benchmarks. The first token starts at 1.7 seconds. Both readings change every half second in the GIF and active hero. The page keeps the initial readings under reduced motion. The page keeps the whole transcript visible and brightens each event in turn instead of downloading a GIF. Prompts shuffle on page load.
 
 The frameless delivery graph shows two routes back to execution: a reopened task and remediation after review. Both use the same return icon. On phones, the short return starts at the Validator heading. Keep 16px of straight line between its arrowhead and the bend. The coral highlight advances every 2.3 seconds and follows the outer return back to execution. Reduced motion keeps the complete diagram with execution highlighted. The [evaluation animation](../assets/documentation/eval-engineering.gif) illustrates scope drift. The [memory animation](../assets/documentation/memory-engineering.gif) follows a retry decision into another session. Both use responsive text on the page, reveal one row every 1.15 seconds in view and hold the final result for four seconds. Without motion the complete sequence stays visible.
 
@@ -97,11 +101,11 @@ For REQ-LANDING-004 AC3, use a browser supporting cross-document view transition
 
 ### Execution reel layout acceptance
 
-For REQ-LANDING-010 AC3, inspect Hero and Execution reel at landing breakpoints. Pass only if desktop/tablet show software and infrastructure terminals side by side at half the Hero scale, while mobile stacks them cleanly. Compare rendered bounds and readability, not CSS class names. This is simulation presentation, not actual software/infrastructure execution.
+For REQ-LANDING-010 AC3, inspect Hero and Execution reel at landing breakpoints. Pass only if widths above 825px show the terminals side by side and narrower screens select either run by touch or keyboard. Verify that switching runs and resizing preserves the selected run. Without JavaScript, the narrow layout stacks both runs. Compare rendered bounds and readability, not CSS class names. This is simulation presentation, not actual software/infrastructure execution.
 
 ### Execution reel reduced-motion acceptance
 
-For REQ-LANDING-012 AC1/AC2, enable reduced motion before loading, scroll the reel into view and observe both terminals through the enhancement interval. Pass only if neither animates and both populated resolved event viewports remain visible/readable. Repeat without JavaScript to check intrinsic resolved sizing. Script-constructed feeds do not establish rendered readability; this procedure alone cannot change Partial status.
+For REQ-LANDING-012 AC1/AC2, enable reduced motion before loading, scroll the reel into view and observe both terminals (select each on narrow screens) through the enhancement interval. Pass only if neither animates and both populated resolved event viewports remain visible/readable. Repeat without JavaScript to check intrinsic resolved sizing. Script-constructed feeds do not establish rendered readability; this procedure alone cannot change Partial status.
 
 ### Execution reel capture acceptance
 
@@ -119,7 +123,7 @@ For REQ-LANDING-006 AC2–AC4 and AC6–AC7, keyboard-focus the header CTA: its 
 
 ### Landing IDE band acceptance
 
-For REQ-LANDING-007 AC3–AC5, inspect desktop/mobile IDE bands. Compare tab filename, unsaved dot, explorer/open-file selection and source lines with the content model. Pass only if every model node has one explorer row and the calm pane has sequential legible gutter numbers from the existing CSS counter, not hardcoded markup. Mobile's folded explorer is intentional; inspect its desktop state, not a fictional toggle. Repeat no-JavaScript/reduced-motion resting readability. This simulation is not live editor acceptance.
+For REQ-LANDING-007 AC3–AC5, select Browser IDE in Workspace on desktop and mobile. Compare tab filename, unsaved dot, explorer/open-file selection and source lines with the content model. Pass only if every model node has one explorer row and the calm pane has sequential legible gutter numbers from the existing CSS counter, not hardcoded markup. Mobile's folded explorer is intentional; inspect its desktop state, not a fictional toggle. Repeat no-JavaScript/reduced-motion resting readability. This simulation is not live editor acceptance.
 
 ## Canonical references
 

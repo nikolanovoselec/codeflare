@@ -1,40 +1,30 @@
 ---
-/**
- * ReviewBoard: the parallel PR-boundary review, six specialist agents on one diff
- * at once (two catching and re-proving a finding), converging on one human triage
- * gate. Wraps the shared <Terminal> chrome and renders the dispatch line, the
- * rolling [data-roll] lanes (proof.ts rolls them), and the pinned verdict.
- * Content comes from PIPELINE + SPINE in site.ts.
- */
 import Terminal from './Terminal.astro';
-import { PIPELINE, SPINE } from '../content/site';
+import OrchTree from './OrchTree.astro';
+import { ORCHESTRATION, PIPELINE, SPINE } from '../content/site';
 ---
 
+<nav class="proof-choices" aria-label="Review views" data-proof-views="always" hidden>
+  <button type="button" aria-controls="review-results">Review results</button>
+  <button type="button" aria-controls={ORCHESTRATION.id}>Agent activity</button>
+</nav>
 <Terminal variant="review-board">
   <Fragment slot="bar">
-    <span class="board-pr-id">{SPINE.pr} · {SPINE.service}</span>
+    <span class="terminal-title">{SPINE.pr} · {SPINE.service}</span>
     <span class="board-pr-trigger">{PIPELINE.trigger}</span>
   </Fragment>
-  <div class="board-dispatch" aria-hidden="true">{PIPELINE.dispatch}</div>
-  <div class="board-lanes" data-roll>
-    {
-      PIPELINE.lanes.map((lane, i) => (
-        <div class:list={['board-lane', `is-${lane.result}`]} style={`--i:${i}`}>
-          <span class="lane-agent">{lane.agent}</span>
-          <span class="lane-track" aria-hidden="true">
-            <span class="lane-step">queued</span>
-            <span class="lane-step">running</span>
-            {lane.result === 'finding' && <span class="lane-step is-finding">finding</span>}
-            {lane.result === 'finding' && <span class="lane-step is-fixed">fixed</span>}
-            <span class="lane-step is-verified">verified</span>
-          </span>
-          <span class="lane-note">{lane.note}</span>
-        </div>
-      ))
-    }
+  <div id="review-results" role="group" aria-label="Review results">
+    {PIPELINE.lanes.map((lane) => (
+      <div class="board-lane">
+        <strong>{lane.agent}</strong>
+        <span class="lane-note">{lane.note}</span>
+        <span class="lane-result">✓ {lane.result === 'finding' ? 'Fixed' : 'Verified'}</span>
+      </div>
+    ))}
+    <div class="terminal-foot">
+      <span class="tf-dot" aria-hidden="true"></span>
+      {PIPELINE.verdict.map(segment => <span class="tf-seg">{segment}</span>)}
+    </div>
   </div>
-  <div class="board-verdict">
-    <span class="verdict-title">{PIPELINE.verdict.title}</span>
-    <span class="verdict-note">{PIPELINE.verdict.note}</span>
-  </div>
+  <OrchTree />
 </Terminal>

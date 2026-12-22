@@ -142,7 +142,9 @@ const structuredData = {
           import '../scripts/agentfoot';
         </script>
         <script>
+          import { enhanceProofViews } from '../scripts/proof-views';
           import { enhanceWorkspace } from '../scripts/workspace';
+          document.querySelectorAll<HTMLElement>('[data-proof-views]').forEach(nav => enhanceProofViews(nav));
           document.querySelectorAll<HTMLElement>('[data-workspace]').forEach(enhanceWorkspace);
         </script>
         <script>

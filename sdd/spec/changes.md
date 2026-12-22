@@ -6,6 +6,10 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-22
 
+- REQ-LANDING-001, REQ-LANDING-007, REQ-LANDING-010, REQ-LANDING-012 and REQ-LANDING-014: Lead with Workspace, including the browser editor. Combine infrastructure with Execution and live agents with Pipeline. Remove the repeated four-terminal overview. Narrow screens select one run at a time.
+
+- REQ-LANDING-005 and REQ-LANDING-014: Align both hero terminals, switch every 20 visible seconds and add one coral play/pause button. Identify AI Gateway in the Mesh terminal and keep only the two readings in its footer, starting at 1.7 seconds to first token.
+
 - REQ-LANDING-001 and REQ-LANDING-005: Update header links, compact the delivery loop, match return icons and widen mobile arrow spacing. Show nine rotating Mesh attributes and a named vLLM session with changing sample timings.
 
 - REQ-LANDING-001, REQ-LANDING-005 and REQ-LANDING-010: Show the delivery and review loops, interactive workspace photos, optional Validator checks and managed credential boundary. Move optional inference after the product walkthrough.

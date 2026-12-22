@@ -64,7 +64,8 @@ function mount(reduced = false) {
 
   enhanceHeroSwitcher(root);
   visible!(true);
-  const control = root.querySelector('button')!;
+  const control = root.querySelector<HTMLButtonElement>('.hero-progress')!;
+  const pause = root.querySelector<HTMLButtonElement>('[data-hero-pause]')!;
   expect(control.hidden).toBe(false);
   const line = control.querySelector('span')!;
   const panels = Array.from(root.querySelectorAll('header'));
@@ -79,13 +80,13 @@ function mount(reduced = false) {
       expect(panel.getAttribute('aria-hidden') === 'true').toBe(panel !== selected);
     }
   };
-  return { control, line, code, mesh, links, doc, motion, Event, key, visible: visible!, hide, advance, expectSelected };
+  return { control, pause, line, code, mesh, links, doc, motion, Event, key, visible: visible!, hide, advance, expectSelected };
 }
 
 describe('Product hero switcher (REQ-LANDING-005)', () => {
   it('REQ-LANDING-001: keeps both products, proofs and links readable without JavaScript', () => {
     const root = dom(html);
-    expect(root.querySelector('button')!.hidden).toBe(true);
+    for (const button of root.querySelectorAll('button')) expect(button.closest('[hidden]')).not.toBeNull();
     const links = Array.from(root.querySelectorAll('a'));
     expect(links.map(link => link.getAttribute('href'))).toEqual([
       '#contact', 'https://github.com/nikolanovoselec/codeflare-inference-mesh',
@@ -117,10 +118,13 @@ describe('Product hero switcher (REQ-LANDING-005)', () => {
     }
   });
 
-  it('offers just the 2px progress line with a larger keyboard and touch target', () => {
-    const { control, line, doc, code, mesh } = mount();
+  it('offers the 2px progress line and one play/pause button', () => {
+    const { control, pause, line, doc, code, mesh } = mount();
     const view = applyStyles(doc, 390);
-    expect(doc.querySelectorAll('button')).toHaveLength(1);
+    expect(pause.getAttribute('aria-label')).toMatch(/pause/i);
+    expect(doc.querySelectorAll('button')).toHaveLength(2);
+    expect(pause.closest('[hidden]')).toBeNull();
+    expect(pause.getAttribute('aria-controls')).toBe(control.getAttribute('aria-controls'));
     expect(control.textContent?.trim()).toBe('');
     expect(control.querySelector('svg, img')).toBeNull();
     expect(control.getAttribute('aria-label')).toMatch(/pause/i);
@@ -134,22 +138,43 @@ describe('Product hero switcher (REQ-LANDING-005)', () => {
     }
   });
 
-  it('gives each product ten seconds and exposes only its selected panel', () => {
+  it('gives each product twenty seconds and exposes only its selected panel', () => {
     const { line, code, mesh, advance, expectSelected } = mount();
     expectSelected(code);
-    advance(4910);
+    advance(9910);
     expect(line.style.transform).toBe('scaleX(0.5)');
-    advance(5000);
+    advance(10000);
     expect(Number(line.style.opacity)).toBeCloseTo(0.5);
     advance(89);
     expectSelected(code);
     advance(1);
     expectSelected(mesh);
     expect(line.style.transform).toBe('scaleX(0)');
-    advance(9999);
+    advance(19999);
     expectSelected(mesh);
     advance(1);
     expectSelected(code);
+  });
+
+  it('keeps the single play/pause control in sync with the progress line', () => {
+    const { control, pause, code, mesh, line, advance, expectSelected, doc } = mount();
+    pause.focus();
+    advance(3500);
+    pause.click();
+    const frozen = line.style.transform;
+    advance(20000);
+    expect(line.style.transform).toBe(frozen);
+    expect(pause.getAttribute('aria-label')).toMatch(/resume/i);
+    expect(control.getAttribute('aria-label')).toMatch(/resume/i);
+    expect(doc.activeElement).toBe(pause);
+    expectSelected(code);
+    control.click();
+    expect(pause.getAttribute('aria-label')).toMatch(/pause/i);
+    advance(16499);
+    expectSelected(code);
+    advance(1);
+    expectSelected(mesh);
+    expect(doc.activeElement).toBe(pause);
   });
 
   it('freezes at the actual click and resumes only the exact remainder', () => {
@@ -164,7 +189,7 @@ describe('Product hero switcher (REQ-LANDING-005)', () => {
     expect(line.style.transform).toBe(frozen);
     control.click();
     expect(control.getAttribute('aria-label')).toMatch(/pause/i);
-    advance(6892);
+    advance(16892);
     expectSelected(code);
     advance(1);
     expectSelected(mesh);
@@ -176,7 +201,7 @@ describe('Product hero switcher (REQ-LANDING-005)', () => {
     advance(9000);
     key('End');
     expectSelected(mesh);
-    advance(9999);
+    advance(19999);
     expectSelected(mesh);
     control.click();
     key('Home');
@@ -185,10 +210,10 @@ describe('Product hero switcher (REQ-LANDING-005)', () => {
     visible(false);
     hide(false);
     visible(true);
-    advance(15000);
+    advance(25000);
     expectSelected(code);
     control.click();
-    advance(9999);
+    advance(19999);
     expectSelected(code);
     advance(1);
     expectSelected(mesh);
@@ -205,7 +230,7 @@ describe('Product hero switcher (REQ-LANDING-005)', () => {
     advance(11000);
     expectSelected(code);
     hide(false);
-    advance(7199);
+    advance(17199);
     expectSelected(code);
     advance(1);
     expectSelected(mesh);
@@ -213,13 +238,13 @@ describe('Product hero switcher (REQ-LANDING-005)', () => {
 
   it('keeps the active CTA in place under pointer and keyboard interaction', () => {
     const { code, mesh, links, doc, Event, advance, expectSelected } = mount();
-    advance(9900);
+    advance(19900);
     links[0].dispatchEvent(new Event('pointerenter'));
-    advance(15000);
+    advance(25000);
     expectSelected(code);
     links[0].focus();
     links[0].dispatchEvent(new Event('pointerleave'));
-    advance(15000);
+    advance(25000);
     expectSelected(code);
     expect(doc.activeElement).toBe(links[0]);
     links[0].blur();
@@ -232,9 +257,10 @@ describe('Product hero switcher (REQ-LANDING-005)', () => {
   });
 
   it('supports keyboard selection and stays manual under reduced motion, including live changes', () => {
-    const { control, line, code, mesh, doc, motion, Event, key, advance, expectSelected } = mount(true);
-    advance(10000);
+    const { control, pause, line, code, mesh, doc, motion, Event, key, advance, expectSelected } = mount(true);
+    advance(20000);
     expectSelected(code);
+    expect(pause.hidden).toBe(true);
     expect(line.style.transform).toBe('scaleX(1)');
     expect(control.getAttribute('aria-label')).toMatch(/inference mesh/i);
     control.focus();
@@ -245,16 +271,17 @@ describe('Product hero switcher (REQ-LANDING-005)', () => {
     key('ArrowLeft');
     expectSelected(code);
     control.click();
-    advance(10000);
+    advance(20000);
     expectSelected(mesh);
     motion.matches = false;
     motion.dispatchEvent(new Event('change'));
+    expect(pause.hidden).toBe(false);
     expect(control.getAttribute('aria-label')).toMatch(/pause/i);
-    advance(10000);
+    advance(20000);
     expectSelected(code);
     motion.matches = true;
     motion.dispatchEvent(new Event('change'));
-    advance(10000);
+    advance(20000);
     expectSelected(code);
     control.click();
     expectSelected(mesh);

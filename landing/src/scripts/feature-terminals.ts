@@ -19,14 +19,18 @@ const GAP_MS = 360;
  *  in one task, so visitors never see the temporary measurement strings. */
 function reserveHeroFrame(term: HTMLElement, typed: HTMLElement, commands: string[]): void {
   const currentText = typed.textContent ?? '';
-  term.style.height = '';
+  // Measure this transcript intrinsically, not the shared row stretched by
+  // the other panel's previous (possibly narrower) viewport reservation.
+  term.style.minHeight = '';
+  term.style.alignSelf = 'start';
   let reservedHeight = 0;
   for (const command of commands) {
     typed.textContent = command;
     reservedHeight = Math.max(reservedHeight, term.getBoundingClientRect().height);
   }
   typed.textContent = currentText;
-  if (reservedHeight > 0) term.style.height = `${reservedHeight}px`;
+  term.style.alignSelf = '';
+  if (reservedHeight > 0) term.style.minHeight = `${reservedHeight}px`;
 }
 
 if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {

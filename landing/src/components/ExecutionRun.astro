@@ -17,6 +17,7 @@ const accessibleLabel = name === 'software' ? 'Software execution' : 'Infrastruc
 ---
 
 <section
+  id={name === 'software' ? name : 'operations'}
   class:list={['execution-face', `execution-face--${name}`]}
   data-execution-face={name}
   aria-label={accessibleLabel}

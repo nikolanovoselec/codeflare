@@ -1,6 +1,8 @@
 ---
 import { getImage } from 'astro:assets';
 import type { ImageMetadata } from 'astro';
+import CodeEditor from './CodeEditor.astro';
+import { IDE } from '../content/site';
 import Section from './Section.astro';
 import SectionHead from './SectionHead.astro';
 import { WORKSPACE } from '../content/workspace';
@@ -28,17 +30,20 @@ async function preview(src: ImageMetadata) {
   <SectionHead kicker={WORKSPACE.kicker} title={WORKSPACE.title} lead={WORKSPACE.lead} />
   <div class="gallery" data-workspace>
     <nav hidden aria-label="Workspace views">
-      {WORKSPACE.views.map(({ name }) => <button type="button">{name}</button>)}
+      {WORKSPACE.views.map(({ name }) => (
+        <button type="button">{name.endsWith(' Mode') ? <Fragment>{name.slice(0, -5)}<span>{' Mode'}</span></Fragment> : name}</button>
+      ))}
     </nav>
-    <div class="views" aria-live="polite">
+    <div class="views">
       {WORKSPACE.views.map(({ name, shots, caption }) => (
-        <figure>
+        <figure id={shots.length === 0 ? IDE.id : undefined}>
+          {shots.length === 0 && <CodeEditor />}
           {shots.length > 1 && (
             <div class="phone-choices" role="group" aria-label="Mobile screenshots" hidden>
               {shots.map(shot => 'label' in shot && <button type="button">{shot.label}</button>)}
             </div>
           )}
-          <div class:list={{ phones: shots.length > 1 }}>
+          {shots.length > 0 && <div class:list={{ phones: shots.length > 1 }}>
             {shots.map(async (shot) => {
               const [base, blue] = await Promise.all([preview(shot.image), preview(shot.blue)]);
               return (
@@ -50,7 +55,7 @@ async function preview(src: ImageMetadata) {
                 </a>
               );
             })}
-          </div>
+          </div>}
           <figcaption>{caption}</figcaption>
         </figure>
       ))}
@@ -64,13 +69,12 @@ async function preview(src: ImageMetadata) {
 
 <style>
   .gallery {
-    margin-top: var(--gap-copy-terminal);
     font-size: var(--fs-small);
   }
   nav:not([hidden]) {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.25rem 0.65rem;
+    gap: 0 0.9rem;
     margin-bottom: 1rem;
   }
   button {
@@ -79,7 +83,8 @@ async function preview(src: ImageMetadata) {
     border-bottom: 2px solid transparent;
     color: var(--text-secondary);
     cursor: pointer;
-    padding: 0.75rem 0.5rem;
+    min-height: 44px;
+    padding: 0 0.32rem;
     font: inherit;
     font-weight: 550;
   }
@@ -172,7 +177,13 @@ async function preview(src: ImageMetadata) {
       margin-inline: auto;
     }
   }
-  @media (max-width: 42rem) {
+  @media (max-width: 825px) {
+    nav button span { display: none; }
+    nav:not([hidden]) { gap: 0 0.6rem; margin-bottom: 0.75rem; }
+    nav button { min-width: 44px; padding-inline: 0.25rem; font-size: 0.86rem; }
+  }
+  @media (max-width: 365px) {
     nav:not([hidden]) { gap: 0 0.25rem; }
+    nav button { font-size: 0.8rem; }
   }
 </style>

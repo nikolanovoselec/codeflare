@@ -19,8 +19,8 @@ if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     setInterval(() => {
       if (document.hidden || mesh.hasAttribute('inert')) return;
       sample = (sample + 1) % MESH_METRICS.length;
-      const [ms, tokens] = MESH_METRICS[sample];
-      latency.textContent = String(ms);
+      const [seconds, tokens] = MESH_METRICS[sample];
+      latency.textContent = String(seconds);
       rate.textContent = String(tokens);
     }, 500);
   }

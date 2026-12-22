@@ -92,7 +92,7 @@ export function enhanceWorkspace(root: HTMLElement): void {
       button.setAttribute('aria-pressed', String(i === current));
       links.forEach((link, j) => { link.hidden = narrow.matches && i === current && j !== shot; });
     });
-    phoneViews.hidden = !narrow.matches || views[current].links.length === 1;
+    phoneViews.hidden = !narrow.matches || views[current].links.length < 2;
     choices.forEach((choice, i) => choice.setAttribute('aria-pressed', String(i === shot)));
     motion.refresh();
   }
@@ -103,7 +103,7 @@ export function enhanceWorkspace(root: HTMLElement): void {
       select(current, next);
     } else {
       const index = (current + direction + views.length) % views.length;
-      select(index, narrow.matches && direction < 0 ? views[index].links.length - 1 : 0);
+      select(index, narrow.matches && direction < 0 ? Math.max(0, views[index].links.length - 1) : 0);
     }
   }
 
@@ -131,7 +131,7 @@ export function enhanceWorkspace(root: HTMLElement): void {
     }
     event.preventDefault();
     step(event.key === 'ArrowRight' ? 1 : -1);
-    views[current].links[shot].focus();
+    (views[current].links[shot] ?? buttons[current]).focus();
   });
 
   let start: Touch | undefined;
@@ -181,6 +181,12 @@ export function enhanceWorkspace(root: HTMLElement): void {
     }
     motion.refresh();
   });
+  const selectEditor = () => {
+    const index = views.findIndex(({ figure }) => figure.id && `#${figure.id}` === root.ownerDocument.location.hash);
+    if (index >= 0) select(index);
+  };
   select(0);
+  selectEditor();
+  root.ownerDocument.defaultView!.addEventListener('hashchange', selectEditor);
   nav.hidden = false;
 }

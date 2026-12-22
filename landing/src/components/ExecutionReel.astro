@@ -1,7 +1,7 @@
 ---
 /**
  * Canonical Execution reel. Two Hero-scale shared terminals sit side by side on
- * desktop/tablet and stack on mobile. Each reveals a full initial viewport, then
+ * wide screens. Narrow screens select one run at a time. Each reveals a full initial viewport, then
  * types the remaining real session to a full final state.
  */
 import { EXECUTION } from '../content/site';
@@ -13,6 +13,10 @@ import ExecutionRun from './ExecutionRun.astro';
   data-execution-reel
   data-readme-reel="execution"
 >
+  <nav class="proof-choices" aria-label="Execution examples" data-proof-views="narrow" hidden>
+    <button type="button" aria-controls="software">Software</button>
+    <button type="button" aria-controls="operations">Infrastructure</button>
+  </nav>
   <div class="execution-stage">
     <div class="execution-card">
       <ExecutionRun name="software" run={EXECUTION.software} />

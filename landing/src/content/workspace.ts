@@ -18,7 +18,7 @@ import mobileStorageBlue from '../assets/workspace/mobile-storage-blue.webp';
 export const WORKSPACE = {
   kicker: 'Workspace',
   title: 'Inside Codeflare.',
-  lead: 'Work in chat or in the terminal. Follow the same session from your desk or your phone.',
+  lead: 'Follow the agent in chat or the terminal. Edit its files in the browser.',
   views: [
     {
       name: 'Vibe Mode',
@@ -35,6 +35,11 @@ export const WORKSPACE = {
         alt: 'Code Mode terminal comparing canary latency, errors and regional routing.',
       }],
       caption: 'Compare canary results with the control group before approving a rollout.',
+    },
+    {
+      name: 'Browser IDE',
+      shots: [],
+      caption: 'Open VS Code in the same session.',
     },
     {
       name: 'Tasks & Graphs',

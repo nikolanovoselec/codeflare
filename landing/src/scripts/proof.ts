@@ -348,6 +348,15 @@ function syncFramesAndReadyFeeds(): void {
   prepareReadyFeeds();
 }
 
+// A phone view can become visible without a resize. Its hidden box had
+// no geometry, so fit the opening rows or restore the live reading edge now.
+executionReel?.addEventListener('proof-visible', event => {
+  const feed = (event.target as HTMLElement).querySelector<HTMLElement>('[data-feed-events]');
+  if (!feed || feed.dataset.feedState === 'resolved') return;
+  if (feed.dataset.feedState === 'ready') prepareFeed(feed);
+  else scrollFeedToEnd(feed, 'instant');
+});
+
 let syncedFrameWidth = window.innerWidth;
 let feedResizePending = false;
 window.addEventListener('resize', () => {

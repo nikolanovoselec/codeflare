@@ -16,6 +16,7 @@ import { experimental_AstroContainer as AstroContainer } from 'astro/container';
 import IndexPage from '../pages/index.astro';
 import PrivacyPage from '../pages/privacy.astro';
 import { dom, decodeEntities, documentDom } from './_helpers/dom';
+import { enhanceProofViews } from '../scripts/proof-views';
 import { APP_LINKS } from '../config';
 import { DESIGN_READY_SCRIPT } from '../../../src/lib/design-ready';
 import {
@@ -25,12 +26,10 @@ import {
   EGRESS,
   EXECUTION,
   FAQ_ITEMS,
-  FEATURE_TERMINALS,
   HERO,
   IDE,
   INFERENCE_MESH,
   METHOD,
-  OPERATIONS,
   ORCHESTRATION,
   PIPELINE,
   SECURITY,
@@ -39,22 +38,18 @@ import {
 } from '../content/site';
 
 const SECTION_ORDER = [
-  'delivery',
   'workspace',
+  'delivery',
   'evaluation',
   'memory',
   'execution',
   'security',
-  'shift',
   'method',
   'legacy',
-  'operations',
   'context',
   'pipeline',
-  'orchestration',
   'cost',
   'platform',
-  'ide',
   'mcp',
   'dogfood',
   'faq',
@@ -136,10 +131,8 @@ describe('landing page composition (REQ-LANDING-001)', () => {
   });
 
   it('renders the full set of terminals, each armed for the proof reveal', () => {
-    // hero + evaluation + memory + inference mesh + 2 execution faces + 4 feature + method gate + legacy
-    // + operations gate + boundary + 2 context + board + orch + ledger + platform seed
-    // + ide editor + mcp + dogfood = 23. Delivery is a standalone diagram.
-    expect(body.querySelectorAll('.terminal[data-proof]')).toHaveLength(23);
+    expect(body.querySelectorAll('.terminal[data-proof]')).toHaveLength(17);
+    expect(body.querySelector('#shift')).toBeNull();
   });
 });
 
@@ -194,19 +187,6 @@ describe('hero terminal (the reel, looping)', () => {
   });
 });
 
-describe('feature terminals (the shift)', () => {
-  it('renders one looping feature terminal per item, each with its command loop and a typed slot', () => {
-    const fts = body.querySelectorAll('.feature-terminal');
-    expect(fts).toHaveLength(FEATURE_TERMINALS.length);
-    fts.forEach((ft, i) => {
-      expect(JSON.parse(ft.getAttribute('data-ft-loop')!)).toEqual(FEATURE_TERMINALS[i].loop);
-      expect(ft.querySelector('.ft-typed[data-ft-typed]')).not.toBeNull();
-      // Feature terminals loop (no play-once marker).
-      expect(ft.hasAttribute('data-ft-once')).toBe(false);
-    });
-  });
-});
-
 describe('proof terminals type their last line in on view (#32)', () => {
   it('every proof transcript ends with one caret and a [data-typeline] last line', () => {
     const proofs = body.querySelectorAll('.proof-terminal');
@@ -252,29 +232,52 @@ describe('rolling-row artifacts (styler 2)', () => {
     expect(security).toMatch(/attributed/i);
   });
 
-  it('operations is a peer section (not a substation) with a governed-infra run in the gate grammar', () => {
-    const ops = body.querySelector('#operations')!;
-    expect(ops).not.toBeNull();
-    // A top-level section head (h2), not a folded substation.
-    expect(ops.querySelector('.section-head:not(.substation) h2')).not.toBeNull();
-    expect(ops.querySelector('.section-head.substation')).toBeNull();
-    // The governed infra run is a gate terminal with one row per content-model row,
-    // including at least one denied (out-of-scope) row.
-    const gate = ops.querySelector('.terminal.gate[data-proof]')!;
-    expect(gate).not.toBeNull();
-    expect(gate.querySelectorAll('.gate-steps .gate-step')).toHaveLength(OPERATIONS.run.rows.length);
-    expect(gate.querySelector('.gate-step.is-deny')).not.toBeNull();
-    // The two operations capability cards render below the run.
-    expect(ops.querySelectorAll('.feature-grid .feature-col')).toHaveLength(OPERATIONS.cards.length);
+  it('presents the review results and running agents in one pipeline frame', () => {
+    const pipeline = body.querySelector('#pipeline')!;
+    expect(pipeline.querySelectorAll('.terminal')).toHaveLength(1);
+    expect(pipeline.querySelectorAll('#review-results .board-lane')).toHaveLength(PIPELINE.lanes.length);
+    for (const lane of PIPELINE.lanes) {
+      expect(pipeline.querySelector('#review-results')?.textContent).toContain(lane.agent);
+      expect(pipeline.querySelector('#review-results')?.textContent).toContain(lane.note);
+    }
+    expect(pipeline.querySelector('#review-results')?.textContent).toMatch(/CI green[\s\S]*approval/);
+    expect(pipeline.querySelector('#orchestration')?.textContent).toMatch(/3 running[\s\S]*3 complete/);
   });
 
-  it('review board rolls a lane per reviewer; finding lanes show the finding -> fixed track; verdict pinned', () => {
-    const board = body.querySelector('#pipeline .review-board')!;
-    expect(board.querySelectorAll('.board-lanes[data-roll] .board-lane')).toHaveLength(PIPELINE.lanes.length);
-    const findings = PIPELINE.lanes.filter((l) => l.result === 'finding').length;
-    expect(board.querySelectorAll('.board-lane.is-finding')).toHaveLength(findings);
-    expect(board.querySelector('.lane-step.is-finding')).not.toBeNull();
-    expect(board.querySelector('.board-verdict')).not.toBeNull();
+  it('switches Pipeline in place and preserves the selected phone run across resize', () => {
+    const root = dom(html);
+    const win = root.ownerDocument.defaultView!;
+    const small = Object.assign(new win.EventTarget(), { matches: true });
+    Object.assign(win, { matchMedia: () => small });
+    const panel = (id: string) => root.querySelector<HTMLElement>('#' + id)!;
+    const button = (id: string) => root.querySelector<HTMLButtonElement>(`button[aria-controls="${id}"]`)!;
+    for (const id of ['review-results', 'orchestration', 'software', 'operations']) {
+      expect(panel(id).closest('[hidden]')).toBeNull();
+      expect(button(id).closest('[hidden]')).not.toBeNull();
+    }
+    root.querySelectorAll<HTMLElement>('[data-proof-views]').forEach(nav => enhanceProofViews(nav));
+    expect(panel('review-results').hidden).toBe(false);
+    expect(panel('orchestration').hidden).toBe(true);
+    button('review-results').dispatchEvent(new win.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    expect(root.ownerDocument.activeElement).toBe(button('orchestration'));
+    expect(panel('review-results').hidden).toBe(true);
+    expect(panel('orchestration').hidden).toBe(false);
+    button('review-results').click();
+    expect(panel('orchestration').hidden).toBe(true);
+    expect(panel('software').hidden).toBe(false);
+    expect(panel('operations').hidden).toBe(true);
+    button('operations').click();
+    expect(panel('software').hidden).toBe(true);
+    expect(panel('operations').hidden).toBe(false);
+    small.matches = false;
+    small.dispatchEvent(new win.Event('change'));
+    expect(button('operations').closest('[hidden]')).not.toBeNull();
+    expect(panel('software').hidden).toBe(false);
+    expect(panel('operations').hidden).toBe(false);
+    small.matches = true;
+    small.dispatchEvent(new win.Event('change'));
+    expect(panel('software').hidden).toBe(true);
+    expect(button('operations').getAttribute('aria-pressed')).toBe('true');
   });
 
   it('cost ledger rolls a row per sampled call and pins the totals, with the accent unattributed line', () => {
@@ -285,7 +288,7 @@ describe('rolling-row artifacts (styler 2)', () => {
   });
 
   it('the orchestration tree is live (data-orch) with one ticking row per agent', () => {
-    const orch = body.querySelector('#orchestration .orch[data-orch]')!;
+    const orch = body.querySelector('#pipeline #orchestration[data-orch]')!;
     expect(orch).not.toBeNull();
     expect(orch.querySelectorAll('[data-orch-agent]')).toHaveLength(ORCHESTRATION.agents.length);
   });
@@ -301,8 +304,8 @@ describe('dogfood terminal (roll-middle styler)', () => {
 });
 
 describe('grids, chips, nav, social proof, faq', () => {
-  it('renders one 2-column grid (operations) and two 3-column grids (cost, runs-everywhere)', () => {
-    expect(body.querySelectorAll('.feature-grid--2')).toHaveLength(1);
+  it('keeps the cost and runs-everywhere grids without repeating operations', () => {
+    expect(body.querySelectorAll('.feature-grid--2')).toHaveLength(0);
     expect(body.querySelectorAll('.feature-grid--3')).toHaveLength(2);
   });
 
@@ -313,7 +316,7 @@ describe('grids, chips, nav, social proof, faq', () => {
   it('renders the pillar nav and the Sign in entry point', () => {
     const links = Array.from(body.querySelectorAll<HTMLAnchorElement>('.site-nav .nav-links li a'));
     expect(links.map(link => [link.textContent, link.getAttribute('href')])).toEqual([
-      ['Delivery', '#delivery'], ['Workspace', '#workspace'], ['Eval', '#evaluation'],
+      ['Workspace', '#workspace'], ['Delivery', '#delivery'], ['Eval', '#evaluation'],
       ['Memory', '#memory'], ['Security', '#security'],
     ]);
     for (const link of links) {
@@ -407,7 +410,7 @@ describe('inference mesh family hero (REQ-LANDING-005)', () => {
     expect(panels.querySelector('.hero-copy')).not.toBeNull();
     expect(panels.querySelector(`#${INFERENCE_MESH.id} .hero-copy`)).not.toBeNull();
     expect(main.querySelectorAll(`#${INFERENCE_MESH.id}`)).toHaveLength(1);
-    expect(panels.nextElementSibling?.id).toBe('delivery');
+    expect(panels.nextElementSibling?.id).toBe('workspace');
   });
 
   it('pairs the Mesh attribute reel with a second scramble headline, preserving a single h1', () => {
@@ -485,7 +488,7 @@ describe('inference mesh family hero (REQ-LANDING-005)', () => {
       INFERENCE_MESH.terminal.loop[0],
     );
     expect(terminal.hasAttribute('data-ft-once')).toBe(false);
-    expect(terminal.querySelector('.terminal-title')?.textContent).toMatch(/simulated session/i);
+    expect(terminal.querySelector('.terminal-title')?.textContent).toBe('AI Gateway · Inference Mesh');
     const rows = Array.from(terminal.querySelectorAll('.t-line:not(:last-child)'), row => row.textContent?.trim());
     expect(rows).toEqual([
       'pi --session 54d0b803',
@@ -501,21 +504,26 @@ describe('inference mesh family hero (REQ-LANDING-005)', () => {
       '✓ Reused the cached prompt prefix',
     ]);
     const metrics = terminal.querySelector('.terminal-foot')!.textContent;
-    expect(metrics).toMatch(/First token: \d+ ms/);
+    expect(metrics).not.toContain('Demo');
+    expect(metrics).toContain('First token: 1.7 s');
     expect(metrics).toMatch(/\d+ tokens\/s/);
   });
 });
 
 describe('execution overview reel (REQ-LANDING-010)', () => {
-  it('orders Hero -> Delivery -> Workspace -> Evaluation -> Memory -> Execution -> Security', () => {
+  it('orders Hero -> Workspace -> Delivery -> Evaluation -> Memory -> Execution -> Security', () => {
     const children = Array.from(body.querySelector('main')!.children);
     expect(children[0].querySelector('.hero-copy')).not.toBeNull();
     expect(children.slice(1, 7).map((child) => child.id)).toEqual([
-      'delivery', 'workspace', 'evaluation', 'memory', EXECUTION.id, 'security',
+      'workspace', 'delivery', 'evaluation', 'memory', EXECUTION.id, 'security',
     ]);
   });
 
-  it('retains the detailed Operations presentation exactly once', () => {
+  it('keeps operations within Execution with scoped access and verified rollout', () => {
+    expect(body.querySelector('#execution .lead')?.textContent).toMatch(/approve.*hosts/i);
+    const run = body.querySelector('#execution #operations')!;
+    expect(body.querySelector('#execution .lead')?.textContent).toMatch(/Zero Trust/i);
+    expect(run.textContent).toContain('sshd healthy 31/31');
     expect(body.querySelectorAll('#operations')).toHaveLength(1);
   });
 
@@ -740,9 +748,8 @@ describe('execution overview reel (REQ-LANDING-010)', () => {
 });
 
 describe('browser IDE continuity band (REQ-LANDING-007)', () => {
-  it('sits as a section directly after platform, built on the shared terminal frame', () => {
-    const ids = Array.from(body.querySelectorAll('main > section')).map((s) => s.id);
-    expect(ids.indexOf('ide')).toBe(ids.indexOf('platform') + 1);
+  it('places the browser IDE in Workspace on the shared terminal frame', () => {
+    expect(body.querySelector('#workspace #ide figcaption')?.textContent).toContain('VS Code');
     expect(body.querySelector('#ide .terminal.code-editor')).not.toBeNull();
   });
 

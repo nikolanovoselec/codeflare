@@ -77,7 +77,7 @@ describe('Mesh session footer (REQ-LANDING-005)', () => {
     const panel = document.querySelector('#inference-mesh')!;
     const readings = () => Array.from(panel.querySelectorAll('.tf-seg'), el => el.textContent?.trim());
     const initial = readings();
-    expect(initial).toEqual(['First token: 320 ms', '58 tokens/s']);
+    expect(initial).toEqual(['First token: 1.7 s', '58 tokens/s']);
     await import('../scripts/agentfoot');
     panel.setAttribute('inert', '');
     vi.advanceTimersByTime(1500);
@@ -87,7 +87,7 @@ describe('Mesh session footer (REQ-LANDING-005)', () => {
       const previous = readings();
       vi.advanceTimersByTime(500);
       const [latency, rate] = readings();
-      expect(latency).toMatch(/^First token: \d{3} ms$/);
+      expect(latency).toMatch(/^First token: 1\.\d s$/);
       expect(rate).toMatch(/^\d{2} tokens\/s$/);
       expect(latency).not.toBe(previous[0]);
       expect(rate).not.toBe(previous[1]);
@@ -316,19 +316,26 @@ describe('feature-terminals.ts (REQ-LANDING-001)', () => {
 
     await import('../scripts/feature-terminals');
 
-    expect(term.style.height).toBe('140px');
+    expect(term.style.minHeight).toBe('140px');
     expect(typed.textContent).toBe(run[0]);
     vi.advanceTimersByTime(8_000);
-    expect(term.style.height).toBe('140px');
+    expect(term.style.minHeight).toBe('140px');
 
     const partialText = typed.textContent;
     heightScale = 2;
     window.dispatchEvent(new Event('resize'));
-    expect(term.style.height).toBe('140px');
+    expect(term.style.minHeight).toBe('140px');
 
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 768 });
     window.dispatchEvent(new Event('resize'));
-    expect(term.style.height).toBe('280px');
+    expect(term.style.minHeight).toBe('280px');
+    expect(typed.textContent).toBe(partialText);
+    // Resizing back to desktop must release the taller phone reservation.
+    heightScale = 1;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 });
+    window.dispatchEvent(new Event('resize'));
+    expect(term.style.minHeight).toBe('140px');
+    expect(term.style.height).toBe('');
     expect(typed.textContent).toBe(partialText);
     rng.mockRestore();
   });

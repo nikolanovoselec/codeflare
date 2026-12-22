@@ -1,8 +1,8 @@
-// Illustrative [first token in ms, generated tokens/s] pairs, not benchmarks.
-// One ten-second hero cycle, sampled every half second, including the SSR frame.
+// Illustrative [first token in seconds, generated tokens/s] pairs, not benchmarks.
+// One ten-second sample loop, sampled every half second, including the SSR frame.
 export const MESH_METRICS = [
-  [320, 58], [312, 60], [305, 61], [309, 59], [298, 62],
-  [287, 63], [293, 61], [281, 64], [276, 65], [285, 62],
-  [296, 60], [289, 63], [301, 61], [314, 59], [322, 57],
-  [310, 60], [304, 62], [313, 59], [324, 58], [328, 56],
+  [1.7, 58], [1.6, 60], [1.7, 61], [1.8, 59], [1.7, 62],
+  [1.6, 63], [1.5, 61], [1.6, 64], [1.7, 65], [1.6, 62],
+  [1.7, 60], [1.8, 63], [1.7, 61], [1.8, 59], [1.9, 57],
+  [1.8, 60], [1.7, 62], [1.6, 59], [1.7, 58], [1.8, 56],
 ] as const;
