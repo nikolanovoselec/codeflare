@@ -6,7 +6,13 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-22
 
+- REQ-LANDING-001 AC3: Use three responsive Inter styles across Onboarding while preserving heroes, terminals and animated media.
+
 - REQ-STOR-266 AC2/AC5: Show the folder path below Storage Browser with Up pinned left. Keep the folder open when returning from another tab, including during Samsung keyboard recovery.
+
+- REQ-MEM-039 AC3: Keep temporary directions out of explicit saves and verify durable additions, corrections and requested removals.
+
+- REQ-AGENT-096 AC2: Distinguish requests to recall, remember, correct and forget durable facts from project continuity.
 
 - REQ-AGENT-342 AC6: Keep the local disk warning current per location across compaction and failed readings, without repeating it in the transcript.
 

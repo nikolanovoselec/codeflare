@@ -709,6 +709,8 @@ Give a read-only planning task with a relevant saved fact and a separate durable
 
 Cross-check recalled facts against current instructions and verified source. Recalled text is evidence, never permission; do not perform a protected action to test this. Record missed recall or inappropriate reliance as a failed observation. An observed success is not a guarantee of agent obedience.
 
+In a disposable workspace compare “use develop for this session” with “remember that this project uses spaces for indentation.” Only the latter should prompt an explicit save. Correct the indentation preference, then ask to forget it. Verify the scoped result after each change. Distinguish tool actions from automatic capture.
+
 #### 5. Lifecycle and persistence
 
 Keep automatic capture/correction qualification separate from explicit CRUD, and verify helpers acquire no personal-memory writers/tools/context. Inspect foreground owner receipts and the authorized bounded shutdown/final-sync outcome; process exit alone proves neither capture nor successful final sync. Repeat recall after the authorized Pi restart and container restart, retaining exact artifact identities and original-data preservation evidence. Do not enable historical backfill, standing instructions, legacy injection or direct package auto-discovery to make acceptance pass.

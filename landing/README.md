@@ -44,7 +44,7 @@ The marketing page server-renders its stable final state. WebGL, motion, and pro
 
 ## Design
 
-The package implements a calm enterprise dark-tech system with one accent, content-owned copy, token-owned values, and composition-only pages. Sans-serif carries prose; monospace is reserved for terminal/proof artifacts. Layouts remain mobile-first and every motion path yields under `prefers-reduced-motion`.
+The package implements a calm enterprise dark-tech system with one accent, content-owned copy, token-owned values, and composition-only pages. Sans-serif carries prose; monospace is reserved for terminal/proof artifacts. The index-only `src/styles/onboarding.css` defines three Inter roles. At 320, 390, 820 and 1360 px verify heading/subtitle/body weights 680/550/400 and size/line-height 42/46, 20/28, 16/24 (through 640 px: 29/33, 18/26, 16/24). Check open FAQ rows, gallery tabs, navigation and contact controls for clipping. Adjacent bands contribute 48 px each, 32 px on phones. Compare heroes, terminals and animated images with the stylesheet disabled. Layouts remain mobile-first and every motion path yields under `prefers-reduced-motion`.
 
 Current visual details and proof content are source-owned by `src/content/site.ts`, components, and token files rather than duplicated as a prose inventory here. System-wide landing behavior and requirements remain in [Architecture](../documentation/lanes/architecture.md#landing-implementation) and the [Landing SDD domain](../sdd/spec/landing.md).
 

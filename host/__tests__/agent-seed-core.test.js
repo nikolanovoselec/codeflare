@@ -48,9 +48,10 @@ describe('shared agent seed compiler', () => {
     assert.deepEqual(owner.modes, ['advanced'], 'default sessions retain their existing memory behavior');
     const instructions = compiled.documents.find(document => document.key === '.pi/agent/AGENTS.md' && document.modes.includes('advanced'));
     assert.ok(instructions, 'advanced Pi must receive generated operational guidance');
-    for (const tool of ['memory_search', 'memory_add', 'memory_replace']) {
+    for (const tool of ['memory_search', 'memory_add', 'memory_replace', 'memory_remove']) {
       assert.ok(instructions.content.includes(tool), `native memory instructions must name ${tool}`);
     }
+    assert.match(instructions.content, /session-only directions.*temporary branch choices/i);
     assert.match(instructions.content, /capability[^\n]*memory_search|memory_search[^\n]*capability/,
       'the tool-activation contract must be visible before optional memory schemas are active');
   });
@@ -115,9 +116,28 @@ describe('shared agent seed compiler', () => {
           { name: 'todo', description: 'Manage a task list for tracking multi-step progress. Actions: create, update (change status/fields/dependencies), list, get, delete, clear.' },
           { name: 'graphify_query', description: 'Run an explicitly requested knowledge graph query.' },
           { name: 'todo_loop_block', description: 'Block execution until a reply or event.' },
-          ...(mode === 'advanced' ? hermesTools : []),
+          ...(mode === 'advanced' ? [...hermesTools,
+            { name: 'smart_recall', description: "Search this project's memory in the local SQLite graph." },
+            { name: 'smart_save_memory', description: 'Save or resolve one durable project fact by ref.' },
+          ] : []),
         ];
         const recommend = query => searchCapabilities({ query, tools, skills })[0];
+        if (mode === 'advanced') {
+          for (const query of ['skill:hermes-memory', 'Hermes memory scope', 'Hermes memory recovery',
+            'Hermes memory', 'verify a missing Hermes entry', 'ambiguous Hermes matches']) {
+            assert.deepEqual(recommend(query)?.nextAction, {
+              action: 'read-skill', path: join(root, 'skills/hermes-memory/SKILL.md'),
+            }, query);
+          }
+          for (const [query, name] of [['delete saved memory', 'memory_remove'], ['recall saved preferences', 'memory_search'],
+            ['remember a preference', 'memory_add'], ['correct a saved fact', 'memory_replace'],
+            ['forget a preference', 'memory_remove'], ['project continuity', 'smart_recall'],
+            ['search indexed conversations', 'session_search'], ['tool:memory_remove', 'memory_remove']]) {
+            assert.equal(recommend(query)?.name, name, query);
+          }
+        } else {
+          assert.ok(!skills.some(skill => skill.name === 'hermes-memory'));
+        }
         for (const query of ['shellcheck', 'ShellCheck', 'actionlint', 'lint GitHub Actions workflows', 'local lint', 'Vitest', 'Node tests', 'syntax check',
           'parse YAML', 'parse JSON', 'shell-syntax', 'ts-syntax', 'oxlint', 'eslint', 'prettier', 'biome check', 'lock-consistency', 'pi-preseed', 'node-test']) {
           assert.deepEqual(recommend(query)?.nextAction, {
