@@ -89,6 +89,9 @@ function patchPiWebToolImages(source) {
   requireReviewedBinding(source, 'function aC(e,t){return oC(t)??String(e)}');
   requireReviewedBinding(source, 'this.renderKeys=new z9,');
   requireReviewedBinding(source, 'r=Jl(this.machineId,this.sessionId),i=this.renderKeys.reconcile');
+  requireReviewedBinding(source, 'i=this.groupDisclosureKey(e,t),a=this.isDisclosureOpen(i,r)');
+  requireReviewedBinding(source, 'this.disclosures.applyToggle(e,r.open,n):this.transientDisclosures.set(e,r.open)');
+  const sourcesKey = '`image-sources:${JSON.stringify([e.machineId,e.sessionId,i.message.entryId??i.index])}`';
   const project = 'if(l.length){s();let t={role:e.role,parts:l,...f};if(F7(t))';
   const render = 't.map(({message:t,index:i},a)=>l`';
   // The leading activity group and even its first gallery can grow in
@@ -96,23 +99,34 @@ function patchPiWebToolImages(source) {
   // actual indices, gallery ordering and transcript anchors untouched.
   // Ordinary event rows use projected indices because parallel calls can
   // share an entry ID. Galleries use a separate key space and per-part keys.
-  const groups = `function codeflareActivity(view,groups){
+  const groups = `function codeflareSourcesKey(e,i){return ${sourcesKey}}
+  function codeflareActivity(view,groups){
     if(!location.pathname.startsWith('/api/pi-web/'))return groups;
     const session=Jl(view.machineId,view.sessionId);
     const previous=view.codeflareActivity?.session===session?view.codeflareActivity:void 0;
-    // Use the transcript's slot-to-saved handoff for image outputs only.
-    // Keep an existing disclosure's original slot while its image survives.
     const imageKeys=previous?.imageKeys??new z9();
     const images=groups.flatMap(group=>group.kind==='group'?group.messages.filter(row=>row.kind==='tool-image'):[]);
     const keys=imageKeys.reconcile(session,images.map(row=>({
       slot:row.index+(view.codeflareSlotOffset??0),identity:oC(row.message)
     })));
-    const slots=new Map();
-    images.forEach((row,i)=>{
-      row.mediaKey=keys[i];
-      row.disclosureSlot=previous?.slots.get(row.mediaKey)??(row.message.entryId?void 0:row.index);
-      if(row.disclosureSlot!==void 0)slots.set(row.mediaKey,row.disclosureSlot);
-    });
+    images.forEach((row,i)=>{row.mediaKey=keys[i]});
+    // Render keys survive a save or prepend, but a fresh session only
+    // knows the stock disclosure keys for the current, saved boundaries.
+    const disclosures=new Map();
+    const remember=(id,key,defaultOpen=false)=>{
+      disclosures.set(id,key);
+      const old=previous?.disclosures.get(id);
+      if(old===void 0||old===key)return;
+      if(view.behaviors.rememberDisclosures){
+        const open=view.isDisclosureOpen(old,defaultOpen);
+        if(open===defaultOpen)return;
+        view.disclosures.applyToggle(key,open,defaultOpen);
+        view.disclosures.applyToggle(old,defaultOpen,defaultOpen);
+      }else if(view.transientDisclosures.has(old)){
+        view.transientDisclosures.set(key,view.transientDisclosures.get(old));
+        view.transientDisclosures.delete(old);
+      }
+    };
     const origins=new Set();
     const origin=(type,rows)=>{
       const row=rows.find(item=>previous?.origins.has(type+item.mediaKey))??rows[0];
@@ -124,14 +138,20 @@ function patchPiWebToolImages(source) {
       for(const row of group.messages)row.mediaKey??=aC(row.index+(view.codeflareSlotOffset??0),row.message);
       group.renderOrigin=origin('group:',group.messages);
       group.activity=A7(group.messages);
+      const last=group.messages.at(-1);
+      if(last.kind==='tool-image')remember('end:'+last.mediaKey,view.groupDisclosureKey(group,false));
+      if(group===groups.at(-1)){
+        const live=origin('live:',group.messages.filter(row=>row.kind==='tool-image'));
+        remember('live:'+live.mediaKey,view.groupDisclosureKey(group,true),!view.quietMode);
+      }
       for(const row of group.activity){
         if(row.kind!=='tool-images')continue;
         const first=origin('image:',row.outputs);
         row.mediaKey='gallery:'+first.mediaKey;
-        row.sourceId=first.disclosureSlot??first.message.entryId??first.index;
+        remember(row.mediaKey,codeflareSourcesKey(view,row.outputs[0]));
       }
     }
-    view.codeflareActivity={session,origins,imageKeys,slots};
+    view.codeflareActivity={session,origins,imageKeys,disclosures};
     return groups;
   }`;
   return replaceReviewed(source, [
@@ -146,11 +166,9 @@ function patchPiWebToolImages(source) {
     ['function H7(e,{messages:t,startIndex:n},r=new Set){', groups + `
       function H7(e,{messages:t,startIndex:n,activity},r=new Set){
         const renderRows=render=>activity?c2(activity,row=>row.kind==='tool-images'?row.mediaKey:row.index,render):t.map(render);`],
-    [render, 'renderRows(({message:t,index:i,kind,outputs,sourceId},a)=>kind===`tool-images`?'
-      + '(document.documentElement.matches(`html[data-codeflare-vibe-events]:not([data-codeflare-events-hidden])`)?z7(e,{outputs,sourceId},r):c):l`'],
-    ['[e.machineId,e.sessionId,i.message.entryId??i.index]', '[e.machineId,e.sessionId,t.sourceId??i.message.entryId??i.index]'],
-    ['aC(e.startIndex,e.messages[0]?.message)', 'e.renderOrigin?.disclosureSlot??aC(e.renderOrigin?.index??e.startIndex,(e.renderOrigin??e.messages[0])?.message)'],
-    ['aC(e.endIndex,e.messages.at(-1)?.message)', 'e.messages.at(-1)?.disclosureSlot??aC(e.endIndex,e.messages.at(-1)?.message)'],
+    [render, 'renderRows(({message:t,index:i,kind,outputs},a)=>kind===`tool-images`?'
+      + '(document.documentElement.matches(`html[data-codeflare-vibe-events]:not([data-codeflare-events-hidden])`)?z7(e,{outputs},r):c):l`'],
+    ['a=' + sourcesKey, 'a=codeflareSourcesKey(e,i)'],
     ['[{part:r,output:t,anchor:n>0', '[{part:r,output:t,partIndex:i,anchor:n>0'],
     ['d.map((t,n)=>l`\n            <pi-web-transcript-image',
       '(i.mediaKey===void 0?d.map.bind(d):render=>c2(d,item=>JSON.stringify([item.output.mediaKey,item.partIndex]),render))((t,n)=>l`\n            <pi-web-transcript-image'],

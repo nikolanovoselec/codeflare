@@ -521,16 +521,19 @@ async function verifyRows() {
       // Extend the first open gallery and then prepend another tool to its
       // group. Both operations must retain the decoded inspection image.
       events(true);
+      view.sessionId = 'inspections-' + width;
       view.messageStart = 3;
       view.hasMore = true;
       view.messages = [image, reply];
       await view.updateComplete;
       const group = chat.querySelector('details.event-group');
-      if (!group.open) {
-        group.open = true;
-        group.dispatchEvent(new Event('toggle'));
+      const setOpen = async (details, open) => {
+        if (details.open === open) return;
+        details.open = open;
+        details.dispatchEvent(new Event('toggle'));
         await view.updateComplete;
-      }
+      };
+      await setOpen(group, true);
       await frame();
       const decoded = imageElement(group.querySelector('pi-web-transcript-image'));
       await decoded.decode();
@@ -559,15 +562,62 @@ async function verifyRows() {
           throw Error('A contiguous prepend remounted or displaced the open inspection image at ' + width);
         }
         const sources = group.querySelector('.image-output-sources');
-        if (older === olderRows[0] && !sources.open) {
-          sources.open = true;
-          sources.dispatchEvent(new Event('toggle'));
-          await view.updateComplete;
-        }
+        if (older === olderRows[0]) await setOpen(sources, true);
         if (!sources.open || sources.querySelectorAll('.image-output-source').length !== images.length) {
           throw Error('Prepending to an open gallery lost its Sources');
         }
       }
+      // Remount from saved history, not the current view's temporary slots.
+      const reopen = async () => {
+        const { sessionId, messages } = view;
+        view.sessionId = 'other-' + width;
+        view.messages = [reply];
+        await view.updateComplete;
+        view.sessionId = sessionId;
+        view.messages = structuredClone(messages);
+        await view.updateComplete;
+        await frame();
+        return chat.querySelector('details.event-group');
+      };
+      const restored = await reopen();
+      if (!restored.open || !restored.querySelector('.image-output-sources')?.open
+          || restored.querySelectorAll('.image-output-source').length !== imageCount) {
+        throw Error('Returning to saved history lost expanded Events or Sources at ' + width);
+      }
+      await setOpen(restored.querySelector('.image-output-sources'), false);
+      await setOpen(restored, false);
+      const closed = await reopen();
+      if (closed.open) throw Error('Returning to saved history reopened collapsed Events');
+      await setOpen(closed, true);
+      if (closed.querySelector('.image-output-sources').open) throw Error('Returning to saved history reopened collapsed Sources');
+
+      // Live events default to open. A saved ID and an older output must
+      // not undo an explicit collapse or mount the hidden previews.
+      view.sessionId = 'collapsed-live-' + width;
+      view.messageStart = 1;
+      view.hasMore = true;
+      view.messages = [image, image];
+      await view.updateComplete;
+      const livePair = chat.querySelector('details.event-group.live');
+      await setOpen(livePair.querySelector('.image-output-sources'), true);
+      await setOpen(livePair, false);
+      view.messages = [{ ...image, entryId: 'live-first' }, { ...image, entryId: 'live-second' }];
+      await view.updateComplete;
+      view.messageStart = 0;
+      view.hasMore = false;
+      view.messages = [olderRows[0], ...view.messages];
+      await view.updateComplete;
+      const assertCollapsed = () => {
+        const liveGroup = chat.querySelector('details.event-group.live');
+        if (liveGroup.open || liveGroup.querySelector('pi-web-transcript-image')) {
+          throw Error('A saved Live events collapse was lost at ' + width);
+        }
+      };
+      assertCollapsed();
+      const returnedLive = await reopen();
+      assertCollapsed();
+      await setOpen(returnedLive, true);
+      if (!returnedLive.querySelector('.image-output-sources').open) throw Error('Saving live outputs lost the Sources choice');
     } finally {
       stop?.(); spacing?.(); view.remove();
       document.documentElement.removeAttribute('data-codeflare-events-hidden');
