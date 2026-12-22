@@ -1,7 +1,6 @@
 ---
 import Section from './Section.astro';
 import SectionHead from './SectionHead.astro';
-import Terminal from './Terminal.astro';
 import DeliverySteps from './DeliverySteps.astro';
 import { DELIVERY } from '../content/delivery';
 
@@ -13,10 +12,10 @@ const cycles = [execution, validator, review, triage];
   <div class="layout">
     <SectionHead kicker={DELIVERY.kicker} title={DELIVERY.title} lead={DELIVERY.lead} />
     <DeliverySteps phase="define" />
-    <Terminal variant="gate" title={DELIVERY.terminal}>
-      <ol class="cycles" role="list" aria-label={DELIVERY.terminal}>
+    <div class="diagram" data-proof>
+      <ol class="cycles" role="list" aria-label={DELIVERY.graphLabel}>
         {cycles.map((stage, index) => (
-          <li>
+          <li style={`--stage: ${index}`}>
             <div class="summary">
               <h3><span aria-hidden="true">0{index + 1}</span>{' '}{stage.title}</h3>
               <p>{stage.detail}</p>
@@ -34,11 +33,9 @@ const cycles = [execution, validator, review, triage];
               <Fragment>
                 <p class="retry">
                   <strong>
-                    {stage === validator ? (
-                      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24">
-                        <path d="M9 4 3.5 9.5 9 15M4 9.5h10a6 6 0 0 1 6 6V20" />
-                      </svg>
-                    ) : <span aria-hidden="true">↰ </span>}{stage.retry}
+                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24">
+                      <path d="M9 4 3.5 9.5 9 15M4 9.5h10a6 6 0 0 1 6 6V20" />
+                    </svg>{stage.retry}
                   </strong> {stage.reason}
                 </p>
                 <p class="pass">
@@ -54,13 +51,16 @@ const cycles = [execution, validator, review, triage];
           </li>
         ))}
       </ol>
-    </Terminal>
+    </div>
     <DeliverySteps phase="release" />
   </div>
-  <p class="terminal-foot tf-static">{DELIVERY.foot}</p>
 </Section>
 
 <style>
+  :global(#delivery) {
+    padding-block: clamp(28px, 4vw, 56px);
+  }
+
   .layout {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -83,38 +83,23 @@ const cycles = [execution, validator, review, triage];
     letter-spacing: -0.046em;
   }
 
-  .layout :global(.terminal) {
+  .diagram {
     grid-area: graph;
+    align-self: center;
     container-type: inline-size;
-    margin-top: 24px;
-    background: radial-gradient(rgb(var(--white-rgb) / 0.045) 0.75px, transparent 1px) 0 0 / 16px 16px, #0d0d12;
-  }
-
-  .layout :global(.terminal-bar) {
-    padding: 11px 16px;
-  }
-
-  .layout :global(.terminal-title) {
-    white-space: normal;
-  }
-
-  .terminal-foot {
-    margin-top: 18px;
-    padding: 16px 0 0;
-    background: transparent;
-    color: var(--text-secondary);
-    font: var(--fs-mono) / 1.55 var(--font-sans);
+    margin-top: 26px;
   }
 
   .cycles {
     --inset: 14px;
-    --pad: 14px;
-    --short: 24px;
-    --long: 41px;
-    --wire: #ff6949;
+    --pad: 11px;
+    /* Keep a straight run between the 10px arrowhead and the 9px bend. */
+    --short: 35px;
+    --long: 51px;
+    --wire: #f87356;
     --bend: 9px;
-    --step-gap: 32px;
-    margin: 20px 53px 20px 10px;
+    --step-gap: 23px;
+    margin: 0 52px 0 0;
     padding: 0;
     list-style: none;
     font: var(--fs-small) / 1.45 var(--font-sans);
@@ -126,7 +111,7 @@ const cycles = [execution, validator, review, triage];
     position: relative;
     background: #14141b;
     border: 1px solid #34343f;
-    border-radius: 12px;
+    border-radius: 11px;
     padding-bottom: var(--pad);
   }
 
@@ -142,10 +127,10 @@ const cycles = [execution, validator, review, triage];
   li + li::before {
     content: '';
     position: absolute;
-    bottom: calc(100% + 5px);
+    bottom: calc(100% + 4px);
     left: calc(50% - 5px);
-    width: 10px;
-    height: 24px;
+    width: 9px;
+    height: 17px;
     background: #666675;
     clip-path: polygon(42% 0, 58% 0, 58% 69%, 100% 59%, 50% 100%, 0 59%, 42% 69%);
   }
@@ -173,24 +158,24 @@ const cycles = [execution, validator, review, triage];
     color: var(--accent-hover);
   }
 
-  .summary p { margin-top: 6px; }
+  .summary p { margin-top: 4px; }
 
   .retry, .pass {
     margin-inline: var(--inset);
     font-size: var(--fs-small);
-    line-height: 1.45;
+    line-height: 1.4;
   }
 
   .retry {
-    margin-block: 12px 9px;
+    margin-block: 8px 4px;
     border-top: 1px solid rgb(var(--white-rgb) / 0.085);
-    padding-top: 10px;
+    padding-top: 7px;
   }
 
-  strong { font: 550 0.84375rem / 1.55 var(--font-mono); }
+  strong { font: 550 0.77rem / 1.55 var(--font-mono); }
   .retry strong { margin-right: 4px; }
-  .pass strong { color: var(--term-green); font-size: var(--fs-kicker); }
-  .pass span { display: block; }
+  .pass strong { color: var(--term-green); }
+  .pass span { margin-left: 7px; }
 
   strong svg {
     display: inline;
@@ -209,6 +194,7 @@ const cycles = [execution, validator, review, triage];
     position: absolute;
     left: calc(100% + 1px);
     width: var(--long);
+    opacity: 0.85;
     border-right: 1.6px solid var(--wire);
     pointer-events: none;
   }
@@ -225,12 +211,12 @@ const cycles = [execution, validator, review, triage];
   }
 
   .incoming {
-    top: 24px;
+    top: 18px;
     border-top: 1.6px solid var(--wire);
     border-top-right-radius: var(--bend);
   }
 
-  .incoming.short { top: 44px; }
+  .incoming.short { top: 36px; }
 
   .incoming::before {
     content: '';
@@ -247,31 +233,71 @@ const cycles = [execution, validator, review, triage];
      the short return starts higher, opposite the Validator heading. */
   .return {
     top: 0;
-    bottom: -34px;
+    bottom: -27px;
     border-bottom: 1.6px solid var(--wire);
     border-bottom-right-radius: var(--bend);
   }
 
-  @media (width < 971px) {
-    .return.short { bottom: auto; height: 25px; }
-  }
-
-  @media (max-width: 420px) {
-    .cycles {
-      --inset: 12px;
-      --pad: 12px;
+  /* Four 2.3s beats, then follow the outer remediation rail back up. Negative
+     delays place the first frame on execution, including the first cycle. */
+  @media (prefers-reduced-motion: no-preference) {
+    .diagram.is-live .cycles li {
+      --phase: calc(var(--stage) * 2.3s - 10s);
+      background: #14141b;
+      animation: stage-focus 10s ease-in-out var(--phase) infinite;
     }
-    .pass strong { font-size: var(--fs-mono-ui); }
+
+    .diagram.is-live .cycles h3 span {
+      animation: stage-number 10s ease-in-out var(--phase) infinite;
+    }
+
+    .diagram.is-live .cycles li + li::before {
+      animation: stage-arrow 10s ease-in-out var(--phase) infinite;
+    }
+
+    .diagram.is-live .cycles .return:not(.short),
+    .diagram.is-live .cycles li:not(:first-child):not(:last-child)::after,
+    .diagram.is-live .cycles .incoming:not(.short) {
+      animation: return-pulse 10s ease-in-out calc(-9.4s - var(--stage) * 0.2s) infinite;
+    }
   }
 
-  @media (min-width: 851px) {
-    .layout :global(.terminal-bar) { padding: 12px 22px; }
-    .terminal-foot { font: 0.78125rem / 1.55 var(--font-mono); }
+  @keyframes stage-focus {
+    0%, 19%, 100% { border-color: var(--wire); background-color: #271817; }
+    23%, 96% { border-color: #34343f; background-color: #14141b; }
+  }
+
+  @keyframes stage-number {
+    0%, 19%, 100% { color: var(--accent-hover); }
+    23%, 96% { color: #90909d; }
+  }
+
+  @keyframes stage-arrow {
+    0%, 93%, 100% { background-color: #666675; }
+    97% { background-color: var(--wire); }
+  }
+
+  @keyframes return-pulse {
+    0%, 89%, 96%, 100% { border-color: var(--wire); }
+    92% { border-color: #ffddc9; }
+  }
+
+  @media (width < 971px) {
+    :global(#delivery .container) { max-width: 670px; }
+    .layout :global(h2) { max-width: 20ch; }
+    .layout :global(.lead) { font-size: 1rem; line-height: 1.5; margin-top: 12px; }
+    .layout :global(.kicker) { margin-bottom: 12px; }
+    .return.short { bottom: auto; height: 22px; }
+  }
+
+  @media (max-width: 430px) {
+    .layout { column-gap: 12px; }
+    .cycles { --inset: 12px; margin-right: 44px; }
   }
 
   @media (min-width: 971px) {
     .layout {
-      grid-template-columns: 37% minmax(0, 1fr);
+      grid-template-columns: 40% minmax(0, 1fr);
       grid-template-rows: 1fr auto auto auto 1fr;
       grid-template-areas:
         '. graph'
@@ -279,34 +305,35 @@ const cycles = [execution, validator, review, triage];
         'define graph'
         'release graph'
         '. graph';
-      column-gap: 5%;
+      column-gap: 7%;
     }
 
     .layout :global(h2) {
-      font-size: clamp(2.25rem, 4.4vw, 3.4375rem);
-      max-width: 14ch;
+      font-size: clamp(40px, 3.8vw, 50px);
+      max-width: 16ch;
+      line-height: 1.07;
+      letter-spacing: -0.04em;
     }
 
-    .layout :global(.lead) { font-size: 1.125rem; }
-    .layout :global(.terminal) { margin-top: clamp(1.25rem, 3vw, 2rem); }
-    .terminal-foot { margin-top: 32px; }
+    .layout :global(.lead) { font-size: 1.125rem; max-width: 39ch; line-height: 1.53; }
+    .diagram { margin-top: 0; }
 
     .cycles {
-      --inset: 22px;
-      --pad: 18px;
-      --short: 7cqi;
-      --long: 13.68cqi;
-      --bend: 14px;
-      margin: 27px 19% 28px 30px;
+      --inset: 19px;
+      --pad: 13px;
+      --short: 6.25cqi;
+      --long: 11cqi;
+      --bend: 12px;
+      --step-gap: 24px;
+      margin-right: 12%;
       font-size: 0.9375rem;
       line-height: 1.5;
     }
 
-    h3 { font-size: 1.1875rem; gap: 12px; }
+    h3 { font-size: 1.125rem; gap: 10px; }
     h3 span { font-size: var(--fs-mono); }
-    .summary p { max-width: 46ch; }
-    .pass strong { font-size: 0.84375rem; }
-    .pass span { display: inline; margin-left: 7px; }
+    .retry, .pass { line-height: 1.45; }
+    strong { font-size: 0.84375rem; }
     .incoming { top: calc(50% - 9px); }
     .incoming.short { top: calc(50% + 9px); }
   }

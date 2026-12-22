@@ -12,7 +12,7 @@ import InferenceMeshHero from './InferenceMeshHero.astro';
     aria-keyshortcuts="ArrowLeft ArrowRight Home End"
     hidden
   ><span aria-hidden="true"></span></button>
-  <div class="hero-panels" style={`--kicker-steps: ${HERO.kicker.words.length - 1}`}>
+  <div class="hero-panels" style={`--kicker-steps: ${Math.max(HERO.kicker.words.length, INFERENCE_MESH.kicker.words.length) - 1}`}>
     <Hero />
     <InferenceMeshHero />
   </div>

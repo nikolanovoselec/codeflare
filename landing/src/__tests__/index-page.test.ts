@@ -30,7 +30,6 @@ import {
   IDE,
   INFERENCE_MESH,
   METHOD,
-  NAV_LINKS,
   OPERATIONS,
   ORCHESTRATION,
   PIPELINE,
@@ -137,10 +136,10 @@ describe('landing page composition (REQ-LANDING-001)', () => {
   });
 
   it('renders the full set of terminals, each armed for the proof reveal', () => {
-    // hero + delivery + evaluation + memory + inference mesh + 2 execution faces + 4 feature + method gate + legacy
+    // hero + evaluation + memory + inference mesh + 2 execution faces + 4 feature + method gate + legacy
     // + operations gate + boundary + 2 context + board + orch + ledger + platform seed
-    // + ide editor + mcp + dogfood = 24.
-    expect(body.querySelectorAll('.terminal[data-proof]')).toHaveLength(24);
+    // + ide editor + mcp + dogfood = 23. Delivery is a standalone diagram.
+    expect(body.querySelectorAll('.terminal[data-proof]')).toHaveLength(23);
   });
 });
 
@@ -210,10 +209,7 @@ describe('feature terminals (the shift)', () => {
 
 describe('proof terminals type their last line in on view (#32)', () => {
   it('every proof transcript ends with one caret and a [data-typeline] last line', () => {
-    // The inference-mesh terminal reuses the proof-terminal chrome but drives a
-    // typed reel (animate='typed'), not the type-on-view cursor, so it is excluded
-    // from this cursor-line invariant and covered by the reel assertion below.
-    const proofs = body.querySelectorAll('.proof-terminal:not(.mesh-terminal)');
+    const proofs = body.querySelectorAll('.proof-terminal');
     expect(proofs).toHaveLength(3); // legacy + context web + context e2e
     for (const p of Array.from(proofs)) {
       const lines = p.querySelectorAll('.terminal-body .t-line');
@@ -315,7 +311,15 @@ describe('grids, chips, nav, social proof, faq', () => {
   });
 
   it('renders the pillar nav and the Sign in entry point', () => {
-    expect(body.querySelectorAll('.site-nav .nav-links li a')).toHaveLength(NAV_LINKS.length);
+    const links = Array.from(body.querySelectorAll<HTMLAnchorElement>('.site-nav .nav-links li a'));
+    expect(links.map(link => [link.textContent, link.getAttribute('href')])).toEqual([
+      ['Delivery', '#delivery'], ['Workspace', '#workspace'], ['Eval', '#evaluation'],
+      ['Memory', '#memory'], ['Security', '#security'],
+    ]);
+    for (const link of links) {
+      const target = body.querySelector(link.getAttribute('href')!);
+      expect(target?.querySelector('h2')?.textContent?.trim()).toBeTruthy();
+    }
     expect(body.querySelector('.nav-signin')?.getAttribute('href')).toBe(APP_LINKS.signIn);
   });
 
@@ -401,47 +405,43 @@ describe('inference mesh family hero (REQ-LANDING-005)', () => {
     const main = body.querySelector('main')!;
     const panels = main.firstElementChild!;
     expect(panels.querySelector('.hero-copy')).not.toBeNull();
-    expect(panels.querySelector(`#${INFERENCE_MESH.id} .mesh-hero-copy`)).not.toBeNull();
+    expect(panels.querySelector(`#${INFERENCE_MESH.id} .hero-copy`)).not.toBeNull();
     expect(main.querySelectorAll(`#${INFERENCE_MESH.id}`)).toHaveLength(1);
     expect(panels.nextElementSibling?.id).toBe('delivery');
   });
 
-  it('renders the ~/inference chiplet and the plain white Inference Mesh name (no scramble)', () => {
-    const band = body.querySelector(`#${INFERENCE_MESH.id}`)!;
-    // The chiplet is the shared .kicker (CSS prepends the coral ~/), wired from the model.
-    const chiplet = band.querySelector('.mesh-hero-copy > .kicker')!;
-    expect(chiplet).not.toBeNull();
-    expect(chiplet.textContent?.trim()).toBe('inference');
-    // The headline is the plain product name in white section-h2 style: no flare, no scramble.
-    const headline = band.querySelector('.mesh-hero-headline')!;
-    expect(headline.tagName).toBe('H2');
-    expect(headline.textContent?.trim()).toBe('Inference Mesh');
-    expect(headline.querySelector('.flare')).toBeNull();
-    expect(band.querySelectorAll('[data-scramble]')).toHaveLength(0);
-    expect(band.querySelector('h1')).toBeNull();
-    const pageHeadings = body.querySelectorAll('h1');
-    expect(pageHeadings).toHaveLength(1);
-    expect(pageHeadings[0].closest('.hero')).not.toBeNull();
-  });
-
-  it('renders the description verbatim from the typed content model', () => {
-    const band = body.querySelector(`#${INFERENCE_MESH.id}`)!;
-    expect(band.querySelector('.mesh-hero-def')?.textContent).toBe(INFERENCE_MESH.description);
+  it('pairs the Mesh attribute reel with a second scramble headline, preserving a single h1', () => {
+    const band = body.querySelector('#inference-mesh')!;
+    const ticker = band.querySelector('[data-hero-kicker]')!;
+    const attributes = [
+      'private', 'sovereign', 'distributed', 'scalable', 'flexible',
+      'efficient', 'secure', 'adaptive', 'independent',
+    ];
+    expect(Array.from(ticker.querySelectorAll('[data-hero-kicker-word]'), word => word.textContent?.trim())).toEqual(attributes);
+    expect(ticker.firstElementChild?.textContent).toBe('Your');
+    expect(ticker.querySelector('[data-active="true"]')?.textContent?.trim()).toBe('private');
+    expect(ticker.lastElementChild?.textContent).toBe('Inference Mesh');
+    expect(ticker.getAttribute('aria-label')).toBe(
+      'Your private, sovereign, distributed, scalable, flexible, efficient, secure, adaptive, and independent Inference Mesh',
+    );
+    const headline = band.querySelector('h2.hero-headline')!;
+    expect(headline.textContent).toContain('Your data. Your models.');
+    expect(headline.querySelector('.flare[data-scramble]')?.textContent).toBe('Your rules.');
+    expect(body.querySelectorAll('h1')).toHaveLength(1);
+    expect(body.querySelector('h1')!.closest('#codeflare')).not.toBeNull();
   });
 
   it('REQ-LANDING-005 AC3: renders the approved optional-capacity and provider-choice claims', () => {
-    const description = body.querySelector('#inference-mesh .mesh-hero-def')?.textContent;
-    // Independent approved copy contract: never derive this oracle from INFERENCE_MESH.
+    const description = body.querySelector('#inference-mesh .hero-def')?.textContent;
     expect(description).toBe(
-      'Inference Mesh turns the idle machines you already own into private, low-cost inference capacity. ' +
-      'Keep sensitive workloads inside your infrastructure, retain warm sessions and use hosted ' +
-      'providers whenever you need them, as your default or your fallback.',
+      'Inference Mesh pools idle GPUs and CPUs you already own. Run open models at lower cost, ' +
+      'keep sensitive code on your machines and reuse warm sessions. Hosted providers can still be your default or fallback.',
     );
   });
 
   it('renders the GitHub CTA as the shared micro-cta text link (matching the dogfood CTA), external', () => {
     const band = body.querySelector(`#${INFERENCE_MESH.id}`)!;
-    const link = band.querySelector<HTMLAnchorElement>('.mesh-hero-copy .micro-cta a')!;
+    const link = band.querySelector<HTMLAnchorElement>('.hero-copy .micro-cta a')!;
     expect(link).not.toBeNull();
     // Intentional label/destination contract, independent of the content model.
     expect(link.textContent?.trim()).toBe('See it on GitHub');
@@ -454,23 +454,23 @@ describe('inference mesh family hero (REQ-LANDING-005)', () => {
     expect(band.querySelector('.btn-primary')).toBeNull();
   });
 
-  it('orders the copy chiplet -> headline -> description -> CTA, with no product subtitle line', () => {
+  it('orders the copy reel -> headline -> description -> CTA, with no product subtitle line', () => {
     const band = body.querySelector(`#${INFERENCE_MESH.id}`)!;
-    const copy = band.querySelector('.mesh-hero-copy')!;
+    const copy = band.querySelector('.hero-copy')!;
     expect(copy.querySelector('.mesh-hero-product')).toBeNull();
     const order = Array.from(copy.children);
-    const chiplet = copy.querySelector('.kicker')!;
-    const headline = copy.querySelector('.mesh-hero-headline')!;
-    const def = copy.querySelector('.mesh-hero-def')!;
+    const reel = copy.querySelector('[data-hero-kicker]')!;
+    const headline = copy.querySelector('.hero-headline')!;
+    const def = copy.querySelector('.hero-def')!;
     const cta = copy.querySelector('.micro-cta')!;
-    expect(order.indexOf(chiplet)).toBeLessThan(order.indexOf(headline));
+    expect(order.indexOf(reel)).toBeLessThan(order.indexOf(headline));
     expect(order.indexOf(headline)).toBeLessThan(order.indexOf(def));
     expect(order.indexOf(def)).toBeLessThan(order.indexOf(cta));
   });
 
   it('drives the shared typed reel on the terminal command line, looping over the beats', () => {
     const band = body.querySelector(`#${INFERENCE_MESH.id}`)!;
-    const terminal = band.querySelector('.terminal.proof-terminal.mesh-terminal[data-proof]')!;
+    const terminal = band.querySelector('.hero-terminal .terminal[data-proof]')!;
     expect(terminal).not.toBeNull();
     expect(terminal.querySelector('.terminal-title')?.textContent).toBe(INFERENCE_MESH.terminal.title);
     // The static proof lines plus exactly one typed reel command line.
@@ -485,7 +485,24 @@ describe('inference mesh family hero (REQ-LANDING-005)', () => {
       INFERENCE_MESH.terminal.loop[0],
     );
     expect(terminal.hasAttribute('data-ft-once')).toBe(false);
-    expect(terminal.querySelector('.terminal-foot.tf-static')?.textContent).toContain(INFERENCE_MESH.terminal.foot);
+    expect(terminal.querySelector('.terminal-title')?.textContent).toMatch(/simulated session/i);
+    const rows = Array.from(terminal.querySelectorAll('.t-line:not(:last-child)'), row => row.textContent?.trim());
+    expect(rows).toEqual([
+      'pi --session 54d0b803',
+      'Session: Inference latency audit',
+      'Provider: Codeflare Inference Mesh',
+      'Model: codeflare-mesh',
+      '✓ Zero Trust agent connected',
+      '✓ Node agent reachable',
+      '✻ vLLM serving Qwen4-35B-A3B',
+      '✓ Back on warm node gpu-01',
+      'Why was this turn faster?',
+      '✻ Reasoning enabled',
+      '✓ Reused the cached prompt prefix',
+    ]);
+    const metrics = terminal.querySelector('.terminal-foot')!.textContent;
+    expect(metrics).toMatch(/First token: \d+ ms/);
+    expect(metrics).toMatch(/\d+ tokens\/s/);
   });
 });
 

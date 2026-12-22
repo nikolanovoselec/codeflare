@@ -407,7 +407,7 @@ svg {
    from the page's primary "Get in touch" CTA. Visible at every width. */
 
 /* The sign-in CTA reads "Enter The Matrix" in the primary white (--text-primary,
-   matching body text and the Inference Mesh heading) and decodes on hover/focus
+   matching the primary heading text) and decodes on hover/focus
    (scramble.ts [data-scramble-hover]). aria-label keeps it "Sign in". Solid white,
    not the flare gradient, so the churning word spans render white instead of the
    gradient-clip transparent. */
@@ -489,6 +489,7 @@ svg {
 }
 
 .hero-panels > header {
+  display: grid;
   grid-area: 1 / 1;
   min-width: 0;
   overflow: clip;
@@ -502,9 +503,9 @@ svg {
   pointer-events: none;
 }
 
-.hero .container,
-.mesh-hero-grid {
+.hero .container {
   display: grid;
+  align-content: space-between;
   grid-template-columns: minmax(0, 1fr);
   align-items: center;
   gap: var(--gap-copy-terminal) clamp(2.5rem, 5vw, 4.5rem);
@@ -517,12 +518,8 @@ svg {
 }
 
 @media (min-width: 851px) {
-  .hero-panels > .hero {
+  .hero .container {
     align-content: center;
-  }
-
-  .hero .container,
-  .mesh-hero-grid {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.02fr);
   }
 }
@@ -653,73 +650,64 @@ svg {
   color: var(--text-muted);
 }
 
-/* The shared grid takes its height from the taller product. Give the Mesh
-   terminal the remaining room instead of leaving it below the panel. */
-.mesh-hero,
-.mesh-hero-visual {
-  display: grid;
-  min-width: 0;
-}
-
-.mesh-hero-grid {
-  height: 100%;
-  grid-template-rows: auto 1fr;
-}
-
-.mesh-hero-visual {
-  align-self: stretch;
-}
-
-.mesh-hero-headline {
-  font-size: var(--fs-display);
-  letter-spacing: -0.04em;
-  line-height: 1.04;
-  max-width: 12ch;
-}
-
-.mesh-hero-def {
-  font-size: var(--fs-lead);
-  color: var(--text-primary);
-  max-width: 54ch;
-  margin-top: 1.35rem;
-  line-height: 1.55;
-}
-
-.mesh-hero-visual .mesh-terminal {
-  display: grid;
-  grid-template-rows: auto 1fr auto;
-  min-width: 0;
-  margin-top: 0;
-}
-
-.mesh-terminal .terminal-body {
-  container-type: inline-size;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-evenly;
-  font-size: var(--fs-mono);
-}
-
-/* Reserve the wrapped prompt while its longest command is being retyped. */
-@container (width < 41ch) {
-  .mesh-terminal .t-line:last-child {
-    min-height: 2lh;
+/* Keep the session identifiers on one line and pair the status fields. */
+@media (max-width: 430px) {
+  .hero-spine {
+    column-gap: 1em;
+    font-size: min(2.84vw, var(--fs-mono-ui));
+    letter-spacing: 0;
   }
+  .hero-spine-step { letter-spacing: 0.045em; }
+  .hero-spine > * + *::before { left: -0.68em; }
+  .hero-terminal .terminal-foot {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    column-gap: 1rem;
+  }
+  .hero-terminal .tf-seg + .tf-seg::before { content: none; }
 }
 
+/* Keep “Your models.” together in the narrowest two-column layout. */
 @media (min-width: 851px) {
-  .mesh-hero-grid { grid-template-rows: 1fr; }
+  #inference-mesh .hero-headline { font-size: min(var(--fs-display), 6.8vw); }
+}
 
-  .mesh-hero-headline {
-    font-size: clamp(2.6rem, 5.3vw, 4.5rem);
+/* The shared phone frame is sized by the longer Codeflare transcript. Keep
+   Mesh rows contiguous and distribute the remaining height across them. */
+@media (max-width: 850px) {
+  #inference-mesh .container { grid-template-rows: auto 1fr; }
+  #inference-mesh .hero-terminal { align-self: stretch; }
+  #inference-mesh .terminal {
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+    min-height: 100%;
   }
-
-  .mesh-hero-def {
-    font-size: 1.13rem;
-  }
-
-  .mesh-terminal .terminal-body {
+  #inference-mesh .terminal-body {
+    display: grid;
+    padding-block: 2rem;
     font-size: var(--fs-small);
+  }
+  #inference-mesh .t-line { text-wrap: balance; }
+}
+
+/* Accent the saved session and its answer without using warning or error states. */
+#inference-mesh .t-info { color: var(--accent-hover); }
+#inference-mesh .t-info ~ .t-info { color: #ffab66; }
+
+/* Keep the session readable from the first frame; brighten each event in turn. */
+@media (prefers-reduced-motion: no-preference) {
+  #inference-mesh .terminal.is-live .t-line {
+    animation: none;
+  }
+
+  #inference-mesh:not([inert]) .terminal.is-live .t-line:nth-child(n + 5):not(:last-child) {
+    animation: mesh-event 420ms var(--ease-out) backwards;
+    animation-delay: calc((var(--i) - 3) * 650ms);
+  }
+
+  @keyframes mesh-event {
+    from { opacity: 0.76; }
+    to { opacity: 1; }
   }
 }
 

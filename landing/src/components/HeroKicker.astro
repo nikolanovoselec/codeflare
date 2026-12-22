@@ -8,7 +8,9 @@
 import { HERO } from '../content/site';
 import { buildHeroKickerLabel, getHeroKickerOpacity } from '../lib/hero-kicker';
 
-const { prefix, words, suffix } = HERO.kicker;
+interface Props { kicker?: typeof HERO.kicker }
+const { kicker = HERO.kicker } = Astro.props;
+const { prefix, words, suffix } = kicker;
 const label = buildHeroKickerLabel(prefix, words, suffix);
 ---
 

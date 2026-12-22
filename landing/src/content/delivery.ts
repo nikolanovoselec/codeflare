@@ -1,8 +1,8 @@
 export const DELIVERY = {
   kicker: 'Agentic Delivery',
   title: 'From intent to verified delivery.',
-  lead: 'You set the goal and approve delivery. Agents follow the same governed path for a code change or an infrastructure rollout.',
-  terminal: 'codeflare · delivery graph',
+  lead: 'You set the goal and approve the release. Agents follow the same checks for code changes and infrastructure rollouts.',
+  graphLabel: 'codeflare · delivery graph',
   define: {
     title: 'Define',
     steps: [
@@ -18,22 +18,22 @@ export const DELIVERY = {
   },
   validator: {
     title: 'Validator',
-    detail: 'When enabled, checks each completed task against your intent.',
+    detail: 'When enabled, checks completed tasks against your request.',
     retry: 'Reopen',
-    reason: 'Send the task back to execution if it drifts.',
+    reason: 'Task drifted from scope.',
     path: 'Validator sends the task back to autonomous execution.',
     pass: 'Accept',
-    next: 'Loop advances ready work when enabled.',
+    next: 'Loop can start the next ready task.',
   },
   review: {
-    title: 'Launch independent review',
-    detail: 'Reviewers check code, specs and docs in parallel, each with a fresh context.',
+    title: 'Independent review',
+    detail: 'Isolated reviewers check code, specs and docs in parallel.',
   },
   triage: {
     title: 'Triage',
-    detail: 'Decide which findings need a fix.',
+    detail: 'Decide which findings to fix.',
     retry: 'Remediation',
-    reason: 'Return accepted fixes to execution, then relaunch review.',
+    reason: 'Apply fixes and repeat the review.',
     path: 'Remediation sends fixes back to autonomous execution, then launches independent review again.',
     pass: 'No accepted fixes remain',
   },
@@ -46,5 +46,4 @@ export const DELIVERY = {
       { label: 'Verify the outcome', icon: 'M21 12a9 9 0 1 1-9-9 9 9 0 1 1 9 9M8 12l3 3 5-6' },
     ],
   },
-  foot: 'Code: verify the merged change against the spec. Infrastructure: patch only approved hosts and check service health.',
 } as const;

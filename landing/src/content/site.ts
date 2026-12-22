@@ -128,17 +128,13 @@ export interface ExecutionRun {
   foot: string[];
 }
 
-// The nav doubles as the page's lens on the five enterprise concerns for
-// agentic coding: Velocity (the leap), Quality (correct, spec-aligned, reviewed
-// output), Security (the zero-trust boundary), Control (you own intent and the
-// merge), and Cost (no unattributed spend). Each label points at the section
-// that proves it; labels are the category, the section headline is the claim.
+// Follow the opening walkthrough, then jump to the enterprise trust boundary.
 export const NAV_LINKS: NavLink[] = [
-  { label: 'Velocity', href: '#shift' },
-  { label: 'Quality', href: '#method' },
+  { label: 'Delivery', href: '#delivery' },
+  { label: 'Workspace', href: '#workspace' },
+  { label: 'Eval', href: '#evaluation' },
+  { label: 'Memory', href: '#memory' },
   { label: 'Security', href: '#security' },
-  { label: 'Control', href: '#pipeline' },
-  { label: 'Cost', href: '#cost' },
 ];
 
 /** The header sign-in CTA. The visible text is an on-theme "Enter The Matrix"
@@ -154,9 +150,7 @@ export const HEADER_SIGN_IN = {
  * Per-section eyebrow labels ("the kicker spine"). A small uppercase accent
  * label opens every top-level section: the calm structural cue that replaced the
  * old numbered spine, so a reader can feel where each section starts without a
- * counter or a divider rule. The five that match a nav pillar (shift/method/
- * security/pipeline/cost) reuse the pillar word so clicking the nav lands on a
- * section whose eyebrow echoes the link. Keyed by section id; rendered uppercase.
+ * counter or a divider rule. Keyed by section id; rendered uppercase.
  */
 export const SECTION_KICKERS: Record<string, string> = {
   shift: 'Velocity',
@@ -215,40 +209,41 @@ export const SPINE = {
   service: 'payments-service',
 };
 
-// Optional private capacity alongside hosted providers. Both hero terminals
-// reuse SPINE.user so the proofs read as one governed session.
+// Illustrative single-node session. Timings are examples, not measured benchmarks.
 export const INFERENCE_MESH = {
   id: 'inference-mesh',
-  tag: 'inference',
-  name: 'Inference Mesh',
+  kicker: {
+    prefix: 'Your',
+    words: [
+      'private', 'sovereign', 'distributed', 'scalable', 'flexible',
+      'efficient', 'secure', 'adaptive', 'independent',
+    ],
+    suffix: 'Inference Mesh',
+  },
+  headline: { plain: 'Your data. Your models.', flare: 'Your rules.' },
   description:
-    'Inference Mesh turns the idle machines you already own into private, low-cost inference capacity. ' +
-    'Keep sensitive workloads inside your infrastructure, retain warm sessions and use hosted ' +
-    'providers whenever you need them, as your default or your fallback.',
+    'Inference Mesh pools idle GPUs and CPUs you already own. Run open models at lower cost, ' +
+    'keep sensitive code on your machines and reuse warm sessions. Hosted providers can still be your default or fallback.',
   primaryCta: {
     label: 'See it on GitHub',
     href: 'https://github.com/nikolanovoselec/codeflare-inference-mesh',
   } satisfies Cta,
   terminal: {
-    title: 'codeflare · inference mesh',
+    title: 'Mesh · simulated session',
     lines: [
-      { tone: 'cmd', text: `${SPINE.user}@metacortex.ai -> codeflare-mesh · Kimi-K2.7-Code-GGUF:UD-Q8_K_XL` },
-      { tone: 'agent', text: '✻ served on idle capacity you already own' },
-      { tone: 'agent', text: '✻ session pinned warm · prompt cache hot' },
-      { tone: 'ok', text: '✓ 2731 tok/s prompt · 132.71 tok/s generation' },
-      { tone: 'ok', text: '✓ 0 prompts left your network' },
-      { tone: 'ok', text: '✓ hosted providers stay first-class · default or fallback' },
+      { tone: 'cmd', text: 'pi --session 54d0b803' },
+      { tone: 'info', text: '  Session: Inference latency audit' },
+      { tone: 'agent', text: '  Provider: Codeflare Inference Mesh' },
+      { tone: 'agent', text: '  Model: codeflare-mesh' },
+      { tone: 'ok', text: '✓ Zero Trust agent connected' },
+      { tone: 'ok', text: '✓ Node agent reachable' },
+      { tone: 'agent', text: '✻ vLLM serving Qwen4-35B-A3B' },
+      { tone: 'ok', text: '✓ Back on warm node gpu-01' },
+      { tone: 'cmd', text: 'Why was this turn faster?' },
+      { tone: 'agent', text: '✻ Reasoning enabled' },
+      { tone: 'info', text: '✓ Reused the cached prompt prefix' },
     ] satisfies TranscriptLine[],
-    // Live typed reel on the bottom command line (shared data-ft-loop machinery):
-    // active-voice mesh work that reads as a running session, deliberately
-    // distinct from the static proof lines above it. Loops in authored order.
-    loop: [
-      'sharding a large model across the mesh',
-      'streaming tokens from idle nodes',
-      'reusing warm KV across sessions',
-      'scaling out as machines join',
-    ],
-    foot: 'your capacity · warm sessions · governed spend',
+    loop: ['Show GPU usage', 'Show token rate', 'List active nodes'],
   },
 };
 

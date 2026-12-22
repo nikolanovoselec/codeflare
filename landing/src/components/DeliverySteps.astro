@@ -29,19 +29,19 @@ const id = `delivery-${phase}`;
   .release { grid-area: release; }
 
   div {
-    margin-top: 24px;
+    margin-top: 22px;
     border-top: 1px solid var(--border-default);
-    padding-top: 20px;
+    padding-top: 16px;
   }
 
   h3 {
-    font: 620 0.9375rem / 1.4 var(--font-sans);
-    margin-bottom: 16px;
+    font: 620 var(--fs-body) / 1.4 var(--font-sans);
+    margin-bottom: 13px;
   }
 
   ol {
     display: grid;
-    row-gap: 12px;
+    row-gap: 8px;
     padding: 0;
     list-style: none;
     font: 450 var(--fs-mono) / 1.45 var(--font-mono);
@@ -52,7 +52,7 @@ const id = `delivery-${phase}`;
   li {
     display: flex;
     align-items: center;
-    gap: 9px;
+    gap: 8px;
   }
 
   svg {
@@ -62,14 +62,15 @@ const id = `delivery-${phase}`;
 
   .release li:last-child svg { color: var(--term-green); }
 
-  @media (max-width: 420px) {
+  @media (max-width: 430px) {
+    div { margin-top: 16px; padding-top: 12px; }
+    h3 { margin-bottom: 10px; font-size: 0.94rem; }
     ol { font-size: var(--fs-mono-ui); }
     li { gap: 5px; }
     svg { width: 15px; }
   }
 
   @media (min-width: 971px) {
-    h3 { font-size: var(--fs-body); }
-    ol { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    ol { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 11px; }
   }
 </style>

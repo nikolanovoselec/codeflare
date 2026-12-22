@@ -70,6 +70,42 @@ afterEach(async () => {
   await browser.happyDOM.close();
 });
 
+describe('Mesh session footer (REQ-LANDING-005)', () => {
+  it('REQ-LANDING-005 AC5: updates both simulated metrics every half second while selected', async () => {
+    document.body.innerHTML = meshHtml;
+    mockMatchMedia(false);
+    const panel = document.querySelector('#inference-mesh')!;
+    const readings = () => Array.from(panel.querySelectorAll('.tf-seg'), el => el.textContent?.trim());
+    const initial = readings();
+    expect(initial).toEqual(['First token: 320 ms', '58 tokens/s']);
+    await import('../scripts/agentfoot');
+    panel.setAttribute('inert', '');
+    vi.advanceTimersByTime(1500);
+    expect(readings()).toEqual(initial);
+    panel.removeAttribute('inert');
+    for (let tick = 0; tick < 20; tick++) {
+      const previous = readings();
+      vi.advanceTimersByTime(500);
+      const [latency, rate] = readings();
+      expect(latency).toMatch(/^First token: \d{3} ms$/);
+      expect(rate).toMatch(/^\d{2} tokens\/s$/);
+      expect(latency).not.toBe(previous[0]);
+      expect(rate).not.toBe(previous[1]);
+    }
+    expect(readings()).toEqual(initial);
+  });
+
+  it('keeps the initial metrics under reduced motion', async () => {
+    document.body.innerHTML = meshHtml;
+    mockMatchMedia(true);
+    const footer = document.querySelector('#inference-mesh .terminal-foot')!;
+    const initial = footer.textContent;
+    await import('../scripts/agentfoot');
+    vi.advanceTimersByTime(3500);
+    expect(footer.textContent).toBe(initial);
+  });
+});
+
 describe('feature-terminals.ts (REQ-LANDING-001)', () => {
   it('REQ-LANDING-005 AC5: the rendered Mesh reel types every beat and loops back to its first command', async () => {
     // Use the real owning component, its Terminal/Transcript and serialized loop,
@@ -77,19 +113,20 @@ describe('feature-terminals.ts (REQ-LANDING-001)', () => {
     document.body.innerHTML = meshHtml;
     const typed = document.querySelector<HTMLElement>('#inference-mesh [data-ft-typed]')!;
     expect(typed).not.toBeNull();
-    const beats = [
-      'sharding a large model across the mesh',
-      'streaming tokens from idle nodes',
-      'reusing warm KV across sessions',
-      'scaling out as machines join',
-    ];
+    const beats = ['Show GPU usage', 'Show token rate', 'List active nodes'];
     expect(typed.textContent).toBe(beats[0]);
     mockMatchMedia(false);
-
-    await import('../scripts/feature-terminals');
+    // Force a non-identity shuffle. Each beat still plays once per cycle.
+    const rng = vi.spyOn(Math, 'random').mockReturnValue(0);
+    try {
+      await import('../scripts/feature-terminals');
+    } finally {
+      rng.mockRestore();
+    }
+    expect(typed.textContent).toBe(beats[1]);
 
     let steps = 0;
-    for (const next of [...beats.slice(1), beats[0]]) {
+    for (const next of [...beats.slice(2), beats[0], beats[1]]) {
       const frames: string[] = [];
       while (typed.textContent !== next && steps < 1000) {
         vi.advanceTimersToNextTimer();

@@ -101,17 +101,20 @@ describe('Product hero switcher (REQ-LANDING-005)', () => {
   it.each([320, 768, 1280])('REQ-LANDING-001: keeps the full fading capability stack at %ipx', width => {
     const root = dom(html);
     const view = applyStyles(root.ownerDocument, width);
-    const kicker = root.querySelector<HTMLElement>('[data-hero-kicker]')!;
-    expect(view.getComputedStyle(kicker).whiteSpace).toBe('nowrap');
-    const words = Array.from(kicker.querySelectorAll<HTMLElement>('[data-hero-kicker-word]'));
-    const opacity = words.map(word => {
-      const style = view.getComputedStyle(word);
-      expect(style.display).not.toBe('none');
-      return Number(style.opacity);
-    });
-    expect(opacity[0]).toBe(1);
-    expect(opacity.at(-1)).toBe(0);
-    opacity.slice(1).forEach((value, i) => expect(value).toBeLessThan(opacity[i]));
+    const kickers = root.querySelectorAll<HTMLElement>('[data-hero-kicker]');
+    expect(kickers).toHaveLength(2);
+    for (const kicker of kickers) {
+      expect(view.getComputedStyle(kicker).whiteSpace).toBe('nowrap');
+      const words = Array.from(kicker.querySelectorAll<HTMLElement>('[data-hero-kicker-word]'));
+      const opacity = words.map(word => {
+        const style = view.getComputedStyle(word);
+        expect(style.display).not.toBe('none');
+        return Number(style.opacity);
+      });
+      expect(opacity[0]).toBe(1);
+      expect(opacity.at(-1)).toBe(0);
+      opacity.slice(1).forEach((value, i) => expect(value).toBeLessThan(opacity[i]));
+    }
   });
 
   it('offers just the 2px progress line with a larger keyboard and touch target', () => {

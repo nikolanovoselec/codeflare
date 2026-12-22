@@ -1,3 +1,5 @@
+import { MESH_METRICS } from '../content/mesh-metrics';
+
 /**
  * Coding-agent statusline footer: a slow, calm idle animation on the hero
  * terminal foot so the page feels alive without churning. The context percent
@@ -9,6 +11,20 @@
  * change: the static foot is correct on its own.
  */
 if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  const mesh = document.querySelector('#inference-mesh');
+  const latency = mesh?.querySelector('[data-mesh-latency]');
+  const rate = mesh?.querySelector('[data-mesh-rate]');
+  if (mesh && latency && rate) {
+    let sample = 0;
+    setInterval(() => {
+      if (document.hidden || mesh.hasAttribute('inert')) return;
+      sample = (sample + 1) % MESH_METRICS.length;
+      const [ms, tokens] = MESH_METRICS[sample];
+      latency.textContent = String(ms);
+      rate.textContent = String(tokens);
+    }, 500);
+  }
+
   for (const foot of document.querySelectorAll<HTMLElement>('[data-agentfoot]')) {
     const ctxEl = foot.querySelector<HTMLElement>('[data-tf-ctx]');
     const reasonEl = foot.querySelector<HTMLElement>('[data-tf-reason]');
