@@ -83,7 +83,7 @@ if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
         // Play-once: the final beat is the resting state; do not delete or cycle.
         if (once && wi === loop.length - 1) return;
         phase = 'delete';
-        window.setTimeout(step, HOLD_MS + idx * 120);
+        window.setTimeout(step, HOLD_MS);
         return;
       }
       if (phase === 'delete') {

@@ -1,6 +1,7 @@
 import { experimental_AstroContainer as AstroContainer } from 'astro/container';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import Evaluation from '../components/Evaluation.astro';
+import Memory from '../components/Memory.astro';
 import { SPINE } from '../content/site';
 import { dom } from './_helpers/dom';
 
@@ -89,10 +90,10 @@ describe('Evaluation (REQ-LANDING-001)', () => {
 });
 
 describe('Repeatable examples (REQ-LANDING-001)', () => {
-  it('holds the complete verdict for four seconds, restarts in order and suspends the replay offscreen', async () => {
+  it.each(['evaluation', 'memory'])('replays %s at the shared pace, holds the result for four seconds and suspends offscreen', async (name) => {
     const { watchExample } = await import('../scripts/examples');
-    const doc = dom(html).ownerDocument;
-    const gate = doc.querySelector<HTMLElement>('.evaluation-gate')!;
+    const markup = name === 'evaluation' ? html : await (await AstroContainer.create()).renderToString(Memory);
+    const gate = dom(markup).querySelector<HTMLElement>(`.${name}-gate`)!;
     const rows = Array.from(gate.querySelectorAll<HTMLElement>('.gate-step'));
     const initial = rows.map(row => row.textContent);
     const animations: Animation[] = [];
@@ -116,6 +117,12 @@ describe('Repeatable examples (REQ-LANDING-001)', () => {
     const frames = (final.effect as KeyframeEffect).getKeyframes();
     const full = frames.find(frame => Number(frame.opacity) === 1)!;
     expect(timing.iterations).toBe(Infinity);
+    expect(animations).toHaveLength(6);
+    animations.forEach((animation, index) => {
+      const effect = animation.effect as KeyframeEffect;
+      const shown = effect.getKeyframes().find(frame => Number(frame.opacity) === 1)!;
+      expect(shown.offset! * Number(effect.getTiming().duration)).toBeCloseTo(index * 1150 + 500);
+    });
     expect((1 - full.offset!) * Number(timing.duration)).toBeCloseTo(4000);
     visibility(false);
     expect(animations.every(animation => animation.playState === 'paused')).toBe(true);

@@ -1,29 +1,18 @@
 ---
-import { INFERENCE_MESH } from '../content/site';
+import { HERO, INFERENCE_MESH } from '../content/site';
 import Hero from './Hero.astro';
 import InferenceMeshHero from './InferenceMeshHero.astro';
 ---
 
 <div class="hero-switcher" data-hero-switcher>
-  <div class="hero-switch" role="group" aria-label="Product" hidden>
-    <button type="button" aria-controls="codeflare">
-      <svg aria-hidden="true" viewBox="0 0 24 24">
-        <path d="M3 5l7 7-7 7M12 19h9" />
-      </svg>
-      Codeflare
-    </button>
-    <button type="button" aria-controls={INFERENCE_MESH.id}>
-      <svg aria-hidden="true" viewBox="0 0 24 24">
-        <path d="M5 8v8m5 3h4m4-3V8M8 5h7M5 8l11 9" />
-        <circle cx="5" cy="5" r="3" />
-        <circle cx="18" cy="5" r="3" />
-        <circle cx="5" cy="19" r="3" />
-        <circle cx="18" cy="19" r="3" />
-      </svg>
-      {INFERENCE_MESH.name}
-    </button>
-  </div>
-  <div class="hero-panels">
+  <button
+    class="hero-progress"
+    type="button"
+    aria-controls={`codeflare ${INFERENCE_MESH.id}`}
+    aria-keyshortcuts="ArrowLeft ArrowRight Home End"
+    hidden
+  ><span aria-hidden="true"></span></button>
+  <div class="hero-panels" style={`--kicker-steps: ${HERO.kicker.words.length - 1}`}>
     <Hero />
     <InferenceMeshHero />
   </div>

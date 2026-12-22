@@ -1,9 +1,11 @@
+import { readFileSync } from 'node:fs';
 import { experimental_AstroContainer as AstroContainer } from 'astro/container';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import HeroSwitcher from '../components/HeroSwitcher.astro';
 import { enhanceHeroSwitcher } from '../scripts/hero-switcher';
 import { dom } from './_helpers/dom';
 
+const styles = readFileSync(new URL('../styles/global.css', import.meta.url), 'utf8');
 let html: string;
 beforeAll(async () => {
   const container = await AstroContainer.create();
@@ -14,6 +16,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
+
+function applyStyles(doc: Document, width: number) {
+  const view = doc.defaultView!;
+  Object.defineProperty(view, 'innerWidth', { configurable: true, value: width });
+  const style = doc.createElement('style');
+  style.textContent = styles;
+  doc.head.append(style);
+  return view;
+}
 
 function mount(reduced = false) {
   const root = dom(html).querySelector<HTMLElement>('[data-hero-switcher]')!;
@@ -53,27 +64,28 @@ function mount(reduced = false) {
 
   enhanceHeroSwitcher(root);
   visible!(true);
-  const controls = root.querySelector<HTMLElement>('[role="group"]')!;
-  expect(controls.hidden).toBe(false);
-  const buttons = Array.from(controls.querySelectorAll('button'));
-  expect(buttons.map(button => button.textContent?.trim())).toEqual(['Codeflare', 'Inference Mesh']);
-  const [code, mesh] = buttons;
-  const panels = buttons.map(button => doc.getElementById(button.getAttribute('aria-controls')!)!);
+  const control = root.querySelector('button')!;
+  expect(control.hidden).toBe(false);
+  const line = control.querySelector('span')!;
+  const panels = Array.from(root.querySelectorAll('header'));
+  const [code, mesh] = panels;
   const links = panels.map(panel => panel.querySelector('a')!);
-  const expectSelected = (selected: HTMLButtonElement) => {
-    buttons.forEach((button, index) => {
-      expect(button.getAttribute('aria-pressed')).toBe(String(button === selected));
-      expect(panels[index].hasAttribute('inert')).toBe(button !== selected);
-      expect(panels[index].getAttribute('aria-hidden') === 'true').toBe(button !== selected);
-    });
+  const key = (key: string) => {
+    control.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
   };
-  return { code, mesh, links, doc, motion, Event, KeyboardEvent, visible: visible!, hide, advance, expectSelected };
+  const expectSelected = (selected: HTMLElement) => {
+    for (const panel of panels) {
+      expect(panel.hasAttribute('inert')).toBe(panel !== selected);
+      expect(panel.getAttribute('aria-hidden') === 'true').toBe(panel !== selected);
+    }
+  };
+  return { control, line, code, mesh, links, doc, motion, Event, key, visible: visible!, hide, advance, expectSelected };
 }
 
 describe('Product hero switcher (REQ-LANDING-005)', () => {
   it('REQ-LANDING-001: keeps both products, proofs and links readable without JavaScript', () => {
     const root = dom(html);
-    expect(root.querySelector<HTMLElement>('[role="group"]')!.hidden).toBe(true);
+    expect(root.querySelector('button')!.hidden).toBe(true);
     const links = Array.from(root.querySelectorAll('a'));
     expect(links.map(link => link.getAttribute('href'))).toEqual([
       '#contact', 'https://github.com/nikolanovoselec/codeflare-inference-mesh',
@@ -86,13 +98,51 @@ describe('Product hero switcher (REQ-LANDING-005)', () => {
     }
   });
 
+  it.each([320, 768, 1280])('REQ-LANDING-001: keeps the full fading capability stack at %ipx', width => {
+    const root = dom(html);
+    const view = applyStyles(root.ownerDocument, width);
+    const kicker = root.querySelector<HTMLElement>('[data-hero-kicker]')!;
+    expect(view.getComputedStyle(kicker).whiteSpace).toBe('nowrap');
+    const words = Array.from(kicker.querySelectorAll<HTMLElement>('[data-hero-kicker-word]'));
+    const opacity = words.map(word => {
+      const style = view.getComputedStyle(word);
+      expect(style.display).not.toBe('none');
+      return Number(style.opacity);
+    });
+    expect(opacity[0]).toBe(1);
+    expect(opacity.at(-1)).toBe(0);
+    opacity.slice(1).forEach((value, i) => expect(value).toBeLessThan(opacity[i]));
+  });
+
+  it('offers just the 2px progress line with a larger keyboard and touch target', () => {
+    const { control, line, doc, code, mesh } = mount();
+    const view = applyStyles(doc, 390);
+    expect(doc.querySelectorAll('button')).toHaveLength(1);
+    expect(control.textContent?.trim()).toBe('');
+    expect(control.querySelector('svg, img')).toBeNull();
+    expect(control.getAttribute('aria-label')).toMatch(/pause/i);
+    expect(control.getAttribute('aria-controls')?.split(' ')).toEqual([code.id, mesh.id]);
+    expect(view.getComputedStyle(control).position).toBe('absolute');
+    expect(parseFloat(view.getComputedStyle(control).height)).toBeGreaterThanOrEqual(44);
+    expect(view.getComputedStyle(line).height).toBe('2px');
+    expect(view.getComputedStyle(code.parentElement!).display).toBe('grid');
+    for (const panel of [code, mesh]) {
+      expect(view.getComputedStyle(panel).gridArea).toMatch(/^1\s*\/\s*1(?:\s*\/|$)/);
+    }
+  });
+
   it('gives each product ten seconds and exposes only its selected panel', () => {
-    const { code, mesh, advance, expectSelected } = mount();
+    const { line, code, mesh, advance, expectSelected } = mount();
     expectSelected(code);
-    advance(9999);
+    advance(4910);
+    expect(line.style.transform).toBe('scaleX(0.5)');
+    advance(5000);
+    expect(Number(line.style.opacity)).toBeCloseTo(0.5);
+    advance(89);
     expectSelected(code);
     advance(1);
     expectSelected(mesh);
+    expect(line.style.transform).toBe('scaleX(0)');
     advance(9999);
     expectSelected(mesh);
     advance(1);
@@ -100,15 +150,17 @@ describe('Product hero switcher (REQ-LANDING-005)', () => {
   });
 
   it('freezes at the actual click and resumes only the exact remainder', () => {
-    const { code, mesh, advance, expectSelected } = mount();
+    const { control, line, code, mesh, advance, expectSelected } = mount();
     advance(3100);
     vi.advanceTimersByTime(7);
-    code.click();
-    expect(code.getAttribute('aria-description')).toMatch(/resume/i);
+    control.click();
+    expect(control.getAttribute('aria-label')).toMatch(/resume/i);
+    const frozen = line.style.transform;
     advance(30000);
     expectSelected(code);
-    code.click();
-    expect(code.getAttribute('aria-description')).toMatch(/pause/i);
+    expect(line.style.transform).toBe(frozen);
+    control.click();
+    expect(control.getAttribute('aria-label')).toMatch(/pause/i);
     advance(6892);
     expectSelected(code);
     advance(1);
@@ -116,14 +168,15 @@ describe('Product hero switcher (REQ-LANDING-005)', () => {
   });
 
   it('selects immediately with a fresh interval and carries explicit pause across selections', () => {
-    const { code, mesh, advance, expectSelected, hide, visible } = mount();
+    const { control, code, mesh, key, advance, expectSelected, hide, visible } = mount();
+    control.focus();
     advance(9000);
-    mesh.click();
+    key('End');
     expectSelected(mesh);
     advance(9999);
     expectSelected(mesh);
-    mesh.click();
-    code.click();
+    control.click();
+    key('Home');
     expectSelected(code);
     hide(true);
     visible(false);
@@ -131,7 +184,7 @@ describe('Product hero switcher (REQ-LANDING-005)', () => {
     visible(true);
     advance(15000);
     expectSelected(code);
-    code.click();
+    control.click();
     advance(9999);
     expectSelected(code);
     advance(1);
@@ -176,25 +229,31 @@ describe('Product hero switcher (REQ-LANDING-005)', () => {
   });
 
   it('supports keyboard selection and stays manual under reduced motion, including live changes', () => {
-    const { code, mesh, doc, motion, Event, KeyboardEvent, advance, expectSelected } = mount(true);
+    const { control, line, code, mesh, doc, motion, Event, key, advance, expectSelected } = mount(true);
     advance(10000);
     expectSelected(code);
-    code.focus();
-    code.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    expect(line.style.transform).toBe('scaleX(1)');
+    expect(control.getAttribute('aria-label')).toMatch(/inference mesh/i);
+    control.focus();
+    key('ArrowRight');
     expectSelected(mesh);
-    expect(doc.activeElement).toBe(mesh);
-    mesh.click();
+    expect(doc.activeElement).toBe(control);
+    expect(control.getAttribute('aria-label')).toMatch(/codeflare/i);
+    key('ArrowLeft');
+    expectSelected(code);
+    control.click();
     advance(10000);
     expectSelected(mesh);
     motion.matches = false;
     motion.dispatchEvent(new Event('change'));
+    expect(control.getAttribute('aria-label')).toMatch(/pause/i);
     advance(10000);
     expectSelected(code);
     motion.matches = true;
     motion.dispatchEvent(new Event('change'));
     advance(10000);
     expectSelected(code);
-    mesh.click();
+    control.click();
     expectSelected(mesh);
   });
 });

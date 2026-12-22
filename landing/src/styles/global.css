@@ -199,13 +199,13 @@ svg {
    fade linearly to fully transparent at the top of the stack. */
 .hero-kicker {
   display: inline-flex;
-  flex-wrap: wrap;
+  white-space: nowrap;
   align-items: baseline;
   gap: 0.34em;
   position: relative;
   z-index: 2;
   margin-bottom: 1rem;
-  font-size: var(--fs-kicker);
+  font-size: var(--hero-kicker-size);
   font-weight: 600;
   letter-spacing: 0.16em;
   line-height: 1;
@@ -221,7 +221,8 @@ svg {
   color: var(--text-primary);
   letter-spacing: inherit;
   line-height: inherit;
-  transition: width 520ms var(--ease-out);
+  /* Move the suffix clear before the next word reaches the baseline. */
+  transition: width 350ms var(--ease-out);
 }
 
 .hero-kicker-measure {
@@ -237,7 +238,7 @@ svg {
   white-space: nowrap;
   letter-spacing: inherit;
   line-height: inherit;
-  transform: translate3d(0, calc(var(--ticker-offset, 0) * -1.18em), 0);
+  transform: translate3d(0, calc(var(--ticker-offset, 0) * var(--kicker-pitch) * -1em), 0);
   transition:
     transform 620ms var(--ease-out),
     opacity 620ms var(--ease-out);
@@ -436,82 +437,64 @@ svg {
    Hero
    -------------------------------------------------------------------------- */
 .hero-switcher {
-  padding-top: 1.25rem;
+  position: relative;
+  --hero-touch-height: 44px;
+  --hero-kicker-size: min(2.85vw, var(--fs-kicker));
+  --kicker-pitch: 1.18;
 }
 
-.hero-switch:not([hidden]) {
-  display: flex;
-  width: fit-content;
-  max-width: calc(100% - 1rem);
-  margin-inline: auto;
-  gap: 3px;
-  padding: 4px;
-  border: 1px solid color-mix(in srgb, var(--border-default), var(--accent) 10%);
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--bg-base), var(--accent) 3%);
-  box-shadow: 0 6px 18px rgb(0 0 0 / 0.13);
-}
-
-.hero-switch button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.55rem;
-  padding: 0.5625rem 0.8125rem;
-  border: 1px solid transparent;
-  border-radius: 8px;
+/* The hit area starts directly below the site nav. Only the stroke paints. */
+.hero-progress {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 4;
+  width: 100%;
+  height: var(--hero-touch-height);
+  padding: 0;
+  border: 0;
   background: transparent;
-  color: var(--text-secondary);
-  font: 560 var(--fs-mono)/1.375rem var(--font-sans);
+  appearance: none;
   cursor: pointer;
+  touch-action: manipulation;
 }
 
-.hero-switch svg {
-  width: 1.125rem;
-  height: 1.125rem;
-  flex: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  fill: none;
+.hero-progress:focus-visible {
+  outline-offset: -3px;
 }
 
-.hero-switch button[aria-pressed="true"] {
-  border-color: var(--accent-line);
-  color: var(--text-primary);
-}
-
-.hero-switch button[aria-pressed="true"] svg {
-  color: var(--accent-hover);
-}
-
-.hero-switch button[aria-disabled="true"] {
-  cursor: default;
+.hero-progress > span {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 2px;
+  background: var(--accent);
+  transform-origin: left;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .hero-switch button[aria-pressed="true"] {
-    background: linear-gradient(to right, rgb(var(--accent-rgb) / 0.24) var(--hero-progress, 0%), transparent 0);
+  .hero-switcher.has-switched .hero-panels > header {
+    transition: opacity 460ms cubic-bezier(0.22, 0.6, 0.34, 1) 185ms;
   }
 
-  .hero-switcher.has-switched .hero-panels > header {
-    transition: opacity 340ms ease-in-out;
+  .hero-switcher.has-switched .hero-panels > header[inert] {
+    transition: opacity 275ms ease-in;
   }
 }
 
 /* Both panels size the same grid cell, even when inert. Without enhancement
    they remain separate blocks, with both proofs and links available. */
-.hero-switch:not([hidden]) + .hero-panels {
+.hero-progress:not([hidden]) + .hero-panels {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  isolation: isolate;
 }
 
 .hero-panels > header {
   grid-area: 1 / 1;
   min-width: 0;
   overflow: clip;
-  padding-block: 2.875rem 1.875rem;
+  /* Reserve the whole reel above the baseline, clear of the touch target. */
+  padding-top: calc(var(--hero-touch-height) + var(--kicker-steps) * var(--kicker-pitch) * var(--hero-kicker-size));
+  padding-bottom: 2.375rem;
 }
 
 .hero-panels > [inert] {
@@ -529,35 +512,13 @@ svg {
 
 @media (max-width: 850px) {
   .hero-kicker {
-    font-size: clamp(0.625rem, 3.2vw, var(--fs-kicker));
-  }
-
-  /* The word changes in place on phones: move the suffix with it, not after. */
-  .hero-kicker-reel {
-    transition: none;
-  }
-
-  .hero-kicker-word:not([data-active="true"]) {
-    display: none;
+    letter-spacing: 0.14em;
   }
 }
 
 @media (min-width: 851px) {
-  .hero-switcher {
-    padding-top: 1.8125rem;
-  }
-
-  .hero-switch button {
-    padding-inline: 1rem;
-    font-size: var(--fs-small);
-  }
-
   .hero-panels > .hero {
     align-content: center;
-  }
-
-  .hero-panels > header {
-    padding-top: 3.9375rem;
   }
 
   .hero .container,
@@ -2230,14 +2191,18 @@ svg {
   }
 }
 
-.gate.is-live .gate-step {
-  animation: proof-row 0.5s var(--ease-out) backwards;
-  animation-delay: calc(var(--i) * 0.18s);
+/* Row proofs share their entrance cadence. The longer narrative examples
+   use their own replay clock so readers can follow each decision. */
+.gate.is-live .gate-step,
+.review-board.is-live .board-lane,
+.ledger.is-live .ledger-row {
+  --row-delay: calc(var(--i) * 0.12s);
+  animation: proof-row 0.5s var(--ease-out) var(--row-delay) backwards;
 }
-.gate.is-live .gate-step.is-fail {
+.gate.is-live .gate-step:is(.is-fail, .is-redact) {
   animation:
-    proof-row 0.5s var(--ease-out) backwards,
-    proof-pulse 0.7s var(--ease-out) calc(var(--i) * 0.18s + 0.3s);
+    proof-row 0.5s var(--ease-out) var(--row-delay) backwards,
+    var(--row-pulse, proof-pulse) 0.7s var(--ease-out) calc(var(--row-delay) + 0.3s);
 }
 
 /* The one outbound call, rendered as a left-aligned command echo (not a centered
@@ -2275,10 +2240,8 @@ svg {
   border-color: rgb(251 191 36 / 0.34);
 }
 
-.gate.is-live .gate-step.is-redact {
-  animation:
-    proof-row 0.5s var(--ease-out) backwards,
-    proof-pulse-warn 0.7s var(--ease-out) calc(var(--i) * 0.18s + 0.3s);
+.gate-step.is-redact {
+  --row-pulse: proof-pulse-warn;
 }
 
 /* ---- Method: the two pillars as plain label-and-prose clauses. The page-wide
@@ -2449,12 +2412,8 @@ svg {
   color: var(--text-secondary);
 }
 
-.review-board.is-live .board-lane {
-  animation: proof-row 0.5s var(--ease-out) backwards;
-  animation-delay: calc(var(--i) * 0.1s + 0.15s);
-}
 .review-board.is-live .board-verdict {
-  animation: proof-row 0.6s var(--ease-out) backwards;
+  animation: proof-row 0.5s var(--ease-out) backwards;
   animation-delay: 0.92s;
 }
 
@@ -2559,10 +2518,6 @@ svg {
   color: var(--accent);
 }
 
-.ledger.is-live .ledger-row {
-  animation: proof-row 0.45s var(--ease-out) backwards;
-  animation-delay: calc(var(--i) * 0.12s + 0.1s);
-}
 .ledger.is-live .ledger-totals {
   animation: proof-row 0.5s var(--ease-out) backwards;
   animation-delay: 0.72s;

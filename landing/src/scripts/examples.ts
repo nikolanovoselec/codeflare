@@ -2,7 +2,7 @@
  * the complete example remains readable for four seconds. No DOM reordering. */
 export function watchExample(gate: HTMLElement) {
   const rows = Array.from(gate.querySelectorAll<HTMLElement>('.gate-step'));
-  const stagger = gate.classList.contains('memory-gate') ? 1600 : 1150;
+  const stagger = 1150;
   const duration = (rows.length - 1) * stagger + 500 + 4000;
   const animations: Animation[] = [];
   return (visible: boolean, reduced = false) => {

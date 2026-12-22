@@ -1,12 +1,13 @@
 const PRODUCT_MS = 10_000;
+const LINE_FADE_MS = 180;
 
 /** Enhance the two static, independently readable product headers in place. */
 export function enhanceHeroSwitcher(root: HTMLElement): void {
   if (typeof IntersectionObserver === 'undefined') return;
   const doc = root.ownerDocument;
-  const controls = root.querySelector<HTMLElement>('.hero-switch')!;
-  const buttons = Array.from(controls.querySelectorAll('button'));
-  const panels = buttons.map(button => doc.getElementById(button.getAttribute('aria-controls')!)!);
+  const control = root.querySelector<HTMLButtonElement>('.hero-progress')!;
+  const line = control.querySelector('span')!;
+  const panels = Array.from(root.querySelectorAll<HTMLElement>('.hero-panels > header'));
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   let current = Math.max(0, panels.findIndex(panel => `#${panel.id}` === doc.location.hash));
   let paused = false;
@@ -17,13 +18,18 @@ export function enhanceHeroSwitcher(root: HTMLElement): void {
   let frame: number | undefined;
 
   function paint(ms: number) {
-    buttons[current].style.setProperty('--hero-progress', `${Math.min(ms / PRODUCT_MS, 1) * 100}%`);
+    // Manual selection while paused resets the clock but must leave a visible target.
+    const manual = motion.matches || (paused && ms === 0);
+    const progress = manual ? 1 : Math.min(ms / (PRODUCT_MS - LINE_FADE_MS), 1);
+    const opacity = motion.matches || paused ? 1 : Math.min((PRODUCT_MS - ms) / LINE_FADE_MS, 1);
+    line.style.transform = `scaleX(${progress})`;
+    line.style.opacity = String(opacity);
   }
 
   function tick() {
     const ms = elapsed + (performance.now() - started);
     if (ms >= PRODUCT_MS) {
-      select((current + 1) % buttons.length);
+      select((current + 1) % panels.length);
       return;
     }
     paint(ms);
@@ -50,26 +56,19 @@ export function enhanceHeroSwitcher(root: HTMLElement): void {
   }
 
   function render() {
-    buttons.forEach((button, index) => {
-      const active = index === current;
-      button.setAttribute('aria-pressed', String(active));
-      button.setAttribute('aria-disabled', String(active && motion.matches));
-      panels[index].toggleAttribute('inert', !active);
-      panels[index].setAttribute('aria-hidden', String(!active));
-      if (active && !motion.matches) {
-        button.title = paused ? 'Paused. Resume automatic switching' : 'Pause automatic switching';
-        button.setAttribute('aria-description', button.title);
-      } else {
-        button.removeAttribute('title');
-        button.removeAttribute('aria-description');
-      }
+    panels.forEach((panel, index) => {
+      panel.toggleAttribute('inert', index !== current);
+      panel.setAttribute('aria-hidden', String(index !== current));
     });
+    const next = current === 0 ? 'Inference Mesh' : 'Codeflare';
+    control.setAttribute('aria-label', motion.matches ? `Show ${next}`
+      : paused ? 'Resume automatic switching' : 'Pause automatic switching');
     syncClock();
   }
 
   function select(index: number) {
     if (index === current) return;
-    if (panels[current].contains(doc.activeElement)) buttons[index].focus();
+    if (panels[current].contains(doc.activeElement)) control.focus();
     stop();
     current = index;
     elapsed = 0;
@@ -78,22 +77,17 @@ export function enhanceHeroSwitcher(root: HTMLElement): void {
     render();
   }
 
-  buttons.forEach((button, index) => {
-    button.addEventListener('click', () => {
-      if (index !== current) return select(index);
-      if (motion.matches) return;
-      stop();
-      paused = !paused;
-      render();
-    });
-    button.addEventListener('keydown', event => {
-      const target = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: buttons.length - 1 };
-      if (!Object.hasOwn(target, event.key)) return;
-      event.preventDefault();
-      const next = (target[event.key as keyof typeof target] + buttons.length) % buttons.length;
-      buttons[next].focus();
-      select(next);
-    });
+  // The native button handles touch, Enter and Space with a single activation.
+  control.addEventListener('click', () => {
+    if (motion.matches) return select((current + 1) % panels.length);
+    paused = !paused;
+    render();
+  });
+  control.addEventListener('keydown', event => {
+    const target = { ArrowRight: current + 1, ArrowLeft: current - 1, Home: 0, End: panels.length - 1 };
+    if (!Object.hasOwn(target, event.key)) return;
+    event.preventDefault();
+    select((target[event.key as keyof typeof target] + panels.length) % panels.length);
   });
 
   for (const link of root.querySelectorAll('a')) {
@@ -117,5 +111,5 @@ export function enhanceHeroSwitcher(root: HTMLElement): void {
   });
   observer.observe(root);
   render();
-  controls.hidden = false;
+  control.hidden = false;
 }

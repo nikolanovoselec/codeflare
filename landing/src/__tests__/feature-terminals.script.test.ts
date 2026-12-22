@@ -26,8 +26,7 @@ const TYPE_MS = 58;
 const DELETE_MS = 32;
 const HOLD_MS = 1700;
 const GAP_MS = 360;
-// Stagger offset added per terminal index (idx * 120ms in the hold phase,
-// idx * 520ms on the initial start).
+// Only the initial start is staggered, by 520ms per terminal.
 const INITIAL_STAGGER_IDX0_MS = 1100;
 
 function buildFixture(loop: string[]): { term: HTMLElement; typed: HTMLElement } {
@@ -102,6 +101,18 @@ describe('feature-terminals.ts (REQ-LANDING-001)', () => {
       expect(frames).toContain(next.slice(0, 1));
       expect(frames).toContain(next.slice(0, -1)); // actual typing, not whole-line swaps
     }
+  });
+
+  it('staggers terminal starts without lengthening the hold for later prompts', async () => {
+    const first = buildFixture(['abc', 'xyz']);
+    const second = buildFixture(['abc', 'xyz']);
+    mockMatchMedia(false);
+    await import('../scripts/feature-terminals');
+    vi.advanceTimersByTime(INITIAL_STAGGER_IDX0_MS + HOLD_MS);
+    expect(first.typed.textContent).toBe('ab');
+    expect(second.typed.textContent).toBe('abc');
+    vi.advanceTimersByTime(520);
+    expect(second.typed.textContent).toBe('ab');
   });
 
   it('REQ-LANDING-001: types through the hold->delete->type cycle and mutates textContent at each phase', async () => {
