@@ -471,6 +471,15 @@ describe('inference mesh family hero (REQ-LANDING-005)', () => {
     expect(order.indexOf(def)).toBeLessThan(order.indexOf(cta));
   });
 
+  it('pairs each hero terminal with its workflow caption below the frame', () => {
+    const caption = (id: string) => {
+      const strip = body.querySelector(`#${id} .hero-terminal > .terminal + .hero-spine`)!;
+      return Array.from(strip.children, item => item.textContent?.trim());
+    };
+    expect(caption('codeflare')).toEqual(['REQ-PAY-014', 'spec', 'build', 'prove', 'ship', 'PR #207']);
+    expect(caption('inference-mesh')).toEqual(['54d0b803', 'route', 'reuse', 'infer', 'stream', 'gpu-01']);
+  });
+
   it('drives the shared typed reel on the terminal command line, looping over the beats', () => {
     const band = body.querySelector(`#${INFERENCE_MESH.id}`)!;
     const terminal = band.querySelector('.hero-terminal .terminal[data-proof]')!;

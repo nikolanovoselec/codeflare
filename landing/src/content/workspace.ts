@@ -4,8 +4,8 @@ import code from '../assets/workspace/code.webp';
 import codeBlue from '../assets/workspace/code-blue.webp';
 import tasks from '../assets/workspace/tasks.webp';
 import tasksBlue from '../assets/workspace/tasks-blue.webp';
-import validator from '../assets/workspace/validator.webp';
-import validatorBlue from '../assets/workspace/validator-blue.webp';
+import anatomy from '../assets/workspace/anatomy.webp';
+import anatomyBlue from '../assets/workspace/anatomy-blue.webp';
 import dashboard from '../assets/workspace/dashboard.webp';
 import dashboardBlue from '../assets/workspace/dashboard-blue.webp';
 import mobile from '../assets/workspace/mobile.webp';
@@ -29,6 +29,14 @@ export const WORKSPACE = {
       caption: 'Turn a checkout question into acceptance criteria and test cases.',
     },
     {
+      name: 'Anatomy',
+      shots: [{
+        image: anatomy, blue: anatomyBlue,
+        alt: 'Collapsed Vibe Mode. Coral labels the session switcher, model, tasks, Validator, Loop and Goal. Blue labels Chat & History, File Browser, Events, VS Code and reasoning.',
+      }],
+      caption: 'Explore the controls in a Vibe Mode session.',
+    },
+    {
       name: 'Code Mode',
       shots: [{
         image: code, blue: codeBlue,
@@ -48,14 +56,6 @@ export const WORKSPACE = {
         alt: 'Checkout task list showing the two prerequisites for concurrency tests.',
       }],
       caption: 'See which tasks can start and which are waiting on a dependency.',
-    },
-    {
-      name: 'Validator',
-      shots: [{
-        image: validator, blue: validatorBlue,
-        alt: 'Validator enabled notification above the payment retry task graph in chat.',
-      }],
-      caption: 'Enable automatic checks for a session before the agent starts work.',
     },
     {
       name: 'Dashboard',

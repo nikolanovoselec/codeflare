@@ -6,6 +6,14 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-22
 
+- REQ-LANDING-001 AC8: Replace the standalone Validator screenshot with Anatomy after Vibe Mode. Show complementary coral and blue labels with manual selection and enlargement.
+
+- REQ-LANDING-001 AC8: Match the Code Mode framing to Vibe Mode in both themes, including toolbar and prompt positions.
+
+- REQ-LANDING-005 AC7: Align scrolling words, headlines, descriptions and links when switching between Codeflare and Inference Mesh.
+
+- REQ-LANDING-005 AC6: Match the Codeflare caption beneath the Mesh terminal, pairing the session and warm node with the four inference steps.
+
 - REQ-LANDING-001, REQ-LANDING-007, REQ-LANDING-010, REQ-LANDING-012 and REQ-LANDING-014: Lead with Workspace, including the browser editor. Combine infrastructure with Execution and live agents with Pipeline. Remove the repeated four-terminal overview. Narrow screens select one run at a time.
 
 - REQ-LANDING-005 and REQ-LANDING-014: Align both hero terminals, switch every 20 visible seconds and add one coral play/pause button. Identify AI Gateway in the Mesh terminal and keep only the two readings in its footer, starting at 1.7 seconds to first token.

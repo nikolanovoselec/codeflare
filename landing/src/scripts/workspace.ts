@@ -35,7 +35,8 @@ function appearance(strip: HTMLElement, dialog: HTMLDialogElement) {
 
   function start() {
     if (animations.length || !visible || doc.hidden || dialog.open || reduced.matches) return;
-    const links = strip.querySelectorAll<HTMLAnchorElement>('figure:not([hidden]) a:not([hidden])');
+    const links = strip.querySelectorAll<HTMLAnchorElement>('figure:not([hidden]) .shot:not([hidden])');
+    if (links[0]?.dataset.color) return;
     const layers = Array.from(links, layer);
     if (layers.every((image) => ready.has(image))) {
       animations = layers.map((image) => image.animate(wipe, { duration, iterations: Infinity }));
@@ -50,6 +51,7 @@ function appearance(strip: HTMLElement, dialog: HTMLDialogElement) {
 
   function still(link: HTMLAnchorElement) {
     // During a sweep enlarge the nearer hold, never a partially painted image.
+    if (link.dataset.color === 'blue') return layer(link);
     const phase = Number(animations[0]?.currentTime ?? 0) % duration / duration;
     return phase >= 0.305 && phase < 0.82
       ? link.querySelector<HTMLImageElement>('img[aria-hidden]')!
@@ -64,6 +66,21 @@ function appearance(strip: HTMLElement, dialog: HTMLDialogElement) {
     reduced.addEventListener('change', refresh);
     doc.addEventListener('visibilitychange', refresh);
   }
+  const tools = strip.querySelector<HTMLElement>('.anatomy-tools')!;
+  const diagram = tools.closest('figure')!.querySelector<HTMLAnchorElement>('.shot')!;
+  const colors = tools.querySelectorAll<HTMLButtonElement>('[data-color]');
+  for (const button of colors) {
+    button.addEventListener('click', () => {
+      const color = button.dataset.color;
+      if (color === 'auto') delete diagram.dataset.color;
+      else diagram.dataset.color = color;
+      colors.forEach(option => option.setAttribute('aria-pressed', String(option === button)));
+      refresh();
+      diagram.href = still(diagram).src;
+    });
+  }
+  tools.querySelector('button[data-enlarge]')!.addEventListener('click', () => diagram.click());
+  tools.hidden = false;
   return { refresh, still };
 }
 
@@ -73,7 +90,7 @@ export function enhanceWorkspace(root: HTMLElement): void {
   const buttons = Array.from(nav.querySelectorAll('button'));
   const strip = root.querySelector<HTMLElement>('.views')!;
   const views = Array.from(strip.querySelectorAll('figure'), (figure) => ({
-    figure, links: Array.from(figure.querySelectorAll('a')),
+    figure, links: Array.from(figure.querySelectorAll<HTMLAnchorElement>('.shot')),
   }));
   const phoneViews = root.querySelector<HTMLElement>('.phone-choices')!;
   const choices = Array.from(phoneViews.querySelectorAll('button'));
@@ -122,6 +139,7 @@ export function enhanceWorkspace(root: HTMLElement): void {
   });
   strip.addEventListener('keydown', (event) => {
     if (!narrow.matches || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return;
+    if ((event.target as Element).closest('.anatomy-tools')) return;
     if (phoneViews.contains(event.target as Node)) {
       event.preventDefault();
       const direction = event.key === 'ArrowRight' ? 1 : -1;
@@ -176,7 +194,7 @@ export function enhanceWorkspace(root: HTMLElement): void {
   dialog.querySelector('button')!.addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', () => {
     if (opener) {
-      opener.href = opener.querySelector('img')!.src;
+      opener.href = motion.still(opener).src;
       opener.focus({ preventScroll: true });
     }
     motion.refresh();

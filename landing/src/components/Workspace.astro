@@ -47,7 +47,7 @@ async function preview(src: ImageMetadata) {
             {shots.map(async (shot) => {
               const [base, blue] = await Promise.all([preview(shot.image), preview(shot.blue)]);
               return (
-                <a href={base.src} aria-label={`Enlarge ${name}${'label' in shot ? ` ${shot.label}` : ''} screenshot`}>
+                <a class="shot" href={base.src} aria-label={`Enlarge ${name}${'label' in shot ? ` ${shot.label}` : ''} screenshot`}>
                   <img {...base} alt={shot.alt} loading="lazy" decoding="async" />
                   <template>
                     <img {...blue} alt="" aria-hidden="true" decoding="async" />
@@ -56,7 +56,22 @@ async function preview(src: ImageMetadata) {
               );
             })}
           </div>}
-          <figcaption>{caption}</figcaption>
+          <figcaption>
+            {name === 'Anatomy' ? (
+              <>
+                <div class="anatomy-tools" hidden>
+                  <span class="sr-only">{caption}</span>
+                  <div role="group" aria-label="Anatomy appearance">
+                    {['Auto', 'Coral', 'Blue'].map(label => (
+                      <button type="button" data-color={label.toLowerCase()} aria-pressed={String(label === 'Auto')}>{label}</button>
+                    ))}
+                  </div>
+                  <button type="button" data-enlarge>Enlarge</button>
+                </div>
+                <noscript>{caption} <a href={shots[0].blue.src}>Blue labels</a></noscript>
+              </>
+            ) : caption}
+          </figcaption>
         </figure>
       ))}
     </div>
@@ -123,9 +138,9 @@ async function preview(src: ImageMetadata) {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 1.375rem;
   }
-  figure a { width: 100%; aspect-ratio: 8 / 5; }
+  .shot { width: 100%; aspect-ratio: 8 / 5; }
   .phones a { aspect-ratio: 412 / 892; }
-  figure a:not([hidden]) {
+  .shot:not([hidden]) {
     cursor: zoom-in;
     display: grid;
     grid-template: minmax(0, 1fr) / minmax(0, 1fr);
@@ -148,6 +163,28 @@ async function preview(src: ImageMetadata) {
   }
   figcaption {
     margin-block: 0.75rem var(--gap);
+  }
+  .anatomy-tools:not([hidden]) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+  }
+  button[data-color]::before {
+    content: '';
+    display: inline-block;
+    width: 0.65em;
+    height: 0.65em;
+    margin-right: 0.35em;
+    border-radius: 50%;
+    background: linear-gradient(110deg, var(--accent) 50%, #00baff 50%);
+  }
+  button[data-color='coral']::before { background: var(--accent); }
+  button[data-color='blue']::before { background: #00baff; }
+  figure a[data-color='blue'] img[aria-hidden] { clip-path: none; }
+  @media (max-width: 430px) {
+    .anatomy-tools button { font-size: 0.8rem; padding-inline: 0.23rem; }
   }
   dialog {
     margin: auto;

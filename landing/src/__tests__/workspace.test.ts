@@ -10,7 +10,7 @@ beforeAll(async () => {
   html = await container.renderToString(Workspace);
 });
 
-const views = ['Vibe Mode', 'Code Mode', 'Browser IDE', 'Tasks & Graphs', 'Validator', 'Dashboard', 'Mobile'];
+const views = ['Vibe Mode', 'Anatomy', 'Code Mode', 'Browser IDE', 'Tasks & Graphs', 'Dashboard', 'Mobile'];
 const phones = ['Chat', 'Tasks', 'Storage Browser'];
 
 function gallery(narrow = false, reduced = false) {
@@ -19,7 +19,7 @@ function gallery(narrow = false, reduced = false) {
   const win = doc.defaultView!;
   const buttons = Array.from(root.querySelectorAll<HTMLButtonElement>('nav button'));
   const dialog = root.querySelector('dialog')!;
-  const links = () => Array.from(root.querySelectorAll<HTMLAnchorElement>('figure:not([hidden]) a:not([hidden])'));
+  const links = () => Array.from(root.querySelectorAll<HTMLAnchorElement>('figure:not([hidden]) a[aria-label]:not([hidden])'));
   const key = (el: HTMLElement, key: string) => el.dispatchEvent(new win.KeyboardEvent('keydown', { key, bubbles: true }));
   function touch(type: string, clientX: number, clientY: number) {
     const event = new win.Event(type, { bubbles: true });
@@ -92,7 +92,7 @@ describe('Workspace photography (REQ-LANDING-001)', () => {
         expect(photo.querySelector('.ce-workbench')).not.toBeNull();
         continue;
       }
-      const links = Array.from(photo.querySelectorAll('a'));
+      const links = Array.from(photo.querySelectorAll<HTMLAnchorElement>('a[aria-label]'));
       expect(links).toHaveLength(i === 6 ? 3 : 1);
       for (const [j, link] of links.entries()) {
         expect(link.hidden).toBe(false);
@@ -135,7 +135,7 @@ describe('Workspace photography (REQ-LANDING-001)', () => {
       expect(base.getAttribute('sizes')).toBe(alternate.getAttribute('sizes'));
       expect(link.href).toBe(base.src);
       swipe(-150);
-      if (i === 1) swipe(-150); // The editor is not a photograph.
+      if (i === 2) swipe(-150); // The editor is not a photograph.
     }
   });
 
@@ -143,10 +143,10 @@ describe('Workspace photography (REQ-LANDING-001)', () => {
     const { buttons, links, key, doc } = gallery();
     expect(buttons.map((button) => button.textContent)).toEqual(views);
     expect(links()[0].querySelector('img')!.alt).toMatch(/Vibe/);
-    buttons[1].click();
+    buttons[2].click();
     expect(links()[0].querySelector('img')!.alt).toMatch(/Code Mode/);
-    expect(buttons[1].getAttribute('aria-pressed')).toBe('true');
-    key(buttons[1], 'End');
+    expect(buttons[2].getAttribute('aria-pressed')).toBe('true');
+    key(buttons[2], 'End');
     expect(doc.activeElement).toBe(buttons[6]);
     expect(links().map((link) => link.getAttribute('aria-label'))).toEqual(phones.map((name) => expect.stringContaining(name)));
     key(buttons[6], 'ArrowRight');
@@ -158,10 +158,10 @@ describe('Workspace photography (REQ-LANDING-001)', () => {
   it('crosses the live editor by keyboard and swipe without opening zoom or activating phone controls', () => {
     const { visible, buttons, links, doc, key, swipe, phoneViews, dialog } = gallery(true);
     visible(true);
-    buttons[1].click();
+    buttons[2].click();
     key(links()[0], 'ArrowRight');
-    expect(doc.activeElement).toBe(buttons[2]);
-    expect(buttons[2].getAttribute('aria-pressed')).toBe('true');
+    expect(doc.activeElement).toBe(buttons[3]);
+    expect(buttons[3].getAttribute('aria-pressed')).toBe('true');
     expect(links()).toHaveLength(0);
     expect(phoneViews.hidden).toBe(true);
     expect(dialog.open).toBe(false);
@@ -170,6 +170,31 @@ describe('Workspace photography (REQ-LANDING-001)', () => {
     swipe(150);
     swipe(150);
     expect(links()[0].getAttribute('aria-label')).toContain('Code Mode');
+  });
+
+  it('lets visitors hold and enlarge either Anatomy label set even with reduced motion', () => {
+    const { visible, buttons, links, doc, running, dialog, load, reduce } = gallery(true, true);
+    visible(true);
+    buttons[1].click();
+    const link = links()[0];
+    const group = doc.querySelector<HTMLElement>('[aria-label="Anatomy appearance"]')!;
+    expect(group.hidden).toBe(false);
+    const [auto, coral, blue] = group.querySelectorAll('button');
+    blue.click();
+    const [base, alternate] = link.querySelectorAll('img');
+    load(alternate);
+    expect(blue.getAttribute('aria-pressed')).toBe('true');
+    link.click();
+    expect(dialog.querySelector('img')!.src).toBe(alternate.src);
+    dialog.close();
+    reduce(false);
+    expect(running.size).toBe(0);
+    coral.click();
+    link.click();
+    expect(dialog.querySelector('img')!.src).toBe(base.src);
+    dialog.close();
+    auto.click();
+    expect(running.size).toBe(1);
   });
 
   it('enlarges the selected view and restores its link on close', () => {
@@ -195,7 +220,10 @@ describe('Workspace photography (REQ-LANDING-001)', () => {
     touch('touchend', 50, 80);
     expect(links()[0].querySelector('img')!.alt).toMatch(/Vibe/);
     swipe(-160, 10);
+    expect(links()[0].getAttribute('aria-label')).toContain('Anatomy');
+    swipe(-160);
     expect(links()[0].querySelector('img')!.alt).toMatch(/Code Mode/);
+    swipe(160);
     swipe(160);
     swipe(160);
     expect(links()).toHaveLength(3);
@@ -263,7 +291,7 @@ describe('Workspace photography (REQ-LANDING-001)', () => {
     const urls = new Set<string>();
     for (let i = 0; i < 8; i++) {
       if (i) swipe(-150);
-      if (i === 2) swipe(-150);
+      if (i === 3) swipe(-150);
       expect(blue()).toHaveLength(i + 1);
       const [base, alternate] = links()[0].querySelectorAll('img');
       expect(alternate.alt).toBe('');

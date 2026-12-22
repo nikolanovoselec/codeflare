@@ -11,6 +11,7 @@
 import { HERO, TERMINAL, SPINE } from '../content/site';
 import HeroKicker from './HeroKicker.astro';
 import HeroHeadline from './HeroHeadline.astro';
+import HeroSpine from './HeroSpine.astro';
 import Terminal from './Terminal.astro';
 import Transcript from './Transcript.astro';
 import MicroCta from './MicroCta.astro';
@@ -38,16 +39,7 @@ import MicroCta from './MicroCta.astro';
           <span class="tf-seg tf-note">{TERMINAL.foot.note}</span>
         </div>
       </Terminal>
-      <!-- The spine as the page's quiet table of contents: one run, named once,
-           that every proof artifact below is a camera angle on. -->
-      <div class="hero-spine" aria-hidden="true">
-        <span class="hero-spine-id">{SPINE.req}</span>
-        <span class="hero-spine-step">spec</span>
-        <span class="hero-spine-step">build</span>
-        <span class="hero-spine-step">prove</span>
-        <span class="hero-spine-step">ship</span>
-        <span class="hero-spine-id">{SPINE.pr}</span>
-      </div>
+      <HeroSpine start={SPINE.req} steps={['spec', 'build', 'prove', 'ship']} end={SPINE.pr} />
     </div>
   </div>
 </header>

@@ -194,6 +194,8 @@ export const SPINE = {
 };
 
 // Illustrative single-node session. Timings are examples, not measured benchmarks.
+const meshSessionId = '54d0b803';
+const meshNode = 'gpu-01';
 export const INFERENCE_MESH = {
   id: 'inference-mesh',
   kicker: {
@@ -214,15 +216,17 @@ export const INFERENCE_MESH = {
   } satisfies Cta,
   terminal: {
     title: 'AI Gateway · Inference Mesh',
+    sessionId: meshSessionId,
+    node: meshNode,
     lines: [
-      { tone: 'cmd', text: 'pi --session 54d0b803' },
+      { tone: 'cmd', text: `pi --session ${meshSessionId}` },
       { tone: 'info', text: '  Session: Inference latency audit' },
       { tone: 'agent', text: '  Provider: Codeflare Inference Mesh' },
       { tone: 'agent', text: '  Model: codeflare-mesh' },
       { tone: 'ok', text: '✓ Zero Trust agent connected' },
       { tone: 'ok', text: '✓ Node agent reachable' },
       { tone: 'agent', text: '✻ vLLM serving Qwen4-35B-A3B' },
-      { tone: 'ok', text: '✓ Back on warm node gpu-01' },
+      { tone: 'ok', text: `✓ Back on warm node ${meshNode}` },
       { tone: 'cmd', text: 'Why was this turn faster?' },
       { tone: 'agent', text: '✻ Reasoning enabled' },
       { tone: 'info', text: '✓ Reused the cached prompt prefix' },
