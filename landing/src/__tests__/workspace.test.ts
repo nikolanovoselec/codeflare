@@ -96,12 +96,11 @@ describe('Workspace photography (REQ-LANDING-001)', () => {
         const image = link.querySelector('img')!;
         expect(image.alt.length).toBeGreaterThan(20);
         expect(link.getAttribute('href')).toBe(image.getAttribute('src'));
-        if (i === 5) expect([image.width, image.height]).toEqual([824, 1784]);
-        else if (i === 1) expect([image.width, image.height]).toEqual([2560, 1600]);
-        else {
-          expect(image.height).toBeGreaterThan(1000);
-          expect(image.width / image.height).toBe(1.6);
-        }
+        // A full-size capture must resolve three device pixels per layout pixel.
+        const [width, height] = i === 5 ? [412, 892] : [1280, 800];
+        expect(image.width).toBeGreaterThanOrEqual(3 * width);
+        expect(image.height).toBeGreaterThanOrEqual(3 * height);
+        expect(image.width * height).toBe(image.height * width);
         urls.add(image.src);
       }
     }
