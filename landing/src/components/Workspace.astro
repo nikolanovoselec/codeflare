@@ -35,7 +35,7 @@ import { WORKSPACE } from '../content/workspace';
   nav:not([hidden]) {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.25rem 1.4rem;
+    gap: 0.25rem 0.65rem;
     margin-bottom: 1rem;
   }
   button {
@@ -44,13 +44,18 @@ import { WORKSPACE } from '../content/workspace';
     border-bottom: 2px solid transparent;
     color: var(--text-secondary);
     cursor: pointer;
-    padding-block: 0.75rem;
+    padding: 0.75rem 0.5rem;
     font: inherit;
     font-weight: 550;
   }
   button:hover, button[aria-pressed='true'] {
     color: var(--text-primary);
     border-color: var(--accent);
+  }
+  button:focus-visible, dialog a:focus-visible {
+    outline-offset: -3px;
+    border-radius: 6px;
+    border-bottom-color: transparent;
   }
   figure a {
     cursor: zoom-in;
@@ -81,20 +86,20 @@ import { WORKSPACE } from '../content/workspace';
     color: var(--text-primary);
     border: 1px solid var(--border-default);
     border-radius: var(--radius);
-    padding-inline: 1rem;
+    padding: 0.5rem 1rem 1rem;
   }
   dialog::backdrop { background: rgb(0 0 0 / 0.85); }
   dialog button { float: right; }
-  dialog a { display: inline-block; padding-block: 0.75rem; }
+  dialog a { display: inline-block; padding: 0.75rem 0.5rem; }
   dialog :global(img) {
     clear: both;
-    max-height: calc(96dvh - 4.5rem);
+    max-height: calc(96dvh - 5.25rem);
     height: auto;
     width: auto;
-    margin: 0 auto 1rem;
+    margin: 0.5rem auto 0;
   }
   @media (max-width: 42rem) {
-    nav:not([hidden]) { gap: 0 1rem; }
+    nav:not([hidden]) { gap: 0 0.25rem; }
     figure.portrait a { aspect-ratio: 412 / 892; max-height: 72dvh; }
   }
 </style>

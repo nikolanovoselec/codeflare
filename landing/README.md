@@ -79,7 +79,7 @@ Use existing approved targets and content. Protected access, authentication, del
 
 For [REQ-LANDING-001](../sdd/spec/landing.md#req-landing-001-public-landing-content-and-interaction) AC2–AC5, inspect mobile, tablet and desktop breakpoints with normal motion, reduced motion and JavaScript disabled. Trigger terminal proofs, capability text, orchestration, reveals and flare; complete resting content must remain present without JavaScript and readable under reduced motion. At 900px and above, confirm the Velocity, Quality, Security, Control, and Cost header links are visible and keyboard-operable. Below 900px, confirm those shortcuts are hidden, their sections are still present, and Sign in remains visible. Keyboard-traverse the controls shown at each width; check destinations and unintended clipping or overlap. Do not submit contact or authenticate without separate approval.
 
-For AC8, select all six workspace views by keyboard and swipe in both directions. Open an image, check its full-resolution link and press Escape to return focus. Without scripting, verify every caption and image link remains available.
+For AC8, select all six workspace views by keyboard and swipe in both directions. Open an image by pointer and keyboard. On phone and desktop, ensure the full focus indicator fits around Close and Full resolution without touching the image. Press Escape to return focus. Without scripting, verify every caption and image link remains available.
 
 ### Landing mobile metadata acceptance
 
