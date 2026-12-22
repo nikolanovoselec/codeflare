@@ -375,7 +375,8 @@ async function verifyRows() {
     view.historyReady = true;
     view.status = { isStreaming: true };
     const frame = () => new Promise(requestAnimationFrame);
-    const reply = line('assistant', 'text', 'First paragraph.\\n\\n**Still formatted.**');
+    const probe = ' [inert](javascript:void%200)';
+    const reply = line('assistant', 'text', 'First paragraph.' + probe + '\\n\\n**Still formatted.**');
     const rows = Array.from({ length: 20 }, (_, i) => ({ ...line('user', 'text', 'Prompt ' + i), entryId: 'p' + i }));
     const tool = { role: 'tool', parts: [{ type: 'toolExecution', toolName: 'read', toolCallId: 'live-read', status: 'running' }] };
     const image = { role: 'tool', parts: [{ type: 'image', mimeType: 'image/gif', data: 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' }] };
@@ -394,7 +395,16 @@ async function verifyRows() {
       view.scrollIntoView();
       view.handleJumpEnd();
       const formatted = () => root.querySelector('article.msg.assistant formatted-text')?.shadowRoot?.querySelector('p + p strong')?.checkVisibility();
+      const safeReply = (label, expected) => {
+        const body = root.querySelector('article.msg.assistant formatted-text')?.shadowRoot;
+        if (!body?.querySelector('p')?.textContent.includes(expected) || [...body.querySelectorAll('a[href]')].some(a => a.protocol === 'javascript:')) {
+          throw Error('Unsafe or missing reply on ' + label);
+        }
+      };
+      await Promise.resolve();
+      safeReply('initial render', 'First paragraph.');
       for (let i = 0; i < 60 && !formatted(); i++) await frame();
+      safeReply('initial formatting', 'First paragraph.');
       if (!formatted()) throw Error('Expected formatted reply before tool activity');
       let paused, thumb;
       const prompt = i => [...chat.querySelectorAll('article.msg.user')].find(row => row.querySelector('formatted-text')?.text === 'Prompt ' + i);
@@ -410,22 +420,24 @@ async function verifyRows() {
           throw Error('Markdown source appeared during ' + label);
         }
       };
-      const update = async (label, next) => {
+      const update = async (label, next, expected) => {
         await frame(); // Live events are drained inside rAF, not before it.
         view.messages = next;
         await view.updateComplete;
         await Promise.resolve();
+        if (expected) safeReply(label + ' first render', expected);
         stable(label + ' first render');
         await frame();
+        if (expected) safeReply(label + ' next frame', expected);
         stable(label + ' next frame');
       };
       const saved = { ...line('assistant', 'text', reply.parts[0].text + ' Final words.'), entryId: 'saved' };
-      await update('save', [...rows, saved, tool]);
+      await update('save', [...rows, saved, tool], 'First paragraph.');
       if (!formatted() || !root.querySelector('article.msg.assistant formatted-text').shadowRoot.querySelector('p + p')?.textContent.endsWith('Final words.')) {
         throw Error('Saving a reply flashed unformatted Markdown or lost the final words');
       }
-      const corrected = { ...line('assistant', 'text', 'Revised.\\n\\n**Same entry.**'), entryId: 'saved' };
-      await update('same-key correction', [...rows, corrected, tool]);
+      const corrected = { ...line('assistant', 'text', 'Revised.' + probe + '\\n\\n**Same entry.**'), entryId: 'saved' };
+      await update('same-key correction', [...rows, corrected, tool], 'Revised.');
       if (!formatted()) throw Error('Same-key correction must paint formatted text');
       await update('image', [...view.messages, image]);
       const events = show => changeEventsVisibility(root, () => document.documentElement.toggleAttribute('data-codeflare-events-hidden', !show));
@@ -457,7 +469,7 @@ async function verifyRows() {
       await thumbnail.decode();
       // The record cursor moves by 100. Folding calls into their results can
       // yield fewer rows; splitting assistant parts can also yield more.
-      const earlier = async (count, projected, absorbFirst = false) => {
+      const earlier = async (count, projected, absorbFirst = false, simultaneous = []) => {
         view.loadingMore = true;
         await view.updateComplete;
         await frame();
@@ -472,7 +484,7 @@ async function verifyRows() {
         view.loadingMore = false;
         view.messageStart -= 100;
         view.hasMore = view.messageStart > 0;
-        view.messages = [...page, ...view.messages.slice(absorbFirst ? 1 : 0)];
+        view.messages = [...page, ...view.messages.slice(absorbFirst ? 1 : 0), ...simultaneous];
         await view.updateComplete;
         await Promise.resolve();
         stable('image prepend');
@@ -484,8 +496,14 @@ async function verifyRows() {
       const report = () => [...chat.querySelectorAll('article.msg.assistant formatted-text')].some(part =>
         part.shadowRoot?.querySelector('a[href="https://example.test/report.pdf"]')?.checkVisibility());
       if (!report()) throw Error('Shared file link missing while Events are hidden');
-      await earlier(1, 100);
-      await earlier(4, 99, true);
+      const arrivals = async (count, projected, absorbFirst = false) => {
+        await update('pending tool', [...view.messages, tool]);
+        await earlier(count, projected);
+        await update('history before result', [...view.messages, image]);
+        await update('next pending tool', [...view.messages, tool]);
+        await earlier(absorbFirst ? 4 : 1, 99, absorbFirst, [image]);
+      };
+      await arrivals(1, 100, true);
       // No new host render or window resize when a nested image changes size.
       for (const height of ['164px', '']) {
         thumb.style.minHeight = height;
@@ -499,8 +517,7 @@ async function verifyRows() {
           await frame();
           paused = offset();
           if (paused > chat.getBoundingClientRect().top || chat.scrollHeight - chat.scrollTop <= chat.clientHeight) throw Error('Expected a paused reader inside the transcript');
-          await earlier(3, 102);
-          await earlier(1, 99);
+          await arrivals(3, 102);
           for (const height of ['120px', '']) {
             prompt(4).style.minHeight = height;
             await frame(); await frame();

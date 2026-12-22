@@ -172,14 +172,25 @@ test('REQ-AGENT-342: context recovery never leaks a retired warning into a child
   const f = fixture(t);
   const summary = [{ role: 'compactionSummary', summary: 'Earlier turns' }];
   f.readings.set(cwd, { ...healthy, bavail: 20n });
-  f.readings.set(sessions, { ...healthy, ffree: 42n });
   await f.start();
   const retained = [{ role: 'custom', ...f.messages[0] }, ...summary];
   assert.deepEqual(f.context(retained), retained);
   assert.match(f.context(summary).find(m => m.role === 'custom')?.content ?? '', /20 MiB available/);
   f.readings.set(cwd, { ...healthy, bavail: 70n });
+  const checkRetained = () => {
+    const warnings = f.context(retained).filter(m => m.role === 'custom');
+    assert.equal(warnings.length, 1);
+    assert.equal(warnings[0].display, false);
+    assert.match(warnings[0].content, /session.*42 inodes free/);
+    assert.doesNotMatch(warnings[0].content, /workspace|private/);
+    assert.match(retained[0].content, /workspace.*20 MiB/);
+  };
+  f.readings.set(sessions, { ...healthy, ffree: 42n });
+  await f.tick();
+  checkRetained();
   f.readings.set(sessions, new Error('private'));
   await f.tick();
+  checkRetained();
   const remaining = f.context(summary).find(m => m.role === 'custom')?.content ?? '';
   assert.match(remaining, /session.*42 inodes free/);
   assert.doesNotMatch(remaining, /workspace|private/);

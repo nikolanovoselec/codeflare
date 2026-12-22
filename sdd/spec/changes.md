@@ -6,21 +6,19 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-22
 
-- REQ-AGENT-342 AC6: Keep the local disk warning in model context across compaction while pressure persists, without repeating it in the transcript.
+- REQ-AGENT-342 AC6: Keep the local disk warning current per location across compaction and failed readings, without repeating it in the transcript.
 
 - REQ-LANDING-019 AC1 and REQ-LANDING-020 AC4: Keep the selected underline during keyboard focus and settle hero text on live reduced-motion changes.
 
-- REQ-AGENT-360 and REQ-AGENT-357: Inspect tool images in expanded Events with tool and Source menus aligned to replies. Preserve shared media, visible thumbnails and reading position as history loads.
+- REQ-AGENT-360 and REQ-AGENT-357: Inspect tool images in expanded Events with tool and Source menus aligned to replies. Preserve shared media, visible thumbnails and reading position when history arrives before or alongside tool results.
 
-- REQ-AGENT-298 AC2–AC3: Keep corrected replies formatted on first paint and preserve horizontal access to wide tables during preview enhancement.
+- REQ-AGENT-298 AC2–AC3: Keep new and corrected replies sanitized and formatted on first paint and preserve horizontal access to wide tables during preview enhancement.
 
 - REQ-LANDING-020 AC1: Advance the hero and reset its progress line after ten visible seconds per product.
 
 - REQ-LANDING-001 AC4: Link the transparent Vibeit mark in “In good company” and center the five marks on phones.
 
-- REQ-LANDING-019 AC3: Use the hero headline scramble for both PHONE passes and hold the blue word for three seconds.
-
-- REQ-LANDING-019 AC3: Give each PHONE shuffle one second, with a five-second pause on the settled blue word. Fade the hint out as soon as the second shuffle ends.
+- REQ-LANDING-019 AC3: Use the hero headline scramble for both PHONE passes and hold the blue word for three seconds. Fade the hint out as soon as the second shuffle ends.
 
 - REQ-LANDING-001 AC1, REQ-LANDING-019 AC1 and AC3 and REQ-LANDING-007 AC1: Remove the Platform agent list and rename the last Workspace tab to VS Code. Underline only the selected view after swipes. Briefly suggest rotating a portrait phone on landscape screenshots.
 
@@ -44,7 +42,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 - REQ-LANDING-001, REQ-LANDING-007, REQ-LANDING-010, REQ-LANDING-012 and REQ-LANDING-014: Lead with Workspace, including the browser editor. Combine infrastructure with Execution and live agents with Pipeline. Remove the repeated four-terminal overview. Narrow screens select one run at a time.
 
-- REQ-LANDING-005 and REQ-LANDING-014: Align both hero terminals, switch every 20 visible seconds and add one coral play/pause button. Identify AI Gateway in the Mesh terminal and keep only the two readings in its footer, starting at 1.7 seconds to first token.
+- REQ-LANDING-005 and REQ-LANDING-014: Align both hero terminals and add one coral play/pause button. Identify AI Gateway in the Mesh terminal and keep only the two readings in its footer, starting at 1.7 seconds to first token.
 
 - REQ-LANDING-001 and REQ-LANDING-005: Update header links, compact the delivery loop, match return icons and widen mobile arrow spacing. Show nine rotating Mesh attributes and a named vLLM session with changing sample timings.
 

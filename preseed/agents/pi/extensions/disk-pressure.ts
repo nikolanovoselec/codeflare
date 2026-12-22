@@ -34,9 +34,15 @@ export default function diskPressure(pi: ExtensionAPI) {
   // Compaction can drop the one alert while the same pressure episode continues.
   // Restore context beside the summary, never as a new turn or transcript entry.
   pi.on('context', ({ messages }) => {
-    if (!current || messages.some(m => m.role === 'custom' && m.customType === customType)) return;
+    if (!current) return;
     const summary = messages.findIndex(m => m.role === 'compactionSummary');
     if (summary < 0) return;
+    const retained = messages.findLast(m => m.role === 'custom' && m.customType === customType);
+    if (retained?.role === 'custom') {
+      if (retained.content === current.content) return;
+      const refreshed = { ...retained, content: current.content };
+      return { messages: messages.map(m => m === retained ? refreshed : m) };
+    }
     return { messages: [...messages.slice(0, summary + 1),
       { role: 'custom', customType, display: false, ...current }, ...messages.slice(summary + 1)] };
   });
