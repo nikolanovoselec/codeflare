@@ -1,4 +1,4 @@
-import { shuffleSuffix } from '../lib/shuffle';
+import { animateWord } from '../lib/shuffle';
 
 const duration = 10_000;
 const tilt = 0.55;
@@ -29,10 +29,13 @@ function rotationHint(strip: HTMLElement, dialog: HTMLDialogElement, reduced: Me
   const shown = new WeakSet<HTMLElement>();
   let active: HTMLElement | null = null;
   let timer: ReturnType<typeof setTimeout>;
+  let stopShuffle: (() => void) | undefined;
 
   function dismiss() {
     if (!active) return;
     clearTimeout(timer);
+    stopShuffle?.();
+    stopShuffle = undefined;
     active.hidden = true;
     active = null;
   }
@@ -48,23 +51,16 @@ function rotationHint(strip: HTMLElement, dialog: HTMLDialogElement, reduced: Me
     hint.hidden = false;
     const phone = hint.lastElementChild!;
     const word = phone.textContent!;
-    const frames = 10;
-    const shuffle = (blue: boolean, frame = 0) => {
-      if (frame === 0) hint.toggleAttribute('data-blue', blue);
-      if (frame < frames) {
-        const fixed = Math.floor(frame * (word.length - 1) / frames);
-        phone.textContent = shuffleSuffix(word, fixed);
-        timer = setTimeout(() => shuffle(blue, frame + 1), 100);
-        return;
-      }
-      phone.textContent = word;
-      if (blue) {
-        // Start the reading pause only after the last letter settles.
-        timer = setTimeout(() => shuffle(false), 5000);
-      } else {
-        hint.setAttribute('data-fading', '');
-        timer = setTimeout(dismiss, 300);
-      }
+    const shuffle = (blue: boolean) => {
+      hint.toggleAttribute('data-blue', blue);
+      stopShuffle = animateWord(phone, word, () => {
+        if (blue) {
+          timer = setTimeout(() => shuffle(false), 3000);
+        } else {
+          hint.setAttribute('data-fading', '');
+          timer = setTimeout(dismiss, 300);
+        }
+      });
     };
     timer = setTimeout(() => shuffle(true), 350);
   };

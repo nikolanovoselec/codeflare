@@ -151,19 +151,28 @@ describe('Workspace photography (REQ-LANDING-001)', () => {
     const label = hint()!;
     expect(label.getAttribute('aria-hidden')).toBe('true');
     expect(links()[0].getAttribute('aria-label')).toContain('Enlarge Vibe Mode');
-    const starts: number[] = [];
-    const ends: number[] = [];
-    for (let ms = 0; ms < 8500 && hint(); ms += 50) {
-      expect(label.firstElementChild?.textContent).toBe('ROTATE');
-      const word = label.lastElementChild!.textContent!;
-      expect([...word].sort()).toEqual([...'PHONE'].sort());
-      if (word !== 'PHONE' && starts.length === ends.length) starts.push(ms);
-      if (word === 'PHONE' && starts.length > ends.length) ends.push(ms);
-      vi.advanceTimersByTime(50);
+    const phone = label.lastElementChild!;
+    // Use predictable glyphs so an early random match cannot mask a timing error.
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0);
+    onTestFinished(() => { random.mockRestore(); });
+    vi.advanceTimersByTime(350);
+    for (let pass = 0; pass < 2; pass++) {
+      if (pass) {
+        for (let i = 0; i < 60; i++) {
+          vi.advanceTimersByTime(50);
+          expect(phone.textContent).toBe('PHONE');
+        }
+      }
+      // Same 27 scramble, 23 decrypt and 13 swap frames as the hero.
+      for (let frame = 1; frame <= 63; frame++) {
+        vi.advanceTimersByTime(50);
+        expect(hint()).toBe(label);
+        expect(label.firstElementChild?.textContent).toBe('ROTATE');
+        if (frame <= 27) expect(phone.textContent).toBe('AAAAA');
+      }
+      expect(phone.textContent).toBe('PHONE');
     }
-    expect(starts).toHaveLength(2);
-    expect(ends.map((end, i) => end - starts[i])).toEqual([1000, 1000]);
-    expect(starts[1] - ends[0]).toBe(5000);
+    vi.advanceTimersByTime(300);
     expect(hint()).toBeNull();
     visible(false);
     visible(true);

@@ -1,4 +1,4 @@
-import { shuffleSuffix } from '../lib/shuffle';
+import { animateWord, randomChar, shuffleSuffix, TICK_MS } from '../lib/shuffle';
 
 /**
  * Hero flare-word scramble: a vanilla DOM port of the web-ui ScrambleText
@@ -21,61 +21,6 @@ import { shuffleSuffix } from '../lib/shuffle';
  * left untouched. Progressive enhancement: with no JS the server-rendered
  * phrase shows as-is.
  */
-
-const SCRAMBLE_CHARS =
-  'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*<>{}[]|/\\~';
-const TICK_MS = 50;
-
-type Phase = 'hold' | 'scramble' | 'decrypt' | 'swap';
-
-const randomChar = () => SCRAMBLE_CHARS[Math.floor(Math.random() * SCRAMBLE_CHARS.length)];
-
-/** Run the perpetual four-phase loop on a single content-sized word span. */
-function animateWord(span: HTMLElement, target: string): void {
-  const chars = target.split('');
-  let phase: Phase = 'hold';
-  // Negative start frame staggers each word's first scramble so they desync.
-  let frame = -Math.floor(Math.random() * 50);
-  let current = chars.slice();
-
-  setInterval(() => {
-    frame++;
-
-    if (phase === 'hold') {
-      if (frame > 60) {
-        phase = 'scramble';
-        frame = 0;
-      }
-      return;
-    }
-
-    if (phase === 'scramble') {
-      current = chars.map((_, i) => (Math.random() < 0.4 ? randomChar() : chars[i]));
-      if (frame > 26) {
-        phase = 'decrypt';
-        frame = 0;
-      }
-    } else if (phase === 'decrypt') {
-      current = chars.map((_, i) => (Math.random() < frame / 22 ? chars[i] : randomChar()));
-      if (frame > 22) {
-        phase = 'swap';
-        frame = 0;
-        current = chars.slice();
-      }
-    } else if (phase === 'swap') {
-      const a = Math.floor(Math.random() * current.length);
-      const b = Math.floor(Math.random() * current.length);
-      [current[a], current[b]] = [current[b], current[a]];
-      if (frame > 12) {
-        phase = 'hold';
-        frame = 0;
-        current = chars.slice();
-      }
-    }
-
-    span.textContent = current.join('');
-  }, TICK_MS);
-}
 
 /**
  * Split an element's text into per-word ghost + churn-overlay boxes.
