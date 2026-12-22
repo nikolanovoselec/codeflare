@@ -10,7 +10,12 @@ import { SPINE } from '../content/site';
 <Section id="memory">
   <SectionHead kicker={MEMORY.kicker} title={MEMORY.title} lead={MEMORY.lead} />
   <dl>
-    {MEMORY.layers.map(({ name, text }) => <div><dt>{name}</dt><dd>{text}</dd></div>)}
+    {MEMORY.layers.map(({ name, action, text }) => (
+      <div>
+        <dt><span>{name}</span>{action}</dt>
+        <dd>{text}</dd>
+      </div>
+    ))}
   </dl>
   <p class="context">{MEMORY.context}</p>
   <Terminal variant="gate memory-gate" foot={MEMORY.caption}>
@@ -24,11 +29,52 @@ import { SPINE } from '../content/site';
 </Section>
 
 <style>
-  dl { display: grid; gap: var(--gap); margin-bottom: var(--gap-copy-terminal); }
-  dt { font-weight: 600; color: var(--text-primary); margin-bottom: 0.25rem; }
+  dl {
+    display: grid;
+    margin-bottom: var(--gap);
+  }
+  dl > div {
+    position: relative;
+    padding: 0 0 1.5rem 1.5rem;
+  }
+  dl > div:last-child { padding-bottom: 0; }
+  dl > div:not(:last-child)::before {
+    content: '';
+    position: absolute;
+    left: 4px;
+    top: 0.6rem;
+    height: 100%;
+    border-left: 1px solid var(--accent-line);
+  }
+  dt { font-weight: 600; color: var(--text-primary); margin-bottom: 0.375rem; }
+  dt span {
+    display: block;
+    font: 500 var(--fs-mono)/1.25rem var(--font-mono);
+    margin-bottom: 0.5rem;
+    color: var(--accent-hover);
+  }
+  dt span::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: calc(0.625rem - 4px);
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
   dd { font-size: var(--fs-small); }
-  .context { max-width: var(--measure); }
+  .context { max-width: 76ch; }
   @media (min-width: 48rem) {
-    dl { grid-template-columns: repeat(3, 1fr); }
+    dl { grid-template-columns: repeat(3, 1fr); gap: var(--gap); }
+    dl > div { padding: 0; }
+    dl > div:not(:last-child)::before {
+      left: 8rem;
+      right: calc(1rem - var(--gap));
+      height: 0;
+      border: 0;
+      border-top: 1px solid var(--accent-line);
+    }
+    dt span { padding-left: 1.25rem; }
   }
 </style>

@@ -54,7 +54,6 @@ export function enhanceHeroSwitcher(root: HTMLElement): void {
       const active = index === current;
       button.setAttribute('aria-pressed', String(active));
       button.setAttribute('aria-disabled', String(active && motion.matches));
-      button.toggleAttribute('data-paused', active && paused);
       panels[index].toggleAttribute('inert', !active);
       panels[index].setAttribute('aria-hidden', String(!active));
       if (active && !motion.matches) {

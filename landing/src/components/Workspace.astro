@@ -13,6 +13,11 @@ import { WORKSPACE } from '../content/workspace';
     <div class="views" aria-live="polite">
       {WORKSPACE.views.map(({ name, shots, caption }) => (
         <figure>
+          {shots.length > 1 && (
+            <div class="phone-choices" role="group" aria-label="Mobile screenshots" hidden>
+              {shots.map(shot => 'label' in shot && <button type="button">{shot.label}</button>)}
+            </div>
+          )}
           <div class:list={{ phones: shots.length > 1 }}>
             {shots.map((shot) => (
               <a href={shot.image.src} aria-label={`Enlarge ${name}${'label' in shot ? ` ${shot.label}` : ''} screenshot`}>
@@ -65,6 +70,26 @@ import { WORKSPACE } from '../content/workspace';
     border-bottom-color: transparent;
   }
   nav:not([hidden]) + .views { touch-action: pan-y pinch-zoom; }
+  .phone-choices:not([hidden]) {
+    display: flex;
+    justify-content: center;
+    margin: 0 auto 0.875rem;
+    max-width: 412px;
+    border-radius: 9px;
+    background: var(--bg-elevated);
+  }
+  .phone-choices button {
+    flex: 1 0 auto;
+    min-height: 44px;
+    padding-inline: 0.35rem;
+    border: 0;
+    border-radius: 9px;
+    font-size: var(--fs-mono);
+  }
+  .phone-choices button[aria-pressed='true'] {
+    color: var(--accent-hover);
+    background: var(--accent-soft);
+  }
   .phones {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -118,7 +143,11 @@ import { WORKSPACE } from '../content/workspace';
     margin: 0.5rem auto 0;
   }
   @media (max-width: 750px) {
-    .phones { grid-template-columns: minmax(0, 1fr); max-width: 412px; margin-inline: auto; }
+    .phones {
+      grid-template-columns: minmax(0, 1fr);
+      max-width: clamp(260px, 33svh, 412px);
+      margin-inline: auto;
+    }
   }
   @media (max-width: 42rem) {
     nav:not([hidden]) { gap: 0 0.25rem; }

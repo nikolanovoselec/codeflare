@@ -11,9 +11,13 @@ beforeAll(async () => {
 
 describe('Memory Engineering (REQ-LANDING-001)', () => {
   it('explains working, project and durable memory without promising perfect recall', () => {
-    expect(section.querySelector('h2')?.textContent).toBe('Your agent starts where you left off.');
+    expect(section.querySelector('h2')?.textContent).toBe('Your agent remembers why.');
     expect(section.textContent).toMatch(/short-term.*medium-term.*long-term/is);
-    expect(section.textContent).toMatch(/knowledge graph/i);
+    const intro = section.querySelector('.lead')!.textContent;
+    expect(intro).toMatch(/web checkout.*mobile.*decision.*test/is);
+    expect(section.textContent).toMatch(/knowledge graph.*decisions.*tests/is);
+    expect(section.textContent).toMatch(/automatically.*recall/is);
+    expect(section.textContent).not.toMatch(/advanced mode|normal mode|session mode|shut(?:s |)down/i);
     expect(section.textContent).not.toMatch(/never forget|always remember/i);
   });
 

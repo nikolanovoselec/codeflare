@@ -453,9 +453,6 @@ svg {
 }
 
 .hero-switch button {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -481,7 +478,6 @@ svg {
 }
 
 .hero-switch button[aria-pressed="true"] {
-  background: var(--accent-soft);
   border-color: var(--accent-line);
   color: var(--text-primary);
 }
@@ -494,26 +490,9 @@ svg {
   cursor: default;
 }
 
-/* One moving surface behind the label. The brighter edge travels with the
-   fill, and the pause mark fits inside the existing end padding. */
 @media (prefers-reduced-motion: no-preference) {
-  .hero-switch button[aria-pressed="true"]::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    background: rgb(var(--accent-rgb) / 0.21);
-    box-shadow: inset -2px 0 rgb(var(--accent-rgb) / 0.48);
-    transform: translateX(calc(var(--hero-progress, 0%) - 100%));
-  }
-
-  .hero-switch button[data-paused]::after {
-    content: '';
-    position: absolute;
-    right: 0.25rem;
-    width: 0.375rem;
-    height: 0.625rem;
-    border-inline: 2px solid var(--accent-hover);
+  .hero-switch button[aria-pressed="true"] {
+    background: linear-gradient(to right, rgb(var(--accent-rgb) / 0.24) var(--hero-progress, 0%), transparent 0);
   }
 
   .hero-switcher.has-switched .hero-panels > header {
@@ -573,8 +552,11 @@ svg {
     font-size: var(--fs-small);
   }
 
-  .hero-panels > header {
+  .hero-panels > .hero {
     align-content: center;
+  }
+
+  .hero-panels > header {
     padding-top: 3.9375rem;
   }
 
@@ -710,10 +692,28 @@ svg {
   color: var(--text-muted);
 }
 
-/* The Mesh panel keeps a plain, unscrambled product heading. */
+/* The shared grid takes its height from the taller product. Give the Mesh
+   terminal the remaining room instead of leaving it below the panel. */
+.mesh-hero,
+.mesh-hero-visual {
+  display: grid;
+  min-width: 0;
+}
+
+.mesh-hero-grid {
+  height: 100%;
+  grid-template-rows: auto 1fr;
+}
+
+.mesh-hero-visual {
+  align-self: stretch;
+}
+
 .mesh-hero-headline {
   font-size: var(--fs-display);
   letter-spacing: -0.04em;
+  line-height: 1.04;
+  max-width: 12ch;
 }
 
 .mesh-hero-def {
@@ -725,13 +725,18 @@ svg {
 }
 
 .mesh-hero-visual .mesh-terminal {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  min-width: 0;
   margin-top: 0;
 }
 
 .mesh-terminal .terminal-body {
   container-type: inline-size;
-  font-size: var(--fs-kicker);
-  line-height: 1.73;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-evenly;
+  font-size: var(--fs-mono);
 }
 
 /* Reserve the wrapped prompt while its longest command is being retyped. */
@@ -742,10 +747,10 @@ svg {
 }
 
 @media (min-width: 851px) {
+  .mesh-hero-grid { grid-template-rows: 1fr; }
+
   .mesh-hero-headline {
     font-size: clamp(2.6rem, 5.3vw, 4.5rem);
-    line-height: 1.04;
-    max-width: 12ch;
   }
 
   .mesh-hero-def {

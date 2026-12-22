@@ -70,6 +70,7 @@ function gallery(narrow = false, reduced = false) {
   enhanceWorkspace(root);
   return {
     doc, buttons, dialog, links, key, swipe, touch, blue, load, running, background,
+    phoneViews: root.querySelector<HTMLElement>('[role="group"][aria-label="Mobile screenshots"]')!,
     visible: (visible: boolean) => intersect(visible),
     resize: (narrow: boolean) => change(phone, narrow),
     reduce: (reduced: boolean) => change(motion, reduced),
@@ -154,13 +155,14 @@ describe('Workspace photography (REQ-LANDING-001)', () => {
   });
 
   it('swipes through each phone in both directions under one Mobile selection', () => {
-    const { buttons, links, swipe } = gallery(true);
+    const { buttons, links, swipe, phoneViews } = gallery(true);
     buttons[4].click();
     for (const name of phones) {
       swipe(-160);
       expect(links()).toHaveLength(1);
       expect(links()[0].getAttribute('aria-label')).toContain(name);
       expect(buttons[5].getAttribute('aria-pressed')).toBe('true');
+      expect(phoneViews.querySelector('[aria-pressed="true"]')?.textContent?.trim()).toBe(name);
     }
     swipe(-160);
     expect(buttons[0].getAttribute('aria-pressed')).toBe('true');
@@ -173,19 +175,34 @@ describe('Workspace photography (REQ-LANDING-001)', () => {
   });
 
   it('reaches each phone without swiping and keeps the opener across a resize', () => {
-    const { buttons, links, key, doc, resize, dialog } = gallery(true);
+    const { buttons, links, key, doc, resize, dialog, phoneViews } = gallery(true);
+    expect(phoneViews.hidden).toBe(true);
     buttons[5].click();
+    expect(phoneViews.hidden).toBe(false);
+    const choices = Array.from(phoneViews.querySelectorAll('button'));
+    expect(choices.map(button => button.textContent?.trim())).toEqual(phones);
+    for (const i of [2, 0, 1]) {
+      choices[i].click();
+      expect(links()[0].getAttribute('aria-label')).toContain(phones[i]);
+      expect(choices.map(button => button.getAttribute('aria-pressed'))).toEqual(phones.map((_, j) => String(i === j)));
+    }
     buttons[5].click();
     expect(links()[0].getAttribute('aria-label')).toContain('Tasks');
+    key(choices[1], 'ArrowLeft');
+    expect(doc.activeElement).toBe(choices[0]);
+    expect(links()[0].getAttribute('aria-label')).toContain('Chat');
+    key(choices[0], 'ArrowRight');
     links()[0].focus();
     key(links()[0], 'ArrowRight');
     expect(links()[0].getAttribute('aria-label')).toContain('Storage Browser');
     expect(doc.activeElement).toBe(links()[0]);
     resize(false);
+    expect(phoneViews.hidden).toBe(true);
     expect(links()).toHaveLength(3);
     const tasks = links()[1];
     tasks.click();
     resize(true);
+    expect(phoneViews.hidden).toBe(false);
     dialog.close();
     expect(links()).toHaveLength(1);
     expect(links()[0]).toBe(tasks);

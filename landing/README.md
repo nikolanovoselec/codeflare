@@ -22,11 +22,11 @@ The landing package is a prerendered Astro application. The Worker serves its ou
 
 ### Delivery walkthrough
 
-The product selector alternates Codeflare and Inference Mesh every ten visible seconds. Select the active button to pause or resume. With reduced motion, choose manually. Without JavaScript, both introductions and their links stay readable.
+The product selector alternates Codeflare and Inference Mesh every ten visible seconds. A single fill shows elapsed time. Select the active button to freeze or resume it in place. With reduced motion, choose manually. Without JavaScript, both introductions and their links stay readable.
 
 The delivery graph shows two routes back to execution: a reopened task and remediation after review. The [evaluation animation](../assets/documentation/eval-engineering.gif) illustrates scope drift. The [memory animation](../assets/documentation/memory-engineering.gif) follows a retry decision into another session. Both use responsive text on the page, replay in view and hold the final result for four seconds. Without motion the complete sequence stays visible.
 
-Workspace images use Enterprise Integration captures, demo conversations and staged repository activity. The gallery never advances on its own. Paired stills demonstrate coral and blue appearances with a diagonal wipe. Vibe text changes from JetBrains Mono to Atkinson Hyperlegible. The terminal stays in JetBrains Mono. Mobile groups Chat, Tasks and Storage Browser. Swipe or select Mobile again on narrow screens. Without scripting each image links directly to the full capture.
+Workspace images use Enterprise Integration captures, demo conversations and staged repository activity. The gallery never advances on its own. Paired stills demonstrate coral and blue appearances with a diagonal wipe. Vibe and Dashboard text change from JetBrains Mono to Atkinson Hyperlegible. The terminal stays in JetBrains Mono. Mobile groups Chat, Tasks and Storage Browser. On narrow screens, choose a screenshot by name or swipe between them. Without scripting each image links directly to the full capture.
 
 ### Execution proof composition
 

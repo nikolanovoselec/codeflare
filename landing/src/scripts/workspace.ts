@@ -75,6 +75,8 @@ export function enhanceWorkspace(root: HTMLElement): void {
   const views = Array.from(strip.querySelectorAll('figure'), (figure) => ({
     figure, links: Array.from(figure.querySelectorAll('a')),
   }));
+  const phoneViews = root.querySelector<HTMLElement>('.phone-choices')!;
+  const choices = Array.from(phoneViews.querySelectorAll('button'));
   const dialog = root.querySelector('dialog')!;
   const narrow = root.ownerDocument.defaultView!.matchMedia('(max-width: 750px)');
   const motion = appearance(strip, dialog);
@@ -89,12 +91,9 @@ export function enhanceWorkspace(root: HTMLElement): void {
       const button = buttons[i];
       button.setAttribute('aria-pressed', String(i === current));
       links.forEach((link, j) => { link.hidden = narrow.matches && i === current && j !== shot; });
-      if (narrow.matches && i === current && links.length > 1) {
-        button.setAttribute('aria-description', `Screenshot ${shot + 1} of ${links.length}. Select again for the next screenshot.`);
-      } else {
-        button.removeAttribute('aria-description');
-      }
     });
+    phoneViews.hidden = !narrow.matches || views[current].links.length === 1;
+    choices.forEach((choice, i) => choice.setAttribute('aria-pressed', String(i === shot)));
     motion.refresh();
   }
 
@@ -110,8 +109,9 @@ export function enhanceWorkspace(root: HTMLElement): void {
 
   narrow.addEventListener('change', () => select(current, shot));
   buttons.forEach((button, i) => button.addEventListener('click', () => {
-    select(i, narrow.matches && current === i ? (shot + 1) % views[i].links.length : 0);
+    if (i !== current) select(i);
   }));
+  choices.forEach((button, i) => button.addEventListener('click', () => select(current, i)));
   nav.addEventListener('keydown', (event) => {
     const index = buttons.indexOf(event.target as HTMLButtonElement);
     const target = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: views.length - 1 };
@@ -122,6 +122,13 @@ export function enhanceWorkspace(root: HTMLElement): void {
   });
   strip.addEventListener('keydown', (event) => {
     if (!narrow.matches || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return;
+    if (phoneViews.contains(event.target as Node)) {
+      event.preventDefault();
+      const direction = event.key === 'ArrowRight' ? 1 : -1;
+      select(current, (shot + direction + choices.length) % choices.length);
+      choices[shot].focus();
+      return;
+    }
     event.preventDefault();
     step(event.key === 'ArrowRight' ? 1 : -1);
     views[current].links[shot].focus();
