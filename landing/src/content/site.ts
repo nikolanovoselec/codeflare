@@ -817,6 +817,7 @@ export const TRUSTED = {
     { src: '/landing/customers/cloudflare.svg', alt: 'Cloudflare', name: 'Cloudflare', href: 'https://www.cloudflare.com' },
     { src: '/landing/customers/graymatter.svg', alt: 'Gray Matter', name: 'Gray Matter', href: 'https://graymatter.ch' },
     { src: '/landing/customers/swiss-post.svg', alt: 'Swiss Post', name: 'Swiss Post', href: 'https://www.post.ch' },
+    { src: '/landing/customers/vibeit.svg', alt: 'Vibeit', name: 'Vibeit', href: 'https://vibeit.now/' },
     { src: '/landing/customers/ztsolutions.png', alt: 'ZT Solutions', name: 'ZT Solutions', href: 'https://ztsolutions.io' },
   ] satisfies TrustedLogo[],
 };

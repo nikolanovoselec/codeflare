@@ -321,6 +321,14 @@ describe('grids, platform, nav, social proof, faq', () => {
     expect(body.querySelector('.nav-signin')?.getAttribute('href')).toBe(APP_LINKS.signIn);
   });
 
+  it('links the Vibeit mark to its site from In good company', () => {
+    const link = body.querySelector('.trusted-logos a[href="https://vibeit.now/"]');
+    expect(link?.querySelector('img')?.getAttribute('alt')).toBe('Vibeit');
+    expect(link?.getAttribute('aria-label')).toContain('Vibeit');
+    expect(link?.getAttribute('target')).toBe('_blank');
+    expect(link?.getAttribute('rel')).toContain('noopener');
+  });
+
   it('renders one trusted logo link per logo and one FAQ item per question', () => {
     expect(body.querySelectorAll('.trusted-logos .trusted-logo-link')).toHaveLength(TRUSTED.logos.length);
     expect(body.querySelectorAll('.faq .faq-item')).toHaveLength(FAQ_ITEMS.length);
