@@ -6,12 +6,59 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { FixtureTimeout, startStockFixture } from '../../scripts/ci/smoke-pi-web-startup.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const BOUNDED_SUITE = join(ROOT, 'scripts/ci/run-bounded-suite.sh');
+
+describe('REQ-OPS-165: pinned input archives', () => {
+  it('reuses verified bytes offline and refuses damaged, oversized or mismatched archives', t => {
+    const dir = mkdtempSync(join(tmpdir(), 'verified-archive-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const source = join(dir, 'fixture');
+    writeFileSync(source, 'verified');
+    const digest = createHash('sha256').update('verified').digest('hex');
+    const read = limit => spawnSync('python3', ['-c', `
+from verified_archive import read_archive
+print(read_archive('${pathToFileURL(source).href}', '${digest}', ${limit}).decode())
+`], { cwd: join(ROOT, 'scripts/ci'), encoding: 'utf8', env: { PATH: process.env.PATH, CI_ARCHIVE_DIR: dir } });
+    assert.equal(read(8).stdout.trim(), 'verified');
+    rmSync(source);
+    assert.equal(read(8).stdout.trim(), 'verified');
+    assert.match(read(7).stderr, /exceeds/);
+    writeFileSync(join(dir, digest), 'tampered');
+    assert.match(read(8).stderr, /digest mismatch/);
+  });
+
+  it('checks npm archive integrity and exact manifest agreement even on cache hits', t => {
+    const dir = mkdtempSync(join(tmpdir(), 'locked-archive-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const pkg = { version: '1.2.3', integrity: 'sha512-' + createHash('sha512').update('verified').digest('base64') };
+    writeFileSync(join(dir, 'package-lock.json'), JSON.stringify({ packages: { 'node_modules/yaml': pkg } }));
+    const archive = join(dir, 'yaml.tgz');
+    const npm = join(dir, 'npm');
+    writeFileSync(npm, `#!/bin/sh
+      [ "$*" = "pack --ignore-scripts --prefer-offline --pack-destination $CI_ARCHIVE_DIR yaml@1.2.3" ] || exit 1
+      printf verified > "$CI_ARCHIVE_DIR/yaml-1.2.3.tgz"
+    `, { mode: 0o755 });
+    const read = version => {
+      writeFileSync(join(dir, 'package.json'), JSON.stringify({ devDependencies: { yaml: version } }));
+      return spawnSync('python3', [join(ROOT, 'scripts/ci/verified_archive.py'), 'yaml'], {
+        cwd: dir, encoding: 'utf8', env: { PATH: `${dir}:/usr/bin:/bin`, CI_ARCHIVE_DIR: dir },
+      });
+    };
+    const cold = read(pkg.version);
+    assert.equal(cold.status, 0, cold.stderr);
+    assert.equal(readFileSync(archive, 'utf8'), 'verified');
+    writeFileSync(npm, '#!/bin/sh\nexit 1\n');
+    assert.equal(read(pkg.version).status, 0);
+    assert.match(read('1.2.4').stderr, /pin and lock disagree/);
+    writeFileSync(archive, 'tampered');
+    assert.match(read(pkg.version).stderr, /digest mismatch/);
+  });
+});
 
 describe('REQ-OPS-165: scheduled cache reclamation', () => {
   it('removes closed PR caches and superseded versions across pages without touching current caches', t => {
@@ -23,6 +70,9 @@ describe('REQ-OPS-165: scheduled cache reclamation', () => {
         'api repos/owner/repo/pulls/12') [ "$BROKEN" = 0 ] || exit 1; echo '{"state":"closed"}' ;;
         'api repos/owner/repo/pulls/13') echo '{"state":"open"}' ;;
         'api -H Accept: application/vnd.github.raw+json repos/owner/repo/contents/package-lock.json?ref=main') printf current ;;
+        'api -H Accept: application/vnd.github.raw+json repos/owner/repo/contents/preseed/agents/pi/package-lock.json?ref=main') printf pi ;;
+        'api -H Accept: application/vnd.github.raw+json repos/owner/repo/contents/image/pi-web/package-lock.json?ref=main') printf web ;;
+        'api -H Accept: application/vnd.github.raw+json repos/owner/repo/contents/.github/workflow-tool-pins.json?ref=main') printf '%s' "$PINS" ;;
         'api --method DELETE repos/owner/repo/actions/caches/'*) echo "$4" >> removed ;;
         *) exit 2 ;;
       esac
@@ -31,6 +81,9 @@ describe('REQ-OPS-165: scheduled cache reclamation', () => {
     const sha = data => createHash('sha256').update(data).digest();
     const current = `Linux-X64-root-${sha(sha('current')).toString('hex')}`;
     const stale = `Linux-X64-root-${'a'.repeat(64)}`;
+    const pair = (a, b) => `Linux-X64-pi-web-npm-${sha(Buffer.concat([sha(a), sha(b)])).toString('hex')}`;
+    const pins = Object.fromEntries(['zizmor', 'actionlint', 'rclone'].map(name =>
+      [name, { version: '2.0.0', sha256: 'b'.repeat(64) }]));
     const pages = [
       [{ id: 1, ref: main, key: current }, { id: 2, ref: 'refs/pull/12/merge' }, { id: 3, ref: 'refs/pull/13/merge' },
         { id: 4, ref: 'refs/pull/12/head' }, { id: 5, ref: main, key: 'trivy-db-v2-2026-12-20' }],
@@ -38,11 +91,20 @@ describe('REQ-OPS-165: scheduled cache reclamation', () => {
         { id: 8, ref: develop, key: 'trivy-db-v2-2026-12-20' }, { id: 9, ref: main, key: stale },
         { id: 10, ref: 'refs/heads/other', key: stale }, { id: 11, ref: main, key: 'unknown' },
         { id: 12, ref: main, key: 'host-sandbox-apt-v2-noble-amd64-1.0-2026-W51' },
-        { id: 13, ref: main, key: 'host-sandbox-apt-v2-noble-amd64-1.0-2026-W52' }],
+        { id: 13, ref: main, key: 'host-sandbox-apt-v2-noble-amd64-1.0-2026-W52' },
+        { id: 14, ref: main, key: pair('pi', 'web') }, { id: 15, ref: main, key: pair('web', 'pi') },
+        { id: 16, ref: main, key: current.replace('root', 'fuzz-root') },
+        { id: 17, ref: main, key: stale.replace('root', 'fuzz-root') },
+        { id: 18, ref: main, key: `Linux-X64-zizmor-1.0.0-${'a'.repeat(64)}` },
+        { id: 19, ref: main, key: `Linux-X64-zizmor-2.0.0-${pins.zizmor.sha256}` },
+        { id: 20, ref: main, key: `Linux-X64-rclone-v2.0.0-${'c'.repeat(64)}` },
+        { id: 21, ref: main, key: `Linux-X64-rclone-v2.0.0-${pins.rclone.sha256}` },
+        { id: 22, ref: main, key: `Linux-X64-actionlint-1.0.0-${'a'.repeat(64)}` },
+        { id: 23, ref: main, key: `Linux-X64-actionlint-1.1.0-${'b'.repeat(64)}` }],
     ].map(actions_caches => ({ actions_caches }));
     const run = broken => spawnSync('python3', ['-I', join(ROOT, 'scripts/ci/cleanup-pr-caches.py')], {
       cwd: dir, encoding: 'utf8', env: { PATH: `${dir}:/usr/bin:/bin`, GITHUB_REPOSITORY: 'owner/repo',
-        PAGES: JSON.stringify(pages), BROKEN: broken },
+        PAGES: JSON.stringify(pages), PINS: JSON.stringify(pins), BROKEN: broken },
     });
     writeFileSync(join(dir, 'removed'), '');
     assert.notEqual(run('1').status, 0);
@@ -50,7 +112,7 @@ describe('REQ-OPS-165: scheduled cache reclamation', () => {
     const result = run('0');
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(readFileSync(join(dir, 'removed'), 'utf8').trim().split('\n'),
-      [2, 5, 6, 9, 12].map(id => `repos/owner/repo/actions/caches/${id}`));
+      [2, 5, 6, 9, 12, 15, 17, 18, 20].map(id => `repos/owner/repo/actions/caches/${id}`));
   });
 });
 

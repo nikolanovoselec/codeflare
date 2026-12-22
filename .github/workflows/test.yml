@@ -342,6 +342,7 @@ jobs:
               - '.github/**'
               - 'scripts/ci/workflow-tool-pins.mjs'
               - 'scripts/ci/actionlint-input.mjs'
+              - 'scripts/ci/verified_archive.py'
               - 'host/__tests__/actionlint-input.test.js'
             dependencies:
               - 'image/pi-web/package-lock.json'
@@ -368,6 +369,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: scripts/ci/path-filter-fallback.sh
 
+  # Quality publishes shared root and webui trees; matrix legs only read them.
   quality:
     name: Quality (lint / knip / audit)
     needs: changes
@@ -488,11 +490,13 @@ jobs:
       - uses: $/.github/actions/install-deps
         with:
           key-prefix: root
+          save-cache: 'false'
 
       - uses: $/.github/actions/install-deps
         with:
           directory: web-ui
           key-prefix: webui
+          save-cache: 'false'
 
       - name: Generate Workers runtime types
         run: npx wrangler types
@@ -532,6 +536,7 @@ jobs:
       - uses: $/.github/actions/install-deps
         with:
           key-prefix: root
+          save-cache: 'false'
 
       - name: Create assets directory (wrangler.toml requires web-ui/dist)
         run: mkdir -p web-ui/dist
@@ -622,6 +627,7 @@ jobs:
       - uses: $/.github/actions/install-deps
         with:
           key-prefix: root
+          save-cache: 'false'
 
       - name: Qualify bounded Vitest wrapper with the pinned Node runner
         if: matrix.group == 'rest'
@@ -651,12 +657,21 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Restore workflow audit parser
-        uses: $/.github/actions/install-deps
+      - name: Cache audit-yaml archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          directory: '.'
-          key-prefix: workflow-audit
-          ignore-scripts: 'true'
+          path: ${{ runner.temp }}/audit-yaml
+          key: ${{ runner.os }}-${{ runner.arch }}-audit-yaml-${{ hashFiles('package-lock.json') }}
+
+      - name: Restore workflow audit parser
+        env:
+          CI_ARCHIVE_DIR: ${{ runner.temp }}/audit-yaml
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/verified_archive.py yaml
+          mkdir -p node_modules
+          mkdir node_modules/yaml
+          tar -xzf "$CI_ARCHIVE_DIR/yaml.tgz" --strip-components=1 -C node_modules/yaml
 
       - name: Resolve the zizmor pin
         id: zizmor-pin
@@ -792,6 +807,7 @@ jobs:
       - uses: $/.github/actions/install-deps
         with:
           key-prefix: root
+          save-cache: 'false'
 
       - name: Create assets directory (wrangler.toml requires web-ui/dist)
         # The bundle being measured is the Worker script; the assets directory
@@ -835,6 +851,7 @@ jobs:
         with:
           directory: web-ui
           key-prefix: webui
+          save-cache: 'false'
 
       - name: Verify SYSTEM rows and Vibe composer controls in Chromium
         if: (needs.changes.outputs.full == 'true' || (needs.changes.outputs.backend == 'true' && needs.changes.outputs.pi == 'true'))
@@ -876,6 +893,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # Coverage reads artifacts and diffs Git trees, not working files. Public
+          # remotes can lazily supply changed blobs after checkout drops credentials.
+          sparse-checkout: |
+            ${{ github.event.repository.visibility == 'public' && 'scripts/ci' || '' }}
+            ${{ github.event.repository.visibility == 'public' && '.github/actions/merge-coverage' || '' }}
           # Include the PR base parent for changed-line coverage in one fetch.
           fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
 
@@ -928,6 +950,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # Coverage reads artifacts and diffs Git trees, not working files. Public
+          # remotes can lazily supply changed blobs after checkout drops credentials.
+          sparse-checkout: |
+            ${{ github.event.repository.visibility == 'public' && 'scripts/ci' || '' }}
+            ${{ github.event.repository.visibility == 'public' && '.github/actions/merge-coverage' || '' }}
           # Include the PR base parent for changed-line coverage in one fetch.
           fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
 
@@ -996,6 +1023,7 @@ jobs:
         with:
           directory: web-ui
           key-prefix: webui
+          save-cache: 'false'
 
       - name: Build frontend
         run: npm run build
@@ -1027,6 +1055,7 @@ jobs:
         with:
           directory: web-ui
           key-prefix: webui
+          save-cache: 'false'
 
       - name: Run suite (fail-closed gate)
         uses: $/.github/actions/vitest-suite
@@ -1114,12 +1143,16 @@ jobs:
       - uses: $/.github/actions/install-deps
         with:
           key-prefix: root
+          save-cache: &pi_without_quality >-
+            ${{ needs.changes.outputs.full != 'true' && needs.changes.outputs.backend != 'true' &&
+                needs.changes.outputs.webui != 'true' && needs.changes.outputs.host != 'true' && needs.changes.outputs.ide != 'true' }}
 
       - name: Reuse locked Pi prompt downloads
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/pi-prompt-npm/_cacache
           key: ${{ runner.os }}-${{ runner.arch }}-pi-prompt-npm-${{ hashFiles('preseed/agents/pi/package-lock.json') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-pi-prompt-npm-
 
       # Test upstream Codex behavior on a fresh install of the exact lock.
       - name: Install pristine lock-matched Pi dependencies
@@ -1248,6 +1281,7 @@ jobs:
       - uses: $/.github/actions/install-deps
         with:
           key-prefix: root
+          save-cache: 'false'
 
       - name: Prepare locked Pi Web artifacts
         id: prepare
@@ -1312,6 +1346,7 @@ jobs:
         with:
           directory: web-ui
           key-prefix: webui
+          save-cache: *pi_without_quality
 
       - name: Verify SYSTEM rows and Vibe composer controls in Chromium
         if: matrix.lane == 'services' && needs.changes.outputs.full != 'true' && needs.changes.outputs.backend != 'true'
@@ -1454,17 +1489,20 @@ jobs:
         # wrangler-static-assets.test.js imports 'wrangler' from the ROOT
         # node_modules (module lookup walks up from host/__tests__).
         with:
-          key-prefix: root
+          key-prefix: host-root
+          save-cache: ${{ matrix.slug == 'shard-1' }}
 
       - uses: $/.github/actions/install-deps
         with:
           directory: host
           key-prefix: host
+          save-cache: ${{ matrix.slug == 'shard-1' }}
 
       - uses: $/.github/actions/install-deps
         with:
           directory: preseed/agents/pi
           key-prefix: host-pi-inference
+          save-cache: ${{ matrix.slug == 'shard-1' }}
           ignore-scripts: 'true'
 
       - name: Qualify Hermes built-in SQLite
@@ -1583,13 +1621,18 @@ jobs:
           # Derive setup from assigned files, not shard numbers that drift with the inventory.
           if grep -Ex 'host/__tests__/(graphify-mcp-lazy|memory-capture-pipeline|query-graph)\.test\.js' "$RUNNER_TEMP/host-tests.txt"; then
             echo 'graphify=true' >> "$GITHUB_OUTPUT"
+            # One writer follows its test across shard rebalances.
+            if grep -Fxq 'host/__tests__/graphify-mcp-lazy.test.js' "$RUNNER_TEMP/host-tests.txt"; then
+              echo 'graphify-writer=true' >> "$GITHUB_OUTPUT"
+            fi
           elif [[ $? != 1 ]]; then
             exit 1
           fi
 
       - name: Reuse Graphify package downloads
+        id: graphify-cache
         if: steps.host-selection.outputs.graphify == 'true'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/graphify-pip
           key: ${{ runner.os }}-${{ runner.arch }}-graphify-pip-${{ hashFiles('host/__fixtures__/graphify-compatibility.json') }}
@@ -1678,6 +1721,13 @@ jobs:
           if [[ "$SANDBOX_APT_CACHE_WRITE" == 1 && -d "$SANDBOX_APT_CACHE_DIR/dists" ]]; then
             echo 'cache-ready=true' >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Save Graphify downloads after verified installation
+        if: steps.host-selection.outputs.graphify-writer == 'true' && steps.graphify-cache.outputs.cache-hit != 'true' && steps.graphify-cache.outputs.cache-primary-key != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/graphify-pip
+          key: ${{ steps.graphify-cache.outputs.cache-primary-key }}
 
       - name: Save signed Ubuntu sandbox package repository
         if: steps.sandbox-setup.outputs.cache-ready == 'true'
@@ -1800,30 +1850,20 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ steps.node-pin.outputs.version }}
+      - name: Cache chrome-sdk archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/chrome-sdk-archive
+          key: ${{ runner.os }}-${{ runner.arch }}-chrome-sdk-${{ hashFiles('preseed/npm-tools/package-lock.json') }}
+
       - name: Prepare the exact locked Chrome SDK without lifecycle scripts
+        env:
+          CI_ARCHIVE_DIR: ${{ runner.temp }}/chrome-sdk-archive
         run: |
           set -euo pipefail
-          version=$(node --input-type=module - <<'NODE'
-          import fs from 'node:fs';
-          const version = JSON.parse(fs.readFileSync('preseed/npm-tools/package.json', 'utf8')).dependencies['chrome-devtools-mcp'];
-          if (!/^\d+\.\d+\.\d+$/.test(version)) throw Error('Chrome SDK must have an exact stable pin');
-          console.log(version);
-          NODE
-          )
-          npm pack --ignore-scripts --json --pack-destination "$RUNNER_TEMP" "chrome-devtools-mcp@${version}" > "$RUNNER_TEMP/chrome-sdk-pack.json"
-          node --input-type=module - <<'NODE'
-          import fs from 'node:fs';
-          import { createHash } from 'node:crypto';
-          import { join } from 'node:path';
-          const version = JSON.parse(fs.readFileSync('preseed/npm-tools/package.json', 'utf8')).dependencies['chrome-devtools-mcp'];
-          const locked = JSON.parse(fs.readFileSync('preseed/npm-tools/package-lock.json', 'utf8')).packages['node_modules/chrome-devtools-mcp'];
-          if (locked.version !== version) throw Error('Chrome SDK pin and lock disagree');
-          const archive = fs.readFileSync(join(process.env.RUNNER_TEMP, `chrome-devtools-mcp-${version}.tgz`));
-          const integrity = 'sha512-' + createHash('sha512').update(archive).digest('base64');
-          if (integrity !== locked.integrity) throw Error('Chrome SDK archive integrity mismatch');
-          NODE
+          python3 scripts/ci/verified_archive.py chrome-devtools-mcp
           mkdir "$RUNNER_TEMP/chrome-sdk"
-          tar -xzf "$RUNNER_TEMP/chrome-devtools-mcp-${version}.tgz" -C "$RUNNER_TEMP/chrome-sdk"
+          tar -xzf "$CI_ARCHIVE_DIR/chrome-devtools-mcp.tgz" -C "$RUNNER_TEMP/chrome-sdk"
       - name: Verify real SDK page defaults with test-only Chromium
         run: |
           set -euo pipefail
@@ -1940,7 +1980,15 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Cache impeccable-source archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/impeccable-source
+          key: ${{ runner.os }}-${{ runner.arch }}-impeccable-source-${{ hashFiles('scripts/ci/impeccable-engine-source.py') }}
+
       - name: Verify the pinned patched engine source
+        env:
+          CI_ARCHIVE_DIR: ${{ runner.temp }}/impeccable-source
         timeout-minutes: 1
         run: python3 scripts/ci/impeccable-engine-source.py
 
@@ -1957,7 +2005,15 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Cache rclone-source archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/rclone-source
+          key: ${{ runner.os }}-${{ runner.arch }}-rclone-source-${{ hashFiles('scripts/ci/rclone-bookkeeping-source.py') }}
+
       - name: Verify the pinned patch source and completion behavior
+        env:
+          CI_ARCHIVE_DIR: ${{ runner.temp }}/rclone-source
         run: python3 scripts/ci/rclone-bookkeeping-source.py
 
   summary:
@@ -1997,6 +2053,14 @@ jobs:
         if: always()
         with:
           persist-credentials: false
+          # Keep every suite root from scripts/ci/suites.mjs intact. Cone mode
+          # also includes root files such as vitest.node-suite.mjs.
+          sparse-checkout: |
+            scripts/ci
+            src
+            web-ui/src/__tests__
+            landing/src
+            openvscode
 
       - name: Aggregate lane results
         env:

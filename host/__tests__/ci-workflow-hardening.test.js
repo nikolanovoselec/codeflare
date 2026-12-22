@@ -818,8 +818,8 @@ describe('shared CI components', () => {
     const steps = fuzz.jobs.fuzz.steps;
     const installs = steps.filter((candidate) => candidate.uses === '$/.github/actions/install-deps');
     assert.deepEqual(installs.map((candidate) => candidate.with), [
-      { directory: '.', 'key-prefix': 'fuzz-root' },
-      { directory: 'web-ui', 'key-prefix': 'fuzz-web-ui' },
+      { directory: '.', 'key-prefix': 'root', 'save-cache': 'false' },
+      { directory: 'web-ui', 'key-prefix': 'webui', 'save-cache': 'false' },
       { directory: 'host', 'key-prefix': 'fuzz-host' },
     ]);
     for (const [directory, suite] of [

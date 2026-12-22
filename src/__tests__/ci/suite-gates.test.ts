@@ -235,7 +235,12 @@ describe('REQ-OPS-003 AC6: Browser IDE extension suite ownership', () => {
         },
       },
       {
+        uses: expect.stringMatching(/^actions\/cache@[0-9a-f]{40}$/),
+        with: { path: '${{ runner.temp }}/impeccable-source', key: expect.stringContaining('impeccable-source-') },
+      },
+      {
         name: 'Verify the pinned patched engine source',
+        env: { CI_ARCHIVE_DIR: '${{ runner.temp }}/impeccable-source' },
         'timeout-minutes': 1,
         run: 'python3 scripts/ci/impeccable-engine-source.py',
       },
@@ -326,7 +331,7 @@ describe('REQ-OPS-003 AC6: Browser IDE extension suite ownership', () => {
     };
     const cache = action.runs.steps.find((step) => step.id === 'cache');
     const npmInstall = action.runs.steps.find((step) => step.if === "steps.cache.outputs.cache-hit != 'true'");
-    expect(cache?.uses).toMatch(/^actions\/cache@/);
+    expect(cache?.uses).toMatch(/^actions\/cache\/restore@/);
     expect(cache?.with?.path).toBe('${{ inputs.directory }}/node_modules');
     expect(npmInstall?.run).toBeTypeOf('string');
 

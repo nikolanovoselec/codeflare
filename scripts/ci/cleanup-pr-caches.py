@@ -13,12 +13,21 @@ REPO = 'repos/' + os.environ['GITHUB_REPOSITORY']
 PI = 'preseed/agents/pi/package-lock.json'
 INPUTS = {
     'root': ('package-lock.json',),
+    'fuzz-root': ('package-lock.json',),
+    'fuzz-web-ui': ('web-ui/package-lock.json',),
+    'fuzz-host': ('host/package-lock.json',),
+    'audit-yaml': ('package-lock.json',),
+    'chrome-sdk': ('preseed/npm-tools/package-lock.json',),
+    'impeccable-source': ('scripts/ci/impeccable-engine-source.py',),
+    'rclone-source': ('scripts/ci/rclone-bookkeeping-source.py',),
+    'host-root': ('package-lock.json',),
     'workflow-audit': ('package-lock.json',),
     'webui': ('web-ui/package-lock.json',),
     'host': ('host/package-lock.json',),
     'host-pi-inference': (PI,),
     'pi-prompt-npm': (PI,),
-    'pi-web-npm': ('image/pi-web/package-lock.json', PI),
+    # hashFiles consumes the two explicit paths in the action's argument order.
+    'pi-web-npm': (PI, 'image/pi-web/package-lock.json'),
     'landing': ('landing/package-lock.json',),
     'browser-ide': ('openvscode/agent-sidebar/package-lock.json',),
     'graphify-pip': ('host/__fixtures__/graphify-compatibility.json',),
@@ -26,10 +35,9 @@ INPUTS = {
 
 
 @cache
-def input_digest(branch, path):
-    data = subprocess.check_output(['gh', 'api', '-H', 'Accept: application/vnd.github.raw+json',
+def branch_input(branch, path):
+    return subprocess.check_output(['gh', 'api', '-H', 'Accept: application/vnd.github.raw+json',
                                     f'{REPO}/contents/{path}?ref={branch}'])
-    return sha256(data).digest()
 
 
 def obsolete_ids(pages):
@@ -48,10 +56,14 @@ def obsolete_ids(pages):
                 continue
             branch, key = ref.removeprefix('refs/heads/'), item['key']
             dep = re.fullmatch(r'([A-Za-z0-9]+-[A-Za-z0-9]+)-([a-z-]+)-([0-9a-f]{64})', key)
+            tool = re.fullmatch(r'([A-Za-z0-9]+-[A-Za-z0-9]+)-(zizmor-|actionlint-|rclone-v)(\d+\.\d+\.\d+-[0-9a-f]{64})', key)
             dated = re.fullmatch(r'(trivy-db-v2)-(\d{4}-\d{2}-\d{2})', key) or re.fullmatch(
                 r'(host-sandbox-apt-v2-[a-z0-9]+-[a-z0-9]+-[0-9.]+)-(\d{4}-W\d{2})', key)
             if dep and dep[2] in INPUTS:
                 versions[branch, dep[1], dep[2]][dep[3]].add(identity)
+            elif tool:
+                family = tool[2].split('-')[0]
+                versions[branch, tool[1], family][tool[3]].add(identity)
             elif dated:
                 versions[branch, dated[1], None][dated[2]].add(identity)
 
@@ -65,8 +77,12 @@ def obsolete_ids(pages):
             continue
         # A rerun of an older SHA can produce the newest cache. Match hashFiles
         # against the branch inputs, and retain everything if no version matches.
-        if family:
-            current = sha256(b''.join(input_digest(branch, path) for path in INPUTS[family])).hexdigest()
+        if family in INPUTS:
+            digests = (sha256(branch_input(branch, path)).digest() for path in INPUTS[family])
+            current = sha256(b''.join(digests)).hexdigest()
+        elif family:
+            pin = json.loads(branch_input(branch, '.github/workflow-tool-pins.json'))[family]
+            current = f"{pin['version']}-{pin['sha256']}"
         else:
             current = max(entries)  # ISO day or week, within one branch and tool/platform
         if current in entries:
