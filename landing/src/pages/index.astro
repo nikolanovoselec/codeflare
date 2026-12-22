@@ -33,7 +33,6 @@ import Memory from '../components/Memory.astro';
 import Workspace from '../components/Workspace.astro';
 import Delivery from '../components/Delivery.astro';
 import Evaluation from '../components/Evaluation.astro';
-import ExecutionReel from '../components/ExecutionReel.astro';
 import ContactForm from '../components/ContactForm.astro';
 import Footer from '../components/Footer.astro';
 import {
@@ -43,7 +42,7 @@ import {
   LEGACY,
   SECURITY,
   EGRESS,
-  EXECUTION,
+  OPERATIONS,
   BROWSER,
   PLATFORM,
   CONTEXT,
@@ -117,12 +116,13 @@ const mcpRows = MCP.portal.rows.map((row) => ({
     <Evaluation />
     <Memory />
 
-    <!-- Execution overview: two Hero-scale shared terminal simulations of
-         software delivery and infrastructure work performed in Codeflare. The
-         existing detailed sections below remain the evidence for each part. -->
-    <Section id={EXECUTION.id}>
-      <SectionHead kicker={SECTION_KICKERS.execution} title={EXECUTION.title} lead={EXECUTION.lead} />
-      <ExecutionReel />
+    <Section id={OPERATIONS.id}>
+      <div class="split-band">
+        <SectionHead kicker={SECTION_KICKERS.operations} title={OPERATIONS.title} lead={OPERATIONS.lead} />
+        <Terminal variant="proof-terminal" title={OPERATIONS.terminal.title} foot={OPERATIONS.terminal.foot}>
+          <Transcript lines={OPERATIONS.terminal.lines} animate="cursor" />
+        </Terminal>
+      </div>
     </Section>
 
     <Section id={SECURITY.id} alt>
@@ -176,19 +176,11 @@ const mcpRows = MCP.portal.rows.map((row) => ({
       </div>
     </Section>
 
-    <!-- Context: the open web, rendered clean, never trusted. One real fetch from
-         the spine run, then the same throwaway browser DRIVES an e2e (substation). -->
     <Section id={CONTEXT.id}>
       <div class="split-band">
         <SectionHead kicker={SECTION_KICKERS.context} title={CONTEXT.title} lead={CONTEXT.lead} />
         <Terminal variant="proof-terminal" title={CONTEXT.terminal.title} foot={CONTEXT.terminal.foot}>
           <Transcript lines={CONTEXT.terminal.lines} animate="cursor" />
-        </Terminal>
-      </div>
-      <div class="split-band">
-        <SectionHead substation kicker={CONTEXT.e2e.tag} title={CONTEXT.e2e.heading} lead={CONTEXT.e2e.lead} />
-        <Terminal variant="proof-terminal" title={CONTEXT.e2e.terminal.title} foot={CONTEXT.e2e.terminal.foot}>
-          <Transcript lines={CONTEXT.e2e.terminal.lines} animate="cursor" />
         </Terminal>
       </div>
     </Section>
@@ -207,8 +199,8 @@ const mcpRows = MCP.portal.rows.map((row) => ({
     <Section id={COST.id}>
       <SectionHead kicker={SECTION_KICKERS.cost} title={COST.title} lead={COST.lead} />
       <LedgerTable />
-      <FeatureGrid cards={COST.cards} cols={3} />
       <SectionHead substation kicker={TENANCY.tag} title={TENANCY.title} leadHtml={TENANCY.lead} />
+      <FeatureGrid cards={COST.cards} cols={3} />
     </Section>
 
     <!-- Platform: the payoff band, after the governance sections so capability

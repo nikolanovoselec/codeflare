@@ -1,21 +1,17 @@
-/** Both examples are readable without scripting. On wide screens Execution
- * shows both runs; Pipeline always switches views of the same review. */
+/** Pipeline shows both views without scripting. */
 export function enhanceProofViews(nav: HTMLElement): void {
   const doc = nav.ownerDocument;
   const win = doc.defaultView!;
   const buttons = Array.from(nav.querySelectorAll('button'));
   const panels = buttons.map(button => doc.getElementById(button.getAttribute('aria-controls')!)!);
-  const narrow = nav.dataset.proofViews === 'narrow' ? win.matchMedia('(max-width: 825px)') : null;
   let current = 0;
 
   function render() {
-    nav.hidden = narrow !== null && !narrow.matches;
+    nav.hidden = false;
     panels.forEach((panel, index) => {
       const selected = index === current;
       buttons[index].setAttribute('aria-pressed', String(selected));
-      const wasHidden = panel.hidden;
-      panel.hidden = !nav.hidden && !selected;
-      if (wasHidden && !panel.hidden) panel.dispatchEvent(new win.Event('proof-visible', { bubbles: true }));
+      panel.hidden = !selected;
     });
   }
 
@@ -38,7 +34,6 @@ export function enhanceProofViews(nav: HTMLElement): void {
     render();
     buttons[current].focus();
   });
-  narrow?.addEventListener('change', render);
   win.addEventListener('hashchange', followLink);
   followLink();
 }

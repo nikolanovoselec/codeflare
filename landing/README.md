@@ -22,7 +22,7 @@ The landing package is a prerendered Astro application. The Worker serves its ou
 
 ### Delivery walkthrough
 
-Workspace follows the hero. Browser IDE sits between Code Mode and Tasks & Graphs. It shows the editor directly, without photo zoom or appearance wipes. The delivery graph, Eval, Memory, Execution and Security follow. The four-terminal recap is retired.
+Workspace follows the hero. Its tabs are Vibe Mode, Code Mode, Anatomy, Tasks & Graphs, Dashboard, Mobile and Browser IDE. The editor has no photo zoom or appearance wipes. The delivery graph, Eval, Memory, Infrastructure Operations and Security follow. The four-terminal recap is retired.
 
 Pipeline shows six review results and a second view of the same PR during review. Select Agent activity to follow the three remaining reviewers. The results and live counters share one terminal. Both views stay readable without scripting.
 
@@ -34,11 +34,7 @@ Workspace images are styled reconstructions using Enterprise Integration capture
 
 Astro generates smaller WebP variants at build time. Keep `sizes` aligned with the gallery widths so the browser can choose by display density. Full-resolution links and zoom use the original capture. The Worker caches fingerprinted `/landing/_astro/` files for one year; changed images get new URLs. Only the visible group loads its blue layer automatically, and only with motion enabled. Selecting Blue in Anatomy also loads that image on demand.
 
-The gallery never advances on its own. Paired stills demonstrate coral and blue appearances with a diagonal wipe. Vibe, Anatomy and Dashboard text change from JetBrains Mono to Atkinson Hyperlegible. The terminal stays in JetBrains Mono. At capture size, use 14px JetBrains Mono and 15.5px Atkinson Hyperlegible for matching lowercase heights. Keep 23px line spacing in chat and terminal text, with identical line breaks across themes. Use regular white text on deep blue and black text on coral. Mobile groups Chat, Tasks and Storage Browser. On narrow screens, choose a screenshot by name or swipe between them. Without scripting each image links directly to the full capture.
-
-### Execution proof composition
-
-The typed `EXECUTION` model supplies software-delivery and infrastructure sequences; `Transcript.astro` renders shared terminal chrome and authored events, with proof links styled by the shared global stylesheet. Progressive motion restores a fitted prefix, stages one pending row, types that row, then appends events in order without changing frame geometry; reduced motion shows the resolved viewport. These source contracts do not complete the separate manual/deployed checks retained in REQ-LANDING-012/013/014. <!-- @impl: landing/src/content/site.ts::EXECUTION --> <!-- @impl: landing/src/components/Transcript.astro::transcript-feed --> <!-- @impl: landing/src/styles/global.css::terminal-inline-link -->
+The gallery never advances on its own. Paired stills demonstrate coral and blue appearances with a diagonal wipe. Vibe, Anatomy and Dashboard text change from JetBrains Mono to Atkinson Hyperlegible. The terminal stays in JetBrains Mono. At capture size, use 14px JetBrains Mono and 15.5px Atkinson Hyperlegible for matching lowercase heights. Keep 23px line spacing in chat and terminal text, with identical line breaks across themes. Use regular white text on deep blue and black text on coral. Mobile groups Chat, Tasks and Storage Browser. A single diagonal crosses all three together and returns every ten seconds. Each opens separately in its dominant theme. On narrow screens, choose a screenshot by name or swipe between them. Without scripting each image links directly to the full capture.
 
 ### Browser logic
 
@@ -87,9 +83,11 @@ Use existing approved targets and content. Protected access, authentication, del
 
 ### Landing responsive navigation acceptance
 
-For [REQ-LANDING-001](../sdd/spec/landing.md#req-landing-001-public-landing-content-and-interaction) AC2–AC5, inspect mobile, tablet and desktop breakpoints with normal motion, reduced motion and JavaScript disabled. Trigger terminal proofs, capability text, orchestration, reveals and flare; complete resting content must remain present without JavaScript and readable under reduced motion. At 900px and above, confirm the Delivery, Workspace, Eval, Memory, and Security header links are visible and keyboard-operable. Below 900px, confirm those shortcuts are hidden, their sections are still present, and Sign in remains visible. Keyboard-traverse the controls shown at each width; check destinations and unintended clipping or overlap. Do not submit contact or authenticate without separate approval.
+For [REQ-LANDING-001](../sdd/spec/landing.md#req-landing-001-public-landing-content-and-interaction) AC2–AC5, inspect mobile, tablet and desktop breakpoints with normal motion, reduced motion and JavaScript disabled. Trigger terminal proofs, capability text, orchestration, reveals and flare; complete resting content must remain present without JavaScript and readable under reduced motion. At 900px and above, confirm the Delivery, Workspace, Eval, Memory, and Security header links are visible and keyboard-operable. Below 900px, confirm those shortcuts are hidden, their sections are still present, and Sign in remains visible. Check that the header square wipes diagonally from coral to blue and back without shifting the wordmark or changing the link target. Hover or tab to the lowercase wordmark. Its letters shuffle once and settle from left to right. With reduced motion, check that the wordmark stays still and the square stays coral. Keyboard-traverse the controls shown at each width; check destinations and unintended clipping or overlap. Do not submit contact or authenticate without separate approval.
 
-For REQ-LANDING-005 AC7, compare both heroes at phone, tablet and desktop widths, including 850px and 851px. Switch with Home and End on the progress line, then watch a timed change. The vertical word reels must share a starting column and baseline. The headings, descriptions, links, terminal edges and captions must stay in place even when one product needs an extra line. Repeat manual selection with reduced motion.
+Compare each `~/` label with its section start and title. Check that the tenancy introduction follows the ledger and precedes Environment, Inference and Agent tools.
+
+For REQ-LANDING-005 AC7, compare both heroes at phone, tablet and desktop widths, including 850px and 851px. Switch with Home and End on the progress line, then watch a timed change. Compare the first visible letters of “The agentic” and “Your” to the left edges of their headings. Both lines must start flush left and share a baseline. Each rotating word should immediately follow its own prefix. The headings, descriptions, links, terminal edges and captions must stay in place even when one product needs an extra line. Repeat manual selection with reduced motion.
 
 For AC8, select all seven workspace views by keyboard and swipe in both directions. In Anatomy, check Auto, Coral and Blue. Enlarge each set, including with reduced motion. Verify 13 coral and 12 blue labels on the same collapsed interface without notifications. Check “Chat & History” and “File Browser”, with the latter guide entering from the right.
 
@@ -103,23 +101,9 @@ For REQ-LANDING-003 AC7, inspect the served document head. Verify `theme-color` 
 
 For REQ-LANDING-004 AC3, use a browser supporting cross-document view transitions on an approved same-origin landing/login pair. Follow sign-in and return as full-page navigations; inspect both documents for the opt-in. Pass only if both opt in and navigation neither flashes an unstyled/light page nor hides required content. Reduced motion must retain static readability. Unsupported browsers or cross-origin provider redirects need no invented animation; protected login requires separate approval.
 
-### Execution reel layout acceptance
+### Infrastructure Operations acceptance
 
-For REQ-LANDING-010 AC3, inspect Hero and Execution reel at landing breakpoints. Pass only if widths above 825px show the terminals side by side and narrower screens select either run by touch or keyboard. Verify that switching runs and resizing preserves the selected run. Without JavaScript, the narrow layout stacks both runs. Compare rendered bounds and readability, not CSS class names. This is simulation presentation, not actual software/infrastructure execution.
-
-### Execution reel reduced-motion acceptance
-
-For REQ-LANDING-012 AC1/AC2, enable reduced motion before loading, scroll the reel into view and observe both terminals (select each on narrow screens) through the enhancement interval. Pass only if neither animates and both populated resolved event viewports remain visible/readable. Repeat without JavaScript to check intrinsic resolved sizing. Script-constructed feeds do not establish rendered readability; this procedure alone cannot change Partial status.
-
-### Execution reel capture acceptance
-
-For REQ-LANDING-013 AC1–AC3, inspect the Integration reel at a wide aspect, then reload and re-enter its viewport under identical conditions. Observe first, transition and final states in both sequences. Pass only if the frame is self-contained/readable, all three states are meaningful and content/order/typed activity repeat deterministically. Hero shuffle is not Execution sequencing. GIF encoding and asset replacement still require reviewed implementation, green CI, Integration deployment and visual approval; this inspection performs and authorizes none of them.
-
-### Execution reel responsive acceptance
-
-For REQ-LANDING-014 AC1–AC7, observe normal-motion typing at mobile/tablet widths, resize during progression and inspect desktop containment. Hero and both Execution outer heights must remain equal at mobile/tablet without page shifts. Retained rows must stay clipped with contiguous rhythm; newly typed wrapped rows, including prompts, must remain visible without changing frame height.
-
-At opening, compare authored context with the largest fully fitting prefix plus one staged empty row. Every omitted context row must type in order before authored events. Compare all 40 approved rows, including continuations, with `EXECUTION`. Pass only if every outcome holds without horizontal overflow. Repeat reduced-motion/no-JavaScript for complete intrinsic resolved viewports. Never manually scroll the scripted terminal. If context plus staging cannot fit, record failure rather than weaken the contract.
+For REQ-LANDING-010, check the single five-line example between Memory and Security. On desktop the terminal sits beside the copy. On phones it follows the copy. The last line types on entry. With reduced motion or no JavaScript the full rescan result stays readable. Check that Context retains only the web-reading example.
 
 ### Landing sign-in accessibility acceptance
 

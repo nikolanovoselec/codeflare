@@ -6,6 +6,16 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-22
 
+- REQ-LANDING-001 AC8 and REQ-LANDING-007 AC1: Show Code before Anatomy and Browser IDE last. Sweep one diagonal across the three phone screenshots while preserving individual zoom.
+
+- REQ-LANDING-001 AC3: Align section headings and introduce tenancy between the ledger and cost categories.
+
+- REQ-LANDING-001 AC11 and REQ-LANDING-010: Replace the two Execution demos with a compact Infrastructure Operations rollout after Memory. Keep web reading in Context and drop the second browser demo. Retire the paired reel contracts REQ-LANDING-011 through REQ-LANDING-015.
+
+- REQ-LANDING-005 AC7: Align both hero taglines by the first visible letter, not the start of the rotating word.
+
+- REQ-LANDING-001 AC5: Give the header square a diagonal coral and blue wipe. Shuffle the lowercase wordmark once on hover or focus. Keep both still under reduced motion.
+
 - REQ-LANDING-001 AC8: Replace the standalone Validator screenshot with Anatomy after Vibe Mode. Show complementary coral and blue labels with manual selection and enlargement.
 
 - REQ-LANDING-001 AC8: Match the Code Mode framing to Vibe Mode in both themes, including toolbar and prompt positions.

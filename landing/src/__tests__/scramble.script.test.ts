@@ -225,6 +225,41 @@ describe('scramble.ts (REQ-LANDING-001)', () => {
     expect(liveDeviated).toBe(true); // the overlay actually animated
   });
 
+  it('shuffles the lowercase wordmark once on hover or keyboard focus', async () => {
+    document.body.innerHTML = '<a href="#top" aria-label="codeflare"><span data-wordmark>codeflare</span></a>';
+    mockMatchMedia(false);
+    await import('../scripts/scramble');
+    const link = document.querySelector('a')!;
+    const label = link.querySelector('[data-wordmark]')!;
+    const visible = () => (label.querySelector('.scramble-word') ?? label).textContent!;
+    vi.advanceTimersByTime(4_000);
+    expect(visible()).toBe('codeflare');
+    for (const trigger of [() => link.dispatchEvent(new Event('mouseenter')), () => link.focus()]) {
+      trigger();
+      vi.advanceTimersByTime(50);
+      expect(visible()).not.toBe('codeflare');
+      expect([...visible()].sort()).toEqual([...'codeflare'].sort());
+      expect(link.getAttribute('aria-label')).toBe('codeflare');
+      vi.advanceTimersByTime(250);
+      expect(visible().startsWith('code')).toBe(true);
+      vi.advanceTimersByTime(300);
+      expect(visible()).toBe('codeflare');
+      vi.advanceTimersByTime(4_000);
+      expect(visible()).toBe('codeflare');
+    }
+  });
+
+  it('keeps the wordmark still under reduced motion', async () => {
+    document.body.innerHTML = '<a href="#top"><span data-wordmark>codeflare</span></a>';
+    mockMatchMedia(true);
+    await import('../scripts/scramble');
+    const link = document.querySelector('a')!;
+    link.focus();
+    link.dispatchEvent(new Event('mouseenter'));
+    vi.advanceTimersByTime(100);
+    expect(link.textContent).toBe('codeflare');
+  });
+
   it('REQ-LANDING-006: the hover-decode CTA hands its chrome to an out-of-flow shell that shrink-wraps the churn while an in-flow ghost holds the layout box', async () => {
     const el = document.createElement('a');
     el.className = 'btn btn-ghost btn-sm';

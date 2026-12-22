@@ -167,7 +167,7 @@ svg {
 
 .section-head {
   max-width: 44rem;
-  margin-bottom: var(--gap-copy-terminal);
+  margin-bottom: clamp(1.375rem, 2vw, 1.75rem);
 }
 
 /* Section / sub-section marker, in the page's own terminal language: a path tag
@@ -178,14 +178,14 @@ svg {
    from size. Content keeps its capitalised word ("Security") so the nav-pillar
    echo and tests hold; text-transform renders it lowercase. */
 .kicker {
-  display: inline-block;
+  display: block;
   font-family: var(--font-mono);
   font-size: var(--fs-mono-ui);
   font-weight: 500;
   letter-spacing: 0;
   text-transform: lowercase;
   color: var(--text-secondary);
-  margin-bottom: 1rem;
+  margin-bottom: 0.75rem;
 }
 
 .kicker::before {
@@ -271,7 +271,7 @@ svg {
   font-size: var(--fs-lead);
   color: var(--text-secondary);
   max-width: var(--measure);
-  margin-top: 1.1rem;
+  margin-top: 0.875rem;
 }
 
 /* --------------------------------------------------------------------------
@@ -368,13 +368,32 @@ svg {
   width: 0.7rem;
   height: 0.7rem;
   border-radius: 3px;
-  background: var(--flare-gradient);
+  background: var(--accent);
   box-shadow: 0 0 14px rgb(var(--accent-rgb) / 0.55);
   /* Optical alignment: "codeflare" is all-lowercase, so its visual mass (the
      x-height letters) sits below the cap height the flex box centres the mark on,
      making the wordmark read low against the mark. Nudge the mark down onto the
      lowercase optical centre (between the cap-height and x-height centres). */
   transform: translateY(0.8px);
+}
+
+/* Sweep a single diagonal edge across the square on the gallery's cadence. */
+@media (prefers-reduced-motion: no-preference) {
+  .brand-mark {
+    background: linear-gradient(61deg, #00baff 50%, var(--accent) 50%) 100% 0 / 300% 100% no-repeat;
+    animation: brand-wipe 10s cubic-bezier(.52, .01, .3, 1) infinite;
+  }
+}
+
+@keyframes brand-wipe {
+  0%, 24%, 89%, 100% {
+    background-position: 100% 0;
+    box-shadow: 0 0 14px rgb(var(--accent-rgb) / 0.55);
+  }
+  37%, 75% {
+    background-position: 0 0;
+    box-shadow: 0 0 14px rgb(0 186 255 / 0.55);
+  }
 }
 
 .nav-links {
@@ -421,6 +440,7 @@ svg {
   color: var(--text-primary);
 }
 
+.brand .scramble-word,
 .nav-signin--matrix .scramble-word {
   background: none;
   -webkit-text-fill-color: var(--text-primary);
@@ -573,9 +593,6 @@ svg {
   & .hero-copy { grid-row: 1 / 5; }
   & .hero-terminal { grid-row: 6 / -1; }
   & .hero-spine { align-self: start; }
-
-  /* Reserve the width of “The agentic” so “Your” ends at the same reel. */
-  & .hero-kicker-static:first-child { min-width: 8.6em; text-align: right; }
 
   @media (min-width: 851px) {
     grid-template-rows: 1fr auto auto 1fr;
@@ -792,186 +809,16 @@ svg {
   }
 }
 
-/* Split band: a copy column beside a proof terminal, so a narrow-content terminal
-   fills its half instead of stretching full-width with a dead right gutter. Single
-   column on mobile (copy above the terminal); side by side from 820px. Stacked bands
-   are separated by their own vertical gap. */
-/* Desktop (>=820px): a copy column beside its proof terminal so a narrow terminal fills
-   its half instead of a dead right gutter (column-gap is the gutter; the row-gap value is
-   inert with a single row). Below 820px the band collapses to one column and switches to
-   PLAIN BLOCK FLOW (the max-width rule further down) so the copy block's own margin-bottom
-   is the copy->terminal gap and margin-collapses with the terminal margin, exactly like
-   every full-width section. A grid item can't margin-collapse, so keeping the grid on
-   mobile stacked the terminal's top margin on top of the row-gap and doubled the gap
-   (28px -> 48px). */
-.split-band {
-  display: grid;
-  gap: var(--gap-copy-terminal) clamp(1.5rem, 4vw, 2.75rem);
-  align-items: center;
-}
-.split-band > .section-head {
-  margin-bottom: 0;
-}
-.split-band + .split-band {
-  margin-top: clamp(1.75rem, 4vw, 2.75rem);
-}
+/* Stacked sections use the shared heading gap. Beside a terminal, align
+   the path with the terminal top instead of centering the whole heading. */
 @media (min-width: 820px) {
   .split-band {
+    display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+    column-gap: clamp(1.5rem, 4vw, 2.75rem);
+    align-items: start;
   }
-}
-
-/* A substation sub-head that heads its own split band (context/automation under
-   context) must not also carry the full .substation top gap: the tight
-   .split-band + .split-band gap already spaces the bands, so the extra base
-   margin read as a section break between a category and its subcategory. Zero it
-   here so ~/context -> ~/context/automation sits as close as every other
-   category -> subcategory pair. */
-.split-band > .substation {
-  margin-top: 0;
-}
-
-/* Below the 820px side-by-side breakpoint, the split bands collapse to
-   one column. Drop the grid there and let them lay out as plain block flow, identical to
-   every full-width section: the copy block's own margin-bottom (the shared
-   --gap-copy-terminal) is the copy->terminal gap and margin-collapses with the terminal's
-   top margin. This is the fix for the doubled mobile/tablet gap — a grid item can't
-   margin-collapse, so on the grid the terminal's 20px margin stacked on the 28px row-gap
-   (=48px); block flow collapses them back to 28px, matching a plain section exactly.
-   Scoped to max-width so desktop (>=820px, the grid side-by-side) is untouched. */
-@media (max-width: 819.98px) {
-  .split-band {
-    display: block;
-  }
-  .split-band > .section-head {
-    margin-bottom: var(--gap-copy-terminal);
-  }
-}
-
-/* --------------------------------------------------------------------------
-   Execution overview (REQ-LANDING-010)
-
-   Both Hero-scale terminals render full resolved viewports for no-JS and
-   reduced-motion visitors. At mobile/tablet widths, normal-motion enhanced frames
-   share the rendered Hero height
-   and reveal only the context prefix that wholly fits before live events append.
-   -------------------------------------------------------------------------- */
-.execution-reel,
-.execution-stage,
-.execution-card,
-.execution-face {
-  min-width: 0;
-}
-
-.execution-reel {
-  --execution-frame-height: auto;
-}
-
-.execution-card {
-  display: grid;
-  gap: var(--gap);
-  align-items: stretch;
-}
-
-.execution-face {
-  display: flex;
-}
-
-.execution-terminal {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-}
-
-/* Under normal-motion enhancement on mobile and tablet, proof.ts replaces the
-   intrinsic `auto` value with the rendered Hero terminal height. Both Execution
-   frames therefore retain the same outer height as each other and the Hero terminal.
-   No-JS and reduced motion keep or restore `auto` intrinsic sizing. */
-@media (max-width: 1023.98px) {
-  .execution-terminal {
-    height: var(--execution-frame-height);
-  }
-}
-
-.execution-terminal-title {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text-muted);
-}
-
-/* Execution uses the shared Hero/proof terminal scale in paired half-width cards.
-   Long real command output wraps within each frame instead of scrolling sideways.
-   The hidden sizing layer provides intrinsic desktop, no-JS, and reduced-motion
-   sizing; normal-motion mobile/tablet frames use the Hero height written by proof.ts. */
-.execution-terminal .terminal-body {
-  position: relative;
-  display: grid;
-  grid-template-rows: minmax(0, 1fr);
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.execution-terminal .transcript-feed,
-.execution-terminal .transcript-feed-size {
-  grid-area: 1 / 1;
-  min-width: 0;
-}
-
-.execution-terminal .transcript-feed-size {
-  display: grid;
-  visibility: hidden;
-  pointer-events: none;
-}
-
-.execution-terminal .transcript-feed-size-window {
-  display: none;
-  grid-area: 1 / 1;
-  flex-direction: column;
-  min-height: 0;
-}
-
-/* The resolved state sizes no-JS and reduced-motion markup. On desktop, the first
-   eight context rows establish the motion base; mobile/tablet enhancement uses the Hero
-   height and moves any context that cannot fit into the typed queue. */
-.execution-terminal .transcript-feed-size-window:last-child,
-.execution-terminal .terminal-body.is-feed-prepared .transcript-feed-size-window:first-child {
-  display: flex;
-}
-
-.execution-terminal .terminal-body.is-feed-prepared .transcript-feed-size-window:last-child:not(:first-child) {
-  display: none;
-}
-
-/* The live log stretches to the sizing track but cannot contribute to it.
-   Appended history scrolls inside the clipped viewport with ordinary contiguous
-   terminal line rhythm, so wrapping never grows the outer frame or creates gaps. */
-.execution-terminal .transcript-feed {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  overflow: hidden;
-  contain: size;
-  scroll-behavior: smooth;
-}
-
-.execution-terminal .transcript-feed > .t-line {
-  flex-shrink: 0;
-}
-
-.execution-terminal .t-line {
-  white-space: pre-wrap;
-  overflow-wrap: break-word;
-  padding-left: 2ch;
-  text-indent: -2ch;
-}
-
-@media (min-width: 826px) {
-  .execution-card {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+  .split-band > .section-head { margin-bottom: 0; }
 }
 
 /* --------------------------------------------------------------------------
@@ -986,9 +833,7 @@ svg {
 }
 
 /* The wide lower artifacts share the terminal chrome but take a lighter shadow
-   so they do not stack hero-grade depth down the page. The legacy + context
-   narrative terminals are now full-width lower artifacts too (no longer in a
-   half-width pair), so they join this group instead of the heavy base shadow. */
+   so they do not stack hero-grade depth down the page. */
 .gate,
 .review-board,
 .ledger,
@@ -1051,43 +896,6 @@ svg {
   white-space: pre;
 }
 
-.terminal-inline-link,
-.terminal-inline-link:visited,
-.terminal-inline-link:hover,
-.terminal-inline-link:active {
-  color: inherit;
-  text-decoration: none;
-}
-
-.terminal-inline-link:focus-visible {
-  outline: 1px solid currentColor;
-  outline-offset: 2px;
-}
-
-/* The complete semantic transcript stays visually hidden until its external PR
-   link receives keyboard focus. Reveal only that row inside the terminal so the
-   focus target is visible without duplicating the animated transcript. */
-.execution-terminal .transcript-feed-semantic:focus-within {
-  z-index: 3;
-  top: 1.15rem;
-  right: 1.25rem;
-  left: 1.25rem;
-  width: auto;
-  height: auto;
-  margin: 0;
-  padding: 0;
-  overflow: visible;
-  clip: auto;
-  clip-path: none;
-  white-space: pre-wrap;
-  list-style: none;
-  background: var(--bg-terminal);
-}
-
-.transcript-feed-semantic:focus-within > li:not(:focus-within) {
-  display: none;
-}
-
 /* Phone: the transcript wraps instead of scrolling sideways (the old overflow).
    A hanging indent keeps a wrapped continuation aligned under the line's text,
    past the leading glyph, and a slightly smaller mono fits more per line.
@@ -1127,8 +935,7 @@ svg {
   color: var(--text-primary);
 }
 
-.t-cmd,
-.t-feed-command {
+.t-cmd {
   color: var(--text-primary);
 }
 
@@ -2055,7 +1862,7 @@ svg {
   }
 }
 
-/* Ordinary proof-row loop (proof.ts): the top row of a non-feed [data-roll]
+/* Ordinary proof-row loop (proof.ts): the top row of a [data-roll]
    list slides out and re-enters at the bottom. The rolled child transitions;
    JS freezes that list's height during the cycle so nothing jumps. */
 [data-roll] > .roll-anim {
@@ -2074,40 +1881,9 @@ svg {
   transform: translateY(8px);
 }
 
-/* Scroll-anchoring opt-out. Ordinary proof lists reorder rows; Transcript feeds
-   scroll appended history inside a size-contained viewport. On a phone, the
-   browser could otherwise pick either moving subtree as its scroll anchor and
-   walk the whole page downward. Ordinary lists freeze their height during a
-   cycle, while feeds cannot resize their sizing track. */
+/* Reordering rows must not move the page scroll anchor. */
 [data-roll] {
   overflow-anchor: none;
-}
-
-/* A feed's completed line reserves its final wrapped height while the live copy
-   types in the same grid cell. This keeps narrow terminal and page geometry
-   stable without reserving empty rows. */
-.transcript-feed .is-feed-typing {
-  display: grid;
-}
-
-.transcript-feed .is-feed-typing > [data-feed-reserve],
-.transcript-feed .is-feed-typing > [data-feed-live] {
-  grid-area: 1 / 1;
-}
-
-/* A command row normally owns its prompt through .t-cmd::before. While the row
-   becomes an overlay grid, that pseudo-element would become a third grid item:
-   the prompt drops onto its own line, briefly enlarging the viewport and leaving
-   the typed command detached above it. The feed therefore renders the same prompt
-   as the first inline child of both overlaid layers; the row uses
-   .t-feed-command instead of .t-cmd until typing settles, so the ordinary
-   pseudo-prompt is never generated during this state. */
-.transcript-feed .t-feed-prompt {
-  color: var(--accent);
-}
-
-.transcript-feed [data-feed-reserve] {
-  visibility: hidden;
 }
 
 /* Once an artifact is rolling, its one-shot entrance keyframes must not replay
@@ -2300,11 +2076,7 @@ svg {
 }
 
 /* --------------------------------------------------------------------------
-   Proof terminals: the narrative legacy + context terminals. They sit full
-   width beneath a standard section head (not in a half-width pair) like every
-   other major artifact, so every section opens the same way (kicker + h2 +
-   lead, then the artifact). The wrapping keeps long transcript lines from
-   scrolling sideways at any width.
+   Wrap compact transcripts within their column on all screen sizes.
    -------------------------------------------------------------------------- */
 .proof-terminal .terminal-body {
   overflow-x: hidden;
@@ -2317,20 +2089,9 @@ svg {
   text-indent: -2ch;
 }
 
-/* A standalone narrative terminal under a section head gets the same top gap as
-   any first artifact, and successive ones (context: web fetch, then e2e) keep a
-   clear rhythm without a divider. */
-.proof-terminal {
-  margin-top: clamp(1.25rem, 3vw, 1.75rem);
-}
+:is(#workspace, #pipeline) .section-head { max-width: 49rem; }
+:is(#workspace, #pipeline) .lead { max-width: 68ch; }
 
-/* Select a different example without adding another section below it. */
-:is(#workspace, #pipeline, #execution) .section-head {
-  max-width: 49rem;
-  margin-bottom: 1.35rem;
-}
-:is(#workspace, #pipeline, #execution) .lead { max-width: 68ch; margin-top: 0.85rem; }
-:is(#workspace, #pipeline, #execution) .kicker { margin-bottom: 0.75rem; }
 .proof-choices:not([hidden]) {
   display: flex;
   flex-wrap: wrap;
@@ -2352,7 +2113,6 @@ svg {
   border-color: var(--accent);
 }
 .proof-choices button:focus-visible { outline-offset: 1px; }
-.execution-face[hidden] { display: none; }
 
 /* Results and live activity occupy the same PR frame. Each agent row has
    room for its longest command, even when the counters move below it. */
@@ -2390,8 +2150,6 @@ svg {
   .board-lane { grid-template-columns: 10rem 1fr auto; gap: 0.65rem; }
 }
 @media (max-width: 690px) {
-  :is(#workspace, #pipeline, #execution) .section-head { margin-bottom: 0.95rem; }
-  :is(#workspace, #pipeline, #execution) .lead { margin-top: 0.72rem; }
   .proof-choices:not([hidden]) { margin-bottom: 0.75rem; gap: 0 0.42rem; }
   .proof-choices button { font-size: 0.86rem; padding-inline: 0.25rem; }
   .review-board {
@@ -2662,8 +2420,7 @@ svg {
    cross component boundaries (a SectionHead substation following a Terminal /
    FeatureGrid / agent-chips), so they must be global, not scoped to a component.
    -------------------------------------------------------------------------- */
-/* Sub-content folded into the section above it (operations under security,
-   tenancy under cost, runs-everywhere under platform, trusted under proof):
+/* Sub-content folded into the section above it (tenancy under cost, runs-everywhere under platform, trusted under proof):
    separated by space alone, never a rule, so it reads as the same section
    continuing rather than a block walled off by a gray line. The shared section
    tint already groups it with the content above. */
@@ -2671,14 +2428,8 @@ svg {
   margin-top: clamp(3rem, 6vw, 5rem);
 }
 
-/* When a substation sub-head directly follows a terminal / grid / chips, the
-   full substation gap read as a section break and severed the section. Those
-   blocks are already self-contained boxes, so a tighter gap keeps the sub-head
-   reading as a continuation of the same section rather than a new one. */
-.terminal + .substation,
-.feature-grid + .substation,
-.agent-chips + .substation {
-  margin-top: clamp(1.75rem, 4vw, 2.75rem);
+.section-head.substation {
+  margin-top: clamp(2rem, 3vw, 2.75rem);
 }
 
 /* Sub-section head: the larger --fs-subhead (a decisive step above the 1rem card

@@ -1,15 +1,25 @@
 const duration = 10_000;
-const coral = 'polygon(0 0, -55% 0, 0 100%, 0 100%)';
-const blue = 'polygon(0 0, 100% 0, 155% 100%, 0 100%)';
-const easing = 'cubic-bezier(.52,.01,.3,1)';
-const wipe = [
-  { offset: 0, clipPath: coral },
-  { offset: 0.24, clipPath: coral, easing },
-  { offset: 0.37, clipPath: blue },
-  { offset: 0.75, clipPath: blue, easing },
-  { offset: 0.89, clipPath: coral },
-  { offset: 1, clipPath: coral },
-];
+const tilt = 0.55;
+
+// Draw the same edge in each image's coordinates. The pitch spans an image
+// and the gap to its neighbour, so resizing keeps the diagonal continuous.
+function wipe(index: number, count: number) {
+  const x = (fraction: number) => count === 1
+    ? `${fraction * 100}%`
+    : `calc(50% + ${fraction * count - index - 0.5} * var(--phone-pitch))`;
+  const edge = (top: number, bottom: number) => `polygon(0 0, ${x(top)} 0, ${x(bottom)} 100%, 0 100%)`;
+  const coral = edge(-tilt, 0);
+  const blue = edge(1, 1 + tilt);
+  const easing = count === 1 ? 'cubic-bezier(.52,.01,.3,1)' : 'linear';
+  return [
+    { offset: 0, clipPath: coral },
+    { offset: 0.24, clipPath: coral, easing },
+    { offset: 0.37, clipPath: blue },
+    { offset: 0.75, clipPath: blue, easing },
+    { offset: 0.89, clipPath: coral },
+    { offset: 1, clipPath: coral },
+  ];
+}
 
 /** Only the appearance changes. Load the active group together and start it on one frame. */
 function appearance(strip: HTMLElement, dialog: HTMLDialogElement) {
@@ -39,7 +49,8 @@ function appearance(strip: HTMLElement, dialog: HTMLDialogElement) {
     if (links[0]?.dataset.color) return;
     const layers = Array.from(links, layer);
     if (layers.every((image) => ready.has(image))) {
-      animations = layers.map((image) => image.animate(wipe, { duration, iterations: Infinity }));
+      animations = layers.map((image, index) =>
+        image.animate(wipe(index, layers.length), { duration, iterations: Infinity }));
     }
   }
 
@@ -53,7 +64,11 @@ function appearance(strip: HTMLElement, dialog: HTMLDialogElement) {
     // During a sweep enlarge the nearer hold, never a partially painted image.
     if (link.dataset.color === 'blue') return layer(link);
     const phase = Number(animations[0]?.currentTime ?? 0) % duration / duration;
-    return phase >= 0.305 && phase < 0.82
+    // A group sweeps linearly. Switch each phone when the edge crosses its centre.
+    const count = animations.length;
+    const index = count > 1 ? Array.from(link.parentElement!.children).indexOf(link) : 0;
+    const crossing = count > 1 ? ((index + 0.5) / count + tilt / 2) / (1 + tilt) : 0.5;
+    return phase >= 0.24 + 0.13 * crossing && phase < 0.89 - 0.14 * crossing
       ? link.querySelector<HTMLImageElement>('img[aria-hidden]')!
       : link.querySelector('img')!;
   }

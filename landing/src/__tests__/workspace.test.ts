@@ -10,7 +10,7 @@ beforeAll(async () => {
   html = await container.renderToString(Workspace);
 });
 
-const views = ['Vibe Mode', 'Anatomy', 'Code Mode', 'Browser IDE', 'Tasks & Graphs', 'Dashboard', 'Mobile'];
+const views = ['Vibe Mode', 'Code Mode', 'Anatomy', 'Tasks & Graphs', 'Dashboard', 'Mobile', 'Browser IDE'];
 const phones = ['Chat', 'Tasks', 'Storage Browser'];
 
 function gallery(narrow = false, reduced = false) {
@@ -93,15 +93,15 @@ describe('Workspace photography (REQ-LANDING-001)', () => {
         continue;
       }
       const links = Array.from(photo.querySelectorAll<HTMLAnchorElement>('a[aria-label]'));
-      expect(links).toHaveLength(i === 6 ? 3 : 1);
+      expect(links).toHaveLength(views[i] === 'Mobile' ? 3 : 1);
       for (const [j, link] of links.entries()) {
         expect(link.hidden).toBe(false);
-        expect(link.getAttribute('aria-label')).toContain(i === 6 ? phones[j] : views[i]);
+        expect(link.getAttribute('aria-label')).toContain(views[i] === 'Mobile' ? phones[j] : views[i]);
         const image = link.querySelector('img')!;
         expect(image.alt.length).toBeGreaterThan(20);
         expect(link.getAttribute('href')).toBe(image.getAttribute('src'));
         // A full-size capture must resolve three device pixels per layout pixel.
-        const [width, height] = i === 6 ? [412, 892] : [1280, 800];
+        const [width, height] = views[i] === 'Mobile' ? [412, 892] : [1280, 800];
         expect(image.width).toBeGreaterThanOrEqual(3 * width);
         expect(image.height).toBeGreaterThanOrEqual(3 * height);
         expect(image.width * height).toBe(image.height * width);
@@ -135,7 +135,6 @@ describe('Workspace photography (REQ-LANDING-001)', () => {
       expect(base.getAttribute('sizes')).toBe(alternate.getAttribute('sizes'));
       expect(link.href).toBe(base.src);
       swipe(-150);
-      if (i === 2) swipe(-150); // The editor is not a photograph.
     }
   });
 
@@ -143,12 +142,16 @@ describe('Workspace photography (REQ-LANDING-001)', () => {
     const { buttons, links, key, doc } = gallery();
     expect(buttons.map((button) => button.textContent)).toEqual(views);
     expect(links()[0].querySelector('img')!.alt).toMatch(/Vibe/);
-    buttons[2].click();
+    buttons[1].click();
     expect(links()[0].querySelector('img')!.alt).toMatch(/Code Mode/);
-    expect(buttons[2].getAttribute('aria-pressed')).toBe('true');
-    key(buttons[2], 'End');
+    expect(buttons[1].getAttribute('aria-pressed')).toBe('true');
+    key(buttons[1], 'End');
     expect(doc.activeElement).toBe(buttons[6]);
+    expect(links()).toHaveLength(0);
+    key(buttons[6], 'ArrowLeft');
+    expect(doc.activeElement).toBe(buttons[5]);
     expect(links().map((link) => link.getAttribute('aria-label'))).toEqual(phones.map((name) => expect.stringContaining(name)));
+    key(buttons[5], 'ArrowRight');
     key(buttons[6], 'ArrowRight');
     expect(links()).toHaveLength(1);
     expect(links()[0].querySelector('img')!.alt).toMatch(/Vibe/);
@@ -158,24 +161,25 @@ describe('Workspace photography (REQ-LANDING-001)', () => {
   it('crosses the live editor by keyboard and swipe without opening zoom or activating phone controls', () => {
     const { visible, buttons, links, doc, key, swipe, phoneViews, dialog } = gallery(true);
     visible(true);
-    buttons[2].click();
+    buttons[5].click();
+    phoneViews.querySelectorAll('button')[2].click();
     key(links()[0], 'ArrowRight');
-    expect(doc.activeElement).toBe(buttons[3]);
-    expect(buttons[3].getAttribute('aria-pressed')).toBe('true');
+    expect(doc.activeElement).toBe(buttons[6]);
+    expect(buttons[6].getAttribute('aria-pressed')).toBe('true');
     expect(links()).toHaveLength(0);
     expect(phoneViews.hidden).toBe(true);
     expect(dialog.open).toBe(false);
     swipe(-150);
-    expect(links()[0].getAttribute('aria-label')).toContain('Tasks & Graphs');
+    expect(links()[0].getAttribute('aria-label')).toContain('Vibe Mode');
     swipe(150);
     swipe(150);
-    expect(links()[0].getAttribute('aria-label')).toContain('Code Mode');
+    expect(links()[0].getAttribute('aria-label')).toContain('Storage Browser');
   });
 
   it('lets visitors hold and enlarge either Anatomy label set even with reduced motion', () => {
     const { visible, buttons, links, doc, running, dialog, load, reduce } = gallery(true, true);
     visible(true);
-    buttons[1].click();
+    buttons[2].click();
     const link = links()[0];
     const group = doc.querySelector<HTMLElement>('[aria-label="Anatomy appearance"]')!;
     expect(group.hidden).toBe(false);
@@ -199,7 +203,7 @@ describe('Workspace photography (REQ-LANDING-001)', () => {
 
   it('enlarges the selected view and restores its link on close', () => {
     const { buttons, links, dialog, doc } = gallery();
-    buttons[6].click();
+    buttons[5].click();
     for (const link of links()) {
       link.focus();
       link.click();
@@ -220,39 +224,41 @@ describe('Workspace photography (REQ-LANDING-001)', () => {
     touch('touchend', 50, 80);
     expect(links()[0].querySelector('img')!.alt).toMatch(/Vibe/);
     swipe(-160, 10);
-    expect(links()[0].getAttribute('aria-label')).toContain('Anatomy');
-    swipe(-160);
     expect(links()[0].querySelector('img')!.alt).toMatch(/Code Mode/);
+    swipe(-160);
+    expect(links()[0].getAttribute('aria-label')).toContain('Anatomy');
     swipe(160);
     swipe(160);
+    swipe(160);
+    expect(links()).toHaveLength(0);
     swipe(160);
     expect(links()).toHaveLength(3);
   });
 
   it('swipes through each phone in both directions under one Mobile selection', () => {
     const { buttons, links, swipe, phoneViews } = gallery(true);
-    buttons[5].click();
+    buttons[4].click();
     for (const name of phones) {
       swipe(-160);
       expect(links()).toHaveLength(1);
       expect(links()[0].getAttribute('aria-label')).toContain(name);
-      expect(buttons[6].getAttribute('aria-pressed')).toBe('true');
+      expect(buttons[5].getAttribute('aria-pressed')).toBe('true');
       expect(phoneViews.querySelector('[aria-pressed="true"]')?.textContent?.trim()).toBe(name);
     }
     swipe(-160);
-    expect(buttons[0].getAttribute('aria-pressed')).toBe('true');
+    expect(buttons[6].getAttribute('aria-pressed')).toBe('true');
     for (const name of [...phones].reverse()) {
       swipe(160);
       expect(links()[0].getAttribute('aria-label')).toContain(name);
     }
     swipe(160);
-    expect(buttons[5].getAttribute('aria-pressed')).toBe('true');
+    expect(buttons[4].getAttribute('aria-pressed')).toBe('true');
   });
 
   it('reaches each phone without swiping and keeps the opener across a resize', () => {
     const { buttons, links, key, doc, resize, dialog, phoneViews } = gallery(true);
     expect(phoneViews.hidden).toBe(true);
-    buttons[6].click();
+    buttons[5].click();
     expect(phoneViews.hidden).toBe(false);
     const choices = Array.from(phoneViews.querySelectorAll('button'));
     expect(choices.map(button => button.textContent?.trim())).toEqual(phones);
@@ -261,7 +267,7 @@ describe('Workspace photography (REQ-LANDING-001)', () => {
       expect(links()[0].getAttribute('aria-label')).toContain(phones[i]);
       expect(choices.map(button => button.getAttribute('aria-pressed'))).toEqual(phones.map((_, j) => String(i === j)));
     }
-    buttons[6].click();
+    buttons[5].click();
     expect(links()[0].getAttribute('aria-label')).toContain('Tasks');
     key(choices[1], 'ArrowLeft');
     expect(doc.activeElement).toBe(choices[0]);
@@ -291,7 +297,6 @@ describe('Workspace photography (REQ-LANDING-001)', () => {
     const urls = new Set<string>();
     for (let i = 0; i < 8; i++) {
       if (i) swipe(-150);
-      if (i === 3) swipe(-150);
       expect(blue()).toHaveLength(i + 1);
       const [base, alternate] = links()[0].querySelectorAll('img');
       expect(alternate.alt).toBe('');
@@ -304,11 +309,11 @@ describe('Workspace photography (REQ-LANDING-001)', () => {
     expect(blue()).toHaveLength(8);
   });
 
-  it('synchronizes the three diagonal wipes only when ready and never advances the product view', ({ onTestFinished }) => {
+  it('sweeps the phones as one diagonal only when ready and never advances the product view', ({ onTestFinished }) => {
     vi.useFakeTimers();
     onTestFinished(() => { vi.useRealTimers(); });
     const { visible, buttons, blue, load, running, links } = gallery();
-    buttons[6].click();
+    buttons[5].click();
     visible(true);
     const layers = blue();
     expect(layers).toHaveLength(3);
@@ -320,17 +325,32 @@ describe('Workspace photography (REQ-LANDING-001)', () => {
     for (const { frames, timing } of running.values()) {
       expect(timing).toMatchObject({ duration: 10_000, iterations: Infinity });
       expect(frames.map((frame) => frame.offset)).toEqual([0, 0.24, 0.37, 0.75, 0.89, 1]);
-      const coral = frames[0].clipPath;
-      const blue = frames[2].clipPath;
-      expect(coral).toContain('-55%');
-      expect(blue).toContain('155%');
-      expect(frames.map((frame) => frame.clipPath)).toEqual([coral, coral, blue, blue, coral, coral]);
+      expect(frames[0].clipPath).not.toBe(frames[2].clipPath);
     }
+    expect(new Set([...running.values()].map(({ frames }) => frames[0].clipPath)).size).toBe(3);
     vi.advanceTimersByTime(25_000);
     expect(links()).toHaveLength(3);
-    expect(buttons[6].getAttribute('aria-pressed')).toBe('true');
-    buttons[1].click();
+    expect(buttons[5].getAttribute('aria-pressed')).toBe('true');
+    buttons[2].click();
     expect(running.size).toBe(0);
+  });
+
+  it('enlarges the dominant theme of each phone on the outward and return sweep', () => {
+    const { visible, buttons, links, blue, load, dialog, time } = gallery();
+    buttons[5].click();
+    visible(true);
+    blue().forEach(load);
+    for (const ms of [3050, 8200]) {
+      for (const i of [0, 2]) {
+        time(ms);
+        const link = links()[i];
+        const expected = link.querySelectorAll('img')[i === 0 ? 1 : 0].src;
+        link.click();
+        expect(dialog.querySelector('img')!.src).toBe(expected);
+        expect(dialog.querySelector('a')!.href).toBe(expected);
+        dialog.close();
+      }
+    }
   });
 
   it('keeps reduced, hidden and offscreen views still, including late loads', () => {
@@ -345,7 +365,7 @@ describe('Workspace photography (REQ-LANDING-001)', () => {
     expect(running.size).toBe(1);
     background(true);
     expect(running.size).toBe(0);
-    buttons[1].click();
+    buttons[2].click();
     expect(blue()).toHaveLength(1);
     background(false);
     load(blue()[1]);

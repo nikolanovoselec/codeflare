@@ -29,7 +29,6 @@ const id = `delivery-${phase}`;
   .release { grid-area: release; }
 
   div {
-    margin-top: 22px;
     border-top: 1px solid var(--border-default);
     padding-top: 16px;
   }
@@ -63,7 +62,7 @@ const id = `delivery-${phase}`;
   .release li:last-child svg { color: var(--term-green); }
 
   @media (max-width: 430px) {
-    div { margin-top: 16px; padding-top: 12px; }
+    div { padding-top: 12px; }
     h3 { margin-bottom: 10px; font-size: 0.94rem; }
     ol { font-size: var(--fs-mono-ui); }
     li { gap: 5px; }
@@ -71,6 +70,7 @@ const id = `delivery-${phase}`;
   }
 
   @media (min-width: 971px) {
+    .release { margin-top: 22px; }
     ol { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 11px; }
   }
 </style>

@@ -20,8 +20,8 @@ const { variant = 'landing' } = Astro.props;
   variant === 'landing' ? (
     <nav class="site-nav">
       <div class="container">
-        <a class="brand" href="#top">
-          <span class="brand-mark" aria-hidden="true" />codeflare
+        <a class="brand" href="#top" aria-label="codeflare">
+          <span class="brand-mark" aria-hidden="true" /><span data-wordmark aria-hidden="true">codeflare</span>
         </a>
         <div class="nav-right">
           <ul class="nav-links">

@@ -29,14 +29,6 @@ export const WORKSPACE = {
       caption: 'Turn a checkout question into acceptance criteria and test cases.',
     },
     {
-      name: 'Anatomy',
-      shots: [{
-        image: anatomy, blue: anatomyBlue,
-        alt: 'Collapsed Vibe Mode. Coral labels the session switcher, model, tasks, Validator, Loop and Goal. Blue labels Chat & History, File Browser, Events, VS Code and reasoning.',
-      }],
-      caption: 'Explore the controls in a Vibe Mode session.',
-    },
-    {
       name: 'Code Mode',
       shots: [{
         image: code, blue: codeBlue,
@@ -45,9 +37,12 @@ export const WORKSPACE = {
       caption: 'Compare canary results with the control group before approving a rollout.',
     },
     {
-      name: 'Browser IDE',
-      shots: [],
-      caption: 'Open VS Code in the same session.',
+      name: 'Anatomy',
+      shots: [{
+        image: anatomy, blue: anatomyBlue,
+        alt: 'Collapsed Vibe Mode. Coral labels the session switcher, model, tasks, Validator, Loop and Goal. Blue labels Chat & History, File Browser, Events, VS Code and reasoning.',
+      }],
+      caption: 'Explore the controls in a Vibe Mode session.',
     },
     {
       name: 'Tasks & Graphs',
@@ -82,6 +77,11 @@ export const WORKSPACE = {
         },
       ],
       caption: 'Continue the conversation, check dependencies and browse your files from your phone.',
+    },
+    {
+      name: 'Browser IDE',
+      shots: [],
+      caption: 'Open VS Code in the same session.',
     },
   ],
 };

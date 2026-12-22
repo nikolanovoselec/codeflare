@@ -224,8 +224,42 @@ function setupHoverElement(el: HTMLElement): void {
   el.addEventListener('focus', run);
 }
 
+// Keep the mark and accessible link name outside the animated text. Only the
+// unsettled suffix changes, so each tick locks one more letter into place.
+function setupWordmark(label: HTMLElement): void {
+  const link = label.closest('a');
+  if (!link) return;
+  const [{ live, text }] = buildWordBoxes(label);
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let running = false;
+  const shuffle = () => {
+    if (running || reduced.matches) return;
+    running = true;
+    let fixed = 0;
+    const timer = window.setInterval(() => {
+      if (reduced.matches || fixed >= text.length - 1) {
+        window.clearInterval(timer);
+        live.textContent = text;
+        running = false;
+        return;
+      }
+      const letters = text.split('');
+      for (let i = fixed; i < letters.length - 1; i++) {
+        const j = i + 1 + Math.floor(Math.random() * (letters.length - i - 1));
+        [letters[i], letters[j]] = [letters[j], letters[i]];
+      }
+      live.textContent = letters.join('');
+      fixed++;
+    }, TICK_MS);
+  };
+  link.addEventListener('mouseenter', shuffle);
+  link.addEventListener('focus', shuffle);
+}
+
 function initScrambleHover(): void {
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const label = document.querySelector<HTMLElement>('[data-wordmark]');
+  if (label) setupWordmark(label);
   for (const el of document.querySelectorAll<HTMLElement>('[data-scramble-hover]')) {
     setupHoverElement(el);
   }

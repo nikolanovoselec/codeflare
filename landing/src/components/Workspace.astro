@@ -134,9 +134,12 @@ async function preview(src: ImageMetadata) {
     background: var(--accent-soft);
   }
   .phones {
+    --phone-gap: 1.375rem;
+    /* The space between image pixels includes both adjacent 1px frames. */
+    --phone-pitch: calc(100% + var(--phone-gap) + 2px);
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 1.375rem;
+    gap: var(--phone-gap);
   }
   .shot { width: 100%; aspect-ratio: 8 / 5; }
   .phones a { aspect-ratio: 412 / 892; }
@@ -161,9 +164,8 @@ async function preview(src: ImageMetadata) {
     clip-path: inset(100%);
     pointer-events: none;
   }
-  figcaption {
-    margin-block: 0.75rem var(--gap);
-  }
+  figcaption { margin-top: 0.75rem; }
+  figure:not([hidden]) + figure:not([hidden]) { margin-top: var(--gap); }
   .anatomy-tools:not([hidden]) {
     display: flex;
     align-items: center;
