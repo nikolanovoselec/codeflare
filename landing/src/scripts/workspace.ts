@@ -28,11 +28,11 @@ function rotationHint(strip: HTMLElement, dialog: HTMLDialogElement, reduced: Me
   const doc = strip.ownerDocument;
   const shown = new WeakSet<HTMLElement>();
   let active: HTMLElement | null = null;
-  let timer: ReturnType<typeof setInterval>;
+  let timer: ReturnType<typeof setTimeout>;
 
   function dismiss() {
     if (!active) return;
-    clearInterval(timer);
+    clearTimeout(timer);
     active.hidden = true;
     active = null;
   }
@@ -48,15 +48,25 @@ function rotationHint(strip: HTMLElement, dialog: HTMLDialogElement, reduced: Me
     hint.hidden = false;
     const phone = hint.lastElementChild!;
     const word = phone.textContent!;
-    let tick = 0;
-    timer = setInterval(() => {
-      tick++;
-      // Each 250 ms color change coincides with a five-letter shuffle.
-      if (tick === 7 || tick === 25) hint.toggleAttribute('data-blue', tick === 7);
-      const fixed = tick - (tick < 25 ? 7 : 25);
-      if (fixed >= 0 && fixed < word.length) phone.textContent = shuffleSuffix(word, fixed);
-      if (tick === 48) dismiss();
-    }, 50);
+    const frames = 10;
+    const shuffle = (blue: boolean, frame = 0) => {
+      if (frame === 0) hint.toggleAttribute('data-blue', blue);
+      if (frame < frames) {
+        const fixed = Math.floor(frame * (word.length - 1) / frames);
+        phone.textContent = shuffleSuffix(word, fixed);
+        timer = setTimeout(() => shuffle(blue, frame + 1), 100);
+        return;
+      }
+      phone.textContent = word;
+      if (blue) {
+        // Start the reading pause only after the last letter settles.
+        timer = setTimeout(() => shuffle(false), 5000);
+      } else {
+        hint.setAttribute('data-fading', '');
+        timer = setTimeout(dismiss, 300);
+      }
+    };
+    timer = setTimeout(() => shuffle(true), 350);
   };
 }
 

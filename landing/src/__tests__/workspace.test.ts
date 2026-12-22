@@ -151,17 +151,19 @@ describe('Workspace photography (REQ-LANDING-001)', () => {
     const label = hint()!;
     expect(label.getAttribute('aria-hidden')).toBe('true');
     expect(links()[0].getAttribute('aria-label')).toContain('Enlarge Vibe Mode');
-    let shuffling = false;
-    let passes = 0;
-    for (let i = 0; i < 65 && hint(); i++) {
+    const starts: number[] = [];
+    const ends: number[] = [];
+    for (let ms = 0; ms < 8500 && hint(); ms += 50) {
       expect(label.firstElementChild?.textContent).toBe('ROTATE');
       const word = label.lastElementChild!.textContent!;
       expect([...word].sort()).toEqual([...'PHONE'].sort());
-      if (word === 'PHONE' && shuffling) passes++;
-      shuffling = word !== 'PHONE';
+      if (word !== 'PHONE' && starts.length === ends.length) starts.push(ms);
+      if (word === 'PHONE' && starts.length > ends.length) ends.push(ms);
       vi.advanceTimersByTime(50);
     }
-    expect(passes).toBe(2);
+    expect(starts).toHaveLength(2);
+    expect(ends.map((end, i) => end - starts[i])).toEqual([1000, 1000]);
+    expect(starts[1] - ends[0]).toBe(5000);
     expect(hint()).toBeNull();
     visible(false);
     visible(true);

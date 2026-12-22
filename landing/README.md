@@ -91,7 +91,7 @@ For REQ-LANDING-005 AC7, compare both heroes at phone, tablet and desktop widths
 
 For AC8, select all seven workspace views by keyboard and swipe in both directions. Tap Vibe, then swipe right to VS Code. Only VS Code should have a coral underline. Swipe left and verify that only Vibe is underlined.
 
-On a portrait phone, scroll a landscape screenshot into view. White ROTATE stays still while PHONE shuffles from coral to blue and back. The hint fades away after 2.4 seconds and does not repeat on that shot. Check that tapping through the hint opens zoom and turning the phone sideways dismisses it. Verify no hint on Mobile, VS Code, desktop, zoom or with reduced motion.
+On a portrait phone, scroll a landscape screenshot into view. White ROTATE stays still while PHONE shuffles from coral to blue over one second. The settled blue word stays readable for five seconds before the one-second shuffle back to coral. The hint then fades out immediately and does not repeat on that shot. Check that tapping through the hint opens zoom and turning the phone sideways dismisses it. Verify no hint on Mobile, VS Code, desktop, zoom or with reduced motion.
 
 In Anatomy, check Auto, Coral and Blue. Enlarge each set, including with reduced motion. Verify 13 coral and 12 blue labels on the same collapsed interface without notifications. Check “Chat & History” and “File Browser”, with the latter guide entering from the right.
 

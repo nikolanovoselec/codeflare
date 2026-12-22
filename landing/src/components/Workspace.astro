@@ -185,16 +185,17 @@ async function preview(src: ImageMetadata) {
     background: rgb(8 8 11 / 64%);
     backdrop-filter: blur(1.5px);
     pointer-events: none;
-    animation: rotate-hint 2.4s ease both;
+    animation: rotate-hint 220ms ease;
+    transition: opacity 300ms ease;
   }
+  [data-rotate][data-fading] { opacity: 0; }
   [data-rotate] span:last-child {
     color: var(--accent);
-    transition: color 0.25s ease;
+    transition: color 1s ease;
   }
   [data-rotate][data-blue] span:last-child { color: #00baff; }
   @keyframes rotate-hint {
-    0%, 100% { opacity: 0; }
-    9%, 87% { opacity: 1; }
+    from { opacity: 0; }
   }
   figcaption { margin-top: 0.75rem; }
   figure:not([hidden]) + figure:not([hidden]) { margin-top: var(--gap); }
