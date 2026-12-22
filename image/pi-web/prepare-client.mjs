@@ -139,7 +139,16 @@ function patchPiWebToolImages(source) {
       return row;
     };
     for(const group of groups){
-      if(group.kind!=='group'||!group.messages.some(row=>row.kind==='tool-image'))continue;
+      if(group.kind!=='group')continue;
+      if(!group.messages.some(row=>row.kind==='tool-image')){
+        // History may arrive in the same update as the first inspection.
+        // Remember the saved tail origin without changing tool-only rendering.
+        if(group===groups.at(-1)){
+          const start=oC(group.messages[0].message);
+          if(start!==void 0)origins.add('group:'+start);
+        }
+        continue;
+      }
       for(const row of group.messages)row.mediaKey??=aC(row.index+(view.codeflareSlotOffset??0),row.message);
       group.renderOrigin=origin('group:',group.messages);
       group.activity=A7(group.messages);
@@ -150,7 +159,7 @@ function patchPiWebToolImages(source) {
         const live=origin('live:',outputs);
         // Neither a pending inspection nor prepended history should take
         // the saved tool's key before its first inspection is saved.
-        const initial=view.groupDisclosureKey(group,true);
+        const initial=view.groupDisclosureKey({...group,liveImage:group.renderOrigin},true);
         group.liveImage=codeflareInspectionBoundary(outputs,group.renderOrigin);
         remember('live:'+live.mediaKey,view.groupDisclosureKey(group,true),!view.quietMode,initial);
       }

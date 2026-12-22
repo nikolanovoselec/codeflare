@@ -624,6 +624,18 @@ async function verifyRows() {
       await livePage('away-' + width, [savedTool], 0);
       checkLive(await livePage(pendingSession, [latest[0]], 2), false);
 
+      // History and the first inspection can arrive in the same update,
+      // with or without a pending preview before the saved result.
+      for (const pending of [true, false]) {
+        const session = 'combined-' + pending + '-' + width;
+        await setOpen(await livePage(session, [savedTool], 1), false);
+        const page = [olderRows[2], savedTool];
+        if (pending) checkLive(await livePage(session, [...page, image], 0), false);
+        checkLive(await livePage(session, [...page, latest[0]], 0), false);
+        await livePage('away-' + width, [savedTool], 0);
+        checkLive(await livePage(session, [latest[0]], 2), false);
+      }
+
       for (const remember of [false, true]) {
         const session = 'live-' + remember + '-' + width;
         const other = 'other-' + session;
