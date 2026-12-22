@@ -5,39 +5,74 @@ import { dom } from './_helpers/dom';
 
 let section: HTMLElement;
 let flow: HTMLElement;
-let text: string;
+let stages: HTMLElement[];
+
+function text(element: Element) {
+  return element.textContent?.replace(/\s+/g, ' ').trim();
+}
 
 beforeAll(async () => {
   const container = await AstroContainer.create();
   const body = dom(await container.renderToString(Delivery));
   section = body.querySelector<HTMLElement>('section#delivery')!;
   flow = section.querySelector<HTMLElement>('.terminal[data-proof]')!;
-  text = flow.textContent?.replace(/\s+/g, ' ') ?? '';
+  stages = Array.from(flow.querySelectorAll<HTMLElement>('ol > li'));
 });
 
 describe('Agentic Delivery (REQ-LANDING-001)', () => {
-  it('presents one static proof for software and infrastructure under the delivery heading', () => {
+  it('presents one static proof with the software and infrastructure caption below it', () => {
     expect(section.querySelector('.kicker')?.textContent).toBe('Agentic Delivery');
     expect(section.querySelector('h2')?.textContent).toBe('From intent to verified delivery.');
-    expect(section.querySelector('.lead')?.textContent).toMatch(/code.*infrastructure/i);
+    expect(section.querySelector('.lead')?.textContent).toBe(
+      'You set the goal and approve delivery. Agents follow the same governed path for a code change or an infrastructure rollout.',
+    );
     expect(section.querySelectorAll('.terminal')).toHaveLength(1);
-    expect(flow.querySelector('.terminal-bar')).not.toBeNull();
-    expect(flow.querySelector('.terminal-foot')?.textContent).toMatch(/approved hosts.*service health/i);
-    expect(flow.querySelector('[data-roll], [data-typeline], script')).toBeNull();
+    expect(flow.querySelector('.terminal-bar')?.textContent?.trim()).toBe('codeflare · delivery graph');
+    expect(section.querySelector('[data-roll], [data-typeline], script')).toBeNull();
+    const caption = section.querySelector('.terminal-foot')!;
+    expect(flow.contains(caption)).toBe(false);
+    expect(text(caption)).toBe(
+      'Code: verify the merged change against the spec. Infrastructure: patch only approved hosts and check service health.',
+    );
   });
 
-  it('takes intent through the dependency graph and distinguishes reopening a task from advancing ready work', () => {
-    expect(text).toMatch(/Human intent.*Goal.*Specification.*Tasks & Graphs.*Autonomous execution/);
-    expect(text).toMatch(/Validator.*when enabled.*Reopen.*execution.*Accept.*Loop advances ready work/i);
-    const reopen = flow.querySelector('[role="img"][aria-label*="Validator"]');
-    expect(reopen?.getAttribute('aria-label')).toMatch(/Validator.*back to .*execution/i);
+  it('reads from Define through execution and review to Release with CI and approval before delivery', () => {
+    const lists = Array.from(section.querySelectorAll('ol'));
+    expect(lists).toHaveLength(3);
+    const [define, graph, release] = lists;
+    expect(flow.contains(define)).toBe(false);
+    expect(flow.contains(graph)).toBe(true);
+    expect(flow.contains(release)).toBe(false);
+    expect(section.querySelector(`#${define.getAttribute('aria-labelledby')}`)?.textContent).toBe('Define');
+    expect(Array.from(define.children, text)).toEqual(['Human intent', 'Goal', 'Specification', 'Tasks & Graphs']);
+    expect(stages.map((stage) => text(stage.querySelector('h3')!))).toEqual([
+      '01 Autonomous execution', '02 Validator', '03 Launch independent review', '04 Triage',
+    ]);
+    expect(text(stages[0])).toContain('Agents build and test against the acceptance criteria.');
+    expect(section.querySelector(`#${release.getAttribute('aria-labelledby')}`)?.textContent).toBe('Release');
+    expect(Array.from(release.children, text)).toEqual([
+      'CI must pass', 'Human approval', 'Delivery', 'Verify the outcome',
+    ]);
   });
 
-  it('routes accepted fixes through execution and a fresh review before the delivery gates', () => {
-    expect(text).toMatch(/Launch independent review.*code.*spec.*docs.*Triage.*Remediation/i);
-    expect(text).toMatch(/Remediation.*accepted fixes.*execution.*relaunch review/i);
-    const retry = flow.querySelector('[role="img"][aria-label*="Remediation"]');
-    expect(retry?.getAttribute('aria-label')).toMatch(/Remediation.*back to .*execution.*review/i);
-    expect(text).toMatch(/Remediation.*no accepted fixes remain.*CI must pass.*human approval.*delivery.*verify the outcome/i);
+  it('distinguishes reopening a drifting task from advancing ready work in the optional Validator', () => {
+    const validator = stages[1];
+    expect(text(validator)).toContain('When enabled, checks each completed task against your intent.');
+    expect(text(validator)).toMatch(/Reopen\s*Send the task back to execution if it drifts\.\s*Accept\s*Loop advances ready work when enabled\./);
+    expect(flow.querySelectorAll('[role="img"]')).toHaveLength(2);
+    expect(validator.querySelector('[role="img"]')?.getAttribute('aria-label')).toMatch(/Validator.*back to .*execution/i);
+    const outcomes = Array.from(validator.querySelectorAll('strong'));
+    expect(outcomes.map(text)).toEqual(['Reopen', 'Accept']);
+    for (const outcome of outcomes) {
+      expect(outcome.querySelector('svg[aria-hidden="true"][width="16"][height="16"]')).not.toBeNull();
+    }
+  });
+
+  it('routes accepted fixes through execution and a fresh review until triage is clear', () => {
+    expect(text(stages[2])).toContain('Reviewers check code, specs and docs in parallel, each with a fresh context.');
+    const triage = stages[3];
+    expect(text(triage)).toContain('Decide which findings need a fix.');
+    expect(text(triage)).toMatch(/Remediation\s*Return accepted fixes to execution, then relaunch review\.\s*No accepted fixes remain/);
+    expect(triage.querySelector('[role="img"]')?.getAttribute('aria-label')).toMatch(/Remediation.*back to .*execution.*review/i);
   });
 });

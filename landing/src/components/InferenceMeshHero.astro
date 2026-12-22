@@ -1,19 +1,12 @@
 ---
-/**
- * Optional private inference mirrors the primary hero before the FAQ.
- * The section and section--alt classes reuse the standard vertical
- * rhythm (--section-y) and alt tint with no new values. It composes existing landing
- * primitives only: the Terminal/Transcript proof chrome, the shared .kicker path-tag,
- * the MicroCta link, and existing tokens. Copy block is first in the DOM (mobile + AT
- * read copy before proof); CSS swaps the columns on desktop so the proof sits left.
- */
+/** Optional private inference shares the opening hero's copy-first layout. */
 import Terminal from './Terminal.astro';
 import Transcript from './Transcript.astro';
 import MicroCta from './MicroCta.astro';
 import { INFERENCE_MESH } from '../content/site';
 ---
 
-<header id={INFERENCE_MESH.id} class="mesh-hero section section--alt">
+<header id={INFERENCE_MESH.id} class="mesh-hero">
   <div class="container">
     <div class="mesh-hero-grid">
       <div class="mesh-hero-copy">

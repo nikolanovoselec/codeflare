@@ -2,198 +2,312 @@
 import Section from './Section.astro';
 import SectionHead from './SectionHead.astro';
 import Terminal from './Terminal.astro';
+import DeliverySteps from './DeliverySteps.astro';
 import { DELIVERY } from '../content/delivery';
 
 const { execution, validator, review, triage } = DELIVERY;
-const cycles = [
-  { action: execution, decision: validator },
-  { action: review, decision: triage },
-];
+const cycles = [execution, validator, review, triage];
 ---
 
 <Section id="delivery">
-  <SectionHead kicker={DELIVERY.kicker} title={DELIVERY.title} lead={DELIVERY.lead} />
-  <Terminal variant="gate" title={DELIVERY.terminal} foot={DELIVERY.foot}>
-    <div class="flow">
-      <ol class="sequence" role="list">
-        {DELIVERY.intake.map((step) => <li>{step}</li>)}
-      </ol>
-      <span class="down" aria-hidden="true">↓</span>
-      <div class="cycles">
-        {
-          cycles.map(({ action, decision }) => (
-            <Fragment>
-              <div class="cycle">
-                <div class="stage">
-                  <strong>{action.title}</strong>
-                  <p>{action.detail}</p>
-                </div>
-                <span class="down" aria-hidden="true">↓</span>
-                <div class="stage">
-                  <strong>{decision.title}</strong>
-                  <p>{decision.detail}</p>
-                </div>
-                <span class="return" role="img" aria-label={decision.path}></span>
-                <p class="retry"><strong>{decision.retry}</strong> {decision.reason}</p>
-              </div>
-              {'next' in decision && (
-                <p class="advance">
-                  <span aria-hidden="true">↓</span> <strong>{decision.pass}</strong>
-                  <span>{decision.next}</span>
-                </p>
+  <div class="layout">
+    <SectionHead kicker={DELIVERY.kicker} title={DELIVERY.title} lead={DELIVERY.lead} />
+    <DeliverySteps phase="define" />
+    <Terminal variant="gate" title={DELIVERY.terminal}>
+      <ol class="cycles" role="list" aria-label={DELIVERY.terminal}>
+        {cycles.map((stage, index) => (
+          <li>
+            <div class="summary">
+              <h3><span aria-hidden="true">0{index + 1}</span>{' '}{stage.title}</h3>
+              <p>{stage.detail}</p>
+              {'retry' in stage && (
+                <span class:list={['return', { short: stage === validator }]} role="img" aria-label={stage.path}></span>
               )}
-            </Fragment>
-          ))
-        }
-      </div>
-      <p class="advance"><span aria-hidden="true">↓</span> <strong>{triage.pass}</strong></p>
-      <ol class="sequence release" role="list">
-        {DELIVERY.release.map((step) => <li>{step}</li>)}
+            </div>
+            {stage === execution && (
+              <Fragment>
+                <span class="incoming short" aria-hidden="true"></span>
+                <span class="incoming" aria-hidden="true"></span>
+              </Fragment>
+            )}
+            {'retry' in stage && (
+              <Fragment>
+                <p class="retry">
+                  <strong>
+                    {stage === validator ? (
+                      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24">
+                        <path d="M9 4 3.5 9.5 9 15M4 9.5h10a6 6 0 0 1 6 6V20" />
+                      </svg>
+                    ) : <span aria-hidden="true">↰ </span>}{stage.retry}
+                  </strong> {stage.reason}
+                </p>
+                <p class="pass">
+                  <strong>
+                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24">
+                      <path d="M4 12l5 5 11-11" />
+                    </svg>{stage.pass}
+                  </strong>
+                  {'next' in stage && <span>{stage.next}</span>}
+                </p>
+              </Fragment>
+            )}
+          </li>
+        ))}
       </ol>
-    </div>
-  </Terminal>
+    </Terminal>
+    <DeliverySteps phase="release" />
+  </div>
+  <p class="terminal-foot tf-static">{DELIVERY.foot}</p>
 </Section>
 
 <style>
-  .flow {
-    --rail: 1.25rem;
-    padding: var(--gap) clamp(0.75rem, 3vw, 2rem);
-    font: var(--fs-mono) / 1.55 var(--font-mono);
-    text-align: center;
+  .layout {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas:
+      'intro intro'
+      'define release'
+      'graph graph';
+    column-gap: 18px;
     overflow-wrap: anywhere;
   }
 
-  .sequence {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    list-style: none;
-    padding: 0;
-    color: var(--text-primary);
-    font-weight: 600;
+  .layout :global(.section-head) {
+    grid-area: intro;
+    display: grid;
+    max-width: none;
+    margin: 0;
   }
 
-  .sequence li + li::before {
-    content: '↓' / '';
-    display: block;
-    color: var(--text-muted);
+  .layout :global(h2) {
+    letter-spacing: -0.046em;
   }
 
-  .release {
-    border-top: 1px solid var(--accent-line);
-    padding-top: var(--gap);
+  .layout :global(.terminal) {
+    grid-area: graph;
+    container-type: inline-size;
+    margin-top: 24px;
+    background: radial-gradient(rgb(var(--white-rgb) / 0.045) 0.75px, transparent 1px) 0 0 / 16px 16px, #0d0d12;
   }
 
-  .release li:last-child {
-    color: var(--term-green);
+  .layout :global(.terminal-bar) {
+    padding: 11px 16px;
   }
 
-  .down {
-    display: block;
+  .layout :global(.terminal-title) {
+    white-space: normal;
+  }
+
+  .terminal-foot {
+    margin-top: 18px;
+    padding: 16px 0 0;
+    background: transparent;
     color: var(--text-secondary);
-    font-size: var(--fs-body);
-    line-height: 2rem;
+    font: var(--fs-mono) / 1.55 var(--font-sans);
   }
 
-  .stage {
-    margin-inline: var(--rail);
-    padding: 0.75rem;
-    background: rgb(var(--white-rgb) / 0.025);
-    border: 1px solid var(--border-default);
-    border-radius: var(--radius-sm);
+  .cycles {
+    --inset: 14px;
+    --pad: 14px;
+    --short: 24px;
+    --long: 41px;
+    --wire: #ff6949;
+    --bend: 9px;
+    --step-gap: 32px;
+    margin: 20px 53px 20px 10px;
+    padding: 0;
+    list-style: none;
+    font: var(--fs-small) / 1.45 var(--font-sans);
+    color: #b5b5bf;
+    letter-spacing: -0.012em;
   }
 
-  .stage p {
-    margin-top: 0.2rem;
-  }
-
-  .advance {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    justify-content: center;
-    gap: 0.2rem 0.6rem;
-    margin-inline: var(--rail);
-    padding-block: 0.9rem;
-  }
-
-  .advance strong,
-  .advance span:first-child {
-    color: var(--term-green);
-  }
-
-  /* The short return encloses just the task. The long return spans both
-     decisions, so both arrowheads meet the same execution node. */
-  .cycles,
-  .cycle:first-child {
+  li {
     position: relative;
+    background: #14141b;
+    border: 1px solid #34343f;
+    border-radius: 12px;
+    padding-bottom: var(--pad);
   }
 
-  .return {
-    position: absolute;
-    inset: 1.5rem auto 1.5rem 0;
-    width: var(--rail);
-    color: var(--accent);
-    border: 2px solid;
-    border-right: 0;
-    border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+  li:first-child {
+    border-color: rgb(255 105 73 / 0.67);
+    background: linear-gradient(115deg, #291714, #151316);
   }
 
-  .return::after {
+  li + li {
+    margin-top: var(--step-gap);
+  }
+
+  li + li::before {
     content: '';
     position: absolute;
-    top: -1px;
-    right: 0;
-    transform: translateY(-50%);
-    border-block: 5px solid transparent;
-    border-left: 8px solid;
+    bottom: calc(100% + 5px);
+    left: calc(50% - 5px);
+    width: 10px;
+    height: 24px;
+    background: #666675;
+    clip-path: polygon(42% 0, 58% 0, 58% 69%, 100% 59%, 50% 100%, 0 59%, 42% 69%);
   }
 
-  .cycle:last-child .return {
-    inset-inline: auto 0;
-    transform: scaleX(-1);
+  .summary {
+    position: relative;
+    padding: var(--pad) var(--inset) 0;
   }
 
-  .retry {
-    margin: 0.75rem var(--rail) 0;
+  h3 {
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+    font: 625 var(--fs-body) / 1.25 var(--font-sans);
+    letter-spacing: -0.024em;
   }
 
-  .retry strong {
-    display: block;
+  h3 span {
+    flex: none;
+    color: #90909d;
+    font: 500 var(--fs-kicker) / 1.5 var(--font-mono);
+  }
+
+  li:first-child h3 span, .retry strong {
     color: var(--accent-hover);
   }
 
-  @media (min-width: 48rem) {
-    .flow {
-      --rail: 25%;
+  .summary p { margin-top: 6px; }
+
+  .retry, .pass {
+    margin-inline: var(--inset);
+    font-size: var(--fs-small);
+    line-height: 1.45;
+  }
+
+  .retry {
+    margin-block: 12px 9px;
+    border-top: 1px solid rgb(var(--white-rgb) / 0.085);
+    padding-top: 10px;
+  }
+
+  strong { font: 550 0.84375rem / 1.55 var(--font-mono); }
+  .retry strong { margin-right: 4px; }
+  .pass strong { color: var(--term-green); font-size: var(--fs-kicker); }
+  .pass span { display: block; }
+
+  strong svg {
+    display: inline;
+    margin-right: 5px;
+    vertical-align: -3px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  /* Join the bends at the card edges. The outer rail spans each intervening
+     card and gap, so neither return depends on a measured text height. */
+  .incoming, .return, li:not(:first-child):not(:last-child)::after {
+    position: absolute;
+    left: calc(100% + 1px);
+    width: var(--long);
+    border-right: 1.6px solid var(--wire);
+    pointer-events: none;
+  }
+
+  .incoming.short, .return.short { width: var(--short); }
+
+  .incoming, li:not(:first-child):not(:last-child)::after {
+    bottom: calc(-1 * var(--step-gap) - 2px);
+  }
+
+  li:not(:first-child):not(:last-child)::after {
+    content: '';
+    top: 0;
+  }
+
+  .incoming {
+    top: 24px;
+    border-top: 1.6px solid var(--wire);
+    border-top-right-radius: var(--bend);
+  }
+
+  .incoming.short { top: 44px; }
+
+  .incoming::before {
+    content: '';
+    position: absolute;
+    top: -6px;
+    left: 0;
+    width: 10px;
+    height: 10px;
+    background: var(--wire);
+    clip-path: polygon(0 50%, 100% 0, 72% 50%, 100% 100%);
+  }
+
+  /* Start opposite the retry label, except on phones and tablets where
+     the short return starts higher, opposite the Validator heading. */
+  .return {
+    top: 0;
+    bottom: -34px;
+    border-bottom: 1.6px solid var(--wire);
+    border-bottom-right-radius: var(--bend);
+  }
+
+  @media (width < 971px) {
+    .return.short { bottom: auto; height: 25px; }
+  }
+
+  @media (max-width: 420px) {
+    .cycles {
+      --inset: 12px;
+      --pad: 12px;
+    }
+    .pass strong { font-size: var(--fs-mono-ui); }
+  }
+
+  @media (min-width: 851px) {
+    .layout :global(.terminal-bar) { padding: 12px 22px; }
+    .terminal-foot { font: 0.78125rem / 1.55 var(--font-mono); }
+  }
+
+  @media (min-width: 971px) {
+    .layout {
+      grid-template-columns: 37% minmax(0, 1fr);
+      grid-template-rows: 1fr auto auto auto 1fr;
+      grid-template-areas:
+        '. graph'
+        'intro graph'
+        'define graph'
+        'release graph'
+        '. graph';
+      column-gap: 5%;
     }
 
-    .sequence {
-      flex-direction: row;
-      justify-content: center;
+    .layout :global(h2) {
+      font-size: clamp(2.25rem, 4.4vw, 3.4375rem);
+      max-width: 14ch;
     }
 
-    .sequence li + li::before {
-      content: '→' / '';
-      display: inline;
-      margin-inline: clamp(0.75rem, 2vw, 2rem);
+    .layout :global(.lead) { font-size: 1.125rem; }
+    .layout :global(.terminal) { margin-top: clamp(1.25rem, 3vw, 2rem); }
+    .terminal-foot { margin-top: 32px; }
+
+    .cycles {
+      --inset: 22px;
+      --pad: 18px;
+      --short: 7cqi;
+      --long: 13.68cqi;
+      --bend: 14px;
+      margin: 27px 19% 28px 30px;
+      font-size: 0.9375rem;
+      line-height: 1.5;
     }
 
-    .retry {
-      line-height: 1.35;
-      position: absolute;
-      inset: 1.5rem auto 1.5rem 0;
-      width: var(--rail);
-      margin: 0;
-      padding-inline: clamp(0.65rem, 1.65vw, 1.5rem);
-      display: grid;
-      align-content: center;
-      gap: 0.25rem;
-      text-wrap: balance;
-    }
-
-    .cycle:last-child .retry {
-      inset-inline: auto 0;
-    }
+    h3 { font-size: 1.1875rem; gap: 12px; }
+    h3 span { font-size: var(--fs-mono); }
+    .summary p { max-width: 46ch; }
+    .pass strong { font-size: 0.84375rem; }
+    .pass span { display: inline; margin-left: 7px; }
+    .incoming { top: calc(50% - 9px); }
+    .incoming.short { top: calc(50% + 9px); }
   }
 </style>

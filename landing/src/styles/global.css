@@ -435,33 +435,152 @@ svg {
 /* --------------------------------------------------------------------------
    Hero
    -------------------------------------------------------------------------- */
-.hero {
+.hero-switcher {
+  padding-top: 1.25rem;
+}
+
+.hero-switch:not([hidden]) {
+  display: flex;
+  width: fit-content;
+  max-width: calc(100% - 1rem);
+  margin-inline: auto;
+  gap: 3px;
+  padding: 4px;
+  border: 1px solid color-mix(in srgb, var(--border-default), var(--accent) 10%);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--bg-base), var(--accent) 3%);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.13);
+}
+
+.hero-switch button {
   position: relative;
-  padding-top: clamp(3.5rem, 4rem + 4vw, 6rem);
-  padding-bottom: var(--section-y);
+  isolation: isolate;
   overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  padding: 0.5625rem 0.8125rem;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: 560 var(--fs-mono)/1.375rem var(--font-sans);
+  cursor: pointer;
 }
 
-.hero .container {
-  position: relative;
-  z-index: 1;
+.hero-switch svg {
+  width: 1.125rem;
+  height: 1.125rem;
+  flex: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
 }
 
-/* Tablet/foldable and up: headline copy and the terminal sit side by side, so
-   the terminal is a natural ~half-width window (the short transcript fills it)
-   instead of a wide box with dead space on the right. The 820px breakpoint (down
-   from 980) catches the ~873px unfolded-foldable and landscape-tablet width,
-   where a single column left the copy stranded at ~half width with empty space
-   beside it. Below 820, copy stacks above the terminal. */
-@media (min-width: 820px) {
-  .hero .container {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.02fr);
-    align-items: center;
-    gap: clamp(2.5rem, 5vw, 4.5rem);
+.hero-switch button[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--text-primary);
+}
+
+.hero-switch button[aria-pressed="true"] svg {
+  color: var(--accent-hover);
+}
+
+.hero-switch button[aria-disabled="true"] {
+  cursor: default;
+}
+
+/* One moving surface behind the label. The brighter edge travels with the
+   fill, and the pause mark fits inside the existing end padding. */
+@media (prefers-reduced-motion: no-preference) {
+  .hero-switch button[aria-pressed="true"]::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: rgb(var(--accent-rgb) / 0.21);
+    box-shadow: inset -2px 0 rgb(var(--accent-rgb) / 0.48);
+    transform: translateX(calc(var(--hero-progress, 0%) - 100%));
   }
-  .hero-terminal {
-    margin-top: 0;
+
+  .hero-switch button[data-paused]::after {
+    content: '';
+    position: absolute;
+    right: 0.25rem;
+    width: 0.375rem;
+    height: 0.625rem;
+    border-inline: 2px solid var(--accent-hover);
+  }
+
+  .hero-switcher.has-switched .hero-panels > header {
+    transition: opacity 340ms ease-in-out;
+  }
+}
+
+/* Both panels size the same grid cell, even when inert. Without enhancement
+   they remain separate blocks, with both proofs and links available. */
+.hero-switch:not([hidden]) + .hero-panels {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.hero-panels > header {
+  grid-area: 1 / 1;
+  min-width: 0;
+  overflow: clip;
+  padding-block: 2.875rem 1.875rem;
+}
+
+.hero-panels > [inert] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.hero .container,
+.mesh-hero-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  gap: var(--gap-copy-terminal) clamp(2.5rem, 5vw, 4.5rem);
+}
+
+@media (max-width: 850px) {
+  .hero-kicker {
+    font-size: clamp(0.625rem, 3.2vw, var(--fs-kicker));
+  }
+
+  /* The word changes in place on phones: move the suffix with it, not after. */
+  .hero-kicker-reel {
+    transition: none;
+  }
+
+  .hero-kicker-word:not([data-active="true"]) {
+    display: none;
+  }
+}
+
+@media (min-width: 851px) {
+  .hero-switcher {
+    padding-top: 1.8125rem;
+  }
+
+  .hero-switch button {
+    padding-inline: 1rem;
+    font-size: var(--fs-small);
+  }
+
+  .hero-panels > header {
+    align-content: center;
+    padding-top: 3.9375rem;
+  }
+
+  .hero .container,
+  .mesh-hero-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.02fr);
   }
 }
 
@@ -556,10 +675,6 @@ svg {
   line-height: 1.5;
 }
 
-.hero-terminal {
-  margin-top: clamp(2rem, 5vw, 3rem);
-}
-
 /* Spine strip under the terminal: the run named once, as a quiet TOC. The IDs
    are coral; the four verbs between them are dim mono steps. */
 .hero-spine {
@@ -595,72 +710,50 @@ svg {
   color: var(--text-muted);
 }
 
-/* --------------------------------------------------------------------------
-   Inference Mesh family hero: a second hero mirroring the primary one, directly
-   under it. Reuses .section / .section--alt rhythm + tint and existing tokens.
-   -------------------------------------------------------------------------- */
-.mesh-hero-grid {
-  display: grid;
-  /* Row-gap is the shared copy->terminal rhythm (mobile stack); column-gap is the
-     wider hero gutter on desktop. Matches .split-band so every copy+terminal pair
-     spaces identically. */
-  gap: var(--gap-copy-terminal) clamp(2rem, 5vw, 4.5rem);
-  align-items: center;
-}
-
-.mesh-hero-copy {
-  max-width: 34rem;
-}
-
-/* The headline is the plain product name "Inference Mesh" in the default white heading
-   colour (no coral flare, no scramble). It is an <h2>, so the band's .section h2 {
-   font-size: var(--fs-h2) } sizes it one tier below the primary hero's --fs-display. */
-.mesh-hero .mesh-hero-headline {
-  max-width: 18ch;
-  letter-spacing: -0.03em;
+/* The Mesh panel keeps a plain, unscrambled product heading. */
+.mesh-hero-headline {
+  font-size: var(--fs-display);
+  letter-spacing: -0.04em;
 }
 
 .mesh-hero-def {
   font-size: var(--fs-lead);
-  color: var(--text-secondary);
+  color: var(--text-primary);
   max-width: 54ch;
   margin-top: 1.35rem;
   line-height: 1.55;
 }
 
-.mesh-hero-visual {
-  min-width: 0;
+.mesh-hero-visual .mesh-terminal {
+  margin-top: 0;
 }
 
-.mesh-terminal {
-  width: 100%;
+.mesh-terminal .terminal-body {
+  container-type: inline-size;
+  font-size: var(--fs-kicker);
+  line-height: 1.73;
 }
 
-/* Mirror the primary hero at its own 820px breakpoint: proof left, copy right.
-   DOM order stays copy-first (mobile + AT); the grid swaps the columns here. */
-@media (min-width: 820px) {
-  .mesh-hero-grid {
-    grid-template-columns: minmax(0, 1.02fr) minmax(0, 1fr);
+/* Reserve the wrapped prompt while its longest command is being retyped. */
+@container (width < 41ch) {
+  .mesh-terminal .t-line:last-child {
+    min-height: 2lh;
+  }
+}
+
+@media (min-width: 851px) {
+  .mesh-hero-headline {
+    font-size: clamp(2.6rem, 5.3vw, 4.5rem);
+    line-height: 1.04;
+    max-width: 12ch;
   }
 
-  .mesh-hero-visual {
-    grid-column: 1;
-    grid-row: 1;
+  .mesh-hero-def {
+    font-size: 1.13rem;
   }
 
-  /* Copy sits in the right column and is flush-right, mirroring the left terminal:
-     the block and its max-width'd children hug the right edge, and text + CTA align
-     right. Mobile keeps the default left alignment for readability. */
-  .mesh-hero-copy {
-    grid-column: 2;
-    grid-row: 1;
-    margin-left: auto;
-    text-align: right;
-  }
-
-  .mesh-hero-copy .mesh-hero-headline,
-  .mesh-hero-copy .mesh-hero-def {
-    margin-left: auto;
+  .mesh-terminal .terminal-body {
+    font-size: var(--fs-small);
   }
 }
 
@@ -703,7 +796,7 @@ svg {
   margin-top: 0;
 }
 
-/* Below the 820px side-by-side breakpoint, the split bands and the mesh hero collapse to
+/* Below the 820px side-by-side breakpoint, the split bands collapse to
    one column. Drop the grid there and let them lay out as plain block flow, identical to
    every full-width section: the copy block's own margin-bottom (the shared
    --gap-copy-terminal) is the copy->terminal gap and margin-collapses with the terminal's
@@ -712,12 +805,10 @@ svg {
    (=48px); block flow collapses them back to 28px, matching a plain section exactly.
    Scoped to max-width so desktop (>=820px, the grid side-by-side) is untouched. */
 @media (max-width: 819.98px) {
-  .split-band,
-  .mesh-hero-grid {
+  .split-band {
     display: block;
   }
-  .split-band > .section-head,
-  .mesh-hero-copy {
+  .split-band > .section-head {
     margin-bottom: var(--gap-copy-terminal);
   }
 }
@@ -2142,14 +2233,6 @@ svg {
   animation:
     proof-row 0.5s var(--ease-out) backwards,
     proof-pulse 0.7s var(--ease-out) calc(var(--i) * 0.18s + 0.3s);
-}
-
-/* The task verdicts form a timeline: allow time to read each step. */
-.evaluation-gate.is-live .gate-step {
-  animation-delay: calc(var(--i) * 1.15s);
-}
-.evaluation-gate.is-live .gate-step.is-fail {
-  animation-delay: calc(var(--i) * 1.15s), calc(var(--i) * 1.15s + 0.3s);
 }
 
 /* The one outbound call, rendered as a left-aligned command echo (not a centered

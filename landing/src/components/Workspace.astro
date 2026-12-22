@@ -11,11 +11,18 @@ import { WORKSPACE } from '../content/workspace';
       {WORKSPACE.views.map(({ name }) => <button type="button">{name}</button>)}
     </nav>
     <div class="views" aria-live="polite">
-      {WORKSPACE.views.map(({ name, image, alt, caption }) => (
-        <figure class:list={{ portrait: image.height > image.width }}>
-          <a href={image.src} aria-label={`Enlarge ${name} screenshot`}>
-            <img src={image.src} width={image.width} height={image.height} alt={alt} loading="lazy" decoding="async" />
-          </a>
+      {WORKSPACE.views.map(({ name, shots, caption }) => (
+        <figure>
+          <div class:list={{ phones: shots.length > 1 }}>
+            {shots.map((shot) => (
+              <a href={shot.image.src} aria-label={`Enlarge ${name}${'label' in shot ? ` ${shot.label}` : ''} screenshot`}>
+                <img src={shot.image.src} width={shot.image.width} height={shot.image.height} alt={shot.alt} loading="lazy" decoding="async" />
+                <template>
+                  <img src={shot.blue.src} width={shot.blue.width} height={shot.blue.height} alt="" aria-hidden="true" decoding="async" />
+                </template>
+              </a>
+            ))}
+          </div>
           <figcaption>{caption}</figcaption>
         </figure>
       ))}
@@ -57,22 +64,34 @@ import { WORKSPACE } from '../content/workspace';
     border-radius: 6px;
     border-bottom-color: transparent;
   }
-  figure a {
+  nav:not([hidden]) + .views { touch-action: pan-y pinch-zoom; }
+  .phones {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1.375rem;
+  }
+  figure a { width: 100%; aspect-ratio: 8 / 5; }
+  .phones a { aspect-ratio: 412 / 892; }
+  figure a:not([hidden]) {
     cursor: zoom-in;
     display: grid;
     grid-template: minmax(0, 1fr) / minmax(0, 1fr);
     place-items: center;
-    aspect-ratio: 8 / 5;
     border: 1px solid var(--border-default);
     border-radius: var(--radius);
     background: var(--bg-terminal);
     overflow: hidden;
   }
   figure img {
+    grid-area: 1 / 1;
     width: 100%;
     height: 100%;
     min-height: 0;
     object-fit: contain;
+  }
+  figure img[aria-hidden] {
+    clip-path: inset(100%);
+    pointer-events: none;
   }
   figcaption {
     margin-block: 0.75rem var(--gap);
@@ -89,7 +108,7 @@ import { WORKSPACE } from '../content/workspace';
     padding: 0.5rem 1rem 1rem;
   }
   dialog::backdrop { background: rgb(0 0 0 / 0.85); }
-  dialog button { float: right; }
+  dialog button { float: right; padding-inline: 0.875rem; font-size: var(--fs-ui); }
   dialog a { display: inline-block; padding: 0.75rem 0.5rem; }
   dialog :global(img) {
     clear: both;
@@ -98,8 +117,10 @@ import { WORKSPACE } from '../content/workspace';
     width: auto;
     margin: 0.5rem auto 0;
   }
+  @media (max-width: 750px) {
+    .phones { grid-template-columns: minmax(0, 1fr); max-width: 412px; margin-inline: auto; }
+  }
   @media (max-width: 42rem) {
     nav:not([hidden]) { gap: 0 0.25rem; }
-    figure.portrait a { aspect-ratio: 412 / 892; max-height: 72dvh; }
   }
 </style>

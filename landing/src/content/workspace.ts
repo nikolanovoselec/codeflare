@@ -1,9 +1,19 @@
 import vibe from '../assets/workspace/vibe.webp';
+import vibeBlue from '../assets/workspace/vibe-blue.webp';
 import code from '../assets/workspace/code.webp';
+import codeBlue from '../assets/workspace/code-blue.webp';
 import tasks from '../assets/workspace/tasks.webp';
+import tasksBlue from '../assets/workspace/tasks-blue.webp';
 import validator from '../assets/workspace/validator.webp';
+import validatorBlue from '../assets/workspace/validator-blue.webp';
 import dashboard from '../assets/workspace/dashboard.webp';
+import dashboardBlue from '../assets/workspace/dashboard-blue.webp';
 import mobile from '../assets/workspace/mobile.webp';
+import mobileBlue from '../assets/workspace/mobile-blue.webp';
+import mobileTasks from '../assets/workspace/mobile-tasks.webp';
+import mobileTasksBlue from '../assets/workspace/mobile-tasks-blue.webp';
+import mobileStorage from '../assets/workspace/mobile-storage.webp';
+import mobileStorageBlue from '../assets/workspace/mobile-storage-blue.webp';
 
 export const WORKSPACE = {
   kicker: 'Workspace',
@@ -11,34 +21,62 @@ export const WORKSPACE = {
   lead: 'Work in chat or in the terminal. Follow the same session from your desk or your phone.',
   views: [
     {
-      name: 'Vibe Mode', image: vibe,
-      alt: 'Vibe Mode chat with a payment retry requirement and three test cases.',
+      name: 'Vibe Mode',
+      shots: [{
+        image: vibe, blue: vibeBlue,
+        alt: 'Vibe Mode chat with a payment retry requirement and three test cases.',
+      }],
       caption: 'Turn a checkout question into acceptance criteria and test cases.',
     },
     {
-      name: 'Code Mode', image: code,
-      alt: 'Code Mode terminal comparing canary latency, errors and regional routing.',
+      name: 'Code Mode',
+      shots: [{
+        image: code, blue: codeBlue,
+        alt: 'Code Mode terminal comparing canary latency, errors and regional routing.',
+      }],
       caption: 'Compare canary results with the control group before approving a rollout.',
     },
     {
-      name: 'Tasks & Graphs', image: tasks,
-      alt: 'Checkout task list showing the two prerequisites for concurrency tests.',
+      name: 'Tasks & Graphs',
+      shots: [{
+        image: tasks, blue: tasksBlue,
+        alt: 'Checkout task list showing the two prerequisites for concurrency tests.',
+      }],
       caption: 'See which tasks can start and which are waiting on a dependency.',
     },
     {
-      name: 'Validator', image: validator,
-      alt: 'Validator enabled notification above the payment retry task graph in chat.',
+      name: 'Validator',
+      shots: [{
+        image: validator, blue: validatorBlue,
+        alt: 'Validator enabled notification above the payment retry task graph in chat.',
+      }],
       caption: 'Enable automatic checks for a session before the agent starts work.',
     },
     {
-      name: 'Dashboard', image: dashboard,
-      alt: 'Payment Reliability running beside recent GitHub repositories and storage usage.',
+      name: 'Dashboard',
+      shots: [{
+        image: dashboard, blue: dashboardBlue,
+        alt: 'Payment Reliability running beside recent GitHub repositories and storage usage.',
+      }],
       caption: 'Check active sessions and recent repositories at a glance. Demo repository activity.',
     },
     {
-      name: 'Mobile', image: mobile,
-      alt: 'Mobile checkout conversation about pending, confirmed and declined payments.',
-      caption: 'Continue the checkout conversation on your phone.',
+      name: 'Mobile',
+      shots: [
+        {
+          label: 'Chat', image: mobile, blue: mobileBlue,
+          alt: 'Mobile chat with a payment question in blue and labels for Tasks & Graphs, Validator, Loop and Goal.',
+        },
+        {
+          label: 'Tasks', image: mobileTasks, blue: mobileTasksBlue,
+          alt: 'Mobile Tasks panel showing five checkout tasks and their dependencies.',
+        },
+        {
+          label: 'Storage Browser', image: mobileStorage, blue: mobileStorageBlue,
+          alt: 'Mobile Storage Browser showing project folders, checkout code and retry tests.',
+        },
+      ],
+      caption: 'Continue the conversation, check dependencies and browse your files from your phone.',
     },
   ],
 };

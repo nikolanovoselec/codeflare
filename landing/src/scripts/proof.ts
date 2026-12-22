@@ -23,6 +23,7 @@
  * No IntersectionObserver (old browser, not reduced): arm ordinary proofs at
  * once and leave bounded Transcript feeds in their resolved static state.
  */
+import { observeExample } from './examples';
 import { EXECUTION_PR_URL, approvedExecutionLinkStart } from '../lib/execution-link';
 
 const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -460,6 +461,10 @@ if (reduced) {
   });
 
   for (const el of artifacts) {
+    if (el.matches('.evaluation-gate, .memory-gate')) {
+      observeExample(el);
+      continue;
+    }
     armObserver.observe(el);
     if (el.querySelector('[data-feed-events]')) feedObserver.observe(el);
     if (el.querySelector('[data-roll]:not([data-feed-events])')) visibleObserver.observe(el);

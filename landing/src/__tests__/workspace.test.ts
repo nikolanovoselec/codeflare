@@ -1,5 +1,5 @@
 import { experimental_AstroContainer as AstroContainer } from 'astro/container';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import Workspace from '../components/Workspace.astro';
 import { enhanceWorkspace } from '../scripts/workspace';
 import { dom } from './_helpers/dom';
@@ -10,68 +10,274 @@ beforeAll(async () => {
   html = await container.renderToString(Workspace);
 });
 
+const views = ['Vibe Mode', 'Code Mode', 'Tasks & Graphs', 'Validator', 'Dashboard', 'Mobile'];
+const phones = ['Chat', 'Tasks', 'Storage Browser'];
+
+function gallery(narrow = false, reduced = false) {
+  const root = dom(html).querySelector<HTMLElement>('[data-workspace]')!;
+  const doc = root.ownerDocument;
+  const win = doc.defaultView!;
+  const buttons = Array.from(root.querySelectorAll<HTMLButtonElement>('nav button'));
+  const dialog = root.querySelector('dialog')!;
+  const links = () => Array.from(root.querySelectorAll<HTMLAnchorElement>('figure:not([hidden]) a:not([hidden])'));
+  const key = (el: HTMLElement, key: string) => el.dispatchEvent(new win.KeyboardEvent('keydown', { key, bubbles: true }));
+  function touch(type: string, clientX: number, clientY: number) {
+    const event = new win.Event(type, { bubbles: true });
+    const changedTouches = [{ clientX, clientY }];
+    Object.assign(event, { changedTouches, touches: type === 'touchstart' ? changedTouches : [] });
+    links()[0].dispatchEvent(event);
+  }
+  function swipe(dx: number, dy = 0) {
+    touch('touchstart', 210, 80);
+    touch('touchend', 210 + dx, 80 + dy);
+  }
+
+  // happy-dom has no viewport, image decoder or animation timeline. Supply those
+  // browser inputs and inspect the resulting links, live images and animations.
+  const phone = Object.assign(new win.EventTarget(), { matches: narrow });
+  const motion = Object.assign(new win.EventTarget(), { matches: reduced });
+  function change(media: typeof phone, matches: boolean) {
+    media.matches = matches;
+    media.dispatchEvent(new win.Event('change'));
+  }
+  let intersect: (visible: boolean) => void;
+  let elapsed = 0;
+  const running = new Map<HTMLImageElement, { frames: Keyframe[]; timing: KeyframeAnimationOptions }>();
+  Object.assign(win, {
+    matchMedia: (query: string) => query.includes('reduced-motion') ? motion : phone,
+    IntersectionObserver: class {
+      constructor(private callback: IntersectionObserverCallback) {}
+      observe(target: Element) {
+        intersect = (isIntersecting) => this.callback(
+          [{ target, isIntersecting } as IntersectionObserverEntry], this as unknown as IntersectionObserver,
+        );
+      }
+    },
+  });
+  Object.assign(win.HTMLImageElement.prototype, {
+    animate(this: HTMLImageElement, frames: Keyframe[], timing: KeyframeAnimationOptions) {
+      running.set(this, { frames, timing });
+      return { get currentTime() { return elapsed; }, cancel: () => running.delete(this) };
+    },
+  });
+  const blue = () => Array.from(root.querySelectorAll<HTMLImageElement>('figure img[aria-hidden="true"]'));
+  function load(image: HTMLImageElement) { image.dispatchEvent(new win.Event('load')); }
+  function background(hidden: boolean) {
+    Object.defineProperty(doc, 'hidden', { value: hidden, configurable: true });
+    doc.dispatchEvent(new win.Event('visibilitychange'));
+  }
+  background(false);
+  enhanceWorkspace(root);
+  return {
+    doc, buttons, dialog, links, key, swipe, touch, blue, load, running, background,
+    visible: (visible: boolean) => intersect(visible),
+    resize: (narrow: boolean) => change(phone, narrow),
+    reduce: (reduced: boolean) => change(motion, reduced),
+    time: (ms: number) => { elapsed = ms; },
+  };
+}
+
 describe('Workspace photography (REQ-LANDING-001)', () => {
   it('offers every captioned full-size view without scripting', () => {
     const root = dom(html);
+    expect(root.querySelector('nav')!.hidden).toBe(true);
     const photos = Array.from(root.querySelectorAll('figure'));
     expect(photos).toHaveLength(6);
-    for (const photo of photos) {
-      const image = photo.querySelector('img')!;
-      expect(image.alt.length).toBeGreaterThan(20);
-      expect(image.width).toBeGreaterThan(1000);
-      expect(image.height).toBeGreaterThan(1000);
-      expect(photo.querySelector('a')?.getAttribute('href')).toBe(image.getAttribute('src'));
-      expect(photo.querySelector('figcaption')?.textContent?.trim()).toBeTruthy();
+    const urls = new Set<string>();
+    for (const [i, photo] of photos.entries()) {
       expect(photo.hidden).toBe(false);
+      expect(photo.querySelector('figcaption')?.textContent?.trim()).toBeTruthy();
+      const links = Array.from(photo.querySelectorAll('a'));
+      expect(links).toHaveLength(i === 5 ? 3 : 1);
+      for (const [j, link] of links.entries()) {
+        expect(link.hidden).toBe(false);
+        expect(link.getAttribute('aria-label')).toContain(i === 5 ? phones[j] : views[i]);
+        const image = link.querySelector('img')!;
+        expect(image.alt.length).toBeGreaterThan(20);
+        expect(link.getAttribute('href')).toBe(image.getAttribute('src'));
+        if (i === 5) expect([image.width, image.height]).toEqual([824, 1784]);
+        else if (i === 1) expect([image.width, image.height]).toEqual([2560, 1600]);
+        else {
+          expect(image.height).toBeGreaterThan(1000);
+          expect(image.width / image.height).toBe(1.6);
+        }
+        urls.add(image.src);
+      }
     }
+    expect(urls.size).toBe(8);
+    expect(root.querySelectorAll('figure img')).toHaveLength(8);
   });
 
   it('moves between shots by button and keyboard, wrapping without losing focus', () => {
-    const root = dom(html);
-    enhanceWorkspace(root);
-    const buttons = Array.from(root.querySelectorAll('nav button')) as HTMLButtonElement[];
-    const active = () => root.querySelector('figure:not([hidden]) img')!.getAttribute('alt');
-    expect(active()).toMatch(/Vibe/);
+    const { buttons, links, key, doc } = gallery();
+    expect(buttons.map((button) => button.textContent)).toEqual(views);
+    expect(links()[0].querySelector('img')!.alt).toMatch(/Vibe/);
     buttons[1].click();
-    expect(active()).toMatch(/Code Mode/);
+    expect(links()[0].querySelector('img')!.alt).toMatch(/Code Mode/);
     expect(buttons[1].getAttribute('aria-pressed')).toBe('true');
-    const { KeyboardEvent } = root.ownerDocument.defaultView!;
-    buttons[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
-    expect(root.ownerDocument.activeElement).toBe(buttons.at(-1));
-    expect(active()).toMatch(/mobile/i);
-    buttons.at(-1)!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
-    expect(active()).toMatch(/Vibe/);
-    expect(root.querySelectorAll('figure:not([hidden])')).toHaveLength(1);
+    key(buttons[1], 'End');
+    expect(doc.activeElement).toBe(buttons[5]);
+    expect(links().map((link) => link.getAttribute('aria-label'))).toEqual(phones.map((name) => expect.stringContaining(name)));
+    key(buttons[5], 'ArrowRight');
+    expect(links()).toHaveLength(1);
+    expect(links()[0].querySelector('img')!.alt).toMatch(/Vibe/);
+    expect(doc.activeElement).toBe(buttons[0]);
   });
 
   it('enlarges the selected view and restores its link on close', () => {
-    const root = dom(html);
-    enhanceWorkspace(root);
-    const dialog = root.querySelector('dialog')!;
-    const link = root.querySelector<HTMLAnchorElement>('figure:not([hidden]) a')!;
-    link.focus();
-    link.click();
-    expect(dialog.open).toBe(true);
-    expect(dialog.querySelector('img')?.src).toBe(link.href);
-    dialog.querySelector('button')!.click();
-    expect(dialog.open).toBe(false);
-    expect(root.ownerDocument.activeElement).toBe(link);
+    const { buttons, links, dialog, doc } = gallery();
+    buttons[5].click();
+    for (const link of links()) {
+      link.focus();
+      link.click();
+      expect(dialog.open).toBe(true);
+      expect(dialog.querySelector('img')?.src).toBe(link.href);
+      expect(dialog.querySelector('a')?.href).toBe(link.href);
+      dialog.querySelector('button')!.click();
+      expect(dialog.open).toBe(false);
+      expect(doc.activeElement).toBe(link);
+    }
   });
 
   it('ignores vertical scrolling and responds to a deliberate horizontal swipe', () => {
-    const root = dom(html);
-    enhanceWorkspace(root);
-    const { Event } = root.ownerDocument.defaultView!;
-    const touch = (type: string, clientX: number, clientY: number) => {
-      const event = new Event(type, { bubbles: true });
-      Object.assign(event, { changedTouches: [{ clientX, clientY }] });
-      root.querySelector('figure:not([hidden])')!.dispatchEvent(event);
-    };
+    const { links, swipe, touch } = gallery();
+    swipe(-20, 170);
     touch('touchstart', 210, 80);
-    touch('touchend', 190, 250);
-    expect(root.querySelector('figure:not([hidden]) img')?.getAttribute('alt')).toMatch(/Vibe/);
-    touch('touchstart', 210, 80);
-    touch('touchend', 50, 90);
-    expect(root.querySelector('figure:not([hidden]) img')?.getAttribute('alt')).toMatch(/Code Mode/);
+    touch('touchcancel', 60, 80);
+    touch('touchend', 50, 80);
+    expect(links()[0].querySelector('img')!.alt).toMatch(/Vibe/);
+    swipe(-160, 10);
+    expect(links()[0].querySelector('img')!.alt).toMatch(/Code Mode/);
+    swipe(160);
+    swipe(160);
+    expect(links()).toHaveLength(3);
+  });
+
+  it('swipes through each phone in both directions under one Mobile selection', () => {
+    const { buttons, links, swipe } = gallery(true);
+    buttons[4].click();
+    for (const name of phones) {
+      swipe(-160);
+      expect(links()).toHaveLength(1);
+      expect(links()[0].getAttribute('aria-label')).toContain(name);
+      expect(buttons[5].getAttribute('aria-pressed')).toBe('true');
+    }
+    swipe(-160);
+    expect(buttons[0].getAttribute('aria-pressed')).toBe('true');
+    for (const name of [...phones].reverse()) {
+      swipe(160);
+      expect(links()[0].getAttribute('aria-label')).toContain(name);
+    }
+    swipe(160);
+    expect(buttons[4].getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('reaches each phone without swiping and keeps the opener across a resize', () => {
+    const { buttons, links, key, doc, resize, dialog } = gallery(true);
+    buttons[5].click();
+    buttons[5].click();
+    expect(links()[0].getAttribute('aria-label')).toContain('Tasks');
+    links()[0].focus();
+    key(links()[0], 'ArrowRight');
+    expect(links()[0].getAttribute('aria-label')).toContain('Storage Browser');
+    expect(doc.activeElement).toBe(links()[0]);
+    resize(false);
+    expect(links()).toHaveLength(3);
+    const tasks = links()[1];
+    tasks.click();
+    resize(true);
+    dialog.close();
+    expect(links()).toHaveLength(1);
+    expect(links()[0]).toBe(tasks);
+    expect(doc.activeElement).toBe(tasks);
+  });
+
+  it('loads one matching blue alternative per active shot, never for inactive phone siblings', () => {
+    const { buttons, links, blue, visible, swipe } = gallery(true);
+    expect(blue()).toHaveLength(0);
+    visible(true);
+    const urls = new Set<string>();
+    for (let i = 0; i < 8; i++) {
+      if (i) swipe(-150);
+      expect(blue()).toHaveLength(i + 1);
+      const [base, alternate] = links()[0].querySelectorAll('img');
+      expect(alternate.alt).toBe('');
+      expect([alternate.width, alternate.height]).toEqual([base.width, base.height]);
+      expect(alternate.src).not.toBe(base.src);
+      urls.add(alternate.src);
+    }
+    expect(urls.size).toBe(8);
+    buttons[0].click();
+    expect(blue()).toHaveLength(8);
+  });
+
+  it('synchronizes the three diagonal wipes only when ready and never advances the product view', ({ onTestFinished }) => {
+    vi.useFakeTimers();
+    onTestFinished(() => { vi.useRealTimers(); });
+    const { visible, buttons, blue, load, running, links } = gallery();
+    buttons[5].click();
+    visible(true);
+    const layers = blue();
+    expect(layers).toHaveLength(3);
+    load(layers[1]);
+    load(layers[0]);
+    expect(running.size).toBe(0);
+    load(layers[2]);
+    expect(running.size).toBe(3);
+    for (const { frames, timing } of running.values()) {
+      expect(timing).toMatchObject({ duration: 10_000, iterations: Infinity });
+      expect(frames.map((frame) => frame.offset)).toEqual([0, 0.24, 0.37, 0.75, 0.89, 1]);
+      const coral = frames[0].clipPath;
+      const blue = frames[2].clipPath;
+      expect(coral).toContain('-55%');
+      expect(blue).toContain('155%');
+      expect(frames.map((frame) => frame.clipPath)).toEqual([coral, coral, blue, blue, coral, coral]);
+    }
+    vi.advanceTimersByTime(25_000);
+    expect(links()).toHaveLength(3);
+    expect(buttons[5].getAttribute('aria-pressed')).toBe('true');
+    buttons[1].click();
+    expect(running.size).toBe(0);
+  });
+
+  it('keeps reduced, hidden and offscreen views still, including late loads', () => {
+    const { visible, reduce, background, running, blue, load, buttons } = gallery(false, true);
+    visible(true);
+    expect(blue()).toHaveLength(0);
+    reduce(false);
+    visible(false);
+    load(blue()[0]);
+    expect(running.size).toBe(0);
+    visible(true);
+    expect(running.size).toBe(1);
+    background(true);
+    expect(running.size).toBe(0);
+    buttons[1].click();
+    expect(blue()).toHaveLength(1);
+    background(false);
+    load(blue()[1]);
+    expect(running.size).toBe(1);
+    reduce(true);
+    expect(running.size).toBe(0);
+  });
+
+  it('freezes the matching still for enlargement and full resolution on either hold', () => {
+    const { visible, links, dialog, running, blue, load, time, doc } = gallery();
+    visible(true);
+    load(blue()[0]);
+    const link = links()[0];
+    const base = link.querySelector('img')!;
+    for (const [ms, expected] of [[15_000, blue()[0]], [19_500, base]] as const) {
+      time(ms);
+      link.click();
+      expect(running.size).toBe(0);
+      expect(dialog.querySelectorAll('img')).toHaveLength(1);
+      expect(dialog.querySelector('img')!.src).toBe(expected.src);
+      expect(dialog.querySelector('img')!.alt).toBe(base.alt);
+      expect(dialog.querySelector('a')!.href).toBe(expected.src);
+      dialog.close();
+      expect(doc.activeElement).toBe(link);
+      expect(running.size).toBe(1);
+    }
   });
 });

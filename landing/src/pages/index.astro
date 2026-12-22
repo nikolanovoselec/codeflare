@@ -29,8 +29,8 @@ import TrustStrip from '../components/TrustStrip.astro';
 import LedgerTable from '../components/LedgerTable.astro';
 import ReviewBoard from '../components/ReviewBoard.astro';
 import OrchTree from '../components/OrchTree.astro';
-import Hero from '../components/Hero.astro';
-import InferenceMeshHero from '../components/InferenceMeshHero.astro';
+import HeroSwitcher from '../components/HeroSwitcher.astro';
+import Memory from '../components/Memory.astro';
 import Workspace from '../components/Workspace.astro';
 import Delivery from '../components/Delivery.astro';
 import Evaluation from '../components/Evaluation.astro';
@@ -124,10 +124,11 @@ const mcpRows = MCP.portal.rows.map((row) => ({
   <Header variant="landing" />
 
   <main id="top">
-    <Hero />
+    <HeroSwitcher />
     <Delivery />
     <Workspace />
     <Evaluation />
+    <Memory />
 
     <!-- Execution overview: two Hero-scale shared terminal simulations of
          software delivery and infrastructure work performed in Codeflare. The
@@ -296,8 +297,6 @@ const mcpRows = MCP.portal.rows.map((row) => ({
       <MicroCta href={DOGFOOD.cta.href} label={DOGFOOD.cta.label} external class="dogfood-cta" reveal />
       <TrustStrip />
     </Section>
-
-    <InferenceMeshHero />
 
     <Section id={FAQ_SECTION.id}>
       <SectionHead kicker={SECTION_KICKERS.faq} title={FAQ_SECTION.title} />

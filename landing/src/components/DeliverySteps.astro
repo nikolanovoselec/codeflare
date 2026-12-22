@@ -1,0 +1,75 @@
+---
+import { DELIVERY } from '../content/delivery';
+
+interface Props {
+  phase: 'define' | 'release';
+}
+const { phase } = Astro.props;
+const { title, steps } = DELIVERY[phase];
+const id = `delivery-${phase}`;
+---
+
+<div class={phase}>
+  <h3 id={id}>{title}</h3>
+  <ol role="list" aria-labelledby={id}>
+    {steps.map(({ label, icon }) => (
+      <li>
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none"
+          stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d={icon} />
+        </svg>
+        {label}
+      </li>
+    ))}
+  </ol>
+</div>
+
+<style>
+  .define { grid-area: define; }
+  .release { grid-area: release; }
+
+  div {
+    margin-top: 24px;
+    border-top: 1px solid var(--border-default);
+    padding-top: 20px;
+  }
+
+  h3 {
+    font: 620 0.9375rem / 1.4 var(--font-sans);
+    margin-bottom: 16px;
+  }
+
+  ol {
+    display: grid;
+    row-gap: 12px;
+    padding: 0;
+    list-style: none;
+    font: 450 var(--fs-mono) / 1.45 var(--font-mono);
+    letter-spacing: -0.025em;
+    color: var(--text-primary);
+  }
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+
+  svg {
+    flex: none;
+    color: var(--accent-hover);
+  }
+
+  .release li:last-child svg { color: var(--term-green); }
+
+  @media (max-width: 420px) {
+    ol { font-size: var(--fs-mono-ui); }
+    li { gap: 5px; }
+    svg { width: 15px; }
+  }
+
+  @media (min-width: 971px) {
+    h3 { font-size: var(--fs-body); }
+    ol { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+</style>

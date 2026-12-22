@@ -1,20 +1,117 @@
+const duration = 10_000;
+const coral = 'polygon(0 0, -55% 0, 0 100%, 0 100%)';
+const blue = 'polygon(0 0, 100% 0, 155% 100%, 0 100%)';
+const easing = 'cubic-bezier(.52,.01,.3,1)';
+const wipe = [
+  { offset: 0, clipPath: coral },
+  { offset: 0.24, clipPath: coral, easing },
+  { offset: 0.37, clipPath: blue },
+  { offset: 0.75, clipPath: blue, easing },
+  { offset: 0.89, clipPath: coral },
+  { offset: 1, clipPath: coral },
+];
+
+/** Only the appearance changes. Load the active group together and start it on one frame. */
+function appearance(strip: HTMLElement, dialog: HTMLDialogElement) {
+  const doc = strip.ownerDocument;
+  const win = doc.defaultView!;
+  const reduced = win.matchMedia('(prefers-reduced-motion: reduce)');
+  const ready = new WeakSet<HTMLImageElement>();
+  let visible = false;
+  let animations: Animation[] = [];
+
+  function layer(link: HTMLAnchorElement) {
+    const template = link.querySelector('template')!;
+    const image = template.content.querySelector('img');
+    if (image) {
+      image.addEventListener('load', () => {
+        ready.add(image);
+        start();
+      }, { once: true });
+      link.append(template.content);
+    }
+    return link.querySelector<HTMLImageElement>('img[aria-hidden]')!;
+  }
+
+  function start() {
+    if (animations.length || !visible || doc.hidden || dialog.open || reduced.matches) return;
+    const links = strip.querySelectorAll<HTMLAnchorElement>('figure:not([hidden]) a:not([hidden])');
+    const layers = Array.from(links, layer);
+    if (layers.every((image) => ready.has(image))) {
+      animations = layers.map((image) => image.animate(wipe, { duration, iterations: Infinity }));
+    }
+  }
+
+  function refresh() {
+    animations.forEach((animation) => animation.cancel());
+    animations = [];
+    start();
+  }
+
+  function still(link: HTMLAnchorElement) {
+    // During a sweep enlarge the nearer hold, never a partially painted image.
+    const phase = Number(animations[0]?.currentTime ?? 0) % duration / duration;
+    return phase >= 0.305 && phase < 0.82
+      ? link.querySelector<HTMLImageElement>('img[aria-hidden]')!
+      : link.querySelector('img')!;
+  }
+
+  if (win.IntersectionObserver && typeof win.HTMLImageElement.prototype.animate === 'function') {
+    new win.IntersectionObserver((entries) => {
+      visible = entries[entries.length - 1].isIntersecting;
+      refresh();
+    }).observe(strip);
+    reduced.addEventListener('change', refresh);
+    doc.addEventListener('visibilitychange', refresh);
+  }
+  return { refresh, still };
+}
+
 /** Native links remain usable without scripting, including full-resolution zoom. */
 export function enhanceWorkspace(root: HTMLElement): void {
   const nav = root.querySelector('nav')!;
   const buttons = Array.from(nav.querySelectorAll('button'));
-  const views = Array.from(root.querySelectorAll('figure'));
+  const strip = root.querySelector<HTMLElement>('.views')!;
+  const views = Array.from(strip.querySelectorAll('figure'), (figure) => ({
+    figure, links: Array.from(figure.querySelectorAll('a')),
+  }));
   const dialog = root.querySelector('dialog')!;
+  const narrow = root.ownerDocument.defaultView!.matchMedia('(max-width: 750px)');
+  const motion = appearance(strip, dialog);
   let current = 0;
+  let shot = 0;
 
-  function select(index: number) {
+  function select(index: number, position = 0) {
     current = (index + views.length) % views.length;
-    views.forEach((view, i) => {
-      view.hidden = i !== current;
-      buttons[i].setAttribute('aria-pressed', String(i === current));
+    shot = position;
+    views.forEach(({ figure, links }, i) => {
+      figure.hidden = i !== current;
+      const button = buttons[i];
+      button.setAttribute('aria-pressed', String(i === current));
+      links.forEach((link, j) => { link.hidden = narrow.matches && i === current && j !== shot; });
+      if (narrow.matches && i === current && links.length > 1) {
+        button.setAttribute('aria-description', `Screenshot ${shot + 1} of ${links.length}. Select again for the next screenshot.`);
+      } else {
+        button.removeAttribute('aria-description');
+      }
     });
+    motion.refresh();
   }
 
-  buttons.forEach((button, i) => button.addEventListener('click', () => select(i)));
+  function step(direction: number) {
+    const next = shot + direction;
+    if (narrow.matches && next >= 0 && next < views[current].links.length) {
+      select(current, next);
+    } else {
+      const index = (current + direction + views.length) % views.length;
+      select(index, narrow.matches && direction < 0 ? views[index].links.length - 1 : 0);
+    }
+  }
+
+  narrow.addEventListener('change', () => select(current, shot));
+  buttons.forEach((button, i) => button.addEventListener('click', () => {
+    select(i, narrow.matches && current === i ? (shot + 1) % views[i].links.length : 0);
+  }));
   nav.addEventListener('keydown', (event) => {
     const index = buttons.indexOf(event.target as HTMLButtonElement);
     const target = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: views.length - 1 };
@@ -23,38 +120,59 @@ export function enhanceWorkspace(root: HTMLElement): void {
     select(target[event.key as keyof typeof target]);
     buttons[current].focus();
   });
+  strip.addEventListener('keydown', (event) => {
+    if (!narrow.matches || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return;
+    event.preventDefault();
+    step(event.key === 'ArrowRight' ? 1 : -1);
+    views[current].links[shot].focus();
+  });
 
-  const strip = root.querySelector<HTMLElement>('.views')!;
   let start: Touch | undefined;
   strip.addEventListener('touchstart', (event) => {
-    start = event.changedTouches[0];
+    start = event.touches.length === 1 ? event.changedTouches[0] : undefined;
   }, { passive: true });
+  strip.addEventListener('touchcancel', () => { start = undefined; });
   strip.addEventListener('touchend', (event) => {
     if (!start) return;
     const end = event.changedTouches[0];
     const dx = end.clientX - start.clientX;
     const dy = end.clientY - start.clientY;
     start = undefined;
-    if (Math.abs(dx) > Math.max(50, Math.abs(dy))) select(current + (dx < 0 ? 1 : -1));
+    if (Math.abs(dx) > Math.max(50, Math.abs(dy))) step(dx < 0 ? 1 : -1);
   });
 
-  if (typeof dialog.showModal === 'function') {
-    for (const view of views) {
-      const link = view.querySelector('a')!;
+  let opener: HTMLAnchorElement | undefined;
+  for (const { links } of views) {
+    links.forEach((link, index) => {
+      link.addEventListener('focus', () => { shot = index; });
+      const matchStill = () => { link.href = motion.still(link).src; };
+      link.addEventListener('contextmenu', matchStill);
+      link.addEventListener('auxclick', matchStill);
       link.addEventListener('click', (event) => {
-        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        matchStill();
+        if (typeof dialog.showModal !== 'function' || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
         event.preventDefault();
+        shot = index;
+        opener = link;
         const photo = link.querySelector('img')!.cloneNode() as HTMLImageElement;
+        photo.src = link.href;
         photo.loading = 'eager';
         dialog.querySelector('img')?.remove();
         dialog.append(photo);
-        dialog.querySelector('a')!.href = link.href;
+        dialog.querySelector('a')!.href = photo.src;
         dialog.showModal();
+        motion.refresh();
       });
-    }
-    dialog.querySelector('button')!.addEventListener('click', () => dialog.close());
-    dialog.addEventListener('close', () => views[current].querySelector('a')!.focus());
+    });
   }
+  dialog.querySelector('button')!.addEventListener('click', () => dialog.close());
+  dialog.addEventListener('close', () => {
+    if (opener) {
+      opener.href = opener.querySelector('img')!.src;
+      opener.focus({ preventScroll: true });
+    }
+    motion.refresh();
+  });
   select(0);
   nav.hidden = false;
 }

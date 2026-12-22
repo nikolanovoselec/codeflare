@@ -68,7 +68,7 @@ describe('Evaluation (REQ-LANDING-001)', () => {
     vi.resetModules();
   });
 
-  it.each([false, true])('reveals once without reordering the correction (reduced: %s)', async (reduced) => {
+  it.each([false, true])('preserves the fallback without reordering the correction (reduced: %s)', async (reduced) => {
     const body = dom(html);
     const order = () => Array.from(body.querySelectorAll('.gate-step'), (row) => row.textContent);
     const initial = order();
@@ -85,5 +85,42 @@ describe('Evaluation (REQ-LANDING-001)', () => {
     vi.advanceTimersByTime(4_000);
     expect(body.querySelector('.terminal')!.classList.contains('is-live')).toBe(!reduced);
     expect(order()).toEqual(initial);
+  });
+});
+
+describe('Repeatable examples (REQ-LANDING-001)', () => {
+  it('holds the complete verdict for four seconds, restarts in order and suspends the replay offscreen', async () => {
+    const { watchExample } = await import('../scripts/examples');
+    const doc = dom(html).ownerDocument;
+    const gate = doc.querySelector<HTMLElement>('.evaluation-gate')!;
+    const rows = Array.from(gate.querySelectorAll<HTMLElement>('.gate-step'));
+    const initial = rows.map(row => row.textContent);
+    const animations: Animation[] = [];
+    for (const row of rows) {
+      row.animate = (frames, options) => {
+        const animation = {
+          effect: { getKeyframes: () => frames, getTiming: () => options },
+          playState: 'running',
+          play() { this.playState = 'running'; },
+          pause() { this.playState = 'paused'; },
+          cancel() { this.playState = 'idle'; },
+        };
+        animations.push(animation as unknown as Animation);
+        return animation as unknown as Animation;
+      };
+    }
+    const visibility = watchExample(gate);
+    visibility(true);
+    const final = animations.at(-1)!;
+    const timing = final.effect!.getTiming();
+    const frames = (final.effect as KeyframeEffect).getKeyframes();
+    const full = frames.find(frame => Number(frame.opacity) === 1)!;
+    expect(timing.iterations).toBe(Infinity);
+    expect((1 - full.offset!) * Number(timing.duration)).toBeCloseTo(4000);
+    visibility(false);
+    expect(animations.every(animation => animation.playState === 'paused')).toBe(true);
+    visibility(true);
+    expect(animations.every(animation => animation.playState === 'running')).toBe(true);
+    expect(rows.map(row => row.textContent)).toEqual(initial);
   });
 });

@@ -3,7 +3,15 @@ export const DELIVERY = {
   title: 'From intent to verified delivery.',
   lead: 'You set the goal and approve delivery. Agents follow the same governed path for a code change or an infrastructure rollout.',
   terminal: 'codeflare · delivery graph',
-  intake: ['Human intent', 'Goal', 'Specification', 'Tasks & Graphs'],
+  define: {
+    title: 'Define',
+    steps: [
+      { label: 'Human intent', icon: 'M3 4h18v13H9l-6 4zM7 9h10M7 12.5h6' },
+      { label: 'Goal', icon: 'M21 12a9 9 0 1 1-9-9M17 12a5 5 0 1 1-5-5M12 12 21 3M17 3v4h4' },
+      { label: 'Specification', icon: 'M5 2h10l4 4v16H5zM14 2v5h5M9 12h6M9 16h6' },
+      { label: 'Tasks & Graphs', icon: 'M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4' },
+    ],
+  },
   execution: {
     title: 'Autonomous execution',
     detail: 'Agents build and test against the acceptance criteria.',
@@ -29,6 +37,14 @@ export const DELIVERY = {
     path: 'Remediation sends fixes back to autonomous execution, then launches independent review again.',
     pass: 'No accepted fixes remain',
   },
-  release: ['CI must pass', 'Human approval', 'Delivery', 'Verify the outcome'],
+  release: {
+    title: 'Release',
+    steps: [
+      { label: 'CI must pass', icon: 'M2 12h5l3-7 4 14 3-7h5' },
+      { label: 'Human approval', icon: 'M15 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M3 21v-2a6 6 0 0 1 6-6h3M14 17l3 3 5-6' },
+      { label: 'Delivery', icon: 'M12 2l9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5' },
+      { label: 'Verify the outcome', icon: 'M21 12a9 9 0 1 1-9-9 9 9 0 1 1 9 9M8 12l3 3 5-6' },
+    ],
+  },
   foot: 'Code: verify the merged change against the spec. Infrastructure: patch only approved hosts and check service health.',
 } as const;

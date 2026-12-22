@@ -215,26 +215,16 @@ export const SPINE = {
   service: 'payments-service',
 };
 
-// The Inference Mesh band: an OPTIONAL additional inference source Codeflare can pull
-// from (idle machines you own -> private, low-cost inference), presented as a second
-// hero before the FAQ. NOT Codeflare's only or default inference path
-// -- every hosted provider stays first-class (see description). The proof terminal's
-// command line reuses SPINE.user (declared above) so the identity never drifts from
-// the hero terminal -- the two heroes read as one governed session.
+// Optional private capacity alongside hosted providers. Both hero terminals
+// reuse SPINE.user so the proofs read as one governed session.
 export const INFERENCE_MESH = {
   id: 'inference-mesh',
-  // Section marker rendered by .kicker as "~/inference" (coral ~/ + mono), right-aligned
-  // on desktop to mirror the terminal (via .mesh-hero-copy text-align).
   tag: 'inference',
-  // The headline is the plain product name in white section-h2 style -- no flare, no
-  // scramble -- right-aligned. "Codeflare" is deliberately not repeated (header wordmark
-  // and hero lead already establish it).
   name: 'Inference Mesh',
   description:
-    'Codeflare works with any inference provider. Inference Mesh is one more it can pull from. ' +
-    'It turns the idle machines you already own into private, low-cost capacity for your agents. ' +
-    'Long-running sessions stay warm, sensitive work never leaves your boundary, and every hosted ' +
-    'provider stays first-class, as your default or your fallback.',
+    'Inference Mesh turns the idle machines you already own into private, low-cost inference capacity. ' +
+    'Keep sensitive workloads inside your infrastructure, retain warm sessions and use hosted ' +
+    'providers whenever you need them, as your default or your fallback.',
   primaryCta: {
     label: 'See it on GitHub',
     href: 'https://github.com/nikolanovoselec/codeflare-inference-mesh',

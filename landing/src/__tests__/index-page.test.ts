@@ -43,6 +43,7 @@ const SECTION_ORDER = [
   'delivery',
   'workspace',
   'evaluation',
+  'memory',
   'execution',
   'security',
   'shift',
@@ -136,10 +137,10 @@ describe('landing page composition (REQ-LANDING-001)', () => {
   });
 
   it('renders the full set of terminals, each armed for the proof reveal', () => {
-    // hero + delivery + evaluation + inference mesh + 2 execution faces + 4 feature + method gate + legacy
+    // hero + delivery + evaluation + memory + inference mesh + 2 execution faces + 4 feature + method gate + legacy
     // + operations gate + boundary + 2 context + board + orch + ledger + platform seed
-    // + ide editor + mcp + dogfood = 23.
-    expect(body.querySelectorAll('.terminal[data-proof]')).toHaveLength(23);
+    // + ide editor + mcp + dogfood = 24.
+    expect(body.querySelectorAll('.terminal[data-proof]')).toHaveLength(24);
   });
 });
 
@@ -396,10 +397,13 @@ describe('REQ-LANDING-004: dark first paint (anti-flash contract)', () => {
 });
 
 describe('inference mesh family hero (REQ-LANDING-005)', () => {
-  it('places optional inference after the product proof, before FAQ', () => {
-    const band = body.querySelector(`main > header#${INFERENCE_MESH.id}`)!;
-    expect(band.previousElementSibling?.id).toBe('dogfood');
-    expect(band.nextElementSibling?.id).toBe('faq');
+  it('offers both products at the top before delivery, with no second Mesh band', () => {
+    const main = body.querySelector('main')!;
+    const panels = main.firstElementChild!;
+    expect(panels.querySelector('.hero-copy')).not.toBeNull();
+    expect(panels.querySelector(`#${INFERENCE_MESH.id} .mesh-hero-copy`)).not.toBeNull();
+    expect(main.querySelectorAll(`#${INFERENCE_MESH.id}`)).toHaveLength(1);
+    expect(panels.nextElementSibling?.id).toBe('delivery');
   });
 
   it('renders the ~/inference chiplet and the plain white Inference Mesh name (no scramble)', () => {
@@ -429,10 +433,9 @@ describe('inference mesh family hero (REQ-LANDING-005)', () => {
     const description = body.querySelector('#inference-mesh .mesh-hero-def')?.textContent;
     // Independent approved copy contract: never derive this oracle from INFERENCE_MESH.
     expect(description).toBe(
-      'Codeflare works with any inference provider. Inference Mesh is one more it can pull from. ' +
-      'It turns the idle machines you already own into private, low-cost capacity for your agents. ' +
-      'Long-running sessions stay warm, sensitive work never leaves your boundary, and every hosted ' +
-      'provider stays first-class, as your default or your fallback.',
+      'Inference Mesh turns the idle machines you already own into private, low-cost inference capacity. ' +
+      'Keep sensitive workloads inside your infrastructure, retain warm sessions and use hosted ' +
+      'providers whenever you need them, as your default or your fallback.',
     );
   });
 
@@ -487,11 +490,11 @@ describe('inference mesh family hero (REQ-LANDING-005)', () => {
 });
 
 describe('execution overview reel (REQ-LANDING-010)', () => {
-  it('orders Hero -> Delivery -> Workspace -> Evaluation -> Execution -> Security', () => {
+  it('orders Hero -> Delivery -> Workspace -> Evaluation -> Memory -> Execution -> Security', () => {
     const children = Array.from(body.querySelector('main')!.children);
-    expect(children[0].classList.contains('hero')).toBe(true);
-    expect(children.slice(1, 6).map((child) => child.id)).toEqual([
-      'delivery', 'workspace', 'evaluation', EXECUTION.id, 'security',
+    expect(children[0].querySelector('.hero-copy')).not.toBeNull();
+    expect(children.slice(1, 7).map((child) => child.id)).toEqual([
+      'delivery', 'workspace', 'evaluation', 'memory', EXECUTION.id, 'security',
     ]);
   });
 

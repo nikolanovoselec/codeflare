@@ -1,0 +1,34 @@
+---
+import Section from './Section.astro';
+import SectionHead from './SectionHead.astro';
+import Terminal from './Terminal.astro';
+import GateSteps from './GateSteps.astro';
+import { MEMORY } from '../content/memory';
+import { SPINE } from '../content/site';
+---
+
+<Section id="memory">
+  <SectionHead kicker={MEMORY.kicker} title={MEMORY.title} lead={MEMORY.lead} />
+  <dl>
+    {MEMORY.layers.map(({ name, text }) => <div><dt>{name}</dt><dd>{text}</dd></div>)}
+  </dl>
+  <p class="context">{MEMORY.context}</p>
+  <Terminal variant="gate memory-gate" foot={MEMORY.caption}>
+    <Fragment slot="bar">
+      <span class="gate-req">{SPINE.req}</span>
+      <span class="gate-crit">payment retries</span>
+      <span class="gate-pr">Example · two sessions</span>
+    </Fragment>
+    <GateSteps rows={MEMORY.rows} roll={false} />
+  </Terminal>
+</Section>
+
+<style>
+  dl { display: grid; gap: var(--gap); margin-bottom: var(--gap-copy-terminal); }
+  dt { font-weight: 600; color: var(--text-primary); margin-bottom: 0.25rem; }
+  dd { font-size: var(--fs-small); }
+  .context { max-width: var(--measure); }
+  @media (min-width: 48rem) {
+    dl { grid-template-columns: repeat(3, 1fr); }
+  }
+</style>
