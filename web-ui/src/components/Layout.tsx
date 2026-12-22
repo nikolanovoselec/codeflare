@@ -170,7 +170,17 @@ const Layout: Component<LayoutProps> = (props) => {
   });
   onCleanup(clearRetainedTerminal);
   const showTerminal = createMemo(() => viewState() === 'terminal' || viewState() === 'expanding');
-  const showDashboard = createMemo(() => viewState() === 'dashboard' || viewState() === 'collapsing');
+  // Samsung temporarily deactivates the terminal on resume. This is not a
+  // navigation: keep the header anchor and the same Storage listing mounted.
+  const [resettingBehindStorage, setResettingBehindStorage] = createSignal(false);
+  let resumeTimer: ReturnType<typeof setTimeout> | undefined;
+  const cancelResume = () => {
+    clearTimeout(resumeTimer);
+    resumeTimer = undefined;
+    setResettingBehindStorage(false);
+  };
+  onCleanup(cancelResume);
+  const showDashboard = createMemo(() => !resettingBehindStorage() && (viewState() === 'dashboard' || viewState() === 'collapsing'));
 
   // Storage belongs to the session header, including when Back opens Dashboard.
   createEffect(() => {
@@ -1109,7 +1119,10 @@ const Layout: Component<LayoutProps> = (props) => {
     let disposed = false;
     let routeReady = false;
     const handlePopState = () => {
-      if (routeReady) reconcileLocation(true);
+      if (routeReady) {
+        cancelResume();
+        reconcileLocation(true);
+      }
     };
     window.addEventListener('popstate', handlePopState);
 
@@ -1193,11 +1206,22 @@ const Layout: Component<LayoutProps> = (props) => {
           // Terminal keyboard lifecycle cleanup and re-init.
           const sessionId = untrack(() => sessionStore.activeSessionId);
           if (sessionId) {
-            sessionStore.setActiveSession(null);
-            setViewState('dashboard');
-            setTimeout(() => {
-              sessionStore.setActiveSession(sessionId);
-              setViewState('terminal');
+            batch(() => {
+              setResettingBehindStorage(!!storageAnchor());
+              sessionStore.setActiveSession(null);
+              setViewState('dashboard');
+            });
+            resumeTimer = setTimeout(() => {
+              resumeTimer = undefined;
+              if (sessionStore.activeSessionId || viewState() !== 'dashboard') {
+                setResettingBehindStorage(false);
+                return;
+              }
+              batch(() => {
+                sessionStore.setActiveSession(sessionId);
+                setViewState('terminal');
+                setResettingBehindStorage(false);
+              });
               setTimeout(() => terminalStore.triggerLayoutResize(), 50);
               reconnectOnVisibilityReturn(undefined, visibleTerminalKeys());
             }, 50);
@@ -1794,6 +1818,7 @@ const Layout: Component<LayoutProps> = (props) => {
               <div class="repository-restore-anchor" ref={setCodeNoticeAnchor} />
             }
             showTerminal={showTerminal()}
+            resettingBehindStorage={resettingBehindStorage()}
             showPiWebPanel={showPiWebPanel()}
             preparePiWebPanel={preparePiWebPanel()}
             prepareNativeTerminal={prepareNativeTerminal()}

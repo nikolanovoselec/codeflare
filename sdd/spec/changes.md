@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-22
 
+- REQ-STOR-266 AC2/AC5: Show the folder path below Storage Browser with Up pinned left. Keep the folder open when returning from another tab, including during Samsung keyboard recovery.
+
 - REQ-AGENT-342 AC6: Keep the local disk warning current per location across compaction and failed readings, without repeating it in the transcript.
 
 - REQ-LANDING-019 AC1 and REQ-LANDING-020 AC4: Keep the selected underline during keyboard focus and settle hero text on live reduced-motion changes.

@@ -2624,6 +2624,50 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       expect((await import('../../stores/session')).sessionStore.startSession).not.toHaveBeenCalled();
     });
 
+    it.each([false, true])('REQ-STOR-266: Storage survives visibility recovery (Samsung: %s)', async samsung => {
+      const id = 'abcdef0123456789';
+      mockIsSamsungBrowser = samsung;
+      mockSessions = [createMockSession({ id, status: 'running' })];
+      window.history.replaceState(null, '', `/app/session/${id}`);
+      render(() => <Layout />);
+      const trigger = await screen.findByRole('button', { name: 'Storage' });
+      fireEvent.click(trigger);
+      const dialog = screen.getByRole('dialog', { name: 'Storage Browser' });
+      const visibility = vi.spyOn(document, 'visibilityState', 'get');
+      try {
+        visibility.mockReturnValue('hidden');
+        document.dispatchEvent(new Event('visibilitychange'));
+        visibility.mockReturnValue('visible');
+        document.dispatchEvent(new Event('visibilitychange'));
+        expect(dialog).toBeVisible();
+        await waitFor(() => expect(reconnectOnVisibilityReturn).toHaveBeenCalled());
+        expect(mockActiveSessionId).toBe(id);
+        expect(screen.getByRole('button', { name: 'Storage' })).toBe(trigger);
+        expect(dialog).toBeVisible();
+        fireEvent.click(trigger);
+        expect(dialog).not.toBeVisible();
+      } finally { visibility.mockRestore(); }
+    });
+
+    it('REQ-STOR-266: deliberate Back supersedes Samsung recovery without reopening Storage', async () => {
+      const id = 'abcdef0123456789';
+      mockIsSamsungBrowser = true;
+      mockSessions = [createMockSession({ id, status: 'running' })];
+      window.history.replaceState(null, '', `/app/session/${id}`);
+      render(() => <Layout />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Storage' }));
+      const visible = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+      vi.useFakeTimers();
+      try {
+        document.dispatchEvent(new Event('visibilitychange'));
+        window.history.replaceState(null, '', '/app/');
+        window.dispatchEvent(new PopStateEvent('popstate'));
+        vi.advanceTimersByTime(150);
+        expect(mockActiveSessionId).toBeNull();
+        expect(screen.queryByRole('dialog', { name: 'Storage Browser' })).not.toBeInTheDocument();
+      } finally { vi.useRealTimers(); visible.mockRestore(); }
+    });
+
     it('REQ-STOR-266: returning to Dashboard via history dismisses session Storage', async () => {
       const id = 'abcdef0123456789';
       mockSessions = [createMockSession({ id, status: 'running' })];

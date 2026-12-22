@@ -2852,10 +2852,28 @@ async function verifyRows() {
     }
     const title = storage.querySelector('.storage-panel-title');
     const crumb = storage.querySelector('.breadcrumb-item');
-    if (!inside(crumb, storage) || box(crumb).left < box(title).right || box(crumb).top >= box(title).bottom
-        || box(crumb).bottom <= box(title).top || box(crumb).bottom > box(toolbar).top) {
-      throw Error(width + ': current folder must fit beside Storage above the actions');
+    const up = storage.querySelector('.storage-panel-header .storage-icon-btn');
+    const pathRail = crumb.parentElement;
+    if (!inside(crumb, storage) || box(up).top < box(title).bottom - 1 || box(up).left > box(title).left + 1
+        || box(crumb).left < box(up).right - 1 || box(storage).right - box(pathRail).right > 18
+        || Math.abs(box(crumb).top - box(up).top) > 1 || box(crumb).bottom > box(toolbar).top + 1) {
+      throw Error(width + ': Storage needs a left-aligned Up and full path row below its title');
     }
+    const upLeft = box(up).left;
+    const longCrumb = crumb.cloneNode(true);
+    longCrumb.textContent = 'nested-directory-'.repeat(8);
+    pathRail.append(longCrumb);
+    pathRail.scrollLeft = pathRail.scrollWidth;
+    if (!pathRail.scrollLeft || box(up).left !== upLeft || box(longCrumb).right > box(pathRail).right + 1
+        || (width <= 640 && Math.abs(box(storage).bottom - doc.defaultView.innerHeight) > 1)) {
+      throw Error(width + ': Storage path must scroll independently without moving Up or the phone sheet');
+    }
+    longCrumb.remove();
+    up.remove();
+    crumb.remove();
+    if (box(toolbar).top - box(title).bottom >= 44) throw Error(width + ': root Storage reserves an empty path row');
+    pathRail.append(crumb);
+    pathRail.before(up);
     for (const button of toolbar.children) {
       const label = button.querySelector('span');
       if (!inside(button, controls) || !inside(label, button) || label.scrollWidth > button.clientWidth + 1
