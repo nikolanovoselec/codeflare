@@ -18,6 +18,8 @@ import MicroCta from '../components/MicroCta.astro';
 import Header from '../components/Header.astro';
 import { dom } from './_helpers/dom';
 import { HERO, NAV_LINKS, LOGIN, HEADER_SIGN_IN, type TranscriptLine } from '../content/site';
+import { APP_LINKS } from '../config';
+
 let container: AstroContainer;
 beforeAll(async () => {
   container = await AstroContainer.create();
