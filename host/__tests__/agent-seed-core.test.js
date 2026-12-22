@@ -51,7 +51,8 @@ describe('shared agent seed compiler', () => {
     for (const tool of ['memory_search', 'memory_add', 'memory_replace', 'memory_remove']) {
       assert.ok(instructions.content.includes(tool), `native memory instructions must name ${tool}`);
     }
-    assert.match(instructions.content, /session-only directions.*temporary branch choices/i);
+    assert.match(instructions.content, /never (?:persist|save) session-only directions.*temporary branch choices.*task state/i);
+    assert.match(instructions.content, /verify changes/i);
     assert.match(instructions.content, /capability[^\n]*memory_search|memory_search[^\n]*capability/,
       'the tool-activation contract must be visible before optional memory schemas are active');
   });

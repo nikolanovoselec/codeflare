@@ -10,9 +10,9 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 - REQ-STOR-266 AC2/AC5: Show the folder path below Storage Browser with Up pinned left. Keep the folder open when returning from another tab, including during Samsung keyboard recovery.
 
-- REQ-MEM-039 AC3: Keep temporary directions out of explicit saves and verify durable additions, corrections and requested removals.
+- REQ-MEM-039 AC3–AC4: Exclude temporary directions, verify memory changes and offer Advanced help with scope and recovery.
 
-- REQ-AGENT-096 AC2: Distinguish requests to recall, remember, correct and forget durable facts from project continuity.
+- REQ-AGENT-096 AC6: Distinguish requests to recall, remember, correct and forget durable facts from project continuity.
 
 - REQ-AGENT-342 AC6: Keep the local disk warning current per location across compaction and failed readings, without repeating it in the transcript.
 

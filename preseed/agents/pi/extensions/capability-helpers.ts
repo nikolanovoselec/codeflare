@@ -253,7 +253,7 @@ export type LoadedSkill = SkillCandidate & {
 // the operation for ranking and display, but only for tools Pi actually lists.
 const discoveryPurposes = new Map([
   ["memory_search", "Recall saved preferences and durable facts from Hermes memory."],
-  ["memory_add", "Remember a new durable fact or preference in Hermes memory."],
+  ["memory_add", "Save or remember a new durable fact or preference in Hermes memory."],
   ["memory_replace", "Correct or update a saved preference or fact in Hermes memory."],
   ["memory_remove", "Forget a preference or delete a saved fact from Hermes memory."],
   ["smart_recall", "Recall project continuity, prior decisions, files and attempts."],
