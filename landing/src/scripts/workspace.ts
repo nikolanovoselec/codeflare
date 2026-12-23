@@ -5,6 +5,8 @@ const outward = 0.24;
 // Keep the entire coral rest up to the point where a second sweep would start.
 const interval = duration * (1 + outward);
 const tilt = 0.55;
+// Input fraction where cubic-bezier(.52,.01,.3,1) reaches 50% coverage.
+const easedMidpoint = 0.431032;
 
 // Draw the same edge in each image's coordinates. The pitch spans an image
 // and the gap to its neighbour, so resizing keeps the diagonal continuous.
@@ -121,7 +123,11 @@ function appearance(strip: HTMLElement, dialog: HTMLDialogElement, prepare: () =
           photo.style.width = `${link.offsetWidth}px`;
           return photo;
         });
+        const restoreFocus = Array.from(links).some(link => link === doc.activeElement);
         advance();
+        if (restoreFocus) {
+          strip.querySelector<HTMLAnchorElement>('figure:not([hidden]) .shot:not([hidden])')!.focus({ preventScroll: true });
+        }
         const after = strip.offsetHeight;
         outgoing.style.width = `${width}px`;
         outgoing.replaceChildren(...frames);
@@ -159,8 +165,9 @@ function appearance(strip: HTMLElement, dialog: HTMLDialogElement, prepare: () =
     // A group sweeps linearly. Switch each phone when the edge crosses its centre.
     const count = animations.length;
     const index = count > 1 ? Array.from(link.parentElement!.children).indexOf(link) : 0;
-    const crossing = count > 1 ? ((index + 0.5) / count + tilt / 2) / (1 + tilt) : 0.5;
-    return phase >= outward + 0.13 * crossing && phase < 0.89 - 0.14 * crossing
+    const crossing = count > 1 ? ((index + 0.5) / count + tilt / 2) / (1 + tilt) : easedMidpoint;
+    const returning = count > 1 ? 1 - crossing : easedMidpoint;
+    return phase >= outward + 0.13 * crossing && phase < 0.75 + 0.14 * returning
       ? link.querySelector<HTMLImageElement>('img[aria-hidden]')!
       : link.querySelector('img')!;
   }

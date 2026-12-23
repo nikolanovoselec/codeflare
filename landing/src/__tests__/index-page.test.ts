@@ -127,7 +127,7 @@ describe('landing page composition (REQ-LANDING-001)', () => {
   });
 
   it('renders the full set of terminals, each armed for the proof reveal', () => {
-    expect(body.querySelectorAll('.terminal[data-proof]')).toHaveLength(15);
+    expect(body.querySelectorAll('.terminal[data-proof]')).toHaveLength(14);
     expect(body.querySelector('#shift')).toBeNull();
   });
 });

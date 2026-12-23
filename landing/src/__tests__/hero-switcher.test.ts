@@ -118,7 +118,7 @@ describe('Product hero switcher (REQ-LANDING-020)', () => {
     }
   });
 
-  it.each([320, 768, 850, 851, 1280])('halves the clearance above the first visible reel word at %ipx', width => {
+  it.each([320, 768, 850, 851, 1280])('sets spacing inputs for half the visible reel clearance at %ipx', width => {
     const root = dom(html);
     const view = applyStyles(root.ownerDocument, width);
     const panels = view.getComputedStyle(root.querySelector('.hero-panels')!);

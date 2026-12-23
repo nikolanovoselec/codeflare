@@ -448,6 +448,37 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     expect(buttons[0].getAttribute('aria-pressed')).toBe('true');
   });
 
+  it('keeps focus on the incoming photo only when a timed change hides the focused link', () => {
+    const { visible, links, doc, load, time, buttons } = gallery(true);
+    visible(true);
+    links()[0].focus();
+    for (const name of ['Tasks', 'Storage Browser', 'Anatomy']) {
+      load(links()[0].querySelector('img[aria-hidden]')!);
+      time(12_400);
+      expect(links()[0].getAttribute('aria-label')).toContain(name);
+      expect(doc.activeElement).toBe(links()[0]);
+    }
+    buttons[1].focus();
+    load(links()[0].querySelector('img[aria-hidden]')!);
+    time(12_400);
+    expect(links()[0].getAttribute('aria-label')).toContain('Vibe Mode');
+    expect(doc.activeElement).toBe(buttons[1]);
+  });
+
+  it('enlarges the dominant theme during both eased single-image sweeps', () => {
+    const { visible, links, load, time, dialog } = gallery();
+    visible(true);
+    const [link] = links();
+    const [base, alternate] = link.querySelectorAll('img');
+    load(alternate);
+    for (const [ms, expected] of [[3_000, alternate], [8_150, base]] as const) {
+      time(ms);
+      link.click();
+      expect(dialog.querySelector('img')!.src).toBe(expected.src);
+      dialog.close();
+    }
+  });
+
   it('gives each phone a full cycle and reading pause before Anatomy', () => {
     const { visible, links, load, time, pause, running } = gallery(true);
     visible(true);

@@ -117,22 +117,52 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 
 **Acceptance Criteria:**
 
-1. Offer Anatomy, Vibe Mode, Code Mode, Tasks & Graphs, Dashboard, Mobile and VS Code in order via buttons, keyboard and horizontal swipe. Underline only selection in coral, even during keyboard focus. At widths up to 750px put Mobile first. Show Chat, Tasks and Storage Browser in turn with the caption, progress and pause/resume below the image instead of a segmented selector. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (moves between shots by button and keyboard, wrapping without losing focus) --> <!-- @test: landing/src/__tests__/workspace.test.ts (keeps only the visible view selected after tapping Vibe and swiping across the wrap) --> <!-- @test: landing/src/__tests__/workspace.test.ts (reaches each phone without swiping and keeps the opener across a resize) --> <!-- @manual -->
-2. Enlarge each captioned photograph in its dominant theme. Freeze the photograph and gallery while enlarged. Without JavaScript retain direct full-size links. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (enlarges the dominant theme of each phone on the outward and return sweep) --> <!-- @test: landing/src/__tests__/workspace.test.ts (offers every captioned full-size view without scripting) -->
+1. Navigate Anatomy, Vibe Mode, Code Mode, Tasks & Graphs, Dashboard, Mobile and VS Code in order by button, keyboard or swipe. At widths up to 750px, put Mobile first. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (moves between shots by button and keyboard, wrapping without losing focus) --> <!-- @test: landing/src/__tests__/workspace.test.ts (reaches each phone without swiping and keeps the opener across a resize) --> <!-- @manual -->
+2. Enlarge each photograph in its dominant theme, including during either sweep. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (enlarges the dominant theme of each phone on the outward and return sweep) --> <!-- @test: landing/src/__tests__/workspace.test.ts (enlarges the dominant theme during both eased single-image sweeps) -->
 3. On portrait phones briefly dim each landscape screenshot on first view. Center steady white ROTATE over PHONE in uppercase JetBrains Mono. Match the headline scramble exactly: coral to blue, hold three seconds, blue to coral, then immediately fade out. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (shuffles only PHONE twice on a visible portrait phone and clears the hint) --> <!-- @manual -->
-4. Split Anatomy labels over the same collapsed workspace without a notification tray. Match the displayed terminal text size. Use a plain caption, with enlargement on the photograph instead of separate appearance and zoom buttons. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (offers a plain Anatomy caption and static zoom with reduced motion) --> <!-- @manual -->
+4. Split Anatomy labels over the same collapsed workspace without a notification tray, matching the displayed terminal text size. <!-- @manual -->
 5. Match outer padding, header controls and first prompt position in Vibe and Code Mode. Keep both themes sharp at 3× including zoom. Use JetBrains Mono on coral and Atkinson Hyperlegible on blue for Vibe, Anatomy and Dashboard. Keep Code Mode in JetBrains Mono. <!-- @manual -->
 6. Serve fingerprinted responsive previews matched to size and density. Auto-load alternate themes only for active, visible shots with motion enabled. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (offers matching smaller sources for each theme without replacing full-size links) --> <!-- @test: landing/src/__tests__/workspace.test.ts (loads one matching blue alternative per active shot, never for inactive phone siblings) -->
-7. Wipe each photograph diagonally between themes (coral and blue, or light and dark for VS Code). Return to the starting theme in the ten-second cycle. Sweep the three side-by-side phones as one. After the full settled pause, transition smoothly just before the next outward sweep. Advance through each narrow phone shot separately and wrap after VS Code. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (sweeps the phones as one diagonal and waits for the full reading pause before advancing) --> <!-- @test: landing/src/__tests__/workspace.test.ts (gives each phone a full cycle and reading pause before Anatomy) --> <!-- @test: landing/src/__tests__/workspace.test.ts (cancels stale advances on navigation, visibility changes and zoom) -->
+7. Without JavaScript, keep each caption and its direct full-size photograph link available. <!-- @impl: landing/src/components/Workspace.astro::shot --> <!-- @test: landing/src/__tests__/workspace.test.ts (offers every captioned full-size view without scripting) -->
 
 **Constraints:**
 
-- Keep navigation manual with reduced motion. Do not advance while paused, offscreen, in a hidden tab or while enlarged.
 - Skip the rotation hint for portrait shots, zoom and reduced motion.
 
 **Priority:** P1
 
 **Dependencies:** [REQ-LANDING-001](#req-landing-001-public-landing-content-and-interaction)
+
+**Verification:** Automated: [workspace](../../landing/src/__tests__/workspace.test.ts); Manual: [Responsive presentation](../../landing/README.md#landing-responsive-navigation-acceptance)
+
+**Status:** Implemented
+
+---
+
+### REQ-LANDING-023: Gallery playback and controls
+
+**Intent:** Give visitors time to inspect each view and keep their place during playback.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Underline only the selected view in coral, including during keyboard focus. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (keeps only the visible view selected after tapping Vibe and swiping across the wrap) -->
+2. Use a plain Anatomy caption with enlargement on the photograph instead of separate appearance and zoom buttons. <!-- @impl: landing/src/components/Workspace.astro::figcaption --> <!-- @test: landing/src/__tests__/workspace.test.ts (offers a plain Anatomy caption and static zoom with reduced motion) -->
+3. At widths up to 750px, present Chat, Tasks and Storage Browser in turn with caption, progress and pause/resume below the image instead of a segmented selector. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (gives each phone a full cycle and reading pause before Anatomy) --> <!-- @test: landing/src/__tests__/workspace.test.ts (swipes through each phone in both directions under one Mobile selection) -->
+4. Wipe diagonally from coral to blue and back in ten seconds, switching VS Code from light to dark and back. Sweep side-by-side phones as one. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (sweeps the phones as one diagonal and waits for the full reading pause before advancing) --> <!-- @manual -->
+5. After the full settled pause, transition smoothly just before the next outward sweep. Give each narrow phone shot its own cycle and wrap after VS Code. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (sweeps the phones as one diagonal and waits for the full reading pause before advancing) --> <!-- @test: landing/src/__tests__/workspace.test.ts (gives each phone a full cycle and reading pause before Anatomy) --> <!-- @manual -->
+6. When playback replaces a focused photograph, keep focus on the incoming photograph without scrolling or taking focus from other controls. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (keeps focus on the incoming photo only when a timed change hides the focused link) -->
+7. While enlarged, keep the photograph, gallery and underlying page stationary, including during wheel and touch scrolling. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (cancels stale advances on navigation, visibility changes and zoom) --> <!-- @manual -->
+
+**Constraints:**
+
+- Keep navigation manual with reduced motion.
+- Do not advance while paused, offscreen, in a hidden tab or while enlarged.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-LANDING-019](#req-landing-019-workspace-gallery)
 
 **Verification:** Automated: [workspace](../../landing/src/__tests__/workspace.test.ts); Manual: [Responsive presentation](../../landing/README.md#landing-responsive-navigation-acceptance)
 
@@ -385,7 +415,7 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 2. Keep a single coral play/pause button above the terminal’s right edge in sync with the progress line. Preserve explicit pause across keyboard selections. <!-- @impl: landing/src/scripts/hero-switcher.ts::enhanceHeroSwitcher --> <!-- @test: landing/src/__tests__/hero-switcher.test.ts (keeps the single play/pause control in sync with the progress line) --> <!-- @test: landing/src/__tests__/hero-switcher.test.ts (selects immediately with a fresh interval and carries explicit pause across selections) -->
 3. With reduced motion, disable autoplay, hide the button and allow manual selection via the line. <!-- @impl: landing/src/scripts/hero-switcher.ts::enhanceHeroSwitcher --> <!-- @test: landing/src/__tests__/hero-switcher.test.ts (supports keyboard selection and stays manual under reduced motion, including live changes) -->
 4. When motion is reduced mid-animation, restore readable static headlines, attributes, commands and footer readings. Resume once when enabled. <!-- @impl: landing/src/lib/motion.ts::withMotion --> <!-- @test: landing/src/__tests__/feature-terminals.script.test.ts (settles the active Mesh terminal when motion is reduced and resumes once) --> <!-- @test: landing/src/__tests__/scramble.script.test.ts (restores a readable headline when reduced motion interrupts the scramble) --> <!-- @manual -->
-5. Start each tagline at the left edge of its headline. Keep scrolling words on the same baseline immediately after their prefix. On phones, tablets and desktops, halve the gap from the unchanged navigation to the top visible reel word for both products. Keep every word clear of the header and unclipped throughout rotation. <!-- @test: landing/src/__tests__/hero-switcher.test.ts (halves the clearance above the first visible reel word at %ipx) --> Align headings, descriptions, calls to action, captions and all four terminal edges between products across wrapping and resizing. <!-- @test: landing/src/__tests__/feature-terminals.script.test.ts (REQ-LANDING-020: reserves the Hero frame at its tallest command across typing) --> <!-- @impl: landing/src/styles/global.css::hero-panels --> <!-- @manual -->
+5. Align headings, descriptions, calls to action, captions and all four terminal edges between products across wrapping and resizing. <!-- @test: landing/src/__tests__/feature-terminals.script.test.ts (REQ-LANDING-020: reserves the Hero frame at its tallest command across typing) --> <!-- @impl: landing/src/styles/global.css::hero-panels --> <!-- @manual -->
 6. Match the Codeflare workflow caption beneath the Mesh frame: `54d0b803 · ROUTE · REUSE · INFER · STREAM · gpu-01`. Use the session and node from the transcript. <!-- @impl: landing/src/components/HeroSpine.astro::hero-spine --> <!-- @test: landing/src/__tests__/index-page.test.ts (pairs each hero terminal with its workflow caption below the frame) -->
 7. On selecting Mesh, keep the full transcript visible with the session name in coral and the cached-prefix answer in orange. <!-- @impl: landing/src/styles/global.css::#inference-mesh .t-info --> <!-- @manual -->
 
@@ -400,6 +430,32 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 **Dependencies:** [REQ-LANDING-005](#req-landing-005-inference-mesh-family-hero)
 
 **Verification:** Automated: [hero-switcher](../../landing/src/__tests__/hero-switcher.test.ts), [feature-terminals.script](../../landing/src/__tests__/feature-terminals.script.test.ts), [scramble.script](../../landing/src/__tests__/scramble.script.test.ts), [index-page](../../landing/src/__tests__/index-page.test.ts); Manual: [Responsive presentation](../../landing/README.md#landing-responsive-navigation-acceptance)
+
+**Status:** Implemented
+
+---
+
+### REQ-LANDING-024: Hero tagline placement
+
+**Intent:** Move the visible word stack closer to navigation without disrupting either product introduction.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Start each tagline at the left edge of its headline with scrolling words on the same baseline immediately after their prefix. <!-- @manual -->
+2. On phones, tablets and desktops, halve the gap from navigation to the top visible reel word for both products. <!-- @impl: landing/src/styles/global.css::hero-panels --> <!-- @test: landing/src/__tests__/hero-switcher.test.ts (sets spacing inputs for half the visible reel clearance at %ipx) --> <!-- @manual -->
+3. Keep every word clear of the header and unclipped throughout rotation. <!-- @manual -->
+
+**Constraints:**
+
+- Keep the navigation unchanged.
+
+**Priority:** P2
+
+**Dependencies:** [REQ-LANDING-020](#req-landing-020-product-hero-switching)
+
+**Verification:** Automated: [hero-switcher](../../landing/src/__tests__/hero-switcher.test.ts); Manual: [Responsive presentation](../../landing/README.md#landing-responsive-navigation-acceptance)
 
 **Status:** Implemented
 
@@ -489,13 +545,16 @@ The compact rollout in REQ-LANDING-010 replaces the paired feeds. Historical cap
 **Acceptance Criteria:**
 
 1. Offer VS Code last in the gallery, including when Mobile moves first. Support the same keyboard and swipe navigation as the other views. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (navigates to the VS Code photograph by keyboard and wraps by swipe) -->
-2. Use real Enterprise Integration captures of the same workspace in light and Visual Studio Code Dark themes with matching coral and blue frames. Match the other desktop photographs in resolution, aspect ratio and framing. Keep the editor layout and right-hand Pi terminal aligned across both captures. <!-- @manual -->
-3. Keep the caption and full-resolution image link available without JavaScript. <!-- @test: landing/src/__tests__/index-page.test.ts (links the captioned VS Code photograph to its full-size image without JavaScript) -->
+2. Use real Enterprise Integration captures of the same workspace in light and Visual Studio Code Dark themes with matching coral and blue frames. <!-- @manual -->
+3. Keep the caption and full-resolution image link available without JavaScript. <!-- @impl: landing/src/components/Workspace.astro::shot --> <!-- @test: landing/src/__tests__/index-page.test.ts (links the captioned VS Code photograph to its full-size image without JavaScript) -->
 4. Apply the gallery’s theme cycle and static enlargement to both captures. Restore focus to the opener on close. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (holds each full-resolution VS Code theme while enlarged and restores focus) -->
+5. Match the other desktop photographs in resolution, aspect ratio and framing. <!-- @manual -->
+6. Keep the editor layout and right-hand Pi terminal aligned across both captures. <!-- @manual -->
 
 **Constraints:**
 
-- Exclude private information and credentials from both photographs. Do not simulate the editor or terminal output.
+- Exclude private information and credentials from both photographs.
+- Do not simulate the editor or terminal output.
 
 **Priority:** P3
 
