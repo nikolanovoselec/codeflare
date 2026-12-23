@@ -73,7 +73,7 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 1. Show Workspace, Delivery, Eval, Memory and Security shortcuts in page order at widths of 900px and above. Below 900px they are hidden; the linked sections and Sign in remain available. Controls shown at each width do not overlap or clip. <!-- @impl: landing/src/components/Header.astro::nav-links --> <!-- @impl: landing/src/styles/global.css::@media (min-width: 900px) --> <!-- @manual -->
 2. The header square wipes diagonally from coral to blue and back over ten seconds without moving the wordmark. With reduced motion it stays coral. <!-- @impl: landing/src/styles/global.css::brand-wipe --> <!-- @manual -->
 3. Keep the lowercase Inter wordmark still until hover or keyboard focus. Shuffle its letters once, restoring them from left to right. With reduced motion it stays still. <!-- @impl: landing/src/scripts/scramble.ts::data-wordmark --> <!-- @test: landing/src/__tests__/scramble.script.test.ts (shuffles the lowercase wordmark once on hover or keyboard focus) --> <!-- @test: landing/src/__tests__/scramble.script.test.ts (keeps the wordmark still under reduced motion) -->
-4. At rest, visually align the lowercase Inter wordmark with the square and the “Open Codeflare” label without moving the button or its arrow. <!-- @impl: landing/src/styles/global.css::.brand --> <!-- @impl: landing/src/styles/onboarding.css::body .site-nav --> <!-- @impl: landing/src/styles/global.css::nav-signin--matrix --> <!-- @manual -->
+4. At rest, visually align the lowercase Inter wordmark with the square and the visible sign-in label without shifting the button or its arrow vertically. <!-- @impl: landing/src/styles/global.css::.brand --> <!-- @impl: landing/src/styles/onboarding.css::body .site-nav --> <!-- @impl: landing/src/styles/global.css::nav-signin--matrix --> <!-- @manual -->
 
 **Constraints:** The wordmark’s accessible name, link destination and layout remain unchanged.
 
@@ -546,7 +546,7 @@ The compact rollout in REQ-LANDING-010 replaces the paired feeds. Historical cap
 
 **Acceptance Criteria:**
 
-1. The landing header renders one sign-in CTA labelled “Open Codeflare” with the unchanged sign-in destination. <!-- @impl: landing/src/content/site.ts::HEADER_SIGN_IN --> <!-- @test: landing/src/__tests__/components.test.ts (offers Open Codeflare as the sign-in link without scripting) -->
+1. The landing header renders one sign-in CTA labelled “Sign in” at widths up to 640px and “Open Codeflare” above 640px, with the unchanged sign-in destination. <!-- @impl: landing/src/content/site.ts::HEADER_SIGN_IN --> <!-- @test: landing/src/__tests__/components.test.ts (offers one responsive sign-in link without scripting) -->
 2. The CTA’s accessible name is “Open Codeflare: Sign in”. <!-- @test: landing/src/__tests__/components.test.ts (header sign-in CTA (REQ-LANDING-006)) --> <!-- @manual -->
 3. The CTA shows its text scramble on hover and focus. <!-- @impl: landing/src/components/Header.astro::nav-signin--matrix --> <!-- @impl: landing/src/styles/global.css::nav-signin--matrix --> <!-- @test: landing/src/__tests__/components.test.ts (header sign-in CTA (REQ-LANDING-006)) --> <!-- @manual -->
 4. Without JavaScript or under reduced motion, the visible sign-in label remains static and readable. <!-- @manual --> <!-- @impl: landing/src/components/Header.astro::nav-signin--matrix --> <!-- @impl: landing/src/scripts/scramble.ts::initScrambleHover --> <!-- @test: landing/src/__tests__/components.test.ts (header sign-in CTA (REQ-LANDING-006)) -->

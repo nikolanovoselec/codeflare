@@ -281,7 +281,7 @@ describe('scramble.ts (REQ-LANDING-001)', () => {
     const el = document.createElement('a');
     el.className = 'btn btn-ghost btn-sm';
     el.setAttribute('data-scramble-hover', '');
-    el.textContent = 'Open Codeflare';
+    el.innerHTML = '<span class="signin-wide">Open Codeflare</span><span class="signin-phone">Sign in</span>';
     document.body.appendChild(el);
     mockMatchMedia(false);
     mockFontsReady();
@@ -306,7 +306,7 @@ describe('scramble.ts (REQ-LANDING-001)', () => {
     expect(shell).not.toBeNull();
     expect(ghost.parentElement).toBe(el);
     expect(shell.parentElement).toBe(el);
-    expect(ghost.textContent).toBe('Open Codeflare');
+    expect(ghost.querySelector('.signin-wide')?.textContent).toBe('Open Codeflare');
     // happy-dom resolves only explicitly-set properties ('' otherwise), so the
     // in-flow contract is asserted as "never absolutely positioned" rather than
     // as the resolved 'static' default.
@@ -316,9 +316,9 @@ describe('scramble.ts (REQ-LANDING-001)', () => {
     for (const cls of ['btn', 'btn-ghost', 'btn-sm']) {
       expect(shell.classList.contains(cls)).toBe(true); // chrome mirrored from the host, not duplicated in CSS
     }
-    const lives = [...shell.querySelectorAll<HTMLElement>('.scramble-word')];
+    const lives = [...shell.querySelectorAll<HTMLElement>('.signin-wide .scramble-word')];
     expect(lives.map((w) => w.textContent)).toEqual(['Open', 'Codeflare']);
-    expect(shell.textContent).toBe('Open Codeflare'); // whitespace preserved between in-flow words
+    expect(shell.querySelector('.signin-wide')?.textContent).toBe('Open Codeflare'); // whitespace preserved between in-flow words
     for (const live of lives) {
       expect(getComputedStyle(live).position).not.toBe('absolute'); // in flow inside the shell, so the shell sizes to the churn
       expect(live.style.width).toBe(''); // no stale inline pixel lock
@@ -332,12 +332,14 @@ describe('scramble.ts (REQ-LANDING-001)', () => {
     for (let tick = 0; tick < 6; tick++) {
       vi.advanceTimersByTime(50);
       if (lives[0].textContent !== 'Open') liveDeviated = true;
-      expect(ghost.textContent).toBe('Open Codeflare'); // the layout box never mutates
+      expect(ghost.querySelector('.signin-wide')?.textContent).toBe('Open Codeflare'); // the layout box never mutates
     }
     expect(liveDeviated).toBe(true);
     // After the full decode pass the shell settles back to the exact label.
     vi.advanceTimersByTime(30 * 50);
     expect(lives[0].textContent).toBe('Open');
+    expect(ghost.querySelector('.signin-phone')?.textContent).toBe('Sign in');
+    expect(shell.querySelector('.signin-phone')?.textContent).toBe('Sign in');
     style.remove();
   });
 

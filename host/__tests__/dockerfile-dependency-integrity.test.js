@@ -207,6 +207,18 @@ describe('REQ-OPS-033: build dependencies have committed integrity', () => {
       'the six reviewed devalue serialization advisories are fixed from 5.9.3');
   });
 
+  it('REQ-OPS-054: keeps domutils and es-toolkit above their security floors', () => {
+    for (const [name, lock, dependency, minimum] of [
+      ['Landing', landingLock, 'domutils', '4.1.0'],
+      ['Pi preseed', piLock, 'domutils', '4.1.0'],
+      ['Host', readJson('host/package-lock.json'), 'es-toolkit', '1.53.1'],
+    ]) {
+      for (const version of versionsOf(lock, dependency)) {
+        assert.ok(atLeast(version, minimum), `${name} resolves ${dependency} ${version} below ${minimum}`);
+      }
+    }
+  });
+
   it('REQ-OPS-054: keeps every Landing and Pi css-what resolution above the advisory floor', () => {
     for (const [name, manifest, lockfile] of [
       ['Landing', readJson('landing/package.json'), landingLock],

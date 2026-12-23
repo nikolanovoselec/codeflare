@@ -5,6 +5,7 @@
  * slot routing, row/column counts, variant classes, attribute passthrough), not
  * copy strings. These are the contracts the page composition relies on.
  */
+import { readFileSync } from 'node:fs';
 import { describe, it, expect, beforeAll } from 'vitest';
 import { experimental_AstroContainer as AstroContainer } from 'astro/container';
 import HeroKicker from '../components/HeroKicker.astro';
@@ -308,12 +309,23 @@ describe('Header (one nav, two variants)', () => {
 });
 
 describe('header sign-in CTA (REQ-LANDING-006)', () => {
-  it('offers Open Codeflare as the sign-in link without scripting', async () => {
+  it('offers one responsive sign-in link without scripting', async () => {
     const nav = dom(await container.renderToString(Header, { props: { variant: 'landing' } })).querySelector('.site-nav')!;
     const signins = nav.querySelectorAll('.nav-signin');
     expect(signins).toHaveLength(1);
     const cta = signins[0];
-    expect(cta.textContent?.trim()).toBe('Open Codeflare');
+    const css = readFileSync('src/styles/global.css', 'utf8');
+    for (const [width, label] of [[320, 'Sign in'], [640, 'Sign in'], [641, 'Open Codeflare'], [1440, 'Open Codeflare']] as const) {
+      const page = dom(nav.outerHTML);
+      const doc = page.ownerDocument;
+      const view = doc.defaultView!;
+      Object.defineProperty(view, 'innerWidth', { configurable: true, value: width });
+      const style = doc.createElement('style');
+      style.textContent = css;
+      doc.head.appendChild(style);
+      const visible = [...page.querySelector('.nav-signin')!.children].filter(child => view.getComputedStyle(child).display !== 'none');
+      expect(visible.map(child => child.textContent)).toEqual([label]);
+    }
     expect(cta.getAttribute('aria-label')).toBe('Open Codeflare: Sign in');
     expect(cta.getAttribute('href')).toBe(APP_LINKS.signIn);
     expect(cta.classList.contains('nav-signin--matrix')).toBe(true);
