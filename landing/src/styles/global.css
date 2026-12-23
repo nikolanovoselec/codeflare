@@ -623,6 +623,8 @@ svg {
     column-gap: 0.6rem;
     letter-spacing: 0;
   }
+  /* Leave room for a classic scrollbar without shrinking the status text. */
+  .hero-terminal [data-agentfoot] { padding-inline: 0.3125rem; }
 }
 
 .hero-headline {
