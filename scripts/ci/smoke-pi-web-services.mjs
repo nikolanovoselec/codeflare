@@ -5,10 +5,12 @@ import { syncBuiltinESMExports } from 'node:module';
 import { once } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createConnection } from 'node:net';
+import { getPriority } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
+import { priorityProbe } from './smoke-pi-web-priority.mjs';
 import { createPiWebServices, PI_WEB_PORT } from '../../host/dist/pi-web-services.js';
 
 const installRoot = '/opt/codeflare/pi-web';
@@ -44,6 +46,7 @@ assert.equal(piVersion, json(join(toolsRoot, 'package.json')).dependencies[piNam
 assert.equal(realpathSync('/usr/local/bin/pi'), join(piPackage, bin.pi), 'CLI must link to this managed SDK');
 
 const home = mkdtempSync('/tmp/pi-web-services-');
+const priority = priorityProbe(home);
 process.env.HOME = home;
 const cwd = join(home, 'workspace');
 const runtimeDir = join(home, 'run/pi-web');
@@ -112,7 +115,7 @@ async function verifyColdHealthRecovery({ omitDaemonMarker = false, exhaustBudge
     };
     if (omitDaemonMarker) {
       childProcess.spawn = (command, args, options) => spawn(command, args,
-        command === join(webPackage, 'dist/bin/pi-web-sessiond.sh') && Array.isArray(options?.stdio)
+        args?.at(-1) === join(webPackage, 'dist/bin/pi-web-sessiond.sh') && Array.isArray(options?.stdio)
           ? { ...options, stdio: [options.stdio[0], 'ignore', options.stdio[2]] } : options);
       syncBuiltinESMExports();
     }
@@ -146,8 +149,15 @@ async function verifyColdHealthRecovery({ omitDaemonMarker = false, exhaustBudge
   }
 }
 
-async function checkReady({ preexistingManager = false, adapterRegistration = managedAdapter } = {}) {
+async function checkReady({ checkStartup = false, preexistingManager = false, adapterRegistration = managedAdapter } = {}) {
   assert.ok(services.running());
+  // REQ-AGENT-361 AC1: the first cold boot exercises both stock launchers.
+  const pids = children();
+  assert.equal(pids.length, 2);
+  for (const pid of pids) {
+    assert.equal(getPriority(pid), priority.expected);
+    if (checkStartup) priority.verify(pid);
+  }
   assert.deepEqual(listeners(), [`0100007F:${PI_WEB_PORT.toString(16).toUpperCase().padStart(4, '0')}`], 'only the loopback web/API may listen on TCP');
   assert.ok(statSync(daemonSocket).isSocket(), 'sessiond must bind the private runtime socket');
   await connectToDaemon(daemonSocket);
@@ -427,6 +437,8 @@ try {
     `-${join(agentDir, 'extensions/hermes-memory-runtime.ts')}`];
   writeFileSync(settingsPath, JSON.stringify({ packages: [localWorkflows, managedAdapter], extensions: managedExtensions }));
 
+  const originalOptions = process.env.NODE_OPTIONS;
+  process.env.NODE_OPTIONS = priority.nodeOptions;
   const start = () => services.start().then(() => assert.ok(restored, 'start cannot resolve before profile restore'));
   await Promise.all([start(), start(), (async () => {
     // Span multiple supervisor polling intervals with profile restore still held.
@@ -437,7 +449,9 @@ try {
     assert.equal(existsSync(daemonSocket), false);
     restored = true;
   })()]);
-  const firstSources = await checkReady();
+  if (originalOptions === undefined) delete process.env.NODE_OPTIONS;
+  else process.env.NODE_OPTIONS = originalOptions;
+  const firstSources = await checkReady({ checkStartup: true });
   assert.deepEqual(json(settingsPath).extensions, managedExtensions, 'preserve the restored non-client exclusions');
   await closeAndCheckReaping();
 

@@ -105,8 +105,7 @@ These compatibility anchors resolve dated changelog references to retired review
 3. The image build rejects a prewarm dependency, override, installed Pi version or development SDK pin (`pi-agent-core`, `pi-ai`, `pi-tui` in either manifest) that differs from the lock-backed runtime Pi release. Both locks must identify the same Pi archives. <!-- @impl: Dockerfile::verify-pi-lockstep --> <!-- @impl: scripts/verify-pi-lockstep.mjs::verifyPiLockstep --> <!-- @test: host/__tests__/pi-lockstep.test.js (REQ-AGENT-271 AC3: Pi image lockstep fails closed) --> <!-- @test: host/__tests__/pi-runtime-pins.test.js (REQ-AGENT-271 AC3: rejects missing or divergent SDK library pins in either manifest) --> <!-- @test: host/__tests__/pi-runtime-pins.test.js (REQ-AGENT-271 AC3: locks the same Pi release and archive integrity in the runtime and prewarm trees) -->
 4. The build rejects missing or mismatched managed package installations and any difference between Pi's discovered managed npm entrypoints and the managed npm portion of the warm list. <!-- @impl: scripts/verify-pi-lockstep.mjs::verifyJitiInventory --> <!-- @test: host/__tests__/pi-hermes-live-index.test.js (REQ-AGENT-271 AC4: the warm inventory rejects a missing package or omitted entrypoint) -->
 5. Image qualification requires a fresh offline Hermes indexing worker to hit the baked cache without opening a conversation. <!-- @impl: scripts/verify-pi-lockstep.mjs::warmHermesWorker --> <!-- @test: host/__tests__/pi-hermes-live-index.test.js (REQ-AGENT-271 AC5: a fresh Hermes worker reuses the disk cache without a transcript) -->
-6. Pi prioritizes interactive Classic and Vibe input over competing workspace work where Linux permits. Children never inherit the input boost. Preserve existing priorities and lower tool, subagent and maintenance priorities independently. <!-- @impl: preseed/agents/pi/extensions/input-priority.ts::inputPriority --> <!-- @test: host/__tests__/pi-input-priority.test.js (REQ-AGENT-271 AC6: Pi input scheduling isolates) --> <!-- @impl: scripts/patch-pi-tool-priority.mjs::patchPiToolPriority --> <!-- @test: host/__tests__/pi-tool-priority.test.js (SDK and bundled Pi isolate shell and extension exec priorities across concurrent and resumed subagents) --> <!-- @test: host/__tests__/pi-tool-priority.test.js (Hermes live indexing lowers only the Linux worker thread, never the Pi process leader) -->
-7. Pi uses the image npm cache. <!-- @impl: entrypoint.sh::warm_pi_npm_dependencies --> <!-- @test: host/__tests__/entrypoint-pi-npm.test.js (REQ-AGENT-001: Pi npm warm cache seeds dependencies without overwriting user package metadata) -->
+6. Pi uses the image npm cache. <!-- @impl: entrypoint.sh::warm_pi_npm_dependencies --> <!-- @test: host/__tests__/entrypoint-pi-npm.test.js (REQ-AGENT-001: Pi npm warm cache seeds dependencies without overwriting user package metadata) -->
 
 **Constraints:** Selection excludes only the shared agent launcher; the platform-owned prewarm remains under [REQ-OPS-039](operations.md#req-ops-039-reduced-image-capability-preservation).
 
@@ -114,7 +113,33 @@ These compatibility anchors resolve dated changelog references to retired review
 
 **Dependencies:** [REQ-AGENT-233](#req-agent-233-agent-image-bake-exclusions-and-ide-inventory), [REQ-OPS-039](operations.md#req-ops-039-reduced-image-capability-preservation)
 
-**Verification:** Automated: [Tool priorities](../../host/__tests__/pi-tool-priority.test.js), [Pi npm warm-up](../../host/__tests__/entrypoint-pi-npm.test.js), [pi-lockstep.test.js](../../host/__tests__/pi-lockstep.test.js), [Pi runtime pins](../../host/__tests__/pi-runtime-pins.test.js), [pi-hermes-live-index.test.js](../../host/__tests__/pi-hermes-live-index.test.js); Manual: [Selected agent image acceptance](../../documentation/lanes/container.md#selected-agent-image-acceptance)
+**Verification:** Automated: [Pi npm warm-up](../../host/__tests__/entrypoint-pi-npm.test.js), [pi-lockstep.test.js](../../host/__tests__/pi-lockstep.test.js), [Pi runtime pins](../../host/__tests__/pi-runtime-pins.test.js), [pi-hermes-live-index.test.js](../../host/__tests__/pi-hermes-live-index.test.js); Manual: [Selected agent image acceptance](../../documentation/lanes/container.md#selected-agent-image-acceptance)
+
+**Status:** Implemented
+
+---
+
+### REQ-AGENT-361: Interactive Pi scheduling
+
+**Intent:** Keep Pi responsive when other workspace processes compete for CPU.
+
+**Applies To:** Operator
+
+**Acceptance Criteria:**
+
+1. From launch through shutdown, the managed Pi Web gateway, session daemon and interactive Pi CLI main threads take CPU priority over ordinary workspace work where Linux permits. <!-- @impl: image/pi-web/interactive-priority.sh::prefer_input --> <!-- @impl: host/src/pi-web-services.ts::launch --> <!-- @impl: image/pi-web/codeflare-pi::exec --> <!-- @impl: entrypoint.sh::configure_tab_autostart --> <!-- @test: host/__tests__/pi-input-priority.test.js (REQ-AGENT-361 AC1: launch priority) --> <!-- @test: scripts/ci/smoke-pi-web-services.mjs (checkReady) --> <!-- @test: scripts/ci/smoke-pi-web-launchers.mjs (openExact) --> <!-- @test: host/__tests__/entrypoint-tab-autostart.test.js (REQ-AGENT-361 AC1: generated Pi launches) --> <!-- @manual -->
+2. Child processes and worker threads never inherit the input boost. <!-- @impl: image/pi-web/interactive-priority.sh::prefer_input --> <!-- @test: host/__tests__/pi-input-priority.test.js (REQ-AGENT-361 AC1: launch priority) --> <!-- @impl: preseed/agents/pi/extensions/input-priority.ts::inputPriority --> <!-- @test: host/__tests__/pi-input-priority.test.js (REQ-AGENT-361 AC2: Pi input scheduling isolates) -->
+3. Preserve explicit scheduling policies and priorities. <!-- @impl: image/pi-web/interactive-priority.sh::prefer_input --> <!-- @test: host/__tests__/pi-input-priority.test.js (REQ-AGENT-361 AC3: retain explicit batch scheduling) --> <!-- @test: host/__tests__/pi-input-priority.test.js (REQ-AGENT-361 AC1: launch priority) -->
+4. Lower tool, subagent and maintenance priorities independently of interactive Pi. <!-- @impl: scripts/patch-pi-tool-priority.mjs::patchPiToolPriority --> <!-- @test: host/__tests__/pi-tool-priority.test.js (SDK and bundled Pi isolate shell and extension exec priorities across concurrent and resumed subagents) --> <!-- @test: host/__tests__/pi-tool-priority.test.js (Hermes live indexing lowers only the Linux worker thread, never the Pi process leader) -->
+5. Managed Pi startup repository restores request low CPU priority for Git and its helpers without lowering the launching shell or changing clone timeouts, order or failure handling. If the change is denied, restore continues at inherited priority. <!-- @impl: entrypoint.sh::restore_startup_repositories --> <!-- @test: host/__tests__/pi-input-priority.test.js (REQ-AGENT-361 AC5: managed Pi restore) -->
+
+**Constraints:** Never require additional privileges to start Pi. Restricted hosts retain ordinary scheduling when the boost is unavailable.
+
+**Priority:** P0
+
+**Dependencies:** None.
+
+**Verification:** Automated: [Pi launch and restore](../../host/__tests__/pi-input-priority.test.js), [Generated terminal](../../host/__tests__/entrypoint-tab-autostart.test.js), [Stock services](../../scripts/ci/smoke-pi-web-services.mjs), [Managed writer](../../scripts/ci/smoke-pi-web-launchers.mjs), [Tool priorities](../../host/__tests__/pi-tool-priority.test.js); Manual: [Capable Linux launch](../../documentation/lanes/preseed.md#interactive-pi-scheduling)
 
 **Status:** Implemented
 
