@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-23
 
+- REQ-LANDING-020 AC5: Keep desktop hero terminals aligned without adding space below the last command when the headline column is taller.
+
 - REQ-LANDING-019 AC2: Show the full-size photograph with only a Close control.
 - REQ-LANDING-020 AC5: Match both mobile heroes to the Inference Mesh type size. Shorten transcript rows and commands to fit one line without stretching line spacing or leaving a blank line above the footer.
 - REQ-LANDING-007: Replace the simulated editor with matching light and dark VS Code photographs that visitors can inspect at full size.

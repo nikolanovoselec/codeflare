@@ -99,6 +99,19 @@ describe('Product hero switcher (REQ-LANDING-020)', () => {
     }
   });
 
+  it.each([851, 980, 1024, 1440, 1920])('keeps desktop terminal rows at their content height at %ipx', width => {
+    const root = dom(html);
+    root.querySelector<HTMLElement>('.hero-progress')!.hidden = false;
+    const view = applyStyles(root.ownerDocument, width);
+    const panels = root.querySelectorAll('.hero-terminal');
+    expect(panels).toHaveLength(2);
+    for (const panel of panels) {
+      const style = view.getComputedStyle(panel);
+      expect(style.alignContent).toBe('start');
+      expect(style.gridTemplateRows).toBe('auto auto');
+    }
+  });
+
   it.each([320, 435, 680, 768, 850])('matches both hero transcripts to the readable Mesh size at %ipx', width => {
     const root = dom(html);
     const view = applyStyles(root.ownerDocument, width);

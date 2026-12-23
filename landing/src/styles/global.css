@@ -603,11 +603,25 @@ svg {
     & .hero-kicker { align-self: center; }
     & .micro-cta { align-self: start; }
     & .hero-controls { grid-row: 1; align-self: start; }
-    & .hero-terminal {
-      grid-area: 1 / 2 / -1;
-      padding-top: var(--hero-touch-height);
-      grid-template-rows: 1fr auto;
-    }
+  }
+}
+
+@media (min-width: 851px) {
+  /* A taller copy column must not turn into space below the last command. */
+  .hero-progress:not([hidden]) + .hero-panels .hero-terminal {
+    grid-area: 1 / 2 / -1;
+    padding-top: var(--hero-touch-height);
+    grid-template-rows: auto auto;
+    align-content: start;
+  }
+}
+
+/* Keep the four Codeflare status fields on one line in the narrow split layout. */
+@media (min-width: 851px) and (max-width: 980px) {
+  .hero-terminal .terminal-foot {
+    padding-inline: 0.625rem;
+    column-gap: 0.6rem;
+    letter-spacing: 0;
   }
 }
 
