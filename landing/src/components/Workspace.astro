@@ -237,20 +237,23 @@ async function preview(src: ImageMetadata) {
     width: fit-content;
     max-width: 98vw;
     max-height: 98dvh;
-    background: var(--bg-elevated);
-    color: var(--text-primary);
-    border: 1px solid var(--border-default);
-    border-radius: var(--radius);
-    padding: 0.5rem 1rem 1rem;
+    background: transparent;
+    border: 0;
+    padding: 0;
   }
   dialog::backdrop { background: rgb(0 0 0 / 0.85); }
-  dialog button { float: right; padding-inline: 0.875rem; font-size: var(--fs-ui); }
+  dialog button {
+    display: block;
+    margin-left: auto;
+    border: 0;
+    color: var(--accent);
+  }
+  dialog button:hover { color: var(--accent-hover); }
   dialog :global(img) {
-    clear: both;
-    max-height: calc(96dvh - 5.25rem);
+    max-height: calc(96dvh - 44px);
     height: auto;
     width: auto;
-    margin: 0.5rem auto 0;
+    margin-inline: auto;
   }
   @media (max-width: 750px) {
     .phones, .views:has(.phone-caption:not([hidden])) {

@@ -107,7 +107,7 @@ Compare Anatomy labels with the displayed terminal text size. At 1280 × 800, Vi
 
 At 3× device density, inspect both themes in the gallery and in full-resolution zoom. Compare fine strokes in labels and text against the original 3840 × 2400 desktop and 1236 × 2676 phone captures. Reject blurred or pixelated upscales.
 
-Compare Vibe and Code Mode in both themes at 1280 × 800. The workspace spans x=40 to x=1240, the header controls center at y=44, the tabs begin at y=68 and the first prompt begins at y=150. Open an image by pointer and keyboard. On phone and desktop, confirm Close is the only control and its focus indicator clears the image. While enlarged, scroll with a wheel and swipe vertically on a phone. Press Escape or Close and confirm the underlying page stayed at the same position and focus returned to the photograph. Without scripting, verify every caption and image link remains available.
+Compare Vibe and Code Mode in both themes at 1280 × 800. The workspace spans x=40 to x=1240, the header controls center at y=44, the tabs begin at y=68 and the first prompt begins at y=150. Open an image by pointer and keyboard. On phone and desktop, check portrait and landscape images against the shaded page without a surrounding panel. Confirm the only control, coral Close, sits above the image’s top-right corner and its focus indicator clears the image. While enlarged, scroll with a wheel and swipe vertically on a phone. Press Escape or Close and confirm the underlying page stayed at the same position and focus returned to the photograph. Without scripting, verify every caption and image link remains available.
 
 ### Landing mobile metadata acceptance
 
@@ -123,7 +123,7 @@ For REQ-LANDING-010, check the single five-line example between Memory and Secur
 
 ### Landing sign-in accessibility acceptance
 
-For REQ-LANDING-006 AC2–AC4 and AC6–AC7, keyboard-focus the header CTA: its accessible name must remain Sign in. Hover/focus to trigger scrambling; compare primary-white color and unchanged destination. On a viewport with visible sibling links, compare their rendered rectangles before and during decoding. Repeat with reduced motion and without JavaScript: the label must remain static and readable. Authentication is not part of this check.
+For REQ-LANDING-006 AC1–AC7, keyboard-focus the header CTA: its accessible name must remain Open Codeflare — Sign in. Hover/focus to trigger scrambling; compare primary-white text and the unchanged sign-in destination. The coral arrow stays centered beside the label inside the visible border as it grows and shrinks. On a viewport with visible sibling links, compare their rendered rectangles before and during decoding. Repeat with reduced motion and without JavaScript: the label must remain static and readable. Authentication is not part of this check.
 
 ### Landing IDE band acceptance
 

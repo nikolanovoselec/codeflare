@@ -120,7 +120,7 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 **Acceptance Criteria:**
 
 1. Navigate Anatomy, Vibe Mode, Code Mode, VS Code, Tasks & Graphs, Dashboard and Mobile in order by button, keyboard or swipe. At widths up to 750px, put Mobile first. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (moves between shots by button and keyboard, wrapping without losing focus) --> <!-- @test: landing/src/__tests__/workspace.test.ts (reaches each phone without swiping and keeps the opener across a resize) --> <!-- @manual -->
-2. Enlarge each photograph in its dominant theme, including during either sweep, with Close as the only dialog control. <!-- @test: landing/src/__tests__/workspace.test.ts (enlarges the selected view and restores its link on close) --> <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (enlarges the dominant theme of each phone on the outward and return sweep) --> <!-- @test: landing/src/__tests__/workspace.test.ts (enlarges the dominant theme during both eased single-image sweeps) -->
+2. Enlarge each photograph in its dominant theme, including during either sweep, without a surrounding frame over the shaded page. Float the only control, a coral Close button, above the image’s top-right corner. <!-- @manual --> <!-- @test: landing/src/__tests__/workspace.test.ts (enlarges the selected view and restores its link on close) --> <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (enlarges the dominant theme of each phone on the outward and return sweep) --> <!-- @test: landing/src/__tests__/workspace.test.ts (enlarges the dominant theme during both eased single-image sweeps) -->
 3. On portrait phones briefly dim each landscape screenshot on first view. Center steady white ROTATE over PHONE in uppercase JetBrains Mono. Match the headline scramble exactly: coral to blue, hold three seconds, blue to coral, then immediately fade out. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (shuffles only PHONE twice on a visible portrait phone and clears the hint) --> <!-- @manual -->
 4. Split Anatomy labels over the same collapsed workspace without a notification tray, matching the displayed terminal text size. <!-- @manual -->
 5. Match outer padding, header controls and first prompt position in Vibe and Code Mode. Keep both themes sharp at 3× including zoom. Use JetBrains Mono on coral and Atkinson Hyperlegible on blue for Vibe, Anatomy and Dashboard. Keep Code Mode in JetBrains Mono. <!-- @manual -->
@@ -507,21 +507,21 @@ The compact rollout in REQ-LANDING-010 replaces the paired feeds. Historical cap
 
 ---
 
-### REQ-LANDING-006: Enter-the-Matrix sign-in CTA
+### REQ-LANDING-006: Open Codeflare sign-in CTA
 
-**Intent:** The public landing header presents its sign-in call to action as an on-theme Matrix-flavoured flourish that pays off the page's existing Metacortex / Thomas Anderson easter egg, while remaining an unmistakable and accessible sign-in entry point.
+**Intent:** The public landing header gives visitors a clear and accessible entry point to Codeflare.
 
 **Applies To:** User
 
 **Acceptance Criteria:**
 
-1. The landing header renders one sign-in CTA with the configured decode label and unchanged sign-in destination. <!-- @impl: landing/src/content/site.ts::HEADER_SIGN_IN --> <!-- @test: landing/src/__tests__/components.test.ts (renders one Enter-the-Matrix sign-in CTA: content-model label, aria-label, unchanged href, matrix modifier + hover-scramble hooks) -->
-2. The CTA carries `aria-label="Sign in"` so its accessible name and purpose stay clear regardless of the visible flourish. <!-- @test: landing/src/__tests__/components.test.ts (header sign-in CTA (REQ-LANDING-006)) --> <!-- @manual -->
+1. The landing header renders one sign-in CTA labelled “Open Codeflare” with the unchanged sign-in destination. <!-- @impl: landing/src/content/site.ts::HEADER_SIGN_IN --> <!-- @test: landing/src/__tests__/components.test.ts (offers Open Codeflare as the sign-in link without scripting) -->
+2. The CTA carries `aria-label="Open Codeflare — Sign in"` so its accessible name includes the visible label and states its purpose. <!-- @test: landing/src/__tests__/components.test.ts (header sign-in CTA (REQ-LANDING-006)) --> <!-- @manual -->
 3. The CTA shows its text scramble on hover and focus. <!-- @impl: landing/src/components/Header.astro::nav-signin--matrix --> <!-- @impl: landing/src/styles/global.css::nav-signin--matrix --> <!-- @test: landing/src/__tests__/components.test.ts (header sign-in CTA (REQ-LANDING-006)) --> <!-- @manual -->
 4. Without JavaScript or under reduced motion, the visible sign-in label remains static and readable. <!-- @impl: landing/src/components/Header.astro::nav-signin--matrix --> <!-- @impl: landing/src/scripts/scramble.ts::initScrambleHover --> <!-- @test: landing/src/__tests__/components.test.ts (header sign-in CTA (REQ-LANDING-006)) -->
 5. During the hover decode the visible button chrome — an out-of-flow shell shrink-wrapping the churning glyphs — grows and shrinks with the churn frame, centered so growth spills symmetrically, while the CTA's in-flow layout box keeps its resting size. <!-- @impl: landing/src/scripts/scramble.ts::setupHoverElement --> <!-- @impl: landing/src/styles/global.css::scramble-shell --> <!-- @test: landing/src/__tests__/scramble.script.test.ts (REQ-LANDING-006: the hover-decode CTA hands its chrome to an out-of-flow shell that shrink-wraps the churn while an in-flow ghost holds the layout box) -->
 6. The CTA animation leaves every navigation-link rectangle fixed. <!-- @impl: landing/src/styles/global.css::scramble-shell --> <!-- @manual: Compare visible sibling link rectangles before and during the hover decode in Landing sign-in accessibility acceptance. -->
-7. The CTA uses the page's primary white. <!-- @impl: landing/src/styles/global.css::nav-signin--matrix --> <!-- @manual -->
+7. The CTA uses primary white text and a stationary coral arrow centered vertically to its right. <!-- @impl: landing/src/styles/global.css::nav-signin--matrix --> <!-- @manual -->
 
 **Constraints:**
 
@@ -529,7 +529,7 @@ The compact rollout in REQ-LANDING-010 replaces the paired feeds. Historical cap
 - Client-side scramble is enhancement-only; the button is fully readable and usable without JavaScript and under reduced-motion.
 - The CTA is content-sized at every breakpoint, with no reserved slot or width lock.
 - A fixed in-flow anchor box and an out-of-flow growing shell keep sibling links stable.
-- No new color or font: the CTA colour is the existing `--text-primary` token; no new animation system (reuses `scramble.ts`).
+- No new color or font: reuse `--text-primary` for the label and `--accent` for the arrow; no new animation system (reuses `scramble.ts`).
 
 **Priority:** P3
 

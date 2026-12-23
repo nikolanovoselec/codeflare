@@ -6,6 +6,10 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-23
 
+- REQ-LANDING-006: Rename the header CTA to Open Codeflare and add a stationary coral arrow without changing the responsive shuffle border or sign-in destination.
+
+- REQ-LANDING-019 AC2: Remove the enlarged screenshot frame and float the coral Close button above the top-right corner. Keep the shaded backdrop.
+
 - REQ-LANDING-001 AC3, AC6 and AC7: Apply the page’s Inter roles to hero descriptions and links. Use 14px JetBrains Mono body text at every width and unify label and status text across all terminal panels, including the ledger and Pipeline.
 
 - REQ-LANDING-020 AC5: Keep desktop hero terminals aligned without adding space below the last command when the headline column is taller.

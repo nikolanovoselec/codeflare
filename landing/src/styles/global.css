@@ -370,11 +370,13 @@ svg {
   border-radius: 3px;
   background: var(--accent);
   box-shadow: 0 0 14px rgb(var(--accent-rgb) / 0.55);
-  /* Optical alignment: "codeflare" is all-lowercase, so its visual mass (the
-     x-height letters) sits below the cap height the flex box centres the mark on,
-     making the wordmark read low against the mark. Nudge the mark down onto the
-     lowercase optical centre (between the cap-height and x-height centres). */
   transform: translateY(0.8px);
+}
+
+/* Lift the lowercase wordmark slightly to align optically with the square. */
+.brand [data-wordmark] {
+  position: relative;
+  top: -1px;
 }
 
 /* Sweep a single diagonal edge across the square on the gallery's cadence. */
@@ -425,14 +427,31 @@ svg {
    unauthenticated visitor back to the landing). A light nav affordance, distinct
    from the page's primary "Get in touch" CTA. Visible at every width. */
 
-/* The sign-in CTA reads "Enter The Matrix" in the primary white (--text-primary,
-   matching the primary heading text) and decodes on hover/focus
-   (scramble.ts [data-scramble-hover]). aria-label keeps it "Sign in". Solid white,
-   not the flare gradient, so the churning word spans render white instead of the
-   gradient-clip transparent. */
+/* Reserve identical space for the arrow in the resting link and animated shell.
+   The arrow stays inside the visible border without becoming shuffle text. */
 .nav-signin--matrix {
+  position: relative;
   color: var(--text-primary);
   white-space: nowrap;
+}
+
+.nav-signin--matrix,
+.nav-signin--matrix .scramble-shell {
+  padding-inline-end: calc(1rem + 29px);
+}
+
+.nav-signin--matrix:not(.scramble-host)::after,
+.nav-signin--matrix .scramble-shell::after {
+  content: '';
+  position: absolute;
+  inset-inline-end: 1rem;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 18px;
+  height: 18px;
+  background: var(--accent);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 9h14m-6-6 6 6-6 6'/%3E%3C/svg%3E") center / contain no-repeat;
+  pointer-events: none;
 }
 
 .nav-signin--matrix:hover,

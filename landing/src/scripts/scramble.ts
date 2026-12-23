@@ -85,10 +85,9 @@ function setupElement(el: HTMLElement): void {
 document.querySelectorAll<HTMLElement>('[data-scramble]').forEach(setupElement);
 
 /**
- * Hover / focus decode: [data-scramble-hover] elements (the header "Enter The
- * Matrix" sign-in CTA) rest static and run a single scramble -> decode pass when
- * hovered or focused. The host's in-flow layout box is held by a full-label
- * ghost while the visible button chrome rides an out-of-flow .scramble-shell
+ * Hover / focus decode: [data-scramble-hover] elements (the header sign-in CTA)
+ * rest static and run a single scramble -> decode pass when hovered or focused. A full-label ghost holds the host’s in-flow box
+ * while the visible button chrome rides an out-of-flow .scramble-shell
  * that shrink-wraps the churning words: a wide churn frame GROWS the visible
  * border symmetrically around the resting box without ever moving the host or
  * its header siblings. Disabled under reduced motion; with no JS the label is
