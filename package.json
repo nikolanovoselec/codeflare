@@ -27,7 +27,7 @@
   "dependencies": {
     "@actions/artifact": "6.3.1",
     "@cloudflare/containers": "^0.3.7",
-    "@earendil-works/pi-ai": "1.9.0",
+    "@earendil-works/pi-ai": "1.10.0",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@streamparser/json": "0.0.26",
     "aws4fetch": "^1.0.20",
@@ -47,17 +47,17 @@
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.6.1",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "@vitest/coverage-istanbul": "5.1.2",
-    "agents": "0.36.0",
+    "agents": "0.37.0",
     "esbuild": "0.28.2",
     "fast-check": "^4.11.0",
-    "knip": "^6.55.0",
-    "oxlint": "^1.97.0",
-    "typebox": "1.4.8",
+    "knip": "^6.56.2",
+    "oxlint": "^1.98.0",
+    "typebox": "1.4.9",
     "typescript": "^7.0.2",
     "vitest": "5.1.2",
-    "wrangler": "4.172.1",
+    "wrangler": "4.175.0",
     "yaml": "2.9.1"
   }
 }
