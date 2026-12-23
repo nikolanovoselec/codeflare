@@ -168,6 +168,25 @@ describe('hero terminal (the reel, looping)', () => {
     expect(hero.hasAttribute('data-ft-once')).toBe(false);
   });
 
+  it('fits both hero transcripts and every rotating command in the same mobile row budget', () => {
+    const terminals = Array.from(body.querySelectorAll('.hero-terminal .terminal'));
+    const rows = terminals.map(term => term.querySelectorAll('.t-line:not(:last-child)'));
+    expect(rows[0].length).toBe(rows[1].length);
+    // At 320px the inner transcript fits 28 full 14px mono cells. Reserve
+    // two cells for the command prompt and one more for the typing caret.
+    for (const lines of rows) {
+      for (const line of lines) {
+        const prompt = line.classList.contains('t-cmd') ? 2 : 0;
+        expect(line.textContent!.length + prompt).toBeLessThanOrEqual(28);
+      }
+    }
+    for (const term of terminals) {
+      for (const command of JSON.parse(term.getAttribute('data-ft-loop')!)) {
+        expect(command.length + 3).toBeLessThanOrEqual(28);
+      }
+    }
+  });
+
   it('renders the typed command slot resting on run[0] and the animated statusline foot', () => {
     const hero = body.querySelector('.hero-terminal .terminal')!;
     expect(hero.querySelector('.ft-typed[data-ft-typed]')?.textContent).toBe(TERMINAL.run[0]);
@@ -503,8 +522,8 @@ describe('inference mesh family hero (REQ-LANDING-005)', () => {
     const rows = Array.from(terminal.querySelectorAll('.t-line:not(:last-child)'), row => row.textContent?.trim());
     expect(rows).toEqual([
       'pi --session 54d0b803',
-      'Session: Inference latency audit',
-      'Provider: Codeflare Inference Mesh',
+      'Inference latency audit',
+      'Codeflare Inference Mesh',
       'Model: codeflare-mesh',
       '✓ Zero Trust agent connected',
       '✓ Node agent reachable',
@@ -512,7 +531,7 @@ describe('inference mesh family hero (REQ-LANDING-005)', () => {
       '✓ Back on warm node gpu-01',
       'Why was this turn faster?',
       '✻ Reasoning enabled',
-      '✓ Reused the cached prompt prefix',
+      '✓ Cached prefix reused',
     ]);
     const metrics = terminal.querySelector('.terminal-foot')!.textContent;
     expect(metrics).not.toContain('Demo');

@@ -7,7 +7,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 ## 2026-12-23
 
 - REQ-LANDING-019 AC2: Show the full-size photograph with only a Close control.
-- REQ-LANDING-020 AC5: Match both mobile hero transcripts to the Inference Mesh text size without an extra blank line above the footer.
+- REQ-LANDING-020 AC5: Match both mobile heroes to the Inference Mesh type size. Shorten transcript rows and commands to fit one line without stretching line spacing or leaving a blank line above the footer.
 - REQ-LANDING-007: Replace the simulated editor with matching light and dark VS Code photographs that visitors can inspect at full size.
 - REQ-LANDING-019 and REQ-LANDING-023: Place VS Code after Code Mode and move Mobile from last to first on phones, with progress and pause controls. Give Anatomy a plain caption and advance after the full theme cycle and reading pause, keeping enlarged views still.
 - REQ-LANDING-024 AC2 and AC3: Halve the gap from navigation to the rotating words in both heroes without clipping the words or moving the header.

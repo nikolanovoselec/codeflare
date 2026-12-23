@@ -760,7 +760,8 @@ svg {
 }
 
 @media (max-width: 360px) {
-  #inference-mesh .terminal-bar, #inference-mesh .terminal-foot {
+  .hero-terminal .terminal-title { margin-left: 0; }
+  .hero-terminal .terminal-bar, #inference-mesh .terminal-foot {
     column-gap: 0.5rem;
     padding-inline: 0.75rem;
   }
@@ -920,9 +921,10 @@ svg {
 }
 
 @media (max-width: 850px) {
-  /* Spread reserved command height across rows instead of leaving a blank line. */
+  /* A two-row status bar must not stretch the other transcript. */
+  .hero-terminal .terminal { grid-template-rows: auto auto 1fr; }
+  .hero-terminal .terminal-foot { align-content: center; }
   .hero-terminal .terminal-body {
-    display: grid;
     padding-block: 1.25rem;
     font-size: var(--fs-small);
   }

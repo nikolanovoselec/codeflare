@@ -415,7 +415,7 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 2. Keep a single coral play/pause button above the terminal’s right edge in sync with the progress line. Preserve explicit pause across keyboard selections. <!-- @impl: landing/src/scripts/hero-switcher.ts::enhanceHeroSwitcher --> <!-- @test: landing/src/__tests__/hero-switcher.test.ts (keeps the single play/pause control in sync with the progress line) --> <!-- @test: landing/src/__tests__/hero-switcher.test.ts (selects immediately with a fresh interval and carries explicit pause across selections) -->
 3. With reduced motion, disable autoplay, hide the button and allow manual selection via the line. <!-- @impl: landing/src/scripts/hero-switcher.ts::enhanceHeroSwitcher --> <!-- @test: landing/src/__tests__/hero-switcher.test.ts (supports keyboard selection and stays manual under reduced motion, including live changes) -->
 4. When motion is reduced mid-animation, restore readable static headlines, attributes, commands and footer readings. Resume once when enabled. <!-- @impl: landing/src/lib/motion.ts::withMotion --> <!-- @test: landing/src/__tests__/feature-terminals.script.test.ts (settles the active Mesh terminal when motion is reduced and resumes once) --> <!-- @test: landing/src/__tests__/scramble.script.test.ts (restores a readable headline when reduced motion interrupts the scramble) --> <!-- @manual -->
-5. Align headings, descriptions, calls to action, captions and all four terminal edges between products across wrapping and resizing. <!-- @test: landing/src/__tests__/hero-switcher.test.ts (matches both hero transcripts to the readable Mesh size at %ipx) --> <!-- @test: landing/src/__tests__/feature-terminals.script.test.ts (REQ-LANDING-020: reserves the Hero frame at its tallest command across typing) --> <!-- @impl: landing/src/styles/global.css::hero-panels --> <!-- @manual -->
+5. Align headings, descriptions, calls to action, captions and all four terminal edges between products across wrapping and resizing. <!-- @test: landing/src/__tests__/index-page.test.ts (fits both hero transcripts and every rotating command in the same mobile row budget) --> <!-- @test: landing/src/__tests__/hero-switcher.test.ts (matches both hero transcripts to the readable Mesh size at %ipx) --> <!-- @test: landing/src/__tests__/feature-terminals.script.test.ts (REQ-LANDING-020: reserves the Hero frame at its tallest command across typing) --> <!-- @impl: landing/src/styles/global.css::hero-panels --> <!-- @manual -->
 6. Match the Codeflare workflow caption beneath the Mesh frame: `54d0b803 · ROUTE · REUSE · INFER · STREAM · gpu-01`. Use the session and node from the transcript. <!-- @impl: landing/src/components/HeroSpine.astro::hero-spine --> <!-- @test: landing/src/__tests__/index-page.test.ts (pairs each hero terminal with its workflow caption below the frame) -->
 7. On selecting Mesh, keep the full transcript visible with the session name in coral and the cached-prefix answer in orange. <!-- @impl: landing/src/styles/global.css::#inference-mesh .t-info --> <!-- @manual -->
 
@@ -423,7 +423,8 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 
 - On desktop place left-aligned copy opposite the proof terminal.
 - On mobile and for assistive technology present the copy first.
-- Through 850px, match both hero transcripts to the Mesh type size and keep the last line clear of excess space above the footer.
+- Through 850px, use the Mesh type size and standard line height in both heroes.
+- Keep each mobile transcript row and rotating command on one line without stretching rows or leaving a blank line above the footer.
 - Without JavaScript keep both heroes readable.
 
 **Priority:** P2
