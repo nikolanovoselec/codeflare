@@ -14,9 +14,14 @@ for (const inherited of [false, true]) {
     const args = ['/bin/sh', launcher, process.execPath, '--input-type=module', '-e', `
       import { getPriority } from 'node:os';
       import { execFileSync } from 'node:child_process';
+      import { Worker } from 'node:worker_threads';
+      import { once } from 'node:events';
       const startup = getPriority(0);
       const child = Number(execFileSync('/usr/bin/nice', { encoding: 'utf8' }));
-      console.log(JSON.stringify({ pid: process.pid, startup, child, running: getPriority(0), args: process.argv.slice(1) }));
+      const worker = new Worker('require("node:worker_threads").parentPort.postMessage(require("node:os").getPriority(0))',
+        { eval: true, execArgv: [] });
+      const [thread] = await once(worker, 'message');
+      console.log(JSON.stringify({ pid: process.pid, startup, child, thread, running: getPriority(0), args: process.argv.slice(1) }));
     `, '--', 'with spaces', '--session'];
     const initial = inherited ? Math.min(19, getPriority(0) + 5) : getPriority(0);
     const canBoost = initial === 0 && spawnSync('/bin/sh', ['-c',
@@ -25,13 +30,19 @@ for (const inherited of [false, true]) {
     const result = spawnSync('/usr/bin/nice', ['-n', inherited ? '5' : '0', ...args], { encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr);
     const observed = JSON.parse(result.stdout);
-    t.diagnostic(`nice: inherited ${initial}, startup ${observed.startup}, helper ${observed.child}`);
-    assert.deepEqual(observed, { pid: result.pid, startup: expected, child: initial,
+    t.diagnostic(`nice: inherited ${initial}, startup ${observed.startup}, helper ${observed.child}, worker ${observed.thread}`);
+    assert.deepEqual(observed, { pid: result.pid, startup: expected, child: initial, thread: initial,
       running: expected, args: ['with spaces', '--session'] });
+    if (!inherited) return t.test('interactive main thread outranks its helpers during startup and later work', {
+      skip: canBoost ? false : `requires normal nice and permission to boost; inherited ${initial}`,
+    }, () => {
+      assert.ok(observed.startup < observed.child);
+      assert.ok(observed.running < observed.thread);
+    });
   });
 }
 
-test('REQ-AGENT-271 AC8: managed Pi restore lowers Git and helpers, not the launcher', linux, t => {
+test('REQ-AGENT-271 AC8: managed Pi restore lowers Git and helpers, not the launcher', linux, async t => {
   const dir = mkdtempSync(join(tmpdir(), 'pi-restore-priority-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const source = readFileSync(new URL('../../entrypoint.sh', import.meta.url), 'utf8');
@@ -53,6 +64,9 @@ test('REQ-AGENT-271 AC8: managed Pi restore lowers Git and helpers, not the laun
     const observed = readFileSync(log, 'utf8').trim().split('\n').map(Number);
     t.diagnostic(`${surface || 'unmanaged'} nice: Git ${observed[0]}, helper ${observed[1]}, launcher ${observed[4]}`);
     assert.deepEqual(observed, [git, git, git, git, normal]);
+    if (surface) await t.test(`${surface} Git and helpers run below the launcher`, {
+      skip: normal === 19 ? 'launcher already at lowest priority' : false,
+    }, () => assert.ok(observed.slice(0, 4).every(nice => nice > observed[4])));
   }
 });
 
